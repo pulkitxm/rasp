@@ -6,6 +6,7 @@ struct Call<'a> {
     name: &'a str,
     count: usize,
     limit: usize,
+    limit_of_a_body: usize,
     is_defined: bool,
 }
 
@@ -27,9 +28,9 @@ enum Bracket<'a> {
 }
 
 #[derive(PartialEq, Eq)]
-enum Directive {
-    None,
-    Open,
+enum Line {
+    Code,
+    Directive,
     Defines,
 }
 
@@ -41,7 +42,7 @@ pub(super) fn ended_by_a_line<'a>(
     let mut calls = EndedCalls::default();
     let mut lexer = RawLexer::new(text, lang);
     let mut open: Vec<Bracket<'a>> = Vec::new();
-    let mut directive = Directive::None;
+    let mut directive = Line::Code;
     let mut name: Option<Call<'a>> = None;
     let mut last: Option<Call<'a>> = None;
     let mut line_start = 0;
@@ -68,22 +69,27 @@ pub(super) fn ended_by_a_line<'a>(
         let is_first = std::mem::take(&mut starts_line);
         if is_first {
             let own = width(text.get(line_start..start), tab_width);
-            is_deeper = last.as_ref().is_some_and(|call| own >= call.limit);
+            is_deeper = last.as_ref().is_some_and(|call| {
+                if token.kind == Kind::LBrace {
+                    own >= call.limit_of_a_body
+                } else {
+                    own >= call.limit
+                }
+            });
             if !gap
                 .trim_end_matches([' ', '\t', '\r', '\n'])
                 .ends_with('\\')
             {
-                directive = Directive::None;
+                directive = Line::Code;
             }
-            if directive == Directive::None && !matches!(open.last(), Some(Bracket::Parenthesis(_)))
-            {
+            if directive == Line::Code && !matches!(open.last(), Some(Bracket::Parenthesis(_))) {
                 indent = own;
             }
             own_indent = own;
         }
         if is_first && token.kind == Kind::Hash {
-            directive = Directive::Open;
-        } else if directive == Directive::None
+            directive = Line::Directive;
+        } else if directive == Line::Code
             && let Some(call) = last.take()
             && is_first
             && !is_deeper
@@ -113,7 +119,7 @@ pub(super) fn ended_by_a_line<'a>(
             Kind::RParen => {
                 if let Some(Bracket::Parenthesis(call)) =
                     open.pop_if(|bracket| matches!(bracket, Bracket::Parenthesis(_)))
-                    && directive == Directive::None
+                    && directive == Line::Code
                 {
                     last = call;
                 }
@@ -123,11 +129,12 @@ pub(super) fn ended_by_a_line<'a>(
                     name: raw,
                     count: 0,
                     limit: if is_first { own_indent } else { indent + 1 },
-                    is_defined: directive == Directive::Defines,
+                    limit_of_a_body: if is_first { own_indent } else { indent },
+                    is_defined: directive == Line::Defines,
                 });
                 directive = match directive {
-                    Directive::Open if raw == "define" => Directive::Defines,
-                    Directive::Defines => Directive::Open,
+                    Line::Directive if raw == "define" => Line::Defines,
+                    Line::Defines => Line::Directive,
                     other => other,
                 };
             }

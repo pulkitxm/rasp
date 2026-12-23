@@ -490,7 +490,6 @@ impl<'a> AnnotatingParser<'a, '_> {
             }
             if let Some(end) = end
                 && names_a_file
-                && end.nxt().is((Kind::RParen, Kind::Comma))
             {
                 let mut part = tok.nxt();
                 while let Some(inner) = part {

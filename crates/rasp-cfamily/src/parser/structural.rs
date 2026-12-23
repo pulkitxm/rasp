@@ -428,7 +428,8 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                         self.format_tok.set_finalized_type(TT::BracedListLBrace);
                     }
                     if !self.try_to_parse_braced_list() {
-                        self.is_decltype_auto_function = self.line.seen_decltype_auto;
+                        let is_inside_decltype_auto = self.is_decltype_auto_function;
+                        self.is_decltype_auto_function |= self.line.seen_decltype_auto;
                         if self.style.brace_wrapping.after_function {
                             self.add_unwrapped_line();
                         }
@@ -436,7 +437,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                             self.format_tok.set_finalized_type(TT::FunctionLBrace);
                         }
                         self.parse_plain_block();
-                        self.is_decltype_auto_function = false;
+                        self.is_decltype_auto_function = is_inside_decltype_auto;
                         self.add_unwrapped_line();
                         return;
                     }

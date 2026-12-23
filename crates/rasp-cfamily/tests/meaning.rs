@@ -355,6 +355,7 @@ fn a_macro_in_front_of_a_body_keeps_its_semicolon() {
         "STRUCT(A) { int a; };\n",
         "static STRUCT(A) { int a; };\n",
         "thread_local STRUCT(A) { int a; };\n",
+        "__inline STRUCT(A) { int a; };\n",
         "extern \"C\" STRUCT(A) { int a; };\n",
         "template <class T> STRUCT(A) { int a; };\n",
         "STRUCT(A) ATTR(1) { int a; };\n",
@@ -405,6 +406,9 @@ fn parentheses_that_make_a_variable_stay() {
         "Matrix<double, 'a'> x((A()));",
         "int n::y((A()));",
         "T x((A(b)[1]));",
+        "STACK_OF(X) y((A()));",
+        "T alignas(8) x((A()));",
+        "__typeof_unqual__(z) x((A()));",
         "T n::m<int>::x((A()));",
         "T (&r)((A()));",
     ] {
@@ -681,4 +685,45 @@ fn other_functions_inside_or_near_decltype_auto_lose_their_parentheses() {
         options,
         "auto x = g([](auto x) -> decltype(auto) { return (x); });\n",
     );
+}
+
+#[test]
+fn a_path_before_a_comment_or_a_joined_line_keeps_its_bytes() {
+    for code in [
+        "#define P F(<my-x/b.h> /* c */, y)\n",
+        "#define P F(<my-x/b.h> z)\n",
+    ] {
+        stays("", code);
+    }
+    becomes(
+        "",
+        "x.cpp",
+        "#define P F(<my-x/b.h> \\\n  , y)\n",
+        "#define P F(<my-x/b.h>, y)\n",
+    );
+}
+
+#[test]
+fn a_loop_macro_keeps_its_body_in_every_brace_style() {
+    let options = "InsertBraces: true\n";
+    for code in [
+        "if (a) {\n    g();\n  }\n  else EACH(i)\n  {\n    n++;\n  }\n  h();",
+        "if (a) WITH_LOCK(m)\n  {\n    n++;\n  }\n  h();",
+        "if (a) EACH(i) { n++; }\n  [[maybe_unused]] int k = 0;",
+        "if (a) EACH(i) { n++; }\n  [&] { g(); }();",
+    ] {
+        let code = format!("void f() {{\n  {code}\n}}\n");
+        let formatted = result(options, "x.cpp", &code);
+        assert!(formatted.is_ok(), "{code}{formatted:?}");
+    }
+}
+
+#[test]
+fn blocks_with_attributes_belong_to_their_decltype_auto_function() {
+    let options = "RemoveParentheses: ReturnStatement\n";
+    let code = "decltype(auto) f(int a) {\n  switch (a) {\n  case 2: [[likely]] { return (y); }\n  default: [[unlikely]] { return (z); }\n  }\n  struct A {\n    int g() { return (x); }\n  };\n  return (l);\n}\n";
+    let formatted = result(options, "x.cpp", code).unwrap();
+    for kept in ["return (y);", "return (z);", "return (l);"] {
+        assert!(formatted.contains(kept), "{formatted}");
+    }
 }

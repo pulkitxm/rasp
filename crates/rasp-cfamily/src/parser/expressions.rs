@@ -319,7 +319,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                 Kind::RParen => {
                     let r_paren = self.format_tok;
                     let may_declare = is_argument_of_a_declaration
-                        && r_paren.prev().is((Kind::RParen, Kind::RSquare));
+                        && r_paren
+                            .previous_non_comment()
+                            .is((Kind::RParen, Kind::RSquare));
                     self.is_in_a_declaration = is_argument_of_a_declaration;
                     self.next_token();
                     if let Some(previous) = previous {

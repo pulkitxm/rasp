@@ -291,9 +291,7 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
             .and_then(Item::code);
         let content = &items[open + 1..close];
         let may_declare = is_argument_of_a_declaration[open]
-            && content
-                .last()
-                .is_some_and(|last| last.is(")") || last.is("]"));
+            && matches!(codes_backwards(content).next(), Some(Some(")" | "]")));
         if is_argument_of_a_macro[open] || may_declare || holds_comma_or_fold(content) {
             continue;
         }
@@ -367,11 +365,7 @@ fn codes_backwards<'i>(items: &'i [Item<'_>]) -> impl Iterator<Item = Option<&'i
 }
 
 fn names_a_variable(items: &[Item<'_>]) -> bool {
-    let kind = items
-        .len()
-        .checked_sub(2)
-        .and_then(|before| items[before].code());
-    !kind.is_some_and(names_a_macro) && starts_a_declaration(codes_backwards(items))
+    starts_a_declaration(codes_backwards(items))
 }
 
 fn arguments_of_macros(items: &[Item<'_>], partners: &[usize]) -> Vec<bool> {
@@ -425,6 +419,7 @@ fn bodies_with_their_own_results(items: &[Item<'_>], partners: &[usize]) -> Vec<
         let open = partners[index];
         items[index].is("]")
             && open != usize::MAX
+            && !items[open + 1].is("[")
             && !open
                 .checked_sub(1)
                 .and_then(|before| items[before].code())
@@ -969,6 +964,30 @@ impl Braces<'_> {
         Some(())
     }
 
+    fn goes_on(&self) -> bool {
+        self.items
+            .get(self.at)
+            .and_then(Item::code)
+            .is_some_and(|code| {
+                matches!(
+                    code,
+                    "." | "->"
+                        | "<<"
+                        | ">>"
+                        | "||"
+                        | "&&"
+                        | "?"
+                        | ":"
+                        | "="
+                        | "=="
+                        | "!="
+                        | ","
+                        | ")"
+                        | ";"
+                )
+            })
+    }
+
     fn ends_without_semicolon(&mut self) -> Option<bool> {
         let mut brace = self.at;
         while self
@@ -1006,30 +1025,26 @@ impl Braces<'_> {
         let at = self.at;
         self.copy();
         self.group(")")?;
-        let goes_on = self
-            .items
-            .get(self.at)
-            .and_then(Item::code)
-            .is_some_and(|code| {
-                matches!(
-                    code,
-                    "." | "->" | "<<" | ">>" | "||" | "?" | ":" | "=" | "==" | "," | ")" | ";"
-                )
-            });
-        let is_ended = !goes_on && self.is_ended.get(at) == Some(&true);
+        let is_ended = !self.goes_on() && self.is_ended.get(at) == Some(&true);
         let mut has_body = !is_ended && self.sees("{");
         if has_body {
+            let open = self.at;
             self.group("}")?;
-            has_body = !self
-                .items
-                .get(self.at)
-                .and_then(Item::code)
-                .is_some_and(|code| {
-                    matches!(
-                        code,
-                        "." | "->" | "," | ";" | "?" | "[" | "=" | "+" | "-" | "<<"
-                    )
+            let mut depth = 0_usize;
+            let holds_statements = self.items[open..self.at.min(self.items.len())]
+                .iter()
+                .filter_map(Item::code)
+                .any(|code| {
+                    match code {
+                        "{" | "(" | "[" => depth += 1,
+                        "}" | ")" | "]" => depth = depth.saturating_sub(1),
+                        _ => {}
+                    }
+                    depth == 1 && code == ";"
                 });
+            let goes_on = self.goes_on()
+                || !holds_statements && ["[", "+", "-"].iter().any(|code| self.sees(code));
+            has_body = !goes_on;
         }
         Some(
             has_body

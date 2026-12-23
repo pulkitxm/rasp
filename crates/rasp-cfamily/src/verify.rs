@@ -283,12 +283,8 @@ struct Scan<'a> {
 
 impl<'a> Scan<'a> {
     fn has_a_file_argument(&self, text: &str, start: usize, length: usize) -> bool {
-        let (path, rest) = text
-            .get(start..)
-            .and_then(|text| text.split_at_checked(length))
-            .unwrap_or_default();
-        path.contains(['/', '.'])
-            && rest.trim_start().starts_with([')', ','])
+        text.get(start..start + length)
+            .is_some_and(|path| path.contains(['/', '.']))
             && self
                 .items
                 .last()

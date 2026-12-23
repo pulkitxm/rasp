@@ -375,6 +375,9 @@ fn skip_angles(codes: &mut Codes<'_, '_>) -> bool {
 }
 
 fn skip_a_declarator(codes: &mut Codes<'_, '_>) -> bool {
+    if codes.peek() == Some(&"]") && !skip_a_group(codes) {
+        return false;
+    }
     loop {
         match codes.peek() {
             Some(&")") => return skip_a_group(codes),
@@ -412,14 +415,17 @@ pub fn starts_a_declaration<'t>(backwards: impl Iterator<Item = Option<&'t str>>
     let mut is_first = true;
     let mut follows_a_declarator = false;
     while let Some(&code) = codes.peek() {
-        let is_first = std::mem::take(&mut is_first);
+        let is_before_the_name = std::mem::take(&mut is_first);
         match code {
             ")" | "]" => {
                 if !skip_a_group(&mut codes) {
                     return false;
                 }
                 let next = codes.peek().copied().unwrap_or_default();
-                if is_first && !names_a_type_of_an_expression(next) {
+                if is_before_the_name
+                    && !names_a_type_of_an_expression(next)
+                    && !names_a_macro(next)
+                {
                     return false;
                 }
                 continue;
@@ -436,7 +442,7 @@ pub fn starts_a_declaration<'t>(backwards: impl Iterator<Item = Option<&'t str>>
             {
                 return false;
             }
-            "," if is_first => {
+            "," if is_before_the_name => {
                 follows_a_declarator = true;
                 has_type = true;
             }
@@ -462,22 +468,98 @@ pub fn follows_a_result_type<'t>(backwards: impl Iterator<Item = Option<&'t str>
     let backwards: &mut dyn Iterator<Item = &'t str> = &mut backwards;
     let mut codes = backwards.peekable();
     match codes.peek().copied().unwrap_or_default() {
-        "*" | "&" | "&&" | "::" | "~" => true,
-        "static" | "typedef" | "const" | "inline" | "extern" | "constexpr" | "volatile"
-        | "friend" | "mutable" | "thread_local" | "__thread" | "register" | "constinit"
-        | "consteval" | "__extension__" | "virtual" | "explicit" | "return" | "throw"
-        | "co_return" | "co_yield" | "co_await" | "else" | "do" | "case" | "new" => false,
+        "::" | "~" => true,
+        "*" | "&" | "&&" => {
+            while let Some(&code) = codes.peek() {
+                match code {
+                    "*" | "&" | "&&" | "::" => {}
+                    "" | ";" | "{" | "}" | ":" => return true,
+                    _ if is_closing_angle(code) => {
+                        if !skip_angles(&mut codes) {
+                            return false;
+                        }
+                        continue;
+                    }
+                    _ if is_word(code) && !starts_an_expression(code) => {}
+                    _ => return false,
+                }
+                codes.next();
+            }
+            true
+        }
         code if is_closing_angle(code) => {
             skip_angles(&mut codes) && codes.next() != Some("template")
         }
-        code => is_word(code) && code.contains(|c: char| c.is_lowercase()),
+        code => {
+            is_word(code)
+                && code.contains(|c: char| c.is_lowercase())
+                && !starts_an_expression(code)
+                && !says_nothing_about_a_type(code)
+        }
     }
+}
+
+fn starts_an_expression(word: &str) -> bool {
+    matches!(
+        word,
+        "return"
+            | "throw"
+            | "co_return"
+            | "co_yield"
+            | "co_await"
+            | "else"
+            | "do"
+            | "case"
+            | "new"
+            | "and"
+            | "or"
+            | "xor"
+            | "not"
+    )
+}
+
+fn says_nothing_about_a_type(word: &str) -> bool {
+    matches!(
+        word,
+        "static"
+            | "typedef"
+            | "const"
+            | "inline"
+            | "__inline"
+            | "__inline__"
+            | "__forceinline"
+            | "extern"
+            | "export"
+            | "constexpr"
+            | "consteval"
+            | "constinit"
+            | "volatile"
+            | "friend"
+            | "mutable"
+            | "thread_local"
+            | "_Thread_local"
+            | "__thread"
+            | "_Noreturn"
+            | "register"
+            | "__extension__"
+            | "virtual"
+            | "explicit"
+    )
 }
 
 fn names_a_type_of_an_expression(word: &str) -> bool {
     matches!(
         word,
-        "decltype" | "typeof" | "__typeof__" | "__typeof" | "typeof_unqual" | "_Atomic"
+        "decltype"
+            | "typeof"
+            | "__typeof__"
+            | "__typeof"
+            | "typeof_unqual"
+            | "__typeof_unqual__"
+            | "_Atomic"
+            | "alignas"
+            | "__attribute__"
+            | "__declspec"
     )
 }
 
