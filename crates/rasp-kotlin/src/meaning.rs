@@ -5,19 +5,19 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use crate::attachment::{Place, Places, comment_content, find_places, is_around_comment};
 use crate::budget::{Budget, Limit};
 use crate::kind::{
-    ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, ANNOTATION_TARGET, BLOCK, BY_KEYWORD,
-    CALL_EXPRESSION, CATCH, CLASS, CLASS_BODY, CLASS_INITIALIZER, CLOSING_QUOTE, COLON, COMMA,
-    COMMENTS, CONSTRUCTOR_CALLEE, DOT, DOT_QUALIFIED_EXPRESSION, EOL_COMMENT, EQ, EXPECT_KEYWORD,
-    FILE, FILE_ANNOTATION_LIST, FINALLY, FOR_KEYWORD, FUN, FUNCTION_LITERAL, IDENTIFIER,
-    IMPORT_ALIAS, IMPORT_DIRECTIVE, IMPORT_LIST, KDOC, LABEL, LABEL_QUALIFIER, LABELED_EXPRESSION,
-    LAMBDA_ARGUMENT, LBRACE, LITERAL_STRING_TEMPLATE_ENTRY, LONG_STRING_TEMPLATE_ENTRY,
-    LONG_TEMPLATE_ENTRY_END, LONG_TEMPLATE_ENTRY_START, LPAR, MODIFIER_LIST, MUL,
-    OBJECT_DECLARATION, OPEN_QUOTE, OPERATION_REFERENCE, PACKAGE_DIRECTIVE, PERCEQ,
-    PRIMARY_CONSTRUCTOR, PROPERTY, PROPERTY_ACCESSOR, RBRACE, REFERENCE_EXPRESSION, RETURN,
+    ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, ANNOTATION_TARGET, BLOCK, BLOCK_COMMENT,
+    BODY, BY_KEYWORD, CALL_EXPRESSION, CATCH, CLASS, CLASS_BODY, CLASS_INITIALIZER, CLOSING_QUOTE,
+    COLON, COMMA, COMMENTS, CONSTRUCTOR_CALLEE, DOT, DOT_QUALIFIED_EXPRESSION, ELSE, EOL_COMMENT,
+    EQ, EXPECT_KEYWORD, FILE, FILE_ANNOTATION_LIST, FINALLY, FOR_KEYWORD, FUN, FUNCTION_LITERAL,
+    IDENTIFIER, IMPORT_ALIAS, IMPORT_DIRECTIVE, IMPORT_LIST, KDOC, LABEL, LABEL_QUALIFIER,
+    LABELED_EXPRESSION, LAMBDA_ARGUMENT, LBRACE, LITERAL_STRING_TEMPLATE_ENTRY,
+    LONG_STRING_TEMPLATE_ENTRY, LONG_TEMPLATE_ENTRY_END, LONG_TEMPLATE_ENTRY_START, LPAR,
+    MODIFIER_LIST, MUL, OBJECT_DECLARATION, OPEN_QUOTE, OPERATION_REFERENCE, PACKAGE_DIRECTIVE,
+    PERCEQ, PRIMARY_CONSTRUCTOR, PROPERTY, PROPERTY_ACCESSOR, RBRACE, REFERENCE_EXPRESSION, RETURN,
     RETURN_KEYWORD, RPAR, SAFE_ACCESS, SCRIPT, SECONDARY_CONSTRUCTOR, SEMICOLON, SHEBANG_COMMENT,
     SHORT_STRING_TEMPLATE_ENTRY, SHORT_TEMPLATE_ENTRY_START, STRING_TEMPLATE,
-    SUPER_TYPE_CALL_ENTRY, SUPER_TYPE_LIST, THROW, TRY, TYPE_REFERENCE, VALUE_ARGUMENT,
-    VALUE_ARGUMENT_LIST, WHEN, WHITE_SPACE,
+    SUPER_TYPE_CALL_ENTRY, SUPER_TYPE_LIST, THEN, THROW, TRY, TYPE_REFERENCE, VALUE_ARGUMENT,
+    VALUE_ARGUMENT_LIST, WHEN, WHEN_ENTRY, WHITE_SPACE,
 };
 use crate::protection::{ALL_RULES, Source, Suppression, keeps_suppressions};
 use crate::rules::ktlint_suppression::is_plain_directive;
@@ -34,6 +34,9 @@ struct Comment {
     text: u64,
     place: Place,
     at: usize,
+    body: usize,
+    operators: usize,
+    is_inline: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -55,6 +58,7 @@ impl Comment {
     fn is_kept(self, other: Self) -> bool {
         self.place.is_kept(other.place)
             && (self.before, self.anchor, self.text) == (other.before, other.anchor, other.text)
+            && (!self.is_inline || self.operators == other.operators)
     }
 }
 
@@ -62,7 +66,9 @@ impl Comment {
 struct Meaning {
     code: Vec<u64>,
     leaves: usize,
+    operators: usize,
     line: usize,
+    bodies: Bodies,
     imports: Vec<String>,
     comments: Vec<Comment>,
     places: Places,
@@ -84,6 +90,33 @@ struct Part {
 struct SuperTypes {
     order: u64,
     has_comment: bool,
+}
+
+#[derive(Default)]
+struct Bodies {
+    count: usize,
+    current: usize,
+    waiting: HashMap<Node, usize>,
+    braced: HashMap<usize, usize>,
+}
+
+impl Bodies {
+    fn number(&mut self, tree: &Tree, owner: Node) {
+        self.count += 1;
+        if let Some(block) = tree
+            .find_child(owner, BLOCK)
+            .filter(|block| tree.has_child(*block, LBRACE))
+        {
+            self.waiting.insert(block, self.count);
+        }
+    }
+
+    fn shared(&self, mut body: usize, other: &Self) -> usize {
+        while body != 0 && !other.braced.contains_key(&body) {
+            body = self.braced.get(&body).copied().unwrap_or_default();
+        }
+        body
+    }
 }
 
 #[derive(Default)]
@@ -386,7 +419,7 @@ impl Meaning {
     }
 
     fn sorted(&mut self, tree: &Tree, node: Node) {
-        let first = self.leaves;
+        let (first, operators) = (self.leaves, self.operators);
         self.modifiers = Modifiers {
             first,
             end: first,
@@ -413,6 +446,7 @@ impl Meaning {
                 let inside = comment.before.wrapping_sub(leaves);
                 comment.anchor = hash((code, comment.anchor, inside));
                 comment.before = first;
+                comment.operators = operators;
             }
             let rank = match tree.kind(child) {
                 ANNOTATION | ANNOTATION_TARGET => (0, code),
@@ -427,6 +461,7 @@ impl Meaning {
             let code = neighbour.and_then(|child| codes.get(&child));
             if let Some(comment) = self.comments.get_mut(index) {
                 comment.before = first;
+                comment.operators = operators;
                 comment.anchor = code.copied().unwrap_or_default();
             }
         }
@@ -488,6 +523,7 @@ impl Meaning {
     fn expression_body(&mut self, tree: &Tree, body: Node) {
         if tree.kind(body) != THROW {
             self.code.push(hash("expression body"));
+            self.operators += 1;
         }
     }
 
@@ -716,6 +752,11 @@ impl Meaning {
                 },
                 place,
                 at: tree.start(node),
+                body: self.bodies.current,
+                operators: self.operators,
+                is_inline: tree.kind(node) == BLOCK_COMMENT
+                    && !tree.is_white_space_with_newline(tree.prev_leaf(node))
+                    && !tree.is_white_space_with_newline(tree.next_leaf(node)),
             });
         } else {
             self.directive(tree, node, content.trim());
@@ -815,9 +856,15 @@ impl Meaning {
                 let leaves = self.leaves;
                 self.code(tree, node);
                 self.leaves = leaves;
+                self.operators += 1;
             }
             kind if COMMENTS.contains(kind) => self.comment(tree, node),
-            BLOCK | FILE | IMPORT_LIST | SCRIPT => self.children(tree, node),
+            BLOCK => self.block(tree, node),
+            FILE | IMPORT_LIST | SCRIPT => self.children(tree, node),
+            THEN | ELSE | BODY | WHEN_ENTRY => {
+                self.bodies.number(tree, node);
+                self.code(tree, node);
+            }
             ANNOTATED_EXPRESSION => self.annotated(tree, node),
             SUPER_TYPE_LIST => self.super_types(tree, node),
             CLASS_BODY if is_empty_body(tree, node) => self.children(tree, node),
@@ -835,12 +882,24 @@ impl Meaning {
             RETURN => self.returns(tree, node),
             PROPERTY => self.property(tree, node),
             FUN => {
+                self.bodies.number(tree, node);
                 self.code.push(hash("FUN"));
                 self.function(tree, node);
                 self.code.push(0);
             }
             _ => self.code(tree, node),
         }
+    }
+
+    fn block(&mut self, tree: &Tree, node: Node) {
+        let Some(body) = self.bodies.waiting.remove(&node) else {
+            self.children(tree, node);
+            return;
+        };
+        let outer = std::mem::replace(&mut self.bodies.current, body);
+        self.bodies.braced.insert(body, outer);
+        self.children(tree, node);
+        self.bodies.current = outer;
     }
 
     fn code(&mut self, tree: &Tree, node: Node) {
@@ -1021,12 +1080,17 @@ fn drops_used_import(before: &Tree, kept: &[String], budget: &mut Budget) -> Res
     Ok(false)
 }
 
-fn keeps_comments(before: &[Comment], after: &[Comment]) -> bool {
-    before.len() == after.len()
+fn keeps_comments(before: &Meaning, after: &Meaning) -> bool {
+    before.comments.len() == after.comments.len()
         && before
+            .comments
             .iter()
-            .zip(after)
-            .all(|(before, after)| before.is_kept(*after))
+            .zip(&after.comments)
+            .all(|(first, second)| {
+                first.is_kept(*second)
+                    && before.bodies.shared(first.body, &after.bodies)
+                        == after.bodies.shared(second.body, &before.bodies)
+            })
 }
 
 fn parted_from_next_item(before: &[Comment], after: &[Comment]) -> Vec<usize> {
@@ -1068,7 +1132,7 @@ pub fn difference(
     if super_types.any(|(before, after)| before.has_comment && before.order != after.order) {
         return Ok(Some("move a comment of this file to other code".into()));
     }
-    if !keeps_comments(&before.comments, &after.comments) {
+    if !keeps_comments(&before, &after) {
         if changes_a_comment(&before.comments, &after.comments) {
             return Ok(Some("change the text of a comment in this file".into()));
         }

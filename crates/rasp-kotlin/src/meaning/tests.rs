@@ -113,6 +113,80 @@ fn a_comment_stays_with_its_code() {
 }
 
 #[test]
+fn a_comment_stays_in_its_braces_and_on_its_side_of_an_operator() {
+    refused_in_function(
+        MOVED,
+        &[
+            (
+                "    if (a) {\n        b() // x\n    }\n    c()",
+                "    if (a) {\n        b()\n    } // x\n    c()",
+            ),
+            (
+                "    if (a) {\n        b()\n        // x\n    }\n    c()",
+                "    if (a) {\n        b()\n    }\n    // x\n    c()",
+            ),
+            (
+                "    if (a) {\n        b()\n    } else {\n        c()\n        // x\n    }\n    d()",
+                "    if (a) {\n        b()\n    } else {\n        c()\n    }\n    // x\n    d()",
+            ),
+            (
+                "    for (a in b) {\n        c()\n        // x\n    }\n    d()",
+                "    for (a in b) {\n        c()\n    }\n    // x\n    d()",
+            ),
+            (
+                "    while (a) {\n        c()\n    }\n    // x\n    d()",
+                "    while (a) {\n        c()\n        // x\n    }\n    d()",
+            ),
+            (
+                "    do {\n        c() /* x */\n    } while (a)",
+                "    do {\n        c()\n    } /* x */ while (a)",
+            ),
+            (
+                "    when (a) {\n        1 -> {\n            b()\n            // x\n        }\n        2 -> c\n    }",
+                "    when (a) {\n        1 -> {\n            b()\n        }\n        // x\n        2 -> c\n    }",
+            ),
+            ("    val x = a /* c */ + b", "    val x = a + /* c */ b"),
+            ("    a /* c */.b()", "    a./* c */b()"),
+            ("    a /* c */?.b()", "    a?./* c */b()"),
+            ("    a /* c */ = b", "    a = /* c */ b"),
+            ("    val x: /* c */ A = b", "    val x /* c */: A = b"),
+        ],
+    );
+    refused(
+        MOVED,
+        &[
+            (
+                "fun f() {\n    return a\n    // x\n}\n\nfun g() {}\n",
+                "fun f() {\n    return a\n}\n\n// x\nfun g() {}\n",
+            ),
+            ("fun f() /* c */ = a\n", "fun f() = /* c */ a\n"),
+        ],
+    );
+    accepted_in_function(&[
+        (
+            "    if (a) b() // x\n    c()",
+            "    if (a) {\n        b() // x\n    }\n    c()",
+        ),
+        (
+            "    if (a) {\n        b() // x\n    } else c()",
+            "    if (a) {\n        b() // x\n    } else {\n        c()\n    }",
+        ),
+        (
+            "    val x = a /* c */ &&\n        b",
+            "    val x = a /* c */\n        && b",
+        ),
+        (
+            "    val x = a && /* c */\n        b",
+            "    val x = a /* c */\n        && b",
+        ),
+    ]);
+    accepted(&[(
+        "fun f() {\n    if (a) {\n        fun g(): Int {\n            // x\n            return 1\n        }\n    }\n}\n",
+        "fun f() {\n    if (a) {\n        fun g(): Int =\n            // x\n            1\n    }\n}\n",
+    )]);
+}
+
+#[test]
 fn a_comment_is_not_lost_with_the_code_around_it() {
     refused(
         TEXT,
@@ -245,6 +319,22 @@ fn a_directive_may_become_an_annotation_around_its_line() {
     let next = format!("    a(\n        b,\n        {rule}\n        c,\n    )");
     refused_in_function(SUPPRESSES, &[(line, &next)]);
     accepted_in_function(&[(line, &around)]);
+}
+
+#[test]
+fn a_directive_for_one_line_does_not_silence_the_whole_file() {
+    let file = |rules: &str| {
+        format!("@file:Suppress(\"{rules}\")\n\nimport b.B\nimport a.A\n\nval x = 1\n")
+    };
+    let line =
+        |rules: &str| format!("import b.B // ktlint-disable{rules}\nimport a.A\n\nval x = 1\n");
+    refused(SUPPRESSES, &[(&line(""), &file("ktlint"))]);
+    accepted(&[(
+        &line(" no-wildcard-imports"),
+        &file("ktlint:standard:no-wildcard-imports"),
+    )]);
+    let open = "/* ktlint-disable */\nimport b.B\nimport a.A\n\nval x = 1\n";
+    accepted(&[(open, &file("ktlint"))]);
 }
 
 #[test]
