@@ -1,19 +1,17 @@
-use cow_utils::CowUtils;
 use memchr::memchr2;
 
 use oxc_formatter_core::{
-    Format, FormatElement, LineEnding, LineWidth, SourceText, SpanCursor,
+    Format, SourceText, SpanCursor,
     builders::{
         empty_line, expand_parent, hard_line_break, line_suffix, maybe_space,
-        soft_line_break_or_space, space, text,
+        soft_line_break_or_space, space, text, unbroken_text,
     },
     spec::is_suppression_marker,
-    string_width, write,
+    write,
 };
 use oxc_span::{GetSpan, Span};
 
 use crate::{
-    CssFormatOptions,
     context::CssFormatContext,
     print::{CssFormatter, format_with},
 };
@@ -47,38 +45,16 @@ pub fn write_comment_text(comment: CssComment, f: &mut CssFormatter<'_, '_>) {
     write_whole_text(if comment.inline { content.trim_end() } else { content }, f);
 }
 
-const WIDE_TEXT: &str = match std::str::from_utf8(&[b'x'; LineWidth::MAX as usize + 1]) {
-    Ok(text) => text,
-    Err(_) => "",
-};
-
 pub fn write_whole_text<'a>(content: &'a str, f: &mut CssFormatter<'_, 'a>) {
     if !f.context().counts_whole_texts()
         || memchr2(b'\n', b'\t', content.as_bytes()).is_none()
         // An unclosed comment at the end of the file has the last line break of the file in it
-        || content.ends_with('\n')
+        || content.starts_with("/*") && content.ends_with('\n')
     {
         write!(f, text(content));
         return;
     }
-    let CssFormatOptions { indent_width, line_ending, line_width, .. } = *f.options();
-    let width = if content.is_ascii() {
-        content.len() - content.bytes().filter(u8::is_ascii_control).count()
-    } else {
-        string_width(content)
-    };
-    let content = match line_ending {
-        LineEnding::Lf => content,
-        LineEnding::Crlf => f.allocator().alloc_str(&content.cow_replace('\n', "\r\n")),
-        LineEnding::Cr => f.allocator().alloc_str(&content.cow_replace('\n', "\r")),
-    };
-    let width = width.min(usize::from(line_width.value()) + 1);
-    let measured = FormatElement::text(&WIDE_TEXT[..width], indent_width);
-    if let (FormatElement::Text { text, .. }, FormatElement::Text { width, .. }) =
-        (FormatElement::text(content, indent_width), measured)
-    {
-        f.write_element(FormatElement::Text { text, width });
-    }
+    write!(f, unbroken_text(content));
 }
 
 /// Spacing after a block comment. A `//` comment always hard-breaks instead.
