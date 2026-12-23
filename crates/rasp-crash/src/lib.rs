@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use serde::{Deserialize, Serialize};
@@ -112,6 +113,7 @@ struct Known {
 }
 
 static KNOWN: OnceLock<Known> = OnceLock::new();
+static FINAL: AtomicBool = AtomicBool::new(false);
 static TOLD: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
 static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
 
@@ -189,6 +191,15 @@ fn stops(crashes: &[Crash]) -> Vec<String> {
 
 fn resolved(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+pub fn end_on_a_panic() {
+    FINAL.store(true, Ordering::Release);
+}
+
+#[must_use]
+pub fn panics_are_final() -> bool {
+    cfg!(panic = "abort") || FINAL.load(Ordering::Acquire)
 }
 
 pub fn recall(earlier: Earlier) {

@@ -226,7 +226,7 @@ fn lint_path(
             unsafe_fixes,
         )
     };
-    let diagnostics = if cfg!(panic = "abort") {
+    let diagnostics = if rasp_crash::panics_are_final() {
         lint()?
     } else {
         match catch_unwind(lint) {

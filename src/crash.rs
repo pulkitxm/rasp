@@ -39,6 +39,9 @@ pub(crate) fn watch() {
         }
         crate::child::let_signals_through();
     }
+    if cfg!(panic = "abort") {
+        rasp_crash::end_on_a_panic();
+    }
     std::panic::set_hook(Box::new(crashed));
 }
 

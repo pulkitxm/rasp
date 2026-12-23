@@ -267,7 +267,7 @@ fn format_or_leave_out(
         rasp_crash::rehearse("inside ruff format", path);
         format_path(path, project, overrides, source_type, mode, range, cache)
     };
-    let result = if cfg!(panic = "abort") {
+    let result = if rasp_crash::panics_are_final() {
         format()?
     } else {
         catch_unwind(format).map_err(|error| {
