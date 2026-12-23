@@ -73,13 +73,16 @@ fn swift_format() -> Option<&'static PathBuf> {
         .as_ref()
 }
 
+fn is_standalone(binary: &Path) -> bool {
+    binary
+        .file_stem()
+        .is_some_and(|stem| stem.to_string_lossy().starts_with("swift-format"))
+}
+
 pub(crate) fn format_identity(key: &mut Key, root: &Path) -> Option<()> {
     let binary = swift_format()?;
     key.binary(binary)?;
-    let standalone = binary
-        .file_stem()
-        .is_some_and(|stem| stem.to_string_lossy().starts_with("swift-format"));
-    let args: &[&str] = if standalone {
+    let args: &[&str] = if is_standalone(binary) {
         &["--version"]
     } else {
         &["format", "--version"]
@@ -146,15 +149,34 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 }
 
 fn format_code(path: &Path, text: &str) -> Result<String> {
+    let assumed = format!("--assume-filename={}", path.display());
+    let formatted = run_swift_format(path, &["format", &assumed], Some(text))?;
+    if super::lost_comment(path, text, &formatted).is_none() {
+        return Ok(formatted);
+    }
+    let dump = ["format", "dump-configuration", "--effective"];
+    let dump = match swift_format() {
+        Some(binary) if is_standalone(binary) => dump.get(1..).unwrap_or_default(),
+        _ => &dump,
+    };
+    let found = run_swift_format(path, dump, None)?;
+    let mut settings: serde_json::Value = serde_json::from_str(&found)?;
+    if let Some(sorts) = settings.pointer_mut("/rules/OrderedImports") {
+        *sorts = false.into();
+    }
+    let settings = format!("--configuration={settings}");
+    run_swift_format(path, &["format", &assumed, &settings], Some(text))
+}
+
+fn run_swift_format(path: &Path, args: &[&str], stdin: Option<&str>) -> Result<String> {
     let Some(binary) = swift_format() else {
         bail!("swift-format is not installed; install a Swift toolchain or set RASP_SWIFT_FORMAT");
     };
     let mut command = Command::new(binary);
     _ = command
-        .arg("format")
-        .arg(format!("--assume-filename={}", path.display()))
+        .args(args)
         .current_dir(path.parent().unwrap_or_else(|| Path::new(".")));
-    let output = crate::child::output(&mut command, Some(text), crate::child::Limits::per_file(1))
+    let output = crate::child::output(&mut command, stdin, crate::child::Limits::per_file(1))
         .with_context(|| format!("cannot run {}", binary.display()))?;
     if !output.status.success() {
         bail!("{}", super::reason_from(&output, ": error: "));

@@ -377,13 +377,16 @@ pub(super) fn go(before: &str, after: &str) -> Result<(), String> {
 
 pub(super) fn rust(before: &str, after: &str) -> Result<(), String> {
     compare(before, after, |text| {
-        let text = text.replace("\r\n", "\n");
+        let text = text
+            .replace("\r\n", "\n")
+            .replace("::", "")
+            .replace("<>", "");
         let tokens = lex(&text, &RUST)?;
         let mut units = code(&tokens, |token| {
             without(&[",", "{", "}", ";", "|", "(", ")"], token)
         });
         units.sort_unstable();
-        units.retain(|unit| unit != "\"C\"");
+        units.retain(|unit| unit != "\"C\"" && unit != "use");
         units.extend(comment_words(&tokens));
         Some(units)
     })
@@ -412,7 +415,8 @@ pub(super) fn kotlin(before: &str, after: &str) -> Result<(), String> {
 }
 
 pub(super) fn terraform(before: &str, after: &str) -> Result<(), String> {
-    lexed(before, after, &TERRAFORM, |token| {
+    let plain = |text: &str| text.replace("\"${", "{").replace("}\"", "}");
+    lexed(&plain(before), &plain(after), &TERRAFORM, |token| {
         without(&[",", "$", "{", "}"], token)
     })
 }
@@ -432,12 +436,23 @@ pub(super) fn shell(before: &str, after: &str) -> Result<(), String> {
 
 pub(super) fn java(before: &str, after: &str) -> Result<(), String> {
     let read = |text: &str| {
-        let text = text.replace("<p>", " ");
-        let mut words: Vec<String> = text
-            .split_inclusive(';')
-            .filter(|part| !part.contains("import"))
-            .flat_map(wordy)
-            .collect();
+        let mut text = text.replace("<p>", " ").replace("</p>", " ");
+        while let Some(start) = text.find("import") {
+            let end = text[start..]
+                .find(';')
+                .map_or(text.len(), |end| start + end);
+            text.replace_range(start..end, " ");
+        }
+        let mut words = wordy(&text);
+        words.sort_unstable();
+        words
+    };
+    first_difference(&read(before), &read(after))
+}
+
+pub(super) fn sorted_code_words(before: &str, after: &str) -> Result<(), String> {
+    let read = |text: &str| {
+        let mut words: Vec<String> = split_words(text).filter_map(code_word).collect();
         words.sort_unstable();
         words
     };

@@ -123,14 +123,17 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
             .replace("<stdin>", &path.display().to_string());
         bail!("{message}");
     }
-    Ok(with_end_of(text, String::from_utf8(output.stdout)?))
+    complete(text, String::from_utf8(output.stdout)?)
 }
 
-fn with_end_of(text: &str, mut formatted: String) -> String {
+fn complete(text: &str, mut formatted: String) -> Result<String> {
+    if let Some(word) = super::proto::lost_word(text, &formatted) {
+        bail!("terraform fmt would drop `{word}`, so the file was left as it was");
+    }
     if !text.ends_with('\n') && formatted.ends_with('\n') {
         _ = formatted.pop();
     }
-    formatted
+    Ok(formatted)
 }
 
 const BATCH: usize = 256;
@@ -145,7 +148,9 @@ fn format_batch(files: &[(&Path, &str)]) -> Vec<Result<String>> {
     files
         .par_iter()
         .zip(formatted)
-        .map(|((path, text), formatted)| formatted.map_or_else(|| format(path, text), Ok))
+        .map(|((path, text), formatted)| {
+            formatted.map_or_else(|| format(path, text), |formatted| complete(text, formatted))
+        })
         .collect()
 }
 
@@ -177,12 +182,11 @@ fn format_together(files: &[(&Path, &str)]) -> Result<Vec<Option<String>>> {
     files
         .iter()
         .enumerate()
-        .map(|(index, (_, text))| {
+        .map(|(index, _)| {
             if broken.contains(&index) {
                 return Ok(None);
             }
-            let formatted = std::fs::read_to_string(target(index))?;
-            Ok(Some(with_end_of(text, formatted)))
+            Ok(Some(std::fs::read_to_string(target(index))?))
         })
         .collect()
 }

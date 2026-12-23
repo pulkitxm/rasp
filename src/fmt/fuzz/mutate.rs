@@ -54,6 +54,7 @@ const PIECES: &[&str] = &[
     " ",
     "    ",
 ];
+const SMALL: usize = 1200;
 const LONG_WORD: &str = "aVeryLongWordThatDoesNotFitOnTheLineWithTheOtherWordsAroundItAtAll";
 
 #[derive(Debug, Clone)]
@@ -118,6 +119,7 @@ pub(super) fn case(
     target: &Target,
     seeds: &[&str],
     pool: &[String],
+    careful: bool,
     random: &mut Random,
 ) -> String {
     let reuse = !pool.is_empty() && random.below(5) < 3;
@@ -127,12 +129,12 @@ pub(super) fn case(
         random.pick(seeds)
     };
     let mut text = match random.below(8) {
-        _ if reuse => seed.to_owned(),
+        _ if reuse || careful && seed.len() < SMALL => seed.to_owned(),
         0 | 1 => seed.to_owned(),
         2 | 3 => window(seed, random, 40).to_owned(),
         _ => window(seed, random, 8).to_owned(),
     };
-    let gentle = random.below(2) == 0;
+    let gentle = random.below(if careful { 5 } else { 2 }) != 1;
     for _ in 0..random.below(4) {
         text = change(target, &text, seeds, gentle, random);
     }
@@ -163,7 +165,8 @@ fn change(
     };
     match kind {
         0 | 1 => {
-            owned = format!("{}k{marker}k{}", target.comment.0, target.comment.1);
+            let (open, close) = target.comments[random.below(target.comments.len())];
+            owned = format!("{open}k{marker}k{close}");
             parts.insert(place, &owned);
         }
         2 | 3 => parts.insert(place, random.pick(PIECES)),

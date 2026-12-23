@@ -147,7 +147,7 @@ fn complete(text: &str, formatted: String) -> Result<String> {
     Ok(formatted)
 }
 
-fn lost_word<'text>(before: &'text str, after: &'text str) -> Option<&'text str> {
+pub(super) fn lost_word<'text>(before: &'text str, after: &'text str) -> Option<&'text str> {
     let words = |text| str::split(text, |c: char| !c.is_alphanumeric() && c != '_');
     let mut kept: HashMap<&str, usize> = HashMap::new();
     for word in words(after) {

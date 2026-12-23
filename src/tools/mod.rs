@@ -47,6 +47,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+use crate::lang::Lang;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {
@@ -301,6 +302,51 @@ fn not_emptied(text: &str, formatted: String) -> Result<String> {
     Ok(formatted)
 }
 
+fn comment_words(lang: Lang, text: &str) -> Vec<String> {
+    crate::comments::find(text, lang)
+        .iter()
+        .flat_map(|comment| comment.body.split(|c: char| !c.is_alphanumeric()))
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn lost_comment(path: &Path, before: &str, after: &str) -> Option<String> {
+    if before == after {
+        return None;
+    }
+    let lang = Lang::detect(&path.to_string_lossy());
+    let mut kept: HashMap<String, usize> = HashMap::new();
+    for word in comment_words(lang, after) {
+        *kept.entry(word).or_default() += 1;
+    }
+    comment_words(lang, before).into_iter().find(|word| {
+        kept.get_mut(word)
+            .and_then(|count| count.checked_sub(1).map(|left| *count = left))
+            .is_none()
+    })
+}
+
+const fn keeps_every_comment(formatter: Formatter) -> bool {
+    matches!(
+        formatter,
+        Formatter::Shfmt
+            | Formatter::SwiftFormat
+            | Formatter::Dart
+            | Formatter::Rustfmt
+            | Formatter::Mago
+    )
+}
+
+fn complete(formatter: Formatter, path: &Path, text: &str, formatted: String) -> Result<String> {
+    if keeps_every_comment(formatter)
+        && let Some(word) = lost_comment(path, text, &formatted)
+    {
+        bail!("its formatter would drop the comment with `{word}`, so the file was left as it is");
+    }
+    not_emptied(text, formatted)
+}
+
 #[cfg(feature = "sql")]
 pub(crate) fn is_refused_fix(error: &anyhow::Error) -> bool {
     error.is::<sql::RefusedFix>()
@@ -349,7 +395,7 @@ pub(crate) fn format(
         #[cfg(feature = "sql")]
         Formatter::Sqruff => sql::format(path, text),
     }?;
-    not_emptied(text, output)
+    complete(formatter, path, text, output)
 }
 
 fn format_groups<K: Ord + Copy + Sync>(
@@ -450,7 +496,7 @@ pub(crate) fn format_all(
             if docker::is_image(path, text) {
                 return Ok((*text).to_owned());
             }
-            not_emptied(text, result?)
+            complete(formatter, path, text, result?)
         })
         .collect())
 }

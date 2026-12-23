@@ -1,0 +1,62 @@
+use std::path::Path;
+use std::process::Command;
+
+const KEPT: &[(&str, &str)] = &[
+    (
+        "import B\n\n// first\n\n// second\n\nimport A\nlet x=1\n",
+        "import B\n\n// first\n\n// second\n\nimport A\nlet x = 1\n",
+    ),
+    (
+        "let x = 1\n/* lost */\n\nimport A\n",
+        "let x = 1\n/* lost */\n\nimport A\n",
+    ),
+    (
+        "import B // b\nimport A // a\nlet x=1 // c\n",
+        "import A // a\nimport B // b\n\nlet x = 1 // c\n",
+    ),
+];
+
+fn fmt(root: &Path, text: &str) -> (Option<i32>, String, String) {
+    let path = root.join("a.swift");
+    std::fs::write(&path, text).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    if let Some(binary) = std::env::var_os("RASP_PARITY_SWIFT_FORMAT") {
+        _ = command.env("RASP_SWIFT_FORMAT", binary);
+    }
+    let output = command
+        .args(["fmt", "a.swift"])
+        .current_dir(root)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let printed = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = std::fs::read_to_string(&path).unwrap();
+    (output.status.code(), printed, text)
+}
+
+#[test]
+fn comments_between_imports_stay_when_swift_format_would_drop_them() {
+    if std::env::var_os("RASP_PARITY_SWIFT_FORMAT").is_none() {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join(".git")).unwrap();
+    std::fs::write(
+        project.path().join(".swift-format"),
+        "{\"version\": 1, \"spacesBeforeEndOfLineComments\": 1}\n",
+    )
+    .unwrap();
+    for (source, want) in KEPT {
+        for _ in 0..2 {
+            let (code, printed, text) = fmt(project.path(), source);
+            assert_eq!(text, *want, "{printed}");
+            assert_eq!(code, Some(0), "{printed}");
+        }
+    }
+}
