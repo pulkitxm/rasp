@@ -730,7 +730,10 @@ impl<'a> EachTemplateTable<'a> {
 
             let print_options = f.options().as_print_options();
             let text = root.print(expr.span().size() as usize, print_options).map_or_else(
-                |_| f.source_text().text_for(&expr.span()),
+                |_| {
+                    let source = f.source_text().text_for(&expr.span());
+                    f.allocator().alloc_str(&["${", source, "}"].concat())
+                },
                 |printed| f.allocator().alloc_str(&printed.into_code()),
             );
             let will_break = text.contains('\n');
