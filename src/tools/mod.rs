@@ -17,6 +17,7 @@ mod mirror;
 pub(crate) mod php;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
+mod proto_roots;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
@@ -25,6 +26,7 @@ pub(crate) mod shell;
 mod sql;
 pub(crate) mod swift;
 pub(crate) mod terraform;
+mod tidy_sources;
 pub(crate) mod tool_key;
 
 pub(crate) use self::cfamily::CppLint;

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::UNIX_EPOCH;
 
@@ -9,6 +10,7 @@ use anyhow::{Result, bail};
 use twox_hash::XxHash3_128;
 
 use super::managed::{Archive, Asset, Tool};
+use super::tidy_sources::{Includers, Utf8Views, cleaned, unknown_to_clang, utf16_sources};
 use super::tool_key::Key;
 use super::{Found, run_bounded, run_tool};
 use crate::cache::{Lookup, ResultCache};
@@ -182,10 +184,7 @@ pub(crate) fn missing_headers(
 ) -> Option<String> {
     let files: BTreeSet<&str> = found
         .iter()
-        .filter(|item| {
-            item.rule == "clang-tidy/clang-diagnostic-error"
-                && item.message.ends_with("file not found")
-        })
+        .filter(|item| item.rule == COMPILE_ERROR && item.message.ends_with("file not found"))
         .map(|item| item.path.as_str())
         .collect();
     if files.is_empty() || !matches!(compile_commands(root, &config.lint.cpp), Ok(None)) {
@@ -246,6 +245,10 @@ fn sysroot() -> Option<&'static str> {
     .as_deref()
 }
 
+const INCLUDES: &str = "--extra-arg=-H";
+
+const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
+
 pub(crate) fn lint(
     root: &Path,
     files: &[PathBuf],
@@ -253,25 +256,26 @@ pub(crate) fn lint(
     cache: bool,
 ) -> Result<super::lint_cache::Linted> {
     let (base, database) = tidy_args(root, options)?;
-    let mut tail = Vec::new();
-    if !database {
-        tail.push("--".to_owned());
-        if let Some(sdk) = sysroot() {
-            tail.extend(["-isysroot".to_owned(), sdk.to_owned()]);
-        }
-    }
     let results = if cache {
         open_cache(root, files, options, &base)
     } else {
         ResultCache::off()
     };
+    let tidy = Tidy {
+        root,
+        base,
+        database,
+        views: Utf8Views::default(),
+        includers: Includers::default(),
+        no_cuda: AtomicBool::new(false),
+    };
     let merged = Merged::default();
     let failures = if results.enabled() {
-        lint_cached(root, files, &base, &tail, &results, &merged)?
+        lint_cached(&tidy, files, &results, &merged)?
     } else {
         bounded(files.iter().enumerate().collect(), |(at, file)| {
             let rel = crate::engine::relative(root, file);
-            let run = tidy(root, &rel, &base, &tail, &[])?;
+            let run = tidy.check(&rel, &[])?;
             merged.add(at, run.found);
             Ok(run.failure.map(|reason| (rel, reason)))
         })?
@@ -324,13 +328,12 @@ struct Cached {
 }
 
 fn lint_cached(
-    root: &Path,
+    tidy: &Tidy<'_>,
     files: &[PathBuf],
-    base: &[String],
-    tail: &[String],
     results: &ResultCache,
     merged: &Merged,
 ) -> Result<Vec<Option<(String, String)>>> {
+    let root = tidy.root;
     let stamps = Stamps::default();
     let mut misses = Vec::new();
     for (at, file) in files.iter().enumerate() {
@@ -349,19 +352,19 @@ fn lint_cached(
             )),
         }
     }
-    let extra = ["--extra-arg=-H".to_owned(), "--extra-arg=-v".to_owned()];
+    let extra = [INCLUDES.to_owned(), "--extra-arg=-v".to_owned()];
     let failures = bounded(misses, |(at, rel, pending)| {
-        let run = tidy(root, &rel, base, tail, &extra)?;
+        let run = tidy.check(&rel, &extra)?;
         if let Some(reason) = run.failure {
             merged.add(at, run.found);
             return Ok(Some((rel, reason)));
         }
-        let found = match (pending, watched(&run.stderr, &root.join(&rel))) {
+        let found = match (pending, watched(&run.stderr, &root.join(&run.main))) {
             (Some(pending), Some((deps, bases))) => {
                 let missing: Vec<String> = run
                     .found
                     .iter()
-                    .filter(|item| item.rule == "clang-tidy/clang-diagnostic-error")
+                    .filter(|item| item.rule == COMPILE_ERROR)
                     .filter_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
                     .map(|name| name.as_str().to_owned())
                     .collect();
@@ -408,11 +411,7 @@ fn watched(stderr: &str, main: &Path) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
     let mut deps = vec![main.to_path_buf()];
     let mut listing = false;
     for line in stderr.lines() {
-        if let Some(header) = line
-            .strip_prefix('.')
-            .map(|rest| rest.trim_start_matches('.'))
-            .and_then(|rest| rest.strip_prefix(' '))
-        {
+        if let Some(header) = header(line) {
             deps.push(dir.join(header));
         } else if line.starts_with("#include ") && line.ends_with("search starts here:") {
             listing = true;
@@ -488,99 +487,217 @@ impl Stamps {
 }
 
 struct Run {
+    main: String,
     found: Vec<Found>,
     stderr: String,
+    error: Option<String>,
     failure: Option<String>,
 }
 
-fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[String]) -> Result<Run> {
-    let mut args = base.to_vec();
-    if let Some(config) = root.join(rel).parent().and_then(config_without_removed_key) {
-        args.push(format!("--config={config}"));
-    }
-    let has_checks = args.iter().any(|arg| arg.starts_with("--checks="))
-        || root.join(rel).parent().is_some_and(has_config);
-    if !has_checks {
-        args.push(format!("--checks={DEFAULT_CHECKS}"));
-    }
-    args.extend_from_slice(extra);
-    args.push(rel.to_owned());
-    args.extend_from_slice(tail);
-    let output = match run_tool(
-        &CLANG_TIDY,
-        &args,
-        None,
-        Some(root),
-        crate::child::Limits::per_file(1),
-    ) {
-        Ok(output) => output,
-        Err(error) => {
-            let stopped = error.downcast::<crate::child::Stopped>()?;
-            return Ok(Run {
-                found: Vec::new(),
-                stderr: String::new(),
-                failure: Some(stopped.to_string()),
-            });
+struct Tidy<'a> {
+    root: &'a Path,
+    base: Vec<String>,
+    database: bool,
+    views: Utf8Views,
+    includers: Includers,
+    no_cuda: AtomicBool,
+}
+
+impl Tidy<'_> {
+    fn check(&self, rel: &str, extra: &[String]) -> Result<Run> {
+        match unknown_to_clang(rel).filter(|_| !self.database) {
+            Some(language) => self.check_part(rel, language, extra),
+            None => self.run(rel, None, extra),
         }
-    };
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    let mut found = Vec::new();
-    for line in stdout.lines() {
-        let Some(caps) = DIAGNOSTIC.captures(line) else {
-            continue;
-        };
-        let number = |i: usize| {
-            caps.get(i)
-                .and_then(|m| m.as_str().parse().ok())
-                .unwrap_or(1)
-        };
-        let (line, column) = (number(2), number(3));
-        let mut file = PathBuf::new();
-        for part in root
-            .join(caps.get(1).map_or("", |m| m.as_str()))
-            .components()
-        {
-            match part {
-                std::path::Component::ParentDir => _ = file.pop(),
-                std::path::Component::CurDir => {}
-                part => file.push(part),
+    }
+
+    fn check_part(&self, rel: &str, language: &str, extra: &[String]) -> Result<Run> {
+        let mut traced = extra.to_vec();
+        if !extra.iter().any(|arg| arg == INCLUDES) {
+            traced.push(INCLUDES.to_owned());
+        }
+        traced.push("--header-filter=.*".to_owned());
+        let part = self.root.join(rel);
+        let mut tried = None;
+        for source in self.includers.of(self.root, rel) {
+            let mut run = self.run(&source, None, &traced)?;
+            let error = run.failure.take().or_else(|| run.error.take());
+            if error.is_none() && included(self.root, &run.stderr).any(|path| path == part) {
+                run.found.retain(|item| item.path == rel);
+                return Ok(run);
+            }
+            let error = error.unwrap_or_else(|| "it is left out there".to_owned());
+            _ = tried.get_or_insert((source, error));
+        }
+        let mut run = self.run(rel, Some(language), extra)?;
+        if let Some(error) = run.error.take().filter(|_| run.failure.is_none()) {
+            run.found.clear();
+            run.failure = Some(tried.map_or_else(
+                || format!("it does not compile on its own ({error}) and no file here includes it"),
+                |(source, reason)| {
+                    format!("it does not compile on its own ({error}) or in {source} ({reason})")
+                },
+            ));
+        }
+        Ok(run)
+    }
+
+    fn args(&self, rel: &str, language: Option<&str>, extra: &[String]) -> Vec<String> {
+        let mut args = self.base.clone();
+        let folder = self.root.join(rel).parent().map(Path::to_path_buf);
+        if let Some(config) = folder.as_deref().and_then(config_without_removed_key) {
+            args.push(format!("--config={config}"));
+        }
+        let has_checks = args.iter().any(|arg| arg.starts_with("--checks="))
+            || folder.as_deref().is_some_and(has_config);
+        if !has_checks {
+            args.push(format!("--checks={DEFAULT_CHECKS}"));
+        }
+        if self.no_cuda.load(Ordering::Relaxed) && is_cuda(rel) {
+            args.extend(NO_CUDA.map(str::to_owned));
+        }
+        if let Some(overlay) = self.views.overlay() {
+            args.push(format!("--vfsoverlay={}", overlay.display()));
+        }
+        args.extend_from_slice(extra);
+        args.push(rel.to_owned());
+        if !self.database {
+            args.push("--".to_owned());
+            if let Some(language) = language {
+                args.extend(["-x", language, "-Wno-pragma-once-outside-header"].map(str::to_owned));
+            }
+            if let Some(sdk) = sysroot() {
+                args.extend(["-isysroot".to_owned(), sdk.to_owned()]);
             }
         }
-        found.push(Found {
-            rule: format!("clang-tidy/{}", caps.get(6).map_or("", |m| m.as_str())),
-            severity: if caps.get(4).is_some_and(|m| m.as_str() == "error") {
-                Severity::Error
-            } else {
-                Severity::Warn
-            },
-            path: crate::engine::relative(root, &file),
-            line,
-            column,
-            end_line: line,
-            end_column: column,
-            message: caps.get(5).map_or("", |m| m.as_str()).to_owned(),
-            fixes: Vec::new(),
-        });
+        args
     }
-    let failure = (found.is_empty() && !output.status.success()).then(|| {
-        stdout
+
+    fn run(&self, rel: &str, language: Option<&str>, extra: &[String]) -> Result<Run> {
+        let mut unread = BTreeSet::new();
+        loop {
+            let no_cuda = self.no_cuda.load(Ordering::Relaxed);
+            let output = match run_tool(
+                &CLANG_TIDY,
+                &self.args(rel, language, extra),
+                None,
+                Some(self.root),
+                crate::child::Limits::per_file(1),
+            ) {
+                Ok(output) => output,
+                Err(error) => {
+                    let stopped = error.downcast::<crate::child::Stopped>()?;
+                    return Ok(Run {
+                        main: rel.to_owned(),
+                        found: Vec::new(),
+                        stderr: String::new(),
+                        error: None,
+                        failure: Some(stopped.to_string()),
+                    });
+                }
+            };
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if !no_cuda
+                && !self.database
+                && [&stdout, &stderr]
+                    .iter()
+                    .any(|text| text.contains(CUDA_MISSING))
+            {
+                self.no_cuda.store(true, Ordering::Relaxed);
+                continue;
+            }
+            let mut shown = false;
+            for path in [&stdout, &stderr]
+                .into_iter()
+                .flat_map(|text| utf16_sources(self.root, text))
+            {
+                if unread.insert(path.clone()) {
+                    shown |= self.views.add(&path)?;
+                }
+            }
+            if !shown {
+                return Ok(self.read(rel, &output));
+            }
+        }
+    }
+
+    fn read(&self, rel: &str, output: &std::process::Output) -> Run {
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        let found: Vec<Found> = stdout
             .lines()
-            .chain(stderr.lines())
-            .find_map(|line| line.strip_prefix("error: "))
-            .map_or_else(
-                || super::reason(&output),
-                |error| {
+            .filter_map(|line| finding(self.root, line))
+            .collect();
+        let unplaced = || {
+            stdout
+                .lines()
+                .chain(stderr.lines())
+                .find_map(|line| line.strip_prefix("error: "))
+                .map(|error| {
                     error
                         .trim_end_matches(" [clang-diagnostic-error]")
                         .to_owned()
-                },
-            )
-    });
-    Ok(Run {
-        found,
-        stderr,
-        failure,
+                })
+        };
+        let error = found
+            .iter()
+            .find(|item| item.rule == COMPILE_ERROR)
+            .map(|item| format!("{}:{}: {}", item.path, item.line, item.message))
+            .or_else(unplaced);
+        let failure = (found.is_empty() && !output.status.success())
+            .then(|| unplaced().unwrap_or_else(|| super::reason(output)));
+        Run {
+            main: rel.to_owned(),
+            found,
+            stderr,
+            error,
+            failure,
+        }
+    }
+}
+
+const CUDA_MISSING: &str = "cannot find CUDA installation";
+
+const NO_CUDA: [&str; 2] = ["--extra-arg=-nocudainc", "--extra-arg=-nocudalib"];
+
+fn is_cuda(rel: &str) -> bool {
+    rel.rsplit_once('.')
+        .is_some_and(|(_, ext)| matches!(ext, "cu" | "cuh"))
+}
+
+fn included<'text>(root: &'text Path, stderr: &'text str) -> impl Iterator<Item = PathBuf> {
+    stderr
+        .lines()
+        .filter_map(header)
+        .map(|header| cleaned(&root.join(header)))
+}
+
+fn header(line: &str) -> Option<&str> {
+    line.strip_prefix('.')?
+        .trim_start_matches('.')
+        .strip_prefix(' ')
+}
+
+fn finding(root: &Path, line: &str) -> Option<Found> {
+    let caps = DIAGNOSTIC.captures(line)?;
+    let text = |i: usize| caps.get(i).map_or("", |m| m.as_str());
+    let number = |i: usize| text(i).parse().unwrap_or(1);
+    let (line, column) = (number(2), number(3));
+    Some(Found {
+        rule: format!("clang-tidy/{}", text(6)),
+        severity: if text(4) == "error" {
+            Severity::Error
+        } else {
+            Severity::Warn
+        },
+        path: crate::engine::relative(root, &cleaned(&root.join(text(1)))),
+        line,
+        column,
+        end_line: line,
+        end_column: column,
+        message: text(5).to_owned(),
+        fixes: Vec::new(),
     })
 }
 

@@ -2,12 +2,15 @@ use std::ffi::OsString;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Termination};
+use std::sync::{Arc, OnceLock};
 
 use anyhow::Result;
 use oxlint::cli::{
-    CliRunResult, CliRunner, LintCommand, init_tracing, lint_command, skip_files_with,
+    CliRunResult, CliRunner, LeftOut, LintCommand, init_tracing, lint_command, skip_files_with,
     skip_folders_with,
 };
+
+use crate::style::plural;
 
 mod config;
 
@@ -116,12 +119,49 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     command.handle_threads();
     let mut stdout = BufWriter::new(std::io::stdout());
     let mut stderr = BufWriter::new(std::io::stderr());
+    let left_out = Arc::default();
     let result = runner(command)
         .with_config_loader(Some(config::loader()))
+        .without_missing_type_aware(Arc::clone(&left_out))
         .run(&mut stdout, &mut stderr);
     stdout.flush()?;
+    if let Some(left_out) = left_out.get() {
+        writeln!(stderr, "rasp: {}", incomplete(left_out))?;
+    }
     stderr.flush()?;
-    Ok(finished(result))
+    Ok(if left_out.get().is_some() {
+        _ = result.report();
+        Finished::Broken
+    } else {
+        finished(result)
+    })
+}
+
+pub(crate) struct Ran {
+    pub(crate) code: u8,
+    pub(crate) incomplete: Option<String>,
+}
+
+fn incomplete(left_out: &LeftOut) -> String {
+    let mut parts = vec![match left_out.rules {
+        Some(rules) => plural(rules, "type-aware rule"),
+        None => "the type-aware rules".to_owned(),
+    }];
+    if left_out.type_check {
+        parts.push("the type check".to_owned());
+    }
+    if left_out.unused_directives {
+        parts.push("the report of unused disable comments".to_owned());
+    }
+    let reason = if std::env::var_os("OXLINT_TSGOLINT_PATH").is_some() {
+        left_out.reason.trim()
+    } else {
+        "the project's `oxlint-tsgolint` or `tsrs` package is not installed"
+    };
+    format!(
+        "oxlint left out {}: {reason}. Every other rule ran.",
+        parts.join(" and ")
+    )
 }
 
 const fn could_not_run(result: &CliRunResult) -> bool {
@@ -150,22 +190,27 @@ fn finished(result: CliRunResult) -> Finished {
     }
 }
 
-pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<u8> {
+pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran> {
     let command = invocation.command;
     init_tracing();
     crate::child::watch_signals();
     command.handle_threads();
     let mut stdout = Vec::new();
     let mut stderr = BufWriter::new(std::io::stderr());
+    let left_out: Arc<OnceLock<LeftOut>> = Arc::default();
     let result = runner(command)
         .with_config_loader(Some(config::loader()))
+        .without_missing_type_aware(Arc::clone(&left_out))
         .run(&mut stdout, &mut stderr);
     stderr.flush()?;
     if could_not_run(&result) {
         anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stdout).trim());
     }
     out.append(&mut stdout);
-    Ok(u8::from(result.report() != ExitCode::SUCCESS))
+    Ok(Ran {
+        code: u8::from(result.report() != ExitCode::SUCCESS),
+        incomplete: left_out.get().map(incomplete),
+    })
 }
 
 fn runner(command: LintCommand) -> CliRunner {
