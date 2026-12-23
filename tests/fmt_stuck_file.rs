@@ -10,7 +10,10 @@ case "$*" in *-version*) exit 0 ;; esac
 echo "$*" >> "$LOG"
 case "$*" in *Slow.*) sleep 60 ;; esac
 for file in "$@"; do
-  case "$file" in *.kt|*.java) echo formatted > "$file" ;; esac
+  case "$file" in
+  *.kt|*.java) echo formatted > "$file" ;;
+  --reporter=json,output=*) echo '[]' > "${file#--reporter=json,output=}" ;;
+  esac
 done
 "#;
 
