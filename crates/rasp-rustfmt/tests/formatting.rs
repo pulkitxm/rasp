@@ -217,6 +217,10 @@ fn a_loop_after_an_item_is_found() {
 
 #[test]
 fn the_value_of_a_loop_stays_unused() {
+    assert_eq!(
+        formatted("fn f() {\n    || { 'a: loop {} };\n    g();\n}\n"),
+        "fn f() {\n    || 'a: loop {};\n    g();\n}\n"
+    );
     for text in [
         "fn f() {\n    let f = || {\n        loop {\n            break 1;\n        };\n    };\n}\n",
         "fn f() {\n    match x {\n        _ => {\n            'a: loop {\n                break 'a 1;\n            };\n        }\n    }\n}\n",

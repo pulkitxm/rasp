@@ -880,8 +880,16 @@ struct LoopHeader {
     in_pattern: bool,
     generics: usize,
     closes_generics: bool,
-    after_label: bool,
+    label: Label,
     in_cast: bool,
+}
+
+#[derive(Default, PartialEq, Eq)]
+enum Label {
+    #[default]
+    None,
+    Name,
+    Complete,
 }
 
 impl LoopHeader {
@@ -892,17 +900,18 @@ impl LoopHeader {
         next: Option<&Node<'_>>,
         after_arrow: bool,
     ) {
-        let after_label = std::mem::replace(
-            &mut self.after_label,
-            text == ":"
-                && matches!(previous, Some(Leaf(label)) if label.starts_with('\'') && !label.ends_with('\'')),
-        );
         let starts_statement = after_arrow
             || match previous {
                 None | Some(Leaf(";") | Group("{" | "[", _)) => true,
-                Some(Leaf(":")) => after_label,
+                Some(Leaf(":")) => self.label == Label::Complete,
                 _ => false,
             };
+        let is_label = text.starts_with('\'') && !text.ends_with('\'');
+        self.label = match self.label {
+            Label::Name if text == ":" => Label::Complete,
+            _ if is_label && starts_statement => Label::Name,
+            _ => Label::None,
+        };
         let in_cast = self.in_cast;
         self.in_cast = text == "as" || in_cast && (text == "::" || is_word(&Leaf(text)));
         let closes_generics = text == ">" && self.generics > 0 && !is_leaf(previous, "-");

@@ -15,7 +15,7 @@ Each file is formatted with the `rustfmt.toml` and the edition that apply to it 
 | Source | Files | Identical | Refused by both | Left alone by rasp | Other |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 1,000 packages of 706 repositories, from crates.io | 28,190 | 28,167 | 17 | 1 | 5 |
-| Rust 1.100.1 source tree without its `vendor` folder: compiler, library, tests, rustfmt, cargo, clippy, rust-analyzer | 52,612 | 50,892 | 1,621 | 90 | 9 |
+| Rust 1.100.1 source tree without its `vendor` folder: compiler, library, tests, rustfmt, cargo, clippy, rust-analyzer | 52,612 | 50,889 | 1,621 | 90 | 12 |
 | 25 made-up `rustfmt.toml` files that together set every stable option, 600 real files each | 15,000 | 14,984 | 7 | 2 | 7 |
 | The 28,190 files of the first row with seven options at once: `hex_literal_case`, `use_try_shorthand`, `use_field_init_shorthand`, `match_block_trailing_comma`, `remove_nested_parens`, `force_explicit_abi` and `style_edition = "2024"` | 28,190 | 28,155 | 18 | 2 | 15 |
 
@@ -26,6 +26,7 @@ Each file is formatted with the `rustfmt.toml` and the edition that apply to it 
 - 5 files, one of bigdecimal and four tests of the compiler such as `tests/ui/macros/stringify.rs`, have macro calls whose tokens rustfmt changes, for example `m!(0 . 1)` to `m!(0.1)`. rasp keeps those calls as they are.
 - 4 files of nalgebra 0.33.0 in the Rust source tree start with `#![rustfmt::skip]` and have Windows line endings, which rustfmt changes when it reads from standard input and rasp does not.
 - `tests/ui/span/auxiliary/transitive_dep_three.rs` of the compiler defines a macro in a macro. Every run of rustfmt moves the inner one further to the right.
+- 3 tests of the compiler, such as `tests/ui/loops/loop-break-value.rs`, have a `;` after a loop that has a value. rustfmt removes it and rasp keeps it.
 
 The 15 other files of the last row are 3 of the slow ones, the one of bigdecimal and 11 where rustfmt removes the `"C"` of `extern "C"` inside a macro call, which rasp keeps. The last row has one more file that both refuse, a broken file of pin-project whose own configuration turns formatting off, and one more that rasp leaves alone, because rustfmt deletes a comment line from it.
 
