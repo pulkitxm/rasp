@@ -4,7 +4,7 @@
 //! Asked from one line where the JSX printer lays out an element and splits its children (find them by `host_raw_text::`).
 
 use oxc_allocator::ArenaVec;
-use oxc_ast::ast::{JSXChild, JSXElement, JSXElementName};
+use oxc_ast::ast::{JSXAttributeItem, JSXChild, JSXElement, JSXElementName};
 
 use crate::{
     ast_nodes::{AstNode, AstNodes},
@@ -14,7 +14,7 @@ use crate::{
         embedded::host_markup,
         jsx::child_list::{FormatJsxChildList, JsxChildListLayout},
     },
-    utils::jsx::{JsxChild, is_whitespace_jsx_expression},
+    utils::jsx::{DropsSpaces, JsxChild, is_whitespace_jsx_expression},
     write,
 };
 
@@ -44,15 +44,31 @@ pub fn reads_raw_text(name: &JSXElementName<'_>, f: &JsFormatter<'_, '_>) -> boo
     f.context().reads_raw_text(name)
 }
 
-/// The host drops a space between two of element `name`'s children that a line break would be, at the start and after an expression
-/// (`<Card>{a} {b}</Card>` renders `ab` in Astro 7): a component's or `<Fragment>`'s, not a custom element's.
-pub fn drops_spaces(name: &JSXElementName<'_>, f: &JsFormatter<'_, '_>) -> bool {
+/// The host drops a space between two of `element`'s children that a line break would be, beside an expression
+/// (`<Card>{a} {b}</Card>` renders `ab` in Astro 7) or where each child has a named slot, as a default slot of a space alone is none:
+/// a component's or `<Fragment>`'s, not a custom element's.
+pub fn drops_spaces(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> DropsSpaces {
+    let name = &element.opening_element.name;
     let is_component = match name {
         JSXElementName::Identifier(_) | JSXElementName::NamespacedName(_) => false,
         JSXElementName::IdentifierReference(name) => !name.name.contains('-'),
         JSXElementName::MemberExpression(_) | JSXElementName::ThisExpression(_) => true,
     };
-    is_component && reads_raw_text(name, f)
+    if !is_component || !reads_raw_text(name, f) {
+        return DropsSpaces::Never;
+    }
+    let holds_default_slot = element.children.iter().any(|child| match child {
+        JSXChild::Text(text) => !text.value.trim().is_empty(),
+        JSXChild::Element(child) => {
+            !host_markup::is_comment(child, f)
+                && !child.opening_element.attributes.iter().any(|attribute| {
+                    matches!(attribute, JSXAttributeItem::Attribute(attribute)
+                        if attribute.is_identifier("slot") && attribute.value.is_some())
+                })
+        }
+        _ => true,
+    });
+    if holds_default_slot { DropsSpaces::BesideExpressions } else { DropsSpaces::Always }
 }
 
 /// The edges of `element`'s children, where a text is at one.

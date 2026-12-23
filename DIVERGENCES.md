@@ -201,7 +201,7 @@ print("hi")
 
 ## CSS: a dot after a number stays
 
-`font-size: 8.pt` is no valid value, so a browser ignores the declaration. Prettier removes the dot, and `8pt` takes effect. rasp keeps the dot in CSS files and in the styles of a page. SCSS and Less stop at such a number, so rasp removes the dot there as Prettier does.
+`font-size: 8.pt` is no valid value, so a browser ignores the declaration. Prettier removes the dot, and `8pt` takes effect. rasp keeps the dot in CSS files and in the styles of a page, except right before a slash (`16./9`). SCSS and Less stop at such a number, so rasp removes the dot there as Prettier does.
 
 ## CSS: a variable of another language keeps its capitals
 

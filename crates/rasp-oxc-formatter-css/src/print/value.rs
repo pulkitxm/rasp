@@ -88,8 +88,11 @@ fn has_empty_fraction(raw: &str) -> bool {
 pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
     let source = f.context().source_text();
     let raw = source.text_for(&to_span(number.span));
-    // A browser drops the declaration, and would read it without the dot
-    if f.options().variant == CssVariant::Css && has_empty_fraction(raw) {
+    // A browser drops the declaration, and would read it without the dot; one before a `/` goes, as Prettier has it
+    if f.options().variant == CssVariant::Css
+        && has_empty_fraction(raw)
+        && !source.as_str()[number.span.end as usize..].trim_ascii_start().starts_with('/')
+    {
         write!(f, text(raw));
         return;
     }

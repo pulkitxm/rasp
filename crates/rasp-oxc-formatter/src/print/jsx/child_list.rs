@@ -12,8 +12,8 @@ use crate::{
     },
     utils::{
         jsx::{
-            JsxChild, JsxRawSpace, JsxSpace, is_meaningful_jsx_text, is_whitespace_jsx_expression,
-            is_whitespace_sensitive_element, jsx_split_children,
+            DropsSpaces, JsxChild, JsxRawSpace, JsxSpace, is_meaningful_jsx_text,
+            is_whitespace_jsx_expression, is_whitespace_sensitive_element, jsx_split_children,
         },
         suppressed::FormatSuppressedNode,
     },
@@ -80,11 +80,10 @@ impl FormatJsxChildList {
                 || host_raw_text::reads_raw_text(&element.opening_element.name, f)
         );
         let parent = children.parent();
-        let drops_spaces = matches!(
-            parent,
-            AstNodes::JSXElement(element)
-                if host_raw_text::drops_spaces(&element.opening_element.name, f)
-        );
+        let drops_spaces = match parent {
+            AstNodes::JSXElement(element) => host_raw_text::drops_spaces(element, f),
+            _ => DropsSpaces::Never,
+        };
         let mut children = jsx_split_children(children, drops_spaces, f.context().comments());
 
         // Trim trailing new lines

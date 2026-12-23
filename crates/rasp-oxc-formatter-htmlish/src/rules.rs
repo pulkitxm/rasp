@@ -53,6 +53,8 @@ pub struct DialectRules {
     pub component_props_as_written: bool,
     /// No line break is added right after `<pre>`: Astro 6 and older render it when the element is in an expression.
     pub keeps_pre_start: bool,
+    /// Astro 6 and older: a quote or a `/` in a text outside elements starts a string or a regex up to the end of the line.
+    pub misreads_quotes: bool,
 
     // Structure: the dialect's own constructs
     /// Angular: control flow blocks can occur (checked before looking at a node's kind).
@@ -100,6 +102,8 @@ impl DialectRules {
             reads_styles: matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml),
             component_props_as_written: variant == HtmlishVariant::Astro,
             keeps_pre_start: variant == HtmlishVariant::Astro,
+            misreads_quotes: variant == HtmlishVariant::Astro
+                && compress_html != AstroCompressHtml::Jsx,
             js_script_language: if variant == HtmlishVariant::Astro { "tsx" } else { "js" },
             reads_script_src_body: variant == HtmlishVariant::Astro,
             has_blocks: variant == HtmlishVariant::Angular,

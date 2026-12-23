@@ -153,9 +153,16 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
         } else if t.is_fragment(id) && t[first].glued_before() {
             // `<>` lends no `>` for a line break to go before
         } else if t.is_text(first) && item.pre_like {
-            let is_kept = !t.rules().keeps_pre_start || starts_with_line_break(t, id);
-            if is_kept && !opening_end_borrowed(t, id) {
+            if opening_end_borrowed(t, id) {
+                // Whoever borrows the `>` prints the line break before it
+            } else if t.element(id).is_some_and(|el| el.ignores_first_lf)
+                && starts_with_line_break_reference(t, id)
+            {
+                // The parser drops it as it drops a line break, and would drop the one added in its place
+            } else if !t.rules().keeps_pre_start {
                 write!(f, dedent_to_root(&soft_line_break()));
+            } else if starts_with_line_break(t, id) {
+                write!(f, dedent_to_root(&hard_line_break()));
             }
         } else {
             write!(f, soft_line_break());
@@ -279,6 +286,18 @@ fn starts_with_line_break(t: &Tree<'_>, id: NodeId) -> bool {
     t.source()[t.content_start(id) as usize..].starts_with(['\n', '\r'])
 }
 
+/// `&#10;` or `&#xA;`, with or without its `;`.
+fn starts_with_line_break_reference(t: &Tree<'_>, id: NodeId) -> bool {
+    let content = &t.source()[t.content_start(id) as usize..];
+    let Some(digits) = content.strip_prefix("&#") else { return false };
+    let (digits, radix) = match digits.strip_prefix(['x', 'X']) {
+        Some(digits) => (digits, 16),
+        None => (digits, 10),
+    };
+    let end = digits.find(|c: char| !c.is_digit(radix)).unwrap_or(digits.len());
+    u32::from_str_radix(&digits[..end], radix) == Ok(10)
+}
+
 fn should_preserve_content(t: &Tree<'_>, id: NodeId) -> bool {
     let item = &t[id];
     match t.kind(id) {
@@ -289,7 +308,9 @@ fn should_preserve_content(t: &Tree<'_>, id: NodeId) -> bool {
         }
         // `<pre>` with markup inside, a Vue block that is no markup, Astro's `is:raw`
         _ => {
-            (item.pre_like && t.children(id).any(|child| !t.is_text_content(child)))
+            (item.pre_like
+                && t.children(id)
+                    .any(|child| !t.is_text_content(child) || t.chunks(child).next().is_some()))
                 || item.raw
                 || t.is_non_html_sfc_block(id)
                 || has_markup_after_misread_line(t, id)
@@ -343,14 +364,35 @@ fn breaks_content(t: &Tree<'_>, id: NodeId) -> bool {
 /// The content from the first such text on.
 fn misread_content<'a>(t: &'a Tree<'a>, id: NodeId) -> Option<&'a str> {
     let last = t[id].last_child.filter(|_| t.is_fragment(id))?;
-    let start = t.children(id).filter(|&child| t.is_text(child)).find_map(|child| {
-        let start = t[child].span.start as usize;
-        let text = t[child].span.slice(t.source());
-        text.find(['\'', '"', '`', '/']).map(|at| start + at)
-    })?;
+    let start = t.children(id).find_map(|child| misread_start(t, child))?;
     std::iter::successors(t[id].parent, |&ancestor| t[ancestor].parent)
         .all(|ancestor| t.element(ancestor).is_none() || t.is_fragment(ancestor))
         .then(|| &t.source()[start..t[last].span.end as usize])
+}
+
+/// Where text `id` holds the first quote or `/`.
+fn misread_start(t: &Tree<'_>, id: NodeId) -> Option<usize> {
+    let start = t[id].span.start as usize;
+    let text = Some(id).filter(|&id| t.is_text(id)).map(|id| t[id].span.slice(t.source()))?;
+    text.find(['\'', '"', '`', '/']).map(|at| start + at)
+}
+
+/// The same compiler misreads the text of a page before its first tag, where no frontmatter is before it:
+/// markup on a line after such a text, which joined lines would hide.
+pub(super) fn has_markup_after_misread_page_line(t: &Tree<'_>) -> bool {
+    if !t.rules().misreads_quotes {
+        return false;
+    }
+    let is_tag = |id| {
+        t.element(id).is_some()
+            || t.chunks(id).next().is_some()
+            || matches!(t.kind(id), NodeKind::AstroFrontmatter(_))
+    };
+    t.children(NodeId::DOCUMENT)
+        .take_while(|&id| !is_tag(id))
+        .find_map(|id| misread_start(t, id))
+        .and_then(|start| t.source()[start..].split_once('\n'))
+        .is_some_and(|(_, lines)| lines.contains(['{', '<']))
 }
 
 /// Markup on a line after a misread one, which joined lines would hide ([`misread_content`]).

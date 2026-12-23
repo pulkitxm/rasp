@@ -122,6 +122,18 @@ fn between(t: &Tree<'_>, prev: NodeId, next: NodeId) -> Between {
         return if n.has_leading_spaces { Between::Line } else { Between::Soft };
     }
 
+    // The compiler layer: between two elements, whitespace that renders keeps its kind
+    // (DIVERGENCES.md#vue-element-gap-kind). A line break is free after a `<br>`.
+    if t.rules().keeps_element_gap_kind
+        && n.has_leading_spaces
+        && n.leading_sensitive
+        && t.element(prev).is_some()
+        && t.element(next).is_some()
+        && t.tag(prev) != "br"
+    {
+        return if has_trailing_line_break(t, prev) { Between::Hard } else { Between::Space };
+    }
+
     if !n.leading_sensitive
         || prefer_hard_line_as_leading(t, next)
         // Want to write us a letter? Use our<a
@@ -138,11 +150,6 @@ fn between(t: &Tree<'_>, prev: NodeId, next: NodeId) -> Between {
 
     if !n.has_leading_spaces {
         return Between::Soft;
-    }
-    // The compiler layer: between two elements, whitespace that renders keeps its kind
-    // (DIVERGENCES.md#vue-element-gap-kind).
-    if t.rules().keeps_element_gap_kind && t.element(prev).is_some() && t.element(next).is_some() {
-        return if has_trailing_line_break(t, prev) { Between::Hard } else { Between::Space };
     }
     Between::Line
 }

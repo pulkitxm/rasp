@@ -289,20 +289,39 @@ impl<'a> Iterator for JsxSplitChunksIterator<'a> {
 
 impl FusedIterator for JsxSplitChunksIterator<'_> {}
 
+/// Which text of one line of white space the host drops, where a `{" "}` would render.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DropsSpaces {
+    Never,
+    /// One after an expression, and one at the start that nothing or an expression follows.
+    BesideExpressions,
+    Always,
+}
+
 pub fn jsx_split_children<'a, 'b>(
     children: &'b AstNode<'b, 'a, ArenaVec<'a, JSXChild<'a>>>,
-    drops_spaces: bool,
+    drops_spaces: DropsSpaces,
     comments: &Comments<'a>,
 ) -> Vec<JsxChild<'a, 'b>> {
     let mut builder = JsxSplitChildrenBuilder::new();
-    // At the start, and after an expression
-    let mut is_space_dropped = drops_spaces;
+    let mut is_after_expression = false;
+    let mut is_start = true;
+    let mut iter = children.iter().peekable();
 
-    for child in children {
-        let is_dropped = std::mem::replace(
-            &mut is_space_dropped,
-            drops_spaces && matches!(child.inner(), JSXChild::ExpressionContainer(_)),
-        );
+    while let Some(child) = iter.next() {
+        let is_dropped = match drops_spaces {
+            DropsSpaces::Never => false,
+            DropsSpaces::Always => true,
+            DropsSpaces::BesideExpressions => {
+                is_after_expression
+                    || is_start
+                        && iter.peek().is_none_or(|next| {
+                            matches!(next.inner(), JSXChild::ExpressionContainer(_))
+                        })
+            }
+        };
+        is_start = false;
+        is_after_expression = matches!(child.inner(), JSXChild::ExpressionContainer(_));
         match child.inner() {
             JSXChild::Text(text)
                 if is_dropped
@@ -419,6 +438,9 @@ impl<'a, 'b> JsxSplitChildrenBuilder<'a, 'b> {
                 } else if matches!(child, JsxChild::NonText(_) | JsxChild::Word(_)) {
                     self.buffer.push(child);
                 }
+            }
+            Some(last @ JsxChild::DroppedWhitespace) if matches!(child, JsxChild::Whitespace) => {
+                *last = child;
             }
             _ => self.buffer.push(child),
         }
