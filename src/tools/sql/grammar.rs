@@ -40,19 +40,15 @@ const fn rules(kind: DialectKind) -> Rules {
     }
 }
 
-pub(super) const fn extends(kind: DialectKind) -> bool {
-    !rules(kind).is_empty()
+pub(super) fn extend(dialect: &mut Dialect) {
+    drop(broken(dialect));
 }
 
-pub(super) fn extend(dialect: &mut Dialect) -> Vec<&'static str> {
-    let mut broken = Vec::new();
-    for rule in rules(dialect.name()) {
-        if add(dialect, rule).is_none() {
-            broken.push(*rule);
-        }
-    }
+fn broken(dialect: &mut Dialect) -> Vec<&'static str> {
+    let rules = rules(dialect.name()).iter().copied();
+    let found = rules.filter(|rule| add(dialect, rule).is_none()).collect();
     dialect.expand();
-    broken
+    found
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

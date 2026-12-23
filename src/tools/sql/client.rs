@@ -1,0 +1,318 @@
+use std::ops::Range;
+
+use sqruff_lib_core::dialects::init::DialectKind;
+use sqruff_lib_core::templaters::{
+    RawFileSlice, TemplateSliceKind, TemplatedFile, TemplatedFileSlice,
+};
+
+use super::lexer::{Kind, Lexer, Syntax, is_line_command};
+
+const PSQL: &[&str] = &[
+    "!",
+    "?",
+    "H",
+    "C",
+    "T",
+    "a",
+    "bind",
+    "c",
+    "cd",
+    "close",
+    "conninfo",
+    "connect",
+    "copyright",
+    "echo",
+    "elif",
+    "else",
+    "encoding",
+    "endif",
+    "errverbose",
+    "exit",
+    "getenv",
+    "h",
+    "help",
+    "html",
+    "i",
+    "if",
+    "include",
+    "include_relative",
+    "ir",
+    "l",
+    "list",
+    "lo_export",
+    "lo_import",
+    "lo_list",
+    "lo_unlink",
+    "o",
+    "out",
+    "p",
+    "parse",
+    "password",
+    "print",
+    "prompt",
+    "pset",
+    "q",
+    "qecho",
+    "quit",
+    "r",
+    "reset",
+    "restrict",
+    "s",
+    "set",
+    "setenv",
+    "sf",
+    "sv",
+    "t",
+    "timing",
+    "unrestrict",
+    "unset",
+    "w",
+    "warn",
+    "write",
+    "x",
+    "z",
+];
+
+const PSQL_SENDS: &[&str] = &["crosstabview", "g", "gdesc", "gexec", "gset", "gx", "watch"];
+
+const SQLITE: &[&str] = &[
+    "archive",
+    "auth",
+    "backup",
+    "bail",
+    "binary",
+    "cd",
+    "changes",
+    "check",
+    "clone",
+    "connection",
+    "crlf",
+    "crnl",
+    "databases",
+    "dbconfig",
+    "dbinfo",
+    "dbtotxt",
+    "dump",
+    "echo",
+    "eqp",
+    "excel",
+    "exit",
+    "expert",
+    "explain",
+    "filectrl",
+    "fullschema",
+    "headers",
+    "help",
+    "import",
+    "imposter",
+    "indexes",
+    "indices",
+    "intck",
+    "iotrace",
+    "limit",
+    "lint",
+    "load",
+    "log",
+    "mode",
+    "nonce",
+    "nullvalue",
+    "once",
+    "open",
+    "output",
+    "parameter",
+    "print",
+    "progress",
+    "prompt",
+    "quit",
+    "read",
+    "recover",
+    "restore",
+    "save",
+    "scanstats",
+    "schema",
+    "separator",
+    "session",
+    "sha3sum",
+    "shell",
+    "show",
+    "stats",
+    "system",
+    "tables",
+    "testcase",
+    "testctrl",
+    "timeout",
+    "timer",
+    "trace",
+    "unmodule",
+    "version",
+    "vfsinfo",
+    "vfslist",
+    "vfsname",
+    "width",
+    "www",
+];
+
+const SQLCMD: &[&str] = &[
+    "connect",
+    "ed",
+    "error",
+    "exit",
+    "help",
+    "list",
+    "listvar",
+    "on",
+    "out",
+    "perftrace",
+    "quit",
+    "r",
+    "reset",
+    "serverlist",
+    "setvar",
+    "xml",
+];
+
+const LINE_ENDS_OF_PSQL: &[&str] = &["echo", "qecho", "warn", "set"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Command {
+    Local,
+    Sends,
+}
+
+fn name_of(rest: &str) -> &str {
+    let end = rest
+        .char_indices()
+        .find(|(at, letter)| *at > 0 && !(letter.is_ascii_alphanumeric() || *letter == '_'))
+        .map_or(rest.len(), |(at, _)| at);
+    rest.get(..end).unwrap_or(rest)
+}
+
+fn psql(rest: &str) -> Option<Command> {
+    let name = name_of(rest);
+    let more = rest.get(name.len()..).unwrap_or("");
+    let has_another = more.contains('\\') && !LINE_ENDS_OF_PSQL.contains(&name);
+    if has_another || more.contains("\\\\") {
+        return None;
+    }
+    if PSQL_SENDS.contains(&name) {
+        return Some(Command::Sends);
+    }
+    (name.starts_with('d') || PSQL.contains(&name)).then_some(Command::Local)
+}
+
+fn command(text: &str, dialect: DialectKind, starts_line: bool) -> Option<Command> {
+    if let Some(rest) = text.strip_prefix('\\') {
+        return psql(rest);
+    }
+    if let Some(rest) = text.strip_prefix('.') {
+        let name = name_of(rest);
+        let known = name.len() > 1 && SQLITE.iter().any(|command| command.starts_with(name));
+        return (starts_line && known).then_some(Command::Local);
+    }
+    if let Some(rest) = text.strip_prefix(':') {
+        let name = name_of(rest).to_ascii_lowercase();
+        return SQLCMD.contains(&name.as_str()).then_some(Command::Local);
+    }
+    if text == "/" {
+        return Some(Command::Sends);
+    }
+    let first = name_of(text);
+    let is = |name: &str| first.eq_ignore_ascii_case(name);
+    if is("go") {
+        return Some(Command::Sends);
+    }
+    if is("delimiter") || is("source") {
+        return Some(Command::Local);
+    }
+    let runs_code = is("exec") || is("execute");
+    (dialect == DialectKind::Oracle && is_line_command(first) && !runs_code && !text.ends_with('-'))
+        .then_some(Command::Local)
+}
+
+struct Piece {
+    source: Range<usize>,
+    shown: &'static str,
+}
+
+fn pieces(text: &str, dialect: DialectKind) -> Vec<Piece> {
+    let mut found = Vec::new();
+    let Some(syntax) = Syntax::readings(dialect, false).into_iter().next() else {
+        return found;
+    };
+    let mut is_open = false;
+    for token in Lexer::new(text, syntax) {
+        if token.kind == Kind::Comment {
+            continue;
+        }
+        if token.kind != Kind::Raw {
+            is_open = token.text != ";";
+            continue;
+        }
+        let before = text.get(..token.start).unwrap_or("");
+        let command = if token.separates {
+            Some(Command::Sends)
+        } else {
+            command(
+                token.text,
+                dialect,
+                before.is_empty() || before.ends_with('\n'),
+            )
+        };
+        let Some(command) = command else {
+            continue;
+        };
+        let ends = command == Command::Sends && is_open;
+        found.push(Piece {
+            source: token.start..token.start + token.text.len(),
+            shown: if ends { ";" } else { "" },
+        });
+        is_open &= command == Command::Local;
+    }
+    found
+}
+
+pub(super) fn without_commands(text: &str, dialect: DialectKind) -> Option<TemplatedFile> {
+    let pieces = pieces(text, dialect);
+    if pieces.is_empty() {
+        return None;
+    }
+    let mut shown = String::with_capacity(text.len());
+    let (mut slices, mut raw) = (Vec::new(), Vec::new());
+    let mut add = |source: Range<usize>, replaced: Option<&str>| {
+        let start = shown.len();
+        let part = text.get(source.clone()).unwrap_or("");
+        shown.push_str(replaced.unwrap_or(part));
+        let kind = match replaced {
+            None => TemplateSliceKind::Literal,
+            Some("") => TemplateSliceKind::Comment,
+            Some(_) => TemplateSliceKind::Templated,
+        };
+        raw.push(RawFileSlice::new(
+            part.to_owned(),
+            kind,
+            source.start,
+            None,
+            None,
+        ));
+        slices.push(TemplatedFileSlice::new(kind, source, start..shown.len()));
+    };
+    let mut at = 0;
+    for piece in pieces {
+        if at < piece.source.start {
+            add(at..piece.source.start, None);
+        }
+        at = piece.source.end;
+        add(piece.source, Some(piece.shown));
+    }
+    if at < text.len() {
+        add(at..text.len(), None);
+    }
+    TemplatedFile::new(
+        text.to_owned(),
+        String::new(),
+        Some(shown),
+        Some(slices),
+        Some(raw),
+    )
+    .ok()
+}

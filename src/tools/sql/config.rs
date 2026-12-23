@@ -11,6 +11,7 @@ use sqruff_lib_core::dialects::syntax::SyntaxKind;
 pub(super) type Settings = HashMap<String, Value>;
 
 const GUESS: &str = "rasp_chose_the_dialect";
+const MORE: &str = "rasp_reads_more";
 const MISFIRES_IN_ORACLE: &str = "RF01";
 
 pub(super) fn settings(path: &Path) -> Result<Settings> {
@@ -45,6 +46,20 @@ pub(super) fn choose_dialect(mut settings: Settings, dialect: DialectKind) -> Se
         drop(core.insert(GUESS.to_owned(), Value::Bool(true)));
     }
     settings
+}
+
+pub(super) fn read_more(mut settings: Settings) -> Settings {
+    let core = settings
+        .entry("core".to_owned())
+        .or_insert_with(|| Value::Map(Settings::new()));
+    if let Value::Map(core) = core {
+        drop(core.insert(MORE.to_owned(), Value::Bool(true)));
+    }
+    settings
+}
+
+pub(super) fn reads_more(config: &FluffConfig) -> bool {
+    core(&config.raw, MORE).is_some()
 }
 
 pub(super) fn is_guess(config: &FluffConfig) -> bool {

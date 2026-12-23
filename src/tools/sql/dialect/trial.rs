@@ -17,7 +17,8 @@ use sqruff_lib_core::parser::parsers::StringParser;
 use sqruff_lib_core::parser::segments::{ErasedSegment, Tables};
 use sqruff_lib_core::templaters::TemplatedFile;
 
-use super::super::config::is_guess;
+use super::super::config::{is_guess, reads_more};
+use super::super::grammar;
 
 const NO_WORD: &str = "\u{0}";
 const MOST_TRIALS: usize = 32;
@@ -44,6 +45,7 @@ pub(super) const INCOMPLETE: &[DialectKind] = &[
 struct Trial {
     dialect: Dialect,
     section: Option<Value>,
+    more: bool,
 }
 
 impl Trial {
@@ -52,6 +54,10 @@ impl Trial {
         let mut own = config.clone();
         own.override_dialect(kind).ok()?;
         let mut dialect = own.get_dialect().clone();
+        let more = reads_more(config);
+        if more {
+            grammar::extend(&mut dialect);
+        }
         dialect.add(missing(&dialect).into_iter().map(|name| {
             let probe = NodeMatcher::new(SyntaxKind::Keyword, |_| {
                 ASKED.set(true);
@@ -62,12 +68,15 @@ impl Trial {
         Some(Self {
             dialect,
             section: config.dialect_section(kind).cloned(),
+            more,
         })
     }
 
     fn is_for(&self, config: &FluffConfig) -> bool {
         let kind = config.dialect_kind();
-        self.dialect.name() == kind && self.section.as_ref() == config.dialect_section(kind)
+        self.dialect.name() == kind
+            && self.more == reads_more(config)
+            && self.section.as_ref() == config.dialect_section(kind)
     }
 
     fn cannot(&self) -> String {
@@ -184,7 +193,7 @@ pub(crate) fn parse(
     tables: &Tables,
 ) -> Result<ParsedString, String> {
     let kind = config.dialect_kind();
-    let needs_a_trial = is_guess(config) || INCOMPLETE.contains(&kind);
+    let needs_a_trial = is_guess(config) || reads_more(config) || INCOMPLETE.contains(&kind);
     if !needs_a_trial || !rendered.templater_violations.is_empty() {
         return Ok(linter.parse_rendered(tables, rendered));
     }

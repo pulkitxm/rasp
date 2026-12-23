@@ -5,9 +5,12 @@ use anyhow::{Result, anyhow};
 use sqruff_lib::core::config::{FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::linted_file::LintedFile;
+use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::parser::segments::Tables;
 
+use super::client;
 use super::config::{self, Settings};
+use super::grammar;
 use super::guard::{self, Allowed, Case, Difference};
 use super::rules::{self, only_moves_text};
 use super::trail::{RuleNames, Trail, known_rules};
@@ -26,6 +29,7 @@ pub(super) enum Rewritten {
 pub(super) struct Setup {
     linter: Linter,
     config: FluffConfig,
+    more: Option<Dialect>,
     case: Case,
     known_rules: Option<RuleNames>,
 }
@@ -119,7 +123,13 @@ impl Setup {
             config.set_core_override("rule_allowlist", Value::Array(allowed));
             linter = with_rules(&config)?;
         }
+        let more = config::reads_more(&config).then(|| {
+            let mut dialect = config.get_dialect().clone();
+            grammar::extend(&mut dialect);
+            dialect
+        });
         Ok(Self {
+            more,
             case: allowed_case(&codes, &config),
             known_rules: known_rules(
                 &config,
@@ -131,6 +141,12 @@ impl Setup {
             linter,
             config,
         })
+    }
+
+    fn dialect(&self) -> &Dialect {
+        self.more
+            .as_ref()
+            .unwrap_or_else(|| self.config.get_dialect())
     }
 
     fn placeholders(&self) -> bool {
@@ -169,10 +185,17 @@ impl Setup {
         trail: Option<Trail>,
     ) -> Result<(LintedFile, Option<Trail>)> {
         let fix = trail.is_some();
-        let rendered = self
+        let mut rendered = self
             .linter
             .render_string(text, path.to_string_lossy().into_owned(), &self.config)
             .map_err(|error| anyhow!("{}", error.value))?;
+        if self.more.is_some()
+            && !self.placeholders()
+            && let Some(shown) =
+                client::without_commands(&rendered.source_str, self.config.dialect_kind())
+        {
+            rendered.templated_file = shown;
+        }
         let tables = Tables::default();
         let parsed = super::dialect::parse(&self.linter, &self.config, path, rendered, &tables)
             .map_err(Left)?;
@@ -225,7 +248,7 @@ impl Setup {
         if fixed == text {
             return Ok(Rewritten::Text(source.to_owned()));
         }
-        let dialect = self.config.get_dialect();
+        let dialect = self.dialect();
         let explained = trail.map_or(Ok(()), |trail| trail.finish(&fixed, dialect));
         Ok(match explained {
             Ok(()) => {
@@ -248,7 +271,7 @@ pub(super) fn same_code(setup: &Setup, before: &str, after: &str) -> Result<(), 
         before,
         after,
         &Allowed {
-            dialect: setup.config.get_dialect(),
+            dialect: setup.dialect(),
             counts_case: !folds_names(&setup.config),
             case: Case::Keywords,
             placeholders: setup.placeholders(),

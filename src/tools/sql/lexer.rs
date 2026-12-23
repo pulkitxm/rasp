@@ -16,6 +16,7 @@ pub(super) struct Token<'a> {
     pub(super) start: usize,
     pub(super) member: bool,
     pub(super) complete: bool,
+    pub(super) separates: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,6 +186,18 @@ fn copies_rows(command: &str) -> bool {
     command.starts_with("\\copy ") && command.split_whitespace().any(|word| word == "stdin")
 }
 
+pub(super) fn is_line_command(word: &str) -> bool {
+    LINE_COMMANDS
+        .iter()
+        .any(|name| word.eq_ignore_ascii_case(name))
+}
+
+fn chosen_separator(command: &str) -> Option<Option<&str>> {
+    let mut words = command.split_whitespace();
+    let is_delimiter = words.next()?.eq_ignore_ascii_case("delimiter");
+    is_delimiter.then(|| words.next().filter(|separator| *separator != ";"))
+}
+
 fn is_sqlplus_command(word: &str, rest: &str) -> bool {
     let next = rest.split_whitespace().next().unwrap_or("");
     let is = |name: &str| word.eq_ignore_ascii_case(name);
@@ -192,9 +205,7 @@ fn is_sqlplus_command(word: &str, rest: &str) -> bool {
     let statement = (is("set") && before(&["transaction", "role", "constraint", "constraints"]))
         || (is("execute") && before(&["immediate"]))
         || (is("exit") && before(&["when"]));
-    LINE_COMMANDS.iter().any(|name| is(name))
-        && !statement
-        && rest.bytes().next().is_none_or(|byte| byte <= b' ')
+    is_line_command(word) && !statement && rest.bytes().next().is_none_or(|byte| byte <= b' ')
 }
 
 pub(super) struct Lexer<'a> {
@@ -208,6 +219,7 @@ pub(super) struct Lexer<'a> {
     previous: Previous,
     never_closed: Vec<&'static str>,
     plain_until: usize,
+    separator: Option<&'a str>,
 }
 
 struct Place {
@@ -290,6 +302,7 @@ impl<'a> Lexer<'a> {
             previous: Previous::Start,
             never_closed: Vec::new(),
             plain_until: 0,
+            separator: None,
         }
     }
 
@@ -527,6 +540,7 @@ impl<'a> Lexer<'a> {
             start,
             member,
             complete,
+            separates: false,
         }
     }
 
@@ -780,6 +794,11 @@ impl<'a> Lexer<'a> {
         {
             end = self.word_end(end + 1);
         }
+        let word = self.text.get(at..end).unwrap_or("");
+        let separated = self.separator.and_then(|separator| word.find(separator));
+        if let Some(found) = separated {
+            return self.token(Kind::Word, at + found);
+        }
         let quote = self.byte(end);
         if matches!(quote, b'\'' | b'"')
             || (quote == b'&' && matches!(self.byte(end + 1), b'\'' | b'"'))
@@ -896,11 +915,17 @@ impl<'a> Iterator for Lexer<'a> {
             self.previous = Previous::Other;
             return Some(token);
         }
+        if let Some(token) = self.separator() {
+            return Some(token);
+        }
         if let Some(comment) = self.comment() {
             return Some(comment);
         }
         if let Some(end) = self.whole_line() {
             let token = self.trimmed(end);
+            if let Some(separator) = chosen_separator(token.text) {
+                self.separator = separator;
+            }
             if copies_rows(token.text) || (self.head == Head::CopyInput && token.text == "\\g") {
                 self.head = Head::CopiedRows;
             }
@@ -923,6 +948,23 @@ impl<'a> Iterator for Lexer<'a> {
 }
 
 impl<'a> Lexer<'a> {
+    fn separator(&mut self) -> Option<Token<'a>> {
+        let separator = self.separator?;
+        if !self.starts(self.at, separator) {
+            return None;
+        }
+        let token = self.token(Kind::Raw, self.at + separator.len());
+        self.place.statement = true;
+        self.depth = 0;
+        self.angles = 0;
+        self.head = Head::None;
+        self.previous = Previous::Start;
+        Some(Token {
+            separates: true,
+            ..token
+        })
+    }
+
     fn part_of_setting(&mut self) -> Option<Token<'a>> {
         let value = self.previous == Previous::Other;
         if value {

@@ -1,0 +1,156 @@
+#![cfg(feature = "sql")]
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    for (rel, text) in files {
+        let path = dir.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    dir
+}
+
+fn rasp(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(root)
+        .env("NO_COLOR", "1")
+        .env("RASP_CACHE_DIR", root.join(".git/cache"))
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap()
+}
+
+fn unread(root: &Path) -> Vec<String> {
+    let output = rasp(root, &["lint", "--output-format", "json"]);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    report
+        .get("failed")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|entry| entry["message"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn findings(root: &Path) -> Vec<(String, u64)> {
+    let output = rasp(root, &["lint", "--output-format", "json"]);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|found| {
+            let rule = found["rule"].as_str().unwrap().to_owned();
+            (rule, found["line"].as_u64().unwrap())
+        })
+        .collect()
+}
+
+fn formats_to(rel: &str, before: &str, after: &str) {
+    let dir = project(&[(rel, before)]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    let written = std::fs::read_to_string(dir.path().join(rel)).unwrap();
+    assert_eq!(written, after, "{output:?}");
+    let again = rasp(dir.path(), &["fmt", "--check", "."]);
+    assert!(again.status.success(), "{again:?}");
+}
+
+const SQLITE_SHELL: &str = ".timeout 30000\n.mode column\n\nPRAGMA foreign_keys=OFF;\n\nALTER TABLE adlist ADD COLUMN abp INTEGER NOT NULL DEFAULT 0;\n";
+const DELIMITERS: &str = "DELIMITER //\nCREATE TRIGGER ins AFTER INSERT ON film FOR EACH ROW BEGIN\n    INSERT INTO film_text (film_id) VALUES (new.film_id);\nEND//\n\nDELIMITER ;\n\nSELECT film_id FROM film;\n";
+const PSQL: &str = "\\connect app\n\nSELECT a FROM t \\gx\n\n\\echo done\nSELECT b FROM t;\n";
+const SLASHES: &str =
+    "SET SERVEROUTPUT ON\nPROMPT creating\nCREATE TABLE t (a NUMBER)\n/\nSELECT a FROM t;\n";
+
+#[test]
+fn commands_of_the_shells_are_no_sql() {
+    for (rel, text) in [
+        ("db/sqlite/15_to_16.sql", SQLITE_SHELL),
+        ("db/mysql/film.sql", DELIMITERS),
+        ("db/postgres/init.sql", PSQL),
+        ("db/oracle/init.sql", SLASHES),
+    ] {
+        let dir = project(&[(rel, text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{rel}");
+    }
+}
+
+#[test]
+fn findings_after_a_command_keep_their_lines() {
+    let dir = project(&[(
+        "db/sqlite/a.sql",
+        ".timeout 30000\n\nSELECT a from t;\n.print done\nSELECT b FROM t where c = 1;\n",
+    )]);
+    let mut lines: Vec<_> = findings(dir.path())
+        .into_iter()
+        .filter(|(rule, _)| rule == "sqruff/CP01")
+        .map(|(_, line)| line)
+        .collect();
+    lines.sort_unstable();
+    assert_eq!(lines, [3, 5]);
+}
+
+#[test]
+fn a_command_that_hides_sql_or_is_unknown_leaves_the_file_unread() {
+    for text in [
+        ".timeot 30000\nSELECT a FROM t;\n",
+        " .timeout 30000\nSELECT a FROM t;\n",
+        "SELECT a FROM\n.timeout 30000\nt WHERE;\n",
+        "\\nonsense\nSELECT a FROM t;\n",
+        "\\echo one \\\\ SELEC 1;\nSELECT a FROM t;\n",
+    ] {
+        let dir = project(&[("db/sqlite/a.sql", text)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{text:?}");
+        let check = rasp(dir.path(), &["fmt", "--check", "."]);
+        assert!(!check.status.success(), "{text:?}: {check:?}");
+    }
+}
+
+#[test]
+fn formatting_keeps_commands_byte_for_byte() {
+    formats_to(
+        "db/sqlite/a.sql",
+        ".mode   column\n.headers  on\n\nselect  a from t;\n.print   done  \nselect  b from t;",
+        ".mode   column\n.headers  on\n\nselect a from t;\n.print   done  \nselect b from t;\n",
+    );
+    formats_to(
+        "db/mysql/a.sql",
+        "DELIMITER  $$\ncreate trigger ins after insert on film for each row begin\n    insert  into film_text (film_id) values (new.film_id);\nend$$\nDELIMITER  ;\nselect  a from t;\n",
+        "DELIMITER  $$\ncreate trigger ins after insert on film for each row begin\ninsert into film_text (film_id) values (new.film_id);\nend$$\nDELIMITER  ;\nselect a from t;\n",
+    );
+}
+
+#[test]
+fn windows_line_ends_a_byte_order_mark_and_wide_letters_stay() {
+    formats_to(
+        "db/sqlite/a b/été.sql",
+        "\u{feff}.print   été ☃\r\n\r\nselect  'été', a from t;\r\n.quit\r\n",
+        "\u{feff}.print   été ☃\r\n\r\nselect 'été', a from t;\r\n.quit\r\n",
+    );
+}
+
+#[test]
+fn a_template_is_named_as_one() {
+    for (text, tag) in [
+        (
+            "{% if a %}\nSELECT a FROM {{ t }} WHERE\n{% endif %}\n",
+            "{%",
+        ),
+        ("SELECT a FROM t\n<#if b>\nWHERE b = 1\n</#if>\n;\n", "<#"),
+        ("SELECT {COLUMN} FROM t WHERE a IN ({VALUES})\n", "{"),
+    ] {
+        let dir = project(&[("a.sql", text)]);
+        let found = unread(dir.path());
+        assert_eq!(found.len(), 1, "{text}");
+        let named = format!("looks like a template with `{tag}` at line");
+        assert!(found[0].contains(&named), "{found:?}");
+        let before = std::fs::read(dir.path().join("a.sql")).unwrap();
+        drop(rasp(dir.path(), &["fmt", "."]));
+        drop(rasp(dir.path(), &["lint", "--fix"]));
+        assert_eq!(std::fs::read(dir.path().join("a.sql")).unwrap(), before);
+    }
+}

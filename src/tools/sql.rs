@@ -15,15 +15,18 @@ use super::{Corrected, FileFailure, Fixed, Found};
 use crate::diagnostic::Severity;
 use crate::fmt::Left;
 
+mod client;
 mod config;
 mod dialect;
 mod fixed;
+mod grammar;
 mod guard;
 mod lexer;
 mod limits;
 mod literals;
 mod names;
 mod rules;
+mod template;
 mod trail;
 mod withheld;
 
@@ -58,32 +61,62 @@ impl Reader<'_> {
             used_for,
         } = self;
         dialect::forget(path);
-        let is_set = config::sets_dialect(&settings) || config::names_dialect(text);
-        let setup = Setup::of(settings.clone(), text, used_for)?;
-        let result = read(&setup)?;
-        let failed = failure(&setup, &result);
-        if is_set || failed.is_none() {
-            return Ok((result, failed));
-        }
-        let mut first = None;
-        for choice in dialect::choices(path, text) {
-            let settings = config::choose_dialect(settings.clone(), choice.dialect);
+        let attempt = |settings: Settings| -> Result<std::result::Result<T, (Option<T>, String)>> {
             let setup = Setup::of(settings, text, used_for)?;
-            let reason = match read(&setup) {
-                Ok(result) => {
-                    let Some(reason) = failure(&setup, &result) else {
-                        dialect::remember(path, choice);
-                        return Ok((result, None));
-                    };
-                    reason
-                }
-                Err(error) => error.downcast::<Left>()?.0,
-            };
-            _ = first.get_or_insert((choice, reason));
+            Ok(match read(&setup) {
+                Ok(result) => match failure(&setup, &result) {
+                    None => Ok(result),
+                    Some(reason) => Err((Some(result), reason)),
+                },
+                Err(error) => Err((None, error.downcast::<Left>()?.0)),
+            })
+        };
+        let is_set = config::sets_dialect(&settings) || config::names_dialect(text);
+        let (result, mut reason) = match attempt(settings.clone())? {
+            Ok(result) => return Ok((result, None)),
+            Err((None, reason)) if is_set => (None, reason),
+            Err((None, reason)) => return Err(Left(reason).into()),
+            Err((Some(result), reason)) => (Some(result), reason),
+        };
+        let choices = if is_set {
+            Vec::new()
+        } else {
+            dialect::choices(path, text)
+        };
+        let chosen =
+            |choice: &dialect::Choice| config::choose_dialect(settings.clone(), choice.dialect);
+        for choice in &choices {
+            if let Ok(result) = attempt(chosen(choice))? {
+                dialect::remember(path, choice.clone());
+                return Ok((result, None));
+            }
         }
-        let (first, reason) = first.unzip();
-        dialect::remember_failure(path, first);
-        Ok((result, reason.or(failed)))
+        let mut more = Vec::with_capacity(choices.len() + 1);
+        for choice in &choices {
+            more.push((Some(choice), chosen(choice)));
+        }
+        more.push((None, settings.clone()));
+        for (at, (choice, settings)) in more.into_iter().enumerate() {
+            match attempt(config::read_more(settings))? {
+                Ok(result) => {
+                    if let Some(choice) = choice {
+                        dialect::remember(path, choice.clone());
+                    }
+                    return Ok((result, None));
+                }
+                Err((_, found)) if at == 0 => reason = found,
+                Err(_) => {}
+            }
+        }
+        dialect::remember_failure(path, choices.into_iter().next());
+        let reason = match template::hint(text) {
+            Some(hint) => format!("{reason}: {hint}"),
+            None => reason,
+        };
+        match result {
+            Some(result) => Ok((result, Some(reason))),
+            None => Err(Left(reason).into()),
+        }
     }
 }
 
@@ -120,8 +153,13 @@ pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool>
     {
         settings = config::choose_dialect(settings, dialect);
     }
-    let setup = Setup::of(settings, before, Use::Format)?;
-    Ok(same_code(&setup, before, after).is_ok())
+    for settings in [settings.clone(), config::read_more(settings)] {
+        let setup = Setup::of(settings, before, Use::Format)?;
+        if same_code(&setup, before, after).is_ok() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn refused(difference: &guard::Difference) -> anyhow::Error {
