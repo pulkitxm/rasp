@@ -223,3 +223,10 @@ fn a_color_beside_parentheses_in_less_is_no_call() {
         ],
     );
 }
+
+#[test]
+fn a_comma_after_a_percent_sign_is_not_doubled() {
+    let sheet = "$m: (\n  k: #{$x}-5%,\n);\n";
+    assert_eq!(formatted("input.scss", "$m: (k: #{$x}-5%);\n"), sheet);
+    assert_eq!(formatted("input.scss", sheet), sheet);
+}
