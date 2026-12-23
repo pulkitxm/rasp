@@ -138,7 +138,7 @@ pub(crate) struct FileFailure {
     pub(crate) tool: &'static str,
     pub(crate) path: String,
     pub(crate) reason: String,
-    pub(crate) crashed: bool,
+    pub(crate) must_fail: bool,
 }
 
 impl std::fmt::Display for FileFailure {
@@ -152,6 +152,32 @@ impl std::fmt::Display for FileFailure {
 }
 
 impl std::error::Error for FileFailure {}
+
+#[cfg(feature = "sql")]
+#[derive(Debug)]
+pub(crate) struct WrongSetting(String);
+
+#[cfg(feature = "sql")]
+impl std::fmt::Display for WrongSetting {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+#[cfg(feature = "sql")]
+impl std::error::Error for WrongSetting {}
+
+pub(crate) fn is_wrong_setting(error: &anyhow::Error) -> bool {
+    #[cfg(feature = "sql")]
+    {
+        error.is::<WrongSetting>()
+    }
+    #[cfg(not(feature = "sql"))]
+    {
+        _ = error;
+        false
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct FixFailure {
@@ -680,7 +706,7 @@ fn lint_batches(
             tool,
             path: rel.clone(),
             reason,
-            crashed: false,
+            must_fail: false,
         })
     };
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);

@@ -8,7 +8,7 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::ignore::IgnoreFile;
 
 use super::lint_cache::Linted;
-use super::{FileFailure, Found};
+use super::{FileFailure, Found, WrongSetting};
 use crate::diagnostic::Severity;
 
 mod rules;
@@ -44,7 +44,7 @@ fn reading_settings<T>(root: &Path, read: impl FnOnce() -> Result<T>) -> Result<
     if let Some(crash) = rasp_crash::crash_of(ENGINE, &place) {
         rasp_crash::tell(ENGINE, &place);
         bail!(
-            "sqruff cannot use the settings in {}: it crashed: {}",
+            "sqruff cannot use the settings in {}: it must_fail: {}",
             crate::engine::relative(root, &place),
             crash.reason
         );
@@ -88,10 +88,11 @@ fn check_own_settings(config: &FluffConfig, text: &str) -> Result<()> {
         .iter()
         .find(|rule| broken.iter().any(|section| *section == rule.config_ref()))
     {
-        Some(rule) => bail!(
+        Some(rule) => Err(WrongSetting(format!(
             "a setting in the file names no option of {rule}: write `-- sqlfluff:rules:{rule}:OPTION:VALUE`",
             rule = rule.config_ref()
-        ),
+        ))
+        .into()),
         None => Ok(()),
     }
 }
@@ -278,7 +279,7 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 tool: ENGINE,
                 path,
                 reason,
-                crashed: true,
+                must_fail: true,
             });
             continue;
         }
@@ -289,7 +290,7 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 tool: ENGINE,
                 path,
                 reason: format!("{error:#}"),
-                crashed: false,
+                must_fail: error.is::<WrongSetting>(),
             }),
         }
     }

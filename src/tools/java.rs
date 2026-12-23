@@ -685,7 +685,7 @@ fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linte
             tool: "checkstyle",
             path: path.clone(),
             reason,
-            crashed: false,
+            must_fail: false,
         }));
         if after.is_empty() {
             return Ok(linted);

@@ -1,11 +1,13 @@
 use std::path::Path;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 use hashbrown::HashMap;
 use sqruff_lib::core::config::{ConfigLoader, Value};
 use sqruff_lib::utils::reflow::config::LinePositionConfig;
 use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::SyntaxKind;
+
+use crate::tools::WrongSetting;
 
 const WIDEST_TAB: i32 = 1000;
 const SPACINGS: [&str; 5] = ["touch", "touch:inline", "single", "single:inline", "any"];
@@ -56,10 +58,11 @@ fn check(names: &[&str], value: &Value) -> Result<()> {
         return Ok(());
     };
     let names = names.strip_prefix(&["core"]).unwrap_or(names).join(":");
-    match written(value) {
-        Some(value) => bail!("the sqruff setting `{names}` cannot be `{value}`: write {wanted}"),
-        None => bail!("the sqruff setting `{names}` has a value of a wrong kind: write {wanted}"),
-    }
+    let reason = written(value).map_or_else(
+        || format!("the sqruff setting `{names}` has a value of a wrong kind: write {wanted}"),
+        |value| format!("the sqruff setting `{names}` cannot be `{value}`: write {wanted}"),
+    );
+    Err(WrongSetting(reason).into())
 }
 
 fn written(value: &Value) -> Option<String> {

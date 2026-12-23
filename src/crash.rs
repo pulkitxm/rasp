@@ -6,9 +6,8 @@ use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, PoisonError, RwLockWriteGuard};
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -35,6 +34,7 @@ static HOLDS_A_SIGNAL: AtomicBool = AtomicBool::new(false);
 static LEADING: AtomicBool = AtomicBool::new(false);
 static ANSWERED: AtomicBool = AtomicBool::new(false);
 static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+static PRINTING: Mutex<Option<Sender<Hush>>> = Mutex::new(None);
 static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
 
 pub(crate) fn watch() {
@@ -46,7 +46,10 @@ pub(crate) fn watch() {
         }
     }
     std::panic::set_hook(Box::new(crashed));
-    rasp_crash::before_first(watch::start);
+    rasp_crash::before_first(|| {
+        watch_printing();
+        watch::start();
+    });
 }
 
 fn process() -> String {
@@ -238,28 +241,59 @@ fn leave(again: Option<(Vec<Suspect>, usize)>, what: &str) -> ! {
     say(&format!(
         "rasp: {what}{stuck}; please report it at {ISSUES}"
     ));
-    if let Some((let_go, holder)) = quiet {
-        drop(let_go);
-        drop(holder.join());
+    if let Some(silence) = quiet {
+        drop(silence.let_go);
+        _ = silence.over.recv();
     }
     end(2)
 }
 
-fn stop_printing() -> Option<(Sender<()>, JoinHandle<()>)> {
-    let (tell, held) = channel();
-    let (let_go, wait) = channel();
-    let holder = std::thread::Builder::new()
+struct Silence {
+    let_go: Sender<()>,
+    over: Receiver<()>,
+}
+
+struct Hush {
+    held: Sender<()>,
+    until: Receiver<()>,
+    over: Sender<()>,
+}
+
+fn watch_printing() {
+    let (ask, asked) = channel::<Hush>();
+    let watching = std::thread::Builder::new()
         .name("rasp-stdout".to_owned())
         .spawn(move || {
-            let _out = std::io::stdout().lock();
-            if tell.send(()).is_ok() {
-                _ = wait.recv();
+            for hush in asked {
+                let out = std::io::stdout().lock();
+                if hush.held.send(()).is_ok() {
+                    _ = hush.until.recv();
+                }
+                drop(out);
+                _ = hush.over.send(());
             }
-        })
-        .ok()?;
-    held.recv_timeout(LONGEST_PRINT)
-        .is_ok()
-        .then_some((let_go, holder))
+        });
+    if watching.is_ok() {
+        *PRINTING.lock().unwrap_or_else(PoisonError::into_inner) = Some(ask);
+    }
+}
+
+fn stop_printing() -> Option<Silence> {
+    let ask = PRINTING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()?;
+    let (held, is_held) = channel();
+    let (let_go, until) = channel();
+    let (tell, over) = channel();
+    ask.send(Hush {
+        held,
+        until,
+        over: tell,
+    })
+    .ok()?;
+    is_held.recv_timeout(LONGEST_PRINT).ok()?;
+    Some(Silence { let_go, over })
 }
 
 fn stay_here() -> ! {

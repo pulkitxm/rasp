@@ -196,6 +196,7 @@ fn a_wrong_setting_of_sqruff_is_refused_and_stops_only_its_own_files() {
     ]);
     let output = project.rasp(&["lint", "--fix", "--output-format", "json", "."], "");
     assert_eq!(times(&output, "crashed"), 0, "{}", text(&output));
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
     let failed = json(&output)["failed"].to_string();
     assert!(
         failed.contains("own.sql")
@@ -209,6 +210,12 @@ fn a_wrong_setting_of_sqruff_is_refused_and_stops_only_its_own_files() {
     );
     assert_eq!(project.read("good.sql"), "SELECT a FROM b\n");
     assert_eq!(project.read("old/a.sql"), "SELECT a  from b\n");
+    let whole = Project::new(&[
+        (".sqruff", "[sqruff]\nmax_line_length = wide\n"),
+        ("a.sql", "SELECT a FROM b\n"),
+    ]);
+    let output = whole.rasp(&["lint", "."], "");
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
     let output = project.rasp(&["fmt", "."], "");
     assert_eq!(output.status.code(), Some(2), "{}", text(&output));
     assert_eq!(times(&output, "crashed"), 0, "{}", text(&output));

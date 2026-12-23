@@ -1730,7 +1730,8 @@ impl External {
                     || error.is::<engine::Unsaved>()
                     || error
                         .downcast_ref::<tools::FileFailure>()
-                        .is_some_and(|file| file.crashed)
+                        .is_some_and(|file| file.must_fail)
+                    || tools::is_wrong_setting(error)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
