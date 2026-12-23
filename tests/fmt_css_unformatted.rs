@@ -1385,6 +1385,22 @@ fn a_range_of_languages_is_a_selector() {
 }
 
 #[test]
+fn a_comment_before_the_arguments_of_an_include_stays_there() {
+    check(
+        "a.scss",
+        "@include x // c
+((a: b));
+a{@include x // c
+($a, $b);
+b:c}
+@include x // c
+// d
+($a) { b: c }
+",
+    );
+}
+
+#[test]
 fn a_string_behind_an_escaped_comma_has_a_space() {
     check(
         "a.css",

@@ -404,7 +404,11 @@ impl Neighbours {
             return true;
         }
         if self.depth == 0 {
-            return self.after.is_none() && self.before.is_some() && self.precedes_a_comment;
+            return match self.after {
+                None => self.before.is_some() && self.precedes_a_comment,
+                Some(TokenKind::Open) => self.before == Some(TokenKind::Word),
+                Some(_) => false,
+            };
         }
         let is_first = matches!(self.before, Some(TokenKind::Open | TokenKind::Comma));
         let is_last = self.before.is_some_and(|kind| kind != TokenKind::Open)
@@ -2279,10 +2283,7 @@ fn join_split_tokens(source: &str, is_expression: bool) -> Option<String> {
         name
     };
     let rest = &source[name..];
-    let mut arguments = rest.trim_ascii_start();
-    while !is_expression && arguments.starts_with("//") {
-        arguments = arguments[arguments.find('\n')?..].trim_ascii_start();
-    }
+    let arguments = rest.trim_ascii_start();
     let gap = &rest[..rest.len() - arguments.len()];
     (!gap.is_empty() && arguments.starts_with('('))
         .then(|| [&source[..name], "(", gap, &arguments[1..]].concat())
