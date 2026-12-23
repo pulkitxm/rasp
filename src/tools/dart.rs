@@ -198,6 +198,12 @@ fn limited(options: &Options) -> (Options, Option<Duration>) {
     (options, limit)
 }
 
+pub(crate) fn format_identity(path: &Path) -> Option<u128> {
+    let settings = settings(path).ok()?;
+    let options = format!("{:?}", settings.options);
+    Some(crate::cache::content(options.as_bytes()))
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let settings = settings(path, true).map_err(anyhow::Error::msg)?;
     let (options, limit) = limited(&settings.options);

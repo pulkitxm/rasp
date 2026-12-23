@@ -686,7 +686,7 @@ fn settle_external(
         return Ok(Settled::Clean);
     }
     let caches = external_cache::Caches::open(root, vec![(tool, path.to_path_buf())], config);
-    match caches.lookup_text(tool, rel, text) {
+    match caches.lookup_text(tool, path, rel, text) {
         external_cache::Cached::Known(settled) => Ok(settled),
         external_cache::Cached::Miss(pending) => {
             let settled = stable::resume(text, first, format)?;

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use super::stable::Settled;
@@ -50,16 +51,23 @@ impl Caches {
     }
 
     pub(super) fn lookup(&self, tool: Formatter, path: &Path, rel: &str) -> Cached {
-        let Some(results) = self.get(tool) else {
+        let Some((results, key)) = self.get(tool).zip(entry(tool, path, rel)) else {
             return Cached::Miss(None);
         };
-        cached(results.lookup_covering(path, rel, &Settled::covers))
+        cached(results.lookup_covering(path, &key, &Settled::covers))
     }
 
-    pub(super) fn lookup_text(&self, tool: Formatter, rel: &str, text: &str) -> Cached {
-        self.get(tool).map_or(Cached::Miss(None), |results| {
-            cached(results.lookup_text(rel, text, &Settled::covers))
-        })
+    pub(super) fn lookup_text(
+        &self,
+        tool: Formatter,
+        path: &Path,
+        rel: &str,
+        text: &str,
+    ) -> Cached {
+        let Some((results, key)) = self.get(tool).zip(entry(tool, path, rel)) else {
+            return Cached::Miss(None);
+        };
+        cached(results.lookup_text(&key, text, &Settled::covers))
     }
 
     pub(super) fn store(&self, tool: Formatter, pending: Option<Pending>, settled: &Settled) {
@@ -67,6 +75,14 @@ impl Caches {
             results.store(pending, settled);
         }
     }
+}
+
+fn entry<'a>(tool: Formatter, path: &Path, rel: &'a str) -> Option<Cow<'a, str>> {
+    if tool != Formatter::Dart {
+        return Some(Cow::Borrowed(rel));
+    }
+    let settings = tools::dart::format_identity(path)?;
+    Some(Cow::Owned(format!("{rel}\n{settings:032x}")))
 }
 
 fn cached(found: Lookup<(Settled, u128)>) -> Cached {
@@ -104,6 +120,9 @@ fn namespace(
     files: &[PathBuf],
     config: &FmtConfig,
 ) -> Option<u128> {
+    if formatter == Formatter::Dart {
+        return Some(crate::cache::namespace("fmt-dart", &[]));
+    }
     let mut key = Key::new(format!("{formatter:?}\n{config:?}"));
     match formatter {
         Formatter::Shfmt => {
