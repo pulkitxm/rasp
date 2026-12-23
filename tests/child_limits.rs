@@ -225,6 +225,7 @@ fn a_killed_rasp_takes_its_formatter_down() {
     assert!(!ended.exists(), "the formatter outlived rasp");
 }
 
+#[test]
 fn a_pipeline_report_names_the_file_that_was_not_formatted() {
     let dir = project("[limits]\ntimeout = 1\n[tasks.style]\nstep = \"fmt\"\n");
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
