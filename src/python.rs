@@ -585,7 +585,11 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
         ),
         others: same_without_md.then(|| Others {
             user_args: user_args.to_vec(),
-            paths: others.into_iter().map(|(path, _)| path).collect(),
+            paths: others
+                .into_iter()
+                .map(|(path, _)| path)
+                .filter(|path| !path.file_name().is_some_and(is_md))
+                .collect(),
             found: ruff::Found { paths, resolver },
         }),
     })
@@ -606,8 +610,8 @@ pub(crate) fn without_markdown(
 }
 
 fn excluding_markdown(user_args: &[OsString]) -> Vec<OsString> {
-    let mut args = user_args.to_vec();
-    args.extend(["--extend-exclude".into(), "*.md".into()]);
+    let mut args = vec!["--extend-exclude".into(), "*.md".into()];
+    args.extend_from_slice(user_args);
     args
 }
 

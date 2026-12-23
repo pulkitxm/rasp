@@ -216,3 +216,14 @@ fn one_file_that_is_too_deep_leaves_the_others_formatted() {
     let left = std::fs::read_to_string(dir.path().join("deep.py")).unwrap();
     assert_eq!(left, deep);
 }
+
+#[test]
+fn a_target_after_two_dashes_is_formatted() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::write(dir.path().join("a.py"), "x=1\n").unwrap();
+    let (code, stdout, stderr) = fmt(dir.path(), &["--", "a.py"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let text = std::fs::read_to_string(dir.path().join("a.py")).unwrap();
+    assert_eq!(text, "x = 1\n");
+}

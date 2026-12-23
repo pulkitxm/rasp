@@ -44,9 +44,7 @@ use ruff_workspace::script::{ScriptSettingsError, script};
 use ruff_workspace::{FormatterSettings, Settings};
 
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
-use crate::cache::{
-    Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode, format_cache_key,
-};
+use crate::cache::{Cache, PackageCacheMap, PackageCaches, ScriptCacheMode, format_cache_key};
 use crate::{ExitStatus, resolve_default_files};
 
 #[derive(Debug, Copy, Clone, is_macro::Is)]
@@ -314,7 +312,7 @@ pub(crate) fn format_path(
             .relative_path(path)
             .expect("wrong package cache for file");
 
-        if let Ok(cache_key) = FileCacheKey::from_path(path, script_mode) {
+        if let Ok(cache_key) = cache.file_key(path, script_mode, &project.settings) {
             if cache.is_formatted(relative_path, &cache_key) {
                 return Ok(FormatResult::Unchanged);
             }
@@ -370,7 +368,7 @@ pub(crate) fn format_path(
                         || (script.is_none() && ScriptTag::parse(formatted.source_code()).is_none())
                 });
                 if let Some(cache) = cache {
-                    if let Ok(cache_key) = FileCacheKey::from_path(path, script_mode) {
+                    if let Ok(cache_key) = cache.file_key(path, script_mode, &project.settings) {
                         let relative_path = cache
                             .relative_path(path)
                             .expect("wrong package cache for file");
@@ -388,7 +386,7 @@ pub(crate) fn format_path(
         FormattedSource::Unchanged => {
             let cache = cache.filter(|_| script_mode.allows(script.as_ref()));
             if let Some(cache) = cache {
-                if let Ok(cache_key) = FileCacheKey::from_path(path, script_mode) {
+                if let Ok(cache_key) = cache.file_key(path, script_mode, &project.settings) {
                     let relative_path = cache
                         .relative_path(path)
                         .expect("wrong package cache for file");
