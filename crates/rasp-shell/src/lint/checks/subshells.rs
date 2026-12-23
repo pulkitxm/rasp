@@ -35,9 +35,9 @@ impl<'v> State<'v> {
         }
     }
 
-    fn set(&mut self, used: &'v Use<'v>) {
+    fn set(&mut self, used: &'v Use<'v>, runs_here: bool) {
         self.put(used, false);
-        if let Some((_, sets)) = self.open.last_mut() {
+        if let Some((_, sets)) = self.open.last_mut().filter(|_| runs_here) {
             sets.push(used);
         }
     }
@@ -63,9 +63,10 @@ pub(super) fn run(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
     let scopes = scopes(tree, last_stays);
     let mut state = State::default();
     for (sets, used) in events {
-        state.enter(tree, scopes.get(used.at).copied().flatten());
+        let place = scopes.get(used.at).copied().unwrap_or_default();
+        state.enter(tree, place.scope);
         if sets {
-            state.set(used);
+            state.set(used, !place.in_function);
             continue;
         }
         let known = state.sets.get(used.name.as_ref());
@@ -116,14 +117,27 @@ fn is_within(tree: &Tree<'_>, id: Id, outer: Id) -> bool {
     (outer..tree.after(outer)).contains(&id)
 }
 
-fn scopes(tree: &Tree<'_>, last_stays: bool) -> Vec<Option<Id>> {
-    let mut scopes: Vec<Option<Id>> = Vec::with_capacity(tree.len());
+#[derive(Clone, Copy, Default)]
+struct Place {
+    scope: Option<Id>,
+    in_function: bool,
+}
+
+fn scopes(tree: &Tree<'_>, last_stays: bool) -> Vec<Place> {
+    let mut places: Vec<Place> = Vec::with_capacity(tree.len());
     for id in 0..tree.len() {
-        let above = || scopes.get(tree.parent(id)?).copied().flatten();
-        let scope = is_scope(tree, id, last_stays).then_some(id).or_else(above);
-        scopes.push(scope);
+        let above = tree.parent(id).and_then(|id| places.get(id)).copied();
+        let mut place = above.unwrap_or_default();
+        if is_scope(tree, id, last_stays) {
+            place = Place {
+                scope: Some(id),
+                in_function: false,
+            };
+        }
+        place.in_function |= matches!(tree.node(id), Node::Command(Command::Func(_)));
+        places.push(place);
     }
-    scopes
+    places
 }
 
 fn is_scope(tree: &Tree<'_>, id: Id, last_stays: bool) -> bool {

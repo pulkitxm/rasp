@@ -22,7 +22,9 @@ const NUMBER: u16 = 16;
 const MAYBE_INTEGER: u16 = 32;
 const READONLY: u16 = 64;
 const VALUE: u16 = EMPTY | CLEAN | DIRTY;
-const MAX_STEPS: usize = 3_000_000;
+const MAX_STEPS: usize = 6_000_000;
+const MAX_STEPS_IN_CALLS: usize = 4_000_000;
+const MOST_RESULTS: usize = 8;
 
 const ALWAYS_NUMERIC: usize = 5;
 pub(super) const NUMERIC: &[&str] = &[
@@ -90,6 +92,12 @@ struct Needs {
     scoped: BTreeMap<usize, u16>,
     shared: BTreeMap<usize, u16>,
     funcs: BTreeMap<usize, u32>,
+}
+
+impl Needs {
+    fn len(&self) -> usize {
+        self.scoped.len() + self.shared.len() + self.funcs.len()
+    }
 }
 
 struct Frame {
@@ -1066,7 +1074,7 @@ impl<'a> Engine<'_, 'a> {
             }
             for (at, old) in before {
                 let value = state.slot(at).replace(at, old);
-                _ = inside.insert(at, value.unwrap_or(DIRTY));
+                _ = inside.entry(at).or_insert(value.unwrap_or(DIRTY));
             }
             let sourced = |child: &Id| matches!(tree.node(*child), Node::Stmt(_));
             for child in tree.children(id).filter(|child| !assigns(child)) {
@@ -1237,7 +1245,10 @@ impl<'a> Engine<'_, 'a> {
 
     fn call(&mut self, set: u32, prefixed: BTreeMap<usize, u16>, state: &mut State) {
         let closed = state.lost && state.ended;
-        if (!state.live && !state.lost && !self.guessing) || self.frames.len() > 60 {
+        if (!state.live && !state.lost && !self.guessing)
+            || self.frames.len() > 60
+            || self.steps > MAX_STEPS_IN_CALLS
+        {
             return;
         }
         if self.is_running(set) {
@@ -1258,15 +1269,21 @@ impl<'a> Engine<'_, 'a> {
             refused: BTreeSet::new(),
             returned: None,
         });
-        let known = self.memo.get(&set).and_then(|seen| {
-            let seen = seen.iter().find(|seen| {
-                seen.live == live
-                    && seen.refused.iter().all(|set| self.is_running(*set))
-                    && self.fits(&start, &seen.needs)
-            })?;
-            self.pass_on(&start, &seen.needs);
+        let mut work = 0;
+        let known = self.memo.get(&set).and_then(|results| {
+            let is_exact = |seen: &&Seen| seen.refused.iter().all(|set| self.is_running(*set));
+            let mut fits = results.iter().filter(|seen| {
+                work += 1 + seen.needs.len() / 8;
+                seen.live == live && self.fits(&start, &seen.needs)
+            });
+            let enough = results.len() >= MOST_RESULTS;
+            let seen = fits.find(|seen| enough || is_exact(seen))?;
+            if self.frames.len() > 1 {
+                self.pass_on(&start, &seen.needs);
+            }
             Some((seen.result.clone(), seen.refused.clone()))
         });
+        self.steps += work;
         let is_known = known.is_some();
         let result = if let Some((result, refused)) = known {
             for set in refused {

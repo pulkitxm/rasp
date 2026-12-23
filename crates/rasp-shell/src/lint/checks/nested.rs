@@ -43,7 +43,7 @@ pub(super) fn subshells(lint: &mut Lint<'_, '_>) {
             assigned = id;
         }
         match tree.node(id) {
-            Node::List(_) if tree.after(id) <= assigned && only_tests(tree, id, &tested) => {
+            Node::List(_) if tree.after(id) <= assigned && only_tests(lint, id, &tested) => {
                 _ = tested.insert(id);
             }
             Node::Command(Command::Subshell(_)) => {
@@ -63,13 +63,16 @@ fn list_in(tree: &Tree<'_>, id: Id) -> Option<Id> {
         .find(|id| matches!(tree.node(*id), Node::List(_)))
 }
 
-fn only_tests(tree: &Tree<'_>, list: Id, tested: &HashSet<Id>) -> bool {
-    let found = stmts(tree, list);
-    !found.is_empty() && found.iter().all(|id| tests(tree, *id, tested))
+fn only_tests(lint: &Lint<'_, '_>, list: Id, tested: &HashSet<Id>) -> bool {
+    let found = stmts(lint.tree, list);
+    !found.is_empty() && found.iter().all(|id| tests(lint, *id, tested))
 }
 
-fn tests(tree: &Tree<'_>, stmt: Id, tested: &HashSet<Id>) -> bool {
-    if matches!(tree.node(stmt), Node::Stmt(stmt) if stmt.background) {
+fn tests(lint: &Lint<'_, '_>, stmt: Id, tested: &HashSet<Id>) -> bool {
+    let tree = lint.tree;
+    if matches!(tree.node(stmt), Node::Stmt(stmt) if stmt.background)
+        || lint.directives.annotates(tree.span(stmt).0)
+    {
         return false;
     }
     match command_of(tree, stmt) {
@@ -77,7 +80,7 @@ fn tests(tree: &Tree<'_>, stmt: Id, tested: &HashSet<Id>) -> bool {
             stmts(tree, id)
                 .iter()
                 .take(2)
-                .all(|id| tests(tree, *id, tested))
+                .all(|id| tests(lint, *id, tested))
         }
         Some((id, Command::Block(_) | Command::Subshell(_))) => {
             list_in(tree, id).is_some_and(|inner| tested.contains(&inner))
@@ -111,12 +114,6 @@ fn assigns(tree: &Tree<'_>, id: Id) -> bool {
 
 fn subshell(lint: &mut Lint<'_, '_>, id: Id, inside: Id) {
     let tree = lint.tree;
-    let annotated = stmts(tree, inside)
-        .first()
-        .is_some_and(|first| lint.directives.annotates(tree.span(*first).0));
-    if annotated {
-        return;
-    }
     let Some(parent) = tree.parent(id) else {
         return;
     };
