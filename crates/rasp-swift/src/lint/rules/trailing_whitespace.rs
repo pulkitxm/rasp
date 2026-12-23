@@ -30,7 +30,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         }
         report.at(end, REASON);
         while texts.next_if(|text| text.end <= end).is_some() {}
-        if texts.peek().is_none_or(|text| text.start > end) {
+        if texts.peek().is_none_or(|text| text.start >= line.end()) {
             report.edit(end, end..line.end(), "");
         }
     }
@@ -60,11 +60,11 @@ mod tests {
 
     #[test]
     fn the_text_of_a_string_keeps_its_blanks() {
-        let source = "let a = \"\"\"\n  b  \n  \n  \\(c)  \n  \"\"\"  \n";
-        assert_eq!(positions("trailing_whitespace", source).len(), 4);
+        let source = "let a = \"\"\"\n  b  \n  \n    \n  \\(c)  \n  \"\"\"  \n";
+        assert_eq!(positions("trailing_whitespace", source).len(), 5);
         assert_eq!(
             fixed("trailing_whitespace", source),
-            "let a = \"\"\"\n  b  \n  \n  \\(c)  \n  \"\"\"\n"
+            "let a = \"\"\"\n  b  \n\n    \n  \\(c)  \n  \"\"\"\n"
         );
     }
 }
