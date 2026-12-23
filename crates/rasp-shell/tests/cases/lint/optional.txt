@@ -5672,3 +5672,22 @@ a | $x & b
 if $x; then a; fi
 a $x_y $xy1 $_x $__
 ---
+=== directives above a late shebang have no effect|t.sh|all
+# shellcheck enable=all disable=SC2086
+#!/bin/bash
+# shellcheck disable=SC2154
+echo $x
+---
+1128 2:1-2:1 error
+2086 4:6-4:8 info
+=== enable has an effect only at the top|t.sh|all
+#!/bin/bash
+a
+# shellcheck enable=all
+echo "$(a)" $x
+echo "$(b)" $y
+---
+2154 4:13-4:15 warning
+2086 4:13-4:15 info
+2154 5:13-5:15 warning
+2086 5:13-5:15 info

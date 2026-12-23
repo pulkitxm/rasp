@@ -69,7 +69,14 @@ impl Reader {
         let mut marks = Marks::default();
         while self.sees_directive() {
             let start = self.at;
-            self.within(start, |reader| reader.directive(&mut marks, true))?;
+            let counts = start >= self.late_shebang;
+            let mut without_effect = Marks::default();
+            let marks = if counts {
+                &mut marks
+            } else {
+                &mut without_effect
+            };
+            self.within(start, |reader| reader.directive(marks, counts))?;
             self.all_space()?;
         }
         self.sources.extend(marks.source);
@@ -201,7 +208,7 @@ impl Reader {
         self.at += 1;
         match key.as_str() {
             "disable" => self.quoted(|reader, stop| reader.disabled_codes(marks, stop)),
-            "enable" => self.quoted(|reader, _| reader.enabled_checks()),
+            "enable" => self.quoted(|reader, _| reader.enabled_checks(whole_file)),
             "shell" | "source" | "source-path" => self.named_setting(&key, marks, whole_file),
             "external-sources" | "extended-analysis" => self.switch(&key, whole_file),
             _ => {
@@ -313,13 +320,15 @@ impl Reader {
         self.slice(start, self.at).iter().collect()
     }
 
-    fn enabled_checks(&mut self) -> Res<()> {
+    fn enabled_checks(&mut self, whole_file: bool) -> Res<()> {
         loop {
             let name = self.letters(true);
             if name.is_empty() {
                 return Ok(());
             }
-            self.directives.enabled.push(name);
+            if whole_file {
+                self.directives.enabled.push(name);
+            }
             if !self.eat(",") {
                 return Ok(());
             }

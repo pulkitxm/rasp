@@ -49,6 +49,14 @@ pub(super) fn assigned<'a>(tree: &Tree<'a>) -> HashSet<Cow<'a, str>> {
     names
 }
 
+fn shebang_exports(script: &str) -> bool {
+    let line = script.lines().next().unwrap_or_default();
+    let flags = line
+        .strip_prefix("#!")
+        .and_then(|line| line.split_ascii_whitespace().nth(1)?.strip_prefix('-'));
+    flags.is_some_and(|flags| !flags.starts_with('-') && flags.contains('a'))
+}
+
 pub(super) fn collect<'a>(tree: &Tree<'a>) -> Vars<'a> {
     let mut vars = Vars {
         assigned: Vec::new(),
@@ -56,7 +64,7 @@ pub(super) fn collect<'a>(tree: &Tree<'a>) -> Vars<'a> {
         guarded: HashSet::new(),
         defaults: Vec::new(),
         named: HashSet::new(),
-        exports: false,
+        exports: shebang_exports(tree.src),
         maps: HashSet::new(),
         commented: HashSet::new(),
         unread: HashSet::new(),

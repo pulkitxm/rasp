@@ -134,34 +134,34 @@ const guide: CommandGuide = {
             rows: [
               [
                 "`Makefile`, `makefile`, `GNUmakefile`, `*.mk`",
-                "Every recipe line, or the whole recipe with `.ONESHELL`",
-                "`sh`, or what `SHELL` names",
+                "Every recipe line, also one after `;` on the line of the rule, or the whole recipe with `.ONESHELL`",
+                "`sh`, or what `SHELL` names, with `.SHELLFLAGS`",
               ],
               ["`package.json`", "Every entry of `scripts`", "`sh`"],
               [
-                "`.gitlab-ci.yml`, `*.gitlab-ci.yml`, YAML files under `.gitlab-ci/`, `.gitlab-ci.d/` and `.gitlab/ci/`",
+                "`.gitlab-ci.yml`, `gitlab-ci.yml`, `*.gitlab-ci.yml`, YAML files under `.gitlab-ci/`, `.gitlab-ci.d/` and `.gitlab/ci/`",
                 "`before_script` and `script` of a job as one script, and `after_script`, with `extends`, `default`, `!reference` and anchors followed inside the file",
                 "`bash`",
               ],
               [
-                "`.circleci/*.yml`",
+                "`.circleci/*.yml`, `.circleci/*.yaml`",
                 "Every `run` step of jobs, commands and orbs in the file",
                 "`bash`, or what `shell` names",
               ],
               [
-                "`action.yml`",
+                "`action.yml`, `action.yaml`",
                 "Every `run` step of a composite action",
                 "What `shell` names",
               ],
               [
-                "Markdown",
+                "`*.md`, `*.markdown`",
                 "Code blocks that are whole scripts, so their first line is a shebang such as `#!/bin/sh`",
                 "What the shebang names",
               ],
             ],
           },
         },
-        'What a template puts in, such as `$(CC)`, `${{ inputs.name }}` or `<< parameters.name >>`, is unknown to rasp. It reports nothing about that text, and it leaves out a script that it can only read when it knows that text. Scripts for other shells, such as PowerShell, are not checked. `--fix` never changes these files. A `.shellcheckrc` and `# shellcheck disable=SC2086` comments work as they do in a shell script. To turn the check off for some files, set `shellcheck = "off"` for them in `[[overrides]]`.',
+        'What a template puts in, such as `$(CC)`, `${{ inputs.name }}` or `<< parameters.name >>`, is unknown to rasp. It reports nothing about that text, and it leaves out a script that it can only read when it knows that text. Scripts for other shells, such as PowerShell, are not checked. `--fix` never changes these files. A Makefile that sets `.RECIPEPREFIX`, and a recipe with `ifdef` inside it under `.ONESHELL`, are not checked. A `package.json` or an `action.yml` that is not valid is passed over, because nothing can run its scripts. A CI file that is not valid is reported. A `.shellcheckrc` and `# shellcheck disable=SC2086` comments work as they do in a shell script. To turn the check off for some files, set `shellcheck = "off"` for them in `[[overrides]]`.',
       ],
     },
     {

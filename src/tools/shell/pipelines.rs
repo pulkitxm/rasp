@@ -6,7 +6,7 @@ use super::embedded::{Kind, Step, known};
 use super::text::Text;
 use super::yaml::{Refused, Value, read, unquoted};
 
-const SETUP: &str = "#!/bin/bash -eo pipefail\n";
+const SETUP: &str = "#!/bin/bash -e\n";
 const FOR_LATER_STEPS: u16 = 2016;
 const IN_ANOTHER_JOB: u16 = 2034;
 const NOT_JOBS: [&str; 10] = [
@@ -511,15 +511,15 @@ trigger:
         assert_eq!(
             texts(Kind::GitLab, source),
             [
-                "#!/bin/bash -eo pipefail\na\nb\nc\nd\ne\nf\n",
-                "#!/bin/bash -eo pipefail\ng\n",
-                "#!/bin/bash -eo pipefail\nh\n",
-                "#!/bin/bash -eo pipefail\na\ng\ni\n",
-                "#!/bin/bash -eo pipefail\nj\n",
-                "#!/bin/bash -eo pipefail\nj\nk\n",
-                "#!/bin/bash -eo pipefail\nm\n",
-                "#!/bin/bash -eo pipefail\nn\n",
-                "#!/bin/bash -eo pipefail\nl\n",
+                "#!/bin/bash -e\na\nb\nc\nd\ne\nf\n",
+                "#!/bin/bash -e\ng\n",
+                "#!/bin/bash -e\nh\n",
+                "#!/bin/bash -e\na\ng\ni\n",
+                "#!/bin/bash -e\nj\n",
+                "#!/bin/bash -e\nj\nk\n",
+                "#!/bin/bash -e\nm\n",
+                "#!/bin/bash -e\nn\n",
+                "#!/bin/bash -e\nl\n",
             ]
         );
     }
@@ -566,9 +566,9 @@ jobs:
             texts(Kind::CircleCi, source),
             [
                 "e",
-                &format!("#!/bin/bash -eo pipefail\nc {} <<EOF", "_".repeat(24)),
+                &format!("#!/bin/bash -e\nc {} <<EOF", "_".repeat(24)),
                 "#!/bin/sh -e\nd",
-                "#!/bin/bash -eo pipefail\na",
+                "#!/bin/bash -e\na",
             ]
         );
     }
@@ -592,7 +592,7 @@ runs:
         assert_eq!(
             texts(Kind::Action, source),
             [
-                format!("#!/bin/bash -eo pipefail\na {}", "_".repeat(15)),
+                format!("#!/bin/bash -e\na {}", "_".repeat(15)),
                 "#!/bin/sh -e\nc".to_owned(),
                 "e".to_owned(),
             ]

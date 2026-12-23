@@ -7520,3 +7520,9 @@ foo $e
 2090 5:5-5:7 warning
 2089 6:6-7:10 warning
 2090 8:5-8:7 warning
+=== a shebang that exports every variable|t.sh|2034
+#!/bin/bash -ea
+x=1
+y() { z=2; }
+y
+---
