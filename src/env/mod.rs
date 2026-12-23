@@ -403,6 +403,7 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         );
     }
     if args.process {
+        files_checked += 1;
         let values: BTreeMap<String, (String, usize)> = std::env::vars()
             .filter(|(key, _)| vars.contains_key(key))
             .map(|(key, value)| (key, (value, 0)))

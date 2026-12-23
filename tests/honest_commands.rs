@@ -904,6 +904,13 @@ fn an_env_file_that_is_not_there_yet_is_named_without_failing() {
         said.contains("[env].files names config/x.env, which is not there, so it was not checked"),
         "{said}"
     );
+    for file in [".env", ".env.example"] {
+        std::fs::remove_file(project.root.join(file)).unwrap();
+    }
+    let (code, said) = project.rasp(&["env", "check", "--process"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("no problems"), "{said}");
+    assert!(!said.contains("not checked"), "{said}");
 }
 
 #[test]
