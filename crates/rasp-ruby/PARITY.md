@@ -56,6 +56,9 @@ Other checks:
   corrections, 2706 of them for `Sorbet/EnforceSignatures`, see below.
 - 8 cops with the options of rubocop-rails-omakase 1.1.0 that differ from the defaults, on every fourth
   of these files: 180925 lines, all identical.
+- `rasp lint --fix` with all cops of rubocop-minitest, rubocop-rake, rubocop-rspec, rubocop-sorbet and
+  rubocop-shopify at once on 10021 of these files: 8685 files changed, each still valid for Prism and with
+  all its comments apart from the `# typed:` lines, and none changed by a second run.
 - The configuration of rubocop-shopify 3.1.0 with its 2 cops, on every sixth file of 264 projects, 7124 files:
   161733 offenses. 225 are missing and 10 extra: 179 of these 235 are syntax errors in files with more than
   one, 54 are in a `vendor` folder, which rasp skips, and 2 are one message with a shorter path.
@@ -64,10 +67,9 @@ Other checks:
 - The finished `rasp lint`, `rasp fmt` and `rasp lint --fix`, run on copies of the 39 projects, give the
   same result as RuboCop in every file that rasp takes for Ruby, apart from the files named above.
 - `rasp lint` against RuboCop on 140 more projects with 24672 files, from the source archives of Ubuntu
-  24.04: 513803 offenses with their messages. 2612 are missing: 2488 behind links to other files or
-  folders, 123 in 3 projects whose
-  configuration comes from a gem or a page that was not there, and 1 syntax error with another text.
-  81 are extra: 80 in one of these 3 projects and the other text.
+  24.04: 513803 offenses with their messages. 2497 are missing: 2488 behind links to other files or
+  folders, 8 in a project whose configuration comes from a page that was not there, and 1 syntax error with
+  another text. 81 are extra: 80 in that project and the other text.
 - `rasp fmt` on 264 projects from the same place: 8161 files changed, each with the same Prism syntax tree as before when
   strings are compared by value, and none changed by a second run.
 - `rasp lint --fix` on 263 of these projects: 9949 files changed, each still valid for Prism, and none
