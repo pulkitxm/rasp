@@ -31,6 +31,7 @@ mod lexer;
 mod limits;
 mod literals;
 mod names;
+mod plsql;
 mod rules;
 mod template;
 mod trail;

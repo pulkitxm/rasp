@@ -121,7 +121,7 @@ def names(file, message):
 def explains(known, messages):
     files, text = known.get("files"), known.get("message", "")
     if files is None:
-        return all(text in message for message in messages)
+        return all(text in message for message in messages or [""])
     return bool(messages) and all(
         text in message and any(names(file, message) for file in files)
         for message in messages

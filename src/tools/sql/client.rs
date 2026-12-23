@@ -7,6 +7,7 @@ use sqruff_lib_core::templaters::{
 
 use super::blocks::Blocks;
 use super::lexer::{Kind, Lexer, Syntax, chosen_separator, is_line_command};
+use super::plsql::Plsql;
 
 const POSTGRES: &[DialectKind] = &[
     DialectKind::Ansi,
@@ -266,6 +267,29 @@ const SQLPLUS_OPTIONS: &[&str] = &[
     "xquery",
 ];
 
+const COLUMN_OPTIONS: &[&str] = &[
+    "alias",
+    "clear",
+    "entmap",
+    "fold_after",
+    "fold_before",
+    "format",
+    "heading",
+    "justify",
+    "like",
+    "newline",
+    "new_value",
+    "noprint",
+    "null",
+    "off",
+    "old_value",
+    "on",
+    "print",
+    "truncated",
+    "word_wrapped",
+    "wrapped",
+];
+
 const LINE_ENDS_OF_PSQL: &[&str] = &["echo", "qecho", "warn", "set"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -367,47 +391,27 @@ fn sqlplus(name: &str, text: &str) -> bool {
     if hides_code || is_one_of(&["exec", "execute"]) || text.ends_with('-') {
         return false;
     }
-    let mut words = text.split(|letter: char| !letter.is_ascii_alphanumeric());
-    let argument = words.nth(1).unwrap_or("").to_ascii_lowercase();
+    let words: Vec<_> = bare
+        .split_whitespace()
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let word = |at: usize| words.get(at).map_or("", |word| word.trim_end_matches(';'));
+    let argument = word(1);
     if is_one_of(&["set"]) {
-        let is_known = |option: &&str| option.starts_with(&argument);
-        let value = bare.split_whitespace().nth(2).unwrap_or("");
-        return argument.len() > 2
-            && !value.starts_with('=')
-            && SQLPLUS_OPTIONS.iter().any(is_known);
+        let is_known = |option: &&str| option.starts_with(argument);
+        return argument.len() > 2 && !bare.contains('=') && SQLPLUS_OPTIONS.iter().any(is_known);
     }
-    !(is_one_of(&["start"]) && argument == "with")
+    if is_one_of(&["col", "column"]) && !word(2).is_empty() {
+        let is_known = |option: &&str| option.starts_with(word(2));
+        return word(2).len() > 1 && COLUMN_OPTIONS.iter().any(is_known);
+    }
+    !(is_one_of(&["start"]) && argument == "with"
+        || is_one_of(&["conn", "connect"]) && argument == "by")
 }
 
 struct Piece {
     source: Range<usize>,
     shown: &'static str,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum Buffer {
-    #[default]
-    Statement,
-    Create,
-    Block,
-}
-
-impl Buffer {
-    fn take(&mut self, word: &str, starts_a_statement: bool) {
-        let is_one_of = |words: &[&str]| words.iter().any(|other| word.eq_ignore_ascii_case(other));
-        *self = match self {
-            Self::Block => Self::Block,
-            _ if starts_a_statement && is_one_of(&["begin", "declare"]) => Self::Block,
-            _ if starts_a_statement && is_one_of(&["create"]) => Self::Create,
-            Self::Create if is_one_of(&["or", "replace", "editionable", "noneditionable"]) => {
-                Self::Create
-            }
-            Self::Create if is_one_of(&["procedure", "function", "package", "trigger", "type"]) => {
-                Self::Block
-            }
-            Self::Statement | Self::Create => Self::Statement,
-        };
-    }
 }
 
 fn pieces(text: &str, dialect: DialectKind) -> (Vec<Piece>, Blocks) {
@@ -417,22 +421,24 @@ fn pieces(text: &str, dialect: DialectKind) -> (Vec<Piece>, Blocks) {
     };
     let mut is_open = false;
     let mut blocks = Blocks::default();
-    let mut buffer = Buffer::default();
+    let mut plsql = Plsql::default();
     for token in Lexer::new(text, syntax) {
         if token.kind == Kind::Comment {
             continue;
         }
         if token.kind != Kind::Raw {
             if dialect == DialectKind::Oracle {
-                buffer.take(token.text, !is_open);
+                plsql.take(&token, !is_open);
             }
             is_open = token.text != ";";
             blocks.take(&token);
             continue;
         }
         if token.text == "/" {
-            buffer = Buffer::default();
-        } else if buffer == Buffer::Block {
+            let problem = "has a block without its END in front of the `/`, which starts";
+            let found = plsql.finish().map(|start| (start, problem.to_owned()));
+            blocks.problem = blocks.problem.take().or(found);
+        } else if plsql.is_in_a_block() {
             continue;
         }
         let before = text.get(..token.start).unwrap_or("");
@@ -483,16 +489,20 @@ fn pieces(text: &str, dialect: DialectKind) -> (Vec<Piece>, Blocks) {
 }
 
 fn hides_a_routine(text: &str) -> bool {
-    let is_routine = |word: &str| {
-        super::blocks::ROUTINES
-            .iter()
-            .any(|routine| word.eq_ignore_ascii_case(routine))
+    let Some(code) = text
+        .strip_prefix("/*!")
+        .or_else(|| text.strip_prefix("/*M!"))
+    else {
+        return false;
     };
-    (text.starts_with("/*!") || text.starts_with("/*M!"))
-        && !text
-            .split_whitespace()
-            .any(|word| word.eq_ignore_ascii_case("drop"))
-        && text.split_whitespace().any(is_routine)
+    let code = code.trim_start_matches(|letter: char| letter.is_ascii_digit());
+    let mut words = code.split_whitespace();
+    let is_routine = |word: &str| {
+        let mut routines = super::blocks::ROUTINES.iter();
+        routines.any(|routine| word.eq_ignore_ascii_case(routine))
+    };
+    let first = words.next().unwrap_or("");
+    is_routine(first) || (first.eq_ignore_ascii_case("create") && words.any(is_routine))
 }
 
 #[derive(Default)]

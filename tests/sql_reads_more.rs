@@ -372,6 +372,7 @@ fn a_routine_without_its_end_stays_unread() {
         "IF a THEN DO IF(1, 2, 3); END IF;",
         "x :LOOP LEAVE x; END LOOP x;",
         "SELECT handler, begin FROM t;",
+        "CREATE TEMPORARY TABLE log (id INT, event INT); SELECT MIN(a) AS begin FROM t;",
         "l: BEGIN IF a THEN BEGIN END; END IF; END;",
     ];
     let bad = [
@@ -384,6 +385,8 @@ fn a_routine_without_its_end_stays_unread() {
         "SELECT 1; END WHILE;",
         "SELECT 1; END LOOP;",
         "SELECT 1; END END;",
+        "CREATE TEMPORARY TABLE log (id INT, event INT); SELECT 1; END LOOP;",
+        "CREATE TABLE event (id INT); SELECT 1; END WHILE;",
         "SET a = 1; UNTIL a = 1 END REPEAT;",
         "SELECT 1;\nCREATE PROCEDURE q ()\nBEGIN\n  SELECT 2;",
         "WHILE a < 1 DO SELECT 1; END LOOP;",
@@ -432,6 +435,14 @@ fn sql_that_starts_like_a_command_of_sqlplus_stays_sql() {
         "SELECT a FROM t;\nSTART WITH mgr IS NULL CONNECT BY PRIOR id = mgr;\n",
         "COLUMN FROM WHERE (((\nSELECT 1 FROM dual;\n",
         "PRINT (((;\n",
+        "SELECT a FROM t;\nSTART  WITH a = 1;\n",
+        "SELECT a FROM t;\nCONNECT BY PRIOR a = b;\n",
+        "CREATE TABLE t (a NUMBER);\nCOLUMN b NUMBER;\n",
+        "UPDATE t SET a = 1;\nSET echo b = 2;\n",
+        "BEGIN\n  NULL;\n/\nEND;\n/\n",
+        "DECLARE\n  a NUMBER;\n/\nBEGIN\n  NULL;\nEND;\n/\n",
+        "BEGIN\n  x := a\n  /\n  b;\n  col := ;\nEND;\n/\n",
+        "CREATE OR REPLACE PACKAGE BODY pk IS\n  PROCEDURE a IS\n  BEGIN\n    NULL;\n  END;\n/\n  PROCEDURE b IS\n  BEGIN\n    NULL;\n  END;\nEND;\n/\n",
         "SHOW ME THE MONEY FROM t WHERE\n",
     ]
     .into_iter()
@@ -440,7 +451,7 @@ fn sql_that_starts_like_a_command_of_sqlplus_stays_sql() {
         let dir = project(&[("db/oracle/a.sql", text)]);
         assert_eq!(unread(dir.path()).len(), 1, "{at}: {text:?}");
     }
-    let text = "SET SERVEROUTPUT ON SIZE 1000000\nSET ECHO OFF;\nset pages 0 lines 200\nPROMPT (from here); go on\nCOLUMN a FORMAT A10\nSTART other.sql\nSELECT a FROM t;\nEXIT\n";
+    let text = "SET SERVEROUTPUT ON SIZE 1000000\nSET  ECHO   OFF;\nset pages 0 lines 200\nPROMPT (from here); go on\nCOLUMN a FORMAT A10\nSTART other.sql\nSELECT a FROM t;\nEXIT\n";
     formats_to("db/oracle/a.sql", text, text);
 }
 
@@ -575,5 +586,27 @@ fn lines_of_a_plsql_block_are_no_commands_of_sqlplus() {
     }
     let text = "SET ECHO OFF\nBEGIN\n  NULL;\nEND;\n/\nSHOW ERRORS\nSELECT a FROM t;\n";
     let dir = project(&[("db/oracle/a.sql", text)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+}
+
+#[test]
+fn whole_plsql_blocks_end_at_their_slash() {
+    for block in [
+        "BEGIN\n  IF a THEN NULL; END IF;\n  FOR i IN 1..3 LOOP NULL; END LOOP;\nEND;",
+        "DECLARE\n  a NUMBER;\nBEGIN\n  BEGIN NULL; END;\nEND;",
+        "CREATE OR REPLACE PROCEDURE q IS\n  a NUMBER;\nBEGIN\n  a := CASE WHEN a = 1 THEN 2 ELSE 3 END;\nEND q;",
+        "CREATE OR REPLACE PACKAGE pk IS\n  PROCEDURE a;\nEND pk;",
+        "CREATE OR REPLACE PACKAGE BODY pk IS\n  PROCEDURE a IS\n  BEGIN\n    NULL;\n  END;\nEND pk;",
+    ] {
+        let text = format!("SET ECHO OFF\n{block}\n/\nSHOW ERRORS\nSELECT a FROM t;\n");
+        let dir = project(&[("db/oracle/a.sql", &text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn a_comment_for_mysql_without_a_routine_is_left_alone() {
+    let text = "DELIMITER $$\n/*!40000 ALTER TABLE event DISABLE KEYS */$$\n/*!50003 ALTER EVENT e ENABLE */$$\nCREATE PROCEDURE p ()\nBEGIN\n  SELECT 1;\nEND$$\nDELIMITER ;\n";
+    let dir = project(&[("db/mysql/a.sql", text)]);
     assert_eq!(unread(dir.path()), Vec::<String>::new());
 }

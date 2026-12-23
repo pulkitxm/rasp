@@ -126,15 +126,15 @@ impl Blocks {
 
 fn unclosed((block, start): &(Block, usize)) -> (usize, String) {
     let name = match block {
-        Block::Begin => "BEGIN",
-        Block::Case | Block::CaseOfValue => "CASE",
-        Block::For => "FOR",
-        Block::If => "IF",
-        Block::Loop => "LOOP",
-        Block::Repeat => "REPEAT",
-        Block::While => "WHILE",
+        Block::Begin => "a BEGIN",
+        Block::Case | Block::CaseOfValue => "a CASE",
+        Block::For => "a FOR",
+        Block::If => "an IF",
+        Block::Loop => "a LOOP",
+        Block::Repeat => "a REPEAT",
+        Block::While => "a WHILE",
     };
-    (*start, format!("has a {name} without its END"))
+    (*start, format!("has {name} without its END"))
 }
 
 impl Routine {
@@ -148,6 +148,12 @@ impl Routine {
                 self.start = token.start;
                 if is("end") {
                     self.report_stray(token.start);
+                }
+                if NAMED.iter().any(|(word, _)| is(word)) {
+                    self.statement = Statement::Routine;
+                    self.place = Place::Edge;
+                    self.take_in_routine(token, &is);
+                    return;
                 }
                 if is("create") || is("alter") {
                     Statement::Create
@@ -214,7 +220,9 @@ impl Routine {
         }
         if self.creates && ROUTINES.iter().any(|routine| is(routine)) {
             self.has_opened = false;
+            self.creates = false;
         }
+        self.creates &= token.text != "(" && !OBJECTS.iter().any(|object| is(object));
         let is_outside = self.brackets == 0;
         if is("end") {
             let ends_a_value = self.top() == Some(Block::CaseOfValue) && place != Place::Name;
