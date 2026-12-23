@@ -180,8 +180,7 @@ impl Toolchain {
     fn named(toolchain: &str) -> Self {
         let name = Path::new(toolchain)
             .file_name()
-            .map(OsStr::to_string_lossy)
-            .unwrap_or_default();
+            .map_or_default(OsStr::to_string_lossy);
         Self {
             channel: if name.starts_with("nightly") {
                 Channel::Nightly

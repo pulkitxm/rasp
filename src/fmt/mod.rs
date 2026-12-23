@@ -600,6 +600,22 @@ impl FileOutcome {
             |stopped| Self::Stopped(rel.to_owned(), stopped.to_string()),
         )
     }
+
+    fn note(&self, root: &Path) -> Option<String> {
+        match self {
+            Self::NotText(path) => {
+                let reason = not_text(root, path).ok()?;
+                Some(format!("{path} {reason}, so it was left unformatted"))
+            }
+            Self::Stopped(path, reason) => Some(format!("skipped: {path} ({reason})")),
+            Self::Unparsed(path, parser) => Some(format!(
+                "{path} is set to prettier's `{}` parser, which rasp does not support, so it was left unformatted",
+                parser.name()
+            )),
+            Self::Unsettled(path) => Some(stable::unsettled(path)),
+            _ => None,
+        }
+    }
 }
 
 pub(crate) fn line_changes(before: &str, after: &str) -> (usize, usize) {
@@ -819,28 +835,12 @@ pub(crate) fn run(
             other => other,
         };
         match outcome {
-            FileOutcome::Skipped => continue,
-            FileOutcome::NotText(path) => {
-                if let Ok(reason) = not_text(request.root, &path) {
-                    report
-                        .notes
-                        .push(format!("{path} {reason}, so it was left unformatted"));
-                }
-                continue;
-            }
-            FileOutcome::Stopped(path, reason) => {
-                report.notes.push(format!("skipped: {path} ({reason})"));
-                continue;
-            }
-            FileOutcome::Unparsed(path, parser) => {
-                report.notes.push(format!(
-                    "{path} is set to prettier's `{}` parser, which rasp does not support, so it was left unformatted",
-                    parser.name()
-                ));
-                continue;
-            }
-            FileOutcome::Unsettled(path) => {
-                report.notes.push(stable::unsettled(&path));
+            FileOutcome::Skipped
+            | FileOutcome::NotText(_)
+            | FileOutcome::Stopped(..)
+            | FileOutcome::Unparsed(..)
+            | FileOutcome::Unsettled(_) => {
+                report.notes.extend(outcome.note(request.root));
                 continue;
             }
             FileOutcome::Clean => {}
