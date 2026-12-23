@@ -1,6 +1,8 @@
 #![expect(clippy::unwrap_used, reason = "a helper stops at the first surprise")]
 
-use rasp_kotlin::{Config, format, format_once, lint};
+use std::collections::BTreeSet;
+
+use rasp_kotlin::{Config, Finding, format, format_once, lint, lint_once};
 
 fn config() -> Config {
     let properties = [
@@ -263,7 +265,7 @@ fn a_type_of_the_project_with_the_name_unit_is_kept() {
 }
 
 #[test]
-fn an_extension_of_the_project_with_the_name_to_string_is_called() {
+fn a_to_string_call_stays_unless_the_value_is_never_null() {
     let own = "private fun A?.toString(): String = \"none\"\n\n";
     let code = "val b = \"${c.toString()}\"\nval  d = 1\n";
     let text = formatted(&(own.to_owned() + code));
@@ -276,7 +278,9 @@ fn an_extension_of_the_project_with_the_name_to_string_is_called() {
         text.contains("${c.toString()}") && text.contains("val d = 1"),
         "{text}"
     );
-    assert!(formatted(code).contains("\"$c\""));
+    broken_by_ktlint(code, "${c.toString()}");
+    let text = formatted("val b = \"${c!!.toString()} ${(c is D).toString()}\"\n");
+    assert_eq!(text, "val b = \"${c!!} ${(c is D)}\"\n");
 }
 
 #[test]
@@ -307,8 +311,6 @@ fn a_comment_beside_a_to_string_call_is_kept() {
             "{text}"
         );
     }
-    let text = formatted("val a = \"${b.toString( )} c\"\n");
-    assert_eq!(text, "val a = \"$b c\"\n");
 }
 
 #[test]
@@ -373,4 +375,49 @@ fn a_result_that_is_not_valid_kotlin_is_refused() {
         "{}",
         failure.message
     );
+}
+
+#[test]
+fn a_finding_that_is_not_safe_to_fix_is_still_reported() {
+    for source in [
+        "val a = \"${b.toString()}\"\n",
+        "val a =\n    \"\"\"\n      $b\n        c\n    \"\"\".trimIndent()\n",
+    ] {
+        let once = lint_once(source, "A.kt", &config()).0;
+        let findings = lint(source, "A.kt", &config()).0;
+        let places = |findings: &[Finding]| -> BTreeSet<(usize, usize, &str)> {
+            findings
+                .iter()
+                .map(|finding| (finding.line, finding.column, finding.rule))
+                .collect()
+        };
+        assert!(!findings.is_empty(), "{source}");
+        assert_eq!(places(&findings), places(&once), "{source}");
+        assert!(once.iter().all(|finding| finding.fixable), "{once:?}");
+        assert!(
+            findings.iter().all(|finding| !finding.fixable),
+            "{findings:?}"
+        );
+        assert_eq!(formatted(source), source);
+        assert_eq!(lint(source, "A.kt", &config()).0, findings);
+    }
+    let fixable = lint("val a = \"${b!!.toString()}\"\n", "A.kt", &config()).0;
+    assert!(fixable.iter().all(|finding| finding.fixable));
+    assert_eq!(fixable.len(), 1);
+}
+
+#[test]
+fn a_rule_that_moves_a_comment_to_other_code_is_left_out() {
+    let source = "class A {\n    override protected // c\n    open fun a() {}\n    val  d = 1\n}\n";
+    let once = format_once(source, "A.kt", &config()).unwrap();
+    assert!(once.contains("protected open // c"), "{once}");
+    let text = formatted(source);
+    assert!(text.contains("override protected // c"), "{text}");
+    assert!(text.contains("val d = 1"), "{text}");
+}
+
+#[test]
+fn an_entry_of_an_enum_loses_its_empty_body_only() {
+    let text = formatted("enum class A {\n    B {},\n    C { },\n    ;\n\n    val  a = 1\n}\n");
+    assert!(text.contains("val a = 1"), "{text}");
 }

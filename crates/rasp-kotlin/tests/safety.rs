@@ -18,11 +18,13 @@ fn refused(source: &str, properties: &[(&str, &str)]) {
 }
 
 #[test]
-fn a_dropped_annotation_is_refused() {
-    refused(
-        "@[Z(\"x\")Y]\nclass A\n",
-        &[("ktlint_experimental", "enabled")],
-    );
+fn an_annotation_is_not_dropped() {
+    let source = "@[Z(\"x\")Y]\nclass A\n\nval  b = 1\n";
+    let config = config(&[("ktlint_experimental", "enabled")]);
+    let once = format_once(source, "A.kt", &config).unwrap();
+    assert!(!once.contains("@[Z(\"x\")Y]"), "{once}");
+    let text = format(source, "A.kt", &config).unwrap();
+    assert_eq!(text, "@[Z(\"x\")Y]\nclass A\n\nval b = 1\n");
 }
 
 #[test]

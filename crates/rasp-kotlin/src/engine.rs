@@ -873,7 +873,10 @@ pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
+    use crate::budget::Limits;
 
     fn depth(level: usize) -> usize {
         let frame = std::hint::black_box([level; 1024]);
@@ -881,6 +884,32 @@ mod tests {
             return 0;
         }
         depth(level - 1) + usize::from(frame.contains(&level))
+    }
+
+    #[test]
+    fn a_limit_holds_after_the_last_rule() {
+        let source = "val a = 1\n".repeat(200);
+        let budget = |time, memory| Budget::new(Limits { time, memory });
+        let compare = |budget| changes(&source, &source, "A.kt", budget);
+        let bytes = parse_within(&source, false, &mut Budget::default())
+            .unwrap()
+            .memory();
+        assert_eq!(compare(budget(None, None)), Ok(None));
+        assert_eq!(
+            compare(budget(Some(Duration::ZERO), None)),
+            Err(Limit::Time)
+        );
+        assert_eq!(
+            compare(budget(None, Some(bytes * 3 / 2))),
+            Err(Limit::Memory)
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "a crash")]
+    fn a_crash_is_not_hidden() {
+        let crash = || assert!(std::hint::black_box(false), "a crash");
+        assert_eq!(with_stack(crash), Ok(()));
     }
 
     #[test]
