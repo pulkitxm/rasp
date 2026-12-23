@@ -200,6 +200,71 @@ type A4 = X |
  A | B);
 ";
 
+const AROUND_THE_PIPE: &str = "type A1 =
+  | 'a' // first
+  | // second
+  'b'
+  | 'c';
+type A2 = Z // a
+ | ( // b
+ A | B);
+type A3 = Z
+// a
+ | ( // @ts-ignore
+ /* b */ A | B);
+type A4 = Z // a
+ | // b
+ ( // c
+ A | B);
+type A5 = Z |
+/* a */ /** @type {X} */ A;
+type A6 = Z |
+/* a */ /** @type {X} */ (A | B);
+type A7 = Z | (/* a
+ */ A | B);
+";
+
+const KEPT_PARENTHESES: &str = "type A1 = readonly (/* a
+ */ string | number)[];
+type A2 = (
+ // a
+ string | number)[];
+type A3 = (/* a
+ */ string | number)['a'];
+type A4 = keyof (
+ // a
+ string | number);
+type A5 = [...(
+ /* a */
+ string | number)];
+type A6 = [(
+ // a
+ // b
+ string | number)?];
+type A7 = C & /** a */
+(// b
+A | B);
+type A8 = C & (| (// a
+{ a: 1 } | null));
+";
+
+const AROUND_THE_AND: &str = "type A1 = A // a
+ & // @ts-ignore
+(B | C);
+type A2 = A // a
+ & ( // b
+ // c
+ B | C);
+";
+
+const HUGGED: &str = "type A1 = A extends
+ /* a */
+ | /* b */ Foo | null ? 1 : 2;
+type A2<U extends
+ // a
+ | /** @type {X} */ Foo | null> = 1;
+";
+
 const OPERATOR_FIRST: &str = "type A1 = C & /* a */
   (// b
   /* c */ | A | B);
@@ -207,6 +272,9 @@ type A2 = C & (// a
   /* b */ A | B);
 type A3 = C & (/* a */
   /* b */ LONG) & D;
+type A4 = C
+// prettier-ignore
+& (/* a */ A | B);
 ";
 
 #[test]
@@ -258,6 +326,39 @@ fn the_comments_in_the_parentheses_of_a_member_match_prettier() {
 }
 
 #[test]
+fn the_comments_around_the_pipe_of_a_member_stay_apart() {
+    assert_matches_prettier("around.ts", AROUND_THE_PIPE);
+}
+
+#[test]
+fn the_comments_around_an_and_stay_apart() {
+    let formatted = "type A1 = A & // a
+  // @ts-ignore
+  (B | C);
+type A2 = A & // a
+  // b
+  // c
+  (B | C);
+";
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for source in [AROUND_THE_AND, formatted] {
+        let output = prettier::format_stdin(rasp, &["fmt"], "and.ts", source);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), formatted);
+    }
+}
+
+#[test]
+fn a_comment_leaves_the_parentheses_only_where_prettier_moves_it() {
+    assert_matches_prettier("parentheses.ts", KEPT_PARENTHESES);
+}
+
+#[test]
+fn the_comments_before_a_hugged_union_stay_before_it() {
+    assert_matches_prettier("hugged.ts", HUGGED);
+}
+
+#[test]
 fn a_comment_of_several_lines_stays_before_the_first_pipe() {
     assert_matches_prettier("multi_line.ts", &MULTI_LINE.replace("LONG", LONG));
 }
@@ -279,7 +380,7 @@ fn operators_at_the_start_of_the_line_keep_every_comment_once() {
     let write = |path: &std::path::Path, text: &str| {
         std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
     };
-    std::fs::create_dir(dir.path().join(".git")).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap_or_else(|error| panic!("{error}"));
     write(
         &dir.path().join(".prettierrc"),
         r#"{ "experimentalOperatorPosition": "start" }"#,
@@ -296,7 +397,8 @@ fn operators_at_the_start_of_the_line_keep_every_comment_once() {
     };
     let formatted = format();
     for (comment, count) in [
-        ("/* a */", 2),
+        ("/* a */", 3),
+        ("// prettier-ignore", 1),
         ("// a", 1),
         ("// b", 1),
         ("/* b */", 2),

@@ -362,7 +362,10 @@ fn line_comment_before_token<'a>(position: u32, f: &JsFormatter<'_, 'a>) -> Opti
         && !comment.preceded_by_newline()
         && comment.span.end < position
         && !f.comments().has_semicolon_in_place_between(comment.span.end, position)
-        && matches!(f.source_text().slice_range(comment.span.end, position).trim(), ";" | "("))
+        && (f.source_text().slice_range(comment.span.end, position).trim() == ";"
+            || f.source_text().all_bytes_match(comment.span.end, position, |b| {
+                b.is_ascii_whitespace() || matches!(b, b'|' | b'&' | b'(')
+            })))
     .then_some(comment)
 }
 

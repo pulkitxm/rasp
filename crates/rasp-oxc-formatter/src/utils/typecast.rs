@@ -25,7 +25,7 @@
 //! Shape-based layout rules see a cast target as Prettier's kept `ParenthesizedExpression` and ask [`is_cast_target`].
 //! `classify_type_cast` and the mark are for printing only.
 
-use oxc_ast::Comment;
+use oxc_ast::{Comment, ast::TSUnionType};
 use oxc_span::{GetSpan, Span};
 
 use crate::{
@@ -38,6 +38,7 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, format_leading_comments, format_trailing_comments},
     },
+    print::hoists_own_line_comments,
     print::{trailing_inline_len, write_comments_before_closing_paren},
     utils::{
         format_node_without_trailing_comments::format_content_without_comments_after,
@@ -374,7 +375,7 @@ pub fn format_leading_comments_and_open_paren(
 /// Outside are:
 /// - inline comments that preceded the node's source `(`
 ///   inline comments keep their source side (`X & /* outside */ (/* inside */ A | B)`)
-/// - own-line comments, even from inside the source parentheses, and the inline ones between them (`outer_leading_comments_len`)
+/// - own-line comments of a member of a union or an intersection and of `X | null`, even from inside the source parentheses, and the inline ones between them (`outer_leading_comments_len`)
 ///   they stay own-line ABOVE the paren, or the paren line would end in a line comment and force a layout the source never had
 ///   ```ts
 ///   type T = X & (
@@ -402,25 +403,28 @@ pub fn format_leading_comments_and_open_paren(
 ///
 /// No type-cast handling ([`TypeCast::BindsInner`]): casts target expressions, and this path currently serves only `TSUnionType`.
 pub fn format_outer_leading_comments_and_open_paren(
-    span: Span,
+    node: &AstNode<'_, '_, TSUnionType<'_>>,
     needs_parentheses: bool,
     f: &mut JsFormatter<'_, '_>,
 ) {
     if !needs_parentheses {
         return;
     }
-    let leading = f.context().comments().comments_before(span.start);
-    let outside_len = outer_leading_comments_len(leading, span.start, f);
+    let start = node.span.start;
+    let leading = f.context().comments().comments_before(start);
+    let outside_len = outer_leading_comments_len(leading, start, hoists_own_line_comments(node), f);
     write!(f, [FormatLeadingComments::Comments(&leading[..outside_len]), "("]);
 }
 
 /// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
 /// - up to the last one with a `(` after it
-/// - further, up to the last one that starts or ends a line, when the first one after that `(` starts its line
+/// - for a member of a union or an intersection and for `X | null`, further, up to the last one that starts or ends a line,
+///   when the first one after that `(` starts its line or spans several
 /// - all but the first member's (`trailing_inline_len`), when no `(` follows any of them and an inline comment precedes them
 pub fn outer_leading_comments_len(
     leading: &[Comment],
     start: u32,
+    hoists_own_line_comments: bool,
     f: &JsFormatter<'_, '_>,
 ) -> usize {
     let mut outside_len = 0;
@@ -433,10 +437,12 @@ pub fn outer_leading_comments_len(
     if outside_len == 0 && follows_inline_comment(leading, f) {
         return leading.len() - trailing_inline_len(leading, start, f);
     }
-    if leading.get(outside_len).is_some_and(Comment::preceded_by_newline) {
+    let starts_lines =
+        |comment: &Comment| comment.preceded_by_newline() || comment.is_multiline_block();
+    if hoists_own_line_comments && leading.get(outside_len).is_some_and(starts_lines) {
         outside_len = leading
             .iter()
-            .rposition(|comment| comment.preceded_by_newline() || comment.followed_by_newline())
+            .rposition(|comment| starts_lines(comment) || comment.followed_by_newline())
             .map_or(outside_len, |index| index + 1);
     }
     outside_len
