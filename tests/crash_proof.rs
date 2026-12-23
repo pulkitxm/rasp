@@ -1237,7 +1237,7 @@ fn a_file_that_takes_too_long_is_left_out() {
         ("b.sql", "SELECT a  FROM b\n"),
     ]);
     for (arguments, engine, file) in [
-        (&["fmt", "."][..], "sqruff fix", "a.sql"),
+        (&["fmt", "a.sql", "b.sql"][..], "sqruff fix", "a.sql"),
         (&["lint", "."], "sqruff", "a.sql"),
         (&["fmt", "."], "the CSS formatter", "a.css"),
         (&["lint", "."], "ruff", "a.py"),
