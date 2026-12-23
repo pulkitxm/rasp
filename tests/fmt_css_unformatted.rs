@@ -1723,3 +1723,31 @@ fn the_empty_fallback_of_var_stays_in_composes() {
 ",
     );
 }
+
+#[test]
+fn the_semicolon_in_a_custom_property_block_stays_in_front_of_a_line_comment() {
+    check(
+        "a.scss",
+        "a{--x:{a:b // c
+;c:d}}
+",
+    );
+    check(
+        "a.less",
+        "a{--x:{a:b
+// c
+;c:d}}
+",
+    );
+    check(
+        "a.scss",
+        "a{--x:{a:url(\"//d\") ;c:url(//d) ;e:\"f // g\"}}
+",
+    );
+    check(
+        "a.scss",
+        "a{--x:{// c
+;c:d}}
+",
+    );
+}

@@ -843,9 +843,8 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
         };
         let prefix = first_line.trim_ascii();
         if !decls.is_empty()
-            && !prefix.is_empty()
-            && prefix.starts_with("/*")
-            && prefix.ends_with("*/")
+            && (prefix.starts_with("/*") && prefix.ends_with("*/")
+                || prefix.starts_with("//") && f.options().variant != CssVariant::Css)
         {
             decls.last_mut().unwrap().1 = Some(prefix);
             let remainder = trim(rest);
@@ -854,8 +853,18 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
             }
         } else {
             let t = trim(seg);
-            if !t.is_empty() {
-                decls.push((t, None));
+            let (code, comments) = if f.options().variant == CssVariant::Css {
+                (t, "")
+            } else {
+                t.split_at(line_comments_at_end(t))
+            };
+            // The `;` behind them goes in front of them
+            let mut comments = comments.lines().map(trim);
+            if code.is_empty() {
+                decls.extend(comments.map(|comment| (comment, None)));
+            } else {
+                decls.push((code.trim_ascii_end(), comments.next()));
+                decls.extend(comments.map(|comment| (comment, None)));
             }
         }
     }
@@ -901,7 +910,9 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
                 }
             }
             // A trailing comment-only segment gets no semicolon
-            if !(i + 1 == decls.len() && decl.starts_with("/*") && decl.ends_with("*/")) {
+            if !(i + 1 == decls.len() && decl.starts_with("/*") && decl.ends_with("*/")
+                || f.options().variant != CssVariant::Css && line_comments_at_end(decl) == 0)
+            {
                 write!(f, ";");
             }
             if let Some(comment) = trailing {
@@ -910,6 +921,27 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
         }
     });
     write!(f, ["{", indent(&body), hard_line_break(), "}"]);
+}
+
+/// Where the `//` comments start that nothing but line breaks follows. The `//` in a string or an address is none.
+fn line_comments_at_end(text: &str) -> usize {
+    let mut start = text.len();
+    while let Some(line) = text[..start].trim_ascii_end().lines().next_back() {
+        let line_start = text[..start].trim_ascii_end().len() - line.len();
+        let is_comment = |at: &usize| {
+            let quote = line[..*at].bytes().fold(None, |quote, byte| match byte {
+                b'"' | b'\'' if quote.is_none() => Some(byte),
+                _ => quote.filter(|&quote| quote != byte),
+            });
+            quote.is_none() && !line[..*at].ends_with([':', '('])
+        };
+        let Some(at) = line.match_indices("//").map(|(at, _)| at).find(is_comment) else { break };
+        start = line_start + at;
+        if !line[..at].trim_ascii().is_empty() {
+            break;
+        }
+    }
+    start
 }
 
 fn normalize_custom_property_braces(value: &str) -> String {
