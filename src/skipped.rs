@@ -44,10 +44,7 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
 
 pub(crate) fn walk_error(error: &ignore::Error) {
     match error {
-        ignore::Error::WithPath { path, err } => match err.io_error() {
-            Some(error) if path.is_dir() => unlisted(path, error),
-            _ => report(path, &reason(err)),
-        },
+        ignore::Error::WithPath { path, err } => report(path, &reason(err)),
         ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
             walk_error(err);
         }

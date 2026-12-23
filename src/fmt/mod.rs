@@ -788,9 +788,10 @@ fn unchecked_failure(
     FileOutcome::Failed(failed)
 }
 
-const fn probe(tool: crate::tools::Formatter) -> &'static str {
+const fn probes(tool: crate::tools::Formatter) -> Option<[&'static str; 2]> {
     use crate::tools::Formatter;
-    match tool {
+    const BROKEN: &str = ")))    (((\n";
+    let untidy = match tool {
         Formatter::Shfmt => "echo    probe\n",
         Formatter::Gofmt => "package    probe\n",
         Formatter::SwiftFormat | Formatter::Ktlint => "val    probe    =    1\n",
@@ -799,20 +800,46 @@ const fn probe(tool: crate::tools::Formatter) -> &'static str {
         Formatter::Rustfmt => "fn    probe()    {}\n",
         Formatter::ClangFormat => "int    probe    ;\n",
         Formatter::Buf => "syntax    =    \"proto3\"    ;\n",
-        Formatter::Mago => "<?php\n$probe    =    1    ;\n",
-        Formatter::Rubocop => "probe    =    1\nputs    probe\n",
+        Formatter::Mago => {
+            return Some(["<?php\n$probe    =    1    ;\n", "<?php\n)))    (((\n"]);
+        }
+        Formatter::Rubocop => return None,
         #[cfg(feature = "sql")]
-        Formatter::Sqruff => "SELECT    probe    FROM    probe\n",
-    }
+        Formatter::Sqruff => return None,
+    };
+    Some([untidy, BROKEN])
 }
 
 fn left_out(root: &Path, rel: &str, config: &crate::config::FmtConfig) -> bool {
     let Some(Kind::External(tool)) = Kind::detect(rel) else {
         return false;
     };
-    let probe = probe(tool);
-    crate::tools::format(tool, &root.join(rel), probe, config)
-        .is_ok_and(|formatted| formatted == probe)
+    probes(tool).is_some_and(|probes| {
+        probes.into_iter().all(|probe| {
+            crate::tools::format(tool, &root.join(rel), probe, config)
+                .is_ok_and(|formatted| formatted == probe)
+        })
+    })
+}
+
+fn unread_folders(request: &Request<'_>, resolver: &Resolver) -> Result<Vec<Failed>> {
+    const INSIDE: &str = "\u{fffd}";
+    let excluded = crate::config::globset(&request.config.files.exclude)?;
+    Ok(crate::skipped::unwalked()
+        .into_iter()
+        .filter_map(|path| {
+            let rel = engine::relative(request.root, &path);
+            let left = excluded.is_match(&rel)
+                || excluded.is_match(format!("{rel}/{INSIDE}"))
+                || resolver.ignored(&path)
+                || resolver.ignored(&path.join(INSIDE));
+            (!left).then(|| Failed {
+                path: rel,
+                message: "the folder could not be read, so it was not checked".to_owned(),
+                missing: None,
+            })
+        })
+        .collect())
 }
 
 fn oversized(root: &Path, resolver: &Resolver, large: Vec<PathBuf>) -> Result<Outcomes> {
@@ -929,7 +956,10 @@ pub(crate) fn run(
         .into_iter()
         .chain(batched_outcomes)
         .chain(oversized);
-    let mut report = tally(request.root, resolver, mode, outcomes);
+    let mut report = tally(request.root, resolver, mode, outcomes.collect());
+    if !mode.write {
+        report.failed.extend(unread_folders(request, resolver)?);
+    }
     report.changed.sort_by(|a, b| a.path.cmp(&b.path));
     report.failed.sort_by(|a, b| a.path.cmp(&b.path));
     report.sources.sort();
@@ -937,25 +967,23 @@ pub(crate) fn run(
     Ok(report)
 }
 
-fn tally(
-    root: &Path,
-    resolver: &Resolver,
-    mode: &Mode,
-    outcomes: impl Iterator<Item = (FileOutcome, Option<(String, String)>)>,
-) -> Report {
+fn tally(root: &Path, resolver: &Resolver, mode: &Mode, outcomes: Outcomes) -> Report {
     let mut report = Report {
         notes: resolver.notes(),
         ..Report::default()
     };
     report.notes.extend(crate::tools::take_notes());
     let mut broken = BTreeSet::new();
+    let outcomes: Outcomes = if mode.write {
+        outcomes
+    } else {
+        outcomes
+            .into_par_iter()
+            .map(|(outcome, trace)| (unchecked_failure(root, outcome, resolver.external()), trace))
+            .collect()
+    };
     for (outcome, trace) in outcomes {
         report.sources.extend(trace);
-        let outcome = if mode.write {
-            outcome
-        } else {
-            unchecked_failure(root, outcome, resolver.external())
-        };
         match outcome {
             FileOutcome::Skipped => continue,
             FileOutcome::NotText(path) => {
@@ -990,19 +1018,6 @@ fn tally(
             }
         }
         report.files += 1;
-    }
-    if !mode.write {
-        report.failed.extend(
-            crate::skipped::unwalked()
-                .iter()
-                .filter(|path| !resolver.ignored(path))
-                .map(|path| {
-                    Failed::unchecked(
-                        &engine::relative(root, path),
-                        "is a folder that could not be read",
-                    )
-                }),
-        );
     }
     report
 }

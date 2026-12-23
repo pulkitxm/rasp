@@ -207,6 +207,45 @@ fn a_file_that_its_own_formatter_leaves_out_does_not_fail_the_check() {
     assert!(!text.contains("skipped.sh"), "{text}");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_formatter_that_keeps_the_layout_does_not_count_as_leaving_the_file_out() {
+    let body = "case \"$*\" in *-version*) exit 0 ;; esac\n\
+        input=$(cat)\n\
+        case $input in *')))'*) exit 1 ;; esac\n\
+        printf '%s\\n' \"$input\"";
+    let dir = project();
+    let tools = tempfile::tempdir().unwrap();
+    write(dir.path(), "latin.sh", b"echo  '\xe9'\n");
+    let mut run = command(dir.path(), &["fmt", "--check"]);
+    _ = run.env("RASP_SHFMT", tool(tools.path(), body));
+    let (code, text) = code_and_text(run);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("failed latin.sh  "), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_folder_that_the_project_leaves_out_does_not_fail_the_check() {
+    use std::os::unix::fs::PermissionsExt as _;
+    for (file, text) in [
+        ("rasp.toml", "[files]\nexclude = [\"data\"]\n"),
+        ("rasp.toml", "[files]\nexclude = [\"data/**\"]\n"),
+        (".raspignore", "data/\n"),
+        (".prettierignore", "data/\n"),
+        (".gitignore", "data/\n"),
+    ] {
+        let dir = project();
+        write(dir.path(), file, text.as_bytes());
+        write(dir.path(), "data/inner.js", b"const a = 1;\n");
+        let folder = dir.path().join("data");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let (code, printed) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(code, Some(0), "{file} {text:?}: {printed}");
+    }
+}
+
 #[test]
 fn a_large_file_that_the_config_leaves_out_does_not_fail_the_check() {
     let dir = project();
