@@ -309,8 +309,9 @@ impl Inside<'_> {
                 is_dir: found.kind.is_dir(),
             })
             .collect();
-        let notable = names.iter().filter_map(|found| found.name.to_str());
-        let notable = notable.filter(|name| crate::keep::is_notable(name));
+        let notable = names.iter().map(|found| found.name.as_os_str());
+        let notable = notable.filter(|name| crate::keep::is_notable(name.as_encoded_bytes()));
+        let notable = notable.filter_map(OsStr::to_str);
         Some(Listed {
             entries,
             notable: notable.map(str::to_owned).collect(),

@@ -318,50 +318,66 @@ static DIGEST: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 pub(super) fn is_index(name: &str) -> bool {
     let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
-    is_an_index(name, ext.as_bytes())
+    is_an_index(name.as_bytes(), ext.as_bytes())
 }
 
-fn is_an_index(name: &str, ext: &[u8]) -> bool {
+const fn is_an_index(name: &[u8], ext: &[u8]) -> bool {
     match ext {
         b"dsc" | b"changes" | b"buildinfo" => true,
-        b"json" => matches!(name, "hashes.json" | "integrity.json" | ".signatures.json"),
+        b"json" => matches!(
+            name,
+            b"hashes.json" | b"integrity.json" | b".signatures.json"
+        ),
         b"" => matches!(
             name,
-            "MD5" | "SHA1" | "SHA256" | "SHA512" | "SIGNATURE" | "MANIFEST"
+            b"MD5" | b"SHA1" | b"SHA256" | b"SHA512" | b"SIGNATURE" | b"MANIFEST"
         ),
         _ => false,
     }
 }
 
 pub(super) fn is_list(name: &str) -> bool {
-    may_be_a_list(name)
+    may_be_a_list(name.as_bytes())
         && LIST_NAME.as_ref().is_some_and(|re| re.is_match(name))
         && !has_code_extension(name)
 }
 
-fn may_be_a_list(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    let starts = |word: &str| {
-        let start = bytes.get(..word.len());
-        start.is_some_and(|start| start.eq_ignore_ascii_case(word.as_bytes()))
+fn may_be_a_list(name: &[u8]) -> bool {
+    let after = |word: &[u8]| {
+        let (start, rest) = name.split_at_checked(word.len())?;
+        start.eq_ignore_ascii_case(word).then_some(rest)
+    };
+    let starts = |word: &[u8]| after(word).is_some();
+    let names_a_kind = |word: &[u8]| {
+        let kind = after(word);
+        kind.is_some_and(|kind| {
+            matches!(
+                kind,
+                [b'.' | b'-', b'm' | b'M' | b's' | b'S' | b't' | b'T', ..]
+            )
+        })
     };
     let is_sum = |at: usize| {
-        let around = at.checked_sub(1).and_then(|from| bytes.get(from..from + 3));
-        around.is_some_and(|word| word.eq_ignore_ascii_case(b"sum"))
+        let around = at.checked_sub(2).and_then(|from| name.get(from..from + 4));
+        around.is_some_and(|word| {
+            matches!(word, [b'0'..=b'9' | b'a' | b'A' | b'k' | b'K', sum @ ..] if sum.eq_ignore_ascii_case(b"sum"))
+        })
     };
-    match bytes.first() {
-        Some(b'm' | b'M') if starts("manifest") => return true,
-        Some(b't' | b'T') if starts("tagmanifest") => return true,
-        Some(b'F') if name == "FILES.json" => return true,
-        Some(b's' | b'S' | b'h' | b'H' | b'm') if bytes.ends_with(b".txt") => {
-            if starts("sha") || starts("hashes.") || starts("md5.") {
-                return true;
-            }
-        }
-        _ if bytes.ends_with(b".spdx.json") => return true,
-        _ => {}
-    }
-    memchr::memchr2_iter(b'u', b'U', bytes).any(is_sum)
+    let is_named = match name {
+        b"FILES.json" | b"MANIFEST.json" => true,
+        [b'm' | b'M', ..] if names_a_kind(b"manifest") => true,
+        [b't' | b'T', ..] if names_a_kind(b"tagmanifest") => true,
+        [
+            b's' | b'S' | b'h' | b'H' | b'm' | b'M',
+            ..,
+            b'.',
+            b't' | b'T',
+            b'x' | b'X',
+            b't' | b'T',
+        ] => starts(b"sha") || starts(b"hashes.") || starts(b"md5."),
+        _ => name.ends_with(b".spdx.json"),
+    };
+    is_named || memchr::memchr2_iter(b'u', b'U', name).any(is_sum)
 }
 
 const fn is_common_code(ext: &[u8]) -> bool {
@@ -393,33 +409,36 @@ const fn is_common_code(ext: &[u8]) -> bool {
     )
 }
 
-fn is_often_ignored(name: &str) -> bool {
+fn is_often_ignored(name: &[u8]) -> bool {
     OFTEN_IGNORED
         .iter()
-        .any(|known| known.eq_ignore_ascii_case(name))
+        .any(|known| known.as_bytes().eq_ignore_ascii_case(name))
 }
 
-pub(crate) fn is_notable(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    let dot = memchr::memrchr(b'.', bytes);
-    let ext = dot.and_then(|dot| bytes.get(dot + 1..)).unwrap_or(&[]);
+pub(crate) fn is_notable(name: &[u8]) -> bool {
+    let dot = memchr::memrchr(b'.', name);
+    let ext = dot.and_then(|dot| name.get(dot + 1..)).unwrap_or(&[]);
     if is_common_code(ext) {
         return false;
     }
+    let is_sigstore = || {
+        let mut ends = SIGSTORE.iter();
+        ends.any(|end| name.ends_with(end.as_bytes()))
+    };
     let known = match ext {
         [] => {
-            matches!(name, "PKGBUILD" | "APKBUILD" | "Manifest" | "RECORD")
+            matches!(name, b"PKGBUILD" | b"APKBUILD" | b"Manifest" | b"RECORD")
                 || is_often_ignored(name)
         }
-        b"git" => name == ".git",
-        b"json" | b"JSON" => {
-            name == ".cargo-checksum.json" || SIGSTORE.iter().any(|end| name.ends_with(end))
-        }
+        b"git" => name == b".git",
+        b"json" | b"JSON" => name == b".cargo-checksum.json" || is_sigstore(),
         b"dist-info" => true,
-        b"bundle" | b"jsonl" => SIGSTORE.iter().any(|end| name.ends_with(end)),
+        b"bundle" | b"jsonl" => is_sigstore(),
         _ => is_a_digest_or_signature(ext),
     };
-    known || is_list(name) || is_an_index(name, ext)
+    known
+        || is_an_index(name, ext)
+        || may_be_a_list(name) && str::from_utf8(name).is_ok_and(is_list)
 }
 
 fn is_a_digest_or_signature(ext: &[u8]) -> bool {
@@ -745,7 +764,7 @@ fn read(dir: &Path, names: impl Iterator<Item = String>) -> Folder {
     for name in names {
         all.extend(lists(dir, &name));
         found.add(dir, &name);
-        if is_often_ignored(&name) {
+        if is_often_ignored(name.as_bytes()) {
             let below = dir.join(name);
             let names = entries_of(&below);
             all.extend(names.filter_map(|name| lists(&below, &name)));
@@ -867,8 +886,9 @@ fn in_project(top: &Path) -> Lists {
 fn tracked_in(top: &Path) -> Option<Vec<(PathBuf, String)>> {
     crate::engine::tracked::tracked(top, |path| {
         let at = memchr::memrchr(b'/', path).map_or(0, |at| at + 1);
-        let name = str::from_utf8(path.get(at..)?).ok()?;
-        if !is_notable(name) || !may_list_files(name) {
+        let name = path.get(at..).filter(|name| is_notable(name))?;
+        let name = str::from_utf8(name).ok()?;
+        if !may_list_files(name) {
             return None;
         }
         let dir = str::from_utf8(path.get(..at)?).ok()?;

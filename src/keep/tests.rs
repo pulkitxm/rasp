@@ -31,7 +31,7 @@ fn every_name_that_is_read_from_a_folder_is_notable() {
         "release.md5sum",
         "MD5SUM",
     ] {
-        assert!(super::is_notable(name), "{name}");
+        assert!(super::is_notable(name.as_bytes()), "{name}");
     }
     for name in [
         "a.py",
@@ -42,7 +42,7 @@ fn every_name_that_is_read_from_a_folder_is_notable() {
         ".github",
         "a.averylongextension",
     ] {
-        assert!(!super::is_notable(name), "{name}");
+        assert!(!super::is_notable(name.as_bytes()), "{name}");
     }
 }
 

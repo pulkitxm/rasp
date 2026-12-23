@@ -61,9 +61,14 @@ fn a_source_file_never_lists_others() {
     }
     for ext in SIGNATURES.iter().chain(DIGESTS) {
         assert!(is_a_digest_or_signature(ext.as_bytes()), "{ext}");
-        assert!(is_notable(&format!("a.{}", ext.to_uppercase())), "{ext}");
+        assert!(
+            is_notable(format!("a.{}", ext.to_uppercase()).as_bytes()),
+            "{ext}"
+        );
     }
-    for name in ["dist", "Release", "SHA256SUMS", ".git", "a.js.sig"] {
-        assert!(is_notable(name), "{name}");
+    let names = "dist Release SHA256SUMS .git a.js.sig shasum.txt a_b2sum CKSUMS checksum \
+                 my-checksums-2.yml Manifest.md5 tagmanifest-sha256.txt MD5.txt a.spdx.json";
+    for name in names.split_ascii_whitespace() {
+        assert!(is_notable(name.as_bytes()), "{name}");
     }
 }

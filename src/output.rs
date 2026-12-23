@@ -75,6 +75,14 @@ pub(crate) fn pretty(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Re
     summary(out, outcome, style)
 }
 
+fn first_chars(text: &str, most: usize) -> &str {
+    if text.len() <= most {
+        return text;
+    }
+    let end = text.char_indices().nth(most).map(|(at, _)| at);
+    end.and_then(|end| text.get(..end)).unwrap_or(text)
+}
+
 pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
     let mut by_file: BTreeMap<&str, Vec<&Diagnostic>> = BTreeMap::new();
     for diagnostic in &outcome.diagnostics {
@@ -103,9 +111,10 @@ pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> 
             )?;
             if let Some(source) = d.source.as_deref().filter(|s| !s.trim().is_empty()) {
                 let trimmed = source.trim_start();
-                let indent = source.chars().count() - trimmed.chars().count();
-                let shown: String = trimmed.chars().take(100).collect();
-                writeln!(out, "  {:>8}  {}", style.dim("│"), style.dim(&shown))?;
+                let before = source.get(..source.len() - trimmed.len()).unwrap_or("");
+                let indent = before.chars().count();
+                let shown = first_chars(trimmed, 100);
+                writeln!(out, "  {:>8}  {}", style.dim("│"), style.dim(shown))?;
                 let caret_at = d.column.saturating_sub(1).saturating_sub(indent);
                 let width = if d.end_line == d.line {
                     d.end_column.saturating_sub(d.column).clamp(1, 60)
@@ -692,4 +701,16 @@ pub(crate) fn fmt_report(
         style.bold(&style.cyan(&duration(report.duration + others.duration)))
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_long_line_is_cut_between_characters() {
+        let long = "\u{e9}a".repeat(80);
+        for text in ["", "short", &"a".repeat(100), &"a".repeat(101), &long] {
+            let slow: String = text.chars().take(100).collect();
+            assert_eq!(super::first_chars(text, 100), slow);
+        }
+    }
 }

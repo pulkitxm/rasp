@@ -715,7 +715,23 @@ fn is_regular_file(file_type: std::fs::FileType) -> bool {
     file_type.is_file()
 }
 
+fn below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
+    let root = root.as_os_str().as_encoded_bytes();
+    let path = path.as_os_str().as_encoded_bytes();
+    let rest = path.strip_prefix(root)?.strip_prefix(b"/")?;
+    let is_plain = !root.is_empty()
+        && !root.ends_with(b"/")
+        && !matches!(rest, [] | [b'.'] | [b'/', ..] | [b'.', b'/', ..])
+        && !matches!(rest, [.., b'/'] | [.., b'/', b'.']);
+    str::from_utf8(rest).ok().filter(|_| is_plain)
+}
+
 pub(crate) fn relative(root: &Path, path: &Path) -> String {
+    if std::path::MAIN_SEPARATOR == '/'
+        && let Some(rel) = below(root, path)
+    {
+        return rel.to_owned();
+    }
     let rel = path
         .strip_prefix(root)
         .or_else(|_| dunce::simplified(path).strip_prefix(dunce::simplified(root)))
@@ -1354,7 +1370,48 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::{apply_fixes, collect_files};
+
+    #[test]
+    fn a_path_below_a_folder_is_cut_as_the_standard_library_does() {
+        let roots = [
+            "/a", "/a/", "/", "", ".", "/a/b", "/a/.", "a", "./a", "/a//b",
+        ];
+        let paths = [
+            "/a/b",
+            "/a/b/",
+            "/a/b/.",
+            "/a//b",
+            "/a/./b",
+            "/a/b//c",
+            "/a/b/./c",
+            "/a",
+            "/ab",
+            "/a/..",
+            "/a/.hid",
+            "./b",
+            "a/b",
+            "./a/b",
+            "",
+            ".",
+            "/",
+            "/a/b c/\u{e9}.rs",
+            "/a/b/../c",
+            "/a/.",
+        ];
+        for root in roots.map(Path::new) {
+            for path in paths.map(Path::new) {
+                let cut = path.strip_prefix(root).unwrap_or(path);
+                let slashed = cut
+                    .to_str()
+                    .unwrap()
+                    .replace(std::path::MAIN_SEPARATOR, "/");
+                assert_eq!(super::relative(root, path), slashed, "{root:?} {path:?}");
+            }
+        }
+    }
 
     #[test]
     fn many_findings_on_one_long_line_take_little_time() {
