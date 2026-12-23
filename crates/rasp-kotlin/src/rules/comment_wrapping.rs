@@ -1,6 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{BLOCK_COMMENT, LBRACE, RBRACE};
+use crate::kind::{BLOCK_COMMENT, EOL_COMMENT, LBRACE, RBRACE};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -22,6 +22,22 @@ pub(super) fn space_after_or_self(tree: &Tree, comment: Node) -> Node {
 
 pub(super) fn on_same_line(tree: &Tree, leaf: Option<Node>) -> Option<Node> {
     leaf.filter(|leaf| !tree.is_white_space_with_newline(*leaf))
+}
+
+pub(super) fn starts_trailing_comment(tree: &Tree, leaf: Option<Node>) -> bool {
+    let rest = leaf
+        .into_iter()
+        .flat_map(|leaf| tree.leaves_including_self(leaf))
+        .take_while(|leaf| !tree.is_white_space_with_newline(*leaf));
+    let mut has_comment = false;
+    for leaf in rest {
+        let is_comment = matches!(tree.kind(leaf), BLOCK_COMMENT | EOL_COMMENT);
+        if !is_comment && !tree.is_white_space(leaf) {
+            return false;
+        }
+        has_comment |= is_comment;
+    }
+    has_comment
 }
 
 fn enclosed_violation(

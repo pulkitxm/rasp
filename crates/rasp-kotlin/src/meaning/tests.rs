@@ -14,7 +14,9 @@ fn change(before: &str, after: &str) -> Option<&'static str> {
     let (first, second) = (parse(before, false), parse(after, false));
     assert!(!first.has_errors(), "not valid: {before}");
     assert!(!second.has_errors(), "not valid: {after}");
-    difference(&first, &second, &mut Budget::default()).unwrap()
+    difference(&first, &second, &mut Budget::default())
+        .unwrap()
+        .map(|change| change.what)
 }
 
 fn refused(reason: &str, pairs: &[(&str, &str)]) {
@@ -485,4 +487,134 @@ fn the_limits_hold_for_the_comparison() {
         memory: Some(tree.memory() * 2 + 100_000),
     });
     assert_eq!(difference(&tree, &tree, &mut small), Err(Limit::Memory));
+}
+
+const SUPPRESS: &str = "@Suppress(\"ktlint:standard:max-line-length\")";
+
+#[test]
+fn a_suppressed_return_is_the_same_return() {
+    let on = |code: &str| code.replace("//#", "// ktlint-disable max-line-length");
+    for (before, after) in [
+        (
+            "    return foo(\n        1, //#\n    )",
+            "    #\n    return foo(\n        1,\n    )",
+        ),
+        (
+            "    a()\n    return foo\n        .bar() //#\n        .baz()",
+            "    a()\n    #\n    return foo\n        .bar()\n        .baz()",
+        ),
+        (
+            "    run {\n        return@run foo(\n            1, //#\n        )\n    }",
+            "    run {\n        #\n        return@run foo(\n            1,\n        )\n    }",
+        ),
+        (
+            "    throw foo(\n        1, //#\n    )",
+            "    #\n    throw foo(\n        1,\n    )",
+        ),
+    ] {
+        accepted_in_function(&[(&on(before), &after.replace('#', SUPPRESS))]);
+    }
+    refused_in_function(CODE, &[("    return 1", "    @A\n    return 1")]);
+}
+
+#[test]
+fn a_comment_at_the_end_of_an_item_does_not_go_above_the_next_item() {
+    refused(
+        MOVED,
+        &[
+            (
+                "val a = 1 // x\nval b = 2\n",
+                "val a = 1\n// x\nval b = 2\n",
+            ),
+            (
+                "val a = 1; /* x */\nval b = 2\n",
+                "val a = 1\n// x\nval b = 2\n",
+            ),
+            ("val a = 1 // x\n", "val a = 1\n// x\n"),
+            (
+                "val a = 1\n// x\nval b = 2\n",
+                "val a = 1 // x\nval b = 2\n",
+            ),
+            (
+                "val a = 1; /* x */ val b = 2\n",
+                "val a = 1 // x\nval b = 2\n",
+            ),
+            (
+                "enum class A {\n    B, // x\n    C,\n}\n",
+                "enum class A {\n    B,\n    // x\n    C,\n}\n",
+            ),
+            (
+                "class A(\n    a: Int, // x\n    b: Int,\n)\n",
+                "class A(\n    a: Int,\n    // x\n    b: Int,\n)\n",
+            ),
+        ],
+    );
+    refused_in_function(
+        MOVED,
+        &[
+            (
+                "    a(\n        b = 1, // x\n        c = 2,\n    )",
+                "    a(\n        b = 1,\n        // x\n        c = 2,\n    )",
+            ),
+            (
+                "    a(b, /* x */ c)",
+                "    a(\n        b, // x\n        c,\n    )",
+            ),
+            ("    a() // x\n    b()", "    a()\n    // x\n    b()"),
+            ("    a() // x", "    a()\n    // x"),
+            (
+                "    when (a) {\n        1 -> b // x\n        2 -> c\n    }",
+                "    when (a) {\n        1 -> b\n        // x\n        2 -> c\n    }",
+            ),
+            (
+                "    a.b { c() // x\n    }",
+                "    a.b {\n        c()\n        // x\n    }",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_comment_that_is_not_at_the_end_of_an_item_may_get_its_own_line() {
+    accepted(&[
+        (
+            "class A { // x\n    val a = 1\n}\n",
+            "class A {\n    // x\n    val a = 1\n}\n",
+        ),
+        (
+            "val a = 1; /* x */ val b = 2\n",
+            "val a = 1\n// x\nval b = 2\n",
+        ),
+        ("/* x */ val b = 2\n", "// x\nval b = 2\n"),
+        (
+            "val a = 1 /* x */; val b = 2\n",
+            "val a = 1 // x\nval b = 2\n",
+        ),
+        (
+            "val a = 1 /** x */\nval b = 2\n",
+            "val a = 1\n\n/** x */\nval b = 2\n",
+        ),
+        (
+            "class A(\n    a: Int\n    , // x\n    b: Int\n)\n",
+            "class A(\n    a: Int,\n    // x\n    b: Int\n)\n",
+        ),
+    ]);
+    accepted_in_function(&[
+        (
+            "    a( // x\n        b,\n    )",
+            "    a(\n        // x\n        b,\n    )",
+        ),
+        (
+            "    if (a) // x\n        b()",
+            "    if (a) {\n        // x\n        b()\n    }",
+        ),
+        (
+            "    a(b, /* x */ c)",
+            "    a(\n        b,\n        // x\n        c,\n    )",
+        ),
+        (
+            "    a(b\n        // x\n        , c)",
+            "    a(\n        b,\n        // x\n        c,\n    )",
+        ),
+    ]);
 }

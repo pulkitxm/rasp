@@ -421,3 +421,88 @@ fn an_entry_of_an_enum_loses_its_empty_body_only() {
     let text = formatted("enum class A {\n    B {},\n    C { },\n    ;\n\n    val  a = 1\n}\n");
     assert!(text.contains("val a = 1"), "{text}");
 }
+
+fn formatted_by_default(source: &str) -> String {
+    let text = format(source, "A.kt", &Config::default()).unwrap();
+    assert_eq!(
+        format(&text, "A.kt", &Config::default()).unwrap(),
+        text,
+        "{source}"
+    );
+    text
+}
+
+#[test]
+fn a_directive_inside_a_returned_value_is_replaced_as_in_ktlint() {
+    for source in [
+        "fun f(): String {\n    return foo(\n        \"a very long string\" // ktlint-disable max-line-length\n    )\n}\n",
+        "fun f(): String {\n    return foo\n        .bar() // ktlint-disable max-line-length\n        .baz()\n}\n",
+        "fun f(): Int {\n    return when (a) {\n        1 -> 2 // ktlint-disable max-line-length\n        else -> 3\n    }\n}\n",
+        "val a =\n    run {\n        c()\n        return@run foo(\n            b // ktlint-disable max-line-length\n        )\n    }\n",
+    ] {
+        let text = formatted_by_default(source);
+        assert_eq!(
+            text,
+            format_once(source, "A.kt", &Config::default()).unwrap()
+        );
+        assert!(
+            text.contains("@Suppress(\"ktlint:standard:max-line-length\")\n"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_comment_at_the_end_of_an_item_stays_there() {
+    let raw = "\"\"\"\n        a\n    \"\"\".trimIndent()";
+    for (source, kept) in [
+        (
+            format!("class A {{\n    val s = {raw} // about s\n    val t = 1\n}}\n"),
+            ".trimIndent() // about s\n    val t = 1\n",
+        ),
+        (
+            format!("fun f() {{\n    val s = {raw} // NOSONAR\n    bar()\n}}\n"),
+            ".trimIndent() // NOSONAR\n    bar()\n",
+        ),
+        (
+            format!("class A(\n    a: String = {raw}, // seven\n    b: Int\n)\n"),
+            ".trimIndent(), // seven\n    b: Int,\n",
+        ),
+        (
+            format!("val x = foo(\n    a = {raw}, // eight\n    b = 1\n)\n"),
+            ".trimIndent(), // eight\n        b = 1,\n",
+        ),
+        (
+            "fun f() {\n    val r = 1; /* j */\n    val u = 2\n}\n".to_owned(),
+            "    val r = 1 // j\n    val u = 2\n",
+        ),
+    ] {
+        let text = formatted_by_default(&source);
+        assert!(text.contains(kept), "{text}");
+        let places = |findings: Vec<Finding>| -> BTreeSet<(usize, usize, &str)> {
+            findings
+                .iter()
+                .map(|finding| (finding.line, finding.column, finding.rule))
+                .collect()
+        };
+        let config = Config::default();
+        assert_eq!(
+            places(lint(&source, "A.kt", &config).0),
+            places(lint_once(&source, "A.kt", &config).0)
+        );
+    }
+}
+
+#[test]
+fn a_comment_before_an_item_on_one_line_stays_with_it() {
+    let source = "val a = foo(bar, /* first = */ false, /* second = */\n    true)\n";
+    assert!(
+        format_once(source, "A.kt", &Config::default())
+            .unwrap()
+            .contains("bar, // first =\n")
+    );
+    assert_eq!(
+        formatted_by_default(source),
+        "val a =\n    foo(\n        bar,\n        // first =\n        false, // second =\n        true,\n    )\n"
+    );
+}

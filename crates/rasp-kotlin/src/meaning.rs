@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use crate::attachment::{Side, Sides, find_sides};
 use crate::budget::{Budget, Limit};
 use crate::kind::{
     ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, ANNOTATION_TARGET, BLOCK, BLOCK_COMMENT,
@@ -25,11 +26,39 @@ use crate::tree::{Node, Tree};
 
 const MOST_TRIM_CALL: usize = 1024;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 struct Comment {
     before: usize,
     anchor: u64,
     text: u64,
+    side: Option<Side>,
+    at: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Change {
+    pub what: &'static str,
+    pub parted: Vec<usize>,
+}
+
+impl From<&'static str> for Change {
+    fn from(what: &'static str) -> Self {
+        Self {
+            what,
+            parted: Vec::new(),
+        }
+    }
+}
+
+impl Comment {
+    fn is_kept(self, other: Self) -> bool {
+        let is_beside_its_item = match (self.side, other.side) {
+            (Some(side), Some(other)) => side == other,
+            _ => true,
+        };
+        is_beside_its_item
+            && (self.before, self.anchor, self.text) == (other.before, other.anchor, other.text)
+    }
 }
 
 #[derive(Default)]
@@ -39,6 +68,7 @@ struct Meaning {
     line: usize,
     imports: Vec<String>,
     comments: Vec<Comment>,
+    sides: Sides,
     suppressions: Vec<Suppression>,
     owners: Vec<(Node, usize)>,
     modifiers: Modifiers,
@@ -261,17 +291,46 @@ fn is_only(tree: &Tree, node: Node) -> bool {
     is_last(tree, node) && is_statement_end(tree, neighbour(tree, tree.siblings_before(node)))
 }
 
+fn only_suppresses(tree: &Tree, node: Node) -> bool {
+    tree.kind(node) == ANNOTATED_EXPRESSION
+        && tree.children(node).all(|child| match tree.kind(child) {
+            ANNOTATION => false,
+            ANNOTATION_ENTRY => is_suppress(tree, child),
+            _ => true,
+        })
+}
+
+fn suppressed_statement(tree: &Tree, node: Node) -> Node {
+    tree.parents(node)
+        .take_while(|parent| only_suppresses(tree, *parent))
+        .last()
+        .unwrap_or(node)
+}
+
+fn unsuppressed(tree: &Tree, statement: Node) -> Node {
+    let mut node = statement;
+    while only_suppresses(tree, node)
+        && let Some(inner) = tree
+            .children(node)
+            .find(|child| is_code(tree, *child) && tree.kind(*child) != ANNOTATION_ENTRY)
+    {
+        node = inner;
+    }
+    node
+}
+
 fn redundant_return(tree: &Tree, node: Node) -> Option<Redundant> {
+    let statement = suppressed_statement(tree, node);
     let block = tree
-        .parent(node)
+        .parent(statement)
         .filter(|block| tree.kind(*block) == BLOCK)?;
     let owner = tree.parent(block)?;
     let is_body = tree.kind(owner) == FUN;
     let redundant = match (tree.kind(owner), tree.find_child(node, LABEL_QUALIFIER)) {
-        (FUN, None) => is_only(tree, node),
+        (FUN, None) => is_only(tree, statement),
         (FUNCTION_LITERAL, Some(qualifier)) => {
             let name = label(tree, qualifier);
-            name.is_some() && name == lambda_label(tree, owner) && is_last(tree, node)
+            name.is_some() && name == lambda_label(tree, owner) && is_last(tree, statement)
         }
         _ => false,
     };
@@ -288,7 +347,8 @@ fn ends_scope(tree: &Tree, brace: Node) -> bool {
         FUNCTION_LITERAL | WHEN => true,
         BLOCK => match tree.parent(parent).map(|owner| tree.kind(owner)) {
             Some(FUN) => neighbour(tree, tree.siblings_before(brace)).is_none_or(|last| {
-                !matches!(tree.kind(last), RETURN | THROW) || !is_only(tree, last)
+                !matches!(tree.kind(unsuppressed(tree, last)), RETURN | THROW)
+                    || !is_only(tree, last)
             }),
             Some(
                 CATCH
@@ -617,10 +677,21 @@ impl Meaning {
         };
     }
 
+    fn side(&mut self, tree: &Tree, comment: Node) -> Option<Side> {
+        if tree.kind(comment) == KDOC {
+            return None;
+        }
+        if !self.sides.contains_key(&comment) {
+            find_sides(tree, comment, &mut self.sides, &mut self.budget);
+        }
+        self.sides.get(&comment).copied().flatten()
+    }
+
     fn comment(&mut self, tree: &Tree, node: Node) {
         let text = tree.text(node);
         let content = comment_content(&text);
         if tree.kind(node) == KDOC || !is_plain_directive(content) {
+            let side = self.side(tree, node);
             let modifiers = &self.modifiers;
             let is_beside = modifiers.end == self.leaves;
             self.comments.push(Comment {
@@ -635,6 +706,8 @@ impl Meaning {
                 } else {
                     hash_words(content)
                 },
+                side,
+                at: tree.start(node),
             });
         } else {
             self.directive(tree, node, content.trim());
@@ -697,6 +770,7 @@ impl Meaning {
     fn memory(&self) -> usize {
         self.code.capacity() * size_of::<u64>()
             + self.comments.capacity() * size_of::<Comment>()
+            + self.sides.capacity() * size_of::<(Node, Option<Side>)>()
             + self.suppressions.capacity() * size_of::<Suppression>()
     }
 
@@ -796,6 +870,7 @@ impl Meaning {
             ..Self::default()
         };
         meaning.visit(tree, tree.root());
+        meaning.sides = Sides::new();
         meaning.imports.sort_unstable();
         meaning.imports.dedup();
         meaning
@@ -941,6 +1016,25 @@ fn drops_used_import(before: &Tree, kept: &[String], budget: &mut Budget) -> Res
     Ok(false)
 }
 
+fn keeps_comments(before: &[Comment], after: &[Comment]) -> bool {
+    before.len() == after.len()
+        && before
+            .iter()
+            .zip(after)
+            .all(|(before, after)| before.is_kept(*after))
+}
+
+fn parted_from_next_item(before: &[Comment], after: &[Comment]) -> Vec<usize> {
+    before
+        .iter()
+        .zip(after)
+        .filter(|(before, after)| {
+            before.side == Some(Side::ItemAfter) && after.side == Some(Side::ItemBefore)
+        })
+        .map(|(before, _)| before.at)
+        .collect()
+}
+
 fn changes_a_comment(before: &[Comment], after: &[Comment]) -> bool {
     let texts = |comments: &[Comment]| {
         let mut texts: Vec<u64> = comments.iter().map(|comment| comment.text).collect();
@@ -954,7 +1048,7 @@ pub fn difference(
     before_tree: &Tree,
     after_tree: &Tree,
     budget: &mut Budget,
-) -> Result<Option<&'static str>, Limit> {
+) -> Result<Option<Change>, Limit> {
     let held = before_tree.memory() + after_tree.memory();
     let mut first = budget.holding(held);
     let before = Meaning::of(before_tree, &mut first)?;
@@ -965,26 +1059,26 @@ pub fn difference(
         !after.imports.iter().all(is_known)
     };
     if before.code != after.code {
-        return Ok(Some("change what the code in this file does"));
+        return Ok(Some("change what the code in this file does".into()));
     }
-    if before.comments != after.comments {
-        return Ok(Some(
-            if changes_a_comment(&before.comments, &after.comments) {
-                "change the text of a comment in this file"
-            } else {
-                "move a comment of this file to other code"
-            },
-        ));
+    if !keeps_comments(&before.comments, &after.comments) {
+        if changes_a_comment(&before.comments, &after.comments) {
+            return Ok(Some("change the text of a comment in this file".into()));
+        }
+        return Ok(Some(Change {
+            what: "move a comment of this file to other code",
+            parted: parted_from_next_item(&before.comments, &after.comments),
+        }));
     }
     if before.repeated != after.repeated
         || !keeps_suppressions(&before.suppressions, &after.suppressions)
     {
-        return Ok(Some("change what this file suppresses"));
+        return Ok(Some("change what this file suppresses".into()));
     }
     if before.imports != after.imports
         && (adds_import() || drops_used_import(before_tree, &after.imports, budget)?)
     {
-        return Ok(Some("remove an import this file uses"));
+        return Ok(Some("remove an import this file uses".into()));
     }
     budget.check(held)?;
     Ok(None)

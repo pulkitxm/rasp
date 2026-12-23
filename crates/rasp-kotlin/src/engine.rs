@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
@@ -9,7 +9,7 @@ use crate::budget::{Budget, Limit};
 use crate::config::{CodeStyle, Config, EndOfLine};
 use crate::ext::Flow;
 use crate::kind::{COMMENTS, ERROR_ELEMENT, FILE, PROPERTY_ACCESSOR, SEMICOLON};
-use crate::meaning::difference;
+use crate::meaning::{Change, difference};
 use crate::parser::{TOO_COMPLEX, parse_within};
 use crate::rules::{self, Definition};
 use crate::suppression::Suppressions;
@@ -673,12 +673,12 @@ fn limited(limit: Limit) -> Failure {
     }
 }
 
-fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
+fn settle(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
     let mut seen = vec![source.to_owned()];
     let mut text = format_once(source, path, config)?;
-    let settled = loop {
+    loop {
         if let Some(first) = seen.iter().position(|earlier| *earlier == text) {
-            break seen.swap_remove(first);
+            return Ok(seen.swap_remove(first));
         }
         if seen.len() > MAX_SETTLE_RUNS {
             return Err(broken("Formatting does not settle on one result"));
@@ -695,13 +695,37 @@ fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Fa
         })?;
         seen.push(text);
         text = next;
-    };
-    if settled == source {
-        return Ok(settled);
     }
-    match changes(source, &settled, path, config.budget).map_err(limited)? {
-        None => Ok(settled),
-        Some(what) => Err(broken(&format!("The ktlint rules would {what}"))),
+}
+
+fn on_own_lines(source: &str, comments: &BTreeSet<usize>) -> String {
+    let source = normalize(source);
+    let mut text = String::with_capacity(source.len() + comments.len());
+    for (at, character) in source.char_indices() {
+        if comments.contains(&at) {
+            text.push_str("\n ");
+        }
+        text.push(character);
+    }
+    text
+}
+
+fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
+    let mut settled = settle(source, path, config)?;
+    let mut parted = BTreeSet::new();
+    loop {
+        if settled == source {
+            return Ok(settled);
+        }
+        let Some(change) = changes(source, &settled, path, config.budget).map_err(limited)? else {
+            return Ok(settled);
+        };
+        let known = parted.len();
+        parted.extend(change.parted);
+        if parted.len() == known {
+            return Err(broken(&format!("The ktlint rules would {}", change.what)));
+        }
+        settled = settle(&on_own_lines(source, &parted), path, config)?;
     }
 }
 
@@ -710,7 +734,7 @@ fn changes(
     settled: &str,
     path: &str,
     mut budget: Budget,
-) -> Result<Option<&'static str>, Limit> {
+) -> Result<Option<Change>, Limit> {
     let script = is_script(path);
     let before = parse_within(&normalize(source), script, &mut budget)?;
     let mut second = budget.holding(before.memory());

@@ -1,3 +1,5 @@
+use super::comment_wrapping::starts_trailing_comment;
+use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
@@ -8,7 +10,9 @@ use crate::kind::{
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
-pub struct SemicolonRule;
+pub struct SemicolonRule {
+    careful: bool,
+}
 
 fn is_last_or_before_rbrace(tree: &Tree, semicolon: Node) -> bool {
     tree.next_leaf(semicolon).is_none() || tree.is_kind(tree.next_code_leaf(semicolon), RBRACE)
@@ -139,6 +143,10 @@ fn replace_with_newline(tree: &mut Tree, semicolon: Node) -> Flow {
 }
 
 impl Rule for SemicolonRule {
+    fn before_first_node(&mut self, config: &Config) {
+        self.careful = config.careful;
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != SEMICOLON {
             return Ok(());
@@ -151,12 +159,21 @@ impl Rule for SemicolonRule {
             } else if is_followed_on_same_line(tree, node)
                 && emitter.emit(tree.start(node), "Replace ';' with newline")
             {
-                replace_with_newline(tree, node)?;
+                if self.careful && starts_trailing_comment(tree, tree.next_leaf(node)) {
+                    tree.remove(node);
+                } else {
+                    replace_with_newline(tree, node)?;
+                }
             }
         } else if is_followed_on_same_line(tree, node)
             && !tree.is_white_space_with_newline(tree.prev_leaf(node))
-            && emitter.emit(tree.start(node) + 1, "Missing newline after ';'")
         {
+            emitter.hold(self.careful && starts_trailing_comment(tree, tree.next_leaf(node)));
+            let fix = emitter.emit(tree.start(node) + 1, "Missing newline after ';'");
+            emitter.hold(false);
+            if !fix {
+                return Ok(());
+            }
             let indent = tree.indent(node);
             tree.upsert_white_space_after(node, &indent);
         }

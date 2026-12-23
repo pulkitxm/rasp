@@ -1,3 +1,4 @@
+use super::comment_wrapping::starts_trailing_comment;
 use crate::config::{Config, IndentConfig};
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Crash, Flow, OrCrash};
@@ -123,7 +124,7 @@ impl Rule for StringTemplateIndentRule {
             result?;
         }
         if tree.kind(node) == REFERENCE_EXPRESSION && follows_multiline_template(tree, node) {
-            visit_trim_indent(tree, node, emitter)?;
+            visit_trim_indent(tree, node, self.careful, emitter)?;
         }
         Ok(())
     }
@@ -336,7 +337,7 @@ fn follows_multiline_template(tree: &Tree, node: Node) -> bool {
             .is_some_and(|template| has_newline_entry(tree, template))
 }
 
-fn visit_trim_indent(tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
+fn visit_trim_indent(tree: &mut Tree, node: Node, careful: bool, emitter: &mut Emitter) -> Flow {
     let Some(next) = tree
         .parent(node)
         .filter(|parent| tree.kind(*parent) == CALL_EXPRESSION)
@@ -350,12 +351,16 @@ fn visit_trim_indent(tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow
         || tree.is_kind(parent, DOT_QUALIFIED_EXPRESSION)
         || (tree.is_kind(parent, BINARY_EXPRESSION)
             && tree.is_kind(tree.next(next), OPERATION_REFERENCE));
-    if !allowed
-        && emitter.emit(
-            tree.start(next),
-            "Expected newline after 'trimIndent' in a multiline string template",
-        )
-    {
+    if allowed {
+        return Ok(());
+    }
+    emitter.hold(careful && starts_trailing_comment(tree, Some(next)));
+    let fix = emitter.emit(
+        tree.start(next),
+        "Expected newline after 'trimIndent' in a multiline string template",
+    );
+    emitter.hold(false);
+    if fix {
         let indent = tree.indent(parent.or_crash()?);
         tree.upsert_white_space_before(next, &indent);
     }

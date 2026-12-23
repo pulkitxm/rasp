@@ -1,4 +1,5 @@
 use super::binary_expression_wrapping::Layout;
+use super::comment_wrapping::starts_trailing_comment;
 use crate::config::{CodeStyle, Config};
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
@@ -31,6 +32,7 @@ const CHAINABLE_EXPRESSIONS: KindSet = KindSet::new(&[
 pub struct MultilineExpressionWrappingRule {
     layout: Layout,
     keeps_function_body: bool,
+    careful: bool,
 }
 
 fn keeps_function_body(config: &Config) -> bool {
@@ -127,6 +129,9 @@ impl MultilineExpressionWrappingRule {
         } else {
             Some(leaf)
         };
+        if self.careful && starts_trailing_comment(tree, target) {
+            return Ok(());
+        }
         if let Some(target) = target {
             let indent = self.layout.sibling_indent(tree, node)?;
             tree.upsert_white_space_before(target, &indent);
@@ -138,6 +143,7 @@ impl MultilineExpressionWrappingRule {
 impl Rule for MultilineExpressionWrappingRule {
     fn before_first_node(&mut self, config: &Config) {
         self.layout = Layout::new(config);
+        self.careful = config.careful;
         self.keeps_function_body = keeps_function_body(config);
     }
 

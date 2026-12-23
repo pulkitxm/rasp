@@ -1,3 +1,4 @@
+mod attachment;
 mod budget;
 mod builder;
 mod config;
