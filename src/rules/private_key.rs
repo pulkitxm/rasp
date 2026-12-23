@@ -19,6 +19,20 @@ static FIELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 static PIECE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+/]{8,}").ok());
+static DETACHED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?:^|[^A-Za-z0-9+/\\]|\\[nrt])(",
+        "(?:MII[A-P][A-Za-z0-9+/][AQgw]IBA(?:D[AC]|A[JK]|QQ)",
+        "|MI[GH][A-Za-z0-9+/]AgE(?:AMB|BB)",
+        "|M[DH][A-Za-z0-9+/]CAQEEI",
+        "|M[CEF][A-Za-z0-9+/]CAQ[AE]w(?:BQYDK2V|EwYHKoZIzj0C)",
+        "|MII[A-P][A-Za-z0-9+/][DTjz][A-D][A-Za-z0-9+/]Bg[ko]qhkiG9w0B(?:BQ|DAE)",
+        "|MI[GH][A-Za-z0-9+/]M[A-Za-z0-9+/]{2}GC[Si]qGSIb3DQE[FM]",
+        "|b3BlbnNzaC1rZXktdjEA)",
+        r"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/])*)",
+    ))
+    .ok()
+});
 const FENCE: &str = "-----";
 const READ: usize = 8192;
 const SHORTEST_KEY: usize = 60;
@@ -29,15 +43,18 @@ const EVEN_WIDTHS: Range<usize> = 8..40;
 const FIRST_GAP: usize = 300;
 const GAP: usize = 80;
 const WEB_TOKEN_START: &str = "eyJ";
-const KEY_STARTS: [&str; 2] = ["b3BlbnNz", "MC4CAQAw"];
+const SHORT_KEY_START: &str = "MC4CAQAw";
+const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
+const SHORT_KEY_PIECES: usize = 32;
+const SHORTEST_DETACHED: usize = 64;
 
-pub(super) struct Block<'a> {
-    pub(super) header: Range<usize>,
+struct Block<'a> {
+    header: Range<usize>,
     body: &'a str,
     closed: bool,
 }
 
-pub(super) fn blocks(text: &str) -> impl Iterator<Item = Block<'_>> {
+fn blocks(text: &str) -> impl Iterator<Item = Block<'_>> {
     HEADER
         .iter()
         .flat_map(|header| header.find_iter(text))
@@ -52,12 +69,39 @@ pub(super) fn blocks(text: &str) -> impl Iterator<Item = Block<'_>> {
         })
 }
 
+fn detached(text: &str) -> impl Iterator<Item = Range<usize>> {
+    DETACHED
+        .iter()
+        .flat_map(|key| key.captures_iter(text))
+        .filter_map(|found| Some(found.get(1)?.range()))
+        .filter(|key| key.len() >= SHORTEST_DETACHED)
+}
+
+pub(super) fn to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {
+    blocks(text)
+        .map(|block| block.header.start..block.end())
+        .chain(detached(text))
+}
+
+pub(super) fn find(text: &str) -> Vec<Range<usize>> {
+    let (keys, headers): (Vec<_>, Vec<_>) = blocks(text).partition(Block::holds_a_key);
+    let mut found: Vec<_> = keys.iter().map(|key| key.header.clone()).collect();
+    if !(keys.is_empty() && headers.is_empty()) {
+        found.extend(detached(text).filter(|key| {
+            !keys
+                .iter()
+                .any(|block| (block.header.start..block.end()).contains(&key.start))
+        }));
+    }
+    found
+}
+
 impl Block<'_> {
-    pub(super) const fn end(&self) -> usize {
+    const fn end(&self) -> usize {
         self.header.end + self.body.len()
     }
 
-    pub(super) fn holds_a_key(&self) -> bool {
+    fn holds_a_key(&self) -> bool {
         let start = self
             .body
             .get(..self.body.floor_char_boundary(READ))
@@ -135,7 +179,13 @@ fn holds_pieces(body: &str) -> bool {
                     && piece.contains(|c: char| c.is_ascii_lowercase())
                     && changes(piece) * 5 >= (piece.len() - 1) * 2)
     };
-    is_random(&joined(&pieces, is_long), LONG_PIECES)
+    let long = joined(&pieces, is_long);
+    let shortest = if long.starts_with(SHORT_KEY_START) {
+        SHORT_KEY_PIECES
+    } else {
+        LONG_PIECES
+    };
+    is_random(&long, shortest)
         || EVEN_WIDTHS
             .into_iter()
             .any(|width| is_random(&joined(&pieces, |piece| piece.len() == width), EVEN_PIECES))

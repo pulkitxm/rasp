@@ -6,8 +6,6 @@ use std::sync::LazyLock;
 use aho_corasick::{AhoCorasick, MatchKind};
 use regex::Regex;
 
-use private_key::Block;
-
 use crate::comments;
 use crate::config::{Config, Preset, RuleSetting};
 use crate::diagnostic::{Finding, Severity};
@@ -584,28 +582,24 @@ pub(crate) fn secrets(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         }
     }
     out.extend(
-        private_key::blocks(ctx.text)
-            .filter(Block::holds_a_key)
-            .map(|block| {
-                Finding::new(
-                    block.header.start,
-                    block.header.end,
-                    "possible private key committed",
-                )
-            }),
+        private_key::find(ctx.text)
+            .into_iter()
+            .map(|key| Finding::new(key.start, key.end, "possible private key committed")),
     );
 }
 
 const SECRET_SHOWN_CHARS: usize = 4;
 
 pub(crate) fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
-    if !may_hold_a_secret(line) {
-        return std::borrow::Cow::Borrowed(line);
-    }
-    let hidden: Vec<(usize, usize)> = SECRET_PATTERNS
+    let patterns: &[(&str, Regex)] = if may_hold_a_secret(line) {
+        &SECRET_PATTERNS
+    } else {
+        &[]
+    };
+    let hidden: Vec<(usize, usize)> = patterns
         .iter()
         .flat_map(|(_, re)| re.find_iter(line).map(|found| found.range()))
-        .chain(private_key::blocks(line).map(|block| block.header.start..block.end()))
+        .chain(private_key::to_hide(line))
         .filter_map(|secret| {
             let (shown, _) = line
                 .get(secret.clone())?
