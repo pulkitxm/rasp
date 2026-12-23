@@ -43,7 +43,8 @@ fn rasp(root: &Path, cache: &Path, args: &[&str]) -> String {
         .unwrap();
     let mut lines: Vec<String> = String::from_utf8_lossy(&output.stdout)
         .lines()
-        .filter(|line| !line.contains(" errors, "))
+        .filter(|line| !line.contains(" warnings, ") && !line.contains(" warning, "))
+        .filter(|line| !line.contains(" in "))
         .map(str::to_owned)
         .collect();
     lines.sort_unstable();
@@ -140,4 +141,48 @@ fn a_file_named_on_the_command_line_is_the_only_one_linted() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("n\u{fffd}.sql:1:10"), "{stdout}");
     assert!(!stdout.contains("other.sql"), "{stdout}");
+}
+
+#[test]
+fn a_test_file_is_known_as_one_whatever_its_name() {
+    let cache = tempfile::tempdir().unwrap();
+    let config = r#"{ "plugins": ["vitest"], "rules": { "vitest/no-focused-tests": "error" } }"#;
+    let results = ["n\u{fffd}".as_bytes(), b"n\xff"].map(|stem| {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        std::fs::write(dir.path().join(".oxlintrc.json"), config).unwrap();
+        std::fs::write(
+            dir.path().join(name(stem, "test.ts")),
+            "it.only('a', () => {});\n",
+        )
+        .unwrap();
+        rasp(
+            dir.path(),
+            cache.path(),
+            &["lint", "--output-format", "concise"],
+        )
+    });
+    assert!(results[0].contains("no-focused-tests"), "{}", results[0]);
+    assert_eq!(results[0], results[1]);
+}
+
+#[test]
+fn dead_code_is_the_same_whatever_the_bytes_of_the_names() {
+    let cache = tempfile::tempdir().unwrap();
+    let results = ["n\u{fffd}".as_bytes(), b"n\xff"].map(|stem| {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::write(root.join("package.json"), r#"{ "main": "index.ts" }"#).unwrap();
+        std::fs::write(root.join("index.ts"), "export const a = 1;\n").unwrap();
+        std::fs::write(
+            root.join(name(stem, "ts")),
+            "export enum Unused { A }\nlet b = <number>1;\n",
+        )
+        .unwrap();
+        std::fs::write(root.join(name(stem, "d.ts")), "declare const c: number;\n").unwrap();
+        rasp(root, cache.path(), &["deadcode"])
+    });
+    assert!(results[0].contains(".ts"), "{}", results[0]);
+    assert_eq!(results[0], results[1]);
 }
