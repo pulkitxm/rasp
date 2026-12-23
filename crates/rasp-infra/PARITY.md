@@ -85,10 +85,10 @@ The corpus has 240 Terraform and 248 Protobuf repositories. Another run of the s
 | Result                                                                 | Count  |
 | ---------------------------------------------------------------------- | ------ |
 | Linted files                                                           | 19138  |
-| Identical findings                                                     | 107263 |
-| Only buf, see "Not covered" and "Differences on purpose"               | 24     |
+| Identical findings                                                     | 107274 |
+| Only buf, see "Not covered" and "Differences on purpose"               | 13     |
 | Only rasp, in a folder that compiles                                   | 0      |
-| Only rasp, in a folder where buf stops at a file that does not compile | 82420  |
+| Only rasp, in a folder where buf stops at a file that does not compile | 82389  |
 
 ### Protobuf breaking changes
 
@@ -144,6 +144,7 @@ The corpus has 240 Terraform and 248 Protobuf repositories. Another run of the s
 | A character that is not Protocol Buffers is deleted, with exit code 0                                                             | `message A {} $`                                | `message A {}`                                                         | error, file left as it was                 |
 | A file with a byte that is not UTF-8, or with a zero byte before the end, becomes empty, with exit code 0                         | `a`, a zero byte, `b`                           | empty file                                                             | error, file left as it was                 |
 | Two values of one repeated option change places when the name of one of them has a comment                                        | `option (a) = 1;` and `option (a /* c */) = 2;` | the second one first                                                   | error, file left as it was                 |
+| A second `package` is kept in front of the imports, and the result does not compile                                               | `package a;` twice                              | exit code 0                                                            | error, file left as it was                 |
 | Expressions deeper than 100 levels are cut off, with exit code 0                                                                  | 150 nested `[`                                  | 101 nested `[`                                                         | error, file left as it was                 |
 
 rasp formats its own output again until nothing changes, at most four times, and otherwise leaves the file as it was with an error. For a file that `buf format` changes again in its second run, the result is the one that buf settles on.
@@ -192,6 +193,8 @@ These have no note:
 - A broken module does not stop the others. buf ends at the first module that does not compile, so rasp has more findings there.
 - buf names one of several unknown rules in `ignore_only` at random, and reports an import cycle from a file that changes from run to run. rasp always names the first. Cycles of more than 500 files are shortened.
 - After a list with several texts in an option, buf does not look for texts that are not UTF-8, and it can end with an internal error. rasp reports each of them.
+- buf ends with an error without a place when a module has a message with `message_set_wire_format`. rasp checks the module.
+- With an old copy of `google/protobuf/descriptor.proto` in the module, buf skips the rules for features that the copy does not know, such as `STRICT` exports. rasp always applies them, as they are written in the file that uses them.
 - For a field whose type does not exist, buf adds "expected message type, found message type" with an empty name when the field is `lazy`, `packed` or `DELIMITED`. rasp reports only that the type does not exist.
 - A repository with its own copy of `cpp_features.proto`, `java_features.proto` or `go_features.proto` in another folder defines the numbers in it twice. buf reports that in its embedded file, which is not in the repository. rasp names the files that need the embedded file as not checked, with the same reason.
 - buf crashes with `assigning invalid type int32` for an example value of an enum or a wrapper type inside `repeated.items` or `map.values`. rasp checks the value.
@@ -252,7 +255,7 @@ The findings are those of `tflint --recursive` with its bundled ruleset 0.17.0. 
 
 ## Hostile files
 
-`examples/fuzz.rs` makes changed files from the same corpus: deleted, copied and repeated parts, broken syntax, deep nesting, control characters and other scripts. It runs both formatters, both linters and the CEL expressions of protovalidate on a stack of 1 MB. It names each case that crashes, takes more than one second, needs more than 500 MB, or gives another result when it is formatted again, and it keeps the file.
+`examples/fuzz.rs` makes changed files from the same corpus: deleted, copied and repeated parts, broken syntax, deep nesting, control characters and other scripts. It runs both formatters, both linters and the CEL expressions of protovalidate on a stack of 1 MB. The Protobuf files have the files that they import, and the kind `large` puts them into modules of more than 2.5 MB. It names and keeps each case that ends with an error, takes more than one second, needs more than 500 MB, or changes when it is formatted again. A crash, or a case that does not end within two minutes, ends the run, and the case is kept too. Memory is only measured on Linux. The output counts the cases that are still correct files.
 
 ```sh
 cargo build --release --locked -p rasp-infra --example fuzz
@@ -266,7 +269,7 @@ WORK is the folder of `scripts/infra-parity.py`. The number after it is the seed
 
 ## Speed
 
-`scripts/infra-speed.py` sorts the repositories of the corpus by their number of files and takes every tenth one, from the largest on. It runs the official program and rasp without saved results in turns, five times each, and compares the medians.
+`scripts/infra-speed.py` sorts the repositories of the corpus by their number of files and takes every tenth one, from the largest on. For `buf lint` it takes the folders with an own configuration that buf can compile, because buf checks no rule in the others. It runs the official program and rasp without saved results in turns, and compares the medians. Each runs five times, but not again after 15 seconds in all. A repository in which the official program ends with an error is named and not measured.
 
 ```sh
 python3 scripts/infra-speed.py WORK --rasp target/release/rasp
@@ -276,4 +279,4 @@ python3 scripts/infra-speed.py WORK --rasp target/release/rasp
 
 ## Limits of time
 
-`[limits] timeout` holds for each file of all four parts. When a file takes longer, rasp names it, leaves it as it was, and the run fails.
+`[limits] timeout` holds for each file of all four parts. When a file takes longer, rasp names it, leaves it as it was, and the run fails. Work that a module of Protobuf files shares, such as the search for cycles, has the same limit, and then rasp names the folder of the module.

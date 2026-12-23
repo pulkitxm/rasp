@@ -226,7 +226,12 @@ impl<'s, F: Files> Loader<'s, F> {
 
     fn load(&mut self, waiting: &[&'s Slot]) -> Result<(), String> {
         let files = self.files;
-        let parsed = limit::spread(waiting, |slot| &slot.external, |_, slot| slot.parse(files));
+        let parsed = limit::spread(
+            waiting.len().saturating_mul(limit::BYTES_PER_FILE),
+            waiting,
+            |slot| &slot.external,
+            |_, slot| slot.parse(files),
+        );
         for parsed in parsed {
             self.parsed.push(parsed?);
         }

@@ -1,0 +1,21 @@
+-- a/v1/a.proto --
+syntax = "proto3";
+package a.v1;
+import "b/v1/b.proto";
+message A { b.v1.B b = 1; }
+-- a/v1/o.proto --
+syntax = "proto2";
+package a.v1;
+import "google/protobuf/descriptor.proto";
+extend google.protobuf.FileOptions { optional string note = 50001; }
+-- b/v1/b.proto --
+edition = "2024";
+package b.v1;
+import option "a/v1/o.proto";
+option (a.v1.note) = "x";
+message B { string s = 1; }
+-- buf.yaml --
+version: v2
+lint:
+  use: [MINIMAL]
+-- want --

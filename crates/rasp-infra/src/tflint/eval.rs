@@ -35,6 +35,7 @@ pub(super) struct Scope<'m, 'a> {
     calls: HashMap<&'a str, Vec<(usize, &'m Attribute<'a>)>>,
     known: RefCell<HashMap<&'a str, Value>>,
     todo: RefCell<HashMap<&'a str, Vec<usize>>>,
+    failed: RefCell<HashMap<&'a str, Problem>>,
     held: Cell<usize>,
 }
 
@@ -63,7 +64,7 @@ impl<'m, 'a> Scope<'m, 'a> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Problem {
     pub(super) file: usize,
     pub(super) span: Span,
@@ -82,6 +83,7 @@ pub(super) struct Evaluator<'m, 'a> {
     cache: HashMap<&'a str, Option<Value>>,
     active: Vec<&'a str>,
     called: bool,
+    reports: bool,
     depth: usize,
     fuel: usize,
     cut: bool,
@@ -199,6 +201,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             cache: HashMap::new(),
             active: Vec::new(),
             called: false,
+            reports: false,
             depth: 0,
             fuel: MAX_FUEL,
             cut: false,
@@ -314,7 +317,13 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         false
     }
 
-    pub(super) fn calls(&mut self, scope: &'m Scope<'m, 'a>) -> bool {
+    pub(super) fn report_calls(&mut self, scope: &'m Scope<'m, 'a>) {
+        self.reports = true;
+        _ = self.calls(scope);
+        self.reports = false;
+    }
+
+    fn calls(&mut self, scope: &'m Scope<'m, 'a>) -> bool {
         if std::mem::replace(&mut self.called, true) {
             return true;
         }
@@ -330,9 +339,14 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             let Some((name, calls)) = scope.calls.get_key_value(name) else {
                 continue;
             };
+            self.problems
+                .extend(scope.failed.borrow().get(name).cloned());
             let mut todo = scope.todo.take();
             if let Some(todo) = todo.get_mut(name) {
-                todo.retain(|index| calls.get(*index).is_some_and(|call| !self.is_clean(*call)));
+                todo.retain(|index| {
+                    let call = calls.get(*index);
+                    call.is_some_and(|call| !self.is_done(scope, *call))
+                });
             }
             _ = scope.todo.replace(todo);
         }
@@ -342,7 +356,11 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         self.problems.len() == before
     }
 
-    fn is_clean(&mut self, (file, attribute): (usize, &'m Attribute<'a>)) -> bool {
+    fn is_done(
+        &mut self,
+        scope: &'m Scope<'m, 'a>,
+        (file, attribute): (usize, &'m Attribute<'a>),
+    ) -> bool {
         if limit::step() {
             return true;
         }
@@ -353,9 +371,18 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         } else {
             _ = self.resolve(file, &attribute.value);
         }
-        let clean = self.problems.len() == before && !self.cut;
+        let is_whole = !self.cut;
         self.cut |= outer;
-        clean
+        let Some(problem) = self.problems.get(before) else {
+            return is_whole;
+        };
+        if is_whole && self.reports {
+            let mut failed = scope.failed.borrow_mut();
+            _ = failed
+                .entry(attribute.name.text)
+                .or_insert_with(|| problem.clone());
+        }
+        is_whole && self.reports
     }
 
     fn local(&mut self, scope: &'m Scope<'m, 'a>, name: &'a str) -> Option<Value> {

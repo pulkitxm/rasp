@@ -188,3 +188,51 @@ fn many_names_for_one_number_do_not_fill_the_memory() {
         .find(|finding| finding.rule == "ENUM_VALUE_SAME_NAME");
     assert!(first.unwrap().message.contains(" and 19900 more to "));
 }
+
+#[test]
+fn many_exports_from_a_message_with_many_reserved_numbers_are_quick() {
+    let numbers: Vec<String> = (1..50_000).map(|number| number.to_string()).collect();
+    let mut text = format!(
+        "edition = \"2026\";\npackage p;\nlocal message M {{\nreserved {};\n",
+        numbers.join(", ")
+    );
+    for at in 0..2000 {
+        _ = writeln!(text, "export enum E{at} {{ E{at}_UNSPECIFIED = 0; }}");
+    }
+    text.push_str("}\n");
+    let (report, time) = run([("p/a.proto".to_owned(), text)]);
+    let text = "message type `p.M` does not reserve all field numbers";
+    let found = report.findings.iter();
+    assert_eq!(found.filter(|found| found.message == text).count(), 2000);
+    assert!(time < Duration::from_secs(60), "{time:?}");
+}
+
+#[test]
+fn shared_work_over_the_limit_names_no_file() {
+    let mut files: Memory = (0..2000)
+        .map(|at| {
+            let mut text = format!("syntax = \"proto3\";\npackage p{at}.v1;\n");
+            for step in 1..=10 {
+                _ = writeln!(text, "import \"p{}/v1/a.proto\";", (at + step * 7) % 2000);
+            }
+            (format!("p{at}/v1/b.proto"), text)
+        })
+        .collect();
+    for at in 0..2000 {
+        let text = format!("syntax = \"proto3\";\npackage p{at}.v1;\n");
+        files.add(format!("p{at}/v1/a.proto"), text);
+    }
+    files.add(
+        "zz/v1/innocent.proto",
+        "syntax = \"proto3\";\npackage zz.v1;\n",
+    );
+    files.add(
+        "buf.yaml",
+        "version: v2\nlint:\n  use: [PACKAGE_NO_IMPORT_CYCLE]\n",
+    );
+    for time in [400, 800, 1600] {
+        let over = within(Some(Duration::from_millis(time)), || lint(&files, "."));
+        let path = over.err().map(|over| over.path);
+        assert_ne!(path.as_deref(), Some("zz/v1/innocent.proto"));
+    }
+}

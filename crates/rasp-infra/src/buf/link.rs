@@ -208,9 +208,9 @@ impl SymbolKind {
 }
 
 impl<'a> Program<'a> {
-    pub(super) fn new(units: Vec<Unit<'a>>, targets: Vec<Vec<Target>>) -> Self {
+    pub(super) fn new(units: Vec<Unit<'a>>, targets: Vec<Vec<Target>>, bytes: usize) -> Self {
         let mut program = Self {
-            symbols: Table::new(&units),
+            symbols: Table::new(&units, bytes),
             units,
             packages: HashMap::new(),
             repeated: Vec::new(),
@@ -259,6 +259,11 @@ impl<'a> Program<'a> {
                 package = scope_of(package);
             }
         }
+    }
+
+    pub(super) fn bytes_of(&self, units: &[usize]) -> usize {
+        let units = units.iter().filter_map(|at| self.units.get(*at));
+        units.map(|unit| unit.tokens().source().len()).sum()
     }
 
     pub(super) fn full_name(&self, symbol: Symbol) -> &str {
@@ -562,6 +567,7 @@ impl<'a> Linker<'_, 'a> {
             return true;
         };
         match ty.visibility {
+            _ if ty.map_field.is_some() => true,
             Some(keyword) => keyword == Keyword::Export,
             None => match unit.visibility {
                 Visibility::ExportAll => true,
@@ -682,16 +688,16 @@ impl<'a> Linker<'_, 'a> {
             .seen
             .get(&symbol.unit)
             .is_some_and(|seen| seen.option_only);
-        if option_only && !want.options {
+        if !self.is_exported(symbol) {
+            let noun = symbol.kind.noun();
+            let full_name = self.program.full_name(symbol);
+            self.issue(span, want, format!("found unexported {noun} `{full_name}`"));
+        } else if option_only && !want.options {
             self.issue(
                 span,
                 want,
                 format!("`{name}` is only imported for use in options"),
             );
-        } else if !self.is_exported(symbol) {
-            let noun = symbol.kind.noun();
-            let full_name = self.program.full_name(symbol);
-            self.issue(span, want, format!("found unexported {noun} `{full_name}`"));
         }
         Found::Symbol(symbol)
     }

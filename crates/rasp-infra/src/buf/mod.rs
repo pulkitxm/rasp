@@ -233,7 +233,12 @@ fn compiled<T>(
         .iter()
         .map(|parsed| parsed.slot.external.as_str())
         .collect();
+    let bytes = parsed
+        .iter()
+        .map(|parsed| parsed.file.tokens.source().len());
+    let bytes = bytes.sum();
     let units = limit::spread(
+        bytes,
         &parsed,
         |parsed| &parsed.slot.external,
         |_, parsed| Unit::new(&parsed.slot.path, &parsed.file),
@@ -251,13 +256,15 @@ fn compiled<T>(
     };
     let needs: Vec<Vec<usize>> = units.iter().map(|unit| resolver.needs(unit)).collect();
     let targets: Vec<Vec<Target>> = units.iter().map(|unit| resolver.targets(unit)).collect();
-    let program = Program::new(units, targets);
+    let program = Program::new(units, targets, bytes);
     let links = limit::spread(
+        bytes,
         &externals,
         |path| path,
         |at, _| program.link(at).filter(|_| !limit::look()),
     );
     let evaluated = limit::spread(
+        bytes,
         &externals,
         |path| path,
         |at, _| evaluate(&program, &links, at).filter(|_| !limit::look()),
@@ -282,10 +289,10 @@ fn compiled<T>(
     run.compile(&known, &broken)?;
     run.causes = causes(&needs, &run.errors);
     let output = work(run);
-    limit::discard(evaluated);
-    limit::discard(links);
-    limit::discard(program.units);
-    limit::discard(parsed);
+    limit::discard(bytes, evaluated);
+    limit::discard(bytes, links);
+    limit::discard(bytes, program.units);
+    limit::discard(bytes, parsed);
     output
 }
 

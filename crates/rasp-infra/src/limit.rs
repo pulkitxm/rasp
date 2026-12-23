@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 const STEPS_PER_LOOK: u32 = 256;
-const ITEMS_PER_HELPER: usize = 16;
+const BYTES_PER_HELPER: usize = 1_000_000;
+pub(crate) const BYTES_PER_FILE: usize = 10_000;
 const ITEMS_PER_GRAB: usize = 4;
 
 static HELPERS: AtomicUsize = AtomicUsize::new(0);
@@ -96,23 +97,23 @@ pub(crate) fn at(path: &str) {
     let Some(end) = CLOCK.get().end else {
         return;
     };
-    let is_over = look();
+    if look() {
+        return;
+    }
     PLACE.with_borrow_mut(|place| {
-        if place == path || (is_over && !place.is_empty()) {
+        if place == path {
             return;
         }
-        if !is_over {
-            let time = CLOCK.get().time;
-            let rest = end.saturating_duration_since(Instant::now());
-            let rest = LEFT.with_borrow_mut(|left| {
-                _ = left.insert(std::mem::take(place), rest);
-                left.get(path).copied().or(time)
-            });
-            CLOCK.set(Clock {
-                time,
-                ..Clock::start(rest)
-            });
-        }
+        let time = CLOCK.get().time;
+        let rest = end.saturating_duration_since(Instant::now());
+        let rest = LEFT.with_borrow_mut(|left| {
+            _ = left.insert(std::mem::take(place), rest);
+            left.get(path).copied().or(time)
+        });
+        CLOCK.set(Clock {
+            time,
+            ..Clock::start(rest)
+        });
         path.clone_into(place);
     });
 }
@@ -120,7 +121,8 @@ pub(crate) fn at(path: &str) {
 struct Helpers(usize);
 
 impl Helpers {
-    fn hire(wanted: usize) -> Self {
+    fn hire(bytes: usize) -> Self {
+        let wanted = bytes.checked_div(BYTES_PER_HELPER).unwrap_or(0);
         let cores = std::thread::available_parallelism().map_or(1, NonZero::get);
         let free = |busy| wanted.min(cores.saturating_sub(busy + 1));
         let order = Ordering::Relaxed;
@@ -203,19 +205,32 @@ impl<'a, T, R, P: Fn(&'a T) -> &'a str, W: Fn(usize, &'a T) -> R> Spread<'a, T, 
 }
 
 pub(crate) fn spread<'a, T: Sync, R: Send>(
+    bytes: usize,
     items: &'a [T],
     path: impl Fn(&'a T) -> &'a str + Sync,
     work: impl Fn(usize, &'a T) -> R + Sync,
 ) -> Vec<R> {
-    let helpers = Helpers::hire(items.len().checked_div(ITEMS_PER_HELPER).unwrap_or(0));
-    if helpers.0 == 0 {
+    let helpers = Helpers::hire(bytes);
+    spread_over(helpers.0, items, path, work)
+}
+
+fn spread_over<'a, T: Sync, R: Send>(
+    helpers: usize,
+    items: &'a [T],
+    path: impl Fn(&'a T) -> &'a str + Sync,
+    work: impl Fn(usize, &'a T) -> R + Sync,
+) -> Vec<R> {
+    at("");
+    if helpers == 0 {
         let one = |(index, item): (usize, &'a T)| {
             at(path(item));
             work(index, item)
         };
-        return items.iter().enumerate().map(one).collect();
+        let done = items.iter().enumerate().map(one).collect();
+        at("");
+        return done;
     }
-    at("");
+    let is_over = look();
     let spread = Spread {
         items,
         path,
@@ -223,7 +238,7 @@ pub(crate) fn spread<'a, T: Sync, R: Send>(
         clock: CLOCK.get(),
         left: LEFT.take(),
         next: AtomicUsize::new(0),
-        over: AtomicBool::new(look()),
+        over: AtomicBool::new(is_over),
     };
     let place = PLACE.take();
     let own = CLOCK
@@ -235,7 +250,7 @@ pub(crate) fn spread<'a, T: Sync, R: Send>(
             let builder = std::thread::Builder::new();
             builder.spawn_scoped(scope, || spread.share()).ok()
         };
-        let threads: Vec<_> = (0..helpers.0).filter_map(hire).collect();
+        let threads: Vec<_> = (0..helpers).filter_map(hire).collect();
         let mut shares = vec![spread.share()];
         for thread in threads {
             match thread.join() {
@@ -265,8 +280,8 @@ pub(crate) fn spread<'a, T: Sync, R: Send>(
     done.into_iter().map(|(_, output)| output).collect()
 }
 
-pub(crate) fn discard<T: Send>(mut items: Vec<T>) {
-    let helpers = Helpers::hire(items.len().checked_div(ITEMS_PER_HELPER).unwrap_or(0));
+pub(crate) fn discard<T: Send>(bytes: usize, mut items: Vec<T>) {
+    let helpers = Helpers::hire(bytes);
     let size = items.len().div_ceil(helpers.0 + 1);
     std::thread::scope(|scope| {
         for _ in 0..helpers.0 {
@@ -313,7 +328,7 @@ mod tests {
 
     #[test]
     fn work_over_the_limit_names_its_file() {
-        let result = within(Some(Duration::ZERO), || {
+        let result = within(Some(Duration::from_millis(50)), || {
             at("a/slow.tf");
             while !step() {}
             at("b/other.tf");
@@ -372,7 +387,8 @@ mod tests {
     fn spread_work_keeps_its_order() {
         for time in [None, Some(Duration::from_mins(1))] {
             let output = within(time, || {
-                spread(
+                spread_over(
+                    3,
                     &numbers(),
                     |path| path,
                     |index, path| format!("{index} {path}"),
@@ -387,7 +403,8 @@ mod tests {
     #[test]
     fn spread_work_names_the_file_over_the_limit() {
         let result = within(Some(Duration::from_millis(500)), || {
-            let output = spread(
+            let output = spread_over(
+                3,
                 &numbers(),
                 |path| path,
                 |index, _| while index == 700 && !step() {},
@@ -396,6 +413,113 @@ mod tests {
         });
         let path = "700.proto".to_owned();
         assert_eq!(result, Err(Exceeded { path }));
+    }
+
+    #[test]
+    fn time_that_ends_between_two_files_names_neither() {
+        for (before, helpers) in [(0, 0), (1000, 0), (1000, 3)] {
+            let files = numbers();
+            let result = within(Some(Duration::from_millis(200)), || {
+                spread_over(helpers, files.split_at(before).0, |path| path, |_, _| ());
+                std::thread::sleep(Duration::from_millis(300));
+                at("innocent.proto");
+                spread_over(helpers, &files, |path| path, |_, _| ());
+            });
+            let path = String::new();
+            assert_eq!(result, Err(Exceeded { path }));
+        }
+    }
+
+    #[test]
+    fn spread_work_never_forgets_that_the_time_was_over() {
+        let files = numbers();
+        let files = files.split_at(64).0;
+        for round in 0..2000 {
+            let time = Duration::from_micros(round % 60);
+            let result = within(Some(time), || {
+                spread_over(1, files, |path| path, |_, _| look())
+            });
+            if let Ok(were_over) = result {
+                assert!(!were_over.contains(&true), "{round}");
+            }
+        }
+    }
+
+    #[test]
+    fn spread_work_starts_with_the_time_that_is_left() {
+        let files = numbers();
+        let all_over = Cell::new(false);
+        let result = within(Some(Duration::from_millis(100)), || {
+            std::thread::sleep(Duration::from_millis(150));
+            let over = spread_over(3, &files, |path| path, |_, _| look());
+            all_over.set(!over.contains(&false));
+        });
+        assert_eq!(
+            result,
+            Err(Exceeded {
+                path: String::new()
+            })
+        );
+        assert!(all_over.get());
+    }
+
+    #[test]
+    fn spread_work_does_not_use_the_time_around_it() {
+        let files = numbers();
+        let slow = |_, _: &String| std::thread::sleep(Duration::from_millis(1));
+        let result = within(Some(Duration::from_millis(400)), || {
+            std::thread::sleep(Duration::from_millis(250));
+            spread_over(3, &files, |path| path, slow);
+            assert!(!look());
+            std::thread::sleep(Duration::from_millis(250));
+        });
+        assert!(result.is_ok());
+        let result = within(Some(Duration::from_millis(400)), || {
+            std::thread::sleep(Duration::from_millis(250));
+            spread_over(3, &files, |path| path, |_, _| ());
+            std::thread::sleep(Duration::from_millis(250));
+            look()
+        });
+        assert_eq!(
+            result,
+            Err(Exceeded {
+                path: String::new()
+            })
+        );
+    }
+
+    #[test]
+    fn a_large_module_is_the_same_with_and_without_other_threads() {
+        let fields = |at: usize| {
+            let lines = (1..200).map(|number| format!("  string Field{at}X{number} = {number};"));
+            lines.collect::<Vec<_>>().join("\n")
+        };
+        let mut files: crate::buf::Memory = (0..400_usize)
+            .map(|at| {
+                let import = at.checked_sub(1).unwrap_or(400);
+                let text = format!(
+                    "syntax = \"proto3\";\npackage p;\nimport \"{import}.proto\";\nmessage m{at} {{\n{}\n}}\n",
+                    fields(at)
+                );
+                (format!("{at}.proto"), text)
+            })
+            .collect();
+        files.add("400.proto", "syntax = \"proto3\";\npackage p;\n");
+        files.add("buf.yaml", "version: v2\n");
+        let all = Helpers::hire(usize::MAX);
+        let alone = crate::buf::lint(&files, ".").map(|report| report.findings);
+        drop(all);
+        let shared = crate::buf::lint(&files, ".").map(|report| report.findings);
+        assert!(alone.as_ref().is_ok_and(|findings| findings.len() > 80_000));
+        assert_eq!(alone, shared);
+    }
+
+    #[test]
+    fn a_small_module_needs_no_other_thread() {
+        let here = std::thread::current().id();
+        let id = |_, _: &String| std::thread::current().id();
+        let threads = spread(BYTES_PER_HELPER - 1, &numbers(), |path| path, id);
+        assert!(threads.iter().all(|id| *id == here));
     }
 
     #[test]
@@ -408,7 +532,7 @@ mod tests {
         let mut rounds = 0;
         let result = within(Some(Duration::from_millis(1000)), || {
             while rounds < 20 && !look() {
-                spread(&numbers(), |path| path, slow);
+                spread_over(3, &numbers(), |path| path, slow);
                 rounds += 1;
             }
         });

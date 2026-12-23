@@ -84,8 +84,11 @@ official! {
     damaged_names
     default_rules
     does_not_compile
+    duplicates
     editions
+    features
     ignores_v1
+    import_option
     lifetimes
     lifetimes_unresolved
     protovalidate

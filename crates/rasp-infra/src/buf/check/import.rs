@@ -132,8 +132,11 @@ impl<'p, 'a> Checker<'p, 'a> {
             else {
                 continue;
             };
-            for target in targets {
+            for (import, target) in unit.imports.iter().zip(targets) {
                 let Target::Unit(next) = target else { continue };
+                if import.option {
+                    continue;
+                }
                 if reached.insert(*next) {
                     waiting.push(*next);
                 }
@@ -151,7 +154,9 @@ impl<'p, 'a> Checker<'p, 'a> {
         let mut known: BTreeMap<(&str, &str), Option<String>> = BTreeMap::new();
         for file in files {
             let package = file.unit.package.as_str();
-            for (at, target) in file.linked.targets.iter().enumerate() {
+            let targets = file.unit.imports.iter().zip(&file.linked.targets);
+            let targets = targets.filter(|(import, _)| !import.option);
+            for (at, (_, target)) in targets.enumerate() {
                 let Target::Unit(next) = target else { continue };
                 let Some(imported) = program.units.get(*next) else {
                     continue;

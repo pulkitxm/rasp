@@ -184,6 +184,10 @@ impl Verifier<'_, '_> {
         let Some(member) = unit.members.get(at) else {
             return;
         };
+        let parent = member.parent.and_then(|parent| unit.types.get(parent));
+        if member.kind == MemberKind::Field && parent.is_some_and(|parent| parent.is_enum) {
+            return;
+        }
         let Some(def) = member.def else { return };
         let value = self.features.of_member(unit, at, Feature::Naming);
         let style = Self::style_named(value, default);

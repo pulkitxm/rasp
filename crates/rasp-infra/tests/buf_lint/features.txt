@@ -1,0 +1,115 @@
+-- buf.yaml --
+version: v2
+lint:
+  use: [MINIMAL]
+-- closed.proto --
+edition = "2023";
+
+package f;
+
+option features = {enum_type: 2};
+
+enum Closed {
+  CLOSED_ONE = 1;
+}
+-- extension.proto --
+edition = "2023";
+
+package f;
+
+import "google/protobuf/descriptor.proto";
+
+option (google.protobuf.FileOptions.features) = {enum_type: CLOSED};
+
+enum Extension {
+  EXTENSION_ONE = 1;
+}
+
+enum Open {
+  option features.enum_type = 0x1;
+
+  OPEN_ONE = 1;
+}
+-- map.proto --
+edition = "2023";
+
+package f;
+
+import "google/protobuf/descriptor.proto";
+
+message T {
+  map<string, string> loose = 1 [features.utf8_validation = NONE];
+  map<string, string> number = 2 [features = {utf8_validation: 3}];
+}
+
+extend google.protobuf.FieldOptions {
+  T t = 50001;
+}
+
+message U {
+  int32 a = 1 [(t) = {loose {key: "k" value: "\xff"}}];
+  int32 b = 2 [(t) = {number {key: "\xfe" value: "v"}}];
+}
+-- only.proto --
+edition = "2024";
+
+package f;
+
+local message OnlyLocal {}
+message Only {
+  map<string, string> my_map = 1;
+}
+-- strict.proto --
+edition = "2024";
+
+package f;
+
+option features = {default_symbol_visibility: 4};
+
+message Hidden {}
+
+export message Outer {
+  export message Inner {}
+}
+-- twice.proto --
+edition = "2024";
+
+package f;
+
+option features.default_symbol_visibility = EXPORT_ALL;
+option features.default_symbol_visibility = STRICT;
+
+message Twice {
+  message Within {}
+}
+-- user.proto --
+edition = "2024";
+
+package f;
+
+import "strict.proto";
+import "twice.proto";
+import option "only.proto";
+
+message User {
+  Hidden a = 1;
+  Twice.Within b = 2;
+  OnlyLocal c = 3;
+  Only d = 4;
+  Only.MyMapEntry e = 5;
+}
+
+enum Wrong {
+  WRONG_ZERO = 0;
+  x EAD_VA = 1;
+}
+-- want --
+extension.proto:16:14-16:15: COMPILE: first value of open enum must be zero
+strict.proto:10:3-10:9: COMPILE: nested message type marked as exported
+twice.proto:6:8-6:42: COMPILE: message field `google.protobuf.FeatureSet.default_symbol_visibility` set multiple times
+user.proto:10:3-10:9: COMPILE: found unexported message type `f.Hidden`
+user.proto:12:3-12:12: COMPILE: found unexported message type `f.OnlyLocal`
+user.proto:13:3-13:7: COMPILE: `Only` is only imported for use in options
+user.proto:14:3-14:18: COMPILE: `Only.MyMapEntry` is only imported for use in options
+user.proto:14:3-14:18: COMPILE: use of synthetic map entry type
+user.proto:19:3-19:16: COMPILE: unexpected message field within enum definition
