@@ -3800,6 +3800,15 @@ x = [(<A /> /* a */) /* b */, c];
 x = (<A /> /* a */) /* b */ || c;
 ";
 
+const COMMENTS_BEHIND_A_TYPE_CAST_IN_JSX: &str =
+    "x = <A>{/** @type {T} */ (a /* a */) /* b */}</A>;
+x = <A>{/** @type {T} */ (a) /* b */}</A>;
+x = <A>{/** @type {T} */ (a // a
+) // b
+}</A>;
+x = <A b={/** @type {T} */ (a /* a */) /* b */} />;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4957,6 +4966,11 @@ fn comments_in_the_brackets_of_an_array_type_keep_their_lines() {
 #[test]
 fn comments_behind_the_parentheses_of_jsx_stay_in_the_braces() {
     assert_matches_prettier("a.jsx", COMMENTS_BEHIND_THE_PARENTHESES_OF_JSX);
+}
+
+#[test]
+fn comments_behind_a_type_cast_in_jsx_stay_in_the_braces() {
+    assert_matches_prettier("a.jsx", COMMENTS_BEHIND_A_TYPE_CAST_IN_JSX);
 }
 
 fn assert_keeps(name: &str, source: &str) {
