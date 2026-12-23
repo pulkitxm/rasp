@@ -275,21 +275,28 @@ fn single_byte(encoding: &'static Encoding, bytes: &[u8]) -> Option<String> {
     }
     Some(text)
 }
+
 fn active_name(text: &str) -> String {
     let mut lines = text.trim_start_matches('\u{feff}').lines();
     let first = lines.next().unwrap_or_default();
-    let is_comment = |line: &&str| line.trim_start().starts_with('#');
-    let second = lines.next().filter(|_| is_comment(&first));
-    let name = [Some(first), second]
-        .into_iter()
-        .flatten()
-        .filter(is_comment)
-        .find_map(|line| {
-            let found = MAGIC_COMMENT.as_ref()?.captures(line.as_bytes())?;
-            let name = found.iter().skip(1).flatten().next()?;
-            Some(String::from_utf8_lossy(name.as_bytes()).to_ascii_lowercase())
-        });
-    name.unwrap_or_else(|| "utf-8".to_owned())
+    let line = if first.starts_with("#!")
+        && !MAGIC_COMMENT
+            .as_ref()
+            .is_some_and(|magic| magic.is_match(first.as_bytes()))
+    {
+        lines.next().unwrap_or_default()
+    } else {
+        first
+    };
+    let name = MAGIC_COMMENT
+        .as_ref()
+        .filter(|_| line.trim_start().starts_with('#'))
+        .and_then(|magic| magic.captures(line.as_bytes()))
+        .and_then(|found| found.iter().skip(1).flatten().next());
+    name.map_or_else(
+        || "utf-8".to_owned(),
+        |name| String::from_utf8_lossy(name.as_bytes()).to_ascii_lowercase(),
+    )
 }
 
 #[must_use]

@@ -1,6 +1,6 @@
 use crate::ast::{Child, Node};
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::shared::reparse::is_correction_parsable;
+use crate::cops::shared::reparse::is_merge_parsable;
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
 use crate::source::{Range, RubyStr};
@@ -197,7 +197,11 @@ impl<'a> Cop<'a> for SoleNestedConditional {
         else {
             return;
         };
-        if !is_correction_parsable(cx, |fix| merge(cx, fix, outer, inner)) {
+        let body = inner
+            .node
+            .if_branch()
+            .filter(|_| !node.is_modifier_form() && !inner.node.is_modifier_form());
+        if !is_merge_parsable(cx, node, body, |fix| merge(cx, fix, outer, inner)) {
             return;
         }
         let message = format!(

@@ -477,7 +477,7 @@ fn plugins_change_the_settings_of_the_built_in_cops() {
     let project = Project::new(&[
         (
             ".rubocop.yml",
-            "plugins:\n  - rubocop-sorbet\n  - rubocop-rspec\n",
+            "plugins:\n  - rubocop-sorbet\n  - rubocop-rspec\nLayout/EndOfLine:\n  EnforcedStyle: lf\n",
         ),
         ("a.rb", signature),
         ("spec/foo_spec.rb", &spec),
@@ -829,6 +829,8 @@ fn a_fix_keeps_what_the_program_does() {
         "p(/[&\\&]/, /[a-z&\\&]/, /[z\\&&]/, /a{1\\,2}/)",
         "p(/(a)\\1[1]/, /a{[1]}/, /\\x4[1]/)",
         "p gets == 'a' || gets == 'b'",
+        "p gets.chomp == 'a' || gets.chomp == 'b'",
+        "p $stdin.gets&.chomp == 'a' || $stdin.gets&.chomp == 'b'",
     ];
     for line in kept {
         let source = format!("# frozen_string_literal: true\n\n{line}\n");
@@ -893,4 +895,30 @@ fn a_pattern_that_takes_too_long_is_named() {
         "{}",
         shown(&output)
     );
+}
+
+#[test]
+fn an_end_mark_inside_a_string_is_not_the_end() {
+    let source = "# frozen_string_literal: true\r\n\r\ndef f\r\n  begin\r\n    x = \"a\r\n__END__\r\nb\"\r\n    puts x\r\n  end\r\nend\r\n";
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "AllCops:\n  NewCops: enable\nLayout/EndOfLine:\n  Enabled: false\n",
+        ),
+        ("a.rb", source),
+    ]);
+    let output = project.rasp(&["lint", "--fix", "."]);
+    let fixed = project.read("a.rb").replace("\r\n", "\n");
+    assert!(!fixed.contains("begin"), "{}", shown(&output));
+    assert_eq!(fixed.matches("end\n").count(), 1, "{fixed}");
+    assert_ne!(output.status.code(), Some(2), "{}", shown(&output));
+}
+
+#[test]
+fn a_fix_does_not_activate_an_encoding_comment() {
+    let source =
+        "# rubocop:disable Metrics/MethodLength\n# encoding: iso-8859-1\nputs 'é'.length\n";
+    let project = Project::new(&[(".rubocop.yml", PLAIN), ("a.rb", source)]);
+    let output = project.rasp(&["lint", "--fix", "."]);
+    assert_eq!(project.read("a.rb"), source, "{}", shown(&output));
 }

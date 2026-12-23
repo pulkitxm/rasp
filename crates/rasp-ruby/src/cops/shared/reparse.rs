@@ -209,6 +209,27 @@ pub fn is_correction_parsable<'a>(cx: &Cx<'a>, fix: impl FnOnce(&mut Corrector<'
     is_parsable(cx, &corrector)
 }
 
+#[must_use]
+pub fn is_merge_parsable<'a>(
+    cx: &Cx<'a>,
+    outer: Node<'a>,
+    body: Option<Node<'a>>,
+    fix: impl Fn(&mut Corrector<'a>),
+) -> bool {
+    let mut alone = Corrector::new(cx.src);
+    fix(&mut alone);
+    if let Some(body) = body {
+        alone.replace(body, "nil");
+    }
+    if alone.error().is_none() {
+        let merged = alone.process_within(outer.range());
+        if parse(&Source::new(cx.path(), merged), cx.ruby).is_valid() {
+            return true;
+        }
+    }
+    is_correction_parsable(cx, fix)
+}
+
 fn is_parsable<'a>(cx: &Cx<'a>, corrector: &Corrector<'a>) -> bool {
     if corrector.error().is_some() {
         return false;

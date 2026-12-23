@@ -26,13 +26,39 @@ struct MultipleComparison {
 }
 
 const CHANGING_READERS: &[&str] = &[
-    "getbyte", "getc", "gets", "next", "pop", "rand", "read", "readbyte", "readchar", "readline",
+    "ask",
+    "deq",
+    "dequeue",
+    "getbyte",
+    "getc",
+    "getch",
+    "gets",
+    "next",
+    "next_token",
+    "pop",
+    "prompt",
+    "rand",
+    "read",
+    "read_nonblock",
+    "readbyte",
+    "readchar",
+    "readline",
+    "readpartial",
+    "receive",
+    "recv",
+    "scan",
+    "scan_until",
     "shift",
+    "sysread",
+    "take",
 ];
 
 fn changes_on_every_call(variable: Node<'_>) -> bool {
-    variable.is_call()
-        && (variable.is_method_in(CHANGING_READERS) || variable.method_name().ends_with('!'))
+    variable.each_node().any(|part| {
+        part.is_any_block()
+            || (part.is_call()
+                && (part.is_method_in(CHANGING_READERS) || part.method_name().ends_with('!')))
+    })
 }
 
 #[derive(Default)]

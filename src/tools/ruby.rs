@@ -442,19 +442,24 @@ fn format_built_in(path: &Path, text: &str, config: &Config) -> Result<String> {
 fn data_at(text: &str) -> Option<usize> {
     let mut at = 0;
     for line in text.split_inclusive('\n') {
+        let start = at;
         at += line.len();
         if line.trim_end_matches(['\r', '\n']) == "__END__" {
-            return Some(at);
+            let program = Source::new("", text.get(..start)?.to_owned());
+            if parse(&program, NEWEST_RUBY).is_valid() {
+                return Some(at);
+            }
         }
     }
     None
 }
 
 fn with_data(before: &str, mut after: String) -> String {
+    if !before.contains("__END__\r\n") {
+        return after;
+    }
     let data = data_at(before).and_then(|at| before.get(at..));
-    if let (Some(data), Some(at)) = (data, data_at(&after))
-        && data.contains("\r\n")
-    {
+    if let (Some(data), Some(at)) = (data, data_at(&after)) {
         after.truncate(at);
         after.push_str(data);
     }
@@ -481,7 +486,7 @@ fn without_rubocop(
     fallback: Chosen<Arc<Config>>,
 ) -> std::result::Result<Arc<Config>, Result<String>> {
     let error = match result {
-        Ok(after) if is_same_program(text, &after) => {
+        Ok(after) if is_same_program(text, &after) && !encoding::changes(text, &after) => {
             record(path, true);
             return Err(Ok(after));
         }
@@ -516,7 +521,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
             }
         }
     };
-    crate::fmt::on_large_stack(|| format_built_in(&at, text, &config))?
+    let formatted = crate::fmt::on_large_stack(|| format_built_in(&at, text, &config));
+    note_slow_patterns();
+    formatted?
 }
 
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
@@ -567,7 +574,9 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
             })
             .collect()
     };
-    crate::fmt::on_large_stacks(format).unwrap_or_else(|error| {
+    let formatted = crate::fmt::on_large_stacks(format);
+    note_slow_patterns();
+    formatted.unwrap_or_else(|error| {
         let reason = format!("{error:#}");
         files.iter().map(|_| Err(anyhow!("{reason}"))).collect()
     })
@@ -680,36 +689,49 @@ impl Split {
         }
     }
 
-    fn run_installed<T>(&mut self, run: impl FnOnce(&[PathBuf]) -> Result<T>) -> Result<Option<T>> {
+    fn run_installed<T>(&mut self, run: impl Fn(&[PathBuf]) -> Result<T>) -> Result<Option<T>> {
         if self.installed.is_empty() {
             return Ok(None);
         }
-        let files: Vec<PathBuf> = self
-            .installed
-            .iter()
-            .map(|(file, _)| file.clone())
-            .collect();
-        let error = match run(&files) {
+        let error = match run(&self.installed_files()) {
             Ok(done) => return Ok(Some(done)),
-            Err(error)
-                if rubocop::is_chosen()
-                    && self.installed.iter().all(|(_, config)| config.is_ok()) =>
-            {
-                return Err(error);
-            }
             Err(error) => error,
         };
-        let entries = std::mem::take(&mut self.installed);
-        if entries.iter().any(|(_, fallback)| fallback.is_ok()) {
-            note_fallback(&error);
-        }
-        for (file, fallback) in entries {
+        let count = self.installed.len();
+        for (file, fallback) in std::mem::take(&mut self.installed) {
             match fallback {
-                Ok(config) => self.built_in.push((file, config)),
+                Ok(config) => self.installed.push((file, Ok(config))),
                 Err(refused) => self.refuse(refused),
             }
         }
+        if self.installed.is_empty() {
+            return Ok(None);
+        }
+        let error = if self.installed.len() < count {
+            match run(&self.installed_files()) {
+                Ok(done) => return Ok(Some(done)),
+                Err(error) => error,
+            }
+        } else {
+            error
+        };
+        if rubocop::is_chosen() {
+            return Err(error);
+        }
+        note_fallback(&error);
+        for (file, fallback) in std::mem::take(&mut self.installed) {
+            if let Ok(config) = fallback {
+                self.built_in.push((file, config));
+            }
+        }
         Ok(None)
+    }
+
+    fn installed_files(&self) -> Vec<PathBuf> {
+        self.installed
+            .iter()
+            .map(|(file, _)| file.clone())
+            .collect()
     }
 }
 
@@ -781,8 +803,14 @@ fn note_slow_patterns() {
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut split = split(root, files);
     let mut linted = Linted::default();
-    if let Some(found) = split.run_installed(|files| rubocop::lint(root, files))? {
-        linted.found = found;
+    match split.run_installed(|files| rubocop::lint(root, files)) {
+        Ok(found) => linted.found = found.unwrap_or_default(),
+        Err(error) if split.refused.is_empty() => return Err(error),
+        Err(error) => linted.failed.push(FileFailure {
+            tool: "rubocop",
+            path: ".".to_owned(),
+            reason: format!("{error:#}"),
+        }),
     }
     let results: Vec<_> = crate::fmt::on_large_stacks(|| {
         split
