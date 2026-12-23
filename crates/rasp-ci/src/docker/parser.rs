@@ -526,7 +526,7 @@ fn transfer_flag<'k>(
             continue;
         }
         let value = if kind == Value::Switch {
-            let _ = cursor.eat_raw("=true") || cursor.eat_raw("=false");
+            let _ = cursor.eat_raw("=false") || cursor.eat_raw("=true");
             name.to_owned()
         } else if name == "--from=" {
             cursor.take_folded(|character| !is_space(character))

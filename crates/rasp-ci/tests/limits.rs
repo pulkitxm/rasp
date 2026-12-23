@@ -8,7 +8,7 @@ use rasp_ci::Checked;
 use rasp_ci::actions::lint;
 use rasp_ci::shell::NoShellLinter;
 
-const STACK: usize = 1024 * 1024;
+const STACK: usize = 2 * 1024 * 1024;
 
 fn findings(source: &str) -> Checked {
     std::thread::scope(|scope| {

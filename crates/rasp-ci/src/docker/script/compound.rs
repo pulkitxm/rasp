@@ -23,7 +23,7 @@ impl Reader<'_> {
     fn keyword_compound(&mut self) -> Step<bool> {
         if self.eat_keyword("if") {
             self.if_clause()?;
-        } else if self.eat_keyword("while") || self.eat_keyword("until") {
+        } else if self.eat_keyword("until") || self.eat_keyword("while") {
             self.body("do")?;
             self.body("done")?;
         } else if self.eat_keyword("for") || self.eat_keyword("select") {

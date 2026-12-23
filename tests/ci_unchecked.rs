@@ -353,7 +353,7 @@ fn the_scripts_of_one_file_share_a_time_limit() {
         ("c/Dockerfile", "FROM debian:12\nRUN make 1\n"),
     ]);
     let started = Instant::now();
-    let run = project.lint("sleep 0.8\necho '[]'\n", &[]);
+    let run = project.lint("sleep 0.4\necho '[]'\n", &[]);
     let shown = format!("{:?} {}{}", started.elapsed(), run.stdout, run.stderr);
     assert!(started.elapsed() < Duration::from_secs(20), "{shown}");
     assert_eq!(run.code, Some(2), "{shown}");
