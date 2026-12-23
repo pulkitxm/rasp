@@ -1724,11 +1724,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let element_type = self.element_type();
         let comments = f.comments().comments_in_range(self.element_type.span().end, self.span.end);
-        // Behind a line comment or one on its own line, all comments go below the type
+        // All comments go below the type, unless one with a line break in it starts on the line of the `[`
         let splits_type = comments
             .iter()
-            .take_while(|comment| comment.is_block() && !comment.preceded_by_newline())
-            .any(Comment::is_multiline_block);
+            .any(|comment| comment.is_multiline_block() && !comment.preceded_by_newline());
         if !splits_type {
             let is_suppressed =
                 comments.iter().any(|comment| f.comments().is_suppression_comment(comment));
