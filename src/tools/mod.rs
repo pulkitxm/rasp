@@ -760,15 +760,18 @@ fn gather(
 ) -> Result<lint_cache::Linted> {
     let mut linted = lint_cache::Linted::default();
     let mut errors = Vec::new();
+    let mut is_any_done = false;
     for (path, run) in runs {
         match run {
-            Ok(one) => linted.append(one),
+            Ok(one) => {
+                is_any_done = true;
+                linted.append(one);
+            }
             Err(error) => errors.push((path, error)),
         }
     }
-    let is_stopped = linted.failed.iter().any(|failure| failure.stopped)
-        || errors.iter().any(|(_, error)| hit_a_limit(error));
-    if !is_stopped && !errors.is_empty() {
+    let is_stopped = errors.iter().any(|(_, error)| hit_a_limit(error));
+    if !is_any_done && !is_stopped && !errors.is_empty() {
         return Err(errors.swap_remove(0).1);
     }
     linted.failed.extend(

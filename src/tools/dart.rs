@@ -331,10 +331,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     };
     let runs = runs(targets).into_iter().map(|targets| {
         let linted = super::lint_batches("dart analyze", root, &targets, check);
-        let first = targets
-            .first()
-            .map(|target| crate::engine::relative(root, target));
-        (first.unwrap_or_default(), linted)
+        let targets: Vec<String> = targets
+            .iter()
+            .map(|target| crate::engine::relative(root, target))
+            .collect();
+        (super::first_of(&targets), linted)
     });
     super::gather("dart analyze", runs)
 }

@@ -168,6 +168,10 @@ impl Prepared {
         let Some(results) = self.results else {
             return;
         };
+        let is_of_one_file = |failure: &super::FileFailure| self.known.contains(&failure.path);
+        if !fresh.failed.iter().all(is_of_one_file) {
+            return;
+        }
         let mut by_path: BTreeMap<String, Vec<&Found>> = self
             .pending
             .iter()

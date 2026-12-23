@@ -120,6 +120,18 @@ const SHELLCHECK: Tool = Tool {
 const ACTIONLINT: Tool = Tool {
     variable: "RASP_ACTIONLINT",
     extension: "yml",
+    script: r#"
+case "$*" in
+  *Good.yml*) echo '[{"message":"bad","filepath":".github/workflows/Good.yml","line":1,"column":1,"kind":"x","end_column":2}]' ;;
+  *) echo '[]' ;;
+esac
+"#,
+    settings: "",
+};
+
+const HADOLINT: Tool = Tool {
+    variable: "RASP_HADOLINT",
+    extension: "dockerfile",
     script: "echo '[]'\n",
     settings: "",
 };
@@ -182,17 +194,23 @@ impl Project {
     }
 
     fn rasp(&self, args: &[&str]) -> Output {
+        self.command(args)
+            .env("RASP_NO_CACHE", "1")
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
         let tool = self.tools.path().join("tool");
-        Command::new(env!("CARGO_BIN_EXE_rasp"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        _ = command
             .args(args)
             .current_dir(self.dir.path())
             .env("RASP_CHECKSTYLE", &tool)
             .env("RASP_PMD", &tool)
             .env(self.variable, &tool)
-            .env("RASP_NO_CACHE", "1")
-            .env_remove("GITHUB_ACTIONS")
-            .output()
-            .unwrap_or_else(|error| panic!("{error}"))
+            .env_remove("GITHUB_ACTIONS");
+        command
     }
 }
 
@@ -313,6 +331,54 @@ fn a_tool_that_fails_on_another_file_hides_no_stopped_file() {
         })
         .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_tool_that_fails_on_one_file_keeps_the_findings_of_the_others() {
+    let workflows = &["Bad.yml", "Good.yml"][..];
+    for (tool, folder, files, good) in [
+        (
+            &ACTIONLINT,
+            ".github/workflows",
+            workflows,
+            ".github/workflows/Good.yml",
+        ),
+        (
+            &MAGO,
+            "",
+            &["Bad/mago.toml", "Bad/a.php", "Good.php"],
+            "Good.php",
+        ),
+    ] {
+        let output = Project::with_a_broken_file(tool, folder, files).rasp(&["lint", "."]);
+        let text = format!("{output:?}");
+        assert_eq!(output.status.code(), Some(1), "{text}");
+        assert!(text.contains(good) && text.contains("broken"), "{text}");
+    }
+}
+
+#[test]
+fn a_batch_that_failed_is_not_cached_as_clean() {
+    let names: Vec<String> = (0..300)
+        .map(|name| format!("{name:03}.dockerfile"))
+        .collect();
+    let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
+    names.push("Bad.dockerfile");
+    let project = Project::with_a_broken_file(&HADOLINT, "", &names);
+    let cache = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    for run in 0..3 {
+        let output = project
+            .command(&["lint", "."])
+            .env("RASP_CACHE_DIR", cache.path())
+            .env_remove("RASP_NO_CACHE")
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"));
+        let text = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            text.contains("more: hadolint failed: broken"),
+            "{run}: {output:?}"
+        );
+    }
 }
 
 #[test]
