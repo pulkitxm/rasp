@@ -898,7 +898,7 @@ impl<'a> Printer<'a> {
             FormatElement::Text { text, width } => {
                 // A flat group was measured up to the first newline only (`fits_text`),
                 // what follows is measured again, as after a hard line
-                if mode.is_flat() && width.is_multiline() {
+                if mode.is_flat() && width.ends_at_first_line() {
                     self.state.measured_group_fits = false;
                 }
                 self.print_text(Text::Text { text, width: *width });
@@ -942,6 +942,7 @@ impl<'a> Printer<'a> {
             }
             Text::Text { text, width } => {
                 if width.is_multiline() {
+                    let start = self.state.line_width;
                     let line_break_position = text.find('\n').unwrap_or(text.len());
                     let (first_line, remaining) = text.split_at(line_break_position);
                     self.state.buffer.print_str_short(first_line);
@@ -961,6 +962,9 @@ impl<'a> Printer<'a> {
                             self.print_line_ending();
                             self.print_line_of_text(line);
                         }
+                    }
+                    if !width.ends_at_first_line() {
+                        self.state.line_width = start + width.value() as usize;
                     }
                 } else {
                     self.state.buffer.print_str_short(text);
@@ -1628,7 +1632,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 self.state.line_width += width.value() as usize;
 
                 // The width is checked at the `Fits::Yes` exit, see `overflows`
-                if width.is_multiline() {
+                if width.ends_at_first_line() {
                     return Fits::from(!self.must_be_flat);
                 }
             }

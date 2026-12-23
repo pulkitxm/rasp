@@ -292,6 +292,13 @@ pub fn text(text: &str) -> Text<'_> {
     Text { text, width: None, expand_parent: true }
 }
 
+/// Creates a text whose line breaks print literally but count as nothing where the text is measured:
+/// Prettier prints ignored code as one string.
+pub fn unbroken_text(text: &str) -> Text<'_> {
+    debug_assert_no_cr_line_break(text);
+    Text { text, width: Some(TextWidth::of_unbroken_text(text)), expand_parent: true }
+}
+
 /// Creates a text from a dynamic string that contains no whitespace characters
 pub fn text_without_whitespace(text: &str) -> Text<'_> {
     debug_assert!(

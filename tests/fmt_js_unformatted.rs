@@ -4617,6 +4617,18 @@ abc = new (b.c().d())
 ();
 ";
 
+const IGNORED_EXPRESSIONS_ON_SEVERAL_LINES: &str = "foo(/* prettier-ignore */ a(b,
+ c), dddddd);
+x = [/* prettier-ignore */ a(b,
+ c), dddddd];
+foo(a, /* prettier-ignore */ a(b,
+ c));
+x = { /* prettier-ignore */ a: a(b,
+ c), d };
+if (/* prettier-ignore */ a(b,
+ c) && dd) {}
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -6187,6 +6199,11 @@ fn nestled_comments_in_front_of_a_type_cast_stay_behind_the_operator() {
             expected
         );
     }
+}
+
+#[test]
+fn an_ignored_expression_on_several_lines_does_not_break_what_is_around_it() {
+    assert_matches_prettier("a.js", IGNORED_EXPRESSIONS_ON_SEVERAL_LINES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

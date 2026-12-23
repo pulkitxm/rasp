@@ -86,7 +86,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatSuppressedNode {
         } else {
             normalized
         };
-        write!(f, [text(printed)]);
+        write!(f, [unbroken_text(printed)]);
 
         // The suppressed node contains comments that should be marked as printed.
         f.context_mut().comments_mut().skip_comments_in_verbatim_text(self.0.end);

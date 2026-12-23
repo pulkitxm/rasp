@@ -424,6 +424,9 @@ impl TextWidth {
     /// print literally, but `Document::propagate_expand` / `will_break` ignore them.
     const NO_EXPAND_MASK: u8 = 1 << 1;
 
+    /// Bit mask for the "multiline but measured as one line" flag, see [`Self::of_unbroken_text`].
+    const UNBROKEN_MASK: u8 = 1 << 2;
+
     /// The maximum width value, larger widths saturate to it
     const MAX_WIDTH: u32 = u16::MAX as u32;
 
@@ -458,6 +461,20 @@ impl TextWidth {
         Self::encode(string_width(line.unwrap_or(text)) as u32, line.is_some())
     }
 
+    /// The width of a text that Prettier prints as one string with its line breaks in it, such as ignored code:
+    /// all its lines count, the text behind it continues at that width, and enclosing groups do not expand.
+    #[expect(clippy::cast_possible_truncation)]
+    pub(crate) fn of_unbroken_text(text: &str) -> TextWidth {
+        let width = Self::from_text(text);
+        if !width.is_multiline() {
+            return width;
+        }
+        let total: usize = text.split('\n').map(string_width).sum();
+        let mut width = Self::encode(total.min(Self::MAX_WIDTH as usize) as u32, true);
+        width.flags |= Self::NO_EXPAND_MASK | Self::UNBROKEN_MASK;
+        width
+    }
+
     /// Creates width from a string known to not contain whitespace.
     /// More efficient than `from_text` when whitespace is guaranteed absent.
     #[expect(clippy::cast_possible_truncation)]
@@ -472,6 +489,12 @@ impl TextWidth {
     #[inline]
     pub(crate) const fn is_multiline(self) -> bool {
         (self.flags & Self::MULTILINE_MASK) != 0
+    }
+
+    /// Returns true if the width ends at the first of several lines.
+    #[inline]
+    pub(crate) const fn ends_at_first_line(self) -> bool {
+        (self.flags & (Self::MULTILINE_MASK | Self::UNBROKEN_MASK)) == Self::MULTILINE_MASK
     }
 
     /// Marks a multiline width so its newlines do NOT expand enclosing groups
