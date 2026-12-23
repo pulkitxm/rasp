@@ -203,7 +203,7 @@ fn matches(set: &globset::GlobSet, folder: &Path, file: &Path) -> bool {
 }
 
 #[derive(Default)]
-struct Included(BTreeMap<PathBuf, Vec<(PathBuf, globset::GlobSet)>>);
+struct Included(BTreeMap<PathBuf, Vec<globset::GlobSet>>);
 
 impl Included {
     fn hides(&mut self, root: &Path, target: &Target) -> bool {
@@ -217,17 +217,56 @@ impl Included {
                     .0
                     .entry(dir.to_path_buf())
                     .or_insert_with(|| included_excludes(dir));
-                sets.iter().any(|(folder, set)| {
-                    target
-                        .files
-                        .iter()
-                        .any(|file| matches(set, dir, file) || matches(set, folder, file))
-                })
+                sets.iter()
+                    .any(|set| target.files.iter().any(|file| matches(set, dir, file)))
             })
     }
 }
 
-fn included_excludes(dir: &Path) -> Vec<(PathBuf, globset::GlobSet)> {
+#[derive(serde::Deserialize)]
+struct Packages {
+    packages: Vec<Package>,
+}
+
+#[derive(serde::Deserialize)]
+struct Package {
+    name: String,
+    #[serde(rename = "rootUri")]
+    root: String,
+    #[serde(rename = "packageUri")]
+    lib: Option<String>,
+}
+
+fn located(folder: &Path, uri: &str) -> Option<PathBuf> {
+    if uri.starts_with("file:") {
+        return url::Url::parse(uri).ok()?.to_file_path().ok();
+    }
+    let path = percent_encoding::percent_decode_str(uri)
+        .decode_utf8()
+        .ok()?;
+    Some(super::tidy_sources::cleaned(&folder.join(&*path)))
+}
+
+fn included(dir: &Path, folder: &Path, uri: &str) -> Option<PathBuf> {
+    let Some(inside) = uri.strip_prefix("package:") else {
+        return located(folder, uri);
+    };
+    let (name, file) = inside.split_once('/')?;
+    let tool = dir
+        .ancestors()
+        .map(|dir| dir.join(".dart_tool"))
+        .find(|dir| dir.join("package_config.json").is_file())?;
+    let text = crate::engine::read_text(tool.join("package_config.json")).ok()?;
+    let listed: Packages = serde_json::from_str(&text).ok()?;
+    let package = listed
+        .packages
+        .into_iter()
+        .find(|package| package.name == name)?;
+    let root = located(&tool, &package.root)?;
+    located(&located(&root, package.lib.as_deref().unwrap_or(""))?, file)
+}
+
+fn included_excludes(dir: &Path) -> Vec<globset::GlobSet> {
     let mut sets = Vec::new();
     let mut seen = BTreeSet::new();
     let mut queue = vec![dir.join("analysis_options.yaml")];
@@ -238,18 +277,17 @@ fn included_excludes(dir: &Path) -> Vec<(PathBuf, globset::GlobSet)> {
         else {
             continue;
         };
-        let folder = file.parent().unwrap_or(dir).to_path_buf();
+        let folder = file.parent().unwrap_or(dir);
         let include = options.include.clone().unwrap_or_default();
         let several = include.as_sequence().map_or(&[][..], Vec::as_slice);
         queue.extend(
             std::iter::once(&include)
                 .chain(several)
                 .filter_map(serde_yaml_ng::Value::as_str)
-                .filter(|name| !name.starts_with("package:"))
-                .map(|name| super::tidy_sources::cleaned(&folder.join(name))),
+                .filter_map(|uri| included(dir, folder, uri)),
         );
         if seen.len() > 1 {
-            sets.extend(excluded(options).map(|set| (folder, set)));
+            sets.extend(excluded(options));
         }
     }
     sets
@@ -364,7 +402,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         let whole = scope.is_some();
         let path = scope
             .clone()
-            .or_else(|| package(file))
+            .or_else(|| {
+                let package = package(file)?;
+                Some(dart_runs::dot_folder(&package, file).unwrap_or(package))
+            })
             .unwrap_or_else(|| file.clone());
         targets
             .entry(path.clone())

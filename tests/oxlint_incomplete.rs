@@ -159,6 +159,10 @@ fn a_config_from_a_package_of_the_workspace_loads_before_an_install() {
             "{\"name\":\"@shop/lint\",\"type\":\"module\",\"main\":\"src/base.ts\"}",
             "@shop/lint",
         ),
+        (
+            "{\"name\":\"@shop/lint\",\"type\":\"module\",\"module\":\"dist/no.js\",\"main\":\"src/base.ts\"}",
+            "@shop/lint",
+        ),
     ];
     for (manifest, import) in sources {
         let config = format!("import preset from \"{import}\";\nexport default preset;\n");

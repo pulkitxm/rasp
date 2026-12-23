@@ -323,9 +323,8 @@ fn broken_import(
     }
     drop(known.insert(file.to_path_buf(), None));
     let found = roots.read(file).imports.iter().find_map(|import| {
-        let imported = file
-            .ancestors()
-            .skip(1)
+        let imported = std::iter::once(dir)
+            .chain(file.ancestors().skip(1))
             .take_while(|folder| folder.starts_with(dir))
             .map(|folder| folder.join(&import.name))
             .find(|imported| imported.is_file())?;
@@ -376,16 +375,26 @@ impl Folder<'_> {
         conflicts: bool,
     ) -> Result<Outcome<Rest>> {
         let runs = if conflicts {
-            proto_names::apart(files, |file| {
+            let runs = proto_names::apart(files, |file| {
                 self.roots.closure(self.dir, &self.dir.join(file))
-            })
+            });
+            let apart = runs.apart.into_iter().map(|run| (run, false));
+            apart
+                .chain(runs.clashing.into_iter().map(|run| (run, true)))
+                .collect()
         } else {
-            vec![files]
+            vec![(files, false)]
         };
         let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
         let mut checked = Rest::default();
         let mut seen = BTreeSet::new();
-        for run in super::run_bounded(runs, cores, |run| self.annotate_run(run, broken.clone())) {
+        for run in super::run_bounded(runs, cores, |(run, clashing)| {
+            if clashing {
+                self.annotate_clashing(run, broken)
+            } else {
+                self.annotate_run(run, broken.clone())
+            }
+        }) {
             let mut run = match run.map_err(|_| anyhow!("buf lint panicked"))?? {
                 Ok(run) => run,
                 Err(reason) => return Ok(Err(reason)),
@@ -402,6 +411,32 @@ impl Folder<'_> {
             checked.found.extend(run.found);
             checked.unread.extend(run.unread);
             checked.failed.extend(run.failed);
+        }
+        Ok(Ok(checked))
+    }
+
+    fn annotate_clashing(
+        &self,
+        mut files: Vec<String>,
+        broken: &BTreeSet<String>,
+    ) -> Result<Outcome<Rest>> {
+        let others = files.split_off(files.len().min(1));
+        let mut checked = match self.annotate_run(files, broken.clone())? {
+            Ok(checked) => checked,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        if let Some((_, reason)) = checked.failed.first().cloned() {
+            let others = others.into_iter().map(|file| (file, reason.clone()));
+            checked.failed.extend(others);
+        } else {
+            match self.annotate_run(others, broken.clone())? {
+                Ok(rest) => {
+                    checked.found.extend(rest.found);
+                    checked.unread.extend(rest.unread);
+                    checked.failed.extend(rest.failed);
+                }
+                Err(reason) => return Ok(Err(reason)),
+            }
         }
         Ok(Ok(checked))
     }
@@ -446,11 +481,21 @@ impl Folder<'_> {
                 }
             };
             let copies = |found: &Annotation| between_copies(self.roots, dir, found);
-            if apart && rest.len() > 1 && found.iter().any(copies) {
+            if let Some(copy) = found.iter().find(|found| apart && copies(found)).cloned() {
                 found.retain(|found| conflict(found) && !copies(found));
                 broken.extend(broken_files(&found));
                 checked.found.extend(found);
-                halve(rest);
+                if rest.len() > 1 {
+                    halve(rest);
+                    continue;
+                }
+                let place = self.roots.relative(&dir.join(&copy.path));
+                let reason = format!(
+                    "it needs two files that declare the same names; in {place}, {}",
+                    copy.message
+                );
+                let failed = rest.into_iter().map(|file| (file, reason.clone()));
+                checked.failed.extend(failed);
                 continue;
             }
             let failed = broken_files(&found);
@@ -676,14 +721,47 @@ struct Borrowers {
     rest: Vec<String>,
 }
 
-fn borrowers(root: &Path, roots: &Roots, dir: &Path, wanted: Vec<String>) -> Borrowers {
-    let mut known = HashMap::new();
+fn neighbours(roots: &Roots, root: &Path, near: &[String], rest: &mut Vec<String>) -> Vec<String> {
+    let mut folders = BTreeSet::new();
+    let mut packages = BTreeSet::new();
+    let mut found = near.to_vec();
+    let mut at = 0;
+    while let Some(added) = found.get(at..).filter(|added| !added.is_empty()) {
+        for file in added {
+            let path = root.join(file);
+            packages.extend(roots.read(&path).package().map(str::to_owned));
+            folders.extend(path.parent().map(Path::to_path_buf));
+        }
+        at = found.len();
+        found.extend(rest.extract_if(.., |file| {
+            let path = root.join(file);
+            path.parent().is_some_and(|dir| folders.contains(dir))
+                || roots
+                    .read(&path)
+                    .package()
+                    .is_some_and(|package| packages.contains(package))
+        }));
+    }
+    found.split_off(near.len())
+}
+
+fn borrowers(
+    root: &Path,
+    roots: &Roots,
+    dir: &Path,
+    wanted: Vec<String>,
+    conflicts: bool,
+) -> Borrowers {
+    let paths: Vec<PathBuf> = wanted.iter().map(|file| root.join(file)).collect();
+    let outside = roots.reaching_outside(dir, &paths);
+    let mut borrowing = Vec::new();
+    let mut unread = Vec::new();
     let mut targets = Vec::new();
     let mut lost = BTreeMap::new();
     let mut rest = Vec::new();
     for file in wanted {
         let path = root.join(&file);
-        if !roots.reaches_outside(dir, &path, &mut known) {
+        if !outside.contains(&path) {
             rest.push(file);
             continue;
         }
@@ -692,12 +770,23 @@ fn borrowers(root: &Path, roots: &Roots, dir: &Path, wanted: Vec<String>) -> Bor
         match needs.lost {
             Some(missing) => {
                 drop(lost.insert(file.clone(), missing));
-                rest.push(file);
+                unread.push(file);
             }
-            None if needs.borrowed => targets.push((target, needs)),
+            None if needs.borrowed => {
+                borrowing.push(file);
+                targets.push((target, needs));
+            }
             None => rest.push(file),
         }
     }
+    if !conflicts {
+        for file in neighbours(roots, root, &borrowing, &mut rest) {
+            let target = crate::engine::relative(dir, &root.join(file));
+            let needs = roots.needs(dir, &target);
+            targets.push((target, needs));
+        }
+    }
+    rest.append(&mut unread);
     Borrowers {
         groups: proto_roots::grouped(targets),
         lost,
@@ -752,7 +841,7 @@ fn lint_module(
     }
     let mut lost = BTreeMap::new();
     if !module.configured && annotations.iter().any(|found| found.message == NO_IMPORT) {
-        let borrowers = borrowers(root, roots, dir, wanted);
+        let borrowers = borrowers(root, roots, dir, wanted, conflicts);
         for group in borrowers.groups {
             checked.group(group)?;
         }
@@ -789,9 +878,15 @@ fn lint_module(
         }
         for (file, cause) in unread {
             let needed = in_project(&cause);
-            let error = annotations.iter().find(|found| found.path == cause);
-            if let Some(error) = error.filter(|_| !wanted.contains(&needed)) {
-                checked.needs(in_project(&file), &needed, error);
+            if wanted.contains(&needed) {
+                continue;
+            }
+            match annotations.iter().find(|found| found.path == cause) {
+                Some(error) => checked.needs(in_project(&file), &needed, error),
+                None => checked.failed(
+                    in_project(&file),
+                    format!("it needs {needed}, which has an error"),
+                ),
             }
         }
     }

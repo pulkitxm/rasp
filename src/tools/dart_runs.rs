@@ -11,7 +11,7 @@ pub(super) struct Target {
     pub(super) files: Vec<PathBuf>,
     pub(super) nested: Vec<PathBuf>,
     pub(super) whole: bool,
-    pub(super) around: bool,
+    pub(super) apart: Vec<PathBuf>,
 }
 
 impl Target {
@@ -21,18 +21,35 @@ impl Target {
             files: Vec::new(),
             nested: Vec::new(),
             whole,
-            around: false,
+            apart: Vec::new(),
         }
     }
 
-    fn reaches(&self, path: &Path) -> bool {
-        !self.whole
-            && path.strip_prefix(&self.path).is_ok_and(|rest| {
-                !rest
-                    .components()
-                    .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
-            })
+    fn holds(&self, path: &Path) -> bool {
+        !self.whole && path.starts_with(&self.path)
     }
+}
+
+fn is_dotted(name: &std::ffi::OsStr) -> bool {
+    name.as_encoded_bytes().starts_with(b".")
+}
+
+pub(super) fn dot_folder(package: &Path, file: &Path) -> Option<PathBuf> {
+    file.ancestors()
+        .skip(1)
+        .take_while(|folder| *folder != package)
+        .find(|folder| folder.file_name().is_some_and(is_dotted))
+        .map(Path::to_path_buf)
+}
+
+const LONGEST: usize = 24_000;
+
+fn fits(run: &[Target]) -> bool {
+    let long: usize = run
+        .iter()
+        .map(|target| target.path.as_os_str().len() + 3)
+        .sum();
+    run.len() < 2 || long <= LONGEST
 }
 
 const PLUGINS: &str = "; the analyzer plugins that its analysis_options.yaml turns on need the whole folder in one run";
@@ -71,13 +88,46 @@ fn children(target: &Target) -> Option<Vec<Target>> {
                         path,
                         files,
                         whole: false,
-                        around: false,
+                        apart: Vec::new(),
                     })
                     .collect(),
             );
         }
         folder = parts.into_keys().next()?;
     }
+}
+
+fn around(target: Target) -> Vec<Target> {
+    if target.apart.is_empty() {
+        return vec![target];
+    }
+    let mut kept = Vec::new();
+    let mut open = vec![(target.path, target.files)];
+    while let Some((folder, files)) = open.pop() {
+        let mut parts: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+        for file in files {
+            let rest = file.strip_prefix(&folder).ok();
+            let next = rest.and_then(|rest| rest.components().next());
+            let part = next.map_or_else(|| file.clone(), |next| folder.join(next));
+            parts.entry(part).or_default().push(file);
+        }
+        for (path, files) in parts {
+            if target.apart.iter().any(|apart| apart.starts_with(&path)) {
+                open.push((path, files));
+                continue;
+            }
+            let nested = target.nested.iter();
+            kept.push(Target {
+                nested: nested
+                    .filter(|nested| nested.starts_with(&path) && **nested != path)
+                    .cloned()
+                    .collect(),
+                files,
+                ..Target::new(path, false)
+            });
+        }
+    }
+    kept
 }
 
 pub(super) fn merged(
@@ -87,41 +137,37 @@ pub(super) fn merged(
 ) -> Vec<Target> {
     let mut merged: Vec<Target> = Vec::new();
     for (path, target) in targets {
-        let holder = merged
-            .iter_mut()
-            .rev()
-            .find(|holder| !target.whole && holder.reaches(&path));
+        let holder = merged.iter_mut().rev().find(|holder| holder.holds(&path));
+        let apart = target.whole
+            || holder
+                .as_ref()
+                .is_some_and(|holder| dot_folder(&holder.path, &path.join("a")).is_some())
+            || hidden(&target);
         match holder {
-            Some(holder) if !hidden(&target) => {
+            Some(holder) if !apart => {
                 holder.files.extend(target.files);
                 holder.nested.push(path);
             }
             holder => {
                 if let Some(holder) = holder {
-                    holder.around = true;
+                    holder.apart.push(path);
                 }
                 merged.push(target);
             }
         }
     }
+    let mut merged: Vec<Target> = merged.into_iter().flat_map(around).collect();
     let mut kept = Vec::new();
     while let Some(target) = merged.pop() {
         let parts = Some(&target)
-            .filter(|target| {
-                target.around || target.files.len() > most && !target.nested.is_empty()
-            })
+            .filter(|target| target.files.len() > most && !target.nested.is_empty())
             .and_then(children);
-        if let Some(parts) = parts {
-            merged.extend(parts);
-            continue;
+        match parts {
+            Some(parts) => merged.extend(parts),
+            None => kept.push(target),
         }
-        let only = target.files.first().filter(|_| target.around).cloned();
-        kept.push(Target {
-            path: only.unwrap_or(target.path),
-            ..target
-        });
     }
-    kept.reverse();
+    kept.sort_by(|one, other| one.path.cmp(&other.path));
     kept
 }
 
@@ -172,7 +218,7 @@ pub(super) fn analyze(
     while let Some(mut run) = queue.pop_front() {
         let files = size(&run);
         let mut stopped = None;
-        if files <= most {
+        if files <= most && fits(&run) {
             match analyze(&run) {
                 Ok(text) => {
                     analyzed.texts.push(text);
@@ -228,7 +274,7 @@ mod tests {
                 .collect(),
             nested: Vec::new(),
             whole,
-            around: false,
+            apart: Vec::new(),
         }
     }
 
@@ -290,6 +336,7 @@ mod tests {
                 target("app/packages/hidden", &["1"], false),
                 target("app/plugins", &["1"], true),
                 target("other", &["1"], false),
+                target("other/in", &["1", "2"], false),
             ]
             .map(|target| (target.path.clone(), target))
             .into()
@@ -309,31 +356,62 @@ mod tests {
                 .map(|(path, files)| ((*path).to_owned(), *files))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(
-            sizes(6),
-            expected(&[
-                ("app/main", 1),
-                ("app/packages", 4),
-                ("app/src", 1),
-                ("app/.tool/gen", 1),
-                ("app/packages/hidden", 1),
-                ("app/plugins", 1),
-                ("other", 1)
-            ])
-        );
-        assert_eq!(
-            sizes(3),
-            expected(&[
-                ("app/main", 1),
-                ("app/packages/one", 2),
-                ("app/packages/two", 2),
-                ("app/src", 1),
-                ("app/.tool/gen", 1),
-                ("app/packages/hidden", 1),
-                ("app/plugins", 1),
-                ("other", 1)
-            ])
-        );
+        let apart = [
+            ("app/.tool/gen", 1),
+            ("app/main", 1),
+            ("app/packages/hidden", 1),
+            ("app/packages/one", 2),
+            ("app/packages/two", 2),
+            ("app/plugins", 1),
+            ("app/src", 1),
+        ];
+        let small = [&apart[..], &[("other", 3)]].concat();
+        assert_eq!(sizes(6), expected(&small));
+        let large = [&apart[..], &[("other/1", 1), ("other/in", 2)]].concat();
+        assert_eq!(sizes(2), expected(&large));
+    }
+
+    #[test]
+    fn a_folder_beside_a_package_apart_is_one_target() {
+        let names: Vec<String> = (0..1500).map(|at| format!("lib/{at}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let targets = [
+            target("app", &names, false),
+            target("app/packages/hidden", &["1"], false),
+        ]
+        .map(|target| (target.path.clone(), target));
+        let merged = super::merged(targets.into(), 2000, |target| {
+            target.path.ends_with("hidden")
+        });
+        let paths: Vec<PathBuf> = merged.into_iter().map(|target| target.path).collect();
+        let expected: [PathBuf; 2] = ["app/lib", "app/packages/hidden"].map(PathBuf::from);
+        assert_eq!(paths, expected);
+    }
+
+    #[test]
+    fn a_command_line_stays_short_enough_for_every_system() {
+        let run: Vec<Target> = (0..2000)
+            .map(|at| target(&format!("a/long/folder/name/{at}"), &["1"], false))
+            .collect();
+        let (done, stopped) = limited(vec![run], usize::MAX);
+        assert_eq!(done.iter().map(Vec::len).sum::<usize>(), 2000);
+        assert!(stopped.is_empty(), "{stopped:?}");
+        for run in done {
+            assert!(run.iter().map(|path| path.len() + 3).sum::<usize>() <= 24_000);
+        }
+    }
+
+    #[test]
+    fn a_dot_folder_inside_a_package_is_found() {
+        for (file, folder) in [
+            (".all/app/lib/a", None),
+            (".all/app/.one/lib/a", Some(".all/app/.one")),
+            (".all/app/.one/.two/lib/a", Some(".all/app/.one/.two")),
+            (".all/app/.a", None),
+        ] {
+            let found = super::dot_folder(".all/app".as_ref(), file.as_ref());
+            assert_eq!(found, folder.map(PathBuf::from), "{file}");
+        }
     }
 
     #[test]

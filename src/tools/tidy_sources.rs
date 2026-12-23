@@ -7,7 +7,7 @@ use anyhow::Result;
 use rayon::prelude::*;
 use regex::Regex;
 
-const INCLUDERS: usize = 3;
+const INCLUDERS: usize = 8;
 
 fn compile(pattern: &str) -> Regex {
     #[expect(clippy::expect_used, reason = "every pattern is a literal")]
@@ -178,7 +178,7 @@ impl Includers {
 
 fn index(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
     static INCLUDE: LazyLock<Regex> =
-        LazyLock::new(|| compile(r#"(?m)^[ \t]*#[ \t]*include[ \t]*["<]([^">\n]+)[">]"#));
+        LazyLock::new(|| compile(r#"(?m)^\x{FEFF}?[ \t]*#[ \t]*include[ \t]*["<]([^">\n]+)[">]"#));
     let sources: Vec<PathBuf> = super::walk(&[root.to_path_buf()])
         .filter(|source| super::cfamily::is_c_family(&source.to_string_lossy()))
         .collect();

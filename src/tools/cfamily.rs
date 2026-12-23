@@ -500,7 +500,15 @@ struct Run {
     partial: bool,
 }
 
-type Slot = Arc<OnceLock<Whole>>;
+#[derive(Default)]
+struct Once {
+    running: Mutex<()>,
+    whole: OnceLock<Whole>,
+}
+
+const SOURCES_TRIED: usize = 3;
+
+type Slot = Arc<Once>;
 
 struct Whole {
     run: Run,
@@ -540,6 +548,7 @@ impl Tidy<'_> {
         };
         let part = self.root.join(rel);
         let mut tried = None;
+        let mut failures = 0;
         let sources = if error.contains("file not found") {
             Vec::new()
         } else {
@@ -547,7 +556,7 @@ impl Tidy<'_> {
         };
         for source in sources {
             let whole = self.whole(&source, rel)?;
-            let Some(whole) = whole.get() else {
+            let Some(whole) = whole.whole.get() else {
                 continue;
             };
             let failed = whole.run.failure.as_ref().filter(|_| !whole.run.partial);
@@ -562,8 +571,17 @@ impl Tidy<'_> {
                     ..run
                 });
             }
-            let reason = failed.map_or("it is left out there", String::as_str);
-            _ = tried.get_or_insert_with(|| (source, reason.to_owned()));
+            if let Some(reason) = failed {
+                if failures == 0 {
+                    tried = Some((source, reason.clone()));
+                }
+                failures += 1;
+                if failures == SOURCES_TRIED {
+                    break;
+                }
+            } else {
+                _ = tried.get_or_insert_with(|| (source, "it is left out there".to_owned()));
+            }
         }
         run.found.clear();
         run.failure = Some(match tried {
@@ -594,7 +612,8 @@ impl Tidy<'_> {
                 .entry((source.to_owned(), config))
                 .or_default(),
         );
-        if slot.get().is_none() {
+        let running = slot.running.lock().unwrap_or_else(PoisonError::into_inner);
+        if slot.whole.get().is_none() {
             let extra = [INCLUDES, "--header-filter=.*", "--exclude-header-filter="];
             let run = self.run(
                 source,
@@ -603,8 +622,9 @@ impl Tidy<'_> {
                 &extra.map(str::to_owned),
             )?;
             let files = included(self.root, &run.stderr).collect();
-            drop(slot.set(Whole { run, files }));
+            drop(slot.whole.set(Whole { run, files }));
         }
+        drop(running);
         Ok(slot)
     }
 

@@ -403,3 +403,28 @@ fn a_part_is_linted_again_when_another_includer_starts_to_work() {
     let fresh = lint(&root, &["parts/part.inl"], None);
     assert_eq!(lines(&cached), lines(&fresh));
 }
+
+#[test]
+fn an_includer_with_a_mark_and_others_with_the_include_in_a_comment() {
+    let comment = "/*\n#include \"parts/part.inl\"\n*/\nint other(void);\n";
+    let whole = "\u{feff}#include \"parts/size.h\"\n#include \"parts/part.inl\"\nint whole(void) { return part(1); }\n";
+    let bare = "\u{feff}#include \"part.inl\"\n";
+    let (_dir, root) = project(&[
+        ("a1.cpp", comment.as_bytes()),
+        ("a2.cpp", comment.as_bytes()),
+        ("a3.cpp", comment.as_bytes()),
+        ("parts/k.hpp", bare.as_bytes()),
+        (
+            "parts/size.h",
+            b"typedef unsigned long size_t;\n#define HIDDEN static\n#define LIMIT 9\n",
+        ),
+        ("parts/part.inl", PART.as_bytes()),
+        (
+            "z.cpp",
+            whole.replace("parts/part.inl", "parts/k.hpp").as_bytes(),
+        ),
+    ]);
+    let linted = lint(&root, &["parts/part.inl"], None);
+    assert_eq!(linted.failed, Vec::<String>::new());
+    assert_eq!(linted.lines(RULE, "parts/part.inl"), [2]);
+}

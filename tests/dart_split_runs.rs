@@ -119,7 +119,7 @@ fn a_package_that_an_included_config_leaves_out_of_its_parent_is_still_analyzed(
     ]);
     assert_eq!(found, ["app/lib/a.dart", "app/packages/one/b.dart"]);
     assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!(runs, "app/lib/a.dart app/packages/one\n");
+    assert_eq!(runs, "app/lib app/packages/one\n");
 }
 
 #[test]
@@ -142,4 +142,49 @@ fn a_config_included_by_a_nested_package_does_not_split_it_from_its_parent() {
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(runs.lines().count(), 1, "{runs}");
     assert!(!runs.contains("dev"), "{runs}");
+}
+
+#[test]
+fn an_exclude_from_a_config_of_a_package_does_not_hide_a_nested_package() {
+    for include in [
+        "package:our%20lints/all.yaml",
+        "../our%20lints/lib/all.yaml",
+    ] {
+        let include = format!("include: {include}\n");
+        let (found, failed, runs) = lint(&[
+            ("app/pubspec.yaml", "name: app\n"),
+            ("app/lib/a.dart", ""),
+            ("app/analysis_options.yaml", &include),
+            (
+                "app/.dart_tool/package_config.json",
+                r#"{"configVersion":2,"packages":[{"name":"our%20lints","rootUri":"../../our%20lints","packageUri":"lib/"}]}"#,
+            ),
+            (
+                "our lints/lib/all.yaml",
+                "analyzer:\n  exclude:\n    - packages/**\n",
+            ),
+            ("app/packages/one/pubspec.yaml", "name: one\n"),
+            ("app/packages/one/b.dart", ""),
+        ]);
+        assert_eq!(found, ["app/lib/a.dart", "app/packages/one/b.dart"]);
+        assert!(failed.is_empty(), "{failed:?}");
+        assert_eq!(runs, "app/lib app/packages/one\n");
+    }
+}
+
+#[test]
+fn dart_code_below_a_dot_folder_is_a_target_of_its_own() {
+    let (found, failed, runs) = lint(&[
+        ("app/pubspec.yaml", "name: app\n"),
+        ("app/lib/a.dart", ""),
+        ("app/.tool/b.dart", ""),
+        ("app/.tool/in/pubspec.yaml", "name: inner\n"),
+        ("app/.tool/in/c.dart", ""),
+    ]);
+    assert_eq!(
+        found,
+        ["app/.tool/b.dart", "app/.tool/in/c.dart", "app/lib/a.dart"]
+    );
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(runs, "app/.tool app/lib\n");
 }

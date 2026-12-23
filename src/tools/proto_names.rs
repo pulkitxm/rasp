@@ -97,12 +97,23 @@ enum Block {
     Other,
 }
 
+fn number(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let (digits, radix) = lower
+        .strip_prefix("0x")
+        .map(|hex| (hex, 16))
+        .or_else(|| Some((lower.strip_prefix('0')?, 8)))
+        .filter(|(digits, _)| !digits.is_empty())
+        .unwrap_or((&lower, 10));
+    let parsed = u64::from_str_radix(digits, radix);
+    parsed.map_or_else(|_| lower.clone(), |number| number.to_string())
+}
+
 pub(super) fn read(text: &str) -> Source {
     let mut source = Source::default();
     let mut names = BTreeSet::new();
     let mut numbers = BTreeSet::new();
-    let mut block = Block::Other;
-    let mut depth = 0_usize;
+    let mut blocks: Vec<Block> = Vec::new();
     let mut statement: Vec<Token<'_>> = Vec::new();
     let mut started = 1;
     for (line, token) in tokens(text) {
@@ -113,8 +124,17 @@ pub(super) fn read(text: &str) -> Source {
             statement.push(token);
             continue;
         };
-        match (depth, statement.as_slice(), &block) {
-            (0, [Token::Word("import"), rest @ ..], _) => {
+        let words = match statement.as_slice() {
+            [Token::Word("export" | "local"), rest @ ..]
+                if matches!(rest, [Token::Word("message" | "enum"), ..]) =>
+            {
+                rest
+            }
+            words => words,
+        };
+        let mut opened = Block::Other;
+        match (blocks.last(), words) {
+            (None, [Token::Word("import"), rest @ ..]) => {
                 if let Some(Token::Text(name)) = rest.last() {
                     source.imports.push(Import {
                         line: started,
@@ -122,37 +142,36 @@ pub(super) fn read(text: &str) -> Source {
                     });
                 }
             }
-            (0, [Token::Word("package"), Token::Word(name)], _) => {
+            (None, [Token::Word("package"), Token::Word(name)]) => {
                 (*name).clone_into(&mut source.package);
             }
-            (0, [Token::Word("enum"), Token::Word(name), ..], _) if sign == '{' => {
+            (None, [Token::Word("enum"), Token::Word(name), ..]) if sign == '{' => {
                 _ = names.insert((*name).to_owned());
-                block = Block::Enum;
+                opened = Block::Enum;
             }
-            (0, [Token::Word("message" | "service"), Token::Word(name), ..], _) if sign == '{' => {
-                _ = names.insert((*name).to_owned());
-                block = Block::Other;
-            }
-            (0, [Token::Word("extend"), Token::Word(name), ..], _) if sign == '{' => {
-                block = Block::Extend(name.trim_start_matches('.').to_owned());
-            }
-            (1, [Token::Word(name), Token::Sign('='), ..], Block::Enum) => {
+            (None, [Token::Word("message" | "service"), Token::Word(name), ..]) if sign == '{' => {
                 _ = names.insert((*name).to_owned());
             }
-            (1, tokens, Block::Extend(extended)) => {
-                let number = tokens
+            (_, [Token::Word("extend"), Token::Word(name), ..]) if sign == '{' => {
+                opened = Block::Extend(name.trim_start_matches('.').to_owned());
+            }
+            (Some(Block::Enum), [Token::Word(name), Token::Sign('='), ..]) => {
+                _ = names.insert((*name).to_owned());
+            }
+            (Some(Block::Extend(extended)), tokens) => {
+                let value = tokens
                     .iter()
                     .skip_while(|token| **token != Token::Sign('='))
                     .nth(1);
-                if let Some(Token::Word(number)) = number {
-                    _ = numbers.insert(format!("{extended}={number}"));
+                if let Some(Token::Word(value)) = value {
+                    _ = numbers.insert(format!("{extended}={}", number(value)));
                 }
             }
             _ => {}
         }
         match sign {
-            '{' => depth += 1,
-            '}' => depth = depth.saturating_sub(1),
+            '{' => blocks.push(opened),
+            '}' => drop(blocks.pop()),
             _ => {}
         }
         statement.clear();
@@ -184,13 +203,33 @@ struct Apart {
     names: HashMap<String, PathBuf>,
 }
 
+pub(super) struct Runs {
+    pub(super) apart: Vec<Vec<String>>,
+    pub(super) clashing: Vec<Vec<String>>,
+}
+
+fn clash(sources: &BTreeMap<PathBuf, Arc<Source>>) -> Option<(PathBuf, PathBuf)> {
+    let mut held: HashMap<&str, &Path> = HashMap::new();
+    sources.iter().find_map(|(path, source)| {
+        source.names.iter().find_map(|name| {
+            let first = *held.entry(name).or_insert(path);
+            (first.parent() != path.parent()).then(|| (first.to_path_buf(), path.clone()))
+        })
+    })
+}
+
 pub(super) fn apart(
     files: Vec<String>,
     closure: impl Fn(&str) -> BTreeMap<PathBuf, Arc<Source>>,
-) -> Vec<Vec<String>> {
+) -> Runs {
+    let mut clashing: BTreeMap<(PathBuf, PathBuf), Vec<String>> = BTreeMap::new();
     let mut groups: Vec<Apart> = Vec::new();
     for file in files {
         let sources = closure(&file);
+        if let Some(pair) = clash(&sources) {
+            clashing.entry(pair).or_default().push(file);
+            continue;
+        }
         let names = || {
             sources.iter().flat_map(|(path, source)| {
                 source.names.iter().map(move |name| (name, path.as_path()))
@@ -221,7 +260,10 @@ pub(super) fn apart(
             group.files.push(file);
         }
     }
-    groups.into_iter().map(|group| group.files).collect()
+    Runs {
+        apart: groups.into_iter().map(|group| group.files).collect(),
+        clashing: clashing.into_values().collect(),
+    }
 }
 
 pub(super) fn stays_inside(import: &str) -> bool {
@@ -247,7 +289,9 @@ mod tests {
             "// import \"no/two.proto\";\n",
             "message M { option (o) = { a: \"}\" }; enum Inner { IN = 0; } M m = 1; }\n",
             "enum E { option allow_alias = true; ZERO = 0 [(o) = { b: 1 }]; ONE = 1; }\n",
-            "extend .google.protobuf.FileOptions { string s = 501; }\n",
+            "extend .google.protobuf.FileOptions { string s = 0x1F5; }\n",
+            "message N { extend google.protobuf.EnumOptions { string t = 0502; } }\n",
+            "export message X {} local enum L { LOW = 0; }\n",
             "service S { rpc R (M) returns (M) {} }",
         ));
         let imports: Vec<(usize, &str)> = source
@@ -261,10 +305,15 @@ mod tests {
             source.names.iter().map(String::as_str).collect::<Vec<_>>(),
             [
                 "a.b.E",
+                "a.b.L",
+                "a.b.LOW",
                 "a.b.M",
+                "a.b.N",
                 "a.b.ONE",
                 "a.b.S",
+                "a.b.X",
                 "a.b.ZERO",
+                "google.protobuf.EnumOptions=322",
                 "google.protobuf.FileOptions=501",
             ]
         );

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -225,26 +225,36 @@ impl Roots {
             .any(|path| own.declares_as_well(&self.read(&path), name))
     }
 
-    pub(super) fn reaches_outside(
-        &self,
-        dir: &Path,
-        file: &Path,
-        known: &mut HashMap<PathBuf, bool>,
-    ) -> bool {
-        if let Some(found) = known.get(file) {
-            return *found;
-        }
-        _ = known.insert(file.to_path_buf(), false);
-        let found = self.read(file).imports.iter().any(|import| {
-            let imported = dir.join(&import.name);
-            if stays_inside(&import.name) && imported.is_file() {
-                self.reaches_outside(dir, &imported, known)
-            } else {
-                !BUILT_IN.contains(&import.name.as_str())
+    pub(super) fn reaching_outside(&self, dir: &Path, files: &[PathBuf]) -> HashSet<PathBuf> {
+        let mut importers: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
+        let mut seen: HashSet<PathBuf> = files.iter().cloned().collect();
+        let mut queue = files.to_vec();
+        let mut outside = Vec::new();
+        while let Some(file) = queue.pop() {
+            for import in &self.read(&file).imports {
+                let imported = dir.join(&import.name);
+                if stays_inside(&import.name) && imported.is_file() {
+                    if seen.insert(imported.clone()) {
+                        queue.push(imported.clone());
+                    }
+                    importers.entry(imported).or_default().push(file.clone());
+                } else if !BUILT_IN.contains(&import.name.as_str()) {
+                    outside.push(file.clone());
+                }
             }
-        });
-        _ = known.insert(file.to_path_buf(), found);
-        found
+        }
+        let mut reaching = HashSet::new();
+        while let Some(file) = outside.pop() {
+            if let Some(importers) = importers.remove(&file) {
+                outside.extend(importers);
+            }
+            _ = reaching.insert(file);
+        }
+        reaching
+    }
+
+    pub(super) fn relative(&self, file: &Path) -> String {
+        crate::engine::relative(&self.root, file)
     }
 
     fn files(&self) -> &BTreeMap<String, Vec<PathBuf>> {
@@ -384,12 +394,13 @@ impl Roots {
                         queue.push((found, folder));
                     }
                     Err(missing) => {
-                        _ = needs.lost.get_or_insert_with(|| Lost {
-                            file: file.clone(),
+                        needs.lost = Some(Lost {
+                            file,
                             line: import.line,
                             import: name.clone(),
                             missing,
                         });
+                        return needs;
                     }
                 }
             }

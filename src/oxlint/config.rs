@@ -18,7 +18,7 @@ const MARK: &str = "\u{1}rasp-oxlint-config\u{1}";
 const SCRIPT: &str = r#"
 const { pathToFileURL, fileURLToPath } = await import("node:url");
 const { registerHooks } = await import("node:module");
-const { readFileSync } = await import("node:fs");
+const { existsSync, readFileSync } = await import("node:fs");
 const { join } = await import("node:path");
 const [listed, file] = process.argv.slice(-2);
 const packages = listed === "-" ? {} : JSON.parse(readFileSync(listed, "utf8"));
@@ -36,8 +36,10 @@ function fromProject(specifier, context, next, error) {
   if (exports !== undefined) {
     return next(specifier, { ...context, parentURL: pathToFileURL(manifest).href });
   }
-  const inside = specifier.slice(name.length + 1) || module || main || "index.js";
-  return next(pathToFileURL(join(packages[name], inside)).href, context);
+  const inside = specifier.slice(name.length + 1);
+  const entries = inside ? [inside] : [main, module, "index.js"].filter(Boolean);
+  const present = entries.find((entry) => existsSync(join(packages[name], entry)));
+  return next(pathToFileURL(join(packages[name], present ?? entries[0])).href, context);
 }
 loaded && registerHooks({
   resolve(specifier, context, next) {

@@ -496,3 +496,90 @@ fn copies_and_one_broken_file_cost_few_runs() {
     let runs = std::fs::read_to_string(&runs).unwrap().lines().count();
     assert!(runs <= 16, "{runs}");
 }
+
+#[test]
+fn a_file_that_imports_two_copies_is_the_one_that_is_named() {
+    let copy = "syntax = \"proto3\";\npackage m;\nmessage M { string BadName = 1; }\n";
+    let mut files = vec![
+        ("a/m.proto".to_owned(), copy.to_owned()),
+        ("b/m.proto".to_owned(), copy.to_owned()),
+        (
+            "c/c.proto".to_owned(),
+            "syntax = \"proto3\";\npackage c;\nimport \"a/m.proto\";\nmessage C { m.M BadC = 1; }\n"
+                .to_owned(),
+        ),
+    ];
+    for at in 0..8 {
+        files.push((
+            format!("0/x{at}.proto"),
+            format!(
+                "syntax = \"proto3\";\npackage x;\nimport \"b/m.proto\";\nimport \"a/m.proto\";\nmessage X{at} {{ m.M m = 1; }}\n"
+            ),
+        ));
+    }
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    let (_dir, root) = project(&files);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, "COMPILE"), Vec::<&str>::new(), "{found:?}");
+    assert_eq!(
+        named(&found, NAME),
+        ["a/m.proto:3", "b/m.proto:3", "c/c.proto:4"]
+    );
+    assert_eq!(failed.len(), 8, "{failed:?}");
+    for (at, reason) in failed.iter().enumerate() {
+        assert!(reason.contains(&format!("0/x{at}.proto")), "{reason}");
+        assert!(reason.contains("declare the same names"), "{reason}");
+    }
+}
+
+#[test]
+fn rules_that_compare_files_see_the_neighbours_of_a_borrowing_file() {
+    let (_dir, root) = project(&[
+        (
+            "inc/dep/d.proto",
+            "syntax = \"proto3\";\npackage dep;\nmessage D {}\n",
+        ),
+        (
+            "k/v1/a.proto",
+            "syntax = \"proto3\";\npackage k.v1;\noption go_package = \"one\";\nimport \"dep/d.proto\";\nmessage A { dep.D d = 1; }\n",
+        ),
+        (
+            "k/v1/b.proto",
+            "syntax = \"proto3\";\npackage k.v1;\noption go_package = \"two\";\nmessage B {}\n",
+        ),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(
+        named(&found, "PACKAGE_SAME_GO_PACKAGE"),
+        ["k/v1/a.proto:3", "k/v1/b.proto:3"],
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_broken_file_of_the_same_name_does_not_hide_the_files_that_import_another() {
+    for config in ["buf.yaml", "readme.txt"] {
+        let (_dir, root) = project(&[
+            (config, "version: v1\n"),
+            (
+                "common.proto",
+                "syntax = \"proto3\";\npackage common;\nmessage Common { string s = 1; }\n",
+            ),
+            (
+                "a/common.proto",
+                "syntax = \"proto3\";\npackage other;\nmessage Broken { string s = ; }\n",
+            ),
+            (
+                "a/x.proto",
+                "syntax = \"proto3\";\npackage a;\nimport \"common.proto\";\nmessage X { common.Common BadX = 1; }\n",
+            ),
+        ]);
+        let (_, found, failed) = lint(&root, &["."]);
+        assert_eq!(failed, Vec::<String>::new(), "{config}");
+        assert_eq!(named(&found, NAME), ["a/x.proto:4"], "{config} {found:?}");
+    }
+}
