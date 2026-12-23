@@ -329,12 +329,42 @@ fn go_that_needs_a_download_says_how_to_fix_it() {
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(
-        stderr.contains(
-            "warning: go vet could not run, so its files were not linted: go vet failed in"
-        ),
+        stderr.contains("warning: go vet could not lint go.mod: go vet failed in"),
         "{stderr}"
     );
     assert!(stderr.contains("module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online"), "{stderr}");
+}
+
+#[test]
+fn a_go_module_that_vet_cannot_load_gets_the_built_in_checks() {
+    let (_dir, root) = project(&[
+        ("a/go.mod", "module example.com/a\n\ngo 1.24\n"),
+        (
+            "a/main.go",
+            "package main\n\nfunc main() {\n\tx := 1\n\tx = x\n\t_ = x\n}\n",
+        ),
+        ("b/go.mod", "module example.com/b\n\ngo 1.24\n"),
+        (
+            "b/main.go",
+            "package main\n\nfunc main() {\n\tx := 1\n\tx = x\n\t_ = x\n}\n",
+        ),
+    ]);
+    let go = script(
+        &root,
+        "offline-go",
+        "case \"$PWD\" in */b) exit 0;; esac\necho 'go: example.com/dep@v1.0.0: module lookup disabled by GOPROXY=off' >&2\nexit 1\n",
+    );
+    let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("govet/assign"), "{stdout}{stderr}");
+    assert_eq!(stdout.matches("govet/assign").count(), 1, "{stdout}");
+    assert!(
+        stderr.contains("warning: go vet could not lint a/go.mod: go vet failed in"),
+        "{stderr}"
+    );
+    let (code, stdout, stderr) = lint(&root, &["a/main.go"], &[("RASP_GO", &go)]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stdout.contains("govet/assign"), "{stdout}{stderr}");
 }
 
 #[cfg(feature = "sql")]
