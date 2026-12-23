@@ -237,7 +237,10 @@ fn look_up(root: &Path, files: Vec<PathBuf>, results: ResultCache, whole_run: bo
     for file in &files {
         let rel = crate::engine::relative(root, file);
         _ = known.insert(rel.clone());
-        let Some(settings) = keys.of(file).filter(|_| file.to_str().is_some()) else {
+        let Some(settings) = keys
+            .of(file)
+            .filter(|_| !rel.contains(char::REPLACEMENT_CHARACTER))
+        else {
             misses.push(file.clone());
             continue;
         };

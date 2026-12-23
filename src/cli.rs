@@ -1164,11 +1164,14 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = Vec::new();
     let mut skip_value = false;
     for arg in rest {
-        let Some(text) = arg.to_str() else { continue };
         if skip_value {
             skip_value = false;
             continue;
         }
+        let Some(text) = arg.to_str() else {
+            targets.push(cwd.join(arg));
+            continue;
+        };
         if text == "--" {
             continue;
         }

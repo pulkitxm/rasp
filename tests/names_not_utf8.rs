@@ -70,7 +70,9 @@ fn two_names_that_look_the_same_keep_their_own_findings() {
     let dir = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
-    std::fs::write(dir.path().join(name(b"n\xfe", "sql")), "SELECT a FROM b;\n").unwrap();
+    for clean in [&b"n\xfe"[..], "n\u{fffd}".as_bytes()] {
+        std::fs::write(dir.path().join(name(clean, "sql")), "SELECT a FROM b;\n").unwrap();
+    }
     std::fs::write(dir.path().join(name(b"n\xff", "sql")), "SELECT a from b;\n").unwrap();
     for _ in 0..3 {
         let lint = rasp(
@@ -89,7 +91,53 @@ fn a_name_that_is_not_utf8_is_spelled_too() {
     let dir = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
-    std::fs::write(dir.path().join(name(b"recieve\xff", "txt")), "a\n").unwrap();
+    std::fs::write(
+        dir.path()
+            .join(name(&[&b"rec"[..], b"ieve\xff"].concat(), "txt")),
+        "a\n",
+    )
+    .unwrap();
     let spell = rasp(dir.path(), cache.path(), &["spell"]);
     assert!(spell.contains("receive"), "{spell}");
+}
+
+#[test]
+fn a_script_with_such_a_name_is_reported_and_the_others_are_linted() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    for stem in [&b"plain"[..], b"n\xff"] {
+        let script = dir.path().join(name(stem, "sh"));
+        std::fs::write(script, "#!/bin/sh\necho $1\n").unwrap();
+    }
+    for _ in 0..3 {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "concise"])
+            .current_dir(dir.path())
+            .env("RASP_CACHE_DIR", cache.path())
+            .env_remove("RASP_SHELLCHECK")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stdout.contains("plain.sh:2:6"), "{stdout}{stderr}");
+        assert!(stderr.contains("skipped n\u{fffd}.sh"), "{stdout}{stderr}");
+    }
+}
+
+#[test]
+fn a_file_named_on_the_command_line_is_the_only_one_linted() {
+    let dir = project(b"n\xff");
+    let cache = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("other.sql"), "SELECT a from b;\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "concise"])
+        .arg(name(b"n\xff", "sql"))
+        .current_dir(dir.path())
+        .env("RASP_CACHE_DIR", cache.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("n\u{fffd}.sql:1:10"), "{stdout}");
+    assert!(!stdout.contains("other.sql"), "{stdout}");
 }
