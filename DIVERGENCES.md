@@ -1060,6 +1060,37 @@ rasp prints:
 $a: b,;
 ```
 
+## CSS, SCSS and Less: the last comma of a CSS value stays
+
+In CSS and in every custom property a comma at the end is a part of the value: with `--a: b,` the text `var(--a) c` is a list of two entries, and `env(d,)` has an empty default where `env(d)` has none. Prettier 3.10.3 removes the comma, rasp keeps it. In the other values of SCSS and Less it has no meaning, and rasp removes it like Prettier.
+
+With the source:
+
+```text
+a {
+  --a: b,;
+  c: env(d,);
+}
+```
+
+Prettier prints:
+
+```text
+a {
+  --a: b;
+  c: env(d);
+}
+```
+
+rasp prints:
+
+```text
+a {
+  --a: b,;
+  c: env(d,);
+}
+```
+
 ## CSS, SCSS and Less: a comment inside a statement stays where it was written
 
 Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.

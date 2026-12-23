@@ -611,6 +611,11 @@ pub(super) struct ValueContext<'a> {
 }
 
 impl ValueContext<'_> {
+    fn keeps_last_comma(&self, f: &CssFormatter<'_, '_>) -> bool {
+        f.options().variant == CssVariant::Css
+            || self.decl_prop.is_some_and(|name| name.starts_with("--"))
+    }
+
     fn is_grid(&self) -> bool {
         // Only the declaration's TOP-LEVEL value gets the grid line-structure treatment;
         // inside function arguments (`repeat()`, `minmax()`, `theme()`) the normal separator rules apply.
@@ -674,10 +679,15 @@ pub(super) fn write_declaration_value<'a>(
     }
 
     let groups = split_comma_groups(values);
+    let keeps_last_comma =
+        ctx.keeps_last_comma(f) && groups.last().is_some_and(|&(_, comma)| comma.is_some());
 
     if groups.len() == 1 {
         // Flattened to a single comma group
         write_comma_group(groups[0].0, ctx, f);
+        if keeps_last_comma {
+            write_group_comma(groups[0].1, f);
+        }
         return;
     }
 
@@ -696,7 +706,7 @@ pub(super) fn write_declaration_value<'a>(
             .any(|(position, (g, _))| comma_group_is_multi(g, position, f))
             || has_comments);
 
-    write_value_groups(&groups, ctx, force_hard_line, false, f);
+    write_value_groups(&groups, ctx, force_hard_line, keeps_last_comma, f);
 }
 
 pub(super) fn comma_group_is_multi(
@@ -935,7 +945,7 @@ pub(super) fn write_value_groups<'a>(
                 } else {
                     write_led_comma_group(lead, group_values, gctx, f);
                 }
-                if !is_last {
+                if !is_last || keep_trailing_comma {
                     write_group_comma(comma, f);
                 }
             }
@@ -2744,8 +2754,8 @@ pub(super) fn write_function<'a>(
     // `var(--baz,)`: an empty fallback is meaningful,
     // so a source trailing comma is preserved for `var()` ONLY
     // (Prettier's `printTrailingComma` checks `isVarFunctionNode`; every other function drops it).
-    let has_trailing_comma =
-        func.args.last().is_some_and(is_comma) && name_text.eq_ignore_ascii_case("var");
+    let has_trailing_comma = func.args.last().is_some_and(is_comma)
+        && (name_text.eq_ignore_ascii_case("var") || ctx.keeps_last_comma(f));
     // Function arguments are "map item" positions (maps break)
     let ctx = ValueContext {
         map_break: true,

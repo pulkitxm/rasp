@@ -789,3 +789,39 @@ $y: (,);
 ",
     );
 }
+
+#[test]
+fn the_last_comma_of_a_css_value_is_kept() {
+    check_prints("a.css", "a { --shadows:0 0 1px red,; --b:c,d , ; e:env(f,) ,!important; g:rgb(1,2,3,); h:a\\:b c\\ d,e, }
+@supports (a:b,) { a { b: c } }
+", "a {
+  --shadows: 0 0 1px red,;
+  --b: c, d,;
+  e: env(f,), !important;
+  g: rgb(1, 2, 3,);
+  h:
+    a\\:b c\\ d,
+    e,;
+}
+@supports (a: b,) {
+  a {
+    b: c;
+  }
+}
+");
+}
+
+#[test]
+fn the_last_comma_of_a_custom_property_is_kept() {
+    check_prints(
+        "a.scss",
+        "a { --a:b,; --c:f(d,); e:f,; }
+",
+        "a {
+  --a: b,;
+  --c: f(d,);
+  e: f;
+}
+",
+    );
+}

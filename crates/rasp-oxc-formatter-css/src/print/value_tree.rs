@@ -878,6 +878,10 @@ struct ValueRoot<'a> {
 }
 
 impl ValueRoot<'_> {
+    fn keeps_last_comma(&self, variant: CssVariant) -> bool {
+        variant == CssVariant::Css || self.property.is_some_and(|name| name.starts_with("--"))
+    }
+
     fn is_grid(&self) -> bool {
         self.property.is_some_and(|name| name == "grid" || name.starts_with("grid-template"))
     }
@@ -1379,7 +1383,8 @@ fn write_paren<'a>(
             }
             let keeps_comma = parent.is_some_and(|parent| {
                 parent.is_function() && parent.text.eq_ignore_ascii_case("var")
-            }) || scss && has_one_entry;
+            }) || scss && has_one_entry
+                || root.keeps_last_comma(f.options().variant);
             let value_end = last_entry
                 .iter()
                 .rfind(|child| !child.is_comment())
@@ -1942,10 +1947,13 @@ pub(super) fn write_value<'a>(
     let scope = f.context().at_rule_scope().get();
     let after = &f.context().source_text().as_str()[span.end as usize..];
     let tail = if after.trim_start().starts_with('!') { IMPORTANT_TAIL_WIDTH } else { 1 };
-    write_node(&node, None, ValueRoot { source, place, scope, property, tail }, false, f);
+    let root = ValueRoot { source, place, scope, property, tail };
+    write_node(&node, None, root, false, f);
     let is_variable = f.options().variant == CssVariant::Scss
         && property.is_some_and(|name| name.starts_with('$'));
-    if is_variable && is_list_of_one(source, &node) {
+    if is_variable && is_list_of_one(source, &node)
+        || root.keeps_last_comma(f.options().variant) && source.ends_with(',')
+    {
         write!(f, ",");
     }
     true
