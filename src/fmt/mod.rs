@@ -738,13 +738,10 @@ fn not_text_note(root: &Path, path: &str) -> Option<String> {
     Some(format!("{path} {reason}, so it was left unformatted"))
 }
 
-pub(crate) fn run(
+fn native_files(
     request: &Request<'_>,
     resolver: &Resolver,
-    mode: &Mode,
-    progress: &(dyn Fn(usize) + Sync),
-) -> Result<Report> {
-    let started = Instant::now();
+) -> Result<Vec<(PathBuf, String, Kind)>> {
     let selected = engine::select_files(request)?
         .into_iter()
         .filter(|path| !resolver.ignored(path))
@@ -767,6 +764,17 @@ pub(crate) fn run(
         let checked = files.iter().map(|(path, _, _)| path.as_path()).collect();
         crate::tools::ruby::note_skipped_links(request.root, &request.paths, &checked);
     }
+    Ok(files)
+}
+
+pub(crate) fn run(
+    request: &Request<'_>,
+    resolver: &Resolver,
+    mode: &Mode,
+    progress: &(dyn Fn(usize) + Sync),
+) -> Result<Report> {
+    let started = Instant::now();
+    let files = native_files(request, resolver)?;
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);

@@ -304,9 +304,8 @@ impl Configs {
         if missing.is_empty() {
             return None;
         }
-        let named = config_file
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.source_of_gaps(locked.is_some()));
+        let named =
+            config_file.map_or_else(|| self.source_of_gaps(locked.is_some()), PathBuf::from);
         let missing = missing.join(", ");
         if self.settings.allow_unfollowed_settings {
             note(format!(
@@ -611,20 +610,20 @@ fn without_rubocop(
     record(path, false);
     match fallback {
         Ok(_) if rubocop::is_chosen() => Err(Err(error)),
-        Ok(config) => match configs.shortfall(path, &config) {
-            Some(shortfall) => Err(Err(with_failure(&shortfall, &error).into())),
-            None => {
+        Ok(config) => configs.shortfall(path, &config).map_or_else(
+            || {
                 note_fallback(&error);
                 Ok(config)
-            }
-        },
+            },
+            |shortfall| Err(Err(with_failure(&shortfall, &error).into())),
+        ),
         Err(_) if error.is::<ConfigError>() => Err(Err(error)),
         Err(refused) => Err(Err(refused.into())),
     }
 }
 
 impl Configs {
-    fn run_alone(&self) -> bool {
+    const fn run_alone(&self) -> bool {
         !self.command_line.in_file.is_empty()
     }
 

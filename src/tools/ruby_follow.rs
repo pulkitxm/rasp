@@ -102,7 +102,7 @@ impl CommandLine {
         line
     }
 
-    pub(super) fn changes_results(&self) -> bool {
+    pub(super) const fn changes_results(&self) -> bool {
         !self.in_file.is_empty() || !self.in_variable.is_empty()
     }
 
@@ -123,45 +123,6 @@ fn changes_only_what_is_shown(name: &str) -> bool {
         || SHOWN_WITH_A_VALUE
             .iter()
             .any(|short| name.starts_with(short))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::CommandLine;
-
-    #[test]
-    fn only_options_that_change_what_is_shown_are_ignored() {
-        let shown = CommandLine::parse(
-            "--format progress -fjson --display-cop-names -D -S -E --color --fail-level=W\n",
-            "--parallel --out report.txt -oreport --no-server",
-        );
-        assert_eq!(shown, CommandLine::default());
-        let changing = CommandLine::parse(
-            "--config cfg/style.yml\n--require ./x.rb --only Style -c other --enable-pending-cops",
-            "--except=Layout --plugin rubocop-rspec -l",
-        );
-        assert_eq!(
-            changing.in_file,
-            [
-                "--config",
-                "--require",
-                "--only",
-                "-c",
-                "--enable-pending-cops"
-            ]
-        );
-        assert_eq!(changing.in_variable, ["--except", "--plugin", "-l"]);
-        assert_eq!(
-            changing.gaps(),
-            [
-                "--config and --require and --only and -c and --enable-pending-cops in .rubocop",
-                "--except and --plugin and -l in RUBOCOP_OPTS"
-            ]
-        );
-        let writing = CommandLine::parse("-A", "--autocorrect");
-        assert_eq!(writing.writes, ["-A", "--autocorrect"]);
-        assert!(!writing.changes_results());
-    }
 }
 
 const LINKED_ENTRIES_LOOKED_AT: usize = 20_000;
@@ -214,4 +175,43 @@ pub(super) fn skipped_links(
         }
     }
     skipped
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CommandLine;
+
+    #[test]
+    fn only_options_that_change_what_is_shown_are_ignored() {
+        let shown = CommandLine::parse(
+            "--format progress -fjson --display-cop-names -D -S -E --color --fail-level=W\n",
+            "--parallel --out report.txt -oreport --no-server",
+        );
+        assert_eq!(shown, CommandLine::default());
+        let changing = CommandLine::parse(
+            "--config cfg/style.yml\n--require ./x.rb --only Style -c other --enable-pending-cops",
+            "--except=Layout --plugin rubocop-rspec -l",
+        );
+        assert_eq!(
+            changing.in_file,
+            [
+                "--config",
+                "--require",
+                "--only",
+                "-c",
+                "--enable-pending-cops"
+            ]
+        );
+        assert_eq!(changing.in_variable, ["--except", "--plugin", "-l"]);
+        assert_eq!(
+            changing.gaps(),
+            [
+                "--config and --require and --only and -c and --enable-pending-cops in .rubocop",
+                "--except and --plugin and -l in RUBOCOP_OPTS"
+            ]
+        );
+        let writing = CommandLine::parse("-A", "--autocorrect");
+        assert_eq!(writing.writes, ["-A", "--autocorrect"]);
+        assert!(!writing.changes_results());
+    }
 }
