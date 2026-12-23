@@ -128,3 +128,124 @@ fn a_header_without_a_key_is_no_secret() {
     let report = check(dir.path(), "compact");
     assert!(!report.contains("private key"), "{report}");
 }
+
+#[test]
+fn a_key_in_pieces_is_found_and_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let short: String = body_start(64);
+    let (left, right) = short.split_at(32);
+    let thirds = [&short[..20], &short[20..40], &short[40..]];
+    let slashed = format!("{}\\/{}\\/{}", &short[..24], &short[24..45], &short[45..]);
+    let files = [
+        (
+            "two.js",
+            format!(
+                "const key =\n  '{}\\r\\n{left}' +\n  '{right}\\r\\n-----END PRIVATE KEY-----';\n",
+                header("")
+            ),
+        ),
+        (
+            "three.c",
+            format!(
+                "char *key = \"{}\\n\"\r\n  \"{}\"\r\n  \"{}\"\r\n  \"{}\\n\";\r\n",
+                header("EC "),
+                thirds[0],
+                thirds[1],
+                thirds[2]
+            ),
+        ),
+        (
+            "dots.php",
+            format!(
+                "<?php\n$key = '{}' . \"\\n\" .\n  '{left}' . '{right}';\n",
+                header("")
+            ),
+        ),
+        (
+            "basic.vb",
+            format!(
+                "Dim key = \"{}\" & _\r\n  \"{left}\" & _\r\n  \"{right}\"\r\n",
+                header("")
+            ),
+        ),
+        (
+            "narrow.pem",
+            format!(
+                "{}\n{}\n-----END PRIVATE KEY-----",
+                header(""),
+                short
+                    .as_bytes()
+                    .chunks(16)
+                    .map(|line| std::str::from_utf8(line).unwrap())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ),
+        ),
+        (
+            "escaped.json",
+            format!(
+                "{{ \"key\": \"{}\\n{slashed}\\n-----END PRIVATE KEY-----\" }}\n",
+                header("")
+            ),
+        ),
+        (
+            "query.txt",
+            format!("key={}%0A{}\n", header(""), slashed.replace("\\/", "%2F")),
+        ),
+    ];
+    for (file, text) in &files {
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    for format in ["compact", "json", "pretty"] {
+        let report = check(dir.path(), format);
+        for (file, _) in &files {
+            assert!(report.contains(file), "{format} {file}: {report}");
+        }
+        assert!(!report.contains(&short[..16]), "{format}: {report}");
+    }
+}
+
+#[test]
+fn code_after_a_header_is_no_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = [
+        (
+            "form.vue",
+            format!(
+                "x = `{}\nYour private key here\n-----END PRIVATE KEY-----`\n",
+                header("")
+            ),
+        ),
+        (
+            "template.ts",
+            format!(
+                "x = `{}\\n${{encodeBase64(exported)}}\\n-----END PRIVATE KEY-----`\n",
+                header("")
+            ),
+        ),
+        (
+            "storage.test.ts",
+            format!(
+                "    env.CDN_PRIVATE_KEY = \"{}\";\n\n    const storage = new RemoteFileStorage();\n    const address = await storage.getSignedAddress(\"uploads/test.png\");\n    expect(mockRemoteFileStorage).not.toHaveBeenCalledWith(address);\n",
+                header("RSA ")
+            ),
+        ),
+        (
+            "cert.rs",
+            format!(
+                "assert!(generated.private_key_pem.starts_with(\"{}\"));\nassert!(generated.public_key_pem.starts_with(\"-----BEGIN PUBLIC KEY-----\"));\n",
+                header("")
+            ),
+        ),
+        (
+            "empty.go",
+            format!("KeyFile: \"{}\\n-----END PRIVATE KEY-----\",\n", header("")),
+        ),
+        ("last.txt", header("")),
+    ];
+    for (file, text) in &files {
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    assert!(!report.contains("private key"), "{report}");
+}
