@@ -179,7 +179,7 @@ pub(crate) struct WebArgs {
         long,
         short = 'j',
         value_name = "N",
-        help = "Pages to audit at the same time (default 3 for every 2 cores, at most 12); a page that this slows down is measured again with fewer"
+        help = "Pages of a folder to audit at the same time (default 3 for every 2 cores, at most 12); a page that this slows down is measured again with fewer, and a live site never gets more than half of the cores"
     )]
     pub(crate) jobs: Option<NonZeroUsize>,
     #[arg(
@@ -536,7 +536,7 @@ fn lighthouse_pass(
         quiet_only: args.output.update_baseline
             || workers <= quiet_workers
             || (sharded && judge.judges_the_whole()),
-        fails: &|job, result| judge.failing(&job.target, result),
+        fails: &|job, result| judge.fails(&job.target, result),
         quiet_workers,
         store: store.as_ref(),
         allow_redirects: &allow_redirects,
@@ -547,9 +547,9 @@ fn lighthouse_pass(
             "rasp audit: a budget or the baseline of many pages fails, so they are measured again with fewer at a time",
         );
         settings.quiet_only = true;
-        let (reused, resumed) = (outcome.reused, outcome.resumed);
+        let (kept, resumed) = (outcome.kept, outcome.resumed);
         outcome = run::run(&jobs, &settings)?;
-        outcome.reused = outcome.reused.min(reused);
+        outcome.reused = outcome.reused.min(kept);
         outcome.resumed = outcome.resumed.min(resumed);
     }
     if !sharded {

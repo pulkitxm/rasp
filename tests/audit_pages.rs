@@ -50,7 +50,7 @@ esac
   *faded*) seen_by_people=0.5; work=9000 ;;
 esac
 rest=1
-case "$path" in *unscored*) score=null; seen_by_people=null; rest=null ;; esac
+case "$path" in *unscored*) score=null; seen_by_people=null; rest=null ;; *heavy*) seen_by_people=1 ;; esac
 alt=1
 case "$path" in *blog*) alt=0 ;; esac
 warning=$(printf '%s' "$headers" | tr -d '"{}')
@@ -1199,7 +1199,7 @@ fn a_page_that_a_busy_machine_slows_down_is_measured_again_in_quiet() {
     let scores = |page: &str| &result(&report, page)["median"]["scores"];
     assert_eq!(scores("/")["performance"], 0.95);
     assert_eq!(scores("/heavy-0/")["performance"], 0.92);
-    assert_eq!(scores("/heavy-0/")["accessibility"], 0.9);
+    assert_eq!(scores("/heavy-0/")["accessibility"], 1.0);
     assert_eq!(scores("/crash-once/")["accessibility"], 0.9);
     assert_eq!(result(&report, "/heavy-0/")["runs"], 2);
     assert_eq!(site.tries("/a/"), 2, "calm pages are not measured again");
@@ -1208,23 +1208,8 @@ fn a_page_that_a_busy_machine_slows_down_is_measured_again_in_quiet() {
         3,
         "one busy run and two quiet ones"
     );
-    let quiet = std::fs::read_to_string(site.root().join("log.quiet")).unwrap();
-    let mut running = 0_usize;
-    let most = quiet
-        .lines()
-        .map(|line| {
-            running = if line == "+" {
-                running + 1
-            } else {
-                running - 1
-            };
-            running
-        })
-        .max();
-    assert!(
-        most <= Some(cores().div_euclid(2).max(1)),
-        "{most:?} at once"
-    );
+    let most = usize::try_from(most_at_once(&site)).unwrap();
+    assert!(most <= cores().div_euclid(2).max(1), "{most} at once");
 }
 
 #[test]
@@ -1415,12 +1400,15 @@ fn a_live_site_is_never_audited_by_more_workers_than_half_the_cores() {
 
 #[test]
 fn a_check_that_fails_under_load_is_made_again_in_quiet() {
-    let budget = "runs = 1\n[audit.web.budgets]\naccessibility = 0.8\n";
-    let site = busy_site(budget, &["/faded/"]);
+    let site = busy_site("runs = 1\n", &["/faded/", "/once-away-faded/"]);
     let (code, report) = site.report(&[]);
-    assert_eq!(code, Some(0), "{}", report["findings"]);
-    let scores = &result(&report, "/faded/")["median"]["scores"];
-    assert_eq!(scores["accessibility"], 0.9);
+    assert_eq!(code, Some(1), "a page that left once has failed");
+    let failed = report["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert_eq!(failed[0]["target"], "/once-away-faded/");
+    let seen = &result(&report, "/faded/")["median"]["scores"];
+    assert_eq!(seen["accessibility"], 0.9);
+    assert_eq!(site.tries("/faded/"), 2);
 }
 
 #[test]

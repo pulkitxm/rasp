@@ -13,7 +13,7 @@ const guide: CommandGuide = {
             "It finds the pages: the sitemap of the folder, or every HTML file when it has none. A URL is one page, or every page of its sitemap with `--sitemap`. Then it applies `include`, `exclude`, `sample` and `--shard`, and the report says what was left out.",
             "The static pass reads every HTML file and asset in the folder, or the HTML of each URL, and reports problems with file and line.",
             "Unless you pass `--static-only`, rasp prepares Chrome and Lighthouse, then runs Lighthouse for every page and form factor, `runs` times each. Pages of a folder whose files did not change since the last run keep their result. A run that crashes or takes too long is tried again; if it keeps failing, the page is reported as failed and the others go on.",
-            "For each page and form factor it keeps the median of the performance score, of every metric and of every resource total. Accessibility, best practices and SEO come from the first complete run. Then it checks them against `[audit.web.budgets]` and, when a baseline exists, against the baseline.",
+            "For each page and form factor it keeps the median of the performance score, of every metric and of every resource total. Accessibility, best practices and SEO come from the first complete run, and what looked wrong while many pages were audited at once is checked again. Then it checks them against `[audit.web.budgets]` and, when a baseline exists, against the baseline.",
             "It joins the problems of all pages, so one template mistake is one line with the number of pages it affects and the points it costs. It prints the report, writes report files when asked, appends a markdown summary to the GitHub job summary when `GITHUB_STEP_SUMMARY` is set, and exits `1` if anything failed.",
           ],
         },
@@ -103,7 +103,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "-j, --jobs <N>",
-              text: "Pages to audit at the same time. A page that this slows down is measured again with fewer.",
+              text: "Pages of a folder to audit at the same time. A page that this slows down is measured again with fewer. A live site never gets more than half of the cores.",
               default: "3 for every 2 cores, at most `12`",
             },
             {
@@ -168,7 +168,7 @@ const guide: CommandGuide = {
     {
       title: "Joining shards",
       blocks: [
-        "`rasp audit merge <REPORT|DIR>...` reads the `report.json` files that `--shard` runs wrote with `--report-dir`, joins them, and checks the budgets of groups and the whole site. It takes the same `--baseline`, `--update-baseline`, `--format`, `--report-dir`, `--post` and `--config` options. It exits `2` when a shard is missing or the reports come from different runs. The [guide](/docs/audit/#shards) has a workflow with a matrix.",
+        "`rasp audit merge <REPORT|DIR>...` reads the `report.json` files that `--shard` runs wrote with `--report-dir`, joins them, and checks the budgets of groups and the whole site. It takes the same `--baseline`, `--update-baseline`, `--format`, `--report-dir`, `--post` and `--config` options. It exits `2` when a shard is missing, when the reports come from different runs, or when a failing budget, a regression or a new baseline would rest on shards that audited many pages at once. The [guide](/docs/audit/#shards) has a workflow with a matrix.",
       ],
     },
     {

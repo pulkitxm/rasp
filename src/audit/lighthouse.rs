@@ -22,6 +22,7 @@ pub(crate) const METRIC_AUDITS: [(&str, &str); 6] = [
 ];
 
 pub(crate) const PERFORMANCE: &str = "performance";
+const CONSOLE_ERRORS: &str = "errors-in-console";
 const MOST_CALM_WORK_MS: f64 = 1200.0;
 const MOST_CALM_WORK_ON_DESKTOP_MS: f64 = 250.0;
 
@@ -294,9 +295,21 @@ impl Run {
         };
         self.measurement.scores.contains_key(PERFORMANCE)
             && self.warnings.is_empty()
+            && !self
+                .problems
+                .iter()
+                .any(|problem| problem.audit == CONSOLE_ERRORS)
             && below("tbt", 1.0)
             && below("cls", 0.01)
             && self.main_thread_ms.is_some_and(|ms| ms <= limit)
+    }
+
+    pub(crate) fn is_flawless(&self) -> bool {
+        let scores = &self.measurement.scores;
+        let flawless = |category: &str| scores.get(category).is_some_and(|score| *score >= 1.0);
+        CATEGORIES
+            .iter()
+            .all(|category| *category == PERFORMANCE || flawless(category))
     }
 
     pub(crate) fn has_checks(&self) -> bool {
@@ -470,6 +483,17 @@ mod tests {
         let mut unscored = run(0.0, 0.0, Some(200.0));
         unscored.measurement.scores.clear();
         assert_eq!(calm(unscored), [false, false]);
+        let mut warned = run(0.0, 0.0, Some(200.0));
+        warned
+            .warnings
+            .push("The page loaded too slowly".to_owned());
+        assert_eq!(calm(warned), [false, false]);
+        let mut missed_a_script = run(0.0, 0.0, Some(200.0));
+        missed_a_script.problems.push(Problem {
+            audit: "errors-in-console".to_owned(),
+            ..Problem::default()
+        });
+        assert_eq!(calm(missed_a_script), [false, false]);
     }
 
     #[test]

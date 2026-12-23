@@ -45,7 +45,7 @@ pub(crate) struct Settings<'a> {
     pub(crate) workers: usize,
     pub(crate) quiet_workers: usize,
     pub(crate) quiet_only: bool,
-    pub(crate) fails: &'a (dyn Fn(&Job, &TargetResult) -> Vec<String> + Sync),
+    pub(crate) fails: &'a (dyn Fn(&Job, &TargetResult) -> bool + Sync),
     pub(crate) store: Option<&'a Store>,
     pub(crate) allow_redirects: &'a PathGlobs,
 }
@@ -56,6 +56,7 @@ pub(crate) struct Outcome {
     pub(crate) failed: Vec<Failure>,
     pub(crate) problems: Gathered,
     pub(crate) reused: usize,
+    pub(crate) kept: usize,
     pub(crate) resumed: usize,
 }
 
@@ -69,8 +70,6 @@ pub(crate) fn progress(text: &str) {
     let mut err = std::io::stderr().lock();
     drop(writeln!(err, "{}", super::report::inert(text)));
 }
-
-const CHECKS: [&str; 3] = ["accessibility", "best-practices", "seo"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Machine {
@@ -113,10 +112,11 @@ fn measure(
                 let calm = machine == Machine::Quiet || run.is_calm(job.form_factor);
                 runs.push(run);
                 if !calm {
-                    let seen = combine(job, settings, Vec::new(), runs.clone());
-                    if fails(job, settings, &seen.result, |key| CHECKS.contains(&key)) {
-                        runs.clear();
-                    }
+                    runs.retain(|run| {
+                        run.is_flawless()
+                            || another_page_of(job, run.moved.as_deref(), settings.allow_redirects)
+                                .is_some()
+                    });
                     return Ok(ControlFlow::Break(Attempt { retried, runs }));
                 }
             }
@@ -135,17 +135,18 @@ fn measure(
     let mut record = combine(job, settings, loaded, runs);
     record.result.busy = machine == Machine::Busy;
     if record.result.busy
-        && refused(job, &record.result, settings.allow_redirects).is_none()
-        && fails(job, settings, &record.result, |_| true)
+        && another_page_of(
+            job,
+            record.result.moved.as_deref(),
+            settings.allow_redirects,
+        )
+        .is_none()
+        && (settings.fails)(job, &record.result)
     {
         let runs = Vec::new();
         return Ok(ControlFlow::Break(Attempt { retried, runs }));
     }
     Ok(ControlFlow::Continue((record, retried)))
-}
-
-fn fails(job: &Job, settings: &Settings<'_>, result: &TargetResult, of: fn(&str) -> bool) -> bool {
-    (settings.fails)(job, result).iter().any(|key| of(key))
 }
 
 fn has_all_checks(run: &Run) -> bool {
@@ -256,8 +257,7 @@ fn saved(job: &Job, settings: &Settings<'_>) -> Option<Done> {
     let record = store
         .load(&job.key(store), job.folder.as_ref())
         .filter(|record| {
-            !record.result.busy
-                || !(settings.quiet_only || fails(job, settings, &record.result, |_| true))
+            !record.result.busy || !(settings.quiet_only || (settings.fails)(job, &record.result))
         })?;
     Some(Done::Reused(Box::new(record.without_files())))
 }
@@ -365,9 +365,8 @@ pub(crate) fn scored_another_page(
     ))
 }
 
-fn refused(job: &Job, result: &TargetResult, allowed: &PathGlobs) -> Option<String> {
-    let to = result.moved.as_deref()?;
-    scored_another_page(&job.path, &job.url, to, allowed)
+fn another_page_of(job: &Job, moved: Option<&str>, allowed: &PathGlobs) -> Option<String> {
+    scored_another_page(&job.path, &job.url, moved?, allowed)
 }
 
 #[derive(Default)]
@@ -407,6 +406,7 @@ impl Outcome {
             Done::Reused(record) => {
                 if job.folder.is_some() {
                     self.reused += 1;
+                    self.kept += usize::from(!record.result.busy);
                 } else {
                     self.resumed += 1;
                 }
@@ -420,7 +420,7 @@ impl Outcome {
         let Record {
             mut result, audits, ..
         } = *record;
-        if let Some(message) = refused(job, &result, allowed) {
+        if let Some(message) = another_page_of(job, result.moved.as_deref(), allowed) {
             self.failed.push(failure(job, message));
             return;
         }

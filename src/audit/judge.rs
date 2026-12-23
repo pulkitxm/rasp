@@ -95,12 +95,8 @@ impl<'a> Judge<'a> {
         found
     }
 
-    pub(crate) fn failing(&self, target: &str, result: &TargetResult) -> Vec<String> {
-        let found = self.findings(target, result).into_iter();
-        found
-            .filter(Finding::fails)
-            .map(|finding| finding.key)
-            .collect()
+    pub(crate) fn fails(&self, target: &str, result: &TargetResult) -> bool {
+        self.findings(target, result).iter().any(Finding::fails)
     }
 
     pub(crate) fn whole_may_blame_load(&self, results: &[TargetResult]) -> Result<bool> {
