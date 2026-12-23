@@ -3625,6 +3625,27 @@ f(<d><e /></d> /* c */);
 x = <d><e /></d> /* c */;
 ";
 
+const COMMENTS_IN_A_REQUIRED_MODULE: &str = "import a = require(
+/* c */
+\"b\");
+import a = require( /* c
+*/ \"b\");
+import a = require(/* cccccccccccccccccccccccccccc */ \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\");
+import a = require(\"b\"
+/* c */
+);
+import a = require(\"b\" /* c */);
+import a = require(\"b\" // c
+);
+import a = require(\"b\"
+// c
+);
+import a = require(// c
+\"b\");
+import a = require(\"b\" /* c
+*/);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4729,6 +4750,11 @@ fn a_comment_in_front_of_empty_parentheses_adds_none_around_an_operand() {
 #[test]
 fn comments_behind_parenthesised_jsx_stay_in_place() {
     assert_matches_prettier("a.jsx", COMMENTS_BEHIND_PARENTHESISED_JSX);
+}
+
+#[test]
+fn a_comment_in_an_import_assignment_breaks_the_parentheses() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_A_REQUIRED_MODULE);
 }
 
 fn assert_keeps(name: &str, source: &str) {

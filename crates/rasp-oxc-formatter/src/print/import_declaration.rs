@@ -356,18 +356,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSImportEqualsDeclaration<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSExternalModuleReference<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, ["require("]);
-
-        if f.comments()
-            .comments_in_range(self.span.start, self.span.end)
-            .iter()
-            .any(Comment::is_line)
-        {
-            write!(f, [block_indent(&self.expression())]);
+        if f.comments().has_comment_in_span(self.span) {
+            let expression = self.expression();
+            write!(f, ["require", group(&format_args!("(", soft_block_indent(&expression), ")"))]);
         } else {
-            write!(f, [self.expression()]);
+            write!(f, ["require(", self.expression(), ")"]);
         }
-
-        write!(f, [")"]);
     }
 }
