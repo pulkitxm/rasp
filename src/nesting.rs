@@ -5,39 +5,47 @@ use rasp_write::stack;
 use crate::fmt::depth::{self, Patterns};
 
 const MAX_NESTING: usize = 20_000;
-const MAX_PYTHON_NESTING: usize = 5000;
+const MAX_PYTHON_NESTING: usize = 10_000;
 const HARMLESS_NESTING: usize = 1000;
 const STACK_OF_THE_REST: usize = 48 << 20;
 const STACK_OF_A_BRACKET: usize = 2400;
 const STACK_OF_AN_OPERATOR: usize = 1100;
-const STACK_OF_A_LETTER: usize = 100;
+const STACK_OF_A_LETTER: usize = 300;
+const STACK_OF_A_LETTER_IF_LARGE: usize = 100;
 const AT_ONCE: usize = 255;
 
 pub(crate) fn script_too_deep(script: &[u8], jsx: bool) -> Option<String> {
-    let too_deep = bytes_between_words(script) > MAX_NESTING
-        && (nesting(script, jsx) > MAX_NESTING || may_overflow(script));
-    too_deep.then(|| reason(MAX_NESTING))
+    is_script_too_deep(script, jsx, stack::smallest_in_use()).then(|| reason(MAX_NESTING))
+}
+
+fn is_script_too_deep(script: &[u8], jsx: bool, stack: usize) -> bool {
+    bytes_between_words(script) > MAX_NESTING
+        && (nesting(script, jsx, stack) > MAX_NESTING || has_brackets_for(script, stack))
 }
 
 fn bytes_between_words(text: &[u8]) -> usize {
-    let is_between =
-        |byte: u8| !(byte.is_ascii_digit() | (byte | 0x20).is_ascii_lowercase() | (byte >= 0x80));
+    let of_word = |byte: u8| {
+        u8::from(byte.is_ascii_digit())
+            + u8::from((byte | 0x20).is_ascii_lowercase())
+            + u8::from(byte >= 0x80)
+    };
     text.chunks(AT_ONCE)
-        .map(|part| {
-            let found = |sum, byte: &u8| sum + u8::from(is_between(*byte));
-            usize::from(part.iter().fold(0, found))
-        })
+        .map(|part| usize::from(part.iter().fold(0, |sum, byte| sum + 1 - of_word(*byte))))
         .sum()
 }
 
-pub(crate) fn may_overflow(script: &[u8]) -> bool {
-    let most = script.len().saturating_mul(STACK_OF_A_BRACKET);
-    if most <= stack::SMALLEST || most <= stack::size(0) {
+pub(crate) fn may_overflow(text: &[u8]) -> bool {
+    has_brackets_for(text, stack::smallest_in_use())
+}
+
+fn has_brackets_for(text: &[u8], stack: usize) -> bool {
+    let fills = |brackets: usize| brackets.saturating_mul(STACK_OF_A_BRACKET) > stack;
+    if !fills(text.len()) {
         return false;
     }
     let mut open: usize = 0;
     let mut deepest = 0;
-    for byte in script {
+    for byte in text {
         match byte {
             b'(' | b'[' | b'{' => {
                 open += 1;
@@ -47,12 +55,13 @@ pub(crate) fn may_overflow(script: &[u8]) -> bool {
             _ => {}
         }
     }
-    deepest > MAX_NESTING
+    fills(deepest)
 }
 
 pub(crate) fn python_too_deep(source: &str) -> Option<String> {
     let too_deep = bytes_between_words(source.as_bytes()) > MAX_PYTHON_NESTING
-        && depth::nesting(source, depth::Syntax::Python) > MAX_PYTHON_NESTING;
+        && (depth::nesting(source, depth::Syntax::Python) > MAX_PYTHON_NESTING
+            || may_overflow(source.as_bytes()));
     too_deep.then(|| reason(MAX_PYTHON_NESTING))
 }
 
@@ -60,10 +69,12 @@ fn reason(levels: usize) -> String {
     format!("nested more than {levels} levels deep")
 }
 
-fn nesting(script: &[u8], jsx: bool) -> usize {
+fn nesting(script: &[u8], jsx: bool, stack: usize) -> usize {
     let patterns = patterns(script);
     if patterns == Patterns::None {
-        let start = script.get(..start_of_the_rest(script)).unwrap_or(script);
+        let start = script
+            .get(..start_of_the_rest(script, stack))
+            .unwrap_or(script);
         let (deepest, open) = depth::script(start, jsx, patterns, MAX_NESTING);
         if open <= HARMLESS_NESTING {
             return deepest;
@@ -77,10 +88,10 @@ fn patterns(script: &[u8]) -> Patterns {
         return Patterns::None;
     }
     let many = |found: usize| found > MAX_NESTING;
-    let literals = many(memchr::memchr_iter(b'(', script).count());
+    let literal = memchr::memchr_iter(b'(', script).count();
+    let literals = many(literal);
     let escaped = |code: &[u8]| memmem::find_iter(script, code).count();
-    if memmem::find(script, b"RegExp").is_some()
-        && (literals || many(escaped(b"28") + escaped(b"50")))
+    if memmem::find(script, b"RegExp").is_some() && many(literal + escaped(b"28") + escaped(b"50"))
     {
         Patterns::LiteralsAndStrings
     } else if literals {
@@ -90,14 +101,19 @@ fn patterns(script: &[u8]) -> Patterns {
     }
 }
 
-fn start_of_the_rest(script: &[u8]) -> usize {
-    if script.len() * STACK_OF_A_BRACKET <= STACK_OF_THE_REST {
+fn start_of_the_rest(script: &[u8], available: usize) -> usize {
+    if script.len().saturating_mul(STACK_OF_A_BRACKET) <= STACK_OF_THE_REST {
         return 0;
     }
+    let letter = if available > stack::SMALLEST {
+        STACK_OF_A_LETTER_IF_LARGE
+    } else {
+        STACK_OF_A_LETTER
+    };
     let mut start = script.len();
     let mut stack = 0;
     for part in script.rchunks(AT_ONCE) {
-        stack += most_stack(part);
+        stack += most_stack(part, letter);
         if stack > STACK_OF_THE_REST {
             break;
         }
@@ -106,16 +122,14 @@ fn start_of_the_rest(script: &[u8]) -> usize {
     start
 }
 
-fn most_stack(part: &[u8]) -> usize {
+fn most_stack(part: &[u8], letter: usize) -> usize {
     let count = |wanted: fn(u8) -> bool| {
         let found = |sum, byte: &u8| sum + u8::from(wanted(*byte));
         usize::from(part.iter().fold(0, found))
     };
     let brackets = count(|byte| matches!(byte, b'(' | b'[' | b'{' | b'`'));
     let operators = count(|byte| matches!(byte, b'*'..=b'.' | b':'..=b'?' | b'!' | b'~'));
-    brackets * STACK_OF_A_BRACKET
-        + operators * STACK_OF_AN_OPERATOR
-        + part.len() * STACK_OF_A_LETTER
+    brackets * STACK_OF_A_BRACKET + operators * STACK_OF_AN_OPERATOR + part.len() * letter
 }
 
 #[cfg(test)]

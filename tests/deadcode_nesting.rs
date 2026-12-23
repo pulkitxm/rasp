@@ -113,7 +113,7 @@ fn python_that_is_too_deep_stops_the_analysis() {
         let (code, text) = deadcode(dir.path(), &[]);
         assert_eq!(code, Some(2), "{text}");
         assert!(
-            text.contains("deep.py is nested more than 5000 levels deep, too deep to analyze"),
+            text.contains("deep.py is nested more than 10000 levels deep, too deep to analyze"),
             "{text}"
         );
     }

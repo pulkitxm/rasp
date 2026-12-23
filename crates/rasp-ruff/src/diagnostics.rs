@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use anyhow::{Context, Result};
 use colored::Colorize;
-use log::{debug, warn};
+use log::{debug, error, warn};
 use ruff_db::diagnostic::Diagnostic;
 use ruff_linter::codes::Rule;
 use ruff_linter::linter::{FixTable, FixerResult, LinterResult, ParseSource, lint_fix, lint_only};
@@ -189,7 +189,7 @@ pub fn refuse_sources_with(refuse: RefuseSource) {
     _ = REFUSE_SOURCE.set(refuse);
 }
 
-fn refused(path: Option<&Path>, source: &SourceKind) -> Option<Diagnostics> {
+pub(crate) fn refused(path: Option<&Path>, source: &SourceKind) -> Option<Diagnostics> {
     let reason = REFUSE_SOURCE.get()?(source.source_code())?;
     let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
     let file = SourceFileBuilder::new(name, "").finish();
@@ -201,6 +201,22 @@ fn refused(path: Option<&Path>, source: &SourceKind) -> Option<Diagnostics> {
         )],
         FxHashMap::default(),
     ))
+}
+
+pub(crate) fn report_refused(diagnostics: &Diagnostics) -> bool {
+    let mut any = false;
+    for diagnostic in &diagnostics.inner {
+        if let Some(file) = diagnostic
+            .primary_span()
+            .and_then(|span| span.as_ruff_file().cloned())
+            && diagnostic.is_invalid_syntax()
+            && file.source_text().is_empty()
+        {
+            error!("{}: {}", file.name(), diagnostic.concise_message());
+            any = true;
+        }
+    }
+    any
 }
 
 /// Lint the source code at the given `Path`.

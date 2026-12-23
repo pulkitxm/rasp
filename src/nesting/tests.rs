@@ -1,4 +1,10 @@
-use super::{HARMLESS_NESTING, MAX_NESTING, may_overflow, script_too_deep, start_of_the_rest};
+use rasp_write::stack::SMALLEST;
+
+use super::{
+    HARMLESS_NESTING, MAX_NESTING, has_brackets_for, is_script_too_deep, start_of_the_rest,
+};
+
+const LARGE: usize = usize::MAX >> 1;
 
 const FUNCTION: &str =
     "export const add = (a: number, b?: number[]) => ({ sum: a + (b ?? [0])[0] });\n";
@@ -7,9 +13,14 @@ const FUNCTION: &str =
 fn the_end_of_an_ordinary_file_is_not_read_again() {
     for functions in [1, 200, 2000, 20_000] {
         let text = FUNCTION.repeat(functions);
-        let start = start_of_the_rest(text.as_bytes());
-        assert!(text.len() - start >= text.len().min(100_000), "{functions}");
-        assert_eq!(script_too_deep(text.as_bytes(), false), None, "{functions}");
+        for (stack, unread) in [(SMALLEST, 60_000), (LARGE, 100_000)] {
+            let start = start_of_the_rest(text.as_bytes(), stack);
+            assert!(text.len() - start >= text.len().min(unread), "{functions}");
+            assert!(
+                !is_script_too_deep(text.as_bytes(), false, stack),
+                "{functions}"
+            );
+        }
     }
 }
 
@@ -59,22 +70,25 @@ fn deep_scripts_are_found_wherever_the_depth_starts() {
         ("RegExp(\"(a)(b)\");\n".repeat(2 * MAX_NESTING), false),
     ] {
         let start: String = text.chars().take(40).collect();
-        assert_eq!(
-            script_too_deep(text.as_bytes(), false).is_some(),
-            expected,
-            "{start}"
-        );
+        let too_deep = |stack| is_script_too_deep(text.as_bytes(), false, stack);
+        assert_eq!(too_deep(LARGE), expected, "{start}");
+        assert!(too_deep(SMALLEST) || !expected, "{start}");
     }
 }
 
 #[test]
+fn short_words_are_read_when_the_stack_is_small() {
+    let script = format!("{}x;", "do ".repeat(83_000));
+    assert!(is_script_too_deep(script.as_bytes(), false, SMALLEST));
+}
+
+#[test]
 fn brackets_that_could_fill_every_stack_are_counted_without_reading_the_code() {
-    let large = |text: &str| -> String { text.chars().cycle().take(10 << 20).collect() };
     let hidden = format!("x = \"{}\";\n", "[".repeat(2 * MAX_NESTING));
-    assert!(!may_overflow(hidden.as_bytes()));
-    assert!(may_overflow(large(&hidden).as_bytes()));
-    let flat = "x([{ a: '(' }], ')');\n";
-    assert!(!may_overflow(large(flat).as_bytes()));
+    assert!(has_brackets_for(hidden.as_bytes(), SMALLEST));
+    assert!(!has_brackets_for(hidden.as_bytes(), 4 * SMALLEST));
+    let flat = "x([{ a: '(' }], ')');\n".repeat(100_000);
+    assert!(!has_brackets_for(flat.as_bytes(), SMALLEST));
 }
 
 #[test]

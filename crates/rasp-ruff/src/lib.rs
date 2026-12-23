@@ -490,6 +490,9 @@ https://github.com/astral-sh/ruff/issues/new?title=%5BLinter%20panic%5D
             error!("{message}");
             return Ok(ExitStatus::Error);
         }
+        if (cli.diff || fix_only) && diagnostics::report_refused(&diagnostics) {
+            return Ok(ExitStatus::Failure);
+        }
         if cli.diff {
             // If we're printing a diff, we always want to exit non-zero if there are
             // any fixable violations (since we've printed the diff, but not applied the

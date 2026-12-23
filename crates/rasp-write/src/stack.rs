@@ -1,5 +1,6 @@
 use std::io;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::{Builder, available_parallelism, scope};
 
 pub const SMALLEST: usize = 64 << 20;
@@ -50,6 +51,13 @@ fn has_limit(limits: &str, overcommit: &str) -> bool {
         || overcommit.trim() == "2"
 }
 
+static SMALLEST_IN_USE: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+#[must_use]
+pub fn smallest_in_use() -> usize {
+    size(0).min(SMALLEST_IN_USE.load(Ordering::Relaxed))
+}
+
 #[must_use]
 pub fn size(threads: usize) -> usize {
     let threads = if threads == 0 {
@@ -57,11 +65,13 @@ pub fn size(threads: usize) -> usize {
     } else {
         threads
     };
-    LARGE
+    let size = LARGE
         .into_iter()
         .filter(|size| *size <= *LARGEST)
         .find(|size| threads.saturating_mul(*size) <= RESERVED_AT_MOST)
-        .unwrap_or(SMALLEST)
+        .unwrap_or(SMALLEST);
+    _ = SMALLEST_IN_USE.fetch_min(size, Ordering::Relaxed);
+    size
 }
 
 pub fn run<T: Send>(run: impl FnOnce() -> T + Send) -> io::Result<T> {

@@ -649,9 +649,9 @@ pub(crate) fn scan_blocks(
     for block in blocks {
         let jsx = block.source_type.is_jsx();
         if let Some(reason) = crate::nesting::script_too_deep(block.source.as_bytes(), jsx) {
-            crate::skipped::report(
+            crate::skipped::warn(
                 std::path::Path::new(rel),
-                &format!("it is {reason}, so its keys are searched as plain text"),
+                &format!("{rel} is {reason}, so its keys are searched as plain text"),
             );
             return None;
         }

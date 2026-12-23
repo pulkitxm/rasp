@@ -350,7 +350,8 @@ pub(crate) fn format_text(
     }
     if depth_syntax(kind, path).is_some_and(|syntax| {
         depth::nesting(text, syntax) > depth::MAX_NESTING
-            || matches!(syntax, depth::Syntax::Script { .. })
+            || !matches!(kind.group(), Group::Json)
+                && matches!(syntax, depth::Syntax::Script { .. } | depth::Syntax::Python)
                 && crate::nesting::may_overflow(text.as_bytes())
     }) {
         bail!(
