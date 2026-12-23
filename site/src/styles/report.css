@@ -192,3 +192,15 @@
     padding-top: 48px;
   }
 }
+.report .moved .sides {
+  display: grid;
+  gap: 0 24px;
+}
+.report .moved .sides > div {
+  min-width: 0;
+}
+@media (min-width: 900px) {
+  .report .moved .sides {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

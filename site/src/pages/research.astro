@@ -19,6 +19,7 @@ import {
 } from "../data/research";
 
 import * as ci from "../data/ci-steps";
+import * as moved from "../data/migrations";
 import * as release from "../data/release-times";
 import * as sweeps from "../data/sweeps";
 
@@ -53,6 +54,16 @@ const stepColumns = [
   ["Run with rasp (s)", "number"],
   ["Left to fix", "number"],
 ];
+const movedColumns = [
+  ["Repository", "text"],
+  ["Gone", "text"],
+  ["Left", "text"],
+  ["Files", "number"],
+  ["Lines", "number"],
+  ["Packages gone", "number"],
+];
+const signed = (value: number) =>
+  value > 0 ? `+${count(value)}` : count(value).replace("-", "\u2212");
 const [goes, stays, ready] = ci.kinds;
 const pairColumns = [
   ["Repository", "text"],
@@ -736,6 +747,175 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         Let CI run the same command at the same version, and fail on warnings.
       </li>
     </ul>
+    <h3 id="config-migrate">
+      The import removed every old config in {moved.all.length} of{" "}
+      {moved.repos.length} repositories
+    </h3>
+    <p>
+      <code>rasp config migrate</code> and <code>rasp hooks migrate</code> read
+      the old configs, and <code>--remove-sources</code> deletes what they
+      imported. With rasp {moved.rasp} both ran on {moved.date} on every one of{" "}
+      {moved.survey} surveyed repositories that has such a config at its root:{" "}
+      {moved.repos.length} of them. A second import changed nothing in any of
+      them.
+    </p>
+    <ul>
+      <li>
+        <strong>All old configs went</strong> in {moved.all.length}{" "}
+        repositories.
+      </li>
+      <li>
+        <strong>Some went</strong> in {moved.some.length}.
+      </li>
+      <li>
+        <strong>None went</strong> in {moved.none.length}.{" "}
+        {moved.onlyEslint.length} of these have only an ESLint config.
+      </li>
+    </ul>
+    <BarList
+      label="Old configs, by tool: repositories where they went and where they stayed"
+      rows={moved.byTool.map((row) => ({
+        name: row.tool,
+        bars: [
+          { note: "gone", value: row.gone, text: String(row.gone) },
+          { note: "left", value: row.left, text: String(row.left) },
+        ],
+      }))}
+    />
+    <p>
+      <strong>ESLint</strong> stays everywhere here. Most of these configs are
+      JavaScript or extend a package, and reading them needs Node and the
+      packages of the project, which this measurement does not install. So it
+      says nothing about a project that has them.
+    </p>
+    <p>
+      <strong>pre-commit</strong> stays when one hook has no counterpart in
+      rasp: <code>rasp.toml</code> then calls pre-commit for that hook. The most
+      frequent ones are{" "}
+      {moved.waiting.map((row, index) => (
+        <>
+          {index > 0 && ", "}
+          <code>{row.hook}</code> in {row.repos}
+        </>
+      ))}{" "}
+      repositories.
+    </p>
+    <p>
+      <strong>Fewer files are not always fewer lines.</strong> The config got
+      shorter in {moved.shorter} repositories, kept its length in {moved.same}{" "}
+      and got longer in {moved.longer}, because a hook takes three or four lines
+      in <code>rasp.toml</code> and one in pre-commit, and because an old file
+      that stays counts as well. The most lines went in {moved.best.repo} (
+      {signed(moved.best.lines)}), the most came in {moved.worst.repo} (
+      {signed(moved.worst.lines)}). {moved.packages} entries in{" "}
+      <code>package.json</code> have no use any more, in{" "}
+      {moved.withPackages.length} repositories.
+      {moved.lock && (
+        <>
+          {" "}
+          Without them the lock file of {moved.lock.repo} loses{" "}
+          {count(moved.lock.lock_lines!)} lines.
+        </>
+      )}
+    </p>
+    <p>
+      Read the change before you commit it, or run with <code>--dry-run</code>{" "}
+      first. Reading these results showed faults that are still in rasp{" "}
+      {moved.rasp}:
+    </p>
+    <ul>
+      <li>
+        A group of commands in <code>lefthook.yml</code> is not imported, only
+        named in a note, and the file is deleted all the same. Two commands of
+        heygen-com/hyperframes are lost this way.
+      </li>
+      <li>
+        Options of the old command are dropped:{" "}
+        <code>oxlint --deny-warnings</code> becomes <code>rasp lint</code>,
+        which lets warnings pass.
+      </li>
+      <li>
+        A <code>prepare</code> script that starts Husky is removed as a whole,
+        also when it does more, as in cube-js/cube-ui-kit.
+      </li>
+      <li>
+        The line length of Flake8 becomes the line length of the formatter too.
+        In PDFMathTranslate, which uses Black with its own default, more files
+        change than without the import.
+      </li>
+      <li>
+        Some keys of <code>package.json</code> change their place.
+      </li>
+    </ul>
+    <p>
+      Three repositories before and after. Files that belong to the old tool or
+      to rasp are complete; of <code>package.json</code> and{" "}
+      <code>pyproject.toml</code> only the parts that changed are shown.
+    </p>
+    {moved.shown.map((row) => (
+      <details class="moved">
+        <summary>
+          {row.repo}: {row.gone.join(" and ") || "no config"} gone,{" "}
+          {signed(row.lines)} lines
+        </summary>
+        <div class="sides">
+          {[
+            ["Before", row.before],
+            ["After", row.after],
+          ].map(([label, files]) => (
+            <div>
+              <h4>{label}</h4>
+              {(files as moved.File[]).map((file) => (
+                <>
+                  <p>
+                    <code>{file.name}</code>
+                  </p>
+                  <pre tabindex="0"><code>{file.text}</code></pre>
+                </>
+              ))}
+              {label === "After" && row.kept.length > 0 && (
+                <p>
+                  <code>{row.kept.join(", ")}</code> stays as it was.
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      </details>
+    ))}
+    <details class="repos">
+      <summary>All {moved.repos.length} repositories</summary>
+      <table data-sortable data-kind="data">
+        <thead>
+          <tr>
+            {movedColumns.map(([label, kind]) => (
+              <th scope="col" data-sort={kind}>
+                {label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {moved.repos.map((row) => (
+            <tr>
+              <td data-value={row.repo}>
+                <a href={`${github(row.repo)}/tree/${row.commit}`}>
+                  {row.repo}
+                </a>
+              </td>
+              {[row.gone, row.left].map((tools) => (
+                <td data-value={tools.join(", ")}>
+                  {tools.join(", ") || "none"}
+                </td>
+              ))}
+              {[row.files, row.lines, row.packages].map((value) => (
+                <td data-value={value}>{signed(value)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
   </section>
 
   <section aria-labelledby="stability">
@@ -921,6 +1101,12 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         where the job uses them.
       </li>
       <li>
+        <strong>Imported configs.</strong> <code>eval/project_survey.py</code>{" "}
+        fetches the workflows and config files of the repositories at pinned
+        commits, <code>eval/project_migrate.py</code> imports them without Node
+        and without network, and counts lines over all files that changed.
+      </li>
+      <li>
         <strong>Languages and sizes.</strong> {release.measured.length}{" "}
         repositories, rasp {release.rasp} and the published version of each
         tool: {tools}. Every file is named on the command line, except for buf,
@@ -972,6 +1158,9 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       <a href={`${repo}/blob/main/site/src/data/ci-cost.json`}>ci-cost.json</a>
       <a href={`${repo}/blob/main/site/src/data/ci-steps.json`}>
         ci-steps.json
+      </a>
+      <a href={`${repo}/blob/main/site/src/data/migrations.json`}>
+        migrations.json
       </a>
       <a href={`${repo}/blob/main/site/src/data/release-times.json`}>
         release-times.json

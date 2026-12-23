@@ -71,9 +71,7 @@ def lines(text):
 
 
 def difference(before, after):
-    touched = {
-        name for name in before | after if before.get(name) != after.get(name)
-    }
+    touched = {name for name in before | after if before.get(name) != after.get(name)}
     return {
         "removed": sorted(touched - after.keys()),
         "added": sorted(touched - before.keys()),
@@ -188,6 +186,17 @@ def shown(found):
     }
 
 
+def waiting(found):
+    if "pre-commit" not in found["left"]:
+        return []
+    return [
+        hook
+        for note in found["notes"]["kept"]
+        if note.startswith(".pre-commit-config")
+        for hook in re.findall(r"`([^`]+)`", note)
+    ]
+
+
 def gone_from(row, gone, folder):
     packages = [name for name, tool in row["packages"].items() if tool in gone]
     lock = survey.read_json(folder / "package-lock.json")
@@ -211,6 +220,7 @@ def collected(rows, migrations, files):
                 "commit": row["commit"],
                 "gone": gone,
                 "left": found["left"],
+                "waiting": waiting(found),
                 "files": len(found["added"]) - len(found["removed"]),
                 "lines": found["lines"],
                 "packages": len(packages),
