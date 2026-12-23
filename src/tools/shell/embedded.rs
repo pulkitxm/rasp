@@ -4,10 +4,17 @@ use std::path::Path;
 use rasp_shell::Finding;
 
 use super::text::Text;
+#[cfg(feature = "js")]
+use crate::fmt::{
+    depth::{Syntax, nesting},
+    on_large_stack,
+};
 
 const FROM_OUTSIDE: [u16; 5] = [1090, 1091, 1128, 2153, 2154];
 const CHANGE_OF_FOLDER: u16 = 2164;
 const WITH_UNKNOWN_TEXT: [u16; 10] = [2034, 2043, 2050, 2078, 2157, 2162, 2170, 2193, 2194, 2195];
+#[cfg(feature = "js")]
+const SHALLOW: usize = 32;
 const IN_SINGLE_QUOTES: u16 = 2016;
 const SHELLS: [&str; 5] = ["sh", "bash", "dash", "ash", "ksh"];
 const SHELL_FLAGS: &str = "abcefhiklmnoprstuvxBCDEHPT";
@@ -93,6 +100,11 @@ pub(super) fn steps(kind: Kind, source: &str) -> Result<Vec<Step>, String> {
     match kind {
         Kind::Make => Ok(super::makefile::steps(source)),
         Kind::Markdown => Ok(super::markdown::steps(source)),
+        #[cfg(feature = "js")]
+        _ if nesting(source, Syntax::Yaml) > SHALLOW => {
+            on_large_stack(|| super::pipelines::steps(kind, source))
+                .map_err(|error| error.to_string())?
+        }
         #[cfg(feature = "js")]
         _ => super::pipelines::steps(kind, source),
     }
@@ -217,7 +229,45 @@ pub(super) fn stops_on_errors<'a>(mut flags: impl Iterator<Item = &'a str>) -> b
 mod tests {
     use std::path::Path;
 
-    use super::{Kind, kind, may_hold_scripts};
+    use super::{Kind, kind, may_hold_scripts, steps};
+
+    fn block(depth: usize) -> String {
+        (0..depth)
+            .map(|at| format!("{}a:\n", " ".repeat(at)))
+            .collect()
+    }
+
+    fn read_on_a_small_stack(kind: Kind, source: String) -> bool {
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(move || steps(kind, &source).is_ok())
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn nested_files_fit_on_a_small_stack() {
+        for depth in (1..80).chain([200, 500, 900, 990]) {
+            let around = |open: &str, close: &str| open.repeat(depth) + "b" + &close.repeat(depth);
+            for source in [
+                around("[", "]"),
+                around("{a: ", "}"),
+                around("{\"a\": [", "]}"),
+                around("- ", ""),
+                around("- a: [", "]"),
+                around("? ", ""),
+                around("!a &b [", "]"),
+                block(depth),
+                format!("a:\n{}", around("- - ", "")),
+            ] {
+                for kind in [Kind::GitLab, Kind::CircleCi, Kind::Action, Kind::Package] {
+                    _ = read_on_a_small_stack(kind, source.clone());
+                }
+            }
+        }
+        assert!(read_on_a_small_stack(Kind::GitLab, block(900)));
+    }
 
     #[test]
     fn files_without_scripts_are_passed_over() {

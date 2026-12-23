@@ -176,7 +176,7 @@ impl Script {
 
 #[derive(Default)]
 struct Configs {
-    known: HashMap<PathBuf, Arc<Config>>,
+    known: HashMap<PathBuf, Option<Arc<Config>>>,
 }
 
 impl Configs {
@@ -184,21 +184,29 @@ impl Configs {
         let home = std::env::home_dir();
         let settings = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
         let settings = settings.or_else(|| Some(home.as_ref()?.join(".config")));
-        let Some(path) = Config::candidates(script, home.as_deref(), settings.as_deref())
-            .into_iter()
-            .find(|path| path.is_file())
-        else {
-            return Ok(None);
-        };
-        if let Some(config) = self.known.get(&path) {
-            return Ok(Some((path, Arc::clone(config))));
+        for path in Config::candidates(script, home.as_deref(), settings.as_deref()) {
+            let config = if let Some(known) = self.known.get(&path) {
+                known.clone()
+            } else {
+                let config = read_config(&path)?;
+                drop(self.known.insert(path.clone(), config.clone()));
+                config
+            };
+            if let Some(config) = config {
+                return Ok(Some((path, config)));
+            }
         }
-        let bytes = std::fs::read(&path)
-            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-        let config = Arc::new(Config::read(&rasp_shell::decode(&bytes)));
-        drop(self.known.insert(path.clone(), Arc::clone(&config)));
-        Ok(Some((path, config)))
+        Ok(None)
     }
+}
+
+fn read_config(path: &Path) -> Result<Option<Arc<Config>>, String> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let bytes =
+        std::fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    Ok(Some(Arc::new(Config::read(&rasp_shell::decode(&bytes)))))
 }
 
 fn read(path: &Path) -> Option<String> {
@@ -285,6 +293,8 @@ fn check_steps(
     Ok(all)
 }
 
+const FEW_FILES: usize = 16;
+const FEW_BYTES: usize = 16 << 10;
 const NOT_READ: [u16; 4] = [1070, 1072, 1088, 1089];
 
 struct Lines(Vec<usize>);
@@ -330,22 +340,34 @@ fn found(path: String, finding: Finding, keeps: bool) -> Found {
     }
 }
 
+fn each<T: Sync, R: Send>(items: &[T], few: bool, work: impl Fn(&T) -> R + Send + Sync) -> Vec<R> {
+    if few {
+        items.iter().map(work).collect()
+    } else {
+        items.par_iter().map(work).collect()
+    }
+}
+
+fn read_scripts(file: &Path) -> Option<Result<Vec<u8>, String>> {
+    if std::fs::metadata(file).is_ok_and(|meta| crate::skipped::too_large(file, meta.len())) {
+        return None;
+    }
+    match std::fs::read(file) {
+        Ok(bytes) => embedded::may_hold_scripts(file, &bytes).then_some(Ok(bytes)),
+        Err(error) => Some(Err(error.to_string())),
+    }
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut linted = Linted::from(Vec::new());
     let mut configs = Configs::default();
     let mut scripts = Vec::new();
-    for file in files {
+    let read: Vec<_> = each(files, files.len() <= FEW_FILES, |file| read_scripts(file));
+    for (file, read) in files.iter().zip(read) {
+        let Some(read) = read else {
+            continue;
+        };
         let rel = crate::engine::relative(root, file);
-        if std::fs::metadata(file).is_ok_and(|meta| crate::skipped::too_large(file, meta.len())) {
-            continue;
-        }
-        let read = std::fs::read(file).map_err(|error| error.to_string());
-        if read
-            .as_ref()
-            .is_ok_and(|bytes| !embedded::may_hold_scripts(file, bytes))
-        {
-            continue;
-        }
         match read.and_then(|bytes| Ok((bytes, configs.of(file)?))) {
             Ok((bytes, config)) => {
                 let kind = embedded::kind(file);
@@ -365,12 +387,17 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .iter()
         .map(|(script, _)| (Path::new(&script.rel), script))
         .collect();
-    let checked: Vec<_> = crate::fmt::on_large_stacks(|| {
-        scripts
-            .par_iter()
-            .map(|(script, config)| check(root, script, &given, config.as_ref()))
-            .collect()
-    })?;
+    let size: usize = scripts.iter().map(|(script, _)| script.bytes.len()).sum();
+    let check_all = || {
+        each(&scripts, size <= FEW_BYTES, |(script, config)| {
+            check(root, script, &given, config.as_ref())
+        })
+    };
+    let checked = if scripts.iter().any(|(script, _)| script.kind.is_none()) {
+        crate::fmt::on_large_stacks(check_all)?
+    } else {
+        check_all()
+    };
     let mut in_configs = std::collections::BTreeSet::new();
     for ((script, _), result) in scripts.iter().zip(checked) {
         match result {
