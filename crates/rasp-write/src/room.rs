@@ -157,19 +157,7 @@ fn clear(rooms: &Path) {
 }
 
 fn discard(room: &Path, lock: Option<File>) {
-    let stuck = std::fs::read_dir(room)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.file_name() != LOCK)
-        .filter(|entry| {
-            let path = entry.path();
-            std::fs::remove_dir_all(&path)
-                .or_else(|_| std::fs::remove_file(&path))
-                .is_err_and(|error| error.kind() != io::ErrorKind::NotFound)
-        })
-        .count();
-    if stuck == 0 {
+    if empty(room) {
         drop(std::fs::remove_file(room.join(LOCK)));
     }
     drop(lock);
@@ -177,4 +165,24 @@ fn discard(room: &Path, lock: Option<File>) {
     if let Some(rooms) = room.parent() {
         drop(std::fs::remove_dir(rooms));
     }
+}
+
+fn empty(folder: &Path) -> bool {
+    let mut kept = 0;
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let (name, path) = (entry.file_name(), entry.path());
+        let removed = if name == LOCK {
+            continue;
+        } else if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            empty(&path) && is_removed(std::fs::remove_dir(path))
+        } else {
+            name.to_str().is_some_and(crate::is_ours) && is_removed(std::fs::remove_file(path))
+        };
+        kept += usize::from(!removed);
+    }
+    kept == 0
+}
+
+fn is_removed(removed: io::Result<()>) -> bool {
+    removed.map_or_else(|error| error.kind() == io::ErrorKind::NotFound, |()| true)
 }

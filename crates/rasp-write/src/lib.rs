@@ -1,7 +1,18 @@
+mod pause;
 mod room;
 mod swap;
+mod turns;
 mod writers;
 
+#[cfg(unix)]
+#[path = "unix.rs"]
+mod platform;
+
+#[cfg(windows)]
+#[path = "windows.rs"]
+mod platform;
+
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
@@ -11,8 +22,10 @@ use std::time::Duration;
 
 use tempfile::NamedTempFile;
 
+use crate::platform::Seen;
 use crate::room::Rooms;
 use crate::swap::{CHANGED, Swap, Swapped};
+use crate::turns::Turn;
 pub use crate::writers::{Unsaved, Writers};
 
 const PREFIX: &str = ".rasp-";
@@ -34,25 +47,27 @@ pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
     blocked
 }
 
-enum Target {
-    New,
+enum Found {
     Special(File),
-    Plain(PathBuf, Metadata),
+    Plain(Seen),
 }
 
-fn target(path: &Path) -> io::Result<Target> {
-    let target = match std::fs::canonicalize(path) {
-        Ok(target) => target,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Target::New),
-        Err(error) if std::fs::symlink_metadata(path)?.is_symlink() => return Err(error),
-        Err(_) => path.to_path_buf(),
-    };
-    let file = OpenOptions::new().write(true).open(&target)?;
-    let metadata = file.metadata()?;
-    Ok(if metadata.is_file() {
-        Target::Plain(target, metadata)
+fn resolve(path: &Path) -> io::Result<Option<PathBuf>> {
+    match std::fs::canonicalize(path) {
+        Ok(target) => Ok(Some(target)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) if std::fs::symlink_metadata(path)?.is_symlink() => Err(error),
+        Err(_) => Ok(Some(path.to_path_buf())),
+    }
+}
+
+fn look(target: &Path) -> io::Result<Found> {
+    let file = platform::patient(|| OpenOptions::new().write(true).open(target))?;
+    let seen = Seen::of(&file)?;
+    Ok(if seen.metadata().is_file() {
+        Found::Plain(seen)
     } else {
-        Target::Special(file)
+        Found::Special(file)
     })
 }
 
@@ -68,33 +83,76 @@ pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -
 fn put(rooms: &Rooms, path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::Result<()> {
     let _writing = writing();
     for tries in 1..=TRIES {
-        let (target, before) = match target(path)? {
-            Target::New if read.is_some() => {
-                return Err(io::Error::new(ErrorKind::NotFound, DELETED));
-            }
-            Target::New => return create(path, contents),
-            Target::Special(mut file) => return file.write_all(contents),
-            Target::Plain(target, before) => (target, before),
+        let Some(target) = resolve(path)? else {
+            return match read {
+                Some(_) => Err(deleted()),
+                None => create(path, contents),
+            };
         };
-        if let Some(read) = read
-            && std::fs::read(&target)? != read
-        {
-            return already(&target, contents, io::Error::other(CHANGED));
-        }
+        let turn = Turn::take(target);
+        let before = match look(turn.path()) {
+            Ok(Found::Plain(before)) => before,
+            Ok(Found::Special(mut file)) => return file.write_all(contents),
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                if tries < TRIES {
+                    continue;
+                }
+                return Err(deleted());
+            }
+            Err(error) => return Err(error),
+        };
+        let (now, new) = match read {
+            None => (None, Cow::Borrowed(contents)),
+            Some(read) => match join(&turn, read, contents) {
+                Ok(Some((now, new))) => (Some(now), new),
+                Ok(None) => return Ok(()),
+                Err(error) => return Err(error),
+            },
+        };
         let swap = Swap {
-            target: &target,
+            target: turn.path(),
             before: &before,
-            read,
-            contents,
+            read: now.as_deref(),
+            contents: &new,
             last_try: tries == TRIES,
+            pause: &pause::at,
+            exchange: platform::exchange,
         };
         match swap.run(rooms) {
-            Ok(Swapped::Done) => return Ok(()),
+            Ok(Swapped::Done) => {
+                if let (Some(read), Some(now)) = (read, now) {
+                    turn.saved(read, &now, &new);
+                }
+                return Ok(());
+            }
             Ok(Swapped::Touched) => {}
-            Err(error) => return already(&target, contents, error),
+            Err(error) => return already(turn.path(), contents, error),
         }
     }
     Err(io::Error::other(CHANGED))
+}
+
+type Joined<'a> = (Vec<u8>, Cow<'a, [u8]>);
+
+fn join<'a>(turn: &Turn, read: &[u8], contents: &'a [u8]) -> io::Result<Option<Joined<'a>>> {
+    let now = match platform::patient(|| std::fs::read(turn.path())) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Err(deleted()),
+        now => now?,
+    };
+    if now == read {
+        return Ok(Some((now, Cow::Borrowed(contents))));
+    }
+    if now == contents {
+        return Ok(None);
+    }
+    match turn.join(read, &now, contents) {
+        Some(joined) => joined.map(|new| Some((now, Cow::Owned(new)))),
+        None => Err(io::Error::other(CHANGED)),
+    }
+}
+
+fn deleted() -> io::Error {
+    io::Error::new(ErrorKind::NotFound, DELETED)
 }
 
 fn already(target: &Path, contents: &[u8], error: io::Error) -> io::Result<()> {
@@ -134,6 +192,10 @@ fn parent(path: &Path) -> &Path {
     path.parent()
         .filter(|directory| !directory.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))
+}
+
+fn is_ours(name: &str) -> bool {
+    name.starts_with(PREFIX) && name.ends_with(SUFFIX)
 }
 
 pub fn is_staged(name: &str) -> bool {
@@ -196,209 +258,3 @@ fn permit(options: &mut OpenOptions, mode: u32) {
 
 #[cfg(not(unix))]
 const fn permit(_: &mut OpenOptions, _: u32) {}
-
-#[cfg(unix)]
-mod platform {
-    use std::os::unix::fs::{MetadataExt as _, fchown};
-
-    use super::{File, Metadata, OpenOptions, Path, io, permit};
-
-    pub(super) fn carry_attributes(options: &mut OpenOptions, metadata: &Metadata) {
-        permit(options, first_mode(metadata.mode()));
-    }
-
-    const fn first_mode(mode: u32) -> u32 {
-        let everyone = (mode >> 3) & mode & 0o7;
-        (mode & 0o700) | 0o600 | (everyone << 3) | everyone
-    }
-
-    #[cfg(not(target_vendor = "apple"))]
-    pub(super) fn sync(file: &File) -> io::Result<()> {
-        file.sync_data()
-    }
-
-    #[cfg(target_vendor = "apple")]
-    pub(super) fn sync(file: &File) -> io::Result<()> {
-        use nix::fcntl::{FcntlArg, fcntl};
-        fcntl(file, FcntlArg::F_BARRIERFSYNC)
-            .map(drop)
-            .or_else(|_| file.sync_data())
-    }
-
-    const fn group_has_no_say(mode: u32) -> bool {
-        const SET_GROUP: u32 = 0o2000;
-        (mode >> 3) & 0o7 == mode & 0o7 && mode & SET_GROUP == 0
-    }
-
-    pub(super) fn copy_attributes(
-        target: &Path,
-        metadata: &Metadata,
-        staged: &File,
-        staged_path: &Path,
-    ) -> io::Result<()> {
-        let created = staged.metadata()?;
-        if (created.uid(), created.gid()) != (metadata.uid(), metadata.gid()) {
-            fchown(staged, Some(metadata.uid()), Some(metadata.gid())).or_else(|error| {
-                let own = created.uid() == metadata.uid();
-                if own && group_has_no_say(metadata.mode()) {
-                    Ok(())
-                } else {
-                    Err(error)
-                }
-            })?;
-        }
-        copy_extended(target, staged_path)?;
-        staged
-            .set_permissions(metadata.permissions())
-            .or_else(|error| {
-                let is_right = staged.metadata()?.mode() == metadata.mode();
-                is_right.then_some(()).ok_or(error)
-            })
-    }
-
-    #[cfg(target_os = "linux")]
-    fn copy_extended(target: &Path, staged: &Path) -> io::Result<()> {
-        let wanted: Vec<_> = match xattr::list(target) {
-            Ok(names) => names.collect(),
-            Err(error) if error.kind() == io::ErrorKind::Unsupported => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        for name in xattr::list(staged)?.filter(|name| !wanted.contains(name)) {
-            xattr::remove(staged, name)?;
-        }
-        for name in wanted {
-            let value = xattr::get(target, &name)?.unwrap_or_default();
-            if xattr::get(staged, &name)?.as_ref() != Some(&value) {
-                xattr::set(staged, &name, &value)?;
-            }
-        }
-        Ok(())
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    const fn copy_extended(_: &Path, _: &Path) -> io::Result<()> {
-        Ok(())
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(super) const fn copy_whole(_: &Path, _: &Path) -> io::Result<()> {
-        Ok(())
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    pub(super) fn copy_whole(target: &Path, staged: &Path) -> io::Result<()> {
-        std::fs::copy(target, staged).map(drop)
-    }
-
-    pub(super) fn same_state(one: &Metadata, other: &Metadata) -> bool {
-        (one.ctime(), one.ctime_nsec()) == (other.ctime(), other.ctime_nsec())
-    }
-
-    pub(super) fn hold(target: &Path) -> Option<File> {
-        File::open(target).ok()
-    }
-
-    pub(super) fn same_file(one: &Metadata, other: &Metadata) -> bool {
-        let marks = |file: &Metadata| (file.dev(), file.ino(), file.mode(), file.uid(), file.gid());
-        marks(one) == marks(other)
-    }
-
-    pub(super) fn same_owner(wanted: &Metadata, created: &Metadata) -> bool {
-        (created.uid(), created.gid()) == (wanted.uid(), wanted.gid())
-    }
-
-    pub(super) fn move_over(staged: &Path, target: &Path) -> io::Result<()> {
-        std::fs::rename(staged, target)
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::{first_mode, group_has_no_say};
-
-        #[test]
-        fn a_staged_file_starts_with_the_mode_it_needs_and_opens_to_nobody_else() {
-            for (mode, first) in [
-                (0o100_644, 0o644),
-                (0o755, 0o755),
-                (0o600, 0o600),
-                (0o444, 0o644),
-                (0o640, 0o600),
-                (0o604, 0o600),
-                (0o664, 0o644),
-                (0o6755, 0o755),
-            ] {
-                assert_eq!(first_mode(mode), first, "{mode:o}");
-            }
-        }
-
-        #[test]
-        fn only_a_group_with_the_rights_of_everyone_can_change() {
-            for mode in [0o644, 0o755, 0o600, 0o100_644] {
-                assert!(group_has_no_say(mode), "{mode:o}");
-            }
-            for mode in [0o640, 0o664, 0o604, 0o750, 0o2755] {
-                assert!(!group_has_no_say(mode), "{mode:o}");
-            }
-        }
-    }
-}
-
-#[cfg(windows)]
-mod platform {
-    use std::os::windows::fs::{MetadataExt as _, OpenOptionsExt as _};
-
-    use super::{ErrorKind, File, Metadata, OpenOptions, Path, io};
-
-    const HIDDEN: u32 = 0x2;
-    const SYSTEM: u32 = 0x4;
-    const ARCHIVE: u32 = 0x20;
-    const NOT_CONTENT_INDEXED: u32 = 0x2000;
-
-    pub(super) fn carry_attributes(options: &mut OpenOptions, metadata: &Metadata) {
-        options.attributes(
-            metadata.file_attributes() & (HIDDEN | SYSTEM | ARCHIVE | NOT_CONTENT_INDEXED),
-        );
-    }
-
-    pub(super) fn sync(file: &File) -> io::Result<()> {
-        file.sync_data()
-    }
-
-    pub(super) fn copy_attributes(_: &Path, _: &Metadata, _: &File, _: &Path) -> io::Result<()> {
-        Ok(())
-    }
-
-    pub(super) const fn copy_whole(_: &Path, _: &Path) -> io::Result<()> {
-        Ok(())
-    }
-
-    pub(super) const fn same_state(_: &Metadata, _: &Metadata) -> bool {
-        true
-    }
-
-    pub(super) const fn hold(_: &Path) -> Option<File> {
-        None
-    }
-
-    pub(super) fn same_file(one: &Metadata, other: &Metadata) -> bool {
-        one.file_attributes() == other.file_attributes()
-    }
-
-    pub(super) const fn same_owner(_: &Metadata, _: &Metadata) -> bool {
-        true
-    }
-
-    pub(super) fn move_over(staged: &Path, target: &Path) -> io::Result<()> {
-        let (Some(from), Some(to)) = (staged.to_str(), target.to_str()) else {
-            return Err(ErrorKind::InvalidInput.into());
-        };
-        let replaced = winsafe::ReplaceFile(to, from, None, winsafe::co::REPLACEFILE::default());
-        if replaced.is_ok() {
-            return Ok(());
-        }
-        if target.try_exists().unwrap_or(false) {
-            return Err(io::Error::other("the file could not be replaced"));
-        }
-        std::fs::rename(staged, target)
-    }
-}

@@ -200,3 +200,93 @@ fn a_file_that_another_run_already_saved_is_no_failure() {
     assert!(unsaved.is_empty(), "{unsaved:?}");
     assert_eq!(texts(&paths), ["new", "new", "new"]);
 }
+
+#[test]
+fn many_fixes_of_one_file_are_all_saved() {
+    let lines = |changed: &dyn Fn(usize) -> bool| -> String {
+        (0..60)
+            .map(|n| format!("line {n}{}\r\n", if changed(n) { " fixed" } else { "" }))
+            .collect()
+    };
+    let (_folder, paths) = repository(1);
+    let read = lines(&|_| false);
+    fs::write(&paths[0], &read).unwrap();
+    let writers = Writers::default();
+    for fix in 0..30 {
+        writers.update(&paths[0], read.as_str(), lines(&|n| n == fix * 2));
+    }
+    let unsaved = writers.finish();
+    assert!(unsaved.is_empty(), "{unsaved:?}");
+    assert_eq!(
+        fs::read_to_string(&paths[0]).unwrap(),
+        lines(&|n| n.is_multiple_of(2))
+    );
+}
+
+#[test]
+fn two_fixes_of_the_same_line_do_not_blame_the_user() {
+    let (_folder, paths) = repository(1);
+    let writers = Writers::default();
+    writers.update(&paths[0], OLD, "one");
+    writers.update(&paths[0], OLD, "two");
+    let unsaved = writers.finish();
+    assert_eq!(unsaved.len(), 1);
+    let said = unsaved[0].error.to_string();
+    assert!(said.contains("another fix of rasp"), "{said}");
+    let text = fs::read_to_string(&paths[0]).unwrap();
+    assert!(["one", "two"].contains(&text.as_str()), "{text}");
+}
+
+#[test]
+fn a_fix_of_a_fixed_text_follows_it() {
+    let (_folder, paths) = repository(1);
+    rasp_write::update(&paths[0], OLD, "a\nb\nc\n").unwrap();
+    rasp_write::update(&paths[0], "a\nb\nc\n", "A\nb\nc\n").unwrap();
+    rasp_write::update(&paths[0], "a\nb\nc\n", "a\nb\nC\n").unwrap();
+    assert_eq!(fs::read_to_string(&paths[0]).unwrap(), "A\nb\nC\n");
+    fs::write(&paths[0], "mine").unwrap();
+    let error = rasp_write::update(&paths[0], "a\nb\nc\n", "a\nB\nc\n").unwrap_err();
+    assert!(error.to_string().contains("changed while"), "{error}");
+    assert_eq!(fs::read_to_string(&paths[0]).unwrap(), "mine");
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn an_editor_that_saves_all_the_time_never_loses_its_last_text() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    const ROUNDS: usize = 300;
+    const SAVES: usize = 12;
+
+    let (folder, paths) = repository(1);
+    let path = &paths[0];
+    let other = folder.path().join("editor.tmp");
+    let mut fixed = 0;
+    for round in 0..ROUNDS {
+        let ended = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let run = scope.spawn(|| {
+                let mut fixed = 0;
+                while !ended.load(Ordering::Relaxed) {
+                    let read = fs::read_to_string(path).unwrap();
+                    if !read.ends_with("fixed") {
+                        let fix = format!("{read} fixed");
+                        fixed += usize::from(rasp_write::update(path, read, fix).is_ok());
+                    }
+                }
+                fixed
+            });
+            for save in 0..SAVES {
+                fs::write(&other, format!("edit {round} {save}")).unwrap();
+                fs::rename(&other, path).unwrap();
+                std::thread::sleep(Duration::from_micros(97 * (save as u64 % 5)));
+            }
+            ended.store(true, Ordering::Relaxed);
+            fixed += run.join().unwrap();
+        });
+        let text = fs::read_to_string(path).unwrap();
+        let last = format!("edit {round} {}", SAVES - 1);
+        assert_eq!(text.trim_end_matches(" fixed"), last);
+    }
+    assert!(fixed > 0);
+}
