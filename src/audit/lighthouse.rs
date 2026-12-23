@@ -295,13 +295,15 @@ impl Run {
         };
         self.measurement.scores.contains_key(PERFORMANCE)
             && self.warnings.is_empty()
-            && !self
-                .problems
-                .iter()
-                .any(|problem| problem.audit == CONSOLE_ERRORS)
+            && !self.may_have_missed_a_file()
             && below("tbt", 1.0)
             && below("cls", 0.01)
             && self.main_thread_ms.is_some_and(|ms| ms <= limit)
+    }
+
+    fn may_have_missed_a_file(&self) -> bool {
+        let logged = |problem: &Problem| problem.audit == CONSOLE_ERRORS;
+        !self.elsewhere.is_empty() && self.problems.iter().any(logged)
     }
 
     pub(crate) fn is_flawless(&self) -> bool {
@@ -493,6 +495,9 @@ mod tests {
             audit: "errors-in-console".to_owned(),
             ..Problem::default()
         });
+        assert_eq!(calm(missed_a_script.clone()), [true, true], "in the folder");
+        let script = "https://cdn.test/a.js".to_owned();
+        missed_a_script.elsewhere = [script].into();
         assert_eq!(calm(missed_a_script), [false, false]);
     }
 

@@ -18,6 +18,7 @@ use super::worker::Worker;
 use crate::style::plural;
 
 const BATCH_PER_WORKER: usize = 32;
+const SAMPLES_PER_WORKER: usize = 2;
 
 const ALWAYS_READ: [&str; 2] = ["/robots.txt", "/favicon.ico"];
 
@@ -61,7 +62,7 @@ pub(crate) struct Outcome {
 }
 
 enum Done {
-    Measured(Box<Record>, Vec<String>),
+    Measured(Box<Record>, Vec<String>, bool),
     Reused(Box<Record>),
     Failed(String),
 }
@@ -83,18 +84,21 @@ struct Attempt {
     runs: Vec<Run>,
 }
 
+type Measured = (Record, Vec<String>, bool);
+
 fn measure(
     job: &Job,
     settings: &Settings<'_>,
     worker: &mut Option<Worker>,
     machine: Machine,
     before: Attempt,
-) -> Result<ControlFlow<Attempt, (Record, Vec<String>)>> {
+) -> Result<ControlFlow<Attempt, Measured>> {
     let Attempt {
         mut retried,
         runs: loaded,
     } = before;
     let mut tries_left = 1;
+    let mut is_calm = true;
     let mut runs: Vec<Run> = Vec::new();
     let none = Headers::default();
     let options = Options {
@@ -109,9 +113,9 @@ fn measure(
         let checked = loaded.iter().chain(&runs).any(has_all_checks);
         match lighthouse::run_once(worker, &options, &job.url, job.form_factor, checked) {
             Ok(run) => {
-                let calm = machine == Machine::Quiet || run.is_calm(job.form_factor);
+                is_calm &= run.is_calm(job.form_factor);
                 runs.push(run);
-                if !calm {
+                if machine == Machine::Busy && !is_calm {
                     runs.retain(|run| {
                         run.is_flawless()
                             || another_page_of(job, run.moved.as_deref(), settings.allow_redirects)
@@ -146,7 +150,7 @@ fn measure(
         let runs = Vec::new();
         return Ok(ControlFlow::Break(Attempt { retried, runs }));
     }
-    Ok(ControlFlow::Continue((record, retried)))
+    Ok(ControlFlow::Continue((record, retried, is_calm)))
 }
 
 fn has_all_checks(run: &Run) -> bool {
@@ -271,7 +275,7 @@ fn perform(
 ) -> Result<ControlFlow<Attempt, Done>> {
     match measure(job, settings, worker, machine, before) {
         Ok(ControlFlow::Break(attempt)) => Ok(ControlFlow::Break(attempt)),
-        Ok(ControlFlow::Continue((record, retried))) => {
+        Ok(ControlFlow::Continue((record, retried, is_calm))) => {
             if let Some(store) = store_for(job, settings)
                 && let Err(error) = store.save(&job.key(store), record.clone())
             {
@@ -281,7 +285,9 @@ fn perform(
                 ));
             }
             let record = Box::new(record.without_files());
-            Ok(ControlFlow::Continue(Done::Measured(record, retried)))
+            Ok(ControlFlow::Continue(Done::Measured(
+                record, retried, is_calm,
+            )))
         }
         Err(error) if error.downcast_ref::<std::io::Error>().is_some() => Err(error),
         Err(error) => Ok(ControlFlow::Continue(Done::Failed(format!("{error:#}")))),
@@ -313,7 +319,7 @@ fn tell(job: &Job, done: &Done, finished: usize, total: usize, headers: &Headers
     let page = format!("{} [{}]", job.target, job.form_factor.name());
     let head = format!("rasp audit: {finished}/{total} {page}");
     match done {
-        Done::Measured(record, retried) => {
+        Done::Measured(record, retried, _) => {
             for reason in retried {
                 progress(&format!(
                     "rasp audit: {page} needed a second try: {}",
@@ -402,7 +408,7 @@ impl Ledger {
 impl Outcome {
     fn settle(&mut self, job: &Job, done: Done, allowed: &PathGlobs) {
         let record = match done {
-            Done::Measured(record, _) => record,
+            Done::Measured(record, ..) => record,
             Done::Reused(record) => {
                 if job.folder.is_some() {
                     self.reused += 1;
@@ -466,14 +472,13 @@ fn spread<T: Send>(
 
 #[derive(Default)]
 struct Kin {
-    started: usize,
     calm: usize,
     disturbed: usize,
 }
 
 impl Kin {
-    const fn are_mostly_calm(&self) -> bool {
-        self.disturbed * 2 <= self.started + 1
+    const fn is_calm(&self) -> bool {
+        self.calm > self.disturbed
     }
 }
 
@@ -484,16 +489,11 @@ struct Known<'a> {
 }
 
 impl<'a> Known<'a> {
-    fn start(&mut self, job: &'a Job) -> bool {
-        let kin = self.kin.entry((&job.group, job.form_factor)).or_default();
-        let all = self.all.entry(job.form_factor).or_default();
-        let start =
-            kin.are_mostly_calm() && (all.are_mostly_calm() || kin.started == 0 || kin.calm > 0);
-        if start {
-            kin.started += 1;
-            all.started += 1;
-        }
-        start
+    fn is_calm(&self, job: &'a Job) -> bool {
+        self.kin
+            .get(&(job.group.as_str(), job.form_factor))
+            .or_else(|| self.all.get(&job.form_factor))
+            .is_some_and(Kin::is_calm)
     }
 
     fn learn(&mut self, job: &'a Job, calm: bool) {
@@ -503,6 +503,19 @@ impl<'a> Known<'a> {
             known.calm += usize::from(calm);
             known.disturbed += usize::from(!calm);
         }
+    }
+
+    fn take_samples(&self, jobs: &mut Vec<(usize, &'a Job)>, most: usize) -> Vec<(usize, &'a Job)> {
+        let mut taken: BTreeSet<(FormFactor, &str)> = BTreeSet::new();
+        let samples = jobs.extract_if(.., |(_, job)| {
+            let kin = (job.form_factor, job.group.as_str());
+            let asked = taken.iter().filter(|(on, _)| *on == job.form_factor);
+            job.folder.is_some()
+                && asked.count() < most
+                && !self.kin.contains_key(&(kin.1, kin.0))
+                && taken.insert(kin)
+        });
+        samples.collect()
     }
 }
 
@@ -533,8 +546,22 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
         let local = unsaved.iter().filter(|(_, job)| job.folder.is_some());
         let was_busy = local.count().min(most) > quiet;
         if was_busy {
+            let samples = lock(&known).take_samples(&mut unsaved, SAMPLES_PER_WORKER * quiet);
+            let few = workers.get_mut(..quiet).unwrap_or_default();
+            spread(few, samples, |(index, job), worker| {
+                let none = Attempt::default();
+                if let ControlFlow::Continue(done) =
+                    perform(job, settings, worker, Machine::Quiet, none)?
+                {
+                    if let Done::Measured(_, _, is_calm) = &done {
+                        lock(&known).learn(job, *is_calm);
+                    }
+                    enter(index, done);
+                }
+                Ok(())
+            })?;
             spread(&mut workers, unsaved, |(index, job), worker| {
-                if job.folder.is_none() || !lock(&known).start(job) {
+                if job.folder.is_none() || !lock(&known).is_calm(job) {
                     lock(&later).push((index, job, Attempt::default()));
                     return Ok(());
                 }
@@ -595,7 +622,7 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FormFactor, Job, Known};
+    use super::{Folder, FormFactor, Job, Known};
 
     fn page(group: &str) -> Job {
         Job {
@@ -606,29 +633,33 @@ mod tests {
             url: "http://a.test/".to_owned(),
             address: "/".to_owned(),
             form_factor: FormFactor::Mobile,
-            folder: None,
+            folder: Some(Folder {
+                dir: "dist".into(),
+                mount: String::new(),
+            }),
         }
     }
 
     #[test]
-    fn a_calm_group_is_still_found_on_a_site_of_disturbed_pages() {
+    fn one_page_of_each_group_tells_whether_the_others_may_be_audited_at_once() {
         let (busy, calm, other) = (page("/app/*"), page("/docs/*"), page("/blog/*"));
         let mut known = Known::default();
-        for _ in 0..4 {
-            assert!(known.start(&busy), "nothing is known yet");
-        }
-        for _ in 0..4 {
-            known.learn(&busy, false);
-        }
-        assert!(!known.start(&busy), "alike pages were all disturbed");
-        assert!(known.start(&other), "every group gets one try");
-        assert!(!known.start(&other), "and waits for its result");
-        known.learn(&other, false);
-        assert!(!known.start(&other));
-        assert!(known.start(&calm));
+        let mut jobs = vec![(0, &busy), (1, &busy), (2, &calm), (3, &calm), (4, &other)];
+        let positions = |jobs: &[(usize, &Job)]| jobs.iter().map(|(at, _)| *at).collect::<Vec<_>>();
+        let samples = known.take_samples(&mut jobs, 2);
+        assert_eq!(positions(&samples), [0, 2]);
+        assert_eq!(positions(&jobs), [1, 3, 4]);
+        assert!(!known.is_calm(&other), "nothing is known yet");
+        known.learn(&busy, false);
         known.learn(&calm, true);
-        for _ in 0..50 {
-            assert!(known.start(&calm), "a calm group goes on");
-        }
+        assert!(!known.is_calm(&busy));
+        assert!(known.is_calm(&calm));
+        assert!(!known.is_calm(&other), "the site is not mostly calm");
+        known.learn(&calm, true);
+        assert!(known.is_calm(&other), "now it is");
+        known.learn(&other, false);
+        assert!(!known.is_calm(&other));
+        let samples = known.take_samples(&mut vec![(5, &calm), (6, &other)], 2);
+        assert!(samples.is_empty(), "both groups are known");
     }
 }

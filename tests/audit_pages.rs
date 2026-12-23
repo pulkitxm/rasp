@@ -1221,25 +1221,28 @@ fn alike_pages_that_are_always_disturbed_go_straight_to_the_quiet_pass() {
     }
     let (code, report) = site.report(&[]);
     assert_eq!(code, Some(0), "{report}");
-    let twice = (0..pages)
-        .filter(|page| site.tries(&format!("/heavy/{page}/")) == 2)
-        .count();
-    assert!((2..pages).contains(&twice), "{twice} of {pages}");
+    let once = (0..pages).all(|page| site.tries(&format!("/heavy/{page}/")) == 1);
+    assert!(once, "one page tells that the others need quiet");
 }
 
 #[test]
 fn what_only_load_makes_worse_neither_fails_a_page_nor_enters_a_baseline() {
-    let pages = ["/limited/", "/inflated/"];
+    let pages = ["/calm/limited/", "/calm/inflated/"];
     let budgets = "runs = 1\n[audit.web.budgets]\nlcp = 2500\n";
     let site = busy_site(budgets, &pages);
     let (code, report) = site.report(&[]);
     assert_eq!(code, Some(0), "{report}");
-    let lcp = |report: &Value| result(report, "/inflated/")["median"]["metrics"]["lcp"].clone();
+    let lcp =
+        |report: &Value| result(report, "/calm/inflated/")["median"]["metrics"]["lcp"].clone();
     assert_eq!(lcp(&report), 1200.0);
-    assert_eq!(site.tries("/inflated/"), 2);
+    assert_eq!(site.tries("/calm/inflated/"), 2);
     let (code, _) = site.report(&["--update-baseline"]);
     assert_eq!(code, Some(0));
-    assert_eq!(site.tries("/inflated/"), 2, "a quiet result is used again");
+    assert_eq!(
+        site.tries("/calm/inflated/"),
+        2,
+        "a quiet result is used again"
+    );
     assert_eq!(site.tries("/calm/1/"), 2, "a busy one is not a baseline");
 }
 
@@ -1255,21 +1258,21 @@ fn a_redirect_that_only_one_run_sees_fails_the_page() {
 #[test]
 fn a_page_without_a_score_in_one_category_keeps_the_others() {
     for jobs in ["1", "64"] {
-        let site = busy_site("runs = 3\n", &["/blank/", "/patchy/"]);
+        let site = busy_site("runs = 3\n", &["/blank/", "/calm/patchy/"]);
         let (_, report) = site.report(&["--jobs", jobs]);
         assert_eq!(report["failed"], serde_json::json!([]), "{jobs}");
         let blank = &result(&report, "/blank/")["median"]["scores"];
         assert_eq!(blank["performance"], Value::Null);
         assert_eq!(blank["accessibility"], 0.9);
-        let patchy = &result(&report, "/patchy/")["median"]["scores"];
+        let patchy = &result(&report, "/calm/patchy/")["median"]["scores"];
         assert_eq!(patchy["accessibility"], 0.9, "{jobs}");
     }
 }
 
 #[test]
 fn a_busy_result_is_measured_again_before_it_fails_a_budget_or_a_baseline() {
-    let site = busy_site("runs = 1\n", &["/inflated/", "/login-inflated/"]);
-    let allowed = "allow-redirects = [\"/login-inflated/\"]\n";
+    let site = busy_site("runs = 1\n", &["/calm/inflated/", "/calm/login-inflated/"]);
+    let allowed = "allow-redirects = [\"/calm/login-inflated/\"]\n";
     let config = std::fs::read_to_string(site.root().join("rasp.toml")).unwrap() + allowed;
     site.write("rasp.toml", &config);
     let (code, report) = site.report(&[]);
@@ -1279,7 +1282,7 @@ fn a_busy_result_is_measured_again_before_it_fails_a_budget_or_a_baseline() {
             .as_f64()
             .unwrap()
     };
-    let pages = ["/inflated/", "/login-inflated/"];
+    let pages = ["/calm/inflated/", "/calm/login-inflated/"];
     for page in pages {
         assert!(lcp(&report, page) > 8999.0, "nothing asks for a second try");
     }
@@ -1295,13 +1298,14 @@ fn a_busy_result_is_measured_again_before_it_fails_a_budget_or_a_baseline() {
     }
     assert_eq!(site.tries("/calm/1/"), 1, "still good");
 
-    let site = busy_site("runs = 1\n", &["/inflated/"]);
+    let site = busy_site("runs = 1\n", &["/calm/inflated/"]);
     let entry = serde_json::json!({"scores": {}, "metrics": {"lcp": 1200.0}, "resources": {}});
-    let baseline = serde_json::json!({"version": 1, "entries": {"/inflated/ [mobile]": entry}});
+    let baseline =
+        serde_json::json!({"version": 1, "entries": {"/calm/inflated/ [mobile]": entry}});
     site.write(".rasp/audit/baseline.json", &baseline.to_string());
     let (code, report) = site.report(&[]);
     assert_eq!(code, Some(0), "{}", report["findings"]);
-    assert_eq!(site.tries("/inflated/"), 2);
+    assert_eq!(site.tries("/calm/inflated/"), 2);
 }
 
 #[test]
@@ -1317,7 +1321,7 @@ fn groups_and_the_site_are_not_judged_by_what_a_busy_machine_measured() {
     ] {
         let site = busy_site(&format!("runs = 1\n{budget}"), &alike);
         let (code, report) = site.report(&[]);
-        let shown = &result(&report, alike[0])["median"]["metrics"]["lcp"];
+        let shown = &result(&report, alike[1])["median"]["metrics"]["lcp"];
         assert_eq!(shown, 1200.0, "{budget}");
         assert_eq!(code, Some(i32::from(budget.contains("1100"))), "{budget}");
         assert_eq!(site.tries("/calm/1/"), 2, "{budget}");
@@ -1327,7 +1331,7 @@ fn groups_and_the_site_are_not_judged_by_what_a_busy_machine_measured() {
 
 #[test]
 fn shards_that_audited_many_pages_at_once_are_no_baseline() {
-    let site = busy_site("runs = 1\n", &["/inflated/"]);
+    let site = busy_site("runs = 1\n", &["/calm/inflated/"]);
     let shard = |more: &[&str]| {
         for part in ["1", "2"] {
             let of = format!("{part}/2");
@@ -1400,20 +1404,20 @@ fn a_live_site_is_never_audited_by_more_workers_than_half_the_cores() {
 
 #[test]
 fn a_check_that_fails_under_load_is_made_again_in_quiet() {
-    let site = busy_site("runs = 1\n", &["/faded/", "/once-away-faded/"]);
+    let site = busy_site("runs = 1\n", &["/calm/faded/", "/calm/once-away-faded/"]);
     let (code, report) = site.report(&[]);
     assert_eq!(code, Some(1), "a page that left once has failed");
     let failed = report["failed"].as_array().unwrap();
     assert_eq!(failed.len(), 1, "{failed:?}");
-    assert_eq!(failed[0]["target"], "/once-away-faded/");
-    let seen = &result(&report, "/faded/")["median"]["scores"];
+    assert_eq!(failed[0]["target"], "/calm/once-away-faded/");
+    let seen = &result(&report, "/calm/faded/")["median"]["scores"];
     assert_eq!(seen["accessibility"], 0.9);
-    assert_eq!(site.tries("/faded/"), 2);
+    assert_eq!(site.tries("/calm/faded/"), 2);
 }
 
 #[test]
 fn a_whole_that_got_worse_only_under_load_is_not_a_regression() {
-    let alike = ["/blog/inflated-a/", "/blog/inflated-b/"];
+    let alike = ["/blog/first/", "/blog/inflated-a/", "/blog/inflated-b/"];
     let levels = "runs = 1\n[audit.web.regression]\nlevels = [\"group\", \"site\"]\n";
     let site = busy_site(levels, &alike);
     drop(site.audit(&[]));
@@ -1427,7 +1431,7 @@ fn a_whole_that_got_worse_only_under_load_is_not_a_regression() {
 
 #[test]
 fn shards_are_quiet_when_a_group_is_judged_and_a_merge_does_not_judge_loud_ones() {
-    let alike = ["/blog/inflated-a/", "/blog/inflated-b/"];
+    let alike = ["/blog/first/", "/blog/inflated-a/", "/blog/inflated-b/"];
     let site = busy_site("runs = 1\n", &alike);
     let plain = std::fs::read_to_string(site.root().join("rasp.toml")).unwrap();
     let judged = format!("{plain}[audit.web.group-budgets.\"/blog/*\"]\nlcp = 2500\n");
