@@ -1008,8 +1008,9 @@ impl<'a> Scanner<'a> {
         for tag in std::mem::take(&mut self.heredocs) {
             match self.heredoc_end(&tag, start) {
                 Some(end) => {
-                    self.found.strings.push((start, end));
                     let line = line_at(self.text, end);
+                    let closing = if tag.name.is_empty() { line.len() } else { 0 };
+                    self.found.strings.push((start, end + closing));
                     resume = end
                         + if kind == Some(Dialect::Php) {
                             line.find(tag.name).map_or(0, |name| name + tag.name.len())
