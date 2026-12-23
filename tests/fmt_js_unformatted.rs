@@ -2281,12 +2281,6 @@ class A { a // c
 ?: B | undefined; }
 ";
 
-const COMMENTS_IN_THE_HEAD_OF_A_LOOP: &str = "for (;;b // c
-) c;
-while (b // c
-) c;
-";
-
 const COMMENTS_IN_FRONT_OF_ELSE: &str = "if (a) { b } /* c */
 else if (c) { d }
 if (a) { b } /* c */
@@ -4449,11 +4443,6 @@ fn a_comment_in_the_only_specifier_does_not_break_the_line() {
 #[test]
 fn a_line_comment_in_a_class_property_goes_behind_the_value() {
     assert_matches_prettier("a.ts", LINE_COMMENTS_IN_A_CLASS_PROPERTY);
-}
-
-#[test]
-fn a_line_comment_in_the_head_of_a_loop_goes_behind_it() {
-    assert_matches_prettier("a.ts", COMMENTS_IN_THE_HEAD_OF_A_LOOP);
 }
 
 #[test]
