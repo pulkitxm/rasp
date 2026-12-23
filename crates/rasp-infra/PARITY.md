@@ -142,7 +142,7 @@ These have no note:
 
 - `breaking` is read only to check its names and paths. `buf breaking` itself is not part of this.
 - A map with a key of type `bytes` in CEL gives a value where cel-go gives an error.
-- `json_name` of enum values with `pb.enumvalue.json`, exports of files with `STRICT` visibility, the values in `feature_support`, an extension of a message set with the wrong form, and string values that are not UTF-8.
+- `json_name` of enum values with `pb.enumvalue.json`, exports of files with `STRICT` visibility, and string values that are not UTF-8.
 - Inputs that make protocompile report an internal error.
 
 ### Differences on purpose

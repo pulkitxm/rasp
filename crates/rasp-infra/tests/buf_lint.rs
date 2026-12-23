@@ -86,6 +86,8 @@ official! {
     does_not_compile
     editions
     ignores_v1
+    lifetimes
+    lifetimes_unresolved
     protovalidate
     syntax_error
     workspace_v1
