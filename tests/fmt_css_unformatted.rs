@@ -556,3 +556,15 @@ b {
 ",
     );
 }
+
+#[test]
+fn the_spaces_after_an_important_mark_are_copied() {
+    check(
+        "a.css",
+        "a { color: red !important
+  ;
+  b: c!important  ; d:e ! important }
+b { --a:red !important ; --b:c !important  }
+",
+    );
+}

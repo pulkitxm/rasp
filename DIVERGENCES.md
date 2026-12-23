@@ -942,83 +942,20 @@ a {
 
 Prettier prints `.gradient(#5a8, 1);`, rasp prints the source.
 
-## CSS, SCSS and Less: no space between `!important` and the semicolon
+## CSS, SCSS and Less: an empty custom property has one space
 
-Prettier 3.10.3 copies the spaces and line breaks that the source has between `!important` and the `;`. rasp prints none.
+Prettier 3.10.3 keeps the line breaks in a custom property without a value and adds a space before them on every run, so its output never settles. rasp prints one space.
 
 With the source:
 
 ```text
 a {
-  color: red !important
+  --a:
   ;
 }
 ```
 
-Prettier prints the source, rasp prints `color: red !important;`.
-
-In the same way, Prettier keeps the line breaks in a custom property without a value (`--a:` and a `;` on the next line). rasp prints `--a: ;`.
-
-## CSS, SCSS and Less: a long grid is printed as after the last run
-
-When a function in a `grid` or `grid-template` value does not fit on its line, Prettier 3.10.3 breaks its arguments. The next run takes these line breaks for the rows of the grid and prints something else. rasp prints the result of the last run at once.
-
-With the source:
-
-```text
-a {
-  grid-template-columns: [full-start] minmax(1rem, 1fr) [main-start] minmax(0, 62.5rem) [main-end];
-}
-```
-
-Prettier prints:
-
-```text
-a {
-  grid-template-columns: [full-start] minmax(1rem, 1fr) [main-start] minmax(
-      0,
-      62.5rem
-    ) [main-end];
-}
-```
-
-rasp prints:
-
-```text
-a {
-  grid-template-columns:
-    [full-start] minmax(1rem, 1fr) [main-start] minmax(0, 62.5rem)
-    [main-end];
-}
-```
-
-## Less: one semicolon after a mixin call with a space before its arguments
-
-Prettier 3.10.3 keeps the text of a mixin call with a space before the `(` when an argument is a string or a call. The next run adds a second `;`. rasp writes one.
-
-With the source:
-
-```text
-a {
-  .m ("a")
-}
-```
-
-Prettier prints on the second run:
-
-```text
-a {
-  .m ("a");;
-}
-```
-
-rasp prints:
-
-```text
-a {
-  .m ("a");
-}
-```
+Prettier prints the source with one space more after `--a:` on every run, rasp prints `--a: ;`.
 
 ## CSS, SCSS and Less: a comment inside a statement stays where it was written
 

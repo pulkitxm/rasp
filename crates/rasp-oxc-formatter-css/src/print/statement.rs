@@ -531,6 +531,7 @@ pub(super) fn write_declaration_until<'a>(
             {
                 if let Some(important) = &decl.important {
                     value::write_trailing_important(important, f);
+                    write_space_before_semicolon(decl.span().end, is_custom_property, f);
                 }
                 write_terminator_tail_comments(decl.span().end, f);
                 return;
@@ -561,8 +562,23 @@ pub(super) fn write_declaration_until<'a>(
         } else {
             value::write_trailing_important(important, f);
         }
+        write_space_before_semicolon(decl.span().end, is_custom_property, f);
     }
     write_terminator_tail_comments(decl.span().end, f);
+}
+
+pub(super) fn write_space_before_semicolon(
+    end: u32,
+    is_custom_property: bool,
+    f: &mut CssFormatter<'_, '_>,
+) {
+    let source = f.context().source_text();
+    let rest = &source.as_str()[end as usize..];
+    let after = rest.trim_ascii_start();
+    let gap = &rest[..rest.len() - after.len()];
+    if !gap.is_empty() && (after.starts_with(';') || is_custom_property && after.starts_with('}')) {
+        write!(f, text(gap));
+    }
 }
 
 /// Prettier prints the WHOLE `raws.between`
