@@ -158,6 +158,35 @@ fn a_module_that_may_define_macros_keeps_its_place() {
 }
 
 #[test]
+fn a_statement_after_a_loop_is_not_part_of_it() {
+    for next in [
+        "(a, b) = if c { d } else { e };",
+        "[a, b] = if c { d } else { e };",
+        "*a = if c { d } else { e };",
+        "(a.b)(c).d = S { e };",
+        "{ b };",
+        "-{ a };",
+        "&b == S {};",
+        "<A>::b { c };",
+    ] {
+        for header in [
+            "loop",
+            "'a: loop",
+            "while a",
+            "while let P { x } = b",
+            "while if a { b } else { c }",
+            "while match a { _ => true }",
+            "for P { x } in unsafe { b }",
+            "for x in 0..",
+        ] {
+            let once = formatted(&format!("fn f() {{\n{header} {{ g() }};\n{next}\n}}\n"));
+            let without = formatted(&format!("fn f() {{\n{header} {{ g() }}\n{next}\n}}\n"));
+            assert_eq!(once, without);
+        }
+    }
+}
+
+#[test]
 fn a_harmless_rewrite_is_not_refused() {
     for (text, expected) in [
         (
@@ -226,6 +255,9 @@ fn a_macro_gets_the_tokens_that_were_written() {
         "m!( Vec<Vec<u8> > )",
         "m!( & &&x )",
         "m!( | || 1 )",
+        "m!( extern fn( ) )",
+        "m!( { pub(in crate) fn a() {} } )",
+        "m!(\n        /// two  \n        /// b\n        fn f() { g(& &x) }\n    )",
     ] {
         let text = format!("fn f() {{\n    {text};\n}}\n");
         assert_eq!(formatted(&text), text);
@@ -234,8 +266,11 @@ fn a_macro_gets_the_tokens_that_were_written() {
         ("m!( &&x, &mut  &y )", "m!(&&x, &mut &y)"),
         ("m!( |x| { x } )", "m!(|x| { x })"),
         ("m!( 0x6C ..=0x7A )", "m!(0x6C..=0x7A)"),
-        ("m!( extern fn( ) )", "m!(extern \"C\" fn())"),
         ("m!( x. 0. b( ) )", "m!(x.0.b())"),
+        (
+            "m!( {\n        /// one \n        fn a() {}\n    } )",
+            "m!({\n        /// one\n        fn a() {}\n    })",
+        ),
         ("m!( a.1.0 , b.0 .1 )", "m!(a.1 .0, b.0 .1)"),
         ("n( vec!( 1 , 2 ) )", "n(vec![1, 2])"),
         ("n( vec![ ((1)) ; 3 ] )", "n(vec![(1); 3])"),
@@ -274,8 +309,17 @@ fn a_try_that_would_bind_differently_is_refused() {
         .unwrap(),
         "fn f() {\n    a.b::<C<D>, _>()?;\n    <A as B>::c()?;\n}\n"
     );
-    let text = "fn f() {\n    retry!(& &x, ((1)));\n}\n";
-    assert_eq!(format(text, &config).unwrap(), text);
+    for text in [
+        "fn f() {\n    retry!(& &x, ((1)));\n}\n",
+        "fn f() {\n    m!(\"use try!\", & &a, ((1)));\n}\n",
+        "fn f() {\n    m!(try!(a), & &a);\n}\n",
+    ] {
+        assert_eq!(format(text, &config).unwrap(), text);
+    }
+    assert_eq!(
+        format("fn f() {\n    m!( try!( a ), &b );\n}\n", &config).unwrap(),
+        "fn f() {\n    m!(a?, &b);\n}\n"
+    );
     for text in [
         "fn f() {\n    try!(a..b);\n}\n",
         "fn f() {\n    try!(return x);\n}\n",
@@ -296,6 +340,10 @@ fn a_macro_that_is_kept_leaves_the_rest_alone() {
         (
             "fn a() {}\n\n\n\nfn f() {\n    m!(& &x, \n        y);\n}\n",
             "fn a() {}\n\nfn f() {\n    m!(& &x,\n        y);\n}\n",
+        ),
+        (
+            "fn a() {}\n\n\n\nfn f() {\n    m!(& &x, \"a \n b\", \n        y);\n}\n",
+            "fn a() {}\n\nfn f() {\n    m!(& &x, \"a \n b\", \n        y);\n}\n",
         ),
         (
             "extern \"C\" {\n    m!(\n        a, & &b\n    );\n    fn  f();\n}\n",

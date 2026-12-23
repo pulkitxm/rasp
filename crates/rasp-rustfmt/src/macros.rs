@@ -114,16 +114,16 @@ fn keep_macro(
     has_parsed: bool,
 ) -> RewriteResult {
     let snippet = context.snippet(span);
-    let trimmed = snippet
-        .lines()
-        .map(str::trim_end)
-        .collect::<Vec<_>>()
-        .join("\n");
-    let snippet = if has_parsed && same_macro_tokens(snippet, &trimmed, &Config::default()) {
-        &trimmed
-    } else {
-        snippet
-    };
+    let trimmed = has_parsed
+        .then(|| {
+            snippet
+                .lines()
+                .map(str::trim_end)
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .filter(|trimmed| same_macro_tokens(snippet, trimmed, &Config::default()));
+    let snippet = trimmed.as_deref().unwrap_or(snippet);
     let is_like_block_indent_style = snippet.lines().last().is_some_and(|closing_line| {
         closing_line
             .trim()
@@ -151,14 +151,6 @@ fn keep_macro(
         kept.push(';');
     }
     Ok(kept)
-}
-
-fn calls_try(snippet: &str) -> bool {
-    snippet.match_indices("try!").any(|(start, _)| {
-        !snippet
-            .get(..start)
-            .is_some_and(|before| before.ends_with(|c: char| c == '_' || c.is_alphanumeric()))
-    })
 }
 
 pub(crate) fn rewrite_macro(
@@ -191,8 +183,7 @@ pub(crate) fn rewrite_macro(
             }
             Ok(Ok(rewritten))
                 if context.snippet(mac.path.span) != "vec"
-                    && !(context.config.use_try_shorthand()
-                        && calls_try(context.snippet(mac.span())))
+                    && !(context.config.use_try_shorthand() && convert_try_mac(mac).is_some())
                     && !same_macro_tokens(
                         context.snippet(mac.span()),
                         &rewritten,

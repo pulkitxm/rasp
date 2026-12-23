@@ -191,7 +191,7 @@ fn rewrites_a_string(before: &str, after: &str, reason: &str) -> bool {
     })
 }
 
-fn keeps_a_string(got: &str, expected: &str) -> bool {
+fn differs_only_in_kept_strings(source: &str, got: &str, expected: &str) -> bool {
     let only_indented = got
         .lines()
         .map(str::trim)
@@ -199,8 +199,8 @@ fn keeps_a_string(got: &str, expected: &str) -> bool {
     only_indented
         && got
             .split('"')
-            .filter(|text| text.contains('\n'))
-            .any(|text| !expected.contains(&format!("\"{text}\"")))
+            .zip(expected.split('"'))
+            .all(|(got, expected)| got == expected || source.contains(&format!("\"{got}\"")))
 }
 
 fn rasp_fmt(root: &Path) -> (BTreeMap<String, String>, String) {
@@ -255,7 +255,8 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str) {
                                 got == case.text && rewrites_a_string(&got, expected, reason)
                             }
                             (None, Some(expected)) => {
-                                got == *expected || keeps_a_string(&got, expected)
+                                got == *expected
+                                    || differs_only_in_kept_strings(&case.text, &got, expected)
                             }
                             (refusal, None) => refusal.is_some() && got == case.text,
                         };

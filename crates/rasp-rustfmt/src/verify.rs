@@ -30,6 +30,7 @@ struct Allowed {
     wildcards: bool,
     impl_items: bool,
     loop_semicolons: bool,
+    tries: bool,
 }
 
 impl Allowed {
@@ -47,6 +48,7 @@ impl Allowed {
             wildcards: config.condense_wildcard_suffixes(),
             impl_items: config.reorder_impl_items(),
             loop_semicolons: config.style_edition() >= StyleEdition::Edition2027,
+            tries: config.use_try_shorthand(),
         }
     }
 }
@@ -368,18 +370,33 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
     let mut joined_until = 0;
     let mut start = 0;
     let mut previous = "";
-    let mut names_vec = false;
+    let mut may_lose_paren = false;
     for (kind, token) in tokens(text) {
         let rest = text.get(start..).unwrap_or_default();
         let at = start;
         start += token.len();
+        if let TokenKind::LineComment { doc_style: Some(_) }
+        | TokenKind::BlockComment {
+            doc_style: Some(_), ..
+        } = kind
+            && !allowed.comments
+        {
+            let line = token.trim_end_matches('\r');
+            let breaks_line = line.ends_with("  ");
+            found.push(Cow::Borrowed(if breaks_line {
+                line
+            } else {
+                line.trim_end()
+            }));
+        }
         if at < joined_until || is_trivia(kind) {
             continue;
         }
         let after_dot = previous == ".";
-        let is_default_abi = previous == "extern" && token == "\"C\"";
-        let opens_vec = names_vec && previous == "!";
-        names_vec = token == "vec" || names_vec && token == "!";
+        let opens_rewritten = may_lose_paren && previous == "!";
+        may_lose_paren = token == "vec"
+            || allowed.tries && matches!(token, "try" | "r#try")
+            || may_lose_paren && token == "!";
         previous = token;
         if let Some(joined) = JOINED.iter().find(|joined| rest.starts_with(**joined)) {
             joined_until = at + joined.len();
@@ -397,7 +414,7 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
             ..
         } = kind
         {
-            if !(allowed.strings || is_default_abi) {
+            if !allowed.strings {
                 found.push(Cow::Owned(string_value(token)));
             }
         } else if let TokenKind::Literal { kind, .. } = kind {
@@ -415,7 +432,7 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
             } else {
                 found.push(Cow::Owned(token.to_ascii_lowercase()));
             }
-        } else if matches!(token, "for" | "&") || token == "(" && !opens_vec {
+        } else if matches!(token, "for" | "in" | "&") || token == "(" && !opens_rewritten {
             found.push(Cow::Borrowed(token));
         }
     }
@@ -541,7 +558,8 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
     let mut out: Vec<Node<'a>> = Vec::with_capacity(nodes.len());
     let mut leaves_block = false;
     let mut opened = 0_usize;
-    let mut in_loop = false;
+    let mut open_headers = 0_usize;
+    let mut in_pattern = false;
     let mut after_loop = false;
     let mut nodes = nodes.into_iter().peekable();
     let mut previous: Option<Node<'a>> = None;
@@ -572,7 +590,8 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                 let redundant = next.is_none() && (leaves_block || has_arms)
                     || after_loop && matches!(out.last(), Some(Group("{", _)));
                 leaves_block = false;
-                in_loop = false;
+                open_headers = 0;
+                in_pattern = false;
                 if !(redundant || matches!(previous, None | Some(Leaf(";")))) {
                     out.push(node);
                 }
@@ -620,7 +639,18 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                         opened = 0;
                     }
                     "<" => opened += 1,
-                    "for" | "while" | "loop" => in_loop = true,
+                    "for" => {
+                        open_headers += 1;
+                        in_pattern = after_arrow
+                            || matches!(
+                                previous,
+                                None | Some(Leaf(";" | ":") | Group("{" | "[", _))
+                            );
+                    }
+                    "while" | "loop" => open_headers += 1,
+                    "if" | "match" if open_headers > 0 => open_headers += 1,
+                    "let" if open_headers > 0 => in_pattern = true,
+                    "in" | "=" => in_pattern = false,
                     "|" => {
                         after_operator = pipes & 1 == 0
                             && match &previous {
@@ -643,12 +673,10 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
             }
             Group(open, inner) => {
                 if open == "{" {
-                    after_loop = in_loop;
-                    in_loop = in_loop
-                        && next.is_some_and(|next| {
-                            is_operator(next)
-                                || matches!(next, Leaf("in" | "else" | "." | "?" | ",") | Group(..))
-                        });
+                    let ends_header =
+                        open_headers > 0 && !in_pattern && !expects_operand(previous.as_ref());
+                    after_loop = ends_header && open_headers == 1;
+                    open_headers -= usize::from(ends_header);
                 }
                 let start = out.len();
                 push_group(&mut out, open, inner, previous.as_ref(), next);
@@ -850,6 +878,26 @@ fn is_operator(node: &Node<'_>) -> bool {
         node,
         Leaf("+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<" | ">" | "=" | "as" | "!")
     )
+}
+
+fn expects_operand(previous: Option<&Node<'_>>) -> bool {
+    previous.is_some_and(|node| {
+        *node != Leaf(">") && is_operator(node)
+            || matches!(
+                node,
+                Leaf(
+                    "in" | "while"
+                        | "if"
+                        | "match"
+                        | "else"
+                        | "unsafe"
+                        | "async"
+                        | "const"
+                        | "move"
+                        | ","
+                )
+            )
+    })
 }
 
 fn binds_weaker_than_try(nodes: &[Node<'_>]) -> bool {

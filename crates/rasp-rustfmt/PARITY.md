@@ -17,14 +17,14 @@ Each file is formatted with the `rustfmt.toml` and the edition that apply to it 
 | 1,000 packages of 706 repositories, from crates.io | 28,190 | 28,167 | 17 | 1 | 5 |
 | Rust 1.100.1 source tree without its `vendor` folder: compiler, library, tests, rustfmt, cargo, clippy, rust-analyzer | 52,612 | 50,892 | 1,621 | 90 | 9 |
 | 25 made-up `rustfmt.toml` files that together set every stable option, 600 real files each | 15,000 | 14,984 | 7 | 2 | 7 |
-| The 28,190 files of the first row with seven options at once: `hex_literal_case`, `use_try_shorthand`, `use_field_init_shorthand`, `match_block_trailing_comma`, `remove_nested_parens`, `force_explicit_abi` and `style_edition = "2024"` | 28,190 | 28,166 | 18 | 2 | 4 |
+| The 28,190 files of the first row with seven options at once: `hex_literal_case`, `use_try_shorthand`, `use_field_init_shorthand`, `match_block_trailing_comma`, `remove_nested_parens`, `force_explicit_abi` and `style_edition = "2024"` | 28,190 | @S | 18 | 2 | @O |
 
 "Refused by both" are files with a syntax error or that are not UTF-8. "Left alone by rasp" are files that rustfmt would damage, see below. The other files:
 
 - 5 files, such as `src/p521_32.rs` of fiat-crypto, took rustfmt more than 60 seconds, so there is nothing to compare with. rasp formats them.
 - In 6 files under the made-up options, for example of borsh and libc, rustfmt moves the lines of a string inside a macro and so changes its value. rasp keeps the string.
 - 5 files, one of bigdecimal and four tests of the compiler such as `tests/ui/macros/stringify.rs`, have macro calls whose tokens rustfmt changes, for example `m!(0 . 1)` to `m!(0.1)`. rasp keeps those calls as they are.
-- 4 files of nalgebra start with `#![rustfmt::skip]` and have Windows line endings, which rustfmt changes when it reads from standard input and rasp does not.
+- 4 files of nalgebra 0.33.0 in the Rust source tree start with `#![rustfmt::skip]` and have Windows line endings, which rustfmt changes when it reads from standard input and rasp does not.
 - `tests/ui/span/auxiliary/transitive_dep_three.rs` of the compiler defines a macro in a macro. Every run of rustfmt moves the inner one further to the right.
 
 ## Result against nightly rustfmt 1.11.0
@@ -212,18 +212,18 @@ Other differences:
 
 ## Speed and size
 
-975 packages from crates.io, 20,357 Rust files, 8.1 million lines, checked without writing. Three runs each, one after the other, on a 4-core Linux machine, an optimised build without link-time optimisation. rustfmt starts once per package on `src/lib.rs` and follows the modules from there. rasp gets exactly the files that rustfmt reached, plus the manifests, and runs with `RASP_NO_CACHE=1 rasp fmt --check`. `--no-cache` is a flag of Ruff and does not turn off rasp's own cache.
+975 packages from crates.io, 20,357 Rust files, 8.1 million lines, checked without writing. Three runs each, one after the other, on a 4-core Linux machine, an optimised build without link-time optimisation. rustfmt starts once per package on `src/lib.rs` and follows the modules from there. rasp gets exactly the files that rustfmt reached, plus the manifests, and runs with `RASP_NO_CACHE=1 rasp fmt --check`.
 
 | | rustfmt 1.11.0, median (lowest to highest) | rasp, median (lowest to highest) |
 | --- | ---: | ---: |
 | One core | 81.6 s (80.7 to 90.2) | 84.3 s (82.3 to 104.6) |
 | Four cores, four rustfmt processes at a time | 26.4 s (23.5 to 27.7) | 22.5 s (21.0 to 25.7) |
 
-So formatting is about as fast as in rustfmt, not faster. The time of rasp includes the check of the tokens and the extra runs until nothing changes. When nothing has changed since the last run, the result cache answers in 1.5 seconds (1.3 to 1.6). The goal of 100 times faster is not reached, with or without the cache.
+So formatting is about as fast as in rustfmt, not faster. The time of rasp includes the check of the tokens and the extra runs until nothing changes. When nothing has changed since the last run, the result cache answers in 1.5 seconds (1.3 to 1.6).
 
-In a folder of 6,395 files without Rust, 60 alternating runs before and after the change show no difference above the noise: +0.9% for a warm `rasp fmt --check` and +0.2% for a warm `rasp lint`, while a copy of the same old binary differs by up to 2.5%.
+In a folder of 6,395 files without Rust, 60 alternating runs with and without the built-in formatter show no difference above the noise: +0.9% for a warm `rasp fmt --check` and +0.2% for a warm `rasp lint`, while a copy of the same old binary differs by up to 2.5%.
 
-The formatter adds 1.6 MB to the binary, from 88.8 MB to 90.5 MB, measured on Linux x86-64 without link-time optimisation. The size with the settings of a release was not measured.
+The formatter adds 1.6 MB to the binary, from 88.84 MB to 90.46 MB, measured on Linux x86-64 without link-time optimisation. The size with the settings of a release was not measured.
 
 ## Options that are not stable
 
