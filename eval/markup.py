@@ -74,8 +74,15 @@ def download(package):
     return data
 
 
+def recorded(listed):
+    for kind, packages in listed.items():
+        for name, integrity in packages.items():
+            name, _, version = name.rpartition("@")
+            yield dict(kind=kind, name=name, version=version, integrity=integrity)
+
+
 def fetch():
-    packages = json.loads(PACKAGES.read_text())
+    packages = list(recorded(json.loads(PACKAGES.read_text())))
     with concurrent.futures.ThreadPoolExecutor(WORKERS * 2) as pool:
         archives = zip(packages, pool.map(download, packages))
         count = Counter()
