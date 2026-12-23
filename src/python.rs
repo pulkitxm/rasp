@@ -18,7 +18,9 @@ use rayon::prelude::*;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_python_ast::{Expr, Stmt};
 use ruff_text_size::Ranged;
-use ruff_workspace::resolver::{ResolvedFile, Resolver, match_exclusion, project_files_in_path};
+use ruff_workspace::resolver::{
+    ResolvedFile, Resolver, RootProject, match_exclusion, project_files_in_path,
+};
 use ruff_workspace::{FormatterSettings, Settings};
 
 use crate::cache::{Computed, ResultCache};
@@ -536,26 +538,34 @@ impl Blocks {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct Discovered {
     pub(crate) blocks: Blocks,
     pub(crate) others: Option<Others>,
 }
 
-#[derive(Debug)]
 pub(crate) struct Others {
     user_args: Vec<OsString>,
     paths: Vec<PathBuf>,
+    found: ruff::Found,
 }
 
 pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result<Discovered> {
-    let found = candidates(user_args, overrides, |path, settings| {
+    let root = Box::leak(Box::new(None));
+    let (mut paths, resolver) = search(user_args, overrides, root)?;
+    let found = pick(&paths, &resolver, |path, settings| {
         let markdown = path.extension().is_some_and(|ext| ext == "md");
         Some((
             path.to_path_buf(),
             markdown.then(|| settings.formatter.clone()),
         ))
-    })?;
+    });
+    paths.retain(|file| {
+        !file.as_ref().is_ok_and(|file| {
+            let name = file.path().file_name();
+            name.is_some_and(|name| name.as_encoded_bytes().ends_with(b".md"))
+        })
+    });
     let (markdown, others): (Vec<_>, Vec<_>) = found
         .into_iter()
         .partition(|(_, settings)| settings.is_some());
@@ -573,6 +583,7 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
         others: (!below_markdown_dir).then(|| Others {
             user_args: user_args.to_vec(),
             paths: others.into_iter().map(|(path, _)| path).collect(),
+            found: ruff::Found { paths, resolver },
         }),
     })
 }
@@ -597,26 +608,26 @@ fn excluding_markdown(user_args: &[OsString]) -> Vec<OsString> {
     args
 }
 
-fn discover<T>(
+type Search<'a> = (Vec<Result<ResolvedFile, ignore::Error>>, Resolver<'a>);
+
+fn search<'a>(
     format_args: &[OsString],
     overrides: &[String],
-    pick: impl FnOnce(&[ResolvedFile], &Resolver<'_>) -> T,
-) -> Result<T> {
+    root: &'a mut Option<RootProject>,
+) -> Result<Search<'a>> {
     let matches = matches(Mode::Format, format_args, overrides)?;
     let global = ruff::args::GlobalConfigArgs::from_arg_matches(&matches)?;
     let sub = matches
         .subcommand_matches(Mode::Format.subcommand())
         .ok_or_else(|| clap::Error::new(clap::error::ErrorKind::MissingSubcommand))?;
     let (cli, config) = ruff::args::FormatCommand::from_arg_matches(sub)?.partition(global)?;
-    let root = ruff::resolve::resolve(&config, None)?;
+    let root = root.insert(ruff::resolve::resolve(&config, None)?);
     let roots = if cli.files.is_empty() {
         vec![PathBuf::from(".")]
     } else {
         cli.files
     };
-    let (paths, resolver) = project_files_in_path(&roots, &root, &config)?;
-    let files: Vec<ResolvedFile> = paths.into_iter().flatten().collect();
-    Ok(pick(&files, &resolver))
+    project_files_in_path(&roots, root, &config)
 }
 
 fn candidates<T>(
@@ -624,20 +635,29 @@ fn candidates<T>(
     overrides: &[String],
     keep: impl Fn(&Path, &Settings) -> Option<T>,
 ) -> Result<Vec<T>> {
-    discover(user_args, overrides, |files, resolver| {
-        files
-            .iter()
-            .filter_map(|file| {
-                let settings = resolver.resolve(file.path());
-                let excluded = (settings.file_resolver.force_exclude || !file.is_root())
-                    && match_exclusion(file.path(), file.file_name(), &settings.formatter.exclude);
-                if excluded {
-                    return None;
-                }
-                keep(file.path(), settings)
-            })
-            .collect()
-    })
+    let mut root = None;
+    let (paths, resolver) = search(user_args, overrides, &mut root)?;
+    Ok(pick(&paths, &resolver, keep))
+}
+
+fn pick<T>(
+    paths: &[Result<ResolvedFile, ignore::Error>],
+    resolver: &Resolver<'_>,
+    keep: impl Fn(&Path, &Settings) -> Option<T>,
+) -> Vec<T> {
+    paths
+        .iter()
+        .flatten()
+        .filter_map(|file| {
+            let settings = resolver.resolve(file.path());
+            let excluded = (settings.file_resolver.force_exclude || !file.is_root())
+                && match_exclusion(file.path(), file.file_name(), &settings.formatter.exclude);
+            if excluded {
+                return None;
+            }
+            keep(file.path(), settings)
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -658,11 +678,14 @@ pub(crate) fn formattable(
     overrides: &[String],
     others: Option<Others>,
 ) -> Result<Formattable> {
-    let mut candidates = match others {
-        Some(others) if others.user_args == user_args => others.paths,
-        _ => candidates(&excluding_markdown(user_args), overrides, |path, _| {
-            Some(path.to_path_buf())
-        })?,
+    let (mut candidates, found) = match others {
+        Some(others) if others.user_args == user_args => (others.paths, Some(others.found)),
+        _ => (
+            candidates(&excluding_markdown(user_args), overrides, |path, _| {
+                Some(path.to_path_buf())
+            })?,
+            None,
+        ),
     };
     candidates.retain(|path| path.extension().is_none_or(|ext| ext != "toml"));
     let results = ResultCache::open(
@@ -688,6 +711,9 @@ pub(crate) fn formattable(
         .into_iter()
         .zip(deep)
         .partition::<Vec<_>, _>(|(_, deep)| *deep);
+    if let Some(found) = found.filter(|_| too_deep.is_empty() && !files.is_empty()) {
+        ruff::format_found(found);
+    }
     Ok(Formattable {
         files: files.into_iter().map(|(path, _)| path).collect(),
         too_deep: too_deep.into_iter().map(|(path, _)| path).collect(),
@@ -897,15 +923,15 @@ fn notebooks(invocation: &Invocation) -> Result<Vec<Notebook>> {
     if !invocation.writes || plain_files {
         return Ok(Vec::new());
     }
-    let paths: Vec<PathBuf> =
-        discover(&invocation.selection, &invocation.overrides, |files, _| {
-            files
-                .iter()
-                .map(ResolvedFile::path)
-                .filter(|path| path.extension().is_some_and(|ext| ext == "ipynb"))
-                .map(Path::to_path_buf)
-                .collect()
-        })?;
+    let notebook = |path: &Path| path.extension().is_some_and(|ext| ext == "ipynb");
+    let paths = match ruff::found_files(notebook) {
+        Some(paths) => paths,
+        None => {
+            let (paths, _) = search(&invocation.selection, &invocation.overrides, &mut None)?;
+            let files = paths.into_iter().flatten().map(ResolvedFile::into_path);
+            files.filter(|path| notebook(path)).collect()
+        }
+    };
     Ok(paths
         .into_iter()
         .filter_map(|path| {

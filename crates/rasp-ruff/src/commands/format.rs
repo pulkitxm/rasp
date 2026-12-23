@@ -2,6 +2,7 @@ use std::fmt::{Display, Formatter};
 use std::io;
 use std::io::{BufWriter, Write, stderr, stdout};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::Result;
@@ -37,7 +38,7 @@ use ruff_python_formatter::{FormatModuleError, QuoteStyle, format_module_source,
 use ruff_source_file::{LineIndex, LineRanges, OneIndexed, SourceFile, SourceFileBuilder};
 use ruff_text_size::{TextLen, TextRange, TextSize};
 use ruff_workspace::resolver::{
-    Project, ResolvedFile, RootProject, match_exclusion, project_files_in_path,
+    Project, ResolvedFile, Resolver, RootProject, match_exclusion, project_files_in_path,
 };
 use ruff_workspace::script::{ScriptSettingsError, script};
 use ruff_workspace::{FormatterSettings, Settings};
@@ -68,6 +69,36 @@ impl FormatMode {
     }
 }
 
+/// The files and settings of an earlier search.
+pub struct Found {
+    pub paths: Vec<Result<ResolvedFile, ignore::Error>>,
+    pub resolver: Resolver<'static>,
+}
+
+static FOUND: Mutex<Option<Found>> = Mutex::new(None);
+
+/// Let the next `format` command take these files instead of searching for them again.
+pub fn format_found(found: Found) {
+    *FOUND.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
+}
+
+/// The files that `format_found` was given and that are wanted, or `None` without such files.
+pub fn found_files(wanted: impl Fn(&Path) -> bool) -> Option<Vec<PathBuf>> {
+    let found = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+    let files = found
+        .as_ref()?
+        .paths
+        .iter()
+        .flatten()
+        .map(ResolvedFile::path);
+    Some(
+        files
+            .filter(|path| wanted(path))
+            .map(Path::to_path_buf)
+            .collect(),
+    )
+}
+
 /// Format a set of files, and return the exit status.
 pub(crate) fn format(
     cli: FormatArguments,
@@ -75,8 +106,13 @@ pub(crate) fn format(
     root_project: &RootProject,
 ) -> Result<ExitStatus> {
     let mode = FormatMode::from_cli(&cli);
-    let files = resolve_default_files(cli.files, false);
-    let (paths, resolver) = project_files_in_path(&files, root_project, config_arguments)?;
+    let found = FOUND.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let (paths, resolver) = if let Some(Found { paths, resolver }) = found {
+        (paths, resolver)
+    } else {
+        let files = resolve_default_files(cli.files, false);
+        project_files_in_path(&files, root_project, config_arguments)?
+    };
 
     let output_format = root_project.project.settings.output_format;
 
