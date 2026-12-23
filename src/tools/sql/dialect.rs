@@ -100,24 +100,20 @@ impl Choice {
     pub(super) fn is_a_guess(&self) -> bool {
         self.why == SYNTAX
     }
-
-    pub(super) fn in_vain(self, first: Option<&Self>) -> Self {
-        if first.is_some_and(|first| first.dialect == self.dialect) {
-            return self;
-        }
-        Self {
-            why: "it reads the most of them".to_owned(),
-            ..self
-        }
-    }
 }
 
-pub(super) fn remember_failure(file: &Path, first: Option<Choice>) {
-    let first = first.unwrap_or_else(|| Choice {
-        dialect: DialectKind::Ansi,
-        why: "nothing points to another".to_owned(),
-    });
-    drop(run().tried.insert(file.to_path_buf(), first));
+pub(super) fn remember_failure(file: &Path, tried: Option<DialectKind>, first: Option<&Choice>) {
+    let dialect = tried.unwrap_or(DialectKind::Ansi);
+    let because = |why: &str| Choice {
+        dialect,
+        why: why.to_owned(),
+    };
+    let choice = match first {
+        Some(first) if first.dialect == dialect => first.clone(),
+        None if tried.is_none() => because("nothing points to another"),
+        _ => because("it reads the most of them"),
+    };
+    drop(run().tried.insert(file.to_path_buf(), choice));
 }
 
 pub(super) fn remembered(file: &Path) -> Option<DialectKind> {

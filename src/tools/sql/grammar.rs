@@ -1,14 +1,15 @@
 use std::borrow::Cow;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use sqruff_lib::core::config::{FluffConfig, Value};
 use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::SyntaxKind;
-use sqruff_lib_core::helpers::ToMatchable as _;
+use sqruff_lib_core::helpers::{Config as _, ToMatchable as _};
 use sqruff_lib_core::parser::grammar::Ref;
+use sqruff_lib_core::parser::grammar::anyof::one_of;
 use sqruff_lib_core::parser::lexer::Matcher;
-use sqruff_lib_core::parser::matchable::{Matchable, MatchableTrait as _};
+use sqruff_lib_core::parser::matchable::{Matchable, MatchableTrait as _, MatchableTraitImpl};
 use sqruff_lib_core::parser::node_matcher::NodeMatcher;
 
 use self::notation::Notation;
@@ -54,13 +55,18 @@ const fn rules(kind: DialectKind) -> Rules {
 struct Known {
     kind: DialectKind,
     section: Option<Value>,
-    dialect: Arc<Dialect>,
+    dialect: Arc<OnceLock<Arc<Dialect>>>,
 }
 
 static KNOWN: Mutex<Vec<Known>> = Mutex::new(Vec::new());
 const MOST_KNOWN: usize = 32;
 
 pub(super) fn extended(config: &FluffConfig) -> Arc<Dialect> {
+    let dialect = known(config);
+    Arc::clone(dialect.get_or_init(|| Arc::new(fresh(config).0)))
+}
+
+fn known(config: &FluffConfig) -> Arc<OnceLock<Arc<Dialect>>> {
     let kind = config.dialect_kind();
     let section = config.dialect_section(kind);
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -70,10 +76,10 @@ pub(super) fn extended(config: &FluffConfig) -> Arc<Dialect> {
     if let Some(found) = found {
         return Arc::clone(&found.dialect);
     }
-    let dialect = Arc::new(fresh(config).0);
     if known.len() >= MOST_KNOWN {
         known.clear();
     }
+    let dialect = Arc::default();
     known.push(Known {
         kind,
         section: section.cloned(),
@@ -146,11 +152,21 @@ fn add(dialect: &mut Dialect, rule: &'static str) -> Option<()> {
     }
     let changed = match change {
         Change::Replace => new,
-        Change::Or => notation::one_of(vec![inner(dialect, name), new]),
+        Change::Or => either(inner(dialect, name), new),
         Change::Then => notation::sequence(vec![inner(dialect, name), new]),
     };
     dialect.replace_grammar(name, changed);
     Some(())
+}
+
+fn either(old: Matchable, new: Matchable) -> Matchable {
+    let ends = match &*old {
+        MatchableTraitImpl::AnyNumberOf(old) => old.terminators.clone(),
+        _ => Vec::new(),
+    };
+    one_of(vec![old, new])
+        .config(|either| either.terminators = ends)
+        .to_matchable()
 }
 
 fn inner(dialect: &Dialect, name: &str) -> Matchable {

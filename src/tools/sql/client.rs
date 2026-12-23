@@ -73,6 +73,12 @@ const PSQL: &[&str] = &[
     "z",
 ];
 
+const PSQL_DESCRIBES: &[&str] = &[
+    "", "A", "Ac", "Af", "Ao", "Ap", "C", "D", "F", "Fd", "Fp", "Ft", "L", "O", "P", "Pi", "Pin",
+    "Pn", "Pt", "Ptn", "Rp", "Rs", "T", "X", "a", "b", "c", "config", "d", "dp", "es", "et", "eu",
+    "ew", "f", "fa", "fn", "fp", "ft", "fw", "g", "l", "n", "o", "p", "rds", "rg", "u", "x", "y",
+];
+
 const PSQL_SENDS: &[&str] = &["crosstabview", "g", "gdesc", "gexec", "gset", "gx", "watch"];
 
 const SQLITE: &[&str] = &[
@@ -187,6 +193,14 @@ fn name_of(rest: &str) -> &str {
     rest.get(..end).unwrap_or(rest)
 }
 
+fn describes(name: &str) -> bool {
+    name.strip_prefix('d').is_some_and(|what| {
+        let is_known = |what| PSQL_DESCRIBES.contains(&what);
+        let relations = |letter: char| "tsivmESx".contains(letter);
+        is_known(what) || is_known(what.trim_end_matches(['S', 'x'])) || what.chars().all(relations)
+    })
+}
+
 fn psql(rest: &str) -> Option<Command> {
     let name = name_of(rest);
     let more = rest.get(name.len()..).unwrap_or("");
@@ -197,7 +211,7 @@ fn psql(rest: &str) -> Option<Command> {
     if PSQL_SENDS.contains(&name) {
         return Some(Command::Sends);
     }
-    (name.starts_with('d') || PSQL.contains(&name)).then_some(Command::Local)
+    (describes(name) || PSQL.contains(&name)).then_some(Command::Local)
 }
 
 fn command(text: &str, dialect: DialectKind, starts_line: bool) -> Option<Command> {
@@ -219,7 +233,7 @@ fn command(text: &str, dialect: DialectKind, starts_line: bool) -> Option<Comman
     let first = name_of(text);
     let is = |name: &str| first.eq_ignore_ascii_case(name);
     if is("go") {
-        return Some(Command::Sends);
+        return (dialect != DialectKind::Tsql).then_some(Command::Sends);
     }
     if is("delimiter") || is("source") {
         return Some(Command::Local);
@@ -262,8 +276,13 @@ fn pieces(text: &str, dialect: DialectKind) -> Vec<Piece> {
             continue;
         };
         let ends = command == Command::Sends && is_open;
+        let start = if ends {
+            before.trim_end_matches([' ', '\t']).len()
+        } else {
+            token.start
+        };
         found.push(Piece {
-            source: token.start..token.start + token.text.len(),
+            source: start..token.start + token.text.len(),
             shown: if ends { ";" } else { "" },
         });
         is_open &= command == Command::Local;

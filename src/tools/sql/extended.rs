@@ -105,7 +105,8 @@ impl<'a> Fixer<'a> {
                 let is_first = phase == LintPhase::Main && pass == 0;
                 let mut changed = false;
                 for rule in rules {
-                    if !is_first && (rule.lint_phase() != phase || !rule.is_fix_compatible()) {
+                    let is_later = phase == LintPhase::Post && rule.lint_phase() != phase;
+                    if is_later || !(is_first || rule.is_fix_compatible()) {
                         continue;
                     }
                     if let Some(new) = self.apply(rule, &tree, is_first) {
@@ -141,7 +142,7 @@ impl<'a> Fixer<'a> {
                     .ignored
                     .as_ref()
                     .is_some_and(|mask| mask.is_masked(&result, Some(rule), is_first));
-                if !is_ignored && !(result.fixes.is_empty() && self.is_templated(rule, &result)) {
+                if !is_ignored && (!result.fixes.is_empty() || !self.is_templated(rule, &result)) {
                     compute_anchor_edit_info(&mut edits, result.fixes);
                 }
             },

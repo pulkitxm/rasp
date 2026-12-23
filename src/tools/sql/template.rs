@@ -2,7 +2,9 @@ use sqruff_lib_core::dialects::init::DialectKind;
 
 use super::lexer::{Kind, Lexer, Syntax};
 
-const TAGS: &[(&str, fn(&str) -> bool)] = &[
+type Follows = fn(&str) -> bool;
+
+const TAGS: &[(&str, Follows)] = &[
     ("{{", |_| true),
     ("{%", |_| true),
     ("${", |_| true),

@@ -1771,7 +1771,12 @@ impl External {
         if !fatal.is_empty() {
             return Ok(2);
         }
+        let leaves_sql_unread = skipped.iter().any(|(_, error)| {
+            let file = error.downcast_ref::<tools::FileFailure>();
+            file.is_some_and(tools::FileFailure::leaves_sql_unread)
+        });
         let failing = self.outcome.count(Severity::Error) > 0
+            || leaves_sql_unread
             || (setup.flag(DENY_WARNINGS) && self.outcome.count(Severity::Warn) > 0);
         Ok(setup.forgiven(u8::from(failing)))
     }

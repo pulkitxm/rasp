@@ -192,10 +192,10 @@ pub(super) fn is_line_command(word: &str) -> bool {
         .any(|name| word.eq_ignore_ascii_case(name))
 }
 
-fn chosen_separator(command: &str) -> Option<Option<&str>> {
+fn chosen_separator(command: &str) -> Option<&str> {
     let mut words = command.split_whitespace();
     let is_delimiter = words.next()?.eq_ignore_ascii_case("delimiter");
-    is_delimiter.then(|| words.next().filter(|separator| *separator != ";"))
+    is_delimiter.then(|| words.next().unwrap_or(";"))
 }
 
 fn is_sqlplus_command(word: &str, rest: &str) -> bool {
@@ -513,7 +513,7 @@ impl<'a> Lexer<'a> {
                 return Some(at + word.len() + code.len());
             }
         }
-        let client = is("delimiter") || (self.place.statement && is("source"));
+        let client = self.place.statement && (is("delimiter") || is("source"));
         if (self.syntax.mysql() || self.syntax.ansi()) && client && rest.starts_with(' ') {
             return Some(end);
         }
@@ -924,7 +924,7 @@ impl<'a> Iterator for Lexer<'a> {
         if let Some(end) = self.whole_line() {
             let token = self.trimmed(end);
             if let Some(separator) = chosen_separator(token.text) {
-                self.separator = separator;
+                self.separator = Some(separator).filter(|separator| *separator != ";");
             }
             if copies_rows(token.text) || (self.head == Head::CopyInput && token.text == "\\g") {
                 self.head = Head::CopiedRows;

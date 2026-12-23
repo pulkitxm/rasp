@@ -109,7 +109,13 @@ fn statements_that_sqruff_cannot_read_are_read() {
         for text in examples(include_str!("read.tsv"), name) {
             let now = reads(&config, &dialect, &text);
             if !now || reads(&config, config.get_dialect(), &text) {
-                wrong.push((now, text));
+                wrong.push((now, text.clone()));
+            }
+            for after in [";", ";\nSELECT 1;"] {
+                let text = format!("{}{after}", text.trim_end().trim_end_matches(';'));
+                if !reads(&config, &dialect, &text) {
+                    wrong.push((false, text));
+                }
             }
         }
         assert_eq!(wrong, Vec::new(), "{name}");

@@ -293,7 +293,7 @@ const sections: Section[] = [
           "The settings above when they name other folders, and the only database driver in `package.json`, `go.mod` and similar files, then the other dialects that the SQL itself points to.",
         ],
       },
-      "A file that none of them can read is still named as a file that could not be checked, and keeps the findings it has as `ansi`. For such a file, the note names the first dialect that rasp tried. Each run prints one line with what it chose or tried, and why:",
+      "A file that none of them can read is still named as a file that could not be checked, and keeps the findings it has as `ansi`. For such a file, the note names the dialect that the project points to, or else the one that reads the most of it. Each run prints one line with what it chose or tried, and why:",
       {
         code: "note: no SQL dialect is set and ansi cannot read every file, so rasp chose mysql for 2 files (the name `mysql`), postgres for 1 file (prisma/schema.prisma), and tried tsql for 1 file (their syntax) and could not read it; to set one, write `dialect` under [sql] in rasp.toml",
       },

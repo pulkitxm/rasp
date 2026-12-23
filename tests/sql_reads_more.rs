@@ -239,3 +239,50 @@ fn a_file_reads_the_same_whatever_was_read_before_it() {
     assert_eq!(expected[0], expected[1]);
     assert_ne!(expected[0], Vec::<serde_json::Value>::new());
 }
+
+#[test]
+fn a_column_named_delimiter_is_no_command() {
+    let columns = "CREATE TABLE t (\n    a int,\n    delimiter  varchar(10),\n    b int\n);\nGRANT ALL ON db.* TO u;\n";
+    formats_to(
+        "db/mysql/a.sql",
+        columns,
+        &columns.replace("delimiter  v", "delimiter v"),
+    );
+    let last =
+        "CREATE TABLE t (\n    a int,\n    delimiter varchar(10)\n);\nGRANT ALL ON db.* TO u;\n";
+    formats_to("db/mysql/a.sql", last, last);
+    let text = "DELIMITER $$\nGRANT ALL ON db.* TO u$$\nDELIMITER ;\nSELECT a FROM csv\nWHERE\n    a = 1 AND\ndelimiter = ',';\nSELECT 1;\n";
+    let dir = project(&[("db/mysql/a.sql", text)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    _ = rasp(dir.path(), &["fmt", "."]);
+    let after = std::fs::read_to_string(dir.path().join("db/mysql/a.sql")).unwrap();
+    assert!(after.contains("    delimiter = ',';\n"), "{after}");
+}
+
+#[test]
+fn a_procedure_can_be_called_at_the_start_of_every_batch() {
+    let text = "DROP STATISTICS t.s\nGO\nsp_rename 'a', 'b'\nGO 2\ndbo.sp_run 1\nGO\n";
+    formats_to("db/mssql/a.sql", text, text);
+}
+
+#[test]
+fn the_space_before_a_command_that_sends_a_statement_stays() {
+    let text = "CREATE OPERATOR CLASS c FOR TYPE t USING btree AS OPERATOR 1 <;\nSELECT a FROM t \\gset\nSELECT 1 AS a \\watch 5\n";
+    let dir = project(&[("db/postgres/a.sql", text)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    let output = rasp(dir.path(), &["lint"]);
+    let found = String::from_utf8(output.stdout).unwrap();
+    assert!(!found.contains("LT01"), "{found}");
+    formats_to("db/postgres/a.sql", text, text);
+}
+
+#[test]
+fn a_file_that_nothing_reads_fails_the_lint_of_the_whole_project() {
+    let text = "SELECT a FROM {{ t }} WHERE;\n";
+    let dir = project(&[("a.sql", text)]);
+    for args in [&["lint"][..], &["lint", "--output-format", "json"]] {
+        let output = rasp(dir.path(), args);
+        assert!(!output.status.success(), "{args:?}: {output:?}");
+    }
+    assert!(rasp(dir.path(), &["lint", "--exit-zero"]).status.success());
+}

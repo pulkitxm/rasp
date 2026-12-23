@@ -7,6 +7,8 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib::ignore::IgnoreFile;
 
+use sqruff_lib_core::dialects::init::DialectKind;
+
 use self::config::{Settings, settings};
 use self::dialect::Choice;
 pub(crate) use self::dialect::{configure, take_note};
@@ -95,7 +97,7 @@ impl Reader<'_> {
         }
         let hint = template::hint(text);
         let is_a_guess = !is_set && choices.first().is_none_or(Choice::is_a_guess);
-        let mut furthest: Option<(usize, Settings, Option<Choice>)> = None;
+        let mut furthest: Option<(usize, Settings, Option<DialectKind>)> = None;
         let mut read_more = |choice: Option<&Choice>| -> Result<Option<T>> {
             let settings = choice.map_or_else(|| settings.clone(), |choice| chosen(choice.dialect));
             let settings = config::read_more(settings);
@@ -104,11 +106,11 @@ impl Reader<'_> {
                 return Ok(attempt(settings)?.ok());
             };
             let is_refused = line == usize::MAX;
-            let is_further = |(most, ..): &(usize, Settings, Option<Choice>)| {
+            let is_further = |(most, ..): &(usize, Settings, Option<DialectKind>)| {
                 is_a_guess && !is_refused && line > *most
             };
             if furthest.as_ref().is_none_or(is_further) {
-                furthest = Some((line, settings, choice.cloned()));
+                furthest = Some((line, settings, choice.map(|choice| choice.dialect)));
             }
             Ok(None)
         };
@@ -129,14 +131,15 @@ impl Reader<'_> {
                 }
             }
         }
-        let mut tried = None;
-        if let Some((_, settings, choice)) = furthest {
+        let tried = if let Some((_, settings, choice)) = furthest {
             if let Err((_, found)) = attempt(settings)? {
                 reason = found;
             }
-            tried = choice;
-        }
-        dialect::remember_failure(path, tried.map(|tried| tried.in_vain(choices.first())));
+            choice
+        } else {
+            None
+        };
+        dialect::remember_failure(path, tried, choices.first());
         let reason = match hint {
             Some(hint) => format!("{reason}: {hint}"),
             None => reason,
