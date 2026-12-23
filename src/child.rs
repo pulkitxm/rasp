@@ -830,7 +830,7 @@ fn heeded() -> Vec<i32> {
 #[cfg(target_os = "macos")]
 fn heeded_when_raised() -> Option<Vec<i32>> {
     use nix::sys::pthread::{pthread_kill, pthread_self};
-    use nix::sys::signal::{SigSet, SigmaskHow, Signal};
+    use nix::sys::signal::{SigmaskHow, Signal};
     let last = Signal::SIGWINCH;
     let seen = std::sync::Arc::new(AtomicBool::new(false));
     _ = signal_hook::flag::register(last as i32, seen).ok()?;

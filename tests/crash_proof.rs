@@ -48,6 +48,7 @@ impl Project {
             .env("TMPDIR", self.scratch.path())
             .env("TMP", self.scratch.path())
             .env("TEMP", self.scratch.path())
+            .env_remove("CI")
             .env_remove("GITHUB_ACTIONS")
             .env_remove("RASP_CRASH_DETAILS");
         command
@@ -903,8 +904,8 @@ fn a_crash_in_any_tool_does_not_end_the_mcp_server() {
         ("a.js", "import \"./b.js\";\n"),
         ("b.js", "export const unused = 1;\n"),
         ("b.sh", "echo   \n"),
-        ("b.css", "a{b:c;}"),
-        ("c.css", "a{b:c;}"),
+        ("b.css", "a{b:c;}\n"),
+        ("c.css", "a{b:c;}\n"),
         ("dist/index.html", "<html></html>\n"),
         ("locales/en.json", "{\"a\":\"a\"}\n"),
         ("locales/fr.json", "{\"a\":\"b\"}\n"),
@@ -928,8 +929,8 @@ fn a_crash_in_any_tool_does_not_end_the_mcp_server() {
     let result = call_through_mcp(&project, "the CSS formatter=b.css", "format", &none);
     let failed = result["structuredContent"]["failed"].to_string();
     assert!(failed.contains("b.css"), "{result}");
-    assert_eq!(project.read("b.css"), "a{b:c;}");
-    assert_ne!(project.read("c.css"), "a{b:c;}");
+    assert_eq!(project.read("b.css"), "a{b:c;}\n");
+    assert_ne!(project.read("c.css"), "a{b:c;}\n");
     let result = call_through_mcp(&project, "", "fix", &none);
     assert_eq!(result["isError"], false, "{result}");
     assert_eq!(project.read("b.sh"), "echo\n");
