@@ -18,6 +18,8 @@ static FIELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
     .ok()
 });
+static HEX_BYTE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"\b0[xX][0-9A-Fa-f]{2}\b").ok());
 static PIECE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+/]{8,}").ok());
 static DETACHED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -35,6 +37,7 @@ static DETACHED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 const FENCE: &str = "-----";
+const END: &str = "-----END";
 const READ: usize = 8192;
 const SHORTEST_KEY: usize = 60;
 const LONG_PIECE: usize = 16;
@@ -66,7 +69,9 @@ fn blocks(text: &str) -> impl Iterator<Item = Block<'_>> {
             Some(Block {
                 header: header.range(),
                 body: end.map_or(Some(after), |end| after.get(..end))?,
-                closed: end.is_some(),
+                closed: end
+                    .and_then(|end| after.get(end..))
+                    .is_some_and(|fence| fence.starts_with(END)),
             })
         })
 }
@@ -157,12 +162,17 @@ fn key_at_start(body: &str) -> String {
     let Some(field) = FIELD.as_ref() else {
         return String::new();
     };
-    let rest = field.replace_all(body, "");
+    let table = HEX_BYTE
+        .as_ref()
+        .and_then(|byte| byte.find(body))
+        .map_or(body.len(), |byte| byte.start());
+    let rest = field.replace_all(body.get(..table).unwrap_or(body), "");
     let mut key = String::new();
     let mut chars = rest.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
             '\\' => _ = chars.next_if(|next| matches!(next, 'n' | 'r' | 't')),
+            '=' if chars.peek().copied().is_some_and(is_key_char) => break,
             '=' | '"' | '\'' | '`' | ',' | ';' | '|' | '>' | '*' | '#' | '&' | '_' | '%' => {}
             _ if is_key_char(c) => key.push(c),
             _ if c.is_whitespace() => {}

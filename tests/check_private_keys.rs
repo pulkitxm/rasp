@@ -303,6 +303,30 @@ fn code_after_a_header_is_no_key() {
     let dir = tempfile::tempdir().unwrap();
     let files = [
         (
+            "template.env",
+            format!(
+                "PRIVATE_KEY=\"{}\"\n{}\n# ----- mail -----\nHOST=a\n",
+                header(""),
+                ["ONE", "TWO", "THREE"]
+                    .iter()
+                    .zip(pieces(&short_key(), 20))
+                    .map(|(name, id)| format!("{name}_ID={id}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ),
+        ),
+        (
+            "bytes.py",
+            format!(
+                "MAGIC = [\"{}\", {}]\n",
+                header(""),
+                (0x3A_u8..0x6A)
+                    .map(|byte| format!("0x{byte:02X}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ),
+        (
             "form.vue",
             format!(
                 "x = `{}\nYour private key here\n-----END PRIVATE KEY-----`\n",
