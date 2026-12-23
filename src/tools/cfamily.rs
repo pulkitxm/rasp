@@ -582,8 +582,8 @@ impl Stamps {
         let mut seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let mut hasher = XxHash3_128::new();
         for dep in deps {
-            let real = seen.real_file(dep);
-            write_stamp(&mut hasher, real.and_then(|real| seen.stamp(&real)));
+            let real = seen.real_file(dep).unwrap_or_else(|| dep.clone());
+            write_stamp(&mut hasher, seen.stamp(&real));
         }
         let mut real_bases = BTreeSet::new();
         for base in bases {
@@ -1002,6 +1002,7 @@ mod tests {
             .unwrap_or_else(PoisonError::into_inner);
         assert_eq!(seen.files.len(), 440);
         assert_eq!(seen.folders.len(), 80);
+        assert!(seen.doors.len() < 100, "{}", seen.doors.len());
     }
 
     #[test]
