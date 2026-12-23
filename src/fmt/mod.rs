@@ -681,10 +681,7 @@ impl Report {
                 .filter(|(path, _)| !broken.contains(path))
                 .map(|(path, reason)| Failed {
                     path: engine::relative(root, &path),
-                    message: format!(
-                        "cannot read it: {reason}; {}",
-                        crate::skipped::advice(&path)
-                    ),
+                    message: crate::skipped::unread_as("it", &path, &reason),
                     missing: None,
                     unread: true,
                 }),

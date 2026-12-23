@@ -121,6 +121,11 @@ pub(crate) fn unread(path: &Path, error: &std::io::Error) {
 }
 
 const BROKEN: &str = "syntax error: ";
+const WRONG: &str = "wrong setting: ";
+
+pub(crate) fn wrong(path: &Path, reason: &str) {
+    _ = enter(&UNREAD, path, &format_args!("{WRONG}{reason}"));
+}
 
 pub(crate) fn unparsed(path: &Path, reason: &str) {
     _ = enter(&UNREAD, path, &format_args!("{BROKEN}{reason}"));
@@ -267,15 +272,24 @@ fn is_in_raspignore(path: &Path) -> bool {
 }
 
 pub(crate) fn unread_message(path: &Path, reason: &str) -> String {
-    reason.strip_prefix(BROKEN).map_or_else(
-        || format!("cannot read {}: {reason}; {}", shown(path), advice(path)),
-        |error| {
-            format!(
-                "cannot parse {}: {error}; fix it, or add it to `files.exclude` in rasp.toml",
-                shown(path)
-            )
-        },
+    let name = shown(path);
+    reason.strip_prefix(WRONG).map_or_else(
+        || unread_as(&name, path, reason),
+        |error| format!("{name}: {error}"),
     )
+}
+
+pub(crate) fn unread_as(name: &str, path: &Path, reason: &str) -> String {
+    if let Some(error) = reason.strip_prefix(WRONG) {
+        return error.to_owned();
+    }
+    let Some(error) = reason.strip_prefix(BROKEN) else {
+        return format!("cannot read {name}: {reason}; {}", advice(path));
+    };
+    if path.ends_with(".raspignore") {
+        return format!("cannot parse {name}: {error}; fix it");
+    }
+    format!("cannot parse {name}: {error}; fix it, or add it to `files.exclude` in rasp.toml")
 }
 
 pub(crate) fn advice(path: &Path) -> &'static str {
@@ -416,10 +430,12 @@ pub(crate) fn place(error: &ignore::Error) -> Option<(&Path, String)> {
 }
 
 pub(crate) fn bad_pattern(error: &ignore::Error) {
-    if let ignore::Error::WithPath { path, err } = error
-        && path.ends_with(".raspignore")
-    {
-        unparsed(path, &err.to_string());
+    match error {
+        ignore::Error::Partial(errors) => errors.iter().for_each(bad_pattern),
+        ignore::Error::WithPath { path, err } if path.ends_with(".raspignore") => {
+            unparsed(path, &err.to_string());
+        }
+        _ => {}
     }
 }
 

@@ -1353,6 +1353,18 @@ impl Scan {
     }
 }
 
+fn name_configs_in_use(broken: &[PathBuf], checked: &HashSet<PathBuf>) {
+    for config in broken {
+        let folder = config.parent().unwrap_or(config);
+        let real = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+        if checked.iter().any(|file| {
+            oxlint::is_lintable(file) && (file.starts_with(folder) || file.starts_with(&real))
+        }) {
+            crate::skipped::unread(config, &std::io::ErrorKind::NotFound.into());
+        }
+    }
+}
+
 fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     let only = selection(
         &setup.root,
@@ -1367,6 +1379,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     let mut checked = HashSet::new();
     let mut canonical = crate::canonical::Canonical::default();
     let left_out = Arc::new(Mutex::new(BTreeSet::new()));
+    let mut broken_configs = Vec::new();
     for path in tools::walk_lintable(&targets, setup.config.files.vendored, &left_out) {
         let linted = tools::linter(&path).is_some();
         let lintable = linted || (scripts && oxlint::is_lintable(&path));
@@ -1382,7 +1395,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
                 && crate::skipped::is_broken_link(&path)
                 && !crate::skipped::is_excluded(&path)
             {
-                crate::skipped::unread(&path, &std::io::ErrorKind::NotFound.into());
+                broken_configs.push(path.clone());
             }
             if lintable
                 && only.is_none()
@@ -1408,6 +1421,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             _ = checked.insert(path);
         }
     }
+    name_configs_in_use(&broken_configs, &checked);
     crate::left_out::of_lint(
         std::mem::take(&mut *left_out.lock().unwrap_or_else(PoisonError::into_inner)),
         &targets,

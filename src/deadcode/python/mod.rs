@@ -1055,21 +1055,25 @@ fn vulture_config(root: &Path) -> VultureConfig {
     }
 }
 
-fn chosen_targets(root: &Path, given: &[PathBuf], configured: &[String]) -> Result<Vec<PathBuf>> {
+fn chosen_targets(root: &Path, given: &[PathBuf], configured: &[String]) -> Vec<PathBuf> {
     let is_root = given.len() == 1 && given.first().is_some_and(|path| path == root);
     if !is_root || configured.is_empty() {
-        return Ok(given.to_vec());
+        return given.to_vec();
     }
-    if let Some(name) = configured.iter().find(|name| !root.join(name).exists()) {
-        anyhow::bail!(
-            "`paths` in [tool.vulture] of {} names {name}, which does not exist; fix the name or remove it",
-            crate::skipped::shown(&root.join("pyproject.toml"))
+    let (there, gone): (Vec<&String>, Vec<&String>) =
+        configured.iter().partition(|name| root.join(name).exists());
+    if let Some(name) = gone.first() {
+        crate::skipped::wrong(
+            &root.join("pyproject.toml"),
+            &format!(
+                "`paths` in [tool.vulture] names {name}, which does not exist; fix the name or remove it"
+            ),
         );
     }
-    Ok(configured.iter().map(|name| root.join(name)).collect())
+    there.into_iter().map(|name| root.join(name)).collect()
 }
 
-pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Result<Vec<Finding>> {
+pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<Finding> {
     let config = vulture_config(root);
     let pick = |cli: &[String], file: Vec<String>| if cli.is_empty() { file } else { cli.to_vec() };
     let ignore_names: Vec<Regex> = pick(&options.ignore_names, config.ignore_names)
@@ -1096,7 +1100,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Resul
     } else {
         config.min_confidence.unwrap_or(0)
     };
-    let targets = chosen_targets(root, &options.paths, &config.paths)?;
+    let targets = chosen_targets(root, &options.paths, &config.paths);
     let files = collect(&targets, &exclude);
     let results: Vec<FileResult> = files
         .par_iter()
@@ -1186,7 +1190,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Resul
         findings.extend(deps::analyze(root, cwd));
     }
 
-    Ok(findings)
+    findings
 }
 
 #[cfg(test)]

@@ -153,7 +153,7 @@ fn discover(root: &Path, config: &EnvConfig, tells: bool) -> Result<Vec<PathBuf>
         .collect();
     if tells {
         for pattern in patterns.iter().filter(|p| !names_one_file(p)) {
-            let glob = crate::config::globset(std::slice::from_ref(pattern))?;
+            let glob = Glob::new(pattern.trim_start_matches("./"))?.compile_matcher();
             if !found
                 .iter()
                 .any(|path| glob.is_match(crate::engine::relative(root, path)))

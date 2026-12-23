@@ -37,8 +37,12 @@ fn answers(dir: &Path, calls: &[(&str, Value)]) -> Vec<Value> {
     requests.push(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
     requests.push(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
     requests.extend(calls.iter().zip(2..).map(|((name, arguments), id)| {
+        let method = match *name {
+            "fix-findings" => "prompts/get",
+            _ => "tools/call",
+        };
         json!({
-            "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "jsonrpc": "2.0", "id": id, "method": method,
             "params": { "name": name, "arguments": arguments }
         })
     }));
@@ -82,6 +86,36 @@ fn check_counts_changed_links_that_lead_nowhere_in_every_request() {
     assert_eq!(skipped(1), link, "{found:?}");
     assert_eq!(skipped(2), link, "{found:?}");
     assert_eq!(skipped(3), json!([]), "{found:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_prompt_leaves_out_what_the_config_excludes() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = project(&[
+        ("a.md", b"# A\n"),
+        ("secret/b.md", b"# B\n"),
+        ("rasp.toml", b"[files]\nexclude = [\"secret/**\"]\n"),
+    ]);
+    let secret = dir.path().join("secret");
+    let close = |mode| {
+        std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    close(0o000);
+    let found = answers(
+        dir.path(),
+        &[
+            ("fix-findings", json!({})),
+            ("fix-findings", json!({ "paths": "." })),
+        ],
+    );
+    close(0o755);
+    for answer in &found[1..] {
+        assert!(
+            answer.to_string().contains("rasp reports no errors"),
+            "{found:?}"
+        );
+    }
 }
 
 fn follows(value: &Value, schema: &Value) -> Result<(), String> {

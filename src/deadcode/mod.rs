@@ -157,7 +157,23 @@ struct Target {
 
 pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     let path = path.as_ref();
-    crate::engine::read_text(path).inspect_err(|error| _ = crate::skipped::is_closed(path, error))
+    let bytes = std::fs::read(path).inspect_err(|error| {
+        if crate::skipped::is_broken_link(path) {
+            crate::skipped::report(path, &"what it uses is not known: it is a broken link");
+        } else if !matches!(
+            error.kind(),
+            std::io::ErrorKind::NotFound
+                | std::io::ErrorKind::IsADirectory
+                | std::io::ErrorKind::NotADirectory
+        ) && !path.is_dir()
+        {
+            crate::skipped::unread(path, error);
+        }
+    })?;
+    let text = decode(path, bytes);
+    Ok(text
+        .strip_prefix('\u{feff}')
+        .map_or_else(|| text.clone(), str::to_owned))
 }
 
 pub(crate) fn decode(path: &Path, bytes: Vec<u8>) -> String {
@@ -425,7 +441,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         exclude: args.exclude_paths.clone(),
                         deps: !args.no_deps && !args.make_whitelist,
                     };
-                    let findings = python::analyze(&target.root, &cwd, &options)?;
+                    let findings = python::analyze(&target.root, &cwd, &options);
                     if args.stats {
                         writeln!(
                             err,

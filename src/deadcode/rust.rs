@@ -302,7 +302,7 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
     let mut removed = 0;
     for (file, list) in by_file {
         let path = cwd.join(file);
-        let text = crate::deadcode::read_text(&path)?;
+        let text = crate::engine::read_text(&path)?;
         let mut doc: toml_edit::DocumentMut = text.parse()?;
         for finding in list {
             let section = finding

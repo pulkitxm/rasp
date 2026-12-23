@@ -766,6 +766,7 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
         .unwrap_or_else(|| json!({}));
     match name {
         "fix-findings" => {
+            let _checking = one_check();
             let (root, config) = project().map_err(|ToolError(m)| m)?;
             let paths = args
                 .get("paths")
@@ -785,7 +786,6 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
             } else {
                 None
             };
-            let _checking = one_check();
             let outcome = check(&root, &config, paths.unwrap_or_default(), only, false)
                 .map_err(|e| format!("{e:#}"))?;
             let found = super::errors(&outcome);

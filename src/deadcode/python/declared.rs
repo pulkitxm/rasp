@@ -178,6 +178,9 @@ impl Reader<'_> {
         if !seen.insert(path.to_path_buf()) {
             return;
         }
+        if crate::skipped::is_broken_link(path) {
+            crate::skipped::unread(path, &std::io::ErrorKind::NotFound.into());
+        }
         if !path.exists() {
             return;
         }
@@ -236,7 +239,8 @@ impl Reader<'_> {
         });
         files
             .iter()
-            .any(|file| self.root.join(file).is_file())
+            .map(|file| self.root.join(file))
+            .any(|path| path.is_file() || crate::skipped::is_broken_link(&path))
             .then(|| Declared {
                 main: self.requirements_files(&files),
                 dev: self.requirements_files(&self.settings.dev_requirements),

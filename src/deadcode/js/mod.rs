@@ -208,7 +208,9 @@ fn find_manifest(start: &Path, root: &Path, package: &str) -> Option<Json> {
             .join("node_modules")
             .join(package)
             .join("package.json");
-        if let Ok(text) = crate::deadcode::read_text(&path) {
+        let text = crate::engine::read_text(&path)
+            .inspect_err(|error| _ = crate::skipped::is_closed(&path, error));
+        if let Ok(text) = text {
             return serde_json::from_str(&text).ok();
         }
         if current == root {
@@ -975,9 +977,14 @@ fn workspace_patterns(root: &Path, config: &KnipConfig) -> Vec<String> {
 fn read_manifest(dir: &Path) -> Option<(String, Json)> {
     let path = dir.join("package.json");
     if crate::skipped::is_excluded(&path) {
-        let text = crate::engine::read_text(&path).ok()?;
-        let manifest = serde_json::from_str(&text).ok()?;
-        return Some((text, manifest));
+        let text = crate::deadcode::read_text(&path).ok()?;
+        return serde_json::from_str(&text)
+            .map_err(|error| {
+                let reason = format!("what its package uses is not known: {error}");
+                crate::skipped::report(&path, &reason);
+            })
+            .ok()
+            .map(|manifest| (text, manifest));
     }
     let Some(text) = crate::deadcode::read_settings(&path) else {
         return Some((String::new(), Json::Null));
@@ -1255,7 +1262,7 @@ fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
         if path.extension().is_none_or(|e| e != "md") {
             continue;
         }
-        let Ok(text) = crate::engine::read_text(path) else {
+        let Ok(text) = crate::deadcode::read_text(path) else {
             continue;
         };
         for found in import.captures_iter(&text) {
@@ -1317,7 +1324,7 @@ const LINTERS: &[&str] = &[
 ];
 
 fn config_inputs(root: &Path, ws: &Ws, plugin: &str, path: &Path) -> (Vec<PathBuf>, Patterns) {
-    let source = crate::engine::read_text(path).unwrap_or_default();
+    let source = crate::deadcode::read_text(path).unwrap_or_default();
     let module = parse::parse(path, &source, true);
     let dir = path.parent().unwrap_or(&ws.dir);
     let existing = |folder: &str| {
@@ -1538,7 +1545,7 @@ fn vite_roots(ws: &Ws) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for path in ws.plugins.iter().flat_map(|plugin| &plugin.files) {
         if is_script(path)
-            && let Ok(text) = crate::engine::read_text(path)
+            && let Ok(text) = crate::deadcode::read_text(path)
             && let Some(config) = parse::config_object(path, &text)
             && let Some(root) = config.get("root").and_then(Json::as_str)
         {
@@ -1578,7 +1585,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
     }
     let configs: BTreeSet<&PathBuf> = ws.plugins.iter().flat_map(|plugin| &plugin.files).collect();
     for path in configs {
-        let Ok(text) = crate::engine::read_text(path) else {
+        let Ok(text) = crate::deadcode::read_text(path) else {
             continue;
         };
         pages.extend(tokens(&text).into_iter().filter(|t| is_html(t)));
@@ -1588,7 +1595,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
     for root in &roots {
         for page in &pages {
             let path = root.join(page.trim_start_matches('/'));
-            let Ok(text) = crate::engine::read_text(&path) else {
+            let Ok(text) = crate::deadcode::read_text(&path) else {
                 continue;
             };
             let dir = path.parent().unwrap_or(root);
@@ -1776,7 +1783,7 @@ fn alias_sources(ws: &Ws) -> Vec<PathBuf> {
     let mut at = 0;
     while let Some(path) = files.get(at).cloned() {
         at += 1;
-        let source = crate::engine::read_text(&path).unwrap_or_default();
+        let source = crate::deadcode::read_text(&path).unwrap_or_default();
         let dir = path.parent().unwrap_or(&ws.dir);
         for import in parse::parse(&path, &source, false).imports {
             if files.len() >= ALIAS_FILES || !import.specifier.starts_with('.') {
@@ -1807,7 +1814,7 @@ fn config_aliases(ws: &Ws) -> Vec<alias::Mapping> {
     }
     for path in &alias_sources(ws) {
         let dir = path.parent().unwrap_or(&ws.dir);
-        let source = crate::engine::read_text(path).unwrap_or_default();
+        let source = crate::deadcode::read_text(path).unwrap_or_default();
         for (key, target) in parse::config_aliases(path, &source) {
             let key = key.trim_end_matches("/*").trim_end_matches('/');
             let target = target
@@ -1964,7 +1971,7 @@ fn routed_files(dir: &Path) -> Vec<PathBuf> {
                 &["react-router.config.{js,jsx,ts,tsx,mjs,mts}".to_owned()],
             )
             .iter()
-            .filter_map(|path| crate::engine::read_text(path).ok())
+            .filter_map(|path| crate::deadcode::read_text(path).ok())
             .find_map(|text| Some(pattern.captures(&text)?.get(1)?.as_str().to_owned()))
         })
         .unwrap_or_else(|| "app".to_owned());
@@ -1991,7 +1998,7 @@ fn routed_files(dir: &Path) -> Vec<PathBuf> {
     let mut at = 0;
     while let Some(routes) = files.get(at).cloned() {
         at += 1;
-        let source = crate::engine::read_text(&routes).unwrap_or_default();
+        let source = crate::deadcode::read_text(&routes).unwrap_or_default();
         if source.contains("flatRoutes") {
             let listed = root_directory
                 .iter()
@@ -2609,7 +2616,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path);
                 } else if path.is_file()
-                    && let Ok(text) = crate::engine::read_text(&path)
+                    && let Ok(text) = crate::deadcode::read_text(&path)
                 {
                     config_texts.push((index, text));
                 }

@@ -4,7 +4,8 @@ use std::sync::LazyLock;
 
 use rayon::prelude::*;
 use ruff_python_ast::statement_visitor::{StatementVisitor, walk_stmt};
-use ruff_python_ast::{Expr, Stmt};
+use ruff_python_ast::{Expr, PySourceType, Stmt};
+use ruff_python_parser::Parsed;
 use ruff_text_size::Ranged;
 
 use super::super::report::Finding;
@@ -274,6 +275,7 @@ fn notebook_code(path: &Path, raw: &str) -> String {
         }
     };
     let mut out = String::new();
+    let mut broken = None;
     for cell in notebook
         .get("cells")
         .and_then(serde_json::Value::as_array)
@@ -291,15 +293,39 @@ fn notebook_code(path: &Path, raw: &str) -> String {
             Some(serde_json::Value::String(text)) => text.clone(),
             _ => String::new(),
         };
-        for line in text.lines() {
-            let trimmed = line.trim_start();
-            if !(trimmed.starts_with('%') || trimmed.starts_with('!')) {
-                out.push_str(line);
+        let code = match text.strip_prefix("%%") {
+            Some(magic)
+                if PYTHON_MAGICS.contains(&magic.split_whitespace().next().unwrap_or_default()) =>
+            {
+                text.split_once('\n').map_or("", |(_, rest)| rest)
             }
-            out.push('\n');
+            Some(_) => "",
+            None => &text,
+        };
+        match parse_notebook(code) {
+            Ok(_) => {
+                out.push_str(code);
+                out.push('\n');
+            }
+            Err(error) => broken = broken.or_else(|| Some(error.to_string())),
         }
     }
+    if let Some(error) = broken {
+        crate::skipped::report(path, &format!("not all of its code was read: {error}"));
+    }
     out
+}
+
+const PYTHON_MAGICS: [&str; 4] = ["time", "timeit", "capture", "prun"];
+
+fn parse_notebook(
+    code: &str,
+) -> Result<Parsed<ruff_python_ast::ModModule>, ruff_python_parser::ParseError> {
+    let parsed = ruff_python_parser::parse_unchecked_source(code, PySourceType::Ipynb);
+    if let Some(error) = parsed.errors().first() {
+        return Err(error.clone());
+    }
+    Ok(parsed)
 }
 
 fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -> Vec<ImportSite> {
@@ -335,12 +361,12 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
                 raw
             };
             let mut visitor = Imports::default();
-            match ruff_python_parser::parse_module(&source) {
-                Ok(parsed) => visitor.visit_body(&parsed.syntax().body),
-                Err(error) if is_notebook => {
-                    crate::skipped::report(path, &format!("its code was not read: {error}"));
+            if is_notebook {
+                if let Ok(module) = parse_notebook(&source) {
+                    visitor.visit_body(&module.syntax().body);
                 }
-                Err(_) => {}
+            } else if let Ok(parsed) = ruff_python_parser::parse_module(&source) {
+                visitor.visit_body(&parsed.syntax().body);
             }
             let file = path
                 .strip_prefix(cwd)

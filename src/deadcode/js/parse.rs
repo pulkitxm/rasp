@@ -250,9 +250,7 @@ fn comments(source: &str, markup: usize) -> Vec<(usize, usize)> {
     {
         let start = at + open;
         let tag = source.get(start..).unwrap_or_default();
-        let is_quoted = source
-            .get(..start)
-            .is_some_and(|before| before.ends_with(['"', '\'', '`']));
+        let is_quoted = source.get(..start).is_some_and(ends_in_quotes);
         let commented = tag
             .strip_prefix("<!--")
             .map(|inside| inside.find("-->").filter(|_| !is_quoted));
@@ -267,6 +265,23 @@ fn comments(source: &str, markup: usize) -> Vec<(usize, usize)> {
         at = start + length;
     }
     found
+}
+
+fn ends_in_quotes(before: &str) -> bool {
+    let line = before.rsplit('\n').next().unwrap_or(before);
+    let mut quote = None;
+    let mut last = ' ';
+    for char in line.chars() {
+        match quote {
+            Some(open) if open == char && last != '\\' => quote = None,
+            None if matches!(char, '"' | '`') || char == '\'' && !last.is_alphanumeric() => {
+                quote = Some(char);
+            }
+            _ => {}
+        }
+        last = char;
+    }
+    quote.is_some()
 }
 
 fn element_length(tag: &str) -> usize {
@@ -345,7 +360,7 @@ fn starts_statement(code: &str) -> bool {
     static STATEMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(concat!(
             r#"^import\s+(?:["'{*]|type\s|[\w$]+\s*,\s*[{*]|[\w$]+\s+from\s*["'])"#,
-            r"|^export\s+(?:[{*]|(?:const|let|var|function|class|enum|interface|async function)\s+[\w$]|type\s+[\w$]+\s*[=<{]|default\s*(?:[({\[]|function|class|async))",
+            r"|^export\s+(?:[{*]|(?:const|let|var)\s+[\w${\[]|(?:async\s+)?function\s*\*?\s*[\w$]|(?:abstract\s+)?class\s+[\w$]|(?:enum|interface)\s+[\w$]|type\s+[\w$]+\s*[=<{]|default\s*(?:[({\[`]|function|class|async|(?:await|new)\s|<[A-Za-z>]|[\w$.]+\(|[\w$]+\s*=>))",
         ))
         .ok()
     });

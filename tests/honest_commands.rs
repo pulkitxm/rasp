@@ -922,6 +922,19 @@ fn a_wrong_raspignore_in_a_folder_below_is_named() {
         assert!(said.contains("sub/.raspignore"), "{args:?}: {said}");
         assert!(said.contains("line 2"), "{args:?}: {said}");
     }
+    write(
+        &project.root.join("sub/.raspignore"),
+        b"b[z-a]\nq\nc[z-a]\n",
+    );
+    write(
+        &project.root.join("rasp.toml"),
+        b"[files]\nexclude = [\"sub/**\"]\n",
+    );
+    for args in [&["check"][..], &["fmt", "--check"], &["spell"]] {
+        let (code, said) = project.rasp(args);
+        assert_eq!(code, Some(2), "{args:?}: {said}");
+        assert!(!said.contains("files.exclude"), "{args:?}: {said}");
+    }
 }
 
 #[cfg(unix)]
@@ -939,6 +952,11 @@ fn only_the_oxlint_config_in_use_must_lead_somewhere() {
     let (code, said) = project.rasp(&["lint"]);
     assert_eq!(code, Some(2), "{said}");
     assert!(said.contains("cannot read deep/.oxlintrc.json"), "{said}");
+    let (code, said) = project.rasp(&["lint", "in", "notes.md"]);
+    assert_eq!(code, Some(0), "{said}");
+    std::fs::remove_file(project.root.join("deep/b.js")).unwrap();
+    let (code, said) = project.rasp(&["lint"]);
+    assert_eq!(code, Some(0), "{said}");
     std::fs::remove_file(project.root.join("deep/.oxlintrc.json")).unwrap();
     link(".oxlintrc.json");
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -1045,6 +1063,14 @@ fn nothing_to_do_is_told_as_it_is() {
     let (code, said) = project.rasp(&["env", "check"]);
     assert_eq!(code, Some(0), "{said}");
     assert!(said.contains("nope*, which matches no file"), "{said}");
+    write(&project.root.join("config/y.env"), b"A=1\n");
+    write(
+        &project.root.join("rasp.toml"),
+        b"[env]\nfiles = [\"./*.env\"]\n[env.vars.A]\n",
+    );
+    let (code, said) = project.rasp(&["env", "check"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains("matches no file"), "{said}");
 }
 
 #[cfg(unix)]

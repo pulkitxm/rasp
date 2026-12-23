@@ -183,7 +183,7 @@ fn one_broken_manifest_does_not_hide_the_other_projects() {
         let (code, out, err) = project.deadcode(&[]);
         assert_eq!(code, Some(1), "{exclude}: {out}{err}");
         assert!(out.contains("app/dead.js"), "{exclude}: {out}{err}");
-        assert!(!err.contains("tpl"), "{exclude}: {err}");
+        assert!(!err.contains("cannot parse"), "{exclude}: {err}");
     }
 }
 
@@ -387,7 +387,10 @@ fn python_settings_and_notebooks_that_were_not_read_are_named() {
     let missing = b"[project]\nname = \"x\"\nversion = \"1\"\n[tool.vulture]\npaths = [\"gone\"]\n";
     let (code, out, err) = Project::new(&[("pyproject.toml", missing)]).deadcode(&[]);
     assert_eq!(code, Some(2), "{out}{err}");
-    assert!(err.contains("names gone, which does not exist"), "{err}");
+    assert!(
+        err.contains("pyproject.toml: `paths` in [tool.vulture] names gone, which does not exist"),
+        "{err}"
+    );
 
     let list = utf_16("requests\n");
     let project = Project::new(&[("requirements.txt", &list), ("a.py", b"print(1)\n")]);
@@ -404,8 +407,188 @@ fn python_settings_and_notebooks_that_were_not_read_are_named() {
         ]);
         let (_, out, err) = project.deadcode(&[]);
         assert!(
-            err.contains("skipped n.ipynb: its code was not read"),
+            err.contains("skipped n.ipynb: ") && err.contains("code was"),
             "{out}{err}"
         );
     }
+}
+
+#[test]
+fn an_excluded_manifest_that_does_not_parse_blocks_every_removal() {
+    let workspace = b"packages:\n  - packages/*\n";
+    let member = b"{ \"name\": \"b\", \"main\": \"m.js\" }\n";
+    for (excluded, root, inner) in [
+        ("package.json", &b"{ {{\n"[..], &member[..]),
+        (
+            "packages/b/package.json",
+            b"{ \"name\": \"r\" }\n",
+            b"{ {{\n",
+        ),
+        ("packages/b/**", b"{ \"name\": \"r\" }\n", b"{ {{\n"),
+    ] {
+        let config = format!("[files]\nexclude = [\"{excluded}\"]\n");
+        let project = Project::new(&[
+            ("rasp.toml", config.as_bytes()),
+            ("pnpm-workspace.yaml", workspace),
+            ("package.json", root),
+            ("a.js", b"import \"./packages/b/lib.js\";\n"),
+            ("packages/b/package.json", inner),
+            ("packages/b/m.js", b"import \"./own.js\";\n"),
+            ("packages/b/own.js", b"export {};\n"),
+            ("packages/b/lib.js", b"export {};\n"),
+        ]);
+        let (_, out, err) = project.deadcode(FIX);
+        assert!(
+            err.contains("package.json: what its package uses is not known"),
+            "{excluded}: {out}{err}"
+        );
+        for file in [
+            "a.js",
+            "packages/b/m.js",
+            "packages/b/own.js",
+            "packages/b/lib.js",
+        ] {
+            assert!(project.has(file), "{excluded}: {file}: {out}{err}");
+        }
+    }
+}
+
+const VITE: (&str, &[u8]) = (
+    "package.json",
+    b"{ \"name\": \"a\", \"main\": \"src/a.js\", \"devDependencies\": { \"vite\": \"1\" } }\n",
+);
+const USES: [(&str, &[u8]); 4] = [
+    (
+        ".github/workflows/a.yml",
+        b"# caf\xe9\njobs:\n  a:\n    steps:\n      - run: node src/used.js\n",
+    ),
+    (
+        "lefthook.yml",
+        b"# caf\xe9\npre-commit:\n  commands:\n    a:\n      run: node src/used.js\n",
+    ),
+    (".husky/pre-commit", b"# caf\xe9\nnode src/used.js\n"),
+    (
+        "index.html",
+        b"<!doctype html>\n<p>caf\xe9</p>\n<script type=\"module\" src=\"/src/used.js\"></script>\n",
+    ),
+];
+
+#[test]
+fn a_config_in_another_encoding_keeps_what_it_uses() {
+    for used in USES {
+        let project = Project::new(&[VITE, ("src/a.js", b"\n"), USED, used]);
+        let (code, out, err) = project.deadcode(FIX);
+        assert!(
+            project.has("src/used.js"),
+            "{}: {code:?} {out}{err}",
+            used.0
+        );
+        assert!(!err.contains("removed nothing"), "{}: {err}", used.0);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_config_behind_a_broken_link_blocks_every_removal() {
+    for (name, _) in USES {
+        let project = Project::new(&[VITE, ("src/a.js", b"\n"), USED]);
+        let link = project.0.path().join(name);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink("nowhere", link).unwrap();
+        let (_, out, err) = project.deadcode(FIX);
+        assert!(project.has("src/used.js"), "{name}: {out}{err}");
+        assert!(
+            err.contains(&format!("removed nothing from js, because {name}")),
+            "{name}: {out}{err}"
+        );
+    }
+}
+
+#[test]
+fn a_wrong_python_setting_does_not_hide_the_other_findings() {
+    let project = Project::new(&[
+        PACKAGE,
+        ("src/a.js", b"\n"),
+        USED,
+        ("pyproject.toml", b"[tool.vulture]\npaths = [\"gone\"]\n"),
+    ]);
+    let (code, out, err) = project.deadcode(&["--reporter", "json"]);
+    assert_eq!(code, Some(2), "{out}{err}");
+    assert!(out.contains("src/used.js"), "{out}{err}");
+    assert!(out.contains("names gone"), "{out}{err}");
+}
+
+#[test]
+fn every_kind_of_mdx_export_is_read() {
+    for export in [
+        "export default wrap({\n  a: 1,\n\n  b: () => import(\"./used.js\"),\n});",
+        "export function* parts() {\n  yield 1;\n\n  yield import(\"./used.js\");\n}",
+        "export const { a } = {\n  a: 1,\n\n  b: import(\"./used.js\"),\n};",
+        "export default new Page({\n  a: 1,\n\n  b: import(\"./used.js\"),\n});",
+    ] {
+        let page = format!("# Title\n\n{export}\n\nText.\n");
+        let project = Project::new(&[
+            PACKAGE,
+            ("src/a.js", b"import \"./p.mdx\";\n"),
+            ("src/p.mdx", page.as_bytes()),
+            USED,
+        ]);
+        let (_, out, err) = project.deadcode(FIX);
+        assert!(project.has("src/used.js"), "{export}: {out}{err}");
+        assert!(!err.contains("skipped"), "{export}: {err}");
+    }
+}
+
+#[test]
+fn a_comment_that_starts_in_a_string_hides_no_script() {
+    for (name, text) in [
+        ("p.svelte", "<p>{\" <!-- \"}</p>"),
+        ("p.vue", "<template><p>{{ x + \"a <!--\" }}</p></template>"),
+        ("p.astro", "<p>{a ? \"see <!-- here\" : \"\"}</p>"),
+        ("p.vue", "<template><p>don't</p></template><!-- a -->"),
+    ] {
+        let page = format!("{text}\n<script>\nimport \"./used.js\";\n</script>\n<!-- end -->\n");
+        let main = format!("import \"./{name}\";\n");
+        let project = Project::new(&[
+            PACKAGE,
+            ("src/a.js", main.as_bytes()),
+            (&format!("src/{name}"), page.as_bytes()),
+            USED,
+        ]);
+        let (_, out, err) = project.deadcode(FIX);
+        assert!(project.has("src/used.js"), "{text}: {out}{err}");
+    }
+}
+
+#[test]
+fn notebooks_with_magics_are_read() {
+    let cells = [
+        "%%bash\\nls -l | wc",
+        "%%time\\nimport requests",
+        "requests?",
+        "files = !ls",
+        "if files:\\n    !ls",
+        "%matplotlib inline",
+    ]
+    .map(|code| format!("{{\"cell_type\":\"code\",\"source\":[\"{code}\"]}}"))
+    .join(",");
+    let notebook = format!("{{\"cells\":[{cells}]}}\n");
+    let project = Project::new(&[
+        ("requirements.txt", b"requests\n"),
+        ("a.py", b"print(1)\n"),
+        ("n.ipynb", notebook.as_bytes()),
+    ]);
+    let (code, out, err) = project.deadcode(&[]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(!err.contains("skipped"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_requirements_file_behind_a_broken_link_is_named() {
+    let project = Project::new(&[("a.py", b"import requests\n\nprint(requests)\n")]);
+    std::os::unix::fs::symlink("nowhere", project.0.path().join("requirements.txt")).unwrap();
+    let (code, out, err) = project.deadcode(&["--lang", "python"]);
+    assert_eq!(code, Some(2), "{out}{err}");
+    assert!(err.contains("requirements.txt"), "{out}{err}");
 }
