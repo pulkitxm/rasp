@@ -94,8 +94,11 @@ fn add_files_read(files: impl IntoIterator<Item = PathBuf>) {
 }
 
 pub(crate) fn note_what_ruff_passed_over() {
-    let read = FILES_READ.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(read) = read.as_ref() else {
+    let read = FILES_READ
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    let Some(read) = read else {
         return;
     };
     let seen = std::mem::take(&mut *SEEN.lock().unwrap_or_else(PoisonError::into_inner));
@@ -149,12 +152,11 @@ pub(crate) fn linted_by_ruff() {
             own.push(path.clone());
             files.push(path);
         } else if let (Some(folder), Some(name)) = (path.parent(), path.file_name()) {
-            let folder = if let Some(folder) = folders.get(folder) {
-                folder
-            } else {
-                folders
-                    .entry(folder.to_path_buf())
-                    .or_insert_with(|| real(folder))
+            if !folders.contains_key(folder) {
+                drop(folders.insert(folder.to_path_buf(), real(folder)));
+            }
+            let Some(folder) = folders.get(folder) else {
+                continue;
             };
             files.push(folder.join(name));
         }
