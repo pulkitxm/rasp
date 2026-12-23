@@ -265,11 +265,14 @@ fn the_notices_cover_every_crate_and_come_out_the_same_twice() {
     }
     for holder in [
         "Copyright 2009 The Go Authors.",
-        "Copyright (c) The Rust Project Contributors",
         "Copyright (c) 2015 Andrew Gallant",
         "Copyright (c) 2022 Charles Marsh",
         "Copyright (c) 2024-present VoidZero Inc. & Contributors",
         "Copyright (c) 2023-present Pig Fang",
+        "Copyright (c) 2014 - 2026 Apple Inc. and the Swift project authors",
+        "Copyright (c) 2025 The SwiftLint Contributors",
+        "Copyright 2023 Ian Leitch",
+        "## Runtime Library Exception to the Apache 2.0 License: ##",
         "Copyright 2022-2026 Lars Kappert",
         "Copyright (c) 2017-present The fd developers",
         "Copyright © 2005-2020 Rich Felker, et al.",
