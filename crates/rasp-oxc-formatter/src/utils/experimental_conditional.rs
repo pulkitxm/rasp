@@ -1,3 +1,8 @@
+//! Ternaries with `experimentalTernaries`.
+//!
+//! Ported from Prettier 3.10.3 (MIT, see `LICENSE-prettier`):
+//! <https://github.com/prettier/prettier/blob/3.10.3/src/language-js/print/ternary.js>
+
 use oxc_ast::{Comment, ast::*};
 use oxc_span::{GetSpan, Span};
 
@@ -15,11 +20,10 @@ use crate::{
     parentheses::NeedsParentheses,
     print::{host_pipe, ternary_needs_semicolon_guard},
     utils::{
-        assignment_like::AssignmentLikeLayout,
+        assignment_like::{AssignmentLikeLayout, is_short_argument},
         conditional::ConditionalLike,
         expression::{ExpressionLeftSide, LeftSide},
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
-        string::{FormatLiteralStringToken, StringLiteralParentKind},
         suppressed::FormatSuppressedNode,
         typecast::is_cast_target,
     },
@@ -66,6 +70,7 @@ pub fn write_experimental_conditional<'a>(
 struct Layout {
     is_type: bool,
     is_in_test: bool,
+    is_consequent: bool,
     is_root: bool,
     is_alternate_nested: bool,
     is_in_chain: bool,
@@ -119,7 +124,12 @@ impl Layout {
                 } else {
                     !comments.on_consequent
                         && !is_cast_target(expression.consequent.span(), f)
-                        && is_lone_short_argument(&expression.consequent, f)
+                        && is_short_argument(
+                            &expression.consequent,
+                            f.options().line_width.value() / 4,
+                            None,
+                            f,
+                        )
                         && has_at_most_nodes(&expression.test, 3, f)
                 }
             }
@@ -150,6 +160,7 @@ impl Layout {
         Self {
             is_type,
             is_in_test,
+            is_consequent: position == Position::Consequent,
             is_root: !is_child || is_in_test,
             is_alternate_nested,
             is_in_chain,
@@ -260,7 +271,11 @@ pub fn write_comment_after_operator(
         }
         write!(f, [format_comment_text(comment)]);
     }
-    write!(f, [soft_line_break_or_space()]);
+    if comments.last().is_some_and(Comment::is_multiline_block) {
+        write!(f, [space()]);
+    } else {
+        write!(f, [soft_line_break_or_space()]);
+    }
     f.context_mut().comments_mut().skip_comments_before(conditional.span.start);
 }
 
@@ -451,7 +466,7 @@ fn write_content<'a>(
     } else {
         let fill = format_with(|f| {
             if f.options().indent_style.is_tab() {
-                write!(f, [zero_width_text("\t")]);
+                write!(f, [text("\t")]);
             } else {
                 let width = usize::from(f.options().indent_width.value()).saturating_sub(1);
                 write!(f, [text(SPACES.get(..width).unwrap_or(SPACES))]);
@@ -520,7 +535,15 @@ fn write_content<'a>(
             f,
             [group(&format_args!(
                 indent(&alternate),
-                (layout.is_in_jsx && !layout.hugs_alternate).then_some(soft_line_break())
+                format_with(|f| {
+                    if !layout.is_in_jsx || layout.hugs_alternate {
+                    } else if layout.is_consequent {
+                        // The line break in front of the `:` comes on top of this one
+                        write!(f, [if_group_breaks(&empty_line().without_expand_parent())]);
+                    } else {
+                        write!(f, [soft_line_break()]);
+                    }
+                })
             ))]
         );
     }
@@ -814,47 +837,8 @@ fn comments_in_empty_node<'a>(
     }
 }
 
-fn is_lone_short_argument(expression: &Expression<'_>, f: &JsFormatter<'_, '_>) -> bool {
-    let threshold = usize::from(f.options().line_width.value() / 4);
-    let units = |text: &str| text.encode_utf16().count();
-    match expression {
-        Expression::ThisExpression(_)
-        | Expression::NullLiteral(_)
-        | Expression::BigIntLiteral(_)
-        | Expression::BooleanLiteral(_)
-        | Expression::NumericLiteral(_) => true,
-        Expression::Identifier(identifier) => units(&identifier.name) <= threshold,
-        Expression::RegExpLiteral(regex) => units(&regex.regex.pattern.text) <= threshold,
-        Expression::StringLiteral(literal) => {
-            let literal = FormatLiteralStringToken::new(
-                f.source_text().text_for(literal.as_ref()),
-                false,
-                StringLiteralParentKind::Expression,
-            );
-            units(&literal.clean_text(f)) <= threshold
-        }
-        Expression::TemplateLiteral(literal) => {
-            literal.expressions.is_empty()
-                && literal.quasis.first().is_some_and(|quasi| {
-                    let raw = quasi.value.raw.as_str();
-                    units(raw) <= threshold && !raw.contains('\n')
-                })
-        }
-        Expression::UnaryExpression(unary) => is_lone_short_argument(&unary.argument, f),
-        Expression::CallExpression(call) => {
-            call.arguments.is_empty()
-                && matches!(
-                    &call.callee,
-                    Expression::Identifier(callee) if units(&callee.name) + 2 <= threshold
-                )
-        }
-        _ => false,
-    }
-}
-
 fn has_at_most_nodes(expression: &Expression<'_>, limit: usize, f: &JsFormatter<'_, '_>) -> bool {
-    let mut count =
-        NodeCount { left: limit, is_typescript: f.context().source_type().is_typescript() };
+    let mut count = NodeCount { left: limit, f };
     if is_cast_target(expression.span(), f) {
         count.child(expression)
     } else {
@@ -862,12 +846,12 @@ fn has_at_most_nodes(expression: &Expression<'_>, limit: usize, f: &JsFormatter<
     }
 }
 
-struct NodeCount {
+struct NodeCount<'b, 'f, 'a> {
     left: usize,
-    is_typescript: bool,
+    f: &'b JsFormatter<'f, 'a>,
 }
 
-impl NodeCount {
+impl NodeCount<'_, '_, '_> {
     fn take(&mut self, nodes: usize) -> bool {
         let Some(left) = self.left.checked_sub(nodes) else {
             return false;
@@ -877,11 +861,13 @@ impl NodeCount {
     }
 
     fn child(&mut self, expression: &Expression<'_>) -> bool {
-        self.take(1) && self.children(expression)
+        // The parentheses of a type cast are a node too
+        self.take(1 + usize::from(is_cast_target(expression.span(), self.f)))
+            && self.children(expression)
     }
 
     fn private_name(&mut self) -> bool {
-        self.take(if self.is_typescript { 1 } else { 2 })
+        self.take(if self.f.context().source_type().is_typescript() { 1 } else { 2 })
     }
 
     fn children(&mut self, expression: &Expression<'_>) -> bool {
@@ -935,7 +921,7 @@ impl NodeCount {
                 expression.as_member_expression().is_none_or(|member| self.member(member))
             }
             Expression::ChainExpression(chain) => {
-                self.take(usize::from(self.is_typescript))
+                self.take(usize::from(self.f.context().source_type().is_typescript()))
                     && match &chain.expression {
                         ChainElement::CallExpression(call) => {
                             self.take(usize::from(call.type_arguments.is_some()))
@@ -983,7 +969,8 @@ impl NodeCount {
                 self.take(2)
             }
             Expression::JSXElement(element) => {
-                self.take(if element.closing_element.is_some() { 4 } else { 2 })
+                let tags = 1 + usize::from(element.closing_element.is_some());
+                self.take(tags * (1 + tag_name_nodes(&element.opening_element.name)))
             }
             Expression::TSAsExpression(cast) => {
                 self.child(&cast.expression) && self.type_child(&cast.type_annotation)
@@ -1031,5 +1018,21 @@ impl NodeCount {
                 | TSType::TSTypeLiteral(_) => true,
                 ty => ty.is_keyword() || self.take(usize::MAX),
             }
+    }
+}
+
+fn tag_name_nodes(name: &JSXElementName<'_>) -> usize {
+    match name {
+        JSXElementName::NamespacedName(_) => 3,
+        JSXElementName::MemberExpression(member) => {
+            let mut nodes = 3;
+            let mut object = &member.object;
+            while let JSXMemberExpressionObject::MemberExpression(member) = object {
+                nodes += 2;
+                object = &member.object;
+            }
+            nodes
+        }
+        _ => 1,
     }
 }

@@ -599,11 +599,11 @@ fn follows_open_statement(stmt: &AstNode<'_, '_, ExpressionStatement<'_>>) -> bo
         AstNodes::SwitchCase(parent) => (0, &parent.consequent),
         _ => return true,
     };
-    let previous = statements
+    let index = statements.partition_point(|other| other.span().start < stmt.span().start);
+    let previous = statements[..index]
         .iter()
-        .take_while(|statement| statement.span().start < stmt.span().start)
-        .filter(|statement| !matches!(statement, Statement::EmptyStatement(_)))
-        .last();
+        .rev()
+        .find(|statement| !matches!(statement, Statement::EmptyStatement(_)));
     previous.map_or(directives > 0, |previous| !ends_itself(previous))
 }
 
@@ -773,7 +773,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExpressionStatement<'a>> {
             self.span().end,
             false,
         );
-        write!(f, FormatContentWithSemicolon::new(&expression, content_end, self.span().end));
+        write!(
+            f,
+            FormatContentWithSemicolon::new(&expression, content_end, self.span().end)
+                .in_statement(self.parent())
+        );
     }
 }
 

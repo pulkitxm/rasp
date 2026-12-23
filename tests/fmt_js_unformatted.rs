@@ -71,6 +71,15 @@ type A = (B | C extends D ? E : F) extends G ? H : I;
 type A = (Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb | Cccccccccccccccccccccccccccccccccccc extends D ? E : F)[];
 ";
 
+const EXPERIMENTAL_TERNARIES_IN_JSX: &str =
+    "x = <div>{a ? (b ? <c/> : <d><e/><f/></d>) : <g/>}</div>;
+x = <div>{a ? (b ? <c/> : <d/>) : <e><f/><g/></e>}</div>;
+x = /**
+ * a
+ */ b ? -1 : {};
+x = <a.b/> ? c : ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd;
+";
+
 const ARGUMENTS_OF_WIDE_CHARACTERS: &str =
     "const aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = bbbbbbbbb(\"日本語日本語日本語日日日日日\");
 const aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = bbbbbbbbb(日本語日本語日本語日日日日日);
@@ -1300,6 +1309,15 @@ fn a_comment_stays_on_its_side_of_the_equals_sign_of_a_type() {
 #[test]
 fn a_union_at_the_start_of_parentheses_has_no_space_in_front() {
     assert_matches_prettier("a.ts", CONDITIONAL_TYPES_THAT_START_WITH_A_UNION);
+}
+
+#[test]
+fn experimental_ternaries_in_jsx_keep_their_empty_line() {
+    assert_same(
+        r#"{"endOfLine":"auto","experimentalTernaries":true}"#,
+        "a.jsx",
+        EXPERIMENTAL_TERNARIES_IN_JSX,
+    );
 }
 
 #[test]

@@ -462,7 +462,7 @@ two */ b = 1;
 }
 ```
 
-rasp reports the comment and does not write the file. It does the same wherever a moved comment of several lines would change the number of statements or members.
+rasp reports the comment and does not write the file. It does the same wherever a moved comment of several lines, or a line comment such as in `static // one`, would change the number of statements or members.
 
 ## JavaScript: a `#__PURE__` comment stays with its value
 
