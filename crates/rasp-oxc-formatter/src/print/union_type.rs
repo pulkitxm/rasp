@@ -625,6 +625,20 @@ fn should_indent_alias_union<'a>(
     )
 }
 
+/// Behind the `|`, a comment at the end of the line trails the member in front of it: `A | // c⏎ B`
+fn has_suppression_comment_behind_separator(
+    end: u32,
+    next_start: u32,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    f.comments().has_suppressions()
+        && f.comments().all_comments_in_range(end, next_start).any(|comment| {
+            f.comments().is_suppression_comment(comment)
+                && !comment.preceded_by_newline()
+                && comment.followed_by_newline()
+        })
+}
+
 fn format_union_types<'a>(
     node: &AstNode<'_, 'a, ArenaVec<'a, TSType<'a>>>,
     mut suppressed_node_span: Span,
@@ -639,6 +653,9 @@ fn format_union_types<'a>(
             if f.comments().has_comment_before(element_span.start) { 2 } else { 0 };
         if suppressed_node_span == element_span
             || f.comments().has_suppression_comment_behind(element_span)
+            || node_iter.peek().is_some_and(|next| {
+                has_suppression_comment_behind_separator(element_span.end, next.span().start, f)
+            })
         {
             write_suppressed_expression(element_span, element.needs_parentheses(f), f);
         } else if should_hug {
@@ -682,7 +699,10 @@ fn format_union_types<'a>(
             if comments
                 .comments_before_iter(next_node_span.start)
                 .skip(same_line_trailing_count)
-                .any(|comment| comments.is_suppression_comment(comment))
+                .any(|comment| {
+                    comments.is_suppression_comment(comment)
+                        && (comment.preceded_by_newline() || !comment.followed_by_newline())
+                })
             {
                 suppressed_node_span = next_node_span;
             }

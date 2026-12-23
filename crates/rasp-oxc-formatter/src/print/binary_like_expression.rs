@@ -84,6 +84,19 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
     }
 
     fn format_left(&self, f: &mut JsFormatter<'_, 'a>) {
+        // Behind the operator, a comment at the end of the line trails the left side: `a + // c⏎ b`
+        if f.comments().has_suppressions()
+            && let left = self.left_span()
+            && f.comments().all_comments_in_range(left.end, self.right().span().start).any(
+                |comment| {
+                    f.comments().is_suppression_comment(comment)
+                        && !comment.preceded_by_newline()
+                        && comment.followed_by_newline()
+                },
+            )
+        {
+            f.context_mut().comments_mut().mark_suppressed(Some(left.start));
+        }
         match self {
             Self::LogicalExpression(expr) => write!(f, [group(&expr.left())]),
             Self::BinaryExpression(expr) => write!(f, [group(&expr.left())]),
