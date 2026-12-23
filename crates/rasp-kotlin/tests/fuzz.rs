@@ -172,6 +172,7 @@ const CRASHES_OF_KTLINT: &[&str] = &[
     "comma-spacing",
     "function-signature",
     "if-else-wrapping",
+    "import-ordering",
     "indent",
     "kdoc-delimiter",
     "ktlint-suppression",

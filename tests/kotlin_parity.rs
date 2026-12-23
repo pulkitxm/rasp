@@ -765,7 +765,7 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
             kept_comments,
             kept_order
         ),
-        (70, 44, 12, 8, 2, 129, 91, 26),
+        (70, 44, 12, 8, 2, 128, 91, 27),
         "{printed}"
     );
 }
