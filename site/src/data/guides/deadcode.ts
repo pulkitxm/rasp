@@ -597,6 +597,10 @@ const guide: CommandGuide = {
         {
           defs: [
             [
+              "The run stops because a file is too deep to analyze",
+              "A script nested more than 20,000 levels deep, or a Python file nested more than 10,000 levels deep, stops the run with exit code `2` before anything is reported or removed, because the uses inside it are unknown. Exclude the file or split it.",
+            ],
+            [
               "Every binary in a script is reported as unlisted",
               "rasp finds the binaries a package provides in `node_modules`. Install dependencies before you run it, as you would for knip.",
             ],

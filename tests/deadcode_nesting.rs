@@ -81,7 +81,7 @@ fn python_that_is_too_deep_stops_the_analysis() {
         let (code, text) = deadcode(dir.path(), &[]);
         assert_eq!(code, Some(2), "{text}");
         assert!(
-            text.contains("deep.py is nested more than 1000 levels deep, too deep to analyze"),
+            text.contains("deep.py is nested more than 10000 levels deep, too deep to analyze"),
             "{text}"
         );
     }
@@ -138,4 +138,27 @@ fn a_very_long_list_of_names_is_printed() {
     let (code, text) = deadcode(dir.path(), &[]);
     assert_eq!(code, Some(1), "{}", text.len());
     assert!(text.contains("b9999"), "{}", text.len());
+}
+
+#[test]
+fn python_nested_three_thousand_levels_deep_is_analyzed() {
+    let dir = tempfile::tempdir().unwrap();
+    let deep = format!(
+        "import os\nx = {}1{}\nx\n",
+        "[".repeat(3000),
+        "]".repeat(3000)
+    );
+    write(
+        dir.path(),
+        &[
+            (
+                "pyproject.toml",
+                "[project]\nname = \"a\"\nversion = \"1\"\n",
+            ),
+            ("deep.py", &deep),
+        ],
+    );
+    let (code, text) = deadcode(dir.path(), &[]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("unused import 'os'"), "{text}");
 }

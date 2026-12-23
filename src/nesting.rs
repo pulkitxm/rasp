@@ -1,6 +1,7 @@
 use crate::fmt::depth;
 
 const MAX_NESTING: usize = 20_000;
+const MAX_PYTHON_NESTING: usize = 10_000;
 const HARMLESS_NESTING: usize = 1000;
 const STACK_OF_THE_REST: usize = 48 << 20;
 const STACK_OF_A_BRACKET: usize = 2400;
@@ -12,8 +13,8 @@ pub(crate) fn script_too_deep(script: &[u8], jsx: bool) -> Option<String> {
 }
 
 pub(crate) fn python_too_deep(source: &str) -> Option<String> {
-    (depth::nesting(source, depth::Syntax::Python) > depth::MAX_NESTING)
-        .then(|| reason(depth::MAX_NESTING))
+    (depth::nesting(source, depth::Syntax::Python) > MAX_PYTHON_NESTING)
+        .then(|| reason(MAX_PYTHON_NESTING))
 }
 
 fn reason(levels: usize) -> String {

@@ -431,7 +431,7 @@ fn is_fragment(code: &str) -> bool {
         return false;
     }
     let code = &*ruff_python_trivia::textwrap::dedent(code);
-    if crate::nesting::python_too_deep(code).is_some() {
+    if depth::nesting(code, depth::Syntax::Python) > depth::MAX_NESTING {
         return false;
     }
     ruff_python_parser::parse_module(code).is_ok_and(|parsed| {
