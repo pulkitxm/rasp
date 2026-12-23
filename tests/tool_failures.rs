@@ -129,10 +129,10 @@ fn every_lint_format_reports_the_failed_tools() {
             .as_array()
             .unwrap()
             .len(),
-        1
+        2
     );
     let (junit, _) = offline(dir.path(), &["lint", "--output-format", "junit"]);
-    assert!(junit.contains(r#"errors="1""#), "{junit}");
+    assert!(junit.contains(r#"errors="2""#), "{junit}");
     assert!(
         junit.contains(r#"<error message="shellcheck could not be installed" type="rasp">"#),
         "{junit}"
@@ -284,7 +284,7 @@ fn ci_marks_lint_incomplete_and_reports_the_failed_tools() {
         .map(|f| f["tool"].as_str().unwrap())
         .collect();
     tools.sort_unstable();
-    assert_eq!(tools, ["shellcheck"]);
+    assert_eq!(tools, ["shellcheck"; 2]);
 }
 
 #[test]

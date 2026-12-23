@@ -221,7 +221,7 @@ fn short_values(program: &str) -> &'static str {
         "tar" => "CFHIKLNTVXbfg",
         "useradd" => "GKPRZbcdefgkpsu",
         "wget" => "ABDIOPQRTUXaeiltow",
-        "zypper" => "cprst",
+        "zypper" => "cpst",
         _ if program.starts_with("pip") || program.starts_with("python") => "Cbcdefirt",
         _ => "",
     }

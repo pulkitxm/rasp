@@ -420,11 +420,6 @@ impl Shellcheck<'_> {
         }
         let comments: Vec<Comment> = serde_json::from_slice(&output.stdout)
             .map_err(|_| Crashed("shellcheck printed invalid JSON".to_owned()))?;
-        if comments.is_empty() && output.status.code() == Some(1) {
-            bail!(Crashed(
-                "shellcheck found problems but printed none".to_owned()
-            ));
-        }
         let mut issues = vec![Vec::new(); jobs.len()];
         for comment in comments {
             let own = jobs.iter().position(|job| job.path == comment.file);

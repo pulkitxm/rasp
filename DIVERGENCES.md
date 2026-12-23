@@ -1460,7 +1460,7 @@ RUN dnf install -y --color never bash-5.2.37 && dnf clean all
 
 hadolint 2.16.1 does not know that these options take a value, so it takes `100` and `never` for packages without a version and reports DL3013 and DL3041. rasp takes the options with a value from the help texts of pip 9.0.3 to 26.3.1 and dnf 4.14.0, and reports nothing. It also knows the names that pip accepts and leaves out of its help, such as `--default-timeout`. It does not know shortened names such as `--time`. For pip this changes `--all-releases`, `--build-constraint`, `--cache-dir`, `--cert`, `--client-cert`, `--config-settings`, `--download`, `--exists-action`, `--global-option`, `--group`, `--install-option`, `--keyring-provider`, `--log`, `--only-final`, `--refresh-package`, `--report`, `--requirements-from-script`, `--resume-retries`, `--retries`, `--timeout`, `--uploaded-prior-to`, `--use-deprecated`, `--use-feature`, `-C` and `-d`. For dnf it changes `--advisory`, `--bz`, `--color`, `--cve`, `--disableexcludes`, `--excludepkgs`, `--rpmverbosity`, `--sec-severity` and their other spellings.
 
-When a value is joined to its letter, as in `dnf install -y -d1 bash` or `apt-get install -y -tstable curl`, hadolint takes the package behind it for the value and reports nothing. rasp reports the package without a version. hadolint also reads the letters of such a value as options, so `pip install -t/usr/local/lib flask` has a `-c` for it and `apt-get install -tbullseye curl=1` a `-y`. rasp does not, for apt-get, dnf, gem, microdnf, pip, tar, useradd, wget, yum and zypper. The letters `-C`, `-D` and `-R` of zypper mean something else behind the command, so rasp reads what is joined to them like hadolint.
+When a value is joined to its letter, as in `dnf install -y -d1 bash` or `apt-get install -y -tstable curl`, hadolint takes the package behind it for the value and reports nothing. rasp reports the package without a version. hadolint also reads the letters of such a value as options, so `pip install -t/usr/local/lib flask` has a `-c` for it and `apt-get install -tbullseye curl=1` a `-y`. rasp does not, for apt-get, dnf, gem, microdnf, pip, tar, useradd, wget, yum and zypper. The letters `-C`, `-D`, `-R` and `-r` of zypper mean something else behind the command, so rasp reads what is joined to them like hadolint.
 
 ## Dockerfile: `--` ends the options
 
@@ -1476,7 +1476,7 @@ The Dockerfile reference says that `ADD` unpacks tar archives that are plain or 
 
 ## Dockerfile: `npm install github:user/repo#v1` is pinned
 
-npm takes the part behind `#` as the commit, tag or branch. hadolint 2.16.1 accepts `git+https://github.com/user/repo#v1` and reports DL3016 for `user/repo#v1` and for the same with `github:`, `gitlab:`, `bitbucket:` or `gist:` in front. rasp accepts all of them.
+npm takes the part behind `#` as the commit, tag or branch. hadolint 2.16.1 accepts `git+https://github.com/user/repo#v1` and reports DL3016 for `user/repo#v1` and for the same with `github:`, `gitlab:`, `bitbucket:` or `gist:` in front. rasp accepts all of them. Like hadolint, rasp also accepts `git@github.com:user/repo.git`, although it names no version.
 
 ## Dockerfile: more heredoc scripts are checked
 

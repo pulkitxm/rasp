@@ -438,6 +438,11 @@ const CLEAN: &[Case] = &[
     ("", "FROM debian:12\nRUN zypper refresh\n", &[]),
     (
         "",
+        "FROM debian:12\nRUN zypper -rn in a=1 && zypper clean\n",
+        &[],
+    ),
+    (
+        "",
         "FROM debian:12\nRUN zypper install -y a=1 && zypper cc\n",
         &[],
     ),

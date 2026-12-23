@@ -373,3 +373,21 @@ fn a_file_within_the_shared_time_limit_passes() {
     let run = project.lint("sleep 0.1\necho '[]'\n", &[]);
     assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_that_is_named_like_a_dockerfile_is_not_read() {
+    let project = Project::new(&[("Dockerfile", "FROM debian:12\n")]);
+    let pipe = project.root.join("Dockerfile.pipe");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let started = Instant::now();
+    let run = project.lint(QUIET, &[]);
+    assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
+    assert!(started.elapsed() < Duration::from_secs(20));
+}
