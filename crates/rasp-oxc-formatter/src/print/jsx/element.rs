@@ -1,5 +1,8 @@
 use oxc_allocator::ArenaVec;
-use oxc_ast::ast::{JSXChild, JSXElement, JSXExpression, JSXExpressionContainer, JSXFragment};
+use oxc_ast::{
+    Comment,
+    ast::{JSXChild, JSXElement, JSXExpression, JSXExpressionContainer, JSXFragment},
+};
 use oxc_span::{GetSpan, Span};
 
 use crate::{
@@ -42,6 +45,21 @@ impl<'a> AnyJsxTagWithChildren<'a, '_> {
         }
     }
 
+    /// Not if they lead what follows in the parent: `(<A />⏎ // c⏎) || b`
+    fn takes_own_line_comments_behind(&self) -> bool {
+        let span = self.span();
+        match self.parent() {
+            AstNodes::LogicalExpression(parent) => parent.right.span() == span,
+            AstNodes::BinaryExpression(parent) => parent.right.span() == span,
+            AstNodes::StaticMemberExpression(member) => {
+                !matches!(member.parent(), AstNodes::CallExpression(call) if call.is_callee_span(member.span))
+            }
+            AstNodes::CallExpression(call) => !call.is_callee_span(span),
+            AstNodes::ForOfStatement(_) | AstNodes::FormalParameter(_) => false,
+            _ => true,
+        }
+    }
+
     fn format_trailing_comments(&self, f: &mut JsFormatter<'_, 'a>) {
         let trailing_comments = if let AstNodes::ArrowFunctionExpression(arrow) = self.parent()
             && arrow.is_expression()
@@ -75,6 +93,12 @@ impl<'a> AnyJsxTagWithChildren<'a, '_> {
             // which can incorrectly pull in the next interpolation's leading comment
             // when consecutive `${...}` chunks are present.
             f.context().comments().comments_before_character(self.span().end, b'}')
+        } else if let Some(comments) =
+            f.context().comments().comments_before_closing_paren(self.span().end)
+            && (self.takes_own_line_comments_behind()
+                || !comments.iter().any(Comment::preceded_by_newline))
+        {
+            comments
         } else {
             // Fall back to default trailing comments behavior
             return match self {
@@ -191,7 +215,23 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AnyJsxTagWithChildren<'a, '_> {
                         FormatChildrenResult::SingleChild(child) => {
                             if self.has_line_break_in_closing_tag(f) {
                                 write!(f, group(&format_args!(format_opening, child)));
-                                write!(f, format_closing);
+                                if matches!(
+                                    self.parent(),
+                                    AstNodes::JSXElement(_) | AstNodes::JSXFragment(_)
+                                ) {
+                                    write!(f, format_closing);
+                                } else {
+                                    // `best_fitting` keeps the line break of the comment in the tag
+                                    // from breaking the parentheses around the element
+                                    let format_closing = format_closing.memoized();
+                                    write!(
+                                        f,
+                                        best_fitting![
+                                            format_args!(format_closing),
+                                            format_args!(format_closing)
+                                        ]
+                                    );
+                                }
                             } else {
                                 write!(
                                     f,

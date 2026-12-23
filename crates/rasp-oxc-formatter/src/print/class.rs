@@ -23,7 +23,7 @@ use crate::{
             function_content_end, function_signature_end, should_group_function_parameters,
         },
         semicolon::{
-            OptionalSemicolon, assignment_chain_leaf_end,
+            OptionalSemicolon, semicolon_terminated_expression_content_end,
             trailing_comments_to_move_behind_semicolon, write_comments_behind_semicolon,
         },
     },
@@ -721,7 +721,7 @@ fn is_binary_keyword_key(key: &PropertyKey<'_>) -> bool {
 
 impl FormatClassElementWithSemicolon<'_, '_> {
     /// Where the element's content ends and its `;` takes over, for the kinds that take one:
-    /// a property's value (the chain leaf, like an expression statement), type annotation or key,
+    /// a property's value (like an expression statement), type annotation or key,
     /// a bodyless method's signature, an index signature's type.
     /// A definite/optional marker may sit between it and the `;` (`z? /* e */;`);
     /// a comment there still ends up behind the semicolon like Prettier.
@@ -736,7 +736,15 @@ impl FormatClassElementWithSemicolon<'_, '_> {
         Some(
             value
                 .as_ref()
-                .map(|value| assignment_chain_leaf_end(value, f))
+                .map(|value| {
+                    semicolon_terminated_expression_content_end(
+                        f,
+                        value,
+                        value.span().end,
+                        self.element.span().end,
+                        false,
+                    )
+                })
                 .or_else(|| type_annotation.as_ref().map(|ta| ta.span.end))
                 .unwrap_or_else(|| key.span().end),
         )

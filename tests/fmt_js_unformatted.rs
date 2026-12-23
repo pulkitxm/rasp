@@ -1988,6 +1988,204 @@ function f(): A // c
 {;}
 ";
 
+const COMMENTS_BEHIND_JSX: &str = "x = (
+ // b
+ <A />
+ // c
+);
+x = (
+ <A /> // c
+);
+x = (
+ <A />
+ /* c */
+);
+return_((
+ <A />
+ // c
+));
+function f() { return (
+ <A />
+ // c
+); }
+const f = () => (
+ <A />
+ // c
+);
+x = a ? (
+ <A />
+ // c
+) : b;
+x = a && (
+ <A />
+ // c
+);
+x = (
+ <></>
+ // c
+);
+x = !(
+ <A />
+ // c
+);
+x = (
+ <A />
+ // c
+).b;
+x = b + (
+ <A />
+ // c
+);
+x = { a: (
+ <A />
+ // c
+) };
+x = <A b={(
+ <A />
+ // c
+)} />;
+f(b, (
+ <A />
+ // c
+));
+x = [(
+ <A />
+ // c
+)];
+export default (
+ <A />
+ // c
+);
+(
+ <A />
+ // c
+);
+(
+ <A /> // c
+);
+class X { a = (
+ <A />
+ // c
+); }
+a.b = c = (
+ <A />
+ // c
+);
+a = (
+ <A />
+ // c
+);
+a = (
+ <A />
+) /* c */;
+a = (
+ <A />
+) // c
+;
+a = (
+ <A />
+)
+// c
+;
+a = <A /> // c
+;
+throw (
+ <A />
+ // c
+);
+const a = (<A />
+ // c
+), b = 1;
+class X { a = (
+ <A />
+ // c
+); }
+class X { a = (b = (
+ <A />
+ // c
+)); }
+class X { a = (
+ <A /> // c
+) }
+class X { a = (b, c /* c */); }
+class X { a = (b = c /* c */); }
+class X { a = (b = (c, d /* c */)); }
+class X { a = () => (b = c /* c */); }
+class X { a = () => (b, c /* c */); }
+class X { a = () => (<A /> // c
+); }
+x = (<A />
+ // c
+) || b;
+x = (<A /> // c
+) || b;
+x = (<A /> /* c */) || b;
+x = (<A />
+ // c
+) + b;
+x = b && (<A />
+ // c
+) && c;
+x = b && (<A />
+ // c
+);
+x = (<A />
+// c
+).b();
+x = (<A />
+// c
+).b;
+x = (<A />
+// c
+)[b];
+x = (<A />
+// c
+)`a`;
+x = (<A />
+// c
+) as B;
+x = (<A />
+// c
+)!;
+class X { a = (<A /> /* c */); }
+class X { a = (<A />
+/* c */); }
+x = (<A />
+// c
+), b;
+x = (<A />
+// c
+) ? b : c;
+(<A />
+// c
+) ? b : c;
+x = { ...(<A />
+// c
+) };
+x = `${(<A />
+// c
+)}`;
+x = await (<A />
+// c
+);
+x = <A>{(<A />
+// c
+)}</A>;
+x = typeof (<A />
+// c
+);
+a = <B>x</B // c
+>;
+a = <B>{x}</B // c
+>;
+a = <B></B // c
+>;
+f(<B>x</B // c
+>);
+a = () => <B>x</B // c
+>;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -2837,6 +3035,11 @@ fn a_comment_in_dropped_parentheses_stays_with_its_operand() {
 #[test]
 fn a_comment_behind_a_return_type_goes_into_the_body() {
     assert_matches_prettier("a.ts", COMMENTS_BEHIND_A_RETURN_TYPE);
+}
+
+#[test]
+fn a_comment_behind_jsx_stays_in_the_parentheses() {
+    assert_matches_prettier("a.tsx", COMMENTS_BEHIND_JSX);
 }
 
 #[test]
