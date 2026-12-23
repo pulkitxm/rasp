@@ -29,6 +29,7 @@ mod engine;
 mod env;
 mod files;
 mod fmt;
+mod fmt_output;
 mod footer;
 mod github;
 mod hooks;

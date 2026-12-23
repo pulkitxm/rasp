@@ -13,6 +13,7 @@ use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{self, Request};
 use crate::files::{self, FilesArgs};
 use crate::fmt;
+use crate::fmt_output;
 use crate::hooks;
 use crate::i18n;
 use crate::loc::{self, LocArgs};
@@ -2317,6 +2318,8 @@ struct Ruff {
     captured: Option<ruff_capture::Captured>,
     others: Option<output::Others>,
     unexplained: bool,
+    own_format: Option<Vec<OsString>>,
+    files: usize,
 }
 
 enum Native {
@@ -2429,6 +2432,8 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
                             duration: std::time::Duration::ZERO,
                         }),
                         unexplained: false,
+                        own_format: None,
+                        files: 0,
                     });
                 }
             }
@@ -2493,6 +2498,17 @@ fn format_python(
             .unwrap_or_else(|error| error.exit())
     });
     let mut codes = vec![code];
+    let own_format = invocation
+        .as_ref()
+        .filter(|_| summarized && flags.dry())
+        .filter(|invocation| {
+            fmt_output::style(&invocation.user_args).is_some_and(|style| !style.is_ruff_json())
+        })
+        .map(|invocation| invocation.user_args.clone());
+    let invocation = match (invocation, &own_format) {
+        (Some(invocation), Some(own)) => Some(invocation.with_args(&fmt_output::as_json(own))?),
+        (invocation, _) => invocation,
+    };
     let captured = match invocation {
         Some(invocation) if summarized => {
             let captured = ruff_capture::run_captured(&invocation, terse)?;
@@ -2514,6 +2530,8 @@ fn format_python(
                     .is_some_and(|tally| tally.changed + tally.unchanged >= files.formattable)
         }),
         captured,
+        own_format,
+        files: files.formattable,
     });
     Ok((codes.into_iter().max().unwrap_or(0), ruff))
 }
@@ -2535,7 +2553,9 @@ fn format_web(
         }
         native => native,
     });
-    if let Some(style) = ruff_json(&prepared.ruff_args).filter(|_| flags.dry() && !flags.diff) {
+    if let Some(style) =
+        fmt_output::style(&prepared.ruff_args).filter(|_| flags.dry() && !flags.diff)
+    {
         return match native? {
             Native::Stdin(code) => {
                 if let Some(captured) = captured {
@@ -2545,7 +2565,19 @@ fn format_web(
             }
             Native::Report(report) => {
                 warn_notes(&report, flags.level())?;
-                fmt_json(&prepared.root, captured, &report, style)
+                if let Some(own) = ruff
+                    .and_then(|ruff| ruff.own_format.as_ref())
+                    .filter(|_| !report.has_summary())
+                {
+                    let own = python::parse(python::Mode::Format, own, &prepared.overrides)
+                        .unwrap_or_else(|error| error.exit());
+                    let captured = ruff_capture::run_captured(&own, false)?;
+                    captured.print(false)?;
+                    return Ok(captured.code);
+                }
+                let files = report.files.saturating_sub(report.failed.len())
+                    + ruff.map_or(0, |ruff| ruff.files);
+                fmt_output::write(&prepared.root, captured, &report, files, style)
             }
         };
     }
@@ -2611,121 +2643,6 @@ fn format_web(
     }
     Ok(if report.failed.is_empty() {
         u8::from(dry && !report.changed.is_empty())
-    } else {
-        2
-    })
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum JsonStyle {
-    Array,
-    Lines,
-}
-
-fn ruff_json(args: &[OsString]) -> Option<JsonStyle> {
-    let mut value = None;
-    let mut iter = args.iter().filter_map(|arg| arg.to_str());
-    while let Some(arg) = iter.next() {
-        if arg == "--output-format" {
-            value = iter.next();
-        } else if let Some(v) = arg.strip_prefix("--output-format=") {
-            value = Some(v);
-        }
-    }
-    match value {
-        Some("json") => Some(JsonStyle::Array),
-        Some("json-lines") => Some(JsonStyle::Lines),
-        _ => None,
-    }
-}
-
-fn unformatted(root: &Path, path: &str, code: &str, message: &str) -> serde_json::Value {
-    let start = serde_json::json!({ "column": 1, "row": 1 });
-    serde_json::json!({
-        "cell": null,
-        "code": code,
-        "end_location": start,
-        "filename": crate::slash::path(&dunce::simplified(root).join(path)),
-        "fix": null,
-        "location": start,
-        "message": message,
-        "name": code,
-        "noqa_row": null,
-        "severity": "error",
-        "url": null,
-    })
-}
-
-fn fmt_json(
-    root: &Path,
-    captured: Option<&ruff_capture::Captured>,
-    report: &fmt::Report,
-    style: JsonStyle,
-) -> Result<u8> {
-    let mut items: Vec<serde_json::Value> = captured.map_or_else(Vec::new, |captured| {
-        serde_json::Deserializer::from_str(&captured.stdout)
-            .into_iter::<serde_json::Value>()
-            .map_while(Result::ok)
-            .flat_map(|value| match value {
-                serde_json::Value::Array(found) => found,
-                other => vec![other],
-            })
-            .collect()
-    });
-    if report.failed.iter().any(|failed| failed.unread) {
-        items.retain(|item| item["code"] != "io" || !item["filename"].is_null());
-    }
-    for changed in &report.changed {
-        items.push(unformatted(
-            root,
-            &changed.path,
-            "unformatted",
-            "File would be reformatted",
-        ));
-    }
-    for file in &report.skipped {
-        let mut item = unformatted(root, &file.path, "skipped", &file.reason);
-        if let Some(item) = item.as_object_mut() {
-            drop(item.insert("severity".to_owned(), "warning".into()));
-        }
-        items.push(item);
-    }
-    let mut err = std::io::stderr().lock();
-    for failed in &report.failed {
-        writeln!(err, "error: {}: {}", failed.path, failed.message)?;
-        items.push(unformatted(
-            root,
-            &failed.path,
-            "failed-to-format",
-            &failed.message,
-        ));
-    }
-    let base = dunce::simplified(root);
-    items.sort_by_cached_key(|item| {
-        let filename = Path::new(item["filename"].as_str().unwrap_or_default());
-        let simple = dunce::simplified(filename);
-        simple
-            .strip_prefix(base)
-            .unwrap_or(simple)
-            .components()
-            .map(|part| part.as_os_str().to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-    });
-    let mut out = std::io::stdout().lock();
-    match style {
-        JsonStyle::Array => {
-            serde_json::to_writer_pretty(&mut out, &items)?;
-            writeln!(out)?;
-        }
-        JsonStyle::Lines => {
-            for item in &items {
-                serde_json::to_writer(&mut out, item)?;
-                writeln!(out)?;
-            }
-        }
-    }
-    Ok(if report.failed.is_empty() {
-        u8::from(!report.changed.is_empty())
     } else {
         2
     })
