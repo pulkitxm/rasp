@@ -356,10 +356,10 @@ const faq = [
       old content or the new. What a killed run leaves there is removed by a
       later run on that folder. Permissions and symlinks stay as they were. A
       second hard link to the file keeps the old content, as with{" "}
-      <code>git checkout</code>. Windows swaps files in two steps: a rasp that is
-      killed or stopped with Ctrl-C exactly between them leaves the old content
-      under a name like <code>.rasp-a1b2c3.old</code> in one of these places,
-      and never deletes it. A file that cannot be swapped, because its
+      <code>git checkout</code>. Windows swaps files in two steps: a rasp that
+      is killed or stopped with Ctrl-C exactly between them leaves the old
+      content under a name like <code>.rasp-a1b2c3.old</code> in one of these
+      places, and never deletes it. A file that cannot be swapped, because its
       folder takes no new files or you cannot keep its owner or the rights of
       its group, is left as it was and reported with exit code <code>2</code>.
     </dd>
