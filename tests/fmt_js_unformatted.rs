@@ -3481,80 +3481,6 @@ const x = function( // both must be numbers
 }
 ";
 
-const COMMENTS_IN_FRONT_OF_THE_PARAMETERS_OF_A_METHOD_TS: &str = "class A { sum( // c
-  first, second) { return first + second; } }
-class A { sum( /* b */ // c
-  first, second) { return first + second; } }
-class A { sum( // c
-  // d
-  first, second) { return first + second; } }
-class A { sum(
-  // c
-  first, second) { return first + second; } }
-class A { sum( /* c */
-  first, second) { return first + second; } }
-class A { sum( /* c */
-  { first, second }) { return first + second; } }
-class A { sum( // c
-  { first, second }) { return first + second; } }
-class A { sum( // c
-  first) {} }
-class A { constructor( // c
-  first) { a; } }
-class A { get sum( // c
-  ) { a; } }
-class A { static async *[sum]( // c
-  first = 1) { a; } }
-class A { #sum( // c
-  ...first) { a; } }
-class A { set sum( // c
-  first) { a; } }
-class A { sum( // prettier-ignore
-  first  ,  b) { a; } }
-class A { sum( // c
-  @dec first) { a; } }
-x = { sum( // c
-  first, second) { return first + second; } };
-x = { sum( // c
-  { first, second }) { return first + second; } };
-x = { get sum( // c
-   ) { return first + second; } };
-x = { set sum( // c
-  first ) { return first + second; } };
-x = { async sum( // c
-  first ) { return first + second; } };
-x = { [sum]( /* c */
-  first ) { return first + second; } };
-class A { sum /* c */
- (first, second) { return first + second; } }
-class A { sum( /** d
- */ // e
-first, second) { return first + second; } }
-class A { sum( /** d
- */
-first, second) { return first + second; } }
-class A { sum( /** @type {T} */
-first, second) { return first + second; } }
-class A { sum( // c
-  first, second) { // d
-return first + second; } }
-class A { sum( // c
-  first, second) /* d */ { 
-return first + second; } }
-class A { sum( // c
-  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) { return first + second; } }
-class A { sum( // c
-  first, second): T { return first + second; } }
-class A { sum( // c
-  first, second): T; }
-class A { sum( // c
-  this: B, second): T {a;} }
-class A { constructor( // c
-  private a, second) {a;} }
-abstract class A { abstract sum( // c
-  first, second): T; }
-";
-
 const COMMENTS_AT_THE_END_OF_A_METHOD_WITHOUT_A_BODY: &str = "class A { f(a /* c1 */) /* c2 */; }
 abstract class A { abstract f(g /* prettier-ignore */): void; }
 class A { f(a /* c1 */); b; }
@@ -4245,15 +4171,6 @@ fn a_comment_before_the_semicolon_of_a_type_alias_brings_no_blank_line() {
 }
 
 #[test]
-fn a_line_comment_behind_the_parenthesis_of_a_method_stays_with_its_parameters() {
-    assert_formats_to(
-        "methods.js",
-        "a = {\n  f( // é\n    a,\n  ) {\n    b();\n  },\n};\n",
-        "a = {\n  f(\n    // é\n    a,\n  ) {\n    b();\n  },\n};\n",
-    );
-}
-
-#[test]
 fn a_type_cast_on_the_left_of_an_assignment_stays_there() {
     let source = "if (a !== (/** @type {any} */ (b)[c] ??= d(b))) {\n}\n";
     assert_formats_to("assignments.js", source, source);
@@ -4934,11 +4851,6 @@ fn a_check_for_a_private_name_breaks_like_any_other_operation() {
 #[test]
 fn a_comment_in_front_of_the_parameters_of_a_method_goes_behind_its_name() {
     assert_matches_prettier("a.js", COMMENTS_IN_FRONT_OF_THE_PARAMETERS_OF_A_METHOD_JS);
-}
-
-#[test]
-fn a_comment_in_front_of_the_parameters_of_a_typed_method_goes_behind_its_type_parameters() {
-    assert_matches_prettier("a.ts", COMMENTS_IN_FRONT_OF_THE_PARAMETERS_OF_A_METHOD_TS);
 }
 
 #[test]

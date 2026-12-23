@@ -1727,7 +1727,7 @@ check(
 );
 ```
 
-## JavaScript: a line comment behind the `(` of a function goes into the body at once
+## JavaScript: a line comment behind the `(` of a named function goes into the body at once
 
 ```text
 function sum( // both must be numbers
