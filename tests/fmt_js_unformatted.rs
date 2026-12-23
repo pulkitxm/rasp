@@ -2287,6 +2287,20 @@ while (b // c
 ) c;
 ";
 
+const COMMENTS_IN_FRONT_OF_ELSE: &str = "if (a) { b } /* c */
+else if (c) { d }
+if (a) { b } /* c */
+else { d }
+if (a) { b } /* c */ else if (c) { d }
+if (a) { b } // c
+else if (c) { d }
+try { a } /* c */
+catch (b) { c }
+try { a } /* c */
+finally { c }
+try { a } /* c */ finally { c }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3180,6 +3194,11 @@ fn a_line_comment_in_a_class_property_goes_behind_the_value() {
 #[test]
 fn a_line_comment_in_the_head_of_a_loop_goes_behind_it() {
     assert_matches_prettier("a.ts", COMMENTS_IN_THE_HEAD_OF_A_LOOP);
+}
+
+#[test]
+fn a_line_break_behind_a_comment_in_front_of_else_stays() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_FRONT_OF_ELSE);
 }
 
 #[test]
