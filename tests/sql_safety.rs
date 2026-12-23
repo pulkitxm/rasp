@@ -1545,13 +1545,14 @@ fn a_byte_order_mark_does_not_hide_a_setting() {
 }
 
 #[test]
-fn a_statement_with_noqa_keeps_its_lines_or_is_laid_out_well() {
+fn lines_around_noqa_keep_a_sensible_indentation() {
     let kept = [
         "CREATE TABLE users (id int, -- noqa: CP05\n    name text,\n    email text,\n    age int\n);\n",
         "SELECT u.id\nFROM users AS u\nWHERE u.id = 1 -- noqa: RF01\n    AND u.name = 'x'\n    AND u.email = 'y'\n    AND u.age = 3;\n",
         "SELECT a, -- noqa: CP02\n    b,\n    c,\n    d\nFROM t;\n",
-        "SELECT a, -- noqa\n    b,\n    c,\n    d\nFROM t;\n",
+        "SELECT a, -- noqa\n    b,\n    coalesce(\n        c,\n        d\n    ) AS c,\n    -- the last\n    d\nFROM t;\n",
         "SELECT\n    x,\n    -- noqa: disable=all\n    a,   b,   c,\n    dd,  ee, ff,\n    -- noqa: enable=all\n    y\nFROM t;\n",
+        "SELECT a\nFROM t\nWHERE\n    x = 1 and -- noqa: CP01\n    y = 2;\n",
     ];
     let other = "SELECT a, b FROM t;\n";
     for text in kept {
@@ -1559,11 +1560,48 @@ fn a_statement_with_noqa_keeps_its_lines_or_is_laid_out_well() {
             assert_eq!(made, format!("{text}SELECT\n    a,\n    b\nFROM t;\n"));
         }
     }
-    let text = "SELECT\n    a, -- noqa: CP02\n  b,\n    noqa_flag, c\nFROM t;\n";
-    for made in formatted("postgres", "all", text) {
-        assert_eq!(
-            made,
-            "SELECT\n    a, -- noqa: CP02\n    b,\n    noqa_flag,\n    c\nFROM t;\n"
-        );
+    let laid_out = [
+        (
+            "SELECT\n    a, -- noqa: CP02\n  b,\n    noqa_flag, c\nFROM t;\n",
+            "SELECT\n    a, -- noqa: CP02\n    b,\n    noqa_flag,\n    c\nFROM t;\n",
+        ),
+        (
+            "SELECT 1;\n    SELECT a, -- noqa: CP02\n        b,\n        c\n    FROM t;\n",
+            "SELECT 1;\nSELECT a, -- noqa: CP02\n    b,\n    c\nFROM t;\n",
+        ),
+        (
+            "SELECT a, b -- noqa: LT09\n    FROM t\n  WHERE x = 1\n        AND y = 2;\n",
+            "SELECT a, b -- noqa: LT09\nFROM t\nWHERE\n    x = 1\n    AND y = 2;\n",
+        ),
+        (
+            "SELECT a, b -- see the noqa docs\nFROM t;\n",
+            "SELECT\n    a,\n    b -- see the noqa docs\nFROM t;\n",
+        ),
+    ];
+    for (text, expected) in laid_out {
+        for made in formatted("postgres", "all", text) {
+            assert_eq!(made, expected);
+        }
+    }
+}
+
+#[test]
+fn only_the_missing_line_break_is_reported_and_not_the_lines_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(".sqruff"),
+        "[sqruff]\ndialect = postgres\nrules = LT02\n",
+    )
+    .unwrap();
+    for text in [
+        "SELECT a,\n    b,\n    c,\n    d\nFROM t;\n",
+        "SELECT a\nFROM t\nWHERE x = 1\n    AND y = 2\n    AND z = 3\n    AND w = 4;\n",
+    ] {
+        std::fs::write(dir.path().join("a.sql"), text).unwrap();
+        let output = rasp(dir.path(), &["lint", "--output-format", "concise", "a.sql"]);
+        assert_eq!(output.status.code(), Some(1));
+        let output = shown(&output);
+        assert_eq!(output.matches("LT02").count(), 1, "{output}");
+        assert!(output.contains("Expected line break"), "{output}");
     }
 }

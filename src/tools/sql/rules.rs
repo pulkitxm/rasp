@@ -16,6 +16,7 @@ use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::{ErasedSegment, SegmentBuilder};
 
+use super::indents::align_siblings;
 use super::lexer::{Kind, Lexer, Syntax, joins_operators};
 use super::literals::Kept;
 use super::names;
@@ -350,6 +351,9 @@ impl Rule for Guarded {
             see(self.code(), context);
         }
         match self.code() {
+            "LT02" if !is_templated(context) => {
+                align_siblings(&mut results, &context.segment, context.tables);
+            }
             "LT05" => keep_comments_in_place(&mut results),
             "LT10" if has_a_comment_before_its_modifier(&context.segment) => {
                 for result in &mut results {

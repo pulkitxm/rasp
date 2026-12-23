@@ -18,6 +18,7 @@ mod config;
 mod engine;
 mod fixed;
 mod guard;
+mod indents;
 mod lexer;
 mod limits;
 mod literals;

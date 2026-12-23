@@ -599,14 +599,22 @@ the option.
 `-- noqa` covers one line. When sqruff 0.44.0 splits such a line, the comment
 stays behind its last part, and the next run changes the parts it no longer
 covers. rasp neither splits a line with a `noqa` comment nor joins it with
-another one. A statement whose layout needs such a split keeps all its lines and
-their indentation, and `rasp lint` still reports it. All other statements are
-laid out as usual.
+another one, and no layout rule moves code off it. `rasp lint` still reports the
+layout, and the other lines are laid out as usual.
 
 rasp also leaves out a fix that would change a line on which `noqa`, or a range
 from `noqa: disable=` to `noqa: enable=`, turns the rule off. sqruff looks only
 at the line of the finding, so it splits the lines of a protected list when the
 `SELECT` stands in front of the range.
+
+## SQL: the lines after a missing line break keep their indentation
+
+For a list that starts on the line of its keyword, such as `SELECT a,` with `b,`
+and `c` on the next lines, LT02 asks for a line break before `a`. sqruff 0.44.0
+then also reports the correctly indented `c` as "Line should not be indented",
+because it forgets the missing break after one line. sqlfluff does not report
+it. In rasp all parts of a list have the indentation of the first part that
+starts a line.
 
 ## SQL: LT09 adds no empty line before FROM
 

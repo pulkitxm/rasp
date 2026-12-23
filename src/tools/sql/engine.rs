@@ -20,7 +20,7 @@ use sqruff_lib_core::parser::segments::{ErasedSegment, Tables};
 use sqruff_lib_core::templaters::TemplatedFile;
 
 use super::fixed::UNPARSABLE;
-use super::noqa::{KeptStatements, Noqa};
+use super::noqa::Noqa;
 use super::rules::{explains_its_changes, has_a_place};
 use super::trail::{Fixes, Round, Trail};
 
@@ -203,30 +203,13 @@ impl Fixer<'_> {
     pub(super) fn fix(
         &self,
         tables: &Tables,
-        tree: &ErasedSegment,
+        tree: ErasedSegment,
         file: &TemplatedFile,
         trail: &mut Trail<'_>,
     ) -> Result<ErasedSegment> {
-        let mut kept = KeptStatements::default();
-        loop {
-            let mut attempt = trail.clone();
-            let version = Version::new(self.linter, tree.clone(), file.clone())?;
-            if let Some(tree) = self.try_to_fix(tables, version, &mut attempt, &mut kept)? {
-                *trail = attempt;
-                return Ok(tree);
-            }
-        }
-    }
-
-    fn try_to_fix(
-        &self,
-        tables: &Tables,
-        mut version: Version,
-        trail: &mut Trail<'_>,
-        kept: &mut KeptStatements,
-    ) -> Result<Option<ErasedSegment>> {
-        let mut versions: HashSet<String> = HashSet::from([version.tree.raw().to_string()]);
+        let mut versions: HashSet<String> = HashSet::from([tree.raw().to_string()]);
         let mut judged = vec![0; self.rules.len()];
+        let mut version = Version::new(self.linter, tree, file.clone())?;
         for phase in [LintPhase::Main, LintPhase::Post] {
             let passes = match phase {
                 LintPhase::Main => self.passes,
@@ -242,7 +225,7 @@ impl Fixer<'_> {
                         continue;
                     }
                     *judged = versions.len();
-                    let next = self.apply(rule, tables, &version, trail, kept);
+                    let next = self.apply(rule, tables, &version, trail);
                     let Some(Applied {
                         tree,
                         keeps_places,
@@ -266,15 +249,12 @@ impl Fixer<'_> {
                         Version::new(self.linter, tree, file)?
                     };
                 }
-                if kept.has_grown() {
-                    return Ok(None);
-                }
                 if versions.len() == before {
                     break;
                 }
             }
         }
-        Ok(Some(version.tree))
+        Ok(version.tree)
     }
 
     fn apply(
@@ -283,7 +263,6 @@ impl Fixer<'_> {
         tables: &Tables,
         version: &Version,
         trail: &mut Trail<'_>,
-        kept: &mut KeptStatements,
     ) -> Option<Applied> {
         let Version { tree, file, noqa } = version;
         let mut edits = Fixes::default();
@@ -300,7 +279,7 @@ impl Fixer<'_> {
             &mut |result| {
                 if noqa
                     .as_ref()
-                    .is_some_and(|noqa| !noqa.allows(rule, &result, kept))
+                    .is_some_and(|noqa| !noqa.allows(rule, &result))
                 {
                     return;
                 }

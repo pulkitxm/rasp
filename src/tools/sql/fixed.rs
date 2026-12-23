@@ -424,7 +424,7 @@ impl Setup {
         let is_raw = self.has_raw_text(text);
         let dialect = self.config.get_dialect();
         let mut trail = Trail::new(text, dialect, self.case, self.placeholders());
-        let tree = self.fixer(is_raw).fix(&tables, &tree, &file, &mut trail)?;
+        let tree = self.fixer(is_raw).fix(&tables, tree, &file, &mut trail)?;
         let fixed = if is_raw {
             tree.raw().replace('\n', ending)
         } else {
