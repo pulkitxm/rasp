@@ -359,3 +359,77 @@ mod stuck {
         assert_eq!(project.lib(), RETURNS, "{said}");
     }
 }
+
+#[cfg(windows)]
+mod stopped {
+    use std::os::windows::process::CommandExt as _;
+
+    use super::*;
+
+    const NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+    const PARKED_CARGO: &str = "@echo off\r\nif \"%~1\"==\"clippy\" (\r\n  echo parked>>\"%PARKED%\"\r\n  ping -n 120 127.0.0.1 >nul\r\n)\r\ncargo %*\r\n";
+
+    const CTRL_BREAK: &str = "param([uint32]$group)\r\nAdd-Type -Namespace Win32 -Name Signal -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern bool GenerateConsoleCtrlEvent(uint kind, uint group);'\r\n[Win32.Signal]::GenerateConsoleCtrlEvent(1, $group)\r\n";
+
+    fn sent_ctrl_break(dir: &Path, group: u32) -> bool {
+        let script = dir.join("ctrl-break.ps1");
+        write(&script, CTRL_BREAK);
+        let output = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(script)
+            .arg(group.to_string())
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).trim() == "True"
+    }
+
+    #[test]
+    fn ctrl_break_stops_a_fix_and_its_cargo() {
+        if !clippy_is_installed() {
+            return;
+        }
+        let project = Project::new(MANIFEST, "[limits]\ntimeout = 8\n");
+        let tools = tempfile::tempdir().unwrap();
+        let cargo = tools.path().join("parked.cmd");
+        write(&cargo, PARKED_CARGO);
+        let parked = tools.path().join("parked");
+        let mut rasp = project
+            .rasp(&["lint", "--fix", "."])
+            .env("RASP_CARGO", &cargo)
+            .env("PARKED", &parked)
+            .creation_flags(NEW_PROCESS_GROUP)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let started = Instant::now();
+        while !parked.is_file() {
+            assert!(rasp.try_wait().unwrap().is_none(), "rasp ended too early");
+            assert!(
+                started.elapsed() < Duration::from_secs(100),
+                "cargo never ran"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let asked = Instant::now();
+        if !sent_ctrl_break(tools.path(), rasp.id()) {
+            drop(rasp.kill());
+            drop(rasp.wait());
+            return;
+        }
+        _ = rasp.wait().unwrap();
+        assert!(
+            asked.elapsed() < Duration::from_secs(60),
+            "rasp kept running"
+        );
+        assert_eq!(project.lib(), RETURNS);
+        assert!(!project.root.join("Cargo.lock").exists());
+    }
+}
