@@ -1270,12 +1270,15 @@ fn a_file_with_an_error_from_elsewhere_keeps_its_own_fixes() {
     assert!(!fixed.stderr.contains("left out of src/tests.rs"));
 }
 
+#[cfg(unix)]
 #[test]
-fn three_fixes_that_break_among_many_are_found_and_the_rest_stays() {
+fn fixes_that_break_in_many_files_are_found_in_few_runs() {
+    use std::os::unix::fs::PermissionsExt as _;
+
     if !clippy_is_installed() {
         return;
     }
-    let returns: String = ["a", "b", "c", "d", "e", "f"]
+    let returns = ["a", "b", "c", "d", "e", "f", "g"]
         .map(|name| format!("pub fn {name}() -> i32 {{\n    return 1;\n}}\n\n"))
         .concat();
     let breaks = IMPORT_OF_TESTS.replace("#[cfg(test)]", &format!("{returns}#[cfg(test)]"));
@@ -1288,25 +1291,27 @@ fn three_fixes_that_break_among_many_are_found_and_the_rest_stays() {
     let paths: Vec<String> = names.iter().map(|name| format!("src/{name}.rs")).collect();
     let mut files = vec![("Cargo.toml", APP), ("src/lib.rs", library.as_str())];
     for (index, path) in paths.iter().enumerate() {
-        let text = if index % 5 == 0 { &breaks } else { &returns };
-        files.push((path, text));
+        files.push((path, if index < 7 { &breaks } else { &returns }));
     }
     let (_dir, root) = project(&files);
-    let fixed = lint(&root, &["--fix", "."]);
+    let tools = tempfile::tempdir().unwrap();
+    let (cargo, runs) = (tools.path().join("cargo"), tools.path().join("runs"));
+    let script = format!(
+        "#!/bin/sh\necho $1 >> '{}'\nexec cargo \"$@\"\n",
+        runs.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut command = command(&root, &["--fix", "."]);
+    _ = command.env("RASP_CARGO", &cargo);
+    let fixed = run(command);
     for (index, path) in paths.iter().enumerate() {
         let text = std::fs::read_to_string(root.join(path)).unwrap();
         assert!(!text.contains("return"), "{path}: {}", fixed.shown());
-        assert_eq!(
-            text.contains("use std::collections::HashMap"),
-            index % 5 == 0
-        );
+        assert_eq!(text.contains("use std::collections::HashMap"), index < 7);
     }
-    assert_eq!(
-        fixed
-            .stderr
-            .matches("a fix of clippy was left out of")
-            .count(),
-        3
-    );
-    assert!(!fixed.stderr.contains("not applied"), "{}", fixed.shown());
+    let left_out = fixed.stderr.matches("a fix of clippy was left out of");
+    assert_eq!(left_out.count(), 7, "{}", fixed.shown());
+    let runs = std::fs::read_to_string(runs).unwrap();
+    assert!(runs.matches("clippy").count() < 28, "{runs}");
 }

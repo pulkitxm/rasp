@@ -15,7 +15,7 @@ use super::cargo_units::{
     Coverage, Package, Target, Unit, UnitKey, failed_units, holders, sources, units, without_dots,
 };
 use super::clippy_wrapper::{compile_error, past_denied_lints};
-use super::fix_trial::Trial;
+use super::fix_trial::{Item, Suspicion, Trial};
 use super::lint_cache::Linted;
 use super::tool_key::Key;
 use super::{FileFailure, Found};
@@ -1231,7 +1231,7 @@ pub(crate) fn available() -> bool {
 
 const FIX_PASSES: usize = 4;
 
-const MOST_FAILURES: usize = 32;
+const MOST_FAILURES: usize = 48;
 
 type Texts = HashMap<String, u128>;
 
@@ -1274,9 +1274,9 @@ impl NewlyBroken {
         self.errors.is_empty() && self.unchecked.is_empty()
     }
 
-    fn suspicion(&self, fix: &Fix, sources: &Sources) -> u8 {
+    fn suspicion(&self, fix: &Fix, sources: &Sources) -> Suspicion {
         if self.errors.iter().any(|(_, path)| *path == fix.path) {
-            return 2;
+            return Suspicion::File;
         }
         let is_in_package = sources.get(&fix.path).is_some_and(|source| {
             let errors = self.errors.iter().map(|(package, _)| package);
@@ -1285,7 +1285,11 @@ impl NewlyBroken {
                 .chain(unchecked)
                 .any(|package| *package == source.package)
         });
-        u8::from(is_in_package)
+        if is_in_package {
+            Suspicion::Package
+        } else {
+            Suspicion::None
+        }
     }
 }
 
@@ -1347,6 +1351,12 @@ struct Fix {
     suggestion: rustfix::Suggestion,
 }
 
+impl Item for Fix {
+    fn file(&self) -> &str {
+        &self.path
+    }
+}
+
 impl Fix {
     fn identity(&self) -> String {
         let changes: Vec<(usize, &str)> = self
@@ -1398,7 +1408,7 @@ impl NotApplied {
         let open = self.open.iter().map(|(path, count)| {
             let subject = subject(*count);
             format!(
-                "{subject} not applied to {path}, because rasp stopped looking for the ones that break the code; run it again"
+                "{subject} not applied to {path}, because rasp stopped looking for the ones that break the code"
             )
         });
         let mut lines: BTreeSet<String> = refused.chain(open).collect();
@@ -1426,12 +1436,15 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
             asked: &asked(&workspace, files),
             online,
         };
-        fixed.extend(fix_workspace(&check)?);
+        let mut not_applied = NotApplied::default();
+        let changed = fix_workspace(&check, &mut not_applied);
+        not_applied.note();
+        fixed.extend(changed?);
     }
     Ok(fixed.len())
 }
 
-fn fix_workspace(check: &Check<'_>) -> Result<BTreeSet<String>> {
+fn fix_workspace(check: &Check<'_>, not_applied: &mut NotApplied) -> Result<BTreeSet<String>> {
     let mut changed = BTreeSet::new();
     let read = texts(check.root, check.wanted);
     let Ok(offered) = check.run() else {
@@ -1443,7 +1456,6 @@ fn fix_workspace(check: &Check<'_>) -> Result<BTreeSet<String>> {
     };
     let mut current = Checked { read, offered };
     let mut refused = BTreeSet::new();
-    let mut not_applied = NotApplied::default();
     let mut failures_left = MOST_FAILURES;
     for _ in 0..FIX_PASSES {
         let (mut sources, fixes) = offers(check, &current, &refused)?;
@@ -1470,7 +1482,6 @@ fn fix_workspace(check: &Check<'_>) -> Result<BTreeSet<String>> {
         };
         current = settled;
     }
-    not_applied.note();
     Ok(changed)
 }
 

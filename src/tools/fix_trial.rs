@@ -1,6 +1,19 @@
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Suspicion {
+    None,
+    Package,
+    File,
+}
+
+pub(super) trait Item {
+    fn file(&self) -> &str;
+}
+
 struct Group<T> {
     items: Vec<T>,
-    is_known_to_fail: bool,
+    failed: Option<Suspicion>,
 }
 
 pub(super) struct Trial<T> {
@@ -9,23 +22,37 @@ pub(super) struct Trial<T> {
     refused: Vec<T>,
 }
 
-impl<T> Trial<T> {
+fn later_half_of_each_file<T: Item>(
+    items: Vec<T>,
+    is_suspect: impl Fn(&T) -> bool,
+) -> (Vec<T>, Vec<T>) {
+    let mut left: HashMap<String, (usize, usize)> = HashMap::new();
+    for item in items.iter().filter(|item| is_suspect(item)) {
+        left.entry(item.file().to_owned()).or_default().0 += 1;
+    }
+    items.into_iter().partition(|item| {
+        let Some((count, seen)) = left.get_mut(item.file()) else {
+            return false;
+        };
+        *seen += 1;
+        *seen * 2 > *count
+    })
+}
+
+impl<T: Item> Trial<T> {
     pub(super) fn new(items: Vec<T>) -> Self {
         let mut trial = Self {
             kept: Vec::new(),
             waiting: Vec::new(),
             refused: Vec::new(),
         };
-        trial.wait_for(items, false);
+        trial.wait_for(items, None);
         trial
     }
 
-    fn wait_for(&mut self, items: Vec<T>, is_known_to_fail: bool) {
+    fn wait_for(&mut self, items: Vec<T>, failed: Option<Suspicion>) {
         if !items.is_empty() {
-            self.waiting.push(Group {
-                items,
-                is_known_to_fail,
-            });
+            self.waiting.push(Group { items, failed });
         }
     }
 
@@ -39,36 +66,43 @@ impl<T> Trial<T> {
             return;
         };
         self.kept.extend(group.items);
-        if self
-            .waiting
-            .last()
-            .is_some_and(|next| next.is_known_to_fail)
-        {
-            self.reject(|_| 0);
+        if let Some(suspicion) = self.waiting.last().and_then(|next| next.failed) {
+            self.reject(|_| suspicion);
         }
     }
 
-    pub(super) fn reject(&mut self, suspicion: impl Fn(&T) -> u8) {
-        let Some(Group { items, .. }) = self.waiting.pop() else {
+    pub(super) fn reject(&mut self, suspicion: impl Fn(&T) -> Suspicion) {
+        let Some(Group { mut items, .. }) = self.waiting.pop() else {
             return;
         };
         if let Some(next) = self.waiting.last_mut() {
-            next.is_known_to_fail = false;
+            next.failed = None;
         }
         if items.len() < 2 {
             self.refused.extend(items);
             return;
         }
         let highest = items.iter().map(&suspicion).max();
-        let (mut suspects, mut others): (Vec<T>, Vec<T>) = items
-            .into_iter()
-            .partition(|item| Some(suspicion(item)) == highest);
-        if others.is_empty() {
-            let rest = suspects.split_off(suspects.len().div_ceil(2));
-            others = std::mem::replace(&mut suspects, rest);
+        let is_highest = |item: &T| Some(suspicion(item)) == highest;
+        if highest == Some(Suspicion::File) {
+            let (suspects, others) = later_half_of_each_file(items, is_highest);
+            if others.is_empty() {
+                for suspect in suspects.into_iter().rev() {
+                    self.wait_for(vec![suspect], None);
+                }
+            } else {
+                self.wait_for(suspects, highest);
+                self.wait_for(others, None);
+            }
+        } else if items.iter().all(is_highest) {
+            let rest = items.split_off(items.len().div_ceil(2));
+            self.wait_for(rest, Some(Suspicion::None));
+            self.wait_for(items, None);
+        } else {
+            let (suspects, others) = items.into_iter().partition(is_highest);
+            self.wait_for(suspects, Some(Suspicion::None));
+            self.wait_for(others, None);
         }
-        self.wait_for(suspects, true);
-        self.wait_for(others, false);
     }
 
     pub(super) fn into_refused_and_open(self) -> (Vec<T>, Vec<T>) {
@@ -79,87 +113,128 @@ impl<T> Trial<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::Trial;
+    use super::{Item, Suspicion, Trial};
+
+    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct Fix(String, u32);
+
+    impl Item for Fix {
+        fn file(&self) -> &str {
+            &self.0
+        }
+    }
+
+    fn fixes(files: u32, each: u32) -> Vec<Fix> {
+        (0..files)
+            .flat_map(|file| (0..each).map(move |index| Fix(format!("{file:02}"), index)))
+            .collect()
+    }
 
     struct Outcome {
-        kept: Vec<u32>,
-        refused: Vec<u32>,
+        kept: Vec<Fix>,
+        refused: Vec<Fix>,
         failures: usize,
         runs: usize,
     }
 
-    fn narrowed(
-        count: u32,
-        breaks: impl Fn(&[u32]) -> bool,
-        suspicion: impl Fn(&u32) -> u8,
-    ) -> Outcome {
-        let mut trial = Trial::new((0..count).collect());
+    fn narrowed(items: &[Fix], errors_in: impl Fn(&[&Fix]) -> Option<Vec<String>>) -> Outcome {
+        let mut trial = Trial::new(items.to_vec());
         let (mut runs, mut failures) = (0, 0);
         while let Some((kept, group)) = trial.next() {
-            let tried: Vec<u32> = kept.iter().chain(group).copied().collect();
+            let tried: Vec<&Fix> = kept.iter().chain(group).collect();
             runs += 1;
-            if breaks(&tried) {
+            if let Some(files) = errors_in(&tried) {
                 failures += 1;
-                trial.reject(&suspicion);
+                trial.reject(|fix| {
+                    if files.contains(&fix.0) {
+                        Suspicion::File
+                    } else {
+                        Suspicion::None
+                    }
+                });
             } else {
                 trial.accept();
             }
         }
         let mut kept = trial.kept.clone();
         kept.sort_unstable();
+        let mut refused = trial.into_refused_and_open().0;
+        refused.sort_unstable();
         Outcome {
             kept,
-            refused: trial.into_refused_and_open().0,
+            refused,
             failures,
             runs,
         }
     }
 
+    fn without(items: &[Fix], bad: &[Fix]) -> Vec<Fix> {
+        let good = items.iter().filter(|fix| !bad.contains(fix));
+        good.cloned().collect()
+    }
+
     #[test]
-    fn only_the_item_that_breaks_is_refused() {
-        for count in 1..70 {
-            for bad in 0..count {
-                let expected: Vec<u32> = (0..count).filter(|item| *item != bad).collect();
-                let halvings = count.next_power_of_two().ilog2() as usize;
-                for blamed in [bad, (bad + 7) % count] {
-                    let outcome = narrowed(
-                        count,
-                        |tried| tried.contains(&bad),
-                        |item| u8::from(*item == blamed),
-                    );
-                    assert_eq!(
-                        (outcome.kept, outcome.refused),
-                        (expected.clone(), vec![bad])
-                    );
-                    assert!(outcome.failures <= halvings + 2, "{count} {bad} {blamed}");
-                    assert!(outcome.runs <= 2 * halvings + 3, "{count} {bad} {blamed}");
+    fn only_the_fix_that_breaks_is_refused_wherever_the_error_shows() {
+        for (files, each) in [(1, 1), (1, 2), (1, 40), (40, 1), (7, 5), (5, 8)] {
+            let items = fixes(files, each);
+            let halvings = items.len().next_power_of_two().ilog2() as usize;
+            for bad in &items {
+                for shown in ["elsewhere", "00", &bad.0] {
+                    let outcome = narrowed(&items, |tried| {
+                        tried.contains(&bad).then(|| vec![shown.to_owned()])
+                    });
+                    let bad = std::slice::from_ref(bad);
+                    assert_eq!(outcome.kept, without(&items, bad));
+                    assert_eq!(outcome.refused, bad);
+                    assert!(outcome.failures <= 2 * halvings + 2, "{bad:?} {shown}");
+                    assert!(outcome.runs <= 3 * halvings + 3, "{bad:?} {shown}");
                 }
             }
         }
     }
 
     #[test]
-    fn several_items_that_break_are_all_refused() {
-        let outcome = narrowed(40, |tried| tried.iter().any(|item| item % 13 == 5), |_| 0);
-        assert_eq!(outcome.kept.len(), 37);
-        assert_eq!(outcome.refused, [5, 18, 31]);
+    fn files_with_their_own_errors_are_narrowed_at_the_same_time() {
+        let items = fixes(16, 8);
+        let bad: Vec<Fix> = (0..10)
+            .map(|file| Fix(format!("{file:02}"), file * 3 % 8))
+            .collect();
+        let outcome = narrowed(&items, |tried| {
+            let broken = bad.iter().filter(|fix| tried.contains(fix));
+            let files: Vec<String> = broken.map(|fix| fix.0.clone()).collect();
+            (!files.is_empty()).then_some(files)
+        });
+        assert_eq!(outcome.kept, without(&items, &bad));
+        assert_eq!(outcome.refused, bad);
+        assert!(outcome.runs <= 30, "{}", outcome.runs);
+        assert!(outcome.failures <= 20, "{}", outcome.failures);
     }
 
     #[test]
-    fn two_items_that_only_break_together_lose_one_of_them() {
-        let breaks = |tried: &[u32]| tried.contains(&3) && tried.contains(&11);
-        let outcome = narrowed(16, breaks, |_| 0);
-        assert_eq!((outcome.kept.len(), outcome.refused), (15, vec![11]));
+    fn two_fixes_that_only_break_together_lose_one_of_them() {
+        let items = fixes(4, 4);
+        let pair = [Fix("00".to_owned(), 3), Fix("02".to_owned(), 1)];
+        let outcome = narrowed(&items, |tried| {
+            pair.iter()
+                .all(|fix| tried.contains(&fix))
+                .then(|| vec!["01".to_owned()])
+        });
+        assert_eq!(outcome.kept.len(), 15);
+        assert_eq!(outcome.refused.len(), 1);
+        assert!(pair.contains(outcome.refused.first().unwrap()));
     }
 
     #[test]
     fn a_trial_that_ends_early_names_what_it_did_not_settle() {
-        let mut trial = Trial::new(vec![1, 2, 3, 4]);
-        trial.reject(|_| 0);
+        let items = fixes(1, 4);
+        let mut trial = Trial::new(items.clone());
+        trial.reject(|_| Suspicion::None);
         trial.accept();
-        trial.reject(|_| 0);
-        assert_eq!(trial.next().map(|(kept, _)| kept), Some([1, 2].as_slice()));
-        assert_eq!(trial.into_refused_and_open(), (vec![3], vec![4]));
-        assert!(Trial::<u8>::new(Vec::new()).next().is_none());
+        trial.reject(|_| Suspicion::None);
+        assert_eq!(trial.next().map(|(kept, _)| kept), items.get(..2));
+        let (refused, open) = trial.into_refused_and_open();
+        assert_eq!(refused.as_slice(), &items[2..3]);
+        assert_eq!(open.as_slice(), &items[3..]);
+        assert!(Trial::<Fix>::new(Vec::new()).next().is_none());
     }
 }
