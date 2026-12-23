@@ -22,6 +22,12 @@ pub(super) struct Trial<T> {
     refused: Vec<T>,
 }
 
+pub(super) struct Settled<T> {
+    pub(super) kept: Vec<T>,
+    pub(super) refused: Vec<T>,
+    pub(super) open: Vec<T>,
+}
+
 fn later_half_of_each_file<T: Item>(
     items: Vec<T>,
     is_suspect: impl Fn(&T) -> bool,
@@ -97,15 +103,19 @@ impl<T: Item> Trial<T> {
         self.wait_for(others, None);
     }
 
-    pub(super) fn into_refused_and_open(self) -> (Vec<T>, Vec<T>) {
+    pub(super) fn end(self) -> Settled<T> {
         let open = self.waiting.into_iter().flat_map(|group| group.items);
-        (self.refused, open.collect())
+        Settled {
+            kept: self.kept,
+            refused: self.refused,
+            open: open.collect(),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Item, Suspicion, Trial};
+    use super::{Item, Settled, Suspicion, Trial};
 
     #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
     struct Fix(String, u32);
@@ -148,9 +158,12 @@ mod tests {
                 trial.accept();
             }
         }
-        let mut kept = trial.kept.clone();
+        let Settled {
+            mut kept,
+            mut refused,
+            ..
+        } = trial.end();
         kept.sort_unstable();
-        let mut refused = trial.into_refused_and_open().0;
         refused.sort_unstable();
         Outcome {
             kept,
@@ -235,7 +248,7 @@ mod tests {
         trial.accept();
         trial.reject(|_| Suspicion::None);
         assert_eq!(trial.next().map(|(kept, _)| kept), items.get(..2));
-        let (refused, open) = trial.into_refused_and_open();
+        let Settled { refused, open, .. } = trial.end();
         assert_eq!(refused.as_slice(), &items[2..3]);
         assert_eq!(open.as_slice(), &items[3..]);
         assert!(Trial::<Fix>::new(Vec::new()).next().is_none());

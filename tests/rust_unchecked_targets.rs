@@ -1271,10 +1271,109 @@ fn a_file_with_an_error_from_elsewhere_keeps_its_own_fixes() {
 }
 
 #[cfg(unix)]
-#[test]
-fn fixes_that_break_in_many_files_are_found_in_few_runs() {
+fn fixed_with(root: &Path, before_clippy: &str) -> (Linted, usize) {
     use std::os::unix::fs::PermissionsExt as _;
 
+    let tools = tempfile::tempdir().unwrap();
+    let (cargo, runs) = (tools.path().join("cargo"), tools.path().join("runs"));
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = clippy ]; then\necho >> '{0}'\nrun=$(wc -l < '{0}')\n{before_clippy}\nfi\nexec cargo \"$@\"\n",
+        runs.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut command = command(root, &["--fix", "."]);
+    _ = command.env("RASP_CARGO", &cargo);
+    let fixed = run(command);
+    let runs = std::fs::read_to_string(runs).unwrap().lines().count();
+    (fixed, runs)
+}
+
+const TWO_RETURNS: &str =
+    "pub fn x() -> i32 {\n    return 1;\n}\n\npub fn y() -> i32 {\n    return 2;\n}\n";
+
+#[cfg(unix)]
+#[test]
+fn a_file_saved_while_a_fix_is_tried_loses_the_fix_and_keeps_what_was_saved() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let library = format!("pub mod x;\n\n{IMPORT_OF_TESTS}");
+    for run in 2..7 {
+        let (_dir, root) = project(&[
+            ("Cargo.toml", APP),
+            ("src/lib.rs", &library),
+            ("src/x.rs", TWO_RETURNS),
+        ]);
+        let file = root.join("src/lib.rs");
+        let save = format!(
+            "[ $run = {run} ] && echo '// saved' >> '{}'",
+            file.display()
+        );
+        let (fixed, runs) = fixed_with(&root, &save);
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains("use std::collections::HashMap"),
+            "{run}: {}",
+            fixed.shown()
+        );
+        assert_eq!(
+            text.ends_with("}\n// saved\n"),
+            runs >= run,
+            "{run}: {text}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cargo_that_dies_blames_no_fix() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        ("Cargo.toml", APP),
+        ("src/lib.rs", "pub mod x;\n"),
+        ("src/x.rs", TWO_RETURNS),
+    ]);
+    let (fixed, runs) = fixed_with(&root, "[ $run -gt 1 ] && exit 1");
+    let read = || std::fs::read_to_string(root.join("src/x.rs")).unwrap();
+    assert_eq!(read(), TWO_RETURNS);
+    let reason = "2 fixes of clippy were not applied to src/x.rs, because cargo stopped before";
+    assert!(fixed.stderr.contains(reason), "{}", fixed.shown());
+    assert!(runs < 5, "{runs}");
+    drop(fixed_with(&root, ""));
+    assert!(!read().contains("return"));
+}
+
+#[test]
+fn a_fix_like_a_refused_one_elsewhere_in_the_file_is_still_applied() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let refused = "pub mod a {\n    use std::mem;\n\n    pub fn one() -> i32 {\n        return 1;\n    }\n\n    #[cfg(test)]\n    mod tests {\n        use super::*;\n\n        #[test]\n        fn size() {\n            assert_eq!(mem::size_of::<u8>() as i32, one());\n        }\n    }\n}\n";
+    let library = format!(
+        "pub mod b {{\n    use std::mem;\n\n    pub fn taken(all: &mut Vec<u8>) -> Vec<u8> {{\n        mem::replace(all, Vec::new())\n    }}\n}}\n\n{refused}"
+    );
+    let (_dir, root) = project(&[("Cargo.toml", APP), ("src/lib.rs", &library)]);
+    let fixed = lint(&root, &["--fix", "."]);
+    let read = || std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
+    let once = read();
+    assert!(once.contains("std::mem::take(all)"), "{}", fixed.shown());
+    assert_eq!(once.matches("use std::mem;").count(), 1, "{once}");
+    assert!(!once.contains("return"), "{once}");
+    let again = lint(&root, &["--fix", "."]);
+    assert_eq!(read(), once, "{}", again.shown());
+    assert!(
+        again
+            .stderr
+            .contains("a fix of clippy was left out of src/lib.rs")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn fixes_that_break_in_many_files_are_found_in_few_runs() {
     if !clippy_is_installed() {
         return;
     }
@@ -1294,17 +1393,7 @@ fn fixes_that_break_in_many_files_are_found_in_few_runs() {
         files.push((path, if index < 7 { &breaks } else { &returns }));
     }
     let (_dir, root) = project(&files);
-    let tools = tempfile::tempdir().unwrap();
-    let (cargo, runs) = (tools.path().join("cargo"), tools.path().join("runs"));
-    let script = format!(
-        "#!/bin/sh\necho $1 >> '{}'\nexec cargo \"$@\"\n",
-        runs.display()
-    );
-    std::fs::write(&cargo, script).unwrap();
-    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut command = command(&root, &["--fix", "."]);
-    _ = command.env("RASP_CARGO", &cargo);
-    let fixed = run(command);
+    let (fixed, runs) = fixed_with(&root, "");
     for (index, path) in paths.iter().enumerate() {
         let text = std::fs::read_to_string(root.join(path)).unwrap();
         assert!(!text.contains("return"), "{path}: {}", fixed.shown());
@@ -1312,6 +1401,5 @@ fn fixes_that_break_in_many_files_are_found_in_few_runs() {
     }
     let left_out = fixed.stderr.matches("a fix of clippy was left out of");
     assert_eq!(left_out.count(), 7, "{}", fixed.shown());
-    let runs = std::fs::read_to_string(runs).unwrap();
-    assert!(runs.matches("clippy").count() < 28, "{runs}");
+    assert!(runs < 28, "{runs}");
 }

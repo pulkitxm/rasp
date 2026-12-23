@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -41,6 +42,52 @@ pub(crate) fn settle(path: &Path) {
     drop(edits().remove(path));
 }
 
+fn hunks<'t>(old: &[&[u8]], new: &[&'t [u8]]) -> Vec<(Range<usize>, Vec<&'t [u8]>)> {
+    similar::capture_diff_slices(similar::Algorithm::Myers, old, new)
+        .iter()
+        .filter(|change| change.tag() != similar::DiffTag::Equal)
+        .filter_map(|change| Some((change.old_range(), new.get(change.new_range())?.to_vec())))
+        .collect()
+}
+
+pub(crate) fn taken_out(before: &[u8], after: &[u8], now: &[u8]) -> Option<Vec<u8>> {
+    if now == after {
+        return Some(before.to_vec());
+    }
+    let lines = |text| memchr::memchr_iter(b'\n', text).map(|end| end + 1);
+    let split = |text| -> Vec<&[u8]> {
+        let ends = lines(text).chain([text.len()]);
+        let starts = std::iter::once(0).chain(lines(text));
+        starts
+            .zip(ends)
+            .filter_map(|(start, end)| text.get(start..end))
+            .filter(|line| !line.is_empty())
+            .collect()
+    };
+    let [before, after, now] = [before, after, now].map(split);
+    let (undone, saved) = (hunks(&after, &before), hunks(&after, &now));
+    let meet = |a: &Range<usize>, b: &Range<usize>| {
+        a.start == b.start || a.start.max(b.start) < a.end.min(b.end)
+    };
+    if undone
+        .iter()
+        .any(|(ours, _)| saved.iter().any(|(theirs, _)| meet(ours, theirs)))
+    {
+        return None;
+    }
+    let mut changes: Vec<_> = undone.into_iter().chain(saved).collect();
+    changes.sort_by_key(|(range, _)| range.start);
+    let mut text = Vec::new();
+    let mut at = 0;
+    for (range, lines) in changes {
+        text.extend(after.get(at..range.start)?.iter().copied().flatten());
+        text.extend(lines.into_iter().flatten());
+        at = range.end;
+    }
+    text.extend(after.get(at..)?.iter().copied().flatten());
+    Some(text)
+}
+
 pub(crate) struct Stopped {
     _edits: MutexGuard<'static, Edits>,
     _writes: rasp_write::Blocked,
@@ -50,8 +97,11 @@ pub(crate) fn stop_and_take_back() -> Stopped {
     let edits = edits();
     let writes = rasp_write::wait_and_block();
     for (path, edit) in edits.iter() {
-        if std::fs::read(path).is_ok_and(|now| now == edit.after) {
-            drop(writes.replace(path, &edit.before));
+        let text = std::fs::read(path)
+            .ok()
+            .and_then(|now| taken_out(&edit.before, &edit.after, &now));
+        if let Some(text) = text {
+            drop(writes.replace(path, text));
         }
     }
     for path in &*created() {
@@ -65,7 +115,27 @@ pub(crate) fn stop_and_take_back() -> Stopped {
 
 #[cfg(test)]
 mod tests {
-    use super::{add, keep_on_stop, remove_on_stop, settle, stop_and_take_back};
+    use super::{add, keep_on_stop, remove_on_stop, settle, stop_and_take_back, taken_out};
+
+    #[test]
+    fn an_edit_is_taken_out_of_a_text_that_was_saved_since() {
+        let (before, after) = ("a\nuse b;\nc\nreturn d;\ne", "a\nc\nd\ne");
+        for (now, wanted) in [
+            (after, Some(before)),
+            (
+                "a\nc\nd\ne\nmine\n",
+                Some("a\nuse b;\nc\nreturn d;\ne\nmine\n"),
+            ),
+            ("mine\na\nc\nd\ne", Some("mine\na\nuse b;\nc\nreturn d;\ne")),
+            ("a\nc\nd + 1\ne", None),
+            ("a\nmine\nc\nd\ne", None),
+            (before, None),
+            ("", None),
+        ] {
+            let found = taken_out(before.as_bytes(), after.as_bytes(), now.as_bytes());
+            assert_eq!(found.as_deref(), wanted.map(str::as_bytes), "{now:?}");
+        }
+    }
 
     #[test]
     fn only_an_edit_that_is_still_in_place_is_taken_back() {
