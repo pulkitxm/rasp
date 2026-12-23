@@ -8,6 +8,7 @@ cfamily-quoted-text.py WORK --tree PATH [--count 20000] [--seed 1]
 """
 
 import argparse
+import collections
 import os
 import random
 import re
@@ -19,7 +20,13 @@ from pathlib import Path
 NAMES = ["S", "S1", "S2", "G1", "AS", "A1", "ID", "B_S", "X2"]
 PIECES = ["S", "A", "B_", "1", "2", "G"]
 TEXTS = ["c+d", "a-b", "1<2", "c*d", "1,c+d", "a+b, 2"]
-QUOTES = ["(x) #x", "(x, y) #y", "(x, ...) #__VA_ARGS__", "(...) #__VA_ARGS__"]
+QUOTES = [
+    "(x) #x",
+    "(x, y) #y",
+    "(x, ...) #__VA_ARGS__",
+    "(...) #__VA_ARGS__",
+    "(x, ...) #__VA_OPT__(x a+b, __VA_ARGS__)",
+]
 HEADS = {
     "name": ("", []),
     "none": ("()", []),
@@ -62,7 +69,9 @@ class Program:
         return f"#define {name}{head} {self.body(parameters)}"
 
     def body(self, parameters):
-        choice = self.source.randrange(10)
+        choice = self.source.randrange(11)
+        if choice == 10 and "__VA_ARGS__" in parameters:
+            return f"__VA_OPT__({self.argument(parameters, 1)}){self.maybe_called(parameters, 0.4)}"
         if choice == 9 and "__VA_ARGS__" in parameters:
             return f"{self.source.choice(list(self.kinds))}(1, ##__VA_ARGS__)"
         if choice == 0 and parameters:
@@ -113,13 +122,13 @@ class Program:
 
 def strings(path):
     run = subprocess.run(
-        ["gcc", "-E", "-P", path],
+        ["gcc", "-std=c++20", "-E", "-P", path],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
         check=False,
     )
-    return STRING.findall(run.stdout) if run.returncode == 0 else []
+    return STRING.findall(run.stdout) if run.returncode == 0 else None
 
 
 def check(tree, folder, source, count):
@@ -154,7 +163,14 @@ def check(tree, folder, source, count):
         if left != right:
             program = (before / name).read_text()
             sys.exit(f"{left} became {right} in\n{program}")
-    return sum(map(bool, wanted)), len(refused)
+    return collections.Counter(
+        compared=sum(map(bool, wanted)),
+        invalid=wanted.count(None),
+        refused=len(refused),
+        changed=sum(
+            (before / name).read_text() != (after / name).read_text() for name in names
+        ),
+    )
 
 
 def main():
@@ -167,17 +183,19 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     options = parser.parse_args()
     source = random.Random(options.seed)
-    compared = refused = 0
+    total = collections.Counter()
     for start in range(0, options.count, PROGRAMS_PER_CALL):
         count = min(PROGRAMS_PER_CALL, options.count - start)
-        more, stopped = check(options.tree, options.work, source, count)
-        compared += more
-        refused += stopped
-    if compared == 0:
-        sys.exit("no program made a string")
+        total += check(options.tree, options.work, source, count)
     print(
-        f"{compared:,} of {options.count:,} programs make a string and keep it, {refused:,} are refused"
+        f"{total['compared']:,} of {options.count:,} programs make a string and keep it, "
+        f"gcc stops at {total['invalid']:,}, rasp changes the layout of "
+        f"{total['changed']:,} and refuses {total['refused']:,}"
     )
+    if min(total["compared"], total["changed"]) < options.count / 4:
+        sys.exit("too few programs were compared or formatted")
+    if total["refused"] > options.count / 20:
+        sys.exit("too many programs were refused")
 
 
 if __name__ == "__main__":

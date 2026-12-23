@@ -127,7 +127,7 @@ impl<'a> SharedLines<'a> {
             .map(|mut line| {
                 let opening = line.matching_opening_block_line_index.take();
                 let closing = line.matching_closing_block_line_index.take();
-                let first = line.first_token_address()?;
+                let first = line.first_token_address().unwrap_or_default();
                 let line = match self.known.get(&first) {
                     Some(known) if known.same(&line) => Rc::clone(known),
                     _ => {
@@ -136,14 +136,13 @@ impl<'a> SharedLines<'a> {
                         line
                     }
                 };
-                Some(RunLine {
+                RunLine {
                     line,
                     opening,
                     closing,
-                })
+                }
             })
-            .collect::<Option<_>>()
-            .unwrap_or_default()
+            .collect()
     }
 }
 

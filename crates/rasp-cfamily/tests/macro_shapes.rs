@@ -348,6 +348,14 @@ fn a_macro_that_quotes_is_seen_when_its_name_is_put_together() {
             "#define S(x) #x\n#define ID(x) x\n#define F(x) ID(x)(c+d)\nauto s = F(S);\n",
             "ID(x)(c+d)",
         ),
+        (
+            "#define S(...) #__VA_OPT__(a+b)\nauto s = S(1);\n",
+            "#__VA_OPT__(a+b)",
+        ),
+        (
+            "#define S(...) #__VA_OPT__(1,c+d __VA_ARGS__)\nauto s = S(a+b);\n",
+            "#__VA_OPT__(1,c+d __VA_ARGS__)",
+        ),
     ] {
         keeps("", code, text);
     }
@@ -364,6 +372,33 @@ fn a_paste_that_makes_no_quoting_macro_leaves_other_macros_alone() {
     let code =
         "#define S(x) #x\n#define M S\n#define T(l, x) log(l, M(x))\nvoid f() { T(a+b, c+d); }\n";
     keeps("", code, "T(a + b, c+d)");
+}
+
+#[test]
+fn arguments_before_a_quoted_one_are_formatted() {
+    for (code, text) in [
+        (
+            "#define CHECK(a, b) f(a, #b)\n#define ONE(p) CHECK(p*2, c)\nint x = ONE(a+b);\n",
+            "#define ONE(p) CHECK(p * 2, c)\nint x = ONE(a + b);\n",
+        ),
+        (
+            "#define EXPECT(cond, msg) if (!(cond)) fail(#msg)\n#define MAX(a, b) max(a, b)\n#define LIMIT(x) MAX(x, 10)\nvoid f() { EXPECT(LIMIT(a*b)+1<c*d, too big); }\n",
+            "EXPECT(LIMIT(a * b) + 1 < c * d, too big)",
+        ),
+        (
+            "#define CHECK(a, b) f(a, #b)\n#define LOG(...) printf(__VA_ARGS__)\n#define SET(a, b) (a) = (b)\n#define ONE(p) CHECK(SET(p, 1), c)\nint x = ONE(a+b);\n",
+            "int x = ONE(a + b);\n",
+        ),
+    ] {
+        keeps("", code, text);
+    }
+}
+
+#[test]
+fn a_call_that_starts_in_each_branch_keeps_its_text() {
+    let code =
+        "#define Q(x) #x\nconst char *s =\n#if 1\n    Q(a+b\n#else\n    Q(c+d\n#endif\n    );\n";
+    keeps("", code, "Q(a+b\n#else\n    Q(c+d\n");
 }
 
 #[test]

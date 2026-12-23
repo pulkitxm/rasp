@@ -1,4 +1,5 @@
 mod lines;
+mod lists;
 mod spelling;
 mod statements;
 
@@ -64,6 +65,29 @@ pub struct Source<'a> {
     by_name: FxHashMap<&'a str, Vec<usize>>,
 }
 
+struct Branches {
+    before: Vec<Vec<usize>>,
+    ends: Vec<Vec<Vec<usize>>>,
+}
+
+impl Branches {
+    fn joined(self, last: Vec<Vec<usize>>) -> Vec<Vec<usize>> {
+        let mut ends = self.ends.into_iter().chain([last]);
+        let mut open = ends.next().unwrap_or_default();
+        for end in ends
+            .filter(|end| end.len() == open.len())
+            .collect::<Vec<_>>()
+        {
+            for (known, starts) in open.iter_mut().zip(end) {
+                known.extend(starts);
+                known.sort_unstable();
+                known.dedup();
+            }
+        }
+        open
+    }
+}
+
 fn is_a_word(code: &str) -> bool {
     code.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '$')
 }
@@ -105,12 +129,13 @@ impl<'a> Source<'a> {
 
     fn find_partners(&mut self) {
         let mut partners = vec![usize::MAX; self.words.len()];
-        let mut open = Vec::new();
-        for at in 0..self.words.len() {
-            match self.code(at) {
-                "(" => open.push(at),
+        let mut open: Vec<Vec<usize>> = Vec::new();
+        let mut branches: Vec<Branches> = Vec::new();
+        for (at, word) in self.words.iter().enumerate() {
+            match word.code {
+                "(" => open.push(vec![at]),
                 ")" => {
-                    if let Some(start) = open.pop() {
+                    for start in open.pop().into_iter().flatten() {
                         for (from, to) in [(start, at), (at, start)] {
                             if let Some(partner) = partners.get_mut(from) {
                                 *partner = to;
@@ -118,6 +143,24 @@ impl<'a> Source<'a> {
                         }
                     }
                 }
+                "#" if word.breaks => match self.code(at + 1) {
+                    "if" | "ifdef" | "ifndef" => branches.push(Branches {
+                        before: open.clone(),
+                        ends: Vec::new(),
+                    }),
+                    "else" | "elif" | "elifdef" | "elifndef" => {
+                        if let Some(branch) = branches.last_mut() {
+                            let end = std::mem::replace(&mut open, branch.before.clone());
+                            branch.ends.push(end);
+                        }
+                    }
+                    "endif" => {
+                        if let Some(branch) = branches.pop() {
+                            open = branch.joined(open);
+                        }
+                    }
+                    _ => {}
+                },
                 _ => {}
             }
         }
