@@ -43,7 +43,7 @@ fn a_string_with_another_value_is_a_change() {
     for (before, after) in [
         ("t('a  b')", "t('a b')"),
         ("t('a')", "t('A')"),
-        ("t('ab')", "t('ba')"),
+        ("t('xy')", "t('yx')"),
         ("t('a')", "t('a ')"),
         ("t('a')", "t(`a`)"),
         ("t('\\n')", "t('n')"),
@@ -66,7 +66,7 @@ fn numbers_and_regexes_compare_by_value() {
     assert_differs(Code::Expression, "10", "10n");
     assert_differs(Code::Expression, "/a  b/", "/a b/");
     assert_differs(Code::Expression, "/a/g", "/a/i");
-    assert_differs(Code::Expression, "/[ab]/", "/[ba]/");
+    assert_differs(Code::Expression, "/[xy]/", "/[yx]/");
 }
 
 #[test]
@@ -98,7 +98,7 @@ fn semicolons_and_trailing_commas_are_no_change() {
 fn names_and_order_are_compared() {
     for (before, after) in [
         ("a.b", "a.B"),
-        ("ab", "ba"),
+        ("xy", "yx"),
         ("f(a, b)", "f(b, a)"),
         ("({ a, b })", "({ b, a })"),
         ("({ a })", "({ a: b })"),
