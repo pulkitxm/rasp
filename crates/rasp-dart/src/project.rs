@@ -400,32 +400,36 @@ impl Projects {
     }
 
     pub(crate) fn local(&self, directory: &Path) -> Result<Local, String> {
-        let mut local = Local {
-            folders: Vec::new(),
-            is_complete: true,
-            scope: 0,
-        };
         let mut roots = Vec::new();
+        let mut seen = HashSet::new();
         for directory in directory.ancestors() {
             if !self.pubspec(directory)?.exists {
                 continue;
             }
             let root = self.workspace_of(directory)?;
-            if roots.contains(&root) {
-                continue;
+            if seen.insert(root.clone()) {
+                roots.push(root);
             }
-            let workspace = self.workspace(&root)?;
-            let lock = self.lock(&root)?;
+        }
+        let mut local = Local {
+            folders: Vec::new(),
+            is_complete: true,
+            scope: 0,
+        };
+        for root in &roots {
+            let workspace = self.workspace(root)?;
+            let lock = self.lock(root)?;
             for folders in [
                 &workspace.overridden,
                 &workspace.folders,
                 &workspace.reached,
                 &lock.folders,
             ] {
-                local.folders.push(Arc::clone(folders));
+                if !folders.is_empty() {
+                    local.folders.push(Arc::clone(folders));
+                }
             }
             local.is_complete &= !workspace.is_damaged && !lock.is_damaged;
-            roots.push(root);
         }
         let mut scopes = self.scopes.lock().unwrap_or_else(PoisonError::into_inner);
         let next = scopes.len() + 1;

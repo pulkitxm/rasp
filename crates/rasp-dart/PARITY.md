@@ -106,19 +106,20 @@ python3 crates/rasp-dart/compare/lint.py corpus work
 | Files                                                      | 52,657  |
 | Files not compared, because both tools find a syntax error | 6       |
 | Findings of `dart analyze` for these rules                 | 176,243 |
-| Missing in rasp, in a file where rasp names the rule       | 1,519   |
-| Missing in rasp without a word                             | 166     |
+| Missing in rasp, in a file where rasp names the rule       | 1,522   |
+| Missing in rasp without a word                             | 163     |
 | Extra in rasp                                              | 0       |
 
 The rules are also compared on the dart_style test inputs that have no syntax error, and on examples of every rule in `tests/fixtures/dart_lint`. Both run in `tests/dart_parity.rs`.
 
 ### Missing findings
 
-| Findings | Rule                                  | Cause                                                                                                                                                                                                         |
-| -------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 110      | `avoid_print`                         | Wrong in the reference. Flutter is not installed on the test machine, so `dart analyze` does not know `kDebugMode`. With a `package:flutter` that contains it, both tools accept `if (kDebugMode) print(1);`. |
-| 53       | `type_init_formals`                   | Wrong in the reference. For the same reason it does not know the types, and takes `Widget` and `Widget?` for the same type.                                                                                   |
-| 3        | `library_private_types_in_public_api` | The type is that of a parameter of a superclass in another part of the library.                                                                                                                               |
+| Findings | Rule                                  | Cause                                                                                                |
+| -------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 1,395    | `avoid_print`                         | The file imports a package that is not installed, and that package can contain a `print` of its own. |
+| 99       | `unnecessary_this`                    | The member comes from a superclass or an extended type. An import can hide such a name.              |
+| 25       | `type_init_formals`                   | The type is that of a parameter of a superclass in another file.                                     |
+| 3        | `library_private_types_in_public_api` | The type is that of a parameter of a superclass in another part of the library.                      |
 
 rasp names a rule once per run when it meets a place that it cannot decide and that no `// ignore:` covers:
 
@@ -139,7 +140,7 @@ rasp names a rule once per run when it meets a place that it cannot decide and t
 | `unintended_html_in_doc_comment`                | 1,012    | 0       | 0                    |
 | `non_constant_identifier_names`                 | 1,004    | 0       | 0                    |
 | `no_leading_underscores_for_local_identifiers`  | 677      | 0       | 0                    |
-| `library_private_types_in_public_api`           | 605      | 3       | 0                    |
+| `library_private_types_in_public_api`           | 605      | 0       | 3                    |
 | `unnecessary_brace_in_string_interps`           | 583      | 0       | 0                    |
 | `unnecessary_this`                              | 539      | 0       | 99                   |
 | `curly_braces_in_flow_control_structures`       | 495      | 0       | 0                    |
