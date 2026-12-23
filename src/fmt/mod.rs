@@ -932,7 +932,7 @@ pub(crate) fn run(
                     .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
-    let scoped = crate::tools::in_scope(request.root, selected, None)?;
+    let scoped = crate::tools::in_scope(request.root, selected, true, None)?;
     let mut files = Vec::with_capacity(scoped.len());
     let mut unhandled = Vec::new();
     for path in scoped {

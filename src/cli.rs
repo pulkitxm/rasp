@@ -2877,6 +2877,7 @@ fn format_stdin(
         || tools::in_scope(
             root,
             vec![absolute.clone()],
+            true,
             Some(&String::from_utf8_lossy(&bytes)),
         )?
         .is_empty();

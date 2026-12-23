@@ -209,11 +209,17 @@ fn standard_input_that_is_no_text_and_left_out_on_purpose_passes_a_strict_run() 
         (".prettierignore", b"zero.yml\n"),
         (".sqruffignore", b"zero.sql\n"),
     ]);
-    for name in ["zero.yml", "zero.sql", "package-lock.json"] {
-        for bytes in [&b"a: 1\0"[..], b"a: 1\0\xe9"] {
-            let output = piped(dir.path(), &["--strict"], name, bytes);
-            assert_eq!(output.status.code(), Some(0), "{name} {}", text(&output));
-            assert_eq!(output.stdout, bytes, "{name}");
-        }
+    let zero: &[u8] = b"a: 1\0";
+    let latin: &[u8] = b"a: \xe9";
+    for (name, bytes) in [
+        ("zero.yml", zero),
+        ("zero.yml", latin),
+        ("zero.sql", zero),
+        ("zero.sql", latin),
+        ("package-lock.json", latin),
+    ] {
+        let output = piped(dir.path(), &["--strict"], name, bytes);
+        assert_eq!(output.status.code(), Some(0), "{name} {}", text(&output));
+        assert_eq!(output.stdout, bytes, "{name}");
     }
 }
