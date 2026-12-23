@@ -325,6 +325,55 @@ interface Props {
 }
 ```
 
+## JavaScript: a line comment behind `(` stays in front of the parameters
+
+With the source:
+
+```text
+function f( // one
+  a,
+) {
+  b();
+}
+```
+
+Prettier 3.10.3 moves the comment behind the `{`, and on its next run into the body:
+
+```text
+function f(a) { // one
+  b();
+}
+```
+
+rasp keeps the comment with the parameters, as both do in an arrow function:
+
+```text
+function f(
+  // one
+  a,
+) {
+  b();
+}
+```
+
+## JavaScript: a type cast on the left of an assignment stays there
+
+With the source:
+
+```text
+if (a !== (/** @type {any} */ (b)[c] ??= d(b))) {
+}
+```
+
+Prettier 3.10.3 puts the comment in front of the parentheses. It then casts the whole assignment and no longer `b`, and the next run drops the parentheses around `b`:
+
+```text
+if (a !== /** @type {any} */ ((b)[c] ??= d(b))) {
+}
+```
+
+rasp prints the source as it is.
+
 ## TypeScript: a comment of several lines stays inside the brackets of an array type
 
 With the source:

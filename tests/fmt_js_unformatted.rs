@@ -1366,6 +1366,21 @@ fn a_comment_before_the_semicolon_of_a_type_alias_brings_no_blank_line() {
     assert_matches_prettier("aliases.ts", COMMENTS_BEHIND_TYPE_ALIASES);
 }
 
+#[test]
+fn a_line_comment_behind_the_parenthesis_of_a_function_stays_with_its_parameters() {
+    assert_formats_to(
+        "functions.js",
+        "function f( // é\n  a,\n) {\n  b();\n}\n",
+        "function f(\n  // é\n  a,\n) {\n  b();\n}\n",
+    );
+}
+
+#[test]
+fn a_type_cast_on_the_left_of_an_assignment_stays_there() {
+    let source = "if (a !== (/** @type {any} */ (b)[c] ??= d(b))) {\n}\n";
+    assert_formats_to("assignments.js", source, source);
+}
+
 fn assert_formats_to(name: &str, text: &str, expected: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
