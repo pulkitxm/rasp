@@ -590,6 +590,14 @@ fn autocorrect(root: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> 
             }
         }
     }
+    for (path, before) in texts.into_values() {
+        if std::fs::read(&path).is_ok_and(|now| now != before) {
+            fixed.fail(anyhow::anyhow!(
+                "RuboCop wrote {} itself instead of handing its fix to rasp, so it was not saved in one step; update RuboCop",
+                crate::engine::relative(root, &path)
+            ));
+        }
+    }
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("rubocop --autocorrect {}", failure(root, &output));
     }

@@ -249,3 +249,31 @@ fn a_file_in_another_encoding_is_not_formatted() {
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_rubocop_that_writes_a_file_itself_is_reported() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let fake = dir.path().join("rubocop");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\nfor a in \"$@\"; do\n  case $a in\n    --out=*) printf '{\"files\":[]}' > \"${a#--out=}\" ;;\n    a.rb|*/a.rb) printf 'changed\\n' > \"$a\" ;;\n  esac\ndone\nexit 0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(project.join("a.rb"), "puts 'a'\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix", "a.rb"])
+        .current_dir(&project)
+        .env("RASP_RUBOCOP", &fake)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains("RuboCop wrote a.rb itself"), "{stderr}");
+}
