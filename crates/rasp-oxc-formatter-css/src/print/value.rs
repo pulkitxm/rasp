@@ -240,7 +240,7 @@ pub(super) fn write_less_escaped_str<'a>(
         let source = f.context().source_text();
         let comments = f.context().comments().take_before(str_start);
         if comments.iter().any(|c| c.inline) {
-            write!(f, text(source.slice_range(tilde_end, str_start).trim_start()));
+            write!(f, text(source.slice_range(tilde_end, str_start).trim_ascii_start()));
         } else {
             for comment in comments {
                 write!(f, [text(source.text_for(&comment.span)), space()]);
@@ -420,7 +420,7 @@ pub(super) fn adjust_numbers_and_strings<'a>(
             // An unquoted `url(...)` is one token: verbatim (`url(img/1.50.png)`)
             let j = if raw[i..j].eq_ignore_ascii_case("url")
                 && raw[j..].starts_with('(')
-                && !raw[j + 1..].trim_start().starts_with(['"', '\''])
+                && !raw[j + 1..].trim_ascii_start().starts_with(['"', '\''])
             {
                 raw[j..].find(')').map_or(raw.len(), |end| j + end + 1)
             } else {

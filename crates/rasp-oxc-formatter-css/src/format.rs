@@ -247,7 +247,7 @@ fn selector_without_block(stylesheet: &Stylesheet<'_>, source: &str) -> Option<S
         let start = declaration.span.start as usize;
         let colon = declaration.colon_span;
         let name = &source[start..colon.start as usize];
-        let value = source[colon.end as usize..declaration.span.end as usize].trim_start();
+        let value = source[colon.end as usize..declaration.span.end as usize].trim_ascii_start();
         let is_selector_name = name.contains(':') && !name.contains("#{");
         let is_selector_value = declaration.value_is_raw
             && !name.starts_with("--")
@@ -408,7 +408,7 @@ fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
             b'(' if ends_with_url(&source[..at]) => {
                 let (start, address) = url_address(rest);
                 let end = start + address.len();
-                if rest[end..].trim_start().starts_with(')') {
+                if rest[end..].trim_ascii_start().starts_with(')') {
                     masked.push_str(&source[copied..at + start]);
                     masked.push_str(&address.cow_replace("//", "__"));
                     copied = at + end;
@@ -428,9 +428,9 @@ fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
 }
 
 fn url_address(rest: &str) -> (usize, &str) {
-    let address = rest[1..].trim_start();
+    let address = rest[1..].trim_ascii_start();
     let end = address
-        .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '(' | ')'))
+        .find(|c: char| c.is_ascii_whitespace() || matches!(c, '"' | '\'' | '(' | ')'))
         .unwrap_or(address.len());
     (rest.len() - address.len(), &address[..end])
 }
@@ -486,7 +486,7 @@ fn mask_selectors(source: &str) -> Option<String> {
 }
 
 fn is_empty_selector_list(before: &str, rest: &str) -> bool {
-    rest[1..].trim_start().starts_with(')')
+    rest[1..].trim_ascii_start().starts_with(')')
         && ["deep", "global", "has", "host", "is", "local", "not", "slotted", "where"]
             .iter()
             .any(|name| before.strip_suffix(name).is_some_and(|before| before.ends_with(':')))
@@ -535,7 +535,7 @@ fn end_calls_with_mixins<'a>(
             '(' | '{' => {
                 let is_mixin = source[..at]
                     .strip_suffix('.')
-                    .is_some_and(|before| before.trim_end().ends_with(','));
+                    .is_some_and(|before| before.trim_ascii_end().ends_with(','));
                 if let Some(has_mixin) = open.last_mut() {
                     *has_mixin |= is_mixin;
                 }
@@ -546,7 +546,7 @@ fn end_calls_with_mixins<'a>(
                 let after = &source[at + 1..];
                 if has_mixin
                     && after.starts_with(|c: char| c.is_ascii_whitespace())
-                    && !after.trim_start().starts_with([';', ',', ')', '}'])
+                    && !after.trim_ascii_start().starts_with([';', ',', ')', '}'])
                 {
                     ended
                         .get_or_insert_with(|| source.to_owned())

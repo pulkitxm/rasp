@@ -211,7 +211,9 @@ fn trailing_comments_start(stmt: &Statement<'_>, f: &CssFormatter<'_, '_>) -> u3
             if comment.inline
                 && !source.text_for(&comment.span).contains([';', ':', '{', '}'])
                 && source.bytes_range(end, comment.span.start).trim_ascii().is_empty()
-                && !source.as_str()[comment.span.end as usize..].trim_start().starts_with("//") =>
+                && !source.as_str()[comment.span.end as usize..]
+                    .trim_ascii_start()
+                    .starts_with("//") =>
         {
             comment.span.start
         }
@@ -369,7 +371,7 @@ pub(super) fn write_verbatim_prelude_rule<'a>(
 ) {
     let source = f.context().source_text();
     let block_start = block.span.start;
-    let raw = source.slice_range(start, block_start).trim_end();
+    let raw = source.slice_range(start, block_start).trim_ascii_end();
     let _ = f.context().comments().take_before(block_start);
     if adjust {
         value::write_adjusted_verbatim(raw, f);
@@ -525,7 +527,7 @@ pub(super) fn write_declaration_until<'a>(
             // except bare quoted numbers, which postcss saw unquoted.
             value::write_requoted_verbatim(Span::new(value_start, value_end), f);
         } else if is_custom_property && value_text.starts_with('{') {
-            if value_text.trim_end().ends_with('}')
+            if value_text.trim_ascii_end().ends_with('}')
                 && value_text.bytes().filter(|&b| b == b'{').count() == 1
             {
                 // `--prop: { decls };` custom-property rule blocks
@@ -689,7 +691,7 @@ pub(super) fn write_between(
     {
         let head = source.slice_range(name_end, comment.span.start).trim_ascii();
         let _ = f.context().comments().take_before(comment.span.end);
-        write!(f, [text(head), space(), text(source.text_for(&comment.span).trim_end())]);
+        write!(f, [text(head), space(), text(source.text_for(&comment.span).trim_ascii_end())]);
         write_value_line(value_start, f);
         return head.contains('\n');
     }
@@ -740,7 +742,7 @@ fn has_line_comment_in_interpolation(value: &str) -> bool {
 /// Prints a `--prop: { a: b; c: d }` rule-block value by re-flowing the raw text:
 /// one declaration per line, normalized `prop: value;` spacing.
 fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_, 'a>) {
-    let inner = value_text.trim_end();
+    let inner = value_text.trim_ascii_end();
     let inner = &inner[1..inner.len() - 1];
     // Split on `;`, keeping a comment that follows a `;` on the SAME line
     // attached to the previous declaration (`...; /* c */`).
@@ -750,19 +752,19 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
             Some(idx) => (&seg[..idx], &seg[idx..]),
             None => (seg, ""),
         };
-        let prefix = first_line.trim();
+        let prefix = first_line.trim_ascii();
         if !decls.is_empty()
             && !prefix.is_empty()
             && prefix.starts_with("/*")
             && prefix.ends_with("*/")
         {
             decls.last_mut().unwrap().1 = Some(prefix);
-            let remainder = rest.trim();
+            let remainder = rest.trim_ascii();
             if !remainder.is_empty() {
                 decls.push((remainder, None));
             }
         } else {
-            let t = seg.trim();
+            let t = seg.trim_ascii();
             if !t.is_empty() {
                 decls.push((t, None));
             }
@@ -781,14 +783,15 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
             let mut decl = *decl;
             while decl.starts_with("/*") {
                 let (comment, rest) = decl.split_at(block_comment_end(decl, 0));
-                if rest.trim().is_empty() {
+                if rest.trim_ascii().is_empty() {
                     break;
                 }
                 write!(f, [text(comment), hard_line_break()]);
-                decl = rest.trim_start();
+                decl = rest.trim_ascii_start();
             }
             // Re-flow line by line (keeps interior comments in place)
-            for (j, line) in decl.lines().map(str::trim).filter(|l| !l.is_empty()).enumerate() {
+            for (j, line) in decl.lines().map(str::trim_ascii).filter(|l| !l.is_empty()).enumerate()
+            {
                 if j > 0 {
                     write!(f, hard_line_break());
                 }
@@ -798,10 +801,10 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
                 if let Some(colon) = find_colon_outside_comments(line) {
                     let (p, v) = line.split_at(colon);
                     let v = &v[1..];
-                    write!(f, [text(p.trim_end()), ":", space()]);
-                    let normalized = respace_value_tokens(v.trim());
-                    if normalized == v.trim() {
-                        write!(f, text(v.trim()));
+                    write!(f, [text(p.trim_ascii_end()), ":", space()]);
+                    let normalized = respace_value_tokens(v.trim_ascii());
+                    if normalized == v.trim_ascii() {
+                        write!(f, text(v.trim_ascii()));
                     } else {
                         write!(f, text(f.allocator().alloc_str(&normalized)));
                     }

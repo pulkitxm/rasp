@@ -72,7 +72,8 @@ pub(super) fn write_selector_list<'a>(
             Some(ComplexSelectorChild::Combinator(combinator)) => combinator.span.end,
             _ => span.end,
         };
-        let raw = f.context().source_text().slice_range(span.start, end.max(span.end)).trim_end();
+        let raw =
+            f.context().source_text().slice_range(span.start, end.max(span.end)).trim_ascii_end();
         if raw.contains('{')
             && raw.contains(interpolation)
             && f.context().comments().iter_before(end).next().is_none()
@@ -745,7 +746,7 @@ fn write_pseudo_class_arg<'a>(
         _ => {
             let span = to_span(kind.span());
             let raw = source.text_for(&span);
-            if !raw.trim().is_empty() {
+            if !raw.trim_ascii().is_empty() {
                 write!(f, text(raw));
             }
         }

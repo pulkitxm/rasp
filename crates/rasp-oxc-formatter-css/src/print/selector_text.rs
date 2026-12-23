@@ -375,7 +375,7 @@ fn write_combinator<'a>(
         }
         return;
     }
-    let value = combinator.trim();
+    let value = combinator.trim_ascii();
     if value.is_empty() || value.starts_with('(') {
         write!(f, soft_line_break_or_space());
     }
@@ -459,13 +459,13 @@ fn write_attribute<'a>(attribute: &'a str, f: &mut CssFormatter<'_, 'a>) {
         let is_long = inner[..equals].ends_with(['*', '~', '^', '$', '|']);
         let (name, rest) = inner.split_at(equals - usize::from(is_long));
         let (operator, value) = rest.split_at(usize::from(is_long) + 1);
-        let value = value.trim();
+        let value = value.trim_ascii();
         let (value, flag) = value
             .rsplit_once(|c: char| c.is_ascii_whitespace())
             .filter(|(_, flag)| flag.len() == 1 && flag.bytes().all(|b| b.is_ascii_alphabetic()))
             .unwrap_or((value, ""));
-        let value = value.trim_end();
-        write!(f, [text(name.trim()), text(operator)]);
+        let value = value.trim_ascii_end();
+        write!(f, [text(name.trim_ascii()), text(operator)]);
         if value.contains(['"', '\'']) {
             value::write_adjusted_verbatim(value, f);
         } else if !value.is_empty() {
@@ -476,7 +476,7 @@ fn write_attribute<'a>(attribute: &'a str, f: &mut CssFormatter<'_, 'a>) {
             write!(f, [space(), text(flag)]);
         }
     } else {
-        write!(f, text(inner.trim()));
+        write!(f, text(inner.trim_ascii()));
     }
     write!(f, "]");
 }

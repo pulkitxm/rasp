@@ -146,7 +146,7 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
         && !has_params_comments
         && f.context().template_placeholder().is_none()
     {
-        let selector = source.slice_range(name_span.end, region_end).trim();
+        let selector = source.slice_range(name_span.end, region_end).trim_ascii();
         if selector_text::is_selector_list(selector) {
             let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
                 selector_text::write_parsed_list(selector, SelectorListStyle::Line, f);
@@ -210,7 +210,7 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
             ))
         && (at_rule.block.is_some()
             || !comments::last_line_has_inline_comment(
-                source.slice_range(name_span.end, region_end).trim_end(),
+                source.slice_range(name_span.end, region_end).trim_ascii_end(),
             ))
     {
         let prelude_start =
@@ -319,7 +319,7 @@ fn head_separator(list_end: u32, f: &mut CssFormatter<'_, '_>) {
 /// - a Less `~"..."` / `~'...'` escaped-string wrapper is kept and only the
 ///   inside is sorted (and a `!important` inside it is NOT special)
 fn write_apply_prelude<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) -> bool {
-    let raw = raw.trim();
+    let raw = raw.trim_ascii();
 
     let (wrapper, class_list, important_tail) = if let Some(inner) = raw.strip_circumfix("~\"", '"')
     {
@@ -333,7 +333,7 @@ fn write_apply_prelude<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) -> bool {
         }
     };
 
-    let class_list = class_list.trim();
+    let class_list = class_list.trim_ascii();
     if class_list.is_empty() {
         return false;
     }
@@ -359,11 +359,11 @@ fn write_apply_prelude<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) -> bool {
 /// (whitespace before the tail is required; matching is case-sensitive like the plugin's).
 /// Returns `(class part, tail text)` when present.
 fn split_important_tail(raw: &str) -> Option<(&str, &str)> {
-    let trimmed = raw.trim_end();
+    let trimmed = raw.trim_ascii_end();
     ["!important", "#{!important}", "#{'!important'}", "#{\"!important\"}"].iter().find_map(
         |tail| {
             let classes = trimmed.strip_suffix(tail)?;
-            classes.ends_with(char::is_whitespace).then_some((classes, *tail))
+            classes.ends_with(|c: char| c.is_ascii_whitespace()).then_some((classes, *tail))
         },
     )
 }
@@ -414,13 +414,13 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let source = f.context().source_text();
-    let raw = source.slice_range(name_end, region_end).trim();
+    let raw = source.slice_range(name_end, region_end).trim_ascii();
     let _ = f.context().comments().take_before(region_end);
     if let Some(value) = raw.strip_prefix(':')
         && name_end == prelude_start
         && value.starts_with(|c: char| c.is_ascii_whitespace() || "\"#'()/[\\]".contains(c))
     {
-        write!(f, [":", space(), text(value.trim_start())]);
+        write!(f, [":", space(), text(value.trim_ascii_start())]);
     } else if !raw.is_empty() {
         // postcss keeps a no-gap prelude fused to the NAME (`@a:b` stays tight),
         // but a leading `(` or quote still gets the printer's space.

@@ -1073,3 +1073,24 @@ a { @if $a {b: c} @elseif map-get($a,\"b\")>1 {d: e} @elseif $b // c
 ",
     );
 }
+
+#[test]
+fn a_no_break_space_is_part_of_its_name() {
+    check_kept(
+        "a.scss",
+        "$a: 1px\u{a0};
+$b: \u{3000}b !default;
+.a {
+  margin: 1px\u{a0};
+  --x: \u{a0}b;
+  --y: {
+    a: b\u{a0};
+  };
+  b: (\u{a0}a\u{a0});
+  @include m\u{a0};
+}
+@foo a\u{3000};
+",
+    );
+    check_kept("a.less", "@a: \u{a0}1px;\n.a {\n  .m(\u{a0}b\u{a0});\n}\n");
+}

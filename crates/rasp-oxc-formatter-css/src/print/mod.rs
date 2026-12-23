@@ -95,7 +95,7 @@ pub fn normalize_whitespace(raw: &str) -> String {
             continue;
         }
         for (i, c) in run.char_indices() {
-            if c.is_whitespace() {
+            if c.is_ascii_whitespace() {
                 space = true;
             } else {
                 push(&mut out, &mut space, &run[i..i + c.len_utf8()]);

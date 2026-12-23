@@ -1173,6 +1173,18 @@ a {
 }
 ```
 
+## CSS, SCSS and Less: a no-break space belongs to its word
+
+In CSS only space, tab and the line breaks separate words. A no-break space (U+00A0) or an ideographic space (U+3000) is a letter of the word it touches. Prettier 3.10.3 deletes them at the ends of the text in an attribute, a `url()`, a media query and the params of most at-rules, which gives another value. rasp keeps them.
+
+With the source, where `~` stands for U+00A0:
+
+```text
+@layer a~;
+```
+
+Prettier prints `@layer a;`, rasp prints the source.
+
 ## SCSS: a word before a parenthesis does not become a function call
 
 In `@return`, `@debug`, `@while` and `@if`, Prettier 3.10.3 removes the space between a word and a `(`. `a (b)` is a list of two values, `a(b)` is a function call. rasp keeps the space.

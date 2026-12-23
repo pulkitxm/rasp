@@ -298,7 +298,7 @@ fn has_only_known_comments(source: &str, tokens: &[Token]) -> bool {
                 let comment = token.text(source);
                 let follows_a_slash = !follows_a_comment
                     && comment.starts_with("/*")
-                    && source[..token.start as usize].trim_end().ends_with('/');
+                    && source[..token.start as usize].trim_ascii_end().ends_with('/');
                 if follows_a_slash || !place.allow(comment) {
                     return false;
                 }
@@ -704,7 +704,7 @@ impl<'a> Parser<'a, '_> {
         let is_url = frame.call.is_some_and(|call| call.text == "url");
         let groups: &'a [Node<'a>] = if is_url && self.is_raw_url(nodes) {
             let (start, end) = (frame.open + 1, end - 1);
-            let text = self.source[start as usize..end as usize].trim();
+            let text = self.source[start as usize..end as usize].trim_ascii();
             self.allocator.alloc_slice_copy(&[Node {
                 kind: Kind::Plain,
                 text,
@@ -827,7 +827,7 @@ impl<'a> Parser<'a, '_> {
             self.position += 1;
         }
         let to = self.tokens.get(self.position)?.start;
-        let selector = self.source[from as usize..to as usize].trim();
+        let selector = self.source[from as usize..to as usize].trim_ascii();
         if ends_with_line_comment {
             return None;
         }
@@ -1162,7 +1162,7 @@ fn write_node<'a>(
         Kind::Selector => {
             selector_text::write_parsed_list(node.text, SelectorListStyle::Hard, f);
         }
-        Kind::Comment { .. } => write_whole_text(node.text.trim_end(), f),
+        Kind::Comment { .. } => write_whole_text(node.text.trim_ascii_end(), f),
         Kind::Verbatim { .. } => write!(f, text(node.text)),
         Kind::Colon => {
             let is_tight = above.is_some_and(|above| {
@@ -1413,7 +1413,7 @@ fn write_paren<'a>(
     let closing_comment = last_entry.split_last().filter(|(last, rest)| {
         matches!(last.kind, Kind::Comment { is_line: true }) && !rest.iter().all(Node::is_comment)
     });
-    let comment = closing_comment.map_or("", |(comment, _)| comment.text.trim_end());
+    let comment = closing_comment.map_or("", |(comment, _)| comment.text.trim_ascii_end());
     let should_break = should_break
         || closing_comment.is_some()
         || matches!(groups.last().map(|group| &group.kind), Some(Kind::Comment { is_line: true }));
@@ -2001,8 +2001,8 @@ fn holds_all_comments(node: &Node<'_>, span: Span, f: &CssFormatter<'_, '_>) -> 
 
 pub(super) fn important_start(value: &str) -> Option<u32> {
     let (_, word) = value.split_at_checked(value.len().checked_sub("important".len())?)?;
-    let before = value[..value.len() - word.len()].trim_end().strip_suffix('!')?;
-    (word.eq_ignore_ascii_case("important") && !before.trim_end().is_empty())
+    let before = value[..value.len() - word.len()].trim_ascii_end().strip_suffix('!')?;
+    (word.eq_ignore_ascii_case("important") && !before.trim_ascii_end().is_empty())
         .then_some(offset(before.len()))
 }
 
@@ -2016,7 +2016,7 @@ pub(super) fn write_value<'a>(
     if context.template_placeholder().is_some() {
         return false;
     }
-    let source = context.source_text().text_for(&span).trim();
+    let source = context.source_text().text_for(&span).trim_ascii();
     if is_single(source) && has_no_comment_before(span.end, f) {
         write_single(source, f);
         return true;
@@ -2032,7 +2032,7 @@ pub(super) fn write_value<'a>(
     f.context().comments().take_before(span.end);
     let scope = f.context().at_rule_scope().get();
     let after = &f.context().source_text().as_str()[span.end as usize..];
-    let tail = if after.trim_start().starts_with('!') { IMPORTANT_TAIL_WIDTH } else { 1 };
+    let tail = if after.trim_ascii_start().starts_with('!') { IMPORTANT_TAIL_WIDTH } else { 1 };
     let root = ValueRoot { source, place, scope, property, tail };
     write_node(&node, None, root, false, f);
     let is_variable = f.options().variant == CssVariant::Scss
@@ -2056,7 +2056,7 @@ pub(super) fn write_at_rule_value<'a>(
     if context.template_placeholder().is_some() {
         return false;
     }
-    let source = context.source_text().text_for(&span).trim();
+    let source = context.source_text().text_for(&span).trim_ascii();
     let scope = context.at_rule_scope().get();
     if scope != AtRuleScope::Control && is_single(source) && has_no_comment_before(span.end, f) {
         write!(f, space());
@@ -2093,7 +2093,7 @@ pub(super) fn write_plain_params(span: Span, f: &mut CssFormatter<'_, '_>) -> bo
     if f.context().template_placeholder().is_some() {
         return false;
     }
-    let source = f.context().source_text().text_for(&span).trim();
+    let source = f.context().source_text().text_for(&span).trim_ascii();
     let Some(node) = parse_params(source, span, f) else {
         return false;
     };
@@ -2132,10 +2132,10 @@ fn join_split_tokens(source: &str, is_expression: bool) -> Option<String> {
     let mut start = 0;
     while let Some(comment) = source[start..].strip_prefix("/*") {
         let after = &comment[comment.find("*/")? + 2..];
-        start = source.len() - after.trim_start().len();
+        start = source.len() - after.trim_ascii_start().len();
     }
     let name = source[start..]
-        .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '('))
+        .find(|c: char| c.is_ascii_whitespace() || matches!(c, '"' | '\'' | '('))
         .filter(|&end| end > 0 && !source[start..].starts_with("if"))
         .map(|end| start + end)?;
     if is_expression && !source.starts_with('$') && !source[..name].eq_ignore_ascii_case("not") {
@@ -2147,9 +2147,9 @@ fn join_split_tokens(source: &str, is_expression: bool) -> Option<String> {
         name
     };
     let rest = &source[name..];
-    let mut arguments = rest.trim_start();
+    let mut arguments = rest.trim_ascii_start();
     while !is_expression && arguments.starts_with("//") {
-        arguments = arguments[arguments.find('\n')?..].trim_start();
+        arguments = arguments[arguments.find('\n')?..].trim_ascii_start();
     }
     let gap = &rest[..rest.len() - arguments.len()];
     (!gap.is_empty() && arguments.starts_with('('))
