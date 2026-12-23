@@ -171,7 +171,10 @@ fn is_wanted(path: &Path) -> bool {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .as_ref()
-        .is_none_or(|only| only.iter().any(|file| file.starts_with(path)));
+        .is_none_or(|only| {
+            only.iter()
+                .any(|picked| picked.starts_with(path) || path.starts_with(picked))
+        });
     selected && !is_excluded(path)
 }
 
