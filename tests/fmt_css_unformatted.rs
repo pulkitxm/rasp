@@ -196,19 +196,6 @@ a {
 }
 
 #[test]
-fn a_call_in_the_arguments_of_a_spaced_mixin_keeps_them_as_written() {
-    check(
-        "a.less",
-        "a {
-  .b   (scale(1.0), 0.0);
-  .b(scale(1.0), 0.0);
-  .b   (scale(1.0), 0.0) !important;
-  .c   (\"1.0\",  2.0);; }
-",
-    );
-}
-
-#[test]
 fn an_empty_line_between_the_entries_of_a_map_is_kept() {
     check(
         "a.scss",
@@ -546,4 +533,26 @@ fn a_grid_that_is_too_long_is_settled_at_once() {
   }
 }
 ");
+}
+
+#[test]
+fn a_spaced_mixin_call_ends_with_one_semicolon() {
+    check_prints(
+        "a.less",
+        "a { .m (\"a\") }
+b { .m   (\"a\")  ; .n (a
+,b) ; .c   (\"1.0\",  2.0);; .d (scale(1.0), 0.0) !important; }
+",
+        "a {
+  .m (\"a\");
+}
+b {
+  .m   (\"a\");
+  .n (a
+,b);
+  .c   (\"1.0\",  2.0);
+  .d (scale(1), 0) !important;
+}
+",
+    );
 }

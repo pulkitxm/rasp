@@ -992,6 +992,34 @@ a {
 }
 ```
 
+## Less: one semicolon after a mixin call with a space before its arguments
+
+Prettier 3.10.3 keeps the text of a mixin call with a space before the `(` when an argument is a string or a call. The next run adds a second `;`. rasp writes one.
+
+With the source:
+
+```text
+a {
+  .m ("a")
+}
+```
+
+Prettier prints on the second run:
+
+```text
+a {
+  .m ("a");;
+}
+```
+
+rasp prints:
+
+```text
+a {
+  .m ("a");
+}
+```
+
 ## CSS, SCSS and Less: a comment inside a statement stays where it was written
 
 Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.

@@ -299,13 +299,14 @@ pub(super) fn write_less_mixin_call_statement<'a>(
     let ends_with_line_comment = comments.last().is_some_and(|comment| comment.inline);
     if !comments.is_empty() {
         value::write_adjusted_verbatim(raw, f);
-    } else if call.important.is_none() && is_raw_call(raw) {
-        if tail_end == span.end + 1 {
-            write!(f, text(raw));
-        } else {
-            write_words(raw, f);
-        }
-        write!(f, ";");
+    } else if call.important.is_some()
+        && is_raw_call(raw)
+        && let Some(open) = raw.find('(')
+    {
+        write!(f, [text(raw[..open].trim_end()), space()]);
+        value::write_adjusted_verbatim(&raw[open..], f);
+    } else if is_raw_call(raw) {
+        write!(f, text(raw));
     } else {
         write_words(raw, f);
     }
