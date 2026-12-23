@@ -9,6 +9,7 @@ use oxc_formatter::{
     JsFormatOptions, JsRoot, JsxMarkup, MarkdownInJsTemplate, ProgramLayout, ProgramSemicolons,
     Source, SourceType, StatementCheck,
 };
+use oxc_formatter_core::spec::split_bom;
 use oxc_formatter_core::{
     DispatchRequest, DispatchResponse, EmbeddedError, EmbeddedIr, FormatContext, FormatDispatcher,
     FormatSession, Formatted, InputKind, Printed, SessionServices,
@@ -162,6 +163,12 @@ fn format_with(
 ) -> Result<String> {
     if text.trim().is_empty() {
         return Ok(String::new());
+    }
+    if matches!(language, Language::Js(_))
+        && let (true, text) = split_bom(text)
+    {
+        let formatted = format_with(settings, language, text, column)?;
+        return Ok(format!("\u{feff}{formatted}"));
     }
     let allocator = Allocator::default();
     let session = || {

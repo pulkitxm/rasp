@@ -6099,6 +6099,19 @@ fn comments_in_front_of_an_operator_and_a_type_cast_stay() {
     }
 }
 
+#[test]
+fn a_script_with_a_byte_order_mark_can_start_with_a_hashbang() {
+    let options = r#"{"endOfLine":"auto"}"#;
+    for text in [
+        "\u{feff}#!/usr/bin/env node\na  = 1\n",
+        "\u{feff}foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb)\n",
+        "\u{feff}\n\n",
+        "\u{feff}",
+    ] {
+        assert_same(options, "a.js", text);
+    }
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
