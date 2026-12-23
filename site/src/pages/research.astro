@@ -585,7 +585,9 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
     <p>
       Not measured: ESLint, Clippy, <code>go vet</code>, RuboCop, Knip and
       pre-commit, because they run code or packages of the project; SwiftLint,
-      which needs macOS; and link checks, which measure the network.
+      which needs macOS; and link checks, which measure the network. Four more
+      jobs were measured and left out: in three the tool had another version
+      than in the workflow, and in one it ran two commands against one of rasp.
     </p>
     <h3 id="ci-inventory">
       What CI runs in {sweep.swept} popular repositories
