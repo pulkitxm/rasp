@@ -442,6 +442,14 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     way. When rasp itself is interrupted or terminated, it stops these processes
     and their children first.
   </p>
+  <p>
+    <code>timeout</code> also holds for the tools inside rasp, such as ruff,
+    oxlint and the formatters. A file that one of them does not finish in time,
+    that overflows its stack, or that was open when the memory of the machine or
+    the container ran out is named and left out. rasp then starts again without
+    it, does everything else and exits with <code>2</code>. On Windows a stack
+    overflow still ends the run.
+  </p>
   <dl>
     <dt>
       <code>timeout</code>
