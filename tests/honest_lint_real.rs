@@ -1117,53 +1117,136 @@ fn a_file_that_failed_never_counts_as_checked_next_to_other_languages() {
     assert!(ran.text.contains("\"filesChecked\": 2,"), "{}", ran.text);
 }
 
-#[test]
-fn a_firmware_library_without_a_panic_handler_is_correct() {
-    let library = "#![no_std]\npub mod led;\n\n#[cfg(test)]\nmod tests;\n";
-    let project = Project::new(&[
-        ("Cargo.toml", &package("one")),
-        ("src/lib.rs", library),
-        ("src/led.rs", "pub const fn on() {}\n"),
-        ("src/tests.rs", "#[test]\nfn a() {}\n"),
-    ]);
+fn firmware(files: &[(&str, &str)]) -> Option<Project> {
     let target = "thumbv7em-none-eabi";
-    let config = format!("[build]\ntarget = \"{target}\"\n");
+    let project = Project::new(files);
+    std::fs::write(project.root.join("Cargo.toml"), package("one")).unwrap();
     std::fs::create_dir_all(project.root.join(".cargo")).unwrap();
-    std::fs::write(project.root.join(".cargo/config.toml"), config).unwrap();
-    if !has_rust_target(target) {
-        return;
+    std::fs::write(
+        project.root.join(".cargo/config.toml"),
+        format!("[build]\ntarget = \"{target}\"\n"),
+    )
+    .unwrap();
+    has_rust_target(target).then_some(project)
+}
+
+const HALT: &str = "#[panic_handler]\nfn halt(_: &core::panic::PanicInfo) -> ! {\n    loop {}\n}\n";
+const NO_HARNESS: &str =
+    "in no target that can be built here, where the test harness of Rust is missing";
+
+#[test]
+fn firmware_libraries_are_correct_however_they_test() {
+    let test = "#[test]\nfn a() {}\n";
+    for (library, tests) in [
+        (
+            "#![no_std]\npub mod led;\n\n#[cfg(test)]\nmod tests;\n",
+            "src/tests.rs",
+        ),
+        (
+            "#![cfg_attr(not(test), no_std)]\npub mod led;\n#[cfg(test)]\nmod tests;\n",
+            "src/tests.rs",
+        ),
+        (
+            "#![no_std]\npub mod led;\n#[cfg(test)]\nextern crate std;\n#[cfg(test)]\nmod tests;\n",
+            "src/tests.rs",
+        ),
+        ("#![no_std]\npub mod led;\n", "tests/host.rs"),
+    ] {
+        let Some(project) = firmware(&[
+            ("src/lib.rs", library),
+            ("src/led.rs", "pub const fn on() {}\n"),
+            (tests, test),
+        ]) else {
+            return;
+        };
+        let ran = project.lint(&[]);
+        assert_eq!(ran.failed, [""; 0], "{}", ran.text);
+        assert_eq!(ran.rules, [], "{}", ran.text);
+        assert_eq!(ran.skipped, pairs(&[(tests, NO_HARNESS)]), "{}", ran.text);
+        assert_eq!(ran.code, Some(0), "{}", ran.text);
+        assert_eq!(
+            ran.text
+                .contains("did not lint the test code of src/lib.rs"),
+            library.contains("cfg(test)"),
+            "{}",
+            ran.text
+        );
     }
-    let ran = project.lint(&[]);
+}
+
+#[test]
+fn firmware_that_does_not_build_fails_even_if_its_tests_fail_first() {
+    let main = "#![no_std]\n#![no_main]\nmod led;\n";
+    let led = ("src/led.rs", "pub const fn on() {}\n");
+    for tests in [
+        "",
+        "#[cfg(test)]\nmod tests {\n    #[test]\n    fn a() {\n        assert_eq!(1, 1);\n    }\n}\n",
+        "#[cfg(test)]\n#[panic_handler]\nfn halt(_: &core::panic::PanicInfo) -> ! {\n    loop {}\n}\n",
+    ] {
+        let Some(project) = firmware(&[("src/main.rs", &format!("{main}{tests}")), led]) else {
+            return;
+        };
+        let ran = project.lint(&[]);
+        assert_eq!(ran.code, Some(2), "{}", ran.text);
+        assert!(
+            ran.failed.iter().any(|said| said.contains("panic_handler")),
+            "{}",
+            ran.text
+        );
+    }
+}
+
+#[test]
+fn a_firmware_program_behind_a_denied_lint_is_not_reached() {
+    let Some(project) = firmware(&[
+        (
+            "src/lib.rs",
+            "#![no_std]\n#![deny(clippy::needless_return)]\npub fn f() -> i32 {\n    return 1;\n}\n",
+        ),
+        (
+            "src/main.rs",
+            &format!("#![no_std]\n#![no_main]\nmod ui;\n{HALT}"),
+        ),
+        ("src/ui.rs", "pub fn g(x: i32) -> i32 {\n    return x;\n}\n"),
+    ]) else {
+        return;
+    };
+    let ran = project.lint(&["src/ui.rs"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
+    assert!(ran.failed[0].contains("src/lib.rs:4:5"), "{}", ran.text);
+}
+
+#[test]
+fn a_member_that_cannot_be_built_here_does_not_fail_its_neighbours() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"tool\", \"fw\"]\nresolver = \"2\"\n",
+        ),
+        ("tool/Cargo.toml", &package("tool")),
+        (
+            "tool/src/main.rs",
+            "#[cfg(target_os = \"none\")]\nmod other;\nfn main() {\n    println!(\"hello\");\n}\n",
+        ),
+        ("tool/src/other.rs", "\n"),
+        ("fw/Cargo.toml", &package("fw")),
+        (
+            "fw/src/main.rs",
+            &format!("#![no_std]\n#![no_main]\n{HALT}"),
+        ),
+    ]);
+    let ran = project.lint(&["tool"]);
     assert_eq!(ran.failed, [""; 0], "{}", ran.text);
-    assert_eq!(ran.rules, [], "{}", ran.text);
     assert_eq!(
         ran.skipped,
         pairs(&[(
-            "src/tests.rs",
-            "in no target that can be built here, where the test harness of Rust is missing"
+            "tool/src/other.rs",
+            "not compiled by any target of its package here"
         )]),
         "{}",
         ran.text
     );
     assert_eq!(ran.code, Some(0), "{}", ran.text);
-    assert!(
-        ran.text
-            .contains("did not lint the test code of src/lib.rs"),
-        "{}",
-        ran.text
-    );
-    std::fs::write(
-        project.root.join("src/main.rs"),
-        "#![no_std]\n#![no_main]\n",
-    )
-    .unwrap();
-    let ran = project.lint(&[]);
-    assert_eq!(ran.code, Some(2), "{}", ran.text);
-    assert!(
-        ran.failed.iter().any(|said| said.contains("panic_handler")),
-        "{}",
-        ran.text
-    );
 }
 
 fn has_rust_target(target: &str) -> bool {
@@ -1287,7 +1370,13 @@ fn proto_files_that_buf_never_read_do_not_count_as_checked() {
 
 #[test]
 fn a_missing_header_of_the_project_in_a_cuda_file_is_a_finding() {
-    let project = Project::new(&[("a.cu", "#include \"cuda_helpers.h\"\n")]);
+    let project = Project::new(&[
+        ("a.cu", "#include \"cuda_helpers.h\"\n"),
+        (
+            ".clang-tidy",
+            "Checks: 'clang-diagnostic-*'\nExtraArgs: ['-nocudainc', '-nocudalib']\n",
+        ),
+    ]);
     let ran = project.lint(&[]);
     assert_eq!(ran.skipped, [], "{}", ran.text);
     assert_eq!(ran.code, Some(1), "{}", ran.text);

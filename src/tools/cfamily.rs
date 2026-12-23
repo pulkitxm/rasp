@@ -295,29 +295,11 @@ pub(crate) fn lint(
 }
 
 const NO_CUDA: &str = "cannot find CUDA installation";
-const TOOLKIT_HEADERS: [&str; 8] = [
-    "cuda.h",
-    "cudaGL.h",
-    "cuda_bf16.h",
-    "cuda_fp16.h",
-    "cuda_fp8.h",
-    "cuda_gl_interop.h",
-    "cuda_runtime.h",
-    "cuda_runtime_api.h",
-];
-const CUDA_WORDS: [&str; 5] = [
-    "'__global__'",
-    "'__device__'",
-    "'__host__'",
-    "'__shared__'",
-    "'__constant__'",
-];
-
-fn is_about_cuda(message: &str) -> bool {
-    TOOLKIT_HEADERS
-        .iter()
-        .any(|name| message == format!("'{name}' file not found"))
-        || CUDA_WORDS.iter().any(|word| message.contains(word))
+fn needs_the_toolkit(message: &str) -> bool {
+    message.ends_with(" file not found")
+        || message.starts_with("use of undeclared identifier ")
+        || message.starts_with("unknown type name ")
+        || message.contains("'__")
 }
 
 const SDKS: [(&str, &str); 2] = [
@@ -600,7 +582,8 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
         });
     }
     if Path::new(rel).extension().is_some_and(|ext| ext == "cu")
-        && found.iter().any(|item| is_about_cuda(&item.message))
+        && (stdout.contains(NO_CUDA) || stderr.contains(NO_CUDA))
+        && found.iter().any(|item| needs_the_toolkit(&item.message))
     {
         return Ok(Run {
             found: Vec::new(),

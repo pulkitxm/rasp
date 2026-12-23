@@ -139,24 +139,38 @@ pub(crate) struct KeyParts<'a> {
     pub(crate) extra: Vec<String>,
 }
 
-const TOOLCHAIN: [&str; 12] = [
+const TOOLCHAIN: [&str; 19] = [
     "CARGO_ENCODED_RUSTFLAGS",
     "CGO_ENABLED",
     "CLIPPY_CONF_DIR",
+    "GO111MODULE",
+    "GOAMD64",
     "GOARCH",
+    "GOARM",
+    "GOARM64",
     "GOENV",
     "GOEXPERIMENT",
     "GOFLAGS",
     "GOOS",
     "GOTOOLCHAIN",
     "GOWORK",
+    "RUSTC",
+    "RUSTC_WORKSPACE_WRAPPER",
+    "RUSTC_WRAPPER",
     "RUSTFLAGS",
     "RUSTUP_TOOLCHAIN",
 ];
 
 fn is_cargo_setting(name: &str) -> bool {
-    name.starts_with("CARGO_BUILD_")
-        || (name.starts_with("CARGO_TARGET_") && name != "CARGO_TARGET_DIR")
+    const WITHOUT_EFFECT: [&str; 3] = [
+        "CARGO_BUILD_JOBS",
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_TARGET_DIR",
+    ];
+    ["CARGO_BUILD_", "CARGO_PROFILE_", "CARGO_TARGET_"]
+        .iter()
+        .any(|start| name.starts_with(start))
+        && !WITHOUT_EFFECT.contains(&name)
 }
 
 pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {

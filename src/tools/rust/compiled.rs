@@ -11,6 +11,21 @@ struct Artifact {
     package_id: String,
     target: Target,
     filenames: Vec<PathBuf>,
+    #[serde(default)]
+    profile: Profile,
+}
+
+#[derive(Default, Deserialize)]
+struct Profile {
+    #[serde(default)]
+    test: bool,
+}
+
+struct Package {
+    folder: PathBuf,
+    targets: Vec<PathBuf>,
+    needed: Vec<PathBuf>,
+    lacks_harness: bool,
 }
 
 #[derive(Deserialize)]
@@ -36,7 +51,6 @@ struct Source {
 pub(super) enum Stop {
     Lint,
     Error,
-    NoHarness,
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -77,6 +91,8 @@ pub(super) struct Compiled {
     files: HashSet<PathBuf>,
     roots: HashSet<PathBuf>,
     as_text: HashSet<PathBuf>,
+    tested: HashSet<PathBuf>,
+    packages: Vec<Package>,
     unsure: bool,
 }
 
@@ -142,6 +158,11 @@ fn fresh_dep_infos(target: &Path, names: &HashSet<&str>, since: SystemTime) -> V
         .collect()
 }
 
+fn has_tests(text: &str) -> bool {
+    let text = text.replace("not(test)", "");
+    text.contains("#[test]") || text.contains("(test)") || text.contains("(test,")
+}
+
 fn resolved(file: &Path) -> PathBuf {
     dunce::canonicalize(file).unwrap_or_else(|_| file.to_path_buf())
 }
@@ -156,7 +177,11 @@ impl Compiled {
             return;
         }
         self.insert(&artifact.target.src_path);
-        _ = self.roots.insert(resolved(&artifact.target.src_path));
+        let source = resolved(&artifact.target.src_path);
+        if artifact.profile.test {
+            _ = self.tested.insert(source.clone());
+        }
+        _ = self.roots.insert(source);
         let infos: Vec<PathBuf> = artifact
             .filenames
             .iter()
@@ -223,8 +248,34 @@ impl Compiled {
         }
     }
 
-    pub(super) fn lacks_harness(&self, file: &Path) -> bool {
-        self.is_stopped(&resolved(file), Stop::NoHarness)
+    fn package(&self, file: &Path) -> Option<&Package> {
+        self.packages
+            .iter()
+            .filter(|package| file.starts_with(&package.folder))
+            .max_by_key(|package| package.folder.components().count())
+    }
+
+    pub(super) fn is_untested(&self, file: &Path) -> bool {
+        let file = resolved(file);
+        self.files.contains(&file)
+            && self.package(&file).is_some_and(|package| {
+                package.lacks_harness
+                    && !package
+                        .targets
+                        .iter()
+                        .any(|target| self.tested.contains(target))
+            })
+            && std::fs::read_to_string(&file).is_ok_and(|text| has_tests(&text))
+    }
+
+    fn is_complete(&self, package: &Package) -> bool {
+        package
+            .needed
+            .iter()
+            .all(|target| self.files.contains(target))
+            && !self.stopped.iter().any(|stopped| {
+                stopped.stop == Stop::Error && package.targets.contains(&stopped.source)
+            })
     }
 
     fn is_stopped(&self, file: &Path, by: Stop) -> bool {
@@ -256,8 +307,32 @@ impl Compiled {
         self.files.contains(&resolved(file))
     }
 
-    pub(super) const fn refuse(&mut self) {
+    pub(super) fn refuse(&mut self, packages: &[super::Targets], without: &HashSet<String>) {
         self.refused = true;
+        self.packages = packages
+            .iter()
+            .filter_map(|package| {
+                let lacks_harness = without.contains(&package.id);
+                let sources = |wanted: &dyn Fn(&super::Target) -> bool| {
+                    package
+                        .targets
+                        .iter()
+                        .filter(|target| wanted(target))
+                        .map(|target| resolved(&target.src_path))
+                        .collect()
+                };
+                Some(Package {
+                    folder: resolved(package.manifest_path.parent()?),
+                    targets: sources(&|_| true),
+                    needed: sources(&|target| {
+                        target.required_features.is_empty()
+                            && !target.is(&["custom-build"])
+                            && !(lacks_harness && target.is(&["test", "bench"]))
+                    }),
+                    lacks_harness,
+                })
+            })
+            .collect();
     }
 
     pub(super) fn why_not(&self, file: &Path) -> Option<&'static str> {
@@ -274,21 +349,28 @@ impl Compiled {
         if self.files.is_empty() && self.stopped.is_empty() {
             return Some(NOT_STARTED);
         }
-        Some(if self.is_stopped(&file, Stop::Error) {
-            NOT_COMPILED
-        } else if self.is_stopped(&file, Stop::NoHarness) {
-            NO_HARNESS
-        } else {
-            NOT_REACHED
+        if self.is_stopped(&file, Stop::Error) {
+            return Some(NOT_COMPILED);
+        }
+        Some(match self.package(&file) {
+            Some(package) if self.is_complete(package) => {
+                if package.lacks_harness {
+                    NO_HARNESS
+                } else {
+                    NO_TARGET
+                }
+            }
+            _ => NOT_REACHED,
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use std::path::PathBuf;
 
-    use super::{Compiled, NO_HARNESS, NOT_COMPILED, NOT_REACHED, Stop, sources};
+    use super::{Compiled, NOT_COMPILED, NOT_REACHED, Stop, sources};
 
     #[test]
     fn an_error_covers_the_files_below_its_target_and_no_other_program() {
@@ -296,18 +378,16 @@ mod tests {
             format!(r#"{{"target":{{"kind":["{kind}"],"src_path":"{source}"}}}}"#)
         };
         let mut compiled = Compiled::default();
-        compiled.refuse();
+        compiled.refuse(&[], &HashSet::new());
         compiled.stop_at(&event("/w/a/src/lib.rs", "lib"), Stop::Lint);
         compiled.stop_at(&event("/w/b/src/lib.rs", "lib"), Stop::Error);
         compiled.stop_at(&event("/w/c/build.rs", "custom-build"), Stop::Error);
-        compiled.stop_at(&event("/w/d/src/lib.rs", "lib"), Stop::NoHarness);
         for (file, why) in [
             ("/w/a/src/deep/x.rs", Some(NOT_REACHED)),
             ("/w/a/src/main.rs", Some(NOT_REACHED)),
             ("/w/a/tests/t.rs", Some(NOT_REACHED)),
             ("/w/b/src/x.rs", Some(NOT_COMPILED)),
             ("/w/c/build.rs", Some(NOT_COMPILED)),
-            ("/w/d/src/tests.rs", Some(NO_HARNESS)),
             ("/w/c/src/lib.rs", Some(NOT_REACHED)),
         ] {
             assert_eq!(compiled.why_not(&PathBuf::from(file)), why, "{file}");
@@ -336,7 +416,7 @@ mod tests {
             "/t/x: src/bin/x.rs\n\nsrc/bin/x.rs:\n",
         );
         let mut compiled = Compiled::default();
-        compiled.refuse();
+        compiled.refuse(&[], &HashSet::new());
         let source = serde_json::to_string(&root.join("src/lib.rs")).unwrap();
         compiled.stop_at(
             &format!(r#"{{"target":{{"kind":["lib"],"name":"my-crate","src_path":{source}}}}}"#),

@@ -237,6 +237,17 @@ struct Annotation {
 
 const NO_TARGET: &str = "no .proto files were targeted";
 
+fn extends(text: &str) -> bool {
+    text.lines().any(|line| {
+        line.trim_start()
+            .strip_prefix("extend")
+            .is_some_and(|rest| rest.starts_with(char::is_whitespace) || rest.is_empty())
+            || line.contains("{ extend ")
+            || line.contains("; extend ")
+            || line.contains("*/ extend ")
+    })
+}
+
 fn stands_without_imports(message: &str, text: &str) -> bool {
     const STARTS: [&str; 6] = [
         "unexpected ",
@@ -250,7 +261,7 @@ fn stands_without_imports(message: &str, text: &str) -> bool {
         || (message.starts_with("expected ") && !message.contains(" type"))
         || message.ends_with(" declared multiple times")
         || message == "field number out of range"
-        || (message.ends_with(" used more than once") && !text.contains("extend"))
+        || (message.ends_with(" used more than once") && !extends(text))
 }
 
 const NO_IMPORT: &str = "imported file does not exist";
@@ -519,7 +530,9 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
                     format!("not reached, because it imports a file with an error ({needed})"),
                 ));
             }
-            let error = annotations.iter().find(|found| found.path == cause);
+            let error = annotations
+                .iter()
+                .find(|found| found.path == cause && is_certain(found, &unresolved));
             if let Some(error) = error.filter(|_| !wanted.contains(&needed)) {
                 linted.failed.push(failure(
                     file,
