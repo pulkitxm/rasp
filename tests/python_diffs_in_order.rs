@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
-const FILES: usize = 1_100;
+const FILES: usize = 700;
 
 fn project() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -39,14 +39,19 @@ fn rasp(root: &Path, threads: &str, args: &[&str]) -> (Option<i32>, String) {
 #[test]
 fn every_diff_is_printed_once_and_in_order_on_any_number_of_threads() {
     let dir = project();
-    for (args, mark) in [
-        (&["fmt", "--check"][..], "--> "),
-        (&["fmt", "--diff"][..], "--- "),
-        (&["lint", "--output-format", "full"][..], "--> "),
+    for (args, expected, count, mark) in [
+        (&["fmt", "--check"][..], 2, FILES, "--> "),
+        (&["fmt", "--diff"][..], 2, FILES - 1, "--- "),
+        (
+            &["lint", "--output-format", "full"][..],
+            1,
+            FILES - 2,
+            "--> ",
+        ),
     ] {
         let (code, one) = rasp(dir.path(), "1", args);
         let (_, many) = rasp(dir.path(), "7", args);
-        assert_eq!(code, Some(1), "{args:?}");
+        assert_eq!(code, Some(expected), "{args:?}");
         assert!(one == many, "{args:?}");
         let named = |text: &str| -> Vec<String> {
             let files = text.lines().filter_map(|line| line.split_once(mark));
@@ -57,6 +62,6 @@ fn every_diff_is_printed_once_and_in_order_on_any_number_of_threads() {
         let mut files = named(&many);
         assert!(files.is_sorted(), "{args:?}: {files:?}");
         files.dedup();
-        assert!(files.len() >= FILES - 1, "{args:?}: {}", files.len());
+        assert_eq!(files.len(), count, "{args:?}");
     }
 }

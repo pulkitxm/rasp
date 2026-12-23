@@ -6,8 +6,8 @@ use ruff_db::diagnostic::{Diagnostic, DisplayDiagnosticConfig};
 use ruff_linter::message::{RenderContext, render_diagnostics};
 use ruff_linter::settings::types::OutputFormat;
 
-const IN_MEMORY: usize = 1024;
 const PER_TASK: usize = 8;
+const TASKS_PER_THREAD: usize = 4;
 
 pub(crate) fn render(
     writer: &mut dyn Write,
@@ -16,7 +16,7 @@ pub(crate) fn render(
     context: &RenderContext<'_>,
     diagnostics: &[Diagnostic],
 ) -> io::Result<()> {
-    if !matches!(format, OutputFormat::Full) || diagnostics.len() <= PER_TASK {
+    if !matches!(format, OutputFormat::Full) {
         return render_diagnostics(writer, format, config, context, diagnostics);
     }
     in_order(writer, diagnostics, |few, text| {
@@ -27,9 +27,13 @@ pub(crate) fn render(
 pub(crate) fn in_order<T: Sync>(
     writer: &mut dyn Write,
     items: &[T],
-    render: impl Fn(&[T], &mut Vec<u8>) -> io::Result<()> + Sync,
+    render: impl Fn(&[T], &mut dyn Write) -> io::Result<()> + Sync,
 ) -> io::Result<()> {
-    for some in items.chunks(IN_MEMORY) {
+    let threads = rayon::current_num_threads();
+    if threads == 1 || items.len() <= PER_TASK {
+        return render(items, writer);
+    }
+    for some in items.chunks(PER_TASK * TASKS_PER_THREAD * threads) {
         let rendered: Vec<io::Result<Vec<u8>>> = some
             .par_chunks(PER_TASK)
             .map(|few| {
