@@ -45,7 +45,8 @@ fn is_one_cluster(characters: &[char]) -> bool {
 
 pub fn character_count(text: &str) -> usize {
     if text.is_ascii() {
-        text.len() - text.matches("\r\n").count()
+        let pairs = text.as_bytes().windows(2);
+        text.len() - pairs.filter(|pair| pair == b"\r\n").count()
     } else {
         characters(text).count()
     }

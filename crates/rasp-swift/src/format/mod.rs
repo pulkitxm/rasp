@@ -23,7 +23,7 @@ use std::fmt;
 use crate::arena::Arena;
 use crate::operators::fold_all;
 use crate::parser::{LanguageMode, SyntaxError, parse_source_file};
-use crate::syntax::{Raw, SyntaxNode, TokenKind};
+use crate::syntax::{Raw, SourceFileSyntax, SyntaxNode, TokenKind};
 use config::Configuration;
 use context::{Context, Repair};
 
@@ -102,16 +102,22 @@ fn format_until_stable(
     config: &Configuration,
     repairs: &'static [Repair],
 ) -> Result<String, FormatError> {
-    let mut text = format_with(source, config, repairs)?;
-    if text == without_byte_order_mark(source) {
+    let source_text = without_byte_order_mark(source);
+    if source_text.is_empty() {
         return Ok(source.to_owned());
     }
-    for _ in 0..MAXIMUM_PASSES {
-        let next = format_with(&text, config, repairs)?;
-        if next == text {
-            return Ok(text);
+    let arena = Arena::new();
+    let mut file = parsed(&arena, source_text)?;
+    let mut text = source_text;
+    for _ in 0..=MAXIMUM_PASSES {
+        if text.is_empty() {
+            return Ok(String::new());
         }
-        text = next;
+        let Some(output) = written(&arena, text, file, config, repairs)? else {
+            let is_unchanged = text == source_text;
+            return Ok(if is_unchanged { source } else { text }.to_owned());
+        };
+        (text, file) = output;
     }
     Err(FormatError::Unsafe(
         "the result changes on every run".to_owned(),
@@ -123,17 +129,44 @@ fn format_with(
     config: &Configuration,
     repairs: &'static [Repair],
 ) -> Result<String, FormatError> {
-    with_transformed(source, config, repairs, |context, transformed| {
-        let tokens = stream::token_stream(context, context.arena.root(transformed));
-        if !printer::are_tokens_balanced(&tokens) {
-            return Err(FormatError::Unsafe("the layout is not balanced".to_owned()));
-        }
-        let output = printer::print(context, source, &tokens);
-        if output != without_byte_order_mark(source) {
-            check_output(transformed, &output)?;
-        }
-        Ok(output)
-    })
+    let text = without_byte_order_mark(source);
+    if text.is_empty() {
+        return Ok(source.to_owned());
+    }
+    let arena = Arena::new();
+    let output = written(&arena, text, parsed(&arena, text)?, config, repairs)?;
+    Ok(output.map_or(text, |(output, _)| output).to_owned())
+}
+
+fn written<'a>(
+    arena: &'a Arena,
+    text: &str,
+    file: SourceFileSyntax<'a>,
+    config: &Configuration,
+    repairs: &'static [Repair],
+) -> Result<Option<(&'a str, SourceFileSyntax<'a>)>, FormatError> {
+    let folded = fold_all(file.syntax());
+    let context = Context::new(arena, config, text, folded, repairs);
+    let transformed = rules::rewrite(&context, folded).raw();
+    let tokens = stream::token_stream(&context, arena.root(transformed));
+    if !printer::are_tokens_balanced(&tokens) {
+        return Err(FormatError::Unsafe("the layout is not balanced".to_owned()));
+    }
+    let output = printer::print(&context, text, &tokens);
+    if output == text {
+        return Ok(None);
+    }
+    let output = arena.str(&output);
+    let file = parse_source_file(arena, output, LanguageMode::Swift6).map_err(|error| {
+        FormatError::Unsafe(format!("the result has an error: {}", error.at(output)))
+    })?;
+    safety::check_same_code(transformed, file.syntax().raw()).map_err(FormatError::Unsafe)?;
+    Ok(Some((output, file)))
+}
+
+fn parsed<'a>(arena: &'a Arena, text: &'a str) -> Result<SourceFileSyntax<'a>, FormatError> {
+    parse_source_file(arena, text, LanguageMode::Swift6)
+        .map_err(|error| FormatError::InvalidSyntax(error.at(text)))
 }
 
 pub fn format_with_rules_only(source: &str, config: &Configuration) -> Result<String, FormatError> {
@@ -161,9 +194,7 @@ fn with_transformed(
         return Ok(original.to_owned());
     }
     let arena = Arena::new();
-    let source_file = parse_source_file(&arena, source, LanguageMode::Swift6)
-        .map_err(|error| FormatError::InvalidSyntax(error.at(source)))?;
-    let folded = fold_all(source_file.syntax());
+    let folded = fold_all(parsed(&arena, source)?.syntax());
     let context = Context::new(&arena, config, source, folded, repairs);
     let transformed = rules::rewrite(&context, folded);
     write(&context, transformed.raw())
@@ -171,14 +202,6 @@ fn with_transformed(
 
 fn without_byte_order_mark(source: &str) -> &str {
     source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source)
-}
-
-fn check_output(transformed: Raw<'_>, output: &str) -> Result<(), FormatError> {
-    let arena = Arena::new();
-    let source_file = parse_source_file(&arena, output, LanguageMode::Swift6).map_err(|error| {
-        FormatError::Unsafe(format!("the result has an error: {}", error.at(output)))
-    })?;
-    safety::check_same_code(transformed, source_file.syntax().raw()).map_err(FormatError::Unsafe)
 }
 
 #[cfg(test)]
@@ -194,6 +217,11 @@ mod tests {
             "a second run changes the result"
         );
         text
+    }
+
+    #[test]
+    fn a_file_of_blank_lines_keeps_one() {
+        assert_eq!(formatted("\n\n"), "\n");
     }
 
     #[test]
