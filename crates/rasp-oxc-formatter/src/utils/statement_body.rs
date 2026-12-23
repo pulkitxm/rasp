@@ -383,12 +383,27 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementBody<'a, '_> {
                     );
                     if is_consequent_of_if_statement_parent {
                         // A suppressed consequent still hands its terminator to the formatter
-                        if !write_suppressed_statement(self.body, f) {
+                        if write_suppressed_statement(self.body, f) {
+                            let comments = f.context().comments().comments_before(body_span.end);
+                            let behind =
+                                f.context().comments().end_of_line_comments_after(body_span.end);
+                            let has_suppression = |comments: &[Comment]| {
+                                comments.iter().any(|c| f.comments().is_suppression_comment(c))
+                            };
+                            if has_suppression(comments)
+                                || (has_suppression(behind)
+                                    && !comments.iter().any(Comment::preceded_by_newline))
+                            {
+                                FormatTrailingComments::Comments(comments).fmt(f);
+                            }
+                        } else {
                             write!(f, FormatNodeWithoutTrailingComments(self.body));
                         }
-                        let comments =
-                            f.context().comments().end_of_line_comments_after(body_span.end);
-                        FormatTrailingComments::Comments(comments).fmt(f);
+                        if f.comments().comments_before(body_span.end).is_empty() {
+                            let comments =
+                                f.context().comments().end_of_line_comments_after(body_span.end);
+                            FormatTrailingComments::Comments(comments).fmt(f);
+                        }
                     } else {
                         write!(f, self.body);
                     }

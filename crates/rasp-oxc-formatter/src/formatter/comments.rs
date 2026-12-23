@@ -205,8 +205,7 @@ impl<'a> Comments<'a> {
         {
             return &[];
         }
-        let start = before_semicolon.first().map_or(end, |comment| comment.span.start);
-        self.comments_before_character(start, character)
+        self.comments_before(self.position_after_character(end, character) - 1)
     }
 
     /// **Critical method**: Advances the printed cursor by one.

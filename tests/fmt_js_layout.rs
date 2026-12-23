@@ -635,3 +635,36 @@ fn an_ignored_new_without_arguments_does_not_take_the_ones_behind_it() {
     );
     assert_keeps("a.ts", &["(new   A<(a) => b> // prettier-ignore\n)(1);\n"]);
 }
+
+#[test]
+fn comments_around_the_semicolon_of_an_ignored_body_stay() {
+    assert_formats(
+        "a.js",
+        &[
+            (
+                "if (a) b  () /* first */;/* second */ // prettier-ignore\nelse c  ();\n",
+                "if (a)\n  b  (); /* first */ /* second */ // prettier-ignore\nelse c();\n",
+            ),
+            (
+                "if (a) b  () /* prettier-ignore */; // prettier-ignore\nelse c  ();\n",
+                "if (a)\n  b  (); /* prettier-ignore */ // prettier-ignore\nelse c();\n",
+            ),
+            (
+                "if (a)\n  // prettier-ignore\n  b  () /* prettier-ignore */;\nelse c  ();\n",
+                "if (a)\n  // prettier-ignore\n  b  (); /* prettier-ignore */\nelse c();\n",
+            ),
+            (
+                "if (a)\n  // prettier-ignore\n  b  ()\n  // first\n  ; // second\nelse c  ();\n",
+                "if (a)\n  // prettier-ignore\n  b  ();\n// first\n// second\nelse c();\n",
+            ),
+            (
+                "if (a) b  () /** @type {A} */; // prettier-ignore\nelse c  ();\n",
+                "if (a)\n  b  (); /** @type {A} */ // prettier-ignore\nelse c();\n",
+            ),
+            (
+                "if (a) b  () // prettier-ignore\n; // second\nelse c  ();\n",
+                "if (a)\n  b  (); // prettier-ignore\n// second\nelse c();\n",
+            ),
+        ],
+    );
+}
