@@ -359,15 +359,12 @@ impl<'a> Scan<'a> {
     }
 
     fn push_comment(&mut self, raw: &str) {
-        match self.items.last_mut() {
-            Some(Item::Includes(_, comments) | Item::Comment(comments)) => {
-                push_comment(comments, raw);
-            }
-            _ => {
-                let mut comments = String::new();
-                push_comment(&mut comments, raw);
-                self.items.push(Item::Comment(comments));
-            }
+        if let Some(Item::Includes(_, comments) | Item::Comment(comments)) = self.items.last_mut() {
+            push_comment(comments, raw);
+        } else {
+            let mut comments = String::new();
+            push_comment(&mut comments, raw);
+            self.items.push(Item::Comment(comments));
         }
     }
 
@@ -489,34 +486,31 @@ impl<'a> Scan<'a> {
         );
         let last_piece = self.last_piece;
         self.last_piece = 0;
-        let text = match self.items.last_mut() {
-            Some(Item::Text(last)) => {
-                if last.prefix != prefix {
-                    last.content.push(BOUNDARY);
-                    last.content.push_str(&prefix);
-                    last.content.push(BOUNDARY);
-                } else if is_pragma
-                    || escape_goes_on(last.content.get(last_piece..).unwrap_or_default(), content)
-                {
-                    last.content.push(BOUNDARY);
-                }
-                self.last_piece = if content.is_empty() {
-                    last_piece
-                } else {
-                    last.content.len()
-                };
-                last.content.push_str(content);
-                last
+        let text = if let Some(Item::Text(last)) = self.items.last_mut() {
+            if last.prefix != prefix {
+                last.content.push(BOUNDARY);
+                last.content.push_str(&prefix);
+                last.content.push(BOUNDARY);
+            } else if is_pragma
+                || escape_goes_on(last.content.get(last_piece..).unwrap_or_default(), content)
+            {
+                last.content.push(BOUNDARY);
             }
-            _ => {
-                self.items.push(Item::Text(Text {
-                    prefix,
-                    content: content.to_owned(),
-                }));
-                match self.items.last_mut() {
-                    Some(Item::Text(text)) => text,
-                    _ => return,
-                }
+            self.last_piece = if content.is_empty() {
+                last_piece
+            } else {
+                last.content.len()
+            };
+            last.content.push_str(content);
+            last
+        } else {
+            self.items.push(Item::Text(Text {
+                prefix,
+                content: content.to_owned(),
+            }));
+            match self.items.last_mut() {
+                Some(Item::Text(text)) => text,
+                _ => return,
             }
         };
         if !suffix.is_empty() {
