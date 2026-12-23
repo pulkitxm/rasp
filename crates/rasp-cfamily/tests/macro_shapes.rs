@@ -340,6 +340,14 @@ fn a_macro_that_quotes_is_seen_when_its_name_is_put_together() {
             "#define S(...) #__VA_ARGS__\n#define G(a, ...) S(a, ##__VA_ARGS__)\nauto s = G(a+b,c+d);\n",
             "G(a+b,c+d)",
         ),
+        (
+            "#define S2(x) #x\n#define AS() S##2(c*d)\nauto s = AS();\n",
+            "S##2(c*d)",
+        ),
+        (
+            "#define S(x) #x\n#define ID(x) x\n#define F(x) ID(x)(c+d)\nauto s = F(S);\n",
+            "ID(x)(c+d)",
+        ),
     ] {
         keeps("", code, text);
     }

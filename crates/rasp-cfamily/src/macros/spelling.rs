@@ -38,6 +38,7 @@ struct Quoting<'a> {
 struct Paste<'a> {
     pieces: Vec<Option<String>>,
     owner: &'a str,
+    end: usize,
     is_called: bool,
 }
 
@@ -91,7 +92,7 @@ struct Argument {
 struct Made<'p, 'a> {
     by_piece: FxHashMap<&'p str, Vec<&'p Paste<'a>>>,
     lengths: Vec<usize>,
-    of_any_name: Vec<&'a str>,
+    of_any_name: Vec<&'p Paste<'a>>,
 }
 
 impl<'p, 'a> Made<'p, 'a> {
@@ -106,7 +107,7 @@ impl<'p, 'a> Made<'p, 'a> {
                 .max_by_key(|piece| piece.len())
             {
                 Some(piece) => by_piece.entry(piece).or_default().push(paste),
-                None if paste.is_called => of_any_name.push(paste.owner),
+                None if paste.is_called => of_any_name.push(paste),
                 None => {}
             }
         }
@@ -120,8 +121,8 @@ impl<'p, 'a> Made<'p, 'a> {
         }
     }
 
-    fn by(&self, name: &str) -> Vec<&'a str> {
-        let mut owners = Vec::new();
+    fn by(&self, name: &str) -> Vec<&'p Paste<'a>> {
+        let mut makers = Vec::new();
         for &length in &self.lengths {
             for start in 0..(name.len() + 1).saturating_sub(length) {
                 let pastes = name
@@ -131,10 +132,10 @@ impl<'p, 'a> Made<'p, 'a> {
                     .into_iter()
                     .flatten()
                     .filter(|paste| paste.makes(name));
-                owners.extend(making.map(|paste| paste.owner));
+                makers.extend(making.copied());
             }
         }
-        owners
+        makers
     }
 }
 
@@ -250,6 +251,7 @@ impl<'a> Source<'a> {
                 pastes.push(Paste {
                     pieces: joined(pieces.into_iter()),
                     owner: definition.name,
+                    end: at - 1,
                     is_called: at < definition.body.end && self.code(at) == "(",
                 });
             }
@@ -286,7 +288,8 @@ impl<'a> Source<'a> {
         let uses = self.uses();
         let pastes = self.pastes();
         let mut made = Made::new(&pastes);
-        let mut whole = std::mem::take(&mut made.of_any_name);
+        let mut makers = std::mem::take(&mut made.of_any_name);
+        let mut whole = Vec::new();
         quoting.pasting = self.pasting(&quoting, &pastes, &made);
         let mut pasting = Vec::new();
         for &at in quoting
@@ -303,7 +306,13 @@ impl<'a> Source<'a> {
         let mut climbed = FxHashSet::default();
         while !changed.is_empty() && !is_late() {
             let mut readers = std::mem::take(&mut pasting);
-            whole.extend(changed.iter().flat_map(|name| made.by(name)));
+            makers.extend(changed.iter().flat_map(|name| made.by(name)));
+            for paste in makers.drain(..) {
+                whole.push(paste.owner);
+                if paste.is_called && quoting.calls.insert(paste.end) {
+                    readers.extend(uses.owners.get(paste.end));
+                }
+            }
             for &at in changed
                 .iter()
                 .filter_map(|name| uses.places.get(name))
@@ -323,7 +332,7 @@ impl<'a> Source<'a> {
                 let owner = self.definitions.get(owner).filter(|_| is_the_result);
                 whole.extend(owner.map(|definition| definition.name));
                 if !std::mem::replace(&mut is_passed_on, true) {
-                    readers.extend(self.calls_of_parameters(&mut quoting.calls));
+                    readers.extend(self.calls_of_parameters(&uses, &mut quoting.calls));
                 }
                 if is_called {
                     continue;
@@ -381,7 +390,7 @@ impl<'a> Source<'a> {
         while let Some((name, is_pasting)) = queue.pop() {
             let is_new = leading.insert(name);
             if is_new {
-                queue.extend(made.by(name).into_iter().map(|owner| (owner, true)));
+                queue.extend(made.by(name).into_iter().map(|paste| (paste.owner, true)));
             }
             if is_pasting && pasting.insert(name) || is_new {
                 let users = users.get(name).into_iter().flatten();
@@ -511,17 +520,44 @@ impl<'a> Source<'a> {
         matches!(self.code(next), "" | ")" | "," | "(" | "#" | "##") || self.is_name(next)
     }
 
-    fn calls_of_parameters(&self, calls: &mut FxHashSet<usize>) -> Vec<usize> {
+    fn calls_of_parameters(&self, uses: &Uses<'a>, calls: &mut FxHashSet<usize>) -> Vec<usize> {
         let mut callers = Vec::new();
         for (index, definition) in self.definitions.iter().enumerate() {
             for at in definition.body.clone() {
-                if self.code(at + 1) == "(" && definition.parameter(self.code(at)).is_some() {
-                    calls.insert(at);
-                    callers.push(index);
+                if definition.parameter(self.code(at)).is_none() {
+                    continue;
+                }
+                let mut name = Some(at);
+                let mut inner = at;
+                loop {
+                    if let Some(name) = name
+                        && self.takes_a_result(name, name == at)
+                        && calls.insert(name)
+                    {
+                        callers.push(index);
+                    }
+                    let opener = uses.openers.get(inner).filter(|at| **at != usize::MAX);
+                    let Some(&opener) = opener.filter(|_| self.ends_an_argument(inner)) else {
+                        break;
+                    };
+                    name = self.caller(opener);
+                    if name.is_some_and(|name| !self.may_hand_on(name, uses)) {
+                        break;
+                    }
+                    inner = name.unwrap_or(opener);
                 }
             }
         }
         callers
+    }
+
+    fn takes_a_result(&self, name: usize, is_the_name: bool) -> bool {
+        let next = if is_the_name {
+            Some(name + 1)
+        } else {
+            self.partner(name + 1).map(|close| close + 1)
+        };
+        next.is_some_and(|next| self.code(next) == "(")
     }
 
     fn handed_on(&self, definition: &Definition<'a>, quoting: &Quoting<'a>) -> Vec<usize> {
