@@ -14,6 +14,7 @@ pub(super) use facts::{Aim, Facts, Life};
 use super::link::{Found, Issue, Linked, Program, Symbol, SymbolKind};
 use super::option::{OptionUse, Place};
 use super::unit::{Edition, Unit};
+use super::verify::is_set;
 use crate::limit;
 use crate::proto::tree::{Expr, PathComponent};
 use crate::proto::{Span, Tokens};
@@ -339,6 +340,7 @@ impl<'v, 'a> Evaluator<'v, 'a> {
             let Some(member) = self.select(current.ty, component, extension, dot) else {
                 return;
             };
+            self.in_message_set(member, dot);
             if index == 0 {
                 self.first(member, tokens.span(name));
             }
@@ -492,6 +494,23 @@ impl<'v, 'a> Evaluator<'v, 'a> {
             self.issue(span, text);
         }
         member
+    }
+
+    fn in_message_set(&mut self, member: Symbol, span: Span) {
+        let found = container(self.links, self.program, member);
+        let Some(ty) = found.filter(|ty| ty.kind == SymbolKind::Message) else {
+            return;
+        };
+        let linked = self.links.get(ty.unit).and_then(Option::as_ref);
+        if let Some((unit, linked)) = self.program.units.get(ty.unit).zip(linked)
+            && is_set(unit, &linked.options, ty.at)
+        {
+            let name = self.program.full_name(member);
+            let text = format!(
+                "field `{name}` may not be used in an option: it uses 'message set wire format' legacy proto1 feature which is not supported"
+            );
+            self.issue(span, text);
+        }
     }
 
     fn first(&mut self, member: Symbol, span: Span) {

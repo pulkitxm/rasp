@@ -8,7 +8,8 @@ use std::collections::HashMap;
 
 use super::option::{OptionUse, Place};
 use super::unit::{Edition, MemberKind, Unit, canonical};
-use crate::proto::tree::Expr;
+use crate::proto::Tokens;
+use crate::proto::tree::{Def, Expr, Path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Feature {
@@ -27,25 +28,72 @@ pub(super) struct Features<'a> {
     values: HashMap<(Place, Feature), &'a str>,
 }
 
+fn each<'a>(
+    tokens: &Tokens<'a>,
+    path: Path,
+    value: Option<&Expr>,
+    mut set: impl FnMut(&str, &'a str),
+) {
+    let path = canonical(tokens, path);
+    let Some(value) = value else { return };
+    if let Some(name) = path.strip_prefix("features.") {
+        set(name, tokens.slice(value.span(tokens)));
+    } else if path == "features"
+        && let Expr::Dict(dict) = value
+    {
+        for field in &dict.fields {
+            if let (Some(key), Some(value)) = (&field.value.key, &field.value.value) {
+                let name = tokens.slice(key.span(tokens));
+                set(name, tokens.slice(value.span(tokens)));
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Visibility {
+    ExportAll,
+    ExportTop,
+    LocalAll,
+    Strict,
+}
+
+impl Visibility {
+    pub(super) fn of(tokens: &Tokens<'_>, edition: Edition, options: &[&Def]) -> Self {
+        let mut found = match edition {
+            Edition::Proto2 | Edition::Proto3 | Edition::Edition2023 => Self::ExportAll,
+            Edition::Edition2024 => Self::ExportTop,
+            Edition::Edition2026 => Self::Strict,
+        };
+        for option in options {
+            let Some(path) = option.name else { continue };
+            each(tokens, path, option.value.as_ref(), |name, value| {
+                if name == "default_symbol_visibility" {
+                    found = match value {
+                        "EXPORT_TOP_LEVEL" => Self::ExportTop,
+                        "LOCAL_ALL" => Self::LocalAll,
+                        "STRICT" => Self::Strict,
+                        _ => Self::ExportAll,
+                    };
+                }
+            });
+        }
+        found
+    }
+
+    pub(super) fn is_local(self) -> bool {
+        matches!(self, Self::LocalAll | Self::Strict)
+    }
+}
+
 impl<'a> Features<'a> {
     pub(super) fn new(unit: &Unit<'a>, options: &[OptionUse<'a>]) -> Self {
         let mut features = Self::default();
         let tokens = unit.tokens();
         for option in options {
-            let path = canonical(tokens, option.path);
-            let Some(value) = option.value else { continue };
-            if let Some(name) = path.strip_prefix("features.") {
-                features.set(option.place, name, tokens.slice(value.span(tokens)));
-            } else if path == "features"
-                && let Expr::Dict(dict) = value
-            {
-                for field in &dict.fields {
-                    if let (Some(key), Some(value)) = (&field.value.key, &field.value.value) {
-                        let name = tokens.slice(key.span(tokens));
-                        features.set(option.place, name, tokens.slice(value.span(tokens)));
-                    }
-                }
-            }
+            each(tokens, option.path, option.value, |name, value| {
+                features.set(option.place, name, value);
+            });
         }
         features
     }
@@ -119,6 +167,17 @@ impl<'a> Features<'a> {
     pub(super) fn is_json_strict(&self, unit: &Unit<'_>, at: usize) -> bool {
         self.inherited(unit, Some(at), Feature::Json)
             .map_or(unit.edition != Edition::Proto2, |format| format == "ALLOW")
+    }
+
+    pub(super) fn is_unicode(&self, unit: &Unit<'_>, at: usize) -> bool {
+        match unit.edition {
+            Edition::Proto2 => false,
+            Edition::Proto3 => true,
+            _ => {
+                let own = self.of_member(unit, at, Feature::Utf8);
+                own.is_none_or(|validation| validation == "VERIFY")
+            }
+        }
     }
 
     pub(super) fn is_required(&self, unit: &Unit<'_>, at: usize) -> bool {

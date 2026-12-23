@@ -113,3 +113,11 @@ fn very_long_names_do_not_fill_the_memory() {
         assert_eq!(found, ["the names in this file are too long"]);
     }
 }
+
+#[test]
+fn many_uses_of_a_name_that_a_message_repeats_are_quick() {
+    let text = repeated("message M {", |at| format!("a a = {};", at + 1), "}");
+    let (report, time) = run([("p/a.proto".to_owned(), text)]);
+    assert_ne!(report.findings.len(), 0);
+    assert!(time < Duration::from_secs(60), "{time:?}");
+}

@@ -322,3 +322,16 @@ fn exposes_declarations_and_comments() {
         .collect();
     assert_eq!(comments, ["// Doc."]);
 }
+
+#[test]
+fn a_second_package_is_an_error_wherever_the_first_one_is() {
+    for text in [
+        "package a;\npackage b;\n",
+        "import \"a.proto\";\npackage a;\n\npackage a;\n",
+    ] {
+        let error = format(text).err().map(|error| (error.line, error.message));
+        let line = text.lines().count();
+        let expected = (line, "unexpected `package` declaration".to_owned());
+        assert_eq!(error, Some(expected), "{text}");
+    }
+}
