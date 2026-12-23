@@ -601,3 +601,30 @@ fn the_javascript_in_a_less_value_is_kept() {
 ",
     );
 }
+
+#[test]
+fn an_escaped_space_or_comma_is_part_of_its_word() {
+    check_prints("a.css", "a { font-family:My\\ Font,Font\\ Awesome\\ 5; b:a\\,b; c:\\201C/d; e:a\\:b c\\ d \\201C /* f */ g; }
+", "a {
+  font-family: My\\ Font, Font\\ Awesome\\ 5;
+  b: a\\,b;
+  c: \\201C / d;
+  e: a\\:b c\\ d \\201C /* f */ g;
+}
+");
+}
+
+#[test]
+fn an_escaped_character_does_not_make_a_list() {
+    check_prints(
+        "a.scss",
+        "$x:((b \\201C),c);
+$y:(\\201C),b;
+$z:join((\\201C),b);
+",
+        "$x: ((b \\201C), c);
+$y: (\\201C), b;
+$z: join((\\201C), b);
+",
+    );
+}

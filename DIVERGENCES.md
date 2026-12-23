@@ -985,6 +985,37 @@ a {
 }
 ```
 
+## CSS, SCSS and Less: an escaped character stays in its word
+
+A space or a comma after a backslash belongs to the word. Prettier 3.10.3 removes the space and adds one after the comma, which gives other names. In SCSS it also takes `(\201C)` for a list and adds a comma. rasp keeps the word and adds no comma.
+
+With the source:
+
+```text
+a {
+  font-family: My\ Font;
+  b: a\,b;
+}
+```
+
+Prettier prints:
+
+```text
+a {
+  font-family: My\Font;
+  b: a\, b;
+}
+```
+
+rasp prints:
+
+```text
+a {
+  font-family: My\ Font;
+  b: a\,b;
+}
+```
+
 ## CSS, SCSS and Less: a comment inside a statement stays where it was written
 
 Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.

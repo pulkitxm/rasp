@@ -1891,7 +1891,7 @@ pub(super) fn write_component_value<'a>(
                 let lower = raw.cow_to_ascii_lowercase();
                 write!(f, text(arena_cow_str(&lower, f)));
             } else {
-                write!(f, text(raw));
+                write!(f, text(word_text(to_span(ident.span), source)));
             }
         }
         ComponentValue::InterpolableIdent(InterpolableIdent::SassInterpolated(interp)) => {
@@ -2148,9 +2148,25 @@ pub(super) fn write_component_value<'a>(
                 return;
             }
             // The slice holds any comment inside the node; claim it so no later flush repeats it
-            write_verbatim_value(to_span(value.span()), f);
+            let span = to_span(value.span());
+            let word = word_text(span, source);
+            if word.len() == source.text_for(&span).len() {
+                write_verbatim_value(span, f);
+            } else {
+                flush_value_comments(span.start, f);
+                write!(f, text(word));
+            }
         }
     }
+}
+
+fn word_text(span: Span, source: SourceText<'_>) -> &str {
+    let raw = source.text_for(&span);
+    let word = raw.trim_end();
+    let is_followed_by_an_identifier = source
+        .next_non_whitespace_byte(span.end)
+        .is_some_and(|next| !b")]{},;!/*+\"'".contains(&next));
+    if word.ends_with('\\') || is_followed_by_an_identifier { raw } else { word }
 }
 
 /// Flattens a left-leaning SCSS binary chain (`a == 0 and b == 0`) into

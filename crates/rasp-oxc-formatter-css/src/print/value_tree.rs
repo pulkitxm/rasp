@@ -80,6 +80,18 @@ fn scan_word(bytes: &[u8], from: usize) -> usize {
     i
 }
 
+fn is_plain_escape(after: &[u8]) -> bool {
+    let digits = after.iter().take(6).take_while(|byte| byte.is_ascii_hexdigit()).count();
+    let is_escaped = |byte: &u8| !WORD_END[usize::from(*byte)] && *byte != b'/' && *byte != b'#';
+    match after.get(digits) {
+        Some(byte) if digits > 0 && byte.is_ascii_whitespace() => {
+            let next = after[digits..].iter().find(|byte| !byte.is_ascii_whitespace());
+            next.is_none_or(|byte| b"),!/*+\"'".contains(byte))
+        }
+        byte => digits > 0 || byte.is_none_or(is_escaped),
+    }
+}
+
 fn tokenize(source: &str, variant: CssVariant) -> Option<SmallVec<[Token; 24]>> {
     let bytes = source.as_bytes();
     let mut tokens: SmallVec<[Token; 24]> = SmallVec::with_capacity(source.len() / 4);
@@ -129,6 +141,7 @@ fn tokenize(source: &str, variant: CssVariant) -> Option<SmallVec<[Token; 24]>> 
                 (TokenKind::Str, end + 1)
             }
             b'@' => (TokenKind::AtWord, scan(bytes, start + 1, &AT_WORD_END)),
+            b'\\' if !is_plain_escape(&bytes[start + 1..]) => return None,
             b'\\' => (TokenKind::Word, start + 1),
             b'`' => return None,
             b'-' if bytes.get(start + 1) == Some(&b'-') => (TokenKind::Word, start + 2),
