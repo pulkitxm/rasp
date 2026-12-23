@@ -61,6 +61,13 @@ class Packages(unittest.TestCase):
         data = archive({"/tmp/a.vue": "x", "b.vue": "y"})
         self.assertEqual([name for name, _ in markup.files_of("vue", data)], ["b.vue"])
 
+    def test_a_run_that_did_not_finish_is_not_judged(self):
+        lines = ["failed a.css  Syntax error", "Scanned 2 files in 1ms"]
+        self.assertEqual(markup.refused_files(2, lines), 1)
+        for status, printed in ((-6, lines), (2, lines[:1]), (2, [])):
+            with self.assertRaises(SystemExit):
+                markup.refused_files(status, printed)
+
     def test_the_summary_adds_up_every_ending(self):
         rows = [
             (".css", Counter(same=2, different=1)),

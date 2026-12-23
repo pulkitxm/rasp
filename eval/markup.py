@@ -170,11 +170,15 @@ def formatted(rasp, files):
         command = [rasp, "fmt", "."]
         done = subprocess.run(command, cwd=folder, env=environment, capture_output=True)
         lines = done.stdout.decode(errors="replace").strip().splitlines()
-        if done.returncode not in (0, 1) or not lines or "Scanned" not in lines[-1]:
-            raise SystemExit(f"rasp fmt stopped with status {done.returncode}")
+        refused = refused_files(done.returncode, lines)
         print("rasp fmt", lines[-1])
-        refused = sum(line.startswith("failed ") for line in lines)
         return {name: path.read_bytes() for name, path in plain.items()}, refused
+
+
+def refused_files(status, lines):
+    if status not in (0, 1, 2) or not lines or not lines[-1].startswith("Scanned "):
+        raise SystemExit(f"rasp fmt stopped with status {status}")
+    return sum(line.startswith("failed ") for line in lines)
 
 
 def plain_name(at, name):
