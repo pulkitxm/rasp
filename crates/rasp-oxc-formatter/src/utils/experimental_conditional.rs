@@ -70,7 +70,7 @@ pub fn write_experimental_conditional<'a>(
 struct Layout {
     is_type: bool,
     is_in_test: bool,
-    is_consequent: bool,
+    ends_in_front_of_line_break: bool,
     is_root: bool,
     is_alternate_nested: bool,
     is_in_chain: bool,
@@ -160,7 +160,7 @@ impl Layout {
         Self {
             is_type,
             is_in_test,
-            is_consequent: position == Position::Consequent,
+            ends_in_front_of_line_break: is_in_jsx && ends_in_front_of_line_break(span, parent),
             is_root: !is_child || is_in_test,
             is_alternate_nested,
             is_in_chain,
@@ -304,6 +304,21 @@ fn is_in_jsx(span: Span, parent: &AstNodes<'_, '_>) -> bool {
     }
     matches!(ancestor, AstNodes::JSXExpressionContainer(_))
         && !matches!(parent.parent(), AstNodes::JSXAttribute(_))
+}
+
+/// Whether a line break follows the end of a chain in JSX: in front of the `:` of a ternary around it,
+/// or of the `}` of an attribute.
+fn ends_in_front_of_line_break(span: Span, parent: &AstNodes<'_, '_>) -> bool {
+    let mut child = span;
+    let mut ancestor = parent;
+    while let AstNodes::ConditionalExpression(conditional) = ancestor {
+        if conditional.consequent.span() == child {
+            return true;
+        }
+        child = conditional.span;
+        ancestor = conditional.parent();
+    }
+    matches!(ancestor.parent(), AstNodes::JSXAttribute(_))
 }
 
 fn leaves_comments_at_end(span: Span, parent: &AstNodes<'_, '_>) -> bool {
@@ -537,8 +552,8 @@ fn write_content<'a>(
                 indent(&alternate),
                 format_with(|f| {
                     if !layout.is_in_jsx || layout.hugs_alternate {
-                    } else if layout.is_consequent {
-                        // The line break in front of the `:` comes on top of this one
+                    } else if layout.ends_in_front_of_line_break {
+                        // That line break comes on top of this one
                         write!(f, [if_group_breaks(&empty_line().without_expand_parent())]);
                     } else {
                         write!(f, [soft_line_break()]);

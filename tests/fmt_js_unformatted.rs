@@ -2186,6 +2186,18 @@ a = () => <B>x</B // c
 >;
 ";
 
+const NESTED_TERNARIES_IN_ATTRIBUTES: &str = "x = <A b={a ? b : c ? d : () => { e; }} />;
+x = <A>{a ? (b ? <B/> : c ? <C/> : <D><E/></D>) : null}</A>;
+x = <A>{a ? b : c ? d : <D><E/></D>}</A>;
+x = <A>{a ? <B><E/></B> : c ? (d ? <F/> : <D><E/></D>) : <D><E/></D>}</A>;
+x = <A b={a ? b : c ? d : e} />;
+x = <A b={a ? (c ? d : () => { e; }) : f} />;
+x = <A b={a ? (c ? d : e ? f : () => { e; }) : f} />;
+x = <A b={a ? b : () => { e; }} />;
+x = <A b={[a ? b : c ? d : () => { e; }]} />;
+x = <A>{[a ? b : c ? d : () => { e; }]}</A>;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3040,6 +3052,16 @@ fn a_comment_behind_a_return_type_goes_into_the_body() {
 #[test]
 fn a_comment_behind_jsx_stays_in_the_parentheses() {
     assert_matches_prettier("a.tsx", COMMENTS_BEHIND_JSX);
+}
+
+#[test]
+fn experimental_ternaries_in_jsx_attributes_have_one_line_break_at_the_end() {
+    for options in [
+        r#"{"endOfLine":"auto","experimentalTernaries":true}"#,
+        r#"{"endOfLine":"auto","experimentalTernaries":true,"printWidth":40}"#,
+    ] {
+        assert_same(options, "a.tsx", NESTED_TERNARIES_IN_ATTRIBUTES);
+    }
 }
 
 #[test]
