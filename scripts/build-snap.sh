@@ -18,4 +18,5 @@ install -m 755 "$binary" "$work/binary/rasp"
 install -m 644 "$root/LICENSE" "$root/THIRD-PARTY-LICENSES.txt" "$work/binary"
 (cd "$work" && snapcraft pack --destructive-mode --platform "$platform" --output "rasp_${version}_${platform}.snap")
 mv "$work/rasp_${version}_${platform}.snap" "$out/"
+python3 "$root/scripts/check-package-licenses.py" "$out/rasp_${version}_${platform}.snap"
 ls -l "$out"

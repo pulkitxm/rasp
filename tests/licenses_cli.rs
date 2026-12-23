@@ -17,7 +17,6 @@ fn licenses_prints_every_notice() {
 #[test]
 fn the_notices_name_the_ported_code() {
     for name in [
-        "rasp-dart",
         "rasp-go",
         "rasp-oxc-formatter-yaml",
         "rasp-ruff",
@@ -34,7 +33,7 @@ fn the_notices_name_the_ported_code() {
     for holder in [
         "University of Cambridge",
         "Zoltan Herczeg",
-        "2014, the Dart project authors",
+        "Copyright 2009 The Go Authors",
         "2015-2016 Brian Smith",
         "(c) 2015 The Rust Project Developers",
         "typos-dict (",

@@ -119,7 +119,7 @@ run loc
 expect "loc counts" 0 $? "JavaScript" "Python" "Markdown"
 
 run licenses
-expect "licenses prints the notices" 0 $? "Copyright (c) 2026 Pulkit" "Third-party software in rasp" "the Dart project authors"
+expect "licenses prints the notices" 0 $? "Copyright (c) 2026 Pulkit" "Third-party software in rasp" "The Go Authors"
 
 checks=9
 if [[ "$archive" == *-linux-musl.* ]]; then

@@ -20,6 +20,7 @@ done
 install -m 644 "$root/LICENSE" "$root/THIRD-PARTY-LICENSES.txt" "$source"
 tar -C "$work" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cJf "$work/rasp_$version.orig.tar.xz" "rasp-$version"
 cp "$work/rasp_$version.orig.tar.xz" "$out/"
+python3 "$root/scripts/check-package-licenses.py" "$out/rasp_$version.orig.tar.xz"
 
 mkdir -p "$source/debian/source"
 echo "3.0 (quilt)" >"$source/debian/source/format"
@@ -56,6 +57,9 @@ override_dh_auto_test:
 override_dh_strip:
 
 override_dh_dwz:
+
+override_dh_compress:
+	dh_compress -XTHIRD-PARTY-LICENSES.txt
 
 override_dh_auto_install:
 	install -D -m 0755 bin/$(DEB_HOST_GNU_CPU)/rasp debian/rasp/usr/bin/rasp

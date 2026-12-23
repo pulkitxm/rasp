@@ -70,6 +70,7 @@ WITHOUT_FILE = {
 LICENSE_FILE = re.compile(r"(un)?licen[sc]e|copying|copyright$|notice", re.IGNORECASE)
 NOTICE_FILE = re.compile(r"notice|(licen[sc]es?.)?third.?party", re.IGNORECASE)
 EMBEDDED_BY_BUILD_SCRIPT = {"typos-dict"}
+FORBIDDEN = re.compile(r"(A|L)?GPL-|SSPL-|BUSL-", re.IGNORECASE)
 NOT_LINKED = {"tests", "test_data", "assets", "examples", "docs", "benches"}
 OWN_NOTICES = [
     "crates/*/LICENSE*",
@@ -105,73 +106,117 @@ def metadata(target):
     return json.loads(run.stdout)
 
 
-def linked_packages():
-    found = {}
+def reached(data, roots, kinds):
+    packages = {package["id"]: package for package in data["packages"]}
+    nodes = {node["id"]: node for node in data["resolve"]["nodes"]}
+    open_ids = list(roots)
+    seen = {}
+    while open_ids:
+        current = open_ids.pop()
+        if current in seen:
+            continue
+        seen[current] = packages[current]
+        for dependency in nodes[current]["deps"]:
+            if any(kind["kind"] in kinds for kind in dependency["dep_kinds"]):
+                open_ids.append(dependency["pkg"])
+    return seen
+
+
+def resolved_packages():
+    linked = {}
+    built = {}
     for target in TARGETS:
         data = metadata(target)
-        packages = {package["id"]: package for package in data["packages"]}
-        nodes = {node["id"]: node for node in data["resolve"]["nodes"]}
-        open_ids = [data["resolve"]["root"]] + [
+        root = data["resolve"]["root"]
+        embedded = [
             package["id"]
             for package in data["packages"]
             if package["name"] in EMBEDDED_BY_BUILD_SCRIPT
         ]
-        while open_ids:
-            current = open_ids.pop()
-            if current in found and target in found[current][1]:
-                continue
-            found.setdefault(current, (packages[current], set()))[1].add(target)
-            for dependency in nodes[current]["deps"]:
-                if any(kind["kind"] is None for kind in dependency["dep_kinds"]):
-                    open_ids.append(dependency["pkg"])
-    packages = [package for package, _ in found.values() if package["source"]]
-    return sorted(packages, key=lambda package: (package["name"], package["version"]))
+        linked.update(reached(data, [root, *embedded], {None}))
+        built.update(reached(data, data["workspace_members"], {None, "build"}))
+    by_name = lambda package: (package["name"], package["version"])
+    return (
+        sorted((p for p in linked.values() if p["source"]), key=by_name),
+        sorted(built.values(), key=by_name),
+    )
 
 
-def choose(expression, texts):
+def alternatives(expression):
     tokens = re.findall(r"[()/]|[^\s()/]+", expression)
     at = 0
 
     def either():
         nonlocal at
-        options = [both()]
+        options = both()
         while at < len(tokens) and tokens[at] in ("OR", "/"):
             at += 1
-            options.append(both())
-        usable = [option for option in options if set(option) <= set(PREFERRED)]
-        if not usable:
-            sys.exit(f"licenses: no accepted license in `{expression}`")
-        return min(
-            usable,
-            key=lambda option: (
-                sum(not find(texts, name) for name in option),
-                len(option),
-                max(map(PREFERRED.index, option)),
-            ),
-        )
+            options += both()
+        return options
 
     def both():
         nonlocal at
-        chosen = single()
+        options = single()
         while at < len(tokens) and tokens[at] == "AND":
             at += 1
-            chosen = chosen + [name for name in single() if name not in chosen]
-        return chosen
+            others = single()
+            options = [
+                left + [name for name in right if name not in left]
+                for left in options
+                for right in others
+            ]
+        return options
 
     def single():
         nonlocal at
         name = tokens[at]
         at += 1
         if name == "(":
-            chosen = either()
+            options = either()
             at += 1
-            return chosen
+            return options
         if at < len(tokens) and tokens[at] == "WITH":
             name = f"{name} WITH {tokens[at + 1]}"
             at += 2
-        return [name]
+        return [[name]]
 
     return either()
+
+
+def choose(expression, texts):
+    usable = [
+        option for option in alternatives(expression) if set(option) <= set(PREFERRED)
+    ]
+    if not usable:
+        sys.exit(f"licenses: no accepted license in `{expression}`")
+    return min(
+        usable,
+        key=lambda option: (
+            sum(not find(texts, name) for name in option),
+            len(option),
+            max(map(PREFERRED.index, option)),
+        ),
+    )
+
+
+def refused(expression):
+    return all(
+        any(FORBIDDEN.match(name) for name in option)
+        for option in alternatives(expression)
+    )
+
+
+def refuse(packages):
+    for package in packages:
+        label = f"{package['name']} {package['version']}"
+        expression = package["license"]
+        if not expression:
+            sys.exit(f"licenses: {label} names no SPDX license")
+        if refused(expression):
+            sys.exit(
+                f"licenses: {label} is under `{expression}`: GPL, LGPL, AGPL, SSPL and "
+                "BUSL code must not be part of rasp"
+            )
 
 
 def read(path):
@@ -279,7 +324,8 @@ class Notices:
 
 def generate():
     notices = Notices()
-    packages = linked_packages()
+    packages, built = resolved_packages()
+    refuse(built)
     folders = [Path(package["manifest_path"]).parent for package in packages]
     found = [files_of(folder) for folder in folders]
     texts = [[read(path) for path in own + nested] for own, nested in found]

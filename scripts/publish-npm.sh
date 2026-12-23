@@ -9,6 +9,8 @@ trap 'rm -rf "$work"' EXIT
 
 "$root/scripts/fetch-binaries.sh" "v${version}" "$work/bin"
 
+mkdir -p "$work/packed"
+
 publish() {
   local name
   name="$(node -p "require('$1/package.json').name")"
@@ -45,6 +47,8 @@ while read -r suffix target os cpu exe; do
   "preferUnplugged": true
 }
 JSON
+  npm pack --silent --pack-destination "$work/packed" "$dir" >/dev/null
+  python3 "$root/scripts/check-package-licenses.py" "$work/packed/pulkitxm-rasp-$suffix-$version.tgz"
   publish "$dir"
 done <<'TABLE'
 darwin-arm64 aarch64-apple-darwin darwin arm64

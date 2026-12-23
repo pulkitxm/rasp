@@ -194,6 +194,7 @@ jobs:
         run: |
           scripts/fetch-binaries.sh "$TAG" bin
           python3 scripts/build-wheels.py "$TAG" bin dist
+          python3 scripts/check-package-licenses.py dist/*.whl
           uvx --from twine twine check --strict dist/*.whl
           uvx --from "$(ls dist/*manylinux*x86_64*.whl)" rasp --version
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
@@ -258,6 +259,10 @@ jobs:
             echo "Docker: GHCR only, DOCKERHUB_TOKEN is not set" >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - name: Check the licenses in the image before it is published
+        run: |
+          docker build --quiet --build-arg TARGETARCH=amd64 --tag rasp-licenses context
+          scripts/check-image-licenses.sh rasp-licenses
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: context
