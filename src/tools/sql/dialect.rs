@@ -111,7 +111,7 @@ pub(super) fn remember_failure(file: &Path, tried: Option<DialectKind>, first: O
     };
     let choice = match first {
         Some(first) if first.dialect == dialect => first.clone(),
-        None if tried.is_none() => because("nothing points to another"),
+        None if tried.is_none() => because("nothing points to another that reads it"),
         _ => because("it reads the most of them"),
     };
     drop(run().tried.insert(file.to_path_buf(), choice));

@@ -127,6 +127,29 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(new(first.replace("db/", "old/db/")), 1)
         self.assertEqual(new(), 1)
 
+    def test_a_known_failure_covers_only_its_message_and_names_files_that_work_again(
+        self,
+    ):
+        failure = {"class": "tool failure", "command": "lint"}
+        entry = {
+            **failure,
+            "repo": "a/a",
+            "files": ["a.sql", "b.sql"],
+            "message": "could not be parsed",
+            "reason": "templates",
+        }
+
+        def judged(message):
+            found = result("a/a", {**failure, "messages": [message]})
+            return gate.judge([found], [entry], ["a/a"])
+
+        crash = judged("sqruff could not lint a.sql: the fix loop failed")
+        self.assertEqual(len(crash["new"]), 1)
+        parse = judged("sqruff could not lint a.sql: it could not be parsed")
+        self.assertEqual(parse["new"], [])
+        self.assertEqual([known["files"] for known in parse["gone"]], [["b.sql"]])
+        self.assertIn("  - b.sql", gate.markdown(parse))
+
 
 class ManifestTest(unittest.TestCase):
     def test_the_known_list_of_the_wide_manifest_is_in_its_own_file(self):
@@ -214,5 +237,7 @@ class RunTest(unittest.TestCase):
         for entry in known:
             self.assertIn(entry.get("repo"), {None, *names})
             self.assertTrue(entry.get("reason") or entry.get("issue"))
+            if entry["class"] == "tool failure":
+                self.assertTrue(entry["files"] and entry["message"])
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))

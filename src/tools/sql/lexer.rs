@@ -192,7 +192,7 @@ pub(super) fn is_line_command(word: &str) -> bool {
         .any(|name| word.eq_ignore_ascii_case(name))
 }
 
-fn chosen_separator(command: &str) -> Option<&str> {
+pub(super) fn chosen_separator(command: &str) -> Option<&str> {
     let mut words = command.split_whitespace();
     let is_delimiter = words.next()?.eq_ignore_ascii_case("delimiter");
     is_delimiter.then(|| words.next().unwrap_or(";"))
@@ -514,7 +514,7 @@ impl<'a> Lexer<'a> {
             }
         }
         let client = self.place.statement && (is("delimiter") || is("source"));
-        if (self.syntax.mysql() || self.syntax.ansi()) && client && rest.starts_with(' ') {
+        if (self.syntax.mysql() || self.syntax.ansi()) && client && rest.starts_with([' ', '\t']) {
             return Some(end);
         }
         None

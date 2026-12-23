@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -9,7 +10,7 @@ use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::parser::segments::Tables;
 
-use super::client;
+use super::client::{self, Script};
 use super::config::{self, Settings};
 use super::extended;
 use super::grammar;
@@ -184,8 +185,8 @@ impl Setup {
     ) -> Result<(LintedFile, Option<Trail>)> {
         let fix = trail.is_some();
         let tables = Tables::default();
-        let parsed = self.parse(path, text, &tables)?;
-        rules::start_recording(trail);
+        let (parsed, routines) = self.parse(path, text, &tables)?;
+        rules::start_recording(trail, routines);
         let linted = match &self.more {
             Some(dialect) if fix => extended::fix(&self.linter, dialect, &tables, parsed),
             _ => self.linter.lint_parsed(&tables, parsed, fix),
@@ -198,7 +199,7 @@ impl Setup {
     pub(super) fn unread_line(&self, path: &Path, source: &str) -> Result<Option<usize>> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
         Ok(match self.parse(path, text, &Tables::default()) {
-            Ok(parsed) => extended::unread_line(&parsed),
+            Ok((parsed, _)) => extended::unread_line(&parsed),
             Err(error) => {
                 drop(error.downcast::<Left>()?);
                 Some(usize::MAX)
@@ -206,20 +207,30 @@ impl Setup {
         })
     }
 
-    fn parse(&self, path: &Path, text: &str, tables: &Tables) -> Result<ParsedString> {
+    fn parse(
+        &self,
+        path: &Path,
+        text: &str,
+        tables: &Tables,
+    ) -> Result<(ParsedString, Vec<Range<usize>>)> {
+        let mut script = Script::default();
         let mut rendered = self
             .linter
             .render_string(text, path.to_string_lossy().into_owned(), &self.config)
             .map_err(|error| anyhow!("{}", error.value))?;
         if self.more.is_some() && !self.placeholders() {
             let dialect = self.config.dialect_kind();
-            let shown = client::without_commands(&rendered.source_str, dialect).map_err(Left)?;
-            if let Some(shown) = shown {
-                rendered.templated_file = shown;
+            script = client::without_commands(&rendered.source_str, dialect);
+            if let Some(file) = script.file.take() {
+                rendered.templated_file = file;
             }
         }
         let parsed = super::dialect::parse(&self.linter, &self.config, path, rendered, tables);
-        Ok(parsed.map_err(Left)?)
+        let parsed = parsed.map_err(Left)?;
+        match script.problem {
+            Some(problem) if extended::unread_line(&parsed).is_none() => Err(Left(problem).into()),
+            _ => Ok((parsed, script.routines)),
+        }
     }
 
     pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Rewritten> {

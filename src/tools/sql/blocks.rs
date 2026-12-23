@@ -1,34 +1,54 @@
+use std::ops::Range;
+
 use super::lexer::{Kind, Token};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Block {
     Begin,
     Case,
-    While,
+    CaseOfValue,
+    For,
+    If,
     Loop,
     Repeat,
+    While,
 }
+
+const NAMED: [(&str, Block); 6] = [
+    ("case", Block::Case),
+    ("for", Block::For),
+    ("if", Block::If),
+    ("loop", Block::Loop),
+    ("repeat", Block::Repeat),
+    ("while", Block::While),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Statement {
     #[default]
     Next,
+    Begin,
     Create,
     Routine,
     Other,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum Last {
+enum Place {
     #[default]
     Code,
     Edge,
-    End {
-        after_an_edge: bool,
-    },
+    Name,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct End {
+    start: usize,
+    is_at_an_edge: bool,
 }
 
 pub(super) const ROUTINES: &[&str] = &["procedure", "function", "trigger", "event"];
+
 const OBJECTS: &[&str] = &[
     "table",
     "view",
@@ -41,125 +61,202 @@ const OBJECTS: &[&str] = &[
     "tablespace",
 ];
 
+const BEFORE_A_NAME: &[&str] = &[
+    "and", "by", "case", "else", "not", "on", "or", "select", "set", "then", "when", "where",
+];
+
 #[derive(Debug, Default)]
 pub(super) struct Blocks {
     pub(super) is_on: bool,
+    pub(super) routines: Vec<Range<usize>>,
+    pub(super) problem: Option<(usize, String)>,
+    routine: Routine,
+}
+
+#[derive(Debug, Default)]
+struct Routine {
     statement: Statement,
     start: usize,
-    open: Vec<Block>,
+    open: Vec<(Block, usize)>,
+    has_opened: bool,
+    handles: bool,
     brackets: usize,
-    last: Last,
-    is_wrong: bool,
+    place: Place,
+    end: Option<End>,
+    stray: Option<usize>,
 }
 
 impl Blocks {
     pub(super) fn take(&mut self, token: &Token<'_>) {
+        if self.is_on {
+            self.routine.take(token);
+        }
+    }
+
+    pub(super) fn finish(&mut self, end: usize) {
+        let mut routine = std::mem::take(&mut self.routine);
+        if !self.is_on {
+            return;
+        }
+        _ = routine.close(&|_| false);
+        if routine.statement == Statement::Routine {
+            self.routines.push(routine.start..end);
+        }
+        let unclosed = routine.open.iter().rev().find_map(|(block, start)| {
+            let name = match block {
+                Block::Begin => "BEGIN",
+                Block::Case => "CASE",
+                Block::For => "FOR",
+                Block::Loop => "LOOP",
+                Block::Repeat => "REPEAT",
+                Block::While => "WHILE",
+                Block::CaseOfValue | Block::If => return None,
+            };
+            Some((*start, format!("has a {name} without its END")))
+        });
+        let stray = routine
+            .stray
+            .map(|start| (start, "has an END that closes nothing".to_owned()));
+        self.problem = self.problem.take().or(stray).or(unclosed);
+    }
+}
+
+impl Routine {
+    fn take(&mut self, token: &Token<'_>) {
         let is = |word: &str| {
             token.kind == Kind::Word && !token.member && token.text.eq_ignore_ascii_case(word)
         };
         let is_one_of = |words: &[&str]| words.iter().any(|word| is(word));
-        match self.statement {
+        self.statement = match self.statement {
             Statement::Next => {
                 self.start = token.start;
-                self.is_wrong |= is("end");
-                self.statement = if is("create") {
+                if is("end") {
+                    self.stray = self.stray.or(Some(token.start));
+                }
+                if is("create") {
                     Statement::Create
-                } else if token.text == ";" {
-                    Statement::Next
+                } else if is("begin") {
+                    Statement::Begin
                 } else {
                     Statement::Other
-                };
+                }
             }
-            Statement::Create if is_one_of(ROUTINES) => self.statement = Statement::Routine,
-            Statement::Create if is_one_of(OBJECTS) => self.statement = Statement::Other,
-            Statement::Create | Statement::Other => {}
-            Statement::Routine => self.take_in_routine(token, &is),
-        }
-        if token.text == ";" && self.open.is_empty() {
+            Statement::Begin if is("not") => {
+                self.open(Block::Begin, self.start);
+                Statement::Routine
+            }
+            Statement::Create if is_one_of(ROUTINES) => Statement::Routine,
+            Statement::Create if !is_one_of(OBJECTS) => Statement::Create,
+            Statement::Routine => {
+                self.take_in_routine(token, &is);
+                return;
+            }
+            Statement::Begin | Statement::Create | Statement::Other => Statement::Other,
+        };
+        if token.text == ";" {
             self.statement = Statement::Next;
-            self.last = Last::Code;
         }
+    }
+
+    fn open(&mut self, block: Block, start: usize) {
+        self.open.push((block, start));
+        self.has_opened = true;
+    }
+
+    fn top(&self) -> Option<Block> {
+        self.open.last().map(|(block, _)| *block)
     }
 
     fn take_in_routine(&mut self, token: &Token<'_>, is: &dyn Fn(&str) -> bool) {
-        let top = self.open.last().copied();
-        if let Last::End { after_an_edge } = self.last {
-            let named = [
-                ("case", Block::Case),
-                ("while", Block::While),
-                ("loop", Block::Loop),
-                ("repeat", Block::Repeat),
-            ];
-            let named = named.into_iter().find(|(word, _)| is(word));
-            self.last = Last::Code;
-            if is("if") {
-                return;
-            }
-            if let Some((_, block)) = named {
-                self.close(block, after_an_edge || block == Block::Repeat);
-                return;
-            }
-            self.close_plain(after_an_edge);
+        if self.close(is) {
+            self.place = Place::Code;
+            return;
         }
+        let place = std::mem::take(&mut self.place);
+        let is_at_an_edge = place == Place::Edge;
         match token.text {
             "(" => self.brackets += 1,
             ")" => self.brackets = self.brackets.saturating_sub(1),
+            ";" => {
+                self.brackets = 0;
+                self.handles = false;
+                if let Some((block @ Block::CaseOfValue, _)) = self.open.last_mut() {
+                    *block = Block::Case;
+                }
+            }
             _ => {}
         }
-        let opened = if self.brackets == 0 && is("begin") {
+        if is("create") && is_at_an_edge && self.open.is_empty() {
+            self.has_opened = false;
+        }
+        let is_outside = self.brackets == 0;
+        if is("end") {
+            let ends_a_value = self.top() == Some(Block::CaseOfValue) && place != Place::Name;
+            let may_end_a_repeat = self.top() == Some(Block::Repeat) && is_outside;
+            if is_at_an_edge || ends_a_value || may_end_a_repeat {
+                self.end = Some(End {
+                    start: token.start,
+                    is_at_an_edge,
+                });
+            }
+            return;
+        }
+        self.handles |= is("handler");
+        let may_begin = is_at_an_edge || self.handles || (!self.has_opened && place != Place::Name);
+        let opened = if is("begin") && is_outside && may_begin {
+            self.handles = false;
             Some(Block::Begin)
-        } else if is("case") {
-            Some(Block::Case)
-        } else if is("while") {
-            Some(Block::While)
-        } else if is("loop") {
-            Some(Block::Loop)
-        } else if is("repeat") && self.last == Last::Edge && top != Some(Block::Case) {
-            Some(Block::Repeat)
+        } else if is("case") && !is_at_an_edge {
+            Some(Block::CaseOfValue)
         } else {
-            None
+            let reserved = [("loop", Block::Loop), ("while", Block::While)];
+            let known: &[_] = if is_at_an_edge { &NAMED } else { &reserved };
+            let known = known.iter().filter(|_| is_outside);
+            known
+                .copied()
+                .find_map(|(word, block)| is(word).then_some(block))
         };
-        self.open.extend(opened);
+        if let Some(block) = opened {
+            self.open(block, token.start);
+        }
+        let is_in_a_value = self.top() == Some(Block::CaseOfValue);
         let is_edge = matches!(token.text, ";" | ":")
             || matches!(opened, Some(Block::Begin | Block::Loop | Block::Repeat))
-            || ["then", "else", "do"].into_iter().any(is);
-        self.last = if is("end") && (self.brackets == 0 || top == Some(Block::Case)) {
-            Last::End {
-                after_an_edge: self.last == Last::Edge,
-            }
-        } else if is_edge {
-            Last::Edge
+            || (!is_in_a_value && (is("then") || is("else")))
+            || ["do", "row", "atomic"].into_iter().any(is);
+        let is_before_a_name = BEFORE_A_NAME.iter().any(|word| is(word))
+            || (token.kind == Kind::Symbol
+                && token
+                    .text
+                    .ends_with(['(', ',', '=', '<', '>', '+', '-', '*', '/', '%']));
+        self.place = if is_edge {
+            Place::Edge
+        } else if is_before_a_name {
+            Place::Name
         } else {
-            Last::Code
+            Place::Code
         };
     }
 
-    fn close(&mut self, block: Block, is_in_place: bool) {
-        self.is_wrong |= self.open.pop() != Some(block) || !is_in_place;
-    }
-
-    fn close_plain(&mut self, after_an_edge: bool) {
-        self.is_wrong |= match self.open.pop() {
-            Some(Block::Begin) => !after_an_edge,
-            Some(Block::Case) => false,
-            _ => true,
+    fn close(&mut self, next: &dyn Fn(&str) -> bool) -> bool {
+        let Some(end) = self.end.take() else {
+            return false;
         };
-    }
-
-    pub(super) fn finish(&mut self, text: &str) -> Result<(), String> {
-        let is_on = self.is_on;
-        let mut blocks = std::mem::take(self);
-        self.is_on = is_on;
-        if let Last::End { after_an_edge } = blocks.last {
-            blocks.close_plain(after_an_edge);
+        let top = self.top();
+        if top == Some(Block::CaseOfValue) {
+            _ = self.open.pop();
+            return next("case");
         }
-        if !is_on || (blocks.open.is_empty() && !blocks.is_wrong) {
-            return Ok(());
+        let named = NAMED.into_iter().find(|(word, _)| next(word));
+        let block = named.map_or(Block::Begin, |(_, block)| block);
+        if !end.is_at_an_edge && block != Block::Repeat {
+            return false;
         }
-        let before = text.as_bytes().get(..blocks.start).unwrap_or(&[]);
-        let line = memchr::memchr_iter(b'\n', before).count() + 1;
-        Err(format!(
-            "has a routine at line {line} in which a block and its END do not match"
-        ))
+        if top == Some(block) {
+            _ = self.open.pop();
+        } else if block != Block::If && (self.has_opened || block == Block::Begin) {
+            self.stray = self.stray.or(Some(end.start));
+        }
+        named.is_some()
     }
 }

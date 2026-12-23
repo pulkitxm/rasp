@@ -287,7 +287,7 @@ fn scripts_of_postgres_extensions_are_postgres() {
     chosen(
         &[("debian/control", "Source: x\n"), ("debian/a.sql", UNREAD)],
         "ansi",
-        "nothing points to another",
+        "nothing points to another that reads it",
     );
 }
 
@@ -311,7 +311,7 @@ fn names_of_folders_and_files_name_the_dialect() {
     ] {
         chosen(&[(file, UNREAD)], dialect, &format!("the name `{name}`"));
     }
-    let nothing = "nothing points to another";
+    let nothing = "nothing points to another that reads it";
     for file in ["mysql_to_postgres/a.sql", "imgpg/a.sql", "spgs/a.sql"] {
         chosen(&[(file, UNREAD)], "ansi", nothing);
     }
@@ -329,7 +329,7 @@ fn the_syntax_of_a_file_is_the_last_sign_of_its_own() {
         ("SELECT ('ENGINE=InnoDB', '::';\n", "ansi"),
     ] {
         let why = if dialect == "ansi" {
-            "nothing points to another"
+            "nothing points to another that reads it"
         } else {
             "their syntax"
         };
@@ -360,7 +360,7 @@ fn files_without_a_sign_follow_their_neighbours_and_the_only_driver() {
     chosen(
         &[("go.mod", &both), ("db/a.sql", UNREAD)],
         "ansi",
-        "nothing points to another",
+        "nothing points to another that reads it",
     );
 }
 
@@ -663,7 +663,7 @@ fn the_settings_that_are_in_use_win_over_samples_beside_them() {
     chosen(
         &[sample, ("config/database.yml", both), ("db/a.sql", UNREAD)],
         "ansi",
-        "nothing points to another",
+        "nothing points to another that reads it",
     );
 }
 
@@ -1174,7 +1174,7 @@ fn drivers_of_two_databases_are_no_sign() {
             ("a.sql", UNREAD),
         ],
         "ansi",
-        "nothing points to another",
+        "nothing points to another that reads it",
     );
     chosen(
         &[

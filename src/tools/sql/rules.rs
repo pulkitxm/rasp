@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use hashbrown::{HashMap, HashSet};
@@ -26,15 +27,17 @@ struct Recording {
     trail: Option<Trail>,
     words: WordsOfStatement,
     names: NamesOfFile,
+    routines: Vec<Range<usize>>,
 }
 
 thread_local! {
     static RECORDING: RefCell<Recording> = RefCell::default();
 }
 
-pub(super) fn start_recording(trail: Option<Trail>) {
+pub(super) fn start_recording(trail: Option<Trail>, routines: Vec<Range<usize>>) {
     RECORDING.set(Recording {
         trail,
+        routines,
         ..Recording::default()
     });
 }
@@ -230,6 +233,9 @@ impl Rule for Guarded {
             "CV06" | "ST12" => keep_client_commands(&mut results, context),
             _ => {}
         }
+        RECORDING.with_borrow(|recording| {
+            keep_lines(self.code(), &mut results, &recording.routines);
+        });
         if results.is_empty() {
             return results;
         }
@@ -267,6 +273,33 @@ impl Rule for Guarded {
             });
         }
         results
+    }
+}
+
+const MOVES_LINES: &[&str] = &[
+    "LT02", "LT03", "LT04", "LT05", "LT07", "LT08", "LT09", "LT10", "LT11", "LT14",
+];
+
+fn keep_lines(code: &str, results: &mut Vec<LintResult>, routines: &[Range<usize>]) {
+    if routines.is_empty() || !MOVES_LINES.contains(&code) {
+        return;
+    }
+    let is_inside = |result: &LintResult| {
+        let place = result
+            .anchor
+            .as_ref()
+            .and_then(ErasedSegment::get_position_marker);
+        place.is_some_and(|place| {
+            routines
+                .iter()
+                .any(|routine| routine.contains(&place.source_slice.start))
+        })
+    };
+    if code == "LT02" {
+        results.retain(|result| !is_inside(result));
+    }
+    for result in results.iter_mut().filter(|result| is_inside(result)) {
+        result.fixes.clear();
     }
 }
 

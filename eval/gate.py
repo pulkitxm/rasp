@@ -109,21 +109,36 @@ def matches(known, name, failure):
         and all(
             known.get(key) == failure.get(key) for key in ("class", "command", "rule")
         )
-        and names_only(known.get("files"), failure.get("messages", []))
+        and explains(known, failure.get("messages", []))
     )
 
 
-def names_only(files, messages):
+def names(file, message):
+    return f" {file}: " in f" {message}"
+
+
+def explains(known, messages):
+    files, text = known.get("files"), known.get("message", "")
     if files is None:
-        return True
+        return all(text in message for message in messages)
     return bool(messages) and all(
-        any(f" {file}: " in f" {message}" for file in files) for message in messages
+        text in message and any(names(file, message) for file in files)
+        for message in messages
     )
+
+
+def read_again(entry, failures):
+    messages = [message for row in failures for message in row.get("messages", [])]
+    return [
+        file
+        for file in entry.get("files", [])
+        if not any(names(file, message) for message in messages)
+    ]
 
 
 def judge(results, known, planned):
     swept = {result["name"]: result["failures"] for result in results}
-    new, expected, used = [], [], set()
+    new, expected, used = [], [], {}
     for name in planned:
         failures = swept.get(
             name, [{"class": "no result", "command": "gate", "detail": "did not run"}]
@@ -137,12 +152,15 @@ def judge(results, known, planned):
             if index is None:
                 new.append(row)
             else:
-                used.add(index)
+                used.setdefault(index, []).append(failure)
                 entry = known[index]
                 expected.append(
                     {**row, **{key: entry[key] for key in WHY if key in entry}}
                 )
     gone = [entry for index, entry in enumerate(known) if index not in used]
+    for index, failures in used.items():
+        if files := read_again(known[index], failures):
+            gone.append({**known[index], "files": files})
     return {
         "repos": len(planned),
         "new": new,
@@ -153,6 +171,10 @@ def judge(results, known, planned):
 
 def why(entry):
     return f"#{entry['issue']}" if "issue" in entry else entry["reason"]
+
+
+def listed(entry):
+    return "".join(f"\n  - {file}" for file in entry.get("files", []))
 
 
 def cell(text):
@@ -183,7 +205,7 @@ def markdown(verdict):
         lines += ["", "Known failures that no longer happen, to remove from the list:"]
         for entry in verdict["gone"]:
             lines.append(
-                f"- {entry.get('repo', 'every repo')}: {entry['class']} in `{entry['command']}`, {why(entry)}"
+                f"- {entry.get('repo', 'every repo')}: {entry['class']} in `{entry['command']}`, {why(entry)}{listed(entry)}"
             )
     return "\n".join(lines) + "\n"
 

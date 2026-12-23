@@ -6,7 +6,7 @@ use sqruff_lib_core::templaters::{
 };
 
 use super::blocks::Blocks;
-use super::lexer::{Kind, Lexer, Syntax, is_line_command};
+use super::lexer::{Kind, Lexer, Syntax, chosen_separator, is_line_command};
 
 const POSTGRES: &[DialectKind] = &[
     DialectKind::Ansi,
@@ -334,15 +334,33 @@ fn command(text: &str, dialect: DialectKind, starts_line: bool) -> Option<Comman
         .then_some(Command::Local)
 }
 
+fn without_quoted(text: &str) -> String {
+    let mut quote = None;
+    let kept = text.chars().filter(|&letter| match quote {
+        Some(open) => {
+            if letter == open {
+                quote = None;
+            }
+            false
+        }
+        None => {
+            quote = matches!(letter, '\'' | '"').then_some(letter);
+            quote.is_none()
+        }
+    });
+    kept.collect()
+}
+
 fn sqlplus(name: &str, text: &str) -> bool {
     let is_one_of = |names: &[&str]| names.iter().any(|known| name.eq_ignore_ascii_case(known));
     if is_one_of(SQLPLUS_TEXTS) {
         return !text.ends_with('-');
     }
     let is_code = |word: &str| CODE.iter().any(|code| word.eq_ignore_ascii_case(code));
-    let hides_code = text.contains('(')
-        || text.split_whitespace().any(is_code)
-        || text
+    let bare = without_quoted(text);
+    let hides_code = (bare.contains('(') && !is_one_of(&["var", "variable"]))
+        || bare.split_whitespace().any(is_code)
+        || bare
             .split_once(';')
             .is_some_and(|(_, after)| !after.trim().is_empty());
     if hides_code || is_one_of(&["exec", "execute"]) || text.ends_with('-') {
@@ -362,10 +380,10 @@ struct Piece {
     shown: &'static str,
 }
 
-fn pieces(text: &str, dialect: DialectKind) -> Result<Vec<Piece>, String> {
+fn pieces(text: &str, dialect: DialectKind) -> (Vec<Piece>, Blocks) {
     let mut found = Vec::new();
     let Some(syntax) = Syntax::readings(dialect, false).into_iter().next() else {
-        return Ok(found);
+        return (found, Blocks::default());
     };
     let mut is_open = false;
     let mut blocks = Blocks::default();
@@ -379,15 +397,18 @@ fn pieces(text: &str, dialect: DialectKind) -> Result<Vec<Piece>, String> {
             continue;
         }
         let before = text.get(..token.start).unwrap_or("");
-        if token.separates || is_delimiter(token.text) {
-            blocks.finish(text)?;
-            blocks.is_on = token.separates || !ends_with_a_semicolon(token.text);
+        let separator = chosen_separator(token.text);
+        if token.separates || separator.is_some() {
+            blocks.finish(token.start);
+        }
+        if let Some(separator) = separator {
+            blocks.is_on = separator != ";";
         }
         if blocks.is_on && hides_a_routine(token.text) {
-            let line = memchr::memchr_iter(b'\n', before.as_bytes()).count() + 1;
-            return Err(format!(
-                "has a routine at line {line} inside a comment that only MySQL runs, which sqruff does not read"
-            ));
+            let problem =
+                "has a routine inside a comment that only MySQL runs, which sqruff does not read";
+            let found = Some((token.start, problem.to_owned()));
+            blocks.problem = blocks.problem.take().or(found);
         }
         let command = if token.separates {
             Some(Command::Sends)
@@ -419,8 +440,8 @@ fn pieces(text: &str, dialect: DialectKind) -> Result<Vec<Piece>, String> {
         });
         is_open &= command == Command::Local;
     }
-    blocks.finish(text)?;
-    Ok(found)
+    blocks.finish(text.len());
+    (found, blocks)
 }
 
 fn hides_a_routine(text: &str) -> bool {
@@ -436,21 +457,17 @@ fn hides_a_routine(text: &str) -> bool {
         && text.split_whitespace().any(is_routine)
 }
 
-fn is_delimiter(command: &str) -> bool {
-    name_of(command).eq_ignore_ascii_case("delimiter")
+#[derive(Default)]
+pub(super) struct Script {
+    pub(super) file: Option<TemplatedFile>,
+    pub(super) routines: Vec<Range<usize>>,
+    pub(super) problem: Option<String>,
 }
 
-fn ends_with_a_semicolon(command: &str) -> bool {
-    command.split_whitespace().nth(1) == Some(";")
-}
-
-pub(super) fn without_commands(
-    text: &str,
-    dialect: DialectKind,
-) -> Result<Option<TemplatedFile>, String> {
-    let pieces = pieces(text, dialect)?;
+pub(super) fn without_commands(text: &str, dialect: DialectKind) -> Script {
+    let (pieces, blocks) = pieces(text, dialect);
     if pieces.is_empty() {
-        return Ok(None);
+        return Script::default();
     }
     let mut shown = String::with_capacity(text.len());
     let (mut slices, mut raw) = (Vec::new(), Vec::new());
@@ -483,12 +500,21 @@ pub(super) fn without_commands(
     if at < text.len() {
         add(at..text.len(), None);
     }
-    Ok(TemplatedFile::new(
-        text.to_owned(),
-        String::new(),
-        Some(shown),
-        Some(slices),
-        Some(raw),
-    )
-    .ok())
+    let problem = blocks.problem.map(|(start, problem)| {
+        let before = text.as_bytes().get(..start).unwrap_or_default();
+        let line = memchr::memchr_iter(b'\n', before).count() + 1;
+        format!("{problem} at line {line}")
+    });
+    Script {
+        file: TemplatedFile::new(
+            text.to_owned(),
+            String::new(),
+            Some(shown),
+            Some(slices),
+            Some(raw),
+        )
+        .ok(),
+        routines: blocks.routines,
+        problem,
+    }
 }

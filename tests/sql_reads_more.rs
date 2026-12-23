@@ -363,6 +363,12 @@ fn a_routine_without_its_end_stays_unread() {
         "REPEAT SELECT 1; UNTIL a END REPEAT;",
         "SELECT REPEAT('a', 2);",
         "SELECT IF(a, 1, 2);",
+        "SELECT CASE WHEN a THEN IF(b, 1, 2) ELSE 3 END;",
+        "SELECT start, end FROM t WHERE end > a;",
+        "SELECT CASE WHEN end > 1 THEN end ELSE end END;",
+        "DECLARE begin INT; DECLARE end INT; SET end = 2;",
+        "DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; END;",
+        "l: BEGIN IF a THEN BEGIN END; END IF; END;",
     ];
     let bad = [
         "SELECT 1",
@@ -410,8 +416,6 @@ fn a_routine_without_its_end_stays_unread() {
             "{rel}: {text}\n{found:?}"
         );
     }
-    let is_exact = |line: &&String| line.contains("in which a block and its END do not match");
-    assert!(found.iter().filter(is_exact).count() > 20, "{found:?}");
 }
 
 #[test]
@@ -471,4 +475,75 @@ fn a_routine_in_a_comment_that_mysql_runs_is_named_as_unread() {
         line.contains("has a routine at line 2 inside a comment that only MySQL runs"),
         "{line}"
     );
+}
+
+#[test]
+fn a_routine_without_a_block_of_its_own_is_read() {
+    for body in [
+        "CREATE TRIGGER t1 BEFORE INSERT ON x FOR EACH ROW\nIF NEW.a = 1 THEN\n    SET NEW.a = 2;\nEND IF",
+        "CREATE TRIGGER t1 BEFORE INSERT ON x FOR EACH ROW SET NEW.a = CASE WHEN NEW.b THEN 1 END",
+        "CREATE EVENT e ON SCHEDULE EVERY 1 HOUR DO IF 1 THEN DELETE FROM t; END IF",
+        "CREATE TABLE t (begin INT, end INT)",
+        "CREATE VIEW v AS SELECT t.end FROM t",
+    ] {
+        let text = format!("DELIMITER //\n{body} //\nDELIMITER ;\n");
+        let dir = project(&[("db/mysql/a.sql", &text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn a_block_that_does_not_match_is_named_with_its_line() {
+    let good = "CREATE PROCEDURE good ()\nBEGIN\n  SELECT 1;\nEND$$\n";
+    for (body, problem) in [
+        ("BEGIN\n  SELECT 1;\n", "a BEGIN without its END at line 7"),
+        (
+            "BEGIN\n  WHILE a DO\n  SELECT 1;\nEND",
+            "an END that closes nothing at line 10",
+        ),
+        (
+            "BEGIN\n  SELECT 1;\nEND WHILE;\nEND",
+            "an END that closes nothing at line 9",
+        ),
+        (
+            "BEGIN\n  SELECT 1;\nEND;\nEND",
+            "an END that closes nothing at line 10",
+        ),
+    ] {
+        let text =
+            format!("DELIMITER $$\n{good}CREATE PROCEDURE p ()\n{body}$$\n{good}DELIMITER ;\n");
+        let dir = project(&[("db/mysql/a.sql", &text)]);
+        let found = unread(dir.path());
+        assert!(
+            found.len() == 1 && found[0].contains(problem),
+            "{text}{found:?}"
+        );
+    }
+}
+
+#[test]
+fn the_layout_inside_a_routine_of_a_script_stays() {
+    let text = "DELIMITER $$\nCREATE PROCEDURE p (a INT)\nBEGIN\n    IF a > 1 THEN\n        WHILE a > 1 DO\n            SET a = a - 1;\n        END WHILE;\n    END IF;\n    SELECT a, b FROM t;\nEND$$\nDELIMITER ;\nSELECT a FROM t;\n";
+    formats_to("db/mysql/a.sql", text, text);
+    let shout = text
+        .replace("SET a = a - 1", "SET a=a - 1")
+        .replace("SELECT a FROM", "SELECT  a FROM");
+    formats_to("db/mysql/a.sql", &shout, text);
+}
+
+#[test]
+fn a_tab_after_delimiter_and_quoted_words_of_sqlplus_are_read() {
+    for (file, text) in [
+        (
+            "db/mysql/a.sql",
+            "DELIMITER\t//\nCREATE PROCEDURE p ()\nBEGIN\n  SELECT 1;\nEND //\nDELIMITER ;\n",
+        ),
+        (
+            "db/oracle/a.sql",
+            "COLUMN y HEADING 'Copied from db' FORMAT A10\nDEFINE d = 'a (b)'\nVARIABLE x VARCHAR2(30)\nSELECT y FROM t;\n",
+        ),
+    ] {
+        let dir = project(&[(file, text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+    }
 }
