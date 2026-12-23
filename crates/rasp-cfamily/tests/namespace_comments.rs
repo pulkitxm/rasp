@@ -7,6 +7,7 @@ const LLVM: &str = "BasedOnStyle: LLVM\n";
 const COMPACT: &str = "BasedOnStyle: LLVM\nCompactNamespaces: true\n";
 const MACROS: &str = "BasedOnStyle: LLVM\nNamespaceMacros: [TESTSUITE]\n";
 
+#[cfg(test)]
 fn settled(config: &str, code: &str) -> String {
     let once = formatted(config, "x.cpp", code, Limits::default()).unwrap();
     let twice = formatted(config, "x.cpp", &once, Limits::default()).unwrap();

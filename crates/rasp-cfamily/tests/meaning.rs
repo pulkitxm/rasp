@@ -18,6 +18,7 @@ fn stays(options: &str, code: &str) {
     becomes(options, "x.cpp", code, code);
 }
 
+#[cfg(test)]
 fn refused(options: &str, code: &str) {
     let reason = result(options, "x.cpp", code).expect_err(code);
     assert!(

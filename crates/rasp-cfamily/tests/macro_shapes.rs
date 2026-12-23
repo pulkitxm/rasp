@@ -3,6 +3,7 @@ mod common;
 use common::formatted;
 use rasp_cfamily::budget::Limits;
 use rasp_cfamily::verify::first_difference;
+use std::fmt::Write;
 use std::time::{Duration, Instant};
 
 const INSERT: &str = "InsertBraces: true\n";
@@ -17,6 +18,7 @@ fn result(options: &str, code: &str) -> Result<String, String> {
     formatted(&config, "x.cpp", code, limits).map_err(|failure| failure.to_string())
 }
 
+#[cfg(test)]
 fn keeps(options: &str, code: &str, text: &str) {
     let output = result(options, code).unwrap_or_else(|reason| panic!("{code}: {reason}"));
     assert!(output.contains(text), "{code} became {output}");
@@ -228,11 +230,11 @@ fn many_macros_that_quote_are_read_once() {
     let count = 1500;
     let mut code = String::new();
     for index in 0..count {
-        code.push_str(&format!("#define Q{index}(x) #x\n"));
+        let _ = writeln!(code, "#define Q{index}(x) #x");
     }
     code.push_str("#define ALL(p)");
     for index in 0..count {
-        code.push_str(&format!(" Q{index}(p)"));
+        let _ = write!(code, " Q{index}(p)");
     }
     code.push('\n');
     let started = Instant::now();

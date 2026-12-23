@@ -1,6 +1,7 @@
 use rasp_cfamily::style::{FormatStyle, LanguageKind};
 use rasp_cfamily::verify::first_difference;
 
+#[cfg(test)]
 fn style(config: &str) -> FormatStyle {
     let mut style = rasp_cfamily::presets::llvm_style(LanguageKind::Cpp);
     rasp_cfamily::config::parse_configuration(config.as_bytes(), "", &mut style, false, false)

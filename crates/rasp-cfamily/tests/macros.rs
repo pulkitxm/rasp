@@ -28,6 +28,7 @@ fn in_function(head: &str, body: &str) -> String {
     format!("{head}void f() {{\n{body}\n}}\n")
 }
 
+#[cfg(test)]
 fn defined(head: &str) -> String {
     result("", head).unwrap()
 }
@@ -161,6 +162,7 @@ fn only_the_block_with_the_macro_keeps_its_braces() {
     );
 }
 
+#[cfg(test)]
 fn style(change: impl Fn(&mut FormatStyle)) -> FormatStyle {
     let mut style = predefined_style("LLVM", LanguageKind::Cpp).unwrap();
     change(&mut style);
@@ -311,6 +313,7 @@ fn the_guard_sees_changed_text_of_an_argument() {
     assert_eq!(same, None);
 }
 
+#[cfg(test)]
 fn moves_a_line(code: &str) {
     let reason = result("", code).expect_err(code);
     assert!(reason.contains("__LINE__"), "{code}: {reason}");

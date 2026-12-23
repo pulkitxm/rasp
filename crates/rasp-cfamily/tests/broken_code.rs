@@ -94,6 +94,11 @@ impl Random {
         usize::try_from(self.next() >> 8).unwrap_or(usize::MAX) % limit.max(1)
     }
 
+    fn piece(&mut self) -> &'static str {
+        let index = self.below(PIECES.len());
+        PIECES.get(index).copied().unwrap_or_default()
+    }
+
     fn place(&mut self, text: &str) -> usize {
         let mut at = self.below(text.len() + 1);
         while !text.is_char_boundary(at) {
@@ -126,32 +131,34 @@ fn broken(random: &mut Random, code: &str, other: &str) -> String {
             }
             2 => {
                 let span = random.span(&text, 400);
-                let piece = text[span].to_owned();
+                let piece = text.get(span).unwrap_or_default().to_owned();
                 let at = random.place(&text);
                 text.insert_str(at, &piece);
             }
             3 => {
                 let span = random.span(other, 400);
                 let at = random.place(&text);
-                text.insert_str(at, &other[span]);
+                text.insert_str(at, other.get(span).unwrap_or_default());
             }
             4 => {
                 let span = random.span(&text, 3);
-                text.replace_range(span, PIECES[random.below(PIECES.len())]);
+                text.replace_range(span, random.piece());
             }
             _ => {
                 let at = random.place(&text);
-                text.insert_str(at, PIECES[random.below(PIECES.len())]);
+                text.insert_str(at, random.piece());
             }
         }
     }
     text
 }
 
+#[cfg(test)]
 fn number(name: &str, default: usize) -> usize {
     std::env::var(name).map_or(default, |value| value.parse().unwrap())
 }
 
+#[cfg(test)]
 fn sources() -> Vec<PathBuf> {
     if let Some(list) = std::env::var_os("RASP_BROKEN_FILES") {
         return std::fs::read_to_string(list)
@@ -178,8 +185,7 @@ fn problem(path: &Path, text: &str) -> Option<String> {
     };
     let once = match format(path, text, limits) {
         Ok(Outcome::Formatted(once)) => once,
-        Ok(Outcome::Ignored) => return None,
-        Err(Failure::Refused(_)) => return None,
+        Ok(Outcome::Ignored) | Err(Failure::Refused(_)) => return None,
         Err(failure) => return Some(failure.to_string()),
     };
     match format(path, &once, limits) {
@@ -205,7 +211,7 @@ fn broken_code_never_crashes_and_settles() {
         .into_iter()
         .filter_map(|path| Some((path.clone(), std::fs::read_to_string(path).ok()?)))
         .collect();
-    assert!(!files.is_empty());
+    assert_ne!(files.len(), 0);
     let next = AtomicUsize::new(0);
     let problems = Mutex::new(Vec::new());
     std::thread::scope(|scope| {

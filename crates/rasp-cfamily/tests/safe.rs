@@ -9,6 +9,7 @@ struct Project {
     path: PathBuf,
 }
 
+#[cfg(test)]
 fn project(config: &str) -> Project {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join(".clang-format"), config).unwrap();
@@ -16,6 +17,7 @@ fn project(config: &str) -> Project {
     Project { _dir: dir, path }
 }
 
+#[cfg(test)]
 fn once(config: &str, code: &str) -> String {
     match format_once(&project(config).path, code).unwrap() {
         Outcome::Formatted(text) => text,
@@ -27,19 +29,21 @@ fn safe_with(config: &str, code: &str, limits: Limits) -> Result<String, String>
     let project = project(config);
     match format(&project.path, code, limits).map_err(|failure| failure.to_string())? {
         Outcome::Formatted(text) => Ok(text),
-        Outcome::Ignored => panic!("ignored"),
+        Outcome::Ignored => Err("ignored".to_owned()),
     }
 }
 
 fn safe(config: &str, code: &str) -> Result<String, String> {
     let formatted = safe_with(config, code, Limits::default())?;
-    assert_eq!(
-        safe_with(config, &formatted, Limits::default()).as_ref(),
-        Ok(&formatted)
-    );
-    Ok(formatted)
+    let again = safe_with(config, &formatted, Limits::default())?;
+    if again == formatted {
+        Ok(formatted)
+    } else {
+        Err(format!("a second run gives {again}"))
+    }
 }
 
+#[cfg(test)]
 fn refused(config: &str, code: &str, reason: &str) {
     let error = safe(config, code).unwrap_err();
     assert_eq!(
