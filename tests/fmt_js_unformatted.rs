@@ -51,6 +51,19 @@ x = a.e[ // c
 0];
 ";
 
+const COMMENTS_AROUND_THE_EQUALS_SIGN_OF_A_TYPE: &str = "type A /* b */ =
+ // c
+ D;
+type E /* f */ = // g
+ H;
+type I // j
+
+= { k: l };
+type M = // n
+
+ O;
+";
+
 const SUPPRESSED_CATCH_PARAMETERS: &str =
     "try { a(); } catch (/* prettier-ignore */ { b  , c }) { d(b); }
 try { a(); } catch (/* prettier-ignore */ e) { d(e); }
@@ -1265,6 +1278,11 @@ fn an_empty_line_around_a_separator_is_the_one_of_its_list() {
 #[test]
 fn a_chain_breaks_at_a_line_comment_behind_a_bracket() {
     assert_matches_prettier("a.js", LINE_COMMENTS_BEHIND_A_BRACKET);
+}
+
+#[test]
+fn a_comment_stays_on_its_side_of_the_equals_sign_of_a_type() {
+    assert_matches_prettier("a.ts", COMMENTS_AROUND_THE_EQUALS_SIGN_OF_A_TYPE);
 }
 
 #[test]

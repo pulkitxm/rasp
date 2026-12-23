@@ -12,7 +12,10 @@ use crate::{
     formatter::{
         JsFormatter,
         prelude::{FormatElements, format_once, line_suffix_boundary, *},
-        trivia::{FormatLeadingComments, FormatTrailingComments, is_alignable_block_comment},
+        trivia::{
+            FormatLeadingComments, FormatTrailingComments, format_comment_text,
+            is_alignable_block_comment,
+        },
     },
     print::{
         BinaryLikeExpression, FormatTypeAnnotation, alias_union_breaks_after_operator,
@@ -646,6 +649,38 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
+    /// `type A /* b */ = // c⏎ D`: `/* b */` stays where the run behind it moves to the right
+    fn end_of_comments_on_left(&self, f: &JsFormatter<'_, 'a>) -> u32 {
+        let start = self.left_end();
+        f.context()
+            .comments()
+            .comments_before_character(start, b'=')
+            .iter()
+            .take_while(|comment| comment.is_block() && !comment.followed_by_newline())
+            .last()
+            .map_or(start, |comment| comment.span.end)
+    }
+
+    /// An empty line in front of the `=` does not move behind it with the comment,
+    /// except in front of an object type.
+    fn write_comments_in_front_of_right(
+        &self,
+        comments: &'a [Comment],
+        f: &mut JsFormatter<'_, 'a>,
+    ) {
+        if let Self::TSTypeAliasDeclaration(decl) = self
+            && !matches!(decl.type_annotation, TSType::TSTypeLiteral(_))
+            && let Some((last, rest)) = comments.split_last()
+            && f.source_text().next_non_whitespace_byte_is(last.span.end, b'=')
+        {
+            write!(f, [FormatLeadingComments::Comments(rest), format_comment_text(last)]);
+            f.context_mut().comments_mut().increment_printed_count(last);
+            write!(f, [hard_line_break()]);
+        } else {
+            write!(f, [FormatLeadingComments::Comments(comments)]);
+        }
+    }
+
     fn right_is_complex_for_comments(&self, has_line_comment: bool) -> bool {
         if let AssignmentLike::TSTypeAliasDeclaration(decl) = self {
             return has_line_comment || matches!(decl.type_annotation, TSType::TSTypeLiteral(_));
@@ -1066,8 +1101,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                             .iter()
                             .any(|comment| f.comments().is_type_cast_comment(comment))
                 });
-            let view_limit_end =
-                if moves_comments_to_right { Some(self.left_end()) } else { operator_end };
+            let view_limit_end = if moves_comments_to_right {
+                Some(self.end_of_comments_on_left(f))
+            } else {
+                operator_end
+            };
             let view_limit =
                 view_limit_end.map(|end| f.context_mut().comments_mut().limit_comments_up_to(end));
             let is_left_short = formatted_left.write(f, |f| self.write_left(f));
@@ -1202,7 +1240,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                                 f,
                                 [indent(&format_args!(
                                     hard_line_break(),
-                                    FormatLeadingComments::Comments(right_leading_run),
+                                    format_with(|f| {
+                                        self.write_comments_in_front_of_right(right_leading_run, f);
+                                    }),
                                     right
                                 ))]
                             );
@@ -1433,7 +1473,7 @@ fn is_poorly_breakable_member_or_call_chain<'a>(
                 Some(_) if has_comment_beside_arguments(call_expression, f) => true,
                 Some(first_argument) => first_argument.as_expression().is_none_or(|e| {
                     embed_hug(e, Some(call_expression), f).is_some()
-                        || !is_short_argument(e, threshold, &call_expression.callee, f)
+                        || !is_short_argument(e, threshold, Some(&call_expression.callee), f)
                 }),
                 None => false,
             },
@@ -1469,24 +1509,28 @@ fn has_comment_beside_arguments(call: &CallExpression<'_>, f: &JsFormatter<'_, '
 ///
 /// A string or template whose whitespace is collapsed by Tailwind sorting under `callee`
 /// is measured as printed, as Prettier measures the plugin's output.
-fn is_short_argument(
+pub fn is_short_argument(
     argument: &Expression,
     threshold: u16,
-    callee: &Expression,
+    callee: Option<&Expression>,
     f: &JsFormatter,
 ) -> bool {
     // Decided by `callee` alone: a Tailwind one pushes its context, a non-Tailwind one hides an outer one
-    let collapses_tailwind_whitespace =
-        || tailwind_context_for_callee(callee, f).is_some_and(|ctx| !ctx.preserve_whitespace);
+    let collapses_tailwind_whitespace = || {
+        callee
+            .and_then(|callee| tailwind_context_for_callee(callee, f))
+            .is_some_and(|ctx| !ctx.preserve_whitespace)
+    };
+
+    // JavaScript's `length`, not the columns that the text takes
+    let units = |text: &str| text.encode_utf16().count();
 
     match argument {
-        Expression::Identifier(identifier) => string_width(&identifier.name) <= threshold as usize,
+        Expression::Identifier(identifier) => units(&identifier.name) <= threshold as usize,
         Expression::UnaryExpression(unary_expression) => {
             is_short_argument(&unary_expression.argument, threshold, callee, f)
         }
-        Expression::RegExpLiteral(regex) => {
-            string_width(&regex.regex.pattern.text) <= threshold as usize
-        }
+        Expression::RegExpLiteral(regex) => units(&regex.regex.pattern.text) <= threshold as usize,
         Expression::StringLiteral(literal) => {
             let formatter = FormatLiteralStringToken::new(
                 f.source_text().text_for(literal.as_ref()),
@@ -1499,7 +1543,7 @@ fn is_short_argument(
                 // Opening and closing quotes, and the classes
                 2 + collapsed_class_list_width(&text[1..text.len() - 1])
             } else {
-                string_width(&text)
+                units(&text)
             };
             width <= threshold as usize
         }
@@ -1512,13 +1556,13 @@ fn is_short_argument(
                 if collapses_tailwind_whitespace() {
                     collapsed_class_list_width(&raw) <= threshold as usize
                 } else {
-                    string_width(&raw) <= threshold as usize && !raw.contains('\n')
+                    units(&raw) <= threshold as usize && !raw.contains('\n')
                 }
             }
         }
         Expression::CallExpression(call) => {
             call.arguments.is_empty()
-                && matches!(&call.callee, Expression::Identifier(ident) if string_width(&ident.name) <= (threshold as usize).saturating_sub(2))
+                && matches!(&call.callee, Expression::Identifier(ident) if units(&ident.name) <= (threshold as usize).saturating_sub(2))
         }
         Expression::ThisExpression(_)
         | Expression::NullLiteral(_)
