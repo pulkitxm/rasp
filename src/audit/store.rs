@@ -13,7 +13,7 @@ use super::problem::Audits;
 use super::runtime::{Engine, Runtime};
 use crate::output::hex;
 
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 const RESUME_FOR: Duration = Duration::from_hours(6);
 const KEEP_FOR: Duration = Duration::from_hours(24 * 30);
 

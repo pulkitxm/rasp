@@ -90,7 +90,7 @@ fn text(bytes: &[u8]) -> String {
 impl Site {
     fn new(config: &str, pages: &[&str]) -> Self {
         let site = Self {
-            dir: tempfile::tempdir().unwrap(),
+            dir: tempfile::tempdir_in("/tmp").unwrap(),
         };
         std::fs::create_dir_all(site.root().join(".git")).unwrap();
         site.write("rasp.toml", config);
@@ -1030,25 +1030,34 @@ fn a_page_budget_can_name_one_of_several_sites() {
 #[test]
 fn a_timeout_and_a_signal_end_everything_the_audit_started() {
     let site = Site::new(ONE, &["/hang/"]);
-    let left = || {
-        let marker = site.root().join("fake").display().to_string();
-        let output = Command::new("ps").args(["-axo", "args="]).output().unwrap();
-        text(&output.stdout)
-            .lines()
-            .filter(|line| line.contains(&marker))
-            .count()
+    let marker = site.root().join("fake").display().to_string();
+    let running = || {
+        let output = Command::new("ps")
+            .args(["-axww", "-o", "args="])
+            .output()
+            .unwrap();
+        let lines = text(&output.stdout);
+        let ours = lines.lines().filter(|line| line.contains(&marker));
+        ours.map(str::to_owned).collect::<Vec<_>>()
     };
-    let scratch = tempfile::tempdir().unwrap();
-    let folders = || std::fs::read_dir(scratch.path()).unwrap().count();
+    let left = || running().len();
+    let scratch = tempfile::tempdir_in("/tmp").unwrap();
+    let long = scratch.path().join("a-long-name".repeat(5));
+    std::fs::create_dir_all(&long).unwrap();
     drop(site.audit(&["--timeout", "1"]));
     assert_eq!(left(), 0, "after a timeout");
-    for signal in ["-INT", "-TERM"] {
+    for (signal, temporary, parent) in [
+        ("-INT", scratch.path(), scratch.path()),
+        ("-TERM", scratch.path(), scratch.path()),
+        ("-INT", &long, Path::new("/tmp")),
+        ("-TERM", &long, Path::new("/tmp")),
+    ] {
         std::fs::remove_file(site.root().join("log")).unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["audit", "web", "--chrome", "fake-chrome", "--no-static"])
             .current_dir(site.root())
             .env("RASP_LIGHTHOUSE", site.root().join("fake"))
-            .env("TMPDIR", scratch.path())
+            .env("TMPDIR", temporary)
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
@@ -1068,7 +1077,14 @@ fn a_timeout_and_a_signal_end_everything_the_audit_started() {
             settles(&|| left() >= 2),
             "the program and what it started run"
         );
-        assert_eq!(folders(), 1, "it has a folder");
+        let folder = running()
+            .iter()
+            .filter_map(|line| line.split_once("fake-chrome "))
+            .map(|(_, folder)| Path::new(folder.trim()).to_path_buf())
+            .next()
+            .unwrap();
+        assert_eq!(folder.parent(), Some(parent));
+        assert!(folder.is_dir(), "it has a folder");
         let pid = child.id().to_string();
         assert!(
             Command::new("kill")
@@ -1079,7 +1095,9 @@ fn a_timeout_and_a_signal_end_everything_the_audit_started() {
         );
         drop(child.wait());
         assert!(settles(&|| left() == 0), "after {signal}");
-        assert_eq!(folders(), 0, "after {signal}");
+        assert!(!folder.exists(), "after {signal}: {}", folder.display());
+        let kept = std::fs::read_dir(scratch.path()).unwrap().count();
+        assert_eq!(kept, 1, "only the long folder is left");
     }
 }
 
