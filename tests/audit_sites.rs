@@ -606,6 +606,14 @@ fn orders(names: &[String]) -> Vec<Vec<String>> {
         .collect()
 }
 
+fn index_of(names: &[String]) -> String {
+    let list: Vec<String> = names
+        .iter()
+        .map(|name| format!("<sitemap><loc>{name}</loc></sitemap>"))
+        .collect();
+    format!("<sitemapindex>{}</sitemapindex>", list.concat())
+}
+
 #[test]
 fn the_order_of_the_sitemaps_changes_nothing() {
     let (public, _) = serve(routes(&[
@@ -630,23 +638,35 @@ fn the_order_of_the_sitemaps_changes_nothing() {
         ("/empty.xml", 200, "<urlset></urlset>"),
     ]));
     let own_s = format!("<urlset><url><loc>{public}/a/</loc></url></urlset>");
+    let cdn_i = "<sitemapindex><sitemap><loc>/p.xml</loc></sitemap><sitemap><loc>/x.xml</loc></sitemap></sitemapindex>";
     let cdn_x = format!("<urlset><url><loc>{public}/b/</loc></url></urlset>");
-    let (cdn, _) = serve(routes(&[("/x.xml", 200, &cdn_x), ("/s.xml", 200, &cdn_x)]));
+    let (cdn, _) = serve(routes(&[
+        ("/x.xml", 200, &cdn_x),
+        ("/s.xml", 200, &cdn_x),
+        ("/p.xml", 200, &own_s),
+        ("/i.xml", 200, cdn_i),
+        ("/linked.xml", 200, &cdn_x),
+        ("/cut.xml", 200, "<urlset><url><loc>/b/"),
+    ]));
+    let linked = format!(
+        "<urlset><url><loc>{public}/a/</loc></url><url><loc>{cdn}/file.pdf</loc></url></urlset>"
+    );
     let (base, seen) = serve(routes(&[
         ("/s.xml", 200, &own_s),
         ("/empty.xml", 200, LISTS_A),
+        ("/cut.xml", 200, LISTS_A),
+        ("/p.xml", 200, &own_s),
+        (
+            "/i.xml",
+            200,
+            "<sitemapindex><sitemap><loc>/p.xml</loc></sitemap></sitemapindex>",
+        ),
+        ("/linked.xml", 200, &linked),
         ("/a/", 200, PAGE),
         ("/b/", 200, PAGE),
         ("/", 200, PAGE),
     ]));
     let dir = project(&[]);
-    let site = |names: &[String]| {
-        let list: Vec<String> = names
-            .iter()
-            .map(|name| format!("<sitemap><loc>{name}</loc></sitemap>"))
-            .collect();
-        format!("<sitemapindex>{}</sitemapindex>", list.concat())
-    };
     let own = |name: &str| format!("{base}/{name}.xml");
     let of = |host: &str, name: &str| format!("{host}/{name}.xml");
     for (names, code, pages, said) in [
@@ -692,9 +712,17 @@ fn the_order_of_the_sitemaps_changes_nothing() {
             &["/", "/a/", "/b/"],
             "",
         ),
+        (vec![own("i"), of(&cdn, "i")], 0, &["/", "/a/", "/b/"], ""),
+        (
+            vec![own("linked"), of(&cdn, "linked")],
+            0,
+            &["/", "/a/", "/b/"],
+            "",
+        ),
+        (vec![own("cut"), of(&cdn, "cut")], 2, &[], "cut.xml"),
     ] {
         for names in orders(&names) {
-            let index = site(&names);
+            let index = index_of(&names);
             let (list, _) = serve(routes(&[("/list.xml", 200, &index)]));
             seen.lock().unwrap().clear();
             let given = format!("--sitemap={list}/list.xml");
@@ -704,6 +732,42 @@ fn the_order_of_the_sitemaps_changes_nothing() {
             assert!(all.contains(said), "{names:?}: {all}");
             if code == 0 {
                 assert_eq!(static_paths(&output, &seen), pages, "{names:?}: {all}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_sitemap_of_the_site_given_by_its_address_is_read_like_a_found_one() {
+    let (cdn, _) = serve(routes(&[
+        (
+            "/sitemap.xml",
+            200,
+            "<sitemapindex><sitemap><loc>/1.xml</loc></sitemap></sitemapindex>",
+        ),
+        ("/1.xml", 200, LISTS_B),
+    ]));
+    let dir = project(&[]);
+    for (host, code) in [(cdn.as_str(), 0), ("http://127.0.0.1:9", 2)] {
+        let index = format!(
+            "<sitemapindex><sitemap><loc>{host}/sitemap.xml</loc></sitemap><sitemap><loc>/p.xml</loc></sitemap></sitemapindex>"
+        );
+        let (base, _) = serve(routes(&[
+            ("/sitemap.xml", 200, &index),
+            ("/p.xml", 200, LISTS_A),
+            ("/a/", 200, PAGE),
+            ("/b/", 200, PAGE),
+            ("/", 200, PAGE),
+        ]));
+        for given in [
+            "--sitemap".to_owned(),
+            format!("--sitemap={base}/sitemap.xml"),
+        ] {
+            let (output, report) = audit(dir.path(), &["--static-only", &given, &base]);
+            let said = text(&output.stderr);
+            assert_eq!(output.status.code(), Some(code), "{given}: {said}");
+            if code == 0 {
+                assert_eq!(report["static_pages"], 3, "{given}: {report}");
             }
         }
     }

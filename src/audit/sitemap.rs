@@ -34,6 +34,7 @@ const MOST_NOTES: usize = 100;
 const MOST_NESTED: usize = 64;
 const LONGEST_NAME: usize = 40;
 const MOST_NAMESPACES: usize = 100;
+const LONGEST_NAMESPACE: usize = 1000;
 pub(crate) const LONGEST_ADDRESS: usize = 8192;
 const TELL_EVERY: Duration = Duration::from_secs(3);
 
@@ -289,7 +290,11 @@ impl Namespaces {
                         "" => None,
                         rest => Some(rest.strip_prefix(':')?.to_owned()),
                     };
-                    Some((depth, prefix, attribute.value.to_string()))
+                    Some((
+                        depth,
+                        prefix,
+                        attribute.value.chars().take(LONGEST_NAMESPACE).collect(),
+                    ))
                 })
                 .take(MOST_NAMESPACES + 1),
         );
@@ -298,11 +303,11 @@ impl Namespaces {
             .iter()
             .rev()
             .find(|(_, name, _)| name.as_deref() == prefix)
-            .map(|(_, _, address)| address.clone());
+            .map(|(_, _, address)| address);
         let (root_prefix, root) = self
             .root
-            .get_or_insert_with(|| (prefix.map(str::to_owned), address.clone()));
-        prefix == root_prefix.as_deref() || (address.is_some() && address == *root)
+            .get_or_insert_with(|| (prefix.map(str::to_owned), address.cloned()));
+        prefix == root_prefix.as_deref() || (address.is_some() && address == root.as_ref())
     }
 }
 
@@ -458,6 +463,7 @@ fn parse(bytes: &[u8], most: usize) -> Result<Document> {
 pub(crate) struct Listed {
     pub(crate) pages: Vec<Url>,
     pub(crate) children: Vec<Url>,
+    pub(crate) broken: Option<String>,
 }
 
 pub(crate) fn listed(bytes: &[u8], base: &Url) -> Option<Listed> {
@@ -471,6 +477,7 @@ pub(crate) fn listed(bytes: &[u8], base: &Url) -> Option<Listed> {
     Some(Listed {
         pages: urls(&document.pages),
         children: urls(&document.children),
+        broken: document.broken,
     })
 }
 

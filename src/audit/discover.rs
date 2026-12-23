@@ -664,12 +664,21 @@ impl Builder<'_> {
             }
             Some(SitemapSource::Switch(false)) | None => return Ok(()),
         };
-        let sitemaps = Sitemaps::new(origin, self.request.headers, asked.as_ref());
-        let fetch = |url: &Url, left| sitemaps.file(url, left);
-        let mut crawl = sitemap::crawl(&start, LIMITS, &watch, &fetch);
+        let mut apart = BTreeSet::new();
+        let (crawl, public) = loop {
+            let sitemaps = Sitemaps::new(origin, self.request.headers, asked.as_ref(), &apart);
+            let fetch = |url: &Url, left| sitemaps.file(url, left);
+            let mut crawl = sitemap::crawl(&start, LIMITS, &watch, &fetch);
+            let public =
+                public_origin(&crawl.entries, Some(origin)).unwrap_or_else(|| origin.clone());
+            let more = sitemaps.doubtful(&public);
+            if more.is_empty() {
+                sitemaps.settle(&mut crawl, &public);
+                break (crawl, public);
+            }
+            apart.extend(more);
+        };
         drop(watch);
-        let public = public_origin(&crawl.entries, Some(origin)).unwrap_or_else(|| origin.clone());
-        sitemaps.settle(&mut crawl, &public);
         if crawl.entries.is_empty() {
             bail!(
                 "found no pages in a sitemap of {}{}; pass --sitemap=URL, or list pages with urls-from",
@@ -858,10 +867,18 @@ struct StandIn {
     why: Why,
 }
 
+fn shares(one: &StandIn, direct: &BTreeSet<Url>, all: &[StandIn]) -> bool {
+    direct.contains(&one.own)
+        || all
+            .iter()
+            .any(|other| other.own == one.own && !same_site(&other.named, &one.named))
+}
+
 struct Sitemaps<'a> {
     origin: &'a Url,
     headers: &'a Headers,
     asked: Option<&'a Url>,
+    apart: &'a BTreeSet<Url>,
     misses: RefCell<BTreeMap<String, usize>>,
     direct: RefCell<BTreeSet<Url>>,
     stand_ins: RefCell<Vec<StandIn>>,
@@ -871,11 +888,17 @@ struct Sitemaps<'a> {
 }
 
 impl<'a> Sitemaps<'a> {
-    fn new(origin: &'a Url, headers: &'a Headers, asked: Option<&'a Url>) -> Self {
+    fn new(
+        origin: &'a Url,
+        headers: &'a Headers,
+        asked: Option<&'a Url>,
+        apart: &'a BTreeSet<Url>,
+    ) -> Self {
         Self {
             origin,
             headers,
-            asked,
+            asked: asked.filter(|asked| live::origin(asked) != live::origin(origin)),
+            apart,
             misses: RefCell::default(),
             direct: RefCell::default(),
             stand_ins: RefCell::default(),
@@ -912,6 +935,15 @@ impl<'a> Sitemaps<'a> {
             bail!("{host} gave no sitemap before");
         }
         let (more, answer) = match self.present(url, left) {
+            Ok(Some((
+                _,
+                Listed {
+                    broken: Some(broken),
+                    ..
+                },
+            ))) => {
+                return Err(anyhow!("the file of {host} has {broken}"));
+            }
             Ok(Some(found)) => return Ok(found),
             Ok(None) => (1, anyhow!("{host} has no such file")),
             Err(error) if error.downcast_ref::<Status>().is_some() => (1, error),
@@ -970,10 +1002,12 @@ impl<'a> Sitemaps<'a> {
             }
             return file(&own, self.read(&own, left())?);
         }
+        let apart = self.apart.contains(url);
         let there = |other: &Url| same_site(other, url);
         let mine = match self.present(&own, left()) {
             Ok(Some((bytes, listed)))
-                if !listed.children.contains(url)
+                if !apart
+                    && !listed.children.contains(url)
                     && (listed.pages.iter().any(there) || listed.children.iter().any(there)) =>
             {
                 return Ok(self.stand_in(url, &own, bytes, Why::Copy));
@@ -989,7 +1023,8 @@ impl<'a> Sitemaps<'a> {
             )),
             (Ok(Some((bytes, _))), Err(_)) => Ok(self.stand_in(url, &own, bytes, Why::Unreadable)),
             (_, Ok((bytes, listed)))
-                if !listed.pages.is_empty() && !listed.pages.iter().any(there) =>
+                if listed.pages.iter().any(|page| same_site(page, self.origin))
+                    || (!listed.pages.is_empty() && !listed.pages.iter().any(there)) =>
             {
                 file(url, bytes)
             }
@@ -1012,6 +1047,9 @@ impl<'a> Sitemaps<'a> {
                     return Ok(self.stand_in(url, &own, bytes, Why::Empty));
                 }
                 let paths: BTreeSet<&str> = own_listed.children.iter().map(Url::path).collect();
+                if apart {
+                    return file(url, other);
+                }
                 if listed
                     .children
                     .iter()
@@ -1025,16 +1063,22 @@ impl<'a> Sitemaps<'a> {
         }
     }
 
+    fn doubtful(&self, public: &Url) -> Vec<Url> {
+        let direct = self.direct.borrow();
+        let all = self.stand_ins.borrow();
+        all.iter()
+            .filter(|one| one.why == Why::Copy && !same_site(&one.named, public))
+            .filter(|one| shares(one, &direct, &all))
+            .map(|one| one.named.clone())
+            .collect()
+    }
+
     fn settle(self, crawl: &mut Crawl, public: &Url) {
         let origin = live::origin(self.origin);
         let direct = self.direct.into_inner();
         let all = self.stand_ins.into_inner();
-        let (shared, alone): (Vec<&StandIn>, Vec<&StandIn>) = all.iter().partition(|one| {
-            direct.contains(&one.own)
-                || all
-                    .iter()
-                    .any(|other| other.own == one.own && !same_site(&other.named, &one.named))
-        });
+        let (shared, alone): (Vec<&StandIn>, Vec<&StandIn>) =
+            all.iter().partition(|one| shares(one, &direct, &all));
         let of_that_site = |url: &Url| {
             format!(
                 "the sitemap {}, which lists the pages of that site",

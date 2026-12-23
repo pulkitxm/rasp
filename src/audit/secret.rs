@@ -201,10 +201,13 @@ fn parts(name: &str, value: &str) -> Vec<String> {
                 .filter_map(|pair| pair.split_once('='))
                 .map(|(_, value)| value.trim().trim_matches('"').to_owned())
                 .flat_map(|value| {
-                    let plain = percent_encoding::percent_decode_str(&value)
-                        .decode_utf8_lossy()
-                        .into_owned();
-                    [value, plain]
+                    let plain = |value: &str| {
+                        percent_encoding::percent_decode_str(value)
+                            .decode_utf8_lossy()
+                            .into_owned()
+                    };
+                    let spaced = plain(&value.replace('+', " "));
+                    [plain(&value), spaced, value]
                 })
                 .filter(|value| value.len() >= LONG_ENOUGH),
         );
@@ -257,7 +260,11 @@ pub(crate) fn forms(name: &str, value: &str) -> Vec<Secret> {
         if part.len() >= LONG_ENOUGH {
             let hex = crate::output::hex(part.as_bytes());
             let upper = hex.to_ascii_uppercase();
-            let cases = [part.to_ascii_lowercase(), part.to_ascii_uppercase()];
+            let cases = [
+                part.to_ascii_lowercase(),
+                part.to_ascii_uppercase(),
+                part.replace('`', "'"),
+            ];
             found.extend(cases.into_iter().chain([hex, upper]).map(|text| Secret {
                 text,
                 form: Form::Written,
@@ -445,6 +452,9 @@ mod tests {
         assert_eq!(hidden("mF3kTb8v", "MF3KTB8V m\\u{46}3kTb8v"), "*** ***");
         let cookie = hidden_in("cookie", "s=abc%2Fdefghi", "abc/defghi abc%2Fdefghi");
         assert_eq!(cookie, "*** ***");
+        let spaced = hidden_in("cookie", "s=abc%2Bdef+ghi12", "abc+def ghi12");
+        assert_eq!(spaced, "***");
+        assert_eq!(hidden("aB`cdEFgh12", "aB'cdEFgh12"), "***");
     }
 
     #[test]
