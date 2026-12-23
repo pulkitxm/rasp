@@ -10055,3 +10055,48 @@ def a(if:)
   c
 end
 
+@@ Style/MethodCallWithoutArgsParentheses
+def m() = a()
+b
+
+== offenses
+
+@@ Style/RedundantParentheses
+foo(def x = (a # w
+))
+b
+
+== offenses
+1:12 Don't use parentheses around a method call.
+== corrected
+foo(def x = a # w
+)
+b
+
+@@ Style/RedundantParentheses
+x { def x = (a # w
+) }
+b
+
+== offenses
+1:12 Don't use parentheses around a method call.
+== corrected
+x { def x = a # w
+ }
+b
+
+@@ Style/MethodCallWithoutArgsParentheses
+x = {
+  a: Class.new { def call; run(); end },
+  b: Class.new { def call; run(); end }
+}
+
+== offenses
+2:30 Do not use parentheses for method calls with no arguments.
+3:30 Do not use parentheses for method calls with no arguments.
+== corrected
+x = {
+  a: Class.new { def call; run; end },
+  b: Class.new { def call; run; end }
+}
+

@@ -115,20 +115,19 @@ impl<'a> Reparse<'a> {
         fix(&mut corrector);
         if cx.outline().is_exposed(scope, range) {
             return self.is_scope_equivalent(cx, scope, &corrector)
-                && self.is_equivalent_in_place(cx, scope, &corrector);
+                && self.is_equivalent_in(cx, None, &corrector);
         }
-        self.is_statement_equivalent(cx, scope, &corrector)
-            .unwrap_or_else(|| self.is_scope_equivalent(cx, scope, &corrector))
+        self.is_equivalent_in(cx, scope, &corrector)
     }
 
-    fn is_equivalent_in_place(
+    fn is_equivalent_in(
         &mut self,
         cx: &Cx<'a>,
         scope: Option<Node<'a>>,
         corrector: &Corrector<'a>,
     ) -> bool {
         self.is_statement_equivalent(cx, scope, corrector)
-            .unwrap_or_else(|| self.is_scope_equivalent(cx, None, corrector))
+            .unwrap_or_else(|| self.is_scope_equivalent(cx, scope, corrector))
     }
 
     pub fn verified<T: Ranged<'a> + Copy>(
@@ -137,66 +136,72 @@ impl<'a> Reparse<'a> {
         items: &[T],
         fix: impl Fn(&mut Corrector<'a>, T) + Copy,
     ) -> Vec<T> {
-        let ranges = items.iter().map(Ranged::as_range);
+        let ranges: Vec<_> = items.iter().map(Ranged::as_range).collect();
         let scopes: Vec<_> = ranges
-            .map(|range| cx.outline().scope_around(range))
+            .iter()
+            .map(|range| cx.outline().scope_around(*range))
             .collect();
         let fix = |corrector: &mut Corrector<'a>, index: usize| fix(corrector, items[index]);
-        let mut verified = Vec::new();
-        let by_scope = grouped(0..items.len(), |index| scopes[index].map(Node::id));
-        for group in by_scope {
+        let mut is_verified = vec![false; items.len()];
+        let mut exposed_in_scope = Vec::new();
+        let by_scope: Vec<_> =
+            grouped(0..items.len(), |index| scopes[index].map(Node::id)).collect();
+        for group in &by_scope {
             let scope = scopes[group[0]];
             let size = scope.map_or_else(|| cx.src.raw.char_len(), |scope| scope.range().size());
             if size > self.max_size {
-                verified.extend(group);
+                group.iter().for_each(|&index| is_verified[index] = true);
                 continue;
             }
-            let start = verified.len();
-            let (exposed, group): (Vec<_>, Vec<_>) = group
-                .into_iter()
-                .partition(|&index| cx.outline().is_exposed(scope, items[index].as_range()));
-            verified.extend(self.verified_in_place(cx, scope, &exposed, fix));
-            if group.is_empty() || self.is_scope_equivalent(cx, scope, &corrected(cx, &group, fix))
-            {
-                verified.extend(group);
-                verified[start..].sort_unstable();
-                continue;
+            let (exposed, inside): (Vec<_>, Vec<_>) = group
+                .iter()
+                .partition(|&&index| cx.outline().is_exposed(scope, ranges[index]));
+            self.verify_group(cx, scope, &exposed, fix, &mut exposed_in_scope);
+            for index in self.verified_in(cx, scope, (inside, &ranges), fix) {
+                is_verified[index] = true;
             }
-            let mut undecided = Vec::new();
-            let mut inside = Vec::with_capacity(group.len());
-            for index in group {
-                let range = items[index].as_range();
-                let (begin, end) = (range.begin_pos(), range.end_pos());
-                match cx.outline().statement_around(begin, end) {
-                    Some(statement) => inside.push((index, statement)),
-                    None => undecided.push(index),
-                }
-            }
-            let nested = NestedStatements::new(inside);
-            for places in nested.outermost() {
-                let found = (&mut verified, &mut undecided);
-                self.verify_nested(cx, scope, (&nested, &places), fix, found);
-            }
-            undecided.sort_unstable();
-            if undecided.len() < 2 || self.is_readable(cx, scope) {
-                self.verify_group(cx, scope, &undecided, fix, &mut verified);
-            }
-            verified[start..].sort_unstable();
         }
-        verified.into_iter().map(|index| items[index]).collect()
+        for index in self.verified_in(cx, None, (exposed_in_scope, &ranges), fix) {
+            is_verified[index] = true;
+        }
+        let in_order = by_scope.into_iter().flatten();
+        in_order
+            .filter(|&index| is_verified[index])
+            .map(|index| items[index])
+            .collect()
     }
 
-    fn verified_in_place(
+    fn verified_in(
         &mut self,
         cx: &Cx<'a>,
         scope: Option<Node<'a>>,
-        exposed: &[usize],
+        (group, ranges): (Vec<usize>, &[Range<'a>]),
         fix: impl Fn(&mut Corrector<'a>, usize) + Copy,
     ) -> Vec<usize> {
+        if group.is_empty() || self.is_scope_equivalent(cx, scope, &corrected(cx, &group, fix)) {
+            return group;
+        }
         let mut verified = Vec::new();
-        self.verify_group(cx, scope, exposed, fix, &mut verified);
-        verified
-            .retain(|&index| self.is_equivalent_in_place(cx, scope, &corrected(cx, &[index], fix)));
+        let mut undecided = Vec::new();
+        let mut inside = Vec::with_capacity(group.len());
+        for index in group {
+            match cx
+                .outline()
+                .statement_around(ranges[index].begin_pos(), ranges[index].end_pos())
+            {
+                Some(statement) => inside.push((index, statement)),
+                None => undecided.push(index),
+            }
+        }
+        let nested = NestedStatements::new(inside);
+        for places in nested.outermost() {
+            let found = (&mut verified, &mut undecided);
+            self.verify_nested(cx, scope, (&nested, &places), fix, found);
+        }
+        undecided.sort_unstable();
+        if undecided.len() < 2 || self.is_readable(cx, scope) {
+            self.verify_group(cx, scope, &undecided, fix, &mut verified);
+        }
         verified
     }
 
@@ -284,6 +289,11 @@ impl<'a> Reparse<'a> {
     ) -> Option<bool> {
         if corrector.error().is_some() {
             return Some(false);
+        }
+        if cx.src.raw.len() != cx.src.text.len()
+            && scope.is_some_and(|scope| scope.loc_end().is_none())
+        {
+            return None;
         }
         let statement = changed_statement(cx, corrector)?;
         let id = statement.node.id();

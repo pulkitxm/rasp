@@ -143,13 +143,13 @@ fn header_size(node: Node<'_>) -> usize {
     }
 }
 
-pub(crate) fn ends_its_line(range: Range<'_>) -> bool {
+fn ends_the_code_of_its_line(range: Range<'_>) -> bool {
     let line_end = range.src.line_end(range.last_line());
     let rest = range.src.slice(range.end_pos(), line_end).trim_start();
     rest.is_empty() || rest.starts_with('#')
 }
 
-pub(crate) fn is_in_header(scope: Node<'_>, range: Range<'_>) -> bool {
+fn is_in_header(scope: Node<'_>, range: Range<'_>) -> bool {
     let header = scope.children().take(header_size(scope));
     header
         .filter_map(|child| child.node()?.expr())
@@ -257,7 +257,7 @@ impl<'a> Outline<'a> {
     fn extend(&mut self, statement: usize, heredoc_end: usize) {
         let place = &mut self.statements.all[statement];
         let range = place.item.range;
-        if heredoc_end > range.end_pos() && ends_its_line(range) {
+        if heredoc_end > range.end_pos() && ends_the_code_of_its_line(range) {
             place.item.range = range.with_end(heredoc_end);
             place.end = heredoc_end;
         }
@@ -278,7 +278,7 @@ impl<'a> Outline<'a> {
                 .map(|statement| (statement.range.begin_pos(), statement.range.end_pos()))
                 .is_some_and(|statement| encloses((begin, end), statement))
         };
-        is_in_header(scope, range) || !(ends_its_line(scope.range()) || is_inside())
+        is_in_header(scope, range) || !(ends_the_code_of_its_line(scope.range()) || is_inside())
     }
 
     pub(crate) fn scope_around(&self, range: Range<'_>) -> Option<Node<'a>> {
