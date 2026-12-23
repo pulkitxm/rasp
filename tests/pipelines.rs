@@ -633,10 +633,6 @@ fn init_writes_a_github_workflow() {
     assert!(workflow.contains("pipeline: gate"), "{workflow}");
     assert!(workflow.contains("fetch-depth: 0"), "{workflow}");
     assert!(
-        workflow.contains("\n          strict: true\n"),
-        "{workflow}"
-    );
-    assert!(
         read(root, ".gitignore").contains(".rasp/cache/"),
         "gitignore"
     );
@@ -653,7 +649,6 @@ fn init_writes_a_github_workflow() {
         )),
         "{workflow}"
     );
-    assert!(workflow.contains("\n      strict: true\n"), "{workflow}");
 }
 
 #[test]

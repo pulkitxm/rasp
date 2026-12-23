@@ -55,6 +55,5 @@ jobs:
           args: ${{ inputs.args }}
           working-directory: ${{ inputs.working-directory }}
           cache: ${{ inputs.cache }}
-          strict: ${{ inputs.strict }}
         env:
           RASP_STRICT: ${{ inputs.strict }}

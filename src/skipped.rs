@@ -34,7 +34,10 @@ pub(crate) const REMOVED: &str = "removed while rasp was running";
 
 pub(crate) const LEFT_OUT_BY_TYPOS: &str = "left out by typos' file policy";
 
-const BY_DESIGN: [&str; 7] = [
+pub(crate) const TURNED_OFF: &str = "turned off in the config";
+pub(crate) const IGNORE_UNKNOWN: &str = "RASP_IGNORE_UNKNOWN";
+
+const BY_DESIGN: [&str; 8] = [
     "lock file",
     "minified",
     "generated",
@@ -42,6 +45,7 @@ const BY_DESIGN: [&str; 7] = [
     "binary",
     REMOVED,
     LEFT_OUT_BY_TYPOS,
+    TURNED_OFF,
 ];
 
 impl Skipped {

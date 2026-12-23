@@ -8,6 +8,7 @@ use crate::style::plural;
 
 pub(crate) const VARIABLE: &str = "RASP_STRICT";
 pub(crate) const SKIPPED_FILE: &str = "RASP_SKIPPED_FILE";
+const NAMED: usize = 20;
 
 pub(crate) fn requested(flag: bool, configured: bool) -> bool {
     flag || configured || environment()
@@ -33,12 +34,19 @@ pub(crate) fn conclude(skipped: &[Skipped], strict: bool, quiet: bool) -> Result
         .collect();
     let fails = strict && !unexpected.is_empty();
     if fails && !quiet {
+        let mut err = std::io::stderr().lock();
         writeln!(
-            std::io::stderr().lock(),
+            err,
             "rasp: strict mode: {} not checked: {}",
             count_were(unexpected.len()),
             crate::skipped::by_reason(&unexpected)
         )?;
+        for file in unexpected.iter().take(NAMED) {
+            writeln!(err, "  {}: {}", file.path, file.reason)?;
+        }
+        if unexpected.len() > NAMED {
+            writeln!(err, "  and {} more", unexpected.len() - NAMED)?;
+        }
     }
     Ok(fails)
 }
@@ -63,6 +71,8 @@ fn annotate(skipped: &[Skipped]) -> Result<()> {
             .push(file);
     }
     let mut err = std::io::stderr().lock();
+    let mut reasons: Vec<_> = reasons.into_iter().collect();
+    reasons.sort_by_key(|(_, files)| files.iter().all(|file| file.by_design));
     for (reason, files) in reasons {
         let first = files.first().map_or("", |file| file.path.as_str());
         writeln!(

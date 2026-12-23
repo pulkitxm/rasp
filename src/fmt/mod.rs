@@ -804,6 +804,7 @@ fn settled_text(
             text.to_owned()
         }
         Settled::LeftAlone(reason) => {
+            resolver.keep(&reason);
             resolver.warn(left_unformatted(rel, &reason));
             text.to_owned()
         }

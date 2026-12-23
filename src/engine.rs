@@ -943,7 +943,8 @@ fn cached_check(
     } else {
         let read = results.get_or_compute_known(path, rel, &state, |bytes| {
             let bytes = bytes?;
-            let binary = is_binary(&bytes);
+            let utf16 = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]);
+            let binary = !utf16 && is_binary(&bytes);
             Some(Computed::keep(
                 decode(bytes)
                     .map(|text| file.check(rel, &text))
@@ -952,6 +953,9 @@ fn cached_check(
         });
         match read {
             Some(Ok(found)) => found,
+            Some(Err(true)) if crate::fmt::Kind::detect(rel).is_some() => {
+                return Checked::Skipped("contains a NUL byte");
+            }
             Some(Err(true)) => return Checked::Skipped("binary"),
             Some(Err(false)) => return Checked::Skipped("not UTF-8 text"),
             None => {

@@ -371,6 +371,7 @@ pub(crate) struct Resolver {
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
     left: Mutex<Option<String>>,
+    untouched: Mutex<Option<String>>,
     external: FmtConfig,
 }
 
@@ -420,6 +421,7 @@ impl Resolver {
             ignores,
             notes: Mutex::new(notes.into_iter().collect()),
             left: Mutex::new(None),
+            untouched: Mutex::new(None),
             external: fmt.clone(),
         })
     }
@@ -456,7 +458,22 @@ impl Resolver {
     pub(crate) fn leave(&self, rel: &str, reason: &str) {
         *self.left.lock().unwrap_or_else(PoisonError::into_inner) =
             Some(super::stable::unchecked(reason));
+        self.keep(reason);
         self.warn(super::stable::left(rel, reason));
+    }
+
+    pub(crate) fn keep(&self, reason: &str) {
+        *self
+            .untouched
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(reason.to_owned());
+    }
+
+    pub(crate) fn untouched(&self) -> Option<String> {
+        self.untouched
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub(crate) fn unchecked(&self) -> Option<String> {

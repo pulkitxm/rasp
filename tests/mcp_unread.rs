@@ -160,3 +160,23 @@ fn every_tool_names_what_it_cannot_read() {
         assert!(failed.to_string().contains(path), "{name}: {answer}");
     }
 }
+
+#[test]
+fn mcp_lint_names_the_files_it_skipped() {
+    let mut big = b"const a = 1;\n".to_vec();
+    big.resize(11 * 1024 * 1024, b' ');
+    let project = project(&[("big.js", &big), ("ok.js", b"export const a = 1;\n")]);
+    let answers = answers(project.path(), &[("lint", json!({}))]);
+    let listed = &answers[0]["result"]["tools"];
+    let tool = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "lint")
+        .unwrap();
+    let content = &answers[1]["result"]["structuredContent"];
+    if let Err(problem) = follows(content, &tool["outputSchema"]) {
+        panic!("{problem}");
+    }
+    assert_eq!(content["skipped"][0]["path"], "big.js", "{content}");
+}

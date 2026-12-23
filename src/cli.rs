@@ -916,6 +916,12 @@ impl Setup {
         self.extras.rest.iter().any(|arg| arg == name)
     }
 
+    fn add_reported(&self, skipped: &mut Vec<Skipped>) {
+        skipped.extend(crate::skipped::reported(&self.root));
+        skipped.sort();
+        skipped.dedup_by(|left, right| left.path == right.path);
+    }
+
     fn refuses(&self, skipped: &[Skipped]) -> Result<bool> {
         let strict = strict::requested(self.extras.strict, self.config.lint.strict);
         strict::conclude(skipped, strict, self.flag("-q") || self.flag("--quiet"))
@@ -1651,6 +1657,7 @@ fn merged_lint(
         }
     };
     found.failed.extend(unreadable);
+    setup.add_reported(&mut found.skipped);
     let unread = crate::skipped::unread_files();
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
@@ -1746,6 +1753,7 @@ fn lint_to_file(
         }
     };
     found.failed.extend(unreadable);
+    setup.add_reported(&mut found.skipped);
     let unread = crate::skipped::unread_files();
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
@@ -1859,6 +1867,7 @@ impl External {
             let named = failure.is::<tools::FileFailure>()
                 || failure.is::<tools::FixFailure>()
                 || failure.is::<engine::Unsaved>()
+                || tools::is_refused_fix(failure)
                 || said.starts_with(linter.tool());
             if named {
                 writeln!(err, "rasp: {said}")?;
@@ -2811,7 +2820,8 @@ fn native_report(
         .as_ref()
         .filter(|path| !python::is_python(path))
     {
-        return format_stdin(flags, &resolver, &prepared.root, path, range, level)
+        let configured = prepared.config.fmt.strict;
+        return format_stdin(flags, &resolver, &prepared.root, path, range, configured)
             .map(Native::Stdin);
     }
     let single_file = matches!(prepared.paths.as_slice(), [only] if only.is_file());
@@ -2824,7 +2834,8 @@ fn native_report(
         diff: flags.diff,
         range,
         trace: level >= LogLevel::Debug,
-        ignore_unknown: flags.ignore_unknown,
+        ignore_unknown: flags.ignore_unknown
+            || std::env::var_os(crate::skipped::IGNORE_UNKNOWN).is_some(),
         python_blocks: blocks,
     };
     let request = Request {
@@ -2844,8 +2855,11 @@ fn format_stdin(
     root: &Path,
     path: &Path,
     range: Option<fmt::Span>,
-    level: LogLevel,
+    strict: bool,
 ) -> Result<u8> {
+    let level = flags.level();
+    let strict = strict::requested(flags.strict, strict);
+    let quiet = level < LogLevel::Error;
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let text = match String::from_utf8(bytes) {
@@ -2861,19 +2875,23 @@ fn format_stdin(
             if !flags.dry() {
                 std::io::stdout().lock().write_all(error.as_bytes())?;
             }
-            return Ok(0);
+            let skipped = Skipped::new(&path.display().to_string(), "is not UTF-8 text");
+            let fails = strict::conclude(&[skipped], strict, quiet)?;
+            return Ok(if fails { 2 } else { 0 });
         }
     };
     let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
     let ignored = resolver.ignored(&absolute)
         || tools::in_scope(root, vec![absolute.clone()], Some(&text))?.is_empty();
+    let mut skipped = Vec::new();
     let formatted = if ignored {
         None
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {
             Ok(formatted) => formatted,
             Err(error) if error.is::<fmt::LeftAlone>() => {
+                skipped.push(Skipped::new(&rel, error.to_string()));
                 resolver.warn(fmt::left_unformatted(
                     &path.display().to_string(),
                     &error.to_string(),
@@ -2905,6 +2923,9 @@ fn format_stdin(
         }
         return Ok(2);
     }
+    if let Some(reason) = resolver.untouched() {
+        skipped.push(Skipped::new(&rel, reason));
+    }
     let formatted = formatted.unwrap_or_else(|| text.clone());
     if level >= LogLevel::Warn {
         let mut err = std::io::stderr().lock();
@@ -2926,6 +2947,10 @@ fn format_stdin(
         }
     } else {
         out.write_all(formatted.as_bytes())?;
+    }
+    drop(out);
+    if strict::conclude(&skipped, strict, quiet)? {
+        return Ok(2);
     }
     Ok(u8::from(flags.dry() && differs))
 }

@@ -412,7 +412,7 @@ mod checker {
                 let rel = engine::relative(request.root, path);
                 let level = plan.engine_level(RULE, &rel);
                 let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off) else {
-                    leave_out(&rel, "turned off in the config");
+                    leave_out(&rel, crate::skipped::TURNED_OFF);
                     return Vec::new();
                 };
                 let (policy, explicit) = (&resolved.policy, resolved.explicit);

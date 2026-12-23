@@ -150,12 +150,16 @@ module SyntaxErrors
   end
 end
 
-module KeepValidSyntax
-  def investigate(processed_source, **options)
+module NoteSyntaxErrors
+  private
+
+  def inspect_file(processed_source, *)
     SyntaxErrors.note(processed_source)
     super
   end
+end
 
+module KeepValidSyntax
   def collate_corrections(report, **options)
     @corrections_on_their_own = false
     corrector = super
@@ -191,3 +195,4 @@ RuboCop::Cop::Style::NilComparison.prepend(KeepAssertions)
 RuboCop::Cop::Style::NonNilCheck.prepend(KeepAssertions)
 RuboCop::Cop::Style::RedundantRegexpEscape.prepend(KeepEscapedInterpolation)
 RuboCop::Cop::Team.prepend(KeepValidSyntax)
+RuboCop::Runner.prepend(NoteSyntaxErrors)

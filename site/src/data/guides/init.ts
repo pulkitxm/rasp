@@ -125,7 +125,7 @@ const guide: CommandGuide = {
             version +
             "\n        with:\n          version: v" +
             version +
-            "\n          pipeline: ci\n          strict: true",
+            "\n          pipeline: ci",
         },
         "With `--pipeline release --reusable` the job calls the reusable workflow instead:",
         {
@@ -134,8 +134,7 @@ const guide: CommandGuide = {
             "jobs:\n  rasp:\n    uses: pulkitxm/rasp/.github/workflows/rasp.yml@v" +
             version +
             "\n    with:\n      pipeline: release\n      version: v" +
-            version +
-            "\n      strict: true",
+            version,
         },
         "The exit code is `0` on success and `2` on an error: a config file that is not valid JSON or TOML, a workflow that already exists without `--force`, a failed download, or `--pipeline` or `--reusable` without `--ci`.",
       ],

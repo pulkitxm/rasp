@@ -1,5 +1,6 @@
+use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
@@ -98,6 +99,68 @@ fn a_skipped_file_gets_no_green_tick_and_fails_only_a_strict_run() {
     }
 }
 
+fn piped(project: &Project, args: &[&str], input: &[u8]) -> Ran {
+    let mut command = project.command(args);
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    let output = child.wait_with_output().unwrap();
+    Ran {
+        code: output.status.code(),
+        stdout: String::from_utf8_lossy(&output.stdout).replace('\r', ""),
+        stderr: String::from_utf8_lossy(&output.stderr).replace('\r', ""),
+    }
+}
+
+#[test]
+fn strict_fmt_fails_for_standard_input_that_it_did_not_format() {
+    let project = Project::new(&[]);
+    for (name, input) in [
+        ("a.js", UNREADABLE_TEXT),
+        ("q.sql", &b"selec 1 frm (\n"[..]),
+    ] {
+        let lenient = piped(&project, &["fmt", "--stdin-filepath", name], input);
+        assert_eq!(lenient.code, Some(0), "{name} {}", lenient.both());
+        let strict = piped(
+            &project,
+            &["fmt", "--strict", "--stdin-filepath", name],
+            input,
+        );
+        assert_eq!(strict.code, Some(2), "{name} {}", strict.both());
+        assert_eq!(strict.stdout, lenient.stdout, "{name}");
+        assert!(
+            strict.stderr.contains("strict mode"),
+            "{name} {}",
+            strict.both()
+        );
+    }
+    let formatted = piped(
+        &project,
+        &["fmt", "--strict", "--stdin-filepath", "a.js"],
+        b"const a  =  1\n",
+    );
+    assert_eq!(formatted.code, Some(0), "{}", formatted.both());
+    assert_eq!(formatted.stdout, "const a = 1;\n");
+}
+
+#[test]
+fn a_strict_run_names_the_files_that_failed_it() {
+    let project = Project::new(&[("latin.ts", UNREADABLE_TEXT), ("ok.ts", b"const a = 1;\n")]);
+    for command in [&["fmt", "--check"][..], &["check"]] {
+        let strict = project.rasp(&[command, &["--strict"]].concat());
+        assert_eq!(strict.code, Some(2), "{command:?} {}", strict.both());
+        assert!(
+            strict.stderr.contains("\n  latin.ts: "),
+            "{command:?} {}",
+            strict.both()
+        );
+    }
+}
+
 #[test]
 fn every_command_reads_strict_from_its_own_table() {
     let mut big = b"<<<<<<< a\n".to_vec();
@@ -154,6 +217,54 @@ fn files_left_out_on_purpose_do_not_fail_a_strict_run() {
     ] {
         let ran = project.rasp(args);
         assert_eq!(ran.code, Some(0), "{args:?} {}", ran.both());
+    }
+}
+
+#[test]
+fn a_script_over_the_size_limit_is_counted_by_lint() {
+    let mut big = b"const a = 1;\n".to_vec();
+    big.resize(11 * 1024 * 1024, b' ');
+    let project = Project::new(&[("big.js", &big), ("ok.js", b"export const a = 1;\n")]);
+    let ran = project.rasp(&["lint", "--output-format", "json"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    let report: Value = serde_json::from_str(&ran.stdout).unwrap();
+    assert_eq!(report["skipped"][0]["path"], "big.js", "{report}");
+    assert_eq!(report["filesChecked"], 1, "{report}");
+    let ran = project.rasp(&["lint"]);
+    assert!(!ran.stdout.contains('\u{2713}'), "{}", ran.both());
+    let ran = project.rasp(&["lint", "--strict"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+}
+
+#[test]
+fn files_that_typos_leaves_out_by_its_config_do_not_fail_a_strict_spell() {
+    let project = Project::new(&[
+        ("pyproject.toml", b"[project]\nname = \"a\"\n"),
+        ("Cargo.toml", b"[package]\nname = \"a\"\n"),
+        ("_typos.toml", b"[files]\nextend-exclude = [\"data.txt\"]\n"),
+        ("data.txt", b"words\n"),
+        ("ok.txt", b"fine\n"),
+    ]);
+    let ran = project.rasp(&["spell", "--strict"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+}
+
+#[test]
+fn source_that_is_not_text_is_not_left_out_as_binary() {
+    let utf16: Vec<u8> = "\u{feff}const a = 1;\n"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    for (bytes, reason) in [
+        (utf16.as_slice(), "not UTF-8 text"),
+        (&b"const a = '\0';\n"[..], "contains a NUL byte"),
+    ] {
+        let project = Project::new(&[("a.ts", bytes)]);
+        let ran = project.rasp(&["check", "--format", "json"]);
+        let report: Value = serde_json::from_str(&ran.stdout).unwrap();
+        assert_eq!(report["skipped"][0]["reason"], reason, "{report}");
+        let ran = project.rasp(&["check", "--strict"]);
+        assert_eq!(ran.code, Some(2), "{}", ran.both());
     }
 }
 
