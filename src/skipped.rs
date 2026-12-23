@@ -55,6 +55,7 @@ pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
 }
 
 pub(crate) fn start_afresh() {
+    crate::left_out::start_afresh();
     for ledger in [&REPORTED, &UNREAD] {
         ledger
             .lock()

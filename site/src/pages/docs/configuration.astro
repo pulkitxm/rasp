@@ -345,9 +345,11 @@ todo-comments = "error"`}</code></pre>
       <code>exclude</code>
     </dt>
     <dd>
-      A list of globs, relative to the project root, for files to skip. ruff
-      skips them too when <code>rasp fmt</code> and <code>rasp lint</code> run
-      it on Python.
+      A list of globs, relative to the project root, for files to skip. A name
+      without a slash, such as <code>data</code> or <code>data/</code>, counts
+      at any depth, and <code>/data</code> only at the root. A folder takes
+      everything below it along. ruff skips these files too when{" "}
+      <code>rasp fmt</code> and <code>rasp lint</code> run it on Python.
     </dd>
     <dt>
       <code>vendored</code>

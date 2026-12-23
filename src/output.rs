@@ -253,6 +253,7 @@ struct JsonReport<'a> {
     summary: serde_json::Value,
     failed: &'a [ToolFailure],
     skipped: &'a [Skipped],
+    left_out: Vec<String>,
     diagnostics: &'a [Diagnostic],
 }
 
@@ -271,6 +272,7 @@ fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()>
         }),
         failed: &outcome.failed,
         skipped: &outcome.skipped,
+        left_out: crate::left_out::folders(Path::new(root)),
         diagnostics: &outcome.diagnostics,
     };
     serde_json::to_writer_pretty(&mut *out, &report)?;

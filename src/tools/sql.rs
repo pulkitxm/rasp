@@ -14,6 +14,7 @@ use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
 
 mod brackets;
+mod config;
 mod rules;
 
 pub(crate) fn is_sql(name: &str) -> bool {
@@ -27,10 +28,6 @@ fn quiet() {
     }
 }
 
-fn config(root: &Path) -> Result<FluffConfig> {
-    FluffConfig::from_path(root, None, false, None).map_err(|error| anyhow!("{}", error.value))
-}
-
 fn with_rules(config: &FluffConfig, parse_errors: bool) -> Result<Linter> {
     let linter = Linter::new(config.clone(), None, None, parse_errors).map_err(|e| anyhow!(e))?;
     linter
@@ -41,7 +38,7 @@ fn with_rules(config: &FluffConfig, parse_errors: bool) -> Result<Linter> {
 
 fn linter(root: &Path, parse_errors: bool) -> Result<(Linter, FluffConfig)> {
     quiet();
-    let config = config(root)?;
+    let config = config::load(root)?;
     Ok((with_rules(&config, parse_errors)?, config))
 }
 
@@ -136,9 +133,7 @@ fn only_moves_text(code: &str) -> bool {
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     quiet();
-    let mut config = config(&std::env::current_dir()?)?
-        .make_child_from_path(path)
-        .map_err(|error| anyhow!("{}", error.value))?;
+    let mut config = config::load_for_file(&config::load(&std::env::current_dir()?)?, path)?;
     let allowed = with_rules(&config, true)?
         .rules()
         .map_err(|error| anyhow!("{}", error.value))?
@@ -159,7 +154,7 @@ pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>>
 fn within_limits(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
     let ignore = IgnoreFile::new_from_root(root)
         .map_err(|error| anyhow!("cannot read .sqruffignore: {error}"))?;
-    let Ok(config) = config(root) else {
+    let Ok(config) = config::load(root) else {
         return Ok(files);
     };
     let mut limits = HashMap::new();
@@ -205,7 +200,7 @@ struct Limits {
 
 impl Limits {
     fn new(config: &FluffConfig, file: &Path) -> Self {
-        let config = config.make_child_from_path(file).ok();
+        let config = config::load_for_file(config, file).ok();
         let limit = |key| {
             match config.as_ref()?.get(key, "core") {
                 Value::Int(limit) => Some(i128::from(*limit)),
@@ -248,6 +243,9 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };
+        if config::known_dialect(file).is_err() {
+            continue;
+        }
         match fix_text(&linter, &config, file, &text) {
             Ok(Ok(after)) => fixed.save([Corrected {
                 path: file.clone(),
@@ -301,6 +299,7 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 type Parsed = (Vec<Found>, Option<(String, Unparsed)>);
 
 fn lint_file(linter: &Linter, config: &FluffConfig, file: &Path, rel: &str) -> Result<Parsed> {
+    config::known_dialect(file)?;
     let text = std::fs::read_to_string(file)?;
     let linted = linter
         .lint_string(

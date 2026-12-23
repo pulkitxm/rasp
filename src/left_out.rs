@@ -1,0 +1,74 @@
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+use crate::style::plural;
+
+const NAMED: usize = 3;
+
+static FOLDERS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+pub(crate) fn add(folder: &Path) {
+    if folder.file_name().is_some_and(|name| name != ".git") {
+        _ = FOLDERS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(folder.to_path_buf());
+    }
+}
+
+pub(crate) fn start_afresh() {
+    FOLDERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+}
+
+pub(crate) fn folders(root: &Path) -> Vec<String> {
+    let folders: BTreeSet<String> = FOLDERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .map(|folder| crate::engine::relative(root, folder))
+        .collect();
+    folders.into_iter().collect()
+}
+
+pub(crate) fn line(root: &Path) -> Option<String> {
+    describe(&folders(root))
+}
+
+fn describe(folders: &[String]) -> Option<String> {
+    let named = folders.get(..folders.len().min(NAMED))?.join(", ");
+    let more = match folders.len().saturating_sub(NAMED) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    (!folders.is_empty()).then(|| {
+        format!(
+            "Left out {} by default: {named}{more}",
+            plural(folders.len(), "folder")
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::describe;
+
+    #[test]
+    fn the_line_names_three_folders_and_counts_the_rest() {
+        let line = |names: &[&str]| {
+            describe(&names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>())
+        };
+        assert_eq!(line(&[]), None);
+        assert_eq!(
+            line(&["vendor"]).unwrap(),
+            "Left out 1 folder by default: vendor"
+        );
+        assert_eq!(
+            line(&["a/dist", "b/dist", "c/dist", "vendor", "x/out"]).unwrap(),
+            "Left out 5 folders by default: a/dist, b/dist, c/dist and 2 more"
+        );
+    }
+}

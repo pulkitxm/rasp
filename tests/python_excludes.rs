@@ -214,7 +214,7 @@ fn python_and_javascript_skip_the_same_exclude_patterns() {
     assert_eq!(python, javascript, "{text}");
     assert_eq!(
         python,
-        ["deep/x/other", "keep", "lead/a", "legacy/l", "slashdir/a"],
+        ["deep/x/other", "keep"],
         "{text}"
     );
 }

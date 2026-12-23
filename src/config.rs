@@ -531,12 +531,15 @@ pub(crate) fn globset(patterns: &[String]) -> Result<GlobSet> {
 }
 
 pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
-    let normalized = if pattern.contains('/') || pattern.starts_with("**") {
-        pattern.trim_start_matches("./").to_owned()
+    let folder = pattern.trim_start_matches("./").trim_end_matches('/');
+    let normalized = if let Some(anchored) = folder.strip_prefix('/') {
+        anchored.to_owned()
+    } else if folder.contains('/') || folder.starts_with("**") {
+        folder.to_owned()
     } else {
-        format!("**/{pattern}")
+        format!("**/{folder}")
     };
-    if normalized.ends_with("/**") || normalized.contains('*') {
+    if normalized.ends_with('*') {
         vec![normalized]
     } else {
         let below = format!("{normalized}/**");
@@ -559,6 +562,35 @@ mod tests {
         assert!(super::is_config_name("Rasp.toml", true));
         assert!(super::is_config_name(".RASP.TOML", true));
         assert!(!super::is_config_name("rasp.json", true));
+    }
+
+    #[test]
+    fn an_excluded_folder_takes_its_files_along_however_it_is_written() {
+        let hits = |pattern: &str, path: &str| {
+            super::globset(&[pattern.to_owned()])
+                .unwrap()
+                .is_match(path)
+        };
+        for (pattern, path, wanted) in [
+            ("data", "data/a.txt", true),
+            ("data", "lib/data/deep/a.txt", true),
+            ("data", "data", true),
+            ("data", "mydata/a.txt", false),
+            ("data", "data.txt", false),
+            ("data/", "data/a.txt", true),
+            ("data/", "lib/data/a.txt", true),
+            ("/data", "data/a.txt", true),
+            ("/data/", "lib/data/a.txt", false),
+            ("./src/gen/", "src/gen/a.txt", true),
+            ("src/gen", "lib/src/gen/a.txt", false),
+            ("**/legacy", "a/legacy/b.txt", true),
+            ("*.egg-info", "x.egg-info/PKG", true),
+            ("*.gen.ts", "src/a.gen.ts", true),
+            ("*.gen.ts", "src/a.ts", false),
+            ("fixtures/**", "fixtures/a/b.txt", true),
+        ] {
+            assert_eq!(hits(pattern, path), wanted, "{pattern} on {path}");
+        }
     }
 
     #[test]

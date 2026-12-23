@@ -2360,6 +2360,8 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     {
         rest.insert(0, path.as_os_str().to_owned());
         rest.insert(0, "--stdin-filename".into());
+    } else if flags.stdin_filepath.is_some() {
+        rest.retain(|arg| arg != "-");
     }
     if flags.no_config {
         rest.insert(0, "--isolated".into());

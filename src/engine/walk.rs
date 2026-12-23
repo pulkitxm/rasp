@@ -278,7 +278,7 @@ impl Inside<'_> {
             .filter(|(path, found)| {
                 (self.walk.wants)(path)
                     && !self.ignored(layer.as_ref(), path, found)
-                    && (!found.kind.is_dir() || (self.walk.enters)(path))
+                    && (!found.kind.is_dir() || self.enters(path))
             })
             .map(|(path, found)| WalkEntry {
                 path,
@@ -286,6 +286,14 @@ impl Inside<'_> {
             })
             .collect();
         Some(Listed { entries, layer })
+    }
+
+    fn enters(&self, folder: &Path) -> bool {
+        let enters = (self.walk.enters)(folder);
+        if !enters {
+            crate::left_out::add(folder);
+        }
+        enters
     }
 
     fn names(&self, dir: &Path) -> std::io::Result<Vec<Found>> {
