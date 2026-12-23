@@ -28,7 +28,7 @@ use oxc_formatter_yaml::{YamlFormatContext, YamlFormatOptions};
 use oxc_span::Span;
 
 use super::block::{Own, Place};
-use super::options::Options;
+use super::options::{EndOfLine, Options};
 use super::template;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +72,7 @@ impl Language {
 
 #[derive(Debug)]
 pub(crate) struct Settings {
+    line_ending: &'static str,
     js: JsFormatOptions,
     js_fragment: JsFormatOptions,
     css: [CssFormatOptions; 3],
@@ -89,6 +90,11 @@ impl Settings {
         let core = options.core(options.line_ending_for(text));
         let js = options.js(core);
         Self {
+            line_ending: match options.line_ending_for(text) {
+                EndOfLine::Crlf => "\r\n",
+                EndOfLine::Cr => "\r",
+                _ => "\n",
+            },
             js_fragment: js.clone(),
             js,
             css: [CssVariant::Css, CssVariant::Scss, CssVariant::Less]
@@ -168,12 +174,16 @@ fn format_with(
     if matches!(language, Language::Html(HtmlishVariant::Astro))
         && let Some((above, rest)) =
             super::block::front_start(text).and_then(|at| text.split_at_checked(at))
-        && !above.trim().is_empty()
+        && !above.trim_matches(super::block::blank).is_empty()
     {
         let alone = super::block::blanked(above) + rest;
         let formatted = format_with(settings, language, &alone, column)?;
-        let above = above.trim().replace("\r\n", "\n");
-        return Ok(format!("{above}\n{formatted}"));
+        let line_ending = settings.line_ending;
+        let above = above
+            .trim()
+            .replace("\r\n", "\n")
+            .replace('\n', line_ending);
+        return Ok(format!("{above}{line_ending}{formatted}"));
     }
     let allocator = Allocator::default();
     let broken = Broken::default();

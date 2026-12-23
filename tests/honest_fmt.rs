@@ -286,9 +286,18 @@ fn a_named_file_that_nothing_reads_is_never_passed_over_in_silence() {
 fn a_tag_that_is_only_named_hides_no_broken_block() {
     let script = "<script>\nconst a = ;\n</script>\n";
     let told = [
-        ("a.vue", "<template>\n  <p>{{ 'use a <style> tag' }}</p>\n</template>\n\n"),
-        ("b.vue", "<docs>\nPut it before the <style> block.\n</docs>\n\n"),
-        ("c.vue", "<template>\n  <p title=\"<!--\">a</p>\n</template>\n\n"),
+        (
+            "a.vue",
+            "<template>\n  <p>{{ 'use a <style> tag' }}</p>\n</template>\n\n",
+        ),
+        (
+            "b.vue",
+            "<docs>\nPut it before the <style> block.\n</docs>\n\n",
+        ),
+        (
+            "c.vue",
+            "<template>\n  <p title=\"<!--\">a</p>\n</template>\n\n",
+        ),
         ("d.astro", "<p>{\"a <!-- b, <style> and <script>\"}</p>\n"),
         ("e.svelte", "<p>{\"a <!-- b, <style> and <script>\"}</p>\n"),
     ];
@@ -306,7 +315,8 @@ fn a_tag_that_is_only_named_hides_no_broken_block() {
         let ran = project.fmt(&[]);
         assert_eq!(ran.code, Some(0), "{name}: {}", ran.text);
     }
-    let named = "<docs>\nUse a <style lang=\"postcss\"> block.\n</docs>\n\n<style>\na {{\n</style>\n";
+    let named =
+        "<docs>\nUse a <style lang=\"postcss\"> block.\n</docs>\n\n<style>\na {{\n</style>\n";
     let project = Project::new(&[("a.vue", named)]);
     assert_eq!(project.fmt(&["--check"]).code, Some(2));
 }
@@ -314,11 +324,16 @@ fn a_tag_that_is_only_named_hides_no_broken_block() {
 #[test]
 fn front_matter_below_a_comment_keeps_its_lines() {
     let text = "<!-- hi -->\n\n---\nconst a = 1;\nconst b = 2; // two\nconst c   = 3;\n---\n\n<p>{a}</p>\n";
-    let wanted = "<!-- hi -->\n---\nconst a = 1;\nconst b = 2; // two\nconst c = 3;\n---\n\n<p>{a}</p>\n";
+    let wanted =
+        "<!-- hi -->\n---\nconst a = 1;\nconst b = 2; // two\nconst c = 3;\n---\n\n<p>{a}</p>\n";
     for (before, after) in [
         (text.to_owned(), wanted.to_owned()),
         (format!("\u{feff}{text}"), format!("\u{feff}{wanted}")),
         (text.replace('\n', "\r\n"), wanted.to_owned()),
+        (
+            "\u{feff}---\nconst a = 1;\n---\n".to_owned(),
+            "\u{feff}---\nconst a = 1;\n---\n".to_owned(),
+        ),
     ] {
         let project = Project::new(&[("a.astro", &before)]);
         for _ in 0..2 {
@@ -328,6 +343,17 @@ fn front_matter_below_a_comment_keeps_its_lines() {
             assert_eq!(written, after);
         }
     }
+    let long = text.replace("hi", "hi\nthere");
+    let project = Project::new(&[
+        ("a.astro", &long),
+        (".prettierrc", "{ \"endOfLine\": \"crlf\" }\n"),
+    ]);
+    assert_eq!(project.fmt(&["a.astro"]).code, Some(0));
+    let written = std::fs::read_to_string(project.root.join("a.astro")).unwrap();
+    assert_eq!(
+        written.matches('\n').count(),
+        written.matches("\r\n").count()
+    );
     let broken = text.replace("= 1;", "= ;");
     let project = Project::new(&[("a.astro", &broken)]);
     let ran = project.fmt(&["--check"]);

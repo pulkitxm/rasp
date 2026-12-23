@@ -313,14 +313,23 @@ fn options_of_the_project_do_not_make_lint_stop_early_or_write() {
         return;
     };
     let layout = "x = 1\nputs  \"a\"\n";
-    for options in ["--fail-fast\n", "-F\n", "-A\n", "--autocorrect\n", "-x\n"] {
+    for options in [
+        "--fail-fast\n",
+        "-F\n",
+        "-A\n",
+        "'--autocorrect'\n",
+        "-x\n",
+        "--display-only-fail-level-offenses\n--fail-level F\n",
+    ] {
         let (_dir, root) = project(&[
             ("a.rb", layout),
             ("b.rb", "def f(\n"),
             (".rubocop", options),
         ]);
         let text = rasp(&root, &rubocop, &["lint"]);
-        assert!(text.contains("rubocop/Lint/Syntax"), "{options}: {text}");
+        for rule in ["rubocop/Lint/Syntax", "rubocop/Layout/ExtraSpacing"] {
+            assert!(text.contains(rule), "{options}: {rule}: {text}");
+        }
         assert_eq!(read(&root, "a.rb"), layout, "{options}: {text}");
     }
 }

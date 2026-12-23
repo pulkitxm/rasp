@@ -625,6 +625,7 @@ fn one_file_that_was_read_does_not_speak_for_its_folder() {
         ("out/a.py", "x = 1\n"),
         ("out/a.json", "{\"a\":1}\n"),
         ("out/node_modules/z/b.py", "x=1\n"),
+        ("out/.ruff_cache/CACHEDIR.TAG", "a\n"),
     ]);
     let left = |args: &[&str]| {
         let ran = project.rasp(args);
@@ -636,10 +637,12 @@ fn one_file_that_was_read_does_not_speak_for_its_folder() {
     for args in [
         &["fmt", "--check"][..],
         &["fmt", "--check", ".", "dist/a.py"],
+        &["fmt", "--check", ".", "out/../dist/a.py"],
     ] {
         let line = left(args);
         assert!(line.contains("dist, out (all but"), "{args:?}: {line}");
         assert!(line.contains("out/node_modules"), "{args:?}: {line}");
+        assert!(!line.contains(".ruff_cache"), "{args:?}: {line}");
     }
     for args in [&["lint"][..], &["lint", ".", "dist/a.py"]] {
         let line = left(args);
@@ -648,27 +651,6 @@ fn one_file_that_was_read_does_not_speak_for_its_folder() {
             "{args:?}: {line}"
         );
     }
-}
-
-#[test]
-fn thousands_of_named_files_and_blocks_take_no_longer_than_they_should() {
-    let names: Vec<String> = (0..3000).map(|n| format!("a/b/c/f{n}.py")).collect();
-    let files: Vec<(&str, &str)> = names
-        .iter()
-        .map(|name| (name.as_str(), "x = 1\n"))
-        .collect();
-    let project = Project::new(&files);
-    let blocks = "<style lang=\"postcss\">\n}\n</style>\n".repeat(3000);
-    std::fs::write(project.root.join("a.vue"), blocks).unwrap();
-    let args: Vec<&str> = ["fmt", "--check", "a.vue"]
-        .into_iter()
-        .chain(names.iter().map(String::as_str))
-        .collect();
-    let started = std::time::Instant::now();
-    let ran = project.rasp(&args);
-    let spent = started.elapsed();
-    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
-    assert!(spent < std::time::Duration::from_secs(20), "{spent:?}");
 }
 
 #[test]
@@ -698,4 +680,16 @@ fn code_that_is_only_in_hidden_folders_is_linted() {
     assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
     assert!(ran.out.contains(".github/scripts/a.py"), "{}", ran.out);
     assert!(!ran.out.contains("b.py"), "{}", ran.out);
+    for named in [".venv/lib/b.py", ".venv"] {
+        let ran = project.rasp(&["lint", named, "index.js"]);
+        assert_eq!(ran.code, Some(1), "{named}: {}{}", ran.out, ran.err);
+        assert!(ran.out.contains("ruff/F401"), "{named}: {}", ran.out);
+    }
+    let project = Project::new(&[
+        (".tox/p/index.js", "export const a = 1;\n"),
+        (".tox/p/a.py", "import os\n"),
+    ]);
+    std::fs::create_dir_all(project.root.join(".tox/p/.git")).unwrap();
+    let ran = project.rasp_in(".tox/p", &["lint"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
 }

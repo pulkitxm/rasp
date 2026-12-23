@@ -25,6 +25,7 @@ pub(super) fn format_svelte(
     embedded: &Embedded<'_>,
 ) -> Result<String> {
     let mut broken = None;
+    let own = std::cell::LazyCell::new(|| block::Own::of(text));
     let indent = options.svelte_indent_script_and_style.unwrap_or(true);
     let format = FormatOptions {
         layout: LayoutOptions {
@@ -64,7 +65,7 @@ pub(super) fn format_svelte(
         Ok(match embedded(hints.ext, code, at) {
             Some(Ok(formatted)) => Cow::Owned(formatted),
             Some(Err(error)) if broken.is_none() && !hints.attr => {
-                broken = in_its_place(text, code, hints.ext, embedded, error);
+                broken = in_its_place(&own, text, code, hints.ext, embedded, error);
                 Cow::Borrowed(code)
             }
             _ => Cow::Borrowed(code),
@@ -82,6 +83,7 @@ pub(super) fn format_svelte(
 }
 
 fn in_its_place(
+    own: &block::Own<'_>,
     text: &str,
     code: &str,
     ext: &str,
@@ -89,7 +91,7 @@ fn in_its_place(
     error: anyhow::Error,
 ) -> Option<anyhow::Error> {
     let tag = block::tag_of(ext);
-    let body = block::Own::of(text).body(tag, code)?;
+    let body = own.body(tag, code)?;
     let mut placed = block::blanked(text.get(..body.start)?);
     placed.push_str(text.get(body)?);
     let placed = embedded(ext, &placed, None).and_then(Result::err);

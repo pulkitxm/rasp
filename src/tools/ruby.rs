@@ -123,6 +123,7 @@ fn asks_for_a_server(dir: &Path) -> bool {
 
 fn changes_or_stops(options: &str) -> bool {
     options.split_whitespace().any(|option| {
+        let option = option.trim_start_matches(['"', '\'', '\\']);
         if option.starts_with("--") {
             ["--a", "--f", "--s", "--d"]
                 .iter()

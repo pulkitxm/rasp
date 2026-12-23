@@ -55,10 +55,7 @@ pub(crate) fn read_by_ruff(files: &[PathBuf], named: &[OsString]) {
         .iter()
         .filter_map(|arg| Path::new(arg).file_name())
         .collect();
-    let named: HashSet<PathBuf> = named
-        .iter()
-        .map(|arg| plain(&cwd.join(arg).components().collect::<PathBuf>()))
-        .collect();
+    let named: HashSet<PathBuf> = named.iter().map(|arg| canonical(&cwd.join(arg))).collect();
     let mut own = Vec::new();
     let mut folders = Vec::new();
     let mut last = None;
@@ -67,8 +64,10 @@ pub(crate) fn read_by_ruff(files: &[PathBuf], named: &[OsString]) {
             .file_name()
             .is_some_and(|name| last_parts.contains(name))
         {
-            own.push(plain(&path.canonicalize().unwrap_or_else(|_| path.clone())));
-            if named.contains(dunce::simplified(path)) {
+            let real = canonical(path);
+            let is_named = named.contains(&real);
+            own.push(real);
+            if is_named {
                 continue;
             }
         }
@@ -80,6 +79,10 @@ pub(crate) fn read_by_ruff(files: &[PathBuf], named: &[OsString]) {
     }
     insert(&READ, folders);
     insert(&NAMED_READ, own);
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    plain(&path.canonicalize().unwrap_or_else(|_| path.to_path_buf()))
 }
 
 fn plain(path: &Path) -> PathBuf {
@@ -119,7 +122,7 @@ pub(crate) fn linted_by_ruff() {
     }
 }
 
-pub(crate) fn is_left_out_by_ruff(name: Option<&OsStr>) -> bool {
+fn is_left_out_by_ruff(name: Option<&OsStr>) -> bool {
     name.and_then(OsStr::to_str)
         .is_some_and(|name| RUFF_LEAVES_OUT.contains(&name))
 }
@@ -230,7 +233,7 @@ fn beside_the_python_read(folder: &Path) -> (bool, BTreeSet<PathBuf>) {
                 && entry.file_type().is_some_and(|kind| kind.is_dir())
                 && is_left_out_by_ruff(Some(entry.file_name()))
                 && !holds_read(entry.path());
-            if leaves {
+            if leaves && holds_code(entry.path()) {
                 insert(&kept, [entry.path().to_path_buf()]);
             }
             !leaves
@@ -243,6 +246,13 @@ fn beside_the_python_read(folder: &Path) -> (bool, BTreeSet<PathBuf>) {
     }
     let inside = std::mem::take(&mut *inside.lock().unwrap_or_else(PoisonError::into_inner));
     (more, inside)
+}
+
+fn holds_code(folder: &Path) -> bool {
+    crate::tools::walk(&[folder.to_path_buf()]).any(|path| {
+        crate::python::is_python(&path)
+            || crate::fmt::has_formatter(&crate::engine::relative(folder, &path))
+    })
 }
 
 fn holds_only(folder: &Path, cache: &Path) -> bool {
