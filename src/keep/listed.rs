@@ -77,6 +77,9 @@ fn has_code_extension(name: &str) -> bool {
 }
 
 fn may_list_files(name: &str) -> bool {
+    if matches!(name, "go.sum" | "go.work.sum") {
+        return false;
+    }
     is_list(name)
         || matches!(
             name,

@@ -14,7 +14,7 @@ use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 use anyhow::{Result, bail};
 use regex::Regex;
 
-use crate::diagnostic::Finding;
+use crate::diagnostic::{Finding, Fix};
 use crate::engine::relative;
 use crate::lang::Lang;
 pub(crate) use listed::beside;
@@ -112,7 +112,21 @@ pub(crate) fn guard(rel: &str, text: &str, found: &mut [&mut Finding]) {
         return;
     }
     let whole = by_itself(rel, text).map(Keep::note);
-    let spans = LazyCell::new(|| Spans::find(text));
+    let blank = |fix: &Fix| {
+        text.get(fix.start..fix.end)
+            .is_some_and(|old| old.trim().is_empty())
+    };
+    let only_blanks = found
+        .iter()
+        .filter_map(|finding| finding.fix.as_ref())
+        .all(blank);
+    let spans = LazyCell::new(|| {
+        if only_blanks {
+            Spans::without_random(text)
+        } else {
+            Spans::find(text)
+        }
+    });
     for finding in found {
         let Some(fix) = &finding.fix else { continue };
         let reason = match &whole {
@@ -432,6 +446,8 @@ static SOPS_MAC: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r#"(?m)^[ \t]*"?(?:sops_)?(?:lastmodified|mac)"?[ \t]*[:=][ \t]*"?ENC\[AES256_GCM,"#)
         .ok()
 });
+const SHORTEST_DIGEST: usize = 32;
+
 static OWN_HASH: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
         r"(?im)^\s*(?://|/?\*|#|--|;|<!--|%).*(?:SignedSource<<|\b(?:sha-?(?:1|256|512)|md5|checksum|hash|signature|digest)\b\W{1,6}(?:sha\d+[:-])?[0-9a-f]{32,128}\b)",
@@ -474,6 +490,8 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
     if start.starts_with("version https://git-lfs.github.com/spec/") {
         return Some(Keep::Pointer);
     }
+    let lang = Lang::detect(rel);
+    let may_be_signed = matches!(lang, Lang::PowerShell | Lang::JavaScript) || !lang.is_code();
     let has_block = |line: &str| {
         let line = line.trim();
         let words = line.split_once(" Begin signature block");
@@ -482,11 +500,10 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
         })
     };
     if start.starts_with("-----BEGIN PGP SIGNED MESSAGE-----")
-        || holds(text, "Begin signature block") && text.lines().any(has_block)
+        || may_be_signed && holds(text, "Begin signature block") && text.lines().any(has_block)
     {
         return Some(Keep::Signed);
     }
-    let lang = Lang::detect(rel);
     let prose = lang == Lang::Markdown || has_prose_extension(rel);
     if !prose && holds(text, "ENC[AES256_GCM,") && matches(&SOPS_MAC, text) {
         return Some(Keep::Encrypted);
@@ -521,9 +538,12 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
             return Some(Keep::Mail);
         }
     }
-    let names_a_generator = head.lines().any(|line| {
-        !line.contains(['"', '`']) && GENERATED.as_ref().is_some_and(|re| re.is_match(line))
-    });
+    let lower = head.to_ascii_lowercase();
+    let may_name_one = holds(&lower, "generated") || holds(&lower, "do not");
+    let names_a_generator = may_name_one
+        && head.lines().any(|line| {
+            !line.contains(['"', '`']) && GENERATED.as_ref().is_some_and(|re| re.is_match(line))
+        });
     (!prose && names_a_generator).then_some(Keep::Generated)
 }
 
@@ -535,7 +555,18 @@ pub(crate) fn has_prose_extension(rel: &str) -> bool {
     })
 }
 
+fn holds_long_hex(text: &str) -> bool {
+    let mut run = 0;
+    text.bytes().any(|byte| {
+        run = if byte.is_ascii_hexdigit() { run + 1 } else { 0 };
+        run >= SHORTEST_DIGEST
+    })
+}
+
 fn holds_own_hash(head: &str, lang: Lang, rel: &str) -> bool {
+    if !holds_long_hex(head) && !holds(head, "SignedSource<<") {
+        return false;
+    }
     let dashes = lang == Lang::Sql
         || Path::new(rel)
             .extension()

@@ -685,6 +685,16 @@ fn rule(lang: Lang, rel: &str, ext: &str, text: &str) -> Rule {
     if known { Rule::Known } else { Rule::Never }
 }
 
+fn has_one_line_strings(lang: Lang, ext: &str, text: &str) -> bool {
+    match lang {
+        Lang::Go => !text.contains('`'),
+        Lang::TypeScript if matches!(ext, "ts" | "mts" | "cts") => {
+            !["`", "\\\n", "\\\r"].iter().any(|mark| text.contains(mark))
+        }
+        _ => false,
+    }
+}
+
 impl Literals {
     pub(crate) fn find(rel: &str, text: &str) -> Self {
         let (lang, ext) = language(rel, text);
@@ -696,6 +706,9 @@ impl Literals {
         let rule = rule(lang, rel, ext, text);
         let mut ranges = Vec::new();
         let mut lost = false;
+        if has_one_line_strings(lang, ext, text) {
+            return Self { ranges, lost, rule };
+        }
         if lang.is_js_family() || matches!(lang, Lang::Go | Lang::Rust) {
             ranges.extend(
                 comments::lex(text, lang)

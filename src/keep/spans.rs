@@ -240,11 +240,18 @@ fn looks_random(token: &[u8]) -> bool {
 
 impl Spans {
     pub(crate) fn find(text: &str) -> Self {
+        Self {
+            random: random(text.as_bytes()),
+            ..Self::without_random(text)
+        }
+    }
+
+    pub(super) fn without_random(text: &str) -> Self {
         let (sealed, signed) = sealed(text);
         Self {
             signed,
             sealed,
-            random: random(text.as_bytes()),
+            random: Vec::new(),
         }
     }
 
