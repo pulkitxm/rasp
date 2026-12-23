@@ -1061,6 +1061,21 @@ impl<'a> Comments<'a> {
                     .any(|comment| self.is_suppression_comment(comment)))
     }
 
+    /// Whether a suppression comment stands in front of the node at `start`, printed or not.
+    pub fn has_suppression_in_front(&self, start: u32) -> bool {
+        let mut position = start;
+        self.has_suppressions
+            && self
+                .all_comments_before(start)
+                .iter()
+                .rev()
+                .take_while(|comment| {
+                    let gap_end = std::mem::replace(&mut position, comment.span.start);
+                    self.source_text.is_blank_between(comment.span.end, gap_end, "(")
+                })
+                .any(|comment| self.is_suppression_comment(comment))
+    }
+
     /// Suppresses the node at `start` whichever comments are visible; returns the previous mark.
     ///
     /// ```ts

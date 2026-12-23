@@ -31,6 +31,7 @@ use crate::{
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
         member_chain::is_member_call_chain,
         object::{format_property_key, write_member_name},
+        suppressed::has_comment_that_breaks_behind_operator,
         tailwindcss::{collapsed_class_list_width, tailwind_context_for_callee},
         typecast::is_cast_target,
         typescript::is_simple_type,
@@ -454,10 +455,12 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
 
         if self.should_break_left_hand_side(right_shape, left_may_break) {
-            let has_comment_above_right = self
-                .right_start()
-                .is_some_and(|start| f.comments().has_leading_own_line_comment(start))
-                && !self.get_right_expression().is_some_and(|right| right.is_jsx());
+            let has_comment_above_right = match self.get_right_expression() {
+                Some(right) => has_comment_that_breaks_behind_operator(&right, f),
+                None => self
+                    .right_start()
+                    .is_some_and(|start| f.comments().has_leading_own_line_comment(start)),
+            };
             return if has_comment_above_right {
                 AssignmentLikeLayout::BreakAfterOperator
             } else {
@@ -1083,7 +1086,7 @@ fn should_break_after_operator<'a>(
     f: &mut JsFormatter<'_, 'a>,
 ) -> bool {
     if right.is_jsx() {
-        return false;
+        return has_comment_that_breaks_behind_operator(right, f);
     }
 
     let comments = f.context().comments();

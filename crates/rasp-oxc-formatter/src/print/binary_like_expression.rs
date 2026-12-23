@@ -11,7 +11,7 @@ use crate::{
         trivia::{FormatLeadingComments, FormatTrailingComments, first_nestled_comment},
     },
     print::{host_pipe, unary_argument_takes_comment_parens},
-    utils::typecast::is_cast_target,
+    utils::{suppressed::has_comment_that_breaks_behind_operator, typecast::is_cast_target},
 };
 
 use crate::{format_args, formatter::prelude::*, write};
@@ -617,9 +617,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                     if binary_like_expression.should_inline_logical_expression(f) {
                         write!(f, [space(), binary_like_expression.operator(), space()]);
 
-                        if !right.is_jsx()
-                            && f.comments().has_leading_own_line_comment(right.span().start)
-                        {
+                        if has_comment_that_breaks_behind_operator(&right, f) {
                             return write!(f, soft_line_indent_or_space(&right));
                         }
                     } else {

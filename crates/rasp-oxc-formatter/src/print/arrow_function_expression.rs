@@ -14,7 +14,10 @@ use crate::{
     utils::{
         assignment_like::AssignmentLikeLayout,
         expression::ExpressionLeftSide,
-        suppressed::{is_arrow_ignored_in_head, write_suppressed_expression},
+        suppressed::{
+            has_comment_that_breaks_behind_operator, is_arrow_ignored_in_head,
+            write_suppressed_expression,
+        },
         tailwindcss::tailwind_collapses_template_line_breaks,
         typecast::{format_leading_comments_and_open_paren, is_cast_target},
     },
@@ -164,10 +167,9 @@ impl<'a, 'b> FormatJsArrowFunctionExpression<'a, 'b> {
                     let body_kind_hugs = match expression {
                         Expression::ArrowFunctionExpression(_)
                         | Expression::ArrayExpression(_)
-                        | Expression::ObjectExpression(_) => {
-                            !has_own_line_comment_before_body(arrow, f)
-                        }
-                        Expression::JSXElement(_) | Expression::JSXFragment(_) => true,
+                        | Expression::ObjectExpression(_)
+                        | Expression::JSXElement(_)
+                        | Expression::JSXFragment(_) => !has_comment_that_breaks_body(arrow, f),
                         _ => embed_hug(expression, None, f).unwrap_or_else(|| {
                             is_multiline_template_starting_on_same_line(expression, f)
                         }),
@@ -453,7 +455,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
         // their body formatting already places the leading comment (see `format_sequence_with_leading_comment`).
         let tail_body_has_leading_own_line_comment = match tail.get_expression() {
             Some(Expression::SequenceExpression(_)) => false,
-            Some(_) => has_own_line_comment_before_body(tail, f),
+            Some(_) => has_comment_that_breaks_body(tail, f),
             None => block_body_comments(tail, f) == BlockBodyComments::OnOwnLine,
         };
         let body_on_separate_line = body_on_separate_line || tail_body_has_leading_own_line_comment;
@@ -690,6 +692,21 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
         });
 
         write!(f, [group(&format_inner)]);
+    }
+}
+
+/// Whether the comments of the body put it on a line of its own behind the `=>`.
+fn has_comment_that_breaks_body<'a>(
+    arrow: &AstNode<'_, 'a, ArrowFunctionExpression<'a>>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool {
+    match arrow.get_expression() {
+        Some(body) if body.is_jsx() => {
+            has_comment_that_breaks_behind_operator(body, f)
+                // The comments of a grouped argument may have printed
+                || f.comments().has_suppression_in_front(body.span().start)
+        }
+        _ => has_own_line_comment_before_body(arrow, f),
     }
 }
 

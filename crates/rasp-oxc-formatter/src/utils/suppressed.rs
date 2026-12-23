@@ -1,5 +1,8 @@
 use cow_utils::CowUtils;
-use oxc_ast::{Comment, ast::ArrowFunctionExpression};
+use oxc_ast::{
+    Comment,
+    ast::{ArrowFunctionExpression, Expression},
+};
 use oxc_formatter_core::normalize_newlines_in;
 use oxc_span::{GetSpan, Span};
 
@@ -151,4 +154,19 @@ pub fn is_arrow_ignored_in_head(
                 .slice_range(comments.start_of_code_behind(comment.span.end), arrow.span.end)
                 .starts_with("=>")
     })
+}
+
+/// Whether the comments of `expression` put it on a line of its own behind an operator, Prettier's `hasLeadingOwnLineComment`:
+/// for JSX, which prints comments in its own parentheses, any comment that ignores it, and for others one that ends its line.
+pub fn has_comment_that_breaks_behind_operator(
+    expression: &Expression<'_>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let comments = f.comments();
+    let span = expression.span();
+    if expression.is_jsx() {
+        comments.is_span_suppressed(span)
+    } else {
+        comments.has_leading_own_line_comment(span.start)
+    }
 }

@@ -4845,6 +4845,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, RegExpLiteral<'a>> 
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, JSXElement<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        if !matches!(self.parent(), AstNodes::JSXElement(_) | AstNodes::JSXFragment(_))
+            && f.comments().is_span_suppressed(self.span())
+        {
+            write_suppressed_node(self.span(), self.parent(), self.needs_parentheses(f), f);
+            self.format_trailing_comments(f);
+            return;
+        }
         if format_type_cast_comment_node(self, false, f) {
             return;
         }
@@ -4905,6 +4912,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, JSXClosingElement<'
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, JSXFragment<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        if !matches!(self.parent(), AstNodes::JSXElement(_) | AstNodes::JSXFragment(_))
+            && f.comments().is_span_suppressed(self.span())
+        {
+            write_suppressed_node(self.span(), self.parent(), self.needs_parentheses(f), f);
+            self.format_trailing_comments(f);
+            return;
+        }
         if format_type_cast_comment_node(self, false, f) {
             return;
         }

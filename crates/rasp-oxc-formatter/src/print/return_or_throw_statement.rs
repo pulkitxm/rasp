@@ -1,5 +1,5 @@
 use oxc_ast::ast::*;
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     Format,
@@ -149,11 +149,16 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatAdjacentArgument<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let argument = self.0;
 
-        // JSX brings its own parentheses, which stay away from ignored code
+        // JSX brings its own parentheses, ignored code does not
         let needs_parentheses = if argument.is_jsx() {
-            let comments = f.comments().comments_before(argument.span().start);
-            !comments.iter().any(Comment::followed_by_newline)
-                && f.comments().has_suppression_in(comments)
+            let comments = f.comments();
+            let Span { start, end, .. } = argument.span();
+            comments.is_span_suppressed(argument.span())
+                && (comments.has_comment_before(start)
+                    || comments.has_comment_in_range(
+                        end,
+                        comments.end_including_source_parens(end, argument.parent().span().end),
+                    ))
         } else {
             has_argument_leading_comments(argument, f)
         };

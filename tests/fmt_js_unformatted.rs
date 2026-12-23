@@ -6615,6 +6615,241 @@ f((a) /* prettier-ignore */ => (b) => { a (
 ) });
 ";
 
+const IGNORED_JSX: &str = "function f() { return (<a   /> // prettier-ignore
+); }
+function f() { return (<a   /> // c
+); }
+function f() { return (<a   /> /* prettier-ignore */); }
+function f() { return (<a   />
+// prettier-ignore
+); }
+function f() { return /* prettier-ignore */ <b  c=\"d\"
+ e />; }
+function f() { return ( // prettier-ignore
+ <b  c=\"d\"
+ e />); }
+function f() { return (
+ // prettier-ignore
+ <b  c=\"d\"
+ e />); }
+function f() { return (<b  c=\"d\"
+ e /> /* prettier-ignore */); }
+function f() { return (<b  c=\"d\"
+ e /> // prettier-ignore
+ ); }
+function f() { throw /* prettier-ignore */ <b  c=\"d\"
+ e />; }
+x = a && /* prettier-ignore */ <b  c=\"d\"
+ e />;
+x = a && <b  c=\"d\"
+ e /> /* prettier-ignore */;
+x = a && (
+ // prettier-ignore
+ <b  c=\"d\"
+ e />);
+x = /* prettier-ignore */ <b  c=\"d\"
+ e />;
+x = (
+ // prettier-ignore
+ <b  c=\"d\"
+ e />);
+x = () => (
+ // prettier-ignore
+ <b  c=\"d\"
+ e />);
+x = () => /* prettier-ignore */ <b  c=\"d\"
+ e />;
+x = a ? /* prettier-ignore */ <b  c=\"d\"
+ e /> : c;
+x = a ? (
+ // prettier-ignore
+ <b  c=\"d\"
+ e />) : c;
+f(/* prettier-ignore */ <b  c=\"d\"
+ e />);
+f((<b  c=\"d\"
+ e /> // prettier-ignore
+));
+x = <a b={/* prettier-ignore */ <b  c=\"d\"
+ e />} />;
+x = <a>{/* prettier-ignore */ <b  c=\"d\"
+ e />}</a>;
+x = <a>{/* prettier-ignore */}
+<b  c=\"d\"
+ e /></a>;
+function f() { return <a   /> /* prettier-ignore */; }
+function f() { return <a   />; /* prettier-ignore */ }
+function f() { return <a   /> // prettier-ignore
+}
+function f() { return <a   />; // prettier-ignore
+}
+function f() { return /* c */ <a   /> /* prettier-ignore */; }
+function f() { return /* prettier-ignore */ <a   />; }
+function f() { return (<a   />) /* prettier-ignore */; }
+x = a || (
+ // prettier-ignore
+ <b  c=\"d\"  />);
+x = a || b || (
+ // prettier-ignore
+ <b  c=\"d\"  />);
+x = a || b || (
+ // prettier-ignore
+ <b  c=\"d\"
+ e />);
+x = (a) => (b) => (
+ // prettier-ignore
+ <b  c=\"d\"
+ e />);
+x = <a>{b && (
+ // prettier-ignore
+ <b  c=\"d\"
+ e />)}</a>;
+x = <a>{b.map((c) => (
+ // prettier-ignore
+ <b  c=\"d\"
+ e />))}</a>;
+x = <a>{b.map((c) => <b  c=\"d\"
+ e /> /* prettier-ignore */)}</a>;
+f((a) => (
+ // prettier-ignore
+ <b  c=\"d\"
+ e />));
+let x = (
+ // prettier-ignore
+ <b  c=\"d\" />);
+x = { a: (
+ // prettier-ignore
+ <b  c=\"d\" />) };
+class A { a = (
+ // prettier-ignore
+ <b  c=\"d\" />); }
+x = [(
+ // prettier-ignore
+ <b  c=\"d\" />)];
+x = (
+ // prettier-ignore
+ <b  c=\"d\" />) || a;
+export default (
+ // prettier-ignore
+ <b  c=\"d\" />);
+x = await (
+ // prettier-ignore
+ <b  c=\"d\" />);
+x = !(
+ // prettier-ignore
+ <b  c=\"d\" />);
+x = ( // prettier-ignore
+ <b  c=\"d\" />);
+x = () => ( // prettier-ignore
+ <b  c=\"d\" />);
+x = a && ( // prettier-ignore
+ <b  c=\"d\" />);
+x = (/* prettier-ignore */
+ <b  c=\"d\" />);
+function* f() { yield (
+ // prettier-ignore
+ <b  c=\"d\" />); }
+f((a) => (
+ // prettier-ignore
+ [b,  c]));
+f((a) => (
+ // c
+ [b,  c]));
+f((a) => (
+ // prettier-ignore
+ <b  c />));
+f((a) => (
+ // prettier-ignore
+ <b  c
+ d />), e);
+f((a) => (b) => (
+ // prettier-ignore
+ <b  c
+ d />));
+f(function () { return (
+ // prettier-ignore
+ <b  c
+ d />) });
+f((a) => (/* prettier-ignore */ <b  c
+ d />));
+f((a) => ( // prettier-ignore
+ <b  c
+ d />));
+x = { a: (b) => (
+ // prettier-ignore
+ <b  c
+ d />), c };
+x = a ? (b) => (
+ // prettier-ignore
+ <b  c
+ d />) : c;
+x = a && b && (
+ // prettier-ignore
+ <b  c
+ d />) || e;
+class A { a = (
+ // prettier-ignore
+ <b  c />) }
+class A { a = /* prettier-ignore */ <b  c /> }
+class A { a = (<b  c /> /* prettier-ignore */) }
+class A { a = (
+ // prettier-ignore
+ b  .c) }
+class A { a = (<b
+  c /> /* prettier-ignore */) }
+x = a + (
+// prettier-ignore
+<b  c
+/>);
+x = a + (
+// c
+<b  c
+/>);
+x = (<b  c /> // prettier-ignore
+);
+x = (a  .b // prettier-ignore
+);
+x = () => (<b  c /> // prettier-ignore
+);
+x = () => (a  .b // prettier-ignore
+);
+x = a && (<b  c /> // prettier-ignore
+);
+x = a && (a  .b // prettier-ignore
+);
+f(() => (a  .c // prettier-ignore
+));
+x = (<b  c /> // c
+);
+x = { a: (<b  c /> // c
+) };
+x = () => (<b  c /> // c
+);
+class A { a = (<b  c /> // c
+) }
+x = [(<b  c /> // prettier-ignore
+)];
+x = a ? (<b  c /> // prettier-ignore
+) : c;
+x = await (
+// prettier-ignore
+<b  c />);
+x = !(
+// prettier-ignore
+<b  c />);
+x = !(
+// prettier-ignore
+b  .c);
+const Component = (properties) => (context) => /* prettier-ignore */ <div className=\"a\"  id={properties.id} title=\"x\" />;
+const Component = (properties) => (context) => /* prettier-ignore */ foo(className, \"a\"  ,id, properties.id, title, \"xxxxxx\");
+const Component = (properties) => /* prettier-ignore */ <div className=\"a\"  id={properties.id} title=\"x\" />;
+const Component = (properties) => (context) => /* prettier-ignore */ <a  />;
+const Component = (properties) => (context) => // prettier-ignore
+ <div className=\"a\"  id={properties.id} title=\"x\" />;
+f((properties) => (context) => /* prettier-ignore */ <div className=\"a\"  id={properties.id} title=\"x\" />);
+const Component = (properties) => (context) => /* c */ <div className=\"a\"  id={properties.id} title=\"x\" />;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8569,6 +8804,11 @@ fn all_comments_of_the_line_in_front_of_a_body_go_into_it() {
 #[test]
 fn an_ignore_comment_in_front_of_an_arrow_ignores_the_function() {
     assert_matches_prettier("a.ts", IGNORE_COMMENTS_IN_FRONT_OF_ARROWS);
+}
+
+#[test]
+fn ignored_jsx_prints_like_other_ignored_code() {
+    assert_matches_prettier("a.jsx", IGNORED_JSX);
 }
 
 fn assert_keeps(name: &str, source: &str) {
