@@ -116,7 +116,6 @@ pub fn is_beside_comment(tree: &Tree, list: Node) -> bool {
 }
 
 pub fn is_around_comment(tree: &Tree, list: Node) -> bool {
-    let first = tree.first_child_leaf_or_self(list);
     is_beside_comment(tree, list)
         || tree.next_code_sibling(list).is_some_and(|next| {
             is_before_comment(tree, list, |_| true)
@@ -124,10 +123,13 @@ pub fn is_around_comment(tree: &Tree, list: Node) -> bool {
                     .find_child(next, LBRACE)
                     .is_some_and(|brace| is_before_comment_in_line(tree, brace))
         })
-        || tree
-            .leaves_before(first)
-            .find(|leaf| !tree.is_white_space(*leaf))
-            .is_some_and(|leaf| is_comment(tree, leaf))
+        || is_behind_comment(tree, list)
+}
+
+pub fn is_behind_comment(tree: &Tree, node: Node) -> bool {
+    tree.leaves_before(tree.first_child_leaf_or_self(node))
+        .find(|leaf| !tree.is_white_space(*leaf))
+        .is_some_and(|leaf| is_comment(tree, leaf))
 }
 
 pub fn is_import_near_comment(tree: &Tree, node: Node) -> bool {

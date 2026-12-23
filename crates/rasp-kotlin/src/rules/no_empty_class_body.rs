@@ -1,10 +1,14 @@
+use crate::attachment::is_behind_comment;
+use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{CLASS_BODY, KindSet, LBRACE, OBJECT_LITERAL, RBRACE};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
-pub struct NoEmptyClassBodyRule;
+pub struct NoEmptyClassBodyRule {
+    careful: bool,
+}
 
 fn is_empty_body(tree: &Tree, body: Node) -> bool {
     tree.first(body).is_some_and(|brace| {
@@ -27,6 +31,10 @@ impl Rule for NoEmptyClassBodyRule {
         KindSet::new(&[CLASS_BODY])
     }
 
+    fn before_first_node(&mut self, config: &Config) {
+        self.careful = config.careful;
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != CLASS_BODY
             || !is_empty_body(tree, node)
@@ -35,7 +43,8 @@ impl Rule for NoEmptyClassBodyRule {
         {
             return Ok(());
         }
-        if emitter.emit(tree.start(node), "Unnecessary block ('{}')") {
+        let is_held = self.careful && is_behind_comment(tree, node);
+        if emitter.emit_unless(is_held, tree.start(node), "Unnecessary block ('{}')") {
             if let Some(space) = tree.prev(node).filter(|prev| tree.is_white_space(*prev)) {
                 tree.remove(space);
             }
