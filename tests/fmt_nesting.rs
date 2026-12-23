@@ -392,6 +392,14 @@ fn lint_reports_scripts_that_are_nested_too_deep_and_lints_the_rest() {
         ("unclosed.js", "`${".repeat(DEPTH)),
         ("powers.js", format!("x = {}b;\n", "a ** ".repeat(DEPTH))),
         (
+            "pattern.js",
+            format!("x = /{}/;\n", wrap("(?:", "a", ")+").trim_end()),
+        ),
+        (
+            "made.js",
+            format!("RegExp('{}');\n", wrap("(?:", "a", ")+").trim_end()),
+        ),
+        (
             "extends.js",
             format!(
                 "x = {}A{};\n",

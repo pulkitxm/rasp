@@ -17,6 +17,7 @@ fn the_end_of_an_ordinary_file_is_not_read_again() {
 fn deep_scripts_are_found_wherever_the_depth_starts() {
     let filler = FUNCTION.repeat(5000);
     let deep = |levels: usize| "[".repeat(levels) + &"]".repeat(levels);
+    let groups = |levels: usize, end: &str| "(?:".repeat(levels) + "a" + &")+".repeat(levels) + end;
     for (text, expected) in [
         (deep(MAX_NESTING), false),
         (deep(2 * MAX_NESTING), true),
@@ -33,6 +34,22 @@ fn deep_scripts_are_found_wherever_the_depth_starts() {
         ),
         ("`${".repeat(MAX_NESTING), true),
         (format!("x = {}b", "a ** ".repeat(60_000)), true),
+        (
+            format!("x = /{};\n{filler}", groups(2 * MAX_NESTING, "/")),
+            true,
+        ),
+        (
+            format!("x = /{};\n{filler}", groups(MAX_NESTING / 2, "/")),
+            false,
+        ),
+        (
+            format!("RegExp('{};\n{filler}", groups(2 * MAX_NESTING, "')")),
+            true,
+        ),
+        (
+            format!("RegExp(`{};\n{filler}", groups(2 * MAX_NESTING, "`)")),
+            true,
+        ),
     ] {
         let start: String = text.chars().take(40).collect();
         assert_eq!(

@@ -15,7 +15,7 @@ pub(crate) enum Syntax {
 pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
     let bytes = text.as_bytes();
     match syntax {
-        Syntax::Script { jsx } => script(bytes, jsx, MAX_NESTING).0,
+        Syntax::Script { jsx } => Script::new(bytes, 0, jsx).run(false).0,
         Syntax::Css => plain(bytes, Comments::Css),
         Syntax::Toml | Syntax::Graphql => plain(bytes, Comments::Hash),
         Syntax::Yaml => yaml(text),
@@ -25,9 +25,10 @@ pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
     }
 }
 
-pub(crate) fn script(bytes: &[u8], jsx: bool, limit: usize) -> (usize, usize) {
+pub(crate) fn script_with_patterns(bytes: &[u8], jsx: bool, limit: usize) -> (usize, usize) {
     let mut script = Script::new(bytes, 0, jsx);
     script.limit = limit;
+    script.patterns = true;
     script.scan(false);
     (script.deepest, script.total)
 }
@@ -865,6 +866,8 @@ struct Script<'b> {
     total: usize,
     deepest: usize,
     limit: usize,
+    patterns: bool,
+    template_start: usize,
     expect_operand: bool,
     ended_operand: bool,
     newline: bool,
@@ -900,6 +903,25 @@ const fn word_kind(word: &[u8]) -> Word {
     }
 }
 
+fn groups(pattern: &[u8]) -> usize {
+    let mut open = 0_usize;
+    let mut deepest = 0;
+    let mut escaped = false;
+    for byte in pattern {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' => escaped = true,
+            b'(' | b'[' => {
+                open += 1;
+                deepest = deepest.max(open);
+            }
+            b')' | b']' => open = open.saturating_sub(1),
+            _ => {}
+        }
+    }
+    deepest
+}
+
 const fn in_words(byte: u8) -> bool {
     matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'$' | b'#') || !byte.is_ascii()
 }
@@ -921,6 +943,8 @@ impl<'b> Script<'b> {
             total: 0,
             deepest: 0,
             limit: MAX_NESTING,
+            patterns: false,
+            template_start: 0,
             expect_operand: true,
             ended_operand: false,
             newline: false,
@@ -1060,6 +1084,8 @@ impl<'b> Script<'b> {
             Some(b'\\') => self.index += 2,
             Some(b'`') => {
                 self.index += 1;
+                self.pattern(self.template_start);
+                self.template_start = self.index;
                 _ = self.pop();
                 self.operand();
             }
@@ -1201,6 +1227,13 @@ impl<'b> Script<'b> {
             .copied()
     }
 
+    fn pattern(&mut self, start: usize) {
+        if self.patterns {
+            let text = self.bytes.get(start..self.index).unwrap_or_default();
+            self.deepest = self.deepest.max(self.total + groups(text));
+        }
+    }
+
     fn skip_regex(&mut self) {
         let mut index = self.index + 1;
         let mut class = false;
@@ -1215,7 +1248,8 @@ impl<'b> Script<'b> {
             }
             index += 1;
         }
-        self.index = index + 1;
+        let start = std::mem::replace(&mut self.index, index + 1);
+        self.pattern(start);
         while self.peek(0).is_some_and(|c| c.is_ascii_alphabetic()) {
             self.index += 1;
         }
@@ -1298,10 +1332,13 @@ impl<'b> Script<'b> {
                 if newline && self.ended_operand {
                     self.end_statement();
                 }
-                self.index = skip_quoted(self.bytes, self.index);
+                let start = self.index;
+                self.index = skip_quoted(self.bytes, start);
+                self.pattern(start);
                 self.operand();
             }
             b'`' => {
+                self.template_start = self.index;
                 self.index += 1;
                 self.push(Frame::Template);
             }
@@ -1319,7 +1356,10 @@ impl<'b> Script<'b> {
             }
             b',' => {
                 self.index += 1;
-                self.clear([UNARY, MEMBER, TERNARY, ARROW, ASSIGN, LABEL]);
+                if self.chain(ANGLE) == 0 {
+                    self.clear([TERNARY, ARROW, ASSIGN]);
+                }
+                self.clear([UNARY, MEMBER, LABEL]);
                 self.operator();
             }
             b'?' => self.question(next),

@@ -22,11 +22,11 @@ fn reason(levels: usize) -> String {
 
 fn nesting(script: &[u8], jsx: bool) -> usize {
     let start = script.get(..start_of_the_rest(script)).unwrap_or(script);
-    let (deepest, open) = depth::script(start, jsx, MAX_NESTING);
+    let (deepest, open) = depth::script_with_patterns(start, jsx, MAX_NESTING);
     if open <= HARMLESS_NESTING {
         return deepest;
     }
-    depth::script(script, jsx, MAX_NESTING).0
+    depth::script_with_patterns(script, jsx, MAX_NESTING).0
 }
 
 fn start_of_the_rest(script: &[u8]) -> usize {
