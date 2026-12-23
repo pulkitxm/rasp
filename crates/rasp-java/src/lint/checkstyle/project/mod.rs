@@ -3,6 +3,8 @@ mod filters;
 mod known;
 mod modules;
 mod options;
+#[cfg(test)]
+mod origin;
 mod pattern;
 mod source;
 mod sun;
