@@ -318,6 +318,13 @@ fn command(mode: Mode) -> clap::Command {
                             ),
                     )
                     .arg(
+                        clap::Arg::new("rasp_ignore_unknown")
+                            .short('u')
+                            .long("ignore-unknown")
+                            .action(clap::ArgAction::SetTrue)
+                            .help("Do not fail for a named file that has no formatter"),
+                    )
+                    .arg(
                         clap::Arg::new("rasp_stdin_filepath")
                             .long("stdin-filepath")
                             .value_name("PATH")
@@ -379,6 +386,14 @@ fn with_selection(command: clap::Command, verb: &str) -> clap::Command {
                 .long("staged")
                 .action(clap::ArgAction::SetTrue)
                 .help(format!("Only {verb} files staged in git")),
+        )
+        .arg(
+            clap::Arg::new("rasp_strict")
+                .long("strict")
+                .action(clap::ArgAction::SetTrue)
+                .help(format!(
+                    "Exit 2 when a file that rasp should {verb} was not"
+                )),
         )
         .arg(
             clap::Arg::new("rasp_changed")

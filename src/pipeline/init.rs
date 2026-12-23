@@ -18,11 +18,11 @@ pub(crate) fn workflow(pipeline: &str, reusable: bool) -> String {
     let header = "name: rasp\n\non:\n  pull_request:\n  push:\n    branches: [main]\n\npermissions:\n  contents: read\n\n";
     if reusable {
         return format!(
-            "{header}jobs:\n  rasp:\n    uses: pulkitxm/rasp/.github/workflows/rasp.yml@{version}\n    with:\n      pipeline: {pipeline}\n      version: {version}\n"
+            "{header}jobs:\n  rasp:\n    uses: pulkitxm/rasp/.github/workflows/rasp.yml@{version}\n    with:\n      pipeline: {pipeline}\n      version: {version}\n      strict: true\n"
         );
     }
     format!(
-        "{header}jobs:\n  rasp:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v5\n        with:\n          fetch-depth: 0\n      - uses: pulkitxm/rasp@{version}\n        with:\n          version: {version}\n          pipeline: {pipeline}\n"
+        "{header}jobs:\n  rasp:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v5\n        with:\n          fetch-depth: 0\n      - uses: pulkitxm/rasp@{version}\n        with:\n          version: {version}\n          pipeline: {pipeline}\n          strict: true\n"
     )
 }
 

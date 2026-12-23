@@ -264,7 +264,8 @@ todo-comments = "error"`}</code></pre>
       <tr>
         <td>
           <a href="#command-tables">
-            <code>[fmt]</code>, <code>[lint]</code>, <code>[loc]</code>,{" "}
+            <code>[check]</code>, <code>[spell]</code>, <code>[fmt]</code>,{" "}
+            <code>[lint]</code>, <code>[loc]</code>,{" "}
             <code>[hooks]</code>, <code>[tasks]</code>, <code>[pipelines]</code>
             , <code>[env]</code>, <code>[schema]</code>, <code>[i18n]</code>,{" "}
             <code>[audit]</code>, <code>[doctor]</code>
@@ -674,6 +675,7 @@ level = "warn"`}</code></pre>
           <code>[fmt.toml]</code>, <code>[fmt.graphql]</code>,{" "}
           <code>[fmt.shell]</code>, <code>[fmt.go]</code>,{" "}
           <code>[fmt.java]</code>, and <code>[[fmt.overrides]]</code> per glob.
+          <code>strict = true</code> fails a run that left a file unformatted.
         </td>
       </tr>
       <tr>
@@ -687,7 +689,20 @@ level = "warn"`}</code></pre>
           <code>[lint.python]</code>, written like a <code>ruff.toml</code>,
           plus <code>[lint.cpp]</code>, <code>[lint.java]</code>,{" "}
           <code>[lint.terraform]</code> and <code>[lint.links]</code> for those
-          engines.
+          engines. <code>strict = true</code> fails a run that left a file
+          unchecked.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>[check]</code>, <code>[spell]</code>
+        </td>
+        <td>
+          <a href="/docs/commands/check/">rasp check</a>,{" "}
+          <a href="/docs/commands/spell/">rasp spell</a>
+        </td>
+        <td>
+          <code>strict = true</code> fails a run that left a file unchecked.
         </td>
       </tr>
       <tr>

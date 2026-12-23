@@ -41,6 +41,15 @@ const guide: CommandGuide = {
     {
       title: "Options",
       blocks: [
+        { h3: "Strict runs" },
+        {
+          options: [
+            {
+              flag: "--strict",
+              text: "Exit `2` when a file that should have been checked was not, such as one over the size limit or in a language whose tool is not installed. Also `strict = true` under `[check]` in `rasp.toml`, or `RASP_STRICT=1`. Files left out on purpose, such as lockfiles and binary files, do not fail the run. Under GitHub Actions, rasp adds one warning annotation for each reason.",
+            },
+          ],
+        },
         { h3: "Choosing what to check" },
         {
           options: [

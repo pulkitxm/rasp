@@ -30,14 +30,16 @@ jobs:
       - uses: pulkitxm/rasp@${tag}
         with:
           version: ${tag}
-          pipeline: ci`;
+          pipeline: ci
+          strict: true`;
 
 const reusableOutput = `jobs:
   rasp:
     uses: pulkitxm/rasp/.github/workflows/rasp.yml@${tag}
     with:
       pipeline: release
-      version: ${tag}`;
+      version: ${tag}
+      strict: true`;
 
 const affected = `      - uses: pulkitxm/rasp@${tag}
         with:
@@ -517,6 +519,19 @@ const annotations = `::group::check failed
       </tr>
       <tr>
         <td>
+          <code>strict</code>
+        </td>
+        <td>
+          <code>true</code>
+        </td>
+        <td>
+          Fail when <code>fmt</code>, <code>lint</code>, <code>check</code> or{" "}
+          <code>spell</code> did not check a file it was expected to. Files left
+          out on purpose, such as lockfiles and binary files, do not count.
+        </td>
+      </tr>
+      <tr>
+        <td>
           <code>doctor</code>
         </td>
         <td>
@@ -911,6 +926,32 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
     <code>json</code>, <code>sarif</code>, <code>github</code>,{" "}
     <code>junit</code> or <code>gitlab</code>.
   </p>
+
+  <h2>Changes after 0.1.6</h2>
+  <ul>
+    <li>
+      An unreadable folder that <code>.gitignore</code> does not cover now makes{" "}
+      <code>check</code>, <code>fmt</code>, <code>lint</code> and{" "}
+      <code>spell</code> exit 2 and name it.
+    </li>
+    <li>
+      The action and the workflow that <code>rasp init</code> writes run strict,
+      so a file that was not checked fails the job. Set <code>strict</code> to{" "}
+      <code>false</code> to turn that off.
+    </li>
+    <li>
+      A named file that no formatter handles makes <code>rasp fmt</code> exit 2
+      unless <code>--ignore-unknown</code> is set.
+    </li>
+    <li>
+      <code>rasp fmt --check --output-format json</code> prints an object with{" "}
+      <code>diagnostics</code> and <code>skipped</code> instead of a bare array.
+    </li>
+    <li>
+      <code>filesChecked</code> no longer counts lockfiles, binary files and
+      minified files.
+    </li>
+  </ul>
 
   <h2>Exit codes</h2>
   <table>
