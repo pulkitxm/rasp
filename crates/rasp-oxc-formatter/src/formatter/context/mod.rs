@@ -101,6 +101,9 @@ pub struct JsFormatContext<'ast> {
     /// - `None` hides the context below it, inside a nested non-Tailwind call
     tailwind_context_stack: Vec<Option<TailwindContextEntry>>,
 
+    /// Inside the table of a `test.each` template, whose arrays of objects stay on their line.
+    in_each_table: bool,
+
     embedding: embedding::Embedding<'ast>,
 }
 
@@ -146,8 +149,17 @@ impl<'ast> JsFormatContext<'ast> {
             arrow_assignment_layout: None,
             quote_needed_stack: Vec::new(),
             tailwind_context_stack: Vec::new(),
+            in_each_table: false,
             embedding: embedding::Embedding::default(),
         }
+    }
+
+    pub(crate) fn is_in_each_table(&self) -> bool {
+        self.in_each_table
+    }
+
+    pub(crate) fn set_in_each_table(&mut self, in_each_table: bool) {
+        self.in_each_table = in_each_table;
     }
 
     /// Returns a reference to the program's comments.

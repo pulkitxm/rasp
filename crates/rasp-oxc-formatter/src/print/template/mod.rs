@@ -8,7 +8,7 @@ use std::cmp;
 
 use oxc_allocator::{ArenaStringBuilder, ArenaVec};
 use oxc_ast::ast::*;
-use oxc_formatter_core::{Format, FormatElement, IndentWidth};
+use oxc_formatter_core::{Format, FormatElement, IndentWidth, LineEnding, PrintWidth};
 use oxc_span::{GetSpan, Span};
 
 use crate::{
@@ -704,31 +704,37 @@ impl<'a> EachTemplateTable<'a> {
 
         builder.entry(EachTemplateElement::LineBreak);
 
+        let indent_width = u32::from(f.options().indent_width.value());
+        let mut indention = TemplateElementIndention::after_last_new_line(
+            header_text,
+            indent_width,
+            TemplateElementIndention::default(),
+        );
+
+        f.context_mut().set_in_each_table(true);
         for expr in &quasi.expressions() {
             let options = FormatTemplateExpressionOptions {
                 after_new_line: false,
-                indention: TemplateElementIndention::default(),
+                indention: TemplateElementIndention(indention.0.max(indent_width)),
             };
 
-            // Removing the soft line breaks (replaced with a space or removed entirely)
-            // "mimics" an infinite print width
             let elements = f.format_to_vec(|f| {
-                f.remove_soft_lines(|f| {
-                    write!(
-                        f,
-                        [FormatTemplateExpression::new(
-                            &TemplateExpression::Expression(expr),
-                            options
-                        )]
-                    );
-                });
+                write!(
+                    f,
+                    [FormatTemplateExpression::new(&TemplateExpression::Expression(expr), options)]
+                );
             });
 
             // TODO: The printed text IS the output, not just a width measurement,
             // so a `TailwindClass` inside `expr` (e.g. JSX `className` under `sortTailwindcss`) prints UNSORTED.
             let root = Document::new(elements, f.session().unsorted_tailwind_classes());
 
-            let print_options = f.options().as_print_options();
+            // The table prints the line breaks of the cell with those of the file
+            let print_options = f
+                .options()
+                .as_print_options()
+                .with_line_ending(LineEnding::Lf)
+                .with_print_width(PrintWidth::new(u32::MAX));
             let text = root.print(expr.span().size() as usize, print_options).map_or_else(
                 |_| {
                     let source = f.source_text().text_for(&expr.span());
@@ -743,6 +749,11 @@ impl<'a> EachTemplateTable<'a> {
 
             if let Some(quasi) = quasi_iter.next() {
                 let quasi_text = quasi.value.raw.as_str();
+                indention = TemplateElementIndention::after_last_new_line(
+                    quasi_text,
+                    indent_width,
+                    indention,
+                );
 
                 // go to the next line if the current element contains a line break
                 if quasi_text.contains('\n') {
@@ -750,6 +761,7 @@ impl<'a> EachTemplateTable<'a> {
                 }
             }
         }
+        f.context_mut().set_in_each_table(false);
 
         builder.finish()
     }

@@ -4365,6 +4365,22 @@ f(new (Foo
 ));
 ";
 
+const CELLS_OF_JEST_TABLES: &str = "test.each`a
+${<c
+/* c1 */
+>f</c>}`(\"b\", () => {});
+test.each`a|b
+${x + aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbbbbbbbbbbb}|${a // c
+}
+${a.b.c().d(() => 1).e(function() { return 1 }).f()}|${/* c */ b}
+`(\"b\", () => {});
+test.each`a
+${[{a: 1, b: 2}, {c: 3, d: 4}]}
+`(\"b\", () => { x = [{a: 1, b: 2}, {c: 3, d: 4}] });
+test.each`a
+${() => { b }}`(\"b\", () => {});
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5733,6 +5749,23 @@ fn the_comments_in_an_ignored_sequence_print_once() {
 #[test]
 fn new_without_arguments_takes_no_comment_behind_it() {
     assert_matches_prettier("a.js", COMMENTS_BEHIND_NEW_WITHOUT_ARGUMENTS);
+}
+
+#[test]
+fn the_cells_of_a_jest_table_keep_their_line_breaks() {
+    assert_matches_prettier("a.jsx", CELLS_OF_JEST_TABLES);
+}
+
+#[test]
+fn a_jest_table_keeps_the_line_breaks_of_crlf_files() {
+    for options in [r#"{"endOfLine":"crlf"}"#, r#"{"endOfLine":"auto"}"#] {
+        for text in [
+            "test.each`a\r\n${`x\r\ny`}`(\"b\", () => {});\r\n",
+            "test.each`a | b\r\n${() => { b }} | ${1}`(\"b\", () => {});\r\n",
+        ] {
+            assert_same(options, "a.js", text);
+        }
+    }
 }
 
 fn assert_keeps(name: &str, source: &str) {
