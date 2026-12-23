@@ -65,7 +65,8 @@ pub(crate) fn taken_out(before: &[u8], after: &[u8], now: &[u8]) -> Option<Vec<u
             .collect()
     };
     let [before, after, now] = [before, after, now].map(split);
-    let (undone, saved) = (hunks(&after, &before), hunks(&after, &now));
+    let (mut undone, saved) = (hunks(&after, &before), hunks(&after, &now));
+    undone.retain(|change| !saved.contains(change));
     let meet = |a: &Range<usize>, b: &Range<usize>| {
         a.start == b.start || a.start.max(b.start) < a.end.min(b.end)
     };
@@ -77,15 +78,17 @@ pub(crate) fn taken_out(before: &[u8], after: &[u8], now: &[u8]) -> Option<Vec<u
     }
     let mut changes: Vec<_> = undone.into_iter().chain(saved).collect();
     changes.sort_by_key(|(range, _)| range.start);
-    let mut text = Vec::new();
+    let mut text: Vec<&[u8]> = Vec::new();
     let mut at = 0;
     for (range, lines) in changes {
-        text.extend(after.get(at..range.start)?.iter().copied().flatten());
-        text.extend(lines.into_iter().flatten());
+        text.extend(after.get(at..range.start)?);
+        text.extend(lines);
         at = range.end;
     }
-    text.extend(after.get(at..)?.iter().copied().flatten());
-    Some(text)
+    text.extend(after.get(at..)?);
+    let (_, inner) = text.split_last()?;
+    let is_whole = inner.iter().all(|line| line.ends_with(b"\n"));
+    is_whole.then(|| text.concat())
 }
 
 pub(crate) struct Stopped {
@@ -129,12 +132,20 @@ mod tests {
             ("mine\na\nc\nd\ne", Some("mine\na\nuse b;\nc\nreturn d;\ne")),
             ("a\nc\nd + 1\ne", None),
             ("a\nmine\nc\nd\ne", None),
-            (before, None),
+            ("a\nmine\nuse b;\nc\nreturn d;\ne", None),
+            ("a\nuse b;\nc\nd\ne", Some(before)),
+            (before, Some(before)),
             ("", None),
         ] {
             let found = taken_out(before.as_bytes(), after.as_bytes(), now.as_bytes());
             assert_eq!(found.as_deref(), wanted.map(str::as_bytes), "{now:?}");
         }
+        assert_eq!(taken_out(b"a\nb\n", b"a\n", b"a"), None);
+        let saved = b"use b;\nc\nreturn d;\ne\nmine\n";
+        assert_eq!(
+            taken_out(b"use b;\nc\nreturn d;\ne\n", b"c\nd\ne\n", saved).as_deref(),
+            Some(saved.as_slice())
+        );
     }
 
     #[test]

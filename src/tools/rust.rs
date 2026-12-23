@@ -1323,6 +1323,13 @@ impl Source {
         Ok(code.finish()?)
     }
 
+    fn applied<'f>(&self, fixes: impl Iterator<Item = &'f Fix>) -> Vec<&'f Fix> {
+        let mut code = rustfix::CodeFix::new(&self.read);
+        fixes
+            .filter(|fix| code.apply(&fix.suggestion).is_ok())
+            .collect()
+    }
+
     fn take_back(&mut self, file: &Path) -> Result<()> {
         if self.is_verified() {
             return Ok(());
@@ -1413,10 +1420,9 @@ impl Refused {
         }
     }
 
-    fn move_past(&mut self, kept: &[Fix]) {
+    fn move_past(&mut self, applied: &[&Fix]) {
         let (mut added, mut removed) = (0, 0);
-        let in_file = kept.iter().filter(|fix| fix.path == self.path);
-        for (range, text) in in_file.flat_map(Fix::replacements) {
+        for (range, text) in applied.iter().flat_map(|fix| fix.replacements()) {
             if range.end <= self.start {
                 added += text.len();
                 removed += range.len();
@@ -1532,13 +1538,18 @@ fn fix_workspace(
         let mut trial = Trial::new(fixes);
         let ended = check.settle(&mut sources, &mut trial, &known, &mut runs_left);
         let taken_back = take_back(check.root, &mut sources);
-        let verified = sources.into_iter();
-        let verified = verified.filter(|(_, source)| source.verified != source.read);
-        changed.extend(verified.map(|(path, _)| path));
         let settled = trial.end();
         refused.extend(settled.refused.iter().map(Refused::new));
-        for fix in &mut *refused {
-            fix.move_past(&settled.kept);
+        for (path, source) in sources {
+            if source.verified == source.read {
+                continue;
+            }
+            let kept = settled.kept.iter().filter(|fix| fix.path == path);
+            let kept = source.applied(kept);
+            for fix in refused.iter_mut().filter(|fix| fix.path == path) {
+                fix.move_past(&kept);
+            }
+            _ = changed.insert(path);
         }
         let ended = ended?;
         taken_back?;
