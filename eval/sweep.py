@@ -500,8 +500,8 @@ class Watch(threading.Thread):
         self.join()
 
 
-def execute(args, cwd, env, track_orphans):
-    limit = time_left()
+def execute(args, cwd, env, track_orphans, limit=None):
+    limit = time_left() if limit is None else limit
     if limit <= 0:
         return None
     report = None

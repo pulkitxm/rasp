@@ -406,7 +406,13 @@ fn lint_reports(
         }
         bail!("ktlint failed: {}", failure(&output));
     }
-    serde_json::from_str(&text).context("ktlint wrote an invalid JSON report")
+    let mut reports: Vec<Report> =
+        serde_json::from_str(&text).context("ktlint wrote an invalid JSON report")?;
+    let errors = reports.iter_mut().flat_map(|report| &mut report.errors);
+    for error in errors.filter(|error| error.rule.is_empty()) {
+        error.message = super::message::message(&error.message);
+    }
+    Ok(reports)
 }
 
 #[derive(Debug, Deserialize)]

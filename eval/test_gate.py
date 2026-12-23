@@ -1,7 +1,13 @@
 import collections
+import subprocess
+import sys
+import tempfile
+import time
 import unittest
+from pathlib import Path
 
 import gate
+import sweep
 
 LOST = {"class": "lost finding", "command": "lint", "rule": "F401", "detail": "1 lost"}
 PANIC = {"class": "panic", "command": "fmt", "detail": "panicked"}
@@ -9,6 +15,29 @@ PANIC = {"class": "panic", "command": "fmt", "detail": "panicked"}
 
 def result(name, *failures):
     return {"name": name, "failures": list(failures)}
+
+
+HANGS = f"""#!{sys.executable}
+import subprocess
+subprocess.run(["sh", "-c", "sleep 3; touch alive"], start_new_session=True)
+"""
+
+
+class CollectTest(unittest.TestCase):
+    def test_a_rasp_past_the_time_limit_leaves_no_tool_running(self):
+        saved = sweep.TIMEOUT_S, sweep.GRACE_S
+        sweep.TIMEOUT_S, sweep.GRACE_S = 1, 0.5
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                rasp = Path(root, "rasp")
+                rasp.write_text(HANGS)
+                rasp.chmod(0o755)
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    gate.collect(root, str(rasp))
+                time.sleep(3)
+                self.assertFalse(Path(root, "alive").exists())
+        finally:
+            sweep.TIMEOUT_S, sweep.GRACE_S = saved
 
 
 class LostFindingsTest(unittest.TestCase):

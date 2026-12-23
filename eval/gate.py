@@ -66,15 +66,11 @@ def collect(path, rasp):
         env.pop("GITHUB_STEP_SUMMARY", None)
         found = {}
         for command, args in COMPARED.items():
-            result = subprocess.run(
-                [rasp, *args],
-                cwd=path,
-                env=env,
-                capture_output=True,
-                timeout=sweep.TIMEOUT_S,
-                check=False,
-            )
-            found[command] = findings(sweep.parse_json(result.stdout))
+            limit = sweep.TIMEOUT_S
+            result = sweep.execute([rasp, *args], path, env, False, limit)
+            if result["timed_out"]:
+                raise subprocess.TimeoutExpired([rasp, *args], limit)
+            found[command] = findings(sweep.parse_json(result["stdout"]))
         return found
 
 
