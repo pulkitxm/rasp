@@ -8,7 +8,7 @@ const BASE: [(&str, &str); 10] = [
     ),
     (
         "src/a.js",
-        "import { b } from \"./b.js\";\n\nconsole.log(b);\n",
+        "import { b } from \"./b.js\";\n\nexport const a = b;\n",
     ),
     ("src/b.js", "export const b = 1;\n"),
     ("lib/c.py", "x = 1\n"),
@@ -148,10 +148,11 @@ const CHECK: &[&str] = &["check"];
 const FMT: &[&str] = &["fmt", "--check"];
 const DOCTOR: &[&str] = &["doctor"];
 const DEADCODE: &[&str] = &["deadcode"];
+const DEADCODE_PYTHON: &[&str] = &["deadcode", "--lang", "python"];
 const SPELL: &[&str] = &["spell"];
 const ENV: &[&str] = &["env", "check"];
 const I18N: &[&str] = &["i18n", "check"];
-const AUDIT: &[&str] = &["audit", "dist", "--static-only"];
+const AUDIT: &[&str] = &["audit", "web", "dist", "--static-only"];
 
 const CASES: &[Case] = &[
     case(CHECK, "notes.md", Harm::None, 0, &["no problems"]),
@@ -180,7 +181,7 @@ const CASES: &[Case] = &[
         "notes.md",
         TooLarge,
         0,
-        &["skipped notes.md: 12 MiB"],
+        &["12582912 bytes, budget is 1048576"],
     ),
     case(CHECK, "notes.md", Unreadable, 2, &["cannot read notes.md"]),
     case(
@@ -205,7 +206,10 @@ const CASES: &[Case] = &[
         "package.json",
         LATIN,
         2,
-        &["failed package.json  cannot read"],
+        &[
+            "failed package.json  stream did not contain valid UTF-8",
+            "1 file could not be formatted\nLeft",
+        ],
     ),
     case(
         DOCTOR,
@@ -303,7 +307,7 @@ const CASES: &[Case] = &[
         &[],
     ),
     case(
-        DEADCODE,
+        DEADCODE_PYTHON,
         "lib/c.py",
         Text(b"def f(:\n"),
         0,
@@ -493,4 +497,34 @@ fn doctor_counts_what_it_did_not_read_in_its_json() {
         .unwrap();
     assert_eq!(report["skipped"][0]["path"], "notes.md", "{report}");
     assert_eq!(report["skipped"][0]["reason"], "binary", "{report}");
+}
+
+#[test]
+fn what_the_settings_of_other_tools_leave_out_is_counted() {
+    let project = Project::new("notes.md", Harm::None).unwrap();
+    for (name, text) in [
+        (
+            "ruff.toml",
+            "extend-exclude = [\"lib/gen\", \"lib/one.py\"]\n",
+        ),
+        ("lib/gen/a.py", "x=1\n"),
+        ("lib/one.py", "x=1\n"),
+        (".prettierignore", "old.json\n"),
+        ("old.json", "{\"a\":1}\n"),
+    ] {
+        write(&project.root.join(name), text.as_bytes());
+    }
+    let python = if cfg!(feature = "python") { 2 } else { 0 };
+    let (_, said) = project.rasp(FMT);
+    let wanted = match python {
+        0 => "1 file skipped",
+        _ => "3 files skipped",
+    };
+    assert!(said.contains(wanted), "{said}");
+    let (_, said) = project.rasp(&["lint"]);
+    assert_eq!(
+        said.contains("Skipped 2 files: 2 left out by the settings of ruff"),
+        python == 2,
+        "{said}"
+    );
 }

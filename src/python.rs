@@ -818,8 +818,8 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     run_here(invocation)
 }
 
-pub(crate) fn places_read() -> [std::collections::BTreeSet<PathBuf>; 2] {
-    [ruff::folders_read(), ruff::named_read()]
+pub(crate) fn take_read() -> Vec<(bool, PathBuf)> {
+    ruff::take_read()
 }
 
 pub(crate) fn linted_files() -> usize {

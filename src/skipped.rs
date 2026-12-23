@@ -45,6 +45,7 @@ fn enter(ledger: &Ledger, path: &Path, reason: &dyn std::fmt::Display) -> bool {
 }
 
 pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
+    crate::left_out::note_what_ruff_passed_over();
     [(&REPORTED, true), (&ASKED, false)]
         .into_iter()
         .flat_map(|(ledger, said)| {
@@ -64,6 +65,7 @@ pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
 
 pub(crate) const NO_LINTER: &str = "has no linter in rasp";
 pub(crate) const BROKEN_LINK: &str = "broken link";
+pub(crate) const LEFT_OUT_BY_RUFF: &str = "is left out by the settings of ruff";
 pub(crate) const EXCLUDED_FILE: &str = "is left out by `files.exclude`";
 pub(crate) const EXCLUDED_FOLDER: &str = "is a folder left out by `files.exclude`";
 pub(crate) const EXCLUDED_PYTHON: &str =
@@ -169,7 +171,7 @@ pub(crate) fn passed_over_by_ruff(path: &Path) -> &'static str {
     } else if is_excluded(path) {
         EXCLUDED_FILE
     } else {
-        "is left out by the settings of ruff"
+        LEFT_OUT_BY_RUFF
     }
 }
 

@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -33,35 +32,16 @@ use crate::cache::{Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
 
 static LINTED: AtomicUsize = AtomicUsize::new(0);
-static FOLDERS_READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
-static NAMED_READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static READ: Mutex<Vec<(bool, PathBuf)>> = Mutex::new(Vec::new());
 
 fn remember(path: &Path, named: bool) {
-    let (kept, places) = if named {
-        (Some(path), &NAMED_READ)
-    } else {
-        (path.parent(), &FOLDERS_READ)
-    };
-    let mut read = places.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(kept) = kept
-        && !read.contains(kept)
-    {
-        read.insert(kept.to_path_buf());
-    }
+    READ.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push((named, path.to_path_buf()));
 }
 
-pub fn folders_read() -> BTreeSet<PathBuf> {
-    FOLDERS_READ
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
-}
-
-pub fn named_read() -> BTreeSet<PathBuf> {
-    NAMED_READ
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
+pub fn take_read() -> Vec<(bool, PathBuf)> {
+    std::mem::take(&mut *READ.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 pub fn linted_files() -> usize {

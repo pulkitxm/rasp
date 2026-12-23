@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -38,6 +38,8 @@ static FOLDERS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 static READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 static NAMED_READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 static PYTHON: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static SEEN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+static FILES_READ: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 static OF_LINT: Mutex<Option<BTreeSet<PathBuf>>> = Mutex::new(None);
 
 pub(crate) fn add(folder: &Path) {
@@ -80,6 +82,33 @@ pub(crate) fn read_by_ruff(files: &[PathBuf], named: &[OsString]) {
     }
     insert(&READ, folders);
     insert(&NAMED_READ, own);
+    add_files_read(files.iter().map(|path| plain(path)));
+}
+
+fn add_files_read(files: impl IntoIterator<Item = PathBuf>) {
+    FILES_READ
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert_default()
+        .extend(files);
+}
+
+pub(crate) fn note_what_ruff_passed_over() {
+    let read = FILES_READ.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(read) = read.as_ref() else {
+        return;
+    };
+    let seen = std::mem::take(&mut *SEEN.lock().unwrap_or_else(PoisonError::into_inner));
+    for file in seen {
+        if !read.contains(dunce::simplified(&file))
+            && !file
+                .canonicalize()
+                .is_ok_and(|real| read.contains(dunce::simplified(&real)))
+            && !crate::skipped::is_excluded(&file)
+        {
+            crate::skipped::asked(&file, crate::skipped::LEFT_OUT_BY_RUFF);
+        }
+    }
 }
 
 fn plain(path: &Path) -> PathBuf {
@@ -110,13 +139,29 @@ pub(crate) fn holds_read(folder: &Path) -> bool {
 }
 
 pub(crate) fn linted_by_ruff() {
-    for (ledger, places) in [&READ, &NAMED_READ]
-        .into_iter()
-        .zip(crate::python::places_read())
-    {
-        let real = |place: PathBuf| plain(&place.canonicalize().unwrap_or(place));
-        insert(ledger, places.into_iter().map(real));
+    let mut folders: HashMap<PathBuf, PathBuf> = HashMap::new();
+    let mut own = Vec::new();
+    let mut files = Vec::new();
+    let real = |path: &Path| plain(&path.canonicalize().unwrap_or_else(|_| path.to_path_buf()));
+    for (named, path) in crate::python::take_read() {
+        if named {
+            let path = real(&path);
+            own.push(path.clone());
+            files.push(path);
+        } else if let (Some(folder), Some(name)) = (path.parent(), path.file_name()) {
+            let folder = if let Some(folder) = folders.get(folder) {
+                folder
+            } else {
+                folders
+                    .entry(folder.to_path_buf())
+                    .or_insert_with(|| real(folder))
+            };
+            files.push(folder.join(name));
+        }
     }
+    insert(&READ, folders.into_values());
+    insert(&NAMED_READ, own);
+    add_files_read(files);
 }
 
 fn is_left_out_by_ruff(name: Option<&OsStr>) -> bool {
@@ -128,7 +173,13 @@ pub(crate) fn python_file(targets: &HashSet<&Path>, file: &Path) {
     let Some(parent) = file.parent() else {
         return;
     };
+    let see = || {
+        SEEN.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(file.to_path_buf());
+    };
     if !parent.iter().any(|name| is_left_out_by_ruff(Some(name))) {
+        see();
         return;
     }
     let folder = parent
@@ -145,6 +196,8 @@ pub(crate) fn python_file(targets: &HashSet<&Path>, file: &Path) {
                     .canonicalize()
                     .unwrap_or_else(|_| folder.to_path_buf()),
             );
+    } else {
+        see();
     }
 }
 
@@ -154,6 +207,8 @@ pub(crate) fn of_lint(folders: BTreeSet<PathBuf>) {
 
 pub(crate) fn start_afresh() {
     *OF_LINT.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    SEEN.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    *FILES_READ.lock().unwrap_or_else(PoisonError::into_inner) = None;
     for folders in [&FOLDERS, &READ, &NAMED_READ, &PYTHON] {
         folders
             .lock()

@@ -680,6 +680,9 @@ impl Report {
                     unread: true,
                 }),
         );
+        let failed: BTreeSet<&str> = self.failed.iter().map(|f| f.path.as_str()).collect();
+        self.skipped
+            .retain(|file| !failed.contains(file.path.as_str()));
         self.changed.sort_by(|a, b| a.path.cmp(&b.path));
         self.failed.sort_by(|a, b| a.path.cmp(&b.path));
         self.skipped.sort();
@@ -863,11 +866,11 @@ pub(crate) fn run(
         .into_iter()
         .filter(|path| {
             let ignored = resolver.ignored(path);
-            if ignored && named.contains(path) {
-                skipped.push(Skipped::new(
-                    &engine::relative(request.root, path),
-                    "is listed in an ignore file",
-                ));
+            if ignored {
+                let rel = engine::relative(request.root, path);
+                if named.contains(path) || (has_formatter(&rel) && !engine::skip_by_name(&rel)) {
+                    skipped.push(Skipped::new(&rel, "is listed in an ignore file"));
+                }
             }
             !ignored
         })
