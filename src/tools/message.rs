@@ -68,7 +68,8 @@ fn shortened(message: &str, causes: &[String]) -> String {
     let mut left = parts.len();
     let mut limits = vec![0; parts.len()];
     for (length, at) in shortest_first {
-        let limit = length.min((room / left.max(1)).max(SHORTEST_PART));
+        let share = room.checked_div(left).unwrap_or(room);
+        let limit = length.min(share.max(SHORTEST_PART));
         if let Some(slot) = limits.get_mut(at) {
             *slot = limit;
         }

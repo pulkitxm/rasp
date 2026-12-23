@@ -37,13 +37,13 @@ fn lint(stderr: &str, args: &[&str]) -> Output {
         .unwrap()
 }
 
-fn said(output: &Output) -> String {
+fn said(output: &Output, code: i32) -> String {
     let said = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert_eq!(output.status.code(), Some(code), "{said}");
     said
 }
 
@@ -53,15 +53,19 @@ fn credentials_in_a_tool_error_never_reach_a_report() {
     let stderr = format!(
         "error: failed to get `x` as a dependency of package `demo v0.1.0`\n\nCaused by:\n  failed to load source for dependency `x`\n\nCaused by:\n  unable to update https://oauth2:{SECRET}@host.example/x.git\n\nCaused by:\n  failed to fetch https://host.example/x?access_token={SECRET}&page=2 with {token}\n"
     );
-    for args in [
-        &[][..],
-        &["--format", "json"],
-        &["--format", "compact"],
-        &["--verbose"],
-        &["--format", "json", "--verbose"],
+    for (args, code) in [
+        (&[][..], 0),
+        (&["--format", "json"], 0),
+        (&["--format", "github"], 0),
+        (&["--verbose"], 0),
+        (&["--format", "json", "--verbose"], 0),
+        (&["src/lib.rs"], 2),
+        (&["src/lib.rs", "--format", "json"], 2),
     ] {
-        let said = said(&lint(&stderr, args));
-        assert!(said.contains("host.example/x.git"), "{args:?}: {said}");
+        let said = said(&lint(&stderr, args), code);
+        if code == 2 || args.contains(&"json") {
+            assert!(said.contains("host.example/x.git"), "{args:?}: {said}");
+        }
         assert!(!said.contains(SECRET), "{args:?}: {said}");
         assert!(!said.contains(&token), "{args:?}: {said}");
     }
@@ -77,8 +81,9 @@ fn a_long_tool_error_keeps_every_cause() {
         causes.join("\n\nCaused by:\n  ")
     );
     let output = lint(&stderr, &["--format", "json"]);
-    drop(said(&output));
+    drop(said(&output, 0));
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["summary"]["complete"], false, "{report}");
     let message = report["failed"][0]["message"].as_str().unwrap();
     for n in 0..5 {
         assert!(message.contains(&format!("cause-{n} ")), "{message}");
@@ -117,15 +122,25 @@ fn a_manifest_that_cargo_cannot_load_is_named_and_fails_the_run() {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["lint", "--format", "json"])
-            .current_dir(dir.path())
-            .env("RASP_CACHE_DIR", dir.path().join(".rasp-cache"))
-            .env_remove("RASP_CARGO")
-            .env_remove("GITHUB_ACTIONS")
-            .output()
-            .unwrap();
-        drop(said(&output));
+        let source = files.last().unwrap().0;
+        let run = |args: &[&str]| {
+            Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["lint", "--format", "json"])
+                .args(args)
+                .current_dir(dir.path())
+                .env("RASP_CACHE_DIR", dir.path().join(".rasp-cache"))
+                .env_remove("RASP_CARGO")
+                .env_remove("GITHUB_ACTIONS")
+                .output()
+                .unwrap()
+        };
+        drop(said(&run(&[source]), 2));
+        let output = run(&[]);
+        let shown = said(&output, 0);
+        assert!(
+            shown.contains(&format!("warning: clippy could not lint {unloaded}")),
+            "{shown}"
+        );
         let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(report["summary"]["complete"], false, "{report}");
         let message = report["failed"][0]["message"].as_str().unwrap();
