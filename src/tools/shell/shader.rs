@@ -32,8 +32,13 @@ const DIRECTIVE_NAMES: &[&str] = &[
 
 const SHADER_INPUTS: &[&str] = &["$input", "$output", "$raw"];
 
-static HERE_DOCUMENT: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"<<-?[ \t]*["'\\]?([^\s"'\\;&|<>()]+)"#).ok());
+static HERE_DOCUMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?:^|[^<])<<<[^<]",
+        r#"|<<-?[ \t]*(?:'([^']+)'|"([^"]+)"|\\?([^\s"'\\;&|<>()]+))"#,
+    ))
+    .ok()
+});
 
 static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -90,8 +95,15 @@ fn has_here_document(text: &str) -> bool {
         text.lines()
             .enumerate()
             .filter(|(_, line)| !line.starts_with('#') && !line.trim_start().starts_with("//"))
-            .filter_map(|(at, line)| Some((at, start.captures(line)?.get(1)?.as_str())))
-            .any(|(at, end)| last.get(end).is_some_and(|end| *end > at))
+            .filter_map(|(at, line)| Some((at, start.captures(line)?)))
+            .any(|(at, found)| {
+                found
+                    .iter()
+                    .skip(1)
+                    .flatten()
+                    .next()
+                    .is_none_or(|end| last.get(end.as_str().trim()).is_some_and(|end| *end > at))
+            })
     })
 }
 
@@ -234,6 +246,8 @@ mod tests {
             "#define the probe\ncat >a.c << 'EOF'\nint a;\nint b;\nint c;\nEOF\n",
             "cat >a.c<<EOF\n#define A 1\nint main(){\n  int b;\n  return 0;\n}\nEOF\ngcc a.c -o $OUT\n",
             "cat >a.c <<'END-OF-C'\n#define A 1\nint a;\nint b;\nEND-OF-C\ngcc a.c\n",
+            "cat >a.c <<'END OF FILE'\n#define A 1\nint a;\nint b;\nEND OF FILE\ngcc a.c\n",
+            "read -r a <<< $VERSION\nprintf '\n#define A 1\nint a;\nint b;\nint c;\n' >a.c\n",
             "if test -f a; then\ncat<<-EOF >a.h\n#define A 1\nint a;\nint b;\nint c;\n\tEOF\nfi\n",
             "# include the helpers\n. ./helpers.sh\n",
             "#include the helpers\n. ./helpers.sh\n",

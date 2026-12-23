@@ -19,20 +19,20 @@ static FIELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 static HEX_BYTE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"\b0[xX][0-9A-Fa-f]{2}\b").ok());
+    LazyLock::new(|| Regex::new(r"\b0[xX][0-9A-Fa-f]{2,16}[uUlL]*\b|\\x[0-9A-Fa-f]{2}").ok());
 static PIECE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+/]{8,}").ok());
 static DETACHED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?:^|[^A-Za-z0-9+/\\]|\\[nrt])(?:(",
         "(?:MII[A-P][A-Za-z0-9+/][AQgw]IBA(?:D[AC]|A[JK]|QQ)",
         "|MI[GH][A-Za-z0-9+/]AgE(?:AMB|BB)",
-        "|M[C-H][A-Za-z0-9+/]CAQEE[HIM]",
+        "|M[C-H][A-Za-z0-9+/]CAQEE[GHIM]",
         "|M[C-H][A-Za-z0-9+/]CAQ[AE]w(?:BQYDK2V|E[AwQ]YHKoZIzj0C)",
         "|MII[A-P][A-Za-z0-9+/][DTjz][A-D][A-Za-z0-9+/]Bg[ko]qhkiG9w0B(?:BQ|DAE)",
         "|MI[GH][A-Za-z0-9+/]M[A-Za-z0-9+/]{2}GC[Si]qGSIb3DQE[FM])",
         r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*)"#,
         r"|(b3BlbnNzaC1rZXktdjEA",
-        r"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|\r?\n[ \t]*[A-Za-z0-9+/]{16})*))",
+        r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|\r?\n[ \t]*[A-Za-z0-9+/]{16}|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*))"#,
     ))
     .ok()
 });
@@ -170,11 +170,20 @@ fn key_at_start(body: &str) -> String {
     let mut key = String::new();
     let mut chars = rest.chars().peekable();
     let mut last = None;
+    let mut width = 0;
+    let mut before = 0;
     while let Some(c) = chars.next() {
         match c {
             '\\' => _ = chars.next_if(|next| matches!(next, 'n' | 'r' | 't')),
             '=' if chars.peek().copied().is_some_and(is_key_char) => break,
             ',' if last.is_some_and(is_key_char) => break,
+            ',' if !key.is_empty() => {
+                if width != 0 && key.len() - before != width {
+                    break;
+                }
+                width = key.len() - before;
+                before = key.len();
+            }
             '=' | '"' | '\'' | '`' | ',' | ';' | '|' | '>' | '*' | '#' | '&' | '_' | '%' => {}
             _ if is_key_char(c) => key.push(c),
             _ if c.is_whitespace() => {}

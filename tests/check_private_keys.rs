@@ -249,6 +249,7 @@ fn a_key_in_pieces_is_found_and_hidden() {
             "cut.log",
             format!("{start}\n{}\n", pieces(&key, 38).join("\n")),
         ),
+        ("list.js", wrapped("EC ", 12, "\",\n  \"")),
         ("fields.txt", wrapped("EC ", 12, " ")),
         ("nine.rb", wrapped("EC ", 9, "\" <<\n  \"")),
         (
@@ -468,6 +469,13 @@ fn a_key_apart_from_its_header_is_found_and_hidden() {
             ),
         ),
         (
+            "openssh_joined.js".to_owned(),
+            format!(
+                "const key = '{OPENSSH_START}' +\n  '{secret}';\n{filler}use({});\n",
+                template("OPENSSH ")
+            ),
+        ),
+        (
             "openssh_lines.js".to_owned(),
             format!(
                 "const key = `{OPENSSH_START}\r\n  {secret}\r\n`;\nuse({});\n",
@@ -665,6 +673,32 @@ fn every_key_far_below_a_header_is_a_finding() {
 fn names_and_numbers_after_a_header_are_no_key() {
     let dir = tempfile::tempdir().unwrap();
     let files = [
+        (
+            "kinds.py",
+            format!(
+                "KINDS = (\"{}\", {})\n",
+                header(""),
+                [3, 5, 4, 6, 3, 7, 5, 4, 6, 5, 7, 3]
+                    .iter()
+                    .scan(short_key(), |rest, width| {
+                        let name: String = rest.drain(..width).collect();
+                        Some(format!("\"{name}\""))
+                    })
+                    .chain((0..12).map(|at| format!("\"Pkcs{at}V{}\"", at * at)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ),
+        (
+            "escapes.c",
+            format!(
+                "const char *a[] = {{\"{}\", \"{}\"}};\n",
+                header(""),
+                (0x3A_u8..0x6A)
+                    .map(|byte| format!("\\x{byte:02X}"))
+                    .collect::<String>()
+            ),
+        ),
         (
             "table_test.go",
             format!(
