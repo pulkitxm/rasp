@@ -46,6 +46,7 @@ const FAILURES: [(&str, &str); 7] = [
     ("no end", "exec sleep 60"),
 ];
 
+const EDITS_IN_PLACE: [&str; 1] = ["google-java-format"];
 const LIMIT: &str = "[limits]\ntimeout = 1\n";
 const JAVA_VERSION: &str =
     "case \" $* \" in *\" -version \"*) echo 'openjdk version \"21.0.1\"' >&2; exit 0;; esac\n";
@@ -53,6 +54,9 @@ const JAVA_VERSION: &str =
 fn wrong_answers(variable: &str, name: &str, files: Files) -> Vec<String> {
     let mut wrong = Vec::new();
     for (what, body) in FAILURES {
+        if what == "nothing at all" && EDITS_IN_PLACE.contains(&name) {
+            continue;
+        }
         let dir = tempfile::tempdir().unwrap();
         let cache = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();

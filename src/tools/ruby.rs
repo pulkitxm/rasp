@@ -136,15 +136,20 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("{}", super::reason(&output));
     }
-    if let Some(error) = String::from_utf8_lossy(&output.stderr)
+    let said = String::from_utf8_lossy(&output.stderr);
+    if let Some(error) = said
         .lines()
         .find_map(|line| line.strip_prefix(SYNTAX_ERROR))
     {
         return Err(syntax_error(error));
     }
+    if !said.lines().any(|line| line == BEFORE_THE_SOURCE) {
+        bail!("{}", super::reason(&output));
+    }
     Ok(undo_text_mode(String::from_utf8(output.stdout)?))
 }
 
+const BEFORE_THE_SOURCE: &str = "====================";
 const SYNTAX_ERROR: &str = "rasp-syntax-error: ";
 
 fn syntax_error(error: &str) -> anyhow::Error {
