@@ -933,7 +933,7 @@ impl FilePlan<'_> {
     fn fix(&self, path: &Path, rel: &str) -> Option<FileResult> {
         let text = decode(read_bytes(path)?)?;
         let found = self.analyze(rel, &text, Lang::detect(rel));
-        let edits: Vec<Fix> = found.iter().filter_map(|(_, _, f)| f.fix.clone()).collect();
+        let edits = wanted_fixes(&text, &found);
         let fixes = edits.len();
         let mut unsaved = None;
         if fixes > 0
@@ -956,6 +956,19 @@ impl FilePlan<'_> {
             unsaved,
         })
     }
+}
+
+pub(crate) fn wanted_fixes(text: &str, found: &[(String, Severity, Finding)]) -> Vec<Fix> {
+    let index = LineIndex::new(text);
+    let suppressed = suppressions(text, &index);
+    found
+        .iter()
+        .filter_map(|(rule, _, finding)| Some((rule, finding, finding.fix.as_ref()?)))
+        .filter(|(rule, finding, _)| {
+            !is_suppressed(&suppressed, index.line_of(finding.start) + 1, rule)
+        })
+        .map(|(_, _, fix)| fix.clone())
+        .collect()
 }
 
 pub(crate) fn to_diagnostics(
@@ -1080,12 +1093,8 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
         return None;
     }
     let text = std::fs::read_to_string(path).ok()?;
-    let edits: Vec<Fix> = plan
-        .for_file(rel)
-        .analyze(rel, &text, Lang::detect(rel))
-        .into_iter()
-        .filter_map(|(_, _, finding)| finding.fix)
-        .collect();
+    let found = plan.for_file(rel).analyze(rel, &text, Lang::detect(rel));
+    let edits = wanted_fixes(&text, &found);
     if edits.is_empty() {
         return None;
     }

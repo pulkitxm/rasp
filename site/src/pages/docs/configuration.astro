@@ -808,7 +808,9 @@ TOKEN = "fixture-not-a-real-key"`}</code></pre>
   <p>
     Any comment syntax works, because rasp looks for the words, not the comment
     marker. Suppressions apply to native rules and custom rules in{" "}
-    <code>rasp check</code>.
+    <code>rasp check</code>. A silenced finding is not fixed either, so{" "}
+    <code>rasp check --fix</code> and <code>rasp spell --fix</code> leave that
+    line as it is.
   </p>
 
   <h2 id="editor-support">Editor support</h2>
