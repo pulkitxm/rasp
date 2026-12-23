@@ -78,6 +78,8 @@ pub struct Preformatted<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PartKind {
     Comment,
+    /// The host moves it out of the page (Astro's `<style>`): what is before it can be the last of the page.
+    Hoisted,
     /// Takes no parens when it breaks (`=> <li>…</li>`).
     Bare,
     /// Always in parens (`a && (<b /><i />)`).

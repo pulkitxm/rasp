@@ -17,30 +17,59 @@ pub(crate) fn is_too_deep(text: &str, syntax: Syntax) -> bool {
 }
 
 fn most_levels(bytes: &[u8], syntax: Syntax) -> usize {
-    let brackets_only = match syntax {
-        Syntax::Css | Syntax::Toml | Syntax::Graphql => true,
-        Syntax::Script { .. } | Syntax::Markup { .. } => false,
+    const BLOCK: usize = 64;
+    let weigh = match syntax {
+        Syntax::Css | Syntax::Toml | Syntax::Graphql => |_: &[u8], block: &[u8]| {
+            block
+                .iter()
+                .fold(0_u8, |most, byte| most + u8::from(is_opening(*byte)))
+        },
+        Syntax::Script { .. } | Syntax::Markup { .. } => |before: &[u8], block: &[u8]| {
+            before.iter().zip(block).fold(0_u8, |most, (before, byte)| {
+                most + levels_of_byte(*before, *byte)
+            })
+        },
         Syntax::Yaml | Syntax::Markdown | Syntax::Python => return usize::MAX,
     };
-    if brackets_only {
-        return bytes
-            .iter()
-            .filter(|byte| matches!(byte, b'(' | b'[' | b'{'))
-            .count();
-    }
-    let mut most = 2_usize;
-    let mut in_word = false;
-    for byte in bytes {
-        most += usize::from(match byte {
-            b'{' | b'<' => 3,
-            b'(' | b'[' => 2,
-            b')' | b'`' | b'.' | b'=' | b'?' | b':' | b'+' | b'-' | b'!' | b'~' => 1,
-            b'd' | b't' | b'v' | b'a' | b'n' | b'y' if !in_word => 1,
-            _ => 0_u8,
-        });
-        in_word = is_word_byte(*byte);
+    let Some(first) = bytes.first() else {
+        return 0;
+    };
+    let mut most = 2 + usize::from(levels_of_byte(b' ', *first));
+    let rest = bytes.get(1..).unwrap_or_default();
+    for (before, block) in bytes.chunks(BLOCK).zip(rest.chunks(BLOCK)) {
+        most += usize::from(weigh(before, block));
+        if most > MAX_NESTING {
+            break;
+        }
     }
     most
+}
+
+const fn is_opening(byte: u8) -> bool {
+    matches!(byte, b'(' | b'[' | b'{')
+}
+
+fn levels_of_byte(before: u8, byte: u8) -> u8 {
+    let opens_three = u8::from(byte == b'{') | u8::from(byte == b'<');
+    let opens_two = u8::from(byte == b'(') | u8::from(byte == b'[');
+    let opens_one = u8::from(byte == b')')
+        | u8::from(byte == b'`')
+        | u8::from(byte == b'.')
+        | u8::from(byte == b'=')
+        | u8::from(byte == b'?')
+        | u8::from(byte == b':')
+        | u8::from(byte == b'+')
+        | u8::from(byte == b'-')
+        | u8::from(byte == b'!')
+        | u8::from(byte == b'~');
+    let starts_word = u8::from(!is_word_byte(before))
+        & (u8::from(byte == b'd')
+            | u8::from(byte == b't')
+            | u8::from(byte == b'v')
+            | u8::from(byte == b'a')
+            | u8::from(byte == b'n')
+            | u8::from(byte == b'y'));
+    3 * opens_three + 2 * opens_two + opens_one + starts_word
 }
 
 pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
@@ -726,7 +755,8 @@ impl Markup {
                     }
                     end
                 }
-                _ => index + 1,
+                b'<' | b'{' => index + 1,
+                _ => self.next_mark(bytes, index),
             };
             deepest = deepest.max(self.open.len());
             if deepest > MAX_NESTING {
@@ -734,6 +764,16 @@ impl Markup {
             }
         }
         deepest
+    }
+
+    fn next_mark(&self, bytes: &[u8], index: usize) -> usize {
+        let rest = bytes.get(index..).unwrap_or_default();
+        let found = if self.expressions {
+            memchr::memchr2(b'<', b'{', rest)
+        } else {
+            memchr::memchr(b'<', rest)
+        };
+        found.map_or(bytes.len(), |at| index + at)
     }
 
     fn close_tag(&mut self, bytes: &[u8], start: usize) -> usize {
@@ -823,8 +863,7 @@ impl Markup {
             return (index, deepest.max(self.open.len() + 1));
         }
         if matches!(name.as_str(), "script" | "style" | "textarea" | "title") {
-            let close = format!("</{name}");
-            let end = find_ignore_case(bytes, index, close.as_bytes()).unwrap_or(bytes.len());
+            let end = find_end_tag(bytes, index, name.as_bytes()).unwrap_or(bytes.len());
             let body = bytes.get(index..end).unwrap_or_default();
             let syntax = if name == "style" {
                 Some(Syntax::Css)
@@ -842,14 +881,13 @@ impl Markup {
     }
 }
 
-fn find_ignore_case(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
-    let first = *needle.first()?;
-    memchr::memchr_iter(first, bytes.get(from..)?)
+fn find_end_tag(bytes: &[u8], from: usize, name: &[u8]) -> Option<usize> {
+    memchr::memmem::find_iter(bytes.get(from..)?, b"</")
         .map(|at| from + at)
         .find(|&at| {
             bytes
-                .get(at..at + needle.len())
-                .is_some_and(|found| found.eq_ignore_ascii_case(needle))
+                .get(at + 2..at + 2 + name.len())
+                .is_some_and(|found| found.eq_ignore_ascii_case(name))
         })
 }
 
@@ -1174,10 +1212,12 @@ impl<'b> Script<'b> {
                 self.bump(UNARY);
                 self.operator();
             }
-            kind @ (Word::Branch | Word::Operator) => {
-                if kind == Word::Branch {
-                    self.clear(&[LABEL]);
-                }
+            Word::Branch => {
+                self.clear(&[LABEL]);
+                self.end_operand_chain();
+                self.operator();
+            }
+            Word::Operator => {
                 self.end_operand_chain();
                 self.operator();
             }

@@ -42,8 +42,8 @@ pub use binary_like_expression::{BinaryLikeExpression, BinaryLikeOperator, shoul
 pub use call_like_expression::FormatChainArguments;
 pub use embedded::{
     FormatName, FormatRoot, check_root, host_exports, host_js_string, host_markup, host_pipe,
-    host_raw_text, object_prints_double_brace, prints_line_comment_last, root_wrapper,
-    split_host_suffix,
+    host_raw_text, object_prints_double_brace, prints_double_brace, prints_line_comment_last,
+    root_wrapper, split_host_suffix,
 };
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;

@@ -203,6 +203,12 @@ pub fn format_to_ir<'a>(
     {
         return Err(OxcDiagnostic::error("A line comment would take in the host's text").into());
     }
+    if let JsRoot::Expression(expression) = root
+        && expression.ends_at_double_brace
+        && print::prints_double_brace(&ir, session, &js_context)
+    {
+        return Err(OxcDiagnostic::error("The host would end the code at its first `}}`").into());
+    }
     Ok(EmbeddedIr { ir })
 }
 

@@ -253,7 +253,7 @@ pub(super) fn write_attribute<'a>(
     let reformat = embedded_in.is_none() && !value.contains("{{");
     let embedded = if !reformat {
         None
-    } else if is("style") {
+    } else if is("style") && !t.copies_style_values() {
         Some(("css", &CssInHtmlStyleAttribute as &dyn Any))
     } else if is_event_handler(name) {
         Some(("js", &JsInHtmlEventHandler as &dyn Any))

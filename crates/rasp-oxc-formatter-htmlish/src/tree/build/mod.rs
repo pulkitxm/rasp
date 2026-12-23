@@ -44,11 +44,20 @@ impl<'a> Tree<'a> {
                 vue_script_language: "js",
                 tailwind: tailwind
                     .map(|listed| TailwindAttributes::new(allocator, listed, variant)),
+                copies_style_values: false,
             },
             sensitivity,
         };
         if builder.tree.rules.vue_sfc {
             builder.tree.vue_script_language = builder.vue_script_language();
+        }
+        let rules = &builder.tree.rules;
+        if variant == HtmlishVariant::Astro && !rules.jsx_template {
+            builder.tree.copies_style_values = root.nodes.iter().any(|node| {
+                matches!(&node.kind, NodeKind::Element(el)
+                    if el.name.slice(source) == "style"
+                        && el.attributes.iter().any(|a| a.name.slice(source) == "define:vars"))
+            });
         }
         builder.facts(NodeId::DOCUMENT).display = builder.display(NodeId::DOCUMENT);
         builder.children(NodeId::DOCUMENT);

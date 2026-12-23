@@ -139,12 +139,33 @@ pub fn prints_line_comment_last<'a>(
     if comments.peek().is_none() {
         return false;
     }
+    is_printed(ir, session, context, |code| {
+        comments.any(|comment| code.trim_end().ends_with(comment))
+    })
+}
+
+/// The code prints a `}}`, which ends it for its host ([`crate::ExpressionRoot::ends_at_double_brace`]):
+/// a function's `}` before a template literal substitution's.
+pub fn prints_double_brace<'a>(
+    ir: &[FormatElement<'a>],
+    session: &FormatSession<'a>,
+    context: &JsFormatContext<'a>,
+) -> bool {
+    context.source_text().contains('}')
+        && is_printed(ir, session, context, |code| code.contains("}}"))
+}
+
+fn is_printed<'a>(
+    ir: &[FormatElement<'a>],
+    session: &FormatSession<'a>,
+    context: &JsFormatContext<'a>,
+    check: impl FnOnce(&str) -> bool,
+) -> bool {
     let copy = ArenaVec::from_iter_in(ir.iter().cloned(), &session.allocator());
     let document = Document::new(copy, session.unsorted_tailwind_classes());
-    document.print(source.len(), context.options().as_print_options()).is_ok_and(|printed| {
-        let code = printed.as_code().trim_end();
-        comments.any(|comment| code.ends_with(comment))
-    })
+    document
+        .print(context.source_text().len(), context.options().as_print_options())
+        .is_ok_and(|printed| check(printed.as_code()))
 }
 
 fn shape_error() -> OxcDiagnostic {

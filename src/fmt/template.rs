@@ -44,7 +44,27 @@ const KEPT_TEXT: [(&str, &str); 5] = [
     ("<textarea", "</textarea"),
 ];
 
+const JVM_DIRECTIVES: [&str; 9] = [
+    "define", "evaluate", "foreach", "if", "include", "macro", "parse", "set", "end",
+];
+
+fn may_hold_jvm_code(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    memchr::memchr2_iter(b'#', b'@', bytes).any(|at| {
+        let before = at.checked_sub(1).and_then(|before| bytes.get(before));
+        if matches!(before, Some(b'<' | b'[' | b'/')) {
+            return true;
+        }
+        let rest = text.get(at + 1..).unwrap_or_default();
+        let name = rest.strip_prefix('{').unwrap_or(rest);
+        bytes.get(at) == Some(&b'#') && JVM_DIRECTIVES.iter().any(|word| name.starts_with(word))
+    })
+}
+
 fn has_jvm_code(text: &str) -> bool {
+    if !may_hold_jvm_code(text) {
+        return false;
+    }
     let has = |text: &str| {
         JVM_TEMPLATE.is_match(text) || JVM_BLOCK.is_match(text) && JVM_REST.is_match(text)
     };

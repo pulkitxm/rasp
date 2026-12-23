@@ -81,9 +81,21 @@ fn hole<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
     let ir = markup_ir(f, |f| write_child(t, id, f));
     if matches!(t.kind(id), NodeKind::Comment(_)) {
         s.comment_hole(ir, written(t, id));
+    } else if is_hoisted_style(t, id) {
+        s.style_hole(ir, written(t, id));
     } else {
         s.hole(ir, written(t, id), has_end_tag(t, id));
     }
+}
+
+fn is_hoisted_style(t: &Tree<'_>, id: NodeId) -> bool {
+    t.element(id).is_some_and(|el| {
+        el.name.slice(t.source()) == "style"
+            && el.end_tag.is_some()
+            && !el.attributes.iter().any(|attribute| {
+                matches!(attribute.name.slice(t.source()), "is:inline" | "set:html")
+            })
+    })
 }
 
 /// Node `id` as written: an unclosed element up to its content's end, trailing whitespace aside, as a suppressed node prints (`write_child`).

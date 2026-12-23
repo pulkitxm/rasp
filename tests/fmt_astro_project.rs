@@ -404,3 +404,136 @@ fn an_export_that_would_take_in_the_next_statement_stays_as_written() {
         format!("export const loaders = [() => import(\"./a.astro\")];\n{next}")
     );
 }
+
+#[test]
+fn a_named_catalog_gives_its_own_version() {
+    let site = |range: &str| format!("{{ \"dependencies\": {{ \"astro\": \"{range}\" }} }}\n");
+    let workspace = "packages: [site]\ncatalog:\n  astro: ^5.0.0\ncatalogs:\n  new:\n    astro: ^7.0.0\n  old:\n    astro: ^6.0.0\n";
+    for (range, expected) in [
+        ("catalog:", HTML),
+        ("catalog:new", JSX),
+        ("catalog:old", HTML),
+        ("catalog:other", JSX),
+    ] {
+        assert_eq!(
+            formatted(&[
+                ("site/package.json", &site(range)),
+                ("pnpm-workspace.yaml", workspace),
+            ]),
+            expected,
+            "{range}"
+        );
+    }
+    assert_eq!(
+        formatted(&[("site/package.json", &site("latest")), OLD]),
+        JSX
+    );
+}
+
+#[test]
+fn an_export_after_a_comment_is_formatted() {
+    for comment in ["// note", "/** note */", "/*\n * note\n */"] {
+        assert_eq!(
+            formatted_frontmatter(&format!("{comment}\nexport const f = (b)  => c"), OLD),
+            format!("{comment}\nexport const f = (b) => c;")
+        );
+    }
+}
+
+#[test]
+fn a_catalog_beside_a_pnpm_workspace_without_one_is_found() {
+    assert_eq!(
+        formatted(&[
+            (
+                "site/package.json",
+                "{ \"dependencies\": { \"astro\": \"catalog:\" } }\n",
+            ),
+            (
+                "package.json",
+                "\u{feff}{ \"catalog\": { \"astro\": \"^5.0.0\" } }\n",
+            ),
+            ("pnpm-workspace.yaml", "packages: [site]\n"),
+        ]),
+        HTML
+    );
+}
+
+#[test]
+fn no_line_break_is_added_inside_a_pre_of_an_expression() {
+    for (page, expected) in [
+        ("{ok && <pre>one\ntwo</pre>}\n", None),
+        ("<pre>\none\ntwo</pre>\n", None),
+        (
+            "{ok && <div><pre>one\ntwo</pre></div>}\n",
+            Some("{ok && <div>\n  <pre>one\ntwo</pre>\n</div>}\n"),
+        ),
+    ] {
+        assert_eq!(formatted_page(page, &[OLD]), expected.unwrap_or(page));
+    }
+}
+
+#[test]
+fn text_after_markup_in_an_expression_stays_as_written() {
+    let page = "<p>\n  {\n    <textarea>\n  a\n  </textarea> foo\n  }\n</p>\n";
+    assert_eq!(formatted_page(page, &[NEW]), page);
+}
+
+#[test]
+fn a_comment_of_an_attribute_stays_in_its_attribute() {
+    for page in [
+        "<Card a={/* c */ b}>Hello {name}</Card>\n",
+        "<Button a={1 /* c */}>\n  <b>x</b> Close\n</Button>\n",
+        "<Button\n  onClick={() => {\n    // close the menu\n    close();\n  }}\n>\n  <Icon name=\"x\" />\n  Close\n</Button>\n",
+        "<my-el title={/* c */ b}>Hello {name}</my-el>\n",
+        "<Fragment slot={/* c */ b}>Hello {name}</Fragment>\n",
+    ] {
+        assert_eq!(formatted_page(page, &[NEW]), page);
+    }
+}
+
+#[test]
+fn a_style_beside_defined_variables_stays_on_one_line_for_an_older_compiler() {
+    let style = "color: red;background:url(\'image.png\');border: 1px solid;margin: 0 auto";
+    let page = format!("<p style=\"{style}\"></p>\n<style define:vars={{{{ a }}}}></style>\n");
+    let old = formatted_page(&page, &[OLD]);
+    assert!(old.contains(&format!("style=\"{style}\"")), "{old}");
+    let new = formatted_page(&page, &[NEW]);
+    assert!(new.contains("    color: red;\n"), "{new}");
+}
+
+#[test]
+fn a_space_that_a_component_drops_is_not_printed_as_an_expression() {
+    for (page, expected) in [
+        ("<Card>\n  {a} {b}\n</Card>\n", None),
+        (
+            "<Card>{first_long_name_of_a_value_of_the_page} {second_long_name_of_a_value_of_the_page}</Card>\n",
+            Some(
+                "<Card>\n  {first_long_name_of_a_value_of_the_page}\n  {second_long_name_of_a_value_of_the_page}\n</Card>\n",
+            ),
+        ),
+        (
+            "<p>{first_long_name_of_a_value_of_the_page} {second_long_name_of_a_value_of_the_page}</p>\n",
+            Some(
+                "<p>\n  {first_long_name_of_a_value_of_the_page}{\" \"}\n  {second_long_name_of_a_value_of_the_page}\n</p>\n",
+            ),
+        ),
+        (
+            "<Card>\n  {first_long_name_of_a_value_of_the_page}{\" \"}\n  {second_long_name_of_a_value_of_the_page}\n</Card>\n",
+            None,
+        ),
+    ] {
+        assert_eq!(formatted_page(page, &[NEW]), expected.unwrap_or(page));
+    }
+}
+
+#[test]
+fn the_last_text_of_a_page_keeps_its_line_break_or_none() {
+    for page in [
+        "<b>x</b>\nc\n",
+        "<Card />longer\n",
+        "<Card />longer\n<style>\n  a {\n    b: c;\n  }\n</style>\n",
+        "<Card />\n,\n",
+    ] {
+        assert_eq!(formatted_page(page, &[NEW]), page);
+    }
+}

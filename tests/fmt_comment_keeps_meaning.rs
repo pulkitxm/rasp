@@ -77,3 +77,15 @@ fn a_line_comment_that_code_follows_does_not_move_to_the_end() {
         assert_eq!(formatted("a.vue", kept), kept);
     }
 }
+
+#[test]
+fn an_interpolation_never_ends_at_brackets_that_formatting_joins() {
+    for code in [
+        "`a ${function () { return b } } c`",
+        "`a ${() => { b } }`",
+        "`a ${class { b() {} } }`",
+    ] {
+        let page = format!("<template>\n  <p>{{{{ {code} }}}}</p>\n</template>\n");
+        assert_eq!(formatted("a.vue", &page), page);
+    }
+}

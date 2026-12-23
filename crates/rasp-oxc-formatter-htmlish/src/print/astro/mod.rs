@@ -308,6 +308,11 @@ impl<'a> JsText<'a> {
         self.hole(ir, span, true);
     }
 
+    /// Writes a `<style>` as [`Self::hole`]: the compiler takes it out of the page.
+    pub fn style_hole(&mut self, ir: ArenaVec<'a, FormatElement<'a>>, span: Span) {
+        self.chunk_hole(ir, span, PartKind::Hoisted);
+    }
+
     fn chunk_hole(&mut self, ir: ArenaVec<'a, FormatElement<'a>>, span: Span, kind: PartKind) {
         let at = self.offset();
         self.kinds.push((at, kind));
@@ -472,12 +477,10 @@ fn opens_paren(mut code: &str) -> bool {
 /// Astro expression `id` starts with markup and holds text after it (`{<a/> || b}`),
 /// which Astro 6 and older read as code and Astro 7 as text of the page: neither may lose a space or a line break of it.
 fn holds_text_or_code(t: &Tree<'_>, id: NodeId) -> bool {
-    !t.rules().jsx_template
-        && matches!(
-            t.kind(id),
-            NodeKind::AstroExpression(expression) if expression.kind == AstroExpressionKind::Markup
-        )
-        && t.chunks(id).any(|chunk| t.children(chunk).any(|child| t.is_text(child)))
+    matches!(
+        t.kind(id),
+        NodeKind::AstroExpression(expression) if expression.kind == AstroExpressionKind::Markup
+    ) && t.chunks(id).any(|chunk| t.children(chunk).any(|child| t.is_text(child)))
 }
 
 /// What is between spread `id`'s `{` and its argument: its `...`, and comments before it (`{/* c */ ...a}`).

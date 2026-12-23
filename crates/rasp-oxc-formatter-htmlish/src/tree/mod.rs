@@ -133,6 +133,8 @@ pub struct Tree<'a> {
     vue_script_language: &'static str,
     /// See [`Self::tailwind`].
     tailwind: Option<TailwindAttributes<'a>>,
+    /// See [`Self::copies_style_values`].
+    copies_style_values: bool,
 }
 
 impl std::ops::Index<NodeId> for Tree<'_> {
@@ -146,6 +148,12 @@ impl std::ops::Index<NodeId> for Tree<'_> {
 impl<'a> Tree<'a> {
     pub fn source(&self) -> &'a str {
         self.source
+    }
+
+    /// The compiler of Astro 6 and older copies each `style` value into a JS string on one line,
+    /// for the variables of a `<style define:vars>`: a line break in one ends the string.
+    pub fn copies_style_values(&self) -> bool {
+        self.copies_style_values
     }
 
     /// The attributes whose Tailwind classes sort; `None` when none do.

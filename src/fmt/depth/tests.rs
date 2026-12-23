@@ -439,8 +439,8 @@ fn the_quick_count_is_never_below_the_exact_one() {
         "-->",
     ];
     let mut state = 1_u64;
-    for _ in 0..20_000 {
-        let text: String = (0..40)
+    for round in 0..20_000 {
+        let mut text: String = (0..if round % 2 == 0 { 40 } else { 1 + round % 6 })
             .map(|_| {
                 state = state
                     .wrapping_mul(6_364_136_223_846_793_005)
@@ -449,6 +449,9 @@ fn the_quick_count_is_never_below_the_exact_one() {
                 PIECES.get(at).copied().unwrap_or_default()
             })
             .collect();
+        if round % 2 == 1 {
+            text = text.repeat(30);
+        }
         for syntax in [
             JS,
             VUE,

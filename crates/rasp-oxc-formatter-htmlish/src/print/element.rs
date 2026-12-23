@@ -153,7 +153,8 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
         } else if t.is_fragment(id) && t[first].glued_before() {
             // `<>` lends no `>` for a line break to go before
         } else if t.is_text(first) && item.pre_like {
-            if !opening_end_borrowed(t, id) {
+            let is_kept = !t.rules().keeps_pre_start || starts_with_line_break(t, id);
+            if is_kept && !opening_end_borrowed(t, id) {
                 write!(f, dedent_to_root(&soft_line_break()));
             }
         } else {
@@ -272,6 +273,10 @@ fn write_dedented_lines<'a>(value: &'a str, f: &mut HtmlishFormatter<'_, 'a>) {
         write!(f, text(line));
         breaks = 1;
     }
+}
+
+fn starts_with_line_break(t: &Tree<'_>, id: NodeId) -> bool {
+    t.source()[t.content_start(id) as usize..].starts_with(['\n', '\r'])
 }
 
 fn should_preserve_content(t: &Tree<'_>, id: NodeId) -> bool {

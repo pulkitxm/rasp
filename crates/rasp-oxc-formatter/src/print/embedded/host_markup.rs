@@ -65,6 +65,10 @@ pub fn is_comment(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> bool {
     part_kind(element, f) == Some(PartKind::Comment)
 }
 
+pub fn is_hoisted(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    part_kind(element, f) == Some(PartKind::Hoisted)
+}
+
 /// `element` goes in parens whether it breaks or not, as the host asks.
 pub fn is_group<'a>(element: &AstNode<'_, 'a, JSXElement<'a>>, f: &JsFormatter<'_, 'a>) -> bool {
     match part_kind(element, f) {

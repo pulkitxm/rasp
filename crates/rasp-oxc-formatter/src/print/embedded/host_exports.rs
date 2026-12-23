@@ -27,12 +27,13 @@ pub fn write<'a>(
     content: impl FnOnce(&mut JsFormatter<'_, 'a>),
     f: &mut JsFormatter<'_, 'a>,
 ) {
+    if !f.context().cuts_exports() || !matches!(parent, AstNodes::Program(_)) {
+        content(f);
+        return;
+    }
     let source = verbatim(span, f);
     let is_whole = is_read_whole(source);
-    if !f.context().cuts_exports()
-        || !matches!(parent, AstNodes::Program(_))
-        || (!is_whole && source.contains('\n'))
-    {
+    if !is_whole && source.contains('\n') {
         content(f);
         return;
     }
@@ -43,6 +44,7 @@ pub fn write<'a>(
     let printed = document.print(span.size() as usize, f.options().as_print_options());
     if printed.is_ok_and(|printed| {
         let code = printed.as_code().trim_end();
+        let code = &code[skip_trivia(code, 0)..];
         is_read_whole(code) || (!is_whole && !code.contains('\n'))
     }) {
         f.write_elements(elements.iter().cloned());

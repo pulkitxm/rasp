@@ -1455,7 +1455,7 @@ Sass accepts no line break between the two closing parentheses of `(not (...))`.
 
 ## Astro: the project decides which white space counts
 
-Since version 7, Astro removes a line break next to a tag, and up to version 6 it shows it as a space. prettier-plugin-astro 1.1.2 lays out every page for version 7 unless `astroCompressHTML` is set, so in an older project it can add a space to the page. When the option is not set, rasp reads `compressHTML` from the `astro.config` file next to the page or above it. Without it, rasp takes `html` when the nearest `package.json` that lists `astro` starts at version 6 or older, and `jsx` otherwise. A version from a workspace catalog (`catalog:`) is looked up in `pnpm-workspace.yaml` or in the `package.json` that defines the catalog.
+Since version 7, Astro removes a line break next to a tag, and up to version 6 it shows it as a space. prettier-plugin-astro 1.1.2 lays out every page for version 7 unless `astroCompressHTML` is set, so in an older project it can add a space to the page. When the option is not set, rasp looks in the page's folder and the folders above it for the first one with an `astro.config` file that sets `compressHTML` or a `package.json` that lists `astro`. The value of `compressHTML` decides there. Without one, rasp takes `html` when the version of `astro` starts at 6 or older, and `jsx` otherwise. A version from a workspace catalog (`catalog:` or `catalog:name`) is looked up in `pnpm-workspace.yaml` or in the `package.json` that defines the catalog.
 
 With the source, in a project with `"astro": "^5.0.0"`:
 
@@ -1513,6 +1513,23 @@ In `{(<b>x</b>) || other}` the brackets make the markup a value in an expression
 
 A space between two elements in an expression, as in `{ok && (<Card /> <Card />)}`, stays a space when the line is too long. Prettier puts the elements in a `<>` of their own and writes `{" "}` between them. rasp adds no fragment, and without one Astro accepts no `{" "}` there.
 
+An expression that starts with an element and goes on with text, such as `{<b>x</b> and more}`, stays as written. Prettier puts a `<>` around it.
+
+## Astro: white space the compiler of Astro 7 treats its own way
+
+Two cases where the layout of prettier-plugin-astro adds or removes a space that visitors see:
+
+- In a component, Astro 7 drops the space of `<Card>{first} {last}</Card>`. When the line is too long, Prettier writes `{" "}` there and the space appears. rasp breaks the line without it. A `{" "}` in the source stays.
+- The last text of a page keeps a line break before it, and the line break shows as a space. rasp keeps `<Card />` and the text after it on one line when they are on one line in the page, and apart when they are apart.
+
+## Astro: a `style` attribute beside `define:vars` stays on one line
+
+When a page has `<style define:vars={{ color }}>`, the compiler of Astro 6 and older copies every `style` attribute into a JavaScript string. Prettier breaks a long `style` over several lines, and the build stops with `Unterminated string literal`. In a project that uses `html` or `none`, rasp leaves the `style` attributes of such a page as written.
+
+## Astro: an end tag holds a name and nothing else
+
+In `<b>Price</b⏎<Icon name="right" />` the end tag has no `>`, so everything up to the next `>` belongs to it. Astro 7 stops the build with an error. Prettier drops `<Icon name="right" />` and reports nothing. For a project with Astro 7 rasp reports the end tag as a syntax error and leaves the file alone. Astro 6 and older ignore what stands in an end tag, and rasp keeps it there as written.
+
 ## Astro: an export an older compiler misreads
 
 The compiler of Astro 6 and older moves each `export` of the frontmatter out of the page's function. It finds the end of the statement by its line breaks and brackets, not with a parser. That goes wrong in two ways:
@@ -1530,7 +1547,7 @@ Checked with `@astrojs/compiler` 2.10.3, 2.13.1, 3.0.1 and 4.0.0, which Astro 4,
 
 ## SCSS: a subtraction after a comment stays a subtraction
 
-`width: $a/* c */ -$b` subtracts in Sass, because the comment sits right against `$a`. Prettier writes `$a /* c */ -$b`, which Sass rejects as unclear. rasp writes the minus with a space on both sides, and Sass gives the same value as before.
+`width: $a/* c */ -$b` subtracts in Sass, because the comment sits right against `$a`. Prettier writes `$a /* c */ -$b`, which Sass 2 rejects because it could also be a list of two values. rasp writes the minus with a space on both sides, and Sass gives the same value as before.
 
 ```scss
 a {
@@ -1547,4 +1564,12 @@ Vue puts the code of `{{ }}` in a call without a line break after it, and Astro 
   {{ (total // in cents
   ) }}
 </p>
+```
+
+## Vue: `}}` in an expression does not end it early
+
+Vue ends the code of `{{ }}` at the first `}}`. When a function is the last thing in a `${ }`, Prettier prints the two brackets next to each other and the page no longer compiles. rasp leaves such an expression as written.
+
+```vue
+<p>{{ `${list.map(function (x) { return x.name } )}` + `${function () { return b } }` }}</p>
 ```

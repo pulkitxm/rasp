@@ -51,6 +51,8 @@ pub struct DialectRules {
     pub reads_script_src_body: bool,
     /// Astro: a component's prop value prints as written, a string its compiler reads as JS's (its escapes, no character reference).
     pub component_props_as_written: bool,
+    /// No line break is added right after `<pre>`: Astro 6 and older render it when the element is in an expression.
+    pub keeps_pre_start: bool,
 
     // Structure: the dialect's own constructs
     /// Angular: control flow blocks can occur (checked before looking at a node's kind).
@@ -97,6 +99,7 @@ impl DialectRules {
                 && compress_html != AstroCompressHtml::Jsx,
             reads_styles: matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml),
             component_props_as_written: variant == HtmlishVariant::Astro,
+            keeps_pre_start: variant == HtmlishVariant::Astro,
             js_script_language: if variant == HtmlishVariant::Astro { "tsx" } else { "js" },
             reads_script_src_body: variant == HtmlishVariant::Astro,
             has_blocks: variant == HtmlishVariant::Angular,

@@ -10,7 +10,10 @@ use crate::{
     ast_nodes::{AstNode, AstNodes},
     format_args,
     formatter::{JsFormatContext, JsFormatter, prelude::*},
-    print::jsx::child_list::{FormatJsxChildList, JsxChildListLayout},
+    print::{
+        embedded::host_markup,
+        jsx::child_list::{FormatJsxChildList, JsxChildListLayout},
+    },
     utils::jsx::{JsxChild, is_whitespace_jsx_expression},
     write,
 };
@@ -39,6 +42,17 @@ impl RawEdge {
 /// The host reads element `name`'s direct text as written: its children are whitespace sensitive.
 pub fn reads_raw_text(name: &JSXElementName<'_>, f: &JsFormatter<'_, '_>) -> bool {
     f.context().reads_raw_text(name)
+}
+
+/// The host drops a space between two of element `name`'s children that a line break would be, at the start and after an expression
+/// (`<Card>{a} {b}</Card>` renders `ab` in Astro 7): a component's or `<Fragment>`'s, not a custom element's.
+pub fn drops_spaces(name: &JSXElementName<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    let is_component = match name {
+        JSXElementName::Identifier(_) | JSXElementName::NamespacedName(_) => false,
+        JSXElementName::IdentifierReference(name) => !name.name.contains('-'),
+        JSXElementName::MemberExpression(_) | JSXElementName::ThisExpression(_) => true,
+    };
+    is_component && reads_raw_text(name, f)
 }
 
 /// The edges of `element`'s children, where a text is at one.
@@ -85,6 +99,9 @@ pub fn write<'a, 'b>(
         return false;
     }
     let Some((start, end)) = text_edges(element) else { return false };
+    // Before the children, which would take its comments
+    let opening = opening.memoized();
+    opening.inspect(f);
     let children = FormatJsxChildList::default()
         .with_options(JsxChildListLayout::Multiline)
         .fmt_children(children, f);
@@ -99,6 +116,34 @@ pub fn write<'a, 'b>(
         ))]
     );
     true
+}
+
+/// The start of the text that ends the host's page, whose `children` `parent` holds; the host moves a `<style>` after it away.
+/// The host reads it as written, a line break before it included (`<b>a</b>⏎c` renders `a c` in Astro 7, but `ac` before another tag).
+pub fn last_text_of_page(
+    parent: &AstNodes<'_, '_>,
+    children: &[JsxChild<'_, '_>],
+    f: &JsFormatter<'_, '_>,
+) -> Option<u32> {
+    let AstNodes::JSXElement(element) = parent else { return None };
+    if !host_markup::is_children(element, f) || !f.context().is_embedded_root(element.parent()) {
+        return None;
+    }
+    let is_hoisted = |child: &JsxChild<'_, '_>| {
+        matches!(child, JsxChild::NonText(child) if matches!(child.as_ref(), JSXChild::Element(element)
+            if host_markup::is_hoisted(element, f)))
+    };
+    children
+        .iter()
+        .rev()
+        .skip_while(|child| {
+            !matches!(child, JsxChild::Word(_) | JsxChild::NonText(_)) || is_hoisted(child)
+        })
+        .map_while(|child| match child {
+            JsxChild::Word(word) => Some(word.start()),
+            _ => None,
+        })
+        .last()
 }
 
 /// `children`, split, of an element `parent` is: the whitespace of a text at an edge trimmed, which the element prints ([`write()`]),

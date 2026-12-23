@@ -159,6 +159,9 @@ pub enum JsxChild<'a, 'b> {
     /// The space between `a` and `b` is not considered a whitespace.
     Whitespace,
 
+    /// A ` ` that the host drops (`host_raw_text::drops_spaces`): a `{" "}` in its place would render.
+    DroppedWhitespace,
+
     /// A new line at the start or end of a JSXText with meaningful content. (that isn't all whitespace
     /// and contains a new line).
     ///
@@ -208,6 +211,10 @@ pub struct JsxWord<'a> {
 impl<'a> JsxWord<'a> {
     fn new(text: &'a str, span: Span) -> Self {
         Self { text, span }
+    }
+
+    pub(crate) fn start(&self) -> u32 {
+        self.span.start
     }
 
     pub(crate) fn is_single_character(&self) -> bool {
@@ -289,12 +296,26 @@ impl FusedIterator for JsxSplitChunksIterator<'_> {}
 
 pub fn jsx_split_children<'a, 'b>(
     children: &'b AstNode<'b, 'a, ArenaVec<'a, JSXChild<'a>>>,
+    drops_spaces: bool,
     comments: &Comments<'a>,
 ) -> Vec<JsxChild<'a, 'b>> {
     let mut builder = JsxSplitChildrenBuilder::new();
+    // At the start, and after an expression
+    let mut is_space_dropped = drops_spaces;
 
     for child in children {
+        let is_dropped = std::mem::replace(
+            &mut is_space_dropped,
+            drops_spaces && matches!(child.inner(), JSXChild::ExpressionContainer(_)),
+        );
         match child.inner() {
+            JSXChild::Text(text)
+                if is_dropped
+                    && !text.value.contains(['\n', '\r'])
+                    && text.value.trim().is_empty() =>
+            {
+                builder.entry(JsxChild::DroppedWhitespace);
+            }
             JSXChild::Text(text) => {
                 // Split the text into words
                 // Keep track if there's any leading/trailing empty line, new line or whitespace
