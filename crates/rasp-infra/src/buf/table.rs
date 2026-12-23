@@ -130,6 +130,15 @@ impl Table {
                             .or_insert(List::One([*symbol]));
                     }
                 }
+                let rank = |symbol: &Symbol| {
+                    let path = units.get(symbol.unit).map(|unit| unit.path);
+                    (symbol.kind, path, symbol.at)
+                };
+                for list in shard.values_mut() {
+                    if let List::Many(symbols) = list {
+                        symbols.sort_by_key(rank);
+                    }
+                }
                 shard
             },
         );

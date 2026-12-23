@@ -586,11 +586,7 @@ impl<'a> Linker<'_, 'a> {
         self.package(name).or_else(|| {
             self.program
                 .declared(name)
-                .filter(|symbol| self.sees(symbol.unit))
-                .min_by_key(|symbol| {
-                    let path = self.program.units.get(symbol.unit).map(|unit| unit.path);
-                    (symbol.kind, path, symbol.at)
-                })
+                .find(|symbol| self.sees(symbol.unit))
         })
     }
 
