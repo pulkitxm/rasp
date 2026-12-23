@@ -236,8 +236,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AnyJsxTagWithChildren<'a, '_> {
                                     write!(
                                         f,
                                         best_fitting![
-                                            format_args!(format_closing),
-                                            format_args!(format_closing)
+                                            format_args!(group(&format_closing)),
+                                            format_args!(group(&format_closing))
                                         ]
                                     );
                                 }

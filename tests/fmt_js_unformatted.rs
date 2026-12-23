@@ -2940,6 +2940,21 @@ import { a, b, /* c */
 c } from \"d\";
 ";
 
+const COMMENTS_IN_A_CLOSING_TAG: &str = "x = <A>b</
+/* c
+ */
+A>;
+f(<A>b</
+/* c
+ */
+A>);
+x = <G><H></H></
+/**
+ * a
+ */
+G>;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3964,6 +3979,11 @@ fn a_type_cast_in_front_of_a_suppression_comment_keeps_its_parentheses() {
 #[test]
 fn a_type_comment_between_specifiers_leads_the_next_one() {
     assert_matches_prettier("a.js", TYPE_COMMENTS_BETWEEN_SPECIFIERS);
+}
+
+#[test]
+fn a_comment_with_line_breaks_in_a_closing_tag_ends_its_line() {
+    assert_matches_prettier("a.tsx", COMMENTS_IN_A_CLOSING_TAG);
 }
 
 fn assert_keeps(name: &str, source: &str) {
