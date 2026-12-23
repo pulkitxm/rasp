@@ -564,6 +564,7 @@ impl<'a> Linker<'_, 'a> {
             return true;
         };
         match ty.visibility {
+            _ if ty.map_field.is_some() => true,
             Some(keyword) => keyword == Keyword::Export,
             None => match unit.visibility {
                 Visibility::ExportAll => true,
@@ -684,16 +685,16 @@ impl<'a> Linker<'_, 'a> {
             .seen
             .get(&symbol.unit)
             .is_some_and(|seen| seen.option_only);
-        if option_only && !want.options {
+        if !self.is_exported(symbol) {
+            let noun = symbol.kind.noun();
+            let full_name = self.program.full_name(symbol);
+            self.issue(span, want, format!("found unexported {noun} `{full_name}`"));
+        } else if option_only && !want.options {
             self.issue(
                 span,
                 want,
                 format!("`{name}` is only imported for use in options"),
             );
-        } else if !self.is_exported(symbol) {
-            let noun = symbol.kind.noun();
-            let full_name = self.program.full_name(symbol);
-            self.issue(span, want, format!("found unexported {noun} `{full_name}`"));
         }
         Found::Symbol(symbol)
     }

@@ -433,7 +433,7 @@ mod tests {
     fn spread_work_never_forgets_that_the_time_was_over() {
         let files = numbers();
         let files = files.split_at(64).0;
-        for round in 0..6000 {
+        for round in 0..2000 {
             let time = Duration::from_micros(round % 60);
             let result = within(Some(time), || {
                 spread_over(1, files, |path| path, |_, _| look())

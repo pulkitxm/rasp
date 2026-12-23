@@ -121,3 +121,21 @@ fn many_uses_of_a_name_that_a_message_repeats_are_quick() {
     assert_ne!(report.findings.len(), 0);
     assert!(time < Duration::from_secs(60), "{time:?}");
 }
+
+#[test]
+fn many_exports_from_a_message_with_many_reserved_numbers_are_quick() {
+    let numbers: Vec<String> = (1..50_000).map(|number| number.to_string()).collect();
+    let mut text = format!(
+        "edition = \"2026\";\npackage p;\nlocal message M {{\nreserved {};\n",
+        numbers.join(", ")
+    );
+    for at in 0..2000 {
+        _ = writeln!(text, "export enum E{at} {{ E{at}_UNSPECIFIED = 0; }}");
+    }
+    text.push_str("}\n");
+    let (report, time) = run([("p/a.proto".to_owned(), text)]);
+    let text = "message type `p.M` does not reserve all field numbers";
+    let found = report.findings.iter();
+    assert_eq!(found.filter(|found| found.message == text).count(), 2000);
+    assert!(time < Duration::from_secs(60), "{time:?}");
+}

@@ -85,7 +85,9 @@ official! {
     default_rules
     does_not_compile
     editions
+    features
     ignores_v1
+    import_option
     lifetimes
     lifetimes_unresolved
     protovalidate

@@ -4,12 +4,13 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+use std::collections::HashMap;
+
 use super::super::eval::{Item, Slot};
 use super::super::features::Visibility;
 use super::super::link::Found;
 use super::Verifier;
 use super::ranges::{Numbers, tags};
-use crate::limit;
 use crate::proto::tree::Type as TypeExpr;
 use crate::proto::{Keyword, Span, escape_of};
 
@@ -22,6 +23,7 @@ impl Verifier<'_, '_> {
             return;
         }
         let tokens = self.tokens();
+        let mut spaces = HashMap::new();
         for ty in &unit.types {
             let Some(parent) = ty.parent.filter(|_| ty.visibility == Some(Keyword::Export)) else {
                 continue;
@@ -43,17 +45,19 @@ impl Verifier<'_, '_> {
                 parent.parent.is_none() && is_local
             });
             if is_space {
-                self.name_space(parent, span);
+                let problem = spaces
+                    .entry(parent)
+                    .or_insert_with(|| self.name_space(parent));
+                if let Some(text) = problem {
+                    self.issue(span, text.clone());
+                }
             } else {
                 self.issue(span, "nested enum type marked as exported");
             }
         }
     }
 
-    fn name_space(&mut self, parent: usize, span: Span) {
-        if limit::step() {
-            return;
-        }
+    fn name_space(&self, parent: usize) -> Option<String> {
         let mut reserved = tags(self.unit, parent, Numbers::Field);
         reserved.retain(|tags| !tags.extensions);
         reserved.sort_by_key(|tags| (tags.first, tags.last));
@@ -65,13 +69,12 @@ impl Verifier<'_, '_> {
             gap = tags.last + 1;
         }
         if gap < LAST_FIELD {
-            if let Some(ty) = self.unit.types.get(parent) {
-                let name = &ty.full_name;
-                let text = format!("message type `{name}` does not reserve all field numbers");
-                self.issue(span, text);
-            }
-        } else if reserved.len() != 1 {
-            self.issue(span, "expected exactly one reserved range");
+            let name = &self.unit.types.get(parent)?.full_name;
+            Some(format!(
+                "message type `{name}` does not reserve all field numbers"
+            ))
+        } else {
+            (reserved.len() != 1).then(|| "expected exactly one reserved range".to_owned())
         }
     }
 

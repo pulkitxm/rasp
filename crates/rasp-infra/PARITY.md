@@ -152,6 +152,8 @@ These have no note:
 - A broken module does not stop the others. buf ends at the first module that does not compile, so rasp has more findings there.
 - buf names one of several unknown rules in `ignore_only` at random, and reports an import cycle from a file that changes from run to run. rasp always names the first. Cycles of more than 500 files are shortened.
 - After a list with several texts in an option, buf does not look for texts that are not UTF-8, and it can end with an internal error. rasp reports each of them.
+- buf ends with an error without a place when a module has a message with `message_set_wire_format`. rasp checks the module.
+- With an old copy of `google/protobuf/descriptor.proto` in the module, buf skips the rules for features that the copy does not know, such as `STRICT` exports. rasp always applies them, as they are written in the file that uses them.
 - For a field whose type does not exist, buf adds "expected message type, found message type" with an empty name when the field is `lazy`, `packed` or `DELIMITED`. rasp reports only that the type does not exist.
 - A repository with its own copy of `cpp_features.proto`, `java_features.proto` or `go_features.proto` in another folder defines the numbers in it twice. buf reports that in its embedded file, which is not in the repository. rasp names the files that need the embedded file as not checked, with the same reason.
 - buf crashes with `assigning invalid type int32` for an example value of an enum or a wrapper type inside `repeated.items` or `map.values`. rasp checks the value.

@@ -7,7 +7,7 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 use std::collections::HashMap;
 
 use super::option::{OptionUse, Place};
-use super::unit::{Edition, MemberKind, Unit, canonical};
+use super::unit::{Edition, MemberKind, Unit, canonical, integer_of};
 use crate::proto::Tokens;
 use crate::proto::tree::{Def, Expr, Path};
 
@@ -28,23 +28,82 @@ pub(super) struct Features<'a> {
     values: HashMap<(Place, Feature), &'a str>,
 }
 
+const NUMBERED: [(&str, &[&str]); 9] = [
+    (
+        "field_presence",
+        &["", "EXPLICIT", "IMPLICIT", "LEGACY_REQUIRED"],
+    ),
+    ("enum_type", &["", "OPEN", "CLOSED"]),
+    ("repeated_field_encoding", &["", "PACKED", "EXPANDED"]),
+    ("utf8_validation", &["", "", "VERIFY", "NONE"]),
+    ("message_encoding", &["", "LENGTH_PREFIXED", "DELIMITED"]),
+    ("json_format", &["", "ALLOW", "LEGACY_BEST_EFFORT"]),
+    (
+        "enforce_naming_style",
+        &["", "STYLE2024", "STYLE_LEGACY", "STYLE2026"],
+    ),
+    (
+        "default_symbol_visibility",
+        &["", "EXPORT_ALL", "EXPORT_TOP_LEVEL", "LOCAL_ALL", "STRICT"],
+    ),
+    (
+        "enforce_proto_limits",
+        &["", "LEGACY_NO_EXPLICIT_LIMITS", "PROTO_LIMITS2026"],
+    ),
+];
+
+fn named<'a>(tokens: &Tokens<'a>, name: &str, value: &Expr) -> Option<&'a str> {
+    if matches!(value, Expr::Path(_)) {
+        return Some(tokens.slice(value.span(tokens)));
+    }
+    let number = usize::try_from(integer_of(tokens, value)?).ok()?;
+    let (_, names) = NUMBERED.iter().find(|(feature, _)| *feature == name)?;
+    names.get(number).copied()
+}
+
+fn unwrapped(path: &str) -> String {
+    let Some((extension, rest)) = path.strip_prefix('(').and_then(|path| path.split_once(')'))
+    else {
+        return path.to_owned();
+    };
+    let full_name = extension.strip_prefix('.').unwrap_or(extension);
+    let name = full_name
+        .strip_prefix("google.protobuf.")
+        .and_then(|name| name.strip_suffix("Options.features"));
+    if name.is_some_and(|name| !name.contains('.')) {
+        format!("features{rest}")
+    } else {
+        path.to_owned()
+    }
+}
+
 fn each<'a>(
     tokens: &Tokens<'a>,
     path: Path,
     value: Option<&Expr>,
     mut set: impl FnMut(&str, &'a str),
 ) {
-    let path = canonical(tokens, path);
+    let path = unwrapped(&canonical(tokens, path));
     let Some(value) = value else { return };
     if let Some(name) = path.strip_prefix("features.") {
-        set(name, tokens.slice(value.span(tokens)));
+        let feature = name
+            .strip_prefix('(')
+            .and_then(|name| name.strip_suffix(')'))
+            .map(|name| name.strip_prefix('.').unwrap_or(name))
+            .and_then(|name| name.strip_prefix("google.protobuf.FeatureSet."))
+            .unwrap_or(name);
+        if let Some(value) = named(tokens, feature, value) {
+            set(feature, value);
+        }
     } else if path == "features"
         && let Expr::Dict(dict) = value
     {
         for field in &dict.fields {
             if let (Some(key), Some(value)) = (&field.value.key, &field.value.value) {
                 let name = tokens.slice(key.span(tokens));
-                set(name, tokens.slice(value.span(tokens)));
+                if let Some(value) = named(tokens, name, value) {
+                    set(name, value);
+                }
             }
         }
     }
@@ -60,25 +119,26 @@ pub(super) enum Visibility {
 
 impl Visibility {
     pub(super) fn of(tokens: &Tokens<'_>, edition: Edition, options: &[&Def]) -> Self {
-        let mut found = match edition {
+        let default = match edition {
             Edition::Proto2 | Edition::Proto3 | Edition::Edition2023 => Self::ExportAll,
             Edition::Edition2024 => Self::ExportTop,
             Edition::Edition2026 => Self::Strict,
         };
+        let mut found = None;
         for option in options {
             let Some(path) = option.name else { continue };
             each(tokens, path, option.value.as_ref(), |name, value| {
                 if name == "default_symbol_visibility" {
-                    found = match value {
+                    found = found.or(Some(match value {
                         "EXPORT_TOP_LEVEL" => Self::ExportTop,
                         "LOCAL_ALL" => Self::LocalAll,
                         "STRICT" => Self::Strict,
                         _ => Self::ExportAll,
-                    };
+                    }));
                 }
             });
         }
-        found
+        found.unwrap_or(default)
     }
 
     pub(super) fn is_local(self) -> bool {
@@ -110,7 +170,7 @@ impl<'a> Features<'a> {
             "enforce_proto_limits" => Feature::Limits,
             _ => return,
         };
-        self.values.insert((place, feature), value);
+        self.values.entry((place, feature)).or_insert(value);
     }
 
     pub(super) fn own(&self, place: Place, feature: Feature) -> Option<&'a str> {
@@ -174,6 +234,9 @@ impl<'a> Features<'a> {
             Edition::Proto2 => false,
             Edition::Proto3 => true,
             _ => {
+                let parent = unit.members.get(at).and_then(|member| member.parent);
+                let entry = parent.and_then(|parent| unit.types.get(parent));
+                let at = entry.and_then(|entry| entry.map_field).unwrap_or(at);
                 let own = self.of_member(unit, at, Feature::Utf8);
                 own.is_none_or(|validation| validation == "VERIFY")
             }
