@@ -696,7 +696,8 @@ fn names_and_numbers_after_a_header_are_no_key() {
                 header(""),
                 (0x3A_u8..0x6A)
                     .map(|byte| format!("\\x{byte:02X}"))
-                    .collect::<String>()
+                    .collect::<Vec<_>>()
+                    .concat()
             ),
         ),
         (
