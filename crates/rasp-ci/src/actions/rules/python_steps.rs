@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use super::{Context, Rule};
 use crate::actions::ast::{Exec, Job, Pos, Step, Text};
+use crate::actions::budget::{Budget, REPORT};
 use crate::actions::report::{Report, Reports};
 use crate::actions::rules::shellcheck::replace_expressions;
 use crate::shell::{PythonIssue, PythonScript};
@@ -40,10 +41,11 @@ fn masked(source: &str) -> PythonScript {
 }
 
 impl PythonSteps {
-    pub(crate) fn reports(&self, issues: &[Vec<PythonIssue>]) -> Vec<Report> {
+    pub(crate) fn reports(&self, issues: &[Vec<PythonIssue>], budget: &Budget) -> Vec<Report> {
         let steps = self.positions.iter().zip(issues);
         steps
             .flat_map(|(pos, issues)| issues.iter().map(move |issue| (pos, issue)))
+            .take_while(|(_, issue)| budget.spend(REPORT + issue.message.len()))
             .map(|(pos, issue)| Report {
                 line: pos.line,
                 column: pos.col,

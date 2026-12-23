@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use indexmap::IndexMap;
 
 use super::{Context, Rule};
@@ -78,9 +80,10 @@ fn find_cycle(edges: &[Vec<usize>]) -> Option<Vec<usize>> {
 impl<'a> Rule<'a> for JobNeeds {
     fn job_pre(&mut self, _cx: &mut Context<'a>, job: &'a Job, out: &mut Reports) {
         let mut needs = Vec::new();
+        let mut seen = HashSet::new();
         for need in &job.needs {
             let id = need.value.to_lowercase();
-            if needs.contains(&id) {
+            if !seen.insert(id.clone()) && !id.is_empty() {
                 out.add(
                     need.pos,
                     format!(

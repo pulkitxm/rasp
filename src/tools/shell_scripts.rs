@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context as _, Result, bail};
 use rasp_ci::Severity;
@@ -27,6 +28,29 @@ impl<'a> From<&'a Script> for Task<'a> {
             excluded: script.excluded,
             text: &script.text,
         }
+    }
+}
+
+const HOPELESS: usize = 8;
+
+#[derive(Default)]
+struct Attempts {
+    succeeded: AtomicUsize,
+    stopped: AtomicUsize,
+}
+
+impl Attempts {
+    fn count<T>(&self, result: &Result<T>) {
+        let counter = match result {
+            Ok(_) => &self.succeeded,
+            Err(_) => &self.stopped,
+        };
+        _ = counter.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn are_hopeless(&self) -> bool {
+        self.succeeded.load(Ordering::Relaxed) == 0
+            && self.stopped.load(Ordering::Relaxed) >= HOPELESS
     }
 }
 
@@ -121,7 +145,8 @@ impl Shellcheck<'_> {
             .flat_map(|same| same.chunks(SCRIPTS_PER_RUN))
             .collect();
         let mut results = Vec::new();
-        for result in run_bounded(runs, cores(), |run| self.run_apart(run)) {
+        let attempts = Attempts::default();
+        for result in run_bounded(runs, cores(), |run| self.run_apart(run, &attempts)) {
             results.extend(result.map_err(|_| anyhow::anyhow!("shellcheck panicked"))?);
         }
         let mut outcome = Ok(());
@@ -129,7 +154,8 @@ impl Shellcheck<'_> {
             let result = match result {
                 Ok(found) => Ok(found),
                 Err(error) => {
-                    let Some(reason) = stop_of(&error) else {
+                    let reason = stop_of(&error).filter(|_| !attempts.are_hopeless());
+                    let Some(reason) = reason else {
                         outcome = outcome.and(Err(error));
                         continue;
                     };
@@ -145,12 +171,26 @@ impl Shellcheck<'_> {
         outcome
     }
 
-    fn run_apart(&self, tasks: &[(Task<'_>, PathBuf)]) -> Vec<Result<Vec<Issue>>> {
-        match self.run(tasks) {
+    fn run_apart(
+        &self,
+        tasks: &[(Task<'_>, PathBuf)],
+        attempts: &Attempts,
+    ) -> Vec<Result<Vec<Issue>>> {
+        let run = |tasks: &[(Task<'_>, PathBuf)]| {
+            if attempts.are_hopeless() {
+                bail!(Crashed(
+                    "shellcheck stopped on every script before".to_owned()
+                ));
+            }
+            let result = self.run(tasks);
+            attempts.count(&result);
+            result
+        };
+        match run(tasks) {
             Ok(issues) => issues.into_iter().map(Ok).collect(),
             Err(error) if stop_of(&error).is_some() && tasks.len() > 1 => {
                 let alone = tasks.iter().map(std::slice::from_ref).collect();
-                run_bounded(alone, cores().div_ceil(2), |task| self.run(task))
+                run_bounded(alone, cores().div_ceil(2), run)
                     .into_iter()
                     .map(|result| {
                         result
@@ -190,8 +230,8 @@ impl Shellcheck<'_> {
                 super::reason(&output)
             )));
         }
-        let comments: Vec<Comment> =
-            serde_json::from_slice(&output.stdout).context("shellcheck printed invalid JSON")?;
+        let comments: Vec<Comment> = serde_json::from_slice(&output.stdout)
+            .map_err(|_| Crashed("shellcheck printed invalid JSON".to_owned()))?;
         let mut issues = vec![Vec::new(); tasks.len()];
         for comment in comments {
             let own = tasks.iter().position(|(_, path)| *path == comment.file);

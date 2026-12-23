@@ -27,7 +27,6 @@ struct Translator<'a> {
     rest: &'a str,
     fault: Option<String>,
     operand: Operand,
-    names: Vec<&'a str>,
     weight: u32,
     heaviest: u32,
     outer: Vec<u32>,
@@ -188,7 +187,12 @@ impl<'a> Translator<'a> {
                 let length = self.rest.find('}')? + 1;
                 (16, self.take(length).trim_matches(['{', '}']).to_owned())
             }
-            'x' => (16, self.take(2).to_owned()),
+            'x' => (
+                16,
+                Some(self.take(2))
+                    .filter(|digits| digits.len() == 2)?
+                    .to_owned(),
+            ),
             '0'..='7' => {
                 let more = self
                     .rest
@@ -279,10 +283,9 @@ impl<'a> Translator<'a> {
             self.open_group(opened);
             let valid =
                 !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-            if !valid || self.names.contains(&name) {
+            if !valid {
                 self.refuse("invalid named capture", name);
             }
-            self.names.push(name);
             return;
         }
         let header = special
@@ -468,7 +471,6 @@ fn translate(pattern: &str) -> Result<String, String> {
         rest: pattern,
         fault: None,
         operand: Operand::Missing,
-        names: Vec::new(),
         weight: 1,
         heaviest: 0,
         outer: Vec::new(),

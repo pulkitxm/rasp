@@ -62,6 +62,15 @@ impl Reader<'_> {
         }
     }
 
+    pub(super) fn quoted_expansion(&mut self, word: &mut Word) -> Step<()> {
+        if self.starts_with("$'") {
+            self.advance(1);
+            word.text.push('$');
+            return Ok(());
+        }
+        self.expansion(word)
+    }
+
     fn substituted_group(&mut self) -> Step<()> {
         if self.inner_list()? && self.eat("}") {
             Ok(())
@@ -75,7 +84,7 @@ impl Reader<'_> {
         while let Some(character) = self.peek() {
             match character {
                 '\\' => self.advance(2),
-                '$' | '`' => self.expansion(&mut skipped)?,
+                '$' | '`' => self.quoted_expansion(&mut skipped)?,
                 _ => self.advance(1),
             }
         }
@@ -175,7 +184,7 @@ impl Reader<'_> {
                     return Ok(());
                 }
                 '\\' => self.advance(2),
-                '$' | '`' => self.expansion(skipped)?,
+                '$' | '`' => self.quoted_expansion(skipped)?,
                 _ => self.advance(1),
             }
         }

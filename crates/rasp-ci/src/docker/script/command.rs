@@ -1,5 +1,7 @@
 use super::{Halt, Reader, Step, Word, word};
 
+const COMPOUNDS: [&str; 7] = ["if", "while", "until", "for", "select", "case", "function"];
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in crate::docker) struct Command {
     pub(in crate::docker) name: String,
@@ -68,8 +70,12 @@ impl Reader<'_> {
             if !self.command_follows() {
                 return Ok(());
             }
-            return self.nested(Self::command);
+            return self.nested(Self::plain_command);
         }
+        self.plain_command()
+    }
+
+    fn plain_command(&mut self) -> Step<()> {
         let condition = self.starts_with("[");
         if !self.compound()? {
             return self.simple();
@@ -83,13 +89,25 @@ impl Reader<'_> {
 
     fn coprocess_name(&mut self) {
         let rest = || self.chars.iter().skip(self.position);
-        let is_name = |c: &&char| c.is_ascii_alphanumeric() || **c == '_';
         let is_blank = |c: &&char| matches!(c, ' ' | '\t');
-        let name = rest().take_while(is_name).count();
-        let blanks = rest().skip(name).take_while(is_blank).count();
-        let body = name + blanks;
-        if name > 0 && blanks > 0 && matches!(self.at(body), Some('{' | '(')) {
-            self.advance(body);
+        let ends = |c: &&char| {
+            matches!(
+                c,
+                ' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>' | '(' | ')'
+            )
+        };
+        let length = rest().take_while(|c| !ends(c)).count();
+        let name: String = rest().take(length).collect();
+        let blanks = rest().skip(length).take_while(is_blank).count();
+        let body: String = rest()
+            .skip(length + blanks)
+            .take_while(|c| !ends(c))
+            .collect();
+        let opens = |word: &str| matches!(word, "{" | "[[" | "[") || COMPOUNDS.contains(&word);
+        let after = length + blanks + body.chars().count();
+        let compound = opens(&body) || self.at(after) == Some('(');
+        if length > 0 && blanks > 0 && compound && !opens(&name) {
+            self.advance(length + blanks);
         }
     }
 

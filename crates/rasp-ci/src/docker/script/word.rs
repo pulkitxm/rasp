@@ -108,7 +108,7 @@ impl Reader<'_> {
                     }
                     self.advance(1);
                 }
-                '$' | '`' => self.expansion(word)?,
+                '$' | '`' => self.quoted_expansion(word)?,
                 _ => {
                     word.text.push(character);
                     self.advance(1);
@@ -158,13 +158,18 @@ impl Reader<'_> {
     }
 
     fn brace_expansion(&mut self, word: &mut Word) -> Step<bool> {
+        if self.position < self.no_braces_before {
+            return Ok(false);
+        }
         let mut depth = 0_usize;
         let mut offset = 0;
         let mut listed = false;
+        let mut closed = false;
         while offset < MAX_BRACE_EXPANSION {
             match self.at(offset) {
                 Some('{') => depth += 1,
                 Some('}') => {
+                    closed = true;
                     depth -= 1;
                     if depth == 0 {
                         break;
@@ -173,11 +178,15 @@ impl Reader<'_> {
                 Some(',') => listed = true,
                 Some('.') if self.at(offset + 1) == Some('.') => listed = true,
                 None | Some(' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>' | '(' | ')') => {
-                    return Ok(false);
+                    listed = false;
+                    break;
                 }
                 Some(_) => {}
             }
             offset += 1;
+        }
+        if !closed {
+            self.no_braces_before = self.position + offset;
         }
         if !listed || depth > 0 {
             return Ok(false);

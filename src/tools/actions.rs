@@ -96,13 +96,16 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
 )]
 static SOURCING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"\bsource\b|(?:^|[\s;&|(){}`!"'\\])["']?\.["']?(?:[ \t]*\\|[ \t]+(?:[^\s;&|)#-]|-[^a-oq-zA-Z]))"#,
+        r"\bsource\b|(?:^|[\s;&|(){}`!])\.(?:&?[<>]|[\s&&[^\n]]+(?:[^\s;&|)#-]|-[^a-oq-zA-Z]))",
     )
     .expect("the pattern compiles")
 });
 
 fn sources_files(scripts: &[Script]) -> bool {
-    scripts.iter().any(|script| SOURCING.is_match(&script.text))
+    scripts.iter().any(|script| {
+        let plain = script.text.replace("\\\r\n", "").replace("\\\n", "");
+        SOURCING.is_match(&plain.replace(['\\', '"', '\''], ""))
+    })
 }
 
 fn check_python(

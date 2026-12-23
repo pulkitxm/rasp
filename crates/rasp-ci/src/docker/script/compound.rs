@@ -184,6 +184,7 @@ impl Reader<'_> {
             }
             match self.peek() {
                 None | Some(';') => return Err(Halt::Fatal),
+                Some('<' | '>') if self.at(1) == Some('(') => {}
                 Some('&' | '|' | '(' | ')') if !double => return Err(Halt::Fatal),
                 Some('\n' | '&' | '|' | '(' | ')' | '<' | '>') => {
                     self.advance(1);

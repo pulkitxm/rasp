@@ -1692,3 +1692,54 @@ fn a_test_before_commands_too_deep_to_read_is_no_excuse() {
         "{found:?}"
     );
 }
+
+#[test]
+fn a_dollar_before_a_quote_in_a_text_opens_no_quote() {
+    for command in [
+        r#"sed -i "s/foo/^a$'/" /etc/x && sudo ls"#,
+        r#"sh -c "grep '^x$' y" && sudo ls"#,
+        r#"echo "PS1='\u$'" >> f && sudo ls"#,
+        r#"echo `echo "a$'"`; sudo ls"#,
+        r#"echo ${a:-"$'"} && sudo ls"#,
+        r"echo $'it\'s' && sudo ls",
+        "<<EOF\ncat > x <<CONF\nlocation ~ '\\.php$' { }\nCONF\nsudo ls\nEOF",
+    ] {
+        let found = findings("", &format!("FROM a:1\nRUN {command}\n"));
+        assert!(
+            found.iter().any(|finding| finding.starts_with("DL3004")),
+            "{command}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn commands_of_coprocesses_and_tests_are_found() {
+    for command in [
+        "coproc x while true; do sudo ls; done",
+        "coproc x if a; then sudo ls; fi",
+        "coproc x case a in a) sudo ls;; esac",
+        "coproc x function f { sudo ls; }",
+        "coproc x f() { sudo ls; }",
+        "coproc x-y { sudo ls; }",
+        "coproc $x ( sudo ls )",
+        "coproc { sudo ls; }",
+        "coproc sudo ls",
+        "[[ $a < <(sudo ls) ]]",
+        "[ $a = <(sudo ls) ]",
+        "[[ a > >(sudo ls) ]]",
+    ] {
+        let found = findings("", &format!("FROM a:1\nRUN {command}\n"));
+        assert!(
+            found.iter().any(|finding| finding.starts_with("DL3004")),
+            "{command}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn many_braces_are_read_quickly() {
+    quickly(&format!("FROM a:1\nRUN echo {}\n", "{".repeat(250_000)));
+    let braces = nested(28, "a[$(", ")]=1")
+        .replace("a[$()]", &format!("a[$(echo {})]", "{".repeat(100_000)));
+    quickly(&format!("FROM a:1\nRUN {braces}\n"));
+}

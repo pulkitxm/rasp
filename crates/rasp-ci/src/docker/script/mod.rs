@@ -79,6 +79,7 @@ struct Reader<'a> {
     heredocs: Rc<Vec<heredoc::Pending>>,
     retried: usize,
     limited: bool,
+    no_braces_before: usize,
     refused: BTreeSet<usize>,
     embedded: BTreeMap<(usize, usize), Embedded>,
 }
@@ -125,6 +126,7 @@ impl<'a> Reader<'a> {
             heredocs: Rc::default(),
             retried: 0,
             limited: false,
+            no_braces_before: 0,
             refused: BTreeSet::new(),
             embedded: BTreeMap::new(),
         }

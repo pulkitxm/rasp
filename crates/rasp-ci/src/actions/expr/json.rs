@@ -9,6 +9,7 @@ const MAX_DEPTH: usize = 200;
 pub(super) enum JsonFault {
     Syntax { message: String, offset: usize },
     Unusable,
+    TooDeep,
 }
 
 struct Reader<'a> {
@@ -73,7 +74,7 @@ impl Reader<'_> {
 
     fn value(&mut self) -> Result<Ty, JsonFault> {
         if self.depth > MAX_DEPTH {
-            return Err(JsonFault::Unusable);
+            return Err(JsonFault::TooDeep);
         }
         self.skip_space();
         match self.peek() {
@@ -254,7 +255,10 @@ impl Reader<'_> {
         let mut elem: Option<Ty> = None;
         loop {
             let ty = self.value()?;
-            elem = Some(elem.map_or_else(|| ty.clone(), |merged| merged.merge(&ty)));
+            match &mut elem {
+                Some(merged) => merged.absorb(&ty),
+                None => elem = Some(ty),
+            }
             self.skip_space();
             match self.peek() {
                 Some(b',') => self.at += 1,

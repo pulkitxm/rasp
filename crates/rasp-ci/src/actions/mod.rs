@@ -34,7 +34,7 @@ pub struct Analysis {
     embedded: Scripts,
     ignored: Vec<regex::Regex>,
     inputs: Vec<Input>,
-    incomplete: bool,
+    budget: Budget,
 }
 
 fn yaml_report(error: &YamlError) -> Report {
@@ -74,7 +74,7 @@ pub fn analyze(
         });
     Analysis {
         reports: checked.unwrap_or_else(|error| vec![yaml_report(&error)]),
-        incomplete: budget.is_spent(),
+        budget,
         embedded,
         ignored,
         inputs,
@@ -89,20 +89,49 @@ fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     std::fs::read(path)
 }
 
-fn end_column(line: Option<&str>, column: usize) -> usize {
-    let parts = column
-        .checked_sub(1)
-        .and_then(|start| line?.split_at_checked(start));
-    let Some((before, after)) = parts else {
-        return column;
-    };
-    let width = |text: &str| {
-        text.chars()
-            .filter_map(UnicodeWidthChar::width)
-            .sum::<usize>()
-    };
-    let word = after.split([' ', '\t', '\r']).next().unwrap_or_default();
-    width(before) + width(word).max(1)
+fn width(text: &str) -> usize {
+    text.chars().filter_map(UnicodeWidthChar::width).sum()
+}
+
+#[derive(Default)]
+struct Columns<'a> {
+    number: usize,
+    line: Option<&'a str>,
+    start: usize,
+    before: usize,
+    word: Option<(usize, usize)>,
+}
+
+impl<'a> Columns<'a> {
+    fn end(&mut self, lines: &[&'a str], report: &Report) -> usize {
+        if report.line != self.number {
+            let index = report.line.checked_sub(1);
+            *self = Self {
+                number: report.line,
+                line: index.and_then(|index| lines.get(index)).copied(),
+                ..Self::default()
+            };
+        }
+        self.end_in_line(report.column).unwrap_or(report.column)
+    }
+
+    fn end_in_line(&mut self, column: usize) -> Option<usize> {
+        let start = column.checked_sub(1)?;
+        let line = self.line?;
+        self.before += width(line.get(self.start..start)?);
+        self.start = start;
+        let (_, total) = match self.word {
+            Some(word) if word.0 >= start => word,
+            _ => {
+                let rest = line.get(start..)?;
+                let word = rest.split([' ', '\t', '\r']).next().unwrap_or_default();
+                *self
+                    .word
+                    .insert((start + word.len(), self.before + width(word)))
+            }
+        };
+        Some(self.before + (total - self.before).max(1))
+    }
 }
 
 impl Analysis {
@@ -136,11 +165,13 @@ impl Analysis {
         issues: &[Vec<Issue>],
         python: &[Vec<PythonIssue>],
     ) -> Vec<Finding> {
-        self.reports.extend(self.embedded.shell.reports(issues));
-        self.reports.extend(self.embedded.python.reports(python));
+        self.reports
+            .extend(self.embedded.shell.reports(issues, &self.budget));
+        self.reports
+            .extend(self.embedded.python.reports(python, &self.budget));
         self.reports
             .retain(|report| !self.ignored.iter().any(|re| re.is_match(&report.message)));
-        if self.incomplete {
+        if self.budget.is_spent() {
             self.reports.push(Report {
                 line: 1,
                 column: 1,
@@ -154,7 +185,7 @@ impl Analysis {
             .dedup_by(|a, b| (a.line, a.column, &a.message) == (b.line, b.column, &b.message));
         let source = String::from_utf8_lossy(source);
         let lines: Vec<&str> = source.lines().collect();
-        let line_of = |report: &Report| lines.get(report.line.checked_sub(1)?).copied();
+        let mut columns = Columns::default();
         self.reports
             .into_iter()
             .map(|report| Finding {
@@ -162,7 +193,7 @@ impl Analysis {
                 severity: Severity::Error,
                 line: report.line,
                 column: report.column,
-                end_column: end_column(line_of(&report), report.column),
+                end_column: columns.end(&lines, &report),
                 message: report.message,
             })
             .collect()

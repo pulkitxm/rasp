@@ -4,6 +4,7 @@ use std::sync::Arc;
 use super::{Context, Rule};
 use crate::Severity;
 use crate::actions::ast::{Exec, ExecRun, Job, Pos, Step};
+use crate::actions::budget::{Budget, REPORT};
 use crate::actions::go::{from, sub};
 use crate::actions::report::{Report, Reports};
 use crate::shell::{Dialect, Issue, Script};
@@ -61,10 +62,13 @@ impl Shellcheck {
         }
     }
 
-    pub(crate) fn reports(&self, issues: &[Vec<Issue>]) -> Vec<Report> {
+    pub(crate) fn reports(&self, issues: &[Vec<Issue>], budget: &Budget) -> Vec<Report> {
         let mut out = Vec::new();
         for (pos, issues) in self.positions.iter().zip(issues) {
             for issue in issues {
+                if !budget.spend(REPORT + issue.message.len()) {
+                    return out;
+                }
                 let level = match issue.severity {
                     Severity::Error => "error",
                     Severity::Warning => "warning",

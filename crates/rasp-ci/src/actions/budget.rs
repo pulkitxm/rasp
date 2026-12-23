@@ -1,8 +1,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-const BASE: usize = 4_000_000;
-const PER_BYTE: usize = 64;
+const BASE: usize = 64_000_000;
+pub(crate) const REPORT: usize = 256;
+const PER_BYTE: usize = 256;
 
 pub(crate) const EXHAUSTED: &str = "this workflow is too large to check completely. its aliases, lists and expressions expand to more work than one file may take, so findings may be missing";
 

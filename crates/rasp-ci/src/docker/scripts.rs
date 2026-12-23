@@ -17,6 +17,7 @@ const PROXIES: [&str; 8] = [
 ];
 const EXCLUDED: &[u32] = &[1090, 1091, 2096, 2187];
 const FOREIGN: [&str; 3] = ["pwsh", "powershell", "cmd"];
+const SHELLS: [&str; 5] = ["sh", "bash", "ksh", "dash", "ash"];
 const KNOWN_SHEBANGS: [&str; 6] = [
     "/bin/sh",
     "/bin/bash",
@@ -64,7 +65,10 @@ impl<'f> State<'f> {
         let Arguments::Text(text) = &run.arguments else {
             return Read::Nothing;
         };
-        let shell = if run.heredoc && text.starts_with('\n') {
+        let named = text.lines().next().and_then(named_shell);
+        let shell = if let Some(name) = named.filter(|_| run.heredoc) {
+            Some(format!("/bin/{name}"))
+        } else if run.heredoc && text.starts_with('\n') {
             heredoc_shell(text.trim_start_matches('\n'), &self.shell)
         } else {
             Some(self.shell.clone())
@@ -104,6 +108,11 @@ impl<'f> State<'f> {
             excluded: EXCLUDED,
         })
     }
+}
+
+fn named_shell(line: &str) -> Option<&str> {
+    let name = line.trim().rsplit('/').next()?;
+    SHELLS.contains(&name).then_some(name)
 }
 
 fn heredoc_shell(body: &str, current: &str) -> Option<String> {

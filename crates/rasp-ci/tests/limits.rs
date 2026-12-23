@@ -195,3 +195,91 @@ fn a_long_text_used_many_times_is_not_copied() {
         "{found:?}"
     );
 }
+
+fn names(count: usize) -> String {
+    let names: Vec<String> = (0..count).map(|index| format!("n{index}")).collect();
+    names.join(", ")
+}
+
+fn assert_complete(found: &[String]) {
+    assert!(
+        !found.iter().any(|message| message.contains("too large")),
+        "the check is incomplete"
+    );
+}
+
+#[test]
+fn steps_shared_by_many_jobs_are_checked_completely() {
+    let step = format!(
+        "      - run: |\n{}",
+        "          echo some text\n".repeat(12)
+    );
+    let mut source = format!(
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps: &s\n{}",
+        step.repeat(60)
+    );
+    for index in 0..255 {
+        write!(
+            source,
+            "  j{index}:\n    runs-on: ubuntu-latest\n    steps: *s\n"
+        )
+        .unwrap();
+    }
+    assert!(findings(&source).is_empty());
+}
+
+#[test]
+fn a_wrong_output_used_many_times_is_reported_every_time() {
+    let mut source = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    outputs:\n".to_owned();
+    for index in 0..150 {
+        writeln!(source, "      o{index}: a").unwrap();
+    }
+    source.push_str(
+        "    steps:\n      - run: make\n  b:\n    needs: a\n    runs-on: ubuntu-latest\n    env:\n",
+    );
+    for index in 0..2_000 {
+        writeln!(source, "      A{index}: ${{{{ needs.a.outputs.wrong }}}}").unwrap();
+    }
+    source.push_str("    steps:\n      - run: make\n");
+    assert_eq!(findings(&source).len(), 2_000);
+}
+
+#[test]
+fn long_lists_on_one_line_are_checked_in_linear_time() {
+    let limit = Duration::from_secs(20);
+    let steps = "    steps:\n      - run: make\n";
+    let job = format!("jobs:\n  a:\n    runs-on: ubuntu-latest\n{steps}");
+    let list = names(20_000);
+    let found = within(limit, &format!("on: [{list}]\n{job}"));
+    assert_eq!(found.len(), 20_000);
+    let found = within(
+        limit,
+        &format!("on: push\njobs:\n  a:\n    needs: [{list}]\n    runs-on: ubuntu-latest\n{steps}"),
+    );
+    assert_eq!(found.len(), 20_000);
+    let row = format!("        v: [{}]\n", vec!["1"; 20_000].join(","));
+    let found = within(limit, &matrix(&row));
+    assert_eq!(found.len(), 19_999);
+    assert_complete(&found);
+}
+
+#[test]
+fn json_with_many_different_objects_is_typed_in_linear_time() {
+    let objects: Vec<String> = (0..10_000)
+        .map(|index| format!("{{\"a{index}\":1}}"))
+        .collect();
+    let source = condition(&format!("${{{{ fromJSON('[{}]').x }}}}", objects.join(",")));
+    assert_complete(&within(Duration::from_secs(20), &source));
+}
+
+#[test]
+fn json_that_is_too_deep_is_reported() {
+    let deep = format!("{}{}", "[".repeat(300), "]".repeat(300));
+    let found = messages(&condition(&format!("${{{{ fromJSON('{deep}')[0] }}}}")));
+    assert!(
+        found
+            .iter()
+            .any(|message| message.contains("nested too deeply")),
+        "{found:?}"
+    );
+}

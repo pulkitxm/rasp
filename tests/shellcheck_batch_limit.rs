@@ -177,3 +177,63 @@ fn a_stopped_embedded_script_keeps_the_findings_of_the_others() {
         "{value}"
     );
 }
+
+fn many_steps(root: &Path, count: usize) {
+    use std::fmt::Write as _;
+    let mut workflow = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n".to_owned();
+    for step in 0..count {
+        writeln!(workflow, "      - run: echo UNQUOTED {step}")
+            .unwrap_or_else(|error| panic!("{error}"));
+    }
+    for (rel, text) in [
+        (".git/HEAD", ""),
+        ("rasp.toml", "[limits]\ntimeout = 1\n"),
+        (".github/workflows/ci.yml", workflow.as_str()),
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap_or(root))
+            .unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
+    }
+}
+
+fn lint_steps(count: usize, script: &str) -> serde_json::Value {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    many_steps(dir.path(), count);
+    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let shellcheck = tools.path().join("shellcheck");
+    std::fs::write(&shellcheck, script).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::set_permissions(&shellcheck, std::fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|error| panic!("{error}"));
+    lint(dir.path(), &shellcheck, &tools.path().join("cache"))
+}
+
+#[test]
+fn a_shellcheck_that_always_hangs_or_fails_is_given_up_soon() {
+    for (script, reason) in [
+        ("#!/bin/sh\nsleep 30\n", "timed out"),
+        ("#!/bin/sh\necho broken >&2\nexit 127\n", "broken"),
+    ] {
+        let started = Instant::now();
+        let value = lint_steps(200, script);
+        assert!(started.elapsed() < Duration::from_secs(25), "{value}");
+        assert_eq!(value["summary"]["complete"], false, "{value}");
+        let failed = value["failed"].as_array().map_or(0, Vec::len);
+        assert!((1..=16).contains(&failed), "{failed}: {value}");
+        assert!(value["failed"].to_string().contains(reason), "{value}");
+    }
+}
+
+#[test]
+fn a_script_with_a_broken_answer_does_not_hide_the_others() {
+    let script = EMBEDDED.replacen(
+        "found=\n",
+        "found=\nif grep -qs 'UNQUOTED 7$' -- \"$@\"; then echo '[{'; exit 1; fi\n",
+        1,
+    );
+    let value = lint_steps(20, &script);
+    let found = value["diagnostics"].as_array().map_or(0, Vec::len);
+    assert_eq!(found, 19, "{value}");
+    let failed = value["failed"].to_string();
+    assert!(failed.contains("script at line 13"), "{value}");
+}
