@@ -1674,3 +1674,10 @@ fn a_number_with_more_than_one_dot_stays_as_it_is() {
 ",
     );
 }
+
+#[test]
+fn an_unclosed_comment_gets_no_line_break_on_every_run() {
+    for name in ["a.css", "a.scss", "a.less"] {
+        check_prints(name, "a{b:c}\n/* d\n", "a {\n  b: c;\n}\n/* d\n");
+    }
+}

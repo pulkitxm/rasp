@@ -53,7 +53,11 @@ const WIDE_TEXT: &str = match std::str::from_utf8(&[b'x'; LineWidth::MAX as usiz
 };
 
 pub fn write_whole_text<'a>(content: &'a str, f: &mut CssFormatter<'_, 'a>) {
-    if !f.context().counts_whole_texts() || memchr2(b'\n', b'\t', content.as_bytes()).is_none() {
+    if !f.context().counts_whole_texts()
+        || memchr2(b'\n', b'\t', content.as_bytes()).is_none()
+        // An unclosed comment at the end of the file has the last line break of the file in it
+        || content.ends_with('\n')
+    {
         write!(f, text(content));
         return;
     }
