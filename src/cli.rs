@@ -1824,12 +1824,15 @@ impl External {
         let unchecked = skipped
             .iter()
             .any(|(_, failure)| !failure.is::<tools::FixFailure>());
-        if unchecked || !fatal.is_empty() || !self.lost.is_empty() {
+        if !fatal.is_empty() || !self.lost.is_empty() {
             return Ok(2);
         }
         let failing = self.outcome.count(Severity::Error) > 0
             || (setup.flag(DENY_WARNINGS) && self.outcome.count(Severity::Warn) > 0);
-        Ok(setup.forgiven(u8::from(failing)))
+        Ok(match setup.forgiven(u8::from(failing)) {
+            0 if unchecked => 2,
+            code => code,
+        })
     }
 }
 

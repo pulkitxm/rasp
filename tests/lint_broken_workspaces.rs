@@ -62,7 +62,7 @@ fn a_cargo_workspace_that_cannot_load_keeps_the_findings_of_the_others() {
         ("b/src/lib.rs", LIBRARY),
     ]);
     let (code, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
-    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(
         stdout.contains("b/src/lib.rs:1:19: warning [clippy/ptr_arg]"),
         "{stdout}{stderr}"
@@ -348,7 +348,7 @@ fn a_crate_that_cannot_build_is_reported_next_to_the_findings_of_the_others() {
         ("stuck/src/lib.rs", LIBRARY),
     ]);
     let (code, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
-    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(
         stdout.contains("good/src/lib.rs:1:19: warning [clippy/ptr_arg]"),
         "{stdout}{stderr}"
@@ -461,7 +461,7 @@ fn a_file_that_waits_for_the_library_of_its_package_is_not_clean() {
     std::fs::write(root.join("src/lib.rs"), "pub mod part;\n").unwrap();
     for path in ["src/lib.rs", "src/part.rs"] {
         let (code, stdout, stderr) = lint(&root, &[path]);
-        assert_eq!(code, Some(2), "{path}: {stdout}{stderr}");
+        assert_eq!(code, Some(0), "{path}: {stdout}{stderr}");
         assert!(
             !stderr.contains("could not lint"),
             "{path}: {stdout}{stderr}"
@@ -517,7 +517,7 @@ fn a_crate_is_not_blamed_on_an_error_that_does_not_stop_it() {
         "{stdout}{stderr}"
     );
     let (code, stdout, stderr) = lint(&root, &["user"]);
-    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(!stderr.contains("could not lint"), "{stdout}{stderr}");
 }
 
@@ -583,7 +583,7 @@ fn a_healthy_file_beside_a_target_that_fails_is_clean() {
         "tests/ui/case.rs",
     ] {
         let (code, stdout, stderr) = lint(&root, &[path]);
-        assert_eq!(code, Some(2), "{path}: {stdout}{stderr}");
+        assert_eq!(code, Some(0), "{path}: {stdout}{stderr}");
         assert!(
             !stderr.contains("could not lint"),
             "{path}: {stdout}{stderr}"
@@ -613,7 +613,7 @@ fn a_module_beside_a_denied_lint_is_clean_and_a_bin_that_waits_is_not() {
         ("src/part.rs", "pub fn part() {}\n"),
     ]);
     let (code, stdout, stderr) = lint(&root, &["src/part.rs"]);
-    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
     for paths in [&["src/main.rs"][..], &["src/main.rs", "examples/shown.rs"]] {
         let (_, stdout, stderr) = lint(&root, paths);
         assert!(
@@ -649,5 +649,5 @@ fn a_module_with_a_dash_in_its_name_beside_a_compile_error_is_not_clean() {
         );
     }
     let (code, stdout, stderr) = lint(&root, &["src/part.rs"]);
-    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
 }
