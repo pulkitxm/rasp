@@ -141,11 +141,11 @@ const guide: CommandGuide = {
               ],
               [
                 "`1`",
-                "At least one error, or a warning with `--deny-warnings`.",
+                "At least one error, or a warning with `--deny-warnings`. With `--fix`, also a misspelling in a file that a fix [must leave alone](/docs/commands/check/#what-a-fix-leaves-alone).",
               ],
               [
                 "`2`",
-                "rasp could not run, for example because `rasp.toml` is invalid.",
+                "A file could not be read, or rasp could not run, for example because `rasp.toml` is invalid.",
               ],
             ],
           },

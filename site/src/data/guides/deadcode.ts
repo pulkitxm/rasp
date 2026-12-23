@@ -459,9 +459,12 @@ const guide: CommandGuide = {
             rows: [
               [
                 "`0`",
-                "No issues, or only warnings, or no more than `--max-issues`, or `--no-exit-code` was given, or `--fix` ran.",
+                "No issues, or only warnings, or no more than `--max-issues`, or `--no-exit-code` was given, or `--fix` ran and left no file alone.",
               ],
-              ["`1`", "Issues were found."],
+              [
+                "`1`",
+                "Issues were found. With `--fix`, a file with an issue is one that [rasp must leave alone](/docs/commands/check/#what-a-fix-leaves-alone).",
+              ],
               [
                 "`2`",
                 "rasp could not run: a path that does not exist, or a config it cannot parse.",
@@ -469,7 +472,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "With `--fix`, the report still lists what was found before the fix, rasp prints a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` to stderr, and the exit code is `0`.",
+        "With `--fix`, the report still lists what was found before the fix, rasp prints a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` to stderr, and the exit code is `0` unless rasp left a file alone.",
       ],
     },
     {
