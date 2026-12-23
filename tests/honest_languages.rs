@@ -32,39 +32,153 @@ const fn language(
 const LANGUAGES: &[Language] = &[
     language("a.py", "", "x = 1\n", "def f(:\n", "# note\n"),
     language("a.pyi", "", "x: int\n", "def f(:\n", "# note\n"),
-    language("a.js", "", "export const a = 1;\n", "const b = ;\n", "// note\n"),
-    language("a.mjs", "", "export const a = 1;\n", "const b = ;\n", "// note\n"),
-    language("a.jsx", "", "export const a = <b />;\n", "const b = <c>;\n", "// note\n"),
-    language("a.ts", "", "export const a = 1;\n", "const b: = 1;\n", "// note\n"),
-    language("a.tsx", "", "export const a = <b />;\n", "const b = <c>;\n", "// note\n"),
-    language("a.vue", "", "<template>\n  <p>a</p>\n</template>\n", "<script>\nconst b = ;\n</script>\n", "<!-- note -->\n"),
+    language(
+        "a.js",
+        "",
+        "export const a = 1;\n",
+        "const b = ;\n",
+        "// note\n",
+    ),
+    language(
+        "a.mjs",
+        "",
+        "export const a = 1;\n",
+        "const b = ;\n",
+        "// note\n",
+    ),
+    language(
+        "a.jsx",
+        "",
+        "export const a = <b />;\n",
+        "const b = <c>;\n",
+        "// note\n",
+    ),
+    language(
+        "a.ts",
+        "",
+        "export const a = 1;\n",
+        "const b: = 1;\n",
+        "// note\n",
+    ),
+    language(
+        "a.tsx",
+        "",
+        "export const a = <b />;\n",
+        "const b = <c>;\n",
+        "// note\n",
+    ),
+    language(
+        "a.vue",
+        "",
+        "<template>\n  <p>a</p>\n</template>\n",
+        "<script>\nconst b = ;\n</script>\n",
+        "<!-- note -->\n",
+    ),
     language("a.svelte", "", "<p>a</p>\n", "{#if a}\n", "<!-- note -->\n"),
-    language("a.astro", "", "<p>a</p>\n", "<p>{a</p>\n", "<!-- note -->\n"),
-    language("a.html", "", "<p>a</p>\n", "<p a=\"b</p>\n", "<!-- note -->\n"),
-    language("a.css", "", "a {\n  color: red;\n}\n", "b { color: \n", "/* note */\n"),
-    language("a.scss", "", "a {\n  color: red;\n}\n", "b { color: \n", "// note\n"),
-    language("a.less", "", "a {\n  color: red;\n}\n", "b { color: \n", "// note\n"),
+    language(
+        "a.astro",
+        "",
+        "<p>a</p>\n",
+        "<p>{a</p>\n",
+        "<!-- note -->\n",
+    ),
+    language(
+        "a.html",
+        "",
+        "<p>a</p>\n",
+        "<p a=\"b</p>\n",
+        "<!-- note -->\n",
+    ),
+    language(
+        "a.css",
+        "",
+        "a {\n  color: red;\n}\n",
+        "b { color: \n",
+        "/* note */\n",
+    ),
+    language(
+        "a.scss",
+        "",
+        "a {\n  color: red;\n}\n",
+        "b { color: \n",
+        "// note\n",
+    ),
+    language(
+        "a.less",
+        "",
+        "a {\n  color: red;\n}\n",
+        "b { color: \n",
+        "// note\n",
+    ),
     language("a.json", "", "{ \"a\": 1 }\n", "{ \"b\": }\n", ""),
     language("a.jsonc", "", "{ \"a\": 1 }\n", "{ \"b\": }\n", "// note\n"),
     language("a.json5", "", "{ a: 1 }\n", "{ b: }\n", "// note\n"),
     language("a.yaml", "", "a: 1\n", "b: [1\n", "# note\n"),
     language("a.toml", "", "a = 1\n", "b = \n", "# note\n"),
-    language("a.graphql", "", "type A {\n  a: Int\n}\n", "type B {\n", "# note\n"),
-    language("a.sql", "", "select a from b;\n", "select from where ((;\n", "-- note\n"),
-    language("a.sh", "#!/bin/sh\n", "echo a\n", "if true; then\n", "# note\n"),
+    language(
+        "a.graphql",
+        "",
+        "type A {\n  a: Int\n}\n",
+        "type B {\n",
+        "# note\n",
+    ),
+    language(
+        "a.sql",
+        "",
+        "select a from b;\n",
+        "select from where ((;\n",
+        "-- note\n",
+    ),
+    language(
+        "a.sh",
+        "#!/bin/sh\n",
+        "echo a\n",
+        "if true; then\n",
+        "# note\n",
+    ),
     language("Dockerfile", "", "FROM debian:12\n", "FORM (\n", "# note\n"),
-    language("go/a.go", "package a\n\n", "var A = 1\n", "func F( {\n", "// note\n"),
+    language(
+        "go/a.go",
+        "package a\n\n",
+        "var A = 1\n",
+        "func F( {\n",
+        "// note\n",
+    ),
     language("rs/a.rs", "", "fn a() {}\n", "fn b( {\n", "// note\n"),
-    language("Main.java", "", "class Main {}\n", "class B {\n", "// note\n"),
+    language(
+        "Main.java",
+        "",
+        "class Main {}\n",
+        "class B {\n",
+        "// note\n",
+    ),
     language("Main.kt", "", "val a = 1\n", "fun b( {\n", "// note\n"),
     language("a.swift", "", "let a = 1\n", "func b( {\n", "// note\n"),
     language("a.c", "", "int a;\n", "int b( {\n", "// note\n"),
     language("a.cpp", "", "int a;\n", "int b( {\n", "// note\n"),
-    language("a.php", "<?php\n\n", "$a = 1;\n", "function b( {\n", "// note\n"),
+    language(
+        "a.php",
+        "<?php\n\n",
+        "$a = 1;\n",
+        "function b( {\n",
+        "// note\n",
+    ),
     language("a.rb", "", "a = 1\n", "def b(\n", "# note\n"),
     language("lib/a.dart", "", "int a = 1;\n", "void b( {\n", "// note\n"),
-    language("a.tf", "", "locals {\n  a = 1\n}\n", "locals {\n", "# note\n"),
-    language("a.proto", "syntax = \"proto3\";\n\npackage a;\n", "message A {}\n", "message {\n", "// note\n"),
+    language(
+        "a.tf",
+        "",
+        "locals {\n  a = 1\n}\n",
+        "locals {\n",
+        "# note\n",
+    ),
+    language(
+        "a.proto",
+        "syntax = \"proto3\";\n\npackage a;\n",
+        "message A {}\n",
+        "message {\n",
+        "// note\n",
+    ),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -75,6 +189,7 @@ enum Expect {
 }
 
 type Make = fn(&Language) -> Vec<u8>;
+type Run = fn(&Project) -> Told;
 
 const CONDITIONS: &[(&str, Expect, Make)] = &[
     ("broken at the start", Expect::Told, |it| {
@@ -251,14 +366,14 @@ fn problems(told: &Told, expect: Expect, formats: bool) -> BTreeMap<&'static str
             Expect::ToldOrClean => false,
         };
         if wrong {
-            _ = problems.insert(
+            drop(problems.insert(
                 it.file,
                 if expect == Expect::Told {
                     "passed as clean".to_owned()
                 } else {
                     "failed without a reason in the file".to_owned()
                 },
-            );
+            ));
         }
     }
     problems
@@ -269,10 +384,8 @@ fn no_language_passes_a_broken_file_and_none_fails_a_good_one() {
     let mut wrong = String::new();
     for (condition, expect, make) in CONDITIONS {
         let project = Project::new(*make);
-        for (command, run) in [
-            ("fmt", fmt as fn(&Project) -> Told),
-            ("lint", lint as fn(&Project) -> Told),
-        ] {
+        let commands: [(&str, Run); 2] = [("fmt", fmt), ("lint", lint)];
+        for (command, run) in commands {
             let first = run(&project);
             let second = run(&project);
             if first != second {
