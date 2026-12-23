@@ -238,7 +238,7 @@ fn a_file_the_pubspec_names_is_part_of_what_dart_analyze_reads() {
         ("[assets/logo.png]", "app/assets/2.0x/logo.png"),
         ("[my dir/a.png]", "app/my dir/a.png"),
         ("[\"assets/my file.png\"] # note", "app/assets/my file.png"),
-        ("[{path: \"caf\\u00e9.png\"}]", "app/caf\u{e9}.png"),
+        ("[{path: \"logo\\u00e9.png\"}]", "app/logo\u{e9}.png"),
     ] {
         project.write(
             "app/pubspec.yaml",
