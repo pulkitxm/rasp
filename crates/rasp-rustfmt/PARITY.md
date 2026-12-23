@@ -215,7 +215,7 @@ Other differences:
 - A doc comment is compared in its place, as the `#[doc]` attribute it stands for, with the spaces inside its text. Plain comments keep their order, and only those between sorted imports, modules or members may move. Under the nightly options that rewrite comments, the Markdown blocks are compared, and the Rust code in them by its tokens.
 - The pattern of a macro arm and the arguments of `stringify!`, `concat!` and `quote!` keep every token.
 - Memory, stack depth and work are bounded. The formatter runs on a stack of 64 MiB for every file size. A chain such as `a.b.c` or `a + b + c` with more than 16,384 links, and brackets nested too deeply, are refused with a message.
-- A panic would end the whole run, because the release build stops at the first one. The arithmetic of the crate is checked by clippy, and the tests fail on every internal error. A fuzz run of 10 minutes broke 5,835 real files in 852,527 ways: 327,967 were formatted, 524,560 refused, none crashed or changed in a second run, and the slowest took 1.1 seconds. `RASP_FUZZ_SECONDS=600 cargo test -p rasp-rustfmt --test fuzz` repeats it.
+- A panic would end the whole run, because the release build stops at the first one. The arithmetic of the crate is checked by clippy, and the tests fail on every internal error. A fuzz run of 10 minutes broke 5,835 real files in 852,527 ways: 327,967 were formatted, 524,560 refused, none crashed or changed in a second run, and the slowest took 1.1 seconds. `RASP_FUZZ_SECONDS=600 cargo test -p rasp-rustfmt --test fuzz` does the same with the crates in the registry folder of cargo; the run above used `opt-level = 2`.
 
 ## Speed and size
 
