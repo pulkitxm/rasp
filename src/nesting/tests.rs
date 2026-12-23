@@ -104,3 +104,50 @@ fn every_level_needs_a_byte_between_words() {
         0
     );
 }
+
+#[test]
+fn python_openers_never_hide_a_deep_file() {
+    let parts = [
+        "(", "[", "{", ")", "]", "}", "()(", "a", " ", ",", ".b", "-", "+", "~", "not ", "lambda ",
+        "lambda: ", ":", "=", "\n", "\n ", "\n  ", "\n\t\t\t", "\n    ", "\n      ", "'s'",
+        "# c\n", "if ", " else ", " ** ", "1.5",
+    ];
+    let mut seed: usize = 7;
+    let mut deepest = 0;
+    for round in 0..4_000 {
+        let chosen = 1 + round % parts.len();
+        let mut text = String::new();
+        for _ in 0..60 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345) % (1 << 31);
+            text.push_str(parts[(round + (seed >> 8) % chosen) % parts.len()]);
+        }
+        let nesting = super::depth::nesting(&text, super::depth::Syntax::Python);
+        let blanks = text.matches([' ', '\t']).count();
+        let levels = (1..).take_while(|level| level * (level + 1) / 2 <= blanks);
+        let bound = 2 * super::python_openers(&text) + levels.count();
+        assert!(nesting <= bound, "{nesting} > {bound}: {text:?}");
+        deepest = deepest.max(nesting);
+    }
+    assert!(deepest >= 60, "{deepest}");
+}
+
+#[test]
+fn deep_python_is_found_whatever_nests_it() {
+    let limit = super::MAX_PYTHON_NESTING;
+    for (open, middle) in [
+        ("(", "1"),
+        ("[", ""),
+        ("not ", "a"),
+        ("lambda: ", "a"),
+        ("-", "a"),
+        ("()(", ""),
+        ("a.", "b"),
+    ] {
+        let deep = |levels: usize| format!("x = {}{middle}\n", open.repeat(levels));
+        assert!(
+            super::python_too_deep(&deep(limit + 10)).is_some(),
+            "{open}"
+        );
+        assert!(super::python_too_deep(&deep(limit / 8)).is_none(), "{open}");
+    }
+}

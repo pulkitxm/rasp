@@ -6,6 +6,7 @@ use crate::fmt::depth::{self, Patterns};
 
 const MAX_NESTING: usize = 20_000;
 const MAX_PYTHON_NESTING: usize = 10_000;
+const PYTHON_INDENTATION: usize = (MAX_PYTHON_NESTING / 2).pow(2) / 2;
 const HARMLESS_NESTING: usize = 1000;
 const STACK_OF_THE_REST: usize = 48 << 20;
 const STACK_OF_A_BRACKET: usize = 2400;
@@ -25,13 +26,27 @@ fn is_script_too_deep(script: &[u8], jsx: bool, stack: usize) -> bool {
 }
 
 fn bytes_between_words(text: &[u8]) -> usize {
-    let of_word = |byte: u8| {
-        u8::from(byte.is_ascii_digit())
-            + u8::from((byte | 0x20).is_ascii_lowercase())
-            + u8::from(byte >= 0x80)
+    count(text, |byte| {
+        1 - u8::from(byte.is_ascii_digit())
+            - u8::from((byte | 0x20).is_ascii_lowercase())
+            - u8::from(byte >= 0x80)
+    })
+}
+
+fn python_openers(source: &str) -> usize {
+    let word = |word: &str| memmem::find_iter(source.as_bytes(), word).count();
+    let signs = |byte| {
+        u8::from(matches!(
+            byte,
+            b'(' | b'[' | b'{' | b'.' | b'-' | b'+' | b'~'
+        ))
     };
+    count(source.as_bytes(), signs) + word("not") + word("lambda")
+}
+
+fn count(text: &[u8], counted: impl Fn(u8) -> u8) -> usize {
     text.chunks(AT_ONCE)
-        .map(|part| usize::from(part.iter().fold(0, |sum, byte| sum + 1 - of_word(*byte))))
+        .map(|part| usize::from(part.iter().fold(0, |sum, byte| sum + counted(*byte))))
         .sum()
 }
 
@@ -61,7 +76,7 @@ fn has_brackets_for(text: &[u8], stack: usize) -> bool {
 
 pub(crate) fn python_too_deep(source: &str) -> Option<String> {
     let too_deep = source.len() > MAX_PYTHON_NESTING
-        && bytes_between_words(source.as_bytes()) > MAX_PYTHON_NESTING
+        && (source.len() > PYTHON_INDENTATION || python_openers(source) > MAX_PYTHON_NESTING / 4)
         && (depth::nesting(source, depth::Syntax::Python) > MAX_PYTHON_NESTING
             || may_overflow(source.as_bytes()));
     too_deep.then(|| reason(MAX_PYTHON_NESTING))
