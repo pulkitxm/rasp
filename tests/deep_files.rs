@@ -229,7 +229,7 @@ fn frame(message: &Value) -> String {
     format!("Content-Length: {}\r\n\r\n{text}", text.len())
 }
 
-fn next_diagnostics(output: &mut impl Read) -> Value {
+fn next_message(output: &mut impl Read, wanted: impl Fn(&Value) -> bool) -> Value {
     loop {
         let mut head = Vec::new();
         while !head.ends_with(b"\r\n\r\n") {
@@ -242,10 +242,15 @@ fn next_diagnostics(output: &mut impl Read) -> Value {
         let mut body = vec![0; length];
         output.read_exact(&mut body).unwrap();
         let message: Value = serde_json::from_slice(&body).unwrap();
-        if message["method"] == "textDocument/publishDiagnostics" {
-            return message["params"]["diagnostics"].clone();
+        if wanted(&message) {
+            return message;
         }
     }
+}
+
+fn next_diagnostics(output: &mut impl Read) -> Value {
+    let published = |message: &Value| message["method"] == "textDocument/publishDiagnostics";
+    next_message(output, published)["params"]["diagnostics"].take()
 }
 
 #[test]
@@ -267,6 +272,7 @@ fn the_language_server_names_a_deep_file_and_goes_on() {
     send(
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":root,"capabilities":{},"workspaceFolders":[{"uri":root,"name":"a"}]}}),
     );
+    drop(next_message(&mut output, |message| message["id"] == 1));
     send(json!({"jsonrpc":"2.0","method":"initialized","params":{}}));
     send(
         json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":file,"languageId":"javascript","version":1,"text":deep}}}),

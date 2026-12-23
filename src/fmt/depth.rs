@@ -1111,7 +1111,7 @@ impl<'b> Script<'b> {
                 Some(Frame::JsxTag) => self.jsx_tag(),
                 Some(Frame::TypeArguments) => self.type_arguments(),
                 Some(Frame::JsxChildren) => self.jsx_children(),
-                _ => self.code_token(),
+                _ => self.token(),
             }
             started = true;
             self.deepest = self.deepest.max(self.total);
@@ -1367,6 +1367,16 @@ impl<'b> Script<'b> {
         self.operator();
     }
 
+    fn token(&mut self) {
+        let first = self.peek(0);
+        let blank = first.is_some_and(|byte| byte.is_ascii_whitespace())
+            || first == Some(b'/') && matches!(self.peek(1), Some(b'/' | b'*'));
+        self.code_token();
+        if !blank {
+            self.before = self.bytes.get(self.index - 1).copied().unwrap_or(0);
+        }
+    }
+
     fn code_token(&mut self) {
         let Some(byte) = self.peek(0) else {
             return;
@@ -1385,7 +1395,6 @@ impl<'b> Script<'b> {
             return;
         }
         let newline = std::mem::take(&mut self.newline);
-        let comment = byte == b'/' && matches!(next, Some(b'/' | b'*'));
         match byte {
             b'/' if next == Some(b'/') => {
                 self.index = line_end(self.bytes, self.index);
@@ -1486,9 +1495,6 @@ impl<'b> Script<'b> {
                 self.end_operand_chain();
                 self.operator();
             }
-        }
-        if !comment {
-            self.before = self.bytes.get(self.index - 1).copied().unwrap_or(0);
         }
     }
 

@@ -69,10 +69,10 @@ fn deep_scripts_are_found_wherever_the_depth_starts() {
 
 #[test]
 fn brackets_that_could_fill_every_stack_are_counted_without_reading_the_code() {
-    let most = 10 << 20;
+    let large = |text: &str| -> String { text.chars().cycle().take(10 << 20).collect() };
     let hidden = format!("x = \"{}\";\n", "[".repeat(2 * MAX_NESTING));
     assert!(!may_overflow(hidden.as_bytes()));
-    assert!(may_overflow(hidden.repeat(most / hidden.len()).as_bytes()));
+    assert!(may_overflow(large(&hidden).as_bytes()));
     let flat = "x([{ a: '(' }], ')');\n";
-    assert!(!may_overflow(flat.repeat(most / flat.len()).as_bytes()));
+    assert!(!may_overflow(large(flat).as_bytes()));
 }
