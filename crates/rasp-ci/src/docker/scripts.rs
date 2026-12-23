@@ -6,6 +6,7 @@ use super::rules::Sources;
 use crate::shell::Script;
 
 const MAX_SCRIPT_BYTES: usize = 8 << 20;
+const MAX_LISTED: usize = 500;
 const EXPORT: &str = "export ";
 const VALUE: &str = "=1\n";
 const DEFAULT_SHELL: &str = "/bin/sh -c";
@@ -36,6 +37,30 @@ struct State<'f> {
     shell: String,
     parent: Option<usize>,
     variables: HashSet<&'f str>,
+    unusual: HashSet<&'f str>,
+}
+
+const fn is_name_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+fn words(text: &str) -> HashSet<&str> {
+    text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+fn calculates(text: &str) -> bool {
+    text.contains('[') || text.contains("((") || text.contains("let")
+}
+
+fn used(text: &str) -> impl Iterator<Item = &str> {
+    text.split('$').skip(1).filter_map(|rest| {
+        let rest = rest.trim_start_matches(['{', '!', '#']);
+        rest.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .next()
+            .filter(|name| name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'))
+    })
 }
 
 struct Room(usize);
@@ -54,18 +79,55 @@ impl<'f> State<'f> {
         }
     }
 
+    fn define(&mut self, name: &'f str) {
+        if name.bytes().all(is_name_byte) {
+            let _ = self.variables.insert(name);
+        } else {
+            let _ = self.unusual.insert(name);
+        }
+    }
+
     fn learn(&mut self, kind: &'f Kind) {
         match kind {
-            Kind::Env(pairs) => self
-                .variables
-                .extend(pairs.iter().map(|pair| pair.key.as_str())),
-            Kind::Arg(name) => _ = self.variables.insert(name),
+            Kind::Env(pairs) => pairs.iter().for_each(|pair| self.define(&pair.key)),
+            Kind::Arg(name) => self.define(name),
             Kind::Shell(arguments) => self.shell = arguments.joined(),
             _ => {}
         }
     }
 
-    fn script(&self, run: &Run, finals: &[State<'_>], room: &mut Room) -> Read {
+    fn exported<'s>(&'s self, text: &'s str, finals: &'s [Self]) -> (Vec<&'s str>, usize) {
+        let lineage = || std::iter::successors(Some(self), |state| finals.get(state.parent?));
+        let mentioned = words(text);
+        let mut names = PROXIES.to_vec();
+        let mut lookups = 0;
+        for state in lineage() {
+            lookups += 1 + mentioned.len() + state.unusual.len();
+            names.extend(
+                mentioned
+                    .iter()
+                    .filter_map(|word| state.variables.get(word)),
+            );
+            names.extend(&state.unusual);
+        }
+        let known: HashSet<&str> = names.iter().copied().collect();
+        if calculates(text) || !used(text).all(|name| known.contains(name)) {
+            let mut left = MAX_LISTED;
+            for state in lineage() {
+                let Some(rest) = left.checked_sub(state.variables.len()) else {
+                    break;
+                };
+                left = rest;
+                lookups += state.variables.len();
+                names.extend(&state.variables);
+            }
+        }
+        names.sort_unstable();
+        names.dedup();
+        (names, lookups)
+    }
+
+    fn script(&self, run: &Run, finals: &[Self], room: &mut Room) -> Read {
         let Arguments::Text(text) = &run.arguments else {
             return Read::Nothing;
         };
@@ -81,21 +143,14 @@ impl<'f> State<'f> {
         if room.0 == 0 {
             return Read::Skipped;
         }
-        let ancestors = std::iter::successors(Some(self), |state| finals.get(state.parent?));
-        let mut names = PROXIES.to_vec();
-        let mut read = 0;
-        for state in ancestors {
-            read += 1 + state.variables.len();
-            names.extend(&state.variables);
-        }
-        names.sort_unstable();
-        names.dedup();
+        let joined = text.replace("\\\n", "");
+        let (names, lookups) = self.exported(&joined, finals);
         let shell = shell.split_ascii_whitespace().next().unwrap_or_default();
         let exports = names
             .iter()
             .map(|name| EXPORT.len() + name.len() + VALUE.len());
         let size = "#!\n".len() + shell.len() + exports.sum::<usize>() + text.len();
-        room.0 = room.0.saturating_sub(size + read);
+        room.0 = room.0.saturating_sub(size + lookups);
         if room.0 == 0 {
             return Read::Skipped;
         }
@@ -197,7 +252,7 @@ pub(super) fn scripts(sources: &Sources<'_>) -> (Vec<(usize, Script)>, Vec<usize
                     current = State {
                         shell: shell.map_or_else(|| base.clone(), |state| state.shell.clone()),
                         parent,
-                        variables: HashSet::new(),
+                        ..State::default()
                     };
                     continue;
                 }

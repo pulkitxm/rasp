@@ -14,6 +14,7 @@ use super::{Crashed, FileFailure, ScriptsUnchecked, cores, run_bounded, run_tool
 use crate::child::Stopped;
 
 const SCRIPTS_PER_RUN: usize = 64;
+const BYTES_PER_RUN: usize = 256 << 10;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Task<'a> {
@@ -30,6 +31,21 @@ impl<'a> From<&'a Script> for Task<'a> {
             text: &script.text,
         }
     }
+}
+
+fn batches<'a>(mut tasks: &'a [(Task<'a>, PathBuf)]) -> Vec<&'a [(Task<'a>, PathBuf)]> {
+    let mut found = Vec::new();
+    while !tasks.is_empty() {
+        let mut bytes = 0;
+        let fitting = tasks.iter().take(SCRIPTS_PER_RUN).take_while(|(task, _)| {
+            bytes += task.text.len();
+            bytes <= BYTES_PER_RUN
+        });
+        let (batch, rest) = tasks.split_at(fitting.count().max(1));
+        found.push(batch);
+        tasks = rest;
+    }
+    found
 }
 
 const HARMLESS: &str = "true\n";
@@ -122,7 +138,7 @@ impl Shellcheck<'_> {
         }
         let runs = tasks
             .chunk_by(|(a, _), (b, _)| (a.dialect, a.excluded) == (b.dialect, b.excluded))
-            .flat_map(|same| same.chunks(SCRIPTS_PER_RUN))
+            .flat_map(batches)
             .collect();
         let mut results = Vec::new();
         let harmless = Task {

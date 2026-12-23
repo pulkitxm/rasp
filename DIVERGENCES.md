@@ -1248,7 +1248,7 @@ hadolint 2.16.1 ends with an internal error on some valid files, for example `FR
 
 ## Dockerfile: the messages are written for rasp
 
-The rule names, places and levels are those of hadolint 2.16.1, the messages are not. A `RUN` whose commands take too much work to read, for example 30 `$(` inside each other, is reported as `hadolint/DL1000`, because its commands were not checked. When the scripts of one file, each with an `export` line for every variable of its stage, come to more than 8 MiB, or tens of thousands of stages build on each other, the `RUN` that crosses this limit and every later one are reported the same way.
+The rule names, places and levels are those of hadolint 2.16.1, the messages are not. A `RUN` whose commands take too much work to read, for example 30 `$(` inside each other, is reported as `hadolint/DL1000`, because its commands were not checked. When the scripts of one file, each with an `export` line for every variable of its stage, come to more than 8 MiB, or tens of thousands of stages build on each other, the `RUN` that crosses this limit and every later one are reported the same way. A script that uses an unknown variable in a stage with more than 500 variables gets no SC2153, the suggestion of a similar name, because shellcheck needs gigabytes for such a list.
 
 ## `RASP_ACTIONLINT` and `RASP_HADOLINT` have no effect
 

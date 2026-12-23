@@ -1662,21 +1662,17 @@ fn many_stages_and_variables_do_not_multiply() {
         .unwrap();
         writeln!(runs, "ENV abcdef{index}=1\nRUN echo $abcdef{index}").unwrap();
     }
-    stages.push_str("RUN sudo a\n");
+    stages.push_str("RUN sudo $abcdef0 $abcdef7999 $other\n");
     let started = Instant::now();
     let found = analyse(&stages, &Config::default());
     let script = &found.scripts()[0].text;
     assert!(script.contains("export abcdef0=1\n") && script.contains("export abcdef7999=1\n"));
+    assert!(!script.contains("export abcdef5=1\n"));
     let found = analyse(&runs, &Config::default());
     let bytes: usize = found.scripts().iter().map(|script| script.text.len()).sum();
-    assert!(bytes < 200 << 20, "{bytes}");
+    assert!(bytes < 4 << 20, "{bytes}");
     let checked = found.scripts().len();
-    let skipped = found
-        .finish(&vec![Vec::new(); checked])
-        .iter()
-        .filter(|finding| finding.message.contains("was not checked"))
-        .count();
-    assert_eq!(checked + skipped, 8_000);
+    assert_eq!(checked, 8_000);
     assert!(started.elapsed() < Duration::from_secs(20));
 }
 
@@ -1908,4 +1904,30 @@ fn package_groups_modules_and_reinstalls_are_known() {
 fn an_empty_variable_name_is_a_variable_too() {
     let found = findings("", "FROM a:1\nENV \"\"=a b=$ c=1\n");
     assert_eq!(found, ["DL3044 2:1 error"]);
+}
+
+#[test]
+fn a_script_exports_every_variable_unless_it_uses_only_known_ones() {
+    let exports = |command: &str| {
+        let source =
+            format!("FROM a:1 AS b\nARG first\nFROM b\nENV second=1 c.d=2\nRUN {command}\n");
+        let found = analyse(&source, &Config::default());
+        let text = found.scripts()[0].text.clone();
+        ["first", "second", "c.d"].map(|name| text.contains(&format!("export {name}=1\n")))
+    };
+    for command in ["a $first ${second}", "a ${first:-$second}"] {
+        assert_eq!(exports(command), [true, true, true], "{command}");
+    }
+    assert_eq!(exports("a"), [false, false, true]);
+    assert_eq!(exports("a $first$1"), [true, false, true]);
+    assert_eq!(exports("a $fi\\\nrst"), [true, false, true]);
+    for command in [
+        "a $firsts",
+        "a $first $other",
+        "a $((b))",
+        "[ $first ]",
+        "let a=1",
+    ] {
+        assert_eq!(exports(command), [true, true, true], "{command}");
+    }
 }

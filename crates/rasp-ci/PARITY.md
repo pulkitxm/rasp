@@ -128,23 +128,23 @@ hadolint contains a ShellCheck of its own. rasp gives the scripts to the shellch
 
 All of them come from input that no real file of the comparison has.
 
-| Cause                                                                                     | Example                                           |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| A bracket test without a blank after `[` and without a separator before `then`            | `RUN if [-f ] then (a)fi&cd`                      |
-| `!` directly before a command name                                                        | `RUN !cd ""`                                      |
-| A file descriptor directly followed by a word                                             | `RUN a&apt-get>&-t install`, `RUN &>&s sudo a`    |
-| A redirection that is joined to another one or to `&`                                     | `RUN a &<& rm -rf b`                              |
-| Carriage returns at the start of a heredoc body                                           | `RUN <<E`, then `\r\rsudo a`                      |
-| Unfinished heredocs in `COPY` and `RUN`                                                   | `COPY <<E  <<E` without a body                    |
-| A redirection at the start of the first line of a `RUN` heredoc                           | `RUN <<E`, then `>x sudo a`: hadolint stops there |
-| Shell code that shellcheck cannot parse: rasp-ci also reports the commands it still finds | `RUN a[b[$(sudo a)]=1`                            |
-| A test with too many words: hadolint stops there, rasp-ci reads on                        | `RUN [ -f a b ]; sudo c`                          |
-| `let` or `export` with a value inside the name of a package                               | `RUN apk add "$(let x=1)"`                        |
-| A heredoc with a quoted end word that goes into a pipe: hadolint does not read its body, rasp-ci does | `RUN <<"EOF" \| sh` |
-| A heredoc line that starts with the end word and goes on: hadolint stops with an error, rasp-ci reads on | `EOF1=2` inside `<<EOF` |
-| A `# syntax=` comment that ends with the escape character between two `RUN` instructions  | only rasp-ci reports DL3059                       |
-| A no-break space in the path of `SHELL`                                                   |                                                   |
-| The column of the syntax error after a stray backslash                                    | `HEALTHCHECK NONE\"`                              |
+| Cause                                                                                                    | Example                                           |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| A bracket test without a blank after `[` and without a separator before `then`                           | `RUN if [-f ] then (a)fi&cd`                      |
+| `!` directly before a command name                                                                       | `RUN !cd ""`                                      |
+| A file descriptor directly followed by a word                                                            | `RUN a&apt-get>&-t install`, `RUN &>&s sudo a`    |
+| A redirection that is joined to another one or to `&`                                                    | `RUN a &<& rm -rf b`                              |
+| Carriage returns at the start of a heredoc body                                                          | `RUN <<E`, then `\r\rsudo a`                      |
+| Unfinished heredocs in `COPY` and `RUN`                                                                  | `COPY <<E  <<E` without a body                    |
+| A redirection at the start of the first line of a `RUN` heredoc                                          | `RUN <<E`, then `>x sudo a`: hadolint stops there |
+| Shell code that shellcheck cannot parse: rasp-ci also reports the commands it still finds                | `RUN a[b[$(sudo a)]=1`                            |
+| A test with too many words: hadolint stops there, rasp-ci reads on                                       | `RUN [ -f a b ]; sudo c`                          |
+| `let` or `export` with a value inside the name of a package                                              | `RUN apk add "$(let x=1)"`                        |
+| A heredoc with a quoted end word that goes into a pipe: hadolint does not read its body, rasp-ci does    | `RUN <<"EOF" \| sh`                               |
+| A heredoc line that starts with the end word and goes on: hadolint stops with an error, rasp-ci reads on | `EOF1=2` inside `<<EOF`                           |
+| A `# syntax=` comment that ends with the escape character between two `RUN` instructions                 | only rasp-ci reports DL3059                       |
+| A no-break space in the path of `SHELL`                                                                  |                                                   |
+| The column of the syntax error after a stray backslash                                                   | `HEALTHCHECK NONE\"`                              |
 
 ### Speed and size
 
