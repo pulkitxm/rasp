@@ -1,0 +1,13 @@
+This crate is a Rust port of parts of these projects.
+
+swift-syntax, swift-format, and the syntax model of the Swift compiler
+Copyright (c) 2014 - 2026 Apple Inc. and the Swift project authors
+Apache License 2.0 with Runtime Library Exception, see LICENSE-APACHE
+
+SwiftLint
+Copyright (c) 2020 Realm Inc.
+MIT License, see LICENSE-MIT-SwiftLint
+
+swift-filename-matcher
+Copyright 2023 Ian Leitch
+MIT License, see LICENSE-MIT-swift-filename-matcher
