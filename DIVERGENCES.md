@@ -1187,6 +1187,19 @@ With the source, where `~` stands for U+00A0:
 
 Prettier prints `@layer a;`, rasp prints the source.
 
+## CSS, SCSS and Less: a pseudo-class in `@supports` keeps its colon
+
+When a space stands between `selector` and its parenthesis, Prettier 3.10.3 reads the selector as a declaration and puts a space behind the colon, which is no selector any more. rasp keeps the text in the parentheses.
+
+With the source:
+
+```text
+@supports not selector (:focus-visible) {
+}
+```
+
+Prettier prints `@supports not selector (: focus-visible) {`, rasp prints the source.
+
 ## SCSS: a word before a parenthesis does not become a function call
 
 In `@return`, `@debug`, `@while` and `@if`, Prettier 3.10.3 removes the space between a word and a `(`. `a (b)` is a list of two values, `a(b)` is a function call. rasp keeps the space.

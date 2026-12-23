@@ -755,6 +755,31 @@ impl<'a> Parser<'a, '_> {
             && ["not", "and", "or"].iter().any(|name| word.eq_ignore_ascii_case(name));
         let is_call =
             !is_number && !is_condition && self.kind_at(self.position + 1) == Some(TokenKind::Open);
+        if self.scope == AtRuleScope::Supports && word == "selector" {
+            let gap = self.tokens[self.position + 1..]
+                .iter()
+                .take_while(|token| {
+                    token.kind == TokenKind::Space
+                        || token.kind == TokenKind::Comment
+                            && token.text(self.source).starts_with("/*")
+                })
+                .count();
+            let open = self.position + 1 + gap;
+            if gap > 0 && self.kind_at(open) == Some(TokenKind::Open) {
+                self.push(Kind::Word, word, first.start, last.end);
+                self.position += 1;
+                while self.position < open {
+                    if self.kind_at(self.position) == Some(TokenKind::Comment) {
+                        self.push_token(Kind::Comment { is_line: false });
+                    } else {
+                        self.has_space = true;
+                        self.position += 1;
+                    }
+                }
+                self.open(None);
+                return self.selector(true);
+            }
+        }
         let mut from = 0;
         while from < word.len() {
             let to = if first.kind == TokenKind::AtWord {
@@ -794,7 +819,7 @@ impl<'a> Parser<'a, '_> {
                 let glued = !std::mem::take(&mut self.has_space);
                 self.position += 1;
                 self.open(Some(Call { text: piece, start, glued }));
-                return if piece == "selector" { self.selector() } else { Some(()) };
+                return if piece == "selector" { self.selector(false) } else { Some(()) };
             } else {
                 self.push(Kind::Word, piece, start, end);
             }
@@ -804,7 +829,7 @@ impl<'a> Parser<'a, '_> {
         Some(())
     }
 
-    fn selector(&mut self) -> Option<()> {
+    fn selector(&mut self, is_kept: bool) -> Option<()> {
         let mut depth = 0usize;
         let mut comments = 0;
         let mut ends_with_line_comment = false;
@@ -831,7 +856,7 @@ impl<'a> Parser<'a, '_> {
         if ends_with_line_comment {
             return None;
         }
-        if comments > 0 {
+        if is_kept || comments > 0 {
             self.push(Kind::Verbatim { comments }, selector, from, to);
             return Some(());
         }

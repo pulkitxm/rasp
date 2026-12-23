@@ -1105,3 +1105,33 @@ fn a_prefix_after_a_comment_stays_a_prefix() {
 ",
     );
 }
+
+#[test]
+fn a_selector_after_a_space_stays_as_it_is_in_supports() {
+    check_prints(
+        "a.css",
+        "@supports not selector ( :focus-visible ) {}
+@supports (a:b) and selector (a:is(.b,c)) {}
+",
+        "@supports not selector (:focus-visible) {
+}
+@supports (a: b) and selector (a:is(.b,c)) {
+}
+",
+    );
+}
+
+#[test]
+fn a_selector_after_a_comment_stays_as_it_is_in_supports() {
+    check_prints(
+        "a.css",
+        "@supports not selector/* c */(:dir(rtl)){a{b:c}}
+",
+        "@supports not selector /* c */ (:dir(rtl)) {
+  a {
+    b: c;
+  }
+}
+",
+    );
+}
