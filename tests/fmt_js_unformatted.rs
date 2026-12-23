@@ -8946,6 +8946,22 @@ fn without_semicolons_an_ignored_arrow_function_needs_none_in_front_of_it() {
     assert_matches_prettier("a.js", IGNORED_ARROW_FUNCTIONS_WITHOUT_SEMICOLONS);
 }
 
+#[test]
+fn an_arrow_ignored_in_its_head_keeps_the_semicolon_in_front_of_its_parenthesis() {
+    let options = r#"{"semi":false,"arrowParens":"avoid"}"#;
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let expected =
+        "a\n;(b  ) /* prettier-ignore */ => c  .d\ne\nb  /* prettier-ignore */ => c  .d\n";
+    let source =
+        "a;\n(b  ) /* prettier-ignore */ => c  .d;\ne;\nb  /* prettier-ignore */ => c  .d;\n";
+    for text in [source, expected] {
+        assert_eq!(
+            format_stdin(rasp, &["fmt"], options, "a.js", text),
+            expected
+        );
+    }
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));

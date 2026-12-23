@@ -102,6 +102,7 @@ use crate::{
             write_node_with_trailing_comments_before, write_trailing_comments_before,
         },
         string::{FormatLiteralStringToken, StringLiteralParentKind, is_simple_number_key},
+        suppressed::is_arrow_ignored_in_head,
         tailwindcss::{tailwind_context_for_class_list, write_tailwind_string_literal},
         typecast::is_cast_target,
     },
@@ -681,6 +682,9 @@ fn expression_statement_needs_semicolon<'a>(
         return false;
     }
 
+    let verbatim = verbatim
+        || matches!(&stmt.expression, Expression::ArrowFunctionExpression(arrow)
+            if is_arrow_ignored_in_head(arrow, f));
     let starts_with = |byte| f.source_text().as_bytes()[stmt.span().start as usize] == byte;
     if verbatim && starts_with(b'(') {
         return true;
