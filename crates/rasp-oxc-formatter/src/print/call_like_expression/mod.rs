@@ -8,7 +8,7 @@ use crate::{
     utils::{
         call_expression::is_test_call_expression,
         member_chain::MemberChain,
-        statement_body::{FormatCallee, FormatConstructor},
+        statement_body::{FormatCallee, FormatConstructor, write_boundary_behind_line_comment},
         tailwindcss::tailwind_context_for_callee,
     },
     write,
@@ -68,6 +68,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, NewExpression<'a>> {
             write!(f, [FormatConstructor(self), type_arguments]);
         } else if self.arguments.is_empty() {
             write!(f, self.callee());
+            write_boundary_behind_line_comment(f);
         } else {
             write!(f, FormatConstructor(self));
         }

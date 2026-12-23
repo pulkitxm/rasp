@@ -23,6 +23,12 @@ f = [ , , // four
 g];
 ";
 
+const COMMENTS_IN_FRONT_OF_A_CONSTRUCTOR_CALL: &str = "var a = // one
+b === c ? new D() : null;
+var e = // two
+typeof f === \"function\" ? new G() : null;
+";
+
 const UNION_COMMENTS: &str = "interface A {
   b?: // é
     | C[\"d\"] | undefined
@@ -1251,6 +1257,11 @@ fn a_comment_behind_a_comma_operator_does_not_break_the_assignment() {
 #[test]
 fn a_comment_around_the_first_holes_leads_the_first_element() {
     assert_matches_prettier("holes.js", COMMENTS_BEHIND_A_HOLE);
+}
+
+#[test]
+fn a_comment_behind_an_equals_sign_stays_in_front_of_a_constructor_call() {
+    assert_matches_prettier("constructor.js", COMMENTS_IN_FRONT_OF_A_CONSTRUCTOR_CALL);
 }
 
 #[test]
