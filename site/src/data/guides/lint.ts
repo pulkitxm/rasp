@@ -274,7 +274,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[lint.protobuf]`",
-              "`skip_plugins = true` accepts that the plugins and policies in `buf.yaml` do not run, and rasp then never starts buf.",
+              "`skip_plugins = true` accepts that the plugins and policies in `buf.yaml` do not run, and rasp then never starts buf. `against = \"main\"` names a commit, tag or branch of git: `rasp lint` then also runs the rules of `buf breaking` and reports each change since that commit that breaks others.",
             ],
             [
               "`[lint.links]`",
