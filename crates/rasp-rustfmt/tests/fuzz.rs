@@ -18,7 +18,7 @@ use std::{env, fs, iter, thread};
 use rasp_rustfmt::{Channel, Config, format};
 
 const SEED: u64 = 0x5eed;
-const SECONDS: u64 = 20;
+const CASES: u64 = 6_000;
 const WORKERS: u64 = 2;
 const MAX_FILES: usize = 6000;
 const MAX_FILE: usize = 1 << 17;
@@ -63,14 +63,14 @@ fn rust_files(folder: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-fn corpus(random: &mut Random) -> Vec<String> {
+fn corpus(random: &mut Random, reads_registry: bool) -> Vec<String> {
     let mut own = Vec::new();
     rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut own);
     let mut others = Vec::new();
     let home = env::var_os("CARGO_HOME")
         .map(PathBuf::from)
         .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".cargo")));
-    if let Some(home) = home {
+    if let Some(home) = home.filter(|_| reads_registry) {
         rust_files(&home.join("registry").join("src"), &mut others);
     }
     own.sort();
@@ -863,11 +863,11 @@ struct Totals {
     reports: Vec<String>,
 }
 
-fn work(corpus: &[String], first: u64, end: Instant, totals: &Mutex<Totals>) {
+fn work(corpus: &[String], first: u64, end: Option<Instant>, totals: &Mutex<Totals>) {
     let mut seed = first;
     let current =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fuzz-seed-{}", first % WORKERS));
-    while Instant::now() < end {
+    while end.map_or(seed < first + CASES, |end| Instant::now() < end) {
         fs::write(&current, format!("{seed:#x}")).unwrap();
         let mut case = Case::new(seed, corpus);
         let start = Instant::now();
@@ -914,9 +914,10 @@ fn mutated_files_never_break_the_formatter() {
             *place = info.location().map(ToString::to_string);
         }
     }));
-    let corpus = corpus(&mut Random(SEED));
+    let seconds = number("RASP_FUZZ_SECONDS");
+    let corpus = corpus(&mut Random(SEED), seconds.is_some());
     let start = Instant::now();
-    let end = start + Duration::from_secs(number("RASP_FUZZ_SECONDS").unwrap_or(SECONDS));
+    let end = seconds.map(|seconds| start + Duration::from_secs(seconds));
     let first = number("RASP_FUZZ_SEED").unwrap_or(SEED);
     let totals = Mutex::new(Totals::default());
     let results: Vec<_> = thread::scope(|scope| {
