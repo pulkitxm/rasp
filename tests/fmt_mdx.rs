@@ -573,6 +573,10 @@ fn tabs_outside_of_templates_do_not_count() {
             "<A>\n\t<B c={`x`}\n\t\td={1} />\n</A>\n\n*  x\n",
             "<A>\n  <B c={`x`} d={1} />\n</A>\n\n- x\n",
         ),
+        (
+            "<A>\n\t<B\n\t\tc={`a ${\n\t\t\tx ? 'b' : 'c'\n\t\t}`}\n\t\td={ 1}\n\t/>\n</A>\n",
+            "<A>\n  <B c={`a ${x ? \"b\" : \"c\"}`} d={1} />\n</A>\n",
+        ),
     ] {
         assert_eq!(formatted(text), expected);
     }
@@ -591,7 +595,10 @@ fn a_tag_or_an_expression_directly_below_a_table_is_no_row() {
 fn a_large_table_in_an_attribute_is_read_quickly() {
     let rows = "  { id: 1, name: 'item 1', tags: { a: 1 } },\n".repeat(5000);
     let started = std::time::Instant::now();
-    let printed = formatted(&format!("<Table data={{[\n{rows}]}} />\n\n*  x\n"));
+    let printed = formatted(&format!(
+        "a {{'{{'}} b {{\"}}\"}}\n\n<Table data={{[\n{rows}]}} />\n\n*  x\n"
+    ));
+    assert!(printed.starts_with("a {'{'} b {\"}\"}\n"));
     assert!(printed.ends_with("\n\n- x\n"));
     assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
 }

@@ -244,7 +244,7 @@ fn unreadable(error: &str) -> String {
 struct Reader {
     braces: Braces,
     left: Rc<Cell<usize>>,
-    mark: Option<char>,
+    marks: Option<Marks>,
 }
 
 impl Reader {
@@ -263,7 +263,7 @@ impl Reader {
     }
 
     fn reads(&self, node: &Node) -> bool {
-        let reads = |script: Script, code: &str| script.reads(&unmarked(code, self.mark));
+        let reads = |script: Script, code: &str| script.reads(&unmarked(code, self.marks));
         let attributes = match node {
             Node::MdxFlowExpression(markdown::mdast::MdxFlowExpression { value, .. })
             | Node::MdxTextExpression(markdown::mdast::MdxTextExpression { value, .. }) => {
@@ -289,7 +289,7 @@ impl Reader {
     }
 
     fn signal(&self, is_whole: bool, script: Script, code: &str) -> MdxSignal {
-        if is_whole && script.reads(&unmarked(code, self.mark)) {
+        if is_whole && script.reads(&unmarked(code, self.marks)) {
             return MdxSignal::Ok;
         }
         let left = self.left.get().saturating_sub(code.len());
@@ -349,12 +349,12 @@ fn outline_with(source: &str, braces: Braces, left: &Rc<Cell<usize>>) -> Result<
     let mut outline = Outline::default();
     let body = outline.front_matter(source)?;
     outline.blank_lines = body.lines().map(is_blank_line).collect();
-    let mark = ('\u{E000}'..='\u{F8FF}').find(|mark| !source.contains(*mark));
-    let body = mark.map_or_else(|| body.clone(), |mark| marked(&body, mark));
+    let marks = Marks::unused_in(source);
+    let body = marks.map_or_else(|| body.clone(), |marks| marks.put(&body));
     let [modules, expressions, reader] = [(); 3].map(|()| Reader {
         braces,
         left: Rc::clone(left),
-        mark,
+        marks,
     });
     let options = ParseOptions {
         constructs: Constructs {
@@ -382,19 +382,54 @@ fn outline_with(source: &str, braces: Braces, left: &Rc<Cell<usize>>) -> Result<
     }
     outline.children(&root);
     for item in &mut outline.items {
-        item.unmark(mark);
+        item.unmark(marks);
     }
     Ok(outline.items)
 }
 
-fn unmarked(text: &str, mark: Option<char>) -> Cow<'_, str> {
-    match mark {
-        Some(mark) if text.contains(mark) => Cow::Owned(text.replace(mark, "")),
+#[derive(Clone, Copy)]
+struct Marks {
+    blank_line: char,
+    open: char,
+    close: char,
+}
+
+impl Marks {
+    fn unused_in(source: &str) -> Option<Self> {
+        let mut unused = ('\u{E000}'..='\u{F8FF}').filter(|mark| !source.contains(*mark));
+        Some(Self {
+            blank_line: unused.next()?,
+            open: unused.next()?,
+            close: unused.next()?,
+        })
+    }
+
+    fn put(self, body: &str) -> String {
+        let mut body = marked_blank_lines(body, self.blank_line);
+        for quote in ['"', '\'', '`'] {
+            for (brace, mark) in [('{', self.open), ('}', self.close)] {
+                body = body.replace(
+                    &format!("{{{quote}{brace}{quote}}}"),
+                    &format!("{{{quote}{mark}{quote}}}"),
+                );
+            }
+        }
+        body
+    }
+}
+
+fn unmarked(text: &str, marks: Option<Marks>) -> Cow<'_, str> {
+    match marks {
+        Some(marks) if text.contains([marks.blank_line, marks.open, marks.close]) => Cow::Owned(
+            text.replace(marks.blank_line, "")
+                .replace(marks.open, "{")
+                .replace(marks.close, "}"),
+        ),
         _ => Cow::Borrowed(text),
     }
 }
 
-fn marked(body: &str, mark: char) -> String {
+fn marked_blank_lines(body: &str, mark: char) -> String {
     let mut out = String::with_capacity(body.len());
     let mut fence: Option<&str> = None;
     let mut starts = true;
@@ -465,9 +500,9 @@ enum Item {
 }
 
 impl Item {
-    fn unmark(&mut self, mark: Option<char>) {
+    fn unmark(&mut self, marks: Option<Marks>) {
         let clean = |text: &mut String| {
-            if let Cow::Owned(clean) = unmarked(text, mark) {
+            if let Cow::Owned(clean) = unmarked(text, marks) {
                 *text = clean;
             }
         };
@@ -510,24 +545,66 @@ struct Outline {
     quotes: usize,
 }
 
+enum Nested {
+    Code(usize),
+    Template,
+}
+
 fn tabs_in_templates(code: &str) -> Vec<usize> {
-    let mut inside = false;
+    let mut open = vec![Nested::Code(0)];
     let mut tabs = Vec::new();
-    for line in code.lines() {
-        if inside {
-            let indent = line
-                .chars()
-                .take_while(|c| matches!(c, ' ' | '\t' | '>'))
-                .filter(|c| *c == '\t');
-            tabs.push(indent.count());
+    let mut rest = code;
+    while let Some(c) = rest.chars().next() {
+        let mut len = c.len_utf8();
+        let is_nested = open.len() > 1;
+        match (open.last_mut(), c) {
+            (Some(Nested::Template), '\\') => {
+                len += rest
+                    .get(len..)
+                    .and_then(|rest| rest.chars().next())
+                    .map_or(0, char::len_utf8);
+            }
+            (Some(Nested::Template), '`') => drop(open.pop()),
+            (Some(Nested::Template), '$') if rest.starts_with("${") => {
+                open.push(Nested::Code(0));
+                len = 2;
+            }
+            (Some(Nested::Template), '\n') => {
+                let indent = rest
+                    .chars()
+                    .skip(1)
+                    .take_while(|c| matches!(c, ' ' | '\t' | '>'));
+                tabs.push(indent.filter(|c| *c == '\t').count());
+            }
+            (Some(Nested::Code(_)), '`') => open.push(Nested::Template),
+            (Some(Nested::Code(depth)), '{') => *depth += 1,
+            (Some(Nested::Code(0)), '}') if is_nested => drop(open.pop()),
+            (Some(Nested::Code(depth)), '}') => *depth = depth.saturating_sub(1),
+            (Some(Nested::Code(_)), '/') if rest.starts_with("//") => {
+                len = rest.find('\n').unwrap_or(rest.len());
+            }
+            (Some(Nested::Code(_)), '/') if rest.starts_with("/*") => {
+                len = rest.find("*/").map_or(rest.len(), |end| end + 2);
+            }
+            (Some(Nested::Code(_)), quote @ ('"' | '\'')) => len = string_len(rest, quote),
+            _ => {}
         }
-        let mut escaped = false;
-        for c in line.chars() {
-            inside ^= c == '`' && !escaped;
-            escaped = c == '\\' && !escaped;
-        }
+        rest = rest.get(len..).unwrap_or_default();
     }
     tabs
+}
+
+fn string_len(text: &str, quote: char) -> usize {
+    let line = text.lines().next().unwrap_or_default();
+    line.char_indices()
+        .skip(1)
+        .find(|(index, c)| {
+            *c == quote
+                && !line
+                    .get(..*index)
+                    .is_some_and(|before| before.ends_with('\\'))
+        })
+        .map_or(1, |(index, _)| index + 1)
 }
 
 const fn is_outside_bmp(c: char) -> bool {
@@ -983,11 +1060,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_the_tabs_in_the_text_of_a_template_count() {
+        for (code, tabs) in [
+            ("{`\n\ta\n\t\tb\n`}", vec![1, 2, 0]),
+            ("{`a ${\n\t\tx ? '`' : `c`\n\t}`}", vec![]),
+            ("{`a ${{\n\tb: {}\n\t}.b}\n\t`}", vec![1]),
+            ("{\n\t\"it`s\" + // a ` b\n\t/* ` */ `\\`\n\t`}", vec![1]),
+            ("<B\n\ta='it`s'\n\tb\n/>", vec![]),
+        ] {
+            assert_eq!(tabs_in_templates(code), tabs, "{code:?}");
+        }
+    }
+
+    #[test]
     fn code_without_an_end_is_given_up_after_its_budget() {
         let reader = Reader {
             braces: Braces::AnyCount,
             left: Rc::new(Cell::new(20)),
-            mark: None,
+            marks: None,
         };
         let read = |code| reader.expression(code, &MdxExpressionKind::Expression);
         assert!(matches!(read("{ a: {"), MdxSignal::Eof(..)));
