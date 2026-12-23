@@ -33,7 +33,7 @@ impl NameOptions {
     pub fn new(options: &Options, defaults: &Limits) -> Self {
         let levels =
             |key, default: Levels| options.nested(key).levels(default.warning, default.error);
-        let excluded = options.texts("excluded").unwrap_or_else(|| {
+        let excluded = options.texts_if_valid("excluded").unwrap_or_else(|| {
             defaults
                 .excluded
                 .iter()
@@ -47,7 +47,9 @@ impl NameOptions {
                 .iter()
                 .filter_map(|pattern| compiled(&format!("^{pattern}$")))
                 .collect(),
-            allowed_symbols: options.texts("allowed_symbols").unwrap_or_default(),
+            allowed_symbols: options
+                .texts_if_valid("allowed_symbols")
+                .unwrap_or_default(),
             unallowed_symbols: options
                 .word("unallowed_symbols_severity", Severity::from_name)
                 .unwrap_or(Severity::Error),

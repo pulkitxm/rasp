@@ -450,7 +450,7 @@ mod tests {
     #[test]
     fn malformed_documents_are_rejected() {
         for text in [
-            "", "{", "{a}", "{a:}", "{a:1", "{,}", "[,]", "[1 2]", "{1a:2}", "{} x", "tru", "/* a",
+            "", "{", "{a}", "{a:}", "{a:1", "{,}", "[,]", "[1 2]", "{1a:2}", "{} x", "nul", "/* a",
             "/", "{a:1}}",
         ] {
             assert!(parse_json5(text).is_err(), "{text}");

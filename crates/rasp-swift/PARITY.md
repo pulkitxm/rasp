@@ -70,6 +70,8 @@ This crate differs on purpose in these cases.
 | 14  | Reads a `"""` string of a file with CRLF line ends as lines without an end, so the code does not parse any more | any `"""` string with CRLF                                     | Formats the text with LF line ends    |
 | 15  | Writes `Optional<P & Q>` as `P & Q?`, which is an error                                                         | `var a: Optional<P & Q>`                                       | Writes `(P & Q)?`                     |
 
+swift-format writes nothing, neither an error nor the text, for a file with a non-breaking space or a NUL character between its words, and still succeeds. rasp leaves the file as it is too and reports the character as an error. The linter accepts both characters, as the compiler does.
+
 A file is also left as it is when `maximumBlankLines` is 0, `respectsExistingLineBreaks` is off and an ignore comment stands behind blank lines that swift-format cannot keep.
 
 The comments and the code of every file are compared before and after, so a case that is not in this list leaves the file as it is too.

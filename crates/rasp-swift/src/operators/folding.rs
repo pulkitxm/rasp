@@ -378,7 +378,7 @@ mod tests {
             ("a ?? b as T == c", "((a??(basT))==c)"),
             ("a is T && b", "((aisT)&&b)"),
             ("a == b ? c ? d", "((a==b)?t:(c?t:d))"),
-            ("x = a as T ? c + d", "(x=((aasT)?t:(c+d)))"),
+            ("x = b as T ? c + d", "(x=((basT)?t:(c+d)))"),
         ] {
             assert_eq!(folded(text), expected, "{text}");
         }

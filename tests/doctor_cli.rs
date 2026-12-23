@@ -489,14 +489,14 @@ fn a_pack_that_extends_itself_is_an_error_naming_the_cycle() {
 
 #[test]
 fn a_swiftlint_rule_that_does_not_exist_is_named() {
-    let pack = r#"{ "schemaVersion": 1, "name": "acme/swift", "version": "1.0.0", "minRasp": "0.1.0", "extends": ["rasp/swift"], "swiftlint": { "opt_in_rules": ["force_unwraping"] } }"#;
+    let pack = r#"{ "schemaVersion": 1, "name": "acme/swift", "version": "1.0.0", "minRasp": "0.1.0", "extends": ["rasp/swift"], "swiftlint": { "opt_in_rules": ["force_unwrap"] } }"#;
     let (_dir, root) = project(&[
         ("Package.swift", "let package = 1\n"),
         ("packs/swift.json", pack),
     ]);
     let out = run(&root, &["--pack", "./packs/swift.json"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("names `force_unwraping`"), "{stderr}");
+    assert!(stderr.contains("names `force_unwrap`"), "{stderr}");
 }
 
 #[test]

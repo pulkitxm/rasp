@@ -110,29 +110,21 @@ fn for_each<T: Send>(
     root: &Path,
     project: &Project,
     files: &[PathBuf],
-    named: &[PathBuf],
     work: impl Fn(&Path, &str, &str, &Folder) -> Result<Read<T>> + Sync,
 ) -> Result<(Vec<T>, Vec<FileFailure>)> {
     note_problems(project.root_configuration());
-    let named: BTreeSet<PathBuf> = named
-        .iter()
-        .filter_map(|file| file.canonicalize().ok())
-        .collect();
     let read = |file: &PathBuf| -> Result<Read<T>> {
         let relative = crate::engine::relative(root, file);
-        let is_named =
-            !named.is_empty() && file.canonicalize().is_ok_and(|file| named.contains(&file));
-        let folder = if is_named {
-            project.folder_of(Path::new(&relative)).map(Some)
-        } else {
-            project.folder(Path::new(&relative))
-        };
-        let folder = match folder {
+        let folder = match project.folder(Path::new(&relative)) {
             Ok(Some(folder)) => folder,
             Ok(None) => return Ok(Read::Skipped),
-            Err(reason) => {
-                let reason = format!("{reason}, so the Swift files below it were not linted");
-                return Ok(failed_file(config_above(root, file), reason));
+            Err(broken) => {
+                let path = crate::engine::relative(root, &root.join(&broken.path));
+                let reason = format!(
+                    "{}, so the Swift files below it were not linted",
+                    broken.reason
+                );
+                return Ok(failed_file(path, reason));
             }
         };
         note_problems(&folder.configuration);
@@ -158,16 +150,6 @@ fn for_each<T: Send>(
     Ok((done, failures))
 }
 
-fn config_above(root: &Path, file: &Path) -> String {
-    let config = file
-        .ancestors()
-        .skip(1)
-        .map(|folder| folder.join(CONFIG_FILE_NAME))
-        .find(|config| config.is_file())
-        .unwrap_or_else(|| root.join(CONFIG_FILE_NAME));
-    crate::engine::relative(root, &config)
-}
-
 const fn failed_file<T>(path: String, reason: String) -> Read<T> {
     Read::Failed(FileFailure {
         tool: "swiftlint",
@@ -187,8 +169,8 @@ fn note_problems(configuration: &Configuration) {
     }
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf], named: &[PathBuf]) -> Result<usize> {
-    let (changed, _) = for_each(root, &open(root)?, files, named, |file, _, text, folder| {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
+    let (changed, _) = for_each(root, &open(root)?, files, |file, _, text, folder| {
         if folder.configuration.replaces_contradiction() {
             return Ok(Read::Skipped);
         }
@@ -204,8 +186,8 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], named: &[PathBuf]) -> Result<u
     Ok(changed.len())
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], named: &[PathBuf]) -> Result<Linted> {
-    lint_project(root, &open(root)?, files, named)
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    lint_project(root, &open(root)?, files)
 }
 
 pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &str) -> Result<Linted> {
@@ -215,7 +197,7 @@ pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &str) -> Result<
     if let Some(reason) = project.root_configuration().broken_rules().first() {
         return Err(anyhow!("{reason}"));
     }
-    lint_project(root, &project, files, &[])
+    lint_project(root, &project, files)
 }
 
 fn broken_rules(root: &Path, project: &Project) -> Vec<FileFailure> {
@@ -230,60 +212,49 @@ fn broken_rules(root: &Path, project: &Project) -> Vec<FileFailure> {
         .collect()
 }
 
-fn lint_project(
-    root: &Path,
-    project: &Project,
-    files: &[PathBuf],
-    named: &[PathBuf],
-) -> Result<Linted> {
-    let (found, mut failed) = for_each(
-        root,
-        project,
-        files,
-        named,
-        |file, relative, text, folder| {
-            let violations = match lint::lint(file, text, &folder.configuration) {
-                Ok(violations) => violations,
-                Err(LintError::InvalidSyntax(error)) if error.is_nested_too_deeply() => {
-                    return Ok(failed_file(relative.to_owned(), error.to_string()));
-                }
-                Err(LintError::InvalidSyntax(error)) => {
-                    return Ok(Read::Done(vec![finding(
+fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Linted> {
+    let (found, mut failed) = for_each(root, project, files, |file, relative, text, folder| {
+        let violations = match lint::lint(file, text, &folder.configuration) {
+            Ok(violations) => violations,
+            Err(LintError::InvalidSyntax(error)) if error.is_nested_too_deeply() => {
+                return Ok(failed_file(relative.to_owned(), error.to_string()));
+            }
+            Err(LintError::InvalidSyntax(error)) => {
+                return Ok(Read::Done(vec![finding(
+                    relative,
+                    "syntax_error",
+                    Severity::Error,
+                    (error.line, error.column),
+                    format!("this file was not linted: {}", error.message),
+                )]));
+            }
+            Err(LintError::Unfinished(reason)) => {
+                return Ok(failed_file(relative.to_owned(), reason));
+            }
+        };
+        let violations = folder.without_known(Path::new(relative), text, violations);
+        Ok(Read::Done(
+            violations
+                .into_iter()
+                .map(|violation| {
+                    finding(
                         relative,
-                        "syntax_error",
-                        Severity::Error,
-                        (error.line, error.column),
-                        format!("this file was not linted: {}", error.message),
-                    )]));
-                }
-                Err(LintError::Unfinished(reason)) => {
-                    return Ok(failed_file(relative.to_owned(), reason));
-                }
-            };
-            let violations = folder.without_known(Path::new(relative), text, violations);
-            Ok(Read::Done(
-                violations
-                    .into_iter()
-                    .map(|violation| {
-                        finding(
-                            relative,
-                            &violation.rule,
-                            if violation.severity == RuleSeverity::Error {
-                                Severity::Error
-                            } else {
-                                Severity::Warn
-                            },
-                            (
-                                violation.location.line,
-                                violation.location.character.unwrap_or(1),
-                            ),
-                            violation.reason,
-                        )
-                    })
-                    .collect(),
-            ))
-        },
-    )?;
+                        &violation.rule,
+                        if violation.severity == RuleSeverity::Error {
+                            Severity::Error
+                        } else {
+                            Severity::Warn
+                        },
+                        (
+                            violation.location.line,
+                            violation.location.character.unwrap_or(1),
+                        ),
+                        violation.reason,
+                    )
+                })
+                .collect(),
+        ))
+    })?;
     let mut found: Vec<Found> = found.into_iter().flatten().collect();
     found.extend(exceeded_thresholds(root, project, &found));
     let mut linted = Linted::from(found);

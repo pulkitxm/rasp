@@ -1084,36 +1084,61 @@ fn code_that_nests_without_end_leaves_the_other_files_checked() {
 }
 
 #[test]
-fn a_file_named_on_the_command_line_is_linted_even_when_the_config_leaves_it_out() {
+fn a_named_file_that_the_config_leaves_out_stays_as_it_is() {
     let source = "let value : Int = 1\n";
-    let config = "only_rules: [colon]\nexcluded: [Pods]\nincluded: [Sources]\n";
+    let config = "only_rules: [colon]\nexcluded: [Pods]\nincluded: [Sources, Pods]\n";
     let (_dir, root) = project_with(&[
         (".swiftlint.yml", config),
         ("Pods/with space.swift", source),
         ("Other/b.swift", source),
     ]);
     for name in ["Pods/with space.swift", "Other/b.swift"] {
-        if let Some(swiftlint) = official() {
-            let output = Command::new(swiftlint)
-                .args(["lint", "--no-cache", "--quiet", name])
-                .current_dir(&root)
-                .output()
-                .unwrap();
-            assert!(String::from_utf8_lossy(&output.stdout).contains("(colon)"));
-        }
-        let output = rasp(&root, &["lint", name]);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.contains("swiftlint/colon"), "{stdout}");
+        let output = rasp(&root, &["lint", "--fix", name]);
+        assert!(output.status.success());
+        assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), source);
     }
-    for folder in [".", "Pods"] {
-        let output = rasp(&root, &["lint", folder]);
+}
+
+#[test]
+fn a_broken_configuration_in_an_excluded_folder_is_not_read() {
+    let source = "let any = 1 as! String\n";
+    let broken = [
+        ("Carthage/A/.swiftlint.yml", "excluded: [\n"),
+        (
+            "Carthage/B/.swiftlint.yml",
+            "only_rules: [todo]\ndisabled_rules: [colon]\n",
+        ),
+        (
+            "Carthage/C/.swiftlint.yml",
+            "custom_rules: {a: {regex: \"(\"}}\n",
+        ),
+        ("Carthage/A/a.swift", source),
+        ("Carthage/B/b.swift", source),
+        ("Carthage/C/c.swift", source),
+        ("Sources/a.swift", source),
+    ];
+    let config = "only_rules: [force_cast]\nexcluded: [Carthage]\n";
+    for place in [".swiftlint.yml", "App/.swiftlint.yml"] {
+        let folder = place.trim_end_matches(".swiftlint.yml");
+        let names: Vec<String> = broken
+            .iter()
+            .map(|(name, _)| format!("{folder}{name}"))
+            .collect();
+        let mut files: Vec<(&str, &str)> = vec![(place, config)];
+        files.extend(
+            names
+                .iter()
+                .zip(broken)
+                .map(|(name, (_, text))| (&**name, text)),
+        );
+        let (_dir, root) = project_with(&files);
+        let output = rasp(&root, &["lint", "."]);
         let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(!stdout.contains("swiftlint/colon"), "{stdout}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stdout.contains("Sources/a.swift"), "{stdout}");
+        assert!(!stdout.contains("incomplete"), "{stdout}{stderr}");
+        assert!(!stderr.contains("Carthage"), "{stderr}");
     }
-    drop(rasp(&root, &["lint", "--fix", "Pods/with space.swift"]));
-    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
-    assert_eq!(read("Pods/with space.swift"), "let value: Int = 1\n");
-    assert_eq!(read("Other/b.swift"), source);
 }
 
 #[test]
@@ -1124,6 +1149,7 @@ fn a_broken_configuration_in_a_folder_only_stops_the_files_below_it() {
         ("Sources/a.swift", source),
         ("Tests/.swiftlint.yml", "excluded: [\n"),
         ("Tests/b.swift", source),
+        ("Tests/Deep/.swiftlint.yml", "opt_in_rules: [todo]\n"),
         ("Tests/Deep/c.swift", source),
     ]);
     let output = rasp(&root, &["lint", "."]);
@@ -1138,6 +1164,7 @@ fn a_broken_configuration_in_a_folder_only_stops_the_files_below_it() {
         1,
         "{stderr}"
     );
+    assert!(!stderr.contains("Tests/Deep"), "{stderr}");
     let named = rasp(&root, &["lint", "Tests/b.swift"]);
     assert_eq!(named.status.code(), Some(2));
 }

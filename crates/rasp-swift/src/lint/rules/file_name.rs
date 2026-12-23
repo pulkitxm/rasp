@@ -130,10 +130,10 @@ mod tests {
 
     #[test]
     fn accents_match_in_every_encoding() {
-        let source = "struct Caf\u{e9} {}\n";
-        assert!(!is_reported("Caf\u{e9}.swift", "{}", source));
-        assert!(!is_reported("Cafe\u{301}.swift", "{}", source));
-        assert!(is_reported("Cafe.swift", "{}", source));
+        let source = "struct Th\u{e9} {}\n";
+        assert!(!is_reported("Th\u{e9}.swift", "{}", source));
+        assert!(!is_reported("The\u{301}.swift", "{}", source));
+        assert!(is_reported("The.swift", "{}", source));
     }
 
     #[test]

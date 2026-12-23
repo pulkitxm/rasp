@@ -1,13 +1,18 @@
 use std::ops::Range;
 
+use crate::arena::Arena;
+use crate::lexer::Lexemes;
+use crate::syntax::TokenKind;
+
 const COMPILER_VERSION: [usize; 2] = [6, 4];
 const OLDEST_LANGUAGE_VERSION: [usize; 2] = [5, 0];
+const MAXIMUM_DEPTH: usize = 100;
 
 #[derive(Default)]
 struct Block {
     is_versioned: bool,
     has_active_branch: bool,
-    skipped_from: Option<(usize, usize)>,
+    skipped_from: Option<usize>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -16,60 +21,121 @@ struct Verdict {
     is_active: Option<bool>,
 }
 
-struct Condition<'a>(&'a str);
+struct Condition<'a> {
+    rest: &'a str,
+    depth: usize,
+}
 
-pub fn without_skipped_branches(source: &str) -> Option<(String, Vec<Range<usize>>)> {
-    let mut readable = source.as_bytes().to_vec();
-    let mut skipped = Vec::new();
-    let mut open: Vec<Block> = Vec::new();
-    let mut end = 0;
-    for (index, line) in source.split_inclusive('\n').enumerate() {
-        let start = end;
-        end += line.len();
-        let text = line.trim();
-        let length = text
-            .find(|next: char| next != '#' && !next.is_ascii_alphabetic())
-            .unwrap_or(text.len());
-        let (directive, condition) = text.split_at(length);
-        if !["#if", "#elseif", "#else", "#endif"].contains(&directive) {
-            continue;
-        }
-        let mut block = if directive == "#if" {
-            Block::default()
-        } else {
-            open.pop()?
-        };
-        if let Some((first_line, from)) = block.skipped_from.take() {
-            for byte in &mut readable[from..start] {
+pub struct Readable {
+    pub text: String,
+    skipped: Vec<Range<usize>>,
+}
+
+impl Readable {
+    pub fn skips(&self, line: usize) -> bool {
+        let next = self.skipped.partition_point(|lines| lines.end <= line);
+        self.skipped
+            .get(next)
+            .is_some_and(|lines| lines.contains(&line))
+    }
+}
+
+pub fn without_skipped_branches(source: &str) -> Option<Readable> {
+    let tokens = tokens(source);
+    let branches = skipped_branches(source, &tokens)?;
+    let mut text = source.as_bytes().to_vec();
+    let mut skipped = Vec::with_capacity(branches.len());
+    let mut tokens = tokens.iter().peekable();
+    let mut line = 1;
+    let mut counted = 0;
+    let mut line_of = |position: usize| {
+        line += source[counted..position].matches('\n').count();
+        counted = position;
+        line
+    };
+    for branch in &branches {
+        while tokens
+            .next_if(|(_, token)| token.start < branch.start)
+            .is_some()
+        {}
+        while let Some((_, token)) = tokens.next_if(|(_, token)| token.start < branch.end) {
+            for byte in &mut text[token.clone()] {
                 if *byte != b'\n' {
                     *byte = b' ';
                 }
             }
-            skipped.push(first_line..index + 2);
         }
-        if directive == "#endif" {
+        skipped.push(line_of(branch.start)..line_of(branch.end));
+    }
+    let text = String::from_utf8(text).ok()?;
+    (!skipped.is_empty()).then_some(Readable { text, skipped })
+}
+
+fn tokens(source: &str) -> Vec<(TokenKind, Range<usize>)> {
+    let arena = Arena::new();
+    let mut lexemes = Lexemes::new(&arena, source);
+    std::iter::from_fn(|| {
+        let lexeme = lexemes.advance();
+        let start = lexeme.start + lexeme.leading_len;
+        (lexeme.kind != TokenKind::EndOfFile)
+            .then_some((lexeme.kind, start..start + lexeme.text_len))
+    })
+    .collect()
+}
+
+fn skipped_branches(
+    source: &str,
+    tokens: &[(TokenKind, Range<usize>)],
+) -> Option<Vec<Range<usize>>> {
+    let mut skipped: Vec<Range<usize>> = Vec::new();
+    let mut open: Vec<Block> = Vec::new();
+    for (kind, token) in tokens {
+        let mut block = match kind {
+            TokenKind::PoundIf => Block::default(),
+            TokenKind::PoundElseif | TokenKind::PoundElse | TokenKind::PoundEndif => open.pop()?,
+            _ => continue,
+        };
+        if let Some(start) = block.skipped_from.take() {
+            while skipped.pop_if(|inner| inner.start >= start).is_some() {}
+            skipped.push(start..token.start);
+        }
+        if *kind == TokenKind::PoundEndif {
             continue;
         }
+        let rest = &source[token.end..];
+        let line = rest.split_inclusive('\n').next().unwrap_or_default();
         let mut is_active = None;
-        if directive != "#else" {
-            let verdict = Condition(condition).any();
+        if *kind != TokenKind::PoundElse {
+            let verdict = Condition::of(line);
             block.is_versioned = verdict.is_versioned;
             is_active = verdict.is_active;
         }
         if block.is_versioned && (block.has_active_branch || is_active == Some(false)) {
-            block.skipped_from = Some((index + 2, end));
+            block.skipped_from = Some(token.end + line.len());
         }
         block.has_active_branch |= is_active == Some(true);
         open.push(block);
     }
-    let readable = String::from_utf8(readable).ok()?;
-    (!skipped.is_empty()).then_some((readable, skipped))
+    open.is_empty().then_some(skipped)
 }
 
 impl<'a> Condition<'a> {
+    fn of(text: &'a str) -> Verdict {
+        let mut condition = Self {
+            rest: text,
+            depth: 0,
+        };
+        let verdict = condition.any();
+        if condition.depth > MAXIMUM_DEPTH {
+            Verdict::default()
+        } else {
+            verdict
+        }
+    }
+
     fn eat(&mut self, text: &str) -> bool {
-        let rest = self.0.trim_start().strip_prefix(text);
-        self.0 = rest.unwrap_or(self.0);
+        let rest = self.rest.trim_start().strip_prefix(text);
+        self.rest = rest.unwrap_or(self.rest);
         rest.is_some()
     }
 
@@ -106,7 +172,11 @@ impl<'a> Condition<'a> {
     }
 
     fn single(&mut self) -> Verdict {
+        if self.depth > MAXIMUM_DEPTH {
+            return Verdict::default();
+        }
         if self.eat("!") {
+            self.depth += 1;
             let inner = self.single();
             return Verdict {
                 is_active: inner.is_active.map(|is_active| !is_active),
@@ -114,6 +184,7 @@ impl<'a> Condition<'a> {
             };
         }
         if self.eat("(") {
+            self.depth += 1;
             let inner = self.any();
             _ = self.eat(")");
             return inner;
@@ -122,8 +193,8 @@ impl<'a> Condition<'a> {
         if !self.eat("(") {
             return Verdict::default();
         }
-        let (arguments, rest) = self.0.split_once(')').unwrap_or((self.0, ""));
-        self.0 = rest;
+        let (arguments, rest) = self.rest.split_once(')').unwrap_or((self.rest, ""));
+        self.rest = rest;
         let is_newer = match name {
             "compiler" => |version: [usize; 2]| Some(version <= COMPILER_VERSION),
             "swift" => |version: [usize; 2]| match version {
@@ -146,12 +217,12 @@ impl<'a> Condition<'a> {
     }
 
     fn name(&mut self) -> &'a str {
-        let text = self.0.trim_start();
+        let text = self.rest.trim_start();
         let length = text
             .find(|next: char| next != '_' && !next.is_alphanumeric())
             .unwrap_or(text.len());
         let (name, rest) = text.split_at(length);
-        self.0 = rest;
+        self.rest = rest;
         name
     }
 }
@@ -170,7 +241,7 @@ mod tests {
     const BROKEN: &str = "let a = new syntax (\n";
 
     fn is_skipped(source: &str) -> bool {
-        without_skipped_branches(source).is_some_and(|(readable, _)| !readable.contains("syntax"))
+        without_skipped_branches(source).is_some_and(|readable| !readable.text.contains("syntax"))
     }
 
     #[test]
@@ -210,9 +281,44 @@ mod tests {
 
     #[test]
     fn every_other_byte_stays_in_its_place() {
-        let source = "a\n#if compiler(>=99)\n\u{e9}b\n#endif\nc\n";
-        let (readable, lines) = without_skipped_branches(source).unwrap();
-        assert_eq!(readable, "a\n#if compiler(>=99)\n   \n#endif\nc\n");
-        assert_eq!(lines, [3..5]);
+        let source = "a\n#if compiler(>=99)\n\u{e9}b // c\n#endif\nc\n";
+        let readable = without_skipped_branches(source).unwrap();
+        assert_eq!(
+            readable.text,
+            "a\n#if compiler(>=99)\n    // c\n#endif\nc\n"
+        );
+        let skipped: Vec<_> = (0..8).filter(|line| readable.skips(*line)).collect();
+        assert_eq!(skipped, [3]);
+    }
+
+    #[test]
+    fn a_branch_covers_the_blocks_inside_it() {
+        let inner = "#if compiler(>=99)\nb\n#endif\n";
+        let source = format!("#if compiler(>=99)\n{inner}c\n#endif\n{inner}d\n");
+        let readable = without_skipped_branches(&source).unwrap();
+        let skipped: Vec<_> = (0..12).filter(|line| readable.skips(*line)).collect();
+        assert_eq!(skipped, [2, 3, 4, 5, 8]);
+        assert_eq!(readable.text.trim_end().lines().last(), Some("d"));
+        assert_eq!(readable.text.matches("#if").count(), 2);
+    }
+
+    #[test]
+    fn directives_in_strings_and_comments_are_text() {
+        for (start, end) in [("let a = \"\"\"\n", "\n\"\"\"\n"), ("/*\n", "\n*/\n")] {
+            let source =
+                format!("{start}#if compiler(>=99){end}let b = new syntax (\n{start}#endif{end}");
+            assert!(without_skipped_branches(&source).is_none(), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_condition_without_end_is_not_read() {
+        for text in ["(", "!"] {
+            let source = format!(
+                "#if {}compiler(>=99)\n{BROKEN}#endif\n",
+                text.repeat(1_000_000)
+            );
+            assert!(!is_skipped(&source));
+        }
     }
 }

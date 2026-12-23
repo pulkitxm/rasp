@@ -1,3 +1,5 @@
+use rustc_hash::FxHashMap;
+
 use super::Rule;
 use crate::lint::attributes::{has_attribute, has_modifier};
 use crate::lint::file::File;
@@ -16,6 +18,7 @@ const REASON: &str =
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let ignores_views = options.bool("ignore_swiftui_view_bodies", false);
+    let mut bodies = Bodies::default();
     for variable in file.nodes::<VariableDeclSyntax<'_>>() {
         if !discards_a_value(variable) || ignores_views && is_in_view(*variable) {
             continue;
@@ -24,7 +27,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         let end = variable.bindings().start_position();
         report.at(start, REASON);
         if is_statement(variable)
-            && !may_build_a_result(*variable)
+            && !bodies.may_build_a_result(*variable)
             && file.comments_between(start, end).is_empty()
         {
             report.edit(start, start..end, "");
@@ -49,31 +52,49 @@ fn is_statement(variable: VariableDeclSyntax<'_>) -> bool {
             .is_some_and(|parent| parent.kind() == SyntaxKind::CodeBlockItem)
 }
 
-fn may_build_a_result(node: Syntax<'_>) -> bool {
-    node.ancestors()
-        .take_while(|owner| owner.kind() != SyntaxKind::MemberBlock)
-        .find_map(|owner| match owner.kind() {
-            SyntaxKind::InitializerDecl | SyntaxKind::DeinitializerDecl => Some(false),
-            SyntaxKind::AccessorDecl => {
-                let accessor = owner.as_::<AccessorDeclSyntax<'_>>()?;
-                let is_getter = accessor.accessor_specifier().is_keyword(Keyword::Get);
-                Some(is_getter && !returns(owner))
-            }
-            SyntaxKind::FunctionDecl => {
-                let function = owner.as_::<FunctionDeclSyntax<'_>>()?;
-                let has_result = function.signature().return_clause().is_some();
-                Some(has_result && !returns(owner))
-            }
-            SyntaxKind::ClosureExpr | SyntaxKind::AccessorBlock => Some(!returns(owner)),
-            _ => None,
-        })
-        .unwrap_or_default()
+#[derive(Default)]
+struct Bodies {
+    returns: FxHashMap<(SyntaxKind, usize), bool>,
+}
+
+impl Bodies {
+    fn may_build_a_result(&mut self, node: Syntax<'_>) -> bool {
+        node.ancestors()
+            .take_while(|owner| owner.kind() != SyntaxKind::MemberBlock)
+            .find_map(|owner| match owner.kind() {
+                SyntaxKind::InitializerDecl | SyntaxKind::DeinitializerDecl => Some(false),
+                SyntaxKind::AccessorDecl => {
+                    let accessor = owner.as_::<AccessorDeclSyntax<'_>>()?;
+                    let is_getter = accessor.accessor_specifier().is_keyword(Keyword::Get);
+                    Some(is_getter && !self.returns(owner))
+                }
+                SyntaxKind::FunctionDecl => {
+                    let function = owner.as_::<FunctionDeclSyntax<'_>>()?;
+                    let has_result = function.signature().return_clause().is_some();
+                    Some(has_result && !self.returns(owner))
+                }
+                SyntaxKind::ClosureExpr | SyntaxKind::AccessorBlock => Some(!self.returns(owner)),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    fn returns(&mut self, owner: Syntax<'_>) -> bool {
+        *self
+            .returns
+            .entry((owner.kind(), owner.start_position()))
+            .or_insert_with(|| returns(owner))
+    }
 }
 
 fn returns(owner: Syntax<'_>) -> bool {
     owner.children().any(|child| match child.kind() {
         SyntaxKind::ReturnStmt => true,
-        SyntaxKind::ClosureExpr | SyntaxKind::FunctionDecl | SyntaxKind::MemberBlock => false,
+        SyntaxKind::AccessorBlock
+        | SyntaxKind::AccessorDecl
+        | SyntaxKind::ClosureExpr
+        | SyntaxKind::FunctionDecl
+        | SyntaxKind::MemberBlock => false,
         _ => returns(child),
     })
 }
@@ -190,6 +211,8 @@ mod tests {
             "@B var a: Int { get { let _ = g() } }",
             "f { let _ = g() }",
             "f { let _ = g { return 1 } }",
+            "f { var a: Int { return 1 }; let _ = g() }",
+            "f { var a: Int { get { return 1 } }; let _ = g() }",
         ] {
             assert_eq!(positions(RULE, "", source).len(), 1, "{source}");
             assert_eq!(fixed(RULE, "", source), source);

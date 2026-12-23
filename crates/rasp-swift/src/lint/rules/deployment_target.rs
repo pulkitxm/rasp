@@ -1,5 +1,7 @@
 use std::fmt;
 
+use serde_yaml_ng::Value;
+
 use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::{Options, Severity};
@@ -74,8 +76,12 @@ impl Targets {
 
 fn configured(options: &Options, platform: &str) -> Option<Version> {
     let key = format!("{platform}_deployment_target");
-    let values = options.texts(&key)?;
-    let version = values.first().and_then(|text| Version::parse(text));
+    let text = match options.get(&key)? {
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number.to_string(),
+        _ => String::new(),
+    };
+    let version = Version::parse(&text);
     if version.is_none() {
         options.reject(&key);
     }

@@ -47,7 +47,7 @@ fn levels(options: &Options) -> Vec<(AccessLevel, Severity)> {
 fn configured_levels(options: &Options) -> Option<Vec<(AccessLevel, Severity)>> {
     let mut levels: Vec<(AccessLevel, Severity)> = Vec::new();
     for severity in [Severity::Warning, Severity::Error] {
-        let names = options.strings(severity.name()).unwrap_or_default();
+        let names = options.texts_if_valid(severity.name()).unwrap_or_default();
         for name in names {
             let Some(level) = AccessLevel::from_name(&name) else {
                 options.reject(severity.name());

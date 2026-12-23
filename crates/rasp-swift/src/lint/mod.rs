@@ -82,6 +82,25 @@ impl From<SyntaxError> for LintError {
     }
 }
 
+const RULES_THAT_MISS_SKIPPED_CODE: [&str; 16] = [
+    "accessibility_label_for_image",
+    "accessibility_trait_for_button",
+    "async_without_await",
+    "balanced_xctest_lifecycle",
+    "convenience_type",
+    "empty_xctest_method",
+    "overridden_super_call",
+    "required_deinit",
+    "unneeded_escaping",
+    "unneeded_override",
+    "unneeded_throws_rethrows",
+    "unused_closure_parameter",
+    "unused_control_flow_label",
+    "unused_parameter",
+    "unused_setter_value",
+    SUPERFLUOUS_DISABLE_COMMAND,
+];
+
 pub fn lint(
     path: &Path,
     source: &str,
@@ -92,16 +111,16 @@ pub fn lint(
         Err(LintError::InvalidSyntax(error)) => error,
         result => return result,
     };
-    let Some((readable, skipped)) = without_skipped_branches(&source) else {
+    let Some(readable) = without_skipped_branches(&source) else {
         return Err(LintError::InvalidSyntax(error));
     };
-    match lint_text(path, &source, &readable, config) {
+    match lint_text(path, &source, &readable.text, config) {
         Err(LintError::InvalidSyntax(_)) => Err(LintError::InvalidSyntax(error)),
         Err(unfinished) => Err(unfinished),
         Ok(mut found) => {
             found.retain(|violation| {
-                let line = violation.location.line;
-                !skipped.iter().any(|lines| lines.contains(&line))
+                !readable.skips(violation.location.line)
+                    && !RULES_THAT_MISS_SKIPPED_CODE.contains(&violation.rule.as_ref())
             });
             Ok(found)
         }
@@ -400,6 +419,31 @@ pub mod tests {
         let source =
             "#if compiler(>=99)\nlet a = <new syntax> as! Int\n#else\nlet a = 1 as! Int\n#endif\n";
         assert_eq!(findings("force_cast", "{}", source), ["4:11"]);
+    }
+
+    #[test]
+    fn the_lines_around_a_skipped_branch_are_linted() {
+        let source = "#if compiler(>=99)\nlet a = <new syntax>  \n#else  \n#endif";
+        let found = |rule| findings(rule, "{}", source);
+        assert_eq!(found("trailing_whitespace"), ["3:6"]);
+        assert_eq!(found("trailing_newline"), ["4"]);
+    }
+
+    #[test]
+    fn a_skipped_branch_counts_as_use() {
+        let branch = "#if compiler(>=99)\nlet a = <new b as! Int>\n#endif\n";
+        let source = format!("func f(b: Int) {{\n{branch}}}\n");
+        assert!(findings("unused_parameter", "{}", &source).is_empty());
+        let source =
+            format!("// swiftlint:disable force_cast\n{branch}// swiftlint:enable force_cast\n");
+        let rules = "force_cast, superfluous_disable_command";
+        let config = Configuration::from_yaml(&format!("only_rules: [{rules}]\n"));
+        let found = lint(
+            Path::new("a.swift"),
+            &source,
+            &config.expect("a valid configuration"),
+        );
+        assert_eq!(found, Ok(Vec::new()));
     }
 
     #[test]

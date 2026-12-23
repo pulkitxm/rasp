@@ -12,8 +12,7 @@ const MAX_MESSAGE_LENGTH: usize = 30;
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let keywords = options
-        .names("only", &["TODO", "FIXME"])
-        .filter(|only| only.iter().all(|name| KEYWORDS.contains(&name.as_str())))
+        .names("only", &KEYWORDS)
         .unwrap_or_else(|| KEYWORDS.map(str::to_owned).to_vec());
     if keywords.is_empty() {
         return;

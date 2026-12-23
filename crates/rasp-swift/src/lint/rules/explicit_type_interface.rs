@@ -21,14 +21,13 @@ enum VariableKind {
 }
 
 impl VariableKind {
-    fn from_name(name: &str) -> Option<Self> {
-        Some(match name {
-            "instance" => Self::Instance,
-            "local" => Self::Local,
-            "static" => Self::Static,
-            "class" => Self::Class,
-            _ => return None,
-        })
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Instance => "instance",
+            Self::Local => "local",
+            Self::Static => "static",
+            Self::Class => "class",
+        }
     }
 
     fn of(variable: VariableDeclSyntax<'_>) -> Self {
@@ -48,21 +47,13 @@ impl VariableKind {
 }
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
-    let names = options
+    let excluded = options
         .names("excluded", &["instance", "local", "static", "class"])
         .unwrap_or_default();
-    let excluded: Option<Vec<_>> = names
-        .iter()
-        .map(|name| VariableKind::from_name(name))
-        .collect();
-    let is_valid = excluded.is_some();
-    if !is_valid {
-        report.severity = RULE.severity;
-    }
-    let excluded = excluded.unwrap_or_default();
-    let allows_redundancy = is_valid && options.bool("allow_redundancy", false);
+    let allows_redundancy = options.bool("allow_redundancy", false);
     for variable in file.nodes::<VariableDeclSyntax<'_>>() {
-        if excluded.contains(&VariableKind::of(variable)) {
+        let kind = VariableKind::of(variable).name();
+        if excluded.iter().any(|name| name == kind) {
             continue;
         }
         for binding in variable.bindings().iter() {

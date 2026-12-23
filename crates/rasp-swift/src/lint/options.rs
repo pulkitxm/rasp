@@ -135,10 +135,15 @@ impl Options {
         self.read(key, strings)
     }
 
+    pub fn texts_if_valid(&self, key: &str) -> Option<Vec<String>> {
+        self.get(key).and_then(only_strings)
+    }
+
     pub fn numbers(&self, key: &str) -> Option<Vec<f64>> {
         self.read(key, |value| {
-            let texts = strings(value)?;
-            texts.iter().map(|text| text.parse().ok()).collect()
+            let single = std::slice::from_ref(value);
+            let numbers = value.as_sequence().map_or(single, Vec::as_slice);
+            numbers.iter().map(Value::as_f64).collect()
         })
     }
 
