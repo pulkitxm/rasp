@@ -198,14 +198,14 @@ issue = 794
 repo = "grpc/grpc"
 class = "tool failure"
 command = "lint"
-reason = "echo_messages.proto imports xds/data/orca/v3/orca_load_report.proto, which is not in the repository, so the two files that import it cannot be checked"
+reason = "echo_messages.proto imports xds/data/orca/v3/orca_load_report.proto, which is not in the repository, and messages.proto and simple_messages.proto declare SimpleRequest twice in one package, so the files that import them cannot be checked"
 issue = 794
 
 [[known]]
 repo = "grpc/grpc"
 class = "tool failure"
 command = "lint (second run)"
-reason = "echo_messages.proto imports xds/data/orca/v3/orca_load_report.proto, which is not in the repository, so the two files that import it cannot be checked"
+reason = "echo_messages.proto imports xds/data/orca/v3/orca_load_report.proto, which is not in the repository, and messages.proto and simple_messages.proto declare SimpleRequest twice in one package, so the files that import them cannot be checked"
 issue = 794
 
 [[known]]
