@@ -12,6 +12,7 @@ mod options;
 mod parentheses;
 mod print;
 mod source_text;
+mod statements;
 mod utils;
 
 use oxc_allocator::Allocator;
@@ -35,6 +36,7 @@ pub use crate::embed_context::{
 pub use crate::formatter::JsFormatContext;
 pub use crate::ir_transform::options::*;
 pub use crate::options::*;
+pub use crate::statements::StatementCheck;
 #[cfg(feature = "detect_code_removal")]
 pub use detect_code_removal::detect_code_removal;
 // Types in the public API, re-exported so that callers do not need to depend on their crates

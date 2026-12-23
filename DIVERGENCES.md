@@ -343,6 +343,28 @@ two */[];
 
 rasp leaves the comment where it is. The same goes for such a comment behind the `[` of `A[B]` or `a[b]`, the `is` of a type predicate and the `extends` of a conditional type.
 
+## TypeScript: a file stays as it is when a comment would split a class member
+
+With the source:
+
+```text
+class A {
+  static /* one
+two */ readonly b = 1;
+}
+```
+
+Prettier 3.10.3 prints the following. A line break behind `readonly` ends the member, so the class now has a member named `readonly` and a second one that is not static:
+
+```text
+class A {
+  static readonly /* one
+two */ b = 1;
+}
+```
+
+rasp reports the comment and does not write the file. It does the same wherever a moved comment of several lines would change the number of statements or members.
+
 ## JavaScript: a `#__PURE__` comment stays with its value
 
 With the source:

@@ -1013,6 +1013,36 @@ fn a_comment_in_a_suppressed_type_cast_prints_once() {
 }
 
 #[test]
+fn a_file_stays_as_it_is_when_a_moved_comment_would_split_a_member() {
+    for (name, text) in [
+        (
+            "static.ts",
+            "class A { static/* a\n b */ readonly c = 1 }\n",
+        ),
+        (
+            "async.ts",
+            "class A { private static /* é */ /* a\r\n b */ async c() {} }\r\n",
+        ),
+        ("array.ts", "type A = (keyof B /* a\n b */)[\"c\"]"),
+    ] {
+        let output = run(
+            Path::new(env!("CARGO_BIN_EXE_rasp")),
+            &["fmt"],
+            "{}",
+            name,
+            text,
+        );
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{name}");
+        assert!(output.stdout.is_empty(), "{name}");
+        assert!(
+            errors.contains("moving the comment would change the code"),
+            "{name}: {errors}"
+        );
+    }
+}
+
+#[test]
 fn a_type_cast_of_a_called_function_takes_a_second_cast() {
     assert_matches_prettier(
         "called.js",
