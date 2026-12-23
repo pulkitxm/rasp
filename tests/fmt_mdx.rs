@@ -553,3 +553,45 @@ fn a_file_mdx_cannot_read_is_named_even_when_nothing_would_change() {
         assert_kept(text, "MDX cannot read it");
     }
 }
+
+#[test]
+fn a_lone_marker_between_words_changes_nothing() {
+    for text in ["x _ a _ b z\n", "Name: _ Age: _ ok\n", "[x _ y _ z](u)\n"] {
+        assert_eq!(formatted(text), text);
+    }
+    assert_eq!(formatted("x * y * z\n"), "x \\* y \\* z\n");
+}
+
+#[test]
+fn tabs_outside_of_templates_do_not_count() {
+    for (text, expected) in [
+        (
+            "a\tb\n\n<M>{ `\nabc\n` }</M>\n",
+            "a b\n\n<M>{`\nabc\n`}</M>\n",
+        ),
+        (
+            "<A>\n\t<B c={`x`}\n\t\td={1} />\n</A>\n\n*  x\n",
+            "<A>\n  <B c={`x`} d={1} />\n</A>\n\n- x\n",
+        ),
+    ] {
+        assert_eq!(formatted(text), expected);
+    }
+}
+
+#[test]
+fn a_tag_or_an_expression_directly_below_a_table_is_no_row() {
+    for below in ["<br/>", "{x}", "<!-- end -->"] {
+        let text = format!("| a | b |\n|-|-|\n| 1 | 2 |\n{below}\n\n*  x\n");
+        let printed = formatted(&text);
+        assert!(printed.ends_with("\n\n- x\n"), "{printed}");
+    }
+}
+
+#[test]
+fn a_large_table_in_an_attribute_is_read_quickly() {
+    let rows = "  { id: 1, name: 'item 1', tags: { a: 1 } },\n".repeat(5000);
+    let started = std::time::Instant::now();
+    let printed = formatted(&format!("<Table data={{[\n{rows}]}} />\n\n*  x\n"));
+    assert!(printed.ends_with("\n\n- x\n"));
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+}

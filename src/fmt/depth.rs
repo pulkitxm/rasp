@@ -1,3 +1,5 @@
+use oxc_formatter_core::spec::{parse_front_matter, split_bom};
+
 pub(crate) const MAX_NESTING: usize = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -570,20 +572,17 @@ fn markdown(text: &str) -> usize {
 const UNCLOSED_RUNS: usize = 64;
 
 fn split_front_matter(text: &str) -> (usize, &str) {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let (delimiter, syntax) = if text.starts_with("---") {
-        ("---", Syntax::Yaml)
-    } else if text.starts_with("+++") {
-        ("+++", Syntax::Toml)
-    } else {
+    let text = split_bom(text).1;
+    let Some(front_matter) = parse_front_matter(text) else {
         return (0, text);
     };
-    let start = line_end(text.as_bytes(), 0);
-    let matter = text.get(start..).unwrap_or_default();
-    matter
-        .find(&format!("\n{delimiter}"))
-        .and_then(|end| Some((nesting(matter.get(..end)?, syntax), matter.get(end..)?)))
-        .unwrap_or((0, text))
+    let syntax = if front_matter.start_delimiter == "+++" {
+        Syntax::Toml
+    } else {
+        Syntax::Yaml
+    };
+    let body = text.get(front_matter.raw.len()..).unwrap_or_default();
+    (nesting(front_matter.value, syntax), body)
 }
 
 fn is_module_line(line: &str) -> bool {

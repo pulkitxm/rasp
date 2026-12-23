@@ -370,7 +370,8 @@ fn strong(value: &str) -> Option<usize> {
 
 fn emphasis(value: &str) -> Option<usize> {
     let marker = at(value, 0);
-    if value[1..].starts_with(char::is_whitespace) {
+    let is_spaced = value[1..].starts_with(char::is_whitespace);
+    if is_spaced && marker == b'*' {
         return None;
     }
     let mut index = 1;
@@ -386,7 +387,7 @@ fn emphasis(value: &str) -> Option<usize> {
                 if is_blank(queue) || previous == marker {
                     return None;
                 }
-                if queue.ends_with(char::is_whitespace) {
+                if queue.ends_with(char::is_whitespace) != is_spaced {
                     continue;
                 }
                 if marker == b'_' && is_word_char(value, index) {

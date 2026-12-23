@@ -22,7 +22,7 @@ pub(crate) fn format(
     pass: &dyn Fn(&str, Markup) -> Result<String>,
     format_code: FormatCode<'_>,
 ) -> Result<String> {
-    let expected = read(text).map_err(|error| kept(format!("MDX cannot read it: {error}")))?;
+    let expected = read(text).map_err(|error| kept(unreadable(&error)))?;
     let attempt = |markup| settled(text, &expected, &|text| pass(text, markup), format_code);
     for markup in [Markup::Formatted, Markup::Checked] {
         match attempt(markup) {
@@ -115,7 +115,7 @@ fn same_meaning(before: &str, after: &str, format_code: FormatCode<'_>) -> Resul
     if readable(before) == readable(after) {
         return Ok(());
     }
-    let expected = read(before).map_err(|error| format!("MDX cannot read it: {error}"))?;
+    let expected = read(before).map_err(|error| unreadable(&error))?;
     reads_the_same(&expected, after, format_code)
 }
 
@@ -230,6 +230,16 @@ enum Braces {
 }
 
 const UNFINISHED_CODE: usize = 128 << 20;
+const TOO_LONG: &str = "the code that starts here is too long to read";
+
+fn unreadable(error: &str) -> String {
+    let reader = if error.ends_with(TOO_LONG) {
+        "rasp"
+    } else {
+        "MDX"
+    };
+    format!("{reader} cannot read it: {error}")
+}
 
 struct Reader {
     braces: Braces,
@@ -244,14 +254,38 @@ impl Reader {
     }
 
     fn expression(&self, code: &str, kind: &MdxExpressionKind) -> MdxSignal {
-        let is_whole = self.braces == Braces::AnyCount
-            || code.matches('{').count() <= code.matches('}').count();
         let script = match kind {
             MdxExpressionKind::AttributeExpression => Script::Spread,
             MdxExpressionKind::Expression => Script::Expression,
             MdxExpressionKind::AttributeValueExpression => Script::AttributeValue,
         };
-        self.signal(is_whole, script, code)
+        self.signal(true, script, code)
+    }
+
+    fn reads(&self, node: &Node) -> bool {
+        let reads = |script: Script, code: &str| script.reads(&unmarked(code, self.mark));
+        let attributes = match node {
+            Node::MdxFlowExpression(markdown::mdast::MdxFlowExpression { value, .. })
+            | Node::MdxTextExpression(markdown::mdast::MdxTextExpression { value, .. }) => {
+                return reads(Script::Expression, value);
+            }
+            Node::MdxJsxFlowElement(element) => element.attributes.as_slice(),
+            Node::MdxJsxTextElement(element) => element.attributes.as_slice(),
+            _ => &[],
+        };
+        attributes.iter().all(|attribute| match attribute {
+            AttributeContent::Expression(spread) => reads(Script::Spread, &spread.value),
+            AttributeContent::Property(property) => match &property.value {
+                Some(AttributeValue::Expression(code)) => {
+                    reads(Script::AttributeValue, &code.value)
+                }
+                Some(AttributeValue::Literal(_)) | None => true,
+            },
+        }) && node
+            .children()
+            .into_iter()
+            .flatten()
+            .all(|child| self.reads(child))
     }
 
     fn signal(&self, is_whole: bool, script: Script, code: &str) -> MdxSignal {
@@ -267,12 +301,7 @@ impl Reader {
                 Box::default(),
             )
         } else {
-            MdxSignal::Error(
-                "the code that starts here is too long to read".to_owned(),
-                0,
-                Box::default(),
-                Box::default(),
-            )
+            MdxSignal::Error(TOO_LONG.to_owned(), 0, Box::default(), Box::default())
         }
     }
 }
@@ -322,7 +351,7 @@ fn outline_with(source: &str, braces: Braces, left: &Rc<Cell<usize>>) -> Result<
     outline.blank_lines = body.lines().map(is_blank_line).collect();
     let mark = ('\u{E000}'..='\u{F8FF}').find(|mark| !source.contains(*mark));
     let body = mark.map_or_else(|| body.clone(), |mark| marked(&body, mark));
-    let [modules, expressions] = [(); 2].map(|()| Reader {
+    let [modules, expressions, reader] = [(); 3].map(|()| Reader {
         braces,
         left: Rc::clone(left),
         mark,
@@ -338,14 +367,19 @@ fn outline_with(source: &str, braces: Braces, left: &Rc<Cell<usize>>) -> Result<
             ..Constructs::mdx()
         },
         mdx_esm_parse: Some(Box::new(move |code| modules.module(code))),
-        mdx_expression_parse: Some(Box::new(move |code, kind| {
-            expressions.expression(code, kind)
-        })),
+        mdx_expression_parse: (braces == Braces::AnyCount).then(
+            || -> Box<markdown::MdxExpressionParse> {
+                Box::new(move |code, kind| expressions.expression(code, kind))
+            },
+        ),
         ..ParseOptions::default()
     };
     outline.source = whole_ampersands(&body);
     let root = markdown::to_mdast(&outline.source, &options)
         .map_err(|error| format!("{}: {}", place(&error), error.reason))?;
+    if braces == Braces::Balanced && !reader.reads(&root) {
+        return Err("this is not valid JavaScript".to_owned());
+    }
     outline.children(&root);
     for item in &mut outline.items {
         item.unmark(mark);
@@ -474,6 +508,26 @@ struct Outline {
     blank_lines: Vec<bool>,
     source: String,
     quotes: usize,
+}
+
+fn tabs_in_templates(code: &str) -> Vec<usize> {
+    let mut inside = false;
+    let mut tabs = Vec::new();
+    for line in code.lines() {
+        if inside {
+            let indent = line
+                .chars()
+                .take_while(|c| matches!(c, ' ' | '\t' | '>'))
+                .filter(|c| *c == '\t');
+            tabs.push(indent.count());
+        }
+        let mut escaped = false;
+        for c in line.chars() {
+            inside ^= c == '`' && !escaped;
+            escaped = c == '\\' && !escaped;
+        }
+    }
+    tabs
 }
 
 const fn is_outside_bmp(c: char) -> bool {
@@ -689,11 +743,8 @@ impl Outline {
     fn children(&mut self, node: &Node) {
         let mut below_table = false;
         for child in node.children().into_iter().flatten() {
-            let continues = matches!(
-                child,
-                Node::Paragraph(_) | Node::MdxJsxFlowElement(_) | Node::MdxFlowExpression(_)
-            );
-            if below_table && continues && !self.follows_blank_line(child) {
+            if below_table && matches!(child, Node::Paragraph(_)) && !self.follows_blank_line(child)
+            {
                 self.items
                     .push(Item::Leaf("a line of the table".to_owned()));
             }
@@ -718,19 +769,10 @@ impl Outline {
             .and_then(|children| children.first()?.position())
             .map_or(position.end.offset, |child| child.start.offset);
         let code = self.source.get(position.start.offset..end)?;
-        (code.contains('`') && code.contains('\n') && self.source.contains('\t')).then(|| {
-            let tabs: Vec<usize> = code
-                .lines()
-                .skip(1)
-                .map(|line| {
-                    line.chars()
-                        .take_while(|c| matches!(c, ' ' | '\t' | '>'))
-                        .filter(|c| *c == '\t')
-                        .count()
-                })
-                .collect();
-            Item::Leaf(format!("tabs {tabs:?}"))
-        })
+        let tabs = tabs_in_templates(code);
+        tabs.iter()
+            .any(|count| *count > 0)
+            .then(|| Item::Leaf(format!("tabs {tabs:?}")))
     }
 
     fn open(&mut self, node: &Node, opening: Item, block: bool) {
@@ -943,7 +985,7 @@ mod tests {
     #[test]
     fn code_without_an_end_is_given_up_after_its_budget() {
         let reader = Reader {
-            braces: Braces::Balanced,
+            braces: Braces::AnyCount,
             left: Rc::new(Cell::new(20)),
             mark: None,
         };

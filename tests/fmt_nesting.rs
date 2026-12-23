@@ -590,3 +590,26 @@ fn text_in_front_matter_is_no_nesting() {
         assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
     }
 }
+
+#[test]
+fn a_rule_that_looks_like_front_matter_hides_no_nesting() {
+    let deep = format!("{}{}", "[".repeat(20_000), "]".repeat(20_000));
+    for (index, text) in [
+        format!("----\n\na: |\n  <A b={{{deep}}}/>\n\n---\n"),
+        format!("----\n\nexport const a = {deep}\n\n---\n"),
+        format!("--- - x\n\n<A b={{{deep}}}/>\n\n---\n"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (_dir, root) = project(&[("page.mdx", text)]);
+        let output = rasp(&root, &["fmt", "--check", "--no-cache"]);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{index}: {}",
+            printed(&output)
+        );
+        assert!(printed(&output).contains("nested more than 1000 levels deep"));
+    }
+}
