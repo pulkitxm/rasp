@@ -12,6 +12,7 @@ pub(super) struct Import {
 pub(super) struct Source {
     pub(super) imports: Vec<Import>,
     package: String,
+    pub(super) message_set: bool,
     names: BTreeSet<String>,
     twice: BTreeSet<String>,
 }
@@ -156,6 +157,15 @@ pub(super) fn read(text: &str) -> Source {
             (_, [Token::Word("extend"), Token::Word(name), ..]) if sign == '{' => {
                 opened = Block::Extend(name.trim_start_matches('.').to_owned());
             }
+            (
+                _,
+                [
+                    Token::Word("option"),
+                    Token::Word("message_set_wire_format"),
+                    Token::Sign('='),
+                    Token::Word("true"),
+                ],
+            ) => source.message_set = true,
             (Some(Block::Enum), [Token::Word(name), Token::Sign('='), ..]) => {
                 names.push((*name).to_owned());
             }
@@ -236,7 +246,7 @@ fn is_named(name: &str, named: &str) -> bool {
         .is_some_and(|before| before.ends_with(['.', '=']))
 }
 
-type Sources = BTreeMap<PathBuf, Arc<Source>>;
+pub(super) type Sources = BTreeMap<PathBuf, Arc<Source>>;
 
 #[derive(Default)]
 struct Apart {

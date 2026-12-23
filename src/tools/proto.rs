@@ -388,7 +388,7 @@ fn take_copies(
 
 fn dispute(
     roots: &Roots,
-    dir: &Path,
+    original: impl Fn(&str) -> PathBuf,
     files: &BTreeSet<PathBuf>,
     wanted: &[String],
     reason: &str,
@@ -398,14 +398,14 @@ fn dispute(
     });
     let caught = DISPUTE.captures(reason)?;
     let (file, name) = (caught.get(1)?.as_str(), caught.get(2)?.as_str());
-    let named = dir.join(file);
+    let named = original(file);
     let own: Vec<&PathBuf> = files
         .iter()
         .filter(|path| roots.belong_together(path, &named))
         .collect();
     let declaring = own.iter().find(|path| roots.read(path).declares(name))?;
     let package = own.iter().find(|path| roots.read(path).is_inside(name))?;
-    let is = |path: &Path| wanted.iter().find(|file| dir.join(file) == path).cloned();
+    let is = |path: &Path| wanted.iter().find(|file| original(file) == path).cloned();
     if let Some(file) = is(declaring) {
         let place = roots.relative(package);
         let reason = format!("it declares {name}, which is a package in {place}");
@@ -537,8 +537,13 @@ impl Folder<'_> {
                 Ok(found) => found,
                 Err(reason) if !apart || reason.contains(MESSAGE_SET) => return Ok(Err(reason)),
                 Err(reason)
-                    if let Some((file, reason)) =
-                        dispute(self.roots, dir, &self.needed(&rest), &rest, &reason) =>
+                    if let Some((file, reason)) = dispute(
+                        self.roots,
+                        |name| dir.join(name),
+                        &self.needed(&rest),
+                        &rest,
+                        &reason,
+                    ) =>
                 {
                     rest.retain(|kept| *kept != file);
                     checked.failed.push((file, reason));
@@ -606,13 +611,9 @@ const IMAGE: &str = "input image: ";
 const MESSAGE_SET: &str = "is a MessageSet";
 
 fn message_sets(roots: &Roots, dir: &Path, files: &[String]) -> Vec<(String, String)> {
-    static OPTION: LazyLock<Regex> =
-        LazyLock::new(|| compile(r"(?m)^[^/*\n]*\boption\s+message_set_wire_format\s*=\s*true\b"));
-    let uses: BTreeSet<String> = super::walk(&[dir.to_path_buf()])
-        .filter(|file| is_proto(&file.to_string_lossy()))
-        .filter(|file| {
-            std::fs::read(file).is_ok_and(|text| OPTION.is_match(&String::from_utf8_lossy(&text)))
-        })
+    let uses: BTreeSet<String> = proto_roots::every(dir)
+        .into_iter()
+        .filter(|file| roots.read(file).message_set)
         .map(|file| crate::engine::relative(dir, &file))
         .collect();
     let mut known = HashMap::new();
@@ -799,11 +800,21 @@ impl Checked<'_> {
                         .between_copies(self.root, &file, name, group.files())
                 })
             };
+            if let Err(reason) = &outcome {
+                let files: BTreeSet<PathBuf> = group.files().cloned().collect();
+                if let Some((file, reason)) =
+                    dispute(self.roots, original, &files, &targets, reason)
+                {
+                    self.failed(real(&file), reason);
+                    group = group.without(&BTreeSet::from([file]));
+                    continue;
+                }
+            }
             let annotations = match outcome {
                 Ok(found) if !several || !found.iter().any(copies) => found,
                 _ if several => {
-                    for half in group.halves() {
-                        self.group(half)?;
+                    for part in group.split(self.roots) {
+                        self.group(part)?;
                     }
                     return Ok(());
                 }
@@ -894,7 +905,13 @@ struct Borrowers {
     rest: Vec<String>,
 }
 
-fn neighbours(roots: &Roots, root: &Path, near: &[String], rest: &mut Vec<String>) -> Vec<String> {
+fn neighbours(
+    roots: &Roots,
+    root: &Path,
+    near: &[String],
+    rest: &mut Vec<String>,
+    conflicts: bool,
+) -> Vec<String> {
     let mut folders = BTreeSet::new();
     let mut packages = BTreeSet::new();
     let mut found = near.to_vec();
@@ -909,10 +926,11 @@ fn neighbours(roots: &Roots, root: &Path, near: &[String], rest: &mut Vec<String
         found.extend(rest.extract_if(.., |file| {
             let path = root.join(file);
             path.parent().is_some_and(|dir| folders.contains(dir))
-                || roots
-                    .read(&path)
-                    .package()
-                    .is_some_and(|package| packages.contains(package))
+                || !conflicts
+                    && roots
+                        .read(&path)
+                        .package()
+                        .is_some_and(|package| packages.contains(package))
         }));
     }
     found.split_off(near.len())
@@ -924,6 +942,7 @@ fn borrowers(
     dir: &Path,
     wanted: Vec<String>,
     conflicts: bool,
+    build_adds_imports: bool,
 ) -> Borrowers {
     let paths: Vec<PathBuf> = wanted.iter().map(|file| root.join(file)).collect();
     let outside = roots.reaching_outside(dir, &paths);
@@ -939,7 +958,13 @@ fn borrowers(
             continue;
         }
         let target = crate::engine::relative(dir, &path);
-        let needs = roots.needs(dir, &target);
+        let mut needs = roots.needs(dir, &target);
+        if needs.lost.is_some() && !build_adds_imports {
+            let found = roots.needs_except_missing(dir, &target);
+            if found.borrowed && found.lost.is_none() {
+                needs = found;
+            }
+        }
         match needs.lost {
             Some(missing) => {
                 drop(lost.insert(file.clone(), missing));
@@ -952,12 +977,10 @@ fn borrowers(
             None => rest.push(file),
         }
     }
-    if !conflicts {
-        for file in neighbours(roots, root, &borrowing, &mut rest) {
-            let target = crate::engine::relative(dir, &root.join(file));
-            let needs = roots.needs(dir, &target);
-            targets.push((target, needs));
-        }
+    for file in neighbours(roots, root, &borrowing, &mut rest, conflicts) {
+        let target = crate::engine::relative(dir, &root.join(file));
+        let needs = roots.needs(dir, &target);
+        targets.push((target, needs));
     }
     rest.append(&mut unread);
     Borrowers {
@@ -1001,7 +1024,9 @@ fn lint_module(
             conflicts = true;
             let files: Vec<String> = wanted.iter().map(in_module).collect();
             let all = proto_roots::every(dir);
-            if let Some((file, reason)) = dispute(roots, dir, &all, &files, &reason) {
+            if let Some((file, reason)) =
+                dispute(roots, |name| dir.join(name), &all, &files, &reason)
+            {
                 let path = in_project(&file);
                 wanted.retain(|kept| *kept != path);
                 checked.failed(path, reason);
@@ -1020,7 +1045,14 @@ fn lint_module(
     let mut lost = BTreeMap::new();
     if !module.configured && annotations.iter().any(|found| found.message == NO_IMPORT) {
         let borrowed = wanted.clone();
-        let borrowers = borrowers(root, roots, dir, wanted, conflicts);
+        let borrowers = borrowers(
+            root,
+            roots,
+            dir,
+            wanted,
+            conflicts,
+            module.build_adds_imports,
+        );
         for group in borrowers.groups {
             checked.group(group)?;
         }
@@ -1045,7 +1077,7 @@ fn lint_module(
         let target = root.join(&path);
         let missing = lost
             .get(&path)
-            .filter(|lost| module.build_adds_imports || lost.elsewhere(&target));
+            .filter(|lost| module.build_adds_imports || !lost.is_certain(&target));
         if wanted.contains(&path)
             && let Some(missing) = missing
             && unresolved.insert(path.clone())

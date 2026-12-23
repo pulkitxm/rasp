@@ -6,7 +6,7 @@ use anyhow::Result;
 use rayon::prelude::*;
 
 use super::proto::is_proto;
-use super::proto_names::{self, Import, Memo, Source, stays_inside};
+use super::proto_names::{self, Import, Memo, Source, Sources as Copies, stays_inside};
 
 const BUILT_IN: [&str; 11] = [
     "google/protobuf/any.proto",
@@ -75,8 +75,8 @@ impl Lost {
         }
     }
 
-    pub(super) fn elsewhere(&self, target: &Path) -> bool {
-        self.file != target
+    pub(super) fn is_certain(&self, target: &Path) -> bool {
+        self.file == target && !matches!(self.missing, Missing::Several(_))
     }
 }
 
@@ -119,9 +119,31 @@ impl Group {
         group
     }
 
-    pub(super) fn halves(mut self) -> [Self; 2] {
-        let rest = self.members.split_off(self.members.len().div_ceil(2));
-        [Self::of(self.members), Self::of(rest)]
+    pub(super) fn split(mut self, roots: &Roots) -> Vec<Self> {
+        let copies = roots.in_several_folders(self.names.values());
+        let mut names: BTreeMap<String, Names> = self.members.iter().cloned().collect();
+        let runs = proto_names::apart(self.targets(), |target| {
+            let needed = names.get(target).into_iter().flat_map(BTreeMap::values);
+            needed
+                .filter_map(|file| Some((file.clone(), Arc::clone(copies.get(file)?))))
+                .collect()
+        });
+        let clashing = runs.clashing.into_iter().map(|(_, run)| run);
+        let runs: Vec<Vec<String>> = runs.apart.into_iter().chain(clashing).collect();
+        if runs.len() < 2 {
+            let rest = self.members.split_off(self.members.len().div_ceil(2));
+            return vec![Self::of(self.members), Self::of(rest)];
+        }
+        runs.into_iter()
+            .map(|run| {
+                let members = run.into_iter();
+                Self::of(
+                    members
+                        .filter_map(|target| names.remove_entry(&target))
+                        .collect(),
+                )
+            })
+            .collect()
     }
 
     pub(super) fn without(self, settled: &BTreeSet<String>) -> Self {
@@ -279,15 +301,9 @@ impl Roots {
         partners
     }
 
-    pub(super) fn contested(
-        &self,
-        dir: &Path,
-        files: &[PathBuf],
-    ) -> HashMap<PathBuf, BTreeMap<PathBuf, Arc<Source>>> {
-        let graph = self.graph(dir, files);
-        let sources: Vec<(&PathBuf, Arc<Source>)> = graph
-            .files
-            .iter()
+    fn in_several_folders<'file>(&self, files: impl IntoIterator<Item = &'file PathBuf>) -> Copies {
+        let sources: Vec<(&PathBuf, Arc<Source>)> = files
+            .into_iter()
             .map(|file| (file, self.read(file)))
             .collect();
         let mut folders: HashMap<&str, (Option<&Path>, bool)> = HashMap::new();
@@ -299,18 +315,21 @@ impl Roots {
                 *several |= *folder != file.parent();
             }
         }
-        let mut reached: HashMap<PathBuf, BTreeMap<PathBuf, Arc<Source>>> = HashMap::new();
-        for (file, source) in &sources {
-            let several = |name: &str| folders.get(name).is_some_and(|(_, several)| *several);
-            if source.names().any(several) {
-                for reaching in graph.reaching(vec![(*file).clone()]) {
-                    drop(
-                        reached
-                            .entry(reaching)
-                            .or_default()
-                            .insert((*file).clone(), Arc::clone(source)),
-                    );
-                }
+        let several = |name: &str| folders.get(name).is_some_and(|(_, several)| *several);
+        sources
+            .iter()
+            .filter(|(_, source)| source.names().any(several))
+            .map(|(file, source)| ((*file).clone(), Arc::clone(source)))
+            .collect()
+    }
+
+    pub(super) fn contested(&self, dir: &Path, files: &[PathBuf]) -> HashMap<PathBuf, Copies> {
+        let graph = self.graph(dir, files);
+        let mut reached: HashMap<PathBuf, Copies> = HashMap::new();
+        for (file, source) in self.in_several_folders(&graph.files) {
+            for reaching in graph.reaching(vec![file.clone()]) {
+                let copies = reached.entry(reaching).or_default();
+                drop(copies.insert(file.clone(), Arc::clone(&source)));
             }
         }
         reached
@@ -457,6 +476,14 @@ impl Roots {
     }
 
     pub(super) fn needs(&self, dir: &Path, target: &str) -> Needs {
+        self.gather(dir, target, false)
+    }
+
+    pub(super) fn needs_except_missing(&self, dir: &Path, target: &str) -> Needs {
+        self.gather(dir, target, true)
+    }
+
+    fn gather(&self, dir: &Path, target: &str, except_missing: bool) -> Needs {
         let mut needs = Needs {
             names: BTreeMap::from([(target.to_owned(), dir.join(target))]),
             borrowed: false,
@@ -487,6 +514,7 @@ impl Roots {
                         drop(needs.names.insert(name.clone(), found.clone()));
                         queue.push((found, folder));
                     }
+                    Err(Missing::Nowhere) if except_missing && file == dir.join(target) => {}
                     Err(missing) => {
                         needs.lost = Some(Lost {
                             file,

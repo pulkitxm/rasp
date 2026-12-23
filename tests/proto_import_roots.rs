@@ -819,3 +819,120 @@ fn a_name_that_an_imported_file_declares_too_is_an_error() {
     assert!(errors.contains(&"c/base.proto:3"), "{found:?}");
     assert_eq!(code, Some(1));
 }
+
+const ZED: &str = "syntax = \"proto3\";\npackage z;\nmessage Z { string ok = 1; }\n";
+
+fn borrowing(package: &str, rest: &str) -> String {
+    proto(package, &format!("import \"zed/z.proto\";\n{rest}"))
+}
+
+#[test]
+fn a_package_that_is_a_message_too_is_named_when_the_files_borrow_an_import() {
+    let (_dir, root) = project(&[
+        ("d/src/zed/z.proto", ZED),
+        ("p/f.proto", &borrowing("x", "message y { z.Z z = 1; }")),
+        ("p/g.proto", &borrowing("x.y", "message K { z.Z z = 1; }")),
+    ]);
+    let (_, _, failed) = lint(&root, &["."]);
+    assert_eq!(
+        failed,
+        ["buf could not lint p/f.proto: it declares x.y, which is a package in p/g.proto"]
+    );
+}
+
+#[test]
+fn borrowing_files_of_a_folder_stay_together_when_there_are_copies() {
+    let message = |name: &str| format!("message {name} {{ z.Z z = 1; }}");
+    let (first, second) = (message("M0"), message("M1"));
+    let (_dir, root) = project(&[
+        ("d/src/zed/z.proto", ZED),
+        ("a/f0.proto", &borrowing("x", &first)),
+        ("a/f1.proto", &borrowing("x", &second)),
+        ("a/f2.proto", &borrowing("x", &message("M2"))),
+        ("a/f3.proto", &borrowing("y", &message("M3"))),
+        ("b/f0.proto", &borrowing("x", &first)),
+        ("b/f1.proto", &borrowing("x", &second)),
+        ("c/u.proto", &borrowing("c", &message("U"))),
+        ("c/v.proto", &proto("other", "message V {}")),
+    ]);
+    let (code, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert!(named(&found, "COMPILE").is_empty(), "{found:?}");
+    assert_eq!(
+        named(&found, "DIRECTORY_SAME_PACKAGE"),
+        [
+            "a/f0.proto:2",
+            "a/f1.proto:2",
+            "a/f2.proto:2",
+            "a/f3.proto:2",
+            "c/u.proto:2",
+            "c/v.proto:2"
+        ],
+        "{found:?}"
+    );
+    assert_eq!(code, Some(1));
+}
+
+#[test]
+fn a_missing_import_does_not_hide_an_import_that_is_found() {
+    let user = borrowing(
+        "c",
+        "import \"no/where.proto\";\nmessage U {\n  z.Z z = 1;\n  no.N n = 2;\n}",
+    );
+    let (_dir, root) = project(&[("d/src/zed/z.proto", ZED), ("c/u.proto", &user)]);
+    let (code, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(
+        named(&found, "COMPILE"),
+        ["c/u.proto:4", "c/u.proto:7"],
+        "{found:?}"
+    );
+    assert_eq!(code, Some(1));
+}
+
+#[test]
+fn an_import_with_several_candidates_is_named_without_a_build_file() {
+    let (_dir, root) = project(&[
+        ("d/src/zed/z.proto", ZED),
+        (
+            "e/src/zed/z.proto",
+            &proto("z", "message Z { int32 no = 1; }"),
+        ),
+        ("c/u.proto", &borrowing("c", "message U { z.Z z = 1; }")),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert!(named(&found, "COMPILE").is_empty(), "{found:?}");
+    assert_eq!(
+        failed,
+        [
+            "buf could not lint c/u.proto: line 3 imports zed/z.proto, which could be any of d/src/zed/z.proto, e/src/zed/z.proto; a buf.yaml says which"
+        ]
+    );
+}
+
+#[test]
+fn a_message_set_that_is_ignored_by_git_or_follows_a_comment_is_named() {
+    let set = "syntax = \"proto2\";\npackage s;\nmessage S { /* x */ option message_set_wire_format = true; extensions 4 to max; }\n";
+    let (_dir, root) = project(&[
+        (".gitignore", "gen/\n"),
+        ("gen/s.proto", set),
+        ("a/s.proto", &set.replace("package s", "package t")),
+        (
+            "a/u.proto",
+            &proto("a", "import \"gen/s.proto\";\nmessage U { s.S s = 1; }"),
+        ),
+        (
+            "a/ok.proto",
+            &proto("a", "message O { string BadName = 1; }"),
+        ),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, NAME), ["a/ok.proto:3"], "{found:?}");
+    assert_eq!(
+        failed,
+        [
+            "buf could not lint a/s.proto: it uses message_set_wire_format, which buf cannot read",
+            "buf could not lint a/u.proto: it needs gen/s.proto, which uses message_set_wire_format, which buf cannot read"
+        ]
+    );
+}
