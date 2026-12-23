@@ -1,3 +1,5 @@
+use std::cell::OnceCell;
+
 use crate::ast::{LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
@@ -8,11 +10,33 @@ pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send],
     methods: &["open"],
     autocorrect: true,
-    make: |_| Box::new(FileWrite),
+    make: |_| Box::new(FileWrite::default()),
     ..CopDef::new("Style/FileWrite")
 };
 
-struct FileWrite;
+#[derive(Default)]
+struct FileWrite<'a> {
+    places: OnceCell<Places<'a>>,
+}
+
+struct Places<'a> {
+    heredocs: Vec<Node<'a>>,
+    writings: Vec<Writing<'a>>,
+}
+
+impl<'a> Places<'a> {
+    fn of(cx: &Cx<'a>) -> Self {
+        let mut heredocs: Vec<_> = cx.root.into_iter().flat_map(heredocs).collect();
+        heredocs.sort_by_key(|heredoc| heredoc_range(*heredoc).begin_pos());
+        let nodes = cx.root.into_iter().flat_map(Node::each_node);
+        let mut writings: Vec<_> = nodes
+            .filter(|node| node.is(Kind::Send) && node.is_method("open"))
+            .filter_map(writing)
+            .collect();
+        writings.sort_by_key(|writing| writing.range.begin_pos());
+        Self { heredocs, writings }
+    }
+}
 
 crate::patterns! {
     OPEN = r#"(send
@@ -102,11 +126,18 @@ impl<'a> Writing<'a> {
         removed
     }
 
-    fn contains_foreign_heredoc(&self, cx: &Cx<'a>, removed: &[Node<'a>]) -> bool {
-        cx.root.into_iter().flat_map(heredocs).any(|heredoc| {
-            !removed.iter().any(|other| other.same(heredoc))
-                && self.range.contains(heredoc_range(heredoc))
-        })
+    fn contains_foreign_heredoc(&self, places: &Places<'a>, removed: &[Node<'a>]) -> bool {
+        let begin_of = |heredoc: &Node<'a>| heredoc_range(*heredoc).begin_pos();
+        let first = places
+            .heredocs
+            .partition_point(|heredoc| begin_of(heredoc) < self.range.begin_pos());
+        places.heredocs[first..]
+            .iter()
+            .take_while(|heredoc| begin_of(heredoc) <= self.range.end_pos())
+            .any(|heredoc| {
+                !removed.iter().any(|other| other.same(*heredoc))
+                    && self.range.contains(heredoc_range(*heredoc))
+            })
     }
 
     fn bodies_to_restore(&self, removed: &[Node<'a>]) -> Vec<Range<'a>> {
@@ -128,23 +159,19 @@ impl<'a> Writing<'a> {
             .collect()
     }
 
-    fn overlaps_later_replacement(&self, cx: &Cx<'a>, corrected: Range<'a>) -> bool {
-        cx.root
-            .into_iter()
-            .flat_map(Node::each_node)
-            .filter(|node| node.is(Kind::Send) && node.is_method("open"))
-            .filter_map(writing)
-            .any(|other| {
-                let begin = other.range.begin_pos();
-                !other.node.same(self.node)
-                    && corrected.begin_pos() < begin
-                    && begin < corrected.end_pos()
-            })
+    fn overlaps_later_replacement(&self, places: &Places<'a>, corrected: Range<'a>) -> bool {
+        let first = places
+            .writings
+            .partition_point(|other| other.range.begin_pos() <= corrected.begin_pos());
+        places.writings[first..]
+            .iter()
+            .take_while(|other| other.range.begin_pos() < corrected.end_pos())
+            .any(|other| !other.node.same(self.node))
     }
 
-    fn correct(&self, cx: &Cx<'a>, fix: &mut Corrector<'a>) {
+    fn correct(&self, cx: &Cx<'a>, places: &Places<'a>, fix: &mut Corrector<'a>) {
         let removed = self.removed_heredocs();
-        if self.contains_foreign_heredoc(cx, &removed) {
+        if self.contains_foreign_heredoc(places, &removed) {
             return;
         }
         let bodies = self.bodies_to_restore(&removed);
@@ -167,17 +194,20 @@ impl<'a> Writing<'a> {
                 replacement.push_str(body.source());
             }
         }
-        if !self.overlaps_later_replacement(cx, range) {
+        if !self.overlaps_later_replacement(places, range) {
             fix.replace(range, replacement);
         }
     }
 }
 
-impl<'a> Cop<'a> for FileWrite {
+impl<'a> Cop<'a> for FileWrite<'a> {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
         if let Some(writing) = writing(node) {
             let message = format!("Use `File.{}`.", writing.method());
-            cx.add(writing.node, message, |fix| writing.correct(cx, fix));
+            cx.add(writing.node, message, |fix| {
+                let places = self.places.get_or_init(|| Places::of(cx));
+                writing.correct(cx, places, fix);
+            });
         }
     }
 }

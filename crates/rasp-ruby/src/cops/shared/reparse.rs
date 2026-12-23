@@ -3,6 +3,7 @@ use std::collections::HashMap;
 
 use crate::ast::{Child, Node};
 use crate::cop::Cx;
+use crate::cops::shared::statement::{Statement, Surroundings, check_alone};
 use crate::kind::Kind;
 use crate::parse::{Parsed, parse};
 use crate::rewriter::{Corrector, Ranged};
@@ -30,24 +31,24 @@ pub fn is_correction_valid<'a>(
 pub fn is_correction<'a>(
     cx: &Cx<'a>,
     fix: impl FnOnce(&mut Corrector<'a>),
-    is_kept: impl FnOnce(Node<'_>) -> bool,
+    is_kept: impl Fn(Node<'_>, Node<'a>, &dyn Fn(usize) -> usize) -> bool,
 ) -> bool {
     let mut corrector = Corrector::new(cx.src);
     fix(&mut corrector);
-    check_corrected(cx, &corrector, |root| root.is_some_and(is_kept))
-}
-
-fn check_corrected(
-    cx: &Cx<'_>,
-    corrector: &Corrector<'_>,
-    is_kept: impl FnOnce(Option<Node<'_>>) -> bool,
-) -> bool {
     if corrector.error().is_some() {
         return false;
     }
+    if let Some(is_correction) = check_alone(cx, &corrector, &is_kept) {
+        return is_correction;
+    }
     let corrected = Source::new(cx.path(), corrector.process());
     let parsed = parse(&corrected, cx.ruby);
-    parsed.is_valid() && is_kept(parsed.tree.root())
+    parsed.is_valid()
+        && parsed
+            .tree
+            .root()
+            .zip(cx.root)
+            .is_some_and(|(corrected, original)| is_kept(corrected, original, &|at| at))
 }
 
 #[derive(Debug)]
@@ -55,6 +56,7 @@ pub struct Reparse<'a> {
     preprocess: fn(&str) -> String,
     normalize: Normalize,
     originals: HashMap<Option<u32>, Tree<'a>>,
+    statements: HashMap<u32, Option<(Surroundings, Tree<'a>)>>,
     max_size: usize,
 }
 
@@ -65,6 +67,7 @@ impl<'a> Reparse<'a> {
             preprocess,
             normalize,
             originals: HashMap::new(),
+            statements: HashMap::new(),
             max_size: MAX_VERIFIED_SIZE,
         }
     }
@@ -110,22 +113,22 @@ impl<'a> Reparse<'a> {
         fix: impl Fn(&mut Corrector<'a>, T) + Copy,
     ) -> Vec<T> {
         let mut groups: Vec<(Option<Node<'a>>, Vec<T>)> = Vec::new();
+        let mut indexes = HashMap::new();
         for &item in items {
-            let scope = cx
-                .root
-                .and_then(|root| innermost_scope(root, item.as_range()));
-            let id = scope.map(Node::id);
-            match groups
-                .iter_mut()
-                .find(|(other, _)| other.map(Node::id) == id)
-            {
+            let range = item.as_range();
+            let scope = cx.root.and_then(|root| innermost_scope(root, range));
+            let statement = Statement::around(cx, range).map(|statement| statement.node.id());
+            let index = *indexes
+                .entry((scope.map(Node::id), statement))
+                .or_insert(groups.len());
+            match groups.get_mut(index) {
                 Some((_, group)) => group.push(item),
                 None => groups.push((scope, vec![item])),
             }
         }
         let mut verified = Vec::new();
         for (scope, group) in groups {
-            let size = scope.map_or_else(|| cx.src.raw.char_len(), |scope| scope.range().size());
+            let size = scope.map_or_else(|| cx.src.len(), |scope| scope.range().size());
             if size > self.max_size {
                 verified.extend(group);
             } else {
@@ -157,6 +160,40 @@ impl<'a> Reparse<'a> {
         }
     }
 
+    fn is_statement_equivalent(&mut self, cx: &Cx<'a>, corrector: &Corrector<'a>) -> Option<bool> {
+        let edits = corrector.edits();
+        let begin = edits.iter().map(|edit| edit.0).min()?;
+        let end = edits.iter().map(|edit| edit.1).max()?;
+        let statement = Statement::around(cx, cx.src.range(begin, end))?;
+        let id = statement.node.id();
+        if !self.statements.contains_key(&id) {
+            let original = self.tree_alone(cx, statement);
+            self.statements.insert(id, original);
+        }
+        let (around, original) = self.statements.get(&id)?.as_ref()?;
+        let corrected = (self.preprocess)(&corrector.process_within(statement.range));
+        let corrected = around.source(cx, &corrected);
+        let corrected = parse(&corrected, cx.ruby);
+        Some(self.tree(around.statement(&corrected)?) == *original)
+    }
+
+    fn tree_alone(
+        &self,
+        cx: &Cx<'a>,
+        statement: Statement<'a>,
+    ) -> Option<(Surroundings, Tree<'a>)> {
+        let text = statement.range.source();
+        if text.contains("__LINE__") || (self.preprocess)(text) != text {
+            return None;
+        }
+        let around = statement.surroundings();
+        let alone = around.source(cx, text);
+        let alone = parse(&alone, cx.ruby);
+        let tree = self.tree(statement.node);
+        let is_same = self.tree(around.statement(&alone)?) == tree;
+        is_same.then_some((around, tree))
+    }
+
     fn is_scope_equivalent(
         &mut self,
         cx: &Cx<'a>,
@@ -170,6 +207,9 @@ impl<'a> Reparse<'a> {
         fix(&mut corrector);
         if corrector.error().is_some() {
             return false;
+        }
+        if let Some(is_equivalent) = self.is_statement_equivalent(cx, &corrector) {
+            return is_equivalent;
         }
         let corrected = corrector.process();
         let (original, corrected) = match scope {
@@ -233,6 +273,9 @@ pub fn is_merge_parsable<'a>(
 fn is_parsable<'a>(cx: &Cx<'a>, corrector: &Corrector<'a>) -> bool {
     if corrector.error().is_some() {
         return false;
+    }
+    if check_alone(cx, corrector, |_, _, _| true) == Some(true) {
+        return true;
     }
     let edits = corrector.edits();
     let span = edits

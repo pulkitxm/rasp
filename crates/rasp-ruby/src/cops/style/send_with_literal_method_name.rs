@@ -43,10 +43,10 @@ fn is_always_safe(node: Node<'_>) -> bool {
         && (node.is_parenthesized() || node.child_count() == 3)
 }
 
-fn is_call_kept(corrected: Node<'_>, node: Node<'_>, name: &str) -> bool {
+fn is_call_kept(corrected: Node<'_>, begin: usize, node: Node<'_>, name: &str) -> bool {
     corrected.each_node().any(|found| {
         found.is_call()
-            && found.begin_pos() == node.begin_pos()
+            && found.begin_pos() == begin
             && found.is_method(name)
             && found.child_count() + 1 == node.child_count()
     })
@@ -75,7 +75,9 @@ impl<'a> Cop<'a> for SendWithLiteralMethodName {
                 || is_correction(
                     cx,
                     |fix| correct(fix, node, selector, name),
-                    |corrected| is_call_kept(corrected, node, name),
+                    |corrected, _, moved| {
+                        is_call_kept(corrected, moved(node.begin_pos()), node, name)
+                    },
                 );
             if is_safe {
                 correct(fix, node, selector, name);

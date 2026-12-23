@@ -99,8 +99,8 @@ impl<'a> Cop<'a> for HeredocIndentation<'a> {
             .lines()
             .any(|line| line.trim_start_matches(' ').starts_with('\t'));
         let is_kept = !has_tabs
-            || is_correction(cx, correct, |root| {
-                fingerprint(Some(root)) == fingerprint(cx.root)
+            || is_correction(cx, correct, |corrected, original, _| {
+                fingerprint(Some(corrected)) == fingerprint(Some(original))
             });
         cx.add(body, message, |fix| {
             if is_kept {

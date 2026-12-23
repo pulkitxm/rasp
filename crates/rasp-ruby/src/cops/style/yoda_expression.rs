@@ -41,10 +41,11 @@ fn is_swap_safe<'a>(cx: &Cx<'a>, node: Node<'a>, lhs: Node<'a>, rhs: Node<'a>) -
         return is_correction(
             cx,
             |fix| fix.swap(lhs, rhs),
-            |corrected| {
+            |corrected, _, moved| {
+                let begin = moved(node.begin_pos());
                 corrected
                     .each_node()
-                    .any(|found| found.begin_pos() == node.begin_pos() && found.is(Kind::Hash))
+                    .any(|found| found.begin_pos() == begin && found.is(Kind::Hash))
             },
         );
     }

@@ -68,6 +68,7 @@ pub mod sexp;
 pub mod similar_names;
 pub mod single_line;
 pub mod sprintf;
+pub mod statement;
 pub mod statement_modifier;
 pub mod string_literals_help;
 pub mod surrounding_space;

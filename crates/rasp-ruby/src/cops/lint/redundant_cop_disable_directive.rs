@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::comment_config::DisabledRange;
 use crate::config::similar;
@@ -74,8 +74,9 @@ fn is_in_department(directive: &Directive<'_>, cop: &str) -> bool {
 
 struct Check<'c, 'a> {
     cx: &'c Cx<'a>,
-    offenses: &'c [Offense],
+    offenses: BTreeMap<&'c str, Vec<(i64, i64)>>,
     except: &'c [&'c str],
+    indexes: HashMap<usize, usize>,
     found: Vec<(Directive<'a>, BTreeSet<Redundant>)>,
 }
 
@@ -84,8 +85,9 @@ impl<'a> Check<'_, 'a> {
         if redundant.is_unknown() && may_be_provided(self.cx, redundant.name()) {
             return;
         }
-        let same = |found: &&mut (Directive<'a>, _)| found.0.comment == directive.comment;
-        if let Some((_, cops)) = self.found.iter_mut().find(same) {
+        let begin = directive.comment.range.begin_pos();
+        let index = *self.indexes.entry(begin).or_insert(self.found.len());
+        if let Some((_, cops)) = self.found.get_mut(index) {
             cops.insert(redundant);
         } else {
             self.found.push((directive, BTreeSet::from([redundant])));
@@ -93,8 +95,9 @@ impl<'a> Check<'_, 'a> {
     }
 
     fn is_clean(&self, first: i64, last: i64, of: impl Fn(&str) -> bool) -> bool {
-        !self.offenses.iter().any(|offense| {
-            of(offense.cop) && signed(offense.line) <= last && signed(offense.last_line) >= first
+        !self.offenses.iter().any(|(cop, lines)| {
+            let reached = lines.partition_point(|(line, _)| *line <= last);
+            of(cop) && reached > 0 && lines[reached - 1].1 >= first
         })
     }
 
@@ -338,11 +341,29 @@ fn report<'a>(cx: &Cx<'a>, directive: Directive<'a>, cops: &BTreeSet<Redundant>)
     Some(())
 }
 
+fn lines_by_cop(offenses: &[Offense]) -> BTreeMap<&str, Vec<(i64, i64)>> {
+    let mut by_cop: BTreeMap<&str, Vec<_>> = BTreeMap::new();
+    for offense in offenses {
+        let lines = (signed(offense.line), signed(offense.last_line));
+        by_cop.entry(offense.cop).or_default().push(lines);
+    }
+    for lines in by_cop.values_mut() {
+        lines.sort_unstable();
+        let mut furthest = i64::MIN;
+        for (_, last) in lines {
+            furthest = furthest.max(*last);
+            *last = furthest;
+        }
+    }
+    by_cop
+}
+
 pub fn check(cx: &Cx<'_>, offenses: &[Offense], except: &[&str]) {
     let mut check = Check {
         cx,
-        offenses,
+        offenses: lines_by_cop(offenses),
         except,
+        indexes: HashMap::new(),
         found: Vec::new(),
     };
     check.collect();

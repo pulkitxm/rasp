@@ -63,7 +63,7 @@ fn modifier_form<'a>(expression: Node<'a>, value: Option<Node<'a>>, keyword: &st
     format!("{value} {keyword} {condition}{heredoc}")
 }
 
-fn is_same_value<'a>(corrected: Node<'_>, node: Node<'a>, value: Option<Node<'a>>) -> bool {
+fn is_same_value<'a>(corrected: Node<'_>, begin: usize, value: Option<Node<'a>>) -> bool {
     let is_void = value.is_some_and(|value| {
         value.is_any(&[
             Kind::Return,
@@ -75,7 +75,7 @@ fn is_same_value<'a>(corrected: Node<'_>, node: Node<'a>, value: Option<Node<'a>
     });
     let assigned = corrected
         .each_node()
-        .find(|found| found.is(Kind::Lvasgn) && found.begin_pos() == node.begin_pos())
+        .find(|found| found.is(Kind::Lvasgn) && found.begin_pos() == begin)
         .and_then(Node::expression);
     !is_void
         && match (assigned, value) {
@@ -117,7 +117,7 @@ impl<'a> Cop<'a> for RedundantSelfAssignmentBranch {
                 && is_correction(
                     cx,
                     |fix| fix.replace(expression, &modifier),
-                    |corrected| is_same_value(corrected, node, value),
+                    |corrected, _, moved| is_same_value(corrected, moved(node.begin_pos()), value),
                 );
             if is_safe {
                 fix.replace(expression, modifier);

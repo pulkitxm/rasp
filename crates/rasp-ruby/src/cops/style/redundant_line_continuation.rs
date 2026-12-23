@@ -28,9 +28,17 @@ fn bisect(tokens: &[Token], is_reached: impl Fn(&Token) -> bool) -> Option<usize
 }
 
 fn is_within_comment<'a>(cx: &Cx<'a>, range: Range<'a>) -> bool {
+    let next = cx
+        .comments
+        .partition_point(|comment| comment.range.end_pos() <= range.begin_pos());
     cx.comments
-        .iter()
-        .any(|comment| comment.range.overlaps(range))
+        .get(next)
+        .is_some_and(|comment| comment.range.overlaps(range))
+}
+
+fn is_within_any<'a>(sorted: &[Range<'a>], range: Range<'a>) -> bool {
+    let next = sorted.partition_point(|other| other.end_pos() <= range.begin_pos());
+    sorted.get(next).is_some_and(|other| other.overlaps(range))
 }
 
 fn is_string_concatenation<'a>(cx: &Cx<'a>, range: Range<'a>) -> bool {
@@ -55,12 +63,13 @@ fn is_before_blank_line_in_chain<'a>(cx: &Cx<'a>, range: Range<'a>) -> bool {
 }
 
 fn candidates<'a>(cx: &Cx<'a>, code: Range<'a>) -> Vec<Range<'a>> {
-    let contents: Vec<_> = cx
+    let mut contents: Vec<_> = cx
         .lexed_tokens()
         .iter()
         .filter(|token| token.is("tSTRING") || token.is("tSTRING_CONTENT"))
         .map(|token| token.range(cx.src))
         .collect();
+    contents.sort_by_key(|content| content.begin_pos());
     let offset = cx.src.byte(code.begin_pos());
     code.source()
         .match_indices("\\\n")
@@ -71,7 +80,7 @@ fn candidates<'a>(cx: &Cx<'a>, code: Range<'a>) -> Vec<Range<'a>> {
         .filter(|&range| {
             !is_within_comment(cx, range)
                 && !is_string_concatenation(cx, range)
-                && !contents.iter().any(|content| content.overlaps(range))
+                && !is_within_any(&contents, range)
                 && !is_before_blank_line_in_chain(cx, range)
         })
         .collect()

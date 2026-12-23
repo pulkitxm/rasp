@@ -1,3 +1,5 @@
+use std::cell::OnceCell;
+
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::encoding_names::find_encoding;
 use crate::cops::shared::magic_comment::{Keyword, MagicComment};
@@ -39,32 +41,40 @@ fn starts_line(cx: &Cx<'_>, comment: Comment<'_>) -> bool {
     is_comment_line(cx.line(comment.line()))
 }
 
-fn is_preceded_only_by_magic_comments(cx: &Cx<'_>, comment: Comment<'_>) -> bool {
-    (1..comment.line()).all(|number| {
-        let text = cx.line(number);
-        (number == 1 && text.starts_with("#!")) || MagicComment::parse(text).is_valid()
-    })
+fn first_other_line(cx: &Cx<'_>) -> usize {
+    (1..=cx.src.line_count())
+        .find(|&number| {
+            let text = cx.line(number);
+            !(number == 1 && text.starts_with("#!")) && !MagicComment::parse(text).is_valid()
+        })
+        .unwrap_or(usize::MAX)
 }
 
-fn is_misplaced_encoding(cx: &Cx<'_>, comment: Comment<'_>) -> bool {
+fn is_misplaced_encoding(cx: &Cx<'_>, comment: Comment<'_>, first_other: usize) -> bool {
     let is_effective = comment.line() == effective_encoding_line(cx) && starts_line(cx, comment);
-    !is_effective && !is_preceded_only_by_magic_comments(cx, comment)
+    !is_effective && comment.line() > first_other
 }
 
 fn effective_encoding_comment<'a>(cx: &Cx<'a>) -> Option<Comment<'a>> {
-    cx.comments.iter().copied().find(|&comment| {
-        comment.line() == effective_encoding_line(cx)
+    let line = effective_encoding_line(cx);
+    let mut first = cx
+        .comments
+        .iter()
+        .copied()
+        .take_while(|comment| comment.line() <= line);
+    first.find(|&comment| {
+        comment.line() == line
             && starts_line(cx, comment)
             && MagicComment::parse(comment.text()).is_specified(Keyword::Encoding)
     })
 }
 
-fn is_encoding_moving_in(cx: &Cx<'_>) -> bool {
+fn is_encoding_moving_in(cx: &Cx<'_>, first_other: usize) -> bool {
     effective_encoding_comment(cx).is_none()
         && cx.comments.iter().any(|&comment| {
             is_magic_comment_shaped(comment.text())
                 && known_encoding(&MagicComment::parse(comment.text())).is_some()
-                && is_misplaced_encoding(cx, comment)
+                && is_misplaced_encoding(cx, comment, first_other)
         })
 }
 
@@ -86,8 +96,8 @@ fn move_to<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, comment: Comment<'a>, line:
     }
 }
 
-fn check_encoding<'a>(cx: &Cx<'a>, comment: Comment<'a>) {
-    if !is_misplaced_encoding(cx, comment) {
+fn check_encoding<'a>(cx: &Cx<'a>, comment: Comment<'a>, first_other: usize) {
+    if !is_misplaced_encoding(cx, comment, first_other) {
         return;
     }
     cx.add(
@@ -103,17 +113,13 @@ fn check_encoding<'a>(cx: &Cx<'a>, comment: Comment<'a>) {
     );
 }
 
-fn check_frozen_string_literal<'a>(cx: &Cx<'a>, comment: Comment<'a>) {
-    let is_after_code = cx
-        .tokens
-        .iter()
-        .find(|token| !token.is_comment())
-        .is_some_and(|token| comment.range.begin_pos() > token.begin as usize);
-    if !is_after_code {
-        return;
-    }
+fn check_frozen_string_literal<'a>(
+    cx: &Cx<'a>,
+    comment: Comment<'a>,
+    is_encoding_moving_in: impl Fn() -> bool,
+) {
     cx.add(comment.range, MSG_AFTER_CODE, |fix| {
-        if !is_encoding_moving_in(cx) {
+        if !is_encoding_moving_in() {
             let line =
                 effective_encoding_line(cx) + usize::from(effective_encoding_comment(cx).is_some());
             move_to(cx, fix, comment, line);
@@ -123,11 +129,18 @@ fn check_frozen_string_literal<'a>(cx: &Cx<'a>, comment: Comment<'a>) {
 
 impl<'a> Cop<'a> for MisplacedMagicComment {
     fn on_new_investigation(&mut self, cx: &Cx<'a>) {
+        let first_other = first_other_line(cx);
+        let moving_in = OnceCell::new();
+        let is_moving_in = || *moving_in.get_or_init(|| is_encoding_moving_in(cx, first_other));
+        let code = cx.tokens.iter().find(|token| !token.is_comment());
+        let is_after_code = |comment: Comment<'a>| {
+            code.is_some_and(|token| comment.range.begin_pos() > token.begin as usize)
+        };
         let shebang = cx.comments.iter().copied().find(|comment| {
             comment.line() > 1 && comment.text().starts_with("#!") && comment.range.column() == 0
         });
         if let Some(shebang) = shebang
-            && is_preceded_only_by_magic_comments(cx, shebang)
+            && shebang.line() <= first_other
         {
             cx.offense(shebang.range, MSG_ABOVE_SHEBANG);
         }
@@ -138,10 +151,12 @@ impl<'a> Cop<'a> for MisplacedMagicComment {
             let magic_comment = MagicComment::parse(comment.text());
             if magic_comment.is_specified(Keyword::Encoding) {
                 if known_encoding(&magic_comment).is_some() {
-                    check_encoding(cx, comment);
+                    check_encoding(cx, comment, first_other);
                 }
-            } else if magic_comment.is_specified(Keyword::FrozenStringLiteral) {
-                check_frozen_string_literal(cx, comment);
+            } else if magic_comment.is_specified(Keyword::FrozenStringLiteral)
+                && is_after_code(comment)
+            {
+                check_frozen_string_literal(cx, comment, is_moving_in);
             }
         }
     }
