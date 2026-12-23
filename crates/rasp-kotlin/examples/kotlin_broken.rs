@@ -198,6 +198,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .filter_map(|file| std::fs::read_to_string(file).ok())
         .filter(|text| (1..20_000).contains(&text.len()))
         .collect();
+    if files.is_empty() {
+        return Err("the list names no readable file of 1 to 19,999 bytes".into());
+    }
     std::fs::create_dir_all(output)?;
     let threads: usize = threads.parse()?;
     let only_write = threads == 0;
@@ -214,8 +217,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 if index >= count {
                     break;
                 }
-                let start = seed.wrapping_add(u64::try_from(index).unwrap_or(0));
-                let mut random = Random(start.wrapping_mul(0x2545_f491_4f6c_dd1d));
+                let first = Random(seed).next();
+                let mut random = Random(first ^ u64::try_from(index).unwrap_or(0));
+                random.0 = random.next();
                 let source = &files[random.below(files.len())];
                 let other = &files[random.below(files.len())];
                 let text = broken(source, other, &mut random);
@@ -233,9 +237,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             };
             let builder = std::thread::Builder::new().stack_size(256 << 20);
-            let _ = builder.spawn_scoped(scope, work);
+            builder.spawn_scoped(scope, work)?;
         }
-    });
+        Ok::<_, std::io::Error>(())
+    })?;
     println!(
         "{count} inputs from {} files with seed {seed}: {} still valid, {} problems",
         files.len(),

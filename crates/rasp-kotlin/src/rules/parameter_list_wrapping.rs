@@ -127,17 +127,19 @@ impl Settings {
         {
             return Ok(false);
         }
-        let stop = tree
-            .next_leaf_where(list, |leaf| tree.is_white_space_with_newline(leaf))
-            .and_then(|leaf| tree.next_leaf(leaf));
+        let after_line = || {
+            tree.next_leaf_where(list, |leaf| tree.is_white_space_with_newline(leaf))
+                .and_then(|leaf| tree.next_leaf(leaf))
+        };
         if let Some(opening) = tree.line_opening(list)
             && let Some(line) = tree.leaf_text(opening).strip_prefix('\n')
         {
-            let ktlint_sees_no_line = stop.is_none() && tree.prev_leaf(opening).is_none();
+            let ktlint_sees_no_line = tree.prev_leaf(opening).is_none() && after_line().is_none();
             return Ok(!ktlint_sees_no_line
                 && !line.contains('\n')
                 && tree.exceeds_line(list, Until::LineEnd, false, self.max_line_length)?);
         }
+        let stop = after_line();
         let leaves = tree
             .drop_trailing_eol_comment(tree.leaves_on_line(list))
             .take_while(|leaf| tree.prev_leaf(*leaf) != stop);

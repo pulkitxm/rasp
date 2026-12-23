@@ -118,7 +118,7 @@ The corpus is the Kotlin projects on GitLab with the most stars, because the wor
 | souch/SMP                                               | e28a6ac7052c |     2 |
 | flauncher/flauncher                                     | 4930cd738a5a |     1 |
 
-The broken files are made with a fixed seed: `cargo run --release -p rasp-kotlin --example kotlin_broken -- <file list> 100000 1 4 <directory>`. Each one is a real file that is cut off, has parts removed, doubled, swapped or taken from another file, or has a stray token in it.
+The broken files are made with a fixed seed: `cargo run --release -p rasp-kotlin --example kotlin_broken -- <file list> 100000 1 4 <directory>`. Each one is a real file that is cut off, has parts removed, doubled, swapped or taken from another file, or has a stray token in it. Files of 20,000 bytes or more are left out. With `0` instead of the number of threads, the command only writes the inputs, to compare them with `ktlint --reporter=json` and `kotlin_check`.
 
 ## Second set of files
 
