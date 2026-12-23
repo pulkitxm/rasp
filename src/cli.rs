@@ -1736,6 +1736,7 @@ impl External {
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
+                    || tools::is_refused_fix(error)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
@@ -2672,17 +2673,17 @@ fn format_stdin(
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let absolute = std::env::current_dir()?.join(path);
-    let is_ignored = || {
+    let is_ignored = |text: Option<&str>| {
         anyhow::Ok(
             resolver.ignored(&absolute)
-                || tools::in_scope(root, vec![absolute.clone()])?.is_empty(),
+                || tools::in_scope(root, vec![absolute.clone()], text)?.is_empty(),
         )
     };
     let text = match String::from_utf8(bytes) {
         Ok(text) => text,
         Err(error) => {
             let is_failure = tools::rustfmt::is_rust(path)
-                && !is_ignored()?
+                && !is_ignored(None)?
                 && !tools::rustfmt::leaves_out(&absolute)
                 && !tools::rustfmt::is_opted_out(&absolute);
             let (word, lowest) = if is_failure {
@@ -2708,7 +2709,7 @@ fn format_stdin(
         }
     };
     let rel = engine::relative(root, &absolute);
-    let formatted = if is_ignored()? {
+    let formatted = if is_ignored(Some(&text))? {
         None
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {
@@ -2725,6 +2726,18 @@ fn format_stdin(
             }
         }
     };
+    if flags.dry()
+        && let Some(reason) = resolver.unchecked()
+    {
+        if level >= LogLevel::Error {
+            writeln!(
+                std::io::stderr().lock(),
+                "error: {}: {reason}",
+                path.display()
+            )?;
+        }
+        return Ok(2);
+    }
     let formatted = formatted.unwrap_or_else(|| text.clone());
     if level >= LogLevel::Warn {
         let mut err = std::io::stderr().lock();
