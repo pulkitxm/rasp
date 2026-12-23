@@ -3,9 +3,9 @@ use crate::format::context::Context;
 use crate::format::convenience::joined;
 use crate::syntax::{
     AccessorBlockSyntax, AccessorDeclListSyntax, AccessorDeclSyntax, ClosureExprSyntax,
-    CodeBlockItemListSyntax, CodeBlockSyntax, FunctionDeclSyntax, Keyword, PatternBindingSyntax,
-    ReturnStmtSyntax, SubscriptDeclSyntax, Syntax, SyntaxCollection, SyntaxKind, SyntaxNode,
-    SyntaxRewriter,
+    CodeBlockItemListSyntax, CodeBlockSyntax, FunctionDeclSyntax, Keyword, Kinds,
+    PatternBindingSyntax, ReturnStmtSyntax, SubscriptDeclSyntax, Syntax, SyntaxCollection,
+    SyntaxKind, SyntaxNode, SyntaxRewriter,
 };
 
 #[derive(Debug)]
@@ -15,6 +15,12 @@ pub struct OmitExplicitReturns<'a> {
 
 impl<'a> FormatRule<'a> for OmitExplicitReturns<'a> {
     const NAME: &'static str = "OmitExplicitReturns";
+    const CHANGES: Kinds = Kinds::of(&[
+        SyntaxKind::FunctionDecl,
+        SyntaxKind::SubscriptDecl,
+        SyntaxKind::PatternBinding,
+        SyntaxKind::ClosureExpr,
+    ]);
     const PROMISE: Promise = Promise::SameWordsBut(&["return"]);
 
     fn new(context: &'a Context<'a>) -> Self {

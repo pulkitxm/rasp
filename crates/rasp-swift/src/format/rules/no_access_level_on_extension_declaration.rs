@@ -3,9 +3,9 @@ use crate::format::context::Context;
 use crate::format::convenience::{access_level_modifier, removing_modifiers, with_children};
 use crate::syntax::{
     ActorDeclSyntax, ClassDeclSyntax, DeclModifierListSyntax, DeclModifierSyntax, EnumDeclSyntax,
-    ExtensionDeclSyntax, FunctionDeclSyntax, InitializerDeclSyntax, Keyword, StructDeclSyntax,
-    SubscriptDeclSyntax, Syntax, SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter,
-    TokenSyntax, Trivia, TriviaPiece, TypeAliasDeclSyntax, VariableDeclSyntax,
+    ExtensionDeclSyntax, FunctionDeclSyntax, InitializerDeclSyntax, Keyword, Kinds,
+    StructDeclSyntax, SubscriptDeclSyntax, Syntax, SyntaxCollection, SyntaxKind, SyntaxNode,
+    SyntaxRewriter, TokenSyntax, Trivia, TriviaPiece, TypeAliasDeclSyntax, VariableDeclSyntax,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +21,18 @@ pub struct NoAccessLevelOnExtensionDeclaration<'a> {
 
 impl<'a> FormatRule<'a> for NoAccessLevelOnExtensionDeclaration<'a> {
     const NAME: &'static str = "NoAccessLevelOnExtensionDeclaration";
+    const CHANGES: Kinds = Kinds::of(&[
+        SyntaxKind::ExtensionDecl,
+        SyntaxKind::ActorDecl,
+        SyntaxKind::ClassDecl,
+        SyntaxKind::EnumDecl,
+        SyntaxKind::FunctionDecl,
+        SyntaxKind::InitializerDecl,
+        SyntaxKind::StructDecl,
+        SyntaxKind::SubscriptDecl,
+        SyntaxKind::TypeAliasDecl,
+        SyntaxKind::VariableDecl,
+    ]);
     const PROMISE: Promise = Promise::SameWordsBut(&[
         "open",
         "public",

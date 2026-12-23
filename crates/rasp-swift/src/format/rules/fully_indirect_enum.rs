@@ -2,9 +2,9 @@ use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::{contains_modifier, removing_modifiers, with_children};
 use crate::syntax::{
-    DeclModifierSyntax, EnumCaseDeclSyntax, EnumDeclSyntax, Keyword, MemberBlockItemListSyntax,
-    MemberBlockItemSyntax, MemberBlockSyntax, Syntax, SyntaxCollection, SyntaxKind, SyntaxNode,
-    SyntaxRewriter, TokenKind, Trivia, TriviaPiece,
+    DeclModifierSyntax, EnumCaseDeclSyntax, EnumDeclSyntax, Keyword, Kinds,
+    MemberBlockItemListSyntax, MemberBlockItemSyntax, MemberBlockSyntax, Syntax, SyntaxCollection,
+    SyntaxKind, SyntaxNode, SyntaxRewriter, TokenKind, Trivia, TriviaPiece,
 };
 
 pub struct FullyIndirectEnum<'a> {
@@ -13,6 +13,7 @@ pub struct FullyIndirectEnum<'a> {
 
 impl<'a> FormatRule<'a> for FullyIndirectEnum<'a> {
     const NAME: &'static str = "FullyIndirectEnum";
+    const CHANGES: Kinds = Kinds::of(&[SyntaxKind::EnumDecl]);
     const PROMISE: Promise = Promise::SameWordsBut(&["indirect"]);
 
     fn new(context: &'a Context<'a>) -> Self {

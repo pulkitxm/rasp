@@ -2,7 +2,7 @@ use super::{FormatRule, Promise};
 use crate::arena::Arena;
 use crate::format::context::Context;
 use crate::syntax::{
-    EnumCaseDeclSyntax, EnumCaseElementSyntax, EnumDeclSyntax, MemberBlockItemSyntax,
+    EnumCaseDeclSyntax, EnumCaseElementSyntax, EnumDeclSyntax, Kinds, MemberBlockItemSyntax,
     MemberBlockSyntax, Raw, Syntax, SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter,
     TriviaPiece,
 };
@@ -14,6 +14,7 @@ pub struct OneCasePerLine<'a> {
 
 impl<'a> FormatRule<'a> for OneCasePerLine<'a> {
     const NAME: &'static str = "OneCasePerLine";
+    const CHANGES: Kinds = Kinds::of(&[SyntaxKind::EnumDecl]);
     const PROMISE: Promise = Promise::CopiedWords(&[","]);
 
     fn new(context: &'a Context<'a>) -> Self {

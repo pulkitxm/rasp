@@ -5,8 +5,9 @@ use crate::format::convenience::{contains_modifier, with_children, with_layout};
 use crate::syntax::{
     ClassDeclSyntax, CodeBlockItemListSyntax, CodeBlockItemSyntax, DeclModifierListSyntax,
     DeclModifierSyntax, EnumDeclSyntax, FunctionDeclSyntax, IfConfigClauseSyntax,
-    IfConfigDeclSyntax, Keyword, ProtocolDeclSyntax, Raw, SourceFileSyntax, StructDeclSyntax,
-    Syntax, SyntaxCollection, SyntaxKind, SyntaxRewriter, TypeAliasDeclSyntax, VariableDeclSyntax,
+    IfConfigDeclSyntax, Keyword, Kinds, ProtocolDeclSyntax, Raw, SourceFileSyntax,
+    StructDeclSyntax, Syntax, SyntaxCollection, SyntaxKind, SyntaxRewriter, TypeAliasDeclSyntax,
+    VariableDeclSyntax,
 };
 
 pub struct FileScopedDeclarationPrivacy<'a> {
@@ -15,6 +16,7 @@ pub struct FileScopedDeclarationPrivacy<'a> {
 
 impl<'a> FormatRule<'a> for FileScopedDeclarationPrivacy<'a> {
     const NAME: &'static str = "FileScopedDeclarationPrivacy";
+    const CHANGES: Kinds = Kinds::of(&[SyntaxKind::SourceFile]);
     const PROMISE: Promise = Promise::SameWordsBut(&["private", "fileprivate"]);
 
     fn new(context: &'a Context<'a>) -> Self {

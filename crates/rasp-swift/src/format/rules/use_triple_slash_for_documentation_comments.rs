@@ -1,7 +1,7 @@
 use super::FormatRule;
 use crate::format::context::Context;
 use crate::format::doc_comment::{DocumentationCommentText, Introducer};
-use crate::syntax::{Syntax, SyntaxKind, SyntaxRewriter, TriviaPiece};
+use crate::syntax::{Kinds, Syntax, SyntaxKind, SyntaxRewriter, TriviaPiece};
 
 #[derive(Debug)]
 pub struct UseTripleSlashForDocumentationComments<'a> {
@@ -10,6 +10,19 @@ pub struct UseTripleSlashForDocumentationComments<'a> {
 
 impl<'a> FormatRule<'a> for UseTripleSlashForDocumentationComments<'a> {
     const NAME: &'static str = "UseTripleSlashForDocumentationComments";
+    const CHANGES: Kinds = Kinds::of(&[
+        SyntaxKind::FunctionDecl,
+        SyntaxKind::EnumDecl,
+        SyntaxKind::InitializerDecl,
+        SyntaxKind::DeinitializerDecl,
+        SyntaxKind::SubscriptDecl,
+        SyntaxKind::ClassDecl,
+        SyntaxKind::VariableDecl,
+        SyntaxKind::StructDecl,
+        SyntaxKind::ProtocolDecl,
+        SyntaxKind::TypeAliasDecl,
+        SyntaxKind::ExtensionDecl,
+    ]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

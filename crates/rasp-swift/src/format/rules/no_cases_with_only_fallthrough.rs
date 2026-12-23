@@ -4,9 +4,9 @@ use crate::format::convenience::{
     all_following_trivia, all_preceding_trivia, is_newlines_piece, without_last_line,
 };
 use crate::syntax::{
-    FallThroughStmtSyntax, SwitchCaseItemSyntax, SwitchCaseLabelSyntax, SwitchCaseSyntax, Syntax,
-    SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter, TokenKind, Trivia, TriviaPiece,
-    ValueBindingPatternSyntax,
+    FallThroughStmtSyntax, Kinds, SwitchCaseItemSyntax, SwitchCaseLabelSyntax, SwitchCaseSyntax,
+    Syntax, SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter, TokenKind, Trivia,
+    TriviaPiece, ValueBindingPatternSyntax,
 };
 
 pub struct NoCasesWithOnlyFallthrough<'a> {
@@ -15,6 +15,7 @@ pub struct NoCasesWithOnlyFallthrough<'a> {
 
 impl<'a> FormatRule<'a> for NoCasesWithOnlyFallthrough<'a> {
     const NAME: &'static str = "NoCasesWithOnlyFallthrough";
+    const CHANGES: Kinds = Kinds::of(&[SyntaxKind::SwitchCaseList]);
     const PROMISE: Promise = Promise::SameWordsBut(&["case", ",", ":", "fallthrough"]);
 
     fn new(context: &'a Context<'a>) -> Self {

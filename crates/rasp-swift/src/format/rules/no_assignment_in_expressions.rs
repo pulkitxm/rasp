@@ -4,7 +4,7 @@ use crate::format::convenience::{with_layout, without_leading_spaces};
 use crate::operators::{PrecedenceGroup, infix_precedence_group};
 use crate::syntax::{
     AccessorDeclSyntax, AssignmentExprSyntax, BinaryOperatorExprSyntax, ClosureExprSyntax,
-    CodeBlockItemSyntax, FunctionDeclSyntax, InfixOperatorExprSyntax, Keyword,
+    CodeBlockItemSyntax, FunctionDeclSyntax, InfixOperatorExprSyntax, Keyword, Kinds,
     PatternBindingSyntax, Raw, ReturnClauseSyntax, ReturnStmtSyntax, SubscriptDeclSyntax, Syntax,
     SyntaxCollection, SyntaxKind, SyntaxRewriter, TriviaPiece, TupleTypeSyntax, TypeSyntax,
 };
@@ -15,6 +15,7 @@ pub struct NoAssignmentInExpressions<'a> {
 
 impl<'a> FormatRule<'a> for NoAssignmentInExpressions<'a> {
     const NAME: &'static str = "NoAssignmentInExpressions";
+    const CHANGES: Kinds = Kinds::of(&[SyntaxKind::ReturnStmt]);
     const PROMISE: Promise = Promise::SameWordsBut(&["return"]);
 
     fn new(context: &'a Context<'a>) -> Self {

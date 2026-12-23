@@ -2,8 +2,8 @@ use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::syntax::{
     CodeBlockItemListSyntax, CodeBlockItemSyntax, CodeBlockSyntax, ExpressionStmtSyntax,
-    IfExprSyntax, Keyword, Raw, Syntax, SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter,
-    TriviaPiece,
+    IfExprSyntax, Keyword, Kinds, Raw, Syntax, SyntaxCollection, SyntaxKind, SyntaxNode,
+    SyntaxRewriter, TriviaPiece,
 };
 
 #[derive(Debug)]
@@ -13,6 +13,7 @@ pub struct UseEarlyExits<'a> {
 
 impl<'a> FormatRule<'a> for UseEarlyExits<'a> {
     const NAME: &'static str = "UseEarlyExits";
+    const CHANGES: Kinds = Kinds::of(&[SyntaxKind::IfExpr]);
     const PROMISE: Promise = Promise::MovedWords(&["if", "guard", "else", "{", "}"]);
 
     fn new(context: &'a Context<'a>) -> Self {

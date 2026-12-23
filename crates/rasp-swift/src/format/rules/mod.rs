@@ -27,7 +27,7 @@ mod use_triple_slash_for_documentation_comments;
 mod use_where_clauses_in_for_loops;
 
 use super::context::Context;
-use crate::syntax::{Raw, Syntax, SyntaxRewriter};
+use crate::syntax::{Kinds, Raw, Syntax, SyntaxRewriter};
 use always_use_literal_for_empty_collection_init::AlwaysUseLiteralForEmptyCollectionInit;
 pub use do_not_use_semicolons::DoNotUseSemicolons;
 use file_scoped_declaration_privacy::FileScopedDeclarationPrivacy;
@@ -57,6 +57,7 @@ use use_where_clauses_in_for_loops::UseWhereClausesInForLoops;
 pub trait FormatRule<'a> {
     const NAME: &'static str;
     const PROMISE: Promise = Promise::SameWords;
+    const CHANGES: Kinds;
 
     fn new(context: &'a Context<'a>) -> Self;
 
@@ -71,11 +72,13 @@ pub trait FormatRule<'a> {
 }
 
 impl<'a, T: FormatRule<'a>> SyntaxRewriter<'a> for T {
+    const WANTED: Kinds = T::CHANGES;
+
     fn visit(&mut self, node: Syntax<'a>) -> Syntax<'a> {
-        if self.context().should_format(Self::NAME, node) {
-            self.visit_node(node)
-        } else {
+        if self.context().is_ignored(Self::NAME, node) {
             node
+        } else {
+            self.visit_node(node)
         }
     }
 }
@@ -128,6 +131,9 @@ fn apply_checked<'a, T: FormatRule<'a>>(
     node: Syntax<'a>,
     keeps_comments: fn(Raw<'_>, Raw<'_>) -> bool,
 ) -> Syntax<'a> {
+    if !context.is_enabled(T::NAME) {
+        return node;
+    }
     let rewritten = T::new(context).visit(node);
     let (before, after) = (node.raw(), rewritten.raw());
     if std::ptr::eq(before, after)

@@ -3,13 +3,15 @@ use crate::format::convenience::{
     contains_newlines, has_any_preceding_comment, has_line_comment, joined,
 };
 use crate::syntax::{
-    InfixOperatorExprSyntax, SourceFileSyntax, Syntax, SyntaxKind, SyntaxNode, SyntaxRewriter,
-    Trivia,
+    InfixOperatorExprSyntax, Kinds, SourceFileSyntax, Syntax, SyntaxKind, SyntaxNode,
+    SyntaxRewriter, Trivia,
 };
 
 pub struct CommentMovingRewriter;
 
 impl<'a> SyntaxRewriter<'a> for CommentMovingRewriter {
+    const WANTED: Kinds = Kinds::one(SyntaxKind::InfixOperatorExpr);
+
     fn visit(&mut self, node: Syntax<'a>) -> Syntax<'a> {
         match node.kind() {
             SyntaxKind::Token => node,

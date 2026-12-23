@@ -1,5 +1,6 @@
 mod keyword;
 mod keyword_index;
+mod kinds;
 mod nodes;
 mod rewriter;
 mod token;
@@ -7,6 +8,7 @@ mod tree;
 mod trivia;
 
 pub use keyword::Keyword;
+pub use kinds::Kinds;
 pub use nodes::*;
 pub use rewriter::{SyntaxRewriter, SyntaxVisitor, VisitorContinueKind, walk};
 pub use token::TokenKind;

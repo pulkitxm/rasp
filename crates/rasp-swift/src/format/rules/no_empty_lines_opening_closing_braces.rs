@@ -2,7 +2,7 @@ use super::FormatRule;
 use crate::format::context::Context;
 use crate::format::convenience::{contains_newlines, trimming_superfluous_newlines, with_children};
 use crate::syntax::{
-    AccessorBlockSyntax, ClosureExprSyntax, CodeBlockSyntax, MemberBlockSyntax,
+    AccessorBlockSyntax, ClosureExprSyntax, CodeBlockSyntax, Kinds, MemberBlockSyntax,
     PrecedenceGroupDeclSyntax, SwitchExprSyntax, Syntax, SyntaxKind, SyntaxRewriter, TokenKind,
     TokenSyntax, trivia_len,
 };
@@ -13,6 +13,14 @@ pub struct NoEmptyLinesOpeningClosingBraces<'a> {
 
 impl<'a> FormatRule<'a> for NoEmptyLinesOpeningClosingBraces<'a> {
     const NAME: &'static str = "NoEmptyLinesOpeningClosingBraces";
+    const CHANGES: Kinds = Kinds::of(&[
+        SyntaxKind::AccessorBlock,
+        SyntaxKind::CodeBlock,
+        SyntaxKind::MemberBlock,
+        SyntaxKind::ClosureExpr,
+        SyntaxKind::SwitchExpr,
+        SyntaxKind::PrecedenceGroupDecl,
+    ]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

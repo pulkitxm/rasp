@@ -41,6 +41,10 @@ impl RuleMask {
         collector.mask
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.all_rules_ignored_ranges.is_empty() && self.rule_map.is_empty()
+    }
+
     pub fn is_disabled(&self, rule: &str, position: usize) -> bool {
         let position = position.min(self.file_length);
         let is_ignored = |ranges: &[SourceRange]| ranges.iter().any(|r| r.contains(position));

@@ -1,4 +1,4 @@
-use super::Syntax;
+use super::{Kinds, Syntax};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VisitorContinueKind {
@@ -22,13 +22,15 @@ pub fn walk<'a>(visitor: &mut impl SyntaxVisitor<'a>, node: Syntax<'a>) {
 }
 
 pub trait SyntaxRewriter<'a> {
+    const WANTED: Kinds = Kinds::ALL;
+
     fn visit(&mut self, node: Syntax<'a>) -> Syntax<'a> {
         self.visit_children(node)
     }
 
     fn visit_children(&mut self, node: Syntax<'a>) -> Syntax<'a> {
         let mut layout: Option<Vec<_>> = None;
-        for child in node.children() {
+        for child in node.children_with(Self::WANTED) {
             let rewritten = self.visit(child);
             if !std::ptr::eq(rewritten.raw(), child.raw()) {
                 layout.get_or_insert_with(|| node.raw().children().to_vec())

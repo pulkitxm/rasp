@@ -2,8 +2,8 @@ use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::{has_any_comments, with_children};
 use crate::syntax::{
-    FunctionCallExprSyntax, SubscriptCallExprSyntax, Syntax, SyntaxCollection, SyntaxRewriter,
-    TriviaPiece,
+    FunctionCallExprSyntax, Kinds, SubscriptCallExprSyntax, Syntax, SyntaxCollection, SyntaxKind,
+    SyntaxRewriter, TriviaPiece,
 };
 
 pub struct NoEmptyTrailingClosureParentheses<'a> {
@@ -12,6 +12,7 @@ pub struct NoEmptyTrailingClosureParentheses<'a> {
 
 impl<'a> FormatRule<'a> for NoEmptyTrailingClosureParentheses<'a> {
     const NAME: &'static str = "NoEmptyTrailingClosureParentheses";
+    const CHANGES: Kinds = Kinds::of(&[SyntaxKind::FunctionCallExpr]);
     const PROMISE: Promise = Promise::SameWordsBut(&["(", ")"]);
 
     fn new(context: &'a Context<'a>) -> Self {

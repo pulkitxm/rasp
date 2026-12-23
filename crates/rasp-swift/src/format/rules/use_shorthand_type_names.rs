@@ -5,11 +5,11 @@ use crate::syntax::{
     AccessorDeclListSyntax, ArrayExprSyntax, ArrayTypeSyntax, DeclReferenceExprSyntax,
     DictionaryExprSyntax, DictionaryTypeSyntax, ExprSyntax, FunctionTypeSyntax,
     GenericArgumentClauseSyntax, GenericArgumentListSyntax, GenericSpecializationExprSyntax,
-    IdentifierTypeSyntax, Keyword, LabeledExprListSyntax, MemberAccessExprSyntax, MemberTypeSyntax,
-    OptionalChainingExprSyntax, OptionalTypeSyntax, PackElementTypeSyntax, PatternBindingSyntax,
-    Raw, Syntax, SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter, TokenKind, TokenSyntax,
-    Trivia, TriviaPiece, TupleExprSyntax, TupleTypeElementListSyntax, TupleTypeSyntax,
-    TypeAnnotationSyntax, TypeSyntax, VariableDeclSyntax,
+    IdentifierTypeSyntax, Keyword, Kinds, LabeledExprListSyntax, MemberAccessExprSyntax,
+    MemberTypeSyntax, OptionalChainingExprSyntax, OptionalTypeSyntax, PackElementTypeSyntax,
+    PatternBindingSyntax, Raw, Syntax, SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter,
+    TokenKind, TokenSyntax, Trivia, TriviaPiece, TupleExprSyntax, TupleTypeElementListSyntax,
+    TupleTypeSyntax, TypeAnnotationSyntax, TypeSyntax, VariableDeclSyntax,
 };
 
 #[derive(Debug)]
@@ -19,6 +19,10 @@ pub struct UseShorthandTypeNames<'a> {
 
 impl<'a> FormatRule<'a> for UseShorthandTypeNames<'a> {
     const NAME: &'static str = "UseShorthandTypeNames";
+    const CHANGES: Kinds = Kinds::of(&[
+        SyntaxKind::IdentifierType,
+        SyntaxKind::GenericSpecializationExpr,
+    ]);
     const PROMISE: Promise = Promise::SameWordsBut(&[
         "Array",
         "Dictionary",

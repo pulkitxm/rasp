@@ -3,7 +3,7 @@ use crate::format::context::Context;
 use crate::format::convenience::contains_spaces;
 use crate::syntax::{
     CodeBlockItemListSyntax, CodeBlockSyntax, ConditionElementListSyntax, ContinueStmtSyntax,
-    ExprSyntax, ExpressionStmtSyntax, ForStmtSyntax, GuardStmtSyntax, IfExprSyntax, Keyword,
+    ExprSyntax, ExpressionStmtSyntax, ForStmtSyntax, GuardStmtSyntax, IfExprSyntax, Keyword, Kinds,
     Syntax, SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter, TriviaPiece,
 };
 
@@ -14,6 +14,7 @@ pub struct UseWhereClausesInForLoops<'a> {
 
 impl<'a> FormatRule<'a> for UseWhereClausesInForLoops<'a> {
     const NAME: &'static str = "UseWhereClausesInForLoops";
+    const CHANGES: Kinds = Kinds::of(&[SyntaxKind::ForStmt]);
     const PROMISE: Promise =
         Promise::SameWordsBut(&["if", "guard", "else", "where", "{", "}", "continue"]);
 

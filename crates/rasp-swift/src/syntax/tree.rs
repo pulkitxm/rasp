@@ -1,7 +1,7 @@
 use std::fmt;
 
 use super::trivia::{escaped, trivia_len};
-use super::{Keyword, SyntaxKind, TokenKind, Trivia, TriviaPiece, trivia_text};
+use super::{Keyword, Kinds, SyntaxKind, TokenKind, Trivia, TriviaPiece, trivia_text};
 use crate::arena::Arena;
 
 pub type Raw<'a> = &'a RawNode<'a>;
@@ -29,6 +29,7 @@ pub struct RawNode<'a> {
     pub byte_len: u32,
     pub node_count: u32,
     pub depth: u32,
+    pub kinds: Kinds,
 }
 
 impl<'a> RawNode<'a> {
@@ -102,16 +103,23 @@ impl Arena {
             byte_len: byte_len as u32,
             node_count: 1,
             depth: 1,
+            kinds: if token.kind == TokenKind::Semicolon {
+                Kinds::SEMICOLON
+            } else {
+                Kinds::NONE
+            },
         })
     }
 
     pub fn raw_layout<'a>(&'a self, kind: SyntaxKind, children: &[Option<Raw<'a>>]) -> Raw<'a> {
         let children = self.slice(children);
         let (mut byte_len, mut node_count, mut deepest) = (0, 1, 0);
+        let mut kinds = Kinds::one(kind);
         for child in children.iter().flatten() {
             byte_len += child.byte_len;
             node_count += child.node_count;
             deepest = deepest.max(child.depth);
+            kinds = kinds.and(child.kinds);
         }
         let folded = if kind == SyntaxKind::ExprList {
             children.len() as u32
@@ -124,6 +132,7 @@ impl Arena {
             byte_len,
             node_count,
             depth: deepest + folded + 1,
+            kinds,
         })
     }
 
@@ -364,6 +373,11 @@ impl<'a> Syntax<'a> {
     }
 
     pub fn children(self) -> impl Iterator<Item = Self> {
+        self.children_with(Kinds::ALL)
+    }
+
+    pub fn children_with(self, kinds: Kinds) -> impl Iterator<Item = Self> {
+        let is_wanted = move |raw: Raw<'_>| kinds == Kinds::ALL || raw.kinds.may_share(kinds);
         let (mut id, mut offset) = (self.0.id + 1, self.0.offset);
         self.0
             .raw
@@ -372,10 +386,10 @@ impl<'a> Syntax<'a> {
             .enumerate()
             .filter_map(move |(index, raw)| {
                 let raw = (*raw)?;
-                let child = self.make_child(raw, id, offset, index as u32);
+                let child = is_wanted(raw).then(|| self.make_child(raw, id, offset, index as u32));
                 id += raw.node_count;
                 offset += raw.byte_len;
-                Some(child)
+                child
             })
     }
 

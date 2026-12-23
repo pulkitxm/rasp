@@ -3,8 +3,8 @@ use crate::format::context::Context;
 use crate::format::convenience::with_children;
 use crate::syntax::{
     ClosureExprSyntax, ConditionElementSyntax, ExprSyntax, FunctionCallExprSyntax, GuardStmtSyntax,
-    IfExprSyntax, RepeatStmtSyntax, SwitchExprSyntax, Syntax, SyntaxCollection, SyntaxRewriter,
-    TokenSyntax, TriviaPiece, TupleExprSyntax, WhileStmtSyntax,
+    IfExprSyntax, Kinds, RepeatStmtSyntax, SwitchExprSyntax, Syntax, SyntaxCollection, SyntaxKind,
+    SyntaxRewriter, TokenSyntax, TriviaPiece, TupleExprSyntax, WhileStmtSyntax,
 };
 
 pub struct NoParensAroundConditions<'a> {
@@ -13,6 +13,14 @@ pub struct NoParensAroundConditions<'a> {
 
 impl<'a> FormatRule<'a> for NoParensAroundConditions<'a> {
     const NAME: &'static str = "NoParensAroundConditions";
+    const CHANGES: Kinds = Kinds::of(&[
+        SyntaxKind::IfExpr,
+        SyntaxKind::ConditionElement,
+        SyntaxKind::GuardStmt,
+        SyntaxKind::SwitchExpr,
+        SyntaxKind::RepeatStmt,
+        SyntaxKind::WhileStmt,
+    ]);
     const PROMISE: Promise = Promise::SameWordsBut(&["(", ")"]);
 
     fn new(context: &'a Context<'a>) -> Self {

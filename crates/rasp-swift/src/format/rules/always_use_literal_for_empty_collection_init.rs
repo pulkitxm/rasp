@@ -4,9 +4,9 @@ use crate::format::convenience::with_children;
 use crate::parser::{LanguageMode, Parser};
 use crate::syntax::{
     ArrayExprSyntax, ArrayTypeSyntax, DictionaryExprSyntax, DictionaryTypeSyntax,
-    FunctionCallExprSyntax, FunctionParameterSyntax, InitializerClauseSyntax, PatternBindingSyntax,
-    Syntax, SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter, TokenKind, TokenSyntax,
-    TriviaPiece, TypeAnnotationSyntax,
+    FunctionCallExprSyntax, FunctionParameterSyntax, InitializerClauseSyntax, Kinds,
+    PatternBindingSyntax, Syntax, SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter,
+    TokenKind, TokenSyntax, TriviaPiece, TypeAnnotationSyntax,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +21,7 @@ pub struct AlwaysUseLiteralForEmptyCollectionInit<'a> {
 
 impl<'a> FormatRule<'a> for AlwaysUseLiteralForEmptyCollectionInit<'a> {
     const NAME: &'static str = "AlwaysUseLiteralForEmptyCollectionInit";
+    const CHANGES: Kinds = Kinds::of(&[SyntaxKind::PatternBinding, SyntaxKind::FunctionParameter]);
     const PROMISE: Promise = Promise::DroppedCopies(&["(", ")", "[", "]", ":", "="]);
 
     fn new(context: &'a Context<'a>) -> Self {

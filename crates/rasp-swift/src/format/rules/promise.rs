@@ -13,6 +13,12 @@ pub enum Promise {
 
 impl Promise {
     pub fn is_kept(self, before: Raw<'_>, after: Raw<'_>) -> bool {
+        holds(before, after, &|before, after| {
+            self.is_kept_between(before, after)
+        })
+    }
+
+    fn is_kept_between(self, before: Raw<'_>, after: Raw<'_>) -> bool {
         match self {
             Self::SameWords => words(before, &[]) == words(after, &[]),
             Self::SameWordsBut(free) => words(before, free) == words(after, free),
@@ -28,7 +34,37 @@ impl Promise {
     }
 }
 
+fn holds(before: Raw<'_>, after: Raw<'_>, check: &impl Fn(Raw<'_>, Raw<'_>) -> bool) -> bool {
+    holds_in_parts(before, after, check) || check(before, after)
+}
+
+fn holds_in_parts(
+    before: Raw<'_>,
+    after: Raw<'_>,
+    check: &impl Fn(Raw<'_>, Raw<'_>) -> bool,
+) -> bool {
+    if std::ptr::eq(before, after) {
+        return true;
+    }
+    let parts = || before.children().iter().zip(after.children());
+    let has_same_shape = before.kind == after.kind
+        && !before.children().is_empty()
+        && before.children().len() == after.children().len()
+        && parts().all(|(before, after)| before.is_some() == after.is_some());
+    if !has_same_shape {
+        return check(before, after);
+    }
+    parts().all(|(before, after)| match (before, after) {
+        (Some(before), Some(after)) => holds_in_parts(before, after, check),
+        _ => true,
+    })
+}
+
 pub fn keeps_comments(before: Raw<'_>, after: Raw<'_>) -> bool {
+    holds(before, after, &has_all_comments)
+}
+
+fn has_all_comments(before: Raw<'_>, after: Raw<'_>) -> bool {
     let mut remaining = sorted(comments(after)).into_iter();
     sorted(comments(before))
         .into_iter()
@@ -36,7 +72,9 @@ pub fn keeps_comments(before: Raw<'_>, after: Raw<'_>) -> bool {
 }
 
 pub fn keeps_words_of_comments(before: Raw<'_>, after: Raw<'_>) -> bool {
-    words_of_comments(before) == words_of_comments(after)
+    holds(before, after, &|before, after| {
+        words_of_comments(before) == words_of_comments(after)
+    })
 }
 
 fn sorted<T: Ord>(mut items: Vec<T>) -> Vec<T> {

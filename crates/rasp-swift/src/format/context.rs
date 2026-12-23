@@ -65,9 +65,12 @@ impl<'a> Context<'a> {
         }
     }
 
-    pub fn should_format(&self, rule: &str, node: Syntax<'a>) -> bool {
+    pub fn is_enabled(&self, rule: &str) -> bool {
         self.config.rules.get(rule) == Some(&true)
             && !self.repairs.iter().any(|repair| repair.disables(rule))
-            && !self.mask.is_disabled(rule, node.start_position())
+    }
+
+    pub fn is_ignored(&self, rule: &str, node: Syntax<'a>) -> bool {
+        !self.mask.is_empty() && self.mask.is_disabled(rule, node.start_position())
     }
 }

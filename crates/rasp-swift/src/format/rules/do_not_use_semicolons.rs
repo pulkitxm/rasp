@@ -4,8 +4,8 @@ use crate::format::convenience::{
     contains_newlines, has_line_comment, with_layout, without_leading_spaces,
 };
 use crate::syntax::{
-    CodeBlockItemSyntax, DoStmtSyntax, MemberBlockItemSyntax, Syntax, SyntaxKind, SyntaxNode,
-    SyntaxRewriter, TokenKind, TokenSyntax, TriviaPiece, WhileStmtSyntax,
+    CodeBlockItemSyntax, DoStmtSyntax, Kinds, MemberBlockItemSyntax, Syntax, SyntaxKind,
+    SyntaxNode, SyntaxRewriter, TokenKind, TokenSyntax, TriviaPiece, WhileStmtSyntax,
 };
 
 pub struct DoNotUseSemicolons<'a> {
@@ -14,6 +14,7 @@ pub struct DoNotUseSemicolons<'a> {
 
 impl<'a> FormatRule<'a> for DoNotUseSemicolons<'a> {
     const NAME: &'static str = "DoNotUseSemicolons";
+    const CHANGES: Kinds = Kinds::SEMICOLON;
     const PROMISE: Promise = Promise::SameWordsBut(&[";"]);
 
     fn new(context: &'a Context<'a>) -> Self {

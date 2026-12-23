@@ -5,7 +5,7 @@ use crate::format::context::Context;
 use crate::format::convenience::{has_any_comments, joined};
 use crate::syntax::{
     AttributeSyntax, CodeBlockItemListSyntax, CodeBlockItemSyntax, IdentifierTypeSyntax,
-    IfConfigClauseSyntax, IfConfigDeclSyntax, ImportDeclSyntax, SourceFileSyntax, Syntax,
+    IfConfigClauseSyntax, IfConfigDeclSyntax, ImportDeclSyntax, Kinds, SourceFileSyntax, Syntax,
     SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter, TriviaPiece,
 };
 
@@ -18,6 +18,7 @@ pub struct OrderedImports<'a> {
 
 impl<'a> FormatRule<'a> for OrderedImports<'a> {
     const NAME: &'static str = "OrderedImports";
+    const CHANGES: Kinds = Kinds::of(&[SyntaxKind::SourceFile]);
     const PROMISE: Promise = Promise::MovedImports;
 
     fn new(context: &'a Context<'a>) -> Self {
@@ -321,7 +322,7 @@ enum LineSyntax<'a> {
 impl<'a> LineSyntax<'a> {
     fn new(block: CodeBlockItemSyntax<'a>, context: &Context<'a>) -> Self {
         if block.item().is::<ImportDeclSyntax<'a>>() {
-            let sortable = context.should_format(OrderedImports::NAME, block.syntax());
+            let sortable = !context.is_ignored(OrderedImports::NAME, block.syntax());
             let without_trailing_trivia = block.with_trailing_trivia(&[]);
             return Self::ImportCodeBlock {
                 code_block: CodeBlockItemSyntax::cast_unchecked(without_trailing_trivia),

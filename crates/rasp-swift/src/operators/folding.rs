@@ -2,8 +2,9 @@ use super::table::{Associativity, PrecedenceGroup, infix_precedence_group};
 use crate::arena::Arena;
 use crate::syntax::{
     AsExprSyntax, AwaitExprSyntax, BinaryOperatorExprSyntax, InfixOperatorExprSyntax, IsExprSyntax,
-    Raw, SequenceExprSyntax, Syntax, SyntaxKind, TernaryExprSyntax, TryExprSyntax, TypeExprSyntax,
-    UnresolvedAsExprSyntax, UnresolvedIsExprSyntax, UnresolvedTernaryExprSyntax, UnsafeExprSyntax,
+    Kinds, Raw, SequenceExprSyntax, Syntax, SyntaxKind, TernaryExprSyntax, TryExprSyntax,
+    TypeExprSyntax, UnresolvedAsExprSyntax, UnresolvedIsExprSyntax, UnresolvedTernaryExprSyntax,
+    UnsafeExprSyntax,
 };
 
 pub fn fold_all(node: Syntax<'_>) -> Syntax<'_> {
@@ -38,6 +39,9 @@ struct SequenceFolder<'a> {
 
 impl<'a> SequenceFolder<'a> {
     fn visit(&self, node: Raw<'a>) -> Raw<'a> {
+        if !node.kinds.may_share(Kinds::one(SyntaxKind::SequenceExpr)) {
+            return node;
+        }
         let mut layout: Option<Vec<_>> = None;
         for (index, child) in node.children().iter().enumerate() {
             let Some(child) = child else { continue };

@@ -1,9 +1,9 @@
 use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::syntax::{
-    ClosureParameterClauseSyntax, ClosureSignatureSyntax, FunctionTypeSyntax, ReturnClauseSyntax,
-    Syntax, SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter, TokenKind, Trivia,
-    TriviaPiece, TupleTypeSyntax,
+    ClosureParameterClauseSyntax, ClosureSignatureSyntax, FunctionTypeSyntax, Kinds,
+    ReturnClauseSyntax, Syntax, SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter,
+    TokenKind, Trivia, TriviaPiece, TupleTypeSyntax,
 };
 
 #[derive(Debug)]
@@ -13,6 +13,7 @@ pub struct ReturnVoidInsteadOfEmptyTuple<'a> {
 
 impl<'a> FormatRule<'a> for ReturnVoidInsteadOfEmptyTuple<'a> {
     const NAME: &'static str = "ReturnVoidInsteadOfEmptyTuple";
+    const CHANGES: Kinds = Kinds::of(&[SyntaxKind::FunctionType, SyntaxKind::ClosureSignature]);
     const PROMISE: Promise = Promise::SameWordsBut(&["(", ")", "Void"]);
 
     fn new(context: &'a Context<'a>) -> Self {

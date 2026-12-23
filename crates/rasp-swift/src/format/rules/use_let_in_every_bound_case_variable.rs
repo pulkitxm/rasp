@@ -3,7 +3,7 @@ use crate::format::context::Context;
 use crate::format::convenience::with_children;
 use crate::syntax::{
     ExprSyntax, ExpressionPatternSyntax, ForStmtSyntax, ForceUnwrapExprSyntax,
-    FunctionCallExprSyntax, IdentifierPatternSyntax, MatchingPatternConditionSyntax,
+    FunctionCallExprSyntax, IdentifierPatternSyntax, Kinds, MatchingPatternConditionSyntax,
     MemberAccessExprSyntax, OptionalChainingExprSyntax, PatternExprSyntax, PatternSyntax,
     SwitchCaseItemSyntax, Syntax, SyntaxKind, SyntaxRewriter, TokenSyntax, TupleExprSyntax,
     ValueBindingPatternSyntax,
@@ -15,6 +15,11 @@ pub struct UseLetInEveryBoundCaseVariable<'a> {
 
 impl<'a> FormatRule<'a> for UseLetInEveryBoundCaseVariable<'a> {
     const NAME: &'static str = "UseLetInEveryBoundCaseVariable";
+    const CHANGES: Kinds = Kinds::of(&[
+        SyntaxKind::MatchingPatternCondition,
+        SyntaxKind::SwitchCaseItem,
+        SyntaxKind::ForStmt,
+    ]);
     const PROMISE: Promise = Promise::SameWordsBut(&["let", "var"]);
 
     fn new(context: &'a Context<'a>) -> Self {

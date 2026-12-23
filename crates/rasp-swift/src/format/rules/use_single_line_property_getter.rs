@@ -6,8 +6,8 @@ use crate::format::convenience::{
 };
 use crate::syntax::{
     AccessorBlockSyntax, AccessorDeclListSyntax, AccessorDeclSyntax, CodeBlockItemListSyntax,
-    Keyword, PatternBindingSyntax, Syntax, SyntaxCollection, SyntaxNode, SyntaxRewriter,
-    TriviaPiece,
+    Keyword, Kinds, PatternBindingSyntax, Syntax, SyntaxCollection, SyntaxKind, SyntaxNode,
+    SyntaxRewriter, TriviaPiece,
 };
 
 #[derive(Debug)]
@@ -17,6 +17,7 @@ pub struct UseSingleLinePropertyGetter<'a> {
 
 impl<'a> FormatRule<'a> for UseSingleLinePropertyGetter<'a> {
     const NAME: &'static str = "UseSingleLinePropertyGetter";
+    const CHANGES: Kinds = Kinds::of(&[SyntaxKind::PatternBinding]);
     const PROMISE: Promise = Promise::SameWordsBut(&["get", "{", "}"]);
 
     fn new(context: &'a Context<'a>) -> Self {

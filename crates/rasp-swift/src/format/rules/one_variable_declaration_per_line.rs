@@ -1,7 +1,7 @@
 use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::syntax::{
-    CodeBlockItemListSyntax, CodeBlockItemSyntax, PatternBindingSyntax, Raw, Syntax,
+    CodeBlockItemListSyntax, CodeBlockItemSyntax, Kinds, PatternBindingSyntax, Raw, Syntax,
     SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter, Trivia, TriviaPiece,
     TypeAnnotationSyntax, VariableDeclSyntax,
 };
@@ -13,6 +13,7 @@ pub struct OneVariableDeclarationPerLine<'a> {
 
 impl<'a> FormatRule<'a> for OneVariableDeclarationPerLine<'a> {
     const NAME: &'static str = "OneVariableDeclarationPerLine";
+    const CHANGES: Kinds = Kinds::of(&[SyntaxKind::VariableDecl]);
     const PROMISE: Promise = Promise::CopiedWords(&[","]);
 
     fn new(context: &'a Context<'a>) -> Self {
