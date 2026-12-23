@@ -75,7 +75,9 @@ class PrepareTest(unittest.TestCase):
             [entry for entry in ran if "locate" not in entry[0]],
             [
                 ("go mod download", "repo"),
+                ("go mod tidy", "repo"),
                 ("go mod download", "repo/with space"),
+                ("go mod tidy", "repo/with space"),
                 ("rustup toolchain install", "repo/a"),
                 ("rustup component add", "repo/a"),
                 ("cargo fetch", "repo"),

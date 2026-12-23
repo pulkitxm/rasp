@@ -68,7 +68,9 @@ def attempt(command, cwd):
 
 def go(path):
     for name in tracked(path, *named("go.mod")):
-        yield attempt(["go", "mod", "download"], path / Path(name).parent)[1]
+        folder = path / Path(name).parent
+        yield attempt(["go", "mod", "download"], folder)[1]
+        attempt(["go", "mod", "tidy", "-diff"], folder)
 
 
 def rust(path):
