@@ -63,7 +63,7 @@ Two more, found by hand:
 - clang-format replaces every comment on the same line after the `}` of a namespace by `// namespace name`, also a `TODO` or a link. rasp changes only a comment that says nothing but which namespace ends. Any other comment stays as written.
 - `clang-format` splits a file path in a macro or an include, such as `#define P <my-x/b.h> // x`, into `<my - x / b.h>`. rasp keeps it.
 - With `RemoveParentheses`, the arguments of a macro keep their parentheses. clang-format turns `MOCK_METHOD(int, Foo, (int), (override))` into code that does not compile. A name without lowercase letters counts as a macro.
-- With `RemoveParentheses`, the parentheses in `Widget w((Gadget()));` stay. Without them the line declares a function.
+- With `RemoveParentheses`, the parentheses in `Widget w((Gadget()));` stay. Without them the line declares a function. The parentheses in `A<b, (c > d), e>` stay too, because the `>` would end the template arguments, and so do those of `return (x);` in a lambda with `-> decltype(auto)`.
 - With `RemoveSemicolon`, the `;` after `auto f = SOME_MACRO(int i) { ... };` stays. The macro can stand for a lambda or a type.
 - An escape with braces, such as `\N{LATIN SMALL LETTER E}` or `\x{1f}`, is never split over two strings.
 - With `InsertBraces`, a macro without a semicolon counts as the whole body of an `if` or a loop only when the next line is less indented, or an `else` or a `}` follows. In other cases the file is reported and left as it is, because `WITH_LOCK(m)` may need the statement after it.
@@ -82,9 +82,9 @@ A second set of 19,983 files comes from the source packages of 145 projects in U
 
 | Result                                                                     | Files  |
 | -------------------------------------------------------------------------- | ------ |
-| Identical to clang-format run until its output no longer changes           | 19,477 |
+| Identical to clang-format run until its output no longer changes           | 19,480 |
 | Both tools stop with the same message about the style file                 | 425    |
-| A comment after a namespace is kept, see above                             | 61     |
+| A comment after a namespace is kept, see above                             | 58     |
 | The arguments of a macro or the path in an include are kept, see above     | 3      |
 | clang-format needs more than 16 runs, and its next run keeps the rasp text | 9      |
 | clang-format never settles, and only spaces in comments differ             | 3      |
@@ -93,7 +93,7 @@ A second set of 19,983 files comes from the source packages of 145 projects in U
 
 The refused file is `src/init.c` of mimalloc. It has a comment inside a broken `#if` line, and clang-format pulls words of the comment into the condition.
 
-100,000 broken files, made from the files of this set with random edits, gave no crash and no file that changes on a second run. Every night `tests/broken_code.rs` breaks the C, C++ and Objective-C files of its fixtures 100,000 times with a new seed.
+100,000 broken files, made from the files of this set with random edits, gave no crash and no file that changes on a second run. One in six kept the style of its project, the others ran under five option sets that rewrite code. Every night `tests/broken_code.rs` breaks the C, C++ and Objective-C files of its fixtures 100,000 times with a new seed, in the same way.
 
 ## Causes of differences
 
