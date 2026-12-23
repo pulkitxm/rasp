@@ -2929,6 +2929,17 @@ lab: /** @type {T} */ (b).c;
 lab: /** @type {T} */ (b);
 ";
 
+const TYPE_COMMENTS_BETWEEN_SPECIFIERS: &str = "import { a, b, /** @type {T} */
+
+c } from \"d\";
+export { a, b, /** @type {T} */
+
+c } from \"d\";
+import { a, b, /* c */
+
+c } from \"d\";
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3948,6 +3959,11 @@ fn a_type_cast_in_front_of_a_suppression_comment_keeps_its_parentheses() {
         let start = "/** @type {T} */ (\n  a // prettier-ignore\n).b";
         assert!(output.starts_with(start), "{output}");
     }
+}
+
+#[test]
+fn a_type_comment_between_specifiers_leads_the_next_one() {
+    assert_matches_prettier("a.js", TYPE_COMMENTS_BETWEEN_SPECIFIERS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

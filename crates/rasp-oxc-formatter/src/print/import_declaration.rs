@@ -214,6 +214,8 @@ pub fn write_specifiers<'a, S: Format<'a, JsFormatContext<'a>> + GetSpan>(
         if index > 0 {
             let comments = f.context().comments();
             let pending = comments.comments_before(specifier.span().start);
+            let cast = pending.iter().position(|comment| comments.is_type_cast_comment(comment));
+            let pending = &pending[..cast.unwrap_or(pending.len())];
             let count =
                 pending.iter().rposition(Comment::followed_by_newline).map_or(0, |last| last + 1);
             write!(
