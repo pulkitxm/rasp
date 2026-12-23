@@ -1122,6 +1122,69 @@ fn a_selector_after_a_space_stays_as_it_is_in_supports() {
 }
 
 #[test]
+fn an_escaped_character_is_part_of_its_word() {
+    let long = "1.50,".repeat(2000);
+    check_prints(
+        "a.css",
+        &format!(
+            "a {{
+  b: (c\\:d url(data:image/png;base64,iV/+A==));
+  c: (a\\ b url(data:,1.50,2.0) 1.50);
+  d: a\\gc d e;
+  e: \\e005 c 1.50 \\e005  c \\e005 /* f */;
+  f: g\\ ;
+  h: g\\ !important;
+  i: u\\72l(data:,1.50,2.0) \\31 .50 a\\,b;
+  j: url(a\\)b\\ );
+  k: a\\31  b \\31  2 \\3a  c;
+}}
+b {{ c: (a\\ b,{long}d) }}
+"
+        ),
+        &format!(
+            "a {{
+  b: (c\\:d url(data:image/png;base64,iV/+A==));
+  c: (a\\ b url(data:,1.50,2.0) 1.5);
+  d: a\\gc d e;
+  e: \\e005 c 1.5 \\e005  c \\e005 /* f */;
+  f: g\\ ;
+  h: g\\ !important;
+  i: u\\72l(data:,1.50,2.0) \\31 .50 a\\,b;
+  j: url(a\\)b\\ );
+  k: a\\31  b \\31  2 \\3a  c;
+}}
+b {{
+  c: (
+    a\\ b,
+{}    d
+  );
+}}
+",
+            "    1.5,\n".repeat(2000)
+        ),
+    );
+    check_kept(
+        "a.scss",
+        "a {
+  b: f(a\\31  $b) a\\31  (c) a\\31  + b;
+  d: a\\31 $b a\\31  #{$c} a\\31  #fff a\\31 / 2;
+  margin: some-long-word another-long-word another-long-word
+    a-long-word-here-\\31 (b);
+}
+",
+    );
+}
+
+#[test]
+fn a_string_behind_an_escaped_comma_has_a_space() {
+    check(
+        "a.css",
+        "a{b:\\,'x';}
+",
+    );
+}
+
+#[test]
 fn a_selector_after_a_comment_stays_as_it_is_in_supports() {
     check_prints(
         "a.css",

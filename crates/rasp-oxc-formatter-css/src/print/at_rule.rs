@@ -32,7 +32,7 @@ use crate::{
     print::{
         CssFormatter, format_with, is_glued, scss,
         selector::{self, SelectorListStyle},
-        selector_text, statement,
+        selector_text, statement, trim,
         value::{self, ValueContext},
         value_tree::{self, AtRuleScope},
         write_maybe_lowercase,
@@ -146,7 +146,7 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
         && !has_params_comments
         && f.context().template_placeholder().is_none()
     {
-        let selector = source.slice_range(name_span.end, region_end).trim_ascii();
+        let selector = trim(source.slice_range(name_span.end, region_end));
         if selector_text::is_selector_list(selector) {
             let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
                 selector_text::write_parsed_list(selector, SelectorListStyle::Line, f);
@@ -414,7 +414,8 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let source = f.context().source_text();
-    let raw = source.slice_range(name_end, region_end).trim_ascii();
+    let params = source.slice_range(name_end, region_end);
+    let raw = if block.is_some() { params.trim_ascii() } else { trim(params) };
     let _ = f.context().comments().take_before(region_end);
     if let Some(value) = raw.strip_prefix(':')
         && name_end == prelude_start

@@ -116,9 +116,6 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
         bytes.get(at as usize).is_some_and(|b| b.is_ascii_alphanumeric() || b"._%".contains(b))
     };
     match &tok.token {
-        _ if starts_in_a_url(&bytes[..span.start as usize]) => {
-            write_verbatim_value(span, f);
-        }
         Token::Number(_) | Token::Dimension(_) | Token::Percentage(_)
             if is_word_byte(tok.span.start.wrapping_sub(1)) || is_word_byte(tok.span.end) =>
         {
@@ -142,19 +139,6 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
         Token::Str(_) => write_str_raw(source.text_for(&span), f),
         _ => write_word(span, f),
     }
-}
-
-const LONGEST_ADDRESS: usize = 4096;
-
-fn starts_in_a_url(before: &[u8]) -> bool {
-    let ends_address =
-        |byte: &u8| byte.is_ascii_whitespace() || matches!(byte, b'(' | b')' | b'"' | b'\'');
-    let nearby = &before[before.len().saturating_sub(LONGEST_ADDRESS)..];
-    let Some(end) = nearby.iter().rposition(ends_address) else {
-        return nearby.len() == LONGEST_ADDRESS;
-    };
-    let name = nearby[..=end].trim_ascii_end().strip_suffix(b"(").unwrap_or_default();
-    name.len().checked_sub(3).is_some_and(|from| name[from..].eq_ignore_ascii_case(b"url"))
 }
 
 fn write_word(span: Span, f: &mut CssFormatter<'_, '_>) {

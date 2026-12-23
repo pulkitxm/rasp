@@ -21,7 +21,7 @@ use crate::{
     CssVariant,
     comments::write_whole_text,
     format::byte_set,
-    print::{CssFormatter, format_with, selector::SelectorListStyle, selector_text, value},
+    print::{CssFormatter, format_with, selector::SelectorListStyle, selector_text, trim, value},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -86,18 +86,36 @@ fn scan_word(bytes: &[u8], from: usize, has_line_comments: bool) -> usize {
     i
 }
 
-fn is_plain_escape(after: &[u8]) -> bool {
+fn scan_escape(source: &str, start: usize, has_line_comments: bool) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let after = &bytes[start + 1..];
     let digits = after.iter().take(6).take_while(|byte| byte.is_ascii_hexdigit()).count();
-    let is_escaped = |byte: &u8| !WORD_END[usize::from(*byte)] && *byte != b'/' && *byte != b'#';
-    match after.get(digits) {
-        Some(byte) if digits > 0 && byte.is_ascii_whitespace() => {
-            let next = after[digits..].iter().find(|byte| !byte.is_ascii_whitespace());
-            next.is_none_or(|byte| {
-                b"),!/*\"'".contains(byte) || *byte == b'+' && after[digits + 1] == b'+'
-            })
+    let mut end = start + 1 + digits;
+    let Some(byte) = bytes.get(end) else { return Some(start + 1) };
+    if digits == 0 {
+        if !WORD_END[usize::from(*byte)] && !matches!(byte, b'/' | b'#') {
+            return Some(start + 1);
         }
-        byte => digits > 0 || byte.is_none_or(is_escaped),
+        end += 1;
+        return (*byte != b'\n').then(|| scan_word(bytes, end, has_line_comments));
     }
+    let continues = byte.is_ascii_whitespace()
+        && bytes.get(end + 1).is_some_and(|next| continues_an_escape(*next));
+    if !continues {
+        return Some(start + 1);
+    }
+    (*byte == b' ').then(|| scan_word(bytes, end + 1, has_line_comments))
+}
+
+fn continues_an_escape(next: u8) -> bool {
+    next == b'\\' || !WORD_END[usize::from(next)] && !b"#$/\x0c".contains(&next)
+}
+
+fn ends_with_an_escape(source: &[u8]) -> bool {
+    let digits = source.iter().rev().take(6).take_while(|byte| byte.is_ascii_hexdigit()).count();
+    let backslashes =
+        source[..source.len() - digits].iter().rev().take_while(|&&byte| byte == b'\\').count();
+    digits > 0 && backslashes % 2 == 1
 }
 
 fn tokenize(source: &str, variant: CssVariant, tokens: &mut SmallVec<[Token; 24]>) -> Option<()> {
@@ -123,10 +141,13 @@ fn tokenize(source: &str, variant: CssVariant, tokens: &mut SmallVec<[Token; 24]
             b',' => (TokenKind::Comma, start + 1),
             b'{' | b'}' => (TokenKind::Other, start + 1),
             b'(' => {
-                if tokens.last().is_some_and(|last| {
+                let holds_an_address = tokens.last().is_some_and(|last| {
                     hides_a_url(last.text(source), &source[..last.start as usize])
-                }) {
-                    return None;
+                }) || is_escaped_url(source, tokens, start);
+                if holds_an_address && let Some(last) = tokens.last_mut() {
+                    start = address_end(source, start)?;
+                    last.end = offset(start);
+                    continue;
                 }
                 depth += 1;
                 in_url = !in_url
@@ -154,8 +175,10 @@ fn tokenize(source: &str, variant: CssVariant, tokens: &mut SmallVec<[Token; 24]
                 (TokenKind::Str, end + 1)
             }
             b'@' => (TokenKind::AtWord, scan(bytes, start + 1, &AT_WORD_END)),
-            b'\\' if !is_plain_escape(&bytes[start + 1..]) => return None,
-            b'\\' => (TokenKind::Word, start + 1),
+            b'\\' => {
+                let has_line_comments = variant != CssVariant::Css && !in_url;
+                (TokenKind::Word, scan_escape(source, start, has_line_comments)?)
+            }
             b'`' => return None,
             b'-' if bytes.get(start + 1) == Some(&b'-') => (TokenKind::Word, start + 2),
             b'/' if in_url && bytes.get(start + 1) == Some(&b'*') => return None,
@@ -234,6 +257,52 @@ fn hides_a_url(word: &str, before: &str) -> bool {
     let is_operator = |c: char| matches!(c, '/' | '%' | '=' | '<' | '>' | '&' | '*');
     let name = word.rsplit(is_operator).next().unwrap_or(word).trim_start_matches('-');
     name.eq_ignore_ascii_case("url") && (word != "url" || before.ends_with('-'))
+}
+
+fn is_escaped_url(source: &str, tokens: &[Token], open: usize) -> bool {
+    let mut start = offset(open);
+    for token in tokens.iter().rev() {
+        if token.kind != TokenKind::Word || token.end != start {
+            break;
+        }
+        start = token.start;
+    }
+    let mut rest = &source[start as usize..open];
+    if !rest.contains('\\') {
+        return false;
+    }
+    for letter in ['u', 'r', 'l'] {
+        match split_letter(rest) {
+            Some((first, after)) if first.eq_ignore_ascii_case(&letter) => rest = after,
+            _ => return false,
+        }
+    }
+    rest.is_empty()
+}
+
+fn split_letter(word: &str) -> Option<(char, &str)> {
+    let escaped = word.strip_prefix('\\').unwrap_or(word);
+    let digits = escaped.bytes().take(6).take_while(u8::is_ascii_hexdigit).count();
+    if digits == 0 || escaped.len() == word.len() {
+        let mut letters = escaped.chars();
+        return Some((letters.next()?, letters.as_str()));
+    }
+    let (code, after) = escaped.split_at(digits);
+    let letter = u32::from_str_radix(code, 16).ok().and_then(char::from_u32)?;
+    Some((letter, after.strip_prefix(|c: char| c.is_ascii_whitespace()).unwrap_or(after)))
+}
+
+fn address_end(source: &str, open: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let mut end = open + 1;
+    loop {
+        match bytes.get(end)? {
+            b')' if end > open + 1 => return Some(end + 1),
+            b'\\' => end += 2,
+            byte if b" \n\t\r\x0c()\"'$@{".contains(byte) => return None,
+            _ => end += 1,
+        }
+    }
 }
 
 fn move_line_comments_after_commas(source: &str, tokens: &mut [Token]) {
@@ -704,7 +773,7 @@ impl<'a> Parser<'a, '_> {
         let is_url = frame.call.is_some_and(|call| call.text == "url");
         let groups: &'a [Node<'a>] = if is_url && self.is_raw_url(nodes) {
             let (start, end) = (frame.open + 1, end - 1);
-            let text = self.source[start as usize..end as usize].trim_ascii();
+            let text = trim(&self.source[start as usize..end as usize]);
             self.allocator.alloc_slice_copy(&[Node {
                 kind: Kind::Plain,
                 text,
@@ -852,7 +921,7 @@ impl<'a> Parser<'a, '_> {
             self.position += 1;
         }
         let to = self.tokens.get(self.position)?.start;
-        let selector = self.source[from as usize..to as usize].trim_ascii();
+        let selector = trim(&self.source[from as usize..to as usize]);
         if ends_with_line_comment {
             return None;
         }
@@ -881,8 +950,7 @@ impl<'a> Parser<'a, '_> {
             {
                 return true;
             }
-            has_value |=
-                matches!(node.kind, Kind::Str) || node.is_function() && !node.text.ends_with('\\');
+            has_value |= matches!(node.kind, Kind::Str) || node.is_function();
             starts_with_variable.get_or_insert(
                 self.variant == CssVariant::Scss && node.is_word() && node.text.starts_with('$'),
             );
@@ -1027,6 +1095,7 @@ enum Item {
     Node(usize),
     Raw(usize),
     Space,
+    EscapeEnd,
     Line,
 }
 
@@ -1192,9 +1261,6 @@ fn write_node<'a>(
         Kind::Colon => {
             let is_tight = above.is_some_and(|above| {
                 above.function_name().is_some_and(|name| name.eq_ignore_ascii_case("url"))
-                    || position_in(above.node, node)
-                        .and_then(|position| above.node.children().get(position.checked_sub(1)?))
-                        .is_some_and(|previous| previous.value().ends_with('\\'))
             });
             if is_tight {
                 write!(f, ":");
@@ -1615,11 +1681,25 @@ fn arrange<'a>(
         {
             continue;
         }
-        if !matches!(node.kind, Kind::Str) && node.value().contains('\\')
-            || previous.is_some_and(|previous| {
-                let value = previous.value();
-                !value.is_empty() && value.find('\\') == Some(value.len() - 1)
-            }) && node.is_operator("/")
+        let has_an_escape = !matches!(node.kind, Kind::Str) && node.value().contains('\\');
+        if !next.glued
+            && matches!(node.kind, Kind::Word | Kind::AtWord | Kind::Number { .. })
+            && ends_with_an_escape(&root.source.as_bytes()[..node.end as usize])
+            && root
+                .source
+                .as_bytes()
+                .get(next.start as usize)
+                .is_some_and(|byte| !b";:!,)]{}/*\"'=<>".contains(byte))
+        {
+            entries.items.push(if next.start > node.end + 1 {
+                Item::EscapeEnd
+            } else {
+                Item::Space
+            });
+            continue;
+        }
+        let is_escaped_comma = matches!(next.kind, Kind::Str) && node.text.ends_with(',');
+        if has_an_escape && next.glued && !next.is_math() && !next.is_comment() && !is_escaped_comma
             || node.is_hash()
             || node.is_word_of(&["{"])
             || next.is_word_of(&["}"])
@@ -1840,6 +1920,7 @@ fn settle_grid<'a>(
         .map(|item| {
             let mut width = FlatWidth::default();
             match *item {
+                Item::EscapeEnd => width.total = 2,
                 Item::Space | Item::Line => width.total = 1,
                 Item::Raw(i) => width.total = text_width(groups[i].text, options.indent_width),
                 Item::Node(i) => {
@@ -1943,6 +2024,7 @@ fn write_group<'a>(
                 Item::Node(i) => write_node(&groups[i], Some(here), root, false, f),
                 Item::Raw(i) => write!(f, text(groups[i].text)),
                 Item::Space => write!(f, space()),
+                Item::EscapeEnd => write!(f, "  "),
                 Item::Line => write!(f, group(&soft_line_break_or_space())),
             }
         }
@@ -2044,7 +2126,10 @@ pub(super) fn write_value<'a>(
     if context.template_placeholder().is_some() {
         return false;
     }
-    let source = context.source_text().text_for(&span).trim_ascii();
+    let after = &context.source_text().as_str()[span.end as usize..];
+    let is_important = after.trim_ascii_start().starts_with('!');
+    let source = context.source_text().text_for(&span);
+    let source = if is_important { source.trim_ascii() } else { trim(source) };
     if is_single(source) && has_no_comment_before(span.end, f) {
         write_single(source, f);
         return true;
@@ -2059,8 +2144,7 @@ pub(super) fn write_value<'a>(
     }
     f.context().comments().take_before(span.end);
     let scope = f.context().at_rule_scope().get();
-    let after = &f.context().source_text().as_str()[span.end as usize..];
-    let tail = if after.trim_ascii_start().starts_with('!') { IMPORTANT_TAIL_WIDTH } else { 1 };
+    let tail = if is_important { IMPORTANT_TAIL_WIDTH } else { 1 };
     let root = ValueRoot { source, place, scope, property, tail };
     write_node(&node, None, root, false, f);
     let is_variable = f.options().variant == CssVariant::Scss
@@ -2084,7 +2168,10 @@ pub(super) fn write_at_rule_value<'a>(
     if context.template_placeholder().is_some() {
         return false;
     }
-    let source = context.source_text().text_for(&span).trim_ascii();
+    let has_block = context.source_text().as_str()[span.end as usize..].starts_with('{');
+    let params = context.source_text().text_for(&span);
+    let source = if has_block { params.trim_ascii() } else { trim(params) };
+    let ends_with_a_space = trim(params).len() > source.len();
     let scope = context.at_rule_scope().get();
     if scope != AtRuleScope::Control && is_single(source) && has_no_comment_before(span.end, f) {
         write!(f, space());
@@ -2106,7 +2193,7 @@ pub(super) fn write_at_rule_value<'a>(
             write!(f, ",");
         }
         if scope == AtRuleScope::Control {
-            if node.is_wrapped() {
+            if node.is_wrapped() || ends_with_a_space {
                 write!(f, space());
             } else {
                 write!(f, soft_line_break_or_space());
@@ -2121,7 +2208,7 @@ pub(super) fn write_plain_params(span: Span, f: &mut CssFormatter<'_, '_>) -> bo
     if f.context().template_placeholder().is_some() {
         return false;
     }
-    let source = f.context().source_text().text_for(&span).trim_ascii();
+    let source = trim(f.context().source_text().text_for(&span));
     let Some(node) = parse_params(source, span, f) else {
         return false;
     };

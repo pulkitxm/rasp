@@ -25,6 +25,7 @@ use crate::{
             end_with_semicolon, params_region_end, write_block, write_terminator_tail_comments,
             write_verbatim_prelude_rule,
         },
+        trim_end,
         value::{self, ValueContext},
         value_tree::{self, Place},
     },
@@ -55,7 +56,7 @@ pub(super) fn write_less_variable_declaration<'a>(
     let indented = if inline_before_colon {
         let _ = f.context().comments().take_before(value_start);
         let raw = source.slice_range(name_span.end, value_start);
-        write!(f, text(raw.trim_ascii_end()));
+        write!(f, text(trim_end(raw)));
         if let ComponentValue::LessDetachedRuleset(ruleset) = &decl.value {
             // Plain at-rule semantics: props are lowercased, no `;`
             if last_line_has_inline_comment(raw.trim_ascii_end()) {
@@ -166,7 +167,7 @@ pub(super) fn write_less_conditional_qualified_rule<'a>(
         write_verbatim_prelude_rule(start, &rule.block, has_comments, f);
         return;
     }
-    let guard = source.slice_range(rule.selector.span().end, end).trim_ascii_end();
+    let guard = trim_end(source.slice_range(rule.selector.span().end, end));
     selector::write_guarded_selector_list(&rule.selector, guard, f);
     write!(f, space());
     write_block(&rule.block, f);
@@ -294,7 +295,7 @@ pub(super) fn write_less_mixin_call_statement<'a>(
         None if tail_end > span.end => tail_end - 1,
         None => span.end,
     };
-    let raw = source.slice_range(span.start, end).trim_ascii_end();
+    let raw = trim_end(source.slice_range(span.start, end));
     let comments = f.context().comments().take_before(end);
     let ends_with_line_comment = comments.last().is_some_and(|comment| comment.inline);
     if !comments.is_empty() {

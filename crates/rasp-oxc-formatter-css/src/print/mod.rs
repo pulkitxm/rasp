@@ -190,3 +190,13 @@ pub fn write_stylesheet<'a>(stylesheet: &Stylesheet<'a>, f: &mut CssFormatter<'_
         write_comments(remaining, style_attribute, f);
     }
 }
+
+fn trim(source: &str) -> &str {
+    trim_end(source.trim_ascii_start())
+}
+
+fn trim_end(source: &str) -> &str {
+    let trimmed = source.trim_ascii_end();
+    let slashes = trimmed.bytes().rev().take_while(|byte| *byte == b'\\').count();
+    source.get(..trimmed.len() + slashes % 2).unwrap_or(trimmed)
+}

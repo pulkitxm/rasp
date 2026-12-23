@@ -22,7 +22,7 @@ use crate::{
     options::CssVariant,
     print::{
         CssFormatter, at_rule, block_comment_end, format_with, has_comments_between, is_glued,
-        less, normalize_whitespace, postcss_simple_vars, scss, selector,
+        less, normalize_whitespace, postcss_simple_vars, scss, selector, trim,
         value::{self, ValueContext},
         value_tree::{self, AtRuleScope, Place},
         write_maybe_lowercase,
@@ -759,12 +759,12 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
             && prefix.ends_with("*/")
         {
             decls.last_mut().unwrap().1 = Some(prefix);
-            let remainder = rest.trim_ascii();
+            let remainder = trim(rest);
             if !remainder.is_empty() {
                 decls.push((remainder, None));
             }
         } else {
-            let t = seg.trim_ascii();
+            let t = trim(seg);
             if !t.is_empty() {
                 decls.push((t, None));
             }
@@ -790,8 +790,7 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
                 decl = rest.trim_ascii_start();
             }
             // Re-flow line by line (keeps interior comments in place)
-            for (j, line) in decl.lines().map(str::trim_ascii).filter(|l| !l.is_empty()).enumerate()
-            {
+            for (j, line) in decl.lines().map(trim).filter(|l| !l.is_empty()).enumerate() {
                 if j > 0 {
                     write!(f, hard_line_break());
                 }
@@ -802,9 +801,9 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
                     let (p, v) = line.split_at(colon);
                     let v = &v[1..];
                     write!(f, [text(p.trim_ascii_end()), ":", space()]);
-                    let normalized = respace_value_tokens(v.trim_ascii());
-                    if normalized == v.trim_ascii() {
-                        write!(f, text(v.trim_ascii()));
+                    let normalized = respace_value_tokens(trim(v));
+                    if normalized == trim(v) {
+                        write!(f, text(trim(v)));
                     } else {
                         write!(f, text(f.allocator().alloc_str(&normalized)));
                     }
