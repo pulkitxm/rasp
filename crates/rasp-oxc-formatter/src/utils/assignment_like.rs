@@ -1180,7 +1180,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 || matches!(
                     self,
                     AssignmentLike::PropertyDefinition(_) | AssignmentLike::AccessorProperty(_)
-                ))
+                ) && !printed_line_comment_before_operator)
                 && (!operator_line_run.is_empty() || printed_line_comment_before_operator)
                 && right_leading_run.is_empty()
                 && !matches!(self, AssignmentLike::TSTypeAliasDeclaration(_));
