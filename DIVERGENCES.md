@@ -1523,7 +1523,7 @@ Prettier prints the following, and rasp prints the source:
 
 ## Svelte: a class that may be an object keeps its quotes
 
-Svelte 5 reads `class={value}` with clsx, so an array or an object becomes a list of class names, and `class="{value}"` as its text. prettier-plugin-svelte 4.2.0 removes the quotes, which changes the classes of the element. On an element and on `<svelte:element>`, rasp removes them only when the value can be no object, such as `{on ? 'a' : ''}` or ``{`a ${b}`}``.
+Svelte 5 reads `class={value}` with clsx, so an array or an object becomes a list of class names, and `class="{value}"` as its text. prettier-plugin-svelte 4.2.0 removes the quotes, which changes the classes of the element. On an element and on `<svelte:element>`, rasp removes them only when the value is always a text, a number or a boolean, such as `{on ? 'a' : ''}` or ``{`a ${b}`}``. A value that can be `null` or `undefined` keeps them too, as with a spread on the element it would add an empty `class`.
 
 With the source:
 

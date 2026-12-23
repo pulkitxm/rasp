@@ -25,6 +25,11 @@ const MAY_BE_OBJECT: &str = r#"<script lang="ts">
 <p class="{x}" {...rest}>a</p>
 <p class="{x}" class:on>a</p>
 <svelte:element this="p" class="{x}">a</svelte:element>
+<p class="{on && 'a'}" {...rest}>a</p>
+<p class="{on ? 'a' : undefined}" {...rest}>a</p>
+<p class="{on && null}">a</p>
+<p class="{void 0}">a</p>
+<p class="{null}">a</p>
 "#;
 
 const NEVER_OBJECT: &str = r#"<script>
@@ -36,7 +41,7 @@ const NEVER_OBJECT: &str = r#"<script>
 <p class="{n + 1}">a</p>
 <p class="{!x}">a</p>
 <p class="{on ? 'a' : ''}">a</p>
-<p class="{on && 'a'}">a</p>
+<p class="{n > 1 && 'a'}" {...{}}>a</p>
 <p class="{on ? 'a' : n > 1 && `b`}">a</p>
 "#;
 
@@ -49,7 +54,7 @@ const NEVER_OBJECT_FORMATTED: &str = r#"<script>
 <p class={n + 1}>a</p>
 <p class={!x}>a</p>
 <p class={on ? "a" : ""}>a</p>
-<p class={on && "a"}>a</p>
+<p class={n > 1 && "a"} {...{}}>a</p>
 <p class={on ? "a" : n > 1 && `b`}>a</p>
 "#;
 
@@ -116,7 +121,7 @@ fn renders_alike(before: &str, after: &str) -> Option<bool> {
 #[test]
 fn a_class_that_may_be_an_object_keeps_its_quotes() {
     let formatted = svelte::rasp("", MAY_BE_OBJECT);
-    assert_eq!(formatted.matches("class=\"{").count(), 13, "{formatted}");
+    assert_eq!(formatted.matches("class=\"{").count(), 18, "{formatted}");
     assert!(!formatted.contains("class={"), "{formatted}");
     assert_eq!(svelte::rasp("", &formatted), formatted, "second run");
 }

@@ -17,7 +17,7 @@ pub(crate) struct Printer<'a, 'e> {
     pub(crate) text: &'a str,
     pub(crate) options: &'e SvelteOptions,
     pub(crate) embed: &'e Embed<'a, 'e>,
-    pub(crate) never_object: &'e crate::NeverObject<'e>,
+    pub(crate) always_plain: &'e crate::AlwaysPlain<'e>,
     pub(crate) typescript: bool,
     pub(crate) preserve_whitespace: bool,
     pub(crate) ignore_next: bool,
@@ -881,10 +881,13 @@ impl<'a> Printer<'a, '_> {
             single_line: true,
             ..Js::default()
         };
+        let keeps_blanks = place.pre;
         let filled = |nodes: &Option<Vec<Node<'a>>>| {
-            nodes
-                .as_ref()
-                .is_some_and(|nodes| nodes.iter().any(|node| !node.is_blank_text()))
+            nodes.as_ref().is_some_and(|nodes| {
+                nodes.iter().any(|node| {
+                    !node.is_blank_text() || keeps_blanks && !matches!(node.kind, Kind::Text(""))
+                })
+            })
         };
         let has_pending = filled(&block.pending);
         let destructures = block
@@ -1329,7 +1332,7 @@ impl<'a> Printer<'a, '_> {
             && matches!(owner, ElementType::Regular | ElementType::SvelteElement)
             && let Value::Expression(code) = value
             && written.is_some_and(has_quoted_value)
-            && !(self.never_object)(code)
+            && !(self.always_plain)(code)
         {
             let chunks = Value::Chunks(vec![Chunk::Expression(code)]);
             return self.quoted(name, &chunks, regular);

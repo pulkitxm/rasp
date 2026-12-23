@@ -326,3 +326,13 @@ fn an_unquoted_value_of_a_top_level_tag_ends_at_its_bracket() {
         "<style lang=\"ts/\">\n  p {\n    color: red;\n  }\n</style>\n",
     );
 }
+
+#[test]
+fn a_block_of_only_spaces_in_preformatted_code_keeps_its_name_and_text() {
+    for source in [
+        "<pre>[{#await load}x{:then v}   {/await}]</pre>\n",
+        "<pre>[{#await load}   {:then v}x{/await}]</pre>\n",
+    ] {
+        check("{}", source, source);
+    }
+}

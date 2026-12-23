@@ -48,6 +48,7 @@ struct Scanner<'t> {
     before: Before,
     angles: usize,
     head: bool,
+    member: bool,
     scan: Scan,
 }
 
@@ -59,6 +60,7 @@ pub(crate) fn scan(text: &str, start: usize) -> Option<Scan> {
         before: Before::Operator,
         angles: 0,
         head: false,
+        member: false,
         scan: Scan::default(),
     };
     scanner.run(b'}')?;
@@ -74,6 +76,7 @@ pub(crate) fn scan_all(text: &str) -> Option<Scan> {
         before: Before::Operator,
         angles: 0,
         head: false,
+        member: false,
         scan: Scan::default(),
     };
     scanner.run(0)?;
@@ -99,6 +102,14 @@ impl Scanner<'_> {
             let is_comment = byte == b'/' && matches!(self.peek(1), b'/' | b'*');
             if !is_comment && !byte.is_ascii_whitespace() && !is_word_byte(byte) && byte != b'(' {
                 self.head = false;
+            }
+            if !is_comment && !byte.is_ascii_whitespace() && !is_word_byte(byte) {
+                self.member = byte == b'#'
+                    || byte == b'.'
+                        && !self
+                            .bytes
+                            .get(..=self.at)
+                            .is_some_and(|read| read.ends_with(b"..."));
             }
             match byte {
                 b'}' if stack.is_empty() && close == b'}' => return Some(()),
@@ -188,21 +199,7 @@ impl Scanner<'_> {
             self.at += 1;
         }
         let word = self.text.get(start..self.at).unwrap_or_default();
-        let previous = self
-            .bytes
-            .get(..start)
-            .unwrap_or_default()
-            .iter()
-            .rev()
-            .find(|byte| !byte.is_ascii_whitespace());
-        let is_property = previous == Some(&b'#')
-            || previous == Some(&b'.')
-                && !self
-                    .bytes
-                    .get(..start)
-                    .unwrap_or_default()
-                    .trim_ascii_end()
-                    .ends_with(b"...");
+        let is_property = std::mem::take(&mut self.member);
         if is_property {
             self.head = false;
             self.before = Before::Operand;

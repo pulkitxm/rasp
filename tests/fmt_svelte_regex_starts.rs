@@ -60,3 +60,15 @@ fn a_division_after_a_value_is_no_regex() {
     let bare = source.replace("(f as Array<g>) / h", "f as Array<g> / h");
     assert_eq!(rasp(&bare), source);
 }
+
+#[test]
+fn a_keyword_named_member_stays_a_member_behind_a_comment() {
+    for source in [
+        "<p>{o. // c\n    for(a) / 2}</p>\n",
+        "<p>{o./* c */if(a) / 2}</p>\n",
+    ] {
+        let formatted = rasp(source);
+        assert!(formatted.contains(") / 2}"), "{formatted}");
+        assert_eq!(rasp(&formatted), formatted, "second run");
+    }
+}

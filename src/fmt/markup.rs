@@ -51,7 +51,7 @@ pub(super) fn format_svelte(
                 }
                 formatted
             },
-            &embed::never_object,
+            &embed::always_plain,
         )
     };
     #[cfg(not(feature = "js"))]
@@ -66,7 +66,7 @@ mod embed {
     use std::sync::Arc;
 
     use oxc_allocator::Allocator;
-    use oxc_ast::ast::{Expression, LogicalOperator};
+    use oxc_ast::ast::{Expression, UnaryOperator};
     use oxc_formatter::{
         ExpressionLayout, JsEmbeddedIn, JsRoot, ProgramLayout, ProgramSemicolons, QuoteStyle,
         SourceType,
@@ -79,37 +79,33 @@ mod embed {
     use crate::fmt::options::Options;
     use crate::fmt::oxc::{self, Settings};
 
-    pub(super) fn never_object(code: &str) -> bool {
+    pub(super) fn always_plain(code: &str) -> bool {
         let allocator = Allocator::default();
         oxc_parser::Parser::new(&allocator, code, SourceType::ts())
             .parse_expression()
-            .is_ok_and(|expression| is_never_object(&expression))
+            .is_ok_and(|expression| is_always_plain(&expression))
     }
 
-    fn is_never_object(expression: &Expression<'_>) -> bool {
+    fn is_always_plain(expression: &Expression<'_>) -> bool {
         match expression.get_inner_expression() {
             Expression::BooleanLiteral(_)
-            | Expression::NullLiteral(_)
             | Expression::NumericLiteral(_)
             | Expression::BigIntLiteral(_)
             | Expression::StringLiteral(_)
             | Expression::TemplateLiteral(_)
             | Expression::BinaryExpression(_)
             | Expression::PrivateInExpression(_)
-            | Expression::UnaryExpression(_)
             | Expression::UpdateExpression(_) => true,
-            Expression::Identifier(name) => {
-                matches!(name.name.as_str(), "undefined" | "NaN" | "Infinity")
-            }
+            Expression::UnaryExpression(unary) => unary.operator != UnaryOperator::Void,
+            Expression::Identifier(name) => matches!(name.name.as_str(), "NaN" | "Infinity"),
             Expression::ConditionalExpression(choice) => {
-                is_never_object(&choice.consequent) && is_never_object(&choice.alternate)
+                is_always_plain(&choice.consequent) && is_always_plain(&choice.alternate)
             }
             Expression::LogicalExpression(logical) => {
-                is_never_object(&logical.right)
-                    && (logical.operator == LogicalOperator::And || is_never_object(&logical.left))
+                is_always_plain(&logical.left) && is_always_plain(&logical.right)
             }
             Expression::SequenceExpression(sequence) => {
-                sequence.expressions.last().is_some_and(is_never_object)
+                sequence.expressions.last().is_some_and(is_always_plain)
             }
             _ => false,
         }
