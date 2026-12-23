@@ -120,6 +120,11 @@ fn tokenize(source: &str, variant: CssVariant) -> Option<SmallVec<[Token; 24]>> 
             b',' => (TokenKind::Comma, start + 1),
             b'{' | b'}' => (TokenKind::Other, start + 1),
             b'(' => {
+                if tokens.last().is_some_and(|last| {
+                    hides_a_url(last.text(source), &source[..last.start as usize])
+                }) {
+                    return None;
+                }
                 depth += 1;
                 in_url = !in_url
                     && depth == 1
@@ -212,6 +217,12 @@ fn tokenize(source: &str, variant: CssVariant) -> Option<SmallVec<[Token; 24]>> 
         return None;
     }
     Some(tokens)
+}
+
+fn hides_a_url(word: &str, before: &str) -> bool {
+    let is_operator = |c: char| matches!(c, '/' | '%' | '=' | '<' | '>' | '&' | '*');
+    let name = word.rsplit(is_operator).next().unwrap_or(word).trim_start_matches('-');
+    name.eq_ignore_ascii_case("url") && (word != "url" || before.ends_with('-'))
 }
 
 fn move_line_comments_after_commas(source: &str, tokens: &mut [Token]) {

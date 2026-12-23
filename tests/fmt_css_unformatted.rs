@@ -838,3 +838,15 @@ fn the_words_in_a_url_are_not_joined() {
 ",
     );
 }
+
+#[test]
+fn a_url_in_capitals_or_after_an_operator_is_kept() {
+    check_prints("a.css", "a { b:URL(data:image/png;base64,iV/+A==); c:d/url(data:image/png;base64,iV/+A==); e:-url(//f.g/h); i:asset-url(\"a/b.png\"),url( a.png ) }
+", "a {
+  b: URL(data:image/png;base64,iV/+A==);
+  c: d/url(data:image/png;base64,iV/+A==);
+  e: -url(//f.g/h);
+  i: asset-url(\"a/b.png\"), url(a.png);
+}
+");
+}
