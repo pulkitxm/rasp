@@ -2834,8 +2834,13 @@ fn native_report(
         diff: flags.diff,
         range,
         trace: level >= LogLevel::Debug,
-        ignore_unknown: flags.ignore_unknown
-            || std::env::var_os(crate::skipped::IGNORE_UNKNOWN).is_some(),
+        unknown: if flags.ignore_unknown
+            || std::env::var_os(crate::skipped::IGNORE_UNKNOWN).is_some()
+        {
+            fmt::Unknown::Ignored
+        } else {
+            fmt::Unknown::Fails
+        },
         python_blocks: blocks,
     };
     let request = Request {

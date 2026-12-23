@@ -661,13 +661,20 @@ impl Report {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Unknown {
+    #[default]
+    Fails,
+    Ignored,
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Mode {
     pub(crate) write: bool,
     pub(crate) diff: bool,
     pub(crate) range: Option<Span>,
     pub(crate) trace: bool,
-    pub(crate) ignore_unknown: bool,
+    pub(crate) unknown: Unknown,
     pub(crate) python_blocks: crate::python::Blocks,
 }
 
@@ -879,7 +886,7 @@ pub(crate) fn run(
             }
             _ => match unformattable(named.contains(&path), &path, &rel) {
                 Some(Unformattable::Skipped(file)) => skipped.push(file),
-                Some(Unformattable::Unknown) if mode.ignore_unknown => {
+                Some(Unformattable::Unknown) if mode.unknown == Unknown::Ignored => {
                     skipped.push(Skipped::by_design(&rel, "has no formatter in rasp"));
                 }
                 Some(Unformattable::Unknown) => unhandled.push(Failed {
