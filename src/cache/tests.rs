@@ -544,6 +544,7 @@ fn results_are_kept_when_their_tool_is_installed_during_the_run() {
         assert_eq!(calls, run, "nothing is kept while the tool is missing");
     }
     let first = open();
+    drop(first.get_or_compute(&file, "needs_no_tool.txt", |_| Some(Computed::keep(1))));
     std::fs::write(&tool, "version 1").unwrap();
     drop(compute(&first, &file, &mut calls));
     first.save().unwrap();

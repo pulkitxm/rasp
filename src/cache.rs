@@ -400,7 +400,7 @@ type FreshShard = Mutex<HashMap<String, Fresh>>;
 #[derive(Debug)]
 struct Late {
     namespace: Namespace,
-    value: OnceLock<Option<u128>>,
+    value: OnceLock<u128>,
 }
 
 #[derive(Debug)]
@@ -512,8 +512,11 @@ impl ResultCache {
         let Some(late) = &self.late else {
             return Some(looked_up);
         };
-        let value = *late.value.get_or_init(|| late.namespace.value());
-        Some(looked_up ^ self.namespace ^ value?)
+        let value = late.value.get().copied().or_else(|| {
+            let value = late.namespace.value()?;
+            Some(*late.value.get_or_init(|| value))
+        })?;
+        Some(looked_up ^ self.namespace ^ value)
     }
 
     #[cfg(test)]
