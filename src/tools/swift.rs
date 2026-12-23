@@ -102,7 +102,17 @@ pub(crate) fn take_notes() -> BTreeSet<String> {
 }
 
 pub(super) fn leaves_alone(path: &Path) -> bool {
-    swiftformat_config(path).is_some()
+    let Some(config) = swiftformat_config(path) else {
+        return false;
+    };
+    _ = NOTES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(format!(
+            "left the Swift files under {} as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
+            config.parent().unwrap_or(&config).display()
+        ));
+    true
 }
 
 fn swiftformat_config(path: &Path) -> Option<PathBuf> {
@@ -117,14 +127,7 @@ fn swiftformat_config(path: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    if let Some(config) = swiftformat_config(path) {
-        _ = NOTES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(format!(
-                "left the Swift files under {} as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
-                config.parent().unwrap_or(&config).display()
-            ));
+    if leaves_alone(path) {
         return Ok(text.to_owned());
     }
     if !text.starts_with("#!") {

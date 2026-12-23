@@ -41,7 +41,7 @@ fn program(env: &str, name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-const MISSING: &str = "rustfmt is not installed; run `rustup component add rustfmt`";
+const MISSING: &str = "rustfmt is not installed; run `rustup component add rustfmt`, or set `off = [\"rustfmt\"]` under [fmt]";
 
 type Resolved = Result<PathBuf, String>;
 
@@ -51,7 +51,10 @@ static RESOLVED: LazyLock<Mutex<HashMap<Option<PathBuf>, Resolved>>> =
 static NOTES: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
 
 pub(crate) fn can_format() -> bool {
-    program("RASP_RUSTFMT", "rustfmt").is_some() || program("RASP_RUSTUP", "rustup").is_some()
+    static CAN: LazyLock<bool> = LazyLock::new(|| {
+        program("RASP_RUSTFMT", "rustfmt").is_some() || program("RASP_RUSTUP", "rustup").is_some()
+    });
+    *CAN
 }
 
 pub(crate) fn take_notes() -> Vec<String> {
@@ -268,25 +271,36 @@ pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
     Some(())
 }
 
-pub(super) fn ignored_by_config(path: &Path) -> bool {
-    let Ok(path) = std::path::absolute(path) else {
-        return false;
-    };
-    let Some(config) = path
+fn config_of(path: &Path) -> Option<(PathBuf, toml::Table)> {
+    let config = path
         .ancestors()
         .skip(1)
         .flat_map(|dir| CONFIGS.map(|name| dir.join(name)))
         .find(|config| {
             std::fs::metadata(config).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
-        })
-    else {
+        })?;
+    let table = toml::from_str(&crate::engine::read_text(&config).ok()?).ok()?;
+    Some((config, table))
+}
+
+pub(super) fn leaves_alone(path: &Path) -> bool {
+    ignored_by_config(path)
+        || std::path::absolute(path)
+            .ok()
+            .and_then(|path| config_of(&path))
+            .and_then(|(_, table)| table.get("disable_all_formatting")?.as_bool())
+            .unwrap_or_default()
+}
+
+fn ignored_by_config(path: &Path) -> bool {
+    let Ok(path) = std::path::absolute(path) else {
         return false;
     };
-    let patterns = crate::engine::read_text(&config)
-        .ok()
-        .and_then(|text| toml::from_str::<toml::Table>(&text).ok())
-        .and_then(|mut table| table.remove("ignore"));
-    let (Some(toml::Value::Array(patterns)), Some(dir)) = (patterns, config.parent()) else {
+    let Some((config, mut table)) = config_of(&path) else {
+        return false;
+    };
+    let (Some(toml::Value::Array(patterns)), Some(dir)) = (table.remove("ignore"), config.parent())
+    else {
         return false;
     };
     let mut ignore = GitignoreBuilder::new(dir);
@@ -1035,6 +1049,19 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
 
 pub(super) fn in_package(file: &Path) -> bool {
     manifest_of(file).is_some()
+}
+
+pub(super) fn in_template(file: &Path) -> bool {
+    manifest_of(file).is_some_and(|manifest| {
+        crate::engine::read_text(&manifest).is_ok_and(|text| text.contains("{{"))
+            || manifest.to_string_lossy().contains("{{")
+    })
+}
+
+pub(super) fn in_a_template(root: &Path, files: &[PathBuf]) -> impl Iterator<Item = Skipped> {
+    files
+        .iter()
+        .map(|file| Skipped::new(&crate::engine::relative(root, file), trouble::TEMPLATE))
 }
 
 pub(super) fn outside_a_package(

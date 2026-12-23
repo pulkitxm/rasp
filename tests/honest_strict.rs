@@ -202,19 +202,11 @@ fn every_command_reads_strict_from_its_own_table() {
         ("check", &["check"]),
         ("lint", &["lint"]),
     ] {
-        let project = Project::new(&[("a.rb", b"x = 1\n"), ("latin.ts", UNREADABLE_TEXT)]);
+        let project = Project::new(&[("latin.ts", UNREADABLE_TEXT)]);
         if command == ["check"] {
             project.write("big.js", &big);
         }
-        let run = || {
-            Project::ran(
-                project
-                    .command(command)
-                    .env("PATH", "")
-                    .env("HOME", project.root())
-                    .env_remove("RASP_RUBOCOP"),
-            )
-        };
+        let run = || project.rasp(command);
         let rules = "[rules]\nmax-file-size = \"off\"\n";
         project.write("rasp.toml", rules.as_bytes());
         let lenient = run();

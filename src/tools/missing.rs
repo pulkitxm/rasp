@@ -1,8 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use super::{
-    Formatter, Linter, dart, golang, kotlin, managed, project_formatter, ruby, rust, swift,
-};
+use super::{Formatter, Linter, dart, golang, kotlin, managed, needed, ruby, rust, swift};
+use crate::config::Config;
 use crate::style::plural;
 
 pub(super) struct Program {
@@ -78,19 +77,23 @@ impl std::fmt::Display for MissingFormatter {
             program,
             install,
         } = self;
-        let name = serde_json::to_string(formatter).unwrap_or_default();
         if *formatter == Formatter::Ktlint {
             write!(f, "ktlint needs {program}, which is not installed")?;
         } else {
             write!(f, "{program} is not installed")?;
         }
-        write!(f, "; {install}, or set `off = [{name}]` under [fmt]")
+        write!(f, "; {install}, or {}", off(*formatter))
     }
 }
 
-pub(crate) fn formatter(path: &Path) -> Option<MissingFormatter> {
+pub(crate) enum Unavailable {
+    Missing(MissingFormatter),
+    LeftAlone,
+}
+
+pub(crate) fn formatter(path: &Path) -> Option<Unavailable> {
     let name = path.file_name()?.to_str()?;
-    let (formatter, needed) = if ruby::is_ruby(name) {
+    let (formatter, program) = if ruby::is_ruby(name) {
         (Formatter::Rubocop, &RUBOCOP)
     } else if rust::is_rust(name) {
         (Formatter::Rustfmt, &RUSTFMT)
@@ -103,17 +106,17 @@ pub(crate) fn formatter(path: &Path) -> Option<MissingFormatter> {
     } else {
         return None;
     };
-    if (needed.available)()
-        || (kotlin::is_kotlin(name) && !project_formatter::formats_kotlin(path))
-        || (swift::is_swift(name) && swift::leaves_alone(path))
-        || (rust::is_rust(name) && rust::ignored_by_config(path))
-    {
+    if (program.available)() {
         return None;
     }
-    Some(MissingFormatter {
-        formatter,
-        program: needed.name,
-        install: needed.install,
+    Some(if needed::is_left_alone(formatter, path) {
+        Unavailable::LeftAlone
+    } else {
+        Unavailable::Missing(MissingFormatter {
+            formatter,
+            program: program.name,
+            install: program.install,
+        })
     })
 }
 
@@ -127,6 +130,7 @@ pub(super) fn for_ecosystem(name: &str) -> Option<&'static Program> {
         "swift" => &SWIFT_FORMAT,
         "kotlin" | "java" => &JAVA,
         "dart" => &DART,
+        "rust" if (CARGO.available)() => &RUSTFMT,
         "rust" => &CARGO,
         "ruby" => &RUBOCOP,
         _ => return None,
@@ -226,4 +230,39 @@ impl std::error::Error for MissingProgram {}
 
 pub(super) fn is_missing(error: &anyhow::Error) -> bool {
     error.is::<MissingProgram>() || error.is::<managed::NotInstalled>()
+}
+
+pub(super) fn with_way_out(error: anyhow::Error, linter: Linter, config: &Config) -> anyhow::Error {
+    let rule = match error.downcast_ref::<managed::NotInstalled>() {
+        Some(missing) if linter == Linter::Actionlint && missing.tool != linter.tool() => {
+            "\"actionlint/shellcheck\""
+        }
+        _ => linter.main_family(config),
+    };
+    explained(
+        &error,
+        &format!("turn it off with `{rule} = \"off\"` under [rules]"),
+    )
+    .unwrap_or(error)
+}
+
+pub(crate) fn with_formatter_way_out(
+    error: &anyhow::Error,
+    formatter: Formatter,
+) -> Option<anyhow::Error> {
+    explained(error, &off(formatter))
+}
+
+fn explained(error: &anyhow::Error, way_out: &str) -> Option<anyhow::Error> {
+    let &managed::NotInstalled { tool, version } = error.downcast_ref()?;
+    let causes: Vec<String> = error.chain().skip(1).map(ToString::to_string).collect();
+    Some(
+        anyhow::anyhow!("{}; to do without it, {way_out}", causes.join(": "))
+            .context(managed::NotInstalled { tool, version }),
+    )
+}
+
+fn off(formatter: Formatter) -> String {
+    let name = serde_json::to_string(&formatter).unwrap_or_default();
+    format!("set `off = [{name}]` under [fmt]")
 }

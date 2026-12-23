@@ -15,6 +15,7 @@ pub(crate) mod managed;
 mod message;
 mod mirror;
 pub(crate) mod missing;
+mod needed;
 pub(crate) mod php;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
@@ -35,7 +36,7 @@ pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -136,6 +137,10 @@ impl Linter {
             #[cfg(feature = "sql")]
             Self::Sqruff => &["sqruff"],
         }
+    }
+
+    fn main_family(self, config: &Config) -> &'static str {
+        self.families(config).first().copied().unwrap_or_default()
     }
 }
 
@@ -614,36 +619,12 @@ impl Collected {
         );
     }
 
-    fn wanted(
-        &mut self,
-        root: &Path,
-        linter: Linter,
-        config: &Config,
-        plan: &Plan,
-        files: Vec<PathBuf>,
-    ) -> Vec<PathBuf> {
-        let main = linter.families(config).first().copied().unwrap_or_default();
-        let (off, wanted): (Vec<_>, Vec<_>) = files
-            .into_iter()
-            .partition(|file| plan.turns_off(main, Some(&engine::relative(root, file))));
-        self.skip(root, &off, crate::skipped::TURNED_OFF);
-        wanted
-    }
-
-    fn absent(
-        &mut self,
-        root: &Path,
-        linter: Linter,
-        config: &Config,
-        plan: &Plan,
-        mut absent: missing::Absent,
-    ) {
-        absent.files = self.wanted(root, linter, config, plan, absent.files);
+    fn absent(&mut self, root: &Path, linter: Linter, config: &Config, absent: &missing::Absent) {
         if absent.files.is_empty() {
             return;
         }
         self.skip(root, &absent.files, &absent.skipped_as);
-        let main = linter.families(config).first().copied().unwrap_or_default();
+        let main = linter.main_family(config);
         let tool = if linter == Linter::Java {
             main
         } else {
@@ -651,27 +632,71 @@ impl Collected {
         };
         self.failures.push((
             linter,
-            missing::MissingProgram::new(&absent, tool, main).into(),
+            missing::MissingProgram::new(absent, tool, main).into(),
         ));
+    }
+}
+
+struct Lintable {
+    files: Vec<PathBuf>,
+    turned_off: Vec<Skipped>,
+    without_shellcheck: HashSet<PathBuf>,
+}
+
+impl Lintable {
+    fn new(root: &Path, config: &Config, plan: &Plan, files: &[PathBuf]) -> Self {
+        let mut switches = BTreeMap::new();
+        let mut lintable = Self {
+            files: Vec::with_capacity(files.len()),
+            turned_off: Vec::new(),
+            without_shellcheck: HashSet::new(),
+        };
+        let shellcheck = [
+            plan.switch("shellcheck", &[]),
+            plan.switch(actions::SHELLCHECK_RULE, &[]),
+        ];
+        for file in files {
+            let Some(linter) = linter(file) else {
+                lintable.files.push(file.clone());
+                continue;
+            };
+            let is_off = |switch: &engine::Switch<'_>| switch.is_off(&engine::relative(root, file));
+            let switch = switches.entry(linter).or_insert_with(|| {
+                let (main, others) = linter.families(config).split_first()?;
+                plan.switch(main, others)
+            });
+            if switch.as_ref().is_some_and(is_off) {
+                lintable.turned_off.push(Skipped::new(
+                    &engine::relative(root, file),
+                    crate::skipped::TURNED_OFF,
+                ));
+                continue;
+            }
+            if linter == Linter::Actionlint && shellcheck.iter().flatten().any(is_off) {
+                _ = lintable.without_shellcheck.insert(file.clone());
+            }
+            lintable.files.push(file.clone());
+        }
+        lintable
     }
 }
 
 fn collect(
     root: &Path,
     config: &Config,
-    plan: &Plan,
-    files: &[PathBuf],
+    lintable: &Lintable,
     options: LintOptions,
     jobs: usize,
 ) -> Collected {
     let mut collected = Collected::default();
-    let by_linter = selected(root, config, plan, files, &mut collected);
+    let by_linter = selected(root, config, &lintable.files, &mut collected);
     let mut prepared = BTreeMap::new();
     let mut left_out: BTreeMap<Linter, Vec<Skipped>> = BTreeMap::new();
     let mut work = Vec::new();
     for (linter, files) in by_linter {
         let online = linter == Linter::Lychee && (options.online || config.lint.links.online());
-        let mut ready = if options.fix || online {
+        let reduced = linter == Linter::Actionlint && !lintable.without_shellcheck.is_empty();
+        let mut ready = if options.fix || online || reduced {
             lint_cache::Prepared::uncached(files)
         } else {
             lint_cache::prepare(root, linter, files, &lint_settings(linter, config))
@@ -692,16 +717,17 @@ fn collect(
         .map(|(linter, files, _)| (*linter, files.clone()))
         .collect();
     let results = run_bounded(work, jobs, |(linter, files, track)| {
+        if linter == Linter::Actionlint {
+            return actions::lint(root, &files, &lintable.without_shellcheck);
+        }
         run_linter(linter, root, config, &files, options, track)
     });
     for ((linter, files), result) in engines.into_iter().zip(results) {
+        let result = result
+            .map(|linted| linted.map_err(|error| missing::with_way_out(error, linter, config)));
         if let Ok(Err(error)) = &result
             && let Some(missing) = error.downcast_ref::<managed::NotInstalled>()
         {
-            let files = collected.wanted(root, linter, config, plan, files);
-            if files.is_empty() {
-                continue;
-            }
             collected.skip(root, &files, &missing::skipped_as(missing.tool));
         } else if !matches!(result, Ok(Ok(_))) {
             collected
@@ -717,7 +743,7 @@ fn collect(
                     ready.finish(&linted);
                 }
                 for absent in std::mem::take(&mut linted.absent) {
-                    collected.absent(root, linter, config, plan, absent);
+                    collected.absent(root, linter, config, &absent);
                 }
                 collected.found.extend(linted.found);
                 collected.skipped.extend(linted.skipped);
@@ -785,7 +811,6 @@ const UNREAD: &str = "unread";
 fn selected(
     root: &Path,
     config: &Config,
-    plan: &Plan,
     files: &[PathBuf],
     collected: &mut Collected,
 ) -> BTreeMap<Linter, Vec<PathBuf>> {
@@ -796,28 +821,13 @@ fn selected(
         }
     }
     by_linter.retain(|linter, files| {
-        if linter
-            .families(config)
-            .iter()
-            .all(|family| plan.turns_off(family, None))
-        {
-            collected.skip(root, files, crate::skipped::TURNED_OFF);
-            return false;
-        }
         let Some(program) = missing::for_linter(*linter).filter(|_| *linter != Linter::Govet)
         else {
             return true;
         };
-        let mut files = std::mem::take(files);
-        if *linter == Linter::Clippy {
-            let (packaged, outside) = files.into_iter().partition(|file| rust::in_package(file));
-            files = packaged;
-            collected
-                .skipped
-                .extend(rust::outside_a_package(root, &outside));
-        }
+        let files = needed::to_lint(root, *linter, std::mem::take(files), &mut collected.skipped);
         let absent = missing::Absent::new(program, files);
-        collected.absent(root, *linter, config, plan, absent);
+        collected.absent(root, *linter, config, &absent);
         false
     });
     by_linter
@@ -1018,7 +1028,6 @@ fn run_linter(
     let found = match linter {
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
-        Linter::Actionlint => return actions::lint(root, files),
         Linter::Govet => return Ok(golang::lint(root, files, options.online)),
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
@@ -1028,7 +1037,7 @@ fn run_linter(
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
-        Linter::Lychee => Ok(Vec::new()),
+        Linter::Lychee | Linter::Actionlint => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
@@ -1095,8 +1104,6 @@ fn write_fixes(
 
 fn run_fixers(
     root: &Path,
-    config: &Config,
-    plan: &Plan,
     files: &[PathBuf],
     online: bool,
     unfixed: &mut Vec<EngineFailure>,
@@ -1126,11 +1133,7 @@ fn run_fixers(
     let mut notes = Vec::new();
     for &(fixer, run) in fixers {
         let sources = sources(fixer);
-        let is_off = || {
-            let mut families = fixer.families(config).iter();
-            families.all(|family| plan.turns_off(family, None))
-        };
-        if sources.is_empty() || missing::for_linter(fixer).is_some() || is_off() {
+        if sources.is_empty() || missing::for_linter(fixer).is_some() {
             continue;
         }
         let result = run(root, &sources);
@@ -1151,19 +1154,24 @@ pub(crate) fn lint(
     let started = Instant::now();
     let files = &in_scope(root, files.to_vec(), None)?;
     let plan = Plan::new(config, &[])?;
+    let lintable = Lintable::new(root, config, &plan, files);
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
     if fix {
         (outcome.files_fixed, warnings) =
-            run_fixers(root, config, &plan, files, options.online, &mut unfixed);
+            run_fixers(root, &lintable.files, options.online, &mut unfixed);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
         std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
     );
-    let before = if fix { digests(files) } else { HashMap::new() };
-    let mut collected = collect(root, config, &plan, files, options, jobs);
+    let before = if fix {
+        digests(&lintable.files)
+    } else {
+        HashMap::new()
+    };
+    let mut collected = collect(root, config, &lintable, options, jobs);
     if fix {
         write_fixes(
             root,
@@ -1174,7 +1182,7 @@ pub(crate) fn lint(
         );
         if outcome.files_fixed > 0 {
             drop(take_lint_notes());
-            collected = collect(root, config, &plan, files, options, jobs);
+            collected = collect(root, config, &lintable, options, jobs);
         }
     }
     let Collected {
@@ -1232,6 +1240,7 @@ pub(crate) fn lint(
         });
     }
     outcome.diagnostics.sort();
+    skipped.extend(lintable.turned_off);
     skipped.sort();
     skipped.dedup_by(|left, right| left.path == right.path);
     for file in &skipped {
@@ -1457,7 +1466,7 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
         match missing::for_ecosystem(name) {
             Some(needed) => writeln!(
                 out,
-                "{name}: needs {uses}; {} is not installed, so its files cannot be checked: {}",
+                "{name}: needs {uses}; {} is not installed: {}",
                 needed.name, needed.install
             )?,
             None => writeln!(out, "{name}: uses {uses}")?,

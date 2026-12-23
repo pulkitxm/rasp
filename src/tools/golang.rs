@@ -206,7 +206,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let mut without_go = Vec::new();
     for (dir, sources) in modules {
         let manifest = dir.join("go.mod");
-        if is_template(Path::new(&crate::engine::relative(root, &dir))) || has_template(&manifest) {
+        let is_template =
+            is_template(Path::new(&crate::engine::relative(root, &dir))) || has_template(&manifest);
+        let manifest = files.contains(&manifest).then_some(manifest);
+        if is_template {
             linted
                 .skipped
                 .extend(sources.iter().map(|file| skip(root, file, TEMPLATE)));
@@ -217,11 +220,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
                 online,
                 outside_workspace: AtomicBool::new(false),
             };
-            lint_module(&module, root, &sources, &mut linted);
-        } else {
+            lint_module(&module, root, &sources, manifest, &mut linted);
+        } else if !sources.is_empty() || has_go_files(&dir) {
             vet_without_types(root, &sources, &mut linted);
             without_go.extend(sources.iter().map(|file| file.to_path_buf()));
-            without_go.extend(files.iter().filter(|file| **file == manifest).cloned());
+            without_go.extend(manifest);
         }
     }
     if !without_go.is_empty() {
@@ -247,6 +250,14 @@ fn skip(root: &Path, file: &Path, reason: &str) -> Skipped {
     Skipped::new(&crate::engine::relative(root, file), reason)
 }
 
+fn has_go_files(dir: &Path) -> bool {
+    super::walk(&[dir.to_path_buf()]).any(|file| {
+        file.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(is_go)
+    })
+}
+
 fn vet_without_types(root: &Path, sources: &[&PathBuf], linted: &mut Linted) {
     let dirs: BTreeSet<&Path> = sources.iter().filter_map(|file| file.parent()).collect();
     linted.found.par_extend(
@@ -265,9 +276,7 @@ fn note_missing(manifest: &str, missing: Missing, line: &str) {
         Missing::Module => format!(
             "go vet could not load the modules that {manifest} needs, so its Go files were not fully linted: {line}; rasp lint runs Go offline, so run `go mod download` first or pass --online"
         ),
-        Missing::Toolchain => format!(
-            "{manifest} needs a newer Go than the one here, so its Go files were not fully linted: {line}; install that Go or pass --online"
-        ),
+        Missing::Toolchain => return,
         Missing::Embedded => format!(
             "go vet could not load every package of {manifest}: {line}; build the embedded files first"
         ),
@@ -280,7 +289,13 @@ fn note_missing(manifest: &str, missing: Missing, line: &str) {
     });
 }
 
-fn lint_module(module: &Module<'_>, root: &Path, sources: &[&PathBuf], linted: &mut Linted) {
+fn lint_module(
+    module: &Module<'_>,
+    root: &Path,
+    sources: &[&PathBuf],
+    selected: Option<PathBuf>,
+    linted: &mut Linted,
+) {
     let manifest = crate::engine::relative(root, &module.dir.join("go.mod"));
     let (built, vetted) = rayon::join(|| built_files(module), || vet(module, root));
     let built = if module.outside_workspace.load(Ordering::Relaxed) {
@@ -335,31 +350,34 @@ fn lint_module(module: &Module<'_>, root: &Path, sources: &[&PathBuf], linted: &
         let skipped = skip(root, file, why);
         (!with_error.contains(&skipped.path)).then_some(skipped)
     }));
-    let needs_newer_go: Vec<PathBuf> = linted
-        .skipped
-        .extract_if(.., |file| file.reason == Missing::Toolchain.reason())
-        .map(|file| root.join(file.path))
-        .collect();
-    if let Some(line) = vetted.missing.get(&Missing::Toolchain)
-        && !needs_newer_go.is_empty()
-    {
+    let is_loaded = vetted.problems.is_empty()
+        && !vetted.missing.contains_key(&Missing::Module)
+        && !vetted.missing.contains_key(&Missing::Toolchain);
+    let is_left = vetted.all_left.is_some() && vetted.missing.is_empty();
+    if let Some(line) = vetted.missing.remove(&Missing::Toolchain) {
+        let mut unvetted: Vec<PathBuf> = linted
+            .skipped
+            .extract_if(.., |file| file.reason == Missing::Toolchain.reason())
+            .map(|file| root.join(file.path))
+            .chain(selected)
+            .collect();
+        if unvetted.is_empty() {
+            unvetted.extend(sources.iter().map(|file| file.to_path_buf()));
+        }
         linted
             .absent
-            .push(Absent::newer_go(&manifest, line, needs_newer_go));
+            .push(Absent::newer_go(&manifest, &line, unvetted));
     }
     for (missing, line) in &vetted.missing {
         note_missing(&manifest, *missing, line);
     }
-    let is_loaded = vetted.problems.is_empty()
-        && !vetted.missing.contains_key(&Missing::Module)
-        && !vetted.missing.contains_key(&Missing::Toolchain);
     linted.failed.extend(
         vetted
             .problems
             .into_iter()
             .map(|problem| failure(root, module.dir, "go vet", &anyhow!(problem))),
     );
-    if !is_loaded || (vetted.all_left.is_some() && vetted.missing.is_empty()) {
+    if !is_loaded || is_left {
         return;
     }
     if built.is_none() {

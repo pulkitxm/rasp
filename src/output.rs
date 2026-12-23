@@ -731,12 +731,12 @@ pub(crate) fn fmt_report(
     if failed > 0 {
         _ = write!(line, ", {} could not be formatted", plural(failed, "file"));
     }
-    if !report.skipped.is_empty() {
-        _ = write!(line, ", {} skipped", plural(report.skipped.len(), "file"));
-    }
     let missing = crate::engine::say_problems(report.failed.iter().filter_map(|f| f.missing));
     if !missing.is_empty() {
         _ = write!(line, " because {missing}");
+    }
+    if !report.skipped.is_empty() {
+        _ = write!(line, ", {} skipped", plural(report.skipped.len(), "file"));
     }
     writeln!(out, "{line}")?;
     writeln!(

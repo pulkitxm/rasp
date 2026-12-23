@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
@@ -70,17 +71,38 @@ struct Finding {
     end_column: usize,
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let shellcheck = shell::SHELLCHECK.binary()?;
+pub(super) const SHELLCHECK_RULE: &str = "actionlint/shellcheck";
+
+pub(crate) fn lint(
+    root: &Path,
+    files: &[PathBuf],
+    without_shellcheck: &HashSet<PathBuf>,
+) -> Result<Linted> {
+    let shellcheck = files
+        .iter()
+        .any(|file| !without_shellcheck.contains(file))
+        .then(|| shell::SHELLCHECK.binary())
+        .transpose()?;
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let rels: Vec<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let long: Vec<bool> = files.iter().map(|file| has_long_script(file)).collect();
-    let runs = run_bounded(rels.iter().zip(&long).collect(), cores, |(rel, long)| {
-        lint_one(root, rel, (!long).then_some(shellcheck.as_path()))
-    });
+    let is_without: Vec<bool> = files
+        .iter()
+        .map(|file| without_shellcheck.contains(file))
+        .collect();
+    let long: Vec<bool> = files
+        .iter()
+        .zip(&is_without)
+        .map(|(file, without)| !without && has_long_script(file))
+        .collect();
+    let scripts = long.iter().zip(&is_without).map(|(long, off)| long | off);
+    let runs = run_bounded(
+        rels.iter().zip(scripts).collect(),
+        cores,
+        |(rel, without)| lint_one(root, rel, shellcheck.as_deref().filter(|_| !without)),
+    );
     let mut linted = Linted::from(Vec::new());
     for (rel, _) in rels.iter().zip(&long).filter(|(_, long)| **long) {
         linted.failed.push(FileFailure {

@@ -451,33 +451,67 @@ impl Plan {
     }
 }
 
-impl Plan {
-    pub(crate) fn turns_off(&self, tool: &str, path: Option<&str>) -> bool {
-        let inside = |rule: &String| {
-            rule.strip_prefix(tool)
-                .is_some_and(|rest| rest.starts_with('/'))
-        };
+pub(crate) struct Switch<'a> {
+    main: FamilyState<'a>,
+    others: Vec<FamilyState<'a>>,
+}
+
+struct FamilyState<'a> {
+    base: Option<bool>,
+    overrides: Vec<(&'a GlobSet, bool)>,
+}
+
+impl<'a> FamilyState<'a> {
+    fn new(plan: &'a Plan, family: &str) -> Self {
         let says = |rules: &BTreeMap<String, Severity>| {
-            if rules
-                .iter()
-                .any(|(rule, level)| *level != Severity::Off && inside(rule))
-            {
-                return Some(false);
+            let runs = rules.iter().any(|(rule, level)| {
+                *level != Severity::Off
+                    && rule
+                        .strip_prefix(family)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            });
+            if runs {
+                return Some(true);
             }
-            rules.get(tool).map(|level| *level == Severity::Off)
+            rules.get(family).map(|level| *level != Severity::Off)
         };
-        let base = says(&self.engine_levels).unwrap_or(false);
-        let mut overrides = self
-            .overrides
-            .iter()
-            .filter_map(|o| Some((&o.files, says(&o.rules)?)));
-        match path {
-            Some(path) => overrides
-                .filter(|(files, _)| files.is_match(path))
-                .last()
-                .map_or(base, |(_, off)| off),
-            None => base && overrides.all(|(_, off)| off),
+        Self {
+            base: says(&plan.engine_levels),
+            overrides: plan
+                .overrides
+                .iter()
+                .filter_map(|o| Some((&o.files, says(&o.rules)?)))
+                .collect(),
         }
+    }
+
+    fn at(&self, path: &str) -> Option<bool> {
+        self.overrides
+            .iter()
+            .rev()
+            .find(|(files, _)| files.is_match(path))
+            .map_or(self.base, |(_, runs)| Some(*runs))
+    }
+}
+
+impl Switch<'_> {
+    pub(crate) fn is_off(&self, path: &str) -> bool {
+        self.main.at(path) == Some(false)
+            && !self.others.iter().any(|other| other.at(path) == Some(true))
+    }
+}
+
+impl Plan {
+    pub(crate) fn switch(&self, main: &str, others: &[&str]) -> Option<Switch<'_>> {
+        let main = FamilyState::new(self, main);
+        let is_used = main.base == Some(false) || main.overrides.iter().any(|(_, runs)| !runs);
+        is_used.then(|| Switch {
+            main,
+            others: others
+                .iter()
+                .map(|other| FamilyState::new(self, other))
+                .collect(),
+        })
     }
 }
 

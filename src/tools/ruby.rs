@@ -175,7 +175,7 @@ const BATCH: usize = 128;
 
 const DRIVER: &str = include_str!("rubocop_batch.rb");
 
-const CONFIG: &str = ".rubocop.yml";
+pub(super) const CONFIG: &str = ".rubocop.yml";
 
 const PROJECT: [&str; 10] = [
     ".config/.rubocop.yml",

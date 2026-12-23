@@ -607,9 +607,8 @@ impl Gone {
             }
             Self::Format => {
                 python::is_python(path)
-                    || name.is_some_and(|name| {
-                        fmt::Kind::detect(name).is_some() || tools::formatter(name).is_some()
-                    })
+                    || name.is_some_and(|name| fmt::Kind::detect(name).is_some())
+                    || tools::missing::formatter(path).is_some()
             }
         }
     }
@@ -2012,7 +2011,12 @@ fn lint_with(
         setup.extras.changed.as_deref(),
         setup.extras.affected.as_deref(),
     )?;
-    let (external, incomplete) = lint_external(&setup)?;
+    let is_piped = ruff.as_ref().is_some_and(|python| python.stdin);
+    let (external, incomplete) = if is_piped {
+        (0, None)
+    } else {
+        lint_external(&setup)?
+    };
     let quiet = setup
         .extras
         .rest

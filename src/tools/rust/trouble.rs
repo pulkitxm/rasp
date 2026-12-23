@@ -21,7 +21,7 @@ fn manifest_in(said: &str) -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
-const TEMPLATE: &str = "in the template of a package";
+pub(super) const TEMPLATE: &str = "in the template of a package";
 const NO_BUILD: [(&str, &str); 3] = [
     (
         "believes it's in a workspace when it's not",

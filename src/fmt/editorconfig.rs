@@ -86,6 +86,36 @@ pub(super) fn properties<'a>(
     found
 }
 
+pub(crate) fn turns_ktlint_off(path: &Path) -> bool {
+    let Ok(path) = std::path::absolute(path) else {
+        return false;
+    };
+    let mut configs = Vec::new();
+    for config in path
+        .ancestors()
+        .skip(1)
+        .filter_map(|dir| EditorConfig::read(&dir.join(".editorconfig")))
+    {
+        let is_last = config.root;
+        configs.push(config);
+        if is_last {
+            break;
+        }
+    }
+    let found = properties(&path, configs.iter().rev());
+    let is = |key: &str, state: &str| {
+        found
+            .get(key)
+            .is_some_and(|value| value.eq_ignore_ascii_case(state))
+    };
+    ["ktlint", "ktlint_standard"]
+        .iter()
+        .any(|key| is(key, "disabled"))
+        && !found
+            .keys()
+            .any(|key| key.starts_with("ktlint") && is(key, "enabled"))
+}
+
 #[expect(
     clippy::expect_used,
     reason = "the patterns are constants exercised by the tests"

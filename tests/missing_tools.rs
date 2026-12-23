@@ -186,7 +186,10 @@ const LINTERS: &[Lints] = &[
         off: "actionlint",
     },
     Lints {
-        files: &[("a.swift", "let a = 1\n"), (".swiftlint.yml", "disabled_rules: []\n")],
+        files: &[
+            ("a.swift", "let a = 1\n"),
+            (".swiftlint.yml", "disabled_rules: []\n"),
+        ],
         unchecked: &["a.swift"],
         config: "",
         program: "swiftlint",
@@ -331,6 +334,14 @@ fn a_linter_that_is_not_installed_makes_the_run_incomplete() {
             assert!(ran.stdout.contains("incomplete"), "{args:?}: {both}");
             assert!(ran.stdout.contains(case.program), "{args:?}: {both}");
             assert!(ran.stderr.contains(case.program), "{args:?}: {both}");
+            assert!(
+                ran.stderr.contains("turn it off with `"),
+                "{args:?}: {both}"
+            );
+            assert!(
+                ran.stderr.contains(" = \"off\"` under [rules]"),
+                "{args:?}: {both}"
+            );
             assert!(!ran.stdout.contains("no problems"), "{args:?}: {both}");
         }
     }
@@ -361,8 +372,10 @@ fn a_linter_that_is_turned_off_may_be_missing() {
                 assert_eq!(file["byDesign"], true, "{rules}{both}");
             }
             assert!(!both.contains("installed"), "{rules}{both}");
-            let strict = project.rasp(&["lint", "--strict"]);
-            assert_eq!(strict.code, Some(0), "{rules}{}", strict.both());
+            for args in [["lint", "--strict"], ["lint", "--fix"]] {
+                let ran = project.rasp(&args);
+                assert_eq!(ran.code, Some(0), "{args:?} {rules}{}", ran.both());
+            }
         }
         for rules in [
             format!(
@@ -408,18 +421,107 @@ fn only_the_files_of_the_missing_linter_count() {
 
 #[test]
 fn a_linter_that_is_turned_off_is_not_run() {
-    let project = Bare::new(&[
-        ("a.sh", "#!/bin/sh\necho $1\n"),
-        ("rasp.toml", "[rules]\nshellcheck = \"off\"\n"),
-    ]);
-    for args in [&["lint"][..], &["lint", "--fix"]] {
-        let output = project
-            .command(args)
-            .env("RASP_SHELLCHECK", project.nothing.join("not here"))
-            .output()
-            .unwrap();
-        let ran = Ran::new(&output);
-        assert_eq!(ran.code, Some(0), "{}", ran.both());
+    for (file, text, family, variable) in [
+        (
+            "a.sh",
+            "#!/bin/sh\necho $1\n",
+            "shellcheck",
+            "RASP_SHELLCHECK",
+        ),
+        ("a.rb", "x=1\n", "rubocop", "RASP_RUBOCOP"),
+        ("a.php", "<?php\n$a=1;\n", "mago", "RASP_MAGO"),
+        ("src/lib.rs", "pub fn a(){}\n", "clippy", "RASP_CARGO"),
+        ("main.go", "package main\n", "govet", "RASP_GO"),
+    ] {
+        let project = Bare::new(&[
+            (file, text),
+            ("go.mod", "module example.com/a\n\ngo 1.22\n"),
+            ("Cargo.toml", "[package]\nname = \"a\"\n"),
+        ]);
+        for rules in [
+            format!("[rules]\n{family} = \"off\"\ngovet = \"off\"\n"),
+            format!(
+                "[[overrides]]\nfiles = [\"**\"]\nrules = {{ {family} = \"off\", govet = \"off\" }}\n"
+            ),
+        ] {
+            let rules = if family == "govet" {
+                rules
+                    .replacen("govet = \"off\"", "", 1)
+                    .replace("{ , ", "{ ")
+            } else {
+                rules
+            };
+            project.write("rasp.toml", &rules);
+            for args in [&["lint"][..], &["lint", "--fix"]] {
+                let output = project
+                    .command(args)
+                    .env(variable, project.nothing.join("not here"))
+                    .output()
+                    .unwrap();
+                let ran = Ran::new(&output);
+                assert_eq!(ran.code, Some(0), "{args:?} {rules}{}", ran.both());
+                assert!(
+                    ran.stdout.contains("turned off in the config"),
+                    "{}",
+                    ran.both()
+                );
+            }
+            assert_eq!(
+                std::fs::read_to_string(project.root.join(file)).unwrap(),
+                text
+            );
+        }
+    }
+}
+
+#[test]
+fn a_family_that_stays_on_keeps_its_program_needed() {
+    for (main, other, program) in [("clippy", "rustc", "cargo"), ("govet", "gomod", "Go")] {
+        let project = Bare::new(&[
+            ("Cargo.toml", "[package]\nname = \"a\"\n"),
+            ("src/lib.rs", "pub fn a() {}\n"),
+            ("go/go.mod", "module example.com/a\n\ngo 1.22\n"),
+            ("go/a.go", "package a\n"),
+            (
+                "rasp.toml",
+                &format!("[rules]\n{main} = \"off\"\n{other} = \"error\"\n"),
+            ),
+        ]);
+        let ran = project.rasp(&["lint"]);
+        assert_eq!(ran.code, Some(2), "{}", ran.both());
+        assert!(
+            ran.stderr.contains(&format!("{program} is not installed")),
+            "{}",
+            ran.both()
+        );
+    }
+}
+
+#[test]
+fn a_workflow_can_do_without_shellcheck() {
+    let workflow =
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ls\n";
+    for rule in ["shellcheck", "\"actionlint/shellcheck\""] {
+        let project = Bare::new(&[
+            (".github/workflows/ci.yml", workflow),
+            ("rasp.toml", &format!("[rules]\n{rule} = \"off\"\n")),
+        ]);
+        let ran = project.rasp(&["lint"]);
+        assert!(!ran.both().contains("shellcheck"), "{}", ran.both());
+        assert!(ran.stderr.contains("actionlint"), "{}", ran.both());
+    }
+}
+
+#[test]
+fn a_file_from_stdin_does_not_need_the_tools_of_the_project() {
+    let project = Bare::new(&[("a.rb", "puts 1\n")]);
+    for args in [
+        &["lint", "--stdin-filename", "b.py", "-"][..],
+        &["lint", "-"],
+    ] {
+        let ran = project.piped(args, "x = 1\n");
+        assert_eq!(ran.code, Some(0), "{args:?}: {}", ran.both());
+        assert!(!ran.both().contains("RuboCop"), "{}", ran.both());
     }
 }
 
@@ -489,7 +591,11 @@ fn a_formatter_that_is_not_installed_fails_its_files() {
             );
             let summary = ran.stdout.lines().find(|line| line.contains("because "));
             assert!(
-                summary.is_some_and(|line| line.contains(&format!("because {program} "))),
+                summary.is_some_and(|line| line.contains(&format!("because {program}"))),
+                "{args:?}: {both}"
+            );
+            assert!(
+                both.contains(&format!("set `off = [\"{tool}\"]` under [fmt]")),
                 "{args:?}: {both}"
             );
         }
@@ -511,7 +617,7 @@ fn a_formatter_that_is_not_installed_fails_its_files() {
             let both = ran.both();
             assert_eq!(ran.code, Some(0), "{args:?}: {both}");
             assert!(ran.stdout.contains("1 file skipped"), "{args:?}: {both}");
-            assert!(!both.contains("installed"), "{args:?}: {both}");
+            assert_eq!(ran.stderr, "", "{args:?}: {both}");
         }
         let ran = project.piped(&["fmt", "--stdin-filepath", path], text);
         assert_eq!(ran.code, Some(0), "{}", ran.both());
@@ -564,20 +670,217 @@ fn files_that_the_tool_would_leave_alone_do_not_need_it() {
         "{}",
         ran.both()
     );
-    let project = Bare::new(&[
-        ("swift/.swiftformat", "--indent 2\n"),
-        ("swift/a.swift", "let  a=1\n"),
+}
+
+#[test]
+fn files_that_the_project_keeps_from_the_formatter_are_skipped_on_purpose() {
+    for (config, setting, file, text) in [
+        (
+            "swift/.swiftformat",
+            "--indent 2\n",
+            "swift/a.swift",
+            "let  a=1\n",
+        ),
+        (
+            "a.md",
+            "# a\n",
+            "a.swift",
+            "// swift-format-ignore-file\nlet  a=1\n",
+        ),
         (
             "kotlin/build.gradle.kts",
             "plugins { id(\"com.ncorti.ktfmt.gradle\") }\n",
+            "kotlin/a.kt",
+            "val a=1\n",
         ),
-        ("kotlin/a.kt", "val a=1\n"),
-        ("rust/rustfmt.toml", "ignore = [\"a.rs\"]\n"),
-        ("rust/a.rs", "fn  a(){}\n"),
+        (
+            ".editorconfig",
+            "[*.kt]\nktlint = disabled\n",
+            "a.kt",
+            "val a=1\n",
+        ),
+        (
+            "rust/rustfmt.toml",
+            "ignore = [\"a.rs\"]\n",
+            "rust/a.rs",
+            "fn  a(){}\n",
+        ),
+        (
+            "rustfmt.toml",
+            "disable_all_formatting = true\n",
+            "a.rs",
+            "fn  a(){}\n",
+        ),
+        ("a.md", "# a\n", "a.rs", "#![rustfmt::skip]\nfn  a(){}\n"),
+        (
+            "x/.rubocop.yml",
+            "AllCops:\n  Exclude:\n    - gen/**/*\n    - !ruby/regexp /old/\n",
+            "x/gen/b.rb",
+            "x=1\n",
+        ),
+    ] {
+        let project = Bare::new(&[(config, setting), (file, text)]);
+        for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", "--check", file]] {
+            let ran = project.rasp(args);
+            let both = ran.both();
+            if !config.ends_with(".kts") || args.contains(&file) {
+                assert_eq!(ran.code, Some(0), "{file} {args:?}: {both}");
+            }
+            assert!(
+                ran.stdout.contains("1 file skipped") || ran.stdout.contains("2 files skipped"),
+                "{file} {args:?}: {both}"
+            );
+            assert!(
+                !both.contains(&format!("failed {file}")),
+                "{file} {args:?}: {both}"
+            );
+        }
+        let ran = project.piped(&["fmt", "--stdin-filepath", file], text);
+        assert_eq!(ran.code, Some(0), "{file}: {}", ran.both());
+        assert_eq!(ran.stdout, text, "{file}: {}", ran.both());
+    }
+}
+
+#[test]
+fn files_that_the_project_keeps_from_the_linter_do_not_need_it() {
+    for (config, setting, file) in [
+        (
+            ".rubocop.yml",
+            "AllCops:\n  Exclude:\n    - gen/**/*\n",
+            "gen/b.rb",
+        ),
+        ("README.txt", "a\n", "tmp/a.rb"),
+        (
+            "analysis_options.yaml",
+            "analyzer:\n  exclude: [lib/gen/**]\n",
+            "lib/gen/a.dart",
+        ),
+        (
+            "t/{{name}}/Cargo.toml",
+            "[package]\nname = \"{{name}}\"\n",
+            "t/{{name}}/src/lib.rs",
+        ),
+        (".editorconfig", "[*.kt]\nktlint = disabled\n", "a.kt"),
+    ] {
+        let project = Bare::new(&[(config, setting), (file, "")]);
+        let ran = project.rasp(&["lint", "--output-format", "json"]);
+        let both = ran.both();
+        assert_eq!(ran.code, Some(0), "{file}: {both}");
+        assert_eq!(paths(&ran.report()), [file], "{both}");
+    }
+}
+
+#[test]
+fn a_file_that_is_no_text_is_named_as_such() {
+    let project = Bare::new(&[]);
+    std::fs::write(project.root.join("a.dart"), b"var a = '\xe9';\n").unwrap();
+    for args in [&["fmt", "--check"][..], &["lint"]] {
+        let ran = project.rasp(args);
+        assert_eq!(ran.code, Some(0), "{args:?}: {}", ran.both());
+        assert!(ran.stdout.contains("kipped"), "{args:?}: {}", ran.both());
+        assert!(!ran.both().contains("Dart SDK"), "{}", ran.both());
+    }
+}
+
+#[cfg(unix)]
+fn stub(project: &Bare, name: &str, script: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = project.nothing.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+#[test]
+#[cfg(unix)]
+fn a_go_that_is_too_old_makes_the_run_incomplete() {
+    let project = Bare::new(&[
+        ("go.mod", "module example.com/a\n\ngo 1.99\n"),
+        ("main.go", "package main\n\nfunc main() {}\n"),
     ]);
-    let ran = project.rasp(&["fmt", "--check"]);
-    assert!(!ran.both().contains("installed"), "{}", ran.both());
+    let go = stub(
+        &project,
+        "go",
+        "echo 'go: go.mod requires go >= 1.99 (running go 1.27.0; GOTOOLCHAIN=local)' >&2; exit 1",
+    );
+    for (args, files) in [
+        (&["lint"][..], "2 files"),
+        (&["lint", "main.go"], "1 file"),
+        (&["lint", "go.mod"], "1 file"),
+    ] {
+        let output = project.command(args).env("RASP_GO", &go).output().unwrap();
+        let ran = Ran::new(&output);
+        let both = ran.both();
+        assert_eq!(ran.code, Some(2), "{args:?}: {both}");
+        assert!(ran.stdout.contains("incomplete"), "{args:?}: {both}");
+        assert_eq!(both.matches("newer Go than").count(), 1, "{args:?}: {both}");
+        assert!(
+            ran.stderr.contains(&format!("did not lint {files};")),
+            "{args:?}: {both}"
+        );
+    }
+    project.write("rasp.toml", "[rules]\ngovet = \"off\"\n");
+    let output = project.command(&["lint"]).env("RASP_GO", &go).output();
+    let ran = Ran::new(&output.unwrap());
     assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert!(!ran.both().contains("newer"), "{}", ran.both());
+}
+
+#[test]
+#[cfg(unix)]
+fn a_toolchain_without_clippy_makes_the_run_incomplete() {
+    let project = Bare::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        ("src/lib.rs", "pub fn a() {}\n"),
+    ]);
+    let real = env!("CARGO");
+    let no_clippy = format!(
+        "case \"$1\" in clippy) echo \"error: 'cargo-clippy' is not installed for the toolchain 'stable'\" >&2; exit 1;; *) exec '{real}' \"$@\";; esac"
+    );
+    let no_toolchain = "echo \"error: toolchain '1.50.0' is not installed\" >&2; exit 1";
+    for (script, said) in [(no_clippy.as_str(), "clippy"), (no_toolchain, "toolchain")] {
+        let cargo = stub(&project, "cargo", script);
+        let output = project
+            .command(&["lint"])
+            .env("RASP_CARGO", cargo)
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", std::env::var_os("HOME").unwrap_or_default())
+            .output()
+            .unwrap();
+        let ran = Ran::new(&output);
+        let both = ran.both();
+        assert_eq!(ran.code, Some(2), "{both}");
+        assert!(ran.stdout.contains("incomplete"), "{both}");
+        assert!(ran.stderr.contains(said), "{both}");
+        assert!(ran.stderr.contains("did not lint 1 file;"), "{both}");
+    }
+}
+
+#[test]
+fn doctor_says_that_swiftlint_did_not_run() {
+    let project = Bare::new(&[("a.swift", "let a = 1\n")]);
+    let ran = project.rasp(&["doctor", "--format", "json"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert_eq!(ran.report()["partial"], true, "{}", ran.both());
+    let ran = project.rasp(&["doctor"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert!(
+        ran.stdout.contains("partial score: swiftlint did not run"),
+        "{}",
+        ran.both()
+    );
+    project.write("rasp.toml", "[rules]\nswiftlint = \"off\"\n");
+    let ran = project.rasp(&["doctor"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert!(
+        ran.stdout
+            .contains("swiftlint skipped (turned off in the config)"),
+        "{}",
+        ran.both()
+    );
 }
 
 #[test]
@@ -615,7 +918,7 @@ fn init_says_which_programs_are_missing() {
 #[test]
 fn an_empty_path_does_not_hide_a_program_that_is_named() {
     let project = Bare::new(&[("a.rb", "puts 1\n")]);
-    let named: &Path = &project.nothing.join("rubocop");
+    let named: &Path = &project.nothing.join("not here");
     let output = project
         .command(&["lint"])
         .env("RASP_RUBOCOP", named)
@@ -624,4 +927,6 @@ fn an_empty_path_does_not_hide_a_program_that_is_named() {
     let ran = Ran::new(&output);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
     assert!(ran.stdout.contains("incomplete"), "{}", ran.both());
+    assert!(!ran.both().contains("is not installed"), "{}", ran.both());
+    assert!(ran.stderr.contains("not here"), "{}", ran.both());
 }

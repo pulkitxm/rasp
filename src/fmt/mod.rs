@@ -44,6 +44,9 @@ pub(crate) use self::stable::Left;
 use self::stable::{Passes, Settled};
 use crate::engine::{self, Request};
 use crate::skipped::Skipped;
+use crate::tools::missing::Unavailable;
+
+pub(crate) use editorconfig::turns_ktlint_off;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -688,14 +691,15 @@ enum FileOutcome {
 }
 
 impl FileOutcome {
-    fn external_error(rel: &str, error: &anyhow::Error) -> Self {
+    fn external_error(rel: &str, tool: crate::tools::Formatter, error: &anyhow::Error) -> Self {
         if let Some(config) = error.downcast_ref::<ConfigError>() {
             return Self::Config(config.clone());
         }
         if let Some(LeftAlone(reason)) = error.downcast_ref::<LeftAlone>() {
             return Self::Skipped(Skipped::new(rel, reason));
         }
-        Self::Failed(Failed::external(rel, error))
+        let explained = crate::tools::missing::with_formatter_way_out(error, tool);
+        Self::Failed(Failed::external(rel, explained.as_ref().unwrap_or(error)))
     }
 
     fn unread(path: &Path, rel: &str) -> Self {
@@ -748,15 +752,15 @@ pub(crate) fn format_file(
     range: Option<Span>,
 ) -> Result<Option<String>> {
     let Some(kind) = Kind::detect(rel) else {
-        if let Some(missing) = crate::tools::missing::formatter(path) {
-            if resolver.external().off.contains(&missing.formatter) {
-                return Ok(None);
+        match crate::tools::missing::formatter(path) {
+            Some(Unavailable::Missing(missing)) if !is_off(resolver, missing.formatter) => {
+                bail!("{missing}")
             }
-            bail!("{missing}");
+            Some(_) => return Ok(None),
+            None => bail!("no formatter handles {rel}"),
         }
-        bail!("no formatter handles {rel}");
     };
-    if is_off(resolver, kind) {
+    if matches!(kind, Kind::External(tool) if is_off(resolver, tool)) {
         return Ok(None);
     }
     if let Kind::External(formatter) = kind {
@@ -889,18 +893,24 @@ pub(crate) fn run(
         let rel = engine::relative(request.root, &path);
         match Kind::detect(&rel) {
             Some(kind) if !engine::skip_by_name(&rel) => {
-                if is_off(resolver, kind) {
-                    skipped.push(Skipped::new(&rel, crate::skipped::TURNED_OFF));
+                if matches!(kind, Kind::External(tool) if is_off(resolver, tool)) {
+                    skipped.push(by_config(&rel, OFF));
                 } else if kind.native() {
                     files.push((path, rel, kind));
                 }
             }
             _ => match unformattable(named.contains(&path), &path, &rel) {
                 Some(Unformattable::Skipped(file)) => skipped.push(file),
-                Some(Unformattable::Missing(missing))
-                    if resolver.external().off.contains(&missing.formatter) =>
-                {
-                    skipped.push(Skipped::new(&rel, crate::skipped::TURNED_OFF));
+                Some(Unformattable::LeftAlone) => {
+                    skipped.push(by_config(&rel, "is left to the formatter of the project"));
+                }
+                Some(Unformattable::Missing(missing)) if is_off(resolver, missing.formatter) => {
+                    skipped.push(by_config(&rel, OFF));
+                }
+                Some(Unformattable::Missing(_)) if !is_text(&path) => {
+                    if let FileOutcome::Skipped(file) = FileOutcome::unread(&path, &rel) {
+                        skipped.push(file);
+                    }
                 }
                 Some(Unformattable::Missing(missing)) => unhandled.push(Failed {
                     path: rel,
@@ -989,13 +999,27 @@ pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
     format!("{path} {reason}, so it was left unformatted")
 }
 
-fn is_off(resolver: &Resolver, kind: Kind) -> bool {
-    matches!(kind, Kind::External(tool) if resolver.external().off.contains(&tool))
+const OFF: &str = "is turned off under [fmt]";
+
+fn is_text(path: &Path) -> bool {
+    std::fs::read(path).ok().and_then(engine::decode).is_some()
+}
+
+fn is_off(resolver: &Resolver, formatter: crate::tools::Formatter) -> bool {
+    resolver.external().off.contains(&formatter)
+}
+
+fn by_config(rel: &str, reason: impl Into<String>) -> Skipped {
+    Skipped {
+        said: true,
+        ..Skipped::by_design(rel, reason)
+    }
 }
 
 enum Unformattable {
     Skipped(Skipped),
     Missing(crate::tools::missing::MissingFormatter),
+    LeftAlone,
     Unknown,
 }
 
@@ -1025,7 +1049,11 @@ fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
             crate::skipped::unread(path, &error);
             None
         }
-        _ => Some(missing.map_or(Unformattable::Unknown, Unformattable::Missing)),
+        _ => Some(match missing {
+            Some(Unavailable::Missing(missing)) => Unformattable::Missing(missing),
+            Some(Unavailable::LeftAlone) => Unformattable::LeftAlone,
+            None => Unformattable::Unknown,
+        }),
     }
 }
 
@@ -1035,10 +1063,7 @@ fn turned_off(rel: &str, settings: &discover::Resolved) -> FileOutcome {
         .as_deref()
         .and_then(Path::file_name)
         .map_or_else(|| "its config".into(), std::ffi::OsStr::to_string_lossy);
-    FileOutcome::Skipped(Skipped {
-        said: true,
-        ..Skipped::by_design(rel, format!("is left out by {by}"))
-    })
+    FileOutcome::Skipped(by_config(rel, format!("is left out by {by}")))
 }
 
 fn unsupported(rel: &str, parser: Parser) -> FileOutcome {
@@ -1273,7 +1298,7 @@ fn external(
             caches.store(tool, pending, &settled);
             finish(path, rel, &text, &settled, mode)
         }
-        Err(error) => FileOutcome::external_error(rel, &error),
+        Err(error) => FileOutcome::external_error(rel, tool, &error),
     })
 }
 
@@ -1332,17 +1357,16 @@ fn format_batch(
             .map(|(path, _, passes, _)| (path.as_path(), passes.latest()))
             .collect();
         let formatted = crate::tools::format_all(tool, &sources, config);
-        let mut results = match formatted {
-            Ok(results) => results.into_iter(),
-            Err(error) => {
-                outcomes.extend(
-                    active
-                        .iter()
-                        .map(|(_, rel, ..)| (FileOutcome::external_error(rel, &error), None)),
-                );
-                break;
-            }
-        };
+        let mut results =
+            match formatted {
+                Ok(results) => results.into_iter(),
+                Err(error) => {
+                    outcomes.extend(active.iter().map(|(_, rel, ..)| {
+                        (FileOutcome::external_error(rel, tool, &error), None)
+                    }));
+                    break;
+                }
+            };
         let mut unsettled = Vec::new();
         for (path, rel, mut passes, pending) in active {
             let output = results
@@ -1357,7 +1381,7 @@ fn format_batch(
                     outcomes.push((finish(path, rel, passes.original(), &settled, mode), None));
                 }
                 Ok(None) => unsettled.push((path, rel, passes, pending)),
-                Err(error) => outcomes.push((FileOutcome::external_error(rel, &error), None)),
+                Err(error) => outcomes.push((FileOutcome::external_error(rel, tool, &error), None)),
             }
         }
         active = unsettled;
