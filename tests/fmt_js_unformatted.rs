@@ -6222,6 +6222,18 @@ class A { a( ): b  // c
 b;
 ";
 
+const IGNORED_NESTED_TYPE_CASTS: &str =
+    "x = /** @type {T} */ (/* prettier-ignore */ /** @type {U} */ (a  .b));
+x = /** @type {T} */ (/** @type {U} */ (a  .b) /* prettier-ignore */);
+x = /** @type {T} */ (
+// prettier-ignore
+/** @type {U} */ (a  .b));
+export default /** @type {T} */ (/* prettier-ignore */ /** @type {U} */ (a  .b));
+x = /** @type {T} */ (/* prettier-ignore */ /** @type {U} */ (/** @type {V} */ (a  .b)));
+x = /** @type {T} */ (/* prettier-ignore */ /** @type {U} */ (/** @type {V} */ (a  .b).c));
+x = /** @type {T} */ (/** @type {U} */ (/** @type {V} */ (a  .b)) /* prettier-ignore */);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8111,6 +8123,11 @@ fn let_in_front_of_as_keeps_its_parentheses_in_the_head_of_a_loop() {
 #[test]
 fn comments_behind_an_ignored_member_or_directive_stay_in_the_block() {
     assert_matches_prettier("a.ts", COMMENTS_BEHIND_IGNORED_MEMBERS);
+}
+
+#[test]
+fn an_ignored_type_cast_in_a_type_cast_keeps_its_parentheses() {
+    assert_matches_prettier("a.js", IGNORED_NESTED_TYPE_CASTS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

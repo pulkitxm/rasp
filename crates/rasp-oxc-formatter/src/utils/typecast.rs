@@ -305,6 +305,12 @@ pub fn write_suppressed_cast_target(span: Span, f: &mut JsFormatter<'_, '_>) -> 
             .chain(comments.all_comments_in_range(span.end, verbatim_span.end))
             .any(|comment| comments.is_suppression_comment(comment));
         if is_ignored_inside {
+            // The outermost type cast in it keeps its parentheses, too
+            let span = comments
+                .all_comments_in_range(verbatim_span.start, span.start)
+                .find(|comment| comments.is_type_cast_comment(comment))
+                .and_then(|comment| cast_parens_span(comment.span.end, span, f))
+                .unwrap_or(span);
             let content = format_with(|f| {
                 write!(f, [format_leading_comments(span), FormatSuppressedNode(span)]);
                 let comments = f.context().comments().comments_before(verbatim_span.end);
