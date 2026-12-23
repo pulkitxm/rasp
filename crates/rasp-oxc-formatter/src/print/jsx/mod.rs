@@ -63,11 +63,7 @@ fn has_comment_with_line_break(tag: Span, f: &JsFormatter<'_, '_>) -> bool {
     })
 }
 
-fn has_comment_in_tag_name(
-    name: &JSXElementName<'_>,
-    end: u32,
-    f: &JsFormatter<'_, '_>,
-) -> bool {
+fn has_comment_in_tag_name(name: &JSXElementName<'_>, end: u32, f: &JsFormatter<'_, '_>) -> bool {
     let start = name.span().start;
     f.comments().comments_in_range(start, end).iter().any(|comment| comment.span.start >= start)
 }
