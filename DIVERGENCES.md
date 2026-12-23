@@ -585,7 +585,8 @@ leaves out `LT02`, and reports the other rules that move lines without fixing th
 
 When that fails too, the file is no template and only the text of the SQL files
 points to a dialect, rasp tries those of `postgres`, `sparksql` and `duckdb` that
-the syntax of another SQL file of the project shows. Without such a file, or when
+the syntax of another SQL file shows, in a folder above it or directly below one
+of those, inside the project. Without such a file, or when
 a driver in some part of the project names its database, it tries none of them:
 the grammars of sqruff also read broken SQL, so that a forgotten comma would pass
 in a dialect that the project does not use. Other dialects are never tried here,

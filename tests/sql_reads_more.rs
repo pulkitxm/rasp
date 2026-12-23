@@ -481,6 +481,17 @@ fn an_unrelated_dialect_needs_a_file_of_the_project_that_shows_it() {
     assert_eq!(unread(dir.path()).len(), 1);
     let dir = project(&[("x/a.sql", partition), ("y/b.sql", spark)]);
     assert_eq!(unread(dir.path()), Vec::<String>::new());
+    let with_a_sign = format!("CREATE TABLE z (a INT AUTO_INCREMENT PRIMARY KEY);\n{broken}");
+    let files = [
+        ("app/requirements.txt", "PyMySQL==1.1.0\n"),
+        ("e/s.sql", spark),
+        ("x/1/y/q.sql", &with_a_sign),
+    ];
+    let dir = project(&files);
+    assert_eq!(unread(dir.path()).len(), 1);
+    let outside = project(&[("sibling/s.sql", spark), ("own/sub/q.sql", broken)]);
+    std::fs::remove_dir(outside.path().join(".git")).unwrap();
+    assert_eq!(unread(&outside.path().join("own")).len(), 1);
 }
 
 #[test]

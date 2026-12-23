@@ -254,28 +254,29 @@ fn neighbours(votes: &BTreeMap<DialectKind, usize>) -> Option<DialectKind> {
 
 struct Project {
     top: PathBuf,
+    is_marked: bool,
     folders: Vec<Arc<Folder>>,
 }
 
 impl Project {
     fn of(file: &Path) -> Self {
         let mut around: Vec<&Path> = file.ancestors().skip(1).collect();
-        let marked = around.iter().position(|path| path.join(".git").exists());
-        let end = marked.unwrap_or_else(|| {
-            let home = std::env::home_dir();
-            let ends = |path: &&Path| path.parent().is_none() || Some(*path) == home.as_deref();
-            let own = around.iter().position(ends).unwrap_or(around.len());
-            let own = around.get(..own).unwrap_or_default();
-            own.iter()
-                .rposition(|path| MANIFESTS.iter().any(|name| path.join(name).is_file()))
-                .unwrap_or(FOLDERS_WITHOUT_A_PROJECT - 1)
-                .min(own.len().saturating_sub(1))
-        });
+        let home = std::env::home_dir();
+        let ends = |path: &&Path| path.parent().is_none() || Some(*path) == home.as_deref();
+        let own = around.iter().position(ends).unwrap_or(around.len());
+        let names_a_project = |path: &&Path| MANIFESTS.iter().any(|name| path.join(name).is_file());
+        let marked = around
+            .iter()
+            .position(|path| path.join(".git").exists())
+            .or_else(|| around.iter().take(own).rposition(names_a_project));
+        let end =
+            marked.unwrap_or_else(|| (FOLDERS_WITHOUT_A_PROJECT - 1).min(own.saturating_sub(1)));
         around.truncate(end + 1);
         Self {
             top: around
                 .last()
                 .map_or_else(PathBuf::new, |top| top.to_path_buf()),
+            is_marked: marked.is_some(),
             folders: around.into_iter().map(folder).collect(),
         }
     }
@@ -347,7 +348,11 @@ pub(super) fn others(file: &Path, text: &str, tried: &[Choice]) -> Vec<Choice> {
         _ = seen.insert(DialectKind::Duckdb);
     }
     let project = Project::of(&place(file));
-    let near = project.folders.iter().flat_map(|folder| {
+    if project.evidence().any(|found| !found.is_empty()) {
+        return Vec::new();
+    }
+    let reach = if project.is_marked { usize::MAX } else { 1 };
+    let near = project.folders.iter().take(reach).flat_map(|folder| {
         let mut votes: Vec<_> = folder.votes.iter().collect();
         votes.sort_by_key(|(_, files)| std::cmp::Reverse(**files));
         votes.into_iter().map(|(dialect, _)| *dialect)
