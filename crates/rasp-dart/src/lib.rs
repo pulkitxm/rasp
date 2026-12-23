@@ -241,7 +241,7 @@ mod tests {
     use super::{Error, Options, Version, estimated_memory, format, pass};
 
     #[test]
-    fn the_search_for_line_breaks_and_the_output_stay_within_the_limit() {
+    fn the_output_stays_within_the_limit() {
         let source = "final x = someFunction(firstArgument, anotherFunction(secondArgument, third), fourth);\n";
         for language_version in [Version::LATEST_SHORT_STYLE, Version::LATEST] {
             let options = |memory_limit, estimated_memory| Options {
