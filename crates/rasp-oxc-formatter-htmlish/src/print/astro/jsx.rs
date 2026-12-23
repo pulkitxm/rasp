@@ -13,6 +13,7 @@
 //! What JSX reads otherwise in a text is masked so that JS lays it out as the word it is, and prints as written ([`JsText::mask`]):
 //! `{`, `}`, `<`, `>` as `_`, a comment in a line of text as one word of `_`.
 
+use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
     builders::{group, host_frame, text},
     write,
@@ -106,6 +107,15 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
     }
     match t.kind(id) {
         NodeKind::Element(el) => {
+            // The compiler of these rules reads no more than a name in an end tag, and JSX has no place for it:
+            // an end tag without its `>` takes in the next tag (`</span⏎<Icon name="a" />`)
+            if let Some(ignored) = el.end_tag.and_then(|tag| tag.ignored) {
+                f.context_mut().set_syntax_error(
+                    OxcDiagnostic::error("Syntax error: expected `>` after the name of an end tag")
+                        .with_label(oxc_span::Span::new(ignored.start, ignored.end)),
+                );
+                return;
+            }
             if t[id].whitespace_sensitive() {
                 hole(t, id, s, f);
                 return;

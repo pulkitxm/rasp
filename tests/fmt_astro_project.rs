@@ -321,3 +321,21 @@ fn a_workspace_catalog_gives_the_astro_version() {
     assert_ne!(read("site/a.astro"), read("other/a.astro"));
     assert!(read("site/a.astro").contains("(<b>1</b> <i>2</i>)"));
 }
+
+#[test]
+fn an_end_tag_that_takes_in_the_next_element_is_an_error() {
+    let project = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let page = "<p>\n  <b>a</b\n  <Icon name=\"right\" />\n</p>\n";
+    write(project.path(), "a.astro", page);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "a.astro"])
+        .env("NO_COLOR", "1")
+        .current_dir(project.path())
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let message = String::from_utf8_lossy(&output.stdout);
+    assert!(!output.status.success(), "{message}");
+    assert!(message.contains("expected `>`"), "{message}");
+    let after = std::fs::read_to_string(project.path().join("a.astro"));
+    assert_eq!(after.unwrap_or_else(|error| panic!("{error}")), page);
+}
