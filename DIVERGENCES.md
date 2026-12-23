@@ -374,6 +374,56 @@ if (a !== /** @type {any} */ ((b)[c] ??= d(b))) {
 
 rasp prints the source as it is.
 
+## JavaScript: a type comment in front of the arguments does not become a type cast
+
+With the source:
+
+```text
+f /** @type {T} */((a, b));
+```
+
+Prettier 3.10.3 prints the comment in front of the parentheses around `a, b`, where TypeScript reads it as a type cast:
+
+```text
+f(/** @type {T} */ (a, b));
+```
+
+rasp keeps the comment on its side of the parenthesis:
+
+```text
+f /** @type {T} */((a, b));
+```
+
+## JSX: a line comment in a tag stays in the tag
+
+With the source:
+
+```text
+x = <p><T. // one
+U /></p>;
+```
+
+Prettier 3.10.3 prints the comment behind the tag, where it is text that shows on the page:
+
+```text
+x = (
+  <p>
+    <T.U /> // one
+  </p>
+);
+```
+
+rasp ends the line in front of the `/>`:
+
+```text
+x = (
+  <p>
+    <T.U // one
+    />
+  </p>
+);
+```
+
 ## TypeScript: a comment of several lines stays inside the brackets of an array type
 
 With the source:

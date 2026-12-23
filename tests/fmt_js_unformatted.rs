@@ -1755,6 +1755,22 @@ fn a_suppressed_operand_keeps_the_parentheses_that_it_needs() {
     assert_matches_prettier("a.ts", "(() =>  a() // prettier-ignore\n)();\n");
 }
 
+#[test]
+fn a_line_comment_in_a_tag_does_not_become_text() {
+    for (source, tag) in [
+        ("<a b=\n// c\n\"d\" />", "<a\n      b=\"d\" // c\n    />"),
+        ("<a b // c\n=\"d\" />", "<a\n      b=\"d\" // c\n    />"),
+        ("<a:// c\nb />", "<a:b // c\n    />"),
+        ("<T. // c\nU />", "<T.U // c\n    />"),
+    ] {
+        assert_formats_to(
+            "a.jsx",
+            &format!("x = <p>{source}</p>;\n"),
+            &format!("x = (\n  <p>\n    {tag}\n  </p>\n);\n"),
+        );
+    }
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
