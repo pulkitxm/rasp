@@ -1681,3 +1681,13 @@ fn an_unclosed_comment_gets_no_line_break_on_every_run() {
         check_prints(name, "a{b:c}\n/* d\n", "a {\n  b: c;\n}\n/* d\n");
     }
 }
+
+#[test]
+fn a_semicolon_behind_an_escaped_one_stays() {
+    check(
+        "a.css",
+        "@foo a\\;;
+.b{c:d}
+",
+    );
+}

@@ -493,7 +493,7 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
             write!(f, space());
         }
         statement::write_block(block, f);
-    } else if !raw.ends_with(';') {
+    } else if !raw.ends_with(';') || raw.ends_with("\\;") {
         write!(f, ";");
     }
 }
