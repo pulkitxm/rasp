@@ -515,7 +515,7 @@ fn settings_that_cannot_be_read_stop_the_check_of_their_scripts() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&settings, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(&settings, std::fs::Permissions::from_mode(0o000)).unwrap();
     }
     if std::fs::read(&settings).is_ok() {
         return;
@@ -538,7 +538,7 @@ fn settings_that_cannot_be_read_stop_the_check_of_their_scripts() {
 #[test]
 fn a_folder_named_like_the_settings_file_is_passed_over() {
     let dir = project(&[("a.sh", "echo   a\n")]);
-    std::fs::create_dir(dir.path().join(".editorconfig")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".editorconfig")).unwrap();
     let output = command(dir.path(), &["fmt"]).output().unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let after = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
