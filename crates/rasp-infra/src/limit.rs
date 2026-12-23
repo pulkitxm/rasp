@@ -1,9 +1,15 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt;
+use std::num::NonZero;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 const STEPS_PER_LOOK: u32 = 256;
+const ITEMS_PER_HELPER: usize = 16;
+const ITEMS_PER_GRAB: usize = 4;
+
+static HELPERS: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
     static CLOCK: Cell<Clock> = const { Cell::new(Clock::OFF) };
@@ -111,6 +117,166 @@ pub(crate) fn at(path: &str) {
     });
 }
 
+struct Helpers(usize);
+
+impl Helpers {
+    fn hire(wanted: usize) -> Self {
+        let cores = std::thread::available_parallelism().map_or(1, NonZero::get);
+        let free = |busy| wanted.min(cores.saturating_sub(busy + 1));
+        let order = Ordering::Relaxed;
+        let busy = HELPERS.try_update(order, order, |busy| Some(busy + free(busy)));
+        Self(busy.map_or(0, free))
+    }
+}
+
+impl Drop for Helpers {
+    fn drop(&mut self) {
+        HELPERS.fetch_sub(self.0, Ordering::Relaxed);
+    }
+}
+
+struct Share<R> {
+    done: Vec<(usize, R)>,
+    left: HashMap<String, Duration>,
+    over: Option<(usize, String)>,
+}
+
+struct Spread<'a, T, P, W> {
+    items: &'a [T],
+    path: P,
+    work: W,
+    clock: Clock,
+    left: HashMap<String, Duration>,
+    next: AtomicUsize,
+    over: AtomicBool,
+}
+
+impl<'a, T, R, P: Fn(&'a T) -> &'a str, W: Fn(usize, &'a T) -> R> Spread<'a, T, P, W> {
+    fn share(&self) -> Share<R> {
+        let mut share = Share {
+            done: Vec::new(),
+            left: HashMap::new(),
+            over: None,
+        };
+        loop {
+            let start = self.next.fetch_add(ITEMS_PER_GRAB, Ordering::Relaxed);
+            let grabbed = self.items.iter().enumerate().skip(start);
+            let before = share.done.len();
+            for (index, item) in grabbed.take(ITEMS_PER_GRAB) {
+                let output = self.one(index, item, &mut share);
+                share.done.push((index, output));
+            }
+            if share.done.len() == before {
+                share.left.extend(LEFT.take());
+                return share;
+            }
+        }
+    }
+
+    fn one(&self, index: usize, item: &'a T, share: &mut Share<R>) -> R {
+        let path = (self.path)(item);
+        let is_over = self.over.load(Ordering::Relaxed);
+        if is_over || self.clock.end.is_none() {
+            CLOCK.set(Clock {
+                over: is_over,
+                ..self.clock
+            });
+            return (self.work)(index, item);
+        }
+        PLACE.set(path.to_owned());
+        let rest = self.left.get(path).copied().or(self.clock.time);
+        CLOCK.set(Clock {
+            time: self.clock.time,
+            ..Clock::start(rest)
+        });
+        let output = (self.work)(index, item);
+        let place = PLACE.take();
+        if look() {
+            self.over.store(true, Ordering::Relaxed);
+            share.over = share.over.take().or(Some((index, place)));
+        } else if let Some(end) = CLOCK.get().end {
+            let rest = end.saturating_duration_since(Instant::now());
+            _ = share.left.insert(place, rest);
+        }
+        output
+    }
+}
+
+pub(crate) fn spread<'a, T: Sync, R: Send>(
+    items: &'a [T],
+    path: impl Fn(&'a T) -> &'a str + Sync,
+    work: impl Fn(usize, &'a T) -> R + Sync,
+) -> Vec<R> {
+    let helpers = Helpers::hire(items.len().checked_div(ITEMS_PER_HELPER).unwrap_or(0));
+    if helpers.0 == 0 {
+        let one = |(index, item): (usize, &'a T)| {
+            at(path(item));
+            work(index, item)
+        };
+        return items.iter().enumerate().map(one).collect();
+    }
+    at("");
+    let spread = Spread {
+        items,
+        path,
+        work,
+        clock: CLOCK.get(),
+        left: LEFT.take(),
+        next: AtomicUsize::new(0),
+        over: AtomicBool::new(look()),
+    };
+    let place = PLACE.take();
+    let own = CLOCK
+        .get()
+        .end
+        .map(|end| end.saturating_duration_since(Instant::now()));
+    let mut shares = std::thread::scope(|scope| {
+        let hire = |_| {
+            let builder = std::thread::Builder::new();
+            builder.spawn_scoped(scope, || spread.share()).ok()
+        };
+        let threads: Vec<_> = (0..helpers.0).filter_map(hire).collect();
+        let mut shares = vec![spread.share()];
+        for thread in threads {
+            match thread.join() {
+                Ok(share) => shares.push(share),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        shares
+    });
+    let mut left = spread.left;
+    for share in &mut shares {
+        left.extend(share.left.drain());
+    }
+    let first = shares
+        .iter_mut()
+        .filter_map(|share| share.over.take())
+        .min();
+    CLOCK.set(Clock {
+        time: spread.clock.time,
+        over: spread.clock.over || first.is_some(),
+        ..Clock::start(own)
+    });
+    PLACE.set(first.map_or(place, |(_, place)| place));
+    LEFT.set(left);
+    let mut done: Vec<(usize, R)> = shares.into_iter().flat_map(|share| share.done).collect();
+    done.sort_unstable_by_key(|(index, _)| *index);
+    done.into_iter().map(|(_, output)| output).collect()
+}
+
+pub(crate) fn discard<T: Send>(mut items: Vec<T>) {
+    let helpers = Helpers::hire(items.len().checked_div(ITEMS_PER_HELPER).unwrap_or(0));
+    let size = items.len().div_ceil(helpers.0 + 1);
+    std::thread::scope(|scope| {
+        for _ in 0..helpers.0 {
+            let rest = items.split_off(items.len().saturating_sub(size));
+            _ = std::thread::Builder::new().spawn_scoped(scope, || drop(rest));
+        }
+        drop(items);
+    });
+}
+
 pub(crate) fn step() -> bool {
     let mut clock = CLOCK.get();
     let Some(end) = clock.end.filter(|_| !clock.over) else {
@@ -196,6 +362,59 @@ mod tests {
             }
         });
         assert!(result.is_err());
+    }
+
+    fn numbers() -> Vec<String> {
+        (0..1000).map(|number| format!("{number}.proto")).collect()
+    }
+
+    #[test]
+    fn spread_work_keeps_its_order() {
+        for time in [None, Some(Duration::from_mins(1))] {
+            let output = within(time, || {
+                spread(
+                    &numbers(),
+                    |path| path,
+                    |index, path| format!("{index} {path}"),
+                )
+            });
+            let expected = numbers().into_iter().enumerate();
+            let expected = expected.map(|(index, path)| format!("{index} {path}"));
+            assert_eq!(output, Ok(expected.collect::<Vec<_>>()));
+        }
+    }
+
+    #[test]
+    fn spread_work_names_the_file_over_the_limit() {
+        let result = within(Some(Duration::from_millis(500)), || {
+            let output = spread(
+                &numbers(),
+                |path| path,
+                |index, _| while index == 700 && !step() {},
+            );
+            assert_eq!(output.len(), 1000);
+        });
+        let path = "700.proto".to_owned();
+        assert_eq!(result, Err(Exceeded { path }));
+    }
+
+    #[test]
+    fn spread_work_shares_the_time_of_a_file_with_the_work_around_it() {
+        let slow = |index, _: &String| {
+            if index == 3 {
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        };
+        let mut rounds = 0;
+        let result = within(Some(Duration::from_millis(1000)), || {
+            while rounds < 20 && !look() {
+                spread(&numbers(), |path| path, slow);
+                rounds += 1;
+            }
+        });
+        let path = "3.proto".to_owned();
+        assert_eq!(result, Err(Exceeded { path }));
+        assert!(rounds < 20, "{rounds}");
     }
 
     #[test]
