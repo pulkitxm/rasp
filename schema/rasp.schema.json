@@ -2692,6 +2692,13 @@
           },
           "default": []
         },
+        "allow-redirects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
         "sample": {
           "type": [
             "integer",
