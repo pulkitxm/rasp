@@ -1,8 +1,6 @@
 require 'json'
 require 'stringio'
 
-RaspOwn = true
-
 input = $stdin
 request = JSON.parse(input.binmode.read.force_encoding(Encoding::UTF_8))
 

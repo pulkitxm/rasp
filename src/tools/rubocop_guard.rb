@@ -9,7 +9,7 @@ module RaspGuard
   def run(env, name)
     return super if defined?(RaspOwn)
 
-    raise RuboCop::Error, 'RuboCop did not read what rasp passes to it, so rasp stopped it before it could write a file'
+    raise RuboCop::Error, 'rasp did not run RuboCop, because `.rubocop` or `RUBOCOP_OPTS` keeps it from reading what rasp passes to it'
   end
 end
 

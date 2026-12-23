@@ -5,19 +5,25 @@ use std::process::{Command, Output};
 const UGLY: &str = "x  =  1\nputs  \"a\"\n";
 const LAID_OUT: &str = "x = 1\nputs \"a\"\n";
 const CONFIG: &str = "AllCops:\n  NewCops: disable\n  SuggestExtensions: false\n";
-const SWALLOWED: [&str; 5] = [
+const SWALLOWED: [&str; 10] = [
     "-A --",
     "-A --cache-root",
     "-A -o",
     "--autocorrect-all --auto-gen-config --",
     "-A # --",
+    "--list_enabled_cops_for",
+    "--l-e-c-f",
+    "-A --cache_root",
+    "-a --c-r",
+    "-A --explain",
 ];
-const DROPPED: [&str; 5] = [
+const DROPPED: [&str; 6] = [
     "-aD",
     "--autocorrect-all",
     "-x",
     "--auto-gen-config",
     "--init",
+    "--cache true --cache-root .",
 ];
 
 fn official() -> Option<PathBuf> {

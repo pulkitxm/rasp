@@ -610,13 +610,10 @@ fn command(scratch: &Path, mode: Mode, args: &[String], dir: &Path) -> Result<Co
     let rubocop = rubocop().context("RuboCop is not installed; run `gem install rubocop`")?;
     let script = scratch.join("run.rb");
     std::fs::write(&script, mode.script())?;
-    std::fs::write(scratch.join(format!("{GUARD_NAME}.rb")), GUARD)?;
-    let libraries = std::env::var_os("RUBYLIB").unwrap_or_default();
-    let libraries = std::iter::once(scratch.to_path_buf())
-        .chain(std::env::split_paths(&libraries).filter(|library| !library.as_os_str().is_empty()));
-    let mut options = std::env::var_os("RUBYOPT").unwrap_or_default();
-    options.push(format!(" -r{GUARD_NAME}"));
+    let guard = scratch.join(format!("{GUARD_NAME}.rb"));
+    std::fs::write(&guard, GUARD)?;
     let mut command = Command::new(rubocop);
+    load_first(&mut command, &guard)?;
     if asks_for_a_server(dir) {
         _ = command.arg("--no-server");
     }
@@ -625,13 +622,36 @@ fn command(scratch: &Path, mode: Mode, args: &[String], dir: &Path) -> Result<Co
     }
     _ = command
         .env(CACHE_ROOT, scratch.join("servers"))
-        .env("RUBYLIB", std::env::join_paths(libraries)?)
-        .env("RUBYOPT", options)
         .arg("--require")
         .arg(&script)
         .args(args)
         .current_dir(dir);
     Ok(command)
+}
+
+fn load_first(command: &mut Command, guard: &Path) -> Result<()> {
+    let libraries = std::env::var_os("RUBYLIB").unwrap_or_default();
+    let beside = guard.parent().map(Path::to_path_buf);
+    let libraries = beside
+        .into_iter()
+        .chain(std::env::split_paths(&libraries).filter(|library| !library.as_os_str().is_empty()));
+    let mut options = std::env::var_os("RUBYOPT").unwrap_or_default();
+    options.push(" -r");
+    if let Ok(libraries) = std::env::join_paths(libraries) {
+        _ = command.env("RUBYLIB", libraries);
+        options.push(GUARD_NAME);
+    } else {
+        if guard.to_string_lossy().contains(char::is_whitespace) {
+            bail!(
+                "{}, because Ruby cannot load a file from {}; set TMPDIR to a folder without spaces",
+                rubocop_args::REFUSED,
+                guard.display()
+            );
+        }
+        options.push(guard);
+    }
+    _ = command.env("RUBYOPT", options);
+    Ok(())
 }
 
 fn own_options(dir: &Path) -> Vec<String> {
@@ -917,7 +937,8 @@ mod tests {
     use rayon::prelude::*;
 
     use super::{
-        Answer, Mode, argument, available, command, format, format_all, other_encoding, together,
+        Answer, DRIVER, Mode, argument, available, command, format, format_all, other_encoding,
+        together,
     };
 
     const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
@@ -979,6 +1000,25 @@ mod tests {
         }
         let ugly = "x  =  1\nputs  \"a\"\n";
         for options in ["-A --", "-A --cache-root", "-A -o"] {
+            let batched = || {
+                let dir = tempfile::tempdir().unwrap();
+                let scratch = tempfile::tempdir().unwrap();
+                write(dir.path(), ".rubocop", options);
+                let driver = scratch.path().join("batch.rb");
+                std::fs::write(&driver, DRIVER).unwrap();
+                let args = [
+                    "--require".to_owned(),
+                    driver.display().to_string(),
+                    "--version".to_owned(),
+                ];
+                let mut command = command(scratch.path(), Mode::Batch, &args, dir.path()).unwrap();
+                let request = serde_json::json!({ "files": [["./a.rb", ugly]] }).to_string();
+                let limits = crate::child::Limits::per_file(1);
+                drop(crate::child::output(&mut command, Some(&request), limits).unwrap());
+                std::fs::read_to_string(scratch.path().join("answers")).unwrap_or_default()
+            };
+            let answers = batched();
+            assert!(!answers.contains(r#""text":""#), "{options}: {answers}");
             let written = |is_guarded: bool| {
                 let dir = tempfile::tempdir().unwrap();
                 let scratch = tempfile::tempdir().unwrap();

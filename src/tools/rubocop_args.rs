@@ -2,11 +2,12 @@ use std::path::Path;
 
 pub(super) const REFUSED: &str = "rasp did not run RuboCop";
 
-const TAKES_A_VALUE: [&str; 12] = [
+const TAKES_A_VALUE: [&str; 13] = [
     "cache",
     "cache-root",
     "config",
     "exclude-limit",
+    "explain",
     "fail-level",
     "format",
     "list-enabled-cops-for",
@@ -59,25 +60,35 @@ pub(super) fn refusal(words: &[Word]) -> Option<String> {
 }
 
 fn needs_a_value(word: &str) -> bool {
-    let Some(short) = word.strip_prefix('-') else {
-        return false;
-    };
-    if let Some(long) = short.strip_prefix('-') {
+    if let Some(long) = word.strip_prefix("--") {
         return abbreviates(long);
     }
-    let known = |c: char| SHORT_ALONE.contains(c) || SHORT_WITH_A_VALUE.contains(c);
-    if !short.starts_with(known) {
-        return abbreviates(short);
+    let Some(mut short) = word.strip_prefix('-') else {
+        return false;
+    };
+    loop {
+        let mut letters = short.chars();
+        let Some(first) = letters.next() else {
+            return false;
+        };
+        if SHORT_WITH_A_VALUE.contains(first) {
+            return letters.next().is_none();
+        }
+        if !SHORT_ALONE.contains(first) {
+            return abbreviates(short);
+        }
+        short = letters.as_str().trim_start_matches('-');
     }
-    let mut letters = short.chars();
-    letters
-        .find(|c| !SHORT_ALONE.contains(*c))
-        .is_some_and(|c| SHORT_WITH_A_VALUE.contains(c) && letters.next().is_none())
 }
 
 fn abbreviates(long: &str) -> bool {
-    let long = long.to_ascii_lowercase();
-    !long.is_empty() && TAKES_A_VALUE.iter().any(|name| name.starts_with(&long))
+    let long = long.to_ascii_lowercase().replace('_', "-");
+    !long.is_empty()
+        && TAKES_A_VALUE.iter().any(|name| {
+            let mut parts = name.split('-');
+            long.split('-')
+                .all(|typed| parts.next().is_some_and(|part| part.starts_with(typed)))
+        })
 }
 
 fn split(line: &str) -> Vec<String> {
@@ -172,6 +183,15 @@ mod tests {
             "-s",
             "-Ac",
             "-aDr",
+            "--cache_root",
+            "--CACHE_ROOT",
+            "--c-r",
+            "--ca_ro",
+            "--l-e-c-f",
+            "--list_enabled_cops_for",
+            "--explain",
+            "--fa-le",
+            "-d-a-c",
         ] {
             assert!(needs_a_value(word), "{word}");
         }
@@ -193,6 +213,10 @@ mod tests {
             "--safe",
             "--only",
             "--except",
+            "--extra-details",
+            "--list-target-files",
+            "--fail-fast",
+            "-d-st",
             "--",
             "-",
             "lib/a.rb",

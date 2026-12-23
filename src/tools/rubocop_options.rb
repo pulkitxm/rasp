@@ -4,10 +4,12 @@ else
   ENV.delete('RUBOCOP_CACHE_ROOT')
 end
 
+RaspOwn = true
+
 module OwnCommand
   EVERYWHERE = %i[
     auto_gen_config auto_gen_enforced_style auto_gen_only_exclude auto_gen_timestamp
-    autocorrect_all changed diff disable_uncorrectable display_only_correctable
+    autocorrect_all cache_root changed diff disable_uncorrectable display_only_correctable
     display_only_fail_level_offenses display_only_failed display_only_safe_correctable
     display_suppressed exclude_limit explain fail_fast init list_enabled_cops_for
     list_target_files lsp max_offenses_per_cop mcp memory no_exclude_limit offense_counts
