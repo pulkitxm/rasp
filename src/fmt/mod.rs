@@ -25,6 +25,7 @@ mod template;
 mod yaml_quotes;
 
 use std::collections::BTreeSet;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -549,6 +550,14 @@ pub(crate) struct Failed {
 }
 
 impl Failed {
+    fn unchecked(path: &str, reason: &str) -> Self {
+        Self {
+            path: path.to_owned(),
+            message: stable::unchecked(reason),
+            missing: None,
+        }
+    }
+
     fn external(path: &str, error: &anyhow::Error) -> Self {
         Self {
             path: path.to_owned(),
@@ -723,16 +732,76 @@ fn settle_external(
     }
 }
 
-fn not_text_note(root: &Path, path: &str) -> Option<String> {
+fn not_text_reason(root: &Path, path: &str) -> Option<&'static str> {
     let bytes = std::fs::read(root.join(path)).ok()?;
-    let reason = if std::str::from_utf8(&bytes).is_err() {
+    if is_video(path, &bytes) {
+        return None;
+    }
+    Some(if std::str::from_utf8(&bytes).is_err() {
         "could not be read as UTF-8 text"
     } else if bytes.contains(&0) {
         "contains a NUL byte"
     } else {
         "names another encoding than UTF-8"
+    })
+}
+
+fn is_video(rel: &str, bytes: &[u8]) -> bool {
+    extension(rel) == "ts" && [0, 188, 376].iter().all(|&at| bytes.get(at) == Some(&0x47))
+}
+
+fn unsupported(parser: Parser) -> String {
+    format!(
+        "is set to prettier's `{}` parser, which rasp does not support",
+        parser.name()
+    )
+}
+
+fn unchecked_failure(root: &Path, outcome: FileOutcome) -> FileOutcome {
+    let failed = match outcome {
+        FileOutcome::Stopped(path, reason) => Failed {
+            path,
+            message: format!("{reason}, so the file was not checked"),
+            missing: None,
+        },
+        FileOutcome::Unparsed(path, parser) => Failed::unchecked(&path, &unsupported(parser)),
+        FileOutcome::NotText(path) => match not_text_reason(root, &path) {
+            Some(reason) => Failed::unchecked(&path, reason),
+            None if std::fs::File::open(root.join(&path)).is_ok() => return FileOutcome::Skipped,
+            None => Failed::unchecked(&path, "could not be read"),
+        },
+        other => return other,
     };
-    Some(format!("{path} {reason}, so it was left unformatted"))
+    FileOutcome::Failed(failed)
+}
+
+fn oversized(root: &Path, resolver: &Resolver, large: Vec<PathBuf>) -> Result<Outcomes> {
+    Ok(crate::tools::in_scope(root, large, None)?
+        .into_iter()
+        .filter_map(|path| {
+            let rel = engine::relative(root, &path);
+            let kind = Kind::detect(&rel)?;
+            if engine::skip_by_name(&rel) {
+                return None;
+            }
+            if kind.native()
+                && resolver
+                    .resolve(&path, kind.group())
+                    .is_ok_and(|settings| settings.skip)
+            {
+                return None;
+            }
+            let mut head = Vec::new();
+            let _read =
+                std::fs::File::open(&path).and_then(|file| file.take(4096).read_to_end(&mut head));
+            let head_text = String::from_utf8_lossy(&head);
+            if is_video(&rel, &head) || is_xml(&path, &head_text) {
+                return None;
+            }
+            let reason = format!("is over the {} MiB limit", crate::skipped::MAX_MIB);
+            Some((FileOutcome::Failed(Failed::unchecked(&rel, &reason)), None))
+        })
+        .collect())
 }
 
 pub(crate) fn run(
@@ -742,13 +811,12 @@ pub(crate) fn run(
     progress: &(dyn Fn(usize) + Sync),
 ) -> Result<Report> {
     let started = Instant::now();
-    let selected = engine::select_files(request)?
+    let (large, selected): (Vec<_>, Vec<_>) = engine::select_files(request)?
         .into_iter()
         .filter(|path| !resolver.ignored(path))
-        .filter(|path| {
-            !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
-        })
-        .collect();
+        .partition(|path| {
+            std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+        });
     let files: Vec<_> = crate::tools::in_scope(request.root, selected, None)?
         .into_iter()
         .filter_map(|path| {
@@ -815,12 +883,28 @@ pub(crate) fn run(
     };
     report.notes.extend(crate::tools::take_notes());
     let mut broken = BTreeSet::new();
-    for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
+    let oversized = if mode.write {
+        Vec::new()
+    } else {
+        oversized(request.root, resolver, large)?
+    };
+    for (outcome, trace) in outcomes
+        .into_iter()
+        .chain(batched_outcomes)
+        .chain(oversized)
+    {
         report.sources.extend(trace);
+        let outcome = if mode.write {
+            outcome
+        } else {
+            unchecked_failure(request.root, outcome)
+        };
         match outcome {
             FileOutcome::Skipped => continue,
             FileOutcome::NotText(path) => {
-                report.notes.extend(not_text_note(request.root, &path));
+                report.notes.extend(
+                    not_text_reason(request.root, &path).map(|reason| stable::left(&path, reason)),
+                );
                 continue;
             }
             FileOutcome::Stopped(path, reason) => {
@@ -828,10 +912,7 @@ pub(crate) fn run(
                 continue;
             }
             FileOutcome::Unparsed(path, parser) => {
-                report.notes.push(format!(
-                    "{path} is set to prettier's `{}` parser, which rasp does not support, so it was left unformatted",
-                    parser.name()
-                ));
+                report.notes.push(stable::left(&path, &unsupported(parser)));
                 continue;
             }
             FileOutcome::Kept(note) => {
@@ -852,6 +933,16 @@ pub(crate) fn run(
             }
         }
         report.files += 1;
+    }
+    if !mode.write {
+        report
+            .failed
+            .extend(crate::skipped::unwalked().iter().map(|path| {
+                Failed::unchecked(
+                    &engine::relative(request.root, path),
+                    "is a folder that could not be read",
+                )
+            }));
     }
     report.changed.sort_by(|a, b| a.path.cmp(&b.path));
     report.failed.sort_by(|a, b| a.path.cmp(&b.path));
@@ -1182,7 +1273,8 @@ fn kept(rel: &str, reason: &str, mode: &Mode) -> FileOutcome {
 fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) -> FileOutcome {
     let formatted = match settled {
         Settled::Clean => return FileOutcome::Clean,
-        Settled::Never => return FileOutcome::Kept(stable::unsettled(rel)),
+        Settled::Never if mode.write => return FileOutcome::Kept(stable::unsettled(rel)),
+        Settled::Never => return kept(rel, &stable::never_settles(), mode),
         Settled::Left(reason) => return kept(rel, reason, mode),
         Settled::Becomes { text, .. } => text,
     };

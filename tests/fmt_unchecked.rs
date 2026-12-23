@@ -1,0 +1,225 @@
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::write(dir.path().join("fine.js"), "const b = 1;\n").unwrap();
+    dir
+}
+
+fn write(root: &Path, rel: &str, bytes: &[u8]) {
+    let path = root.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, bytes).unwrap();
+}
+
+fn command(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
+        .args(args)
+        .current_dir(root)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS");
+    command
+}
+
+fn printed(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+fn code_and_text(mut command: Command) -> (Option<i32>, String) {
+    let output = command.output().unwrap();
+    (output.status.code(), printed(&output))
+}
+
+fn big_script() -> Vec<u8> {
+    b"var needle=1;\n".repeat(800_000)
+}
+
+fn check_fails_for(files: &[(&str, &[u8])], rel: &str, reason: &str) {
+    let dir = project();
+    for (name, bytes) in files {
+        write(dir.path(), name, bytes);
+    }
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+    assert_eq!(code, Some(2), "{rel}: {text}");
+    assert!(
+        text.contains(&format!("failed {rel}  ")),
+        "{rel} is not named: {text}"
+    );
+    assert!(text.contains(reason), "{rel}: {text}");
+
+    let (code, text) = code_and_text(command(dir.path(), &["fmt"]));
+    assert_eq!(code, Some(0), "{rel}: {text}");
+    assert!(text.contains(rel), "{rel}: {text}");
+    for (name, bytes) in files.iter().filter(|(name, _)| *name != ".prettierrc") {
+        assert_eq!(
+            std::fs::read(dir.path().join(name)).unwrap(),
+            *bytes,
+            "{name} was changed"
+        );
+    }
+}
+
+#[test]
+fn check_fails_for_a_file_that_is_not_utf8() {
+    check_fails_for(
+        &[("latin.ts", b"const a = '\xe9';\n")],
+        "latin.ts",
+        "could not be read as UTF-8 text",
+    );
+}
+
+#[test]
+fn check_fails_for_a_file_with_a_nul_byte() {
+    check_fails_for(
+        &[("nul.js", b"const a = '\0';\n")],
+        "nul.js",
+        "contains a NUL byte",
+    );
+}
+
+#[test]
+fn check_fails_for_a_file_over_the_size_limit() {
+    let big = big_script();
+    check_fails_for(&[("big.js", &big)], "big.js", "over the 10 MiB limit");
+}
+
+#[test]
+fn check_fails_for_a_parser_that_rasp_does_not_have() {
+    let config = br#"{"overrides": [{"files": "*.html", "options": {"parser": "glimmer"}}]}
+"#;
+    check_fails_for(
+        &[(".prettierrc", config), ("page.html", b"<p>  a  </p>\n")],
+        "page.html",
+        "parser, which rasp does not support",
+    );
+}
+
+#[test]
+fn a_large_video_segment_named_ts_does_not_fail_the_check() {
+    let dir = project();
+    let mut packet = vec![0_u8; 188];
+    packet[0] = 0x47;
+    let video = packet.repeat(60_000);
+    write(dir.path(), "segment.ts", &video);
+    write(dir.path(), "short.ts", &packet.repeat(4));
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!text.contains("short.ts"), "{text}");
+}
+
+#[test]
+fn a_large_file_that_the_config_leaves_out_does_not_fail_the_check() {
+    let dir = project();
+    write(
+        dir.path(),
+        "rasp.toml",
+        b"[files]\nexclude = [\"big.js\"]\n",
+    );
+    write(dir.path(), "big.js", &big_script());
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+    assert_eq!(code, Some(0), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn check_fails_for_a_folder_and_a_file_that_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = project();
+    write(dir.path(), "locked/inner.js", b"const a = 1;\n");
+    write(dir.path(), "secret.js", b"const a = 1;\n");
+    let close = |rel: &str, mode: u32| {
+        std::fs::set_permissions(dir.path().join(rel), std::fs::Permissions::from_mode(mode))
+            .unwrap();
+    };
+    close("locked", 0o000);
+    close("secret.js", 0o000);
+    let readable = std::fs::File::open(dir.path().join("secret.js")).is_ok();
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+    close("locked", 0o755);
+    close("secret.js", 0o644);
+    if readable {
+        return;
+    }
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("failed secret.js  "), "{text}");
+    assert!(text.contains("failed locked  "), "{text}");
+}
+
+#[cfg(unix)]
+fn tool(dir: &Path, body: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = dir.join("shfmt");
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+#[cfg(unix)]
+fn with_tool(body: &str, config: &str, args: &[&str]) -> (Option<i32>, String, String) {
+    let dir = project();
+    let tools = tempfile::tempdir().unwrap();
+    write(dir.path(), "rasp.toml", config.as_bytes());
+    write(dir.path(), "deploy.sh", b"echo hi\n");
+    let mut command = command(dir.path(), args);
+    _ = command.env("RASP_SHFMT", tool(tools.path(), body));
+    let (code, text) = code_and_text(command);
+    let script = std::fs::read_to_string(dir.path().join("deploy.sh")).unwrap();
+    (code, text, script)
+}
+
+#[cfg(unix)]
+#[test]
+fn check_fails_for_a_file_whose_formatter_never_settles() {
+    let body = "cat; echo 'echo more'";
+    let (code, text, script) = with_tool(body, "", &["fmt", "--check"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("failed deploy.sh  the file is still changed by its own formatter"),
+        "{text}"
+    );
+    assert_eq!(script, "echo hi\n");
+
+    let (code, text, script) = with_tool(body, "", &["fmt"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("deploy.sh was left as it was"), "{text}");
+    assert_eq!(script, "echo hi\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_formatter_that_spins_is_stopped_at_its_processor_time() {
+    let (code, text, script) = with_tool(
+        "while :; do :; done",
+        "[limits]\ntimeout = 1\n",
+        &["fmt", "--check"],
+    );
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("failed deploy.sh  shfmt used more than 1s of processor time"),
+        "{text}"
+    );
+    assert_eq!(script, "echo hi\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_formatter_that_needs_long_because_it_waits_is_not_stopped() {
+    let body = "round=0\n\
+        while [ $round -lt 12 ]; do\n\
+        i=0; while [ $i -lt 30000 ]; do i=$((i+1)); done\n\
+        sleep 0.3; round=$((round+1))\n\
+        done\n\
+        cat";
+    let started = std::time::Instant::now();
+    let (code, text, _) = with_tool(body, "[limits]\ntimeout = 2\n", &["fmt", "--check"]);
+    assert!(started.elapsed().as_secs() >= 3, "{text}");
+    assert_eq!(code, Some(0), "{text}");
+}

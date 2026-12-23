@@ -247,12 +247,13 @@ pub(crate) struct Stopped {
 #[derive(Debug, Clone, Copy)]
 enum Reason {
     Time(Duration),
+    Cpu(Duration),
     Memory(u64),
 }
 
 impl Stopped {
     pub(crate) const fn ran_out_of_time(&self) -> bool {
-        matches!(self.reason, Reason::Time(_))
+        matches!(self.reason, Reason::Time(_) | Reason::Cpu(_))
     }
 }
 
@@ -260,6 +261,12 @@ impl std::fmt::Display for Stopped {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.reason {
             Reason::Time(limit) => write!(f, "{} timed out after {}s", self.tool, limit.as_secs()),
+            Reason::Cpu(limit) => write!(
+                f,
+                "{} used more than {}s of processor time",
+                self.tool,
+                limit.as_secs()
+            ),
             Reason::Memory(limit) => {
                 write!(f, "{} used more than {limit} MiB of memory", self.tool)
             }
@@ -409,6 +416,7 @@ fn supervise(
     let mut silent = None;
     let watched = limits.memory.is_some() || budget().is_some();
     let mut measured = started;
+    let mut clock = limits.time.map(Clock::new);
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Ok(status));
@@ -418,8 +426,11 @@ fn supervise(
         {
             child.kill();
         }
-        if let Some(limit) = limits.time.filter(|limit| started.elapsed() >= *limit) {
-            return Ok(Err(End::Stopped(Reason::Time(limit))));
+        if let Some(reason) = clock
+            .as_mut()
+            .and_then(|clock| clock.ran_out(started.elapsed(), || group_time(child.id())))
+        {
+            return Ok(Err(End::Stopped(reason)));
         }
         if watched && measured.elapsed() >= MEMORY_EVERY {
             measured = Instant::now();
@@ -439,10 +450,53 @@ fn supervise(
     }
 }
 
+const BUSY_PART: u32 = 100;
+
+struct Clock {
+    limit: Duration,
+    looked: Option<Duration>,
+    mark: (Duration, Duration),
+}
+
+impl Clock {
+    const fn new(limit: Duration) -> Self {
+        Self {
+            limit,
+            looked: None,
+            mark: (Duration::ZERO, Duration::ZERO),
+        }
+    }
+
+    fn ran_out(&mut self, wall: Duration, busy: impl FnOnce() -> Duration) -> Option<Reason> {
+        if wall < self.limit
+            || self
+                .looked
+                .is_some_and(|looked| wall.saturating_sub(looked) < MEMORY_EVERY)
+        {
+            return None;
+        }
+        self.looked = Some(wall);
+        let busy = busy();
+        if busy >= self.limit {
+            return Some(Reason::Cpu(self.limit));
+        }
+        let (since, before) = self.mark;
+        if busy < before || busy.saturating_sub(before) >= self.limit / BUSY_PART {
+            self.mark = (wall, busy);
+            return None;
+        }
+        (wall.saturating_sub(since) >= self.limit).then_some(Reason::Time(self.limit))
+    }
+}
+
 fn memory_only() -> sysinfo::ProcessRefreshKind {
     sysinfo::ProcessRefreshKind::nothing()
         .without_tasks()
         .with_memory()
+}
+
+fn memory_and_time() -> sysinfo::ProcessRefreshKind {
+    memory_only().with_cpu()
 }
 
 #[cfg(target_os = "linux")]
@@ -459,6 +513,16 @@ fn process_ids() -> Vec<u32> {
 
 #[cfg(target_os = "linux")]
 fn group_memory(leader: u32) -> u64 {
+    group_usage(leader, memory_only()).0
+}
+
+#[cfg(target_os = "linux")]
+fn group_time(leader: u32) -> Duration {
+    group_usage(leader, memory_and_time()).1
+}
+
+#[cfg(target_os = "linux")]
+fn group_usage(leader: u32, kind: sysinfo::ProcessRefreshKind) -> (u64, Duration) {
     static LISTED: Mutex<Option<(Instant, Vec<u32>)>> = Mutex::new(None);
     let mut listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
     let fresh = listed
@@ -474,20 +538,31 @@ fn group_memory(leader: u32) -> u64 {
     *listed = Some(fresh);
     drop(listed);
     let mut system = sysinfo::System::new();
-    _ = system.refresh_processes_specifics(
-        sysinfo::ProcessesToUpdate::Some(&members),
-        true,
-        memory_only(),
-    );
-    members
-        .iter()
-        .filter_map(|pid| system.process(*pid))
-        .map(sysinfo::Process::memory)
-        .fold(0, u64::saturating_add)
+    _ = system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&members), true, kind);
+    total(members.iter().filter_map(|pid| system.process(*pid)))
+}
+
+fn total<'a>(processes: impl Iterator<Item = &'a sysinfo::Process>) -> (u64, Duration) {
+    processes.fold((0, Duration::ZERO), |(memory, time), process| {
+        (
+            memory.saturating_add(process.memory()),
+            time.saturating_add(Duration::from_millis(process.accumulated_cpu_time())),
+        )
+    })
 }
 
 #[cfg(not(target_os = "linux"))]
 fn group_memory(leader: u32) -> u64 {
+    group_usage(leader).0
+}
+
+#[cfg(not(target_os = "linux"))]
+fn group_time(leader: u32) -> Duration {
+    group_usage(leader).1
+}
+
+#[cfg(not(target_os = "linux"))]
+fn group_usage(leader: u32) -> (u64, Duration) {
     struct Sample {
         system: sysinfo::System,
         stale_at: Instant,
@@ -503,7 +578,7 @@ fn group_memory(leader: u32) -> u64 {
         _ = sample.system.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::All,
             true,
-            memory_only(),
+            memory_and_time(),
         );
         let spent = started.elapsed();
         sample.stale_at = started + MEMORY_EVERY.max(spent.saturating_mul(SCAN_SHARE));
@@ -523,17 +598,18 @@ fn in_group(pid: u32, leader: u32) -> bool {
 }
 
 #[cfg(all(unix, not(target_os = "linux")))]
-fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
-    system
-        .processes()
-        .iter()
-        .filter(|(pid, _)| in_group(pid.as_u32(), leader))
-        .map(|(_, process)| process.memory())
-        .fold(0, u64::saturating_add)
+fn group_total(system: &sysinfo::System, leader: u32) -> (u64, Duration) {
+    total(
+        system
+            .processes()
+            .iter()
+            .filter(|(pid, _)| in_group(pid.as_u32(), leader))
+            .map(|(_, process)| process),
+    )
 }
 
 #[cfg(windows)]
-fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
+fn group_total(system: &sysinfo::System, leader: u32) -> (u64, Duration) {
     let mut family = std::collections::BTreeSet::from([sysinfo::Pid::from_u32(leader)]);
     loop {
         let known = family.len();
@@ -548,11 +624,7 @@ fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
             break;
         }
     }
-    family
-        .iter()
-        .filter_map(|pid| system.process(*pid))
-        .map(sysinfo::Process::memory)
-        .fold(0, u64::saturating_add)
+    total(family.iter().filter_map(|pid| system.process(*pid)))
 }
 
 fn budget() -> Option<u64> {
@@ -867,7 +939,54 @@ mod tests {
     use std::collections::BTreeMap;
     use std::time::Duration;
 
-    use super::{LEAST_JAVA, MIB, fits, half_available, pause};
+    use super::{Clock, LEAST_JAVA, MIB, Reason, fits, half_available, pause};
+
+    fn stopped(looks: &[(u64, u64)]) -> Vec<&'static str> {
+        let mut clock = Clock::new(Duration::from_secs(100));
+        looks
+            .iter()
+            .map(|&(wall, busy)| {
+                let busy = Duration::from_secs(busy);
+                match clock.ran_out(Duration::from_secs(wall), || busy) {
+                    None => "runs",
+                    Some(Reason::Cpu(_)) => "used its processor time",
+                    Some(Reason::Time(_)) => "stands still",
+                    Some(Reason::Memory(_)) => "too large",
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_child_that_waits_for_a_busy_machine_is_not_stopped() {
+        assert_eq!(
+            stopped(&[
+                (99, 100),
+                (100, 30),
+                (200, 40),
+                (900, 50),
+                (901, 99),
+                (902, 100)
+            ]),
+            [
+                "runs",
+                "runs",
+                "runs",
+                "runs",
+                "runs",
+                "used its processor time"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_child_that_stands_still_is_stopped() {
+        assert_eq!(stopped(&[(100, 0)]), ["stands still"]);
+        assert_eq!(
+            stopped(&[(100, 40), (199, 40), (200, 40)]),
+            ["runs", "runs", "stands still"]
+        );
+    }
 
     #[test]
     fn a_quick_child_is_noticed_as_soon_as_it_ends() {
