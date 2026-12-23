@@ -1265,7 +1265,7 @@ impl Parser<'_> {
         let mut line_start = self.lit.len().checked_sub(self.w as usize);
         let mut line_pos = self.next_pos();
         loop {
-            if matches!(r, '$' | '`') && self.at_expanding_stop() {
+            if self.at_expanding_stop() {
                 while !matches!(r, '\n' | EOF) {
                     r = self.rune();
                 }
@@ -1310,7 +1310,8 @@ impl Parser<'_> {
     }
 
     fn at_expanding_stop(&self) -> bool {
-        let Some(stop) = self.hdoc_stops.last().and_then(Option::as_deref) else {
+        let stop = self.hdoc_stops.last().and_then(Option::as_deref);
+        let Some(stop) = stop.filter(|stop| self.wide && stop.contains(['$', '`'])) else {
             return false;
         };
         let at = self.next_pos().offset() as usize;
@@ -1321,9 +1322,7 @@ impl Parser<'_> {
         } else {
             before
         };
-        self.wide
-            && stop.starts_with(['$', '`'])
-            && before.ends_with('\n')
+        before.ends_with('\n')
             && self
                 .src
                 .get(at..)

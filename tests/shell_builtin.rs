@@ -223,6 +223,7 @@ fn valid_scripts_that_shfmt_refuses_are_linted() {
         "cat <<\"$x\"\na\n$x",
         "cat <<`x`\na\n`x`",
         "cat <<$(x)\na $v\n$(x)",
+        "cat <<E$v\na\nE$v",
         "cat <<-${x}\n\t$v\n\t${x}",
     ] {
         let dir = project(&[("a.sh", &format!("#!/bin/bash\nv=2\n{line}\necho $1 $v\n"))]);

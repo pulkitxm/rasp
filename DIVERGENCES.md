@@ -1012,7 +1012,14 @@ rm -f $files
 rm -f "$files"
 ```
 
-`lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks is plain enough to mean the same in both forms. It holds no backslash, no `#`, no parenthesis other than in `$(`, and none of `case`, `coproc`, `function` and `select`, and the script is not for ksh or mksh and defines no alias: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands. `$name` becomes `${name}` (SC2250) when the project turns that rule on. It stays when a brace, a comma or a continued line follows, because bash reads `$x{a,b}` as `$xa $xb`.
+`lint --fix` applies two fixes, and only where they keep the meaning:
+
+- `` `date` `` becomes `$(date)` (SC2006). The command between the backticks is on one line. It holds no backslash, no `#`, no parenthesis other than in `$(`, and no word that the two forms read differently, such as `case`, `function`, `select` and `time`. The script is not for ksh or mksh, defines no alias and reads no other file with `.` or `source`. For example, ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands.
+- `$name` becomes `${name}` (SC2250) when the project turns that rule on. It stays when a brace, a comma, a continued line or a quote and a letter follow, because bash reads `$x{a,b}` as `$xa $xb`.
+
+Nothing is changed right after a dollar sign: in `"$` + a continued line + `` `date`" `` the result would start with `$$`, the process number.
+
+A script that prints its own source sees the new text, for example with `declare -f`, `$BASH_COMMAND` or an error message of the shell that quotes the line.
 
 ## Markdown: the label of a link stays as written
 
