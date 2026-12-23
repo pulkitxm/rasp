@@ -1,7 +1,8 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{IsTerminal as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -331,7 +332,42 @@ struct Prepared {
     restage: Vec<String>,
 }
 
-const FILE_PLACEHOLDERS: &[&str] = &["{staged_files}", "{push_files}", "{all_files}", "{files}"];
+const FILE_PLACEHOLDERS: &[&str] = &["staged_files", "push_files", "all_files", "files"];
+
+fn placeholders(script: &str) -> Vec<(std::ops::Range<usize>, &str)> {
+    static NAME: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"\{((?:staged_|push_|all_)?files|[0-9])\}").ok());
+    NAME.as_ref()
+        .into_iter()
+        .flat_map(|regex| regex.captures_iter(script))
+        .filter_map(|found| Some((found.get(0)?.range(), found.get(1)?.as_str())))
+        .filter(|(range, _)| {
+            !script
+                .get(..range.start)
+                .is_some_and(|before| before.ends_with('$'))
+        })
+        .collect()
+}
+
+fn filled(script: &str, files: &BTreeMap<&str, String>, args: &[String]) -> String {
+    let mut out = String::with_capacity(script.len());
+    let mut done = 0;
+    for (range, name) in placeholders(script) {
+        out.push_str(script.get(done..range.start).unwrap_or_default());
+        done = range.end;
+        if let Some(files) = files.get(name) {
+            out.push_str(files);
+        } else if name == "0" {
+            let all: Vec<String> = args.iter().map(|arg| quote(arg)).collect();
+            out.push_str(&all.join(" "));
+        } else if let Ok(number) = name.parse::<usize>() {
+            let arg = number.checked_sub(1).and_then(|at| args.get(at));
+            out.push_str(&arg.map_or_default(|arg| quote(arg)));
+        }
+    }
+    out.push_str(script.get(done..).unwrap_or_default());
+    out
+}
 
 fn in_progress(top: &Path, when: SkipWhen) -> bool {
     let names: &[&str] = match when {
@@ -368,27 +404,30 @@ fn plan(
         _ => {}
     }
     let filter = Filter::new(command)?;
-    let mut script = command.run.clone();
-    let mut used_files = false;
+    let wanted: BTreeSet<&str> = placeholders(&command.run)
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect();
+    let mut lists_of_files: BTreeMap<&str, String> = BTreeMap::new();
     let mut chosen: Vec<(String, String)> = Vec::new();
     for placeholder in FILE_PLACEHOLDERS {
-        if !script.contains(placeholder) {
+        if !wanted.contains(placeholder) {
             continue;
         }
-        used_files = true;
         let source = match *placeholder {
-            "{staged_files}" => ctx.staged(lists)?,
-            "{push_files}" => ctx.push(lists)?,
-            "{all_files}" => ctx.all(lists)?,
+            "staged_files" => ctx.staged(lists)?,
+            "push_files" => ctx.push(lists)?,
+            "all_files" => ctx.all(lists)?,
             _ => ctx.natural(lists)?,
         };
         let files = filter.apply(&source);
         if files.is_empty() {
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
-        script = script.replace(placeholder, &join(&files));
+        drop(lists_of_files.insert(placeholder, join(&files)));
         chosen.extend(files);
     }
+    let used_files = !lists_of_files.is_empty();
     if !used_files && filter.active() {
         let files = filter.apply(&ctx.natural(lists)?);
         if files.is_empty() {
@@ -396,18 +435,7 @@ fn plan(
         }
         chosen = files;
     }
-    script = script.replace(
-        "{0}",
-        &ctx.args
-            .iter()
-            .map(|arg| quote(arg))
-            .collect::<Vec<_>>()
-            .join(" "),
-    );
-    for index in 1..=9 {
-        let value = ctx.args.get(index - 1).map_or_default(|arg| quote(arg));
-        script = script.replace(&format!("{{{index}}}"), &value);
-    }
+    let script = filled(&command.run, &lists_of_files, ctx.args);
     let restage = if command.stage_fixed.unwrap_or(stage_fixed) {
         let staged: BTreeSet<String> = ctx.staged(lists)?.into_iter().collect();
         let mut candidates: Vec<String> = chosen
@@ -483,6 +511,7 @@ fn path_with_tools(top: &Path, folder: &Path) -> Option<std::ffi::OsString> {
     } else {
         entries.push(dir);
     }
+    entries.retain(|entry| std::env::join_paths([entry]).is_ok());
     std::env::join_paths(entries).ok()
 }
 

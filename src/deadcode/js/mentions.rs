@@ -160,6 +160,7 @@ const COVERERS: &[&str] = &[
     ".babelrc",
     ".nycrc",
     "babel.",
+    "dependabot.",
     "jest.",
     "nyc.",
     "playwright.",
@@ -240,9 +241,10 @@ pub(crate) fn keep_what_is_named(
     let removes_files = removes_files && (types.is_empty() || types.contains("files"));
     let mut result = Kept::default();
     plan.limit(types);
-    if types.is_empty() || types.contains("exports") {
-        result.unsure = std::mem::take(&mut plan.unsure);
-    }
+    result.unsure = std::mem::take(&mut plan.unsure)
+        .into_iter()
+        .map(|(_, name, path)| (name, path))
+        .collect();
     if !removes_files {
         plan.files.clear();
     }
@@ -415,8 +417,10 @@ fn dependency(manifest: &Path, name: &str) -> Dependency {
 
 fn package_names<'p>(top: &Path, paths: impl Iterator<Item = &'p PathBuf>) -> BTreeSet<String> {
     let folders: BTreeSet<&Path> = paths
-        .flat_map(|path| path.ancestors().skip(1))
-        .take_while(|folder| folder.starts_with(top))
+        .flat_map(|path| {
+            let above = path.ancestors().skip(1);
+            above.take_while(|folder| folder.starts_with(top))
+        })
         .collect();
     folders
         .into_iter()

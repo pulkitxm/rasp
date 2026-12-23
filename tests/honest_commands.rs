@@ -1283,7 +1283,54 @@ fn common_hooks_keep_what_they_do() {
         (
             config,
             pre_commit("  - id: conventional-pre-commit\n    args: [--strict, --force-scope, feat, ticket]\n"),
-            vec!["types = [\"feat\", \"fix\", \"ticket\"]", "require_scope = true", "`--strict`"],
+            vec!["types = [\"feat\", \"ticket\"]", "require_scope = true", "`--strict`"],
+        ),
+        (
+            config,
+            pre_commit("  - id: conventional-pre-commit\n    args: [ticket]\n    additional_dependencies: [x]\n"),
+            vec!["types = [\"ticket\", \"feat\", \"fix\"]", "`additional_dependencies`"],
+        ),
+        (
+            config,
+            pre_commit("  - id: ruff-format\n    always_run: true\n    exclude: ^vendor/\n"),
+            vec!["exclude_regex = \"^vendor/\"", "always runs, but rasp runs it only when files match"],
+        ),
+        (
+            config,
+            pre_commit("  - id: other\n    always_run: true\n"),
+            vec!["run = \"pre-commit run other --hook-stage pre-commit\"\n"],
+        ),
+        (
+            config,
+            "repos:\n- repo: local\n  hooks:\n  - id: t\n    entry: x\n    language: system\n    args: [\"--re=[A-Z]{4}\"]\n"
+                .to_owned(),
+            vec!["[A-Z]{''4}"],
+        ),
+        (
+            husky,
+            "git diff --name-only | awk '{print $0}'\n".to_owned(),
+            vec!["awk '{print $0}'"],
+        ),
+        (
+            husky,
+            "# don't accept\ngrep -qE '^[A-Z]+-[0-9]{4}' \"${0}\"\n".to_owned(),
+            vec!["[0-9]{''4}", "\".husky/pre-commit\""],
+        ),
+        (
+            husky,
+            "npx lint-staged --config tools/a.json\n".to_owned(),
+            vec!["run = \"npx lint-staged --config tools/a.json\""],
+        ),
+        (
+            ".huskyrc.yaml",
+            "hooks:\n  pre-push: npm test\n".to_owned(),
+            vec!["[[hooks.pre-push.commands]]\nrun = \"npm test\""],
+        ),
+        (
+            "package.json",
+            "{ \"commitlint\": { \"rules\": {} }, \"husky\": { \"hooks\": { \"commit-msg\": \"commitlint -E X\" } } }\n"
+                .to_owned(),
+            vec!["the rules of the `commitlint` key in package.json were not imported"],
         ),
         (
             config,
@@ -1406,4 +1453,42 @@ fn a_hook_finds_the_tools_of_the_project() {
     let (code, said) = project.rasp(&["hooks", "run", "pre-push"]);
     assert_eq!(code, Some(0), "{said}");
     assert!(said.contains("found it"), "{said}");
+}
+
+#[test]
+fn hooks_of_an_old_husky_stay_retired() {
+    let package = "{ \"scripts\": { \"prepare\": \"husky && npm run build || true\" }, \"husky\": { \"hooks\": { \"pre-push\": \"npm run old\" } } }\n";
+    let (project, said) = migrated(
+        &[
+            (".husky/pre-commit", "npm test\n"),
+            ("package.json", package),
+        ],
+        &["--remove-sources"],
+    );
+    let config = std::fs::read_to_string(project.root.join("rasp.toml")).unwrap();
+    assert!(!config.contains("npm run old"), "{config}{said}");
+    assert!(
+        said.contains("are from husky 4 and were not imported"),
+        "{said}"
+    );
+    let package = std::fs::read_to_string(project.root.join("package.json")).unwrap();
+    assert!(package.contains("\"npm run build || true\""), "{package}");
+}
+
+#[test]
+fn a_hook_leaves_the_variables_of_the_shell_alone() {
+    let run = "files=own; echo \"[${files}] [${1}] {1} {files}\"";
+    let project = with(&[
+        (
+            "rasp.toml",
+            &format!("[[hooks.pre-commit.commands]]\nrun = '{run}'\n"),
+        ),
+        ("a{1}.txt", "a\n"),
+    ]);
+    git(&project.root, &["init", "-q"]);
+    git(&project.root, &["add", "a{1}.txt"]);
+    let (code, said) = project.rasp(&["hooks", "run", "pre-commit", "--", "one"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("[own] [one] one"), "{said}");
+    assert!(said.contains("a{1}.txt"), "{said}");
 }

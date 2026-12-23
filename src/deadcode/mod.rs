@@ -276,7 +276,7 @@ fn tell_kept(err: &mut dyn std::io::Write, kept: &js::mentions::Kept) -> Result<
     if let Some((name, path)) = kept.unsure.first() {
         writeln!(
             err,
-            "rasp deadcode: kept {} whose declaration is shared or passed on, such as {name} of {}; edit them by hand",
+            "rasp deadcode: kept {}, because the declaration is shared, passed on or has its types in a file beside it, such as {name} of {}; edit by hand",
             plural(kept.unsure.len(), "unused export"),
             crate::skipped::shown(path)
         )?;

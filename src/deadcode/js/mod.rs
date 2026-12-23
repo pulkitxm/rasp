@@ -2944,7 +2944,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                         together: shared.get(&range).copied().unwrap_or(1),
                     });
                 } else {
-                    plan.unsure.push((export.name.clone(), node.path.clone()));
+                    plan.unsure
+                        .push((kind, export.name.clone(), node.path.clone()));
                 }
                 issues.push(Issue {
                     kind,

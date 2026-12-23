@@ -335,7 +335,7 @@ const sections: Section[] = [
           rows: [
             [
               "`.husky/`",
-              "Each hook file. Simple lines become one command each, and `&&` chains are split. A script whose lines depend on each other, for example through `cd`, `export`, `if`, functions or `;`, is kept whole as one command named `husky <hook>`. The `husky.hooks` key in package.json and `.huskyrc` of husky 4 are read too.",
+              "Each hook file. Simple lines become one command each, and `&&` chains are split. A script whose lines depend on each other, for example through `cd`, `export`, `if`, functions or `;`, is kept whole as one command named `husky <hook>`. The `husky.hooks` key in package.json and `.huskyrc` of husky 4 are read too when there is no `.husky` folder with hooks.",
             ],
             [
               "`lefthook.yml`",
@@ -381,7 +381,7 @@ const sections: Section[] = [
             ["typos, codespell, cspell", "`rasp spell`"],
             [
               "commitlint, commitizen, conventional-pre-commit",
-              "`conventional = true` on commit-msg, with the types and scopes that conventional-pre-commit was given. The `rules` of a commitlint config are not imported, and rasp says so",
+              "`conventional = true` on commit-msg, with the types and scopes that conventional-pre-commit was given. The rules of a commitlint config other than `@commitlint/config-conventional` are not imported, and rasp says so",
             ],
             [
               "pre-commit-hooks `trailing-whitespace`, `end-of-file-fixer`, `mixed-line-ending`",

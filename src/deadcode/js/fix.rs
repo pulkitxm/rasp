@@ -23,10 +23,14 @@ pub(crate) struct Removal {
 
 impl Removal {
     const fn key(&self) -> &'static str {
-        match self.kind {
-            Kind::Types | Kind::NsTypes => "types",
-            _ => "exports",
-        }
+        key_of(self.kind)
+    }
+}
+
+const fn key_of(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Types | Kind::NsTypes => "types",
+        _ => "exports",
     }
 }
 
@@ -39,7 +43,7 @@ pub(crate) struct Plan {
     pub(crate) kept: Vec<&'static str>,
     pub(crate) hosts: BTreeMap<String, BTreeSet<String>>,
     pub(crate) analyzed: BTreeSet<PathBuf>,
-    pub(crate) unsure: Vec<(String, PathBuf)>,
+    pub(crate) unsure: Vec<(Kind, String, PathBuf)>,
 }
 
 #[derive(Debug, Default)]
@@ -88,6 +92,7 @@ impl Plan {
     pub(crate) fn limit(&mut self, types: &BTreeSet<String>) {
         let wants = |key: &str| types.is_empty() || types.contains(key);
         self.exports.retain(|removal| wants(removal.key()));
+        self.unsure.retain(|(kind, _, _)| wants(key_of(*kind)));
         self.dependencies.retain(|(_, section, _)| wants(section));
     }
 
@@ -100,6 +105,8 @@ impl Plan {
         self.unused.clone_from(&self.files);
         self.files.retain(|path| is_reported(Kind::Files, path));
         self.exports.retain(|r| is_reported(r.kind, &r.path));
+        self.unsure
+            .retain(|(kind, _, path)| is_reported(*kind, path));
         let shown = |section: &str| {
             (section == "dependencies" && kinds.contains(&Kind::Dependencies))
                 || (section == "devDependencies" && kinds.contains(&Kind::DevDependencies))

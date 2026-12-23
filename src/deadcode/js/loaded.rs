@@ -149,8 +149,12 @@ pub(super) fn loaded_folders(text: &str, is_code: bool) -> Vec<&str> {
         Regex::new(r#"(?-u:\b)require\.context\(\s*["'`](?:[^"'`]*!)?([\w./-]+)["'`]"#).ok()
     });
     static SETTING: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        let key = "(?:functions|handlers|director(?:y|ies)|dirs?|folders?)";
-        Regex::new(&format!(r#"(?i){key}["']?\s*[:=]\s*\[?["']?([\w./-]+)"#)).ok()
+        let what = "(?:functions|handlers|commands|events|plugins|migrations|seeds|tasks|jobs)";
+        let key = format!("{what}(?:[_-]?(?:dir|directory|folder|path))?");
+        Regex::new(&format!(
+            r#"(?i)(?-u:\b){key}["']?\s*[:=]\s*\[?["']?([\w./-]+)"#
+        ))
+        .ok()
     });
     if is_code {
         [captures(&LOAD, text), captures(&CONTEXT, text)].concat()

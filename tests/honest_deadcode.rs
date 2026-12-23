@@ -1783,7 +1783,7 @@ fn an_unused_export_that_stays_is_told() {
         &["--fix"],
     );
     assert!(
-        said.contains("kept 1 unused export whose declaration"),
+        said.contains("kept 1 unused export, because the declaration"),
         "{said}"
     );
 }
@@ -1805,7 +1805,7 @@ fn an_export_that_a_star_passes_on_stays() {
     let now = std::fs::read_to_string(project.0.path().join("src/h.js")).unwrap();
     assert!(now.contains("export const other"), "{now}{said}");
     assert!(
-        said.contains("kept 1 unused export whose declaration"),
+        said.contains("kept 1 unused export, because the declaration"),
         "{said}"
     );
 }
@@ -1835,4 +1835,97 @@ fn exports_of_a_file_with_its_types_beside_it_stay() {
         let now = std::fs::read_to_string(project.0.path().join(name)).unwrap();
         assert!(now.contains("export const other"), "{now}{said}");
     }
+}
+
+#[test]
+fn exports_of_every_package_that_others_import_stay() {
+    let project = Project::new(&[
+        (".git/HEAD", b""),
+        (
+            "js/package.json",
+            b"{ \"name\": \"r\", \"private\": true, \"workspaces\": [\"p/*\"] }\n",
+        ),
+        (
+            "js/p/a/package.json",
+            b"{ \"name\": \"@x/aaa\", \"private\": true, \"main\": \"i.js\" }\n",
+        ),
+        (
+            "js/p/a/i.js",
+            b"import { make } from \"./h.js\";\n\nmake;\n",
+        ),
+        (
+            "js/p/a/h.js",
+            b"export const make = 1;\nexport const extra = 2;\n",
+        ),
+        (
+            "js/p/b/package.json",
+            b"{ \"name\": \"@x/bbb\", \"private\": true, \"main\": \"i.js\" }\n",
+        ),
+        (
+            "js/p/b/i.js",
+            b"import { make } from \"./h.js\";\n\nmake;\n",
+        ),
+        (
+            "js/p/b/h.js",
+            b"export const make = 1;\nexport const other = 2;\n",
+        ),
+        ("out/a.js", b"import { extra } from \"@x/aaa\";\n\nextra;\n"),
+        ("out/b.js", b"import { other } from \"@x/bbb\";\n\nother;\n"),
+    ]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["deadcode", "--fix"])
+        .current_dir(project.0.path().join("js"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    for (name, export) in [("js/p/a/h.js", "extra"), ("js/p/b/h.js", "other")] {
+        let now = std::fs::read_to_string(project.0.path().join(name)).unwrap();
+        assert!(
+            now.contains(&format!("export const {export}")),
+            "{now}{said}"
+        );
+    }
+}
+
+#[test]
+fn a_config_that_only_names_the_folder_of_code_keeps_nothing() {
+    for (name, text) in [
+        (
+            ".github/dependabot.yml",
+            "updates:\n  - directory: \"/src\"\n",
+        ),
+        (
+            ".github/workflows/a.yml",
+            "on: push\njobs:\n  a:\n    working-directory: src\n",
+        ),
+        (
+            "tsconfig.json",
+            "{ \"compilerOptions\": { \"rootDir\": \"src\" } }\n",
+        ),
+        ("vercel.json", "{ \"outputDirectory\": \"src\" }\n"),
+    ] {
+        let (project, said) = fixed(
+            &[
+                PLAIN,
+                ("src/a.js", "\n"),
+                ("src/dead.js", "\n"),
+                (name, text),
+            ],
+            FIX,
+        );
+        assert!(!project.has("src/dead.js"), "{name}: {said}");
+    }
+}
+
+#[test]
+fn only_what_was_asked_for_is_told() {
+    let (_, said) = fixed(
+        &[
+            PLAIN,
+            ("src/a.js", "import \"./h.js\";\n"),
+            ("src/h.js", "export default function foo() {}\n"),
+        ],
+        &["--fix", "--include", "dependencies"],
+    );
+    assert!(!said.contains("unused export"), "{said}");
 }
