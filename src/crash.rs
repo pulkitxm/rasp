@@ -393,6 +393,9 @@ fn stopped_line(engine: &str) -> String {
 }
 
 pub(crate) fn without_crashes(files: &HashSet<PathBuf>) -> usize {
+    if rasp_crash::crashes().is_empty() {
+        return files.len();
+    }
     files
         .iter()
         .filter(|file| {
