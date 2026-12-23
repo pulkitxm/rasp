@@ -43,11 +43,10 @@ const NEVER_FIXED: [&str; 20] = [
     "unneeded_throws_rethrows",
 ];
 
-const KEPT_EXAMPLES: [(&str, &str); 49] = [
+const KEPT_EXAMPLES: [(&str, &str); 48] = [
     ("comma_inheritance", "13.swift"),
     ("direct_return", "7.swift"),
     ("direct_return", "8.swift"),
-    ("direct_return", "9.swift"),
     ("duplicate_imports", "12.swift"),
     ("duplicate_imports", "14.swift"),
     ("duplicate_imports", "15.swift"),
@@ -94,6 +93,12 @@ const KEPT_EXAMPLES: [(&str, &str); 49] = [
     ("superfluous_else", "8.swift"),
     ("superfluous_else", "9.swift"),
 ];
+
+const PARTLY_FIXED: [(&str, &str, &str); 1] = [(
+    "direct_return",
+    "9.swift",
+    "func f(i: Int) -> Int {\n    if i > 1 {\n        return 2\n    } else {\n        let b = 2, a = 1\n        return b\n    }\n}",
+)];
 
 #[test]
 fn every_rule_agrees_with_its_documented_examples() {
@@ -148,13 +153,17 @@ fn check(rule: &str, config: &Configuration, project: &Path, example: &Example) 
         || KEPT_EXAMPLES
             .iter()
             .any(|(kept, path)| *kept == rule && example.path == Path::new(path));
+    let partly = PARTLY_FIXED
+        .iter()
+        .find(|(partly, path, _)| *partly == rule && example.path == Path::new(path));
     let expected = example
         .fixed
         .as_ref()
         .filter(|_| !is_kept)
         .unwrap_or(&example.source);
+    let expected = partly.map_or(expected.as_str(), |(_, _, fixed)| fixed);
     let fixed = fix(&path, &example.source, config).expect("valid source");
-    if fixed != *expected {
+    if fixed != expected {
         return Some(format!("fixed to {fixed:?} instead of {expected:?}"));
     }
     let again = fix(&path, &fixed, config).expect("valid fixed source");
