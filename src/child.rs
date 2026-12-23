@@ -159,6 +159,7 @@ impl Gate {
                 .0;
         }
         *held = held.saturating_add(bytes);
+        drop(held);
         Held { gate: self, bytes }
     }
 }
@@ -1070,7 +1071,7 @@ mod gate_tests {
             std::thread::sleep(Duration::from_millis(100));
             assert!(!entered.load(Ordering::SeqCst));
             drop(first);
-            assert!(second.join().is_ok());
+            second.join().unwrap();
         });
         assert!(entered.load(Ordering::SeqCst));
         assert_eq!(gate.held(), 0);

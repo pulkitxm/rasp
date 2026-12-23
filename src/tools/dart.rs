@@ -213,12 +213,12 @@ fn admitted(text: &str, options: &Options, share: u64) -> Result<Admitted, Error
         rasp_dart::estimated_memory(text, &options).map_err(|error| match error {
             Error::OverMemory { needed, limit } => Error::OverMemory {
                 needed: needed.div_ceil(share),
-                limit: limit / share,
+                limit: limit.div_euclid(share),
             },
             error => error,
         })?
     };
-    let memory = crate::child::hold_memory((needed / share).saturating_add(SEARCH_SHARE));
+    let memory = crate::child::hold_memory(needed.div_ceil(share).saturating_add(SEARCH_SHARE));
     let time = limits.time_limit();
     options.deadline = time.and_then(|time| Instant::now().checked_add(time));
     Ok(Admitted {
