@@ -96,7 +96,11 @@ mod tests {
                 1 + deep(levels - 1) + used.len() - 64
             }
         }
-        let levels = size(1) / 2048;
+        let levels = if size(1) > SMALLEST {
+            SMALLEST / 256
+        } else {
+            SMALLEST / 8192
+        };
         assert_eq!(super::run(move || deep(levels)).unwrap(), levels);
     }
 
