@@ -172,9 +172,7 @@ fn a_block_in_a_quoted_list_or_under_its_item_line_needs_no_site_config() {
         "> - step\n>\n>     !!! note\n>         text\n>\n>     - inner\n",
         "- step\n    !!! note\n        text\n\n    - inner\n",
     ] {
-        let printed = format(&[("docs/page.md", page)], "docs/page.md");
-        assert!(printed.contains("    - inner"), "{printed:?}");
-        assert!(printed.contains("        text"), "{printed:?}");
+        assert_eq!(format(&[("docs/page.md", page)], "docs/page.md"), page);
     }
     let fence = "```md\n- step\n\n    !!! note\n        text\n```\n";
     assert_eq!(format(&[("README.md", fence)], "README.md"), fence);
@@ -192,6 +190,19 @@ fn a_block_shown_as_code_does_not_change_the_lists_of_the_page() {
         "- step\n\n          !!! note\n              text\n",
     ] {
         let page = format!("- one\n  - two\n\n# Title\n\n{code}");
+        assert_eq!(format(&[("README.md", &page)], "README.md"), page);
+    }
+}
+
+#[test]
+fn a_block_outside_a_list_or_indented_by_two_spaces_keeps_the_lists_of_the_page() {
+    for block in [
+        "Text:\n    !!! note\n        text\n",
+        "> Text:\n>     !!! note\n>         text\n",
+        "- step\n\n  !!! note\n      text\n",
+        "> - step\n>\n>   !!! note\n>       text\n",
+    ] {
+        let page = format!("- one\n  - two\n\n# Title\n\n{block}");
         assert_eq!(format(&[("README.md", &page)], "README.md"), page);
     }
 }
