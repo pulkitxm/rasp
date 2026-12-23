@@ -40,6 +40,46 @@ fn has_comment_around_arguments(call: &CallExpression, comments: &Comments) -> b
     let starts = iter::once(first).chain(call.arguments.iter().map(|a| a.span().end));
     let ends = call.arguments.iter().map(|a| a.span().start).chain(iter::once(call.span.end));
     starts.zip(ends).any(|(start, end)| comments.has_any_comment_in_range(start, end))
+        || call
+            .arguments
+            .iter()
+            .filter_map(Argument::as_expression)
+            .any(|argument| has_dangling_comment(argument, comments))
+}
+
+/// Whether a comment has no node around it but the expression itself:
+/// `a(/* c */)`, `{/* c */}`, `(/* c */) => b`, `() /* c */ => b`
+pub fn has_dangling_comment(expression: &Expression<'_>, comments: &Comments<'_>) -> bool {
+    let parameters_without_comment = |parameters: &FormalParameters<'_>| {
+        parameters.has_parameter()
+            || !comments.has_any_comment_in_range(parameters.span.start, parameters.span.end)
+    };
+    let (start, end) = match expression {
+        Expression::CallExpression(call) if call.arguments.is_empty() => (
+            call.type_arguments.as_ref().map_or(call.callee.span().end, |it| it.span.end),
+            call.span.end,
+        ),
+        Expression::NewExpression(new) if new.arguments.is_empty() => (
+            new.type_arguments.as_ref().map_or(new.callee.span().end, |it| it.span.end),
+            new.span.end,
+        ),
+        Expression::ObjectExpression(object) if object.properties.is_empty() => {
+            (object.span.start, object.span.end)
+        }
+        Expression::ArrayExpression(array) if array.elements.is_empty() => {
+            (array.span.start, array.span.end)
+        }
+        Expression::FunctionExpression(function) => {
+            return !parameters_without_comment(&function.params);
+        }
+        Expression::ArrowFunctionExpression(arrow) => {
+            return !parameters_without_comment(&arrow.params)
+                || comments
+                    .has_comment_before_arrow(arrow.params.span.end, arrow.body.span().start);
+        }
+        _ => return false,
+    };
+    comments.has_any_comment_in_range(start, end)
 }
 
 fn is_test_call_shape(call: &AstNode<CallExpression<'_>>, comments: &Comments) -> bool {

@@ -1088,6 +1088,12 @@ impl<'a> Comments<'a> {
         self.all_comments_in_range(start, end).next().is_some()
     }
 
+    /// Whether a comment stands in front of the `=>` between two positions.
+    pub fn has_comment_before_arrow(&self, start: u32, end: u32) -> bool {
+        self.all_comments_in_range(start, end)
+            .any(|comment| self.source_text.next_non_whitespace_byte_is(comment.span.end, b'='))
+    }
+
     /// Position-based analog of [`Self::has_leading_own_line_comment`], over a range.
     pub fn has_own_line_comment_in_range(&self, start: u32, end: u32) -> bool {
         self.all_comments_in_range(start, end).any(Comment::followed_by_newline)

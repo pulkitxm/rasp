@@ -80,6 +80,7 @@ use crate::{
     utils::{
         array::write_array_node,
         assignment_like::AssignmentLike,
+        call_expression::has_dangling_comment,
         conditional::ConditionalLike,
         expression::ExpressionLeftSide,
         format_node_without_trailing_comments::{
@@ -329,6 +330,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, UpdateExpression<'a>> {
 /// Two comment positions qualify:
 /// - before the argument: `!(/* c */ a && b)`
 /// - after it, before the closing source paren: `!(a && b /* c */)`
+/// - in the empty parentheses or braces of the argument: `!(a(/* c */))`
 ///
 /// When this holds, these parentheses are the only pair:
 /// the argument must skip its own `needs_parentheses` and any paren-driven indent layout.
@@ -342,6 +344,7 @@ pub fn unary_argument_takes_comment_parens(
     let comments = f.comments();
     comments.has_any_comment_in_range(unary_span.start, argument_span.start)
         || comments.has_any_comment_in_range(argument_span.end, unary_span.end)
+        || has_dangling_comment(&unary.argument, comments)
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, UnaryExpression<'a>> {

@@ -2371,6 +2371,43 @@ import a = require( /* c */ \"b\") // d
 ;
 ";
 
+const COMMENTS_IN_EMPTY_ARGUMENTS: &str = "test(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", async (/* c */) => { d; });
+test(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", (/* c */) => { d; });
+test(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", function (/* c */) { d; });
+test(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", async () => { /* c */ d; });
+test(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", async () /* c */ => { d; });
+test(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", async (a /* c */) => { d; });
+test(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" /* c */, async () => { d; });
+test(/* c */ \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", async () => { d; });
+if (!a.b( // c
+)) d;
+a = !a.b( // c
+);
+a = !(a.b() // c
+);
+a = -a.b(c, // c
+d);
+a = !a.b(c /* d */);
+a = !a.b(/* d */);
+a = !{ /* d */ };
+a = !a[ // d
+b];
+a = typeof a( // d
+);
+a = !function() { // d
+};
+a = !function() { // d
+b }();
+a = !(() => { // d
+b })();
+a = !new B(// c
+);
+a = b(...c( // d
+));
+a = await b( // d
+);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3289,6 +3326,11 @@ fn a_comment_behind_a_property_name_leads_the_union() {
 #[test]
 fn a_block_comment_in_an_import_assignment_does_not_break_the_line() {
     assert_matches_prettier("a.ts", COMMENTS_IN_AN_IMPORT_ASSIGNMENT);
+}
+
+#[test]
+fn a_comment_in_an_empty_argument_belongs_to_the_argument() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_EMPTY_ARGUMENTS);
 }
 
 #[test]
