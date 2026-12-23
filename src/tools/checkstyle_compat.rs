@@ -639,7 +639,8 @@ mod tests {
         assert_eq!(notes, [expected]);
         let old =
             r#"<module name="TreeWalker"><property name="cacheFile" value="${cache}"/></module>"#;
-        assert!(repaired(old).1.is_empty());
+        let (_, notes) = repaired(old);
+        assert!(notes.is_empty(), "{notes:?}");
         for name in ["basedir", "cacheFile"] {
             let property = format!(r#"<property name="{name}" value="${{root}}"/>"#);
             let (_, notes) = repaired(&property);
