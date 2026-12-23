@@ -5,11 +5,14 @@ use anyhow::{Result, anyhow};
 use sqruff_lib::core::config::{FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::linted_file::LintedFile;
+use sqruff_lib::core::rules::ErasedRule;
+use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::errors::SQLBaseError;
 use sqruff_lib_core::parser::segments::Tables;
 
 use super::config::{self, Settings};
+use super::engine::{self, Fixer};
 use super::guard::{self, Allowed, Case, Changes, Difference};
 use super::lexer::Syntax;
 use super::rows;
@@ -27,6 +30,10 @@ pub(super) struct Unparsed {
 }
 
 impl Unparsed {
+    pub(super) const fn has_line(&self) -> bool {
+        self.line.is_some()
+    }
+
     pub(super) fn later(mut self, lines: usize) -> Self {
         self.line = self.line.map(|line| line + lines);
         self
@@ -48,16 +55,65 @@ pub(super) enum Fixed {
 }
 
 enum Outcome {
+    Formatted(String, Changes),
     Linted(LintedFile, Changes),
     Unparsed(Unparsed),
 }
 
 pub(super) struct Setup {
     shapes: Shapes,
+    layout: Independent,
     linter: Linter,
+    rules: Vec<ErasedRule>,
+    dialect: Dialect,
+    no_grammar: Dialect,
+    only_formats: bool,
     config: FluffConfig,
     case: Case,
     comments_leave_statements: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Independent {
+    by_statement: bool,
+    by_shape: bool,
+    by_row: bool,
+}
+
+impl Independent {
+    fn of(config: &FluffConfig) -> Self {
+        let section = |path: [&str; 2]| {
+            let section = config.raw.get(path[0])?.as_map()?;
+            section.get(path[1])?.as_map()
+        };
+        let lines = |key: &str, default: i32| {
+            section(["rules", "layout.newlines"])
+                .and_then(|rule| rule.get(key))
+                .and_then(Value::as_int)
+                .unwrap_or(default)
+        };
+        let types = section(["layout", "type"]);
+        let mut settings = types
+            .into_iter()
+            .flat_map(|types| types.values())
+            .filter_map(Value::as_map)
+            .flat_map(|settings| settings.values());
+        let aligns = settings.any(|value| {
+            value
+                .as_string()
+                .is_some_and(|value| value.starts_with("align"))
+        });
+        let commas = types
+            .and_then(|types| types.get("comma")?.as_map()?.get("line_position"))
+            .and_then(Value::as_string);
+        Self {
+            by_statement: lines("maximum_empty_lines_between_statements", 2) > 0
+                && lines("maximum_empty_lines_between_batches", 1) > 0
+                && lines("minimum_empty_lines_between_statements", 0) == 0,
+            by_shape: !aligns,
+            by_row: !aligns && commas.is_none_or(|commas| commas == "trailing"),
+        }
+    }
 }
 
 fn only_moves_text(code: &str) -> bool {
@@ -161,11 +217,34 @@ impl Setup {
                     .and_then(|limit| u32::try_from(limit).ok())
                     .unwrap_or(0),
             ),
+            layout: Independent::of(&config),
             case: allowed_case(&codes, config.dialect_kind()),
             comments_leave_statements: codes.contains(&"CV06"),
+            rules: linter
+                .rules()
+                .map_err(|error| anyhow!("{}", error.value))?
+                .to_vec(),
+            dialect: engine::completed(config.get_dialect().clone()),
+            no_grammar: Dialect::new(),
+            only_formats: used_for == Use::Format,
             linter,
             config,
         })
+    }
+
+    fn fixer(&self) -> Fixer<'_> {
+        Fixer {
+            linter: &self.linter,
+            dialect: &self.dialect,
+            rules: &self.rules,
+            no_grammar: &self.no_grammar,
+            passes: self
+                .config
+                .get("runaway_limit", "core")
+                .as_int()
+                .and_then(|limit| usize::try_from(limit).ok())
+                .unwrap_or(1),
+        }
     }
 
     fn placeholders(&self) -> bool {
@@ -180,7 +259,8 @@ impl Setup {
         let core = |key: &str| self.config.get(key, "core").as_string();
         let endings = memchr::memchr_iter(b'\r', text.as_bytes()).count();
         let lines = memchr::memchr_iter(b'\n', text.as_bytes()).count();
-        core("templater").is_none_or(|name| name == "raw")
+        self.layout.by_statement
+            && core("templater").is_none_or(|name| name == "raw")
             && memchr::memmem::find(text.as_bytes(), b"noqa").is_none()
             && !config::has_inline(text)
             && !(self.syntax().is_ambiguous() && text.contains('\\'))
@@ -230,9 +310,13 @@ impl Setup {
                 })
             })
         };
-        if !last || ends_with_one_line_end(piece) {
+        if self.layout.by_shape && (!last || ends_with_one_line_end(piece)) {
             let limit = usize::try_from(self.shapes.limit()).unwrap_or(0);
-            let mut found = rows::format(piece, self.syntax(), limit, whole)?;
+            let mut found = if self.layout.by_row {
+                rows::format(piece, self.syntax(), limit, whole)?
+            } else {
+                None
+            };
             if found.is_none() {
                 found = whole(piece)?;
             }
@@ -273,20 +357,32 @@ impl Setup {
         match self.run(path, text, false)? {
             Outcome::Linted(file, _) => Ok(file),
             Outcome::Unparsed(unparsed) => Err(anyhow!("it {unparsed}")),
+            Outcome::Formatted(..) => Err(anyhow!("it was formatted, not checked")),
         }
     }
 
     fn run(&self, path: &Path, text: &str, fix: bool) -> Result<Outcome> {
+        let name = path.to_string_lossy().into_owned();
         let rendered = self
             .linter
-            .render_string(text, path.to_string_lossy().into_owned(), &self.config)
+            .render_string(text, name.clone(), &self.config)
             .map_err(|error| anyhow!("{}", error.value))?;
         let tables = Tables::default();
-        let parsed = self.linter.parse_rendered(&tables, rendered);
+        let parsed = engine::parse(&self.linter, &self.dialect, &tables, name, rendered);
         if fix && parsed.tree.is_some() && !parsed.violations.is_empty() {
             return Ok(Outcome::Unparsed(self.unparsed(&parsed.violations)));
         }
         rules::start_recording(only_moves_text);
+        if fix
+            && self.only_formats
+            && let Some(tree) = parsed.tree.as_ref().filter(|_| self.formats_by_piece(text))
+        {
+            let fixed = self
+                .fixer()
+                .fix(&tables, tree.clone(), &parsed.templated_file);
+            let fixed = fixed.raw().replace('\n', line_ending(text));
+            return Ok(Outcome::Formatted(fixed, rules::take_recorded()));
+        }
         let linted = self
             .linter
             .lint_parsed(&tables, parsed, fix)
@@ -297,28 +393,15 @@ impl Setup {
 
     pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Fixed> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        let (file, changes) = match self.run(path, text, true)? {
-            Outcome::Linted(file, changes) => (file, changes),
+        let mark = source.get(..source.len() - text.len()).unwrap_or("");
+        let (fixed, changes) = match self.run(path, text, true)? {
+            Outcome::Formatted(fixed, changes) => ([mark, &fixed].concat(), changes),
             Outcome::Unparsed(unparsed) => return Ok(Fixed::Unparsed(unparsed)),
-        };
-        if file.has_parse_or_templating_errors() {
-            return Ok(Fixed::Unparsed(self.unparsed(file.violations())));
-        }
-        let ending = line_ending(text);
-        let mut fixed = String::with_capacity(source.len());
-        fixed.push_str(source.get(..source.len() - text.len()).unwrap_or(""));
-        let mut at = 0;
-        for patch in file.source_patches() {
-            fixed.push_str(text.get(at..patch.source_slice.start).unwrap_or(""));
-            if ending == "\n" {
-                fixed.push_str(&patch.fixed_raw);
-            } else {
-                let unix = patch.fixed_raw.replace("\r\n", "\n");
-                fixed.push_str(&unix.replace('\n', ending));
+            Outcome::Linted(file, _) if file.has_parse_or_templating_errors() => {
+                return Ok(Fixed::Unparsed(self.unparsed(file.violations())));
             }
-            at = patch.source_slice.end;
-        }
-        fixed.push_str(text.get(at..).unwrap_or(""));
+            Outcome::Linted(file, changes) => ([mark, &patched(text, &file)].concat(), changes),
+        };
         if fixed == source {
             return Ok(Fixed::Text(fixed));
         }
@@ -336,8 +419,27 @@ impl Setup {
     }
 }
 
+fn patched(text: &str, file: &LintedFile) -> String {
+    let ending = line_ending(text);
+    let mut fixed = String::with_capacity(text.len());
+    let mut at = 0;
+    for patch in file.source_patches() {
+        fixed.push_str(text.get(at..patch.source_slice.start).unwrap_or(""));
+        if ending == "\n" {
+            fixed.push_str(&patch.fixed_raw);
+        } else {
+            let unix = patch.fixed_raw.replace("\r\n", "\n");
+            fixed.push_str(&unix.replace('\n', ending));
+        }
+        at = patch.source_slice.end;
+    }
+    fixed.push_str(text.get(at..).unwrap_or(""));
+    fixed
+}
+
 fn ends_with_one_line_end(text: &str) -> bool {
-    text.strip_suffix('\n')
+    text.strip_suffix("\r\n")
+        .or_else(|| text.strip_suffix('\n'))
         .is_some_and(|rest| !rest.is_empty() && !rest.ends_with(['\n', '\r']))
 }
 

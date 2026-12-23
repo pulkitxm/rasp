@@ -5,82 +5,98 @@ use rayon::prelude::*;
 
 use super::lexer::{Kind, Lexer, Syntax};
 use super::rules::SeenCases;
-use super::shapes::Formatted;
+use super::shapes::{Formatted, starts_an_insert};
 
 const SMALLEST: usize = 2048;
 const AT_ONCE: usize = 256;
+const LONGEST_LEAD: usize = 16 * 1024;
+
+struct Row {
+    place: Range<usize>,
+    has_words: bool,
+}
 
 struct Rows<'a> {
     text: &'a str,
-    rows: Vec<Range<usize>>,
+    rows: Vec<Row>,
 }
 
 impl<'a> Rows<'a> {
     fn of(text: &'a str, syntax: Syntax) -> Option<Self> {
         let mut depth = 0_usize;
-        let mut first = true;
-        let mut after_values = false;
+        let (mut first, mut after_values, mut ended, mut closed) = (true, false, false, false);
         let mut start = None;
-        let mut rows: Vec<Range<usize>> = Vec::new();
-        let mut ended = false;
+        let mut has_words = false;
+        let mut rows = Vec::new();
         for token in Lexer::new(text, syntax) {
             if token.kind == Kind::Comment {
-                if first {
+                if first || closed {
                     continue;
                 }
                 return None;
             }
-            if first
-                && !["insert", "replace"]
-                    .iter()
-                    .any(|word| token.text.eq_ignore_ascii_case(word))
-            {
+            if (first && !starts_an_insert(token.text)) || closed {
                 return None;
             }
             first = false;
-            let is = |text: &str| token.kind == Kind::Symbol && token.text == text;
-            if is("(") {
-                if depth == 0 && after_values && !ended {
-                    start = Some(token.start);
+            let symbol = if token.kind == Kind::Symbol {
+                token.text
+            } else {
+                ""
+            };
+            match symbol {
+                "(" => {
+                    if depth == 0 && after_values && !ended {
+                        start = Some(token.start);
+                        has_words = false;
+                    }
+                    depth += 1;
                 }
-                depth += 1;
-            } else if is(")") {
-                depth = depth.checked_sub(1)?;
-                if depth == 0
-                    && let Some(start) = start.take()
-                {
-                    rows.push(start..token.start + 1);
+                ")" => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0
+                        && let Some(start) = start.take()
+                    {
+                        rows.push(Row {
+                            place: start..token.start + 1,
+                            has_words,
+                        });
+                    }
                 }
-            } else if depth == 0 {
-                if after_values && !is(",") {
-                    ended = true;
-                } else if token.kind == Kind::Word && token.text.eq_ignore_ascii_case("values") {
-                    after_values = true;
+                ";" if depth == 0 => closed = true,
+                _ => {
+                    let is_word = token.kind == Kind::Word;
+                    has_words |= is_word && !token.text.starts_with(|c: char| c.is_ascii_digit());
+                    if depth == 0 && after_values && symbol != "," {
+                        ended = true;
+                    } else if depth == 0 && is_word && token.text.eq_ignore_ascii_case("values") {
+                        after_values = true;
+                    }
                 }
             }
         }
         (rows.len() > 2).then_some(Self { text, rows })
     }
 
-    fn between(&self, row: usize) -> &'a str {
-        let end = row.checked_sub(1).and_then(|before| self.rows.get(before));
-        let start = self.rows.get(row);
-        end.zip(start)
-            .and_then(|(end, start)| self.text.get(end.end..start.start))
-            .unwrap_or("")
+    fn end(&self, row: usize) -> usize {
+        self.rows.get(row).map_or(0, |row| row.place.end)
     }
 
-    fn after(&self) -> String {
-        let separator = self.between(1);
-        if separator
-            .trim_start_matches([' ', '\t'])
-            .starts_with(['\r', '\n'])
-        {
-            let row = self.rows.first().and_then(|row| self.text.get(row.clone()));
-            [separator, row.unwrap_or(""), ";\n"].concat()
-        } else {
-            ";\n".to_owned()
-        }
+    fn first_start(&self) -> usize {
+        self.rows.first().map_or(0, |row| row.place.start)
+    }
+
+    fn between(&self, row: usize) -> &'a str {
+        let start = self.rows.get(row).map_or(0, |row| row.place.start);
+        self.text.get(self.end(row - 1)..start).unwrap_or("")
+    }
+
+    fn simplest(&self) -> Option<&'a str> {
+        self.rows
+            .iter()
+            .filter(|row| !row.has_words)
+            .min_by_key(|row| row.place.len())
+            .and_then(|row| self.text.get(row.place.clone()))
     }
 
     fn sample(&self, limit: usize) -> Option<usize> {
@@ -92,12 +108,57 @@ impl<'a> Rows<'a> {
         if lines {
             return Some(0);
         }
-        let line = self.rows.first()?.start;
         self.rows
             .iter()
-            .position(|row| row.end.saturating_sub(line) > limit * 4 + 8)
+            .position(|row| row.place.end - self.first_start() > beyond(limit))
             .filter(|last| last + 2 < self.rows.len())
     }
+
+    fn lead(&self, sample: usize, limit: usize) -> Option<String> {
+        let real = self.text.get(..self.end(sample))?;
+        let lead = match self.simplest() {
+            None => real.to_owned(),
+            Some(row) => {
+                let mut lead = [self.text.get(..self.first_start())?, row].concat();
+                let separator = self.between(1);
+                while !separator.contains('\n') && lead.len() - self.first_start() <= beyond(limit)
+                {
+                    lead.push_str(separator);
+                    lead.push_str(row);
+                }
+                lead
+            }
+        };
+        let is_short = lead.len() <= LONGEST_LEAD
+            || lead.len().saturating_mul(self.rows.len()) <= self.text.len().saturating_mul(4);
+        is_short.then_some(lead)
+    }
+
+    fn after(&self) -> String {
+        let ending = if self.text.contains('\r') {
+            ";\r\n"
+        } else {
+            ";\n"
+        };
+        let separator = self.between(1);
+        let row = self
+            .rows
+            .first()
+            .and_then(|row| self.text.get(row.place.clone()));
+        if separator
+            .trim_start_matches([' ', '\t'])
+            .starts_with(['\r', '\n'])
+        {
+            let row = self.simplest().or(row);
+            [separator, row.unwrap_or(""), ending].concat()
+        } else {
+            ending.to_owned()
+        }
+    }
+}
+
+const fn beyond(limit: usize) -> usize {
+    limit * 4 + 8
 }
 
 fn last_tokens(text: &str, count: usize, syntax: Syntax) -> Option<usize> {
@@ -126,12 +187,12 @@ pub(super) fn format(
     let Some(sample) = rows.sample(limit) else {
         return Ok(None);
     };
-    let Some(head) = rows.rows.get(sample).and_then(|row| text.get(..row.end)) else {
+    let (Some(real), Some(lead)) = (text.get(..rows.end(sample)), rows.lead(sample, limit)) else {
         return Ok(None);
     };
     let after = rows.after();
     let after_count = Lexer::new(&after, syntax).count();
-    let Some((start, mut seen)) = run(&[head, &after].concat())? else {
+    let Some((start, mut seen)) = run(&[real, &after].concat())? else {
         return Ok(None);
     };
     let Some(start) = last_tokens(&start, after_count, syntax).and_then(|end| start.get(..end))
@@ -145,15 +206,12 @@ pub(super) fn format(
         .map(|places| {
             let mut made = String::new();
             let mut all = SeenCases::default();
-            let mut piece = String::from(head);
+            let mut piece = lead.clone();
             for place in places {
-                piece.truncate(head.len());
-                let from = rows.rows.get(place - 1).map_or(0, |row| row.end);
-                let to = rows.rows.get(*place).map_or(0, |row| row.end);
+                piece.truncate(lead.len());
                 let ends = *place == last;
-                let own = text
-                    .get(from..if ends { text.len() } else { to })
-                    .unwrap_or("");
+                let to = if ends { text.len() } else { rows.end(*place) };
+                let own = text.get(rows.end(place - 1)..to).unwrap_or("");
                 piece.push_str(own);
                 if !ends {
                     piece.push_str(&after);

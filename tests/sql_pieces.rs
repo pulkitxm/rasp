@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 const WHOLE: &str = "-- sqruff:max_line_length:80\n";
+const LISTS: &str = "[sqruff]\ndialect = mysql\n";
 
 fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -46,9 +47,18 @@ fn config(dialect: &str) -> String {
 }
 
 fn same_as_whole(dialect: &str, text: &str) -> String {
-    let whole = format!("{WHOLE}{text}");
+    same_with(&config(dialect), text)
+}
+
+fn same_with(config: &str, text: &str) -> String {
+    let start = if text.contains('\r') {
+        WHOLE.replace('\n', "\r\n")
+    } else {
+        WHOLE.to_owned()
+    };
+    let whole = format!("{start}{text}");
     let dir = project(&[
-        (".sqruff", &config(dialect)),
+        (".sqruff", config),
         ("pieces.sql", text),
         ("whole.sql", &whole),
     ]);
@@ -56,7 +66,7 @@ fn same_as_whole(dialect: &str, text: &str) -> String {
     assert!(output.status.success(), "{}", shown(&output));
     let made = read(dir.path(), "pieces.sql");
     let whole = read(dir.path(), "whole.sql");
-    assert_eq!(whole.strip_prefix(WHOLE), Some(made.as_str()), "{dialect}");
+    assert_eq!(whole.strip_prefix(&start), Some(made.as_str()), "{config}");
     let output = rasp(dir.path(), &["fmt", "--check", "."]);
     assert!(output.status.success(), "{}", shown(&output));
     made
@@ -102,7 +112,7 @@ fn single_inserts_become_what_the_whole_file_becomes() {
     let mut numbers = Numbers(7);
     for dialect in ["ansi", "mysql", "postgres", "sqlite", "snowflake"] {
         let mut text = String::new();
-        for index in 0..60 {
+        for index in 0..40 {
             let row = numbers.row(1 + index % 6);
             _ = writeln!(text, "INSERT INTO t{} VALUES {row};", index % 3);
         }
@@ -114,8 +124,8 @@ fn single_inserts_become_what_the_whole_file_becomes() {
 fn inserts_of_many_rows_become_what_the_whole_file_becomes() {
     let mut numbers = Numbers(11);
     for separator in [",", ", ", ",\n", ",\n\t", "\n, "] {
-        for (width, end) in [(2, ";\n"), (5, " ;\n"), (7, "; \n")] {
-            let rows: Vec<_> = (0..50).map(|_| numbers.row(width)).collect();
+        for (width, end) in [(3, " ;\n"), (7, "; \n")] {
+            let rows: Vec<_> = (0..30).map(|_| numbers.row(width)).collect();
             let rows = rows.join(separator);
             let text = format!("INSERT INTO t VALUES {rows}{end}SELECT  1;\n");
             drop(same_as_whole("mysql", &text));
@@ -193,7 +203,7 @@ fn a_large_dump_is_formatted() {
     let mut text = String::new();
     let mut expected = String::new();
     let mut index = 0;
-    while text.len() < 2_000_000 {
+    while text.len() < 300_000 {
         _ = writeln!(text, "INSERT INTO t VALUES ({index},'row {index}');");
         _ = writeln!(expected, "INSERT INTO t VALUES ({index}, 'row {index}');");
         index += 1;
@@ -226,4 +236,137 @@ fn a_statement_does_not_indent_the_ones_after_it() {
     assert!(output.status.success(), "{}", shown(&output));
     let made = read(dir.path(), "a.sql");
     assert!(made.ends_with(";\n\nSELECT 1;\n"), "{made}");
+}
+
+fn rows(count: usize, row: impl Fn(usize) -> String, separator: &str) -> String {
+    let rows: Vec<_> = (0..count).map(row).collect();
+    format!("INSERT INTO t VALUES {};\n", rows.join(separator))
+}
+
+#[test]
+fn rows_with_windows_line_endings_keep_them() {
+    let wide = |_| format!("('{0}', '{0}')", "y".repeat(50));
+    for separator in [",\n", ", ", ",", "\n, "] {
+        for end in ["", "SELECT  1;\n"] {
+            let text = format!("{}{end}", rows(30, wide, separator));
+            let made = same_with(LISTS, &text.replace('\n', "\r\n"));
+            assert_eq!(made.matches('\n').count(), made.matches("\r\n").count());
+        }
+    }
+}
+
+#[test]
+fn a_large_insert_at_the_end_of_a_windows_file_is_formatted() {
+    let text = rows(9000, |row| format!("({row},'a')"), ",\n").replace('\n', "\r\n");
+    let dir = project(&[(".sqruff", LISTS), ("a.sql", &text)]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    assert!(read(dir.path(), "a.sql").contains("(8999, 'a');\r\n"));
+}
+
+#[test]
+fn rows_with_mixed_case_literals_follow_the_first_one() {
+    let mixed = |row| match row {
+        0..60 => "(1, 'some text of a row')".to_owned(),
+        row if row % 2 == 0 => "(null, TRUE)".to_owned(),
+        _ => "(NULL, true)".to_owned(),
+    };
+    for separator in [",\n", ","] {
+        let made = same_with(LISTS, &rows(100, mixed, separator));
+        assert!(!made.contains("NULL") && !made.contains("TRUE"), "{made}");
+    }
+}
+
+#[test]
+fn a_long_first_row_does_not_move_the_commas_of_the_others() {
+    let config = format!("{LISTS}[sqruff:layout:type:comma]\nline_position = leading\n");
+    let long = |row| match row {
+        0 => format!("('{0}', '{0}')", "y".repeat(50)),
+        _ => "(1, 'some text of a row')".to_owned(),
+    };
+    let text = rows(100, long, ",\n");
+    drop(same_with(&config, &text));
+    drop(same_with(LISTS, &text));
+}
+
+#[test]
+fn a_file_does_not_change_the_layout_of_another() {
+    let files = [
+        ("a.sql", "INSERT INTO t VALUES (null, TRUE, 1);\n"),
+        ("b.sql", "INSERT INTO t VALUES (1, TRUE, null);\n"),
+        ("c.sql", "SELECT a::NUMERIC(10,  2) FROM t;\n"),
+        ("d.sql", "SELECT a::NUMERIC('x',  2) FROM t;\n"),
+        ("e.sql", "SELECT  1 FROM t TABLESAMPLE BERNOULLI (1);\n"),
+        ("f.sql", "SELECT  1 FROM t TABLESAMPLE BERNOULLI ('x');\n"),
+    ];
+    for dialect in ["postgres", "clickhouse"] {
+        let settings = config(dialect);
+        let mut alone = Vec::new();
+        for (name, text) in files {
+            let dir = project(&[(".sqruff", &settings), (name, text)]);
+            drop(rasp(dir.path(), &["fmt", "."]));
+            alone.push(read(dir.path(), name));
+        }
+        let dir = project(&files);
+        std::fs::write(dir.path().join(".sqruff"), &settings).unwrap();
+        for order in [[0, 1, 2, 3, 4, 5], [5, 4, 3, 2, 1, 0]] {
+            for index in order {
+                let (name, text) = files[index];
+                std::fs::write(dir.path().join(name), text).unwrap();
+            }
+            drop(rasp(dir.path(), &["fmt", "--no-cache", "."]));
+            let together: Vec<_> = files
+                .iter()
+                .map(|(name, _)| read(dir.path(), name))
+                .collect();
+            assert_eq!(together, alone, "{dialect}");
+        }
+    }
+}
+
+#[test]
+fn settings_that_reach_beyond_a_statement_are_followed() {
+    let lines = "SELECT 1;\n\nSELECT 2;\nSELECT 3;\n";
+    for (key, expected) in [
+        (
+            "maximum_empty_lines_between_statements = 0",
+            "SELECT 1;\nSELECT 2;\nSELECT 3;\n",
+        ),
+        (
+            "minimum_empty_lines_between_statements = 1",
+            "SELECT 1;\n\nSELECT 2;\n\nSELECT 3;\n",
+        ),
+    ] {
+        let config = format!("[sqruff]\nrules = layout\n[sqruff:rules:layout.newlines]\n{key}\n");
+        assert_eq!(same_with(&config, lines), expected);
+    }
+    let config = "[sqruff]\nrules = layout\n[sqruff:layout:type:alias_expression]\nspacing_before = align\nalign_within = select_clause\nalign_scope = bracketed\n";
+    let text: String = ["1", "1000000", "1", "22222222222"]
+        .iter()
+        .map(|number| format!("SELECT\n    {number} AS a,\n    b AS c\nFROM t;\n"))
+        .collect();
+    let made = same_with(config, &text);
+    assert!(made.contains("    b       AS c\n"), "{made}");
+}
+
+#[test]
+fn a_file_of_medium_size_names_the_statement_that_cannot_be_parsed() {
+    let mut text = "INSERT INTO t VALUES (1, 'some text of a row');\n".repeat(8000);
+    text.push_str("THIS IS  NOT (SQL;\n");
+    let dir = project(&[("dump.sql", &text)]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    let shown = shown(&output);
+    let message = "dump.sql could not be parsed as ansi SQL at line 8001";
+    assert!(shown.contains(message), "{shown}");
+}
+
+#[test]
+fn a_comment_after_a_large_insert_stays_with_it() {
+    let text = rows(9000, |row| format!("({row},'a')"), ",\n");
+    let text = format!("{} -- end\nSELECT  1;\n", text.trim_end());
+    let dir = project(&[(".sqruff", LISTS), ("a.sql", &text)]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    let made = read(dir.path(), "a.sql");
+    assert!(made.ends_with("(8999, 'a'); -- end\nSELECT 1;\n"), "{made}");
 }

@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
 use hashbrown::HashMap;
@@ -6,17 +7,12 @@ use rayon::prelude::*;
 use sqruff_lib::core::config::Value;
 
 use super::config::Settings;
-use super::fixed::{Fixed, Setup, Use};
+use super::fixed::{Fixed, Setup, Unparsed, Use};
 use super::guard::Difference;
 use super::lexer::{Kind, Lexer, Syntax};
 use super::rules::Seen;
 
 const LARGEST_WHOLE: usize = 1 << 20;
-
-enum Stop {
-    Unparsed,
-    Failed(anyhow::Error),
-}
 
 pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Fixed> {
     let setup = Setup::of(settings.clone(), text, Use::Format)?;
@@ -25,22 +21,33 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Fix
     }
     let pieces = cut(text, setup.syntax());
     let last = pieces.len().saturating_sub(1);
+    let stop = AtomicUsize::new(usize::MAX);
     let formatted = pieces
         .par_iter()
         .enumerate()
         .map(|(index, piece)| {
-            let found = setup.fix_like_others(path, piece, index == last);
-            match found.map_err(Stop::Failed)? {
-                (Fixed::Unparsed(_), _) if text.len() <= LARGEST_WHOLE => Err(Stop::Unparsed),
-                found => Ok(found),
+            if index > stop.load(Ordering::Relaxed) {
+                return Ok(None);
             }
+            let found = setup.fix_like_others(path, piece, index == last)?;
+            if matches!(found.0, Fixed::Unparsed(_)) {
+                _ = stop.fetch_min(index, Ordering::Relaxed);
+            }
+            Ok(Some(found))
         })
-        .collect::<Result<Vec<_>, Stop>>();
-    let mut results = match formatted {
-        Ok(results) => results,
-        Err(Stop::Unparsed) => return setup.fix(path, text),
-        Err(Stop::Failed(error)) => return Err(error),
-    };
+        .collect::<Result<Vec<_>>>()?;
+    let stop = stop.into_inner();
+    let lines: usize = pieces.iter().take(stop).map(|piece| lines_of(piece)).sum();
+    let mut results = Vec::with_capacity(formatted.len());
+    for (index, found) in formatted.into_iter().enumerate() {
+        match found {
+            Some((Fixed::Unparsed(unparsed), _)) if index == stop => {
+                return not_parsed(&setup, path, text, unparsed.later(lines));
+            }
+            Some(found) => results.push(found),
+            None => {}
+        }
+    }
     let mut keywords = Policy::of(settings, KEYWORDS);
     let mut literals = Policy::of(settings, LITERALS);
     let mut again = Vec::new();
@@ -82,20 +89,44 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Fix
     for (piece, (result, _)) in pieces.iter().zip(results) {
         match result {
             Fixed::Text(text) => fixed.push_str(&text),
-            Fixed::Unparsed(unparsed) => return Ok(Fixed::Unparsed(unparsed.later(line))),
+            Fixed::Unparsed(unparsed) => {
+                return not_parsed(&setup, path, text, unparsed.later(line));
+            }
             Fixed::Refused(difference) => {
                 return Ok(Fixed::Refused(Difference::later(difference, line)));
             }
         }
-        line += memchr::memchr_iter(b'\n', piece.as_bytes()).count();
+        line += lines_of(piece);
     }
     Ok(Fixed::Text(fixed))
+}
+
+fn lines_of(text: &str) -> usize {
+    memchr::memchr_iter(b'\n', text.as_bytes()).count()
+}
+
+fn not_parsed(setup: &Setup, path: &Path, text: &str, piece: Unparsed) -> Result<Fixed> {
+    if text.len() > LARGEST_WHOLE {
+        return Ok(Fixed::Unparsed(piece));
+    }
+    Ok(match setup.fix(path, text)? {
+        Fixed::Unparsed(whole) if !whole.has_line() => Fixed::Unparsed(piece),
+        whole => whole,
+    })
 }
 
 fn cut(text: &str, syntax: Syntax) -> Vec<&str> {
     let mut pieces = Vec::new();
     let (mut start, mut depth, mut end) = (0, 0_usize, None);
     for token in Lexer::new(text, syntax) {
+        if token.kind == Kind::Comment
+            && let Some(ended) = end
+            && !text.get(ended..token.start).unwrap_or("").contains('\n')
+            && !token.text.contains('\n')
+        {
+            end = Some(token.start + token.text.len());
+            continue;
+        }
         if let Some(end) = end.take()
             && text.get(end..token.start).is_some_and(|gap| {
                 let ends = gap.trim_start_matches([' ', '\t']);
@@ -165,7 +196,7 @@ impl Policy {
             return Follow::Kept;
         };
         if let Some(policy) = possible.policy() {
-            return if words.iter().all(|word| word.and(possible) == possible) {
+            return if words.iter().all(|word| word.follows(possible)) {
                 Follow::Kept
             } else {
                 Follow::Again(policy)
@@ -178,10 +209,9 @@ impl Policy {
         for word in words {
             let next = left.and(*word);
             if next == Seen::NONE {
-                if left.policy().is_none() {
-                    left = Seen::UPPER;
-                }
-                break;
+                let chosen = left.or_upper();
+                self.possible = Some(chosen);
+                return chosen.policy().map_or(Follow::Unknown, Follow::Again);
             }
             left = next;
         }

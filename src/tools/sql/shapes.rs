@@ -12,7 +12,7 @@ enum Literal {
     Text,
     Whole,
     Decimal,
-    InList,
+    InRow,
 }
 
 const NULL: &str = "NULL";
@@ -36,29 +36,65 @@ fn literal(token: &Token<'_>) -> Option<Literal> {
     }
 }
 
+pub(super) fn starts_an_insert(word: &str) -> bool {
+    ["insert", "replace"]
+        .iter()
+        .any(|start| word.eq_ignore_ascii_case(start))
+}
+
 fn literals(text: &str, syntax: Syntax) -> impl Iterator<Item = (Literal, Token<'_>)> {
-    let mut opened = false;
-    let mut tokens = Lexer::new(text, syntax).peekable();
-    std::iter::from_fn(move || {
-        loop {
-            let token = tokens.next()?;
-            let symbol = |token: &Token<'_>, among: [&str; 2]| {
-                token.kind == Kind::Symbol && among.contains(&token.text)
+    Lexer::new(text, syntax).filter_map(|token| literal(&token).map(|kind| (kind, token)))
+}
+
+fn literals_of_rows(text: &str, syntax: Syntax) -> Option<Vec<(Literal, Token<'_>)>> {
+    let mut tokens = Lexer::new(text, syntax).skip_while(|token| token.kind == Kind::Comment);
+    if !starts_an_insert(tokens.next()?.text) {
+        return None;
+    }
+    let mut found = Vec::new();
+    let mut null = None;
+    let (mut depth, mut in_rows, mut before) = (0_usize, false, "");
+    for token in tokens {
+        let kind = literal(&token);
+        if token.kind == Kind::Symbol {
+            match token.text {
+                "(" => depth += 1,
+                ")" => depth = depth.checked_sub(1)?,
+                "," | ";" | "-" | "+" => {}
+                _ if in_rows => return None,
+                _ => {}
+            }
+            if in_rows && depth > 1 {
+                return None;
+            }
+        } else if !in_rows {
+            in_rows =
+                depth == 0 && token.kind == Kind::Word && token.text.eq_ignore_ascii_case("values");
+            if let Some(kind) = kind {
+                found.push((kind, token));
+            }
+        } else if token.kind != Kind::Comment {
+            let is_null = token.kind == Kind::Word && [NULL, LOWER_NULL].contains(&token.text);
+            if is_null && *null.get_or_insert(token.text) != token.text {
+                return None;
+            }
+            let kind = match before {
+                "(" | "," if is_null || kind.is_some() => Literal::InRow,
+                "-" | "+" => kind?,
+                _ => return None,
             };
-            let in_list = opened && tokens.peek().is_some_and(|next| symbol(next, [",", ")"]));
-            opened = symbol(&token, ["(", ","]);
-            let found = literal(&token);
-            if in_list
-                && (found.is_some()
-                    || token.kind == Kind::Word && [NULL, LOWER_NULL].contains(&token.text))
-            {
-                return Some((Literal::InList, token));
-            }
-            if let Some(kind) = found {
-                return Some((kind, token));
-            }
+            found.push((kind, token));
         }
-    })
+        before = token.text;
+    }
+    in_rows.then_some(found)
+}
+
+fn read(text: &str, syntax: Syntax) -> (Vec<(Literal, Token<'_>)>, bool) {
+    literals_of_rows(text, syntax).map_or_else(
+        || (literals(text, syntax).collect(), false),
+        |found| (found, true),
+    )
 }
 
 struct Value<'a> {
@@ -70,6 +106,7 @@ struct Value<'a> {
 struct Statement<'a> {
     text: &'a str,
     values: Vec<Value<'a>>,
+    of_rows: bool,
     key: u128,
 }
 
@@ -78,7 +115,8 @@ impl<'a> Statement<'a> {
         let mut hasher = XxHash3_128::new();
         let mut values = Vec::new();
         let mut at = 0;
-        for (kind, token) in literals(text, syntax) {
+        let (literals, of_rows) = read(text, syntax);
+        for (kind, token) in literals {
             hasher.write(text.as_bytes().get(at..token.start).unwrap_or_default());
             hasher.write(&[0, kind as u8]);
             at = token.start + token.text.len();
@@ -89,17 +127,14 @@ impl<'a> Statement<'a> {
             });
         }
         hasher.write(text.as_bytes().get(at..).unwrap_or_default());
-        let nulls = values.iter().filter_map(|value| {
-            [NULL, LOWER_NULL]
-                .iter()
-                .position(|null| *null == value.text)
-        });
-        let mut nulls: Vec<_> = nulls.filter_map(|null| u8::try_from(null).ok()).collect();
-        nulls.dedup();
-        hasher.write(&nulls);
+        let null = values
+            .iter()
+            .find(|value| [NULL, LOWER_NULL].contains(&value.text));
+        hasher.write(null.map_or("", |null| null.text).as_bytes());
         Self {
             text,
             values,
+            of_rows,
             key: hasher.finish_128(),
         }
     }
@@ -147,7 +182,11 @@ impl Template {
         };
         let mut expected = statement.values.iter();
         let mut at = 0;
-        for (kind, token) in literals(text, syntax) {
+        let (literals, of_rows) = read(text, syntax);
+        if of_rows != statement.of_rows {
+            return None;
+        }
+        for (kind, token) in literals {
             let value = expected.next()?;
             if (value.kind, value.text) != (kind, token.text) {
                 return None;
@@ -161,6 +200,11 @@ impl Template {
         expected.next().is_none().then_some(made)
     }
 
+    fn bytes(&self) -> usize {
+        let text: usize = self.parts.iter().map(|part| part.len()).sum();
+        text + self.items.len() * size_of::<Item>()
+    }
+
     fn push(&mut self, part: &str) {
         for (index, line) in part.split('\n').enumerate() {
             if index > 0 {
@@ -169,11 +213,13 @@ impl Template {
             let mut rest = line;
             while let Some(first) = rest.chars().next() {
                 let solid = !first.is_whitespace();
-                let end = if solid {
-                    first.len_utf8()
+                let end = if first.is_ascii() || !solid {
+                    rest.find(|letter: char| {
+                        letter.is_whitespace() == solid || (solid && !letter.is_ascii())
+                    })
+                    .unwrap_or(rest.len())
                 } else {
-                    rest.find(|letter: char| !letter.is_whitespace())
-                        .unwrap_or(rest.len())
+                    first.len_utf8()
                 };
                 let (piece, others) = rest.split_at(end);
                 self.items.push(Item::Fixed {
@@ -206,11 +252,12 @@ fn decide(line: &[Item], statement: &Statement<'_>, limit: u32, found: &mut Vec<
             letters,
             bytes,
             solid,
-        } => (*letters, *bytes, *solid),
-        Item::Value(index) => statement.values.get(*index).map_or((0, 0, true), |value| {
-            (value.letters, size(value.text), true)
-        }),
-        Item::End => (0, 0, false),
+        } => (*letters, *bytes, if *solid { *letters } else { 0 }),
+        Item::Value(index) => statement
+            .values
+            .get(*index)
+            .map_or((0, 0, 1), |value| (value.letters, size(value.text), 1)),
+        Item::End => (0, 0, 0),
     };
     let width: u32 = line.iter().map(|item| measure(item).0).sum();
     if limit == 0 || width <= limit {
@@ -222,7 +269,7 @@ fn decide(line: &[Item], statement: &Statement<'_>, limit: u32, found: &mut Vec<
     for item in line {
         let (more_letters, more_bytes, solid) = measure(item);
         for (starts, at) in starts.iter_mut().zip([letters, bytes]) {
-            *starts += u32::from(solid && at < limit);
+            *starts += solid.min(limit.saturating_sub(at));
         }
         letters += more_letters;
         bytes += more_bytes;
@@ -249,12 +296,18 @@ struct Shape {
 
 const SHARDS: usize = 64;
 const MOST_STEPS: usize = 256;
-const MOST_SHAPES: usize = 1024;
+const MOST_BYTES: usize = 1 << 20;
+
+#[derive(Default)]
+struct Shard {
+    shapes: HashMap<u128, Shape>,
+    bytes: usize,
+}
 
 pub(super) type Formatted = Option<(String, SeenCases)>;
 
 pub(super) struct Shapes {
-    shards: Vec<RwLock<HashMap<u128, Shape>>>,
+    shards: Vec<RwLock<Shard>>,
     limit: u32,
 }
 
@@ -270,7 +323,7 @@ impl Shapes {
         self.limit
     }
 
-    fn shard(&self, key: u128) -> Option<&RwLock<HashMap<u128, Shape>>> {
+    fn shard(&self, key: u128) -> Option<&RwLock<Shard>> {
         self.shards
             .get(usize::try_from(key % SHARDS as u128).unwrap_or(0))
     }
@@ -280,6 +333,7 @@ impl Shapes {
             shard
                 .read()
                 .unwrap_or_else(PoisonError::into_inner)
+                .shapes
                 .get(&statement.key)
                 .map_or((None, false), |shape| shape.known(statement, self.limit))
         })
@@ -306,10 +360,11 @@ impl Shapes {
                 .map(|text| Template::new(text, &statement, syntax))
                 .collect::<Option<Vec<_>>>();
             let mut shard = shard.write().unwrap_or_else(PoisonError::into_inner);
-            if shard.len() >= MOST_SHAPES {
-                shard.clear();
+            if shard.bytes >= MOST_BYTES {
+                *shard = Shard::default();
             }
-            let shape = shard.entry(statement.key).or_default();
+            shard.bytes += made.iter().flatten().map(Template::bytes).sum::<usize>();
+            let shape = shard.shapes.entry(statement.key).or_default();
             let learnt = made.is_some_and(|made| shape.learn(made, &seen, &statement, self.limit));
             if !learnt {
                 shape.steps.clear();

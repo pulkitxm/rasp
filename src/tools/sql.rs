@@ -15,6 +15,7 @@ use crate::diagnostic::Severity;
 use crate::fmt::Left;
 
 mod config;
+mod engine;
 mod fixed;
 mod guard;
 mod lexer;

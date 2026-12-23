@@ -18,54 +18,61 @@ use super::guard::Changes;
 use super::withheld::{WordsOfStatement, is_called, is_join_word, withhold};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Seen {
-    pub(super) upper: bool,
-    pub(super) lower: bool,
-    pub(super) capitalised: bool,
-}
+pub(super) struct Seen(u8);
 
 impl Seen {
-    pub(super) const NONE: Self = Self {
-        upper: false,
-        lower: false,
-        capitalised: false,
-    };
-    pub(super) const UPPER: Self = Self {
-        upper: true,
-        ..Self::NONE
-    };
-    pub(super) const ANY: Self = Self {
-        upper: true,
-        lower: true,
-        capitalised: true,
-    };
-
-    pub(super) const fn and(self, other: Self) -> Self {
-        Self {
-            upper: self.upper && other.upper,
-            lower: self.lower && other.lower,
-            capitalised: self.capitalised && other.capitalised,
-        }
-    }
-
-    pub(super) const fn policy(self) -> Option<&'static str> {
-        match (self.upper, self.lower, self.capitalised) {
-            (true, false, false) => Some("upper"),
-            (false, true, false) => Some("lower"),
-            (false, false, true) => Some("capitalise"),
-            _ => None,
-        }
-    }
+    const UPPER: Self = Self(1);
+    const LOWER: Self = Self(2);
+    const CAPITALISED: Self = Self(4);
+    const LETTERS: u8 = 8;
+    pub(super) const NONE: Self = Self(0);
+    pub(super) const ANY: Self = Self(7);
 
     fn new(word: &str) -> Self {
         let mut letters = word.chars();
         let first = letters.find(|letter| letter.is_alphabetic());
         let rest = letters.as_str();
-        let lower = first.is_some_and(char::is_lowercase);
-        Self {
-            upper: !lower && !rest.contains(char::is_lowercase),
-            lower: lower && !rest.contains(char::is_uppercase),
-            capitalised: !lower && !rest.contains(char::is_uppercase),
+        let mut seen = 0;
+        if first.is_some() {
+            seen |= Self::LETTERS;
+        }
+        if first.is_some_and(char::is_lowercase) {
+            if !rest.contains(char::is_uppercase) {
+                seen |= Self::LOWER.0;
+            }
+        } else {
+            if !rest.contains(char::is_lowercase) {
+                seen |= Self::UPPER.0;
+            }
+            if !rest.contains(char::is_uppercase) {
+                seen |= Self::CAPITALISED.0;
+            }
+        }
+        Self(seen)
+    }
+
+    pub(super) const fn and(self, other: Self) -> Self {
+        Self(self.0 & other.0 & Self::ANY.0)
+    }
+
+    pub(super) const fn follows(self, policy: Self) -> bool {
+        self.0 & Self::LETTERS == 0 || self.0 & policy.0 == policy.0
+    }
+
+    pub(super) const fn policy(self) -> Option<&'static str> {
+        match self {
+            Self::UPPER => Some("upper"),
+            Self::LOWER => Some("lower"),
+            Self::CAPITALISED => Some("capitalise"),
+            _ => None,
+        }
+    }
+
+    pub(super) const fn or_upper(self) -> Self {
+        if self.policy().is_some() {
+            self
+        } else {
+            Self::UPPER
         }
     }
 }
