@@ -2675,12 +2675,17 @@ fn format_stdin(
     let text = match String::from_utf8(bytes) {
         Ok(text) => text,
         Err(error) => {
+            let unchecked = fmt::must_be_read(&path.to_string_lossy());
             if level >= LogLevel::Warn {
                 writeln!(
                     std::io::stderr().lock(),
-                    "warning: {} could not be read as UTF-8 text, so it was left unformatted",
+                    "{}: {} could not be read as UTF-8 text, so it was left unformatted",
+                    if unchecked { "error" } else { "warning" },
                     path.display()
                 )?;
+            }
+            if unchecked {
+                return Ok(2);
             }
             if !flags.dry() {
                 std::io::stdout().lock().write_all(error.as_bytes())?;

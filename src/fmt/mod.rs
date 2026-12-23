@@ -725,7 +725,13 @@ fn settle_external(
     }
 }
 
-fn not_text_note(root: &Path, path: &str) -> Option<String> {
+pub(crate) fn must_be_read(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("java"))
+}
+
+fn not_text_reason(root: &Path, path: &str) -> Option<&'static str> {
     let bytes = std::fs::read(root.join(path)).ok()?;
     let reason = if std::str::from_utf8(&bytes).is_err() {
         "could not be read as UTF-8 text"
@@ -734,7 +740,25 @@ fn not_text_note(root: &Path, path: &str) -> Option<String> {
     } else {
         "names another encoding than UTF-8"
     };
-    Some(format!("{path} {reason}, so it was left unformatted"))
+    Some(reason)
+}
+
+fn report_not_text(report: &mut Report, root: &Path, path: String) -> bool {
+    let Some(reason) = not_text_reason(root, &path) else {
+        return false;
+    };
+    if !must_be_read(&path) {
+        report
+            .notes
+            .push(format!("{path} {reason}, so it was left unformatted"));
+        return false;
+    }
+    report.failed.push(Failed {
+        path,
+        message: format!("the file {reason}, so it was left unformatted"),
+        missing: None,
+    });
+    true
 }
 
 pub(crate) fn run(
@@ -822,8 +846,9 @@ pub(crate) fn run(
         match outcome {
             FileOutcome::Skipped => continue,
             FileOutcome::NotText(path) => {
-                report.notes.extend(not_text_note(request.root, &path));
-                continue;
+                if !report_not_text(&mut report, request.root, path) {
+                    continue;
+                }
             }
             FileOutcome::Stopped(path, reason) => {
                 report.notes.push(format!("skipped: {path} ({reason})"));
