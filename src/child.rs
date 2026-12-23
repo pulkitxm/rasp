@@ -707,13 +707,34 @@ const ENDING: [i32; 3] = [
 ];
 
 #[cfg(unix)]
+fn ending() -> &'static [i32] {
+    static HEEDED: std::sync::LazyLock<Vec<i32>> = std::sync::LazyLock::new(|| {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        ENDING
+            .into_iter()
+            .filter(|signal| !ignores(&status, *signal))
+            .collect()
+    });
+    &HEEDED
+}
+
+#[cfg(unix)]
+fn ignores(status: &str, signal: i32) -> bool {
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("SigIgn:"))
+        .and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
+        .is_some_and(|mask| mask >> (signal - 1) & 1 == 1)
+}
+
+#[cfg(unix)]
 pub(crate) fn interrupted() -> bool {
     INTERRUPTED.load(Ordering::SeqCst)
 }
 
 #[cfg(unix)]
 pub(crate) fn note_signals_in(folder: &Path) -> bool {
-    ENDING.iter().all(|signal| {
+    ending().iter().all(|signal| {
         std::fs::File::create(folder.join(signal.to_string()))
             .and_then(|note| signal_hook::low_level::pipe::register(*signal, note))
             .is_ok()
@@ -741,7 +762,7 @@ pub(crate) fn watch_signals() {
     static ALONE: AtomicBool = AtomicBool::new(true);
     WATCHING.call_once(|| {
         use signal_hook::flag;
-        let Ok(mut signals) = signal_hook::iterator::Signals::new(ENDING) else {
+        let Ok(mut signals) = signal_hook::iterator::Signals::new(ending()) else {
             return;
         };
         let watching = thread::Builder::new()
@@ -753,7 +774,7 @@ pub(crate) fn watch_signals() {
                     drop(signal_hook::low_level::emulate_default_handler(signal));
                 }
             });
-        for signal in ENDING {
+        for signal in ending().iter().copied() {
             drop(if watching.is_ok() {
                 flag::register(signal, &INTERRUPTED)
             } else {
@@ -765,6 +786,16 @@ pub(crate) fn watch_signals() {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn reads_which_signals_are_ignored() {
+        let status = "Name:\trasp\nSigBlk:\t0000000000000000\nSigIgn:\t0000000000001003\n";
+        assert!(super::ignores(status, 1));
+        assert!(super::ignores(status, 2));
+        assert!(!super::ignores(status, 15));
+        assert!(!super::ignores("", 1));
+    }
+
     use std::collections::BTreeMap;
     use std::time::Duration;
 

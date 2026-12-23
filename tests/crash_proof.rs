@@ -385,7 +385,7 @@ fn details_show_the_place_of_the_crash() {
 #[test]
 fn a_state_file_of_another_process_is_not_read() {
     let project = Project::new(&[("a.css", "a{b:c;}")]);
-    let folder = project.path("state");
+    let folder = project.path("rasp-crash-other");
     std::fs::create_dir(&folder).unwrap();
     let state = folder.join("state.json");
     std::fs::write(
@@ -1017,6 +1017,48 @@ fn a_signal_during_a_restart_ends_the_run() {
         ended * 10 >= sent * 8,
         "only {ended} of {sent} signals ended a run"
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_signal_that_rasp_was_told_to_ignore_stays_ignored_after_a_crash() {
+    let files: Vec<(String, &str)> = (0..300).map(|n| (format!("a{n}.css"), "a{b:c;}")).collect();
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    let project = Project::new(&files);
+    let mut command = Command::new("sh");
+    let inherited = project.command(&["fmt", "."]);
+    for (name, value) in inherited.get_envs() {
+        _ = match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    let mut child = command
+        .args(["-c", "trap '' HUP INT; exec \"$0\" fmt ."])
+        .arg(binary())
+        .current_dir(project.folder.path())
+        .env("RASP_CRASH_ON", "the CSS formatter=a7.css")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        let command = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        if !command.starts_with(b"sh\0") {
+            _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGHUP);
+            _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGINT);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    };
+    assert_eq!(status.code(), Some(2), "{status}");
+    assert_ne!(project.read("a299.css"), "a{b:c;}");
 }
 
 #[cfg(unix)]
