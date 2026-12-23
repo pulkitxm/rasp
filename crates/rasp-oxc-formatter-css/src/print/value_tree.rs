@@ -21,7 +21,10 @@ use crate::{
     CssVariant,
     comments::write_whole_text,
     format::byte_set,
-    print::{CssFormatter, format_with, selector::SelectorListStyle, selector_text, trim, value},
+    print::{
+        CssFormatter, format_with, selector::SelectorListStyle, selector_text, trim,
+        value,
+    },
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]

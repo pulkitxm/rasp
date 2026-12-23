@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use cow_utils::CowUtils;
 use oxc_css_parser::ast::{
     ComponentValue, Declaration, InterpolableIdent, QualifiedRule, SimpleBlock, Statement,
@@ -778,38 +780,55 @@ pub(super) fn write_terminator_tail_comments(content_end: u32, f: &mut CssFormat
     value::flush_trailing_value_comments(bound, f);
 }
 
+/// The strings, the comments and the addresses in `text`. A `//` is no comment in CSS.
+pub(super) fn opaque_parts(
+    text: &str,
+    has_line_comments: bool,
+) -> impl Iterator<Item = Range<usize>> + '_ {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        loop {
+            let start = at + text[at..].find(['"', '\'', '/', 'u', 'U'])?;
+            let found = &text[start..];
+            let length = if has_line_comments
+                && found.starts_with("//")
+                // `http://a.b`
+                && !text[..start].ends_with(':')
+            {
+                found.find('\n').unwrap_or(found.len())
+            } else if found.starts_with("/*") {
+                block_comment_end(found, 0)
+            } else if found.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("url("))
+                && !found[4..].trim_ascii_start().starts_with(['"', '\''])
+            {
+                4 + length_up_to(&found[4..], ')')
+            } else if let Some(quote @ ('"' | '\'')) = found.chars().next() {
+                1 + length_up_to(&found[1..], quote)
+            } else {
+                at = start + 1;
+                continue;
+            };
+            at = start + length;
+            return Some(start..at);
+        }
+    })
+}
+
+fn length_up_to(text: &str, end: char) -> usize {
+    let mut is_escaped = false;
+    text.find(|c| {
+        c == end && !is_escaped || {
+            is_escaped = c == '\\' && !is_escaped;
+            false
+        }
+    })
+    .map_or(text.len(), |at| at + 1)
+}
+
 fn ends_in_a_line_comment(value: &str) -> bool {
-    let mut rest = value;
-    while let Some(at) = rest.find(['"', '\'', '/', 'u', 'U']) {
-        let found = &rest[at..];
-        let end = if found.starts_with("//") {
-            match found.find('\n') {
-                Some(end) => end,
-                None => return true,
-            }
-        } else if let Some(inside) = found.strip_prefix("/*") {
-            inside.find("*/").map_or(found.len(), |end| end + 4)
-        } else if found.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("url(")) {
-            match found[4..].trim_ascii_start().chars().next() {
-                Some('"' | '\'') => 4,
-                _ => found.find(')').unwrap_or(found.len()),
-            }
-        } else if let Some(quote @ ('"' | '\'')) = found.chars().next() {
-            let mut is_escaped = false;
-            found[1..]
-                .find(|c| {
-                    c == quote && !is_escaped || {
-                        is_escaped = c == '\\' && !is_escaped;
-                        false
-                    }
-                })
-                .map_or(found.len(), |end| end + 2)
-        } else {
-            1
-        };
-        rest = &found[end..];
-    }
-    false
+    opaque_parts(value, true)
+        .last()
+        .is_some_and(|part| part.end == value.len() && value[part.start..].starts_with("//"))
 }
 
 fn has_line_comment_in_interpolation(value: &str) -> bool {
@@ -829,7 +848,16 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
     // Split on `;`, keeping a comment that follows a `;` on the SAME line
     // attached to the previous declaration (`...; /* c */`).
     let mut decls: Vec<(&str, Option<&str>)> = vec![];
-    for seg in inner.split(';') {
+    let is_css = f.options().variant == CssVariant::Css;
+    let mut parts = opaque_parts(inner, !is_css).peekable();
+    let semicolons = inner.match_indices(';').map(|(at, _)| at).filter(|at| {
+        while parts.next_if(|part| part.end <= *at).is_some() {}
+        parts.peek().is_none_or(|part| *at < part.start)
+    });
+    let mut seg_start = 0;
+    for seg_end in semicolons.chain([inner.len()]) {
+        let seg = &inner[seg_start..seg_end];
+        seg_start = seg_end + 1;
         let (first_line, rest) = match seg.find('\n') {
             Some(idx) => (&seg[..idx], &seg[idx..]),
             None => (seg, ""),
@@ -916,25 +944,16 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
     write!(f, ["{", indent(&body), hard_line_break(), "}"]);
 }
 
-/// Where the `//` comments start that nothing but line breaks follows. The `//` in a string or an address is none.
+/// Where the `//` comments start that nothing but line breaks follows.
 fn line_comments_at_end(text: &str) -> usize {
-    let mut start = text.len();
-    while let Some(line) = text[..start].trim_ascii_end().lines().next_back() {
-        let line_start = text[..start].trim_ascii_end().len() - line.len();
-        let is_comment = |at: &usize| {
-            let quote = line[..*at].bytes().fold(None, |quote, byte| match byte {
-                b'"' | b'\'' if quote.is_none() => Some(byte),
-                _ => quote.filter(|&quote| quote != byte),
-            });
-            quote.is_none() && !line[..*at].ends_with([':', '('])
-        };
-        let Some(at) = line.match_indices("//").map(|(at, _)| at).find(is_comment) else { break };
-        start = line_start + at;
-        if !line[..at].trim_ascii().is_empty() {
-            break;
-        }
+    let mut comments: Option<Range<usize>> = None;
+    for part in opaque_parts(text, true).filter(|part| text[part.start..].starts_with("//")) {
+        let start = comments
+            .filter(|before| trim(&text[before.end..part.start]).is_empty())
+            .map_or(part.start, |before| before.start);
+        comments = Some(start..part.end);
     }
-    start
+    comments.filter(|run| trim(&text[run.end..]).is_empty()).map_or(text.len(), |run| run.start)
 }
 
 fn normalize_custom_property_braces(value: &str) -> String {

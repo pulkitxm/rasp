@@ -1778,3 +1778,31 @@ fn many_empty_lines_in_a_less_variable_take_no_quadratic_time() {
     );
     assert!(started.elapsed().as_secs() < 30);
 }
+
+#[test]
+fn a_semicolon_in_an_address_a_string_or_a_comment_ends_no_declaration() {
+    check(
+        "a.scss",
+        "a {
+  --x: {
+    c: url(a/b//c.png);
+  }
+}
+",
+    );
+    check(
+        "a.scss",
+        "a{--x:{c:url(data:image/png;base64,iVBORw0KGgo=);d:e}}
+",
+    );
+    check(
+        "a.less",
+        "a{--x:{c:\"d;e//f\";g:h}}
+",
+    );
+    check(
+        "a.css",
+        "a{--x:{c:d;/* e; // f */g:h}}
+",
+    );
+}
