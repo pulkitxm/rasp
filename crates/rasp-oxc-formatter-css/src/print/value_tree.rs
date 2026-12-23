@@ -399,6 +399,7 @@ enum Kind<'a> {
     Comment { is_line: bool },
     Plain,
     Selector,
+    Verbatim { comments: usize },
     Function(&'a Node<'a>),
     Paren { is_open: bool, groups: &'a [Node<'a>] },
     Group(&'a [Node<'a>]),
@@ -734,10 +735,19 @@ impl<'a> Parser<'a> {
 
     fn selector(&mut self) -> Option<()> {
         let mut depth = 0usize;
+        let mut comments = 0;
+        let mut ends_with_line_comment = false;
         let from = self.tokens.get(self.position)?.start;
         loop {
-            match self.kind_at(self.position)? {
-                TokenKind::Comment => return None,
+            let kind = self.kind_at(self.position)?;
+            if kind == TokenKind::Comment {
+                comments += 1;
+                let comment = self.tokens[self.position].text(self.source);
+                ends_with_line_comment = comment.starts_with("//");
+            } else if kind != TokenKind::Space && (kind != TokenKind::Close || depth > 0) {
+                ends_with_line_comment = false;
+            }
+            match kind {
                 TokenKind::Open => depth += 1,
                 TokenKind::Close if depth == 0 => break,
                 TokenKind::Close => depth -= 1,
@@ -747,6 +757,13 @@ impl<'a> Parser<'a> {
         }
         let to = self.tokens.get(self.position)?.start;
         let selector = self.source[from as usize..to as usize].trim();
+        if ends_with_line_comment {
+            return None;
+        }
+        if comments > 0 {
+            self.push(Kind::Verbatim { comments }, selector, from, to);
+            return Some(());
+        }
         if !selector_text::is_selector_list(selector) {
             return None;
         }
@@ -1061,6 +1078,7 @@ fn write_node<'a>(
             selector_text::write_parsed_list(node.text, SelectorListStyle::Hard, f);
         }
         Kind::Comment { .. } => write!(f, text(node.text.trim_end())),
+        Kind::Verbatim { .. } => write!(f, text(node.text)),
         Kind::Colon => {
             let is_tight = above.is_some_and(|above| {
                 above.function_name().is_some_and(|name| name.eq_ignore_ascii_case("url"))
@@ -1862,6 +1880,7 @@ fn write_group<'a>(
 fn count_comments(node: &Node<'_>) -> usize {
     match node.kind {
         Kind::Comment { .. } => 1,
+        Kind::Verbatim { comments } => comments,
         Kind::Function(arguments) => count_comments(arguments),
         _ => node.children().iter().map(count_comments).sum(),
     }

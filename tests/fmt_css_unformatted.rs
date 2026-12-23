@@ -699,3 +699,13 @@ fn a_line_comment_in_an_interpolation_keeps_its_line() {
 ",
     );
 }
+
+#[test]
+fn a_comment_inside_a_selector_function_is_kept() {
+    check(
+        "a.scss",
+        "@supports selector(:nth-child(#{$n}n+1) /* c */) { a { b: c } }
+@supports selector(a  > b /* c */) { a { b: c } }
+",
+    );
+}
