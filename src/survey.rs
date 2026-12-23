@@ -53,12 +53,14 @@ pub(crate) struct Languages {
 #[derive(Debug)]
 pub(crate) struct Survey {
     files: Vec<Entry>,
+    named_dirs: Vec<Entry>,
     skipped_vendored: bool,
 }
 
 #[derive(Default)]
 struct Seen {
     files: Vec<Entry>,
+    named_dirs: Vec<Entry>,
     errors: Vec<ignore::Error>,
 }
 
@@ -72,12 +74,15 @@ impl ignore::ParallelVisitor for Visitor<'_> {
         match entry {
             Ok(entry) => {
                 let kind = entry.file_type();
+                let found = Entry {
+                    regular: kind.is_some_and(engine::is_regular_file),
+                    depth: entry.depth(),
+                    path: entry.into_path(),
+                };
                 if !kind.is_some_and(|kind| kind.is_dir()) {
-                    self.seen.files.push(Entry {
-                        regular: kind.is_some_and(engine::is_regular_file),
-                        depth: entry.depth(),
-                        path: entry.into_path(),
-                    });
+                    self.seen.files.push(found);
+                } else if python::is_python(&found.path) || oxlint::is_lintable(&found.path) {
+                    self.seen.named_dirs.push(found);
                 }
             }
             Err(error) => self.seen.errors.push(error),
@@ -90,6 +95,7 @@ impl Drop for Visitor<'_> {
     fn drop(&mut self) {
         let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
         all.files.append(&mut self.seen.files);
+        all.named_dirs.append(&mut self.seen.named_dirs);
         all.errors.append(&mut self.seen.errors);
     }
 }
@@ -146,6 +152,7 @@ impl Survey {
         seen.files.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         Self {
             files: seen.files,
+            named_dirs: seen.named_dirs,
             skipped_vendored,
         }
     }
@@ -159,6 +166,7 @@ impl Survey {
             let mut candidates = self
                 .files
                 .iter()
+                .chain(&self.named_dirs)
                 .filter(|entry| wanted(&entry.path))
                 .peekable();
             if candidates.peek().is_none() && !self.skipped_vendored {
@@ -271,6 +279,8 @@ mod tests {
             of(&[("a.py", ""), ("b.js", "")], false),
             languages(true, true)
         );
+        assert_eq!(of(&[("a.py/b.txt", "")], false), languages(true, false));
+        assert_eq!(of(&[("a.js/b.py", "")], false), languages(true, true));
         assert_eq!(of(&[(".tools/a.py", "")], false), None);
         assert_eq!(of(&[("b.js", ""), ("vendor/a.py", "")], false), None);
         assert_eq!(

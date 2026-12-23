@@ -275,3 +275,33 @@ fn a_warning_about_the_ruff_config_is_shown() {
         "{stderr}"
     );
 }
+
+#[test]
+fn a_broken_config_that_the_command_line_replaces_does_not_stop_the_run() {
+    let dir = project(&[
+        ("a.py", b"import os\n"),
+        ("ruff.toml", b"unknown = 1\n"),
+        ("good/ruff.toml", b"[lint]\nselect = [\"F\"]\n"),
+    ]);
+    for args in [
+        &["--isolated"][..],
+        &["--config", "good/ruff.toml"],
+        &["--isolated", "--fix"],
+        &["--config", "good/ruff.toml", "--fix"],
+    ] {
+        std::fs::write(dir.path().join("a.py"), "import os\nprint(missing)\n").unwrap();
+        let output = rasp(dir.path(), &[args, &["--output-format", "json"]].concat());
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+        assert_eq!(report(&output)["failed"], json!([]), "{args:?}");
+    }
+}
+
+#[test]
+fn a_project_folder_named_like_a_script_still_reports_a_broken_ruff_config() {
+    let dir = project(&[
+        ("discord.py/a.js", b"debugger;\n"),
+        ("discord.py/pyproject.toml", b"[tool.ruff]\nunknown = 1\n"),
+    ]);
+    let output = rasp(&dir.path().join("discord.py"), &["--output-format", "json"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}

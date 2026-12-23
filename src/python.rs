@@ -735,7 +735,7 @@ pub(crate) fn parse(
         };
     let selection = match mode {
         Mode::Format => user_args.to_vec(),
-        Mode::Check => selection_args(sub, &files),
+        Mode::Check => selection_args(sub, &files, overrides.len()),
     };
     let notebook_stdout = sub
         .get_one::<PathBuf>("stdin_filename")
@@ -771,9 +771,10 @@ const SELECTION_FLAGS: &[(&str, &str)] = &[
     ("no_respect_gitignore", "--no-respect-gitignore"),
     ("force_exclude", "--force-exclude"),
     ("no_force_exclude", "--no-force-exclude"),
+    ("isolated", "--isolated"),
 ];
 
-fn selection_args(sub: &clap::ArgMatches, files: &[PathBuf]) -> Vec<OsString> {
+fn selection_args(sub: &clap::ArgMatches, files: &[PathBuf], overrides: usize) -> Vec<OsString> {
     let explicit = |id: &str| {
         matches!(
             sub.value_source(id),
@@ -790,6 +791,11 @@ fn selection_args(sub: &clap::ArgMatches, files: &[PathBuf]) -> Vec<OsString> {
                 args.push(value.to_owned());
             }
         }
+    }
+    let configs = sub.get_raw("config").into_iter().flatten();
+    for value in configs.skip(overrides) {
+        args.push("--config".into());
+        args.push(value.to_owned());
     }
     for (id, flag) in SELECTION_FLAGS {
         if explicit(id) && sub.get_flag(id) {
