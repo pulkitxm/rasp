@@ -388,7 +388,7 @@ class A {
 }
 ```
 
-A file whose long strings never settle keeps those strings as they are in the same way.
+A file whose long strings never settle keeps those strings as they are in the same way. In both cases rasp says on standard error which file it was and what it left off.
 
 ## Kotlin: the semicolon of an empty `else` is not dropped
 
@@ -783,7 +783,7 @@ and the second run of google-java-format, like the first run of rasp, gives:
                 1);
 ```
 
-When the result never settles, rasp leaves the doc comments, then the long strings, of that file as they are, and formats the rest.
+When the result never settles, rasp leaves the doc comments, then the long strings, of that file as they are, formats the rest, and says so on standard error.
 
 google-java-format also wraps a comment after an import that is too long for the line, and then refuses its own output, because it does not accept a comment between two imports:
 
@@ -800,9 +800,10 @@ The built-in Java rules report the same rule, line and column as Checkstyle 14.5
 
 - PMD stops with an error on some files that compile, such as one that writes `Record<K, V>` for a class `Record` of its own package, which PMD takes for `java.lang.Record`, and reports nothing for them. rasp checks them like any other file.
 - Checkstyle stops with an exception on a doc comment that holds `{@snippet}` or `<!---->`. rasp goes on.
+- javac reads a unicode escape such as `\u0061` anywhere in a file. With the PMD rules rasp reads it the same way and reports the line and column of the file as written. PMD stops on a name written as two surrogate escapes, and rasp lints that file too. With the Checkstyle rules an escape outside literals and comments leaves the file unchecked, because Checkstyle 14.5.0 does not translate it either, and `rasp fmt` refuses it, as google-java-format 2.0.0 does. google-java-format accepts two things that `rasp fmt` refuses: `\u001a` as the last line of a file, and a string whose opening quote is written as `\u0022`.
 - Checkstyle also reads `@SuppressWarnings` on the use of a type, as in `new @SuppressWarnings("all") A()`, where Java does not allow it, and then drops every finding up to the end of the file. rasp ignores it.
 - With a `checkstyle.xml` of your own, Checkstyle looks for a relative suppression file, header or import control file in the folder it was started in. rasp also looks next to the `checkstyle.xml`. So an optional suppression file that Checkstyle would pass over in silence counts in rasp.
-- Checkstyle refuses a whole `checkstyle.xml` when it has a rule, a property or a token that Checkstyle 14.5.0 no longer has, a rule in the wrong place, a file that is missing, or a `${name}` that nothing sets. rasp moves a rule from the wrong place to the right one, leaves out only the other parts, names each of them in a `checkstyle/config` warning, and runs every other rule.
+- Checkstyle refuses a whole `checkstyle.xml` when it has a rule, a property or a token that Checkstyle 14.5.0 no longer has, a rule in the wrong place, a file that is missing, or a `${name}` that nothing sets. rasp fails too: it exits `2` and names what Checkstyle would refuse. It still moves a rule from the wrong place to the right one, leaves out only the other parts, names each of them in a `checkstyle/config` warning, and runs every other rule, so you see all findings at once. An unset `${basedir}` or `${checkstyle.cache.file}` for `basedir` or `cacheFile` is not refused, because Maven sets these names and they change no finding.
 
 ## HTML: pages of October CMS and Winter CMS stay as written
 
