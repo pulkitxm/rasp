@@ -1,4 +1,7 @@
-use oxc_ast::{AstKind, ast::Program};
+use oxc_ast::{
+    AstKind,
+    ast::{BinaryOperator, Program},
+};
 use oxc_ast_visit::Visit;
 
 const MAX_NESTING: usize = 10_000;
@@ -24,11 +27,13 @@ impl<'a> Visit<'a> for Nesting {
     }
 }
 
-const fn grows(kind: AstKind<'_>) -> bool {
+fn grows(kind: AstKind<'_>) -> bool {
+    if let AstKind::BinaryExpression(binary) = kind {
+        return binary.operator == BinaryOperator::Exponential;
+    }
     !matches!(
         kind,
-        AstKind::BinaryExpression(_)
-            | AstKind::LogicalExpression(_)
+        AstKind::LogicalExpression(_)
             | AstKind::StaticMemberExpression(_)
             | AstKind::ComputedMemberExpression(_)
             | AstKind::CallExpression(_)
