@@ -121,12 +121,9 @@ pub fn paragraphs(options: &mut Options<'_>) -> Check {
 }
 
 pub fn continuation(options: &mut Options<'_>) -> Check {
-    let style = content::Continuations {
-        offset: options.number("offset", 4),
-        skips_first: true,
-    };
+    let offset = options.number("offset", 4);
     each(options, move |file, doc, found| {
-        content::continuations(file, doc, style, found);
+        content::continuations(file, doc, offset, found);
     })
 }
 

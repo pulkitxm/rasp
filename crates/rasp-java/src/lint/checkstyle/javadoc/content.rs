@@ -251,32 +251,15 @@ pub fn descriptions(file: &File<'_>, doc: &Doc<'_>, tags: &[&str], found: &mut V
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct Continuations {
-    pub offset: usize,
-    pub skips_first: bool,
+fn indent(line: &str) -> usize {
+    let mut rest = line.chars();
+    let first = rest.next().map_or(0, |_| 1);
+    first + rest.take_while(|c| is_space(*c)).count()
 }
 
-impl Continuations {
-    fn indent(self, line: &str) -> usize {
-        let blanks = |line: &str| line.chars().take_while(|c| is_space(*c)).count();
-        let mut rest = line.chars();
-        if self.skips_first && rest.next().is_some() {
-            1 + blanks(rest.as_str())
-        } else {
-            blanks(line)
-        }
-    }
-}
-
-pub fn continuations(
-    file: &File<'_>,
-    doc: &Doc<'_>,
-    options: Continuations,
-    found: &mut Vec<Finding>,
-) {
+pub fn continuations(file: &File<'_>, doc: &Doc<'_>, offset: usize, found: &mut Vec<Finding>) {
     for (index, _) in doc.blocks() {
-        continuation(file, doc, index, options, found);
+        continuation(file, doc, index, offset, found);
     }
 }
 
@@ -369,10 +352,9 @@ fn continuation(
     file: &File<'_>,
     doc: &Doc<'_>,
     block: usize,
-    options: Continuations,
+    offset: usize,
     found: &mut Vec<Finding>,
 ) {
-    let offset = options.offset;
     let mut index = block + 1;
     let last = doc.nodes[block].last;
     let mut filled = HashSet::new();
@@ -414,11 +396,10 @@ fn continuation(
             let line = end.split(['\n', '\r']).next().unwrap_or_default();
             let kind = |at: usize| doc.nodes.get(at).map(|node| node.kind);
             let next = kind(index + 1);
-            let is_first = options.skips_first
-                && matches!(next, Some(Kind::Element(_) | Kind::Inline | Kind::Comment))
+            let is_first = matches!(next, Some(Kind::Element(_) | Kind::Inline | Kind::Comment))
                 && !filled.contains(&node.parent)
                 && (node.parent == block || next == Some(Kind::Inline));
-            if options.indent(line) <= offset
+            if indent(line) <= offset
                 && (line.starts_with(is_space) || next == Some(Kind::Text) || is_first)
                 && !is_blank(line)
                 && kind(index + 2) != Some(Kind::Block)

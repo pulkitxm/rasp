@@ -262,30 +262,29 @@ official path, both with the adapted copy of the file.
 
 | Outcome                                                               | Rules files |
 | --------------------------------------------------------------------- | ----------: |
-| rasp has every rule and reports the same places, rules and severities |         131 |
+| rasp has every rule and reports the same places, rules and severities |         132 |
 | rasp runs the official tool and says why, or neither can read it      |          28 |
-| rasp has every rule and the result differs                            |           5 |
+| rasp has every rule and the result differs                            |           4 |
 
 The 136 that ran without Java share 85,543 findings. They took 47.0 s together, the official tools
-2,081.7 s. The five that differ:
+2,081.7 s. The four that differ:
 
 - hudi and ignite name a suppression file that is optional and stands next to the `checkstyle.xml`.
   rasp uses it, the official tool started in the project does not find it.
 - turbine has a rule in the wrong place twice. rasp keeps both.
-- shiro sets `basedir` to `${root.dir}`. rasp named that in a warning; it no longer does.
-- wss4j: rasp 0.1.6 could not read its PMD ruleset. PMD 7.30.0 itself gives the 621 findings of rasp.
+- wss4j: rasp 0.1.6 could not read its PMD ruleset. On the whole project PMD 7.30.0 itself gives the
+  same 4,492 findings as rasp.
 
 Lint, with the rules that rasp uses when nothing is set, which includes a rules file that rasp finds by
-itself: 117 projects, up to 40 files each, once for Checkstyle and once for PMD. Of 233 runs 219 are
-equal, 5 run the official tool and 9 differ, with 370,958 findings the same. 45.6 s against 3,635.3 s.
-The nine that differ:
+itself: 117 projects, up to 40 files each, once for Checkstyle and once for PMD. Of 233 runs 220 are
+equal, 5 run the official tool and 8 differ, with 370,958 findings the same. 45.6 s against 3,635.3 s.
+The eight that differ:
 
 - arrow, camel, drill and ddp-lab hold templates or broken files. PMD reports a processing error as a
   finding, rasp names the file as not linted.
 - commons-imaging and commons-text: one finding each that PMD gives on JDK 25 and not on JDK 21, which
   ran here.
 - jacoco-log: the `NodeList` of Groovy, see "Types".
-- derby: the line that is named for a broken doc comment.
 - alelec: one file of a decompiler, with a `$` in the name of the class.
 
 Formatter: 114 projects, up to 1,000 files each in Google style and every fourth of them in AOSP style.

@@ -203,7 +203,7 @@ fn documented(file: &File<'_>, id: Id, doc: &Result<Doc<'_>, u32>, found: &mut V
             if is_ordered(file, id) {
                 content::order(file, doc, &ORDER, found);
             }
-            content::continuations(file, doc, CONTINUATIONS, found);
+            content::continuations(file, doc, 4, found);
             content::alignment(file, doc, &doc.nodes, 1, found);
             content::asterisks(file, doc, found);
             if let Some(method) = method {
@@ -218,11 +218,6 @@ fn documented(file: &File<'_>, id: Id, doc: &Result<Doc<'_>, u32>, found: &mut V
         }
     }
 }
-
-const CONTINUATIONS: content::Continuations = content::Continuations {
-    offset: 4,
-    skips_first: false,
-};
 
 const PARAGRAPHS: content::Paragraphs = content::Paragraphs {
     allows_line: false,
