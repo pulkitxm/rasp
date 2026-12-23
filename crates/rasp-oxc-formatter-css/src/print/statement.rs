@@ -472,6 +472,7 @@ pub(super) fn write_declaration_until<'a>(
     }
     // A custom property's whitespace-only value is printed as written, `!important` glued to it
     let mut verbatim_empty_value = false;
+    let mut has_a_last_line_comment = false;
     if decl.value.is_empty() {
         // An empty value prints as `prop:;`, except a custom property's whitespace-only value,
         // which is its value: `--x: ;` substitutes a space where `--x:;` substitutes nothing, so it is kept verbatim.
@@ -498,6 +499,12 @@ pub(super) fn write_declaration_until<'a>(
         let value_start = decl.value[0].span().start;
         let value_end = decl.value[decl.value.len() - 1].span().end;
         let value_text = source.slice_range(value_start, value_end);
+        has_a_last_line_comment = is_custom_property
+            && f.options().variant == CssVariant::Scss
+            && source.as_str()[value_end as usize..]
+                .trim_start_matches([' ', '\t'])
+                .starts_with(['\n', '\r'])
+            && ends_in_a_line_comment(value_text);
         if value_text
             .as_bytes()
             .get(..7)
@@ -648,7 +655,12 @@ pub(super) fn write_declaration_until<'a>(
             value::write_declaration_value(values, ctx, f);
         }
     }
-    if let Some(important) = &decl.important {
+    if has_a_last_line_comment {
+        write!(f, hard_line_break());
+        if decl.important.is_some() {
+            write!(f, "!important");
+        }
+    } else if let Some(important) = &decl.important {
         if verbatim_empty_value {
             value::write_important_annotation(important, f);
         }
@@ -762,6 +774,40 @@ pub(super) fn write_terminator_tail_comments(content_end: u32, f: &mut CssFormat
     let end = end_with_semicolon(content_end, f);
     let bound = if end > content_end { end - 1 } else { content_end };
     value::flush_trailing_value_comments(bound, f);
+}
+
+fn ends_in_a_line_comment(value: &str) -> bool {
+    let mut rest = value;
+    while let Some(at) = rest.find(['"', '\'', '/', 'u', 'U']) {
+        let found = &rest[at..];
+        let end = if found.starts_with("//") {
+            match found.find('\n') {
+                Some(end) => end,
+                None => return true,
+            }
+        } else if let Some(inside) = found.strip_prefix("/*") {
+            inside.find("*/").map_or(found.len(), |end| end + 4)
+        } else if found.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("url(")) {
+            match found[4..].trim_ascii_start().chars().next() {
+                Some('"' | '\'') => 4,
+                _ => found.find(')').unwrap_or(found.len()),
+            }
+        } else if let Some(quote @ ('"' | '\'')) = found.chars().next() {
+            let mut is_escaped = false;
+            found[1..]
+                .find(|c| {
+                    c == quote && !is_escaped || {
+                        is_escaped = c == '\\' && !is_escaped;
+                        false
+                    }
+                })
+                .map_or(found.len(), |end| end + 2)
+        } else {
+            1
+        };
+        rest = &found[end..];
+    }
+    false
 }
 
 fn has_line_comment_in_interpolation(value: &str) -> bool {

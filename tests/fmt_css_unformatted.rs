@@ -1334,6 +1334,21 @@ a{--x:a
 }
 
 #[test]
+fn the_semicolon_stays_out_of_the_comment_of_a_custom_property() {
+    check_kept(
+        "a.scss",
+        "a {
+  --x: b // c
+  ;
+  --y: b // d
+  !important;
+  --z: url(//a);
+}
+",
+    );
+}
+
+#[test]
 fn a_string_behind_an_escaped_comma_has_a_space() {
     check(
         "a.css",

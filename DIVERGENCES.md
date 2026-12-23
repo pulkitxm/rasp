@@ -1101,6 +1101,19 @@ a {
 
 Prettier prints `.gradient(#5a8, 1);`, rasp prints the source.
 
+## SCSS: `// c` is a part of a custom property
+
+Sass writes the value of a custom property into the CSS as it is, `// c` included. Prettier 3.10.3 makes a comment out of it, and Sass drops the text. rasp keeps the value and puts the `;` on the next line, where the text cannot hide it.
+
+```scss
+a {
+  --x: b // c
+  ;
+}
+```
+
+Prettier prints `--x: b; // c`.
+
 ## CSS, SCSS and Less: an empty custom property has one space
 
 Prettier 3.10.3 keeps the line breaks in a custom property without a value and adds a space before them on every run, so its output never settles. rasp prints one space.
