@@ -148,7 +148,7 @@ export const biomeOptions: { option: string; support: string }[] = [
   {
     option: "useEditorconfig",
     support:
-      "off by default, as in Biome; true reads indent_style, indent_size, end_of_line and insert_final_newline from the .editorconfig beside the Biome config",
+      "off by default, as in Biome; true reads indent_style, indent_size, end_of_line and insert_final_newline from the .editorconfig beside the root Biome config, and one line names a value Biome cannot read",
   },
   {
     option: "files.maxSize",
@@ -162,7 +162,7 @@ export const biomeOptions: { option: string; support: string }[] = [
   {
     option: "html.formatter.enabled",
     support:
-      "true is reported: rasp formats HTML in the style of Prettier; when it is off, the first script of a Vue, Svelte or Astro file is formatted, as in Biome",
+      "true is reported: rasp formats HTML in the style of Prettier; of a Vue, Svelte or Astro file, only the first script is formatted, as in Biome without experimentalFullSupportEnabled",
   },
   {
     option: "selfCloseVoidElements and anything else",
