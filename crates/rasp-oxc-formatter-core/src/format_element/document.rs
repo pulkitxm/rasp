@@ -206,6 +206,7 @@ impl FormatElements for [FormatElement<'_>] {
     fn will_break(&self) -> bool {
         use Tag::{EndLineSuffix, StartLineSuffix};
         let mut ignore_depth = 0usize;
+        let mut last_interned = None;
 
         for element in self {
             match element {
@@ -222,6 +223,14 @@ impl FormatElements for [FormatElement<'_>] {
                 // (`HardWithoutExpand` answers "will this print a newline" with yes too).
                 FormatElement::Line(line) if line.will_break() => {
                     return true;
+                }
+                // Two conditional branches with the same content:
+                // visiting it twice per level is exponential in the depth of the nesting.
+                FormatElement::Interned(interned) if ignore_depth == 0 => {
+                    if last_interned != Some(interned) && interned.will_break() {
+                        return true;
+                    }
+                    last_interned = Some(interned);
                 }
                 element if ignore_depth == 0 && element.will_break() => {
                     return true;

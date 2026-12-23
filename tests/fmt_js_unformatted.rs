@@ -1771,6 +1771,21 @@ fn a_line_comment_in_a_tag_does_not_become_text() {
     }
 }
 
+#[test]
+fn nested_ternaries_take_time_in_proportion_to_their_depth() {
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for (open, close) in [
+        ("a ? (", ") : d"),
+        ("a ? b : f(", ")"),
+        ("a ? null : <b>{", "}</b>"),
+    ] {
+        let source = format!("x = {}c{};\n", open.repeat(60), close.repeat(60));
+        let options = r#"{"experimentalTernaries":true}"#;
+        let printed = format_stdin(rasp, &["fmt"], options, "a.jsx", &source);
+        assert_eq!(printed.matches('?').count(), 60);
+    }
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
