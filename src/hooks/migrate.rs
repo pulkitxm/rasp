@@ -720,7 +720,6 @@ const BIOME: &[&str] = &[
     "*.astro",
     "*.graphql",
     "*.gql",
-    "*.html",
     "*.md",
     "*.yaml",
     "*.yml",
@@ -799,11 +798,16 @@ fn hook_types(spec: &Yaml, id: &str, local: bool) -> Option<(Vec<String>, Vec<St
         shebangs.extend(type_shebangs(kind));
     }
     if !local && globs.is_empty() {
-        globs.extend(match id {
-            "prettier" => PRETTIER,
-            "biome-check" | "biome-ci" | "biome-format" | "biome-lint" => BIOME,
-            _ => &[],
-        });
+        match id {
+            "prettier" => globs.extend(PRETTIER),
+            "biome-check" | "biome-ci" | "biome-format" | "biome-lint" => {
+                globs.extend(BIOME);
+                if spec.get("files").is_some() {
+                    globs.push("*.html");
+                }
+            }
+            _ => {}
+        }
     }
     Some((owned(&globs), owned(&shebangs)))
 }
@@ -1217,7 +1221,7 @@ fn delegate(delegated: &mut Vec<String>, id: &str, hook: &str, always: bool) -> 
         "post-rewrite" => " --rewrite-command {1}",
         "pre-rebase" => " --pre-rebase-upstream {1}",
         "post-commit" => "",
-        _ if always => "",
+        _ if always && hook != "pre-push" => "",
         _ => " --files {files}",
     };
     let id = super::run::quote(id);

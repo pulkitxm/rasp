@@ -1326,3 +1326,19 @@ fn hooks_list_prints_an_unnamed_command_once() {
     assert!(!listed.contains("echo one: echo one"), "{listed}");
     assert!(listed.contains("\n  two: echo 2\n"), "{listed}");
 }
+
+#[test]
+fn a_file_in_the_place_of_the_folder_of_a_staged_file_is_not_lost() {
+    let dir = repo("[[hooks.pre-commit.commands]]\nrun = \"echo {files}\"\nglob = \"*.py\"\n");
+    let folder = dir.path().join("notes/old");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("a.py"), "x = 1\n").unwrap();
+    drop(git(dir.path(), &["add", "notes/old/a.py"]));
+    std::fs::remove_dir_all(dir.path().join("notes")).unwrap();
+    std::fs::write(dir.path().join("notes"), "precious\n").unwrap();
+    let out = rasp(dir.path(), &["hooks", "run", "pre-commit"]);
+    let said = text(&out.stderr);
+    assert!(!out.status.success(), "{said}");
+    assert!(said.contains("notes is no folder any more"), "{said}");
+    assert_eq!(read(dir.path(), "notes"), "precious\n");
+}

@@ -94,6 +94,13 @@ fn a_local_hook_that_always_runs_still_gets_its_files() {
         run("{id: x, entry: check, language: system, types: [python], always_run: true}"),
         ["pre-commit run x --hook-stage pre-commit"]
     );
+    let push = local(
+        "{id: x, entry: check, language: system, types: [python], always_run: true, stages: [pre-push]}",
+    );
+    assert_eq!(
+        run_of(&push, "pre-push"),
+        ["pre-commit run x --hook-stage pre-push --files {files}"]
+    );
     assert_eq!(
         run("{id: x, entry: check, language: system, always_run: true, pass_filenames: false}"),
         ["check"]
@@ -107,10 +114,13 @@ fn the_other_hooks_keep_to_the_files_of_their_tool() {
     assert_eq!(words(&commands[0], "shebang"), ["node", "nodejs"], "{text}");
     for id in ["biome-check", "biome-ci", "biome-format", "biome-lint"] {
         let (commands, text) = migrated(&remote(&format!("id: {id}")));
-        for glob in ["*.tsx", "*.html", "*.md", "*.yml"] {
+        for glob in ["*.tsx", "*.md", "*.yml"] {
             assert!(globs(&commands[0]).contains(&glob), "{glob}: {text}");
         }
+        assert!(!globs(&commands[0]).contains(&"*.html"), "{text}");
         assert!(words(&commands[0], "shebang").is_empty(), "{text}");
+        let (commands, text) = migrated(&remote(&format!("{{id: {id}, files: html$}}")));
+        assert!(globs(&commands[0]).contains(&"*.html"), "{text}");
     }
     let (commands, text) = migrated(&local(
         "{id: x, entry: check, language: system, types: [shell]}",
