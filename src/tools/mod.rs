@@ -1326,13 +1326,19 @@ mod tests {
         }
         let mut all = [found("good.sh", "$(b)"), found("bad.sh", "$((b)")];
         let mut outcome = super::Outcome::default();
-        let refused = super::write_fixes(
+        let mut unfixed = Vec::new();
+        super::write_fixes(
             folder.path(),
             &mut all,
             &super::HashMap::new(),
             &mut outcome,
+            &mut unfixed,
         );
-        let refused: Vec<_> = refused.into_iter().map(|failure| failure.path).collect();
+        let refused: Vec<_> = unfixed
+            .iter()
+            .filter_map(|(_, error)| error.downcast_ref::<super::FileFailure>())
+            .map(|failure| failure.path.as_str())
+            .collect();
         let read = |name: &str| std::fs::read_to_string(folder.path().join(name)).unwrap();
         assert_eq!(refused, ["bad.sh"]);
         assert_eq!(read("bad.sh"), script);

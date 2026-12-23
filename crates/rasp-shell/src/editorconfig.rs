@@ -266,7 +266,7 @@ impl EditorConfigs {
     }
 
     pub(crate) fn ignores(&self, path: &Path) -> Result<bool, String> {
-        Ok(self.find(path, &[])?.enabled(&["ignore"]))
+        Ok(self.find(path, &["shell"])?.enabled(&["ignore"]))
     }
 
     pub(crate) fn options(&self, path: &Path, lang: Lang) -> Result<Options, String> {

@@ -245,7 +245,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[fmt.shell]`",
-              "The options of shfmt: `indent` (`-i`), `binary_next_line` (`-bn`), `switch_case_indent` (`-ci`), `space_redirects` (`-sr`), `keep_padding` (`-kp`), `func_next_line` (`-fn`), `simplify` (`-s`), `minify` (`-mn`) and `language_dialect` (`-ln`: `auto`, `bash`, `posix`, `mksh`, `bats` or `zsh`). With none set, the shfmt keys of `.editorconfig` apply, as they do in shfmt.",
+              "The options of shfmt: `indent` (`-i`), `binary_next_line` (`-bn`), `switch_case_indent` (`-ci`), `space_redirects` (`-sr`), `keep_padding` (`-kp`), `func_next_line` (`-fn`), `simplify` (`-s`), `minify` (`-mn`) and `language_dialect` (`-ln`: `auto`, `bash`, `posix`, `mksh`, `bats` or `zsh`). With none set, the shfmt keys of `.editorconfig` apply, as they do in shfmt. A script in an `.editorconfig` section with `ignore = true` stays as it is in both cases.",
             ],
             ["`[fmt.go]`", "`simplify = true` runs `gofmt -s`."],
             [

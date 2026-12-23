@@ -126,6 +126,21 @@ fn lint_fix_leaves_what_could_change_a_script() {
         "#!/bin/mksh\nf() { echo \"`hi`\"; }\nalias hi='echo hello'\nf\n",
         "#!/bin/bash\nx=`true\necho $LINENO`\necho \"$x\"\n",
         "#!/bin/bash\n# shellcheck enable=require-variable-braces\necho $x{a,b} $a{1..3} {$a,$b}c $x\\\n{a,b}\n",
+        "#!/bin/sh\nsed '1,2d' \"$0\"; exit 0\nuse `make install` to\ninstall\n",
+        "#!/bin/sh\nmain() {\n\ttail -n 2 \"$0\"\n\texit 0\n}\nmain \"$@\"\nuse `make install` to\ninstall\n",
+        "#!/bin/sh\nmain() {\n\texec tail -n 2 \"$0\"\n}\nmain; echo no\nuse `make install` to\ninstall\n",
+        "#!/bin/sh\n{\n\ttail -n 2 \"$0\"\n\texit 0\n}\nuse `make install` to\ninstall\n",
+        "#!/bin/sh\nexec >log&exit\nuse `make install` to\ninstall\n",
+        "#!/bin/sh\ntrue; exec tail -n 2 \"$0\"\nuse `make install` to\ninstall\n",
+        "#!/bin/sh\ntail -n 2 \"$0\" && exit 0 || exit 1\nuse `make install` to\ninstall\n",
+        "#!/bin/sh\nif [ \"$1\" ]; then\n\texec cat\nelse\n\texit 2\nfi\nuse `make install` to\ninstall\n",
+        "#!/bin/sh\ncase $1 in\na) exec cat ;;\n*) exit 1 ;;\nesac\nuse `make install` to\ninstall\n",
+        "#!/bin/bash\n# shellcheck extended-analysis=false\ntrue; exit\nuse `make install` to\ninstall\n",
+        "#!/bin/ksh\nx=`echo a | xargs -I {\t} echo c`\necho \"$x\"\n",
+        "#!/bin/bash\nx=`echo a | xargs -I {\t} echo c`\necho \"$x\"\n",
+        "#!/bin/bash\nx=`echo \"it's\" | xargs -I { } echo c`\necho \"$x\"\n",
+        "#!/bin/bash\necho '\"'x$\"Hello `date`\"\n",
+        "#!/bin/bash\necho \"a\nb\"x$\"Hello `date`\"\n",
     ] {
         let dir = project(&[("a b.sh", script)]);
         let output = command(dir.path(), &["lint", "--fix"]).output().unwrap();
@@ -432,4 +447,38 @@ fn editorconfig_can_leave_scripts_alone() {
             }
         }
     }
+}
+
+#[test]
+fn a_script_that_may_go_on_is_still_fixed() {
+    for before in [
+        "[ \"$1\" ] || exit 1",
+        "if [ \"$1\" ]; then\nexit 1\nfi",
+        "usage() {\nexit 1\n}\n[ \"$1\" ] || usage",
+        "check() {\n\t[ \"$1\" ] && return\n\texit 1\n}\ncheck \"$1\"",
+        "case $1 in\na) exit 1 ;;\nesac",
+        "exec >log 2>&1",
+        "(exit 1)",
+        "exit 1 &",
+        "grep 'a$' \"$1\" | grep \"b$\"",
+        "awk '{ print $1 }' \"$1\"",
+    ] {
+        let script = format!("#!/bin/sh\n{before}\nx=`date`\necho \"$x\"\n");
+        let dir = project(&[("a.sh", &script)]);
+        let output = command(dir.path(), &["lint", "--fix"]).output().unwrap();
+        let after = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
+        assert_eq!(after, script.replace("`date`", "$(date)"), "{output:?}");
+    }
+}
+
+#[test]
+fn a_section_for_all_shells_can_leave_scripts_alone() {
+    let text = "if true; then\n      echo a\nfi\n";
+    let dir = project(&[
+        (".editorconfig", "root = true\n[[shell]]\nignore = true\n"),
+        ("a.sh", text),
+        ("b.bash", text),
+    ]);
+    let output = command(dir.path(), &["fmt", "--check"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }

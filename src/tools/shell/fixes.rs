@@ -3,8 +3,6 @@ use rasp_shell::Finding;
 pub(super) struct SafeFixes<'a> {
     text: &'a str,
     early: bool,
-    translated: bool,
-    end: usize,
 }
 
 impl<'a> SafeFixes<'a> {
@@ -12,8 +10,6 @@ impl<'a> SafeFixes<'a> {
         Self {
             text,
             early: ksh || reads_substitutions_early(text),
-            translated: text.lines().any(has_translated_text),
-            end: end_of_commands(text),
         }
     }
 
@@ -23,11 +19,7 @@ impl<'a> SafeFixes<'a> {
         let Some(fixed) = self.text.get(finding.start..finding.end) else {
             return false;
         };
-        if finding.fix.is_empty()
-            || self.translated
-            || finding.end > self.end
-            || ends_with_dollar(before)
-        {
+        if finding.fix.is_empty() || !finding.editable || ends_with_dollar(before) {
             return false;
         }
         match finding.code {
@@ -104,64 +96,6 @@ fn pairs_match(text: &str, start: char, stop: char) -> bool {
     open == 0
 }
 
-fn has_translated_text(line: &str) -> bool {
-    let (mut quoted, mut unescaped, mut escaped) = (false, false, false);
-    let mut last = ' ';
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
-        let starts = last.is_whitespace() || "=(\"'`;&|<>".contains(last);
-        if c == '$' && !escaped && chars.peek() == Some(&'"') {
-            if starts || !quoted || !unescaped {
-                return true;
-            }
-        } else if c == '"' {
-            quoted = !quoted;
-            unescaped ^= !escaped;
-        }
-        escaped = c == '\\' && !escaped;
-        last = c;
-    }
-    false
-}
-
-fn is_redirect(word: &str) -> bool {
-    word.trim_start_matches(|c: char| c.is_ascii_digit())
-        .starts_with(['<', '>'])
-        && !word.contains([';', '|', '(', '`'])
-        && !word.contains("&&")
-        && !word.ends_with('&')
-}
-
-fn leaves(line: &str) -> bool {
-    let ends = |rest: &str| {
-        !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '=' | '-'))
-    };
-    if line.strip_prefix("exit").is_some_and(ends) {
-        return true;
-    }
-    let Some(rest) = line.strip_prefix("exec").filter(|rest| ends(rest)) else {
-        return false;
-    };
-    let mut joined = false;
-    let redirects = rest.split_whitespace().all(|word| {
-        let file = joined && !word.contains([';', '|', '&', '<', '>', '(', '`']);
-        joined = !joined && is_redirect(word) && word.ends_with(['<', '>']);
-        file || is_redirect(word)
-    });
-    !redirects || rest.trim().is_empty()
-}
-
-fn end_of_commands(text: &str) -> usize {
-    let mut at = 0;
-    for line in text.split_inclusive('\n') {
-        at += line.len();
-        if leaves(line) {
-            break;
-        }
-    }
-    at
-}
-
 const KEYWORDS: [&str; 22] = [
     "case",
     "coproc",
@@ -207,8 +141,16 @@ fn changes_case(text: &str) -> bool {
 }
 
 fn has_a_bare_brace(text: &str) -> bool {
-    let mut bare = text.split('\'').step_by(2);
-    bare.any(|text| text.contains("{ "))
+    let (mut single, mut double, mut last) = (false, false, ' ');
+    for c in text.chars() {
+        if last == '{' && c.is_whitespace() && !single {
+            return true;
+        }
+        single ^= c == '\'' && !double;
+        double ^= c == '"' && !single;
+        last = c;
+    }
+    false
 }
 
 fn has_a_number_as_file(text: &str) -> bool {

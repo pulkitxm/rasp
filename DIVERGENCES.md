@@ -1222,13 +1222,14 @@ Nothing is changed in these places:
 
 - right after a dollar sign: in `"$` + a continued line + `` `date`" `` the result would start with `$$`, the process number
 - in a script with a translated string such as `$"Starting $name"`, because its text is the key of the translation
-- after a line that starts with `exit`, or with `exec` and anything but plain redirections, because a script can keep data there
+- after the command that always ends the script, because a script can keep data there: `exit`, `exec` with a command, a function that always exits, or an `if`, a `case` or `a && exit 0 || exit 1` that exits on every path
 
-Three differences are left:
+Four differences are left:
 
 - A script that prints its own source sees the new text, for example with `declare -f`, `$BASH_COMMAND` or an error message of the shell that quotes the line. Offsets into `$0` in bytes move too.
 - dash names line 1 in an error message for a command between backticks, and the right line for `$(...)`.
 - A file with functions that another script reads before it defines an alias of the same name as a command between backticks. The file alone does not show this.
+- Data that a script keeps behind a command that ends it in another way, such as `kill $$`, `eval exit` or a loop without an end.
 
 ## Markdown: the label of a link stays as written
 

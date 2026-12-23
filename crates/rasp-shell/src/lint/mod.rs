@@ -5,6 +5,7 @@ mod context;
 mod decode;
 mod depth;
 mod directive;
+mod ending;
 mod fix;
 mod flow;
 mod names;
@@ -65,6 +66,7 @@ pub struct Finding {
     pub message: String,
     pub fix: Vec<Replacement>,
     pub in_config: bool,
+    pub editable: bool,
 }
 
 struct Raw {
@@ -280,7 +282,7 @@ fn script(
             found.extend(header.found);
         }
         found.retain(|raw| !reading.directives.disables(raw.code, raw.start));
-        return Ok(places(&tree, found));
+        return Ok(places(&tree, found, 0));
     }
     let lang = if path
         .extension()
@@ -336,12 +338,14 @@ fn script(
             .filter(|raw| !broken || raw.code < 2000),
     );
     let analysis = reading.directives.analysis.unwrap_or_default();
+    let mut editable = 0;
     if checked {
         let flow = if analysis == Analysis::Off {
             Flow::without_analysis(&tree)
         } else {
             flow::analyse(&tree, analysis)
         };
+        editable = ending::editable(&tree, &flow, &file, text.len());
         let mut lint = Lint {
             tree: &tree,
             flow: &flow,
@@ -359,7 +363,7 @@ fn script(
             && (extended || !EXTENDED.contains(&raw.code))
             && !reading.directives.disables(raw.code, raw.start)
     });
-    Ok(places(&tree, found))
+    Ok(places(&tree, found, editable))
 }
 
 fn leading_comments(text: &str) -> usize {
@@ -372,7 +376,7 @@ fn leading_comments(text: &str) -> usize {
         .sum()
 }
 
-fn places(tree: &Tree<'_>, found: Vec<Raw>) -> Vec<Finding> {
+fn places(tree: &Tree<'_>, found: Vec<Raw>, editable: usize) -> Vec<Finding> {
     let mut found: Vec<Finding> = found
         .into_iter()
         .map(|raw| {
@@ -384,7 +388,20 @@ fn places(tree: &Tree<'_>, found: Vec<Raw>) -> Vec<Finding> {
                 .map(|edit| edit.place(tree, returns.then_some(raw.stop)))
                 .collect();
             let (start, stop) = (tree.position(raw.start), tree.position(stop));
-            place(raw, start, stop, fix)
+            Finding {
+                code: raw.code,
+                severity: raw.severity,
+                line: start.0,
+                column: start.1,
+                end_line: stop.0,
+                end_column: stop.1,
+                start: raw.start,
+                end: raw.stop,
+                message: raw.message,
+                fix,
+                in_config: false,
+                editable: raw.stop <= editable,
+            }
         })
         .collect();
     found.sort_by_key(|found| {
@@ -452,20 +469,4 @@ fn parse(
             Err(error)
         }
     })
-}
-
-fn place(raw: Raw, start: (usize, usize), stop: (usize, usize), fix: Vec<Replacement>) -> Finding {
-    Finding {
-        code: raw.code,
-        severity: raw.severity,
-        line: start.0,
-        column: start.1,
-        end_line: stop.0,
-        end_column: stop.1,
-        start: raw.start,
-        end: raw.stop,
-        message: raw.message,
-        fix,
-        in_config: false,
-    }
 }

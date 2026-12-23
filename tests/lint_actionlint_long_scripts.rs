@@ -50,7 +50,7 @@ fn a_very_long_script_does_not_stop_actionlint() {
     let message = failed[0]["message"].as_str().unwrap();
     assert!(
         message.starts_with("actionlint could not lint .github/workflows/long.yml: ")
-            && message.contains("too long for ShellCheck"),
+            && message.contains("too long for actionlint"),
         "{report}"
     );
 }
@@ -87,7 +87,7 @@ fn lint(files: &[(&str, &str)]) -> (Vec<(String, String)>, usize) {
             failed["message"]
                 .as_str()
                 .unwrap()
-                .contains("too long for ShellCheck")
+                .contains("too long for actionlint")
         })
         .count();
     (found, long)

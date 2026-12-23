@@ -44,6 +44,7 @@ impl Config {
         let mut found = places(
             &Tree::new(text, &empty, &Library::default()),
             settings.notes,
+            0,
         );
         for finding in &mut found {
             finding.in_config = true;
