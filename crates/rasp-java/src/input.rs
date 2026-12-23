@@ -142,9 +142,9 @@ impl ToksBuilder<'_> {
     }
 
     fn advance_column(&mut self, start: u32, end: u32) {
-        let text = self.slice(start, end);
-        let last_line = text.rfind(['\n', '\r']).map(|at| at + 1);
-        self.column = match last_line {
+        let text = self.slice(start, end).as_bytes();
+        let last_break = text.iter().rposition(|b| matches!(b, b'\n' | b'\r'));
+        self.column = match last_break.map(|at| at + 1) {
             Some(at) => self.width(start + u32::try_from(at).unwrap_or(0), end),
             None => self.column + self.width(start, end),
         };

@@ -181,7 +181,11 @@ pub fn format_once(source: &str, options: &Options) -> Result<String, SyntaxErro
 }
 
 fn settle(source: &str, options: &Options) -> Result<Option<String>, SyntaxError> {
-    let mut formatted = format_once(source, options)?;
+    let mut formatted = run(source, options)?;
+    if formatted == source {
+        return Ok(Some(formatted));
+    }
+    check::same_meaning(source, &formatted)?;
     for _ in 0..MAX_RUNS {
         let unstable = |error: SyntaxError| SyntaxError {
             offset: 0,

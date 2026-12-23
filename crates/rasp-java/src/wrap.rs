@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, VecDeque};
 const LIMIT: usize = MAX_WIDTH as usize;
 
 pub fn wrap(source: &str, options: &Options) -> Result<String, SyntaxError> {
-    if lines(source).all(|line| width(line) <= LIMIT) {
+    if !lines(source).any(|line| line.contains('"') && width(line) > LIMIT) {
         return Ok(source.to_owned());
     }
     let parsed = Parsed::new(source)?;
