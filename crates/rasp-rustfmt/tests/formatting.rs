@@ -173,6 +173,14 @@ fn a_harmless_rewrite_is_not_refused() {
             "fn f<T>()\nwhere\n    T: A<B, { C }>,\n{\n}\n",
         ),
         (
+            "fn f() {\n    match a {\n        _ => { (1,) }\n    }\n}\n",
+            "fn f() {\n    match a {\n        _ => (1,),\n    }\n}\n",
+        ),
+        (
+            "fn f() {\n    return 1;;\n}\n",
+            "fn f() {\n    return 1;\n}\n",
+        ),
+        (
             "fn f() {\n    match a {\n        b => { { |x| x } }\n    }\n}\n",
             "fn f() {\n    match a {\n        b => |x| x,\n    }\n}\n",
         ),
@@ -209,6 +217,7 @@ fn a_macro_gets_the_tokens_that_were_written() {
         "m!( |a: & &str| 3 )",
         "m!( Vec<Vec<u8> > )",
         "m!( & &&x )",
+        "m!( | || 1 )",
     ] {
         let text = format!("fn f() {{\n    {text};\n}}\n");
         assert_eq!(formatted(&text), text);
@@ -217,6 +226,7 @@ fn a_macro_gets_the_tokens_that_were_written() {
         ("m!( &&x, &mut  &y )", "m!(&&x, &mut &y)"),
         ("m!( |x| { x } )", "m!(|x| { x })"),
         ("m!( 0x6C ..=0x7A )", "m!(0x6C..=0x7A)"),
+        ("m!( x. 0. b( ) )", "m!(x.0.b())"),
         ("m!( a.1.0 , b.0 .1 )", "m!(a.1 .0, b.0 .1)"),
         ("n( vec!( 1 , 2 ) )", "n(vec![1, 2])"),
         ("n( vec![ ((1)) ; 3 ] )", "n(vec![(1); 3])"),
@@ -270,7 +280,27 @@ fn a_long_run_of_attributes_ends_soon() {
 }
 
 #[test]
-fn a_macro_that_is_kept_does_not_change_its_strings() {
+fn a_macro_that_is_kept_leaves_the_rest_alone() {
+    for (text, expected) in [
+        (
+            "extern \"C\" {\n    m!(\n        a, & &b\n    );\n    fn  f();\n}\n",
+            "extern \"C\" {\n    m!(\n        a, & &b\n    );\n    fn f();\n}\n",
+        ),
+        (
+            "macro_rules! a {\n    ($x:expr) => { foo( $x ); m!( & &$x ); };\n}\n",
+            "macro_rules! a {\n    ($x:expr) => {\n        foo($x);\n        m!( & &$x );\n    };\n}\n",
+        ),
+        (
+            "macro_rules! a {\n    () => { f( 1 ); m!( & &x,\n   \"a\n b\" ); };\n}\n",
+            "macro_rules! a {\n    () => {\n        f(1);\n        m!( & &x,\n   \"a\n b\" );\n    };\n}\n",
+        ),
+        (
+            "fn f() {\n    n!( a ,m!({\n        \"a\": \"b \\\n            c\"\n    }));\n}\n",
+            "fn f() {\n    n!(\n        a,\n        m!({\n            \"a\": \"b \\\n                c\"\n        })\n    );\n}\n",
+        ),
+    ] {
+        assert_eq!(formatted(text), expected);
+    }
     let text = "fn g() {\n    println!(\n        \"a\nb {}\",\n        ((x))\n    );\n}\n";
     assert_eq!(formatted(text), text);
     let text = "fn g() {\n    m!( a => \"a\n   b\",\n c\n );\n}\n";

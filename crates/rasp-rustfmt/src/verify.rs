@@ -380,11 +380,22 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
         previous = token;
         if let Some(joined) = JOINED.iter().find(|joined| rest.starts_with(**joined)) {
             joined_until = at + joined.len();
+            if previous == "|" && *joined == "||" {
+                found.push(Cow::Borrowed("|"));
+            }
             previous = joined;
-            if *joined == ">>" {
-                closing += 1;
+            if matches!(*joined, ">>" | ">=" | ">>=") {
+                closing += joined.len() - 1;
             } else {
                 found.push(Cow::Borrowed(*joined));
+            }
+        } else if let TokenKind::Literal {
+            kind: LiteralKind::Str { .. } | LiteralKind::ByteStr { .. } | LiteralKind::CStr { .. },
+            ..
+        } = kind
+        {
+            if !allowed.strings {
+                found.push(Cow::Owned(string_value(token)));
             }
         } else if let TokenKind::Literal { kind, .. } = kind {
             let is_number = matches!(kind, LiteralKind::Int { .. } | LiteralKind::Float { .. });
@@ -392,7 +403,12 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
                 continue;
             }
             if after_dot {
-                found.extend(token.split('.').map(Cow::Borrowed));
+                found.extend(
+                    token
+                        .split('.')
+                        .filter(|part| !part.is_empty())
+                        .map(Cow::Borrowed),
+                );
             } else {
                 found.push(Cow::Owned(token.to_ascii_lowercase()));
             }
@@ -401,6 +417,21 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
         }
     }
     (closing, found)
+}
+
+fn string_value(literal: &str) -> String {
+    let mut lines = literal.split("\\\n");
+    let mut value = lines.next().unwrap_or_default().to_owned();
+    for line in lines {
+        let slashes = value.len() - value.trim_end_matches('\\').len();
+        if slashes & 1 == 1 {
+            value.push_str("\\\n");
+            value.push_str(line);
+        } else {
+            value.push_str(line.trim_start_matches([' ', '\t', '\n', '\r']));
+        }
+    }
+    value
 }
 
 pub(crate) fn same_macro_tokens(before: &str, after: &str, config: &Config) -> bool {
@@ -500,7 +531,8 @@ enum Place {
 
 fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
     let may_be_tuple = place == Place::Tuple;
-    let nodes = sort_items(nodes);
+    let mut nodes = sort_items(nodes);
+    nodes.dedup_by(|node, previous| *node == Leaf(";") && previous == node);
     let has_arms = nodes.windows(2).any(|pair| pair == [Leaf("="), Leaf(">")]);
     let mut out: Vec<Node<'a>> = Vec::with_capacity(nodes.len());
     let mut leaves_block = false;
@@ -610,10 +642,17 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                     after_loop = in_loop;
                     in_loop = in_loop
                         && next.is_some_and(|next| {
-                            is_operator(next) || matches!(next, Leaf("in" | "else" | "." | "?"))
+                            is_operator(next)
+                                || matches!(next, Leaf("in" | "else" | "." | "?") | Group("{", _))
                         });
                 }
+                let start = out.len();
                 push_group(&mut out, open, inner, previous.as_ref(), next);
+                if let Some(added @ [_, _, ..]) = out.get(start..) {
+                    after_loop = added
+                        .iter()
+                        .any(|node| matches!(node, Leaf("for" | "while" | "loop")));
+                }
             }
         }
         if place == Place::Fields {
@@ -648,7 +687,8 @@ fn push_group<'a>(
 ) {
     let is_call = match previous {
         Some(Leaf(text)) => {
-            matches!(*text, "!" | "?" | ">" | "fn")
+            matches!(*text, "!" | "?" | "fn")
+                || *text == ">" && !out.ends_with(&[Leaf("="), Leaf(">")])
                 || previous.is_some_and(is_word)
                     && !matches!(
                         *text,
@@ -824,7 +864,7 @@ fn binds_weaker_than_try(nodes: &[Node<'_>]) -> bool {
             _ if generics > 0 => false,
             Leaf("!") => !previous.is_some_and(is_word),
             Leaf(".") => previous == Some(&Leaf(".")),
-            Leaf("return" | "break" | "yield" | "become") => true,
+            Leaf("return" | "break" | "yield" | "yeet" | "become") => true,
             _ => is_operator(node),
         };
         if is_weak {

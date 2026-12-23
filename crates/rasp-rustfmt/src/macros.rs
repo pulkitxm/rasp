@@ -103,36 +103,43 @@ fn return_macro_parse_failure_fallback(
     span: Span,
 ) -> RewriteResult {
     context.macro_rewrite_failure.replace(true);
+    keep_macro(context, indent, position, span)
+}
 
+fn keep_macro(
+    context: &RewriteContext<'_>,
+    indent: Indent,
+    position: MacroPosition,
+    span: Span,
+) -> RewriteResult {
     let snippet = context.snippet(span);
-    let is_like_block_indent_style = snippet
-        .lines()
-        .last()
-        .map(|closing_line| {
-            closing_line
-                .trim()
-                .chars()
-                .all(|ch| matches!(ch, '}' | ')' | ']'))
-        })
-        .unwrap_or(false);
-    if is_like_block_indent_style {
+    let is_like_block_indent_style = snippet.lines().last().is_some_and(|closing_line| {
+        closing_line
+            .trim()
+            .chars()
+            .all(|ch| matches!(ch, '}' | ')' | ']'))
+    });
+    let moved = if is_like_block_indent_style {
         let moved = trim_left_preserve_layout(snippet, indent, context.config)
             .macro_error(MacroErrorKind::Unknown, span)?;
-        if same_macro_tokens(snippet, &moved, &Config::default()) {
-            return Ok(moved);
+        same_macro_tokens(snippet, &moved, &Config::default()).then_some(moved)
+    } else {
+        None
+    };
+    let mut kept = moved.unwrap_or_else(|| {
+        let first = snippet.lines().next().unwrap_or_default();
+        let is_clean = first.trim_end() == first;
+        let from = context.snippet_provider.line_of_byte_pos(span.lo()) + usize::from(is_clean);
+        let to = context.snippet_provider.line_of_byte_pos(span.hi());
+        if from <= to {
+            context.skipped_range.borrow_mut().push((from, to));
         }
+        snippet.to_owned()
+    });
+    if position == MacroPosition::Item && !kept.ends_with('}') {
+        kept.push(';');
     }
-
-    context.skipped_range.borrow_mut().push((
-        context.snippet_provider.line_of_byte_pos(span.lo()),
-        context.snippet_provider.line_of_byte_pos(span.hi()),
-    ));
-
-    let mut snippet = snippet.to_owned();
-    if position == MacroPosition::Item {
-        snippet.push(';');
-    }
-    Ok(snippet)
+    Ok(kept)
 }
 
 pub(crate) fn rewrite_macro(
@@ -165,14 +172,15 @@ pub(crate) fn rewrite_macro(
             }
             Ok(Ok(rewritten))
                 if context.snippet(mac.path.span) != "vec"
-                    && !(context.config.use_try_shorthand() && convert_try_mac(mac).is_some())
+                    && !(context.config.use_try_shorthand()
+                        && context.snippet(mac.span()).contains("try!"))
                     && !same_macro_tokens(
                         context.snippet(mac.span()),
                         &rewritten,
                         context.config,
                     ) =>
             {
-                return_macro_parse_failure_fallback(context, shape.indent, position, mac.span())
+                keep_macro(context, shape.indent, position, mac.span())
             }
             Ok(rw) => rw,
         }
