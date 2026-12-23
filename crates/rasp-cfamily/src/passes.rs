@@ -21,6 +21,7 @@ use crate::presets::{
     expand_presets_spaces_in_parens, llvm_style,
 };
 use crate::qualifier_alignment::{LeftRightQualifierAlignmentFixer, prepare_passes};
+use crate::raw_lexer::RawLexer;
 use crate::replacements::Replacements;
 use crate::style::{
     EnumTrailingCommaStyle, FormatStyle, LanguageKind, LanguageStandard, PointerAlignmentStyle,
@@ -36,14 +37,43 @@ use crate::using_sorter::UsingDeclarationsSorter;
 use crate::whitespace::WhitespaceManager;
 use typed_arena::Arena;
 
+struct Words<'a> {
+    code: &'a str,
+    lexer: RawLexer<'a>,
+}
+
+impl<'a> Words<'a> {
+    fn new(code: &'a str, lang: LangOpts) -> Self {
+        Self {
+            code,
+            lexer: RawLexer::new(code, lang),
+        }
+    }
+}
+
+impl<'a> Iterator for Words<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<&'a str> {
+        let token = self.lexer.lex();
+        if token.kind == Kind::Eof {
+            return None;
+        }
+        let start = token.start as usize;
+        self.code.get(start..start + token.len as usize)
+    }
+}
+
 struct Formatter {
     bin_pack_inconclusive_functions: bool,
     status: FormattingAttemptStatus,
+    needs_penalty: bool,
 }
 
 impl Formatter {
-    const fn new() -> Self {
+    const fn new(needs_penalty: bool) -> Self {
         Self {
+            needs_penalty,
             bin_pack_inconclusive_functions: false,
             status: FormattingAttemptStatus {
                 format_complete: true,
@@ -120,7 +150,13 @@ impl Analyzer for Formatter {
             &whitespaces,
             self.bin_pack_inconclusive_functions,
         );
-        let mut formatter = UnwrappedLineFormatter::new(&indenter, &whitespaces, style, env.code);
+        let mut formatter = UnwrappedLineFormatter::new(
+            &indenter,
+            &whitespaces,
+            style,
+            env.code,
+            self.needs_penalty,
+        );
         let penalty = formatter.format(
             lines,
             false,
@@ -253,9 +289,14 @@ impl Runner<'_> {
         }
     }
 
-    fn mentions(&self, word: &str) -> bool {
+    fn holds(&self, word: &str, times: usize) -> bool {
         let code = self.current_env().code;
-        code.contains(word) || splits_a_word(code)
+        splits_a_word(code)
+            || code.matches(word).nth(times - 1).is_some()
+                && Words::new(code, self.lang)
+                    .filter(|found| *found == word)
+                    .nth(times - 1)
+                    .is_some()
     }
 
     fn accept(&mut self, fixes: Replacements, penalty: u32) {
@@ -351,7 +392,7 @@ pub fn internal_reformat(
         });
     }
 
-    let mut formatter = Formatter::new();
+    let mut formatter = Formatter::new(status.is_none());
     runner.run_last(|env| process(env, &expanded, false, &mut formatter));
     if let Some(status) = status
         && !formatter.status.format_complete
@@ -420,17 +461,17 @@ fn run_cpp_passes(style: &FormatStyle, expanded: &FormatStyle, runner: &mut Runn
     }
 
     if style.fix_namespace_comments
-        && (runner.mentions("namespace")
+        && (runner.holds("namespace", 1)
             || style
                 .namespace_macros
                 .iter()
-                .any(|name| runner.mentions(name)))
+                .any(|name| runner.holds(name, 1)))
     {
         runner.run(|env| process(env, expanded, false, &mut NamespaceEndCommentsFixer));
     }
 
     if style.sort_using_declarations != SortUsingDeclarationsOptions::Never
-        && runner.mentions("using")
+        && runner.holds("using", 2)
     {
         runner.run(|env| process(env, expanded, false, &mut UsingDeclarationsSorter));
     }

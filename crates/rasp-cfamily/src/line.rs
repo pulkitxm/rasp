@@ -79,6 +79,42 @@ impl<'a> RunLine<'a> {
         line.matching_closing_block_line_index.set(self.closing);
         line
     }
+
+    pub fn first_token_address(&self) -> usize {
+        std::ptr::from_ref(self.line.tokens[0].tok).addr()
+    }
+
+    pub fn shape(&self) -> usize {
+        Rc::as_ptr(&self.line).addr()
+    }
+
+    pub fn finished(&self) -> Option<Line<'a>> {
+        let mut previous: Option<Tok<'a>> = None;
+        for node in &self.line.tokens {
+            let is_linked = same_token(node.tok.previous.get(), previous)
+                && previous.is_none_or(|previous| same_token(previous.next.get(), Some(node.tok)));
+            if !is_linked || !node.tok.finalized.get() {
+                return None;
+            }
+            previous = Some(node.tok);
+        }
+        if previous?.next.get().is_some() {
+            return None;
+        }
+        let line = self.line.tokens[0].tok.line.get()?;
+        line.level.set(self.line.level);
+        line.matching_opening_block_line_index.set(self.opening);
+        line.matching_closing_block_line_index.set(self.closing);
+        Some(line)
+    }
+}
+
+fn same_token<'a>(left: Option<Tok<'a>>, right: Option<Tok<'a>>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => std::ptr::eq(left, right),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 #[derive(Default)]

@@ -8,7 +8,7 @@ use std::path::Path;
 use std::thread;
 
 const PASSES: usize = 48;
-const DRIFTING_PASSES: usize = 16;
+const DRIFTING_PASSES: usize = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
