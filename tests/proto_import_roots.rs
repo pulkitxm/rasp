@@ -183,7 +183,7 @@ fn a_message_set_leaves_only_the_files_that_need_it_unchecked() {
         ),
         (
             "new/fine.proto",
-            "syntax = \"proto3\";\npackage new;\nmessage Fine { int32 Bad = 1; }\n",
+            "syntax = \"proto3\";\npackage new;\n//   option message_set_wire_format = true;\nmessage Fine { int32 Bad = 1; }\n",
         ),
     ]);
     for broken in [false, true] {
@@ -191,7 +191,7 @@ fn a_message_set_leaves_only_the_files_that_need_it_unchecked() {
             std::fs::write(root.join("new/broken.proto"), "message {\n").unwrap();
         }
         let (_, found, failed) = lint(&root, &["."]);
-        assert_eq!(named(&found, NAME), ["new/fine.proto:3"], "{found:?}");
+        assert_eq!(named(&found, NAME), ["new/fine.proto:4"], "{found:?}");
         assert_eq!(!named(&found, "COMPILE").is_empty(), broken, "{found:?}");
         assert_eq!(
             failed,
@@ -230,4 +230,34 @@ fn a_file_without_imports_belongs_to_the_folder_others_import_it_from() {
             .unwrap_or_else(|| panic!("{text}"));
         assert!(line.contains(r#""shop/api""#), "{line}");
     }
+}
+
+#[test]
+fn copies_of_a_file_do_not_break_each_other() {
+    let shop = |name: &str| {
+        format!(
+            "syntax = \"proto3\";\npackage shop;\nenum Kind {{ KIND_UNSPECIFIED = 0; }}\nmessage Cart {{ Kind {name} = 1; }}\n"
+        )
+    };
+    let user = "syntax = \"proto3\";\npackage app;\nimport \"shop.proto\";\nmessage App { shop.Cart Bad = 1; }\n";
+    let (_dir, root) = project(&[
+        ("one/shop.proto", &shop("kind")),
+        ("two/shop.proto", &shop("Kind2")),
+        ("three/shop.proto", &shop("Kind3")),
+        ("three/app.proto", user),
+        ("broken.proto", "message {\n"),
+    ]);
+    let (code, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(code, Some(1));
+    assert_eq!(named(&found, "COMPILE"), ["broken.proto:1"], "{found:?}");
+    assert_eq!(
+        named(&found, NAME),
+        [
+            "three/app.proto:4",
+            "three/shop.proto:4",
+            "two/shop.proto:4"
+        ],
+        "{found:?}"
+    );
 }

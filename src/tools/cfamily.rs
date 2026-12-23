@@ -493,6 +493,7 @@ struct Run {
     stderr: String,
     error: Option<String>,
     failure: Option<String>,
+    partial: bool,
 }
 
 struct Tidy<'a> {
@@ -522,7 +523,12 @@ impl Tidy<'_> {
         let mut tried = None;
         for source in self.includers.of(self.root, rel) {
             let mut run = self.run(&source, None, &traced)?;
-            let error = run.failure.take().or_else(|| run.error.take());
+            let failure = if run.partial {
+                None
+            } else {
+                run.failure.take()
+            };
+            let error = failure.or_else(|| run.error.take());
             if error.is_none() && included(self.root, &run.stderr).any(|path| path == part) {
                 run.found.retain(|item| item.path == rel);
                 return Ok(run);
@@ -531,7 +537,11 @@ impl Tidy<'_> {
             _ = tried.get_or_insert((source, error));
         }
         let mut run = self.run(rel, Some(language), extra)?;
-        if let Some(error) = run.error.take().filter(|_| run.failure.is_none()) {
+        if let Some(error) = run
+            .error
+            .take()
+            .filter(|_| run.partial || run.failure.is_none())
+        {
             run.found.clear();
             run.failure = Some(tried.map_or_else(
                 || format!("it does not compile on its own ({error}) and no file here includes it"),
@@ -543,16 +553,35 @@ impl Tidy<'_> {
         Ok(run)
     }
 
-    fn args(&self, rel: &str, language: Option<&str>, extra: &[String]) -> Vec<String> {
+    fn args(
+        &self,
+        rel: &str,
+        language: Option<&str>,
+        extra: &[String],
+        crashed: &BTreeSet<String>,
+    ) -> Vec<String> {
         let mut args = self.base.clone();
         let folder = self.root.join(rel).parent().map(Path::to_path_buf);
         if let Some(config) = folder.as_deref().and_then(config_without_removed_key) {
             args.push(format!("--config={config}"));
         }
-        let has_checks = args.iter().any(|arg| arg.starts_with("--checks="))
-            || folder.as_deref().is_some_and(has_config);
-        if !has_checks {
-            args.push(format!("--checks={DEFAULT_CHECKS}"));
+        let set = args
+            .iter()
+            .position(|arg| arg.starts_with("--checks="))
+            .map(|at| args.remove(at));
+        let configured = folder.as_deref().is_some_and(has_config);
+        let checks = set.or_else(|| (!configured).then(|| format!("--checks={DEFAULT_CHECKS}")));
+        let checks: Vec<String> = checks
+            .into_iter()
+            .chain(crashed.iter().map(|check| format!("-{check}")))
+            .collect();
+        if !checks.is_empty() {
+            let checks = checks.join(",");
+            args.push(if checks.starts_with("--checks=") {
+                checks
+            } else {
+                format!("--checks={checks}")
+            });
         }
         if self.no_cuda.load(Ordering::Relaxed) && is_cuda(rel) {
             args.extend(NO_CUDA.map(str::to_owned));
@@ -576,11 +605,12 @@ impl Tidy<'_> {
 
     fn run(&self, rel: &str, language: Option<&str>, extra: &[String]) -> Result<Run> {
         let mut unread = BTreeSet::new();
+        let mut crashed = BTreeSet::new();
         loop {
             let no_cuda = self.no_cuda.load(Ordering::Relaxed);
             let output = match run_tool(
                 &CLANG_TIDY,
-                &self.args(rel, language, extra),
+                &self.args(rel, language, extra, &crashed),
                 None,
                 Some(self.root),
                 crate::child::Limits::per_file(1),
@@ -594,6 +624,7 @@ impl Tidy<'_> {
                         stderr: String::new(),
                         error: None,
                         failure: Some(stopped.to_string()),
+                        partial: false,
                     });
                 }
             };
@@ -617,9 +648,20 @@ impl Tidy<'_> {
                     shown |= self.views.add(&path)?;
                 }
             }
-            if !shown {
-                return Ok(self.read(rel, &output));
+            if shown {
+                continue;
             }
+            if let Some(check) = crashed_in(&output)
+                && crashed.insert(check)
+            {
+                continue;
+            }
+            let mut run = self.read(rel, &output);
+            if run.failure.is_none() && !crashed.is_empty() {
+                run.partial = true;
+                run.failure = Some(left_out(&crashed));
+            }
+            return Ok(run);
         }
     }
 
@@ -646,16 +688,44 @@ impl Tidy<'_> {
             .find(|item| item.rule == COMPILE_ERROR)
             .map(|item| format!("{}:{}: {}", item.path, item.line, item.message))
             .or_else(unplaced);
-        let failure = (found.is_empty() && !output.status.success())
-            .then(|| unplaced().unwrap_or_else(|| super::reason(output)));
+        let failure = (found.is_empty() && !output.status.success()).then(|| {
+            unplaced().unwrap_or_else(|| {
+                if stderr.contains(STACK_DUMP) {
+                    "clang-tidy crashed on it".to_owned()
+                } else {
+                    super::reason(output)
+                }
+            })
+        });
         Run {
             main: rel.to_owned(),
             found,
             stderr,
             error,
             failure,
+            partial: false,
         }
     }
+}
+
+const STACK_DUMP: &str = "Stack dump:";
+
+fn crashed_in(output: &std::process::Output) -> Option<String> {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let (_, dump) = stderr
+        .split_once(STACK_DUMP)
+        .filter(|_| !output.status.success())?;
+    let (_, matcher) = dump.split_once("ASTMatcher: ")?;
+    let (check, _) = matcher.split_once('\'')?.1.split_once('\'')?;
+    Some(check.to_owned())
+}
+
+fn left_out(crashed: &BTreeSet<String>) -> String {
+    let checks: Vec<&str> = crashed.iter().map(String::as_str).collect();
+    format!(
+        "clang-tidy crashes on it in {}, so only the other checks ran",
+        checks.join(", ")
+    )
 }
 
 const CUDA_MISSING: &str = "cannot find CUDA installation";

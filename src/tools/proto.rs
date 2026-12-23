@@ -349,17 +349,25 @@ fn broken_import(
     found
 }
 
-enum Unread {
-    Files(Vec<(String, String)>),
-    Failed(String),
+#[derive(Default)]
+struct Rest {
+    unread: Vec<(String, String)>,
+    failed: Vec<(String, String)>,
+}
+
+const CONFLICTS: [&str; 2] = ["declared multiple times", "used more than once"];
+
+fn conflict(found: &Annotation) -> bool {
+    found.kind == "COMPILE" && CONFLICTS.iter().any(|text| found.message.contains(text))
 }
 
 fn annotate_rest(
     dir: &Path,
     files: &[String],
+    apart: bool,
     annotations: &mut Vec<Annotation>,
-) -> Result<Unread> {
-    let mut unread = Vec::new();
+) -> Result<Outcome<Rest>> {
+    let mut checked = Rest::default();
     let mut runs = vec![files.to_vec()];
     while let Some(run) = runs.pop() {
         let broken = broken_files(annotations);
@@ -367,24 +375,43 @@ fn annotate_rest(
         let mut rest = Vec::new();
         for file in run.into_iter().filter(|file| !broken.contains(file)) {
             match broken_import(dir, &dir.join(&file), &broken, &mut known) {
-                Some(cause) => unread.push((file, cause)),
+                Some(cause) => checked.unread.push((file, cause)),
                 None => rest.push(file),
             }
         }
         if rest.is_empty() {
             continue;
         }
+        let mut halve = |mut rest: Vec<String>| {
+            runs.push(rest.split_off(rest.len() / 2));
+            runs.push(rest);
+        };
         let found = match annotate(dir, &rest, rest.len())? {
             Ok(found) => found,
-            Err(reason) => return Ok(Unread::Failed(reason)),
+            Err(reason) if !apart || reason.contains(MESSAGE_SET) => return Ok(Err(reason)),
+            Err(_) if rest.len() > 1 => {
+                halve(rest);
+                continue;
+            }
+            Err(reason) => {
+                checked
+                    .failed
+                    .extend(rest.into_iter().map(|file| (file, reason.clone())));
+                continue;
+            }
         };
+        if apart && rest.len() > 1 && found.iter().any(conflict) {
+            halve(rest);
+            continue;
+        }
         let failed = broken_files(&found);
         if let Some(cause) = failed.first().filter(|_| failed.is_subset(&broken)) {
-            if let [file] = rest.as_slice() {
-                unread.push((file.clone(), cause.clone()));
+            if rest.len() > 1 {
+                halve(rest);
             } else {
-                runs.push(rest.split_off(rest.len() / 2));
-                runs.push(rest);
+                checked
+                    .unread
+                    .extend(rest.into_iter().map(|file| (file, cause.clone())));
             }
             continue;
         }
@@ -393,14 +420,16 @@ fn annotate_rest(
             runs.push(rest);
         }
     }
-    Ok(Unread::Files(unread))
+    Ok(Ok(checked))
 }
+
+const IMAGE: &str = "input image: ";
 
 const MESSAGE_SET: &str = "is a MessageSet";
 
 fn message_sets(dir: &Path, files: &[String]) -> Vec<(String, String)> {
     static OPTION: LazyLock<Regex> =
-        LazyLock::new(|| compile(r"\bmessage_set_wire_format\s*=\s*true\b"));
+        LazyLock::new(|| compile(r"(?m)^[^/*\n]*\boption\s+message_set_wire_format\s*=\s*true\b"));
     let uses: BTreeSet<String> = super::walk(&[dir.to_path_buf()])
         .filter(|file| is_proto(&file.to_string_lossy()))
         .filter(|file| {
@@ -600,13 +629,22 @@ fn lint_module(
         let files: Vec<String> = wanted.iter().map(in_module).collect();
         outcome = annotate(dir, &files, files.len())?;
     }
+    let mut conflicts = false;
     let mut annotations = match outcome {
         Ok(annotations) => annotations,
+        Err(reason) if !module.configured && reason.contains(IMAGE) => {
+            conflicts = true;
+            Vec::new()
+        }
         Err(reason) => {
             checked.failed(folder, reason);
             return Ok(checked.linted);
         }
     };
+    if !module.configured && annotations.iter().any(conflict) {
+        conflicts = true;
+        annotations.retain(|found| !conflict(found));
+    }
     if !module.configured && annotations.iter().any(|found| found.message == NO_IMPORT) {
         let (groups, rest) = borrowers(root, roots, dir, wanted);
         wanted = rest;
@@ -614,20 +652,24 @@ fn lint_module(
             checked.group(group)?;
         }
     }
-    if !broken_files(&annotations).is_empty() && !wanted.is_empty() {
+    if (conflicts || !broken_files(&annotations).is_empty()) && !wanted.is_empty() {
         let files: Vec<String> = wanted.iter().map(in_module).collect();
-        let mut unread = annotate_rest(dir, &files, &mut annotations)?;
-        if matches!(&unread, Unread::Failed(reason) if reason.contains(MESSAGE_SET)) {
-            let rest = checked.message_sets(dir, &files, in_project);
-            unread = annotate_rest(dir, &rest, &mut annotations)?;
+        let apart = !module.configured;
+        let mut rest = annotate_rest(dir, &files, apart, &mut annotations)?;
+        if matches!(&rest, Err(reason) if reason.contains(MESSAGE_SET)) {
+            let files = checked.message_sets(dir, &files, in_project);
+            rest = annotate_rest(dir, &files, apart, &mut annotations)?;
         }
-        let unread = match unread {
-            Unread::Files(unread) => unread,
-            Unread::Failed(reason) => {
+        let Rest { unread, failed } = match rest {
+            Ok(rest) => rest,
+            Err(reason) => {
                 checked.failed(folder, reason);
-                Vec::new()
+                Rest::default()
             }
         };
+        for (file, reason) in failed {
+            checked.failed(in_project(&file), reason);
+        }
         for (file, cause) in unread {
             let needed = in_project(&cause);
             let error = annotations.iter().find(|found| found.path == cause);

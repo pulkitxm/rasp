@@ -247,3 +247,30 @@ fn a_malformed_utf16_source_is_named() {
     );
     assert_eq!(linted.lines(RULE, "plain.c"), [2], "{:?}", linted.found);
 }
+
+#[test]
+fn a_check_that_crashes_leaves_the_other_checks_their_findings() {
+    let crash = "struct State;\nnamespace {\nGone<State *, int> table;\n}\nvoid use(State *key) { int &value = table[key]; }\n";
+    let source = format!("{crash}{SLIP}");
+    let check = "bugprone-pointer-arithmetic-on-polymorphic-object";
+    let config = format!("Checks: '-*,bugprone-assignment-in-if-condition,{check}'\n");
+    let from_command =
+        format!("[lint.cpp]\nchecks = \"-*,bugprone-assignment-in-if-condition,{check}\"\n");
+    for (name, text) in [
+        ("notes.txt", ""),
+        (".clang-tidy", config.as_str()),
+        ("rasp.toml", from_command.as_str()),
+    ] {
+        let (_dir, root) = project(&[("crash.cpp", source.as_bytes()), (name, text.as_bytes())]);
+        let linted = lint(&root, &["crash.cpp"], None);
+        assert_eq!(linted.lines(RULE, "crash.cpp"), [7], "{name}");
+        assert_eq!(
+            linted.failed,
+            [format!(
+                "clang-tidy could not lint crash.cpp: clang-tidy crashes on it in {check}, so only the other checks ran"
+            )],
+            "{name}"
+        );
+        assert_eq!(linted.code, Some(2), "{name}");
+    }
+}

@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 const FAKE_ACTIONLINT: &str = r#"#!/bin/sh
 for file; do :; done
-case "$file" in
+case "$*" in
+*"-shellcheck= "*) ;;
 *big.yml)
   python3 -c 'import time; held = b"x" * (600 * 1024 * 1024); time.sleep(30)' &
   echo $! > "$HELPER_PID"
@@ -69,7 +70,11 @@ fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files_findi
         .filter(|found| found["rule"] == "actionlint/events")
         .filter_map(|found| found["path"].as_str())
         .collect();
-    assert_eq!(files, [".github/workflows/small.yml"], "{report}");
+    assert_eq!(
+        files,
+        [".github/workflows/big.yml", ".github/workflows/small.yml"],
+        "{report}"
+    );
     let failed: Vec<&str> = report["failed"]
         .as_array()
         .into_iter()
@@ -79,7 +84,7 @@ fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files_findi
     assert_eq!(
         failed,
         [
-            "actionlint could not lint .github/workflows/big.yml: actionlint used more than 200 MiB of memory"
+            "actionlint could not lint .github/workflows/big.yml: actionlint used more than 200 MiB of memory, so the file was linted without ShellCheck"
         ],
         "{report}"
     );
