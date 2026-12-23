@@ -267,7 +267,7 @@ jobs:
           tags: ${{ steps.hub.outputs.tags }}
           labels: |
             org.opencontainers.image.source=https://github.com/pulkitxm/rasp
-            org.opencontainers.image.licenses=MIT AND Apache-2.0 AND BSD-3-Clause
+            org.opencontainers.image.licenses=MIT
             org.opencontainers.image.version=${{ steps.stage.outputs.version }}
       - name: Check the notices in the published image
         env:
