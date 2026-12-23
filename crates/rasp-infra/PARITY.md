@@ -55,14 +55,17 @@ The corpus has 240 Terraform and 248 Protobuf repositories. Another run of the s
 
 - `plugins` and `policies` are not asked for breaking changes. A note says so.
 - The old files of a submodule that is not checked out, or whose commit is missing. A note names it when its files are there now.
+- Files that are behind a linked folder now, links that led to a file without the ending `.proto` in the commit, and names that are not UTF-8. A note names them.
 
 ### Differences on purpose
 
 - buf gives no path for a deleted file or package. rasp names the old path of the file, line 1.
 - buf compares only in the folder where it starts. rasp compares the module of each `.proto` file, and also modules whose files are all gone.
-- A breaking change in a file that was not chosen on the command line is a note with the number of changes and the first place.
+- Breaking changes in files that were not chosen are one note with the number of changes and the first place.
 - A file that git ignores now, or that a sparse checkout leaves out, is not a deleted file.
-- When the commit has no `.proto` files, nothing can break. buf stops with an error.
+- When the commit has no `.proto` files in the folder of the project, no change is reported, and a note says so. buf stops with an error.
+- A change or a deleted file is an error only when the file or a folder around it was chosen. `--staged`, `--changed` and `--affected` choose the files that git names as deleted.
+- git runs without a network connection and without the programs that a repository can name in its configuration, and does not read a bare repository inside another one. A clone that leaves out old files, such as one with `--filter`, fails with the command that gets them.
 - buf stops at a module with its own copy of a file of `google/protobuf`, with "has a name conflict", and at message sets. rasp compares such modules.
 - When more than 100 enum values with one number change their names, the message has the first 100.
 
@@ -258,21 +261,21 @@ The findings are those of `tflint --recursive` with its bundled ruleset 0.17.0. 
 
 tflint looks at one folder. These rules look at both sides of a module call, or at the whole project. tflint has none of them.
 
-| Rule                          | Default | Finds                                                                                  |
-| ----------------------------- | ------- | -------------------------------------------------------------------------------------- |
-| `terraform/unknown-argument`  | error   | An argument or a block in a call of a local module that the module has no variable for |
-| `terraform/missing-argument`  | error   | A variable without a default that a call does not set                                  |
-| `terraform/argument-type`     | error   | A value that cannot be converted to the type of the variable                           |
-| `terraform/unknown-reference` | error   | A variable, local value, module, resource or data source that is not declared          |
-| `terraform/unknown-attribute` | error   | An output that the local module does not have                                          |
-| `terraform/unused-output`     | off     | An output of a called local module that no caller in the project reads                 |
-| `terraform/unused-module`     | off     | A folder below `modules/` that nothing in the project calls                            |
+| Rule                          | Default | Finds                                                                                                                                                                                          |
+| ----------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `terraform/unknown-argument`  | error   | An argument or a block in a call of a local module that the module has no variable for                                                                                                         |
+| `terraform/missing-argument`  | error   | A variable without a default that a call does not set                                                                                                                                          |
+| `terraform/argument-type`     | error   | A value that cannot be converted to the type of the variable                                                                                                                                   |
+| `terraform/unknown-reference` | error   | A variable, local value, module, resource or data source that is not declared                                                                                                                  |
+| `terraform/unknown-attribute` | error   | An output that the local module does not have, an attribute that a typed variable or a local value does not have, a missing index after `count` or `for_each`, or an index without one of them |
+| `terraform/unused-output`     | off     | An output of a called local module that no caller in the project reads                                                                                                                         |
+| `terraform/unused-module`     | off     | A folder below `modules/` that nothing in the project calls                                                                                                                                    |
 
 The last two run only when `[rules]` or an override names them with their full name, because a module can have users outside the project. When `tflint/error` already names a problem, the own rules do not repeat it.
 
 ### Compared with terraform validate
 
-`scripts/terraform-cross.py` makes small modules without providers and compares file, line, column and kind of each finding with `terraform init -json` and `terraform validate -json`. A case has four modules, one for each kind of finding. terraform has no difference between an unknown reference and an unknown attribute, so the script counts both as one kind.
+`scripts/terraform-cross.py` makes small modules without providers and compares file, line, column and kind of each finding (for a missing argument, all but the column) with `terraform init -json` and `terraform validate -json`. A case has four modules, one for each kind of finding. terraform has no difference between an unknown reference and an unknown attribute, so the script counts both as one kind.
 
 ```sh
 export RASP_PARITY_TERRAFORM=...
@@ -281,15 +284,15 @@ python3 scripts/terraform-cross.py WORK --count 200 --seed 1
 
 | Seed | Modules | unknown-argument | missing-argument | argument-type | unknown-reference | Differences |
 | ---- | ------- | ---------------- | ---------------- | ------------- | ----------------- | ----------- |
-| 1    | 800     | 177              | 72               | 209           | 257               | 0           |
-| 2    | 800     | 173              | 82               | 214           | 233               | 0           |
-| 3    | 800     | 165              | 66               | 222           | 237               | 0           |
+| 1    | 800     | 134              | 72               | 209           | 276               | 0           |
+| 2    | 800     | 125              | 82               | 214           | 239               | 0           |
+| 3    | 800     | 121              | 66               | 222           | 270               | 0           |
 
-The counts are findings that are equal on both sides. 55 of the 2400 modules stop with `tflint/error`, and terraform has an error of another kind in 76. The script counts both on their own.
+The counts are findings that are equal on both sides. 47 of the 2400 modules stop with `tflint/error`, and terraform has an error of another kind in 101. The script counts both on their own.
 
 ### The corpus
 
-`rasp lint` on the 240 repositories that `scripts/infra-parity.py` downloaded to WORK, with the two optional rules on. The findings of the tflint port are the same as without the own rules.
+`rasp lint` on the 252 repositories that `scripts/infra-parity.py` downloaded to WORK, with the two optional rules on. The findings of the tflint port are the same as without the own rules.
 
 ```sh
 python3 scripts/terraform-cross.py OTHER --corpus WORK
@@ -300,12 +303,12 @@ python3 scripts/terraform-cross.py OTHER --corpus WORK
 | `terraform/unknown-argument`  | 20       |
 | `terraform/missing-argument`  | 8        |
 | `terraform/argument-type`     | 5        |
-| `terraform/unknown-attribute` | 13       |
+| `terraform/unknown-attribute` | 46       |
 | `terraform/unknown-reference` | 1080     |
 | `terraform/unused-output`     | 333      |
 | `terraform/unused-module`     | 374      |
 
-The 46 findings of the first four rules were read one by one, and so were 300 of `unknown-reference`, chosen at random with seed 1. The names of all 1080 were also searched in the text of their folders. Most are in test data and in broken examples of providers. 176 findings in 4 repositories come from the download: the Go module mirror leaves out links, and the files behind them hold the declarations.
+The 79 findings of the first four rules were read one by one, and so were 300 of `unknown-reference`, chosen at random with seed 1. The names of all 1080 were also searched in the text of their folders. Most are in test data and in broken examples of providers. 176 findings in 4 repositories come from the download: the Go module mirror leaves out links, and the files behind them hold the declarations.
 
 ### What gives no finding
 
@@ -313,14 +316,15 @@ The 46 findings of the first four rules were read one by one, and so were 300 of
 - Attributes of resources and data sources, because rasp has no provider schemas.
 - A call with a `_` block, and everything that depends on an unknown value.
 - A folder that is only a part of a module: examples in the documentation of a provider, folders with linked files, names that a folder above declares, and a kind of name of which the folder declares nothing. A folder that a local module of the project calls is always checked.
-- `terraform validate` finds more in these places: attributes inside a `for` over a known list, `tolist(null)`, and lists of objects with `optional(any)` attributes of different types.
+- An argument that the module does not have, when an override file changes the same call. terraform accepts it too.
+- `terraform validate` finds more in these places: attributes inside a `for` over a known list, `tolist(null)`, lists of objects with `optional(any)` attributes of different types, attributes of the results of functions such as `merge`, `one`, `values`, `element`, `lookup`, `jsondecode` and `nonsensitive`, conversions of unknown values inside `tomap` and `toset`, and names in `depends_on` of a `.tf.json` file.
 - `unused-output` stays silent for a module that is read as a whole, called only from examples or tests, named in a script or another file of the project, or called from a place that rasp cannot read. When one module source in the project is not known, both optional rules report nothing.
 
 ### Fix
 
-`rasp lint --fix` removes a local value that `terraform_unused_declarations` reports. It does so only when the value stands alone on its lines, has no comment in it, beside it or directly above it, is declared once in a `.tf` file, and is not named as `local.<name>` in another file that could be put into the folder. rasp then checks again, because the next value can now be unused. An empty `locals` block stays. No other rule has a fix: the right name or value is not certain.
+`rasp lint --fix` removes a local value that `terraform_unused_declarations` reports. It does so only when the value stands alone on its lines, has no comment in it, beside it or directly above it, is declared once in a `.tf` file, and is not named as `local.<name>` in another file of the git repository that could be put into the folder. rasp then checks again, because the next value can now be unused. An empty `locals` block stays. No other rule has a fix: the right name or value is not certain.
 
-On copies of the 240 repositories `--fix` removed lines at 361 places in 232 files. Everything else in the files was byte for byte the same, and a second run changed nothing.
+On copies of the 252 repositories `--fix` removed lines at 361 places in 232 files. Everything else in the files was byte for byte the same, and a second run changed nothing.
 
 ## Hostile files
 
