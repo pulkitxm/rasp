@@ -1489,11 +1489,11 @@ rasp keeps the tags glued to the text:
 
 The compiler of Astro 6 and older (`@astrojs/compiler`) misreads some markup in `{}` that has no brackets around it, and prettier-plugin-astro 1.1.2 removes them. In a project that uses `html` or `none`, rasp keeps them in three places.
 
-| Page | Prettier | What the compiler makes of Prettier's |
-| --- | --- | --- |
-| `{ok && (<b>x</b> <i>y</i>)}` | `{ok && <><b>x</b> <i>y</i></>}` | a fragment that drops the space between its two elements |
-| `{(<>x</>)}` and `{ <>x</> }` | `{<>x</>}` | `(void 0)` followed by a template, which stops the page with an error |
-| `<table>…{ok && (<tr>…</tr>)}</table>` | `{ok && <tr>…</tr>}` | a table that takes in all that follows it |
+| Page                                   | Prettier                         | What the compiler makes of Prettier's                                 |
+| -------------------------------------- | -------------------------------- | --------------------------------------------------------------------- |
+| `{ok && (<b>x</b> <i>y</i>)}`          | `{ok && <><b>x</b> <i>y</i></>}` | a fragment that drops the space between its two elements              |
+| `{(<>x</>)}` and `{ <>x</> }`          | `{<>x</>}`                       | `(void 0)` followed by a template, which stops the page with an error |
+| `<table>…{ok && (<tr>…</tr>)}</table>` | `{ok && <tr>…</tr>}`             | a table that takes in all that follows it                             |
 
 rasp prints the first two with brackets, and the row on lines of its own:
 

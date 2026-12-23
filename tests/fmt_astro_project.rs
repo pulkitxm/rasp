@@ -205,8 +205,8 @@ fn an_export_that_the_older_compiler_cuts_when_it_wraps_stays_as_written() {
             "export type Props = Omit<\n  HTMLAttributes<\"button\">,\n  \"type\" | \"onclick\" | \"aria-label\"\n>;",
         ),
         (
-            "export type Kind = 'information' | 'confirmation' | 'warning' | 'error' | 'progress' | 'success'",
-            "export type Kind =\n  | \"information\"\n  | \"confirmation\"\n  | \"warning\"\n  | \"error\"\n  | \"progress\"\n  | \"success\";",
+            "export type Kind = 'information' | 'confirmation' | 'warning' | 'error' | 'progress' | 'success' | 'neutral'",
+            "export type Kind =\n  | \"information\"\n  | \"confirmation\"\n  | \"warning\"\n  | \"error\"\n  | \"progress\"\n  | \"success\"\n  | \"neutral\";",
         ),
         (
             "export const path = Astro.url.pathname.startsWith('/documentation') ? '/documentation' : '/'",
