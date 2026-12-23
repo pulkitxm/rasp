@@ -1,0 +1,549 @@
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const LIBRARY: &str = "pub fn size(name: &String) -> usize {\n    name.len()\n}\n";
+
+fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    _ = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .status()
+        .unwrap();
+    for (rel, text) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    (dir, root)
+}
+
+fn lint(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("lint")
+        .args(args)
+        .current_dir(root)
+        .env("NO_COLOR", "1")
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).replace('\\', "/"),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+fn has_clippy() -> bool {
+    let found = Command::new("cargo")
+        .args(["clippy", "--version"])
+        .output()
+        .is_ok_and(|output| output.status.success());
+    assert!(
+        found || std::env::var_os("CI").is_none(),
+        "cargo clippy must be installed in CI"
+    );
+    found
+}
+
+#[test]
+fn a_cargo_workspace_that_cannot_load_keeps_the_findings_of_the_others() {
+    if !has_clippy() {
+        return;
+    }
+    let good =
+        "[package]\nname = \"good\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n";
+    let (_dir, root) = project(&[
+        ("a/Cargo.toml", "[package]\nname = \n"),
+        ("a/src/lib.rs", LIBRARY),
+        ("b/Cargo.toml", good),
+        ("b/src/lib.rs", LIBRARY),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("b/src/lib.rs:1:19: warning [clippy/ptr_arg]"),
+        "{stdout}{stderr}"
+    );
+    assert!(
+        stderr.contains("warning: clippy could not lint a/Cargo.toml: ")
+            && stderr.contains(" at a/Cargo.toml:2:"),
+        "{stdout}{stderr}"
+    );
+    assert!(stdout.contains("incomplete"), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_broken_workspace_manifest_is_reported_once_with_its_place() {
+    if !has_clippy() {
+        return;
+    }
+    let member = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+    };
+    let (_dir, root) = project(&[
+        ("Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"\n"),
+        ("a/Cargo.toml", &member("a")),
+        ("a/src/lib.rs", LIBRARY),
+        ("b/Cargo.toml", &member("b")),
+        ("b/src/lib.rs", LIBRARY),
+    ]);
+    let (_, stdout, stderr) = lint(&root, &["."]);
+    assert_eq!(stderr.matches("could not lint").count(), 1, "{stderr}");
+    assert!(stderr.contains(" at Cargo.toml:"), "{stderr}");
+    assert!(stdout.contains("incomplete"), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_crate_that_waits_for_one_with_a_compile_error_is_not_clean() {
+    if !has_clippy() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"apart\", \"good\", \"stuck\"]\nresolver = \"3\"\n",
+        ),
+        (
+            "apart/Cargo.toml",
+            "[package]\nname = \"apart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("apart/src/lib.rs", LIBRARY),
+        (
+            "good/Cargo.toml",
+            "[package]\nname = \"good\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nstuck = { path = \"../stuck\" }\n",
+        ),
+        ("good/build.rs", "fn main() {}\n"),
+        ("good/src/lib.rs", LIBRARY),
+        (
+            "stuck/Cargo.toml",
+            "[package]\nname = \"stuck\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "stuck/src/lib.rs",
+            "pub fn one() -> i32 {\n    \"one\"\n}\n",
+        ),
+    ]);
+    for path in ["good/src/lib.rs", "."] {
+        let (_, stdout, stderr) = lint(&root, &[path]);
+        assert!(
+            stderr.contains(
+                "clippy could not lint good/Cargo.toml: stuck/src/lib.rs, line 2: mismatched types"
+            ),
+            "{path}: {stdout}{stderr}"
+        );
+    }
+    let (_, stdout, stderr) = lint(&root, &["--output-format", "concise", "apart"]);
+    assert!(!stderr.contains("could not lint"), "{stdout}{stderr}");
+    assert!(stdout.contains("clippy/ptr_arg"), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_file_beside_one_that_does_not_compile_is_not_clean() {
+    if !has_clippy() {
+        return;
+    }
+    let wrong = "pub fn one() -> i32 {\n    \"one\"\n}\n";
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"both\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "src/main.rs",
+            "mod other;\n\nfn main() {\n    _ = other::one();\n}\n",
+        ),
+        ("src/other.rs", wrong),
+    ]);
+    let (_, stdout, stderr) = lint(&root, &["src/main.rs"]);
+    assert!(
+        stderr.contains("could not lint Cargo.toml: src/other.rs, line 2: mismatched types"),
+        "{stdout}{stderr}"
+    );
+    let (_, stdout, stderr) = lint(&root, &["."]);
+    assert!(!stderr.contains("could not lint"), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_test_that_waits_for_a_dev_dependency_with_a_compile_error_is_not_clean() {
+    if !has_clippy() {
+        return;
+    }
+    let member = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{more}")
+    };
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"dev\", \"feat\", \"free\", \"p\"]\nresolver = \"3\"\n",
+        ),
+        (
+            "dev/Cargo.toml",
+            &member("dev", "\n[dev-dependencies]\np = { path = \"../p\" }\n"),
+        ),
+        ("dev/src/lib.rs", "pub fn a() {}\n"),
+        ("dev/tests/t.rs", "#[test]\nfn t() {\n    p::one();\n}\n"),
+        (
+            "free/Cargo.toml",
+            &member(
+                "free",
+                "\n[dependencies]\np = { path = \"../p\", optional = true }\n",
+            ),
+        ),
+        ("free/src/lib.rs", "pub fn a() {}\n"),
+        ("scripts/loose.rs", "fn main() {}\n"),
+        (
+            "feat/Cargo.toml",
+            &member(
+                "feat",
+                "\n[features]\nz = []\n\n[[bin]]\nname = \"feat\"\nrequired-features = [\"z\"]\n",
+            ),
+        ),
+        ("feat/src/main.rs", "fn main() {}\n"),
+        ("p/Cargo.toml", &member("p", "")),
+        ("p/src/lib.rs", "pub fn one() -> i32 {\n    \"one\"\n}\n"),
+    ]);
+    let (_, stdout, stderr) = lint(&root, &["dev"]);
+    assert!(
+        stderr.contains("could not lint dev/Cargo.toml: p/src/lib.rs, line 2: mismatched types"),
+        "{stdout}{stderr}"
+    );
+    for path in ["free", "scripts", "feat"] {
+        let (_, stdout, stderr) = lint(&root, &[path]);
+        assert!(
+            !stderr.contains("could not lint"),
+            "{path}: {stdout}{stderr}"
+        );
+    }
+}
+
+#[test]
+fn an_error_in_a_module_outside_the_package_is_a_finding() {
+    if !has_clippy() {
+        return;
+    }
+    let member = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+    };
+    let shared = "#[path = \"../../shared/s.rs\"]\npub mod s;\n";
+    let (_dir, root) = project(&[
+        ("Cargo.toml", "[workspace]\nmembers = [\"p\", \"r\"]\n"),
+        ("p/Cargo.toml", &member("p")),
+        ("p/src/lib.rs", shared),
+        ("r/Cargo.toml", &member("r")),
+        ("r/src/lib.rs", shared),
+        ("shared/s.rs", "pub fn one() -> i32 {\n    \"one\"\n}\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(
+        stdout.matches("shared/s.rs:2:5: error").count(),
+        1,
+        "{stdout}{stderr}"
+    );
+    assert!(!stderr.contains("could not lint"), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_crate_that_cannot_build_is_reported_next_to_the_findings_of_the_others() {
+    if !has_clippy() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"good\", \"stuck\"]\nresolver = \"3\"\n",
+        ),
+        (
+            "good/Cargo.toml",
+            "[package]\nname = \"good\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("good/src/lib.rs", LIBRARY),
+        (
+            "stuck/Cargo.toml",
+            "[package]\nname = \"stuck\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "stuck/build.rs",
+            "fn main() {\n    std::process::exit(3);\n}\n",
+        ),
+        ("stuck/src/lib.rs", LIBRARY),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("good/src/lib.rs:1:19: warning [clippy/ptr_arg]"),
+        "{stdout}{stderr}"
+    );
+    assert!(!stdout.contains("stuck/src/lib.rs"), "{stdout}");
+    assert!(
+        stderr.contains("warning: clippy could not lint Cargo.toml: error: failed to run custom build command for `stuck v0.1.0"),
+        "{stdout}{stderr}"
+    );
+}
+
+#[test]
+fn a_crate_with_a_compile_error_is_only_a_finding() {
+    if !has_clippy() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"wrong\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("src/lib.rs", "pub fn one() -> i32 {\n    \"one\"\n}\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("[rustc/E0308]"), "{stdout}{stderr}");
+    assert!(!stderr.contains("could not lint"), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_php_project_with_a_broken_mago_config_keeps_the_findings_of_the_others() {
+    if std::env::var_os("RASP_PARITY_MAGO").is_none() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "RASP_PARITY_MAGO must point at the official mago binary in CI"
+        );
+        return;
+    }
+    let text = "<?php\n\neval('x');\n";
+    let (_dir, root) = project(&[
+        ("a/mago.toml", "no-such-key = [\n"),
+        ("a/index.php", text),
+        ("b/mago.toml", ""),
+        ("b/index.php", text),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("b/index.php:3:1: error [mago/no-eval]"),
+        "{stdout}{stderr}"
+    );
+    assert!(
+        stderr.contains("warning: mago could not lint a: "),
+        "{stdout}{stderr}"
+    );
+}
+
+#[test]
+fn a_file_that_waits_for_the_library_of_its_package_is_not_clean() {
+    if !has_clippy() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"own\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "src/lib.rs",
+            "pub mod part;\n\npub fn same(x: u8) -> bool {\n    x == x\n}\n",
+        ),
+        ("src/part.rs", "pub fn part() {}\n"),
+        (
+            "tests/t.rs",
+            "#[test]\nfn t() {\n    let _: i32 = \"s\";\n}\n",
+        ),
+    ]);
+    let (_, stdout, stderr) = lint(&root, &["tests/t.rs"]);
+    assert!(
+        stderr.contains("could not lint Cargo.toml: src/lib.rs, line 4: equal expressions"),
+        "{stdout}{stderr}"
+    );
+    std::fs::write(root.join("src/lib.rs"), "pub mod part;\n").unwrap();
+    for path in ["src/lib.rs", "src/part.rs"] {
+        let (code, stdout, stderr) = lint(&root, &[path]);
+        assert_eq!(code, Some(0), "{path}: {stdout}{stderr}");
+        assert!(
+            !stderr.contains("could not lint"),
+            "{path}: {stdout}{stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_crate_is_not_blamed_on_an_error_that_does_not_stop_it() {
+    if !has_clippy() {
+        return;
+    }
+    let member = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{more}")
+    };
+    let wrong = "pub fn one() -> i32 {\n    \"one\"\n}\n";
+    let on =
+        |table: &str, name: &str| format!("\n[{table}]\n{name} = {{ path = \"../{name}\" }}\n");
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"bad\", \"c\", \"tool\", \"user\"]\nresolver = \"3\"\n",
+        ),
+        (
+            "a/Cargo.toml",
+            &member(
+                "a",
+                &(on("dependencies", "c")
+                    + &on("target.'cfg(any(unix, windows))'.dev-dependencies", "bad")),
+            ),
+        ),
+        ("a/src/lib.rs", "pub fn a() {}\n"),
+        ("a/tests/t.rs", "#[test]\nfn t() {\n    bad::one();\n}\n"),
+        ("bad/Cargo.toml", &member("bad", "")),
+        ("bad/src/lib.rs", wrong),
+        ("c/Cargo.toml", &member("c", "")),
+        ("c/src/lib.rs", "pub fn c() {}\n"),
+        (
+            "c/tests/t.rs",
+            "#[test]\nfn t() {\n    let _: i32 = \"s\";\n}\n",
+        ),
+        ("tool/Cargo.toml", &member("tool", "")),
+        ("tool/src/main.rs", "fn main() {}\n"),
+        (
+            "user/Cargo.toml",
+            &member("user", &on("dependencies", "tool")),
+        ),
+        ("user/src/lib.rs", "pub fn user() {}\n"),
+    ]);
+    let (_, stdout, stderr) = lint(&root, &["a"]);
+    assert!(
+        stderr.contains("could not lint a/Cargo.toml: bad/src/lib.rs, line 2: mismatched types"),
+        "{stdout}{stderr}"
+    );
+    let (code, stdout, stderr) = lint(&root, &["user"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(!stderr.contains("could not lint"), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_module_shared_by_two_workspaces_is_reported_and_fixed_once() {
+    if !has_clippy() {
+        return;
+    }
+    let member = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+    };
+    let shared = "#[path = \"../../shared/s.rs\"]\npub mod s;\n";
+    let (_dir, root) = project(&[
+        ("p/Cargo.toml", &member("p")),
+        ("p/src/lib.rs", shared),
+        ("q/Cargo.toml", &member("q")),
+        ("q/src/lib.rs", shared),
+        ("shared/s.rs", "pub fn one() -> i32 {\n    return 1;\n}\n"),
+    ]);
+    let (_, stdout, stderr) = lint(&root, &["--output-format", "concise", "."]);
+    assert_eq!(
+        stdout.matches("clippy/needless_return").count(),
+        1,
+        "{stdout}{stderr}"
+    );
+    drop(lint(&root, &["--fix", "."]));
+    assert_eq!(
+        std::fs::read_to_string(root.join("shared/s.rs")).unwrap(),
+        "pub fn one() -> i32 {\n    1\n}\n"
+    );
+}
+
+#[test]
+fn a_healthy_file_beside_a_target_that_fails_is_clean() {
+    if !has_clippy() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"own\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[test]]\nname = \"off\"\ntest = false\n",
+        ),
+        ("benches/speed.rs", "fn main() {}\n"),
+        ("examples/show.rs", "fn main() {}\n"),
+        ("src/lib.rs", "pub mod part;\n\n#[cfg(test)]\nmod wrong;\n"),
+        ("src/loose.rs", "pub fn loose() {}\n"),
+        ("src/main.rs", "fn main() {\n    let _: i32 = \"s\";\n}\n"),
+        ("src/part.rs", "pub fn part() {}\n"),
+        ("src/wrong.rs", "pub fn one() -> i32 {\n    \"one\"\n}\n"),
+        ("tests/off.rs", "fn main() {}\n"),
+        ("tests/ui/case.rs", "fn main() {}\n"),
+        (
+            "tests/on.rs",
+            "#[test]\nfn on() {\n    let _: i32 = \"s\";\n}\n",
+        ),
+    ]);
+    for path in [
+        "benches/speed.rs",
+        "examples/show.rs",
+        "src/loose.rs",
+        "src/part.rs",
+        "tests/off.rs",
+        "tests/ui/case.rs",
+    ] {
+        let (code, stdout, stderr) = lint(&root, &[path]);
+        assert_eq!(code, Some(0), "{path}: {stdout}{stderr}");
+        assert!(
+            !stderr.contains("could not lint"),
+            "{path}: {stdout}{stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_module_beside_a_denied_lint_is_clean_and_a_bin_that_waits_is_not() {
+    if !has_clippy() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"own\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\ndefault = [\"full\"]\nfull = [\"tool\"]\ntool = []\n\n[[bin]]\nname = \"own\"\nrequired-features = [\"tool\"]\n",
+        ),
+        (
+            "examples/shown.rs",
+            "fn main() {\n    let x = 1;\n    _ = x == x;\n}\n",
+        ),
+        (
+            "src/lib.rs",
+            "pub mod part;\n\npub fn same(x: u8) -> bool {\n    x == x\n}\n",
+        ),
+        ("src/main.rs", "fn main() {}\n"),
+        ("src/part.rs", "pub fn part() {}\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["src/part.rs"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    for paths in [&["src/main.rs"][..], &["src/main.rs", "examples/shown.rs"]] {
+        let (_, stdout, stderr) = lint(&root, paths);
+        assert!(
+            stderr.contains("could not lint Cargo.toml: src/lib.rs, line 4: equal expressions"),
+            "{stdout}{stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_module_with_a_dash_in_its_name_beside_a_compile_error_is_not_clean() {
+    if !has_clippy() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"own\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "src/lib.rs",
+            "#[path = \"my-mod.rs\"]\nmod my_mod;\nmod partial;\n\npub fn one() -> i32 {\n    \"one\"\n}\n",
+        ),
+        ("src/my-mod.rs", "pub fn a() {}\n"),
+        ("src/part.rs", "pub fn a() {}\n"),
+        ("src/partial.rs", "pub fn a() {}\n"),
+    ]);
+    for path in ["src/my-mod.rs", "src/partial.rs"] {
+        let (_, stdout, stderr) = lint(&root, &[path]);
+        assert!(
+            stderr.contains("could not lint Cargo.toml: src/lib.rs, line 6: mismatched types"),
+            "{path}: {stdout}{stderr}"
+        );
+    }
+    let (code, stdout, stderr) = lint(&root, &["src/part.rs"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}
