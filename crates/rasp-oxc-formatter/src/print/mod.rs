@@ -1003,6 +1003,29 @@ where
     cursor
 }
 
+/// A slot of a for-head with only block comments, all of them pending when it prints.
+/// Those of an empty slot trail the last expression in front of it, or lead the first one behind it
+/// when there is none, as Prettier attaches them: `for (a; b; /* c */)` -> `for (a; b /* c */;)`.
+fn write_for_head_slot_with_block_comments<'a, T>(
+    node: Option<&T>,
+    next_start: Option<u32>,
+    body_start: u32,
+    f: &mut JsFormatter<'_, 'a>,
+) where
+    T: Format<'a, JsFormatContext<'a>> + GetSpan,
+{
+    let Some(node) = node else { return };
+    FormatNodeWithoutTrailingComments(node).fmt(f);
+    let comments = f.context().comments();
+    let comments = if let Some(next_start) = next_start {
+        comments.split_at_token_before(next_start).0
+    } else {
+        let end = comments.end_including_source_parens(node.span().end, body_start);
+        comments.comments_before(end)
+    };
+    FormatTrailingComments::Comments(comments).fmt(f);
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ForStatement<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let init = self.init();
@@ -1024,7 +1047,24 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ForStatement<'a>> {
             // Comments keep their side of the head's `;`s and its `)` (comments after the `)` lead the body);
             // each slot owns the comments before its closing token, with or without a node to anchor on.
             // Lexical scans: each gap holds only trivia and `;`.
-            if f.comments().has_comment_before(body.span().start) {
+            let body_start = body.span().start;
+            let comments = f.comments().comments_before(body_start);
+            let has_empty_slot = init.is_none() || test.is_none() || update.is_none();
+            if !comments.is_empty()
+                && has_empty_slot
+                && comments.iter().all(|comment| {
+                    comment.is_block() && !f.comments().is_suppression_comment(comment)
+                })
+            {
+                let update_start = update.as_ref().map(|update| update.span().start);
+                let test_start = test.as_ref().map(|test| test.span().start);
+                let behind_init = test_start.or(update_start);
+                write_for_head_slot_with_block_comments(init.as_ref(), behind_init, body_start, f);
+                write!(f, [";", soft_line_break_or_space()]);
+                write_for_head_slot_with_block_comments(test.as_ref(), update_start, body_start, f);
+                write!(f, [";", update.is_some().then_some(soft_line_break_or_space())]);
+                write_for_head_slot_with_block_comments(update.as_ref(), None, body_start, f);
+            } else if !comments.is_empty() {
                 let mut cursor = f.comments().position_after_character(self.span().start, b'(');
                 cursor = write_for_head_slot(init.as_ref(), cursor, f);
                 if !is_headless {

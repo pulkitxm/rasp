@@ -1217,6 +1217,15 @@ const COMMENT_IN_ARRAY_TYPE: &str = "type A = number[ /* one
 two */ ] | string
 ";
 
+const COMMENTS_IN_FOR_HEADS: &str = "for (/* a */; b; c) {}
+for (; /* a */; c) {}
+for (; b; /* a */) {}
+for (a; /* b */; /* c */) {}
+for (; b; (c) /* d */) {}
+for (/* a */;;) {}
+for (/* a */ let a = 1; /* b */ b; /* c */ c /* d */) {}
+";
+
 const TYPE_COMMENTS_OF_METHODS: &str =
     "class A { b /** @type {T} */ (a) {} c /** d */ (a) {} constructor /** e */ () {} }
 ";
@@ -2000,6 +2009,11 @@ fn nested_ternaries_take_time_in_proportion_to_their_depth() {
         let printed = format_stdin(rasp, &["fmt"], options, "a.jsx", &source);
         assert_eq!(printed.matches('?').count(), 60);
     }
+}
+
+#[test]
+fn the_comments_of_an_empty_slot_in_a_for_head_print_where_prettier_puts_them() {
+    assert_matches_prettier("a.js", COMMENTS_IN_FOR_HEADS);
 }
 
 #[test]
