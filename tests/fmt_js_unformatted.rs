@@ -5851,6 +5851,27 @@ type K = B  <D> // prettier-ignore
  | C  <D>;
 ";
 
+const IGNORE_COMMENTS_IN_PARENTHESES: &str = "x = (a, c  .d /* prettier-ignore */ );
+let x = (a, c  .d /* prettier-ignore */ );
+f((a, c  .d /* prettier-ignore */ ));
+f((a, c  .d /* c */ ));
+x = [(a, c  .d /* prettier-ignore */ )];
+x = { a: (a, c  .d /* prettier-ignore */ ) };
+(a, c  .d /* prettier-ignore */ ).b;
+(a, c  .d /* prettier-ignore */ );
+(a, c  .d /* c */ );
+x = (a = c  .d /* c */);
+() => (a = c  .d /* prettier-ignore */);
+f(a = c  .d /* prettier-ignore */);
+if (a = c  .d /* prettier-ignore */) b;
+(a  .b /* prettier-ignore */);
+(a  .b /* prettier-ignore */ );
+(a = c  .d /* prettier-ignore */ );
+(a = c  .d /* c */ );
+x = a /** @type {T} */ ? b : c;
+x = a ? b /* c */ /** @type {T} */ : c;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7553,6 +7574,11 @@ fn an_ignored_expression_is_indented_in_its_type_cast() {
 #[test]
 fn a_line_comment_behind_a_type_name_ends_the_line_of_a_union() {
     assert_matches_prettier("a.ts", LINE_COMMENTS_BEHIND_TYPE_NAMES);
+}
+
+#[test]
+fn an_ignore_comment_in_parentheses_is_obeyed() {
+    assert_matches_prettier("a.js", IGNORE_COMMENTS_IN_PARENTHESES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

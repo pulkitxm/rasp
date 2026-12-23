@@ -16,7 +16,10 @@ use crate::{
     print::{FormatWrite, semicolon::write_suppressed_statement},
     utils::{
         called_function::write_called_function,
-        suppressed::{FormatSuppressedNode, write_suppressed_expression},
+        suppressed::{
+            FormatSuppressedNode, write_suppressed_expression,
+            write_suppressed_expression_with_comments,
+        },
         typecast::{
             TypeCast, classify_type_cast, format_leading_comments_and_open_paren,
             format_outer_leading_comments_and_open_paren, format_type_cast_comment_node,
@@ -1888,7 +1891,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, AssignmentExpressio
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            if !write_suppressed_expression_with_comments(
+                self.span(),
+                self.needs_parentheses(f),
+                self.parent(),
+                f,
+            ) {
+                write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            }
             self.format_trailing_comments(f);
             return;
         }
@@ -2255,7 +2265,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, SequenceExpression<
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            if !write_suppressed_expression_with_comments(
+                self.span(),
+                self.needs_parentheses(f),
+                self.parent(),
+                f,
+            ) {
+                write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            }
             self.format_trailing_comments(f);
             return;
         }

@@ -388,7 +388,18 @@ pub fn write_suppressed_statement<'a>(
         let is_terminated = !prints_source_terminator(stmt.as_ref());
         is_terminated.then(|| suppressed_statement_content_end(stmt.as_ref(), f)).flatten()
     };
+    let has_suppression_in_parentheses = || match stmt.as_ref() {
+        Statement::ExpressionStatement(stmt) => {
+            let end = stmt.expression.span().end;
+            let content_end = f.comments().end_including_source_parens(end, span.end);
+            f.comments()
+                .all_comments_in_range(end, content_end)
+                .any(|comment| f.comments().is_suppression_comment(comment))
+        }
+        _ => false,
+    };
     if !f.comments().is_node_suppressed(span, content_end)
+        && !(f.comments().has_suppressions() && has_suppression_in_parentheses())
         && !has_suppression_comment_before_else(stmt.as_ref(), f)
     {
         return false;

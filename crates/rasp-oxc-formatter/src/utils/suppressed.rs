@@ -5,8 +5,11 @@ use oxc_span::Span;
 
 use crate::{
     Format,
+    ast_nodes::AstNodes,
     formatter::{prelude::*, trivia::FormatTrailingComments},
-    utils::typecast::{format_leading_comments_and_open_paren, write_suppressed_cast_target},
+    utils::typecast::{
+        format_leading_comments_and_open_paren, is_cast_target, write_suppressed_cast_target,
+    },
     write,
 };
 
@@ -46,6 +49,36 @@ pub fn write_suppressed_expression(
         }
         write!(f, ")");
     }
+}
+
+/// Prints a suppressed sequence or assignment whose parentheses hold the comment that suppresses it,
+/// where Prettier keeps the comment in them: `x = (a, b /* prettier-ignore */)`.
+pub fn write_suppressed_expression_with_comments(
+    span: Span,
+    needs_parentheses: bool,
+    parent: &AstNodes<'_, '_>,
+    f: &mut JsFormatter<'_, '_>,
+) -> bool {
+    let keeps_parentheses = match parent {
+        AstNodes::AssignmentExpression(_) | AstNodes::VariableDeclarator(_) => true,
+        // These print the ones around a sequence
+        AstNodes::ArrowFunctionExpression(_) | AstNodes::ReturnStatement(_) => needs_parentheses,
+        _ => false,
+    };
+    if !keeps_parentheses {
+        return false;
+    }
+    let comments = f.context().comments();
+    let Some(run) = comments.comments_before_closing_paren(span.end) else { return false };
+    if is_cast_target(span, f)
+        || !run.iter().any(|comment| comments.is_suppression_comment(comment))
+        || run.iter().any(|comment| comment.is_line() || comment.preceded_by_newline())
+    {
+        return false;
+    }
+    format_leading_comments_and_open_paren(span, span.start, true, f);
+    write!(f, [FormatSuppressedNode(span), FormatTrailingComments::Comments(run), ")"]);
+    true
 }
 
 /// Prints a suppressed node whose terminator the formatter owns: the source text up to `content_end`,
