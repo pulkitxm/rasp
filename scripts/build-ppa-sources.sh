@@ -17,8 +17,7 @@ source="$work/rasp-$version"
 for arch in x86_64 aarch64; do
   install -D -m 755 "$work/bin/$arch-unknown-linux-musl/rasp" "$source/bin/$arch/rasp"
 done
-install -m 644 "$root/LICENSE" "$source/LICENSE"
-python3 "$root/scripts/third-party-notices.py" "$source/THIRD-PARTY-NOTICES"
+install -m 644 "$root/LICENSE" "$work/bin/x86_64-unknown-linux-musl/THIRD-PARTY-NOTICES" "$source/"
 tar -C "$work" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cJf "$work/rasp_$version.orig.tar.xz" "rasp-$version"
 cp "$work/rasp_$version.orig.tar.xz" "$out/"
 

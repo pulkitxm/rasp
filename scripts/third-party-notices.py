@@ -119,7 +119,10 @@ def is_choice_with_mit(expression):
 def chosen(package):
     folder = Path(package["manifest_path"]).parent
     files = license_files(folder)
-    if not is_choice_with_mit(package["license"] or ""):
+    expression = package["license"] or ""
+    if " OR " in expression and " AND " not in expression:
+        files = [path for path in files if "GPL" not in path.name.upper()]
+    if not is_choice_with_mit(expression):
         return files
     mit = [
         path for path in files if path.parent == folder and "MIT" in path.name.upper()
