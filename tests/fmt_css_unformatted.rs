@@ -1613,3 +1613,36 @@ print;
         );
     }
 }
+
+#[test]
+fn the_line_break_after_two_slashes_in_css_stays() {
+    check(
+        "a.css",
+        "a {
+  content: //
+\"V\";
+  margin: -0.5rem //
+  -1rem;
+  color: rgba(0,0, // c
+
+0,0) !important;
+  transform: a(-100%,0 // d
+) b(30deg);
+}
+",
+    );
+    check_prints(
+        "a.css",
+        "a { font: normal // 1.21em a, b;
+ c: d(0% //
+ , 1) }
+",
+        "a {
+  font:
+    normal / /1.21em a,
+    b;
+  c: d(0% / /, 1);
+}
+",
+    );
+}

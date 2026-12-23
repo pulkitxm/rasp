@@ -189,10 +189,16 @@ fn tokenize(source: &str, variant: CssVariant, tokens: &mut SmallVec<[Token; 24]
                 (TokenKind::Comment, start + 2 + source[start + 2..].find("*/")? + 2)
             }
             b'/' if !in_url && bytes.get(start + 1) == Some(&b'/') => {
-                if variant == CssVariant::Css {
-                    return None;
+                let end = scan(bytes, start, &LINE_END);
+                let next = bytes[end..].iter().find(|byte| !byte.is_ascii_whitespace());
+                let is_division = variant == CssVariant::Css
+                    && (next.is_none_or(|next| b",:{}]".contains(next))
+                        || source.get(start..end)?.contains("/*"));
+                if is_division {
+                    (TokenKind::Operator, start + 1)
+                } else {
+                    (TokenKind::Comment, end)
                 }
-                (TokenKind::Comment, scan(bytes, start, &LINE_END))
             }
             b'#' if bytes.get(start + 1).is_some_and(u8::is_ascii_whitespace) => return None,
             b'#' if !bytes.get(start + 1).is_some_and(u8::is_ascii_alphanumeric) => {
@@ -240,7 +246,7 @@ fn tokenize(source: &str, variant: CssVariant, tokens: &mut SmallVec<[Token; 24]
         tokens.push(Token { kind, start: offset(start), end: offset(end) });
         start = end;
     }
-    if comments[1] {
+    if comments[1] && variant != CssVariant::Css {
         move_line_comments_after_commas(source, tokens);
     }
     if comments != [false; 2] && !has_only_known_comments(source, variant, tokens) {
@@ -376,7 +382,7 @@ fn has_only_known_comments(source: &str, variant: CssVariant, tokens: &[Token]) 
                 let follows_a_slash = !follows_a_comment
                     && comment.starts_with("/*")
                     && source[..token.start as usize].trim_ascii_end().ends_with('/');
-                if follows_a_slash || !place.allow(comment) {
+                if follows_a_slash || !place.allow(comment, variant) {
                     return false;
                 }
             }
@@ -402,12 +408,16 @@ struct Neighbours {
 }
 
 impl Neighbours {
-    fn allow(&self, comment: &str) -> bool {
+    fn allow(&self, comment: &str, variant: CssVariant) -> bool {
         if comment.contains('\\') || comment.starts_with("/*//") {
             return false;
         }
         if comment.starts_with("/*") {
             return true;
+        }
+        let is_css = variant == CssVariant::Css;
+        if is_css && comment.contains("*/") {
+            return false;
         }
         if self.before == Some(TokenKind::Open) && self.after == Some(TokenKind::Close) {
             return false;
@@ -416,7 +426,7 @@ impl Neighbours {
             None => self.depth == 0 && self.before.is_some() && self.precedes_a_comment,
             Some(TokenKind::Close) => !self.is_in_a_run,
             Some(TokenKind::Comma | TokenKind::Colon) => false,
-            Some(_) => self.before.is_some() && !self.precedes_a_bracket,
+            Some(_) => (is_css || self.before.is_some()) && !self.precedes_a_bracket,
         }
     }
 }
@@ -2148,12 +2158,12 @@ fn write_group<'a>(
     }
 }
 
-fn count_comments(node: &Node<'_>) -> usize {
+fn count_comments(node: &Node<'_>, is_css: bool) -> usize {
     match node.kind {
-        Kind::Comment { .. } => 1,
+        Kind::Comment { is_line } => usize::from(!(is_css && is_line)),
         Kind::Verbatim { comments } => comments,
-        Kind::Function(arguments) => count_comments(arguments),
-        _ => node.children().iter().map(count_comments).sum(),
+        Kind::Function(arguments) => count_comments(arguments, is_css),
+        _ => node.children().iter().map(|child| count_comments(child, is_css)).sum(),
     }
 }
 
@@ -2168,7 +2178,7 @@ fn holds_all_comments(node: &Node<'_>, span: Span, f: &CssFormatter<'_, '_>) -> 
         }
         pending += 1;
     }
-    pending == 0 || pending == count_comments(node)
+    pending == 0 || pending == count_comments(node, f.options().variant == CssVariant::Css)
 }
 
 pub(super) fn important_start(value: &str) -> Option<u32> {
