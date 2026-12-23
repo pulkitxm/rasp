@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -58,15 +59,17 @@ const POWERSHELL_VERBS: [&str; 34] = [
     "Write",
 ];
 const DEEPEST: usize = 20;
-const MOST_TEXT: usize = 16 << 20;
+const MOST_WALKED: usize = 16 << 20;
+const MOST_TEXT: usize = 8 << 20;
 
 pub(super) fn steps(kind: Kind, source: &str) -> Result<Vec<Step>, String> {
     let documents = match read(source) {
         Err(Refused::Invalid(_)) if matches!(kind, Kind::Package | Kind::Action) => Vec::new(),
         documents => documents?,
     };
-    let mut found = Vec::new();
-    let mut left = MOST_TEXT;
+    let mut found = HashMap::new();
+    let mut left = MOST_WALKED;
+    let mut text_left = MOST_TEXT;
     for document in &documents {
         let entries = document.entries().iter();
         let mut pipeline = Pipeline {
@@ -74,6 +77,7 @@ pub(super) fn steps(kind: Kind, source: &str) -> Result<Vec<Step>, String> {
             names: entries.map(|(name, value)| (&**name, value)).collect(),
             found: &mut found,
             left: &mut left,
+            text_left: &mut text_left,
         };
         match kind {
             Kind::CircleCi => pipeline.circleci(document, 0),
@@ -84,19 +88,31 @@ pub(super) fn steps(kind: Kind, source: &str) -> Result<Vec<Step>, String> {
         }
         .ok_or(TOO_REPEATED)?;
     }
-    Ok(found)
+    let mut found: Vec<_> = found.into_iter().collect();
+    found.sort_unstable_by_key(|(_, order)| *order);
+    Ok(found.into_iter().map(|(step, _)| step).collect())
 }
 
 struct Pipeline<'a> {
     document: &'a Value,
     names: HashMap<&'a str, &'a Rc<Value>>,
-    found: &'a mut Vec<Step>,
+    found: &'a mut HashMap<Step, usize>,
     left: &'a mut usize,
+    text_left: &'a mut usize,
 }
 
 impl<'a> Pipeline<'a> {
     fn spend(&mut self, amount: usize) -> Option<()> {
         *self.left = self.left.checked_sub(amount)?;
+        Some(())
+    }
+
+    fn add(&mut self, step: Step) -> Option<()> {
+        let order = self.found.len();
+        if let Entry::Vacant(entry) = self.found.entry(step) {
+            *self.text_left = self.text_left.checked_sub(entry.key().text.len())?;
+            let _order = entry.insert(order);
+        }
         Some(())
     }
 
@@ -120,8 +136,10 @@ impl<'a> Pipeline<'a> {
                 }
             }
             Value::Reference(names) => {
-                let mut names = names.iter();
-                let first = names.next().map(String::as_str);
+                self.spend(names.weight())?;
+                let names = names.items().iter().filter_map(|name| name.text());
+                let mut names = names.map(|name| name.value.as_str());
+                let first = names.next();
                 let mut target = first.and_then(|first| self.names.get(first).copied());
                 for name in names {
                     let Some(outer) = target else { break };
@@ -189,7 +207,7 @@ impl<'a> Pipeline<'a> {
             {
                 let before = match self.inherited(job, "before_script")? {
                     Inherited::Is(before) => Some(before),
-                    Inherited::Absent if takes_defaults(job) => {
+                    Inherited::Absent if self.takes_defaults(job)? => {
                         is_shared_used = true;
                         shared("before_script")
                     }
@@ -222,9 +240,19 @@ impl<'a> Pipeline<'a> {
         }
         if !is_powershell(&text.value) && !text.value.trim().is_empty() {
             let step = gitlab_script(text);
-            self.found.push(step);
+            self.add(step)?;
         }
         Some(())
+    }
+
+    fn takes_defaults(&mut self, job: &Value) -> Option<bool> {
+        let Some(limit) = job.get("inherit").and_then(|limit| limit.get("default")) else {
+            return Some(true);
+        };
+        self.spend(limit.weight())?;
+        let names = limit.items().iter().map(|name| &**name);
+        let mut names = names.chain([&**limit]).filter_map(Value::text);
+        Some(names.any(|name| matches!(name.value.as_str(), "true" | "before_script")))
     }
 
     fn on_windows(
@@ -279,8 +307,7 @@ impl<'a> Pipeline<'a> {
             if let Some((script, shell)) = script.zip(shell) {
                 self.spend(script.value.len() + 1)?;
                 let (script, filled) = masked(script.clone(), ("${{", "}}"), |_| true);
-                self.found
-                    .push(Step::new(script, filled, Some(shell), Vec::new()));
+                self.add(Step::new(script, filled, Some(shell), Vec::new()))?;
             }
         }
         Some(())
@@ -297,7 +324,7 @@ impl<'a> Pipeline<'a> {
                     Some(Shell::new("sh")),
                     Vec::new(),
                 );
-                self.found.push(step);
+                self.add(step)?;
             }
         }
         Some(())
@@ -305,14 +332,17 @@ impl<'a> Pipeline<'a> {
 
     fn circleci(&mut self, orb: &'a Value, depth: usize) -> Option<()> {
         self.spend(orb.weight())?;
-        let executors = orb.get("executors");
+        let executors = orb.get("executors").map(|executors| executors.entries());
+        let executors = executors.unwrap_or_default().iter();
+        self.spend(executors.len())?;
+        let executors: HashMap<&str, _> = executors.map(|(name, value)| (&**name, value)).collect();
         for group in ["jobs", "commands"] {
             for (_, job) in orb.get(group).map_or(&[][..], |group| group.entries()) {
-                self.spend(job.weight() + executors.map_or(0, |executors| executors.weight()))?;
+                self.spend(job.weight())?;
                 let executor = job.get("executor");
                 let executor = executor.map(|name| name.get("name").unwrap_or(name));
                 let settings = executor
-                    .and_then(|name| executors?.get(&name.text()?.value))
+                    .and_then(|name| executors.get(&*name.text()?.value))
                     .map_or(&**job, |settings| &**settings);
                 let machine = settings
                     .get("machine")
@@ -365,8 +395,7 @@ impl<'a> Pipeline<'a> {
                 continue;
             };
             if !text.value.trim().is_empty() && !is_powershell(&text.value) {
-                let step = circleci_script(text, shell);
-                self.found.push(step);
+                self.add(circleci_script(text, shell))?;
             }
         }
         Some(())
@@ -377,15 +406,6 @@ enum Inherited<'a> {
     Is(&'a Value),
     Absent,
     Unknown,
-}
-
-fn takes_defaults(job: &Value) -> bool {
-    let limit = job.get("inherit").and_then(|limit| limit.get("default"));
-    limit.is_none_or(|limit| {
-        let names = limit.items().iter().map(|name| &**name);
-        let mut names = names.chain([&**limit]).filter_map(Value::text);
-        names.any(|name| matches!(name.value.as_str(), "true" | "before_script"))
-    })
 }
 
 fn is_windows(name: &Value) -> bool {
@@ -741,6 +761,19 @@ runs:
     }
 
     #[test]
+    fn a_shared_script_is_checked_once() {
+        let jobs = |line: &str| -> String {
+            let job = |at| format!("j{at}:\n  script: {line}\n");
+            (0..1_000).map(job).collect()
+        };
+        let script = "    echo $x\n".repeat(1_000);
+        let source = format!(".s: &s |\n{script}{}", jobs("*s"));
+        assert_eq!(steps(Kind::GitLab, &source).unwrap().len(), 1);
+        let source = jobs("echo $x");
+        assert_eq!(steps(Kind::GitLab, &source).unwrap().len(), 1_000);
+    }
+
+    #[test]
     fn repeated_text_is_reported_and_not_dropped() {
         use std::fmt::Write as _;
         let mut source = String::from("a0: &a0 [xxxxxxxxxx, xxxxxxxxxx]\n");
@@ -784,6 +817,13 @@ runs:
                 format!(
                     "l: &l\n{list}{}",
                     jobs("{script: a, extends: *l}").replace("  j", "j")
+                ),
+            ),
+            (
+                Kind::GitLab,
+                format!(
+                    "l: &l\n{list}{}",
+                    jobs("{script: a, inherit: {default: *l}}").replace("  j", "j")
                 ),
             ),
             (

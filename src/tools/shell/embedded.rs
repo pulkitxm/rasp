@@ -32,6 +32,7 @@ pub(super) struct Shell {
     pub(super) stops: bool,
 }
 
+#[derive(PartialEq, Eq, Hash)]
 pub(super) struct Step {
     pub(super) text: String,
     source: Text,

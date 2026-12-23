@@ -10,15 +10,18 @@ use oxc_formatter_yaml::yaml_parser::{ErrorKind, Parser, Span};
 use super::text::Text;
 use crate::fmt::depth::{MAX_NESTING, Syntax, nesting};
 
-const MOST_MERGED: usize = 1_000_000;
+const MOST_COPIED: usize = 32 << 20;
+const MERGED_ENTRY: usize = 16;
 pub(super) const TOO_REPEATED: &str = "it repeats too much text to check all of it";
+
+type Entry = (String, Rc<Value>);
 
 #[derive(Debug)]
 pub(super) enum Value {
     Text(Text),
     List(Vec<Rc<Self>>),
     Map(Vec<(String, Rc<Self>)>),
-    Reference(Vec<String>),
+    Reference(Rc<Self>),
     Other,
 }
 
@@ -55,23 +58,6 @@ impl Value {
             Self::Text(text) => Some(text),
             _ => None,
         }
-    }
-
-    fn with_merged(own: Vec<(String, Rc<Self>)>, used: &mut usize) -> Self {
-        let (merges, mut own): (Vec<_>, Vec<_>) = own.into_iter().partition(|(key, _)| key == "<<");
-        let mut known: HashSet<String> = own.iter().map(|(key, _)| key.clone()).collect();
-        let maps = merges.iter().flat_map(|(_, merge)| {
-            let single = matches!(**merge, Self::Map(_)).then_some(merge);
-            single.into_iter().chain(merge.items())
-        });
-        let left = (MOST_MERGED + 1).saturating_sub(*used);
-        for (key, value) in maps.flat_map(|map| map.entries()).take(left) {
-            *used += 1;
-            if known.insert(key.clone()) {
-                own.push((key.clone(), Rc::clone(value)));
-            }
-        }
-        Self::Map(own)
     }
 }
 
@@ -110,7 +96,7 @@ pub(super) fn read(source: &str) -> Result<Vec<Rc<Value>>, Refused> {
         anchors: HashMap::new(),
         level: 0,
         deepest: 0,
-        merged: 0,
+        copied: 0,
     };
     let read = |node| {
         reader.anchors.clear();
@@ -118,7 +104,7 @@ pub(super) fn read(source: &str) -> Result<Vec<Rc<Value>>, Refused> {
         if reader.deepest > MAX_NESTING {
             return Err(Refused::TooDeep);
         }
-        if reader.merged > MOST_MERGED {
+        if reader.copied > MOST_COPIED {
             return Err(Refused::TooRepeated);
         }
         Ok(value)
@@ -131,7 +117,7 @@ struct Reader<'a> {
     anchors: HashMap<&'a str, (Rc<Value>, usize)>,
     level: usize,
     deepest: usize,
-    merged: usize,
+    copied: usize,
 }
 
 impl Reader<'_> {
@@ -148,12 +134,7 @@ impl Reader<'_> {
             .as_ref()
             .map(|tag| tag.span.slice(self.source));
         let value = match (tag, content) {
-            (Some("!reference"), content) => {
-                let names = content.items().iter().filter_map(|item| item.text());
-                Rc::new(Value::Reference(
-                    names.map(|text| text.value.clone()).collect(),
-                ))
-            }
+            (Some("!reference"), content) => Rc::new(Value::Reference(content)),
             (Some(tag), _) if tag != "!" && !tag.starts_with("!!") => Rc::new(Value::Other),
             (_, content) => content,
         };
@@ -173,11 +154,40 @@ impl Reader<'_> {
         for item in items {
             let key = self.below(item.key_content());
             let value = self.below(item.value_content());
-            if let Some(key) = key.text() {
+            if let Some(key) = key.text()
+                && self.copy(key.value.len()).is_some()
+            {
                 entries.push((key.value.clone(), value));
             }
         }
-        Value::with_merged(entries, &mut self.merged)
+        let (merges, mut own): (Vec<_>, Vec<_>) =
+            entries.into_iter().partition(|(key, _)| key == "<<");
+        if !merges.is_empty() {
+            let _is_whole = self.merge(&merges, &mut own);
+        }
+        Value::Map(own)
+    }
+
+    fn copy(&mut self, size: usize) -> Option<()> {
+        self.copied += size;
+        (self.copied <= MOST_COPIED).then_some(())
+    }
+
+    fn merge(&mut self, merges: &[Entry], own: &mut Vec<Entry>) -> Option<()> {
+        let mut known: HashSet<String> = own.iter().map(|(key, _)| key.clone()).collect();
+        for (_, merge) in merges {
+            let single = matches!(**merge, Value::Map(_)).then_some(merge);
+            for map in single.into_iter().chain(merge.items()) {
+                self.copy(1)?;
+                for (key, value) in map.entries() {
+                    self.copy(key.len() + MERGED_ENTRY)?;
+                    if known.insert(key.clone()) {
+                        own.push((key.clone(), Rc::clone(value)));
+                    }
+                }
+            }
+        }
+        Some(())
     }
 
     fn content(&mut self, node: &Node<'_>) -> Rc<Value> {
@@ -466,7 +476,9 @@ job:
         let job = documents.first().unwrap().get("job").unwrap();
         assert_eq!(job.get("a").unwrap().items().len(), 2);
         assert_eq!(job.get("b").unwrap().text().unwrap().value, "2");
-        assert!(matches!(&**job.get("c").unwrap(), Value::Reference(names) if names.len() == 2));
+        assert!(
+            matches!(&**job.get("c").unwrap(), Value::Reference(names) if names.items().len() == 2)
+        );
         assert_eq!(job.get("d").unwrap().items().len(), 2);
         assert!(matches!(**job.get("e").unwrap(), Value::Other));
         assert!(matches!(**job.get("f").unwrap(), Value::Other));
@@ -502,16 +514,26 @@ job:
         let key = |at| format!("  a{at}: b\n");
         let map: String = (0..1000).map(key).collect();
         let job = |at| format!("j{at}:\n  <<: *a\n");
-        let jobs: String = (0..1001).map(job).collect();
+        let jobs: String = (0..1800).map(job).collect();
         let merges = format!("a: &a\n{map}{jobs}");
         assert!(matches!(read(&merges), Err(Refused::TooRepeated)));
-        let jobs: String = (0..501).map(job).collect();
+        let jobs: String = (0..900).map(job).collect();
         let document = format!("---\na: &a\n{map}{jobs}");
         assert_eq!(read(&document).unwrap().len(), 1);
         assert!(matches!(
             read(&document.repeat(2)),
             Err(Refused::TooRepeated)
         ));
+        let long = format!("a: &a {}\n", "x".repeat(100_000));
+        for copy in ["*a : 1", "? *a", "{*a : 1}"] {
+            let copies = format!("{long}b:\n{}", format!("  - {copy}\n").repeat(1_000));
+            assert!(matches!(read(&copies), Err(Refused::TooRepeated)), "{copy}");
+        }
+        let names = format!("{long}b:\n{}", "  - !reference [*a]\n".repeat(1_000));
+        assert_eq!(read(&names).unwrap().len(), 1);
+        let empty = format!("a: &a\n{}", "  - {}\n".repeat(10_000));
+        let empty = empty + &(0..5_000).map(job).collect::<String>();
+        assert!(matches!(read(&empty), Err(Refused::TooRepeated)));
         let chain = |links: usize| {
             let link = |at| format!("- &a{} [*a{at}]\n", at + 1);
             "- &a0 [b]\n".to_owned() + &(0..links).map(link).collect::<String>()

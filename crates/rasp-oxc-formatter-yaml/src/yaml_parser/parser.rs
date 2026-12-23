@@ -14,7 +14,7 @@ use oxc_allocator::{Allocator, Box, Vec};
 
 type ParseResult<T> = Result<T, Error>;
 
-const MAX_DEPTH: usize = 2500;
+const MAX_DEPTH: usize = 4000;
 
 pub struct Parser<'a> {
     allocator: &'a Allocator,
