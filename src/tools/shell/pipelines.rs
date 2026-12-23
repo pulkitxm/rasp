@@ -1,15 +1,12 @@
 use std::ops::Range;
-use std::path::Path;
 
-use rasp_shell::Finding;
-
-use super::yaml::{Text, Value, read, unquoted};
+use super::embedded::{Kind, Step, known};
+use super::text::Text;
+use super::yaml::{Value, read, unquoted};
 
 const SETUP: &str = "set -eo pipefail\n";
-const FROM_OUTSIDE: [u16; 5] = [1090, 1091, 1128, 2153, 2154];
-const AS_TEXT: u16 = 2016;
-const IN_ANOTHER_JOB: [u16; 1] = [2034];
-const OF_FIXED_VALUES: [u16; 6] = [2043, 2050, 2078, 2157, 2170, 2194];
+const FOR_LATER_STEPS: u16 = 2016;
+const IN_ANOTHER_JOB: u16 = 2034;
 const NOT_JOBS: [&str; 10] = [
     "after_script",
     "before_script",
@@ -25,42 +22,7 @@ const NOT_JOBS: [&str; 10] = [
 const DEEPEST: usize = 20;
 const MOST_TEXT: usize = 32 << 20;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Service {
-    GitLab,
-    CircleCi,
-}
-
-pub(super) struct Step {
-    pub(super) text: String,
-    pub(super) shell: &'static str,
-    source: Text,
-    start: usize,
-    filled: Vec<Range<usize>>,
-    service: Service,
-}
-
-pub(super) fn service(path: &Path) -> Option<Service> {
-    let name = path.file_name()?.to_str()?;
-    let folder = path.parent()?;
-    let is_yaml = path
-        .extension()
-        .is_some_and(|ext| ext == "yml" || ext == "yaml");
-    let names: Vec<_> = folder.iter().collect();
-    let included = names
-        .iter()
-        .any(|name| *name == ".gitlab-ci" || *name == ".gitlab-ci.d")
-        || names.windows(2).any(|pair| *pair == [".gitlab", "ci"]);
-    if !is_yaml {
-        None
-    } else if included || name.ends_with("gitlab-ci.yml") {
-        Some(Service::GitLab)
-    } else {
-        folder.ends_with(".circleci").then_some(Service::CircleCi)
-    }
-}
-
-pub(super) fn steps(service: Service, source: &str) -> Result<Vec<Step>, String> {
+pub(super) fn steps(kind: Kind, source: &str) -> Result<Vec<Step>, String> {
     let documents = read(source)?;
     let mut found = Vec::new();
     let mut left = MOST_TEXT;
@@ -70,104 +32,14 @@ pub(super) fn steps(service: Service, source: &str) -> Result<Vec<Step>, String>
             found: &mut found,
             left: &mut left,
         };
-        match service {
-            Service::GitLab => pipeline.gitlab(),
-            Service::CircleCi => pipeline.circleci(document, 0),
+        match kind {
+            Kind::CircleCi => pipeline.circleci(document, 0),
+            Kind::Action => pipeline.action(),
+            _ => pipeline.gitlab(),
         }
         .ok_or("its jobs repeat too much text to check them all")?;
     }
     Ok(found)
-}
-
-impl Step {
-    fn new(source: Text, shell: &'static str, setup: &str, service: Service) -> Self {
-        let source = match service {
-            Service::GitLab => source,
-            Service::CircleCi => unquoted(&source, |rest| {
-                rest.starts_with("\\<<").then(|| (1, String::new()))
-            }),
-        };
-        let (text, filled) = filled(&source.value, service);
-        Self {
-            text: format!("{setup}{text}"),
-            shell,
-            source,
-            start: setup.len(),
-            filled,
-            service,
-        }
-    }
-
-    pub(super) fn place(&self, finding: &Finding) -> Option<(usize, usize)> {
-        let start = finding.start.checked_sub(self.start)?;
-        let end = finding.end.checked_sub(self.start)?;
-        let from = self.source.place(start)?;
-        if end <= start {
-            return Some((from, from));
-        }
-        let last = self
-            .source
-            .value
-            .get(..end)?
-            .chars()
-            .next_back()?
-            .len_utf8();
-        Some((from, self.source.place(end - last)? + last))
-    }
-
-    pub(super) fn is_known(&self, finding: &Finding) -> bool {
-        let filled = |range: &Range<usize>| {
-            range.start + self.start <= finding.end && finding.start <= range.end + self.start
-        };
-        let code = &finding.code;
-        !(FROM_OUTSIDE.contains(code)
-            || *code == AS_TEXT && self.is_for_later_steps(finding)
-            || self.service == Service::GitLab && IN_ANOTHER_JOB.contains(code)
-            || !self.filled.is_empty() && OF_FIXED_VALUES.contains(code)
-            || self.filled.iter().any(filled))
-    }
-}
-
-impl Step {
-    fn is_for_later_steps(&self, finding: &Finding) -> bool {
-        let rest = self.text.get(finding.start..).unwrap_or_default();
-        let line = rest.lines().next().unwrap_or_default();
-        self.service == Service::CircleCi && line.contains("BASH_ENV")
-    }
-}
-
-fn filled(text: &str, service: Service) -> (String, Vec<Range<usize>>) {
-    let (open, close) = match service {
-        Service::GitLab => ("$[[", "]]"),
-        Service::CircleCi => ("<<", ">>"),
-    };
-    let mut out = String::with_capacity(text.len());
-    let mut ranges = Vec::new();
-    let mut rest = text;
-    while let Some((before, after)) = rest.split_once(open) {
-        out.push_str(before);
-        let inner = after.split_once(close).map(|(inner, _)| inner);
-        let inner = inner.filter(|inner| service == Service::GitLab || is_parameter(inner));
-        if let Some(inner) = inner {
-            let len = open.len() + inner.len() + close.len();
-            ranges.push(out.len()..out.len() + len);
-            out.extend(std::iter::repeat_n('_', len));
-            rest = after.get(inner.len() + close.len()..).unwrap_or_default();
-        } else {
-            out.push_str(open);
-            rest = after;
-        }
-    }
-    out.push_str(rest);
-    (out, ranges)
-}
-
-fn is_parameter(text: &str) -> bool {
-    let name = text.trim().trim_start_matches(['#', '/', '^']).trim_start();
-    !text.contains('\n')
-        && ["parameters.", "pipeline.", "matrix.", "include("]
-            .iter()
-            .any(|start| name.starts_with(start))
 }
 
 struct Pipeline<'a> {
@@ -273,7 +145,7 @@ impl<'a> Pipeline<'a> {
             self.gather(part, &mut text, 0)?;
         }
         if !is_powershell(&text.value) && !text.value.trim().is_empty() {
-            let step = Step::new(text, "bash", SETUP, Service::GitLab);
+            let step = gitlab_script(text);
             self.found.push(step);
         }
         Some(())
@@ -307,6 +179,26 @@ impl<'a> Pipeline<'a> {
             return Some(names_windows(name) || parents.any(is_windows));
         }
         Some(false)
+    }
+
+    fn action(&mut self) -> Option<()> {
+        let steps = self.document.get("runs").and_then(|runs| runs.get("steps"));
+        for step in steps.map_or(&[][..], |steps| steps.items()) {
+            let shell = step.get("shell").and_then(|shell| shell.text());
+            let shell = shell.and_then(|shell| match shell.value.trim() {
+                "bash" => Some(("bash", SETUP)),
+                "sh" => Some(("sh", "set -e\n")),
+                command => known(command),
+            });
+            let script = step.get("run").and_then(|run| run.text());
+            if let Some((script, shell)) = script.zip(shell) {
+                self.spend(script.value.len() + 1)?;
+                let (text, filled) = filled(&script.value, "${{", "}}", |_| true);
+                let step = Step::new((script.clone(), &text, filled), shell, Vec::new());
+                self.found.push(step);
+            }
+        }
+        Some(())
     }
 
     fn circleci(&mut self, orb: &'a Value, depth: usize) -> Option<()> {
@@ -366,7 +258,7 @@ impl<'a> Pipeline<'a> {
                 continue;
             };
             if !text.value.trim().is_empty() && !is_powershell(&text.value) {
-                let step = Step::new(text.clone(), shell, setup, Service::CircleCi);
+                let step = circleci_script(text, shell, setup);
                 self.found.push(step);
             }
         }
@@ -401,6 +293,55 @@ fn names_windows(name: &str) -> bool {
         || matches!(short, Some("win" | "win32" | "win64"))
 }
 
+fn gitlab_script(source: Text) -> Step {
+    let (text, filled) = filled(&source.value, "$[[", "]]", |_| true);
+    let never = [IN_ANOTHER_JOB].into_iter().collect();
+    Step::new((source, &text, filled), ("bash", SETUP), never)
+}
+
+fn circleci_script(source: &Text, shell: &'static str, setup: &str) -> Step {
+    let escaped = |rest: &str| rest.starts_with("\\<<").then(|| (1, String::new()));
+    let source = unquoted(source, escaped);
+    let (text, filled) = filled(&source.value, "<<", ">>", is_parameter);
+    let later = text.lines().any(|line| line.contains("BASH_ENV"));
+    let never = later.then_some(FOR_LATER_STEPS).into_iter().collect();
+    Step::new((source, &text, filled), (shell, setup), never)
+}
+
+fn filled(
+    text: &str,
+    open: &str,
+    close: &str,
+    is_value: impl Fn(&str) -> bool,
+) -> (String, Vec<Range<usize>>) {
+    let mut out = String::with_capacity(text.len());
+    let mut ranges = Vec::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once(open) {
+        out.push_str(before);
+        let inner = after.split_once(close).map(|(inner, _)| inner);
+        if let Some(inner) = inner.filter(|inner| is_value(inner)) {
+            let len = open.len() + inner.len() + close.len();
+            ranges.push(out.len()..out.len() + len);
+            out.extend(std::iter::repeat_n('_', len));
+            rest = after.get(inner.len() + close.len()..).unwrap_or_default();
+        } else {
+            out.push_str(open);
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    (out, ranges)
+}
+
+fn is_parameter(text: &str) -> bool {
+    let name = text.trim().trim_start_matches(['#', '/', '^']).trim_start();
+    !text.contains('\n')
+        && ["parameters.", "pipeline.", "matrix.", "include("]
+            .iter()
+            .any(|start| name.starts_with(start))
+}
+
 fn is_powershell(text: &str) -> bool {
     text.lines().map(str::trim_start).any(|line| {
         let first = line.split_ascii_whitespace().next().unwrap_or_default();
@@ -415,53 +356,13 @@ fn is_powershell(text: &str) -> bool {
     })
 }
 
-fn known(command: &str) -> Option<(&'static str, &'static str)> {
-    let mut words = command.split_ascii_whitespace();
-    let program = words
-        .next()?
-        .trim_start_matches('#')
-        .trim_start_matches('!');
-    let shell = match program.rsplit('/').next()? {
-        "sh" => "sh",
-        "bash" => "bash",
-        "dash" => "dash",
-        "ksh" => "ksh",
-        _ => return None,
-    };
-    let stops = words.any(|word| {
-        word.strip_prefix('-')
-            .is_some_and(|flags| !flags.starts_with('-') && flags.contains('e'))
-    });
-    Some((shell, if stops { "set -e\n" } else { "" }))
-}
-
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use super::{Kind, steps};
 
-    use super::{Service, service, steps};
-
-    fn texts(service: Service, source: &str) -> Vec<String> {
-        let steps = steps(service, source).unwrap();
+    fn texts(kind: Kind, source: &str) -> Vec<String> {
+        let steps = steps(kind, source).unwrap();
         steps.into_iter().map(|step| step.text).collect()
-    }
-
-    #[test]
-    fn files_are_known_by_their_names() {
-        for (path, known) in [
-            (".gitlab-ci.yml", true),
-            ("ci/build.gitlab-ci.yml", true),
-            (".circleci/config.yml", true),
-            ("config.yml", false),
-            (".gitlab/ci/test/all.yaml", true),
-            (".gitlab-ci/all.yml", true),
-            (".gitlab-ci.d/all.yml", true),
-            ("debian/gitlab-ci.yml", true),
-            (".gitlab-ci/all.sh", false),
-            ("ci/other.yml", false),
-        ] {
-            assert_eq!(service(Path::new(path)).is_some(), known, "{path}");
-        }
     }
 
     #[test]
@@ -520,7 +421,7 @@ trigger:
   trigger: other
 ";
         assert_eq!(
-            texts(Service::GitLab, source),
+            texts(Kind::GitLab, source),
             [
                 "set -eo pipefail\na\nb\nc\nd\ne\nf\n",
                 "set -eo pipefail\ng\n",
@@ -573,12 +474,38 @@ jobs:
           command: print(1)
 ";
         assert_eq!(
-            texts(Service::CircleCi, source),
+            texts(Kind::CircleCi, source),
             [
                 "e",
                 &format!("set -eo pipefail\nc {} <<EOF", "_".repeat(24)),
                 "set -e\nd",
                 "set -eo pipefail\na",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_steps_of_a_composite_action_are_scripts() {
+        let source = "\
+runs:
+  using: composite
+  steps:
+    - uses: a/b@v1
+    - run: a ${{ inputs.b }}
+      shell: bash
+    - run: c
+      shell: sh
+    - run: d
+      shell: pwsh
+    - run: e
+      shell: bash {0}
+";
+        assert_eq!(
+            texts(Kind::Action, source),
+            [
+                format!("set -eo pipefail\na {}", "_".repeat(15)),
+                "set -e\nc".to_owned(),
+                "e".to_owned(),
             ]
         );
     }
@@ -593,6 +520,6 @@ jobs:
             writeln!(source, "a{level}: &a{level} [{list}]").unwrap();
         }
         source.push_str("job:\n  script: *a14\n");
-        assert!(steps(Service::GitLab, &source).is_err());
+        assert!(steps(Kind::GitLab, &source).is_err());
     }
 }

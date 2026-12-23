@@ -43,7 +43,7 @@ const guide: CommandGuide = {
                 "`shellcheck/SC2086`",
               ],
               [
-                "GitLab CI files, `.circleci/*.yml`",
+                "Makefiles, GitLab CI files, `.circleci/*.yml`, `action.yml`",
                 "rasp's shell linter, on the scripts in them",
                 "compiled in",
                 "`shellcheck/SC2086`",

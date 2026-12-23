@@ -106,6 +106,28 @@ fn circleci_scripts_are_checked_where_they_stand() {
 }
 
 #[test]
+fn makefiles_and_composite_actions_are_checked_where_they_stand() {
+    let makefile = "all: a\n\t@echo $$HOME $@ $(X)\n\t$(Q)for i in $$LIST; do \\\n\t  rm \"$$i\" $$i; \\\n\tdone\n";
+    let action = "runs:\n  using: composite\n  steps:\n    - run: cd $DIR && ls \"${{ inputs.a }}\"\n      shell: bash\n";
+    for ending in ["\n", "\r\n"] {
+        let dir = repo(&[
+            ("a b/Makefile", &makefile.replace('\n', ending)),
+            ("action.yml", &action.replace('\n', ending)),
+        ]);
+        let (found, output, _) = lint(dir.path(), &["."]);
+        assert_eq!(
+            found,
+            [
+                "a b/Makefile:2:8 SC2086",
+                "a b/Makefile:4:13 SC2086",
+                "action.yml:4:15 SC2086",
+            ],
+            "{output}"
+        );
+    }
+}
+
+#[test]
 fn settings_and_directives_apply_and_fixes_leave_the_file_alone() {
     let text = "a:\n  script:\n    - |\n      # shellcheck disable=SC2086\n      echo $x\n      echo `b` $y\n";
     let dir = repo(&[

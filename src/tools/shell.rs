@@ -1,7 +1,10 @@
 use std::collections::HashMap;
+mod embedded;
 mod fixes;
+mod makefile;
 #[cfg(feature = "js")]
 mod pipelines;
+mod text;
 #[cfg(feature = "js")]
 mod yaml;
 
@@ -222,9 +225,8 @@ fn check(
         source: Some(&source),
         ..LintOptions::default()
     };
-    #[cfg(feature = "js")]
-    if let Some(service) = pipelines::service(Path::new(&script.rel)) {
-        return check_steps(script, &text, service, options);
+    if let Some(kind) = embedded::kind(Path::new(&script.rel)) {
+        return check_steps(script, &text, kind, options);
     }
     let findings = rasp_shell::lint(Path::new(&script.rel), &text, options)?;
     let source = std::str::from_utf8(&script.bytes).ok();
@@ -243,21 +245,25 @@ fn check(
         .collect())
 }
 
-#[cfg(feature = "js")]
 fn check_steps(
     script: &Script,
     text: &str,
-    service: pipelines::Service,
+    kind: embedded::Kind,
     options: LintOptions<'_>,
 ) -> Result<Vec<Found>, String> {
     let lines = Lines::new(text);
     let mut all: Vec<Found> = Vec::new();
-    for step in pipelines::steps(service, text)? {
+    for step in embedded::steps(kind, text)? {
         let options = LintOptions {
             shell: Some(step.shell),
             ..options
         };
-        for mut finding in rasp_shell::lint(Path::new(&script.rel), &step.text, options)? {
+        let findings = rasp_shell::lint(Path::new(&script.rel), &step.text, options)?;
+        let unreadable = |finding: &Finding| finding.code == 1072;
+        if step.has_unknown_text() && findings.iter().any(unreadable) {
+            continue;
+        }
+        for mut finding in findings {
             let place = step.place(&finding).filter(|_| step.is_known(&finding));
             let Some((start, end)) = place else {
                 continue;
@@ -272,10 +278,8 @@ fn check_steps(
     Ok(all)
 }
 
-#[cfg(feature = "js")]
 struct Lines(Vec<usize>);
 
-#[cfg(feature = "js")]
 impl Lines {
     fn new(text: &str) -> Self {
         let starts = text.match_indices('\n').map(|(at, _)| at + 1);
@@ -291,11 +295,7 @@ impl Lines {
 }
 
 pub(super) fn has_scripts(path: &Path) -> bool {
-    #[cfg(feature = "js")]
-    let has = pipelines::service(path).is_some();
-    #[cfg(not(feature = "js"))]
-    let has = false;
-    has
+    embedded::kind(path).is_some()
 }
 
 fn found(path: String, finding: Finding, keeps: bool) -> Found {
