@@ -45,7 +45,7 @@ impl<T: GetSpan> FormatBeforeSameLineToken<'_, T> {
         let node_end = self.node.span().end;
         let comments = f.comments().comments_in_range(node_end, self.next_start);
         if !comments.iter().any(Comment::is_multiline_block)
-            || comments.iter().any(|comment| f.comments().is_suppression_comment(comment))
+            || f.comments().has_suppression_in(comments)
         {
             return None;
         }

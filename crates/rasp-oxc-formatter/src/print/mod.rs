@@ -1158,8 +1158,7 @@ fn write_for_head_left<'a>(
         .map_or(comments, |index| &comments[..first_nestled_comment(comments, index, source_text)]);
     let stay = before_type_cast.iter().any(Comment::followed_by_newline);
     // The expression prints the comments in front of it itself
-    let is_right_suppressed =
-        comments.iter().any(|comment| f.comments().is_suppression_comment(comment));
+    let is_right_suppressed = f.comments().has_suppression_in(comments);
     let left_end = left.span().end;
     let behind_left =
         f.context().comments().comments_before_character(left_end, keyword.as_bytes()[0]);
@@ -1768,8 +1767,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
             has_line_break(in_front) || has_line_break(behind)
         };
         if !splits_type {
-            let is_suppressed =
-                comments.iter().any(|comment| f.comments().is_suppression_comment(comment));
+            let is_suppressed = f.comments().has_suppression_in(comments);
             let previous_limit =
                 (is_suppressed && matches!(self.element_type, TSType::TSUnionType(_))).then(|| {
                     let end = self.element_type.span().end;

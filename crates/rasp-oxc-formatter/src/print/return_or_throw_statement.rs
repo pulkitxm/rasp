@@ -153,7 +153,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatAdjacentArgument<'a, '_> {
         let needs_parentheses = if argument.is_jsx() {
             let comments = f.comments().comments_before(argument.span().start);
             !comments.iter().any(Comment::followed_by_newline)
-                && comments.iter().any(|comment| f.comments().is_suppression_comment(comment))
+                && f.comments().has_suppression_in(comments)
         } else {
             has_argument_leading_comments(argument, f)
         };

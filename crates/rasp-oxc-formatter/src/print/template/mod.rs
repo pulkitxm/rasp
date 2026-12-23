@@ -405,13 +405,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTemplateExpression<'a, '_> {
                     // `AnyJsxTagWithChildren::format_trailing_comments` handles
                     // the closing `}` boundary when the parent is a template literal.
                     e.fmt(f);
-                } else if f
-                    .context()
-                    .comments()
-                    .comments_before_character(e.span().end, b'}')
-                    .iter()
-                    .any(|comment| f.comments().is_suppression_comment(comment))
-                {
+                } else if is_ignored_in_template(e.span(), f) {
                     format_suppressed_content(e, e.span(), f);
                 } else {
                     // The template owns the trailing comments;
@@ -426,12 +420,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTemplateExpression<'a, '_> {
                 FormatTrailingComments::Comments(trailing_comments).fmt(f);
             }
             TemplateExpression::TSType(t) => {
-                let is_ignored = f
-                    .comments()
-                    .comments_before_character(t.span().end, b'}')
-                    .iter()
-                    .any(|comment| f.comments().is_suppression_comment(comment));
-                if is_ignored {
+                if is_ignored_in_template(t.span(), f) {
                     format_suppressed_content(t, t.span(), f);
                     let comments =
                         f.context().comments().comments_before_character(t.span().end, b'}');
@@ -877,4 +866,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for EachTemplateTable<'a> {
 
         write!(f, ["`", indent(&format_args!(table_content)), hard_line_break(), "`"]);
     }
+}
+
+fn is_ignored_in_template(span: Span, f: &JsFormatter<'_, '_>) -> bool {
+    let comments = f.comments();
+    comments.has_suppressions()
+        && comments.has_suppression_in(comments.comments_before_character(span.end, b'}'))
 }

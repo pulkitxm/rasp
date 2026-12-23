@@ -84,8 +84,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         let (leading_comments, suppressed_node_span) =
             if is_alias_level && let Some(member) = single_plain_member(self) {
                 let comments = f.context().comments().comments_before(member.span().start);
-                let is_suppressed =
-                    comments.iter().any(|comment| f.comments().is_suppression_comment(comment));
+                let is_suppressed = f.comments().has_suppression_in(comments);
                 (comments, if is_suppressed { member.span() } else { Span::default() })
             } else {
                 (f.context().comments().comments_before(self.span().start), suppressed_first)
@@ -338,7 +337,7 @@ fn comments_inside_parentheses<'a>(
         }
         _ => comments.comments_before_closing_paren(end).unwrap_or_default(),
     };
-    if inside.iter().any(|comment| comments.is_suppression_comment(comment)) {
+    if comments.has_suppression_in(inside) {
         return &[];
     }
     inside

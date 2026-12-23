@@ -1320,9 +1320,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 || printed_line_comment_before_operator)
                 && (!flushes_past_right || layout == AssignmentLikeLayout::BreakAfterOperator)
                 && self.left_is_object_pattern()
-                && !operator_line_run
-                    .iter()
-                    .any(|comment| f.comments().is_suppression_comment(comment));
+                && !f.comments().has_suppression_in(operator_line_run);
             let left = format_once(move |f| {
                 f.write_elements(formatted_left.drain());
                 if breaks_pattern {
@@ -1361,9 +1359,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                     self.write_operator(f);
                     if !operator_line_run.is_empty() {
                         write!(f, [FormatTrailingComments::Comments(operator_line_run)]);
-                        if operator_line_run
-                            .iter()
-                            .any(|c| f.context().comments().is_suppression_comment(c))
+                        if f.context().comments().has_suppression_in(operator_line_run)
                             && let Some(start) = self.right_start()
                         {
                             f.context_mut().comments_mut().mark_suppressed(Some(start));

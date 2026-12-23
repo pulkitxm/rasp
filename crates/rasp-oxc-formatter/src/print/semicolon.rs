@@ -76,7 +76,7 @@ fn end_of_line_comments_behind_semicolon<'a>(
 ) -> Option<&'a [Comment]> {
     let comments = f.context().comments();
     let trailing_comments = comments.end_of_line_comments_after(content_end);
-    if trailing_comments.iter().any(|comment| comments.is_suppression_comment(comment)) {
+    if comments.has_suppression_in(trailing_comments) {
         return None;
     }
     Some(trailing_comments)
@@ -128,7 +128,7 @@ fn keeps_trailing_comment_inside_parens(
         Expression::JSXElement(_) | Expression::JSXFragment(_) => {
             f.comments().comments_before_closing_paren(expr.span().end).is_some_and(|comments| {
                 comments.last().is_some_and(|last| last.span.end <= parent_end)
-                    && !comments.iter().any(|comment| f.comments().is_suppression_comment(comment))
+                    && !f.comments().has_suppression_in(comments)
                     && (holds_element(expr)
                         || comments.iter().any(|comment| {
                             comment.preceded_by_newline()

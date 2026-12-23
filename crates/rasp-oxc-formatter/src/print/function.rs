@@ -99,9 +99,9 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
                     let first_in_body = body.and_then(|body| {
                         let comments = f.comments();
                         let gap = comments.comments_in_range(return_type.span.end, body.span.start);
-                        gap.iter().find(|comment| comment.is_line()).filter(|_| {
-                            !gap.iter().any(|comment| comments.is_suppression_comment(comment))
-                        })
+                        gap.iter()
+                            .find(|comment| comment.is_line())
+                            .filter(|_| !comments.has_suppression_in(gap))
                     });
                     if let Some(first) = first_in_body {
                         format_content_without_comments_after(&return_type, first.span.start, f);
@@ -211,16 +211,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FunctionBody<'a>> {
                 (Some(directive), _) if is_typescript => Some(directive.span()),
                 (_, statement) => statement.as_ref().map(GetSpan::span),
             };
-            let is_ignored =
-                inner.iter().any(|comment| f.comments().is_suppression_comment(comment));
+            let is_ignored = f.comments().has_suppression_in(inner);
             let content = format_with(|f| {
-                let is_behind_directives = !is_typescript
-                    && directives.last().is_some_and(|last| {
-                        let end = first_statement
-                            .map_or(self.span.end, |statement| statement.span().start);
-                        last.span.end <= end
-                            && !f.comments().has_any_comment_in_range(self.span.start, end)
-                    });
+                let is_behind_directives = !is_typescript && !directives.is_empty() && {
+                    let end =
+                        first_statement.map_or(self.span.end, |statement| statement.span().start);
+                    !f.comments().has_any_comment_in_range(self.span.start, end)
+                };
                 let ignored_start = first_node.filter(|_| is_ignored).map(|span| span.start);
                 if is_behind_directives {
                     let comments = f.context_mut().comments_mut();

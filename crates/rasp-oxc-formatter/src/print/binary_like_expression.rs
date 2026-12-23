@@ -755,7 +755,7 @@ fn format_operator_and_break(
         if is_behind_line_comment
             && let Some(type_cast) = type_cast
             // An ignored one stays with its comment
-            && !leading.iter().any(|comment| comments.is_suppression_comment(comment))
+            && !comments.has_suppression_in(leading)
         {
             let type_cast = first_nestled_comment(leading, type_cast, f.source_text());
             // Prettier moves them in front of the operator and back again: `a // 1⏎|| // 2⏎/** @type {T} */ (b)`

@@ -1022,7 +1022,7 @@ impl<'a> Comments<'a> {
             .filter(|comment| comment.is_line() && comment.span.start >= pos)
     }
 
-    /// `type A // c⏎ = B | C`: the comment ends the statement.
+    /// Whether `byte` is the next code behind the line comment: `type A // c⏎ = B | C`
     pub fn is_line_comment_in_front_of(&self, comment: &Comment, byte: u8) -> bool {
         comment.is_line() && self.source_text.next_non_whitespace_byte_is(comment.span.end, byte)
     }
