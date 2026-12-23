@@ -72,12 +72,31 @@ fn words_in_comments_and_prose_are_corrected() {
     }
 }
 
+const CODE: &str = "part of code";
+const VALUE: &str = "part of a value";
+const NAME: &str = "it may be a name";
+const UNKNOWN: &str = "rasp does not know this format";
+
+fn assert_kept(files: &[(&str, &str, String)]) {
+    let texts: Vec<_> = files
+        .iter()
+        .map(|(name, _, text)| (*name, text.clone()))
+        .collect();
+    let (after, report) = fixed(&texts);
+    for ((name, reason, before), after) in files.iter().zip(after) {
+        assert_eq!(&after, before, "{name}: {report}");
+        let start = format!("{name}:");
+        let mut lines = report.lines().filter(|line| line.starts_with(&start));
+        let suffix = format!("(not fixed: {reason})");
+        assert!(
+            lines.clone().count() > 0 && lines.all(|line| line.ends_with(&suffix)),
+            "{name}: {report}"
+        );
+    }
+}
+
 #[test]
-fn a_name_a_value_and_code_keep_their_spelling_and_say_why() {
-    const CODE: &str = "part of code";
-    const VALUE: &str = "part of a value";
-    const NAME: &str = "it may be a name";
-    const UNKNOWN: &str = "rasp does not know this format";
+fn a_value_and_code_keep_their_spelling_and_say_why() {
     let word = the();
     let line = sentence();
     let files = [
@@ -118,6 +137,15 @@ fn a_name_a_value_and_code_keep_their_spelling_and_say_why() {
         ("s.adoc", UNKNOWN, format!("----\n{line}\n----\n")),
         ("CMakeLists.txt", UNKNOWN, format!("message({line})\n")),
         ("t.unknown", UNKNOWN, format!("{line}\n")),
+    ];
+    assert_kept(&files);
+}
+
+#[test]
+fn a_name_and_code_in_a_comment_keep_their_spelling_and_say_why() {
+    let word = the();
+    let line = sentence();
+    let files = [
         (
             "u.rs",
             CODE,
@@ -210,20 +238,7 @@ fn a_name_a_value_and_code_keep_their_spelling_and_say_why() {
             format!("die Katze {word} und mit from the Haus\n"),
         ),
     ];
-    let texts = files
-        .each_ref()
-        .map(|(name, _, text)| (*name, text.clone()));
-    let (after, report) = fixed(&texts);
-    for ((name, reason, before), after) in files.iter().zip(after) {
-        assert_eq!(&after, before, "{name}: {report}");
-        let start = format!("{name}:");
-        let mut lines = report.lines().filter(|line| line.starts_with(&start));
-        let suffix = format!("(not fixed: {reason})");
-        assert!(
-            lines.clone().count() > 0 && lines.all(|line| line.ends_with(&suffix)),
-            "{name}: {report}"
-        );
-    }
+    assert_kept(&files);
 }
 
 #[test]
