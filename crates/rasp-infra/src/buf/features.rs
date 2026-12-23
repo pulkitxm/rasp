@@ -77,6 +77,15 @@ fn unwrapped(path: &str) -> String {
     }
 }
 
+fn feature_of(name: &str) -> &str {
+    let inner = |open, close| name.strip_prefix(open)?.strip_suffix(close);
+    inner('(', ')')
+        .or_else(|| inner('[', ']'))
+        .map(|name| name.strip_prefix('.').unwrap_or(name))
+        .and_then(|name| name.strip_prefix("google.protobuf.FeatureSet."))
+        .unwrap_or(name)
+}
+
 fn each<'a>(
     tokens: &Tokens<'a>,
     path: Path,
@@ -86,12 +95,7 @@ fn each<'a>(
     let path = unwrapped(&canonical(tokens, path));
     let Some(value) = value else { return };
     if let Some(name) = path.strip_prefix("features.") {
-        let feature = name
-            .strip_prefix('(')
-            .and_then(|name| name.strip_suffix(')'))
-            .map(|name| name.strip_prefix('.').unwrap_or(name))
-            .and_then(|name| name.strip_prefix("google.protobuf.FeatureSet."))
-            .unwrap_or(name);
+        let feature = feature_of(name);
         if let Some(value) = named(tokens, feature, value) {
             set(feature, value);
         }
@@ -100,7 +104,7 @@ fn each<'a>(
     {
         for field in &dict.fields {
             if let (Some(key), Some(value)) = (&field.value.key, &field.value.value) {
-                let name = tokens.slice(key.span(tokens));
+                let name = feature_of(tokens.slice(key.span(tokens)));
                 if let Some(value) = named(tokens, name, value) {
                     set(name, value);
                 }

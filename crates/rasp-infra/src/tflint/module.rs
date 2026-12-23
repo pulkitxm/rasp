@@ -1122,7 +1122,6 @@ pub(super) fn repeat<'a>(
         Value::Unknown(kind) if !matches!(kind, Type::Bool | Type::Number | Type::Text) => {
             Vec::new()
         }
-        Value::Object(_) | Value::List(_) if failed => Vec::new(),
         Value::Object(items) => Rc::unwrap_or_clone(items)
             .into_iter()
             .take(limit)

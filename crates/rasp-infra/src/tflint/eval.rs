@@ -1,5 +1,5 @@
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -35,7 +35,6 @@ pub(super) struct Scope<'m, 'a> {
     calls: HashMap<&'a str, Vec<(usize, &'m Attribute<'a>)>>,
     known: RefCell<HashMap<&'a str, Value>>,
     todo: RefCell<HashMap<&'a str, Vec<usize>>>,
-    failed: RefCell<HashMap<&'a str, Problem>>,
     held: Cell<usize>,
 }
 
@@ -46,6 +45,16 @@ impl<'m, 'a> Scope<'m, 'a> {
         todo.push(same.len());
         same.push((file, attribute));
     }
+
+    fn needs(&self, name: &str) -> Vec<&'a str> {
+        let mut found = Vec::new();
+        if let Some((_, expr)) = self.locals.get(name) {
+            free(expr, &mut Vec::new(), &mut found);
+        }
+        let locals = found.iter().rev().filter(|found| found.root == "local");
+        locals.filter_map(|found| found.name(0)).collect()
+    }
+
     pub(super) fn new(base: PathBuf, module: String) -> Self {
         Self {
             base,
@@ -64,7 +73,7 @@ impl<'m, 'a> Scope<'m, 'a> {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(super) struct Problem {
     pub(super) file: usize,
     pub(super) span: Span,
@@ -81,13 +90,13 @@ pub(super) struct Evaluator<'m, 'a> {
     scope: Option<&'m Scope<'m, 'a>>,
     file: usize,
     cache: HashMap<&'a str, Option<Value>>,
-    active: Vec<&'a str>,
+    active: HashSet<&'a str>,
     called: bool,
     reports: bool,
     depth: usize,
     fuel: usize,
     cut: bool,
-    pub(super) inputs: HashSet<String>,
+    pub(super) inputs: BTreeSet<String>,
     bound: Vec<(&'a str, Value)>,
     pub(super) each: Option<(Value, Value)>,
     pub(super) count: Option<Value>,
@@ -199,13 +208,13 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             scope,
             file: 0,
             cache: HashMap::new(),
-            active: Vec::new(),
+            active: HashSet::new(),
             called: false,
             reports: false,
             depth: 0,
             fuel: MAX_FUEL,
             cut: false,
-            inputs: HashSet::new(),
+            inputs: BTreeSet::new(),
             bound: Vec::new(),
             each: None,
             count: None,
@@ -339,13 +348,11 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             let Some((name, calls)) = scope.calls.get_key_value(name) else {
                 continue;
             };
-            self.problems
-                .extend(scope.failed.borrow().get(name).cloned());
             let mut todo = scope.todo.take();
             if let Some(todo) = todo.get_mut(name) {
                 todo.retain(|index| {
                     let call = calls.get(*index);
-                    call.is_some_and(|call| !self.is_done(scope, *call))
+                    call.is_some_and(|call| !self.is_done(*call))
                 });
             }
             _ = scope.todo.replace(todo);
@@ -356,11 +363,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         self.problems.len() == before
     }
 
-    fn is_done(
-        &mut self,
-        scope: &'m Scope<'m, 'a>,
-        (file, attribute): (usize, &'m Attribute<'a>),
-    ) -> bool {
+    fn is_done(&mut self, (file, attribute): (usize, &'m Attribute<'a>)) -> bool {
         if limit::step() {
             return true;
         }
@@ -373,16 +376,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         }
         let is_whole = !self.cut;
         self.cut |= outer;
-        let Some(problem) = self.problems.get(before) else {
-            return is_whole;
-        };
-        if is_whole && self.reports {
-            let mut failed = scope.failed.borrow_mut();
-            _ = failed
-                .entry(attribute.name.text)
-                .or_insert_with(|| problem.clone());
-        }
-        is_whole && self.reports
+        is_whole && (self.reports || self.problems.len() == before)
     }
 
     fn local(&mut self, scope: &'m Scope<'m, 'a>, name: &'a str) -> Option<Value> {
@@ -392,22 +386,52 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         if let Some(value) = scope.known.borrow().get(name) {
             return Some(value.clone());
         }
-        let (file, expr) = scope.locals.get(name)?;
         if self.active.contains(&name) {
             return None;
         }
-        if self.active.len() >= MAX_CHAIN || self.depth >= MAX_DEPTH {
+        if self.depth >= MAX_DEPTH {
             self.cut = true;
             return Some(UNKNOWN);
         }
+        if self.active.len() >= MAX_CHAIN {
+            return self.chained(scope, name);
+        }
+        self.held(scope, name)
+    }
+
+    fn chained(&mut self, scope: &'m Scope<'m, 'a>, name: &'a str) -> Option<Value> {
+        let mut open = vec![(name, scope.needs(name))];
+        _ = self.active.insert(name);
+        loop {
+            let (name, needs) = open.last_mut()?;
+            if let Some(next) = needs.pop() {
+                let is_ready = self.cache.contains_key(next)
+                    || scope.known.borrow().contains_key(next)
+                    || !scope.locals.contains_key(next);
+                if !is_ready && self.active.insert(next) {
+                    open.push((next, scope.needs(next)));
+                }
+                continue;
+            }
+            let name = *name;
+            _ = open.pop();
+            let value = self.held(scope, name);
+            if open.is_empty() {
+                return value;
+            }
+        }
+    }
+
+    fn held(&mut self, scope: &'m Scope<'m, 'a>, name: &'a str) -> Option<Value> {
+        let (file, expr) = scope.locals.get(name)?;
         let outer = self.file;
         let bound = std::mem::take(&mut self.bound);
         let cut = std::mem::take(&mut self.cut);
         let before = self.problems.len();
-        self.active.push(name);
+        _ = self.active.insert(name);
         let value = self.eval_in(*file, expr);
         let value = value.map(|value| scope.hold(bounded(value)));
-        _ = self.active.pop();
+        _ = self.active.remove(name);
         self.bound = bound;
         self.file = outer;
         match &value {

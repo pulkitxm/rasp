@@ -8,6 +8,15 @@ syntax = "proto2";
 package a.v1;
 import "google/protobuf/descriptor.proto";
 extend google.protobuf.FileOptions { optional string note = 50001; }
+-- a/v1/x.proto --
+edition = "2024";
+package a.v1;
+message X { string s = 1; }
+-- a/v1/y.proto --
+edition = "2024";
+package a.v1;
+import "c/v1/c.proto";
+message Y { c.v1.C c = 1; }
 -- b/v1/b.proto --
 edition = "2024";
 package b.v1;
@@ -18,4 +27,13 @@ message B { string s = 1; }
 version: v2
 lint:
   use: [MINIMAL]
+-- c/v1/c.proto --
+edition = "2024";
+package c.v1;
+import "a/v1/x.proto";
+import option "a/v1/o.proto";
+option (a.v1.note) = "c";
+message C { a.v1.X x = 1; }
 -- want --
+a/v1/y.proto:3:1-3:23: PACKAGE_NO_IMPORT_CYCLE: Package import cycle: a.v1 -> c.v1 -> a.v1
+c/v1/c.proto:3:1-3:23: PACKAGE_NO_IMPORT_CYCLE: Package import cycle: c.v1 -> a.v1 -> c.v1

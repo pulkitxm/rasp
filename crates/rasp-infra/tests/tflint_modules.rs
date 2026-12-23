@@ -389,3 +389,85 @@ fn many_calls_with_the_same_wrong_argument_are_quick() -> Outcome {
     assert_eq!(lines, wanted.collect::<Vec<_>>());
     Ok(())
 }
+
+#[test]
+fn a_call_with_a_wrong_map_still_has_its_arguments_checked() -> Outcome {
+    let other = "module \"a\" {\n  source = \"./child\"\n  zones  = 1\n}\n";
+    let main = "locals {
+  size = var.gone
+}
+module \"b\" {
+  source   = \"./child\"
+  for_each = { web = local.size }
+  zones    = tolist(5)
+}
+";
+    for text in [main.to_owned(), format!("{other}{main}")] {
+        let files: [(&str, &[u8]); 2] = [
+            ("main.tf", text.as_bytes()),
+            ("child/main.tf", b"variable \"zones\" {}\n"),
+        ];
+        let found = errors(&directory("wrong_map", &files)?, ".")?;
+        assert_eq!(found.len(), 2, "{found:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_same_folder_always_has_the_same_findings() -> Outcome {
+    let main = b"locals {
+  a = local.b
+  b = local.a
+}
+module \"m\" {
+  source = \"./child\"
+  x      = local.a
+  y      = local.b
+}
+";
+    let child = b"variable \"x\" {}\nvariable \"y\" {}\n";
+    let root = directory("same", &[("main.tf", main), ("child/main.tf", child)])?;
+    let first = errors(&root, ".")?;
+    assert_eq!(first.len(), 1, "{first:?}");
+    for _ in 0..40 {
+        assert_eq!(errors(&root, ".")?, first);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_long_chain_of_locals_is_followed_to_its_end() -> Outcome {
+    let child = b"variable \"x\" {}\n";
+    for (count, end, wanted) in [
+        (
+            66,
+            "var.gone",
+            "main.tf:72:9 the variable `gone` is not declared",
+        ),
+        (
+            20_000,
+            "var.gone",
+            "main.tf:20006:12 the variable `gone` is not declared",
+        ),
+        (70, "local.c3", "main.tf:76:9 `local.c3` depends on itself"),
+        (
+            20_000,
+            "local.c0",
+            "main.tf:20006:12 `local.c0` depends on itself",
+        ),
+        (20_000, "1", ""),
+    ] {
+        let mut text = String::from("module \"m\" {\n  source = \"./child\"\n  x = local.c0\n}\n");
+        text.push_str("locals {\n");
+        for at in 0..count {
+            _ = writeln!(text, "  c{at} = local.c{}", at + 1);
+        }
+        _ = writeln!(text, "  c{count} = {end}\n}}");
+        let files: [(&str, &[u8]); 2] = [("main.tf", text.as_bytes()), ("child/main.tf", child)];
+        let start = Instant::now();
+        let found = errors(&directory("chain", &files)?, ".")?;
+        assert_eq!(found.join("\n"), wanted);
+        assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+    }
+    Ok(())
+}

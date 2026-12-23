@@ -98,6 +98,7 @@ struct Project<'a> {
     root: &'a Path,
     config: Option<(PathBuf, String)>,
     config_name: String,
+    unread: Option<FileFailure>,
     for_all: bool,
     selected: BTreeSet<String>,
     skip_plugins: bool,
@@ -113,19 +114,16 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
             )),
         })
         .transpose();
-    let config = match config {
-        Ok(config) => config,
-        Err(failure) => {
-            return Ok(Linted {
-                lost: vec![failure],
-                ..Linted::default()
-            });
-        }
+    let (config, unread) = match config {
+        Ok(config) => (config, None),
+        Err(failure) => (None, Some(failure)),
     };
+    let has_config =
+        |folder: &str| options.config.is_none() && own_config(&root.join(folder)).is_some();
     let (hidden, selected): (BTreeSet<String>, BTreeSet<String>) = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
-        .partition(|file| in_hidden_dir(file));
+        .partition(|file| in_hidden_dir(file) && !has_config(folder_of(file)));
     for file in hidden {
         note(format!(
             "{file} is not linted: tflint skips folders whose name starts with a dot"
@@ -141,6 +139,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
             .as_ref()
             .map_or_default(|(path, _)| crate::engine::relative(root, path)),
         config,
+        unread,
         for_all: options.config.is_some(),
         selected,
         skip_plugins: options.skip_plugins,
@@ -215,6 +214,11 @@ impl Project<'_> {
         }
         let shared =
             self.for_all || folder.is_empty() || own_config(&self.root.join(folder)).is_none();
+        if let Some(failure) = self.unread.as_ref().filter(|_| shared) {
+            run.broken = true;
+            run.linted.lost.push(failure.clone());
+            return run;
+        }
         let config = self.config.as_ref().filter(|_| shared);
         let config = config.map(|(path, text)| (path.as_path(), text.as_str()));
         let report = within(NAME, Limits::per_file(1), || {

@@ -446,6 +446,23 @@ mod tests {
     }
 
     #[test]
+    fn a_file_keeps_the_time_it_used_before_the_work_is_spread() {
+        let files = numbers();
+        let slow = |index, _: &String| {
+            if index == 3 {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        };
+        let result = within(Some(Duration::from_millis(400)), || {
+            at("3.proto");
+            std::thread::sleep(Duration::from_millis(250));
+            spread_over(3, &files, |path| path, slow);
+        });
+        let path = "3.proto".to_owned();
+        assert_eq!(result, Err(Exceeded { path }));
+    }
+
+    #[test]
     fn spread_work_starts_with_the_time_that_is_left() {
         let files = numbers();
         let all_over = Cell::new(false);
