@@ -1191,3 +1191,54 @@ fn code_for_another_compiler_is_no_syntax_error() {
         "{stderr}"
     );
 }
+
+#[test]
+fn windows_line_ends_keep_every_comment_and_string() {
+    let source = "import Foundation\n\n// MARK: - Item\n\n/// Doc of item.\nstruct Item {\n  let text = \"\"\"\n    /* a */\n    \\(1)\n\n    b\n    \"\"\"\n}\n\n/// Doc of other.\nstruct Other {}\n";
+    let (_dir, root) = project_with(&[("a.swift", &source.replace('\n', "\r\n"))]);
+    assert!(rasp(&root, &["fmt", "."]).status.success());
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.swift")).unwrap(),
+        source
+    );
+    assert!(rasp(&root, &["fmt", "--check", "."]).status.success());
+}
+
+#[test]
+fn a_directive_that_shares_a_line_stops_only_its_own_file() {
+    let files = [
+        ("a.swift", "#if compiler(>=99) #endif\n"),
+        ("b.swift", "let abc = 1 as! Int\n"),
+    ];
+    let (_dir, root) = project_with(&files);
+    let output = rasp(&root, &["lint", "."]);
+    assert_eq!(output.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        text.contains("syntax_error") && text.contains("force_cast"),
+        "{text}"
+    );
+}
+
+#[test]
+fn fixes_keep_a_wrapped_parameter_and_an_overridden_method() {
+    let source = "class A {\n  fileprivate func call(action: @escaping () -> Void) { action() }\n}\nclass B: A {\n  fileprivate override func call(action: @escaping () -> Void) { saved = action }\n}\nlet views = ForEach(names) { $name in name.uppercased() }\n";
+    let files = [
+        (
+            ".swiftlint.yml",
+            "opt_in_rules: [unused_parameter, unneeded_escaping]\n",
+        ),
+        ("a.swift", source),
+    ];
+    let (_dir, root) = project_with(&files);
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        text.contains("unneeded_escaping") && !text.contains("unused_parameter"),
+        "{text}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.swift")).unwrap(),
+        source
+    );
+}

@@ -282,7 +282,7 @@ SwiftLint drops a whole list, such as `excluded`, without a word when one of its
 
 ## Swift: where swift-format changes code or loses comments
 
-swift-format 6.4.4 also deletes some comments, breaks some code and needs a second run in some files. rasp keeps the comments and the code, and writes the text that further runs of swift-format settle on. When it cannot, it leaves the file as it is and says so. [PARITY.md](crates/rasp-swift/PARITY.md) lists every known case with an example, and does the same for the findings and fixes of SwiftLint 0.65.1.
+swift-format 6.4.4 also deletes or moves some comments, breaks some code and needs a second run in some files. rasp keeps the comments and the code, and writes the text that further runs of swift-format settle on. When it cannot, it leaves the file as it is and says so. [PARITY.md](crates/rasp-swift/PARITY.md) lists every known case with an example, and does the same for the findings and fixes of SwiftLint 0.65.1.
 
 With the source:
 

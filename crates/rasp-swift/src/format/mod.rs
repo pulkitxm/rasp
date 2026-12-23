@@ -54,13 +54,8 @@ impl fmt::Display for FormatError {
 impl std::error::Error for FormatError {}
 
 pub fn format(source: &str, config: &Configuration) -> Result<String, FormatError> {
-    if source.contains("\r\r\n") {
-        return Err(FormatError::Unsafe(
-            "a line ends in two carriage returns".to_owned(),
-        ));
-    }
-    if source.contains("\r\n") {
-        return format(&source.replace("\r\n", "\n"), config);
+    if source.contains('\r') {
+        return format(&source.replace("\r\n", "\n").replace('\r', "\n"), config);
     }
     let result = format_until_stable(source, config, &[]);
     if !matches!(result, Err(FormatError::Unsafe(_))) {
@@ -186,10 +181,10 @@ mod tests {
     }
 
     #[test]
-    fn a_string_with_doubled_carriage_returns_is_left_alone() {
-        let source = "let a = \"\"\"\r\n    b\r\r\n      c\r\n    \"\"\"\r\n";
-        let result = format(source, &Configuration::default());
-        assert!(matches!(result, Err(FormatError::Unsafe(_))));
+    fn every_carriage_return_is_a_line_break() {
+        let source = "import B\r\r/// Doc\rlet a = \"\"\"\r\n  b\r\r\n  c\r  \"\"\"\n";
+        let expected = "import B\n\n/// Doc\nlet a = \"\"\"\n  b\n\n  c\n  \"\"\"\n";
+        assert_eq!(formatted(source), expected);
     }
 
     #[test]
