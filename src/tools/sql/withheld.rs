@@ -130,6 +130,10 @@ pub(super) fn never_changes_case(code: &str, dialect: DialectKind) -> bool {
     }
 }
 
+pub(super) fn can_fix(code: &str) -> bool {
+    code.starts_with("LT") || KEEP_RESULTS.contains(&code)
+}
+
 pub(super) fn withhold(
     code: &str,
     results: &mut [LintResult],
@@ -142,7 +146,7 @@ pub(super) fn withhold(
     let dialect = context.dialect.name();
     let segment = &context.segment;
     let raw = segment.raw();
-    let all = !(code.starts_with("LT") || KEEP_RESULTS.contains(&code))
+    let all = !can_fix(code)
         || never_changes_case(code, dialect)
         || match code {
             "AL01" => removes_text(results),

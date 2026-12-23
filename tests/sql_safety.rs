@@ -752,3 +752,106 @@ fn a_line_break_does_not_count_as_a_type() {
     assert_eq!(fixed("postgres", "", text), expected);
     assert_eq!(fixed("postgres", "", expected), expected);
 }
+
+#[test]
+fn no_statement_ends_the_run() {
+    let require = "[sqruff:indentation]\nimplicit_indents = require\n";
+    for (dialect, rules, more, text) in [
+        ("postgres", "", "", "SELECT DISTINCT\n( a) FROM t\n"),
+        ("postgres", "", "", "SELECT DISTINCT  \n(\ta) FROM t\n"),
+        ("postgres", "", "", "SELECT DISTINCT\n( -- c\n a ) FROM t\n"),
+        ("postgres", "", require, "SELECT a FROM  \nt\n"),
+        (
+            "postgres",
+            "all",
+            "",
+            "SELECT cast(a AS int), b::int::text FROM t;\n",
+        ),
+        ("sparksql", "all", "", "SELECT \"a\", ''''\n"),
+        ("sparksql", "all", "", "SELECT 'a', \"\"\"\"\n"),
+        ("postgres", "all", "", "SELECT CASE ELSE 1 END\n"),
+    ] {
+        let config = config(dialect, rules);
+        let config = format!("{config}\n{more}");
+        for args in [["fmt", "."].as_slice(), &["lint"], &["lint", "--fix"]] {
+            let dir = project(&[(".sqruff", &config), ("a.sql", text)]);
+            let code = rasp(dir.path(), args).status.code();
+            assert!(
+                code.is_some_and(|code| code < 2),
+                "{args:?} {text}: {code:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cast_of_a_cast_is_fixed() {
+    assert_eq!(
+        fixed(
+            "postgres",
+            "CV11,LT05",
+            "SELECT cast(a AS int), b::int::text FROM t;\n"
+        ),
+        "SELECT cast(a AS int), cast(cast(b as int) as text) FROM t;\n"
+    );
+}
+
+#[test]
+fn a_remainder_of_brackets_is_no_placeholder() {
+    for dialect in ["postgres", "mysql", "bigquery"] {
+        assert_eq!(
+            formatted(dialect, "", "SELECT 5 %(a) FROM t;\n"),
+            formatted(dialect, "", "SELECT 5 % (a) FROM t;\n"),
+        );
+    }
+}
+
+#[test]
+fn a_wrong_value_of_a_rule_is_an_error_and_no_crash() {
+    for (rule, setting) in [
+        ("layout.long_lines", "ignore_comment_lines = foo"),
+        ("capitalisation.keywords", "ignore_words = 1"),
+        ("capitalisation.keywords", "ignore_words_regex = ["),
+        (
+            "references.special_chars",
+            "additional_allowed_characters = 1",
+        ),
+        (
+            "convention.quoted_literals",
+            "preferred_quoted_literal_style = both",
+        ),
+        (
+            "convention.casting_style",
+            "preferred_type_casting_style = foo",
+        ),
+        ("convention.count_rows", "prefer_count_1 = foo"),
+        ("structure.subquery", "forbid_subquery_in = foo"),
+        (
+            "ambiguous.column_references",
+            "group_by_and_order_by_style = foo",
+        ),
+        ("aliasing.table", "aliasing = foo"),
+    ] {
+        let config = format!(
+            "{}\n[sqruff:rules:{rule}]\n{setting}\n",
+            config("postgres", "all")
+        );
+        let dir = project(&[(".sqruff", &config), ("a.sql", "SELECT 1;\n")]);
+        for args in [["fmt", "."].as_slice(), &["lint"], &["lint", "--fix"]] {
+            let output = rasp(dir.path(), args);
+            let key = setting.split(' ').next().unwrap();
+            let expected = format!("the config of sqruff sets {key} in {rule} to ");
+            let code = output.status.code();
+            assert_eq!(
+                code,
+                Some(if args[0] == "fmt" { 2 } else { 0 }),
+                "{setting}"
+            );
+            assert!(
+                shown(&output).contains(&expected),
+                "{expected}: {}",
+                shown(&output)
+            );
+        }
+    }
+}

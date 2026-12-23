@@ -472,21 +472,10 @@ impl Shape {
                     None => None,
                 },
             };
-            let at = match known {
-                Some(at)
-                    if self
-                        .steps
-                        .get(at)
-                        .is_some_and(|step| step.template == template) =>
-                {
-                    at
-                }
+            let is_same = |step: &Step| step.template == template;
+            let at = match known.or_else(|| self.steps.iter().position(is_same)) {
+                Some(at) if self.steps.get(at).is_some_and(is_same) => at,
                 Some(_) => return false,
-                None if self.steps.iter().any(|step| step.template == template) => self
-                    .steps
-                    .iter()
-                    .position(|step| step.template == template)
-                    .unwrap_or(0),
                 None => {
                     if self.steps.len() >= MOST_STEPS {
                         return false;

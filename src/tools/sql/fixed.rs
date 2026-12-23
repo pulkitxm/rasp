@@ -234,14 +234,14 @@ impl Setup {
         })
     }
 
-    fn fixer(&self, tree: &ErasedSegment, keeps_places: bool) -> Result<Fixer<'_>> {
+    fn fixer(&self, tree: &ErasedSegment, reads_again: bool) -> Result<Fixer<'_>> {
         Ok(Fixer {
             linter: &self.linter,
             dialect: &self.dialect,
             rules: &self.rules,
             no_grammar: &self.no_grammar,
             mask: engine::mask(&self.linter, tree)?,
-            keeps_places,
+            reads_again,
             passes: self
                 .config
                 .get("runaway_limit", "core")
@@ -402,10 +402,11 @@ impl Setup {
 
     fn has_raw_text(&self, text: &str) -> bool {
         let core = |key: &str| self.config.get(key, "core").as_string();
-        let endings = memchr::memchr_iter(b'\r', text.as_bytes()).count();
-        let lines = memchr::memchr_iter(b'\n', text.as_bytes()).count();
+        let count = |byte: u8| memchr::memchr_iter(byte, text.as_bytes()).count();
+        let endings = count(b'\r');
+        let pairs = memchr::memmem::find_iter(text.as_bytes(), b"\r\n").count();
         core("templater").is_none_or(|name| name == "raw")
-            && (endings == 0 || (endings == lines && line_ending(text) == "\r\n"))
+            && (endings == 0 || (endings == pairs && count(b'\n') == pairs))
     }
 
     pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Fixed> {
@@ -422,7 +423,10 @@ impl Setup {
         };
         let file = parsed.templated_file;
         let is_raw = self.has_raw_text(text);
-        let tree = self.fixer(&tree, !is_raw)?.fix(&tables, tree, &file);
+        let has_noqa = memchr::memmem::find(text.as_bytes(), b"noqa").is_some();
+        let tree = self
+            .fixer(&tree, is_raw && !has_noqa)?
+            .fix(&tables, tree, &file);
         let changes = rules::take_recorded();
         let fixed = if is_raw {
             tree.raw().replace('\n', ending)

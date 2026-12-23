@@ -19,8 +19,10 @@ use sqruff_lib_core::parser::segments::{ErasedSegment, Tables};
 use sqruff_lib_core::templaters::TemplatedFile;
 
 use super::fixed::UNPARSABLE;
+use super::rules::has_a_place;
 
 const PASSES_AFTER_MAIN: usize = 2;
+const ALWAYS_APART: &[&str] = &[",", ";", "(", ")", "=", "<", ">", "<=", ">=", "<>", "!="];
 
 pub(super) fn completed(mut dialect: Dialect) -> Dialect {
     loop {
@@ -142,7 +144,7 @@ pub(super) struct Fixer<'a> {
     pub(super) rules: &'a [ErasedRule],
     pub(super) no_grammar: &'a Dialect,
     pub(super) mask: Option<IgnoreMask>,
-    pub(super) keeps_places: bool,
+    pub(super) reads_again: bool,
     pub(super) passes: usize,
 }
 
@@ -154,6 +156,7 @@ impl Fixer<'_> {
         file: &TemplatedFile,
     ) -> ErasedSegment {
         let mut versions: HashSet<String> = HashSet::from([tree.raw().to_string()]);
+        let mut judged = vec![0; self.rules.len()];
         for phase in [LintPhase::Main, LintPhase::Post] {
             let passes = match phase {
                 LintPhase::Main => self.passes,
@@ -161,20 +164,21 @@ impl Fixer<'_> {
             };
             for pass in 0..passes {
                 let is_first = phase == LintPhase::Main && pass == 0;
-                let mut changed = false;
-                for rule in self.rules {
+                let before = versions.len();
+                for (rule, judged) in self.rules.iter().zip(&mut judged) {
                     let is_later = phase == LintPhase::Post && rule.lint_phase() != phase;
-                    if is_later || !(is_first || rule.is_fix_compatible()) {
+                    let is_judged = *judged == versions.len();
+                    if is_later || is_judged || !(is_first || rule.is_fix_compatible()) {
                         continue;
                     }
+                    *judged = versions.len();
                     if let Some(fixed) = self.apply(rule, tables, &tree, file, is_first)
                         && versions.insert(fixed.raw().to_string())
                     {
                         tree = fixed;
-                        changed = true;
                     }
                 }
-                if !changed {
+                if versions.len() == before {
                     break;
                 }
             }
@@ -213,12 +217,8 @@ impl Fixer<'_> {
         let accepting = Parser::from(self.no_grammar);
         let mut unchecked: ParseContext<'_> = (&accepting).into();
         let (fixed, ..) = tree.apply_fixes_with_options(&mut edits, &mut unchecked, false);
-        if !fixed
-            .get_raw_segments()
-            .iter()
-            .all(|segment| segment.get_position_marker().is_some())
-        {
-            return self.read(tables, &fixed).filter(|_| !self.keeps_places);
+        if !fixed.get_raw_segments().iter().all(has_a_place) {
+            return self.read(tables, &fixed).filter(|_| self.reads_again);
         }
         if reads_the_same(tree, &fixed) {
             return Some(fixed);
@@ -256,7 +256,7 @@ fn spaced(tree: &ErasedSegment) -> Vec<(ErasedSegment, bool)> {
     for segment in tree.get_raw_segments() {
         if segment.is_code() {
             let always_apart =
-                |segment: &ErasedSegment| [",", ";"].contains(&segment.raw().as_str());
+                |segment: &ErasedSegment| ALWAYS_APART.contains(&segment.raw().as_str());
             let is_apart = apart
                 || always_apart(&segment)
                 || code.last().is_some_and(|(last, _)| always_apart(last));

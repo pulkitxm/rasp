@@ -743,7 +743,8 @@ impl<'a> Lexer<'a> {
             }
             b'%' if free && next == b'(' => {
                 let close = self.closed_after(at, ")")?;
-                Some(self.word_end(close)).filter(|end| *end < self.text.len())
+                let has_name = self.word_end(at + 2) + 1 == close;
+                Some(self.word_end(close)).filter(|end| has_name && *end > close)
             }
             b'%' if free && matches!(next, b's' | b'd') && self.word_end(at + 1) == at + 2 => {
                 Some(at + 2)

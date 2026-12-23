@@ -16,7 +16,7 @@ use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::{ErasedSegment, SegmentBuilder};
 
 use super::guard::Changes;
-use super::withheld::{WordsOfStatement, is_called, is_join_word, withhold};
+use super::withheld::{WordsOfStatement, can_fix, is_called, is_join_word, withhold};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Seen(u8);
@@ -257,7 +257,7 @@ impl Rule for Guarded {
     }
 
     fn is_fix_compatible(&self) -> bool {
-        self.0.is_fix_compatible()
+        self.0.is_fix_compatible() && can_fix(self.code())
     }
 
     fn targets_templated(&self) -> bool {
@@ -280,7 +280,14 @@ impl Rule for Guarded {
         let mut results = match self.code() {
             "CP01" if is_clickhouse_name(context) => Vec::new(),
             code if code.starts_with("AL") && is_join_word(&context.segment) => Vec::new(),
-            "ST02" if context.segment.raw().contains(';') => Vec::new(),
+            "ST02"
+                if context.segment.raw().contains(';')
+                    || !has_a_whole_when_clause(&context.segment) =>
+            {
+                Vec::new()
+            }
+            "ST08" => self.eval_on(context, without_blanks_in_brackets(&context.segment)),
+            "CV10" if is_not_closed(context.segment.raw()) => Vec::new(),
             "LT06" if !is_plain_call(&context.segment) => Vec::new(),
             "LT07" => misplaced_brackets(context),
             "CP05" => self.eval_on(context, only_code(&context.segment)),
@@ -311,6 +318,11 @@ impl Rule for Guarded {
                 .map_or(&mut words, |recording| &mut recording.words);
             withhold(self.code(), &mut results, context, words);
         });
+        for result in &mut results {
+            if !result.fixes.iter().all(|fix| has_a_place(fix.anchor())) {
+                result.fixes.clear();
+            }
+        }
         let verbatim = verbatim_parts(context);
         results.retain(|result| {
             let anchors = result.fixes.iter().map(LintFix::anchor);
@@ -572,6 +584,75 @@ fn is_plain_call(call: &ErasedSegment) -> bool {
     [SyntaxKind::FunctionName, SyntaxKind::FunctionContents]
         .iter()
         .all(|kind| call.segments().iter().any(|part| part.is_type(*kind)))
+}
+
+fn has_a_whole_when_clause(case: &ErasedSegment) -> bool {
+    let when = case
+        .segments()
+        .iter()
+        .find(|part| part.is_type(SyntaxKind::WhenClause));
+    when.is_none_or(|when| {
+        let parts = when.segments().iter();
+        parts
+            .filter(|part| part.is_type(SyntaxKind::Expression))
+            .count()
+            >= 2
+    })
+}
+
+fn is_not_closed(literal: &str) -> bool {
+    let text = literal.trim_start_matches(['r', 'b', 'R', 'B']);
+    ["\"\"\"", "'''"].iter().any(|quotes| {
+        text.strip_prefix(quotes)
+            .is_some_and(|rest| !rest.ends_with(quotes))
+    })
+}
+
+pub(super) fn has_a_place(segment: &ErasedSegment) -> bool {
+    segment.get_position_marker().is_some_and(|marker| {
+        marker.source_slice.start <= marker.source_slice.end
+            && marker.templated_slice.start <= marker.templated_slice.end
+    })
+}
+
+fn without_blanks_in_brackets(clause: &ErasedSegment) -> ErasedSegment {
+    let parts = clause.segments();
+    if clause.is_type(SyntaxKind::Bracketed) {
+        let is_blank = |part: &&ErasedSegment| part.is_whitespace() || part.is_meta();
+        let inner = parts.iter().skip(1);
+        let start = 1 + inner.clone().take_while(is_blank).count();
+        let end = inner.rev().skip(1).take_while(is_blank).count();
+        let end = parts.len().saturating_sub(1 + end);
+        let kept = parts
+            .iter()
+            .enumerate()
+            .filter(|(place, part)| !part.is_whitespace() || (start..end).contains(place));
+        return clause.new(kept.map(|(_, part)| part.clone()).collect());
+    }
+    let leads_to_brackets = |part: &ErasedSegment| {
+        [
+            SyntaxKind::SelectClauseElement,
+            SyntaxKind::Expression,
+            SyntaxKind::Bracketed,
+        ]
+        .iter()
+        .any(|kind| part.is_type(*kind))
+    };
+    if !parts.iter().any(leads_to_brackets) {
+        return clause.clone();
+    }
+    clause.new(
+        parts
+            .iter()
+            .map(|part| {
+                if leads_to_brackets(part) {
+                    without_blanks_in_brackets(part)
+                } else {
+                    part.clone()
+                }
+            })
+            .collect(),
+    )
 }
 
 fn without_blank_start(file: &ErasedSegment) -> ErasedSegment {

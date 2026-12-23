@@ -581,3 +581,12 @@ fn a_minus_before_the_end_of_a_statement_is_judged_with_the_rest() {
     );
     assert_eq!(read(dir.path(), "a.sql"), text);
 }
+
+#[test]
+fn a_file_with_every_kind_of_line_end_keeps_them() {
+    let text = "SELECT  1;\r\nSELECT 2;\r SELECT 3;\r\nSELECT 4;\nSELECT 5;\r\n";
+    let dir = project(&[("a.sql", text)]);
+    drop(rasp(dir.path(), &["fmt", "."]));
+    let made = read(dir.path(), "a.sql");
+    assert!(made.ends_with("SELECT 4;\nSELECT 5;\r\n"), "{made:?}");
+}
