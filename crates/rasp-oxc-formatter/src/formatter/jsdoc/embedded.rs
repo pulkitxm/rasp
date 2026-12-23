@@ -11,16 +11,13 @@ use crate::{JsFormatOptions, format_with_session};
 ///
 /// Formats on the parent session (same arena; embeds inside the snippet
 /// dispatch through the parent's services).
-///
-/// # Panics
-/// Panics if the formatted IR is invalid or unbalanced, indicating a formatter bug.
 fn parse_and_build<'a>(
     session: &FormatSession<'a>,
     source: Source<'a>,
     options: JsFormatOptions,
 ) -> Option<String> {
     let formatted = format_with_session(session, source, options).result.ok()?;
-    let mut code = formatted.print().unwrap().into_code();
+    let mut code = formatted.print().ok()?.into_code();
     code.truncate(code.trim_end().len());
     Some(code)
 }

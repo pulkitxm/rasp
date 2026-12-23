@@ -100,7 +100,10 @@ impl std::fmt::Display for PrintError {
                 std::write!(f, "Invalid document: {inner}")
             }
             PrintError::CodeBehindLineComment => {
-                std::write!(f, "the code behind a comment would become a part of it")
+                std::write!(
+                    f,
+                    "the file stays as it is, or the code behind a comment would become a part of it"
+                )
             }
         }
     }

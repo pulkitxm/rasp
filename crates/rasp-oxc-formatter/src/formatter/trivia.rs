@@ -731,3 +731,27 @@ pub fn is_alignable_block_comment(comment: &Comment, source_text: SourceText) ->
 pub fn is_jsdoc_comment(comment: &Comment) -> bool {
     matches!(comment.content, CommentContent::Jsdoc | CommentContent::JsdocLegal)
 }
+
+#[cfg(test)]
+mod tests {
+    use oxc_allocator::Allocator;
+    use oxc_formatter_core::FormatElement;
+    use oxc_parser::Source;
+    use oxc_span::SourceType;
+
+    use crate::{JsFormatOptions, format};
+
+    #[test]
+    fn the_end_of_each_line_comment_is_marked_for_the_printer() {
+        let ends = |code| {
+            let allocator = Allocator::default();
+            let source = Source::from_str(code, SourceType::mjs(), &allocator);
+            let formatted = format(source, JsFormatOptions::default()).result.unwrap();
+            let is_end =
+                |element: &&FormatElement| matches!(element, FormatElement::LineCommentEnd);
+            formatted.document().iter().filter(is_end).count()
+        };
+        assert_eq!(ends("// a\nb; // c\nd(); /* e */\n"), 2);
+        assert_eq!(ends("/* a */ b;\n"), 0);
+    }
+}

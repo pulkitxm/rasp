@@ -729,9 +729,10 @@ impl<'a> EachTemplateTable<'a> {
             let root = Document::new(elements, f.session().unsorted_tailwind_classes());
 
             let print_options = f.options().as_print_options();
-            // TODO: if `unwrap()` panics here, it's a internal error
-            let printed = root.print(expr.span().size() as usize, print_options).unwrap();
-            let text = f.allocator().alloc_str(&printed.into_code());
+            let text = root.print(expr.span().size() as usize, print_options).map_or_else(
+                |_| f.source_text().text_for(&expr.span()),
+                |printed| f.allocator().alloc_str(&printed.into_code()),
+            );
             let will_break = text.contains('\n');
 
             let column = EachTemplateColumn::new(text, will_break);
