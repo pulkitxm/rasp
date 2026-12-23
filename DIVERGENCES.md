@@ -622,7 +622,8 @@ result.should
 - A correction of a plugin cop that would delete a comment is left out as well, and so is one that would take the text of a heredoc away from its `<<~SQL`.
 - `Standard/BlockSingleLineBraces` writes a block with `do` and `end` on one line with braces. A block with its own `rescue` or `ensure` cannot have braces, so the result of standard-custom 1.0.2 does not parse. rasp reports such a block and leaves it.
 - A comment such as `# encoding: iso-8859-1` that becomes active because an empty line above it would go away leaves the file as it is. The line ends after `__END__` stay as they are, since the program can read them.
-- When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp applies only those that keep the syntax valid.
+- RuboCop merges the corrections of all cops in one pass, also where two of them change the same text. `Style/UnlessElse` and `Style/NegatedIfElseCondition` then turn `unless !ready` with an `else` into `if ready` with the branches exchanged, so the wrong one runs. Outside the Layout department, rasp applies only one of two cops that change the same text. The other one works on the result in the next pass.
+- When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp leaves out all corrections of each cop that breaks the syntax by itself. When the rest still breaks it, rasp applies none.
 
 ## HTML: the ends of a conditional comment stay in one piece
 

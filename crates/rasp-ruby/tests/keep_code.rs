@@ -4,7 +4,7 @@ use rasp_ruby::config::{ConfigStore, Environment, Options as ConfigOptions};
 use rasp_ruby::cop::Options;
 use rasp_ruby::runner::{Request, run};
 
-fn corrected(cop: &str, text: &str, keep_code: bool) -> (usize, Option<String>) {
+fn corrected(cops: &str, text: &str, keep_code: bool) -> (usize, Option<String>) {
     let options = ConfigOptions {
         config: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/keep_code.yml")),
         ..ConfigOptions::default()
@@ -12,8 +12,9 @@ fn corrected(cop: &str, text: &str, keep_code: bool) -> (usize, Option<String>) 
     let config = ConfigStore::new(Path::new("."), options, Environment::from_process())
         .for_pwd()
         .unwrap();
+    let only: Vec<&str> = cops.split(',').collect();
     let request = Request {
-        only: &[cop],
+        only: &only,
         options: Options {
             autocorrect: true,
             keep_code,
@@ -21,7 +22,7 @@ fn corrected(cop: &str, text: &str, keep_code: bool) -> (usize, Option<String>) 
         },
         ..Request::default()
     };
-    let path = match cop.split('/').next() {
+    let path = match cops.split('/').next() {
         Some("Minitest") => "test/a_test.rb",
         Some("RSpec") => "spec/a_spec.rb",
         _ => "a.rb",

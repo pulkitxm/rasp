@@ -230,3 +230,15 @@ SQL
 expect(a).to contain_exactly(1, b(<<~SQL))
   c
 SQL
+@@ Style/UnlessElse,Style/NegatedUnless,Style/NegatedIfElseCondition
+unless !ready
+  start
+else
+  wait
+end
+==
+if ready
+  start
+else
+  wait
+end

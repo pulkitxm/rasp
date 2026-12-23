@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::ast::Node;
 use crate::comment_config::CommentConfig;
@@ -176,7 +176,7 @@ pub fn pass<'a>(
     });
     let corrected = options
         .autocorrect
-        .then(|| corrected(file, &results, config, keep_valid))
+        .then(|| corrected(file, &results, config, options.keep_code, keep_valid))
         .flatten();
     let is_corrected = corrected.is_some();
     let mut pass = Pass {
@@ -196,19 +196,54 @@ pub fn pass<'a>(
     pass
 }
 
+#[derive(Default)]
+struct Rewritten {
+    ends: BTreeMap<usize, usize>,
+}
+
+impl Rewritten {
+    fn spans(result: &CopResult<'_>) -> Vec<(usize, usize)> {
+        if result.def.department() == "Layout" {
+            return Vec::new();
+        }
+        let edits = result.corrector.edits().into_iter();
+        edits
+            .map(|(begin, end, _)| (begin, end))
+            .filter(|(begin, end)| begin < end)
+            .collect()
+    }
+
+    fn overlaps(&self, &(begin, end): &(usize, usize)) -> bool {
+        let before = self.ends.range(..end).next_back();
+        before.is_some_and(|(_, &last)| last > begin)
+    }
+}
+
 fn merged<'a, 'r>(
     file: &'a SourceFile<'a>,
     results: impl Iterator<Item = &'r CopResult<'a>>,
+    keep_code: bool,
 ) -> Corrector<'a>
 where
     'a: 'r,
 {
     let mut merged = Corrector::new(file.src);
     let mut applied: Vec<&CopDef> = Vec::new();
+    let mut rewritten = Rewritten::default();
     for result in results {
         let CopResult { def, corrector, .. } = result;
         if !corrector.is_empty() && !applied.iter().any(|other| incompatible(def, other)) {
-            _ = merged.merge(corrector);
+            let spans = if keep_code {
+                Rewritten::spans(result)
+            } else {
+                Vec::new()
+            };
+            if spans.iter().any(|span| rewritten.overlaps(span)) {
+                continue;
+            }
+            if merged.merge(corrector).is_ok() {
+                rewritten.ends.extend(spans);
+            }
             applied.push(def);
         }
     }
@@ -219,10 +254,11 @@ fn corrected<'a>(
     file: &'a SourceFile<'a>,
     results: &[CopResult<'a>],
     config: &Config,
+    keep_code: bool,
     keep_valid: bool,
 ) -> Option<String> {
     let changed = |corrector: Corrector<'a>| (!corrector.is_empty()).then(|| corrector.process());
-    let all = changed(merged(file, results.iter()))?;
+    let all = changed(merged(file, results.iter(), keep_code))?;
     let is_valid = |text: &str| {
         let source = Source::new(&file.src.path, text.to_owned());
         parse(&source, config.target_ruby_version()).is_valid()
@@ -233,5 +269,5 @@ fn corrected<'a>(
     let sound = results.iter().filter(|result| {
         !result.corrector.is_empty() && is_valid(&result.corrector.clone().process())
     });
-    changed(merged(file, sound)).filter(|text| is_valid(text))
+    changed(merged(file, sound, keep_code)).filter(|text| is_valid(text))
 }
