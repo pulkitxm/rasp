@@ -1,5 +1,6 @@
 use std::collections::{HashSet, VecDeque};
 use std::io::Read as _;
+use std::rc::Rc;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -32,13 +33,14 @@ pub(crate) const LIMITS: Limits = Limits {
 const MOST_NOTES: usize = 100;
 const MOST_NESTED: usize = 64;
 const LONGEST_NAME: usize = 40;
-const LONGEST_ADDRESS: usize = 8192;
+const MOST_NAMESPACES: usize = 100;
+pub(crate) const LONGEST_ADDRESS: usize = 8192;
 const TELL_EVERY: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Entry {
     pub(crate) url: Url,
-    pub(crate) sitemap: String,
+    pub(crate) sitemap: Rc<str>,
     pub(crate) line: usize,
 }
 
@@ -78,6 +80,7 @@ impl Crawl {
     }
 
     fn take(&mut self, url: &Url, pages: Vec<Location>, limits: Limits) -> bool {
+        let sitemap: Rc<str> = Rc::from(url.as_str());
         for page in pages {
             if self.entries.len() >= limits.urls {
                 self.lost(format!(
@@ -103,7 +106,7 @@ impl Crawl {
                 {
                     self.entries.push(Entry {
                         url: target,
-                        sitemap: url.to_string(),
+                        sitemap: Rc::clone(&sitemap),
                         line: page.line,
                     });
                 }
@@ -112,7 +115,11 @@ impl Crawl {
                     if self.odd.len() < MOST_NOTES {
                         self.odd.push((url.to_string(), page.line, wrong));
                     } else {
-                        self.note(format!("{url} line {} lists {wrong}", page.line));
+                        self.note(format!(
+                            "{} line {} lists {wrong}",
+                            short(url.as_str()),
+                            page.line
+                        ));
                     }
                 }
             }
@@ -236,15 +243,23 @@ fn why_not(text: &str) -> String {
     }
 }
 
-fn short(text: &str) -> String {
-    let cut = if text.chars().nth(200).is_some() {
+pub(crate) fn short(text: &str) -> String {
+    cut(text, 200)
+}
+
+fn long(text: &str) -> String {
+    cut(text, 1000)
+}
+
+fn cut(text: &str, most: usize) -> String {
+    let cut = if text.chars().nth(most).is_some() {
         "…"
     } else {
         ""
     };
     let short: String = text
         .chars()
-        .take(200)
+        .take(most)
         .map(|c| match c {
             '`' => '\'',
             c if c.is_control() => ' ',
@@ -265,14 +280,19 @@ impl Namespaces {
     }
 
     fn open(&mut self, tag: &BytesStart<'_>, prefix: Option<&str>, depth: usize) -> bool {
-        self.declared
-            .extend(tag.attributes().flatten().filter_map(|attribute| {
-                let prefix = match attribute.key.as_ref().strip_prefix("xmlns")? {
-                    "" => None,
-                    rest => Some(rest.strip_prefix(':')?.to_owned()),
-                };
-                Some((depth, prefix, attribute.value.to_string()))
-            }));
+        self.declared.extend(
+            tag.attributes()
+                .with_checks(false)
+                .flatten()
+                .filter_map(|attribute| {
+                    let prefix = match attribute.key.as_ref().strip_prefix("xmlns")? {
+                        "" => None,
+                        rest => Some(rest.strip_prefix(':')?.to_owned()),
+                    };
+                    Some((depth, prefix, attribute.value.to_string()))
+                })
+                .take(MOST_NAMESPACES + 1),
+        );
         let address = self
             .declared
             .iter()
@@ -282,10 +302,7 @@ impl Namespaces {
         let (root_prefix, root) = self
             .root
             .get_or_insert_with(|| (prefix.map(str::to_owned), address.clone()));
-        match (address, root) {
-            (Some(address), Some(root)) => address == *root,
-            _ => prefix == root_prefix.as_deref(),
-        }
+        prefix == root_prefix.as_deref() || (address.is_some() && address == *root)
     }
 }
 
@@ -328,7 +345,12 @@ fn parse_xml(source: &[u8], most: usize) -> Result<Document> {
                     ));
                     return Ok(document);
                 }
-                stack.push(if namespaces.open(&tag, prefix.as_deref(), stack.len()) {
+                let own = namespaces.open(&tag, prefix.as_deref(), stack.len());
+                if namespaces.declared.len() > MOST_NAMESPACES {
+                    document.broken = Some(format!("more than {MOST_NAMESPACES} namespaces"));
+                    return Ok(document);
+                }
+                stack.push(if own {
                     name
                 } else {
                     format!("extension:{name}")
@@ -433,33 +455,23 @@ fn parse(bytes: &[u8], most: usize) -> Result<Document> {
     }
 }
 
-pub(crate) fn lists_a_page(bytes: &[u8], base: &Url, wanted: &dyn Fn(&Url) -> bool) -> bool {
-    parse(bytes, LIMITS.urls).is_ok_and(|document| {
-        document
-            .pages
-            .iter()
-            .filter_map(|page| base.join(&page.text).ok())
-            .any(|page| wanted(&page))
+pub(crate) struct Listed {
+    pub(crate) pages: Vec<Url>,
+    pub(crate) children: Vec<Url>,
+}
+
+pub(crate) fn listed(bytes: &[u8], base: &Url) -> Option<Listed> {
+    let document = parse(bytes, LIMITS.urls).ok()?;
+    let urls = |list: &[Location]| {
+        list.iter()
+            .filter(|one| !one.text.is_empty() && one.text.len() <= LONGEST_ADDRESS)
+            .filter_map(|one| base.join(&one.text).ok())
+            .collect()
+    };
+    Some(Listed {
+        pages: urls(&document.pages),
+        children: urls(&document.children),
     })
-}
-
-pub(crate) fn children(bytes: &[u8], base: &Url) -> Vec<Url> {
-    parse(bytes, LIMITS.urls).map_or_else(
-        |_| Vec::new(),
-        |document| {
-            document
-                .children
-                .iter()
-                .take(LIMITS.files)
-                .filter(|child| child.text.len() <= LONGEST_ADDRESS)
-                .filter_map(|child| base.join(&child.text).ok())
-                .collect()
-        },
-    )
-}
-
-pub(crate) fn usable(bytes: &[u8]) -> Result<()> {
-    parse(bytes, LIMITS.urls).map(drop)
 }
 
 pub(crate) enum Fetched {
@@ -513,28 +525,33 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, watch: &Watch, fetch: Fetch<'
             Ok(Some(read)) => read,
             Ok(None) => continue,
             Err(error) => {
-                found.lost(format!("cannot use the sitemap {named}: {error:#}"));
+                found.lost(format!(
+                    "cannot use the sitemap {}: {}",
+                    short(named.as_str()),
+                    long(&format!("{error:#}"))
+                ));
                 continue;
             }
         };
         found.read.push(url.to_string());
+        let shown = short(url.as_str());
         if let Some(broken) = &document.broken {
             found.lost(format!(
-                "the sitemap {url} has {broken}; used the {} before that",
+                "the sitemap {shown} has {broken}; used the {} before that",
                 crate::style::plural(document.pages.len() + document.children.len(), "location")
             ));
         }
         for child in document.children {
             if child.text.len() > LONGEST_ADDRESS {
                 found.lost(format!(
-                    "{url} line {}: {} is longer than {LONGEST_ADDRESS} bytes",
+                    "{shown} line {}: {} is longer than {LONGEST_ADDRESS} bytes",
                     child.line,
                     quoted(&child.text)
                 ));
                 continue;
             }
             if child.text.is_empty() {
-                found.lost(format!("{url} line {} has an empty <loc>", child.line));
+                found.lost(format!("{shown} line {} has an empty <loc>", child.line));
                 continue;
             }
             match url.join(&child.text) {
@@ -546,7 +563,8 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, watch: &Watch, fetch: Fetch<'
                     ));
                 }
                 Ok(next) if seen.contains(&next) => found.note(format!(
-                    "sitemap {next} is listed more than once, or by itself; read it once"
+                    "sitemap {} is listed more than once, or by itself; read it once",
+                    short(next.as_str())
                 )),
                 Ok(_) if seen.len() >= limits.files => unread += 1,
                 Ok(next) => {
@@ -554,7 +572,7 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, watch: &Watch, fetch: Fetch<'
                     queue.push_back((next, depth + 1));
                 }
                 Err(error) => found.lost(format!(
-                    "{url} line {}: {} is not a URL: {error}",
+                    "{shown} line {}: {} is not a URL: {error}",
                     child.line,
                     quoted(&child.text)
                 )),
@@ -687,9 +705,12 @@ mod tests {
         let mixed = "<s:urlset xmlns='http://s.test' xmlns:s='http://s.test' xmlns:i='http://i.test'><url><loc>/a/</loc></url><s:url><s:loc>/b/</s:loc><i:image><i:loc>/x.png</i:loc></i:image></s:url><loc>/c/</loc></s:urlset>";
         let found = run(&[("/sitemap.xml", mixed.as_bytes())], LIMITS);
         assert_eq!(paths(&found), ["/a/", "/b/", "/c/"]);
-        let late = "<s:urlset xmlns:s='http://s.test'><url xmlns='http://s.test'><loc>/a/</loc></url><x xmlns='http://x.test'><url><loc>/x/</loc></url></x><s:url><s:loc>/b/</s:loc><loc>/y/</loc></s:url></s:urlset>";
+        let late = "<s:urlset xmlns:s='http://s.test'><url xmlns='http://s.test'><loc>/a/</loc></url><url xmlns=''><s:x/></url><s:url><s:loc>/b/</s:loc><loc>/y/</loc></s:url></s:urlset>";
         let found = run(&[("/sitemap.xml", late.as_bytes())], LIMITS);
         assert_eq!(paths(&found), ["/a/", "/b/"]);
+        let reset = "<urlset xmlns='http://s.test'><url><loc>/a/</loc></url><url xmlns=''><loc>/b/</loc></url><url xmlns='https://s.test'><loc>/c/</loc></url></urlset>";
+        let found = run(&[("/sitemap.xml", reset.as_bytes())], LIMITS);
+        assert_eq!(paths(&found), ["/a/", "/b/", "/c/"]);
         let undeclared = "<urlset><url><loc>/a/</loc><image:loc>/x.png</image:loc></url></urlset>";
         let found = run(&[("/sitemap.xml", undeclared.as_bytes())], LIMITS);
         assert_eq!(paths(&found), ["/a/"]);
@@ -702,6 +723,20 @@ mod tests {
             "<sitemapindex><sitemap><loc/></sitemap><sitemap><loc></loc></sitemap></sitemapindex>";
         let found = run(&[("/sitemap.xml", index.as_bytes())], LIMITS);
         assert_eq!(found.missing.len(), 2, "{found:#?}");
+    }
+
+    #[test]
+    fn many_namespaces_do_not_slow_the_reading_down() {
+        let names: String = (0..60_000)
+            .map(|n| format!(" xmlns:a{n}='1'"))
+            .collect::<Vec<_>>()
+            .concat();
+        let xml = format!(
+            "<urlset xmlns='1'{names}>{}</urlset>",
+            "<a59999:url/>".repeat(200_000)
+        );
+        let found = run(&[("/sitemap.xml", xml.as_bytes())], LIMITS);
+        assert!(found.missing[0].contains("more than 100 namespaces"));
     }
 
     #[test]

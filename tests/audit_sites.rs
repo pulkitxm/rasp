@@ -466,7 +466,8 @@ fn a_preview_reads_its_own_copy_of_the_sitemaps_and_says_so() {
         let said = format!("read 2 sitemaps of {host} from {base} instead");
         assert!(notes.contains(&said), "{notes}");
     }
-    assert_eq!(public_seen.lock().unwrap().len(), 1, "it is asked once");
+    let asked = public_seen.lock().unwrap().len();
+    assert_eq!(asked, 0, "the pages show whose copy it is");
 }
 
 #[test]
@@ -587,6 +588,125 @@ fn a_page_of_a_preview_is_not_lost_whatever_the_order_of_its_sitemaps() {
     let (denied, _) = serve(routes(&[("/a.xml", 200, "Access denied")]));
     let (output, seen) = run(&format!("Sitemap: {denied}/a.xml\n"), &[]);
     assert_eq!(static_paths(&output, &seen), ["/", "/a/"]);
+}
+
+fn orders(names: &[String]) -> Vec<Vec<String>> {
+    if names.len() < 2 {
+        return vec![names.to_vec()];
+    }
+    (0..names.len())
+        .flat_map(|first| {
+            let mut rest = names.to_vec();
+            let name = rest.remove(first);
+            orders(&rest).into_iter().map(move |mut rest| {
+                rest.insert(0, name.clone());
+                rest
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn the_order_of_the_sitemaps_changes_nothing() {
+    let (public, _) = serve(routes(&[
+        ("/s.xml", 200, "<urlset><url><loc>/a/</loc></url></urlset>"),
+        (
+            "/only.xml",
+            200,
+            "<urlset><url><loc>/b/</loc></url></urlset>",
+        ),
+    ]));
+    let (blog, _) = serve(routes(&[
+        (
+            "/s.xml",
+            200,
+            "<urlset><url><loc>/post/</loc></url></urlset>",
+        ),
+        (
+            "/n.xml",
+            200,
+            "<urlset><url><loc>/news/</loc></url></urlset>",
+        ),
+        ("/empty.xml", 200, "<urlset></urlset>"),
+    ]));
+    let own_s = format!("<urlset><url><loc>{public}/a/</loc></url></urlset>");
+    let cdn_x = format!("<urlset><url><loc>{public}/b/</loc></url></urlset>");
+    let (cdn, _) = serve(routes(&[("/x.xml", 200, &cdn_x), ("/s.xml", 200, &cdn_x)]));
+    let (base, seen) = serve(routes(&[
+        ("/s.xml", 200, &own_s),
+        ("/empty.xml", 200, LISTS_A),
+        ("/a/", 200, PAGE),
+        ("/b/", 200, PAGE),
+        ("/", 200, PAGE),
+    ]));
+    let dir = project(&[]);
+    let site = |names: &[String]| {
+        let list: Vec<String> = names
+            .iter()
+            .map(|name| format!("<sitemap><loc>{name}</loc></sitemap>"))
+            .collect();
+        format!("<sitemapindex>{}</sitemapindex>", list.concat())
+    };
+    let own = |name: &str| format!("{base}/{name}.xml");
+    let of = |host: &str, name: &str| format!("{host}/{name}.xml");
+    for (names, code, pages, said) in [
+        (
+            vec![own("s"), of(&public, "s"), of(&blog, "s")],
+            0,
+            &["/", "/a/"][..],
+            "left out the sitemap",
+        ),
+        (
+            vec![of(&public, "s"), of(&blog, "s"), of(&blog, "n")],
+            0,
+            &["/", "/a/"],
+            "n.xml, which lists the pages of that site",
+        ),
+        (
+            vec![of(&public, "s"), of(&public, "only")],
+            2,
+            &[],
+            "does not have its own copy",
+        ),
+        (
+            vec![of(&public, "s"), of(&blog, "gone")],
+            2,
+            &[],
+            "gone.xml",
+        ),
+        (
+            vec![own("s"), of("http://127.0.0.1:9", "s")],
+            2,
+            &[],
+            "cannot be read",
+        ),
+        (
+            vec![own("empty"), of(&blog, "empty"), of(&public, "s")],
+            0,
+            &["/", "/a/"],
+            "read 1 sitemap of",
+        ),
+        (
+            vec![own("s"), of(&cdn, "s"), of(&cdn, "x")],
+            0,
+            &["/", "/a/", "/b/"],
+            "",
+        ),
+    ] {
+        for names in orders(&names) {
+            let index = site(&names);
+            let (list, _) = serve(routes(&[("/list.xml", 200, &index)]));
+            seen.lock().unwrap().clear();
+            let given = format!("--sitemap={list}/list.xml");
+            let (output, report) = audit(dir.path(), &["--static-only", &given, &base]);
+            let all = text(&output.stderr) + &report["notes"].to_string();
+            assert_eq!(output.status.code(), Some(code), "{names:?}: {all}");
+            assert!(all.contains(said), "{names:?}: {all}");
+            if code == 0 {
+                assert_eq!(static_paths(&output, &seen), pages, "{names:?}: {all}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -826,6 +946,16 @@ fn a_page_that_only_changes_its_query_is_the_page_that_was_asked_for() {
             &page("setTimeout(() => history.pushState(null, '', '?tab=2'), 900)"),
         ),
         ("/c/", 200, &page("history.replaceState(null, '', '/d/')")),
+        (
+            "/a/?tab=1",
+            200,
+            &page("history.replaceState(null, '', '?tab=2')"),
+        ),
+        (
+            "/b/?tab=1",
+            200,
+            &page("setTimeout(() => history.pushState(null, '', location.pathname), 300)"),
+        ),
         ("/i?p=account", 302, "/i?p=login"),
         ("/i?p=login", 200, PAGE),
     ]));
@@ -846,11 +976,15 @@ fn a_page_that_only_changes_its_query_is_the_page_that_was_asked_for() {
             "/c/",
             "--page",
             "/i?p=account",
+            "--page",
+            "/a/?tab=1",
+            "--page",
+            "/b/?tab=1",
             &base,
         ],
     );
     assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
-    assert_eq!(report["results"].as_array().unwrap().len(), 2, "{report}");
+    assert_eq!(report["results"].as_array().unwrap().len(), 4, "{report}");
     let failed = report["failed"].as_array().unwrap();
     let failed: Vec<&Value> = failed.iter().map(|page| &page["target"]).collect();
     assert_eq!(failed, ["/c/", "/i?p=account"], "{report}");
@@ -879,6 +1013,8 @@ fn a_sitemap_in_a_folder_only_reads_regular_files_of_that_folder() {
     for (child, said) in [
         ("file:///dev/zero", "has no such file"),
         (outside.as_str(), "has no such file"),
+        ("..%2Fprivate.txt", "has no such file"),
+        ("%2e%2e%2Fprivate.txt", "has no such file"),
         ("/zero.xml", "has no such file"),
         ("pipe.xml", "not a regular file"),
     ] {

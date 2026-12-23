@@ -126,6 +126,14 @@ fn escaped(text: &[u8], at: usize, wanted: u8, ends: &mut Vec<usize>) {
     match text.get(at) {
         Some(byte) if *byte == wanted => ends.push(at + 1),
         Some(b'u') if hex(text, at + 1, 4) == Some(u32::from(wanted)) => ends.push(at + 5),
+        Some(b'u') if text.get(at + 1) == Some(&b'{') => {
+            ends.extend((1..=6).filter_map(|digits| {
+                let end = at + 2 + digits;
+                (hex(text, at + 2, digits) == Some(u32::from(wanted))
+                    && text.get(end) == Some(&b'}'))
+                .then_some(end + 1)
+            }));
+        }
         Some(b'x') if hex(text, at + 1, 2) == Some(u32::from(wanted)) => ends.push(at + 3),
         _ => {}
     }
@@ -192,6 +200,12 @@ fn parts(name: &str, value: &str) -> Vec<String> {
                 .split(';')
                 .filter_map(|pair| pair.split_once('='))
                 .map(|(_, value)| value.trim().trim_matches('"').to_owned())
+                .flat_map(|value| {
+                    let plain = percent_encoding::percent_decode_str(&value)
+                        .decode_utf8_lossy()
+                        .into_owned();
+                    [value, plain]
+                })
                 .filter(|value| value.len() >= LONG_ENOUGH),
         );
         return parts;
@@ -243,8 +257,8 @@ pub(crate) fn forms(name: &str, value: &str) -> Vec<Secret> {
         if part.len() >= LONG_ENOUGH {
             let hex = crate::output::hex(part.as_bytes());
             let upper = hex.to_ascii_uppercase();
-            let as_a_host = part.to_ascii_lowercase();
-            found.extend([as_a_host, hex, upper].map(|text| Secret {
+            let cases = [part.to_ascii_lowercase(), part.to_ascii_uppercase()];
+            found.extend(cases.into_iter().chain([hex, upper]).map(|text| Secret {
                 text,
                 form: Form::Written,
             }));
@@ -428,6 +442,9 @@ mod tests {
         let text = "http://akiamf3ktb8vlwxr.example/ AKIAMF3KTB8VLWXR";
         let left = hidden("AKIAMF3KTB8VLWXR", text);
         assert_eq!(left, "http://***.example/ ***");
+        assert_eq!(hidden("mF3kTb8v", "MF3KTB8V m\\u{46}3kTb8v"), "*** ***");
+        let cookie = hidden_in("cookie", "s=abc%2Fdefghi", "abc/defghi abc%2Fdefghi");
+        assert_eq!(cookie, "*** ***");
     }
 
     #[test]

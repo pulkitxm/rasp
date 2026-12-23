@@ -261,14 +261,15 @@ const S = {
     then audits every HTML file.
   </p>
   <p>
-    A sitemap can live on another host. rasp looks there first, without the{" "}
-    <code>--header-env</code> values. When that host only keeps files, such as a
-    CDN, its sitemap is used. When the sitemap lists pages of its own host, or
-    cannot be read, rasp takes the file at the same path on the audited site, so
-    that a preview uses its own sitemaps, and the report says so. When the
-    preview has no such file either, the run stops, because the public one lists
-    the pages of another deployment. The sitemap of a sibling site, such as a
-    blog on another host, is left out with a note. The host in{" "}
+    A sitemap can live on another host. When the audited site has a file at the
+    same path that lists pages of that host, it is the site's own copy, as in a
+    preview, and rasp reads that one and says so. Otherwise rasp reads the file
+    from the host that is named, without the <code>--header-env</code> values,
+    as for a CDN. When that host does not answer, the own copy is used, and the
+    report says so. The sitemap of a sibling site, such as a blog on another
+    host, is left out with a note. The run stops when a sitemap exists only on
+    the public site, because that one lists the pages of another deployment, and
+    when it is not clear which of two sitemaps is meant. The host in{" "}
     <code>--sitemap=URL</code> is always read as you wrote it.
   </p>
   <p>

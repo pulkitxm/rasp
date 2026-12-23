@@ -221,9 +221,12 @@ const audit = async (browser, { url, desktop, headers, origins }) => {
       if (last || /^https?:/.test(shown)) last = shown;
     });
     let loaded;
+    let measured = false;
     const documents = await page.createCDPSession();
     documents.on("Page.frameNavigated", ({ frame }) => {
-      if (!frame.parentId && /^https?:/.test(frame.url)) loaded = frame.url;
+      if (frame.parentId) return;
+      measured ||= loaded !== undefined && frame.url.startsWith("chrome://");
+      if (!measured && /^https?:/.test(frame.url)) loaded = frame.url;
     });
     await documents.send("Page.enable");
     const { lhr } = await lighthouse.default(
