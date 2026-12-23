@@ -1,4 +1,3 @@
-use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,7 +9,7 @@ use super::lint_cache::Linted;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
-use module::{Module, NOT_BUILT, Tidied, built_files, tidy, uses_cgo, vet, why_without_cgo};
+use module::{Module, Tidied, WithCgo, built_files, tidy, vet};
 use vet_output::Missing;
 
 mod module;
@@ -134,7 +133,7 @@ fn syntax_error(root: &Path, file: &Path) -> Option<Found> {
         return None;
     };
     Some(Found {
-        rule: "govet/compile".to_owned(),
+        rule: COMPILE.to_owned(),
         severity: Severity::Error,
         path: crate::engine::relative(root, file),
         line: error.line,
@@ -151,6 +150,13 @@ fn module_of(folder: &Path) -> Option<PathBuf> {
         .ancestors()
         .find(|dir| dir.join("go.mod").is_file())
         .map(Path::to_path_buf)
+}
+
+const COMPILE: &str = "govet/compile";
+const SYNTAX: &str = "syntax error: ";
+
+fn place(item: &Found) -> (String, usize, usize) {
+    (item.path.clone(), item.line, item.column)
 }
 
 const TEMPLATE: &str = "in the template of a module";
@@ -214,10 +220,18 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             vet_without_types(root, &sources, &mut linted);
         }
     }
+    let explained: HashSet<_> = linted
+        .found
+        .iter()
+        .filter(|item| item.rule == COMPILE && !item.message.starts_with(SYNTAX))
+        .map(place)
+        .collect();
     let mut seen = HashSet::new();
     linted.found.retain(|item| {
-        let place = (item.path.clone(), item.line, item.column);
-        seen.insert((place, item.rule.clone(), item.message.clone()))
+        let place = place(item);
+        let is_said_already =
+            item.rule == COMPILE && item.message.starts_with(SYNTAX) && explained.contains(&place);
+        !is_said_already && seen.insert((place, item.rule.clone(), item.message.clone()))
     });
     linted
 }
@@ -297,7 +311,9 @@ fn lint_module(module: &Module<'_>, root: &Path, sources: &[&PathBuf], linted: &
     }
     let with_error: HashSet<String> = vetted.found.iter().map(|item| item.path.clone()).collect();
     linted.found.extend(vetted.found);
-    let without_cgo = LazyCell::new(|| why_without_cgo(module));
+    let with_cgo = built
+        .as_ref()
+        .map(|built| WithCgo::of(module, sources, built));
     linted.skipped.extend(sources.iter().filter_map(|file| {
         let why = vetted
             .all_left
@@ -307,13 +323,7 @@ fn lint_module(module: &Module<'_>, root: &Path, sources: &[&PathBuf], linted: &
             })
             .or_else(|| {
                 let is_built = built.as_ref()?.contains(dunce::simplified(file));
-                (!is_built).then(|| {
-                    if uses_cgo(file) {
-                        *without_cgo
-                    } else {
-                        NOT_BUILT
-                    }
-                })
+                (!is_built).then(|| Some(with_cgo.as_ref()?.why_not(file)))?
             })?;
         let skipped = skip(root, file, why);
         (!with_error.contains(&skipped.path)).then_some(skipped)

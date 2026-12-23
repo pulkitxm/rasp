@@ -503,7 +503,7 @@ fn a_go_package_that_cannot_load_does_not_hide_the_others() {
 
 #[test]
 fn a_cuda_file_waits_for_the_toolkit() {
-    let project = Project::new(&[("a.cu", "int a;\n")]);
+    let project = Project::new(&[("a.cu", "__global__ void f(int *a) { a[0] = 1; }\n")]);
     let ran = project.lint(&[]);
     if ran.skipped.is_empty() {
         assert_eq!(ran.failed, [""; 0], "{}", ran.text);
@@ -811,5 +811,250 @@ fn cgo_without_a_compiler_is_waited_for() {
     assert!(
         text.contains("waiting for a C compiler, which its cgo code needs"),
         "{text}"
+    );
+}
+
+const DENIED: &str = "[lints.clippy]\nneedless_return = \"deny\"\n";
+
+fn package(name: &str) -> String {
+    format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n")
+}
+
+#[test]
+fn a_denied_lint_in_a_file_that_two_targets_share_stops_neither() {
+    let project = Project::new(&[
+        ("Cargo.toml", &format!("{}{DENIED}", package("one"))),
+        ("tests/a.rs", "mod common;\n"),
+        ("tests/b.rs", "mod common;\n"),
+        (
+            "tests/common/mod.rs",
+            "pub fn c() -> i32 {\n    return 2;\n}\n",
+        ),
+    ]);
+    let all = project.lint(&[]);
+    assert_eq!(all.skipped, [], "{}", all.text);
+    assert_eq!(all.code, Some(1), "{}", all.text);
+    for name in ["tests/a.rs", "tests/b.rs"] {
+        let ran = project.lint(&[name]);
+        assert_eq!(ran.code, Some(0), "{}", ran.text);
+        assert!(
+            ran.text
+                .contains("clippy also stopped at tests/common/mod.rs"),
+            "{}",
+            ran.text
+        );
+    }
+}
+
+#[test]
+fn a_build_folder_of_its_own_does_not_hide_what_clippy_read() {
+    let project = Project::new(&[
+        ("Cargo.toml", &format!("{}{DENIED}", package("one"))),
+        (".cargo/config.toml", "[build]\nbuild-dir = \"bd\"\n"),
+        ("src/lib.rs", "pub mod m;\npub mod n;\n"),
+        ("src/m.rs", "pub fn c() -> i32 {\n    return 2;\n}\n"),
+        ("src/n.rs", "pub const N: i32 = 1;\n"),
+    ]);
+    let ran = project.lint(&["src/n.rs"]);
+    assert_eq!(ran.skipped, [], "{}", ran.text);
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
+}
+
+#[test]
+fn a_compile_error_without_a_place_names_its_package() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"3\"\nmembers = [\"a\", \"b\", \"c\"]\nexclude = [\"halt\"]\n",
+        ),
+        ("a/Cargo.toml", &format!("{}{DENIED}", package("a"))),
+        ("a/src/lib.rs", "pub fn c() -> i32 {\n    return 2;\n}\n"),
+        (
+            "b/Cargo.toml",
+            &format!(
+                "{}[dependencies]\nhalt = {{ path = \"../halt\" }}\n",
+                package("b")
+            ),
+        ),
+        ("b/src/main.rs", "#![no_std]\n#![no_main]\nuse halt as _;\n"),
+        ("c/Cargo.toml", &package("c")),
+        ("c/src/lib.rs", "pub const N: i32 = 1;\n"),
+        ("halt/Cargo.toml", &package("halt")),
+        (
+            "halt/src/lib.rs",
+            "#![no_std]\n#[panic_handler]\nfn halt(_: &core::panic::PanicInfo) -> ! {\n    loop {}\n}\n",
+        ),
+    ]);
+    let whole = project.lint(&["a", "b", "c"]);
+    assert_eq!(whole.code, Some(2), "{}", whole.text);
+    assert!(
+        whole
+            .failed
+            .iter()
+            .any(|said| said.contains("b/Cargo.toml") && said.contains("unwinding")),
+        "{}",
+        whole.text
+    );
+    let own = project.lint(&["b"]);
+    assert_eq!(own.code, Some(2), "{}", own.text);
+    assert_eq!(own.failed.len(), 1, "{}", own.text);
+    assert!(own.failed[0].contains("b/Cargo.toml"), "{}", own.text);
+    std::fs::write(project.root.join("a/src/lib.rs"), "pub const N: i32 = 1;\n").unwrap();
+    let other = project.lint(&["c"]);
+    assert_eq!(other.failed, [""; 0], "{}", other.text);
+    assert_eq!(other.code, Some(0), "{}", other.text);
+    assert!(
+        other.text.contains("clippy also stopped at b/Cargo.toml"),
+        "{}",
+        other.text
+    );
+}
+
+#[test]
+fn a_rust_file_that_is_only_read_as_text_is_counted() {
+    let project = Project::new(&[
+        ("Cargo.toml", &package("one")),
+        (
+            "src/lib.rs",
+            "pub const A: &str = include_str!(\"tpl.rs\");\n",
+        ),
+        ("src/tpl.rs", "fn {\n"),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(
+        ran.skipped,
+        pairs(&[(
+            "src/tpl.rs",
+            "only read as text by an include_str! or include_bytes!"
+        )]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
+}
+
+#[test]
+fn a_rust_file_of_two_packages_is_reported_once() {
+    let shared = "#[path = \"../../shared/x.rs\"]\npub mod x;\n";
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"3\"\nmembers = [\"one\", \"two\"]\n",
+        ),
+        ("one/Cargo.toml", &format!("{}{DENIED}", package("one"))),
+        ("one/src/lib.rs", shared),
+        ("two/Cargo.toml", &format!("{}{DENIED}", package("two"))),
+        ("two/src/lib.rs", shared),
+        ("shared/x.rs", "pub fn c() -> i32 {\n    return 2;\n}\n"),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(
+        ran.rules,
+        pairs(&[("shared/x.rs", "clippy/needless_return")]),
+        "{}",
+        ran.text
+    );
+    let fixed = project.lint(&["--fix"]);
+    assert_eq!(fixed.code, Some(0), "{}", fixed.text);
+    let text = std::fs::read_to_string(project.root.join("shared/x.rs")).unwrap();
+    assert_eq!(text, "pub fn c() -> i32 {\n    2\n}\n");
+}
+
+#[test]
+fn a_tidy_failure_that_the_workspace_does_not_explain_is_told() {
+    if !has_go() {
+        return;
+    }
+    let project = Project::new(&[
+        ("go.work", "go 1.22\n\nuse (\n\t./x\n\t./y\n)\n"),
+        (
+            "x/go.mod",
+            "module example.com/x\n\ngo 1.22\n\nrequire example.com/y v0.0.0\n\nreplace example.com/y => ../y\n",
+        ),
+        ("x/x.go", "package x\n\nimport _ \"example.com/y\"\n"),
+        (
+            "x/w_windows.go",
+            "package x\n\nimport _ \"example.org/gone/foo\"\n",
+        ),
+        ("y/go.mod", "module example.com/y\n\ngo 1.22\n"),
+        ("y/y.go", "package y\n"),
+    ]);
+    let ran = project.lint(&[]);
+    assert!(
+        ran.text
+            .contains("could not check whether x/go.mod is tidy"),
+        "{}",
+        ran.text
+    );
+}
+
+#[test]
+fn one_go_syntax_error_is_one_finding() {
+    if !has_go() {
+        return;
+    }
+    let project = Project::new(&[
+        ("go.work", "go 1.22\n\nuse (\n\t./x\n\t./y\n)\n"),
+        ("x/go.mod", "module example.com/x\n\ngo 1.22\n"),
+        ("x/x.go", "package x\n\nimport _ \"example.com/y\"\n"),
+        ("y/go.mod", "module example.com/y\n\ngo 1.22\n"),
+        ("y/y.go", "package y\n\nfunc {\n}\n"),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(
+        ran.rules,
+        pairs(&[("y/y.go", "govet/compile")]),
+        "{}",
+        ran.text
+    );
+}
+
+#[test]
+fn only_files_that_cgo_leaves_out_are_blamed_on_cgo() {
+    if !has_go() {
+        return;
+    }
+    let project = Project::new(&[
+        ("go.mod", "module example.com/x\n\ngo 1.22\n"),
+        ("x.go", "package x\n"),
+        ("c.go", "package x\n\nimport \"C\"\n"),
+        ("c_plan9.go", "package x\n\nimport \"C\"\n"),
+        (
+            "list_plan9.go",
+            "package x\n\nvar L = []string{\n\t\"C\",\n}\n",
+        ),
+    ]);
+    let file = project.root.join("goenv");
+    std::fs::write(&file, "CGO_ENABLED=0\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json"])
+        .current_dir(&project.root)
+        .env("RASP_CACHE_DIR", project.cache.path().join("rasp"))
+        .env("GOENV", &file)
+        .env_remove("CGO_ENABLED")
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let skipped: Vec<(&str, &str)> = report["skipped"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            (
+                item["path"].as_str().unwrap(),
+                item["reason"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        skipped,
+        [
+            (
+                "c.go",
+                "left out, because it needs cgo and CGO_ENABLED is 0"
+            ),
+            ("c_plan9.go", "left out of the Go build here"),
+            ("list_plan9.go", "left out of the Go build here"),
+        ]
     );
 }

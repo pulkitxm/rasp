@@ -19,10 +19,20 @@ pub(super) struct Module<'a> {
 
 impl Module<'_> {
     pub(super) fn run(&self, args: &[&str]) -> Result<Output> {
-        let output = self.command(args).output().with_context(|| self.lost())?;
+        self.run_with(&[], args)
+    }
+
+    fn run_with(&self, settings: &[(&str, &str)], args: &[&str]) -> Result<Output> {
+        let run = || {
+            self.command(args)
+                .envs(settings.iter().copied())
+                .output()
+                .with_context(|| self.lost())
+        };
+        let output = run()?;
         if vet_output::is_outside_workspace(&String::from_utf8_lossy(&output.stderr)) {
             self.outside_workspace.store(true, Ordering::Relaxed);
-            return self.command(args).output().with_context(|| self.lost());
+            return run();
         }
         Ok(output)
     }
@@ -236,35 +246,74 @@ struct Built {
 
 pub(super) const NOT_BUILT: &str = "left out of the Go build here";
 
-pub(super) fn uses_cgo(file: &Path) -> bool {
-    std::fs::read_to_string(file).is_ok_and(|text| {
-        text.lines()
-            .map(|line| line.trim().trim_start_matches("import").trim_start())
-            .any(|line| line.starts_with("\"C\""))
-    })
+fn mentions_cgo(file: &Path) -> bool {
+    std::fs::read_to_string(file).is_ok_and(|text| text.contains("\"C\"") || text.contains("cgo"))
 }
 
-pub(super) fn why_without_cgo(module: &Module<'_>) -> &'static str {
-    let is_off = module
-        .run(&["env", "CGO_ENABLED"])
-        .is_ok_and(|output| output.stdout.trim_ascii() == b"0");
-    if !is_off {
-        NOT_BUILT
-    } else if std::env::var_os("CGO_ENABLED").is_some_and(|set| set == "0") {
-        "left out, because it uses cgo and CGO_ENABLED is 0"
-    } else {
-        "waiting for a C compiler, which its cgo code needs"
+pub(super) struct WithCgo {
+    files: HashSet<PathBuf>,
+    why: &'static str,
+}
+
+impl WithCgo {
+    pub(super) fn of(module: &Module<'_>, sources: &[&PathBuf], built: &HashSet<PathBuf>) -> Self {
+        let none = Self {
+            files: HashSet::new(),
+            why: NOT_BUILT,
+        };
+        let is_needed = sources
+            .iter()
+            .any(|file| !built.contains(dunce::simplified(file)) && mentions_cgo(file));
+        if !is_needed {
+            return none;
+        }
+        let Ok(output) = module.run(&["env", "CGO_ENABLED", "GOENV"]) else {
+            return none;
+        };
+        let said = String::from_utf8_lossy(&output.stdout);
+        let mut lines = said.lines().map(str::trim);
+        if lines.next() != Some("0") {
+            return none;
+        }
+        let is_set = std::env::var_os("CGO_ENABLED").is_some_and(|set| set == "0")
+            || lines
+                .next()
+                .and_then(|file| std::fs::read_to_string(file).ok())
+                .is_some_and(|text| text.lines().any(|line| line.trim() == "CGO_ENABLED=0"));
+        Self {
+            files: listed_files(module, &[("CGO_ENABLED", "1")]).unwrap_or_default(),
+            why: if is_set {
+                "left out, because it needs cgo and CGO_ENABLED is 0"
+            } else {
+                "waiting for a C compiler, which its cgo code needs"
+            },
+        }
+    }
+
+    pub(super) fn why_not(&self, file: &Path) -> &'static str {
+        if self.files.contains(dunce::simplified(file)) {
+            self.why
+        } else {
+            NOT_BUILT
+        }
     }
 }
 
 pub(super) fn built_files(module: &Module<'_>) -> Option<HashSet<PathBuf>> {
+    listed_files(module, &[])
+}
+
+fn listed_files(module: &Module<'_>, settings: &[(&str, &str)]) -> Option<HashSet<PathBuf>> {
     let output = module
-        .run(&[
-            "list",
-            "-e",
-            "-json=Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles",
-            "./...",
-        ])
+        .run_with(
+            settings,
+            &[
+                "list",
+                "-e",
+                "-json=Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles",
+                "./...",
+            ],
+        )
         .ok()?;
     let mut built = HashSet::new();
     for package in serde_json::Deserializer::from_slice(&output.stdout).into_iter::<Built>() {
@@ -284,20 +333,49 @@ pub(super) fn built_files(module: &Module<'_>) -> Option<HashSet<PathBuf>> {
     output.status.success().then_some(built)
 }
 
-fn takes_from_workspace(module: &Module<'_>) -> bool {
-    let Ok(listed) = module.run(&["list", "-m", "-f={{if not .Replace}}{{.Path}}{{end}}"]) else {
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Manifest {
+    require: Option<Vec<Named>>,
+    replace: Option<Vec<Replaced>>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Named {
+    path: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Replaced {
+    old: Named,
+}
+
+fn takes_from_workspace(module: &Module<'_>, said: &str) -> bool {
+    let (Ok(listed), Ok(manifest)) = (
+        module.run(&["list", "-m"]),
+        module.run(&["mod", "edit", "-json"]),
+    ) else {
         return false;
     };
-    let Ok(manifest) = std::fs::read_to_string(module.dir.join("go.mod")) else {
+    let Ok(manifest) = serde_json::from_slice::<Manifest>(&manifest.stdout) else {
         return false;
     };
-    let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+    let listed = String::from_utf8_lossy(&listed.stdout);
     let siblings: HashSet<&str> = listed.lines().map(str::trim).collect();
+    let replaced: HashSet<String> = manifest
+        .replace
+        .into_iter()
+        .flatten()
+        .map(|replaced| replaced.old.path)
+        .collect();
     manifest
-        .lines()
-        .map(|line| line.trim().trim_start_matches("require ").trim_start())
-        .filter_map(|line| line.split_once(' '))
-        .any(|(name, version)| version.starts_with('v') && siblings.contains(name))
+        .require
+        .into_iter()
+        .flatten()
+        .map(|required| required.path)
+        .any(|name| siblings.contains(&*name) && !replaced.contains(&name) && said.contains(&*name))
 }
 
 pub(super) enum Tidied {
@@ -320,7 +398,7 @@ pub(super) fn tidy(module: &Module<'_>) -> Result<Tidied> {
             "`go mod tidy -diff` needs Go 1.23 or newer",
         ));
     }
-    if takes_from_workspace(module) {
+    if takes_from_workspace(module, &stderr) {
         return Ok(Tidied::Yes);
     }
     if !module.online && vet_output::is_not_downloaded(&stderr) {

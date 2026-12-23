@@ -294,8 +294,22 @@ pub(crate) fn lint(
     Ok(linted)
 }
 
+const NO_CUDA: &str = "cannot find CUDA installation";
+const CUDA_WORDS: [&str; 5] = [
+    "'__global__'",
+    "'__device__'",
+    "'__host__'",
+    "'__shared__'",
+    "'__constant__'",
+];
+
+fn is_about_cuda(message: &str) -> bool {
+    (message.starts_with("'cuda") && message.ends_with("file not found"))
+        || CUDA_WORDS.iter().any(|word| message.contains(word))
+}
+
 const SDKS: [(&str, &str); 2] = [
-    ("cannot find CUDA installation", "the CUDA toolkit"),
+    (NO_CUDA, "the CUDA toolkit"),
     ("cannot find ROCm device library", "ROCm"),
 ];
 
@@ -571,6 +585,15 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
             end_column: column,
             message: caps.get(5).map_or("", |m| m.as_str()).to_owned(),
             fixes: Vec::new(),
+        });
+    }
+    if Path::new(rel).extension().is_some_and(|ext| ext == "cu")
+        && found.iter().any(|item| is_about_cuda(&item.message))
+    {
+        return Ok(Run {
+            found: Vec::new(),
+            stderr,
+            failure: Some(NO_CUDA.to_owned()),
         });
     }
     let failure = (found.is_empty() && !output.status.success()).then(|| {

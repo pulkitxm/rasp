@@ -236,10 +236,10 @@ struct Annotation {
 }
 
 const NO_TARGET: &str = "no .proto files were targeted";
-fn is_syntax_error(message: &str) -> bool {
-    ["unexpected ", "expected ", "syntax error"]
-        .iter()
-        .any(|start| message.starts_with(start))
+fn follows_from_an_import(message: &str) -> bool {
+    message == NO_IMPORT
+        || message.starts_with("cannot find `")
+        || message.ends_with("found message type ``")
 }
 
 const NO_IMPORT: &str = "imported file does not exist";
@@ -480,7 +480,8 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
     for annotation in &annotations {
         let path = crate::engine::relative(root, &dir.join(&annotation.path));
         let is_unresolved = unresolved.contains_key(annotation.path.as_str());
-        if !wanted.contains(&path) || (is_unresolved && !is_syntax_error(&annotation.message)) {
+        if !wanted.contains(&path) || (is_unresolved && follows_from_an_import(&annotation.message))
+        {
             continue;
         }
         linted.found.push(Found {
@@ -497,7 +498,7 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
     }
     for (path, line) in unresolved {
         let path = crate::engine::relative(root, &dir.join(path));
-        if wanted.contains(&path) {
+        if wanted.contains(&path) && linted.found.iter().all(|item| item.path != path) {
             linted.skipped.push(Skipped::new(
                 &path,
                 format!(

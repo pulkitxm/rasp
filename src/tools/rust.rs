@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -13,9 +13,10 @@ use super::tool_key::Key;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
-use compiled::{Compiled, NOT_REACHED};
+use compiled::{AS_TEXT, Compiled, NO_TARGET, NOT_REACHED};
 use trouble::Trouble;
 
+mod as_text;
 mod compiled;
 mod trouble;
 
@@ -396,6 +397,8 @@ struct Event {
     reason: String,
     #[serde(default)]
     package_id: String,
+    #[serde(default)]
+    manifest_path: PathBuf,
     message: Option<Message>,
 }
 
@@ -408,6 +411,7 @@ struct Suggested {
 struct Fixes {
     suggestions: Vec<(String, rustfix::Suggestion)>,
     broken: BTreeSet<(String, String)>,
+    without_place: BTreeSet<(PathBuf, String)>,
     trouble: Option<Trouble>,
     compiled: Compiled,
 }
@@ -518,6 +522,27 @@ fn stale_lockfile(root: &Path, lock: &Path) -> Found {
     }
 }
 
+fn suggestion(line: &str) -> Option<rustfix::Suggestion> {
+    let Suggested { message } = serde_json::from_str(line).ok()?;
+    rustfix::collect_suggestions(
+        &message,
+        &HashSet::<String>::new(),
+        rustfix::Filter::MachineApplicableOnly,
+    )
+}
+
+fn located(root: &Path, workspace: &Path, name: &str) -> String {
+    let path = workspace.join(name);
+    let has_parent = path
+        .components()
+        .any(|part| part == std::path::Component::ParentDir);
+    let path = has_parent
+        .then(|| dunce::canonicalize(&path).ok())
+        .flatten()
+        .unwrap_or(path);
+    crate::engine::relative(root, &path)
+}
+
 fn compile_error(code: &str) -> bool {
     code.strip_prefix('E')
         .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
@@ -570,6 +595,7 @@ fn clippy(
         let Ok(Event {
             reason,
             package_id,
+            manifest_path,
             message: Some(message),
         }) = serde_json::from_str::<Event>(line)
         else {
@@ -578,33 +604,35 @@ fn clippy(
         if reason != "compiler-message" || !matches!(message.level.as_str(), "error" | "warning") {
             continue;
         }
-        if !seen.insert(message.rendered.clone().unwrap_or_else(|| line.to_owned())) {
-            continue;
-        }
-        let Some(span) = message.spans.iter().find(|span| span.is_primary) else {
-            continue;
-        };
-        let path = crate::engine::relative(root, &workspace.join(&span.file_name));
         let code = message
             .code
             .as_ref()
             .map_or("rustc", |code| code.code.as_str());
+        let is_broken = message.level == "error" && (code == "rustc" || compile_error(code));
+        let span = message.spans.iter().find(|span| span.is_primary);
+        if span.is_none() && (!is_broken || message.text.starts_with("aborting due to ")) {
+            continue;
+        }
         if message.level == "error" {
-            let is_broken = code == "rustc" || compile_error(code);
             fixes.compiled.stop_at(line, !is_broken);
-            if is_broken {
-                _ = fixes.broken.insert((package_id.clone(), path.clone()));
-            }
         }
-        if let Ok(Suggested { message }) = serde_json::from_str(line)
-            && let Some(suggestion) = rustfix::collect_suggestions(
-                &message,
-                &std::collections::HashSet::<String>::new(),
-                rustfix::Filter::MachineApplicableOnly,
-            )
-        {
-            fixes.suggestions.push((package_id, suggestion));
+        if !seen.insert(message.rendered.clone().unwrap_or_else(|| line.to_owned())) {
+            continue;
         }
+        let path = span.map_or_else(
+            || crate::engine::relative(root, &manifest_path),
+            |span| located(root, workspace, &span.file_name),
+        );
+        if is_broken {
+            _ = fixes.broken.insert((package_id.clone(), path.clone()));
+        }
+        let Some(span) = span else {
+            _ = fixes.without_place.insert((manifest_path, message.text));
+            continue;
+        };
+        fixes
+            .suggestions
+            .extend(suggestion(line).map(|suggestion| (package_id, suggestion)));
         let rule = code
             .strip_prefix("clippy::")
             .map_or_else(|| format!("rustc/{code}"), |lint| format!("clippy/{lint}"));
@@ -624,20 +652,26 @@ fn clippy(
             fixes: Vec::new(),
         });
     }
-    let has_error = found.iter().any(|item| item.severity == Severity::Error);
+    let has_error = !fixes.without_place.is_empty()
+        || found.iter().any(|item| item.severity == Severity::Error);
     fixes.trouble = trouble::of(&output, has_error, online);
     if !output.status.success() {
         fixes.compiled.refuse();
     }
-    if fixes.compiled.needs_proof()
-        && let Some(folder) = target.or_else(|| {
-            let known = metadata(cargo, workspace)?;
-            Some(known.build_directory.unwrap_or(known.target_directory))
-        })
-    {
-        fixes.compiled.prove(workspace, &folder, started);
+    if fixes.compiled.needs_proof() {
+        let folders: Vec<PathBuf> = metadata(cargo, workspace)
+            .map(|known| known.build_directory.unwrap_or(known.target_directory))
+            .into_iter()
+            .chain(target)
+            .collect();
+        fixes.compiled.prove(workspace, &folders, started);
     }
+    fixes.compiled.set_text_apart(package_of);
     Ok(found)
+}
+
+fn package_of(file: &Path) -> Option<PathBuf> {
+    Some(manifest_of(file)?.parent()?.to_path_buf())
 }
 
 pub(crate) fn available() -> bool {
@@ -713,8 +747,7 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
             .solutions
             .iter()
             .flat_map(|solution| &solution.replacements)
-            .map(|replacement| workspace.join(&replacement.snippet.file_name))
-            .map(|path| crate::engine::relative(root, &path))
+            .map(|replacement| located(root, workspace, &replacement.snippet.file_name))
             .collect();
         if paths.len() > 1 {
             continue;
@@ -856,8 +889,34 @@ fn lint_workspace(
             }
         }
     }
+    let mut seen = BTreeSet::new();
+    found.retain(|item| {
+        let place = (item.path.clone(), item.line, item.column);
+        seen.insert((place, item.rule.clone(), item.message.clone()))
+    });
     let is_stale = found.iter().any(|item| item.rule == "cargo/lockfile");
     let is_told = |item: &&Found| item.severity == Severity::Error && wanted.contains(&item.path);
+    let own: HashSet<PathBuf> = sources
+        .iter()
+        .filter_map(|file| dunce::canonicalize(manifest_of(file)?).ok())
+        .collect();
+    let mut stops_here = false;
+    for (path, message) in std::mem::take(&mut run.without_place) {
+        let is_own = dunce::canonicalize(&path).is_ok_and(|path| own.contains(&path));
+        let path = crate::engine::relative(root, &path);
+        if is_own {
+            stops_here = true;
+            linted.failed.push(FileFailure {
+                tool: "clippy",
+                path,
+                reason: message,
+            });
+        } else {
+            super::note(format!(
+                "clippy also stopped at {path}, a package outside this run: {message}"
+            ));
+        }
+    }
     let mut left: Vec<Skipped> = Vec::new();
     for file in sources {
         let path = crate::engine::relative(root, file);
@@ -875,8 +934,11 @@ fn lint_workspace(
     let stopper = found
         .iter()
         .find(|item| item.severity == Severity::Error && !wanted.contains(&item.path))
-        .filter(|_| !is_stale && !found.iter().any(|item| is_told(&item)))
-        .filter(|_| left.iter().any(|file| file.reason != compiled::NO_TARGET));
+        .filter(|_| !is_stale && !stops_here && !found.iter().any(|item| is_told(&item)))
+        .filter(|_| {
+            left.iter()
+                .any(|file| ![NO_TARGET, AS_TEXT].contains(&&*file.reason))
+        });
     if let Some(error) = stopper {
         linted.failed.push(FileFailure {
             tool: "clippy",

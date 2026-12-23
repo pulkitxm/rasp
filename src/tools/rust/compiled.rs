@@ -4,6 +4,8 @@ use std::time::SystemTime;
 
 use serde::Deserialize;
 
+use super::as_text;
+
 #[derive(Deserialize)]
 struct Artifact {
     package_id: String,
@@ -55,6 +57,8 @@ impl Stopped {
 
 pub(super) const NOT_COMPILED: &str = "in a package that does not compile";
 pub(super) const NOT_REACHED: &str = "not reached, because clippy stopped at an error before";
+pub(super) const NOT_STARTED: &str = "not linted, because cargo clippy could not start";
+pub(super) const AS_TEXT: &str = "only read as text by an include_str! or include_bytes!";
 pub(super) const NO_TARGET: &str = "not compiled by any target of its package here";
 
 #[derive(Default)]
@@ -62,6 +66,8 @@ pub(super) struct Compiled {
     stopped: HashSet<Stopped>,
     refused: bool,
     files: HashSet<PathBuf>,
+    roots: HashSet<PathBuf>,
+    as_text: HashSet<PathBuf>,
     unsure: bool,
 }
 
@@ -141,6 +147,7 @@ impl Compiled {
             return;
         }
         self.insert(&artifact.target.src_path);
+        _ = self.roots.insert(resolved(&artifact.target.src_path));
         let infos: Vec<PathBuf> = artifact
             .filenames
             .iter()
@@ -187,12 +194,22 @@ impl Compiled {
         !self.stopped_by_a_lint().is_empty()
     }
 
-    pub(super) fn prove(&mut self, workspace: &Path, target: &Path, since: SystemTime) {
+    pub(super) fn set_text_apart(&mut self, package_of: impl Fn(&Path) -> Option<PathBuf>) {
+        self.roots
+            .extend(self.stopped.iter().map(|stopped| stopped.source.clone()));
+        for file in as_text::only_text(&self.files, &self.roots, package_of) {
+            _ = self.files.remove(&file);
+            _ = self.as_text.insert(file);
+        }
+    }
+
+    pub(super) fn prove(&mut self, workspace: &Path, targets: &[PathBuf], since: SystemTime) {
         let stopped = self.stopped_by_a_lint();
         let names: HashSet<&str> = stopped.iter().map(|stopped| &*stopped.name).collect();
         let roots: HashSet<&PathBuf> = stopped.iter().map(|stopped| &stopped.source).collect();
-        let proven: Vec<PathBuf> = fresh_dep_infos(target, &names, since)
-            .into_iter()
+        let proven: Vec<PathBuf> = targets
+            .iter()
+            .flat_map(|target| fresh_dep_infos(target, &names, since))
             .filter_map(|info| std::fs::read_to_string(info).ok())
             .map(|text| {
                 sources(&text)
@@ -215,11 +232,17 @@ impl Compiled {
 
     pub(super) fn why_not(&self, file: &Path) -> Option<&'static str> {
         let file = resolved(file);
+        if self.as_text.contains(&file) {
+            return Some(AS_TEXT);
+        }
         if self.files.contains(&file) || (!self.refused && (self.unsure || self.files.is_empty())) {
             return None;
         }
         if !self.refused {
             return Some(NO_TARGET);
+        }
+        if self.files.is_empty() && self.stopped.is_empty() {
+            return Some(NOT_STARTED);
         }
         let is_broken = self
             .stopped
@@ -286,7 +309,7 @@ mod tests {
             true,
         );
         assert!(compiled.needs_proof());
-        compiled.prove(&root, &root.join("target"), start);
+        compiled.prove(&root, &[root.join("target")], start);
         for (name, why) in [
             ("src/lib.rs", None),
             ("src/a.rs", None),

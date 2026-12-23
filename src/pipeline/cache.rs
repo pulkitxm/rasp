@@ -139,12 +139,29 @@ pub(crate) struct KeyParts<'a> {
     pub(crate) extra: Vec<String>,
 }
 
+const TOOLCHAIN: [&str; 9] = [
+    "CARGO_BUILD_TARGET",
+    "CGO_ENABLED",
+    "CLIPPY_CONF_DIR",
+    "GOARCH",
+    "GOFLAGS",
+    "GOOS",
+    "GOTOOLCHAIN",
+    "RUSTFLAGS",
+    "RUSTUP_TOOLCHAIN",
+];
+
 pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {
     let mut hasher = Sha256::new();
     let spec = serde_json::to_string(&parts.node.spec)?;
     let mut env: BTreeMap<&str, String> = BTreeMap::new();
     for name in &parts.node.spec.pass_env {
         drop(env.insert(name, std::env::var(name).unwrap_or_default()));
+    }
+    for name in TOOLCHAIN {
+        if let Ok(value) = std::env::var(name) {
+            drop(env.insert(name, value));
+        }
     }
     for item in [
         env!("CARGO_PKG_VERSION"),
