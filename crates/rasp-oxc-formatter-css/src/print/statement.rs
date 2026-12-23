@@ -572,7 +572,9 @@ pub(super) fn write_declaration_until<'a>(
                 write_block(&nesting.block, f);
                 return;
             }
+            let was = f.context().in_custom_property().replace(is_custom_property);
             value::write_declaration_value(values, ctx, f);
+            f.context().in_custom_property().set(was);
         }
     }
     if let Some(important) = &decl.important {

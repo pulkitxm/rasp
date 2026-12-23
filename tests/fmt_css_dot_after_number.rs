@@ -20,3 +20,33 @@ fn a_fraction_of_zeros_goes() {
         "a {\n  b: 8pt 8.5px;\n}\n"
     );
 }
+
+#[test]
+fn a_comment_after_the_dot_is_no_division() {
+    let kept = "a {\n  b: 8. /*c*/ 1px;\n  c: 8./*c*/;\n}\n";
+    let printed = formatted("a.css", kept);
+    assert_eq!(printed.matches("8.").count(), 2, "{printed}");
+    assert_eq!(formatted("a.css", &printed), printed);
+    assert_eq!(
+        formatted("a.css", "a {\n  b: 16./9;\n  c: 16/9.;\n}\n"),
+        "a {\n  b: 16/9;\n  c: 16/9.;\n}\n"
+    );
+}
+
+#[test]
+fn sass_and_less_keep_the_dot_in_a_custom_property() {
+    for name in ["a.scss", "a.less"] {
+        assert_eq!(
+            formatted(name, "a {\n  --x: 8.pt;\n  b: 8.pt;\n}\n"),
+            "a {\n  --x: 8.pt;\n  b: 8pt;\n}\n"
+        );
+    }
+}
+
+#[test]
+fn the_dot_stays_in_conditions_and_style_attributes() {
+    let kept = "@media (min-width: 8.px) {\n  a {\n    b: c;\n  }\n}\n@supports (width: 8.px) {\n  a {\n    b: c;\n  }\n}\n";
+    assert_eq!(formatted("a.css", kept), kept);
+    let page = "<p style=\"width: 8.px\">a</p>\n";
+    assert_eq!(formatted("a.html", page), page);
+}

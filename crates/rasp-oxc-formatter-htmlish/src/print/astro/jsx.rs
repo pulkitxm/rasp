@@ -256,17 +256,46 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
     }
 }
 
-/// Comment `id` is right beside a text, and on another line than the text at its other side: no space renders between the two texts,
-/// and one would in one line (`a⏎<!-- c -->b`).
+/// Comment `id`, or a run of comments it is in, is between two texts with a line break and no other space beside it:
+/// no space renders between the texts, and one would in one line (`a⏎<!-- c -->b`).
 fn is_line_break_the_only_space(t: &Tree<'_>, id: NodeId) -> bool {
-    let item = &t[id];
-    let (Some(prev), Some(next)) = (item.prev, item.next) else { return false };
-    t.is_text(prev)
-        && t.is_text(next)
-        && ((!has_whitespace(t, end(t, prev), item.span.start)
-            && t.line_breaks(item.span.end, start(t, next)) > 0)
-            || (!has_whitespace(t, item.span.end, start(t, next))
-                && t.line_breaks(end(t, prev), item.span.start) > 0))
+    /// A longer run is no part of a text.
+    const LONGEST_RUN: usize = 16;
+    let is_comment = |id: NodeId| matches!(t.kind(id), NodeKind::Comment(_));
+    let mut first = id;
+    let mut last = id;
+    let mut length = 0;
+    while let Some(prev) = t[first].prev.filter(|&prev| is_comment(prev)) {
+        first = prev;
+        length += 1;
+        if length > LONGEST_RUN {
+            return true;
+        }
+    }
+    while let Some(next) = t[last].next.filter(|&next| is_comment(next)) {
+        last = next;
+        length += 1;
+        if length > LONGEST_RUN {
+            return true;
+        }
+    }
+    let (Some(prev), Some(next)) = (t[first].prev, t[last].next) else { return false };
+    if !t.is_text(prev) || !t.is_text(next) {
+        return false;
+    }
+    let mut has_line_break = false;
+    let mut from = prev;
+    while from != next {
+        let Some(to) = t[from].next else { return false };
+        let gap = (end(t, from), start(t, to));
+        if t.line_breaks(gap.0, gap.1) > 0 {
+            has_line_break = true;
+        } else if has_whitespace(t, gap.0, gap.1) {
+            return false;
+        }
+        from = to;
+    }
+    has_line_break
 }
 
 /// `{" "}`.
@@ -283,14 +312,13 @@ fn has_space_at_component_edge(t: &Tree<'_>, id: NodeId) -> bool {
     else {
         return false;
     };
+    let is_one_line = |from, to| t.line_breaks(from, to) == 0;
     (item.prev.is_none()
         && item.has_leading_spaces
-        && t.line_breaks(t.content_start(parent), item.span.start) == 0)
+        && is_one_line(t.content_start(parent), item.span.start))
         || (item.next.is_none()
             && item.has_trailing_spaces
-            && t.source()[item.span.end as usize..]
-                .find('<')
-                .is_some_and(|at| !t.source()[item.span.end as usize..][..at].contains('\n')))
+            && t.end_tag_start(parent).is_some_and(|end| is_one_line(item.span.end, end)))
 }
 
 /// Comment `id` is on one line with a text next to it on that line (`a <!-- c --> b`).

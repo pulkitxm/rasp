@@ -650,3 +650,74 @@ fn markup_in_an_expression_of_a_pre_keeps_its_white_space() {
         assert_eq!(formatted_page(page, &[NEW]), page);
     }
 }
+
+#[test]
+fn a_run_of_comments_between_two_texts_gets_no_space() {
+    assert_eq!(
+        formatted_page("<Card>t<!--c-->\n<!--d-->a</Card>\n", &[NEW]),
+        "<Card>t<!--c-->\n  <!--d-->a</Card>\n"
+    );
+    assert_eq!(
+        formatted_page("<Card> <!--c-->t</Card>\n", &[NEW]),
+        "<Card>\n  {\" \"}\n  <!--c-->t</Card>\n"
+    );
+}
+
+#[test]
+fn a_no_break_space_in_a_component_stays() {
+    for (page, expected) in [
+        (
+            "<Card>{a}\u{a0}{b}</Card>\n",
+            "<Card>\n  {a}\u{a0}{b}\n</Card>\n",
+        ),
+        ("<Card>\u{a0}</Card>\n", "<Card>\u{a0}</Card>\n"),
+        (
+            "<Card>{a}{\" \"}\u{a0}</Card>\n",
+            "<Card>{a}{\" \"}\u{a0}</Card>\n",
+        ),
+    ] {
+        assert_eq!(formatted_page(page, &[NEW]), expected);
+    }
+}
+
+#[test]
+fn elements_that_are_no_components_and_empty_slots_print_as_before() {
+    for (page, expected) in [
+        (
+            "<my-card>{a}{\" \"}{b}</my-card>\n",
+            "<my-card>\n  {a} {b}\n</my-card>\n",
+        ),
+        ("<A.B>{a} {b}</A.B>\n", "<A.B>\n  {a} {b}\n</A.B>\n"),
+        (
+            "<Card><b slot>a</b> </Card>\n",
+            "<Card>\n  <b slot>a</b>{\" \"}\n</Card>\n",
+        ),
+        (
+            "<Card><b slot={x}>a</b> </Card>\n",
+            "<Card>\n  <b slot={x}>a</b>\n</Card>\n",
+        ),
+    ] {
+        assert_eq!(formatted_page(page, &[NEW]), expected);
+    }
+}
+
+#[test]
+fn a_quote_in_a_nested_fragment_and_a_comment_after_a_quote_keep_their_lines() {
+    for (page, expected) in [
+        (
+            "{a && <>{b && <>it's</>}\n<b>x</b></>}\n",
+            "{a && (\n  <>{b && <>it's</>}\n<b>x</b></>\n)}\n",
+        ),
+        (
+            "{a && <>it's <!--c--> {b}\n</>}\n",
+            "{a && (\n  <>it's <!--c--> {b}\n</>\n)}\n",
+        ),
+        ("it's {a}  <!--c--> {b}\n", "it's {a}  <!--c--> {b}\n"),
+        (
+            "{a && <>\n  \"late\"   and\n  {b}\n</>}\n",
+            "{a && (\n  <>\n    \"late\" and\n    {b}\n  </>\n)}\n",
+        ),
+    ] {
+        assert_eq!(formatted_page(page, &[OLD]), expected);
+    }
+}

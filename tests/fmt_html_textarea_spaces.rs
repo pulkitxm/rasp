@@ -32,6 +32,7 @@ fn a_line_break_reference_at_the_start_gets_no_second_line_break() {
         "<textarea>&#10;a\nb</textarea>\n",
         "<textarea>&#x00a;a\nb</textarea>\n",
         "<pre>&#xA;a\nb</pre>\n",
+        "<textarea>&NewLine;a\nb</textarea>\n",
     ] {
         assert_eq!(formatted("a.html", source), source);
     }

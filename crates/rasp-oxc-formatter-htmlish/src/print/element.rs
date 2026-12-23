@@ -286,10 +286,12 @@ fn starts_with_line_break(t: &Tree<'_>, id: NodeId) -> bool {
     t.source()[t.content_start(id) as usize..].starts_with(['\n', '\r'])
 }
 
-/// `&#10;` or `&#xA;`, with or without its `;`.
+/// `&NewLine;`, or `&#10;` or `&#xA;` with or without its `;`.
 fn starts_with_line_break_reference(t: &Tree<'_>, id: NodeId) -> bool {
     let content = &t.source()[t.content_start(id) as usize..];
-    let Some(digits) = content.strip_prefix("&#") else { return false };
+    let Some(digits) = content.strip_prefix("&#") else {
+        return content.starts_with("&NewLine;");
+    };
     let (digits, radix) = match digits.strip_prefix(['x', 'X']) {
         Some(digits) => (digits, 16),
         None => (digits, 10),
@@ -313,7 +315,7 @@ fn should_preserve_content(t: &Tree<'_>, id: NodeId) -> bool {
                     .any(|child| !t.is_text_content(child) || t.chunks(child).next().is_some()))
                 || item.raw
                 || t.is_non_html_sfc_block(id)
-                || has_markup_after_misread_line(t, id)
+                || has_markup_after_misread_text(t, id)
         }
     }
 }
@@ -359,48 +361,35 @@ fn breaks_content(t: &Tree<'_>, id: NodeId) -> bool {
     !t.is_text(id) && !matches!(t.kind(id), NodeKind::AstroExpression(_))
 }
 
-/// The compiler of Astro 6 and older reads a quote or a `/` in the text of a fragment as the start of a string or a regex
-/// that ends with the line, and misses all markup on the rest of that line. Inside an element with a name it reads it right.
-/// The content from the first such text on.
+/// The content of fragment `id` from its first misread text on ([`Tree::misread_text_in`]).
 fn misread_content<'a>(t: &'a Tree<'a>, id: NodeId) -> Option<&'a str> {
     let last = t[id].last_child.filter(|_| t.is_fragment(id))?;
-    let start = t.children(id).find_map(|child| misread_start(t, child))?;
-    std::iter::successors(t[id].parent, |&ancestor| t[ancestor].parent)
-        .all(|ancestor| t.element(ancestor).is_none() || t.is_fragment(ancestor))
-        .then(|| &t.source()[start..t[last].span.end as usize])
+    let end = t[last].span.end;
+    let start = t.misread_text_in(t.content_start(id), end)?;
+    Some(&t.source()[start as usize..end as usize])
 }
 
-/// Where text `id` holds the first quote or `/`.
-fn misread_start(t: &Tree<'_>, id: NodeId) -> Option<usize> {
-    let start = t[id].span.start as usize;
-    let text = Some(id).filter(|&id| t.is_text(id)).map(|id| t[id].span.slice(t.source()))?;
-    text.find(['\'', '"', '`', '/']).map(|at| start + at)
+/// Markup after a misread text, which another line could hide or show, or a `</>` right after a text on a later line.
+fn has_markup_after_misread_text(t: &Tree<'_>, id: NodeId) -> bool {
+    misread_content(t, id).is_some_and(|content| {
+        content.contains(['{', '<'])
+            || (content.contains('\n')
+                && t[id].last_child.is_some_and(|last| !t[last].has_trailing_spaces))
+    })
 }
 
-/// The same compiler misreads the text of a page before its first tag, where no frontmatter is before it:
-/// markup on a line after such a text, which joined lines would hide.
-pub(super) fn has_markup_after_misread_page_line(t: &Tree<'_>) -> bool {
-    if !t.rules().misreads_quotes {
-        return false;
-    }
+/// As [`has_markup_after_misread_text`], for the texts of a page before its first tag, where no frontmatter is before them.
+pub(super) fn has_markup_after_misread_page_text(t: &Tree<'_>) -> bool {
     let is_tag = |id| {
         t.element(id).is_some()
             || t.chunks(id).next().is_some()
             || matches!(t.kind(id), NodeKind::AstroFrontmatter(_))
     };
-    t.children(NodeId::DOCUMENT)
-        .take_while(|&id| !is_tag(id))
-        .find_map(|id| misread_start(t, id))
-        .and_then(|start| t.source()[start..].split_once('\n'))
-        .is_some_and(|(_, lines)| lines.contains(['{', '<']))
-}
-
-/// Markup on a line after a misread one, or a `</>` right after a text there, which joined lines would hide ([`misread_content`]).
-fn has_markup_after_misread_line(t: &Tree<'_>, id: NodeId) -> bool {
-    misread_content(t, id).and_then(|content| content.split_once('\n')).is_some_and(|(_, lines)| {
-        lines.contains(['{', '<'])
-            || t[id].last_child.is_some_and(|last| !t[last].has_trailing_spaces)
-    })
+    t.rules().misreads_quotes
+        && t.children(NodeId::DOCUMENT)
+            .take_while(|&id| !is_tag(id))
+            .find_map(|id| t.misread_start(id))
+            .is_some_and(|start| t.source()[start as usize..].contains(['{', '<']))
 }
 
 /// The `</>` stands on a line after a misread text, and stays off its line.
