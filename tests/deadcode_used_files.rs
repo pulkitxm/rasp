@@ -382,6 +382,60 @@ fn a_null_target_hides_only_the_folder_it_names() {
     assert_eq!(unused(&files), ["files internal/y.ts"]);
 }
 
+#[test]
+fn scripts_run_in_the_folder_they_change_to() {
+    let workflow = "on: push\ndefaults:\n  run:\n    working-directory: common\njobs:\n  a:\n    steps:\n      - run: node first.js\n      - working-directory: my tools\n        run: node t.js\n      - working-directory: ${{ matrix.dir }}\n        run: node ./scripts/run\n";
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"w\",\"scripts\":{\"a\":\"cd web && cd deep && node start.js && cd .. && node up\"}}",
+        ),
+        (".github/workflows/ci.yml", workflow),
+        ("common/first.js", EMPTY),
+        ("my tools/t.js", EMPTY),
+        ("scripts/run.js", EMPTY),
+        ("web/deep/start.js", EMPTY),
+        ("web/up.js", EMPTY),
+        ("web/idle.js", EMPTY),
+        ("my tools/idle.js", EMPTY),
+    ];
+    assert_eq!(
+        unused(&files),
+        ["files my tools/idle.js", "files web/idle.js"]
+    );
+}
+
+#[test]
+fn a_comment_sign_inside_an_attribute_hides_no_script() {
+    let page = "<p title=it's>a</p>\n<div data-x='<!-- '>b</div>\n<script type=\"module\" src=\"/boot.js\"></script>\n<!-- <script src=\"/old.js\"></script> -->\n";
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"h\",\"scripts\":{\"build\":\"vite build\"},\"devDependencies\":{\"vite\":\"6.0.0\"}}",
+        ),
+        ("index.html", page),
+        ("boot.js", EMPTY),
+        ("old.js", EMPTY),
+    ];
+    assert_eq!(unused(&files), ["files old.js"]);
+}
+
+#[test]
+fn pages_of_vitepress_load_components_later() {
+    let page = "# Page\n\n<script setup>\nimport { defineAsyncComponent } from 'vue'\nconst Lazy = defineAsyncComponent(() => import('./lazy.vue'))\n</script>\n\n<Lazy />\n";
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"v\",\"scripts\":{\"docs\":\"vitepress dev\"},\"devDependencies\":{\"vitepress\":\"1.0.0\",\"vue\":\"3.0.0\"}}",
+        ),
+        (".vitepress/config.ts", "export default {};\n"),
+        ("page.md", page),
+        ("lazy.vue", "<template><p>a</p></template>\n"),
+        ("idle.vue", "<template><p>a</p></template>\n"),
+    ];
+    assert_eq!(unused(&files), ["files idle.vue"]);
+}
+
 fn ends_soon(files: &[(&str, &str)]) {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), files);

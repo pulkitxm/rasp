@@ -1,3 +1,5 @@
+use std::path::Path;
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Parsed {
     pub(crate) binaries: Vec<String>,
@@ -197,10 +199,57 @@ const VALUE_FLAGS: &[&str] = &[
 
 pub(crate) fn parse(script: &str) -> Parsed {
     let mut parsed = Parsed::default();
+    let mut folder = String::new();
     for command in tokenize(script) {
-        command_into(&command, &mut parsed, 0);
+        if let [cd, target] = command.as_slice()
+            && cd == "cd"
+        {
+            if target.starts_with(['/', '-', '~']) || target.contains('$') {
+                folder.clear();
+            } else {
+                folder = format!("{folder}{}/", target.trim_end_matches('/'));
+            }
+            continue;
+        }
+        let mut found = Parsed::default();
+        command_into(&command, &mut found, 0);
+        if !folder.is_empty() {
+            found.move_into(&folder);
+        }
+        parsed.extend(found);
     }
     parsed
+}
+
+impl Parsed {
+    fn move_into(&mut self, folder: &str) {
+        let moved = |names: &mut Vec<String>| {
+            let inside: Vec<String> = names
+                .iter()
+                .filter(|name| !name.starts_with('/'))
+                .map(|name| format!("{folder}{name}"))
+                .collect();
+            names.extend(inside);
+        };
+        moved(&mut self.files);
+        moved(&mut self.patterns);
+        let configs: Vec<(String, String)> = self
+            .configs
+            .iter()
+            .filter(|(_, file)| !file.starts_with('/'))
+            .map(|(binary, file)| (binary.clone(), format!("{folder}{file}")))
+            .collect();
+        self.configs.extend(configs);
+    }
+
+    fn extend(&mut self, other: Self) {
+        self.binaries.extend(other.binaries);
+        self.optional_binaries.extend(other.optional_binaries);
+        self.files.extend(other.files);
+        self.packages.extend(other.packages);
+        self.configs.extend(other.configs);
+        self.patterns.extend(other.patterns);
+    }
 }
 
 #[expect(
@@ -490,7 +539,9 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
             index += 1;
             continue;
         }
-        if is_script_file(arg) {
+        let has_extension = Path::new(arg).extension().is_some();
+        let plain = !has_extension && !arg.contains(['*', '$', '{']);
+        if is_script_file(arg) || plain && !matches!(binary, "bun" | "deno") {
             parsed.files.push(arg.clone());
         } else if binary == "bun"
             && !matches!(
