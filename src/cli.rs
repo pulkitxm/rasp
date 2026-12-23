@@ -2738,13 +2738,6 @@ fn fmt_json(
             "File would be reformatted",
         ));
     }
-    for file in &report.skipped {
-        let mut item = unformatted(root, &file.path, "skipped", &file.reason);
-        if let Some(item) = item.as_object_mut() {
-            drop(item.insert("severity".to_owned(), "warning".into()));
-        }
-        items.push(item);
-    }
     let mut err = std::io::stderr().lock();
     for failed in &report.failed {
         writeln!(err, "error: {}: {}", failed.path, failed.message)?;
@@ -2769,12 +2762,17 @@ fn fmt_json(
     let mut out = std::io::stdout().lock();
     match style {
         JsonStyle::Array => {
-            serde_json::to_writer_pretty(&mut out, &items)?;
+            let whole = serde_json::json!({ "diagnostics": items, "skipped": report.skipped });
+            serde_json::to_writer_pretty(&mut out, &whole)?;
             writeln!(out)?;
         }
         JsonStyle::Lines => {
-            for item in &items {
-                serde_json::to_writer(&mut out, item)?;
+            let skipped = report
+                .skipped
+                .iter()
+                .map(|file| serde_json::json!({ "skipped": file }));
+            for item in items.into_iter().chain(skipped) {
+                serde_json::to_writer(&mut out, &item)?;
                 writeln!(out)?;
             }
         }

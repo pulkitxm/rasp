@@ -125,7 +125,12 @@ fn sql_with_an_unclosed_bracket_fails_without_a_dialect_too() {
     let project = Project::new(&[("bad.sql", b"select from where ((;\n")]);
     let ran = project.rasp(&["fmt", "--check", "--output-format", "json"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert_eq!(ran.json()[0]["code"], "failed-to-format", "{}", ran.stdout);
+    assert_eq!(
+        ran.json()["diagnostics"][0]["code"],
+        "failed-to-format",
+        "{}",
+        ran.stdout
+    );
     assert!(
         ran.stderr.contains("error: bad.sql: 1:20: "),
         "{}",
@@ -164,8 +169,8 @@ fn sql_of_another_dialect_is_named_and_counted_and_does_not_fail() {
     let json = project
         .rasp(&["fmt", "--check", "--output-format", "json"])
         .json();
-    assert_eq!(json[0]["code"], "skipped", "{json}");
-    assert_eq!(json[0]["severity"], "warning", "{json}");
+    assert_eq!(json["diagnostics"], serde_json::json!([]), "{json}");
+    assert_eq!(json["skipped"][0]["path"], "pg.sql", "{json}");
     project.write(".sqruff", b"[sqruff]\ndialect = postgres\n");
     let ran = project.rasp(&["fmt"]);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
@@ -737,7 +742,7 @@ mod closed {
             "{}",
             text.both()
         );
-        assert_eq!(json.as_array().unwrap().len(), 1, "{json}");
+        assert_eq!(json["diagnostics"].as_array().unwrap().len(), 1, "{json}");
     }
 
     #[test]

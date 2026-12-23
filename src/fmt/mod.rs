@@ -966,7 +966,7 @@ enum Unformattable {
 
 fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
     if let Some(reason) = engine::name_skip(rel)
-        && (!asked || Kind::detect(rel).is_some())
+        && (!asked || reason == "lock file" || Kind::detect(rel).is_some())
     {
         let known = asked || reason == "lock file" || Kind::detect(rel).is_some_and(Kind::native);
         return known.then(|| {

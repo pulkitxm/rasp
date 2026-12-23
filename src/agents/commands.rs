@@ -223,12 +223,13 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let mut files: Vec<String> = Vec::new();
     let mut failed = Vec::new();
     let mut skipped = Vec::new();
-    for entry in items(Some(&report)) {
+    for entry in items(report.get("skipped")) {
+        skipped.push(json!({ "path": entry.get("path"), "reason": entry.get("reason") }));
+    }
+    for entry in items(report.get("diagnostics")) {
         let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
         let path = engine::relative(&runner.root, Path::new(text("filename")));
-        if text("code") == "skipped" {
-            skipped.push(json!({ "path": path, "reason": text("message") }));
-        } else if text("code") != "unformatted" {
+        if text("code") != "unformatted" {
             failed.push(json!({ "path": path, "message": text("message") }));
         } else if !files.contains(&path) {
             files.push(path);
