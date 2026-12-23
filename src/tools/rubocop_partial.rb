@@ -1,7 +1,11 @@
 require 'json'
 
 module Partial
-  DIRECTIVES = ['Lint/RedundantCopDisableDirective', 'Lint/RedundantCopEnableDirective'].freeze
+  DIRECTIVES = [
+    'Lint/CopDirectiveSyntax',
+    'Lint/RedundantCopDisableDirective',
+    'Lint/RedundantCopEnableDirective'
+  ].freeze
   OWN_COPS_ONLY = {
     'rubocop-capybara' => [],
     'rubocop-factory_bot' => [],
@@ -80,16 +84,13 @@ module Partial
 
     def attempt(name)
       yield
-    rescue ::LoadError, NameError => e
-      raise if e.is_a?(NameError) && missing.empty?
+    rescue ::LoadError, StandardError => e
+      plugin = e.class.name == 'RuboCop::Plugin::LoadError'
+      raise if e.is_a?(RuboCop::Error) && !plugin
+      raise if e.is_a?(StandardError) && !plugin && missing.empty?
 
       nested = e.path if e.is_a?(::LoadError) && own_cops(e.path)
       note(nested || name)
-      nil
-    rescue RuboCop::Error => e
-      raise unless e.class.name == 'RuboCop::Plugin::LoadError'
-
-      note(name)
       nil
     end
 

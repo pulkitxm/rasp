@@ -1,3 +1,4 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -401,7 +402,13 @@ fn bundle_hint(dir: &Path) -> Option<String> {
 
 fn failure(root: &Path, output: &Output) -> String {
     let hint = bundle_hint(root).map_or_default(|hint| format!(" ({hint})"));
-    format!("failed{hint}: {}", super::reason(output))
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let after_new_cops = stderr
+        .split_once("rubocop/versioning.html\n")
+        .map(|(_, after)| super::message::message(after))
+        .filter(|message| !message.is_empty());
+    let reason = after_new_cops.unwrap_or_else(|| super::reason(output));
+    format!("failed{hint}: {reason}")
 }
 
 fn together(files: &[Source<'_>]) -> Vec<Answer> {
@@ -465,6 +472,15 @@ fn run_correction(
 #[derive(Deserialize)]
 struct Report {
     files: Vec<FileReport>,
+    summary: Summary,
+}
+
+#[derive(Deserialize)]
+struct Summary {
+    #[serde(rename = "target_file_count")]
+    target: usize,
+    #[serde(rename = "inspected_file_count")]
+    inspected: usize,
 }
 
 #[derive(Deserialize)]
@@ -620,60 +636,121 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     fixed
 }
 
+fn configured<'a>(root: &Path, files: &'a [PathBuf]) -> BTreeMap<Option<String>, Vec<&'a PathBuf>> {
+    let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for file in files {
+        let config = file
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(root))
+            .map(|dir| dir.join(CONFIG))
+            .find(|config| config.is_file())
+            .map(|config| crate::engine::relative(root, &config));
+        groups.entry(config).or_default().push(file);
+    }
+    groups
+}
+
+struct Inspected {
+    found: Vec<Found>,
+    whole: bool,
+    output: Output,
+}
+
+fn inspect(root: &Path, files: &[&PathBuf], partial: Option<&Partial>) -> Result<Inspected> {
+    let report = tempfile::NamedTempFile::new()?.into_temp_path();
+    let mut args = vec![
+        "--format=json".to_owned(),
+        format!("--out={}", report.display()),
+        "--force-exclusion".to_owned(),
+    ];
+    args.extend(files.iter().map(|p| argument(root, p)));
+    let limits = crate::child::Limits::per_file(files.len());
+    let output = match partial {
+        Some(partial) => partial.run(&args, root, limits)?,
+        None => run(&args, None, root, None, limits)?,
+    };
+    let answer: Option<Report> = serde_json::from_slice(&std::fs::read(&report)?).ok();
+    let whole = answer
+        .as_ref()
+        .is_some_and(|Report { summary, .. }| summary.inspected == summary.target);
+    let missing = partial.and_then(Partial::missing);
+    let mut found = Vec::new();
+    for file in answer.into_iter().flat_map(|answer| answer.files) {
+        let path = crate::engine::relative(root, &root.join(&file.path));
+        let ran = |offense: &Offense| {
+            missing
+                .as_ref()
+                .is_none_or(|missing| missing.checked(&offense.cop_name))
+        };
+        let offenses = file.offenses.into_iter().filter(ran);
+        found.extend(offenses.map(|offense| offense.found(path.clone())));
+    }
+    Ok(Inspected {
+        found,
+        whole,
+        output,
+    })
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut linted = Linted::default();
     if !available() {
         return Ok(linted);
     }
-    let mut partial: Option<Partial> = None;
+    let mut partials: BTreeMap<Option<String>, Partial> = BTreeMap::new();
+    let mut broken: BTreeMap<String, String> = BTreeMap::new();
     for chunk in files.chunks(256) {
-        let report = tempfile::NamedTempFile::new()?.into_temp_path();
-        let mut args = vec![
-            "--format=json".to_owned(),
-            format!("--out={}", report.display()),
-            "--force-exclusion".to_owned(),
-        ];
-        args.extend(chunk.iter().map(|p| argument(root, p)));
-        let limits = || crate::child::Limits::per_file(chunk.len());
-        let read = || Ok::<_, anyhow::Error>(serde_json::from_slice(&std::fs::read(&report)?).ok());
-        let mut output = match &partial {
-            Some(partial) => partial.run(&args, root, limits())?,
-            None => run(&args, None, root, None, limits())?,
-        };
-        let mut answer: Option<Report> = read()?;
-        if answer.is_none() && partial.is_none() && partial::lacks_a_gem(&output) {
-            let shim = partial.insert(Partial::new()?);
-            let second = shim.run(&args, root, limits())?;
-            answer = read()?;
-            if answer.is_some() {
-                output = second;
+        let mut whole = None;
+        if partials.is_empty() && broken.is_empty() {
+            let all: Vec<_> = chunk.iter().collect();
+            let inspected = inspect(root, &all, None)?;
+            if inspected.whole {
+                linted.found.extend(inspected.found);
+                continue;
+            }
+            whole = Some(inspected);
+        }
+        let groups = configured(root, chunk);
+        whole = whole.filter(|_| groups.len() == 1);
+        for (config, group) in groups {
+            let mut inspected = match (partials.get(&config), whole.take()) {
+                (None, Some(inspected)) => inspected,
+                (partial, _) => inspect(root, &group, partial)?,
+            };
+            if !inspected.whole
+                && partial::lacks_a_gem(&inspected.output)
+                && let Entry::Vacant(entry) = partials.entry(config.clone())
+            {
+                let second = inspect(root, &group, Some(entry.insert(Partial::new()?)))?;
+                if second.whole {
+                    inspected = second;
+                }
+            }
+            linted.found.extend(inspected.found);
+            if !inspected.whole {
+                let reason = failure(root, &inspected.output);
+                let Some(config) = config else {
+                    bail!("rubocop {reason}");
+                };
+                _ = broken.entry(config).or_insert(reason);
             }
         }
-        let Some(answer) = answer else {
-            bail!("rubocop {}", failure(root, &output));
-        };
-        for file in answer.files {
-            let path = crate::engine::relative(root, &root.join(&file.path));
-            linted.found.extend(
-                file.offenses
-                    .into_iter()
-                    .map(|offense| offense.found(path.clone())),
-            );
+    }
+    for (config, partial) in partials {
+        let config = config.unwrap_or_else(|| CONFIG.to_owned());
+        if let Some(missing) = partial.missing() {
+            let reason = missing.reason(root, &config);
+            _ = broken.entry(config).or_insert(reason);
         }
     }
-    if let Some(missing) = partial.and_then(|partial| partial.missing()) {
-        linted.found.retain(|found| {
-            found
-                .rule
-                .strip_prefix("rubocop/")
-                .is_none_or(|cop| missing.checked(cop))
-        });
-        linted.failed.push(FileFailure {
+    linted
+        .failed
+        .extend(broken.into_iter().map(|(path, reason)| FileFailure {
             tool: Linter::Rubocop.tool(),
-            path: CONFIG.to_owned(),
-            reason: missing.reason(root),
-        });
-    }
+            path,
+            reason,
+        }));
     Ok(linted)
 }
 

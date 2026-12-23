@@ -113,6 +113,7 @@ impl Module<'_> {
 }
 
 const COMPILE: &str = "govet/compile";
+pub(super) const TIDY: &str = "go mod tidy";
 
 #[derive(Default)]
 struct VetOutput {
@@ -303,22 +304,29 @@ fn vet_with(target: &Module<'_>, args: &[&str]) -> Result<Vetted> {
 
 fn tidy(target: &Module<'_>) -> Result<Option<Found>> {
     let Module {
-        root,
-        dir: module,
-        online,
-        ..
+        root, dir: module, ..
     } = *target;
     let output = target.output(&["mod", "tidy", "-diff"])?;
     if output.status.success() {
         return Ok(None);
     }
     if output.stdout.is_empty() {
-        let message = super::reason(&output);
-        bail!(
-            "go mod tidy failed in {}: {message}{}",
-            module.display(),
-            offline_hint(online, &String::from_utf8_lossy(&output.stderr))
-        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let hint = if !target.online && stderr.contains("GOPROXY=off") {
+            "; rasp lint runs Go offline, so run `go mod tidy -diff` once to download what it needs, or pass --online"
+        } else {
+            ""
+        };
+        let reason = stderr
+            .lines()
+            .find(|line| line.contains("GOPROXY=off"))
+            .or_else(|| {
+                stderr
+                    .lines()
+                    .find(|line| !line.starts_with("go: downloading "))
+            })
+            .map_or_else(|| super::reason(&output), |line| line.trim().to_owned());
+        bail!("{reason}{hint}");
     }
     Ok(Some(Found {
         rule: "gomod/tidy".to_owned(),
@@ -427,6 +435,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     };
     let mut found = Vec::new();
     let mut failures = Vec::new();
+    let mut unread = Vec::new();
     for dir in module_roots(files) {
         let mut module = Module {
             go: &go,
@@ -449,12 +458,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             Err(error) => {
                 let vetted = partial::vet(&module, files, &error);
                 found.extend(vetted.found);
-                vetted.broken.map_or(Ok(None), Err)
+                failures.extend(vetted.broken.map(|error| (dir.clone(), error)));
+                Ok(None)
             }
         };
         match checked {
             Ok(untidy) => found.extend(untidy),
-            Err(error) => failures.push((dir, error)),
+            Err(error) => unread.push((dir, error)),
         }
     }
     let mut seen = HashSet::new();
@@ -468,13 +478,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             ))
     });
     let mut linted = Linted::from(found);
-    linted.failed = failures
-        .into_iter()
-        .map(|(module, error)| FileFailure {
-            tool: Linter::Govet.tool(),
+    let failure = |tool| {
+        move |(module, error): (PathBuf, anyhow::Error)| FileFailure {
+            tool,
             path: crate::engine::relative(root, &module.join("go.mod")),
             reason: format!("{error:#}"),
-        })
-        .collect();
+        }
+    };
+    let vet = failures.into_iter().map(failure(Linter::Govet.tool()));
+    linted.failed = vet.chain(unread.into_iter().map(failure(TIDY))).collect();
     linted
 }

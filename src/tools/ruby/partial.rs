@@ -4,7 +4,7 @@ use std::process::Output;
 use anyhow::Result;
 use serde::Deserialize;
 
-use super::{CONFIG, asks_for_a_server, bundle_hint, run};
+use super::{asks_for_a_server, bundle_hint, run};
 
 const SHIM: &str = include_str!("../rubocop_partial.rb");
 const SYNTAX: &str = "Lint/Syntax";
@@ -77,7 +77,7 @@ impl Missing {
         cop == SYNTAX || !(self.syntax_only || self.skipped.iter().any(|skipped| skipped == cop))
     }
 
-    pub(super) fn reason(&self, root: &Path) -> String {
+    pub(super) fn reason(&self, root: &Path, config: &str) -> String {
         let mut reason = format!("{} did not load, so ", listed(&self.missing));
         reason.push_str(&if self.syntax_only {
             "only the syntax of Ruby files was checked".to_owned()
@@ -95,7 +95,7 @@ impl Missing {
         }
         if !self.unlisted.is_empty() {
             reason.push_str(&format!(
-                "; list {} under `plugins` in {CONFIG}",
+                "; list {} under `plugins` in {config}",
                 listed(&self.unlisted)
             ));
         }

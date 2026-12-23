@@ -296,12 +296,16 @@ fn go_vet_findings_survive_a_go_mod_tidy_that_cannot_run() {
   exit 1
 fi
 "#;
+    let clean = script(&root, "clean-go", offline);
+    let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &clean)]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stderr.contains("go mod tidy could not lint"), "{stderr}");
     let go = script(&root, "fake-go", &format!("{offline}{VET}"));
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(stdout.contains("govet/printf"), "{stdout}{stderr}");
     assert!(
-        stderr.contains("warning: go vet could not lint go.mod: go mod tidy failed in"),
+        stderr.contains("warning: go mod tidy could not lint go.mod: go: example.com/dep@v1.0.0: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod tidy -diff` once"),
         "{stderr}"
     );
 }
@@ -398,7 +402,7 @@ fn a_tool_that_lints_but_cannot_fix_is_named() {
     let broken = script(
         &root,
         "broken-rubocop",
-        "case \"$*\" in *--autocorrect*) echo 'no space left' >&2; exit 2;; esac\nfor arg; do case \"$arg\" in --out=*) echo '{\"files\":[]}' > \"${arg#--out=}\";; esac; done\n",
+        "case \"$*\" in *--autocorrect*) echo 'no space left' >&2; exit 2;; esac\nfor arg; do case \"$arg\" in --out=*) echo '{\"files\":[],\"summary\":{\"target_file_count\":1,\"inspected_file_count\":1}}' > \"${arg#--out=}\";; esac; done\n",
     );
     let (code, stdout, stderr) = lint(&root, &["--fix", "."], &[("RASP_RUBOCOP", &broken)]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");

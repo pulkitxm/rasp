@@ -321,12 +321,15 @@ fn a_crate_that_its_workspace_does_not_know_is_named() {
 }
 
 fn ruby(config: &str) -> Option<Report> {
+    ruby_with(&[(".rubocop.yml", config)])
+}
+
+fn ruby_with(configs: Files<'_>) -> Option<Report> {
     let rubocop = official("RASP_PARITY_RUBOCOP", "rubocop")?;
-    let project = Project::new(&[
-        (".rubocop.yml", config),
+    let files = [
         (
             "a.rb",
-            "# frozen_string_literal: true\n\nputs 1 # rubocop:disable GraphQL/Foo\nx = 1 if x = 2\n",
+            "# frozen_string_literal: true\n\nputs 1 # rubocop:disable GraphQL/Foo\nx = 1 if x = 2\nputs 2 # rubocop:disable Lint/Void\n",
         ),
         ("broken.rb", "# frozen_string_literal: true\n\ndef (\n"),
         (
@@ -334,7 +337,12 @@ fn ruby(config: &str) -> Option<Report> {
             "# frozen_string_literal: true\r\n\r\nputs 1  \r\n",
         ),
         ("empty.rb", ""),
-    ]);
+        (
+            "engines/an engine/b.rb",
+            "# frozen_string_literal: true\n\nputs 'é'  \ny = 1 if y = 2\n",
+        ),
+    ];
+    let project = Project::new(&[configs, &files].concat());
     Some(project.lint(&[("RASP_RUBOCOP", &rubocop)]))
 }
 
@@ -353,14 +361,14 @@ fn the_cops_of_the_plugins_that_loaded_run_and_the_missing_plugin_is_named() {
         let expected: Vec<&String> = plain
             .rules
             .iter()
-            .filter(|rule| !rule.ends_with("Lint/RedundantCopDisableDirective"))
+            .filter(|rule| !rule.ends_with("Directive") && !rule.ends_with("DirectiveSyntax"))
             .collect();
         assert!(expected.len() > 2 && expected.len() < plain.rules.len());
         assert_eq!(report.rules.iter().collect::<Vec<_>>(), expected);
         assert_eq!(
             report.failed,
             [
-                "rubocop could not lint .rubocop.yml: rubocop-graphql did not load, so neither its cops nor Lint/RedundantCopDisableDirective, Lint/RedundantCopEnableDirective ran; run `gem install rubocop-graphql`"
+                "rubocop could not lint .rubocop.yml: rubocop-graphql did not load, so neither its cops nor Lint/CopDirectiveSyntax, Lint/RedundantCopDisableDirective, Lint/RedundantCopEnableDirective ran; run `gem install rubocop-graphql`"
             ]
         );
         assert_eq!(report.code, Some(1));
@@ -394,6 +402,55 @@ fn a_missing_gem_that_may_configure_every_cop_leaves_only_the_syntax_check() {
                 "rubocop could not lint .rubocop.yml: rubocop-no-such-style did not load, so only the syntax of Ruby files was checked; run `gem install rubocop-no-such-style`"
             ]
         );
+    }
+}
+
+const ENGINE: &str = "engines/an engine/.rubocop.yml";
+
+#[test]
+fn a_nested_config_that_needs_a_missing_gem_leaves_the_other_folders_checked() {
+    let Some(plain) = ruby(QUIET) else {
+        return;
+    };
+    let below = |rule: &&String| rule.starts_with("engines/");
+    assert!(
+        plain.rules.iter().any(|rule| below(&rule)),
+        "{:?}",
+        plain.rules
+    );
+    for (config, reason) in [
+        (
+            "plugins: rubocop-graphql\n",
+            "rubocop-graphql did not load, so neither its cops nor Lint/CopDirectiveSyntax, Lint/RedundantCopDisableDirective, Lint/RedundantCopEnableDirective ran; run `gem install rubocop-graphql`",
+        ),
+        (
+            "plugins: rubocop-no-such-style\n",
+            "rubocop-no-such-style did not load, so only the syntax of Ruby files was checked; run `gem install rubocop-no-such-style`",
+        ),
+        (
+            "Style/NoSuchCop:\n  Enabled: true\n",
+            "failed: Error: unrecognized cop or department Style/NoSuchCop found in",
+        ),
+    ] {
+        let nested = format!("{config}{QUIET}");
+        let report = ruby_with(&[(".rubocop.yml", QUIET), (ENGINE, &nested)]).unwrap();
+        let expected: Vec<&String> = plain
+            .rules
+            .iter()
+            .filter(|rule| !below(rule) || config.contains("graphql"))
+            .collect();
+        assert_eq!(
+            report.rules.iter().collect::<Vec<_>>(),
+            expected,
+            "{config}"
+        );
+        assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+        assert!(
+            report.failed[0].starts_with(&format!("rubocop could not lint {ENGINE}: {reason}")),
+            "{:?}",
+            report.failed
+        );
+        assert_eq!(report.code, Some(1));
     }
 }
 
