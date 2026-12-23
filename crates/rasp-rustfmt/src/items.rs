@@ -120,13 +120,7 @@ impl Rewrite for ast::Local {
         if let Some((init, else_block)) = self.kind.init_else_opt() {
             let nested_shape = shape.sub_width(1, self.span())?;
 
-            result = rewrite_assign_rhs(
-                context,
-                result,
-                init,
-                &RhsAssignKind::Expr,
-                nested_shape,
-            )?;
+            result = rewrite_assign_rhs(context, result, init, &RhsAssignKind::Expr, nested_shape)?;
 
             if let Some(block) = else_block {
                 let else_kw_span = init.span.between(block.span);

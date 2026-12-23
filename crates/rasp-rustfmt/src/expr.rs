@@ -2107,13 +2107,7 @@ fn rewrite_assignment(
         operator_str
     );
 
-    rewrite_assign_rhs(
-        context,
-        lhs_str,
-        rhs,
-        &RhsAssignKind::Expr,
-        shape,
-    )
+    rewrite_assign_rhs(context, lhs_str, rhs, &RhsAssignKind::Expr, shape)
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
