@@ -1514,16 +1514,38 @@ fn write_space_before_important(important: &ImportantAnnotation<'_>, f: &mut Css
     }
 }
 
+fn belongs_to_a_variable(important: &ImportantAnnotation<'_>, f: &CssFormatter<'_, '_>) -> bool {
+    f.options().variant == CssVariant::Less
+        && !holds_a_comment(important, f)
+        && f.context().source_text().as_str()[..important.span.start as usize]
+            .bytes()
+            .rev()
+            .take_while(|byte| {
+                !byte.is_ascii_whitespace()
+                    && !matches!(byte, b'"' | b'#' | b'\'' | b'('..=b')')
+                    && !matches!(byte, b'/' | b';' | b'[' | b'\\' | b']' | b'{' | b'}')
+            })
+            .any(|byte| byte == b'@')
+}
+
 /// A trailing `!important` (declaration, Less mixin call):
 /// the comments before it, then ` !important`.
 pub(super) fn write_trailing_important(
     important: &ImportantAnnotation<'_>,
     f: &mut CssFormatter<'_, '_>,
-) {
+) -> bool {
     if f.context().comments().peek().is_none_or(|c| c.span.end > important.span.start) {
+        if belongs_to_a_variable(important, f) {
+            write!(f, "!");
+            if important.ident.span.start > important.span.start + 1 {
+                write!(f, space());
+            }
+            write!(f, text(f.context().source_text().text_for(&to_span(important.ident.span))));
+            return false;
+        }
         write_space_before_important(important, f);
         write_important_annotation(important, f);
-        return;
+        return true;
     }
     // `!important` follows them: content, so their source line breaks hold (`BlockCommentAfter::Space`),
     // one level in like a value's continuation
@@ -1534,6 +1556,7 @@ pub(super) fn write_trailing_important(
         write_important_annotation(important, f);
     });
     write!(f, indent(&content));
+    true
 }
 
 /// A value that is exactly one sass interpolation (`--p: #{fn(...)};`).

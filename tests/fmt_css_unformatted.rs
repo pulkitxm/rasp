@@ -1299,6 +1299,15 @@ a{@d:;e:f}
 }
 
 #[test]
+fn important_stays_glued_to_a_less_variable() {
+    check(
+        "a.less",
+        "a{b:@c!important;d:1.50 @c!IMPORTANT ;e:(@c)!important;f:@c/2!important;--x:@c! important}
+",
+    );
+}
+
+#[test]
 fn a_string_behind_an_escaped_comma_has_a_space() {
     check(
         "a.css",

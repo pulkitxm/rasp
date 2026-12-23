@@ -601,8 +601,9 @@ pub(super) fn write_declaration_until<'a>(
                     f,
                 )
             {
-                if let Some(important) = &decl.important {
-                    value::write_trailing_important(important, f);
+                if let Some(important) = &decl.important
+                    && value::write_trailing_important(important, f)
+                {
                     write_space_before_semicolon(decl.span().end, is_custom_property, f);
                 }
                 write_terminator_tail_comments(decl.span().end, f);
@@ -641,10 +642,10 @@ pub(super) fn write_declaration_until<'a>(
     if let Some(important) = &decl.important {
         if verbatim_empty_value {
             value::write_important_annotation(important, f);
-        } else {
-            value::write_trailing_important(important, f);
         }
-        write_space_before_semicolon(decl.span().end, is_custom_property, f);
+        if verbatim_empty_value || value::write_trailing_important(important, f) {
+            write_space_before_semicolon(decl.span().end, is_custom_property, f);
+        }
     }
     write_terminator_tail_comments(decl.span().end, f);
 }
