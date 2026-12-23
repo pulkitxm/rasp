@@ -1044,3 +1044,45 @@ $n  : o;
 ",
     );
 }
+
+#[test]
+fn a_block_comment_between_any_two_parts_of_a_value_is_one_of_them() {
+    let comment = "/* a comment that needs most of the room on one line of the file */";
+    check(
+        "a.scss",
+        &format!(
+            "$map: (a: {comment} 1, b /* c */ : 2, c: (d /* e */ : 1));
+a {{ @include {comment} foo($a, $b); @include foo {comment}; @include {comment} foo();
+b: \"x\" + {comment} $c + \"y\"; d: 1px + 2px {comment} * 3; }}
+@mixin {comment} foo($a, $b) {{ c: d }}
+"
+        ),
+    );
+    check(
+        "a.css",
+        &format!(
+            "a {{ width: calc(1px {comment} + 2px * 3); color: rgb(1 2 3 {comment} / 50%); }}
+@supports {comment} (display: grid) and (not (color: red)) {{ a {{ b: c }} }}
+"
+        ),
+    );
+    check_prints(
+        "a.scss",
+        "a { font: 12px/ /* c */ 1.5 \"A\"; }
+@mixin/* c */ foo// a
+ ($b, $c) { d: e }
+",
+        "a {
+  font: 12px / /* c */ 1.5 \"A\";
+}
+@mixin /* c */
+  foo(
+    // a
+    $b,
+    $c
+  ) {
+  d: e;
+}
+",
+    );
+}

@@ -250,7 +250,6 @@ fn move_line_comments_after_commas(source: &str, tokens: &mut [Token]) {
 
 fn has_only_known_comments(source: &str, tokens: &[Token]) -> bool {
     let is_blank = |kind: TokenKind| matches!(kind, TokenKind::Space | TokenKind::Comment);
-    let has_comma = tokens.iter().any(|token| token.kind == TokenKind::Comma);
     let mut depth = 0usize;
     let mut before = None;
     let mut follows_a_comment = false;
@@ -284,11 +283,14 @@ fn has_only_known_comments(source: &str, tokens: &[Token]) -> bool {
                     depth,
                     before,
                     after,
-                    has_comma,
                     is_in_a_run: follows_a_comment || precedes_a_comment,
                     precedes_a_comment,
                 };
-                if !place.allow(token.text(source)) {
+                let comment = token.text(source);
+                let follows_a_slash = !follows_a_comment
+                    && comment.starts_with("/*")
+                    && source[..token.start as usize].trim_end().ends_with('/');
+                if follows_a_slash || !place.allow(comment) {
                     return false;
                 }
             }
@@ -308,44 +310,24 @@ struct Neighbours {
     depth: usize,
     before: Option<TokenKind>,
     after: Option<TokenKind>,
-    has_comma: bool,
     is_in_a_run: bool,
     precedes_a_comment: bool,
 }
 
 impl Neighbours {
     fn allow(&self, comment: &str) -> bool {
-        let is_block = comment.starts_with("/*");
         if comment.contains('\\') || comment.starts_with("/*//") {
             return false;
         }
+        if comment.starts_with("/*") {
+            return true;
+        }
         if self.depth == 0 {
-            let is_between_words = matches!(
-                self.before,
-                Some(TokenKind::Word | TokenKind::Str | TokenKind::Close | TokenKind::Other)
-            ) && matches!(
-                self.after,
-                Some(
-                    TokenKind::Word
-                        | TokenKind::Str
-                        | TokenKind::Open
-                        | TokenKind::Operator
-                        | TokenKind::Other
-                )
-            );
-            let ends_the_value = self.after.is_none() && self.before.is_some();
-            return is_block && is_between_words
-                || ends_the_value
-                    && (self.precedes_a_comment
-                        || is_block
-                            && (self.has_comma
-                                || self.is_in_a_run
-                                || self.before == Some(TokenKind::Close)));
+            return self.after.is_none() && self.before.is_some() && self.precedes_a_comment;
         }
         let is_first = matches!(self.before, Some(TokenKind::Open | TokenKind::Comma));
         let is_last = self.before.is_some_and(|kind| kind != TokenKind::Open)
-            && (self.after == Some(TokenKind::Close)
-                || is_block && self.after == Some(TokenKind::Comma));
+            && self.after == Some(TokenKind::Close);
         if is_last {
             return !self.is_in_a_run;
         }
@@ -480,6 +462,11 @@ impl<'a> Node<'a> {
     fn is_pair(&self) -> bool {
         matches!(self.kind, Kind::Group(_))
             && self.after_comments().get(1).is_some_and(Node::is_colon)
+    }
+
+    fn holds_a_colon(&self) -> bool {
+        let mut parts = self.children().iter().filter(|part| !part.is_comment());
+        parts.nth(1).is_some_and(Node::is_colon)
     }
 
     fn is_map(&self) -> bool {
@@ -1391,7 +1378,7 @@ fn write_paren<'a>(
     let should_break = is_configuration || is_item && !is_key;
     let is_dedented = is_configuration || is_key;
     let has_one_entry =
-        groups.len() == 1 && !groups[0].is_pair() && !parent.is_some_and(Node::is_function);
+        groups.len() == 1 && !groups[0].holds_a_colon() && !parent.is_some_and(Node::is_function);
     let is_last_in_container = parent.is_none_or(Node::is_function)
         || above.is_some_and(|above| {
             above.up.is_none()
@@ -2115,12 +2102,19 @@ fn is_list_of_one(source: &str, node: &Node<'_>) -> bool {
 }
 
 fn join_split_tokens(source: &str, is_expression: bool) -> Option<String> {
-    let name = source
+    let mut start = 0;
+    while let Some(comment) = source[start..].strip_prefix("/*") {
+        let after = &comment[comment.find("*/")? + 2..];
+        start = source.len() - after.trim_start().len();
+    }
+    let name = source[start..]
         .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '('))
-        .filter(|&end| end > 0 && !source.starts_with("if"))?;
+        .filter(|&end| end > 0 && !source[start..].starts_with("if"))
+        .map(|end| start + end)?;
     if is_expression && !source.starts_with('$') && !source[..name].eq_ignore_ascii_case("not") {
         return None;
     }
+    let name = source[start..name].find("//").map_or(name, |end| start + end);
     let rest = &source[name..];
     let mut arguments = rest.trim_start();
     while !is_expression && arguments.starts_with("//") {

@@ -63,7 +63,7 @@ a| {| b|:| var(|--c|)|;| d|:| env(|e|,| 1px|)|;| }|
 a| {| width|:| min(|1px|,| max(|2px|,| 3px|)|)|;| }|
 a| {| grid-area|:| 1| /| 2| /| 3| /| 4|;| }|
 a| {| grid-template|:| "a a"| 40px| "b c"| 1fr| /| 1fr| 2fr|;| }|
-a| {| mask|:| linear-gradient(|to¦ right|,| red¦ 0%|,| blue¦ 100%|)|,| url(a.png)|;| }|
+a| {| mask|:| linear-gradient(|to| right|,| red| 0%|,| blue| 100%|)|,| url(a.png)|;| }|
 a| {| transition|:| opacity| 0.3s| ease|,| transform| 0.3s| cubic-bezier(|0.1|,| 0.2|,| 0.3|,| 1|)|;| }|
 a|[|b|=|"c"| i|]|,| a|[|d|]| {| e|:| f|;| }|
 a|:is(|b|,| c| >| d|)| >| e|::after| {| f|:| g|;| }|
@@ -84,7 +84,7 @@ a| {| margin|:| -1px| auto| 0| -2px|;| }|
 @if| $a| ==| 1| {| a| {| b|:| c|;| }| }|
 @each| $i| in| a|,| b| {| c| {| d|:| e|;| }| }|
 @for| $i| from| 1| to| 3| {| c| {| d|:| e|;| }| }|
-@include| foo(|a|,| (|b|:| c|,| d|:| [¦e| f|]|)|)|;|
+@include| foo(|a|,| (|b|:| c|,| d|:| [|e| f|]|)|)|;|
 @return| $a| +| 1|;|
 @extend| .a|;|
 @media| (¦$a¦)| and| (¦b¦:¦ c¦)| {| d| {| e|:| f|;| }| }|
