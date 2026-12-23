@@ -1246,6 +1246,11 @@ const TYPE_CASTS_BEHIND_A_SPREAD: &str = "f(...await /** @type {any} */ (x).y);
 a = [...typeof /** @type {any} */ (x), ...new /** @type {any} */ (y)(), ...b.await /* c */ (z)];
 ";
 
+const TYPE_CASTS_THAT_START_WITH_PARENTHESES: &str = "a = /** @type {b} */ ((cccccccccccccccccccccccc && ddddddddddddddddddddddddddddddddd({}, eeeeeeeeeeeeeeee)) || {});
+f(/** @type {b} */ ((cccccccccccccccccccccccc && ddddddddddddddddddddddddddddddddd({}, eeeeeeeeeeeeeeee)) || g));
+a = /** @type {b} */ (/* c */ ((d) /* e */) /* f */ );
+";
+
 const SUPPRESSED_SIGNATURES: &str = "export // prettier-ignore
 function h(a: b): c /* c */;
 export default // prettier-ignore
@@ -2007,6 +2012,11 @@ fn the_type_comment_of_the_last_argument_stays_in_front_of_it() {
 #[test]
 fn a_type_cast_behind_a_spread_and_a_keyword_keeps_its_parentheses() {
     assert_matches_prettier("a.js", TYPE_CASTS_BEHIND_A_SPREAD);
+}
+
+#[test]
+fn an_operand_in_its_own_parentheses_is_no_type_cast() {
+    assert_matches_prettier("a.js", TYPE_CASTS_THAT_START_WITH_PARENTHESES);
 }
 
 #[test]

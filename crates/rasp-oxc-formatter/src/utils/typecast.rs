@@ -161,11 +161,34 @@ pub fn is_cast_target(span: Span, f: &JsFormatter<'_, '_>) -> bool {
         };
         has_paren |= segment_has_paren;
         if has_paren && comments.is_type_cast_comment_followed_by_paren(comment) {
-            return true;
+            return parens_close_behind(comment.span.end, span, f);
         }
         cursor = comment.span.start;
     }
     false
+}
+
+/// Whether every `(` between a cast comment and the node closes right behind the node.
+/// In `/** @type {T} */ ((a) || b)`, the outer one closes behind `b`: `a` is no target.
+fn parens_close_behind(cast_comment_end: u32, span: Span, f: &JsFormatter<'_, '_>) -> bool {
+    let comments = f.context().comments();
+    let source = f.source_text();
+    let open = gap_segments(
+        comments.all_comments_in_range(cast_comment_end, span.start),
+        cast_comment_end,
+        span.start,
+    )
+    .flat_map(|(from, to)| source.bytes_range(from, to))
+    .filter(|&&byte| byte == b'(')
+    .count();
+    let mut end = span.end;
+    (0..open).all(|_| {
+        let closes = comments.is_followed_by_closing_paren(end);
+        if closes {
+            end = comments.position_after_character(end, b')');
+        }
+        closes
+    })
 }
 
 /// A cast target's pending comments and the span of its cast parentheses
