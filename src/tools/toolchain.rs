@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde_yaml_ng::Value;
@@ -95,72 +95,38 @@ fn excluded_by_rubocop(path: &Path) -> bool {
     let Some(config) = nearest(&path, &[".rubocop.yml"]) else {
         return false;
     };
-    let Some(project) = config.parent() else {
+    let Some(Ok(rel)) = config.parent().map(|project| path.strip_prefix(project)) else {
         return false;
     };
-    excludes(&config, project, &mut BTreeSet::new())
-        .unwrap_or_default()
-        .iter()
-        .any(|(base, pattern)| {
-            path.strip_prefix(base).is_ok_and(|rel| {
-                globset::GlobBuilder::new(pattern)
-                    .literal_separator(true)
-                    .build()
-                    .is_ok_and(|glob| glob.compile_matcher().is_match(rel))
-            })
-        })
-}
-
-fn strings(value: &Value) -> Vec<String> {
-    match value {
-        Value::String(one) => vec![one.clone()],
-        Value::Sequence(many) => many
-            .iter()
-            .filter_map(|item| item.as_str().map(str::to_owned))
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn excludes(
-    config: &Path,
-    project: &Path,
-    seen: &mut BTreeSet<PathBuf>,
-) -> Option<Vec<(PathBuf, String)>> {
-    if !seen.insert(config.to_path_buf()) {
-        return None;
-    }
-    let settings: Value = serde_yaml_ng::from_str(&crate::engine::read_text(config).ok()?).ok()?;
-    let folder = config.parent()?;
-    let own_folder = config
-        .file_name()
-        .is_some_and(|name| name.to_string_lossy().starts_with(".rubocop"));
-    let base = if own_folder { folder } else { project };
-    let own = settings
+    let hidden = rel
+        .components()
+        .any(|part| part.as_os_str().to_string_lossy().starts_with('.'));
+    let Some(settings) = crate::engine::read_text(&config)
+        .ok()
+        .and_then(|text| serde_yaml_ng::from_str::<Value>(&text).ok())
+    else {
+        return false;
+    };
+    let patterns = settings
         .get("AllCops")
         .and_then(|all| all.get("Exclude"))
-        .map(strings);
-    let merged = settings
-        .get("inherit_mode")
-        .and_then(|mode| mode.get("merge"))
-        .is_some_and(|keys| strings(keys).iter().any(|key| key == "Exclude"));
-    let mut found: Option<Vec<(PathBuf, String)>> = None;
-    if own.is_none() || merged {
-        for inherited in settings.get("inherit_from").map_or_default(strings) {
-            if let Some(more) = excludes(&folder.join(inherited), project, seen) {
-                match &mut found {
-                    Some(found) if merged => found.extend(more),
-                    _ => found = Some(more),
-                }
-            }
-        }
-    }
-    if let Some(own) = own {
-        found
-            .get_or_insert_default()
-            .extend(own.into_iter().map(|pattern| (base.to_path_buf(), pattern)));
-    }
-    found
+        .and_then(Value::as_sequence);
+    !hidden
+        && patterns
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .any(|pattern| {
+                let (named, whole_folder) = pattern
+                    .strip_suffix("/**/*")
+                    .map_or((pattern, false), |folder| (folder, true));
+                !named.contains(['*', '?', '[', '{', '<'])
+                    && if whole_folder {
+                        rel.starts_with(named)
+                    } else {
+                        rel == Path::new(named)
+                    }
+            })
 }
 
 pub(crate) fn unavailable(path: &Path, rel: &str) -> Option<Unavailable> {

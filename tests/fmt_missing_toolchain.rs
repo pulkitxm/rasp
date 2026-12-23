@@ -162,14 +162,8 @@ fn files_the_tool_would_leave_alone_need_no_toolchain() {
     write("off/a.rs", b"fn  a( ){}\n");
     write(
         ".rubocop.yml",
-        b"inherit_from: shared.yml\nAllCops:\n  Exclude:\n    - \"ex/**/*\"\n    - db/*schema.rb\n",
+        b"AllCops:\n  Exclude:\n    - \"ex/**/*\"\n    - db/schema.rb\n    - \"one/**\"\n",
     );
-    write(
-        "shared.yml",
-        b"AllCops:\n  Exclude:\n    - gem/**/*\n    - kept/*.rb\n",
-    );
-    write("app/.rubocop.yml", b"inherit_from: ../shared.yml\n");
-    write("app/gem/a.rb", b"x  =  1\n");
     write("ex/deep/a.rb", b"x  =  1\n");
     write("db/schema.rb", b"x  =  1\n");
     write("bin.rs", b"\x00\x01");
@@ -185,18 +179,36 @@ fn files_the_tool_would_leave_alone_need_no_toolchain() {
         "{printed}"
     );
 
-    write("db/other.rb", b"x  =  1\n");
-    write("off.rs", b"fn  a( ){}\n");
-    write("kept/a.rb", b"x  =  1\n");
-    write("config.ru", b"run  App\n");
+    let reported = [
+        "db/other.rb",
+        "off.rs",
+        "one/deep/a.rb",
+        "ex/.hidden/a.rb",
+        "config.ru",
+        "sub/inherits.rb",
+    ];
+    write("sub/.rubocop.yml", b"inherit_from: shared.yml\n");
+    write(
+        "sub/shared.yml",
+        b"AllCops:\n  Exclude:\n    - inherits.rb\n",
+    );
+    for name in reported {
+        write(name, b"x  =  1\n");
+    }
     let output = fmt_without_toolchains(dir.path(), &["--check", "."]);
     let printed = self::printed(&output);
     assert_eq!(output.status.code(), Some(2), "{printed}");
-    assert!(printed.contains("failed db/other.rb  "), "{printed}");
-    assert!(printed.contains("failed off.rs  "), "{printed}");
-    assert!(printed.contains("failed kept/a.rb  "), "{printed}");
-    assert!(printed.contains("failed config.ru  "), "{printed}");
-    assert_eq!(printed.matches("is not installed").count(), 4, "{printed}");
+    for name in reported {
+        assert!(
+            printed.contains(&format!("failed {name}  ")),
+            "{name} {printed}"
+        );
+    }
+    assert_eq!(
+        printed.matches("is not installed").count(),
+        reported.len(),
+        "{printed}"
+    );
 }
 
 #[test]
