@@ -12,8 +12,8 @@ use crate::{
     },
     utils::{
         jsx::{
-            JsxChild, JsxChildrenIterator, JsxRawSpace, JsxSpace, is_meaningful_jsx_text,
-            is_whitespace_jsx_expression, is_whitespace_sensitive_element, jsx_split_children,
+            JsxChild, JsxRawSpace, JsxSpace, is_meaningful_jsx_text, is_whitespace_jsx_expression,
+            is_whitespace_sensitive_element, jsx_split_children,
         },
         suppressed::FormatSuppressedNode,
     },
@@ -29,6 +29,21 @@ pub struct FormatJsxChildList {
     /// A space between two children prints as one, in no `{" "}` with a line break after it:
     /// the host's markup in its code (`{a && <b /> <i />}`), where it reads no container after an element.
     plain_spaces: bool,
+}
+
+fn is_self_closing(child: &JsxChild) -> bool {
+    matches!(child, JsxChild::NonText(child) if
+        matches!(child.as_ref(), JSXChild::Element(element) if element.closing_element.is_none()))
+}
+
+fn text_precedes_self_closing_element<'c, 'a: 'b, 'b: 'c>(
+    children: impl Iterator<Item = &'c JsxChild<'a, 'b>>,
+) -> bool {
+    let mut after_text = children.skip_while(|child| matches!(child, JsxChild::Word(_)));
+    match after_text.next() {
+        Some(JsxChild::Newline) => after_text.next().is_some_and(is_self_closing),
+        child => child.is_some_and(is_self_closing),
+    }
 }
 
 impl FormatJsxChildList {
@@ -93,7 +108,7 @@ impl FormatJsxChildList {
 
         let mut is_next_child_suppressed = false;
         let mut last: Option<&JsxChild> = None;
-        let mut children_iter = JsxChildrenIterator::new(children.iter());
+        let mut children_iter = children.iter().peekable();
 
         // Trim leading new lines
         if let Some(JsxChild::Newline | JsxChild::EmptyLine) = children_iter.peek() {
@@ -190,10 +205,8 @@ impl FormatJsxChildList {
                     let is_soft_break = !whitespace_sensitive
                         && !matches!(children_iter.peek(), Some(JsxChild::Word(word)) if raw_text == Some(word.start()))
                         && {
-                            // Prettier's single-character heuristic: punctuation connectors (e.g. `,`,
-                            // `.`) adjacent to a JSX element use a soft break; a single alphabetic
-                            // character starting a text run (e.g. `I` in `I have...`) uses a hard
-                            // break to preserve semantic whitespace between siblings.
+                            // Prettier's single-character heuristic: a single character
+                            // adjacent to a JSX element uses a soft break.
                             //
                             // Here we handle the case when we have a newline between a single-character word and a jsx element
                             // We need to use the previous and the next element
@@ -205,16 +218,11 @@ impl FormatJsxChildList {
                             // </div>
                             // ```
                             if let Some(JsxChild::Word(word)) = last {
-                                let is_next_element_self_closing = matches!(
-                                    children_iter.peek(),
-                                    Some(JsxChild::NonText(child)) if
-                                    matches!(child.as_ref(), JSXChild::Element(element) if
-                                        element.closing_element.is_none())
-                                );
-                                !is_next_element_self_closing && word.is_single_character()
+                                !children_iter.peek().is_some_and(|child| is_self_closing(child))
+                                    && word.is_single_character()
                             }
                             // Here we handle the case when we have a single-character word between a new line and a jsx element
-                            // Here we need to look ahead two elements
+                            // Here we need to look ahead to the end of the text
                             // [JsxChild::Newline, JsxChild::Word, JsxChild::NonText]
                             // ```text
                             // <div>
@@ -223,36 +231,8 @@ impl FormatJsxChildList {
                             // </div>
                             // ```
                             else if let Some(JsxChild::Word(next_word)) = children_iter.peek() {
-                                let next_next_element = children_iter.peek_next();
-                                let is_next_next_element_new_line =
-                                    matches!(next_next_element, Some(JsxChild::Newline));
-                                let is_next_next_element_self_closing = matches!(
-                                    next_next_element,
-                                        Some(JsxChild::NonText(child)) if
-                                    matches!(child.as_ref(), JSXChild::Element(element) if
-                                        element.closing_element.is_none())
-                                );
-                                // When a single alphabetic character (e.g. "I", "a") is
-                                // followed by more words, it is the start of a text run
-                                // (e.g. "I have...") and the newline must be preserved as a
-                                // hard break. Punctuation (e.g. ",", ".") is a connector and
-                                // may still use a soft break.
-                                let is_next_next_word =
-                                    matches!(next_next_element, Some(JsxChild::Word(_)));
-                                let is_single_char_alphabetic =
-                                    next_word.is_single_alphabetic_character();
-                                let has_new_line_and_self_closing = is_next_next_element_new_line
-                                    && matches!(
-                                        children_iter.peek_next_next(),
-                                            Some(JsxChild::NonText(child)) if
-                                    matches!(child.as_ref(), JSXChild::Element(element) if
-                                        element.closing_element.is_none())
-                                    );
-
-                                !has_new_line_and_self_closing
-                                    && !is_next_next_element_self_closing
-                                    && next_word.is_single_character()
-                                    && (!is_single_char_alphabetic || !is_next_next_word)
+                                next_word.is_single_character()
+                                    && !text_precedes_self_closing_element(children_iter.clone())
                             } else {
                                 false
                             }

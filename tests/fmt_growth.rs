@@ -101,3 +101,9 @@ fn many_open_braces_of_a_fluid_template_are_paired_once() {
         &format!("<f:section name=\"b\">\n  <p>{open}</p>\n</f:section>\n"),
     );
 }
+
+#[test]
+fn long_yaml_with_a_comment_on_every_line_formats_in_linear_time() {
+    let lines = repeated(200_000, |at| format!("k{at}: 1 # x\n"));
+    assert_formats_in_time("comments.yaml", &lines);
+}

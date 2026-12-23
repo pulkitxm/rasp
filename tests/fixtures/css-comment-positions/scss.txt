@@ -15,7 +15,7 @@ a| {| @include| foo(|$a|,| $b|)|;| }|
 a| {| @include| foo(|$a¦:| 1px|,| $b¦:| red|)|;| }|
 a| {| @include| foo(|$args...|)|;| }|
 a| {| @include| l.foo(|$a|)¦ {| color|:| red|;| }| }|
-a| {| @include| foo| using| (¦$x¦,¦ $y¦)¦ {| color|:| red|;| }| }|
+a| {| @include| foo| using| (|$x|,| $y|)¦ {| color|:| red|;| }| }|
 $map|:| (|a¦:| 1|,| b¦:| 2|)¦;|
 $map|:| (|a¦:¦ (|b¦:| 1|)¦,| c¦:¦ (|d|,| e|)¦)¦;|
 $map|:| (|a¦:| 1|,| b¦:| 2|)¦ !default¦;|
@@ -67,9 +67,9 @@ a| {| b|:| calc(|100%¦ -¦ #{$c}|)|;| }|
 a| {| b|:| $c¦ !important¦;| }|
 a| {| font|:| #{$a}|/|#{$b}| $c|;| }|
 @include| foo|;|
-@include| m.foo(¦$a¦,¦ $b...¦)| using| (¦$c¦)¦ {| d|:| e|;| }|
+@include| m.foo(|$a|,| $b...|)| using| (|$c|)¦ {| d|:| e|;| }|
 @each¦ $a¦,¦ $b¦ in¦ (|c¦:| d|,| e¦:| f|)¦ {| g| {| h|:| $a|;| }| }|
-@if¦ not¦ $a¦ {| b| {| c|:| d|;| }| }| @else¦ if| (¦$a¦ and¦ $b¦)¦ or| $c| {| e| {| f|:| g|;| }| }|
+@if| not| $a| {| b| {| c|:| d|;| }| }| @else¦ if| (¦$a¦ and¦ $b¦)¦ or| $c| {| e| {| f|:| g|;| }| }|
 a| {| --x|:¦ #{$b}¦;| }|
 .a-|#{$b}| .c| {| d|:| e|;| }|
 a| {| transition|:| color| 0.3s| ease|,| width| 0.3s|;| }|
