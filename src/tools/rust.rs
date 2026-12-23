@@ -1111,14 +1111,8 @@ impl Check<'_> {
             if is_narrowed {
                 held.push(guilty);
             } else {
-                for path in guilty {
-                    if let Some(fixes) = trials.get_mut(&path) {
-                        if *splits == 0 {
-                            fixes.trial.give_up();
-                        } else {
-                            fixes.trial.reject();
-                        }
-                    }
+                for (_, fixes) in trials.iter_mut().filter(|(path, _)| guilty.contains(path)) {
+                    fixes.trial.reject(*splits > 0);
                 }
             }
             *splits = splits.saturating_sub(1);

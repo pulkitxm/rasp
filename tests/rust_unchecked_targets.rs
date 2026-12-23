@@ -1220,10 +1220,7 @@ fn a_fix_that_breaks_another_file_is_the_only_one_left_out() {
         return;
     }
     let names = ["a", "b", "c", "d", "e"];
-    let modules: String = names
-        .iter()
-        .map(|name| format!("pub mod {name};\n"))
-        .collect();
+    let modules = names.map(|name| format!("pub mod {name};\n")).concat();
     let library = format!(
         "use std::collections::HashMap;\n\n{modules}#[cfg(test)]\nmod tests;\n\npub fn two() -> i32 {{\n    return 2;\n}}\n"
     );

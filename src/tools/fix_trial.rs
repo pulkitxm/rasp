@@ -37,16 +37,21 @@ impl<T> Trial<T> {
             .last()
             .is_some_and(|next| next.is_known_to_fail)
         {
-            self.reject();
+            self.reject(true);
         }
     }
 
-    pub(super) fn reject(&mut self) {
+    pub(super) fn reject(&mut self, may_split: bool) {
         let Some(mut group) = self.waiting.pop() else {
             return;
         };
         if let Some(next) = self.waiting.last_mut() {
             next.is_known_to_fail = false;
+        }
+        if !may_split {
+            let waiting = self.waiting.drain(..).flat_map(|group| group.items);
+            self.refused.extend(group.items.into_iter().chain(waiting));
+            return;
         }
         if group.items.len() < 2 {
             self.refused.extend(group.items);
@@ -61,11 +66,6 @@ impl<T> Trial<T> {
             items: group.items,
             is_known_to_fail: false,
         });
-    }
-
-    pub(super) fn give_up(&mut self) {
-        let waiting = self.waiting.drain(..).flat_map(|group| group.items);
-        self.refused.extend(waiting);
     }
 
     pub(super) fn refused(&self) -> &[T] {
@@ -84,7 +84,7 @@ mod tests {
             let tried: Vec<u32> = kept.iter().chain(group).copied().collect();
             runs += 1;
             if breaks(&tried) {
-                trial.reject();
+                trial.reject(true);
             } else {
                 trial.accept();
             }
@@ -122,11 +122,11 @@ mod tests {
     #[test]
     fn a_trial_that_is_given_up_keeps_what_it_accepted() {
         let mut trial = Trial::new(vec![1, 2, 3, 4]);
-        trial.reject();
+        trial.reject(true);
         trial.accept();
-        trial.give_up();
+        trial.reject(false);
         assert!(trial.next().is_none());
         assert_eq!(trial.kept, [1, 2]);
-        assert_eq!(trial.refused(), [4, 3]);
+        assert_eq!(trial.refused(), [3, 4]);
     }
 }
