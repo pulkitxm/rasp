@@ -458,9 +458,9 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
       MiB of resident memory one tool process and the processes it starts, such
       as the shellcheck runs of actionlint, may use together. Default{" "}
       <code>4096</code>; <code>0</code> turns the limit off. The Dart formatter
-      and the Dart rules run inside rasp, so for them the limit is per file: rasp
-      estimates the memory from the file before it starts and leaves a file that
-      needs more unchanged, names it and exits with an error.
+      and the Dart rules run inside rasp, so for them the limit is per file:
+      rasp estimates the memory from the file before it starts and leaves a file
+      that needs more unchanged, names it and exits with an error.
     </dd>
     <dt>
       <code>total_memory</code>
