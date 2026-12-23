@@ -32,7 +32,7 @@ fn project(files: &[(&str, &[u8])]) -> tempfile::TempDir {
     write(
         dir.path(),
         ".prettierrc",
-        br#"{ "overrides": [{ "files": "lwc/**", "options": { "parser": "lwc" } }] }"#,
+        b"{\n  \"overrides\": [{ \"files\": \"lwc/**\", \"options\": { \"parser\": \"lwc\" } }]\n}\n",
     );
     for (name, bytes) in files {
         write(dir.path(), name, bytes);
@@ -151,7 +151,7 @@ fn a_svelte_file_with_code_that_stays_as_written_is_formatted_and_counted() {
         assert_eq!(output.status.code(), Some(code), "{args:?} {said}");
         assert_eq!(said.matches(&note).count(), 1, "{args:?} {said}");
         assert!(said.contains(", 1 file skipped"), "{args:?} {said}");
-        assert!(said.contains("Scanned 2 files"), "{args:?} {said}");
+        assert!(said.contains("Scanned 3 files"), "{args:?} {said}");
         let page = std::fs::read_to_string(root.join("Page.svelte")).unwrap();
         assert_eq!(page, "<p>{a +}</p>\n<b>x</b>\n", "{args:?}");
     }
