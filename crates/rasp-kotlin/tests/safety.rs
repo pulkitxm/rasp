@@ -199,3 +199,28 @@ fn a_directive_before_catch_is_formatted_in_one_run() {
     assert!(once.contains("@Suppress"), "{once}");
     assert_eq!(format(&once, "A.kt", &config(&[])).unwrap(), once);
 }
+
+#[test]
+fn a_comment_stays_beside_its_argument_behind_text_of_any_width() {
+    let source = "// \u{e9}\u{20ac}\u{1f600}\nfun f() {\n    foo(A, /* b\u{20ac} = */ false,\n        \"\u{1f600}\", /* c = */ 1)\n}\n";
+    let wanted = "// \u{e9}\u{20ac}\u{1f600}\nfun f() {\n    foo(\n        A,\n        // b\u{20ac} =\n        false,\n        \"\u{1f600}\",\n        // c =\n        1,\n    )\n}\n";
+    let windows = |text: &str| text.replace('\n', "\r\n");
+    for (source, wanted, end_of_line) in [
+        (source.to_owned(), wanted.to_owned(), "lf"),
+        (windows(source), windows(wanted), "crlf"),
+        (windows(source), windows(wanted), "cr"),
+        (
+            format!("\u{feff}{source}"),
+            format!("\u{feff}{wanted}"),
+            "lf",
+        ),
+        (
+            format!("\u{feff}{}", windows(source)),
+            format!("\u{feff}{}", windows(wanted)),
+            "crlf",
+        ),
+    ] {
+        let config = config(&[("end_of_line", end_of_line)]);
+        assert_eq!(format(&source, "A.kt", &config).unwrap(), wanted);
+    }
+}

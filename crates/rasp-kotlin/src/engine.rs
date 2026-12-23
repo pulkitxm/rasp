@@ -699,13 +699,27 @@ fn settle(source: &str, path: &str, config: &Config) -> Result<String, Failure> 
 }
 
 fn on_own_lines(source: &str, comments: &BTreeSet<usize>) -> String {
-    let source = normalize(source);
-    let mut text = String::with_capacity(source.len() + comments.len());
-    for (at, character) in source.char_indices() {
-        if comments.contains(&at) {
-            text.push_str("\n ");
+    let line_break = if source.contains("\r\n") {
+        "\r\n "
+    } else {
+        "\n "
+    };
+    let mut text = String::with_capacity(source.len() + comments.len() * line_break.len());
+    let mut at = 0;
+    let mut characters = source.chars().peekable();
+    while let Some(character) = characters.next() {
+        let is_counted = match character {
+            '\u{feff}' => !text.is_empty(),
+            '\r' => characters.peek() != Some(&'\n'),
+            _ => true,
+        };
+        if is_counted && comments.contains(&at) {
+            text.push_str(line_break);
         }
         text.push(character);
+        if is_counted {
+            at += character.len_utf16();
+        }
     }
     text
 }
