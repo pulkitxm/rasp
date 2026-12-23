@@ -40,6 +40,10 @@ struct Paste<'a> {
 }
 
 impl Paste<'_> {
+    fn is_open(&self) -> bool {
+        self.pieces.iter().all(Option::is_none)
+    }
+
     fn makes(&self, name: &str) -> bool {
         let mut rest = name;
         let mut is_free = false;
@@ -248,7 +252,18 @@ impl<'a> Source<'a> {
         let pastes = self.pastes();
         let mut made = Made::new(&pastes);
         let mut whole = std::mem::take(&mut made.of_any_name);
-        quoting.pasting = self.with_users(pastes.iter().map(|paste| paste.owner).collect());
+        let naming_a_macro = self
+            .definitions
+            .iter()
+            .filter(|definition| definition.body.start > definition.at + 1)
+            .flat_map(|definition| made.by(definition.name));
+        let of_any_name = pastes.iter().filter(|paste| paste.is_open());
+        quoting.pasting = self.with_users(
+            of_any_name
+                .map(|paste| paste.owner)
+                .chain(naming_a_macro)
+                .collect(),
+        );
         let mut pasting: Vec<usize> = quoting
             .pasting
             .iter()
