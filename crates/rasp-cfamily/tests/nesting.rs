@@ -80,3 +80,18 @@ fn a_block_macro_inside_an_interface_does_not_loop_forever() {
         Ok(code.to_owned())
     );
 }
+
+#[test]
+fn a_definition_inside_an_open_macro_call_does_not_loop_forever() {
+    let config = "BasedOnStyle: LLVM\nMacros: ['A(x)=x']\n";
+    let limits = Limits {
+        time: Some(Duration::from_secs(5)),
+        memory: None,
+        stack: None,
+    };
+    let code = "A(\n#define P (())\n";
+    assert_eq!(
+        formatted(config, "x.cpp", code, limits).map_err(|failure| failure.to_string()),
+        Ok(code.to_owned())
+    );
+}

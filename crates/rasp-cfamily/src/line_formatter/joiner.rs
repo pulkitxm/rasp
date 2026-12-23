@@ -90,6 +90,9 @@ fn join<'a>(first: Line<'a>, second: Line<'a>) {
         first.affected.set(true);
     }
     let last = first.last();
+    if std::iter::successors(Some(second.first), |tok| tok.nxt()).any(|tok| tok.same(last)) {
+        return;
+    }
     last.next.set(Some(second.first));
     second.first.previous.set(Some(last));
     second.first.can_break_before.set(true);
