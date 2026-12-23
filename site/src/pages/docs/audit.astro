@@ -416,13 +416,13 @@ const S = {
     sends a header whose value comes from an environment variable. The value is
     not printed, not saved, and removed from the report, also where Lighthouse
     cuts it short. rasp knows it in these forms: as it is, percent-encoded, with
-    HTML entities, with backslash escapes, in lower case as in a host name, in
-    base64 and in hex. It also hides the part after a scheme, such as the token
-    of <code>Bearer TOKEN</code>, the user and password of <code>Basic</code>,
-    and each long value of a <code>Cookie</code>. It cannot recognize a value
-    that a page changes in another way, such as a hash or a part of it. A value
-    of fewer than six characters is only removed where it stands alone, because
-    it could be a part of any number. Use a value that only opens the preview,
+    HTML entities, with backslash escapes, in lower or upper case, in base64 and
+    in hex. It also hides the part after a scheme, such as the token of{" "}
+    <code>Bearer TOKEN</code>, the user and password of <code>Basic</code>, and
+    each long value of a <code>Cookie</code>. It cannot recognize a value that a
+    page changes in another way, such as a hash or a part of it. A value of
+    fewer than six characters is only removed where it stands alone, because it
+    could be a part of any number. Use a value that only opens the preview,
     never a password or a token with other rights:
   </p>
   <table>
@@ -474,7 +474,10 @@ const S = {
       Chrome and Lighthouse start without your other environment variables. They
       get the ones a browser needs, such as <code>PATH</code>, <code>HOME</code>
       , the language, the proxy and the certificates, and never{" "}
-      <code>GITHUB_TOKEN</code> or the variable that holds the value.
+      <code>GITHUB_TOKEN</code> or the variable that holds the value. npm, which
+      fetches Lighthouse once, also gets its own settings:{" "}
+      <code>npm_config_*</code>, <code>NPM_TOKEN</code> and{" "}
+      <code>NODE_AUTH_TOKEN</code>.
     </p>
   </div>
 
