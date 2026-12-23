@@ -32,7 +32,7 @@ const DIRECTIVE_NAMES: &[&str] = &[
 const SHADER_INPUTS: &[&str] = &["$input", "$output", "$raw"];
 
 static HERE_DOCUMENT: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"(?:^|\s)<<-?["'\\]?[A-Za-z_]"#).ok());
+    LazyLock::new(|| Regex::new(r#"(?:^|\s)<<-?\s*["'\\]?([A-Za-z_]\w*)"#).ok());
 
 static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -61,11 +61,10 @@ pub(super) fn is_shader(text: &str) -> bool {
     if start.starts_with("//") || start.starts_with("/*") {
         return true;
     }
-    let directive = text
+    let has_directive = text
         .lines()
-        .take_while(|line| line.starts_with('#') || !matches(&HERE_DOCUMENT, line))
         .any(|line| DIRECTIVES.iter().any(|name| line.starts_with(name)));
-    if !directive {
+    if !has_directive || has_here_document(text) {
         return false;
     }
     let code = code_lines(text);
@@ -78,6 +77,20 @@ pub(super) fn is_shader(text: &str) -> bool {
         .filter(|line| !is_statement(line) && is_script(line))
         .count();
     scripts <= statements && (code.is_empty() || code.iter().any(|line| matches(&C_CODE, line)))
+}
+
+fn has_here_document(text: &str) -> bool {
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        let end = HERE_DOCUMENT
+            .as_ref()
+            .filter(|_| !line.starts_with('#'))
+            .and_then(|start| start.captures(line)?.get(1));
+        if end.is_some_and(|end| lines.clone().any(|line| line.trim() == end.as_str())) {
+            return true;
+        }
+    }
+    false
 }
 
 fn is_statement(line: &str) -> bool {
@@ -198,6 +211,7 @@ mod tests {
             "",
             "#!/bin/sh\n#define A 1\n",
             "cat >a.c <<EOF\n#include <stdio.h>\nEOF\n",
+            "#define the probe\ncat >a.c << 'EOF'\nint a;\nint b;\nint c;\nEOF\n",
             "# include the helpers\n. ./helpers.sh\n",
             "#include the helpers\n. ./helpers.sh\n",
             "/usr/bin/true\n",
