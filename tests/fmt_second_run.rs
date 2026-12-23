@@ -71,3 +71,13 @@ fn a_changed_value_in_a_config_formats_the_files_again() {
     std::fs::write(manifest, text.replace("2021", "2024")).unwrap();
     assert!(project.starts() > 0);
 }
+
+#[test]
+fn a_comment_in_another_config_formats_the_files_again() {
+    let project = Project::new(UNTIDY);
+    let config = project.root().join("rustfmt.toml");
+    std::fs::write(&config, "").unwrap();
+    assert!(project.starts() > 0);
+    std::fs::write(config, "# for this folder\n").unwrap();
+    assert!(project.starts() > 0);
+}
