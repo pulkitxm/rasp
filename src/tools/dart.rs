@@ -136,7 +136,7 @@ pub(crate) fn take_notes() -> Vec<String> {
         .map(|((include, is_dependency), files)| {
             let remedy = match (include.starts_with("package:"), is_dependency) {
                 (true, true) => "; run `dart pub get` to use them",
-                (true, false) => "; add the package to pubspec.yaml to use them",
+                (true, false) => "; add the package to pubspec.yaml and run `dart pub get` to use them",
                 (false, _) => "",
             };
             format!(

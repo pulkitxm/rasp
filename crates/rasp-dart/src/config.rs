@@ -158,7 +158,8 @@ impl Settings {
             return;
         }
         for &rule in RULES {
-            if self.rules.is_enabled(rule) != outer.rules.is_enabled(rule) {
+            let is_same = self.rules.is_enabled(rule) == outer.rules.is_enabled(rule);
+            if !is_same || outer.uncertain_rules.contains(rule) {
                 self.rules.disable(rule);
                 _ = self.uncertain_rules.insert(rule);
             }
@@ -367,9 +368,9 @@ impl ConfigCache {
         let is_of_rules = |note: &&Note| !matches!(note, Note::UncertainStyle { .. });
         settings.lint_notes = settings.notes.iter().filter(is_of_rules).cloned().collect();
         if let Some(folder) = settings.file.parent().filter(|&folder| folder != directory) {
-            let outer = self.settings_of(folder)?;
-            if outer.scope() != settings.scope() {
-                settings.weigh(&outer);
+            match self.settings_of(folder) {
+                Ok(outer) if outer.scope() != settings.scope() => settings.weigh(&outer),
+                _ => {}
             }
         }
         Ok(settings)
@@ -673,7 +674,7 @@ impl Search<'_> {
 
     fn choose_dependents(&mut self, package: &str) -> bool {
         let local = self.local();
-        let mut dependents: Vec<&str> = local.wanted().collect();
+        let mut dependents: Vec<&str> = local.lint_sets().collect();
         dependents.retain(|dependent| sets::can_need(dependent, package));
         dependents.sort_unstable();
         let mut are_known = true;
@@ -886,7 +887,9 @@ impl Search<'_> {
             .packages()
             .is_some_and(|packages| packages.library(package).is_none());
         if is_left_out {
-            _ = self.left_out.insert(include.to_owned());
+            if !self.local().can_have(package) {
+                _ = self.left_out.insert(include.to_owned());
+            }
             return Ok(None);
         }
         let file = &plain_uri(file);
@@ -908,7 +911,7 @@ impl Search<'_> {
                 let is_elsewhere = pinned == Pinned::Elsewhere;
                 let is_unlisted =
                     pinned == Pinned::Unlisted && are_dependents_known && !self.is_needed(package);
-                if is_unlisted && is_known {
+                if is_unlisted && is_known || !self.local().can_have(package) {
                     _ = self.left_out.insert(include.to_owned());
                 }
                 if is_lost || is_elsewhere || is_unlisted {
@@ -1220,7 +1223,8 @@ mod tests {
             check("'>=4.0.0 <6.0.0'", &hosted("4.0.0")),
             (false, false, 0)
         );
-        assert_eq!(check("^5.0.0", &lock("git", "5.0.0")), (false, false, 1));
+        assert_eq!(check("^5.0.0", &lock("git", "4.0.0")), (true, false, 0));
+        assert_eq!(check("any", &lock("other", "5.0.0")), (false, false, 1));
         assert_eq!(check("{path: ../rules}", ""), (false, false, 1));
         assert_eq!(check("^5.0.0", &hosted("5.99.0")), (false, false, 1));
         assert_eq!(check("^5.0.0", &hosted("4.0.0")), (true, false, 0));
@@ -1420,7 +1424,15 @@ mod tests {
         let overrides = "dependency_overrides: {lints: {path: ../fork}}\n";
         let needs = "dependencies: {lints: ^5.0.0}\n";
         let from_near = "include: package:near/lints.yaml\n";
-        let cases: [Case<'_>; 12] = [
+        let set_any = "dev_dependencies: {lints: '>=4.0.0 <6.0.0'}\n";
+        let to_fork =
+            "dependencies: {lints: {path: ../fork}}\ndependency_overrides: {lints: ^5.0.0}\n";
+        let old_fork =
+            "packages:\n  lints: {source: path, description: {path: ../fork}, version: 9.0.0}\n";
+        let once_listed =
+            "packages:\n  lints: {dependency: direct dev, source: hosted, version: 5.0.0}\n";
+        let member = "resolution: workspace\ndev_dependencies: {lints: any}\n";
+        let cases: [Case<'_>; 16] = [
             (
                 "a lock file that is older than pubspec.yaml",
                 &[
@@ -1533,7 +1545,56 @@ mod tests {
                 ],
                 None,
             ),
-            ("no options", &[], Some(false)),
+            (
+                "a nested package with one of the versions of its parent",
+                &[
+                    ("pubspec.yaml", set_any),
+                    ("analysis_options.yaml", SET),
+                    ("app/pubspec.yaml", set_old),
+                ],
+                None,
+            ),
+            (
+                "a path dependency that is overridden with a published version",
+                &[
+                    ("app/pubspec.yaml", to_fork),
+                    ("app/analysis_options.yaml", SET),
+                    ("fork/lib/recommended.yaml", "{}"),
+                ],
+                Some(true),
+            ),
+            (
+                "a lock file with a fork that pubspec.yaml no longer names",
+                &[
+                    ("app/pubspec.yaml", set_new),
+                    ("app/pubspec.lock", old_fork),
+                    ("app/analysis_options.yaml", SET),
+                    ("fork/lib/recommended.yaml", "{}"),
+                ],
+                Some(true),
+            ),
+            (
+                "a lock file with a set that pubspec.yaml no longer lists",
+                &[
+                    ("app/pubspec.yaml", "dependencies: {path: any}\n"),
+                    ("app/pubspec.lock", once_listed),
+                    ("app/analysis_options.yaml", SET),
+                ],
+                Some(false),
+            ),
+            (
+                "a workspace whose globs start with the folder itself",
+                &[
+                    ("pubspec.yaml", "workspace: [./app/, ./pack*/*]\n"),
+                    ("app/pubspec.yaml", member),
+                    ("app/analysis_options.yaml", SET),
+                    (
+                        "packages/other/pubspec.yaml",
+                        "dependencies: {lints: ^4.0.0}\n",
+                    ),
+                ],
+                Some(false),
+            ),
         ];
         for (name, files, expected) in cases {
             let settings = rules_of(files, "app/lib/a.dart");
@@ -1542,6 +1603,104 @@ mod tests {
             let found = (!is_uncertain).then(|| settings.rules.is_enabled(rule));
             assert_eq!(found, expected, "{name}");
         }
+    }
+
+    #[test]
+    fn a_missing_set_is_either_not_listed_or_not_installed() {
+        const NONE: &str = r#"{"configVersion":2,"packages":[]}"#;
+        let lints = "include: package:lints/recommended.yaml\n";
+        let own = "include: package:company_lints/base.yaml\n";
+        for (pubspec, packages, options, is_dependency) in [
+            ("dev_dependencies: {lints: ^5.0.0}\n", NONE, lints, true),
+            (
+                "dev_dependencies: {flutter_lints: any}\n",
+                NONE,
+                lints,
+                true,
+            ),
+            ("dev_dependencies: {company_lints: any}\n", NONE, own, true),
+            ("dev_dependencies: {path: any}\n", NONE, lints, false),
+            ("dev_dependencies: {path: any}\n", NONE, own, false),
+            ("dev_dependencies: {company_lints: any}\n", "", own, true),
+            ("dev_dependencies: {company_lints: any}\n", "", lints, false),
+            ("dev_dependencies: {path: any}\n", "", own, false),
+        ] {
+            let mut files = vec![("pubspec.yaml", pubspec), (OPTIONS, options)];
+            if !packages.is_empty() {
+                files.push((PACKAGE_CONFIG, packages));
+            }
+            let found: Vec<bool> = rules_of(&files, "lib/a.dart")
+                .notes
+                .iter()
+                .filter_map(|note| match note {
+                    Note::MissingInclude { is_dependency, .. } => Some(*is_dependency),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(found, [is_dependency], "{files:?}");
+        }
+    }
+
+    #[test]
+    fn a_nested_package_is_checked_with_what_both_versions_have() {
+        let nested = |set: &str, versions: [&str; 2]| {
+            let [outer, inner] =
+                versions.map(|version| format!("dev_dependencies: {{{set}: {version}}}\n"));
+            let options = format!("include: package:{set}/analysis_options.yaml\n");
+            let files = [
+                ("pubspec.yaml", &*outer),
+                (OPTIONS, &*options),
+                ("app/pubspec.yaml", &*inner),
+            ];
+            rules_of(&files, "app/lib/a.dart")
+        };
+        for versions in [["4.0.0", "5.0.0"], ["5.0.0", "4.0.0"]] {
+            let settings = nested("leancode_lint", versions);
+            assert_eq!(settings.rules.severity("empty_statements"), Severity::Info);
+        }
+        assert_eq!(
+            nested("supabase_lints", ["0.1.1", "0.1.1"]).excluded.len(),
+            1
+        );
+        assert_eq!(
+            nested("supabase_lints", ["0.1.1", "0.1.2"]).excluded.len(),
+            2
+        );
+    }
+
+    #[test]
+    fn a_damaged_file_of_a_parent_folder_does_not_stop_a_nested_package() {
+        let config = r#"{"configVersion":2,"packages":[
+            {"name":"app","rootUri":"../","packageUri":"lib/","languageVersion":"3.5"}]}"#;
+        let files = [
+            (PACKAGE_CONFIG, "{"),
+            (OPTIONS, "linter:\n  rules: [empty_statements]\n"),
+            ("app/.dart_tool/package_config.json", config),
+            ("app/pubspec.yaml", "name: app\n"),
+        ];
+        let settings = rules_of(&files, "app/lib/a.dart");
+        assert_eq!(settings.options.language_version, Version::new(3, 5));
+        assert!(settings.rules.is_enabled("empty_statements"));
+    }
+
+    #[test]
+    fn a_damaged_member_of_a_workspace_is_named() {
+        let files = [
+            ("pubspec.yaml", "workspace: [a, b]\n"),
+            (
+                "a/pubspec.yaml",
+                "resolution: workspace\ndev_dependencies: {lints: any}\n",
+            ),
+            (
+                "a/analysis_options.yaml",
+                "include: package:lints/recommended.yaml\n",
+            ),
+            ("b/pubspec.yaml", "<<<<<<< HEAD\n"),
+        ];
+        let settings = rules_of(&files, "a/lib/a.dart");
+        assert!(settings.notes.iter().any(|note| {
+            matches!(note, Note::DamagedProject { file } if file.ends_with("b/pubspec.yaml"))
+        }));
     }
 
     #[test]
@@ -1684,7 +1843,7 @@ mod tests {
                 "",
                 Place::Unknown,
             ),
-            ("^1.0.0", locked, Place::Unknown),
+            ("^1.0.0", locked, Place::Listed("")),
             ("^1.0.0", mirror, Place::Unknown),
         ] {
             let pubspec = format!("name: app\ndependencies: {{logger: {source}}}\n");
