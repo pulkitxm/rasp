@@ -177,6 +177,12 @@ mod tests {
     }
 
     #[test]
+    fn a_string_with_windows_line_breaks_is_formatted() {
+        let source = "let  a = \"\"\"\n    b\n\n      c\n    \"\"\"\n";
+        assert_eq!(formatted(&source.replace('\n', "\r\n")), formatted(source));
+    }
+
+    #[test]
     fn case_patterns_keep_their_labels() {
         assert_eq!(
             formatted("switch a {\ncase let .m(b, c: c): break\ncase .n(d: let d): break\n}\n"),

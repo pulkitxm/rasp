@@ -973,4 +973,13 @@ var x: (repeat (each T)?)
 var y = [(repeat (each T)?)]()",
         );
     }
+
+    #[test]
+    fn an_optional_composition_gets_parentheses() {
+        assert_exact_formatting(
+            RULE,
+            "var a: Optional<P & Q> = nil",
+            "var a: (P & Q)? = nil",
+        );
+    }
 }

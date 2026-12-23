@@ -508,6 +508,8 @@ impl Selection {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::Configuration;
 
     fn warnings(text: &str) -> Vec<String> {
@@ -528,6 +530,35 @@ mod tests {
             warnings("line_length: {ignores_comment: true}"),
             ["the SwiftLint rule `line_length` has no option `ignores_comment`, so it is ignored"]
         );
+    }
+
+    #[test]
+    fn a_name_that_an_option_does_not_know_is_invalid() {
+        for options in [
+            "vertical_whitespace_between_cases: {separation: sometimes}",
+            "todo: {only: [TODO, HACK]}",
+            "file_types_order: {order: [main]}",
+            "deployment_target: {iOS_deployment_target: new}",
+            "nesting: {type_level: deep}",
+            "expiring_todo: {date_delimiters: {opening: 1}}",
+            "required_enum_case: {P: {success: 1}}",
+            "missing_docs: {warning: [secret]}",
+        ] {
+            let rule = options.split(':').next().unwrap_or_default();
+            let found = warnings(&format!("only_rules: [{rule}]\n{options}\n"));
+            assert_eq!(found.len(), 1, "{options}: {found:?}");
+            assert!(found[0].contains("has an invalid value"), "{found:?}");
+        }
+    }
+
+    #[test]
+    fn a_merged_mapping_gives_its_options() {
+        let text = "x: &base {warning: 40, error: 50}\nline_length:\n  <<: *base\n";
+        let config = Configuration::from_yaml(text).expect("the configuration is valid");
+        let source = format!("// {}\n", "a b ".repeat(11));
+        let found = crate::lint::lint(Path::new("a.swift"), &source, &config);
+        let found = found.expect("the source is valid");
+        assert!(found.iter().any(|found| found.rule == "line_length"));
     }
 
     #[test]

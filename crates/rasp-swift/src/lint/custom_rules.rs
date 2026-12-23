@@ -236,3 +236,27 @@ pub fn check<'r>(
         .chain(silent)
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use fancy_regex::Regex;
+
+    use super::without_icu_syntax;
+
+    #[test]
+    fn sets_that_only_icu_knows_are_translated() {
+        for (pattern, matching, other) in [
+            (r"^a\hb$", "a\tb", "a\nb"),
+            (r"^a[\h,]b$", "a,b", "ab"),
+            (r"^a\Hb$", "axb", "a b"),
+            (r"^a\vb$", "a\nb", "a b"),
+            (r"^a\Vb$", "a b", "a\nb"),
+            (r"^a\Rb$", "a\r\nb", "a\n\nb"),
+            (r"^\\h$", r"\h", " "),
+        ] {
+            let regex = Regex::new(&without_icu_syntax(pattern)).expect("the pattern is valid");
+            assert!(matches!(regex.is_match(matching), Ok(true)), "{pattern}");
+            assert!(matches!(regex.is_match(other), Ok(false)), "{pattern}");
+        }
+    }
+}

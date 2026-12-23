@@ -1082,3 +1082,76 @@ fn code_that_nests_without_end_leaves_the_other_files_checked() {
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("nesting level"), "{stderr}");
 }
+
+#[test]
+fn a_file_named_on_the_command_line_is_linted_even_when_the_config_leaves_it_out() {
+    let source = "let value : Int = 1\n";
+    let config = "only_rules: [colon]\nexcluded: [Pods]\nincluded: [Sources]\n";
+    let (_dir, root) = project_with(&[
+        (".swiftlint.yml", config),
+        ("Pods/with space.swift", source),
+        ("Other/b.swift", source),
+    ]);
+    for name in ["Pods/with space.swift", "Other/b.swift"] {
+        if let Some(swiftlint) = official() {
+            let output = Command::new(swiftlint)
+                .args(["lint", "--no-cache", "--quiet", name])
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert!(String::from_utf8_lossy(&output.stdout).contains("(colon)"));
+        }
+        let output = rasp(&root, &["lint", name]);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("swiftlint/colon"), "{stdout}");
+    }
+    for folder in [".", "Pods"] {
+        let output = rasp(&root, &["lint", folder]);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(!stdout.contains("swiftlint/colon"), "{stdout}");
+    }
+    drop(rasp(&root, &["lint", "--fix", "Pods/with space.swift"]));
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    assert_eq!(read("Pods/with space.swift"), "let value: Int = 1\n");
+    assert_eq!(read("Other/b.swift"), source);
+}
+
+#[test]
+fn a_broken_configuration_in_a_folder_only_stops_the_files_below_it() {
+    let source = "let any = 1 as! String\n";
+    let (_dir, root) = project_with(&[
+        (".swiftlint.yml", "only_rules: [force_cast]\n"),
+        ("Sources/a.swift", source),
+        ("Tests/.swiftlint.yml", "excluded: [\n"),
+        ("Tests/b.swift", source),
+        ("Tests/Deep/c.swift", source),
+    ]);
+    let output = rasp(&root, &["lint", "."]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stdout.contains("Sources/a.swift"), "{stdout}");
+    assert!(stdout.contains("incomplete"), "{stdout}");
+    assert_eq!(
+        stderr
+            .matches("could not lint Tests/.swiftlint.yml")
+            .count(),
+        1,
+        "{stderr}"
+    );
+    let named = rasp(&root, &["lint", "Tests/b.swift"]);
+    assert_eq!(named.status.code(), Some(2));
+}
+
+#[test]
+fn code_for_another_compiler_is_no_syntax_error() {
+    let source = "#if compiler(>=99)\nlet any = <later syntax>\n#else\nlet any = 1 as! Int\n#endif\n";
+    let (_dir, root) = project_with(&[("a.swift", source)]);
+    let found: Vec<_> = rasp_findings(&root).into_iter().collect();
+    let expected = (
+        "a.swift".to_owned(),
+        4,
+        13,
+        "swiftlint/force_cast".to_owned(),
+    );
+    assert_eq!(found, [expected]);
+}

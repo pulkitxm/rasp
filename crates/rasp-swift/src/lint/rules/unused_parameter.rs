@@ -223,4 +223,15 @@ mod tests {
             "func f(_a: Int, ↓b: Int) { }",
         );
     }
+
+    #[test]
+    fn operators_have_no_labels_to_keep() {
+        assert_eq!(
+            fixed(
+                "unused_parameter",
+                "struct F { static func == (lhs: F, rhs: F) -> Bool { true } }"
+            ),
+            "struct F { static func == (_: F, _: F) -> Bool { true } }"
+        );
+    }
 }

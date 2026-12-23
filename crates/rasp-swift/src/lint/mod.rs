@@ -385,6 +385,24 @@ pub mod tests {
     }
 
     #[test]
+    fn code_the_compiler_accepts_with_a_warning_is_linted() {
+        for source in [
+            "let a\u{a0}= 1 as! Int\n",
+            "let a = 1 as! Int // \0\n",
+            "\u{feff}#!/usr/bin/env swift\nlet a = 1 as! Int\n",
+        ] {
+            assert_eq!(findings("force_cast", "{}", source).len(), 1, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn the_branch_of_another_compiler_is_not_linted() {
+        let source =
+            "#if compiler(>=99)\nlet a = <new syntax> as! Int\n#else\nlet a = 1 as! Int\n#endif\n";
+        assert_eq!(findings("force_cast", "{}", source), ["4:11"]);
+    }
+
+    #[test]
     fn only_the_edits_that_break_the_code_are_left_out() {
         let edit = |start: usize, end: usize, text: &str, line| Edit {
             location: Location {

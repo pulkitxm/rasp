@@ -149,4 +149,21 @@ mod tests {
         assert_marked("unneeded_escaping", "", &function.replace('@', "↓@"));
         assert_eq!(fixed("unneeded_escaping", function), function);
     }
+
+    #[test]
+    fn keeps_the_attribute_when_a_variable_with_a_type_gets_the_closure() {
+        for source in [
+            "func f(c: @escaping () -> Void) { let d: () -> Void = c; d() }",
+            "func f(c: @escaping () -> Void) { let d: () -> Void; d = c; d() }",
+        ] {
+            assert_eq!(fixed("unneeded_escaping", source), source);
+        }
+        assert_eq!(
+            fixed(
+                "unneeded_escaping",
+                "func f(c: @escaping () -> Void) { let d = c; d() }"
+            ),
+            "func f(c: () -> Void) { let d = c; d() }"
+        );
+    }
 }

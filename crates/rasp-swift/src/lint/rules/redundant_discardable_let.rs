@@ -181,4 +181,31 @@ mod tests {
             assert_eq!(positions(RULE, VIEWS, source).len(), count, "{source}");
         }
     }
+
+    #[test]
+    fn a_body_that_may_belong_to_a_result_builder_keeps_the_keyword() {
+        for source in [
+            "@B func f() -> Int { let _ = g() }",
+            "@B var a: Int { let _ = g() }",
+            "@B var a: Int { get { let _ = g() } }",
+            "f { let _ = g() }",
+            "f { let _ = g { return 1 } }",
+        ] {
+            assert_eq!(positions(RULE, "", source).len(), 1, "{source}");
+            assert_eq!(fixed(RULE, "", source), source);
+        }
+    }
+
+    #[test]
+    fn a_body_without_a_result_or_with_a_return_loses_the_keyword() {
+        for source in [
+            "func f() { let _ = g() }",
+            "struct A { init() { let _ = g() } }",
+            "func f() -> Int { let _ = g(); return 1 }",
+            "var a: Int { set { let _ = g() } }",
+            "f { let _ = g(); return 1 }",
+        ] {
+            assert_eq!(fixed(RULE, "", source), source.replace("let _", "_"));
+        }
+    }
 }
