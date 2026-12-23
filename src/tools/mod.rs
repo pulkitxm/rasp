@@ -491,7 +491,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if actions::is_workflow(path) {
         return Some(Linter::Actionlint);
     }
-    let name = path.file_name()?.to_str()?;
+    let name = &*path.file_name()?.to_string_lossy();
     if docker::may_be_image(name)
         && std::fs::read_to_string(path).is_ok_and(|text| docker::is_image(path, &text))
     {
