@@ -525,9 +525,9 @@
     "findings": ["a.swift:1:5 warning mine: Regex matched"]
   },
   {
-    "name": "custom regex: 'abc'; included: 'b.*swift'",
+    "name": "custom regex: 'abc'; included: '/b[^/]*swift$'",
     "files": {
-      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    included: 'b.*swift'\n",
+      ".swiftlint.yml": "only_rules: [custom_rules]\ncustom_rules:\n  mine:\n    regex: 'abc'\n    included: '/b[^/]*swift$'\n",
       "a.swift": "let abc = \"abc\" // abc\n/// abc\nfunc abc(abc: Abc) { abc() }\n@objc class Xabc {}\n"
     },
     "findings": []
