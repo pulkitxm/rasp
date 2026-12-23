@@ -16,7 +16,10 @@ case "$*" in *Thrown.java*)
   echo "[WARN] Thrown.java:1:1: Unused @throws tag for 'java.lang.OutOfMemoryError'. [Rule]"
   echo "Audit done."; exit 0 ;;
 esac
-case "$*" in *Slow.java*) sleep 30 ;; esac
+case "$*" in *Slow*.java*) sleep 30 ;; esac
+for file in "$@"; do
+  case "$file" in *Steady*.java) sleep 0.25 ;; esac
+done
 case "$*" in *Hungry.java*)
   echo '# There is insufficient memory for the Java Runtime Environment to continue.'; exit 1 ;;
 esac
@@ -167,4 +170,50 @@ fn a_file_that_leaves_java_without_memory_keeps_the_findings_of_the_others() {
         value["failed"].to_string().contains("Hungry.java"),
         "{value}"
     );
+}
+
+fn hanging_among(files: usize, hanging: usize) {
+    let names: Vec<String> = (0..files)
+        .map(|n| {
+            if n < hanging {
+                format!("Slow{n:02}.java")
+            } else {
+                format!("Fine{n:02}.java")
+            }
+        })
+        .collect();
+    let written: Vec<(&str, &str)> = names.iter().map(|name| (&**name, "class A {}\n")).collect();
+    let started = Instant::now();
+    let (value, runs) = lint(&written);
+    let taken = started.elapsed();
+    let bound = Duration::from_secs(2 + hanging as u64 + 6);
+    assert!(taken < bound, "{taken:?} is over {bound:?}: {runs}");
+    assert_eq!(runs.lines().count(), files + 2, "{runs}");
+    assert_eq!(linted(&value).len(), files - hanging, "{value}");
+    assert_eq!(
+        value["failed"].as_array().unwrap().len(),
+        hanging,
+        "{value}"
+    );
+    assert_eq!(value["summary"]["complete"], false, "{value}");
+}
+
+#[test]
+fn a_batch_with_hanging_files_is_retried_one_file_at_a_time() {
+    hanging_among(16, 3);
+}
+
+#[test]
+fn a_batch_where_every_file_hangs_costs_one_limit_per_file() {
+    hanging_among(8, 8);
+}
+
+#[test]
+fn a_batch_that_is_only_slow_loses_no_finding() {
+    let names: Vec<String> = (0..8).map(|n| format!("Steady{n}.java")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|name| (&**name, "class A {}\n")).collect();
+    let (value, runs) = lint(&files);
+    assert_eq!(linted(&value).len(), 8, "{value}");
+    assert_eq!(value["summary"]["complete"], true, "{value}");
+    assert_eq!(runs.lines().count(), 10, "{runs}");
 }

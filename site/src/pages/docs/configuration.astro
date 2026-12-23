@@ -448,8 +448,10 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     </dt>
     <dd>
       Seconds a tool may run per file. A tool that checks a batch of files gets
-      that many seconds for each file in the batch. Default <code>120</code>;{" "}
-      <code>0</code> turns the limit off.
+      that many seconds for each file in the batch. A batch of the Java linters
+      gets less: the limit of one file plus 1/64 of it for each file, and when
+      that runs out, the files are linted one at a time, each with the limit of
+      one file. Default <code>120</code>; <code>0</code> turns the limit off.
     </dd>
     <dt>
       <code>memory</code>
