@@ -241,39 +241,10 @@ fn file_tail(file: &Path, tail: &[String]) -> Vec<String> {
     args
 }
 
-const C_LINKAGE: &str = "extern \"C\"";
-
-const C_LINKAGE_MACROS: [&str; 4] = [
-    "_BEGIN_DECLS",
-    "BEGIN_C_DECLS",
-    "BEGIN_EXTERN_C",
-    "EXTERN_C_BEGIN",
-];
-
-fn twin_language(file: &Path) -> Option<bool> {
-    if file.with_extension("c").is_file() {
-        return Some(false);
-    }
-    ["cc", "cpp", "cxx", "c++", "hh", "hpp", "hxx"]
-        .iter()
-        .any(|extension| {
-            std::fs::read(file.with_extension(extension))
-                .is_ok_and(|bytes| !String::from_utf8_lossy(&bytes).contains(C_LINKAGE))
-        })
-        .then_some(true)
-}
-
 fn may_be_cpp(file: &Path) -> bool {
-    if file.extension().is_none_or(|ext| ext != "h") {
-        return false;
-    }
-    let twin = twin_language(file);
-    twin != Some(false)
-        && std::fs::read(file).is_ok_and(|bytes| {
-            text_language(&String::from_utf8_lossy(&bytes))
-                .or(twin)
-                .unwrap_or(false)
-        })
+    file.extension().is_some_and(|ext| ext == "h")
+        && !file.with_extension("c").is_file()
+        && std::fs::read(file).is_ok_and(|bytes| reads_as_cpp(&String::from_utf8_lossy(&bytes)))
 }
 
 fn errors(run: &Run) -> HashSet<(&str, usize, usize, &str)> {
@@ -332,9 +303,18 @@ fn tidy_in_its_language(
     clippy::expect_used,
     reason = "the pattern is a constant exercised by the tests"
 )]
-static COMMENT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r"(?s)/\*.*?\*/|//[^\n]*").expect("valid comment pattern")
+static COMMENT_OR_STRING: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r#"(?s)"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|/\*.*?\*/|//[^\n]*"#)
+        .expect("valid comment pattern")
 });
+
+fn without_comments(text: &str) -> std::borrow::Cow<'_, str> {
+    COMMENT_OR_STRING.replace_all(text, |found: &regex::Captures<'_>| match &found[0] {
+        "\"C\"" => "\"C\"",
+        comment if comment.starts_with('/') => " ",
+        _ => "\"\"",
+    })
+}
 
 #[expect(
     clippy::expect_used,
@@ -347,14 +327,16 @@ static CPP_ONLY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(||
     .expect("valid C++ pattern")
 });
 
-fn text_language(text: &str) -> Option<bool> {
-    let code = COMMENT.replace_all(text, " ");
+const C_LINKAGE_MACROS: [&str; 4] = ["_BEGIN_DECLS", "BEGIN_C", "EXTERN_C_BEGIN", "_BEGIN_CDECLS"];
+
+fn reads_as_cpp(text: &str) -> bool {
+    let code = without_comments(text.trim_start_matches('\u{feff}'));
     if C_LINKAGE_MACROS.iter().any(|name| code.contains(name)) {
-        return Some(false);
+        return false;
     }
     let names_cpp = |line: &str| line.contains("cplusplus") || line.contains("c_plusplus");
     let mut conditions = Vec::new();
-    let mut cpp_only = None;
+    let mut cpp_only = false;
     for line in code.lines() {
         let directive = line
             .trim_start()
@@ -369,11 +351,11 @@ fn text_language(text: &str) -> Option<bool> {
         } else if directive.starts_with("endif") {
             _ = conditions.pop();
         } else if conditions.contains(&true) {
-            if line.contains(C_LINKAGE) && names_cpp(&code) {
-                return Some(false);
+            if line.contains("extern \"C\"") && names_cpp(&code) {
+                return false;
             }
-        } else if CPP_ONLY.is_match(line) {
-            cpp_only = Some(true);
+        } else {
+            cpp_only |= CPP_ONLY.is_match(line);
         }
     }
     cpp_only
@@ -844,7 +826,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 mod tests {
     use std::path::Path;
 
-    use super::{Found, Merged, Severity, may_be_cpp, text_language};
+    use super::{Found, Merged, Severity, may_be_cpp, reads_as_cpp};
 
     fn found(line: usize, severity: Severity) -> Found {
         Found {
@@ -875,28 +857,23 @@ mod tests {
     }
 
     #[test]
-    fn a_twin_and_the_text_decide_whether_a_header_may_be_cpp() {
+    fn only_the_text_of_a_header_without_a_c_twin_can_make_it_cpp() {
         let dir = tempfile::tempdir().unwrap();
-        for twin in ["vec.hpp", "table.c", "table.cpp", "api.cpp"] {
+        for twin in ["vec.hpp", "vec.cpp", "table.c"] {
             std::fs::write(dir.path().join(twin), "").unwrap();
         }
         for (header, text) in [
             ("vec.h", "int size(void);\n"),
             ("alone.h", "namespace a {}\n"),
             ("table.h", "namespace a {}\n"),
-            (
-                "api.h",
-                "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
-            ),
             ("vec.inl", "namespace a {}\n"),
         ] {
             std::fs::write(dir.path().join(header), text).unwrap();
         }
         for (file, cpp) in [
-            ("vec.h", true),
+            ("vec.h", false),
             ("alone.h", true),
             ("table.h", false),
-            ("api.h", false),
             ("vec.inl", false),
         ] {
             assert_eq!(may_be_cpp(&dir.path().join(Path::new(file))), cpp, "{file}");
@@ -904,33 +881,35 @@ mod tests {
     }
 
     #[test]
-    fn the_text_of_a_header_says_its_language_only_when_it_can() {
+    fn headers_are_read_as_cpp_only_when_c_cannot_be() {
         for text in [
             "namespace demo {\n}\n",
             "#include <vector>\nint size(void);\n",
             "template <typename T> T twice(T v);\n",
             "struct Point {\npublic:\n  int x;\n};\n",
             "int size(const std::string &s);\n",
+            "\u{feff}namespace demo {}\n",
+            "#define ANY \"*/*\"\nnamespace demo {}\n",
         ] {
-            assert_eq!(text_language(text), Some(true), "{text}");
-        }
-        for text in [
-            "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
-            "#if defined(__cplusplus)\n#define API extern \"C\"\n#endif\nAPI int size(void);\n",
-            "#if defined(c_plusplus) || defined(cplusplus)\nextern \"C\" {\n#endif\nint size(void);\n",
-            "#include \"decls.h\"\nBEGIN_C_DECLS\nint size(void);\nEND_C_DECLS\n",
-            "G_BEGIN_DECLS\nint size(void);\nG_END_DECLS\n",
-        ] {
-            assert_eq!(text_language(text), Some(false), "{text}");
+            assert!(reads_as_cpp(text), "{text}");
         }
         for text in [
             "#include <stdint.h>\nint size(void);\n",
+            "static const char *const kind = \"std::string\";\n",
+            "\u{feff}#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
+            "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
+            "#define ANY \"*/*\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* a */\nint size(void);\n",
+            "#if defined(__cplusplus)\n#define API extern \"C\"\n#endif\nclass Name;\n",
+            "#if defined(c_plusplus) || defined(cplusplus)\nextern \"C\" {\n#endif\nclass Name;\n",
+            "G_BEGIN_DECLS\nclass Name;\nG_END_DECLS\n",
+            "BEGIN_C_DECLS\nclass Name;\nEND_C_DECLS\n",
+            "__BEGIN_CDECLS\nclass Name;\n__END_CDECLS\n",
             "/*\nclass of service, see std::string\n*/\nint size(void);\n",
             "#if defined(__cplusplus)\n#if __cplusplus > 201100L\nnamespace demo {\n#endif\n#endif\n",
             "#ifndef A_H\n#if defined(_WIN32)\nint a;\n#elif defined(__cplusplus)\n#include <thread>\n#endif\n#endif\n",
             "#if IMPL == IMPL_C\nint a;\n#elif IMPL == IMPL_CPP\n#include <atomic>\n#else\nnamespace a {}\n#endif\n",
         ] {
-            assert_eq!(text_language(text), None, "{text}");
+            assert!(!reads_as_cpp(text), "{text}");
         }
     }
 }
