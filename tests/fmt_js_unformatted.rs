@@ -3966,6 +3966,12 @@ new (a
 ) /* c3 x */ ();
 ";
 
+const ASSIGNMENTS_IN_AN_ARROW_BODY: &str = "subscribe(() => (theBufferOfTheWindowedOperator = theClosingSubscriberOfTheOperator = null));
+subscribe(() => (theBufferOfTheOperator = theClosingSubscriberOfTheWindowedOperatorOfTheStream = null));
+subscribe(() => (buffer = closing = null));
+a = b = theClosingSubscriberOfTheWindowedOperatorOfTheStreamOfTheSource = theValue;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5204,6 +5210,11 @@ fn no_empty_line_goes_between_a_comment_and_empty_parentheses() {
 #[test]
 fn comments_behind_a_callee_in_parentheses_keep_their_lines() {
     assert_matches_prettier("a.ts", COMMENTS_BEHIND_A_CALLEE_IN_PARENTHESES);
+}
+
+#[test]
+fn two_assignments_in_an_arrow_body_break_together() {
+    assert_matches_prettier("a.js", ASSIGNMENTS_IN_AN_ARROW_BODY);
 }
 
 fn assert_keeps(name: &str, source: &str) {
