@@ -11,23 +11,25 @@ Reference tool: clang-format 23.1.8. Formatting has to be byte-identical, with t
 | Different                                                                                                    | 0                                                                                                                                            |
 | Snippets from the unit tests of clang-format, in 7 predefined styles and 100 random option sets              | 48,182 identical, 0 different                                                                                                                |
 | Files below 200 KB where the result of `rasp fmt` equals clang-format run until its output no longer changes | 7,202                                                                                                                                        |
-| Speed                                                                                                        | `rasp fmt --check` takes about 1.14 times as long as clang-format, see below                                                                 |
+| Speed                                                                                                        | `rasp fmt --check` takes about 1.7 times the CPU time of one run of clang-format, see below                                                  |
 | Size added to the binary                                                                                     | 1.0 MB for the formatter on 88.8 MB, Linux x86-64, without LTO. Release builds that contain a crash (`panic = "unwind"`) add another 21.5 MB |
 
 4,195 of the 7,202 files below 200 KB needed changes and 2,895 were already formatted. On the other 112 both tools stop with the same message, because the style file does not cover Objective-C or has a key twice. Another 76 files are between 200 KB and 5.6 MB.
 
 `rasp fmt` uses the crate. clang-format is no longer downloaded or started, and `tests/cfamily_parity.rs` compares 9 files in 20 styles with the official binary.
 
+The numbers of the files and snippets in this table come from the state before rasp began to keep code as listed under "Where rasp differs on purpose". The second set of files below was measured after it.
+
 ## Speed
 
-The same 6,827 real files on 4 cores, three runs each, with an empty rasp cache:
+The files of the second set below on 4 cores, three runs each, with an empty rasp cache. clang-format got the 18,545 C, C++, CUDA and Objective-C++ files, and rasp also looked at the other files of the folder:
 
-| Command                                           | Wall time      | CPU time   |
-| ------------------------------------------------- | -------------- | ---------- |
-| `rasp fmt --check`                                | 24.8 to 26.4 s | 94 to 96 s |
-| `clang-format`, 4 processes, 32 files per process | 22.3 to 22.9 s | 86 to 89 s |
+| Command                                           | Wall time    | CPU time     |
+| ------------------------------------------------- | ------------ | ------------ |
+| `rasp fmt --check`                                | 155 to 189 s | 402 to 435 s |
+| `clang-format`, 4 processes, 32 files per process | 61 to 66 s   | 240 to 259 s |
 
-rasp does more work in that time: it formats a changed file again until nothing changes and compares the code before and after. When the files have not changed since the last run, `rasp fmt --check` takes about 1 s.
+rasp does more passes than clang-format: it formats a changed file again until nothing changes and compares the code before and after. The wall time is longer than the CPU time suggests, because `src/sysdep.c` of emacs alone takes over a minute: one pass takes 3.3 s in both tools, and clang-format moves its comments on every run.
 
 ## Files left out
 
