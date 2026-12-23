@@ -76,14 +76,13 @@ fn split_statement(
         &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
     });
     let end = value.end_position();
-    let trailing = &file.source[value.end_position_before_trailing_trivia()..end];
     let semicolon = statement.next_token().filter(|token| {
         token.text() == ";"
             && file.source[token.end_position()..].starts_with(['\r', '\n'])
             && file.comments_between(end, token.end_position()).is_empty()
     });
     let end = end..semicolon.map_or(end, |token| token.end_position());
-    report.edit(start, end, format!("\n{indent}return{trailing}"));
+    report.edit(start, end, format!("\n{indent}return"));
 }
 
 #[cfg(test)]

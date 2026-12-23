@@ -10,22 +10,23 @@ const REASON: &str = "Coalescing operator with right-hand side nil is redundant"
 
 fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
     for operator in file.nodes::<BinaryOperatorExprSyntax<'_>>() {
-        let Some(nil) = operator.next_sibling().filter(|next| {
+        let is_before_nil = operator.next_sibling().is_some_and(|next| {
             next.kind() == SyntaxKind::NilLiteralExpr && next.next_sibling().is_none()
-        }) else {
-            continue;
-        };
-        if operator.operator().text() != "??" {
-            continue;
-        }
-        let position = operator.start_position();
-        report.at(position, REASON);
-        let start = operator.previous_sibling().map_or(position, |value| {
-            value.end_position_before_trailing_trivia()
         });
-        let end = nil.end_position_before_trailing_trivia();
-        if file.comments_between(start, end).is_empty() {
-            report.edit(position, start..end, "");
+        if is_before_nil && operator.operator().text() == "??" {
+            report.at(operator.start_position(), REASON);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::lint::testing::{fixed, positions};
+
+    #[test]
+    fn a_double_optional_keeps_its_fallback() {
+        let source = "let d: [String: Int?] = [:]\nlet x = d[\"k\"] ?? nil\n";
+        assert_eq!(positions("redundant_nil_coalescing", source), [(2, 16)]);
+        assert_eq!(fixed("redundant_nil_coalescing", source), source);
     }
 }

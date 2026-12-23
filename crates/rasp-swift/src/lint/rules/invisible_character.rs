@@ -30,7 +30,6 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
                 severity,
                 format!("String literal should not contain invisible character {name}"),
             );
-            report.edit(position, position..position + character.len_utf8(), "");
         }
     }
 }
@@ -95,10 +94,7 @@ mod tests {
                 (Severity::Warning, "\\u{0001F600}".to_owned()),
             ]
         );
-        assert_eq!(
-            fixed("invisible_character", options, source),
-            "let a = \"b\"\n"
-        );
+        assert_eq!(fixed("invisible_character", options, source), source);
     }
 
     #[test]

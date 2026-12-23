@@ -14,6 +14,7 @@ pub mod declarations;
 pub mod effects;
 pub mod escapes;
 pub mod file;
+mod fix_safety;
 pub mod folding;
 pub mod geometry;
 mod kinds;
@@ -55,6 +56,7 @@ use commands::Commands;
 use config::Configuration;
 use custom_rules::CUSTOM_RULES;
 use file::{File, Location};
+use fix_safety::Policy;
 use options::{Options, Reads, Severity};
 use report::{Edit, Report, Violation};
 use rules::{Rule, SUPERFLUOUS_DISABLE_COMMAND};
@@ -286,7 +288,7 @@ fn fix_once(
         rules.find_map(|rule| {
             let mut edits = run(rule, file, &config.options(rule)).edits;
             edits.retain(|edit| commands.is_enabled(&rule.identifiers(), edit.location));
-            let fixed = with_valid_edits(path, text, edits);
+            let fixed = with_valid_edits(file, text, fix_safety::policy(rule.id), edits);
             (fixed != *text).then_some((rule, fixed))
         })
     })? {
@@ -374,9 +376,15 @@ fn without_overlaps(mut edits: Vec<Edit>) -> Vec<Edit> {
     }
 }
 
-fn with_valid_edits(path: &Path, source: &str, edits: Vec<Edit>) -> String {
+fn with_valid_edits(file: &File<'_>, source: &str, policy: Policy, edits: Vec<Edit>) -> String {
     let edits = without_overlaps(edits);
-    let is_valid = |edits: &[Edit]| with_file(path, &with_edits(source, edits), |_| ()).is_ok();
+    let is_valid = |edits: &[Edit]| {
+        let text = with_edits(source, edits);
+        with_file(file.path, &text, |after| {
+            policy.keeps_meaning(file.root.raw(), after.root.raw(), edits)
+        })
+        .unwrap_or(false)
+    };
     if edits.is_empty() || is_valid(&edits) {
         return with_edits(source, &edits);
     }
@@ -509,10 +517,11 @@ pub mod tests {
             edit(14, 15, "d", 4),
         ];
         let source = "let a = 1\nlet c = 1\n";
-        assert_eq!(
-            with_valid_edits(Path::new("a.swift"), source, edits),
-            "let b = 1\nlet d = 1\n"
-        );
+        let policy = fix_safety::policy("legacy_constructor");
+        let fixed = with_file(Path::new("a.swift"), source, |file| {
+            with_valid_edits(file, source, policy, edits)
+        });
+        assert_eq!(fixed, Ok("let b = 1\nlet d = 1\n".to_owned()));
     }
 
     pub fn fixed(rule: &str, options: &str, source: &str) -> String {

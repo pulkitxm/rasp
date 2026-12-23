@@ -156,10 +156,24 @@ impl<'a> Walker<'a> {
             texts.join(" ")
         });
         let sorted: Vec<CodeToken<'a>> = sorted.concat();
+        let keeps_flags_in_place = self.reading.unordered != Unordered::Imports;
         if let Some(slots) = self.content.tokens.get_mut(range)
             && slots.len() == sorted.len()
         {
-            slots.copy_from_slice(&sorted);
+            let is_code = |token: &&CodeToken<'a>| token.kind != Kind::Comment;
+            let flags: Vec<bool> = slots.iter().filter(is_code).map(|slot| slot.starts_item).collect();
+            let mut flags = flags.into_iter();
+            for (slot, token) in slots.iter_mut().zip(sorted) {
+                let starts_item = if keeps_flags_in_place {
+                    token.kind != Kind::Comment && flags.next().unwrap_or_default()
+                } else {
+                    token.starts_item
+                };
+                *slot = CodeToken {
+                    starts_item,
+                    ..token
+                };
+            }
         }
     }
 
