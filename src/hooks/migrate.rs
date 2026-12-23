@@ -674,6 +674,31 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
 
 const PYTHON: &[&str] = &["*.py", "*.pyi"];
 const JAVASCRIPT: &[&str] = &["*.js", "*.mjs", "*.cjs"];
+const PRETTIER: &[&str] = &[
+    "*.js",
+    "*.jsx",
+    "*.mjs",
+    "*.cjs",
+    "*.ts",
+    "*.tsx",
+    "*.mts",
+    "*.cts",
+    "*.json",
+    "*.json5",
+    "*.yaml",
+    "*.yml",
+    "*.md",
+    "*.markdown",
+    "*.mdx",
+    "*.css",
+    "*.scss",
+    "*.less",
+    "*.html",
+    "*.vue",
+    "*.graphql",
+    "*.gql",
+    "*.hbs",
+];
 
 fn type_globs(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
@@ -712,6 +737,7 @@ fn hook_globs(spec: &Yaml, id: &str, local: bool) -> Option<Vec<String>> {
             "ruff" | "ruff-check" | "ruff-format" => &["*.py", "*.pyi", "*.ipynb"],
             "black" | "isort" | "flake8" => PYTHON,
             "eslint" => JAVASCRIPT,
+            "prettier" => PRETTIER,
             _ => &[],
         }
     };
@@ -932,7 +958,9 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
             } else if local {
                 local_entry(spec, &id, &args, pass_filenames && !always).map(Mapped::Command)
             } else {
-                known_pre_commit(&id, &args)
+                known_pre_commit(&id, &args).filter(|mapped| {
+                    *mapped == Mapped::Conventional || !changes_the_tool(spec, &id)
+                })
             };
             for stage in &stages {
                 let Some(hook) = stage_hook(stage) else {
@@ -946,21 +974,29 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                         migration.conventional(hook);
                         continue;
                     }
-                    (Some(Mapped::Command(run)), Some(filters)) => HookCommand {
-                        name: Some(id.clone()),
-                        run: run.clone(),
-                        glob: if always {
-                            Vec::new()
-                        } else {
-                            filters.glob.clone()
-                        },
-                        regex: filters.regex.clone().filter(|_| !always),
-                        exclude_regex: filters.exclude_regex.clone(),
-                        ..HookCommand::default()
-                    },
+                    (Some(Mapped::Command(run)), Some(filters)) if takes_files(hook) || local => {
+                        HookCommand {
+                            name: Some(id.clone()),
+                            run: run.replace(" {files}", handed_to_local(hook)),
+                            glob: if always || !takes_files(hook) {
+                                Vec::new()
+                            } else {
+                                filters.glob.clone()
+                            },
+                            regex: filters
+                                .regex
+                                .clone()
+                                .filter(|_| !always && takes_files(hook)),
+                            exclude_regex: filters
+                                .exclude_regex
+                                .clone()
+                                .filter(|_| takes_files(hook)),
+                            ..HookCommand::default()
+                        }
+                    }
                     _ => HookCommand {
                         name: Some(id.clone()),
-                        run: delegate(&mut delegated, &id, stage),
+                        run: delegate(&mut delegated, &id, hook),
                         ..HookCommand::default()
                     },
                 };
@@ -1008,11 +1044,48 @@ fn local_entry(spec: &Yaml, id: &str, args: &[String], with_files: bool) -> Opti
     Some(run)
 }
 
-fn delegate(delegated: &mut Vec<String>, id: &str, stage: &str) -> String {
+fn takes_files(hook: &str) -> bool {
+    matches!(hook, "pre-commit" | "pre-merge-commit" | "pre-push")
+}
+
+fn handed_to_local(hook: &str) -> &'static str {
+    match hook {
+        "pre-commit" | "pre-merge-commit" | "pre-push" => " {files}",
+        "commit-msg" | "prepare-commit-msg" => " {1}",
+        _ => "",
+    }
+}
+
+fn changes_the_tool(spec: &Yaml, id: &str) -> bool {
+    let tool = match id {
+        "ruff-check" | "ruff-format" => "ruff",
+        other => other,
+    };
+    spec.get("entry").is_some()
+        || yaml_list(spec, "additional_dependencies")
+            .iter()
+            .any(|dependency| {
+                dependency
+                    .split(['@', '=', '<', '>', '~', '!', '[', ' '])
+                    .next()
+                    != Some(tool)
+            })
+}
+
+fn delegate(delegated: &mut Vec<String>, id: &str, hook: &str) -> String {
     if !delegated.iter().any(|known| known == id) {
         delegated.push(id.to_owned());
     }
-    format!("pre-commit run {id} --hook-stage {stage} --files {{files}}")
+    let handed = match hook {
+        "commit-msg" | "prepare-commit-msg" => " --commit-msg-filename {1}",
+        "post-checkout" => " --from-ref {1} --to-ref {2} --checkout-type {3}",
+        "post-merge" => " --is-squash-merge {1}",
+        "post-rewrite" => " --rewrite-command {1}",
+        "pre-rebase" => " --pre-rebase-upstream {1}",
+        "post-commit" => "",
+        _ => " --files {files}",
+    };
+    format!("pre-commit run {id} --hook-stage {hook}{handed}")
 }
 
 fn retire(migration: &mut Migration, path: PathBuf, delegated: &[String]) {

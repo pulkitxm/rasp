@@ -394,7 +394,8 @@ const sections: Section[] = [
           ],
         },
       },
-      "Anything else is kept as the original command. Run `rasp hooks run pre-commit` after migrating to make sure each one still works.",
+      "A pre-commit hook that rasp cannot run in the same way stays as `pre-commit run <id>`, so pre-commit must stay installed: a hook rasp does not know, a known hook with arguments, file types, an `entry` or extra dependencies it has no match for, and a local hook that needs an environment or is a pattern.",
+      "From the other tools, anything else is kept as the original command. Run `rasp hooks run pre-commit` after migrating to make sure each one still works.",
     ],
   },
   {

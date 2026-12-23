@@ -203,3 +203,79 @@ fn a_hook_id_that_is_used_twice_runs_through_pre_commit_once() {
     );
     assert_eq!(commands.len(), 1, "{text}");
 }
+
+fn run_of(config: &str, hook: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let git = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert!(git.success());
+    std::fs::write(dir.path().join(".pre-commit-config.yaml"), config).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["hooks", "migrate", "--dry-run"])
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let table: toml::Table = text.parse().unwrap();
+    table["hooks"][hook]["commands"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{text}"))
+        .iter()
+        .map(|command| command["run"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_hook_of_a_stage_without_files_is_given_what_pre_commit_needs_there() {
+    for (stage, run) in [
+        (
+            "commit-msg",
+            "pre-commit run x --hook-stage commit-msg --commit-msg-filename {1}",
+        ),
+        (
+            "prepare-commit-msg",
+            "pre-commit run x --hook-stage prepare-commit-msg --commit-msg-filename {1}",
+        ),
+        (
+            "post-checkout",
+            "pre-commit run x --hook-stage post-checkout --from-ref {1} --to-ref {2} --checkout-type {3}",
+        ),
+        (
+            "post-merge",
+            "pre-commit run x --hook-stage post-merge --is-squash-merge {1}",
+        ),
+        ("post-commit", "pre-commit run x --hook-stage post-commit"),
+        (
+            "push",
+            "pre-commit run x --hook-stage pre-push --files {files}",
+        ),
+    ] {
+        let config = remote(&format!("{{ id: x, stages: [{stage}] }}"));
+        let hook = if stage == "push" { "pre-push" } else { stage };
+        assert_eq!(run_of(&config, hook), [run], "{stage}");
+    }
+}
+
+#[test]
+fn a_local_commit_msg_hook_is_given_the_message_file() {
+    let config = local("{ id: x, language: system, entry: check-message, stages: [commit-msg] }");
+    assert_eq!(run_of(&config, "commit-msg"), ["check-message {1}"]);
+}
+
+#[test]
+fn an_entry_or_a_plugin_of_a_known_hook_keeps_it_with_pre_commit() {
+    for hook in [
+        "{ id: black, entry: black --line-length 100 }",
+        "{ id: flake8, additional_dependencies: [flake8-bugbear] }",
+        "{ id: prettier, additional_dependencies: ['prettier@3.1.0', '@prettier/plugin-xml'] }",
+    ] {
+        let run = run_of(&remote(hook), "pre-commit");
+        assert!(run[0].starts_with("pre-commit run "), "{hook}: {run:?}");
+    }
+    let own = remote("{ id: prettier, additional_dependencies: ['prettier@3.1.0'] }");
+    assert_eq!(run_of(&own, "pre-commit"), ["rasp fmt {files}"]);
+}
