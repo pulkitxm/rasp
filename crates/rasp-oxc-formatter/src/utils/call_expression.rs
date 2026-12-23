@@ -5,7 +5,7 @@ use oxc_span::GetSpan;
 
 use crate::{
     ast_nodes::{AstNode, AstNodes},
-    formatter::{Comments, JsFormatter},
+    formatter::{Comments, JsFormatter, JsFormatterExt as _},
 };
 
 /// This is a specialized function that checks if the current [call expression]
@@ -268,7 +268,7 @@ pub fn comments_kept_by_constructor<'a>(
     comments_kept_in_front_of(before_opener, argument, false, f)
 }
 
-fn comments_kept_in_front_of<'a>(
+pub fn comments_kept_in_front_of<'a>(
     before_opener: &'a [Comment],
     argument: Option<&Argument<'_>>,
     optional: bool,
@@ -278,7 +278,10 @@ fn comments_kept_in_front_of<'a>(
     let Some(argument) = argument else {
         return before_opener;
     };
-    if before_opener.iter().any(|comment| comments.is_type_cast_comment(comment)) {
+    // Behind the opener, it would cast an argument that starts with parentheses
+    if starts_with_parentheses(argument, f)
+        && before_opener.iter().any(|comment| comments.is_type_cast_comment(comment))
+    {
         return before_opener;
     }
     let same_line_count =
@@ -287,9 +290,19 @@ fn comments_kept_in_front_of<'a>(
     if optional || same_line.last().is_none_or(Comment::is_line) {
         return same_line;
     }
-    let breaks_before_argument =
-        comments.comments_before(argument.span().start)[same_line_count..].iter().any(|comment| {
+    let breaks_before_argument = comments
+        .all_comments_in_range(before_opener[0].span.start, argument.span().start)
+        .skip(same_line_count)
+        .any(|comment| {
             comment.is_line() || (comment.preceded_by_newline() && comment.followed_by_newline())
         });
     if breaks_before_argument { same_line } else { &[] }
+}
+
+fn starts_with_parentheses(argument: &Argument<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    match argument {
+        Argument::SequenceExpression(_) => true,
+        Argument::ArrowFunctionExpression(_) => false,
+        _ => f.source_text().next_non_whitespace_byte_is(argument.span().start, b'('),
+    }
 }

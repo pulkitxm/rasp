@@ -35,6 +35,20 @@ x = /** b
   { a: b };
 ";
 
+const COMMENTS_BEHIND_A_CALLED_FUNCTION: &str = "(function f(t) { return t }) /** a
+ * b */(s, t);
+(function f(t) { return t } /* a */) /* b */(s, t);
+(function f(t) { return t }) /* b */ /* c */(s, t);
+(function f(t) { return t }) /* b */ // c
+(s, t);
+(function f(t) { return t }) /* b */?.(s);
+(function f(t) { return t })?. /* b */(s);
+(function f(t) { return t }) /* b */();
+((t) => { return t }) /* b */(s);
+(function f(t) { return t }) /* b */`s`;
+a = b((e) => function f(t) { return t }/* b */(s, t));
+";
+
 const COMMENTS_AROUND_AN_EMPTY_LAST_ARGUMENT: &str = "x.reduce((a, b) => { c; d }, /* one */ {});
 x.reduce((a, b) => { c; d }, /* two */ []);
 x.reduce((a, b) => { c; d }, {} /* three */);
@@ -1629,6 +1643,11 @@ fn an_inferred_type_takes_parentheses_only_with_a_constraint() {
 #[test]
 fn a_comment_inside_a_type_cast_does_not_move_the_cast() {
     assert_matches_prettier("a.js", COMMENTS_IN_A_TYPE_CAST);
+}
+
+#[test]
+fn a_comment_behind_a_called_function_goes_to_its_argument() {
+    assert_matches_prettier("a.js", COMMENTS_BEHIND_A_CALLED_FUNCTION);
 }
 
 fn assert_keeps(name: &str, source: &str) {

@@ -888,7 +888,12 @@ impl<'a> Comments<'a> {
     /// The mark is never cleared: no ancestor shares the right-hand side's start (it follows the operator),
     /// its descendants are not visited after the verbatim print, and a re-format of the same node must answer the same.
     pub fn mark_suppressed_after_operator(&mut self, start: u32) {
-        self.operator_suppressed_start = Some(start);
+        self.mark_suppressed(Some(start));
+    }
+
+    /// Suppresses the node at `start` whichever comments are visible; returns the previous mark.
+    pub fn mark_suppressed(&mut self, start: Option<u32>) -> Option<u32> {
+        std::mem::replace(&mut self.operator_suppressed_start, start)
     }
 
     /// Checks if there is a trailing suppression comment on the same line.
@@ -998,9 +1003,10 @@ impl<'a> Comments<'a> {
 // Position-based queries: ALL comments (printed and hidden ones included), for LAYOUT DECISIONS.
 impl<'a> Comments<'a> {
     /// Position-based variant of [`Self::comments_in_range`] (contained in `[start, end]`).
-    pub fn all_comments_in_range(&self, start: u32, end: u32) -> impl Iterator<Item = &'a Comment> {
+    pub fn all_comments_in_range(&self, start: u32, end: u32) -> std::slice::Iter<'a, Comment> {
         let first = self.inner.partition_point(|comment| comment.span.start < start);
-        self.inner[first..].iter().take_while(move |comment| comment.span.end <= end)
+        let behind = &self.inner[first..];
+        behind[..behind.iter().take_while(|comment| comment.span.end <= end).count()].iter()
     }
 
     /// Position-based variant of [`Self::comments_before`].
@@ -1107,6 +1113,47 @@ impl Comments<'_> {
     pub fn is_type_cast_comment_followed_by_paren(&self, comment: &Comment) -> bool {
         self.source_text.next_non_whitespace_byte_is(comment.span.end, b'(')
             && self.is_type_cast_comment(comment)
+            && !self.follows_word_that_takes_parens(comment.span.start)
+    }
+
+    /// Whether the `(` behind a comment at `pos` belongs to the word in front of it
+    /// (`if /* c */ (a)`, `f /* c */ (a)`) and so opens no expression.
+    fn follows_word_that_takes_parens(&self, pos: u32) -> bool {
+        // Not over a line break, where a semicolon can be missing: `let a⏎ /* c */ (b).c = d`
+        let trimmed = |end| self.source_text.slice_range(0, end).trim_end_matches([' ', '\t']);
+        let mut before = trimmed(pos);
+        for comment in self.all_comments_before(pos).iter().rev() {
+            if comment.span.end as usize != before.len() {
+                break;
+            }
+            before = trimmed(comment.span.start);
+        }
+        let word_start = before
+            .rfind(|c: char| !oxc_syntax::identifier::is_identifier_part(c))
+            .map_or(0, |at| at + before[at..].chars().next().map_or(1, char::len_utf8));
+        let word = &before[word_start..];
+        let is_member = before[..word_start].ends_with('.');
+        !word.is_empty()
+            && (is_member
+                || !matches!(
+                    word,
+                    "await"
+                        | "case"
+                        | "default"
+                        | "delete"
+                        | "do"
+                        | "else"
+                        | "extends"
+                        | "in"
+                        | "instanceof"
+                        | "new"
+                        | "of"
+                        | "return"
+                        | "throw"
+                        | "typeof"
+                        | "void"
+                        | "yield"
+                ))
     }
 }
 
