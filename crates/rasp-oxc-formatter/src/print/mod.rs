@@ -69,8 +69,8 @@ use crate::{
         separated::FormatSeparatedIter,
         token::number::{format_number_token, format_trimmed_number, is_simple_number},
         trivia::{
-            FormatLeadingComments, FormatTrailingComments, format_leading_comments,
-            format_trailing_comments,
+            DanglingIndentMode, FormatDanglingComments, FormatLeadingComments,
+            FormatTrailingComments, format_leading_comments, format_trailing_comments,
         },
     },
     options::{FormatTrailingCommas, Semicolons, TrailingSeparator},
@@ -82,7 +82,8 @@ use crate::{
         conditional::ConditionalLike,
         expression::ExpressionLeftSide,
         format_node_without_trailing_comments::{
-            FormatNodeWithoutTrailingComments, format_content_without_comments_after,
+            FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments,
+            format_content_without_comments_after,
         },
         is_keyword_property_key,
         object::{
@@ -1561,13 +1562,33 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeOperator<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, [self.element_type(), "[]"]);
+        let element_type = self.element_type();
+        let element_type = FormatBeforeSameLineToken {
+            node: &element_type,
+            next_start: self.span.end - 1,
+            keeps_comments_in_parentheses: matches!(self.element_type, TSType::TSUnionType(_)),
+        };
+        if element_type.hidden_comments_start(f).is_none() {
+            write!(f, [element_type, "[]"]);
+            return;
+        }
+        write!(f, element_type);
+        let comments = f.context().comments().comments_before(self.span.end);
+        let line_break = comments.last().is_some_and(Comment::is_line).then_some(hard_line_break());
+        let comments =
+            FormatDanglingComments::Comments { comments, indent: DanglingIndentMode::None };
+        write!(f, ["[", comments, line_break, "]"]);
     }
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexedAccessType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, [self.object_type(), "[", self.index_type(), "]"]);
+        let object_type = FormatBeforeSameLineToken {
+            node: &self.object_type(),
+            next_start: self.index_type.span().start,
+            keeps_comments_in_parentheses: matches!(self.object_type, TSType::TSUnionType(_)),
+        };
+        write!(f, [object_type, "[", self.index_type(), "]"]);
     }
 }
 
@@ -2067,9 +2088,24 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypePredicate<'a>> {
         if self.asserts() {
             write!(f, ["asserts", space()]);
         }
-        write!(f, [self.parameter_name()]);
         if let Some(type_annotation) = self.type_annotation() {
+            let parameter_name = self.parameter_name();
+            if self.asserts() {
+                write!(f, parameter_name);
+            } else {
+                let next_start = type_annotation.span().start;
+                write!(
+                    f,
+                    FormatBeforeSameLineToken {
+                        node: &parameter_name,
+                        next_start,
+                        keeps_comments_in_parentheses: false,
+                    }
+                );
+            }
             write!(f, [space(), "is", space(), type_annotation]);
+        } else {
+            write!(f, self.parameter_name());
         }
     }
 }

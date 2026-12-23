@@ -198,12 +198,17 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             // type Some = B & (C | A) & D
             // ```
             if self.needs_parentheses(f) {
+                let trailing_comments = format_with(|f| {
+                    let comments = comments_inside_parentheses(self, union_type_at_top.parent(), f);
+                    FormatTrailingComments::Comments(comments).fmt(f);
+                });
                 return write!(
                     f,
                     [
                         indent(&format_args!(
                             leading_soft_line_break_or_space.then(soft_line_break),
-                            group(&types)
+                            group(&types),
+                            trailing_comments
                         )),
                         soft_line_break()
                     ]
@@ -279,6 +284,29 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             write!(f, [group(&format_inner_content)]);
         }
     }
+}
+
+fn comments_inside_parentheses<'a>(
+    union: &AstNode<'_, 'a, TSUnionType<'a>>,
+    parent: &AstNodes<'_, 'a>,
+    f: &JsFormatter<'_, 'a>,
+) -> &'a [Comment] {
+    let end = union.span().end;
+    let comments = f.context().comments();
+    let Some(before_paren) = comments.comments_before_closing_paren(end) else {
+        return &[];
+    };
+    let inside = match parent {
+        AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_) => return &[],
+        AstNodes::TSArrayType(_) | AstNodes::TSIndexedAccessType(_) => {
+            comments.comments_before_character(end, b'[')
+        }
+        _ => before_paren,
+    };
+    if inside.iter().any(|comment| comments.is_suppression_comment(comment)) {
+        return &[];
+    }
+    inside
 }
 
 fn is_extends_type_before_line_comment<'a>(

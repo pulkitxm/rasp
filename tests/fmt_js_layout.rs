@@ -525,3 +525,62 @@ fn a_comment_behind_async_stays_there() {
         ],
     );
 }
+
+#[test]
+fn a_multi_line_comment_stays_behind_a_token_that_needs_its_line() {
+    assert_keeps(
+        "a.ts",
+        &[
+            "type A = B[/*\n */\n\"c\"];\n",
+            "type A = B[/*\n */][];\n",
+            "type A = B[/*\n */\n// c\n];\n",
+            "type A = (B & C)[/*\n */];\n",
+            "type A = B extends /*\n */\nC\n  ? D\n  : E;\n",
+            "function f(a): a is /*\n */\nB {}\n",
+            "type A = B /* a */ extends /*\n */ C\n  ? D\n  : E;\n",
+            "function f(a): a /* a */ is /*\n */ B {}\n",
+            "type A = B /* a */[/*\n */ \"c\"];\n",
+        ],
+    );
+    assert_formats(
+        "a.ts",
+        &[(
+            "function f(a): asserts a is /*\n */\nB {}\n",
+            "function f(a): asserts a /*\n */ is B {}\n",
+        )],
+    );
+}
+
+#[test]
+fn comments_beside_the_brackets_of_an_array_type_match_prettier() {
+    assert_formats(
+        "a.ts",
+        &[
+            ("type A = B[ // c\n];\n", "type A = B[]; // c\n"),
+            (
+                "function f(a: B[// c\n]) {}\n",
+                "function f(\n  a: B[], // c\n) {}\n",
+            ),
+            (
+                "type A = (B | C /* c */)[];\n",
+                "type A = (B | C /* c */)[];\n",
+            ),
+            (
+                "type A = (B | C /* c */) /* d */[];\n",
+                "type A = (B | C /* c */ /* d */)[];\n",
+            ),
+            (
+                "type A = (B // b\n | C /* prettier-ignore */)[];\n",
+                "type A = (\n  | B // b\n  | C\n) /* prettier-ignore */[];\n",
+            ),
+            (
+                "type A = (keyof B\n/* c */\n)[ // d\n/*\n*/\n];\n",
+                "type A = (keyof B)[/* c */\n// d\n/*\n */];\n",
+            ),
+            (
+                "type A = (B | C /*\n*/)[\"d\"];\n",
+                "type A = (\n  | B\n  | C /*\n   */\n)[\"d\"];\n",
+            ),
+        ],
+    );
+}
