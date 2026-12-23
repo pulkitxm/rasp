@@ -14,6 +14,7 @@ use crate::output::hex;
 
 const FORMAT: u32 = 1;
 const RESUME_FOR: Duration = Duration::from_hours(6);
+const FILE_CLOCK_LAG: Duration = Duration::from_millis(10);
 const KEEP_FOR: Duration = Duration::from_hours(24 * 30);
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -76,7 +77,7 @@ pub(crate) fn changed_since(folder: &Folder, address: &str, moment: SystemTime) 
     folder
         .file(address)
         .and_then(|file| std::fs::metadata(file).ok()?.modified().ok())
-        .is_some_and(|changed| changed >= moment)
+        .is_some_and(|changed| changed + FILE_CLOCK_LAG >= moment)
 }
 
 impl Store {
@@ -161,8 +162,9 @@ impl Store {
 mod tests {
     use std::collections::BTreeMap;
     use std::ffi::OsString;
+    use std::time::{Duration, SystemTime};
 
-    use super::{Record, Store, file_print};
+    use super::{Record, Store, changed_since, file_print};
     use crate::audit::discover::Folder;
     use crate::audit::runtime::Runtime;
 
@@ -215,6 +217,25 @@ mod tests {
         let more = Store::open(&root, &runtime(), 5);
         assert_ne!(more.key("dist/", "mobile"), key, "runs");
         assert_ne!(store.key("dist/", "desktop"), key, "form factor");
+    }
+
+    #[test]
+    fn a_file_stamped_by_a_clock_that_lags_counts_as_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = Folder {
+            dir: dir.path().canonicalize().unwrap(),
+            mount: String::new(),
+        };
+        let file = std::fs::File::create(dir.path().join("index.html")).unwrap();
+        let start = SystemTime::now();
+        let written = |before: u64| {
+            file.set_modified(start - Duration::from_millis(before))
+                .unwrap();
+            changed_since(&folder, "/", start)
+        };
+        assert!(written(0), "at the start");
+        assert!(written(4), "one tick of the file clock behind");
+        assert!(!written(1000), "before the start");
     }
 
     #[test]

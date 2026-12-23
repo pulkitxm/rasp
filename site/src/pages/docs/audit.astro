@@ -16,10 +16,12 @@ const S = {
   budgetcfg:
     '[audit.web]\ndir = "dist"\n\n[audit.web.budgets]\nperformance = 0.9\nseo = 0.95\nlcp = 2500\ninp = 200\n\n[audit.web.budgets.resources]\nimage = { size = "50 KB" }\ntotal = { count = 10 }',
   budgetrun:
-    "rasp audit web --runs 1\n...\n✗ /docs/ [mobile] SEO score 90 is below the budget 95 (and 1 more page: /)\n! / [mobile] INP was not measured in a lab navigation; use TBT as its lab proxy (and 1 more page: /docs/)\n✗ / [mobile] image transfer size 120.2 KB is over the budget 50.0 KB\n✗ /docs/ [desktop] SEO score 90 is below the budget 95 (and 1 more page: /)\n! / [desktop] INP was not measured in a lab navigation; use TBT as its lab proxy (and 1 more page: /docs/)\n✗ / [desktop] image transfer size 120.2 KB is over the budget 50.0 KB\n✗ 2 pages, 6 budget or regression failure(s), 0 static error(s), 0 static warning(s), 4 unchanged since the last run\nAudited 2 pages in 39ms",
+    "rasp audit web --runs 1\n...\n✗ /docs/ [mobile] SEO score 90 is below the budget 95 (and 1 more page: /)\n! / [mobile] INP was not measured in a lab navigation; use TBT as its lab proxy (and 1 more page: /docs/)\n✗ / [mobile] image transfer size 120.2 KB is over the budget 50.0 KB\n✗ /docs/ [desktop] SEO score 90 is below the budget 95 (and 1 more page: /)\n! / [desktop] INP was not measured in a lab navigation; use TBT as its lab proxy (and 1 more page: /docs/)\n✗ / [desktop] image transfer size 120.2 KB is over the budget 50.0 KB\nnote: /docs/ [mobile] was measured again: SEO score 90 is below the budget 95, then 90\nnote: /docs/ [desktop] was measured again: SEO score 90 is below the budget 95, then 90\nnote: / [mobile] was measured again: SEO score 91 is below the budget 95, then 91; image transfer size 120.2 KB is over the budget 50.0 KB, then 120.2 KB\nnote: / [desktop] was measured again: SEO score 91 is below the budget 95, then 91; image transfer size 120.2 KB is over the budget 50.0 KB, then 120.2 KB\n✗ 2 pages, 6 budget or regression failure(s), 0 static error(s), 0 static warning(s)\nAudited 2 pages in 23.63s",
+  again:
+    "rasp audit web --runs 1 --no-cache\nrasp audit: / [mobile] is measured again, because the first measurement failed: performance score 94 is below the budget 95\nrasp audit: 1/1 / [mobile] performance 96, accessibility 94, best practices 96, SEO 100\n...\nnote: / [mobile] was measured again: performance score 94 is below the budget 95, then 96\n✓ 1 page, 0 budget or regression failure(s), 0 static error(s), 0 static warning(s)\nAudited 1 page in 30.97s",
   baseline: "rasp audit web --update-baseline",
   regress:
-    "rasp audit web\n...\n✗ / [mobile] image transfer size grew from 120.2 KB to 303.0 KB\n✗ / [mobile] total transfer size grew from 120.9 KB to 303.7 KB\n✗ / [desktop] LCP regressed from 341 ms to 501 ms\n✗ / [desktop] image transfer size grew from 120.2 KB to 303.0 KB\n✗ / [desktop] total transfer size grew from 120.9 KB to 303.7 KB\n✗ all pages [mobile] image transfer size grew from 60.1 KB to 151.5 KB\n✗ all pages [mobile] total transfer size grew from 60.7 KB to 152.1 KB\n✗ all pages [desktop] LCP regressed from 252 ms to 332 ms\n✗ all pages [desktop] image transfer size grew from 60.1 KB to 151.5 KB\n✗ all pages [desktop] total transfer size grew from 60.7 KB to 152.1 KB\ndist/hero.png:1 warn  large-asset image dist/hero.png is 302.5 KB, over the 250.0 KB limit\n✗ 2 pages, 10 budget or regression failure(s), 0 static error(s), 1 static warning(s), 2 unchanged since the last run\nAudited 2 pages in 6.78s",
+    "rasp audit web\n...\n✗ / [mobile] image transfer size grew from 120.2 KB to 302.2 KB\n✗ / [mobile] total transfer size grew from 120.8 KB to 302.8 KB\n✗ / [desktop] LCP regressed from 360 ms to 501 ms\n✗ / [desktop] image transfer size grew from 120.2 KB to 302.2 KB\n✗ / [desktop] total transfer size grew from 120.8 KB to 302.8 KB\n✗ all pages [mobile] image transfer size grew from 60.1 KB to 151.1 KB\n✗ all pages [mobile] total transfer size grew from 60.6 KB to 151.6 KB\n✗ all pages [desktop] LCP regressed from 262 ms to 332 ms\n✗ all pages [desktop] image transfer size grew from 60.1 KB to 151.1 KB\n✗ all pages [desktop] total transfer size grew from 60.6 KB to 151.6 KB\ndist/hero.png:1 warn  large-asset image dist/hero.png is 302.1 KB, over the 250.0 KB limit\nnote: / [mobile] was measured again: image transfer size grew from 120.2 KB to 302.2 KB, then 302.2 KB; total transfer size grew from 120.8 KB to 302.8 KB, then 302.8 KB\nnote: / [desktop] was measured again: LCP regressed from 360 ms to 501 ms, then 501 ms; image transfer size grew from 120.2 KB to 302.2 KB, then 302.2 KB; total transfer size grew from 120.8 KB to 302.8 KB, then 302.8 KB\n✗ 2 pages, 10 budget or regression failure(s), 0 static error(s), 1 static warning(s), 2 unchanged since the last run\nAudited 2 pages in 38.85s",
   reports:
     "rasp audit web dist --report-dir audit-report\nls audit-report\nreport.html\nreport.json\nreport.md",
   annot:
@@ -273,7 +275,8 @@ const S = {
       each page loaded. When none of them changed, and the settings, Lighthouse
       and Chrome are the same, it uses the last result, unless that result{" "}
       <a href="#measured-again">fails a budget or the baseline</a>.{" "}
-      <code>--no-cache</code> audits everything again. Live URLs are always audited again.
+      <code>--no-cache</code> audits everything again. Live URLs are always
+      audited again.
     </li>
     <li>
       <strong>Samples.</strong> <code>sample = 2</code> audits two pages of each
@@ -297,11 +300,11 @@ const S = {
   </ul>
   <p>
     Results are saved as they come. Stop a run, or lose the machine, and the
-    next run continues where it stopped, except for a live site audited with{" "}
-    <code>--header-env</code>, which starts again. A page whose Lighthouse run
-    crashes or takes longer than <code>timeout</code> is tried once more. If
-    that fails too, the report names the page and the reason, the other pages
-    keep their results, and the exit code is <code>1</code>.
+    next run continues where it stopped, except for pages that failed and a live
+    site audited with <code>--header-env</code>, which start again. A page whose
+    Lighthouse run crashes or takes longer than <code>timeout</code> is tried
+    once more. If that fails too, the report names the page and the reason, the
+    other pages keep their results, and the exit code is <code>1</code>.
   </p>
 
   <h2 id="measured-again">A page that fails is measured again</h2>
@@ -309,15 +312,21 @@ const S = {
     A busy machine can cost a page a few points. So before a page fails one of
     its budgets, or the baseline, rasp measures it once more, with another{" "}
     <code>runs</code> Lighthouse runs. The second measurement counts, and the
-    report shows both:
+    report shows both. Here another program kept the machine busy at first:
   </p>
   <pre><code>{S.again}</code></pre>
   <p>
-    A page with a real problem fails twice and takes twice as long. A saved
-    result that fails is never reused, so running a failed job again measures
-    its failed pages again and keeps the others. Budgets of a group or of the
-    whole site are checked after all pages and do not measure a page again;{" "}
-    <code>--no-cache</code> does.
+    A saved result that fails is never reused, so running a failed job again
+    measures its failed pages again and keeps the others. The first result only
+    counts when the second measurement crashes or has no value for what failed.
+    A page with a real problem is measured twice in every run until you fix it.
+    With <code>--update-baseline</code> a result that is only worse than the old
+    baseline is not measured again, because you accept it.
+  </p>
+  <p>
+    Budgets and baselines of a group or of the whole site are checked after all
+    pages and do not measure a page again. <code>--no-cache</code> does, for
+    that run.
   </p>
 
   <h2>Run it in a pipeline</h2>
@@ -341,8 +350,8 @@ const S = {
     it edits on every push. With a committed baseline the comment starts with
     what changed. The action also keeps Lighthouse, Chrome and the results of
     unchanged pages between runs. It measures a page again when its kept result{" "}
-    <a href="#measured-again">fails</a>, so one slow runner cannot fail every
-    later run:
+    <a href="#measured-again">fails</a>, so a page that one slow runner put
+    under its budget does not stay there:
   </p>
   <pre data-title=".github/workflows/site.yml"><code>{S.gha}</code></pre>
   <p>
