@@ -155,16 +155,17 @@ openapi.json`}</code></pre>
   </ul>
   <p>
     <code>rasp check</code> and <code>rasp spell</code> also never read
-    lockfiles, minified files, source maps, snapshots, binary files and files
-    that are not valid UTF-8. Hidden files such as{" "}
+    lockfiles, files named <code>*.min.*</code>, source maps, snapshots, binary
+    files and files that are not valid UTF-8. Hidden files such as{" "}
     <code>.github/workflows/ci.yml</code> are checked.
   </p>
   <p>
     <code>rasp fmt</code>, <code>rasp lint</code> and <code>rasp doctor</code>{" "}
     leave out files over 10 MiB, such as a generated bundle. A file or folder
     rasp cannot read, for example one without read permission, is skipped too.
-    In both cases rasp carries on with the rest of the project and prints one
-    line per path:
+    In both cases rasp carries on with the rest of the project, prints one line
+    per path and exits <code>2</code>, because it did not check every file. List
+    the path in <code>.raspignore</code> to leave it out on purpose:
   </p>
   <pre data-lang="text"><code>warning: skipped assets/bundle.js: 212 MiB is over the 10 MiB limit
 warning: skipped secrets: Permission denied (os error 13)</code></pre>

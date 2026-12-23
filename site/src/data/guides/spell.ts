@@ -153,6 +153,53 @@ const guide: CommandGuide = {
       ],
     },
     {
+      title: "Changelog",
+      blocks: [
+        "`rasp spell` finds the same words as before. What changed after 0.1.6 is which of them `--fix` corrects. The others are reported with the reason.",
+        {
+          table: {
+            head: ["Text", "Before", "Now"],
+            rows: [
+              [
+                "`They " + verb + " the text here.` in a paragraph of Markdown",
+                "Corrected.",
+                "Corrected.",
+              ],
+              [
+                "`let " + verb + " = 1;` in TypeScript",
+                "The variable was renamed in this file only.",
+                "Reported with `(not fixed: part of code)`.",
+              ],
+              [
+                "`// they " + verb + " the text here` in the same file",
+                "Corrected.",
+                "Reported with `(not fixed: it may be a name)`, because the code uses the word. Corrected in a file whose code does not.",
+              ],
+              [
+                '`print("' +
+                  verb +
+                  '")` in Python, `key: ' +
+                  verb +
+                  "` in YAML",
+                "The string was changed.",
+                "Reported with `(not fixed: part of a value)`.",
+              ],
+              [
+                "`# " + verb + "` as a Markdown heading",
+                "Corrected, which broke links to the heading.",
+                "Reported with `(not fixed: not in a plain paragraph)`.",
+              ],
+              [
+                "`They " + verb + " the text here.` in a `.txt` file",
+                "Corrected.",
+                "Reported with `(not fixed: rasp does not know this format)`.",
+              ],
+            ],
+          },
+        },
+      ],
+    },
+    {
       title: "CI and git hooks",
       blocks: [
         "Inside GitHub Actions the format switches to `github` on its own, so findings show up as annotations on the pull request. `spell` is also a built-in step for [pipelines](/docs/pipelines/).",

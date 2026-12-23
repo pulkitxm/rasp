@@ -246,6 +246,87 @@ const guide: CommandGuide = {
       ],
     },
     {
+      title: "Changelog",
+      blocks: [
+        "Every change to what `--fix` writes, or to when a run fails, is listed here with an example. `·` stands for a blank.",
+        { h3: "After 0.1.6" },
+        {
+          table: {
+            head: ["Rule", "Text", "Before", "Now"],
+            rows: [
+              [
+                "`trailing-whitespace`",
+                '`text = """a··` in a Python string of several lines, `a··` in a here-document, `··b··` in a YAML block',
+                "The blanks at the end were removed, which changed the value.",
+                "Reported with `(not fixed: part of a value)`.",
+              ],
+              [
+                "`trailing-whitespace`",
+                "`a··` in `notes.xyz`, a format rasp does not know",
+                "The blanks were removed.",
+                "Reported with `(not fixed: rasp does not know this format)`.",
+              ],
+              [
+                "`trailing-whitespace`",
+                "`a|b··` in a `.psv` table",
+                "The blanks were removed.",
+                "Not reported, as in `.csv` and `.tsv`.",
+              ],
+              [
+                "`final-newline`",
+                "`let a = 1;`, a line break, then `···` at the end of the file",
+                "A line break was added, so the file ended in an empty line.",
+                "The last line is removed. The file ends in `let a = 1;` and one line break after one run.",
+              ],
+              [
+                "`final-newline`",
+                "An empty line at the end of a `.csv` file",
+                "The line was removed.",
+                "Reported with `(not fixed: part of a value)`, because it can be a row.",
+              ],
+              [
+                "`final-newline`",
+                "A file with CRLF line endings and none at its end",
+                "`LF` was added.",
+                "`CRLF` is added.",
+              ],
+              [
+                "`no-crlf`",
+                "`echo a` with a CRLF in `a.bat`",
+                "Changed to `LF`, which Windows cannot always run.",
+                "Reported with `(not fixed: rasp does not know this format)`.",
+              ],
+              [
+                "`invisible-unicode`",
+                "A zero width space between `*` and `/` in a comment",
+                "Removed, which ended the comment early.",
+                "Reported with `(not fixed: it keeps two characters apart)`.",
+              ],
+              [
+                "`invisible-unicode`",
+                "A zero width space in the text of an HTML, XML or SVG page",
+                "Removed, which changed where a line can break.",
+                "Reported with `(not fixed: part of a value)`.",
+              ],
+              [
+                "Every rule",
+                "A file from the [list above](#what-a-fix-leaves-alone), such as one named in `SHA256SUMS`",
+                "Fixed, and the exit code was `0`.",
+                "Left as it is and named. The exit code is `1`.",
+              ],
+              [
+                "Every rule",
+                "A file or folder that could not be read, for example without permission",
+                "A warning, and the exit code was `0`.",
+                "The same warning, and the exit code is `2`.",
+              ],
+            ],
+          },
+        },
+        "The changes to `rasp spell --fix` are in [its own changelog](/docs/commands/spell/#changelog), those to `rasp fmt` in [the one of fmt](/docs/commands/fmt/#changelog).",
+      ],
+    },
+    {
       title: "In git hooks",
       blocks: [
         "Run it on staged files before each commit with [rasp hooks](/docs/hooks/):",

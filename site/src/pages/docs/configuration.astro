@@ -504,10 +504,10 @@ include = ["snapshots", "migrations"]`}</code></pre>
     limit. The other files are still done, the file is listed as{" "}
     <code>failed</code> with a reason such as{" "}
     <code>clang-format timed out after 120s</code>, and the run exits{" "}
-    <code>2</code>. In <code>rasp lint</code>, a linter that checks a batch reruns the batch's other
-    files one at a time. A Dockerfile that crashes hadolint is listed the same
-    way. When rasp itself is interrupted or terminated, it stops these processes
-    and their children first.
+    <code>2</code>. In <code>rasp lint</code>, a linter that checks a batch
+    reruns the batch's other files one at a time. A Dockerfile that crashes
+    hadolint is listed the same way. When rasp itself is interrupted or
+    terminated, it stops these processes and their children first.
   </p>
   <dl>
     <dt>

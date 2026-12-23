@@ -317,7 +317,50 @@ const guide: CommandGuide = {
           },
         },
         "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `failed README.md  could not be read as UTF-8 text, so it was left unformatted`, and the run exits `2`. Text from `--stdin-filepath` follows the same rules, and comes back as it was. To make such a file pass, exclude it with `files.exclude` or `.raspignore`.",
-        "Minified JavaScript and CSS, source maps and files that end in a `sourceMappingURL` comment are skipped, whatever their name is. rasp names them in a warning and they do not change the exit code. A file counts as minified when at least four fifths of it are lines of 200 characters or more that are dense code: calls or rules one after the other, with almost no blanks. A long string, such as an image in base64, does not count. To format these files too, set `include = [\"minified\"]` under [`[fix]`](/docs/configuration/#fix).",
+        'Minified JavaScript and CSS, source maps and files that end in a `sourceMappingURL` comment are skipped, whatever their name is. rasp names them in a warning and they do not change the exit code. A file counts as minified when at least four fifths of it are lines of 200 characters or more that are dense code: calls or rules one after the other, with almost no blanks. A long string, such as an image in base64, does not count. To format these files too, set `include = ["minified"]` under [`[fix]`](/docs/configuration/#fix).',
+      ],
+    },
+    {
+      title: "Changelog",
+      blocks: [
+        "What changed after 0.1.6 in when a run fails and in which files it formats:",
+        {
+          table: {
+            head: ["File", "Before", "Now"],
+            rows: [
+              [
+                "`a.json`, named in `SHA256SUMS`",
+                "Formatted, which broke the checksum.",
+                "Left as it is and named. Every mode exits `1`.",
+              ],
+              [
+                "`README.md` saved as UTF-16, also from `--stdin-filepath`",
+                "A warning, exit code `0`.",
+                "Listed as `failed`, exit code `2`.",
+              ],
+              [
+                "A file whose `parser` rasp does not support, such as `lwc`",
+                "A warning, exit code `0`.",
+                "Listed as `failed`, exit code `2`.",
+              ],
+              [
+                "A file whose formatter ran past a limit, or never settles",
+                "Listed as `skipped`, exit code `0`.",
+                "Listed as `failed`, exit code `2`.",
+              ],
+              [
+                "A file over 10 MiB, or one without read permission",
+                "A warning, exit code `0`.",
+                "The same warning, exit code `2`. The same holds for `rasp lint`.",
+              ],
+              [
+                "`app.js` with minified code",
+                "Written out over thousands of lines.",
+                "Skipped and named, like `app.min.js`. Exit code `0`.",
+              ],
+            ],
+          },
+        },
       ],
     },
     {

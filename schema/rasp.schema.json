@@ -277,7 +277,8 @@
         "snapshots",
         "fixtures",
         "generated",
-        "licences"
+        "licences",
+        "minified"
       ]
     },
     "FmtConfig": {

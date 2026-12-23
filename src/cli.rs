@@ -236,7 +236,10 @@ enum CacheCommand {
 pub(crate) struct CheckArgs {
     #[arg(help = "Files or directories to check, defaults to the project root")]
     paths: Vec<PathBuf>,
-    #[arg(long, help = "Apply safe fixes in place")]
+    #[arg(
+        long,
+        help = "Apply safe fixes in place; exit 1 when a file with a problem has to stay as it is"
+    )]
     fix: bool,
     #[arg(
         long,
