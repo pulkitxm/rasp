@@ -212,6 +212,10 @@ impl Source {
         self.names.contains(name)
     }
 
+    pub(super) fn declares_named(&self, named: &str) -> bool {
+        self.names.iter().any(|name| is_named(name, named))
+    }
+
     pub(super) fn is_inside(&self, package: &str) -> bool {
         self.package
             .strip_prefix(package)
