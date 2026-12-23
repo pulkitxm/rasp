@@ -1783,6 +1783,13 @@ fn holds_all_comments(node: &Node<'_>, span: Span, f: &CssFormatter<'_, '_>) -> 
     pending == 0 || pending == count_comments(node)
 }
 
+pub(super) fn important_start(value: &str) -> Option<u32> {
+    let (_, word) = value.split_at_checked(value.len().checked_sub("important".len())?)?;
+    let before = value[..value.len() - word.len()].trim_end().strip_suffix('!')?;
+    (word.eq_ignore_ascii_case("important") && !before.trim_end().is_empty())
+        .then_some(offset(before.len()))
+}
+
 pub(super) fn write_value<'a>(
     span: Span,
     place: Place,

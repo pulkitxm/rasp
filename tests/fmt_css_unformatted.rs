@@ -568,3 +568,14 @@ b { --a:red !important ; --b:c !important  }
 ",
     );
 }
+
+#[test]
+fn an_important_mark_in_a_variable_is_set_off() {
+    check(
+        "a.scss",
+        "$a:1px b!important;
+$b:1px b! important;
+$c:a b!IMPORTANT ;
+",
+    );
+}

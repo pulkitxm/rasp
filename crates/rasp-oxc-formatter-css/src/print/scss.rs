@@ -43,6 +43,20 @@ pub(super) fn write_sass_variable_declaration<'a>(
     statement::write_between(name_span.end, decl.colon_span.end, Some(value_start), f);
     let ctx = ValueContext { decl_prop: Some("$"), map_break: true, ..ValueContext::default() };
     let property = if decl.namespace.is_some() { "" } else { "$" };
+    if decl.flags.is_empty()
+        && let Some(end) = value_tree::important_start(source.text_for(&to_span(decl.value.span())))
+        && value_tree::write_value(
+            Span::new(value_start, value_start + end),
+            Place::Declaration,
+            Some(property),
+            f,
+        )
+    {
+        write!(f, " !important");
+        statement::write_space_before_semicolon(decl.span().end, false, f);
+        statement::write_terminator_tail_comments(decl.span().end, f);
+        return;
+    }
     let value_end = decl.flags.first().map_or_else(
         || statement::params_region_end(None, decl.span().end, f),
         |flag| flag.span().start,
