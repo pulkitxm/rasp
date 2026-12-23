@@ -122,6 +122,10 @@ impl Formatter {
 }
 
 impl Analyzer for Formatter {
+    fn lays_finished_lines_out(&self) -> bool {
+        self.needs_penalty
+    }
+
     fn analyze<'a>(
         &mut self,
         context: &Context<'a, '_>,

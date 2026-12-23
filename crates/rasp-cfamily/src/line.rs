@@ -10,7 +10,7 @@ use rustc_hash::FxHashMap;
 
 use crate::budget;
 use crate::kinds::{Kind, TT};
-use crate::token::{Arenas, OptTok, Sequence, Tok};
+use crate::token::{Arenas, OptTok, Sequence, Tok, same_tok};
 
 pub type Line<'a> = &'a AnnotatedLine<'a>;
 
@@ -39,6 +39,10 @@ pub struct UnwrappedLineNode<'a> {
 }
 
 impl UnwrappedLine<'_> {
+    fn first_token_address(&self) -> usize {
+        std::ptr::from_ref(self.tokens[0].tok).addr()
+    }
+
     fn same(&self, other: &Self) -> bool {
         self.level == other.level
             && self.pp_level == other.pp_level
@@ -81,7 +85,7 @@ impl<'a> RunLine<'a> {
     }
 
     pub fn first_token_address(&self) -> usize {
-        std::ptr::from_ref(self.line.tokens[0].tok).addr()
+        self.line.first_token_address()
     }
 
     pub fn shape(&self) -> usize {
@@ -91,8 +95,8 @@ impl<'a> RunLine<'a> {
     pub fn finished(&self) -> Option<Line<'a>> {
         let mut previous: Option<Tok<'a>> = None;
         for node in &self.line.tokens {
-            let is_linked = same_token(node.tok.previous.get(), previous)
-                && previous.is_none_or(|previous| same_token(previous.next.get(), Some(node.tok)));
+            let is_linked = same_tok(node.tok.previous.get(), previous)
+                && previous.is_none_or(|previous| same_tok(previous.next.get(), Some(node.tok)));
             if !is_linked || !node.tok.finalized.get() {
                 return None;
             }
@@ -109,14 +113,6 @@ impl<'a> RunLine<'a> {
     }
 }
 
-fn same_token<'a>(left: Option<Tok<'a>>, right: Option<Tok<'a>>) -> bool {
-    match (left, right) {
-        (Some(left), Some(right)) => std::ptr::eq(left, right),
-        (None, None) => true,
-        _ => false,
-    }
-}
-
 #[derive(Default)]
 pub struct SharedLines<'a> {
     known: FxHashMap<usize, Rc<UnwrappedLine<'a>>>,
@@ -130,7 +126,7 @@ impl<'a> SharedLines<'a> {
             .map(|mut line| {
                 let opening = line.matching_opening_block_line_index.take();
                 let closing = line.matching_closing_block_line_index.take();
-                let first = std::ptr::from_ref(line.tokens[0].tok).addr();
+                let first = line.first_token_address();
                 let line = match self.known.get(&first) {
                     Some(known) if known.same(&line) => Rc::clone(known),
                     _ => {

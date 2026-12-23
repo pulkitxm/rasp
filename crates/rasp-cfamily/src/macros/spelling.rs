@@ -34,7 +34,7 @@ struct Quoting<'a> {
 }
 
 struct Paste<'a> {
-    pieces: Vec<Option<&'a str>>,
+    pieces: Vec<Option<String>>,
     owner: &'a str,
     is_called: bool,
 }
@@ -45,30 +45,40 @@ impl Paste<'_> {
     }
 
     fn makes(&self, name: &str) -> bool {
-        let mut rest = name;
-        let mut is_free = false;
-        for piece in &self.pieces {
-            let Some(piece) = piece else {
-                is_free = true;
-                continue;
-            };
-            let after = if std::mem::take(&mut is_free) {
-                rest.split_once(piece).map(|(_, after)| after)
-            } else {
-                rest.strip_prefix(piece)
-            };
-            let Some(after) = after else {
+        let mut name = name;
+        let mut pieces = self.pieces.as_slice();
+        if let [Some(only)] = pieces {
+            return name == only;
+        }
+        if let [Some(first), others @ ..] = pieces {
+            let Some(rest) = name.strip_prefix(first.as_str()) else {
                 return false;
             };
-            rest = after;
+            (name, pieces) = (rest, others);
         }
-        is_free
-            || rest.is_empty()
-            || self
-                .pieces
-                .last()
-                .is_some_and(|last| last.is_some_and(|last| name.ends_with(last)))
+        if let [others @ .., Some(last)] = pieces {
+            let Some(rest) = name.strip_suffix(last.as_str()) else {
+                return false;
+            };
+            (name, pieces) = (rest, others);
+        }
+        pieces.iter().flatten().all(|piece| {
+            let found = name.split_once(piece.as_str());
+            name = found.map_or(name, |(_, rest)| rest);
+            found.is_some()
+        })
     }
+}
+
+fn joined<'a>(parts: impl Iterator<Item = Option<&'a str>>) -> Vec<Option<String>> {
+    let mut pieces: Vec<Option<String>> = Vec::new();
+    for part in parts {
+        match (pieces.last_mut(), part) {
+            (Some(Some(piece)), Some(part)) => piece.push_str(part),
+            _ => pieces.push(part.map(str::to_owned)),
+        }
+    }
+    pieces
 }
 
 struct Argument {
@@ -77,7 +87,7 @@ struct Argument {
 }
 
 struct Made<'p, 'a> {
-    by_piece: FxHashMap<&'a str, Vec<&'p Paste<'a>>>,
+    by_piece: FxHashMap<&'p str, Vec<&'p Paste<'a>>>,
     lengths: Vec<usize>,
     of_any_name: Vec<&'a str>,
 }
@@ -223,7 +233,7 @@ impl<'a> Source<'a> {
                 }
                 at += 1;
                 pastes.push(Paste {
-                    pieces,
+                    pieces: joined(pieces.into_iter()),
                     owner: definition.name,
                     is_called: at < definition.body.end && self.code(at) == "(",
                 });
@@ -255,7 +265,6 @@ impl<'a> Source<'a> {
         let naming_a_macro = self
             .definitions
             .iter()
-            .filter(|definition| definition.body.start > definition.at + 1)
             .flat_map(|definition| made.by(definition.name));
         let of_any_name = pastes.iter().filter(|paste| paste.is_open());
         quoting.pasting = self.with_users(

@@ -460,9 +460,8 @@ fn line_number(code: &str, offset: u32) -> u32 {
 }
 
 fn is_finished(line: Line<'_>) -> bool {
-    std::iter::successors(Some(line.first), |tok| tok.nxt()).all(|tok| {
-        tok.finalized.get() && tok.children.borrow().iter().all(|child| is_finished(child))
-    })
+    std::iter::successors(Some(line.first), |tok| tok.nxt())
+        .all(|tok| tok.finalized.get() && tok.children.borrow().is_empty())
 }
 
 fn mark_finalized(tok: Tok<'_>) {

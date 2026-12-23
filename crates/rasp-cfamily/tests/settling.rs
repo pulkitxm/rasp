@@ -30,3 +30,10 @@ fn lines_shared_by_many_branches_are_laid_out_like_the_first_time() {
     }
     assert_eq!(settled("BasedOnStyle: LLVM\n", &code), expected);
 }
+
+#[test]
+fn a_comment_that_settles_after_some_runs_is_followed_to_its_place() {
+    let comment = "/**2) 1. barbaz quite_long_word_here 1. ** + 1. 2) x: x: *\n   foo\n* x: barbaz foo 1. ** lock\n *\n * # b barbaz ** @param x:\n* */\nint a;\n";
+    let text = settled("BasedOnStyle: LLVM\nColumnLimit: 40\n", comment);
+    assert_ne!(text, comment);
+}

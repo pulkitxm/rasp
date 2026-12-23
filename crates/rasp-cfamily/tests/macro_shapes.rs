@@ -231,6 +231,14 @@ fn a_macro_that_quotes_is_seen_when_its_name_is_put_together() {
             "n-rc",
         ),
         (
+            "#define STR(x) #x\n#define A_Q STR\n#define P(a) a##_Q\n#define WRAP(a) P(a)\nauto s = WRAP(A)(b+c);\n",
+            "WRAP(A)(b+c)",
+        ),
+        (
+            "#define ABXABC(y) #y\n#define P(x) x##AB##C\nauto t = P(ABX)(b+c);\n",
+            "P(ABX)(b+c)",
+        ),
+        (
             "#define s1(x) #x\n#define eat(x) \"\"\n#define IF_1(t, f) t\n#define IF(c) IF_##c\nauto a = IF(1)(s1, eat)(a+b);\n",
             "(a+b)",
         ),

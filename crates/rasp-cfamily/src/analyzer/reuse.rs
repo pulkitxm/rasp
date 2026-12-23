@@ -12,13 +12,28 @@ struct Known {
     after: Vec<ScopeType>,
 }
 
-#[derive(Default)]
 pub struct Reuse {
+    is_allowed: bool,
     known: FxHashMap<usize, Known>,
     style: Option<FormatStyle>,
 }
 
 impl Reuse {
+    pub fn new(is_allowed: bool) -> Self {
+        Self {
+            is_allowed,
+            known: FxHashMap::default(),
+            style: None,
+        }
+    }
+
+    fn forget(&mut self, line: Line<'_>) {
+        self.known.remove(&std::ptr::from_ref(line.first).addr());
+        for child in line.children.borrow().iter() {
+            self.forget(child);
+        }
+    }
+
     pub fn start_run(&mut self, style: &FormatStyle) {
         if self.style.as_ref() != Some(style) {
             self.known.clear();
@@ -44,11 +59,12 @@ impl Reuse {
             return line;
         }
         let line = run_line.annotated(arenas);
-        if line.in_macro_body.get()
+        if !self.is_allowed
+            || line.in_macro_body.get()
             || line.contains_macro_call.get()
             || !line.children.borrow().is_empty()
         {
-            self.known.remove(&first);
+            self.forget(line);
             annotator.annotate(line);
             return line;
         }

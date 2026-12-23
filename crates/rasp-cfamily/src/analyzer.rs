@@ -52,6 +52,10 @@ pub trait Analyzer {
         style: &mut FormatStyle,
         lines: &[Line<'a>],
     ) -> (Replacements, u32);
+
+    fn lays_finished_lines_out(&self) -> bool {
+        false
+    }
 }
 
 pub fn process(
@@ -147,7 +151,7 @@ fn process_in<'a>(
         env: *env,
         tokens: &tokens,
     };
-    let mut reuse = Reuse::default();
+    let mut reuse = Reuse::new(!analyzer.lays_finished_lines_out());
     for run in &runs {
         reuse.start_run(&style);
         let mut lines = Vec::with_capacity(run.len());
