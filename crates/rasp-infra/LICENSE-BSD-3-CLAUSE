@@ -1,9 +1,9 @@
 The files under src/buf/wkt are shortened copies of the files of Protocol
 Buffers that buf 1.76.0 embeds (https://github.com/protocolbuffers/protobuf):
-their comments are removed.
+their comments are removed, except the header of each file.
 
 Protocol Buffers - Google's data interchange format
-Copyright 2008 Google Inc.  All rights reserved.
+Copyright 2008-2026 Google Inc. and Google LLC.  All rights reserved.
 https://developers.google.com/protocol-buffers/
 
 Redistribution and use in source and binary forms, with or without
@@ -34,8 +34,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------------------------------------------
 
-The file src/buf/pattern.rs gives the results and the messages of
-the package regexp/syntax of Go (https://github.com/golang/go). The comparison
+The file src/buf/pattern.rs and the files under src/buf/pattern give the
+results and the messages of the package regexp/syntax of Go (https://github.com/golang/go). The comparison
 of messages under src/buf/cel follows cel-go, which has it from Go.
 
 Copyright 2009 The Go Authors.

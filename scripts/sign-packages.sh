@@ -30,4 +30,5 @@ done <<'TABLE'
 x86_64-unknown-linux-musl amd64 x86_64 x86_64
 aarch64-unknown-linux-musl arm64 aarch64 aarch64
 TABLE
+python3 "$root/scripts/check-notices.py" "$out"/*.deb "$out"/*.rpm "$out"/*.apk
 ls -l "$out"

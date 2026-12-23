@@ -2,6 +2,10 @@
 Derived from protocompile and buf, changed and rewritten in Rust.
 Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
+
+The error messages come from the package regexp/syntax of Go.
+Copyright 2009 The Go Authors.
+Licensed under the BSD 3-Clause License, see LICENSE-BSD-3-CLAUSE and NOTICE.
 */
 
 mod translate;

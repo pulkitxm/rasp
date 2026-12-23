@@ -1196,6 +1196,9 @@ SOFTWARE
 borsh-derive (https://github.com/near/borsh-rs)
     Copyright 2019 Near
 
+code in rasp from rasp-infra
+    Copyright 2020-2026 Buf Technologies, Inc.
+
 is-macro (https://github.com/dudykr/ddbase.git)
 json-strip-comments (https://github.com/oxc-project/json-strip-comments)
 ring: once_cell (https://github.com/briansmith/ring)
@@ -2157,42 +2160,6 @@ SOFTWARE.
 
 ==============================================================================
 
-code in rasp from rasp-dart
-    Copyright 2014, the Dart project authors.
-
-code in rasp from rasp-go
-    Copyright 2009 The Go Authors.
-
-------------------------------------------------------------------------------
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    * Redistributions of source code must retain the above copyright
-      notice, this list of conditions and the following disclaimer.
-    * Redistributions in binary form must reproduce the above
-      copyright notice, this list of conditions and the following
-      disclaimer in the documentation and/or other materials provided
-      with the distribution.
-    * Neither the name of Google LLC nor the names of its
-      contributors may be used to endorse or promote products derived
-      from this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
-"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
-A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
-OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-==============================================================================
-
 foldhash (https://github.com/orlp/foldhash)
     Copyright (c) 2024 Orson Peters
 
@@ -2697,6 +2664,368 @@ INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
 CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
+
+==============================================================================
+
+code in rasp from rasp-go
+    Copyright 2009 The Go Authors.
+
+------------------------------------------------------------------------------
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+==============================================================================
+
+code in rasp from rasp-infra
+    Copyright 2008-2026 Google Inc. and Google LLC.  All rights reserved.
+
+------------------------------------------------------------------------------
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+    * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+----------------------------------------------------------------------------
+
+The file src/buf/pattern.rs and the files under src/buf/pattern give the
+results and the messages of the package regexp/syntax of Go (https://github.com/golang/go). The comparison
+of messages under src/buf/cel follows cel-go, which has it from Go.
+
+Copyright 2009 The Go Authors.
+Copyright (c) 2018 The Go Authors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+----------------------------------------------------------------------------
+
+The files under src/buf/cel/antlr are derived from the Go runtime of ANTLR
+(https://github.com/antlr4-go/antlr).
+
+Copyright (c) 2012-2023 The ANTLR Project. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither name of copyright holders nor the names of its contributors
+may be used to endorse or promote products derived from this software
+without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE REGENTS OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+==============================================================================
+
+code in rasp from rasp-infra: NOTICE
+
+------------------------------------------------------------------------------
+
+rasp-infra
+Copyright (c) 2026 Pulkit
+
+The modules `proto` and `buf` (the files under `src/proto` and `src/buf`) are
+derived from these projects, which are licensed under the Apache License, Version 2.0 (see LICENSE-APACHE):
+
+- protocompile v0.14.2-0.20261126171244-e0dc630fbef2
+  https://github.com/bufbuild/protocompile
+  commit e0dc630fbef26bc2cd853c5aa506decbf65129e6
+  Copyright 2020-2026 Buf Technologies, Inc.
+- buf v1.76.0
+  https://github.com/bufbuild/buf
+  commit 494aebd61a97f37ecc89458445b1a659d9d23633
+  Copyright 2020-2026 Buf Technologies, Inc.
+- cel-go v0.33.4, for `src/buf/cel`
+  https://github.com/cel-expr/cel-go
+  commit 720ee4f684072e71fb506e773052214711c7eb99
+  Copyright 2018-2026 Google LLC
+- protovalidate-go v1.4.1, for `src/buf/cel` and `src/buf/check/validate`
+  https://github.com/bufbuild/protovalidate-go
+  commit 273faf71a492b34d1e0a3ddee57ad0d6f1965811
+  Copyright 2023-2026 Buf Technologies, Inc.
+- protovalidate v1.2.0, for the rules in `src/buf/check/validate/standard.txt`
+  https://github.com/bufbuild/protovalidate
+  commit db025da6a327e2860b48cee1d03911d7ad6f9578
+  Copyright 2023-2026 Buf Technologies, Inc.
+
+The code was changed: it was rewritten in Rust. `proto` keeps only the behaviour of
+`buf format` and refuses files whose code or comments would not survive. `buf`
+keeps only the behaviour of `buf lint` on local files.
+The files of these modules are distributed under the Apache License, Version 2.0,
+except these, which are under the BSD 3-Clause License (see LICENSE-BSD-3-CLAUSE):
+
+- `src/buf/wkt/*.proto`, from Protocol Buffers v36.2
+  https://github.com/protocolbuffers/protobuf
+  Copyright 2008-2026 Google Inc. and Google LLC.
+- the messages of `src/buf/pattern.rs` and `src/buf/pattern`, from the package `regexp/syntax` of Go 1.27,
+  the version that buf v1.76.0 is built with
+  https://github.com/golang/go
+  Copyright 2009 The Go Authors.
+- `src/buf/cel/antlr`, from the Go runtime of ANTLR 4.13.1
+  https://github.com/antlr4-go/antlr
+  commit 4d7e18847d8881a176db3d7cca909e3f3942a05f
+  Copyright (c) 2012-2023 The ANTLR Project.
+- `src/buf/cel/globals.txt`, the names of the messages of Protocol Buffers v36.2
+  https://github.com/protocolbuffers/protobuf
+  Copyright 2008 Google Inc.
+
+The comparison of messages in cel-go comes from Go, Copyright (c) 2018 The Go Authors,
+and is under the BSD 3-Clause License too (see LICENSE-BSD-3-CLAUSE).
+
+The modules `hcl` and `tflint` hold no code of Terraform, HCL or tflint.
+
+Everything else in this crate is under the MIT License.
+
+==============================================================================
+
+code in rasp from rasp-infra: files derived from other projects
+
+------------------------------------------------------------------------------
+
+Derived from the Go runtime of ANTLR, changed and rewritten in Rust.
+Copyright (c) 2012-2023 The ANTLR Project.
+Licensed under the BSD 3-Clause License, see LICENSE-BSD-3-CLAUSE and NOTICE.
+    src/buf/cel/antlr/atn.rs
+    src/buf/cel/antlr/closure.rs
+    src/buf/cel/antlr/configs.rs
+    src/buf/cel/antlr/contexts.rs
+    src/buf/cel/antlr/intervals.rs
+    src/buf/cel/antlr/mod.rs
+    src/buf/cel/antlr/predict.rs
+    src/buf/cel/antlr/recover.rs
+
+Derived from cel-go, changed and rewritten in Rust.
+Copyright 2018-2026 Google LLC
+Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
+    src/buf/cel/antlr/table.rs
+    src/buf/cel/assign.rs
+    src/buf/cel/ast.rs
+    src/buf/cel/build.rs
+    src/buf/cel/catalog.rs
+    src/buf/cel/checker.rs
+    src/buf/cel/compile.rs
+    src/buf/cel/evaluate.rs
+    src/buf/cel/format.rs
+    src/buf/cel/functions.rs
+    src/buf/cel/globals.rs
+    src/buf/cel/grammar.rs
+    src/buf/cel/library.rs
+    src/buf/cel/literals.rs
+    src/buf/cel/mod.rs
+    src/buf/cel/parse.rs
+    src/buf/cel/scope.rs
+    src/buf/cel/signatures.rs
+    src/buf/cel/strings.rs
+    src/buf/cel/time.rs
+    src/buf/cel/token.rs
+    src/buf/cel/tree.rs
+    src/buf/cel/types.rs
+    src/buf/cel/unescape.rs
+    src/buf/cel/value.rs
+
+Derived from protovalidate-go, changed and rewritten in Rust.
+Copyright 2023-2026 Buf Technologies, Inc.
+Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
+    src/buf/cel/net/ip.rs
+    src/buf/cel/net/mod.rs
+    src/buf/cel/net/uri.rs
+
+Derived from protocompile and buf, changed and rewritten in Rust.
+Copyright 2020-2026 Buf Technologies, Inc.
+Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
+    src/buf/check/comment.rs
+    src/buf/check/files.rs
+    src/buf/check/import.rs
+    src/buf/check/mod.rs
+    src/buf/check/name.rs
+    src/buf/check/rpc.rs
+    src/buf/check/validate/descriptors.rs
+    src/buf/check/validate/expressions.rs
+    src/buf/check/validate/lengths.rs
+    src/buf/check/validate/mod.rs
+    src/buf/check/validate/names.rs
+    src/buf/check/validate/numbers.rs
+    src/buf/check/validate/rules.rs
+    src/buf/check/validate/spots.rs
+    src/buf/check/validate/subject.rs
+    src/buf/check/validate/types.rs
+    src/buf/comments.rs
+    src/buf/compile.rs
+    src/buf/config.rs
+    src/buf/eval/facts.rs
+    src/buf/eval/mod.rs
+    src/buf/eval/value.rs
+    src/buf/features.rs
+    src/buf/files.rs
+    src/buf/lines.rs
+    src/buf/link.rs
+    src/buf/load.rs
+    src/buf/locate.rs
+    src/buf/mod.rs
+    src/buf/names.rs
+    src/buf/option.rs
+    src/buf/path.rs
+    src/buf/rules.rs
+    src/buf/suppress.rs
+    src/buf/table.rs
+    src/buf/unit.rs
+    src/buf/verify/limits.rs
+    src/buf/verify/mod.rs
+    src/buf/verify/ranges.rs
+    src/buf/verify/shape.rs
+    src/buf/verify/style.rs
+    src/buf/verify/support.rs
+    src/buf/verify/visibility.rs
+    src/buf/version.rs
+    src/buf/walk.rs
+    src/buf/wkt.rs
+    src/buf/workspace.rs
+    src/buf/yaml.rs
+    src/proto/chars.rs
+    src/proto/check/def.rs
+    src/proto/check/file.rs
+    src/proto/check/mod.rs
+    src/proto/check/path.rs
+    src/proto/check/range.rs
+    src/proto/check/types.rs
+    src/proto/check/value.rs
+    src/proto/doc.rs
+    src/proto/guard.rs
+    src/proto/keyword.rs
+    src/proto/lexer.rs
+    src/proto/mod.rs
+    src/proto/noun.rs
+    src/proto/number.rs
+    src/proto/parser/decl.rs
+    src/proto/parser/def.rs
+    src/proto/parser/expr.rs
+    src/proto/parser/list.rs
+    src/proto/parser/mod.rs
+    src/proto/parser/path.rs
+    src/proto/parser/types.rs
+    src/proto/printer/comment.rs
+    src/proto/printer/decl.rs
+    src/proto/printer/expr.rs
+    src/proto/printer/literal.rs
+    src/proto/printer/mod.rs
+    src/proto/printer/options.rs
+    src/proto/printer/order.rs
+    src/proto/printer/path.rs
+    src/proto/text.rs
+    src/proto/token.rs
+    src/proto/tree.rs
+    src/proto/trivia.rs
+
+Derived from protovalidate-go and buf, changed and rewritten in Rust.
+Copyright 2020-2026 Buf Technologies, Inc.
+Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
+    src/buf/check/validate/examples.rs
+
+Derived from protovalidate, changed and rewritten in Rust.
+Copyright 2023-2026 Buf Technologies, Inc.
+Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
+    src/buf/check/validate/standard.rs
+
+Derived from protovalidate-go and cel-go, changed and rewritten in Rust.
+Copyright 2018-2026 Google LLC
+Copyright 2023-2026 Buf Technologies, Inc.
+Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
+    src/buf/check/validate/values.rs
+
+Derived from protocompile and buf, changed and rewritten in Rust.
+Copyright 2020-2026 Buf Technologies, Inc.
+Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
+
+The error messages come from the package regexp/syntax of Go.
+Copyright 2009 The Go Authors.
+Licensed under the BSD 3-Clause License, see LICENSE-BSD-3-CLAUSE and NOTICE.
+    src/buf/pattern/translate.rs
+    src/buf/pattern.rs
 
 ==============================================================================
 

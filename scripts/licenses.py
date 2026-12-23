@@ -70,6 +70,7 @@ WITHOUT_FILE = {
 LICENSE_FILE = re.compile(r"(un)?licen[sc]e|copying|copyright$|notice", re.IGNORECASE)
 NOTICE_FILE = re.compile(r"notice|(licen[sc]es?.)?third.?party", re.IGNORECASE)
 EMBEDDED_BY_BUILD_SCRIPT = {"typos-dict"}
+DERIVED = re.compile(r"\A/\*!\s*(.*?)\*/", re.DOTALL)
 NOT_LINKED = {"tests", "test_data", "assets", "examples", "docs", "benches"}
 OWN_NOTICES = [
     "crates/*/LICENSE*",
@@ -248,6 +249,20 @@ def by_repository(repository):
     return None
 
 
+def derived_headers(crate):
+    headers = {}
+    for path in sorted(crate.glob("src/**/*.rs")):
+        block = DERIVED.match(path.read_text("utf-8"))
+        if block and "derived from" in block.group(1).lower():
+            headers.setdefault(block.group(1).strip(), []).append(
+                path.relative_to(crate).as_posix()
+            )
+    return "\n\n".join(
+        "\n".join([header, *(f"    {file}" for file in files)])
+        for header, files in sorted(headers.items(), key=lambda item: item[1])
+    )
+
+
 class Notices:
     def __init__(self):
         self.groups = {}
@@ -331,6 +346,15 @@ def generate():
                 None,
                 *(([], text) if whole else parts(text)),
             )
+    for path in sorted(ROOT.glob("crates/*/NOTICE")):
+        title = f"code in rasp from {path.parent.name}"
+        notices.add(f"{title}: NOTICE", None, [], read(path))
+        notices.add(
+            f"{title}: files derived from other projects",
+            None,
+            [],
+            derived_headers(path.parent),
+        )
     return notices.text()
 
 

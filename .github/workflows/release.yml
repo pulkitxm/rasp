@@ -194,6 +194,7 @@ jobs:
         run: |
           scripts/fetch-binaries.sh "$TAG" bin
           python3 scripts/build-wheels.py "$TAG" bin dist
+          python3 scripts/check-notices.py dist/*.whl
           uvx --from twine twine check --strict dist/*.whl
           uvx --from "$(ls dist/*manylinux*x86_64*.whl)" rasp --version
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086

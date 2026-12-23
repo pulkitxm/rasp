@@ -66,4 +66,5 @@ for pair in x86_64:amd64 aarch64:arm64; do
       --target "$out/rasp-$arch${format#*:}")
   done
 done
+python3 "$root/scripts/check-notices.py" "$out"/*.deb "$out"/*.rpm "$out"/*.apk "$out"/*.pkg.tar.zst
 ls -l "$out"

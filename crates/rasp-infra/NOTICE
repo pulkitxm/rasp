@@ -33,8 +33,8 @@ except these, which are under the BSD 3-Clause License (see LICENSE-BSD-3-CLAUSE
 
 - `src/buf/wkt/*.proto`, from Protocol Buffers v36.2
   https://github.com/protocolbuffers/protobuf
-  Copyright 2008 Google Inc.
-- the messages of `src/buf/pattern.rs`, from the package `regexp/syntax` of Go 1.27,
+  Copyright 2008-2026 Google Inc. and Google LLC.
+- the messages of `src/buf/pattern.rs` and `src/buf/pattern`, from the package `regexp/syntax` of Go 1.27,
   the version that buf v1.76.0 is built with
   https://github.com/golang/go
   Copyright 2009 The Go Authors.

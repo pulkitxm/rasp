@@ -45,6 +45,8 @@ while read -r suffix target os cpu exe; do
   "preferUnplugged": true
 }
 JSON
+  packed="$(cd "$work" && npm pack --silent "$dir")"
+  python3 "$root/scripts/check-notices.py" "$work/$packed"
   publish "$dir"
 done <<'TABLE'
 darwin-arm64 aarch64-apple-darwin darwin arm64
