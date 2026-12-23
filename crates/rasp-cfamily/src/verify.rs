@@ -1,16 +1,20 @@
+mod calls;
 mod comments;
 mod rewrites;
 
 pub use comments::{labels_only_a_namespace, name_parts};
 
 use crate::budget::is_spent;
+use crate::include_sorter::is_header;
 use crate::kinds::{Kind, LangOpts};
 use crate::raw_lexer::{RawLexer, RawToken};
 use crate::style::{
     EnumTrailingCommaStyle, FormatStyle, IntegerLiteralSeparatorStyle, LanguageKind,
     NumericLiteralCaseStyle,
 };
+use calls::ended_by_a_line;
 use comments::{names_only, push_comment, shown};
+use rustc_hash::FxHashSet;
 use std::borrow::Cow;
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
@@ -45,22 +49,6 @@ impl<'a> Item<'a> {
         }
     }
 
-    fn into_owned<'b>(self) -> Item<'b> {
-        match self {
-            Self::Code(code) => Item::Code(Cow::Owned(code.into_owned())),
-            Self::Text(text) => Item::Text(Text {
-                prefix: Cow::Owned(text.prefix.into_owned()),
-                content: text.content,
-            }),
-            Self::Comment(text) => Item::Comment(text),
-            Self::Includes(lines, comments) => Item::Includes(lines, comments),
-            Self::Usings(lines, comments) => Item::Usings(lines, comments),
-            Self::FunctionMacro => Item::FunctionMacro,
-            Self::DirectiveEnd => Item::DirectiveEnd,
-            Self::LineEnd => Item::LineEnd,
-        }
-    }
-
     const fn new(code: &'a str) -> Self {
         Self::Code(Cow::Borrowed(code))
     }
@@ -85,7 +73,12 @@ pub fn first_difference(style: &FormatStyle, before: &str, after: &str) -> Optio
     if left == right {
         return None;
     }
-    rewrites::difference(style, left, right)
+    let ended = if style.insert_braces {
+        ended_by_a_line(before, rules.lang, style.tab_width as usize)
+    } else {
+        FxHashSet::default()
+    };
+    rewrites::difference(style, left, right, &ended)
 }
 
 fn describe(item: &Item<'_>) -> String {
@@ -110,6 +103,14 @@ fn describe(item: &Item<'_>) -> String {
     }
 }
 
+fn serialized(item: &Item<'_>) -> String {
+    match item {
+        Item::Code(code) => code.to_string(),
+        Item::Comment(text) => shown(text),
+        _ => format!("{item:?}"),
+    }
+}
+
 fn describe_change(before: &Item<'_>, after: &Item<'_>) -> String {
     match (before, after) {
         (Item::Includes(left, old), Item::Includes(right, new))
@@ -122,7 +123,7 @@ fn describe_change(before: &Item<'_>, after: &Item<'_>) -> String {
     }
 }
 
-fn has_line_break(gap: &str) -> bool {
+pub fn has_line_break(gap: &str) -> bool {
     let mut escaped = false;
     for c in gap.chars() {
         match c {
@@ -175,22 +176,34 @@ fn escape_goes_on(content: &str, next: &str) -> bool {
     let Some(next) = next.chars().next() else {
         return false;
     };
-    let mut chars = content.chars();
+    let mut chars = content.chars().peekable();
     let mut open = None;
+    let mut is_named = false;
     while let Some(c) = chars.next() {
+        is_named = false;
         if c != '\\' {
             open = open.filter(|&(radix, left)| left > 0 && c.is_digit(radix));
             open = open.map(|(radix, left): (u32, u32)| (radix, left - 1));
             continue;
         }
-        open = match chars.next() {
+        let letter = chars.next();
+        is_named = matches!(letter, Some('x' | 'o' | 'u' | 'N'));
+        if is_named && chars.next_if_eq(&'{').is_some() {
+            if !chars.any(|c| c == '}') {
+                return true;
+            }
+            is_named = false;
+            open = None;
+            continue;
+        }
+        open = match letter {
             Some('x') => Some((16, u32::MAX)),
             Some('0'..='7') => Some((8, 2)),
             None => return true,
             Some(_) => None,
         };
     }
-    open.is_some_and(|(radix, left)| left > 0 && next.is_digit(radix))
+    is_named && next == '{' || open.is_some_and(|(radix, left)| left > 0 && next.is_digit(radix))
 }
 
 fn number_without_layout(code: &str) -> String {
@@ -247,7 +260,7 @@ fn starts_a_trigraph(text: &str) -> bool {
         .is_some_and(|rest| rest.starts_with(['=', '/', '\'', '(', ')', '!', '<', '>', '-']))
 }
 
-fn path_in_angles(text: &str) -> Option<usize> {
+pub fn path_in_angles(text: &str) -> Option<usize> {
     let end = text
         .find(|c: char| !matches!(c, '<' | '/' | '.' | '-' | '+' | '_') && !c.is_alphanumeric())?;
     let is_path = end > 1 && text.get(end..)?.starts_with('>') && !text.get(1..end)?.contains('<');
@@ -261,6 +274,7 @@ struct Scan<'a> {
     branches: Vec<Vec<Option<Vec<String>>>>,
     closing: Closing,
     closed_names: Vec<String>,
+    noted: FxHashSet<(String, &'a str)>,
     directive: Directive,
     assembly: Assembly,
     last_piece: usize,
@@ -597,12 +611,28 @@ impl Rules<'_> {
                 line_start = false;
                 scan.closing = Closing::default();
                 if let Some((line, stop)) = self.import_line(text, end) {
-                    match scan.items.last_mut() {
-                        Some(Item::Includes(lines, _)) => lines.push(line),
-                        _ => scan.items.push(Item::Includes(vec![line], String::new())),
-                    }
-                    lexer.seek(stop);
                     end = stop;
+                    let rest = text.get(stop..).unwrap_or_default();
+                    let note = rest.split('\n').next().unwrap_or_default().trim();
+                    let is_repeated = self.style.sort_includes.enabled
+                        && note.starts_with("//")
+                        && !note.ends_with('\\')
+                        && line
+                            .split_once(' ')
+                            .is_some_and(|(_, name)| is_header(name))
+                        && scan.noted.contains(&(line.clone(), note));
+                    if is_repeated {
+                        end += rest.find('\n').unwrap_or(rest.len());
+                    }
+                    if !matches!(scan.items.last(), Some(Item::Includes(..))) {
+                        scan.noted.clear();
+                        scan.items.push(Item::Includes(Vec::new(), String::new()));
+                    }
+                    scan.noted.insert((line.clone(), note));
+                    if let Some(Item::Includes(lines, _)) = scan.items.last_mut() {
+                        lines.push(line);
+                    }
+                    lexer.seek(end);
                     continue;
                 }
                 scan.start_directive();
@@ -610,8 +640,16 @@ impl Rules<'_> {
             }
             line_start = false;
             if token.kind == Kind::Less
-                && scan.starts_macro_body()
+                && scan.directive.is_open
                 && let Some(length) = text.get(start..).and_then(path_in_angles)
+                && (scan.starts_macro_body()
+                    || scan
+                        .items
+                        .last()
+                        .is_some_and(|last| last.is("(") || last.is(","))
+                        && text
+                            .get(start..start + length)
+                            .is_some_and(|path| path.contains(['/', '.'])))
             {
                 end = start + length;
                 scan.directive.words += 1;
@@ -705,7 +743,7 @@ impl Rules<'_> {
             return None;
         }
         if let Some(format) = formats.iter().find(|format| {
-            format.canonical_delimiter == delimiter
+            !delimiter.is_empty() && format.canonical_delimiter == delimiter
                 || format.delimiters.iter().any(|known| known == delimiter)
         }) {
             return Some(format.language);
@@ -744,10 +782,9 @@ impl Rules<'_> {
                 });
             let item = match content {
                 Some((LanguageKind::Cpp | LanguageKind::C, content)) => {
-                    let inner = self.scan(content).into_iter().map(Item::into_owned);
-                    scan.items.push(Item::new("R\"("));
-                    scan.items.extend(inner);
-                    Item::new(")\"")
+                    let inner = rewrites::normalized(self.style, self.scan(content));
+                    let inner: Vec<String> = inner.iter().map(serialized).collect();
+                    Item::Code(format!("R\"({})\"", inner.join(" ")).into())
                 }
                 Some((_, content)) => Item::Code(
                     content

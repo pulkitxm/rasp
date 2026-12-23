@@ -9,6 +9,7 @@ use crate::kinds::{Kind, Pp, TT};
 use crate::line::{AnnotatedLine, UnwrappedLine};
 use crate::style::{BraceBreakingStyle, FormatStyle, LanguageKind, ShortRecordStyle};
 use crate::token::{BlockKind, FormatToken, OptTok, Tok};
+use crate::token_passes::starts_with_a_macro;
 
 use super::{IfStmtKind, UnwrappedLineParser};
 
@@ -493,7 +494,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             }
         }
 
-        let is_function_r_brace = self.format_tok.is(Kind::RBrace) && tok.is(TT::FunctionLBrace);
+        let is_function_r_brace = self.format_tok.is(Kind::RBrace)
+            && tok.is(TT::FunctionLBrace)
+            && !starts_with_a_macro(tok);
 
         if simple_block
             && self.can_remove_braces(&RemovableBlock {

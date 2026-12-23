@@ -40,7 +40,7 @@ fn a_file_path_in_a_macro_keeps_its_bytes() {
     stays("", "#include FIND(<my-x/b.h>)\n");
     refused("", "#define H(x) <x>\n#include H(sys/types.h)\n");
     stays("", "#include /* x */ <a/b-c.h>\n");
-    refused("", "#pragma include_alias(<a-b/c.h>, <d.h>)\n");
+    stays("", "#pragma include_alias(<a-b/c.h>, <d.h>)\n");
 }
 
 #[test]
@@ -275,6 +275,191 @@ fn a_huge_comment_stops_at_the_time_limit() {
             started.elapsed() < Duration::from_secs(10),
             "{:?}",
             started.elapsed()
+        );
+    }
+}
+
+#[test]
+fn a_macro_without_semicolon_ends_where_the_code_is_less_indented() {
+    let options = "InsertBraces: true\n";
+    for next in ["c();", "++i;", "*i = 3;"] {
+        becomes(
+            options,
+            "x.cpp",
+            &format!("void f() {{\n  if (a)\n    LOG(x)\n  {next}\n}}\n"),
+            &format!("void f() {{\n  if (a) {{\n    LOG(x)\n  }}\n  {next}\n}}\n"),
+        );
+    }
+    refused(
+        options,
+        "void f() {\n  if (x)\n    WITH_LOCK(m)\n      g(i);\n  else\n    k();\n}\n",
+    );
+    refused(
+        options,
+        "void f() {\n  if (x)\n    FOR_EACH(i, n)\n      g(i);\n}\n",
+    );
+    refused(
+        options,
+        "void f() {\n  if (x)\n    __asm { int 3 }\n  g();\n}\n",
+    );
+    refused(
+        "RemoveBracesLLVM: true\n",
+        "#define LOG(a)\nvoid f() {\n  if (x) {\n    LOG(a)\n  }\n  g();\n}\n",
+    );
+}
+
+#[test]
+fn a_macro_with_a_body_is_one_statement() {
+    let options = "InsertBraces: true\n";
+    for body in [
+        "list_for_each(a, b) { c(); }",
+        "FOO(a) { b(); }",
+        "@autoreleasepool {\n      b();\n    }",
+        "Q_FOREACH (a, b) {\n      c();\n    }",
+    ] {
+        let wanted = format!("void f() {{\n  if (x) {{\n    {body}\n  }}\n  g();\n}}\n");
+        let code = format!("void f() {{\n  if (x)\n    {body}\n  g();\n}}\n");
+        becomes(options, "x.mm", &code, &wanted);
+    }
+}
+
+#[test]
+fn a_file_name_keeps_its_digits_and_signs_in_every_directive() {
+    let options = "NumericLiteralCase: {HexDigit: Lower, Prefix: Lower, Suffix: Lower}\n";
+    for code in [
+        "#if __has_include(<a/3D.h>)\n#endif\n",
+        "#embed <a/0XAB.bin>\n",
+        "#pragma include_alias(<0XAB.h>, <b.h>)\n",
+        "#if __has_embed(<foo-bar/b.bin>)\n#endif\n",
+        "#define PARAMS (3, (0, 10, <boost/my-lib/iter.hpp>))\n",
+    ] {
+        stays(options, code);
+    }
+}
+
+#[test]
+fn an_escape_with_braces_is_never_split() {
+    becomes(
+        "",
+        "x.cpp",
+        "const char *s = \"a letter that is written with its name and not as itself, as \\N{LATIN SMALL LETTER E} is\";\n",
+        "const char *s = \"a letter that is written with its name and not as itself, as \"\n                \"\\N{LATIN SMALL LETTER E} is\";\n",
+    );
+}
+
+#[test]
+fn a_macro_in_front_of_a_body_keeps_its_semicolon() {
+    let options = "RemoveSemicolon: true\n";
+    stays(options, "auto g = KOKKOS_LAMBDA(int i) { return h(i); };\n");
+    stays(options, "STRUCT(A) { int a; };\n");
+    becomes(
+        options,
+        "x.cpp",
+        "void TEST(int a) { b(); };\n",
+        "void TEST(int a) { b(); }\n",
+    );
+}
+
+#[test]
+fn list_macros_in_a_row_get_no_comma() {
+    stays(
+        "EnumTrailingComma: Insert\n",
+        "enum F { LIST(X) LIST2(X) };\n",
+    );
+    becomes(
+        "EnumTrailingComma: Remove\n",
+        "x.cpp",
+        "enum F { A, B(X), };\n",
+        "enum F { A, B(X) };\n",
+    );
+}
+
+#[test]
+fn parentheses_that_make_a_variable_stay() {
+    let options = "RemoveParentheses: ReturnStatement\n";
+    stays(options, "Widget w((Gadget()));\n");
+    stays(
+        options,
+        "std::vector<int> d((read<int>(in)), read<int>());\n",
+    );
+    for (code, wanted) in [
+        ("x = a * foo((b()));", "x = a * foo(b());"),
+        ("foo((c()), (d));", "foo(c(), d);"),
+        ("return /* d */ (x);", "return /* d */ x;"),
+    ] {
+        becomes(
+            options,
+            "x.cpp",
+            &format!("int f() {{ {code} }}\n"),
+            &format!("int f() {{ {wanted} }}\n"),
+        );
+    }
+}
+
+#[test]
+fn only_the_function_with_decltype_auto_keeps_its_parentheses() {
+    let options = "RemoveParentheses: ReturnStatement\nAllowShortLambdasOnASingleLine: All\n";
+    becomes(
+        options,
+        "x.cpp",
+        "decltype(auto) f() {\n  auto l = [](int x) { return (x); };\n  return (l);\n}\n",
+        "decltype(auto) f() {\n  auto l = [](int x) { return x; };\n  return (l);\n}\n",
+    );
+    becomes(
+        options,
+        "x.cpp",
+        "#define DA decltype(auto)\nint f() { return (x); }\n",
+        "#define DA decltype(auto)\nint f() { return x; }\n",
+    );
+    refused(
+        options,
+        "#define DA decltype(auto)\nDA f() { return (x); }\n",
+    );
+}
+
+#[test]
+fn a_namespace_named_by_a_macro_gets_its_comment() {
+    for name in [
+        "std _GLIBCXX_VISIBILITY(default)",
+        "NS(b)::c",
+        "a [[deprecated]]",
+    ] {
+        let code = format!("namespace {name} {{\nint x;\nint y;\n}}\n");
+        assert!(result("", "x.cpp", &code).is_ok(), "{name}");
+    }
+}
+
+#[test]
+fn equal_includes_with_equal_comments_become_one() {
+    becomes(
+        "",
+        "x.cpp",
+        "#include <vector> // keep\n#include <vector> // keep\n",
+        "#include <vector> // keep\n",
+    );
+}
+
+#[test]
+fn raw_strings_without_a_known_name_are_compared_as_they_are() {
+    let config = "BasedOnStyle: Google\nInsertBraces: true\nRemoveSemicolon: true\n";
+    for (code, wanted) in [
+        (
+            "auto a = PARSE_TEXT_PROTO(R\"(a: 1)\");\n",
+            "auto a = PARSE_TEXT_PROTO(R\"pb(a: 1)pb\");\n",
+        ),
+        (
+            "struct A {\n  std::string f() { return R\"({)\"; };\n  int x;\n};\n",
+            "struct A {\n  std::string f() { return R\"({)\"; }\n  int x;\n};\n",
+        ),
+        (
+            "void f() {\n  if (x) foo(R\"(if (a) b; else c)\");\n}\n",
+            "void f() {\n  if (x) {\n    foo(R\"(if (a) b; else c)\");\n  }\n}\n",
+        ),
+    ] {
+        let output = formatted(config, "x.cpp", code, Limits::default());
+        assert_eq!(
+            output.map_err(|failure| failure.to_string()),
+            Ok(wanted.to_owned())
         );
     }
 }

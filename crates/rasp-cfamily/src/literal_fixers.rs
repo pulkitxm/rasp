@@ -10,6 +10,7 @@ use crate::lexer::{is_clang_format_off, is_clang_format_on};
 use crate::raw_lexer::RawLexer;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{FormatStyle, NumericLiteralComponentStyle};
+use crate::verify::{has_line_break, path_in_angles};
 
 const SEPARATOR: u8 = b'\'';
 
@@ -38,11 +39,20 @@ enum Path {
     Inside,
 }
 
+fn names_a_file(code: &str, at: usize) -> bool {
+    let text = code.get(at..).unwrap_or_default();
+    path_in_angles(text)
+        .and_then(|length| text.get(..length))
+        .is_some_and(|path| path.contains(['/', '.']))
+}
+
 fn for_each_literal(code: &str, lang: LangOpts, mut visit: impl FnMut(usize, &str)) {
     let mut lexer = RawLexer::new(code, lang);
     lexer.set_comment_retention(true);
     let mut skip = false;
     let mut path = Path::None;
+    let mut in_directive = false;
+    let mut end = 0;
     loop {
         let token = lexer.lex();
         if lexer.position() >= code.len() {
@@ -52,12 +62,18 @@ fn for_each_literal(code: &str, lang: LangOpts, mut visit: impl FnMut(usize, &st
         let text = code
             .get(start..start + token.len as usize)
             .unwrap_or_default();
+        if has_line_break(code.get(end..start).unwrap_or_default()) {
+            in_directive = false;
+        }
+        end = start + token.len as usize;
+        in_directive |= token.kind == Kind::Hash;
         path = match (path, token.kind) {
             (_, Kind::Hash) => Path::Directive,
             (Path::Directive, _) if matches!(text, "include" | "include_next" | "import") => {
                 Path::Include
             }
             (Path::Include, Kind::Less) => Path::Inside,
+            (_, Kind::Less) if in_directive && names_a_file(code, start) => Path::Inside,
             (Path::Inside, Kind::Greater) => Path::None,
             (Path::Inside, _) => continue,
             _ => Path::None,

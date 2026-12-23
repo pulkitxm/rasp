@@ -12,7 +12,11 @@ pub fn name_parts(name: &str) -> Vec<&str> {
 
 const UNNAMED: [&str; 2] = ["anonymous", "unnamed"];
 
-fn label_words(comment: &str) -> Option<Vec<&str>> {
+fn is_plain(c: char) -> bool {
+    matches!(c, '_' | ':') || c.is_alphanumeric()
+}
+
+fn label_words<'a>(comment: &'a str, known: &[&str]) -> Option<Vec<&'a str>> {
     let text = comment.strip_prefix("//").unwrap_or_else(|| {
         let text = comment.strip_prefix("/*").unwrap_or(comment);
         text.strip_suffix("*/").unwrap_or(text)
@@ -21,15 +25,22 @@ fn label_words(comment: &str) -> Option<Vec<&str>> {
     text.strip_suffix(['.', ';'])
         .unwrap_or(text)
         .split_whitespace()
-        .map(|word| {
+        .enumerate()
+        .map(|(index, word)| {
             let bare = [('(', ')'), ('<', '>'), ('{', '}')]
                 .iter()
                 .find_map(|&(open, close)| word.strip_prefix(open)?.strip_suffix(close))
                 .filter(|bare| UNNAMED.contains(bare))
                 .unwrap_or(word);
-            let is_name = bare
-                .chars()
-                .all(|c| c.is_alphanumeric() || matches!(c, '_' | ':'));
+            if index > 0 && word.chars().all(|c| "[]".contains(c)) {
+                return Some(word);
+            }
+            let is_from_the_name =
+                names_only(word, known) && word.chars().all(|c| is_plain(c) || "()[],".contains(c));
+            if is_from_the_name {
+                return Some(word);
+            }
+            let is_name = bare.chars().all(is_plain);
             let name = bare.trim_matches(':');
             (is_name && !name.is_empty()).then_some(name)
         })
@@ -40,7 +51,7 @@ pub fn labels_only_a_namespace(comment: &str, macros: &[String], name: &[&str]) 
     if labels_a_macro(comment, macros) {
         return true;
     }
-    let Some(words) = label_words(comment) else {
+    let Some(words) = label_words(comment, name) else {
         return false;
     };
     let mut follows_keyword = false;

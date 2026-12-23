@@ -461,6 +461,46 @@ impl<'a> AnnotatingParser<'a, '_> {
         }
     }
 
+    fn keep_paths_in_arguments(&self) {
+        let mut at = self.current;
+        while let Some(tok) = at {
+            at = tok.nxt();
+            if !tok.is(Kind::Less) || !tok.prev().is((Kind::LParen, Kind::Comma)) {
+                continue;
+            }
+            let mut names_a_file = false;
+            let mut end = tok.nxt().filter(|name| !name.has_whitespace_before());
+            while let Some(part) = end
+                && part.is_not(Kind::Greater)
+            {
+                let is_part = part.has_ident.get()
+                    || part.is_one_of((
+                        Kind::Slash,
+                        Kind::Period,
+                        Kind::Minus,
+                        Kind::Minusminus,
+                        Kind::Plus,
+                        Kind::Plusplus,
+                        Kind::NumericConstant,
+                    ));
+                names_a_file |= part.is_one_of((Kind::Slash, Kind::Period));
+                end = part
+                    .nxt()
+                    .filter(|next| is_part && !next.has_whitespace_before());
+            }
+            if let Some(end) = end
+                && names_a_file
+            {
+                let mut part = tok.nxt();
+                while let Some(inner) = part {
+                    inner.set_finalized_type(TT::ImplicitStringLiteral);
+                    part = inner.nxt().filter(|_| !std::ptr::eq(inner, end));
+                }
+                at = end.nxt();
+            }
+        }
+    }
+
     fn parse_warning_or_error(&mut self) {
         self.next();
         self.next();
@@ -507,6 +547,7 @@ impl<'a> AnnotatingParser<'a, '_> {
         if !directive.has_ident.get() {
             return line_type;
         }
+        self.keep_paths_in_arguments();
         match directive.word.get().pp {
             Pp::Include | Pp::IncludeNext | Pp::Import => {
                 self.next();
@@ -549,6 +590,9 @@ impl<'a> AnnotatingParser<'a, '_> {
         self.non_template_less.clear();
         if !line.in_macro_body.get() && first.is(Kind::Hash) {
             return self.parse_preprocessor_directive();
+        }
+        if line.in_macro_body.get() {
+            self.keep_paths_in_arguments();
         }
 
         if first.is(Pp::Import)

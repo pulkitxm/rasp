@@ -6,9 +6,17 @@ Translated to Rust and changed for rasp. */
 use crate::budget::is_too_deep_to_parse;
 use crate::kinds::{Kind, TT};
 use crate::style::RemoveParenthesesStyle;
-use crate::token::{BlockKind, OptTok, Tok, names_a_macro};
+use crate::token::{BlockKind, OptTok, Tok, names_a_macro, starts_a_declaration};
 
 use super::UnwrappedLineParser;
+
+fn names_a_variable(name: Tok<'_>) -> bool {
+    name.has_ident.get()
+        && starts_a_declaration(
+            std::iter::successors(name.prev(), |tok| tok.prev())
+                .map(|tok| tok.is_not(Kind::Comment).then(|| tok.text.get())),
+        )
+}
 
 struct ParenContext<'a> {
     l_paren: Tok<'a>,
@@ -260,6 +268,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         let mut seen_equal = false;
         let mut might_be_fold_expr = false;
         let mut excess_less = 0u32;
+        let is_argument_of_a_declaration = self.is_in_a_declaration;
+        self.is_in_a_declaration = self.style.remove_parentheses != RemoveParenthesesStyle::Leave
+            && previous.is_some_and(names_a_variable);
         self.next_token();
         let might_be_stmt_expr = self.format_tok.is(Kind::LBrace);
         if !in_macro_call
@@ -284,6 +295,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                 }
                 Kind::RParen => {
                     let r_paren = self.format_tok;
+                    let may_declare =
+                        is_argument_of_a_declaration && r_paren.prev().is(Kind::RParen);
+                    self.is_in_a_declaration = is_argument_of_a_declaration;
                     self.next_token();
                     if let Some(previous) = previous {
                         self.finish_parens(&ParenContext {
@@ -293,7 +307,8 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                             is_kept: might_be_stmt_expr
                                 || might_be_fold_expr
                                 || seen_comma
-                                || in_macro_call,
+                                || in_macro_call
+                                || may_declare,
                             seen_equal,
                         });
                     }

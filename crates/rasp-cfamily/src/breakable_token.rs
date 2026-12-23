@@ -272,6 +272,16 @@ fn comment_split(
     ))
 }
 
+fn escape_length(text: &str) -> usize {
+    let is_delimited = ["\\x{", "\\o{", "\\u{", "\\N{"]
+        .iter()
+        .any(|start| text.starts_with(start));
+    match text.find('}') {
+        Some(end) if is_delimited => end + 1,
+        _ => escape_sequence_length(text) as usize,
+    }
+}
+
 fn string_split(
     text: &str,
     start: usize,
@@ -294,7 +304,7 @@ fn string_split(
         let first = bytes[position];
         let advance;
         if first == b'\\' {
-            advance = escape_sequence_length(&text[position..]) as usize;
+            advance = escape_length(&text[position..]);
             chars = chars.wrapping_add(advance as u32);
         } else {
             advance = code_point_num_bytes(first) as usize;

@@ -9,7 +9,7 @@ use crate::kinds::{Kind, Kw, ObjC, TT};
 use crate::line::Line;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{EnumTrailingCommaStyle, FormatStyle};
-use crate::token::{FormatToken, OptTok, Tok};
+use crate::token::{FormatToken, OptTok, Tok, names_a_macro};
 
 const FOUNDATION_IDENTIFIERS: [&str; 75] = [
     "CGFloat",
@@ -237,7 +237,8 @@ fn remove_semi<'a>(annotator: &TokenAnnotator<'_>, lines: &[Line<'a>], result: &
     let is_preceded_by_function_r_brace = |tok: Tok<'_>| {
         tok.prev()
             .filter(|previous| previous.is(Kind::RBrace))
-            .is_some_and(|r_brace| r_brace.matching().is(TT::FunctionLBrace))
+            .and_then(FormatToken::matching)
+            .is_some_and(|l_brace| l_brace.is(TT::FunctionLBrace) && !starts_with_a_macro(l_brace))
     };
     for (index, &line) in lines.iter().enumerate() {
         remove_semi(annotator, &line.children.borrow(), result);
@@ -274,7 +275,23 @@ impl Analyzer for EnumTrailingCommaEditor {
     }
 }
 
-fn calls_a_list_macro(last: Tok<'_>) -> bool {
+pub fn starts_with_a_macro(l_brace: Tok<'_>) -> bool {
+    let Some(name) = l_brace.previous_non_comment().and_then(called_name) else {
+        return false;
+    };
+    names_a_macro(name.text.get())
+        && name.previous_non_comment().is_none_or(|before| {
+            before.is((
+                Kind::Semi,
+                Kind::LBrace,
+                Kind::RBrace,
+                Kind::Equal,
+                Kind::KwReturn,
+            ))
+        })
+}
+
+fn called_name(last: Tok<'_>) -> Option<Tok<'_>> {
     let mut depth = 0_usize;
     let mut at = Some(last);
     while let Some(tok) = at {
@@ -288,13 +305,16 @@ fn calls_a_list_macro(last: Tok<'_>) -> bool {
         }
         at = tok.prev();
     }
-    let name = at
-        .filter(|open| open.is(Kind::LParen))
-        .and_then(FormatToken::previous_non_comment);
-    name.is(Kind::Identifier)
-        && name
-            .and_then(FormatToken::previous_non_comment)
-            .is_none_or(|before| before.is((Kind::Comma, Kind::LBrace)))
+    at.filter(|open| open.is(Kind::LParen))
+        .and_then(FormatToken::previous_non_comment)
+        .filter(|name| name.is(Kind::Identifier))
+}
+
+fn calls_a_list_macro(last: Tok<'_>) -> bool {
+    called_name(last).is_some_and(|name| {
+        name.previous_non_comment()
+            .is_none_or(|before| before.is((Kind::Comma, Kind::LBrace, Kind::RParen)))
+    })
 }
 
 fn edit_enum_trailing_comma(

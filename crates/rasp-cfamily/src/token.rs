@@ -326,6 +326,31 @@ const CPP_NON_KEYWORD_TYPES: [&str; 14] = [
     "uintptr_t",
 ];
 
+pub fn starts_a_declaration<'t>(backwards: impl Iterator<Item = Option<&'t str>>) -> bool {
+    let mut depth = 0_usize;
+    let mut has_type = false;
+    for (index, code) in backwards.take(256).enumerate() {
+        let Some(code) = code else {
+            return index > 0 && depth == 0;
+        };
+        let is_word = code.starts_with(|c: char| c.is_alphanumeric() || c == '_');
+        match code {
+            ">" | "*" | "&" | "&&" => {}
+            "return" | "co_return" | "co_yield" | "co_await" | "else" | "do" | "case" | "throw"
+            | "new" | "delete" | "goto" => return false,
+            ";" | "{" | "}" | ":" => return index > 0 && depth == 0,
+            _ if index == 0 && !is_word => return false,
+            ")" => depth += 1,
+            "(" if depth > 0 => depth -= 1,
+            "<" | "::" | "," | "..." => {}
+            _ if is_word || depth > 0 => {}
+            _ => return false,
+        }
+        has_type = true;
+    }
+    has_type && depth == 0
+}
+
 pub fn names_a_macro(name: &str) -> bool {
     let mut has_letter = false;
     for byte in name.bytes() {

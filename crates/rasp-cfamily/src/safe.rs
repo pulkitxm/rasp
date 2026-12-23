@@ -7,6 +7,7 @@ use std::path::Path;
 use std::thread;
 
 const PASSES: usize = 48;
+const DRIFTING_PASSES: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
@@ -106,7 +107,7 @@ fn fixpoint(style: &FormatStyle, code: &str, name: &str) -> Result<String, Strin
         seen.push(current);
         current = next;
         match drifts_from {
-            Some(from) if seen.len() - from >= PASSES => {
+            Some(from) if seen.len() - from >= DRIFTING_PASSES => {
                 return Ok(seen.swap_remove(from));
             }
             None if seen.len() >= PASSES => {
