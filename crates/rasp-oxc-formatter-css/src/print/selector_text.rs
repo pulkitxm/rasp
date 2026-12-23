@@ -68,8 +68,18 @@ fn tokenize(source: &str) -> Option<Tokens> {
                 (Token::Str, start + length + 2)
             }
             b'[' => {
-                let length = bytes[start..].iter().position(|&end| end == b']')?;
-                (Token::Attribute, start + length + 1)
+                let mut end = start + 1;
+                let mut quote = None;
+                while quote.is_some() || bytes.get(end) != Some(&b']') {
+                    let byte = *bytes.get(end)?;
+                    if quote == Some(byte) {
+                        quote = None;
+                    } else if quote.is_none() && matches!(byte, b'"' | b'\'') {
+                        quote = Some(byte);
+                    }
+                    end += 1;
+                }
+                (Token::Attribute, end + 1)
             }
             b'@' => (
                 Token::AtWord,
@@ -450,20 +460,20 @@ fn write_attribute<'a>(attribute: &'a str, f: &mut CssFormatter<'_, 'a>) {
         let (name, rest) = inner.split_at(equals - usize::from(is_long));
         let (operator, value) = rest.split_at(usize::from(is_long) + 1);
         let value = value.trim();
-        let without_flag = value
-            .strip_suffix('i')
-            .filter(|rest| rest.ends_with(|c: char| c.is_ascii_whitespace()))
-            .map(str::trim_end);
+        let (value, flag) = value
+            .rsplit_once(|c: char| c.is_ascii_whitespace())
+            .filter(|(_, flag)| flag.len() == 1 && flag.bytes().all(|b| b.is_ascii_alphabetic()))
+            .unwrap_or((value, ""));
+        let value = value.trim_end();
         write!(f, [text(name.trim()), text(operator)]);
-        let value = without_flag.unwrap_or(value);
         if value.contains(['"', '\'']) {
             value::write_adjusted_verbatim(value, f);
         } else if !value.is_empty() {
             let quote = f.options().quote_style.as_str();
             write!(f, [text(quote), text(value), text(quote)]);
         }
-        if without_flag.is_some() {
-            write!(f, " i");
+        if !flag.is_empty() {
+            write!(f, [space(), text(flag)]);
         }
     } else {
         write!(f, text(inner.trim()));

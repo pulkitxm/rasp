@@ -628,3 +628,12 @@ $z: join((\\201C), b);
 ",
     );
 }
+
+#[test]
+fn the_flag_of_an_attribute_is_not_part_of_its_value() {
+    check(
+        "a.less",
+        "[a=b s] .@{c}, [a='b' S]>[c=d  i] .@{c} { d: e }
+",
+    );
+}
