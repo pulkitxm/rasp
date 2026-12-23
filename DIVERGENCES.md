@@ -1242,14 +1242,7 @@ a {
 }
 ```
 
-rasp also puts one space around a comment where Prettier copies the spaces of the source, for example before a `;`, after `!important`, inside a media query and next to an operator. A comment after a map or before a map's `:` does not move the map one level in:
-
-```scss
-$sizes: (
-    small: 1px,
-  )
-  /* in px */;
-```
+rasp also puts one space around a comment where Prettier copies the spaces of the source, for example before a `;`, after `!important`, inside a media query and next to an operator.
 
 A `//` comment behind the last entry of a map inside a call moves to the next line only in the second run of Prettier. rasp puts it there at once:
 

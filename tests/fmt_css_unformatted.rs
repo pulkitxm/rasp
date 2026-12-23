@@ -929,3 +929,13 @@ fn a_class_before_a_nested_block_is_not_split() {
 ",
     );
 }
+
+#[test]
+fn a_comment_directly_behind_a_map_is_settled_at_once() {
+    check(
+        "a.scss",
+        "$s: (a: 1px)/* c */;
+$t: f(a: b)/* c */;
+",
+    );
+}

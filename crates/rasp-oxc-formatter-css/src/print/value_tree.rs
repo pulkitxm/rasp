@@ -336,7 +336,10 @@ impl Neighbours {
             return is_block && is_between_words
                 || ends_the_value
                     && (self.precedes_a_comment
-                        || is_block && (self.has_comma || self.is_in_a_run));
+                        || is_block
+                            && (self.has_comma
+                                || self.is_in_a_run
+                                || self.before == Some(TokenKind::Close)));
         }
         let is_first = matches!(self.before, Some(TokenKind::Open | TokenKind::Comma));
         let is_last = self.before.is_some_and(|kind| kind != TokenKind::Open)
