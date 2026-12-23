@@ -126,7 +126,7 @@ pub(crate) fn check_css(text: &str) -> anyhow::Result<()> {
 
 fn unclosed_in_css(text: &str) -> usize {
     let bytes = text.as_bytes();
-    let count = |wanted: u8| bytes.iter().filter(|byte| **byte == wanted).count();
+    let count = |wanted: u8| memchr::memchr_iter(wanted, bytes).count();
     let missing = count(b'(').saturating_sub(count(b')'));
     if missing <= MAX_UNCLOSED {
         return 0;

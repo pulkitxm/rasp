@@ -1233,9 +1233,13 @@ fn a_file_that_takes_too_long_is_left_out() {
         ("b.css", "a{b:c;}"),
         ("a.py", "import os\n"),
         ("b.py", "import os\n"),
+        ("a.sql", "SELECT a  FROM b\n"),
+        ("b.sql", "SELECT a  FROM b\n"),
     ]);
     for (arguments, engine, file) in [
-        (&["fmt", "."][..], "the CSS formatter", "a.css"),
+        (&["fmt", "."][..], "sqruff fix", "a.sql"),
+        (&["lint", "."], "sqruff", "a.sql"),
+        (&["fmt", "."], "the CSS formatter", "a.css"),
         (&["lint", "."], "ruff", "a.py"),
     ] {
         let output = stopped(&project, arguments, &format!("{engine}={file}"), "loop");

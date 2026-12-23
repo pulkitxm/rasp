@@ -60,8 +60,8 @@ fn clock() -> ! {
         }
         if tick.is_multiple_of(MEMORY_EVERY) && !open.is_empty() {
             memory.refresh();
-            let least = seen.iter().map(|seen| seen.memory).min();
-            if least.is_some_and(|least| memory.runs_out_since(least)) {
+            let start = seen.iter().map(|seen| seen.memory).min();
+            if start.is_some_and(|start| memory.runs_out_since(start)) {
                 super::stopped_from_outside(&open, "the memory ran out");
             }
         }

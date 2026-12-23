@@ -476,7 +476,7 @@ mod tests {
             [core] if core == "core" => format!("-- sqlfluff:{option}:{value}\n"),
             _ => format!("-- sqlfluff:{}:{value}\n", names.join(":")),
         };
-        let mut plain = FluffConfig::from_source(&"[sqruff]\nrules = all\n", None);
+        let mut plain = FluffConfig::from_source("[sqruff]\nrules = all\n", None);
         let own_crashed = crashes(|| {
             let mut config = plain.clone();
             if config.process_raw_file_for_config(&own).is_ok() {
@@ -554,7 +554,7 @@ mod tests {
             "the sqruff setting `indentation:indent_unit` cannot be `tabs`: write `space` or `tab`"
         );
         let harmless = "-- sqlfluff:dialect:postgres\n-- sqlfluff:no:such:option:1";
-        assert!(check_text(&DEFAULTS, harmless).is_ok());
+        check_text(&DEFAULTS, harmless).unwrap();
     }
 
     #[test]
