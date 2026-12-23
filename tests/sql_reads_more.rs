@@ -254,7 +254,7 @@ fn a_column_named_delimiter_is_no_command() {
     let text = "DELIMITER $$\nGRANT ALL ON db.* TO u$$\nDELIMITER ;\nSELECT a FROM csv\nWHERE\n    a = 1 AND\ndelimiter = ',';\nSELECT 1;\n";
     let dir = project(&[("db/mysql/a.sql", text)]);
     assert_eq!(unread(dir.path()), Vec::<String>::new());
-    _ = rasp(dir.path(), &["fmt", "."]);
+    drop(rasp(dir.path(), &["fmt", "."]));
     let after = std::fs::read_to_string(dir.path().join("db/mysql/a.sql")).unwrap();
     assert!(after.contains("    delimiter = ',';\n"), "{after}");
 }

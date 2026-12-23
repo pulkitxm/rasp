@@ -483,7 +483,7 @@ second reading, so its findings and its formatting stay those of sqruff.
   only at the start of a batch, and every Postgres statement needs its `;`.
 - Lines that belong to a shell and not to SQL are left out: `\connect` and other
   commands of `psql`, `.timeout` and other commands of `sqlite3`, `DELIMITER` of
-  `mysql`, `GO` and `:setvar` of `sqlcmd`, and `SET`, `PROMPT` or a lone `/` of
+  `mysql`, `:setvar` of `sqlcmd`, and `SET`, `PROMPT` or a lone `/` of
   SQL*Plus. rasp keeps them byte for byte and the lines of findings stay right.
   A command that rasp does not know, or one with SQL behind `\\`, is not left out.
 
@@ -499,7 +499,8 @@ The loop that applies the fixes there, `src/tools/sql/extended.rs`, is ported fr
 sqruff 0.44.0 (<https://github.com/quarylabs/sqruff>, Apache License 2.0) and
 changed to use the added rules.
 
-A file that still cannot be parsed is named, as before. When it holds a tag such
+A file that still cannot be parsed is named, and `rasp lint` exits with code 1
+even when nothing else is wrong. When it holds a tag such
 as `{{ ref('x') }}`, `<#if a>` or `{TABLE}`, the message says that it looks like a
 template, with the line of the tag.
 
