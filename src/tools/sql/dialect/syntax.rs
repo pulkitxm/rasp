@@ -123,6 +123,7 @@ const SIGNS: &[Sign] = &[
     ("INSERT IGNORE", &[(Mysql, 5)]),
     ("SET NAMES", &[(Mysql, 3)]),
     ("SET GLOBAL", &[(Mysql, 4)]),
+    ("SET @ @ GLOBAL", &[(Mysql, 4)]),
     ("SQL SECURITY", &[(Mysql, 3)]),
     ("AUTOINCREMENT", &[(Sqlite, 5), (Snowflake, 3)]),
     ("PRAGMA", &[(Sqlite, 6), (Duckdb, 3)]),

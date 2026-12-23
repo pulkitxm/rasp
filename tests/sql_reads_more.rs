@@ -450,3 +450,10 @@ fn no_note_asks_for_a_dialect_that_is_set() {
     assert_eq!(unread(dir.path()).len(), 1);
     assert_eq!(note(dir.path()), "");
 }
+
+#[test]
+fn a_global_variable_is_a_sign_of_mysql() {
+    let dir = project(&[("a.sql", "SET @@GLOBAL.max_connections = 1000;\n")]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    assert!(note(dir.path()).contains("chose mysql for 1 file"));
+}
