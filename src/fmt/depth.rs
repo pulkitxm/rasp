@@ -144,7 +144,7 @@ fn unclosed_in_css(text: &str) -> usize {
                 .is_some_and(|name| name.eq_ignore_ascii_case(b"url"))
         };
         index = match byte {
-            b'"' | b'\'' => skip_quoted(bytes, index),
+            b'"' | b'\'' => skip_styled_string(bytes, index, byte),
             b'\\' => index + 2,
             b'/' if next == Some(b'*') => {
                 find(bytes, index + 2, b"*/").map_or(bytes.len(), |at| at + 2)
@@ -177,6 +177,27 @@ fn unclosed_in_css(text: &str) -> usize {
         };
     }
     blocks.into_iter().fold(most.max(open), usize::max)
+}
+
+fn skip_styled_string(bytes: &[u8], start: usize, quote: u8) -> usize {
+    let mut waiting = vec![quote];
+    let mut index = start + 1;
+    while let (Some(&byte), Some(&until)) = (bytes.get(index), waiting.last()) {
+        let in_code = until == b'}';
+        index += 1;
+        match byte {
+            b'\n' if !in_code => return index,
+            b'\\' => index += 1,
+            _ if byte == until => _ = waiting.pop(),
+            b'#' if !in_code && bytes.get(index) == Some(&b'{') => {
+                waiting.push(b'}');
+                index += 1;
+            }
+            b'"' | b'\'' if in_code => waiting.push(byte),
+            _ => {}
+        }
+    }
+    index.min(bytes.len())
 }
 
 fn url_end(bytes: &[u8], open: usize) -> Option<usize> {

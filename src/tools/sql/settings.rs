@@ -305,7 +305,7 @@ fn holds_texts(value: &Value) -> bool {
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = "SELECT a.b, count(1), c :: int, CAST(d AS int) as User, 'x', \"Y\" , o.\"z\" + 1 aa\nfrom t a\nJOIN u AS o on a.id = o.id left join (select * from v) as vv using (id)\nwhere a.b in (\nselect b\nfrom c\n) and a.b <> 1 and a.c != 2 and x is Null and FALSE\n  group by 1, b order by 1, b desc;\n\n\n\ninsert into foo select a from b -- a comment that makes this line longer than the limit of eighty\nunion select upper(a) from (select Lower(b) as c from d) as e ;\nselect a_very_long_name_of_a_column, another_very_long_name_of_a_column, and_one_more_name from tbl\n";
+    const SAMPLE: &str = "SELECT a.b, count(1), c :: int, CAST(d AS int) as User, 'x', \"Y\" , o.\"z\" + 1 aa\nfrom t a\nJOIN u AS o on a.id = o.id left join (select * from v) as vv using (id)\nwhere a.b in (\nselect b\nfrom c\n) and a.b <> 1 and a.c != 2 and x is Null and FALSE\n  group by 1, b having count(1) > 1 order by 1, b desc;\n\n\n\ninsert into foo select a from b -- a comment that makes this line longer than the limit of eighty\nunion select upper(a) from (select Lower(b) as c from d) as e ;\nselect a_very_long_name_of_a_column, another_very_long_name_of_a_column, and_one_more_name from tbl\n";
 
     thread_local! {
         static PANICS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
