@@ -7,8 +7,8 @@ use crate::syntax::{
     FunctionParameterSyntax, GenericArgumentClauseSyntax, GenericSpecializationExprSyntax,
     IdentifierTypeSyntax, ImplicitlyUnwrappedOptionalTypeSyntax, IsExprSyntax,
     MemberAccessExprSyntax, MemberTypeSyntax, MetatypeTypeSyntax, OptionalTypeSyntax,
-    ReturnClauseSyntax, SameTypeRequirementSyntax, Syntax, SyntaxCollection, TupleTypeSyntax,
-    TypeAnnotationSyntax, TypeInitializerClauseSyntax, TypeSyntax,
+    ReturnClauseSyntax, SameTypeRequirementSyntax, Syntax, SyntaxCollection, SyntaxKind,
+    TupleTypeSyntax, TypeAnnotationSyntax, TypeInitializerClauseSyntax, TypeSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("syntactic_sugar", check);
@@ -221,11 +221,17 @@ fn fix<'a>(
     let loses_comments = edits
         .iter()
         .any(|(range, _)| !file.comments_between(range.start, range.end).is_empty());
-    if !loses_comments {
+    if !loses_comments && !is_in_case_pattern(node) {
         for (range, text) in edits {
             report.edit(node.start_position(), range, text);
         }
     }
+}
+
+fn is_in_case_pattern(node: Syntax<'_>) -> bool {
+    node.ancestors()
+        .take_while(|owner| !matches!(owner.kind(), SyntaxKind::CodeBlockItem))
+        .any(|owner| owner.kind() == SyntaxKind::ExpressionPattern)
 }
 
 fn is_postfixable(type_: TypeSyntax<'_>) -> bool {
@@ -274,5 +280,16 @@ mod tests {
         let source = "let a: Array<Int, Int>";
         assert_eq!(positions(RULE, "", source), [(1, Some(8))]);
         assert_eq!(fixed(RULE, "", source), source);
+    }
+
+    #[test]
+    fn a_pattern_keeps_the_name_of_the_type() {
+        for source in [
+            "if case Optional<Int>.some(let v) = i as? Int { f(v) }",
+            "guard case Optional<Any>.some = i else { return }",
+            "switch i { case Optional<Int>.none: f() }",
+        ] {
+            assert_eq!(fixed(RULE, "", source), source);
+        }
     }
 }

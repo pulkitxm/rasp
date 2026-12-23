@@ -4,8 +4,8 @@ use crate::arena::Arena;
 use crate::lexer::Lexemes;
 use crate::syntax::TokenKind;
 
-const COMPILER_VERSION: [usize; 2] = [6, 4];
-const OLDEST_LANGUAGE_VERSION: [usize; 2] = [5, 0];
+const COMPILER_VERSION: [usize; 3] = [6, 4, 4];
+const OLDEST_LANGUAGE_VERSION: [usize; 3] = [5, 0, 0];
 const MAXIMUM_DEPTH: usize = 100;
 
 #[derive(Default)]
@@ -97,6 +97,9 @@ fn skipped_branches(
         };
         if let Some(start) = block.skipped_from.take() {
             while skipped.pop_if(|inner| inner.start >= start).is_some() {}
+            if token.start < start {
+                return None;
+            }
             skipped.push(start..token.start);
         }
         if *kind == TokenKind::PoundEndif {
@@ -196,8 +199,8 @@ impl<'a> Condition<'a> {
         let (arguments, rest) = self.rest.split_once(')').unwrap_or((self.rest, ""));
         self.rest = rest;
         let is_newer = match name {
-            "compiler" => |version: [usize; 2]| Some(version <= COMPILER_VERSION),
-            "swift" => |version: [usize; 2]| match version {
+            "compiler" => |version: [usize; 3]| Some(version <= COMPILER_VERSION),
+            "swift" => |version: [usize; 3]| match version {
                 version if version <= OLDEST_LANGUAGE_VERSION => Some(true),
                 version if version > COMPILER_VERSION => Some(false),
                 _ => None,
@@ -227,11 +230,12 @@ impl<'a> Condition<'a> {
     }
 }
 
-fn version(text: &str) -> Option<[usize; 2]> {
-    let mut parts = text.trim().split('.').map(str::parse);
-    let major = parts.next()?.ok()?;
-    let minor = parts.next().unwrap_or(Ok(0)).ok()?;
-    Some([major, minor])
+fn version(text: &str) -> Option<[usize; 3]> {
+    let mut version = [0; 3];
+    for (index, part) in text.trim().split('.').enumerate() {
+        *version.get_mut(index)? = part.parse().ok()?;
+    }
+    Some(version)
 }
 
 #[cfg(test)]
@@ -249,6 +253,7 @@ mod tests {
         for start in [
             "#if compiler(>=99)",
             "#if compiler(<5.1)",
+            "#if compiler(>=6.4.5)",
             "#if swift(>=99)",
             "#if !compiler(>=5)",
             "#if os(macOS) && compiler(>=99)",
@@ -266,6 +271,7 @@ mod tests {
         for start in [
             "#if os(macOS)",
             "#if compiler(>=6.4)",
+            "#if compiler(<6.4.9)",
             "#if swift(>=6)",
             "#if os(macOS) && compiler(>=5)",
             "#if canImport(A) || compiler(>=99)",
@@ -319,6 +325,16 @@ mod tests {
                 text.repeat(1_000_000)
             );
             assert!(!is_skipped(&source));
+        }
+    }
+
+    #[test]
+    fn directives_that_share_a_line_stay_an_error() {
+        for source in [
+            "#if compiler(>=99) #endif\n",
+            "#if swift(<5) #else\nlet abc = 1\n#endif\n",
+        ] {
+            assert!(without_skipped_branches(source).is_none());
         }
     }
 }

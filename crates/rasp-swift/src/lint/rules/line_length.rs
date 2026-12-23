@@ -13,6 +13,7 @@ use crate::lint::report::Report;
 use crate::syntax::{
     ExpressionSegmentSyntax, FunctionDeclSyntax, InitializerDeclSyntax, MacroDeclSyntax,
     RegexLiteralExprSyntax, StringLiteralExprSyntax, SubscriptDeclSyntax, Syntax, TokenKind,
+    TokenSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("line_length", check);
@@ -168,7 +169,8 @@ impl<'f, 'a> IgnoredLines<'f, 'a> {
         for comment in &file.comments {
             self.add(comment.start, comment.end());
         }
-        for (ignored, has_code) in self.lines.iter_mut().zip(lines_with_code(file, |_| true)) {
+        let is_code = |token: &TokenSyntax<'_>| token.token_kind() != TokenKind::EndOfFile;
+        for (ignored, has_code) in self.lines.iter_mut().zip(lines_with_code(file, is_code)) {
             *ignored &= !has_code;
         }
     }
@@ -245,5 +247,12 @@ mod tests {
         let options = "warning: 5\nexcluded_lines_patterns: ['(', '^let']";
         let source = "let a = 1\n// let b";
         assert_eq!(findings("line_length", options, source), ["2:1"]);
+    }
+
+    #[test]
+    fn a_comment_at_the_end_of_the_file_is_a_comment() {
+        let options = "{warning: 5, ignores_comments: true}";
+        assert!(findings("line_length", options, "a()\n// a comment").is_empty());
+        assert_eq!(findings("line_length", options, "a()\nabcdef()"), ["2:1"]);
     }
 }

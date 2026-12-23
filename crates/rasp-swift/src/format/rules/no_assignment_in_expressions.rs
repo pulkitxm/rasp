@@ -3,8 +3,10 @@ use crate::format::context::Context;
 use crate::format::convenience::{with_layout, without_leading_spaces};
 use crate::operators::{PrecedenceGroup, infix_precedence_group};
 use crate::syntax::{
-    AssignmentExprSyntax, BinaryOperatorExprSyntax, CodeBlockItemSyntax, InfixOperatorExprSyntax,
-    Raw, ReturnStmtSyntax, Syntax, SyntaxKind, SyntaxRewriter, TriviaPiece,
+    AccessorDeclSyntax, AssignmentExprSyntax, BinaryOperatorExprSyntax, ClosureExprSyntax,
+    CodeBlockItemSyntax, FunctionDeclSyntax, IdentifierTypeSyntax, InfixOperatorExprSyntax,
+    Keyword, Raw, ReturnClauseSyntax, ReturnStmtSyntax, Syntax, SyntaxCollection, SyntaxKind,
+    SyntaxRewriter, TriviaPiece, TupleTypeSyntax, TypeSyntax,
 };
 
 pub struct NoAssignmentInExpressions<'a> {
@@ -34,10 +36,11 @@ impl<'a> FormatRule<'a> for NoAssignmentInExpressions<'a> {
 
 impl<'a> NoAssignmentInExpressions<'a> {
     fn visit_code_block_item_list(&mut self, node: Syntax<'a>) -> Syntax<'a> {
+        let result = result_of(node);
         let mut new_items = Vec::with_capacity(node.raw().children().len());
         for item in node.children() {
             let visited_item = self.visit_children(item);
-            match returned_assignment(visited_item) {
+            match returned_assignment(visited_item, result) {
                 Some((return_stmt, assignment)) => {
                     new_items.push(Some(self.assignment_item(return_stmt, assignment)));
                     new_items.push(Some(self.return_item(return_stmt)));
@@ -86,8 +89,60 @@ impl<'a> NoAssignmentInExpressions<'a> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BodyResult {
+    Nothing,
+    Value,
+    Unknown,
+}
+
+fn result_of(statements: Syntax<'_>) -> BodyResult {
+    let of_clause = |clause: Option<ReturnClauseSyntax<'_>>| match clause {
+        Some(clause) if !is_void(clause.type_()) => BodyResult::Value,
+        _ => BodyResult::Nothing,
+    };
+    statements
+        .ancestors()
+        .find_map(|owner| match owner.kind() {
+            SyntaxKind::FunctionDecl => {
+                let function = owner.as_::<FunctionDeclSyntax<'_>>()?;
+                Some(of_clause(function.signature().return_clause()))
+            }
+            SyntaxKind::ClosureExpr => {
+                let signature = owner.as_::<ClosureExprSyntax<'_>>()?.signature();
+                let clause = signature.and_then(|signature| signature.return_clause());
+                Some(clause.map_or(BodyResult::Unknown, |clause| of_clause(Some(clause))))
+            }
+            SyntaxKind::AccessorDecl => {
+                let accessor = owner.as_::<AccessorDeclSyntax<'_>>()?;
+                let is_getter = accessor.accessor_specifier().is_keyword(Keyword::Get);
+                Some(if is_getter {
+                    BodyResult::Value
+                } else {
+                    BodyResult::Nothing
+                })
+            }
+            SyntaxKind::AccessorBlock => Some(BodyResult::Value),
+            SyntaxKind::InitializerDecl | SyntaxKind::DeinitializerDecl => {
+                Some(BodyResult::Nothing)
+            }
+            _ => None,
+        })
+        .unwrap_or(BodyResult::Nothing)
+}
+
+fn is_void(type_: TypeSyntax<'_>) -> bool {
+    type_
+        .as_::<IdentifierTypeSyntax<'_>>()
+        .is_some_and(|name| name.name().text() == "Void")
+        || type_
+            .as_::<TupleTypeSyntax<'_>>()
+            .is_some_and(|tuple| tuple.elements().is_empty())
+}
+
 fn returned_assignment(
     item: Syntax<'_>,
+    result: BodyResult,
 ) -> Option<(ReturnStmtSyntax<'_>, InfixOperatorExprSyntax<'_>)> {
     let return_stmt = item
         .as_::<CodeBlockItemSyntax<'_>>()?
@@ -96,7 +151,11 @@ fn returned_assignment(
     let assignment = return_stmt
         .expression()?
         .as_::<InfixOperatorExprSyntax<'_>>()
-        .filter(|expr| is_assignment_expression(*expr))?;
+        .filter(|expr| match result {
+            BodyResult::Nothing => is_assignment_expression(*expr),
+            BodyResult::Unknown => expr.operator().is::<AssignmentExprSyntax<'_>>(),
+            BodyResult::Value => false,
+        })?;
     Some((return_stmt, assignment))
 }
 

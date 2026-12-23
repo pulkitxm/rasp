@@ -54,6 +54,7 @@ struct Parameter<'a> {
     first_name: TokenSyntax<'a>,
     name: TokenSyntax<'a>,
     has_label: bool,
+    is_wrapped: bool,
 }
 
 fn parameters(clause: FunctionParameterClauseSyntax<'_>, has_labels: bool) -> Vec<Parameter<'_>> {
@@ -64,6 +65,7 @@ fn parameters(clause: FunctionParameterClauseSyntax<'_>, has_labels: bool) -> Ve
             first_name: parameter.first_name(),
             name: parameter.second_name().unwrap_or(parameter.first_name()),
             has_label: has_labels || parameter.second_name().is_some(),
+            is_wrapped: !parameter.attributes().is_empty(),
         })
         .collect()
 }
@@ -82,6 +84,7 @@ fn closure_parameters(closure: ClosureExprSyntax<'_>) -> Vec<Parameter<'_>> {
                 first_name: name,
                 name,
                 has_label: false,
+                is_wrapped: false,
             })
             .collect();
     }
@@ -93,6 +96,7 @@ fn closure_parameters(closure: ClosureExprSyntax<'_>) -> Vec<Parameter<'_>> {
             first_name: parameter.first_name(),
             name: parameter.second_name().unwrap_or(parameter.first_name()),
             has_label: parameter.second_name().is_some(),
+            is_wrapped: !parameter.attributes().is_empty(),
         })
         .collect()
 }
@@ -105,6 +109,7 @@ fn check_parameter(
 ) {
     let mut finder = Finder {
         name: parameter.name.text().trim_matches('`'),
+        is_wrapped: parameter.is_wrapped,
         declarations: Declarations::default(),
         is_used: false,
     };
@@ -135,6 +140,7 @@ fn check_parameter(
 
 struct Finder<'a> {
     name: &'a str,
+    is_wrapped: bool,
     declarations: Declarations<'a>,
     is_used: bool,
 }
@@ -145,7 +151,11 @@ impl<'a> SyntaxVisitor<'a> for Finder<'a> {
             return VisitorContinueKind::SkipChildren;
         }
         self.is_used = used_name(node).is_some_and(|name| {
-            name.text().trim_matches('`') == self.name && !self.declarations.contains(self.name)
+            let name = name.text().trim_matches('`');
+            let is_wrapper =
+                |prefix| self.is_wrapped && name.strip_prefix(prefix) == Some(self.name);
+            (name == self.name || is_wrapper('$') || is_wrapper('_'))
+                && !self.declarations.contains(self.name)
         });
         self.declarations.enter(node);
         VisitorContinueKind::VisitChildren
@@ -232,6 +242,15 @@ mod tests {
                 "struct F { static func == (lhs: F, rhs: F) -> Bool { true } }"
             ),
             "struct F { static func == (_: F, _: F) -> Bool { true } }"
+        );
+    }
+
+    #[test]
+    fn a_property_wrapper_is_used_through_its_other_names() {
+        assert_marked(
+            "unused_parameter",
+            "",
+            "func f(@W a: Int) { $a }\nfunc f(@W a: Int) { _a }\nfunc f(@W ↓a: Int) { b }\nfunc f(↓a: Int) { _a }",
         );
     }
 }

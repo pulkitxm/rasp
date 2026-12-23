@@ -1,13 +1,14 @@
 use super::Rule;
-use crate::lint::attributes::{attribute_name, attributes, has_attribute};
+use crate::lint::attributes::{attribute_name, attributes, has_attribute, has_modifier};
 use crate::lint::escapes::{Escape, escape_of};
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    AccessorDeclListSyntax, AttributeSyntax, AttributedTypeSyntax, FunctionDeclSyntax,
-    FunctionParameterClauseSyntax, InitializerDeclSyntax, OptionalTypeSyntax, SubscriptDeclSyntax,
-    Syntax, SyntaxCollection, TupleTypeSyntax, TypeSyntax,
+    AccessorDeclListSyntax, AttributeSyntax, AttributedTypeSyntax, ClassDeclSyntax,
+    DeclModifierListSyntax, FunctionDeclSyntax, FunctionParameterClauseSyntax,
+    InitializerDeclSyntax, Keyword, OptionalTypeSyntax, SubscriptDeclSyntax, Syntax,
+    SyntaxCollection, SyntaxKind, TupleTypeSyntax, TypeSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("unneeded_escaping", check).opt_in();
@@ -19,18 +20,24 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
     for function in file.folded_nodes::<FunctionDeclSyntax<'_>>() {
         if let Some(body) = function.body() {
             let parameters = function.signature().parameter_clause();
-            check_parameters(file, parameters, &[*body], report);
+            check_parameters(file, *function, parameters, &[*body], report);
         }
     }
     for initializer in file.folded_nodes::<InitializerDeclSyntax<'_>>() {
         if let Some(body) = initializer.body() {
             let parameters = initializer.signature().parameter_clause();
-            check_parameters(file, parameters, &[*body], report);
+            check_parameters(file, *initializer, parameters, &[*body], report);
         }
     }
     for subscript in file.folded_nodes::<SubscriptDeclSyntax<'_>>() {
         let bodies = getter_and_other_bodies(subscript);
-        check_parameters(file, subscript.parameter_clause(), &bodies, report);
+        check_parameters(
+            file,
+            *subscript,
+            subscript.parameter_clause(),
+            &bodies,
+            report,
+        );
     }
 }
 
@@ -53,6 +60,7 @@ fn getter_and_other_bodies(subscript: SubscriptDeclSyntax<'_>) -> Vec<Syntax<'_>
 
 fn check_parameters(
     file: &File<'_>,
+    owner: Syntax<'_>,
     parameters: FunctionParameterClauseSyntax<'_>,
     bodies: &[Syntax<'_>],
     report: &mut Report<'_, '_>,
@@ -84,12 +92,40 @@ fn check_parameters(
             start,
             format!("@escaping attribute not required as '{name}' does not escape"),
         );
-        if !escapes.contains(&Escape::Possible) {
+        if !escapes.contains(&Escape::Possible) && !may_be_overridden(owner) {
             let end = attribute.end_position_before_trailing_trivia();
             let blanks = usize::from(file.source[end..].starts_with(' '));
             report.edit(start, start..end + blanks, "");
         }
     }
+}
+
+fn may_be_overridden(member: Syntax<'_>) -> bool {
+    let modifiers = member
+        .children()
+        .find_map(|child| child.as_::<DeclModifierListSyntax<'_>>());
+    let has = |keyword| modifiers.is_some_and(|list| has_modifier(list, keyword));
+    if has(Keyword::Override) {
+        return true;
+    }
+    let is_closed = [
+        Keyword::Final,
+        Keyword::Private,
+        Keyword::Fileprivate,
+        Keyword::Static,
+    ]
+    .into_iter()
+    .any(has);
+    !is_closed
+        && member
+            .ancestors()
+            .find(|owner| {
+                owner.kind() != SyntaxKind::MemberBlockItem
+                    && owner.kind() != SyntaxKind::MemberBlockItemList
+                    && owner.kind() != SyntaxKind::MemberBlock
+            })
+            .and_then(Syntax::as_::<ClassDeclSyntax<'_>>)
+            .is_some_and(|class| !has_modifier(class.modifiers(), Keyword::Final))
 }
 
 fn escaping_attribute(type_: TypeSyntax<'_>) -> Option<AttributeSyntax<'_>> {
@@ -165,5 +201,25 @@ mod tests {
             ),
             "func f(c: () -> Void) { let d = c; d() }"
         );
+    }
+
+    #[test]
+    fn keeps_the_attribute_of_a_method_that_belongs_to_a_family() {
+        let method = "func m(c: @escaping () -> Void) { c() }";
+        for source in [
+            format!("class A: B {{ override {method} }}"),
+            format!("final class A: B {{ override {method} }}"),
+            format!("class A {{ {method} }}"),
+        ] {
+            assert_eq!(fixed("unneeded_escaping", &source), source);
+        }
+        for source in [
+            format!("final class A {{ {method} }}"),
+            format!("class A {{ private {method} }}"),
+            format!("struct A {{ {method} }}"),
+        ] {
+            let expected = source.replace("@escaping ", "");
+            assert_eq!(fixed("unneeded_escaping", &source), expected);
+        }
     }
 }

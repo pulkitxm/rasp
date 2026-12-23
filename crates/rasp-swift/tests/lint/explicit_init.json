@@ -9,7 +9,7 @@
 {"path": "7.swift", "source": "_ = GleanMetrics.Tabs.someType.init()", "findings": []},
 {"path": "8.swift", "source": "Observable.zip(\n  obs1,\n  obs2,\n  resultSelector: MyType.init\n).asMaybe()", "findings": []},
 {"path": "9.swift", "source": "[1].flatMap{String.init($0)}", "findings": ["1:19 warning: Explicitly calling .init() should be avoided"], "fixed": "[1].flatMap{String($0)}"},
-{"path": "10.swift", "source": "[String.self].map { Type in Type.init(1) }", "findings": ["1:33 warning: Explicitly calling .init() should be avoided"], "fixed": "[String.self].map { Type in Type(1) }"},
+{"path": "10.swift", "source": "[String.self].map { Type in Type.init(1) }", "findings": ["1:33 warning: Explicitly calling .init() should be avoided"]},
 {"path": "11.swift", "source": "func foo() -> [String] {\n    return [1].flatMap { String.init($0) }\n}", "findings": ["2:32 warning: Explicitly calling .init() should be avoided"], "fixed": "func foo() -> [String] {\n    return [1].flatMap { String($0) }\n}"},
 {"path": "12.swift", "source": "_ = GleanMetrics.Tabs.GroupedTabExtra.init()", "findings": ["1:38 warning: Explicitly calling .init() should be avoided"], "fixed": "_ = GleanMetrics.Tabs.GroupedTabExtra()"},
 {"path": "13.swift", "source": "_ = Set<KsApi.Category>.init()", "findings": ["1:24 warning: Explicitly calling .init() should be avoided"], "fixed": "_ = Set<KsApi.Category>()"},

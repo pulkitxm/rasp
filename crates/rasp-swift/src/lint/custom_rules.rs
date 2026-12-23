@@ -91,6 +91,11 @@ impl CustomRule {
                     .collect(),
             ))
         };
+        if pattern.contains(r"\N{") {
+            return Err(format!(
+                "the regex of the custom rule {id} has a character by name, which rasp cannot read"
+            ));
+        }
         let regex = compile(pattern)?;
         let capture_group = options.usize("capture_group").unwrap_or(0);
         if capture_group >= regex.captures_len() {
@@ -160,17 +165,55 @@ impl CustomRule {
     }
 }
 
-const ICU_SETS: [(&str, &str); 5] = [
+const ICU_SETS: [(&str, &str); 7] = [
     (r"\h", r"[\t\p{Zs}]"),
     (r"\H", r"[^\t\p{Zs}]"),
     (r"\v", r"[\n\x0B\x0C\r\x{85}\x{2028}\x{2029}]"),
     (r"\V", r"[^\n\x0B\x0C\r\x{85}\x{2028}\x{2029}]"),
     (r"\R", r"(?:\r\n|[\n\x0B\x0C\r\x{85}\x{2028}\x{2029}])"),
+    (r"\<", "<"),
+    (r"\>", ">"),
 ];
+
+const NAMED_SETS: [(&str, &str); 8] = [
+    ("alnum", r"\p{Alphabetic}\p{Nd}"),
+    ("alpha", r"\p{Alphabetic}"),
+    ("digit", r"\p{Nd}"),
+    ("graph", r"\p{L}\p{M}\p{N}\p{P}\p{S}\p{Cf}"),
+    ("lower", r"\p{Lowercase}"),
+    ("punct", r"\p{P}"),
+    ("upper", r"\p{Uppercase}"),
+    ("xdigit", r"\p{Nd}\p{Hex_Digit}"),
+];
+
+fn named_set(text: &str) -> Option<(String, &str)> {
+    let (name, rest) = text.strip_prefix("[:")?.split_once(":]")?;
+    let (negation, name) = name
+        .strip_prefix('^')
+        .map_or(("", name), |name| ("^", name));
+    let (_, set) = NAMED_SETS.iter().find(|(known, _)| *known == name)?;
+    Some((format!("[{negation}{set}]"), rest))
+}
+
+fn control_character(text: &str) -> Option<(u32, &str)> {
+    if let Some(rest) = text.strip_prefix(r"\c") {
+        let letter = rest.chars().next().filter(char::is_ascii)?;
+        return Some((u32::from(letter) & 0x1F, &rest[1..]));
+    }
+    let digits = text.strip_prefix(r"\0")?;
+    let length = digits
+        .bytes()
+        .take(3)
+        .take_while(|digit| (b'0'..=b'7').contains(digit))
+        .count();
+    let (digits, rest) = digits.split_at(length);
+    Some((u32::from_str_radix(digits, 8).unwrap_or(0), rest))
+}
 
 fn without_icu_syntax(pattern: &str) -> String {
     let mut plain = String::with_capacity(pattern.len());
     let mut rest = pattern;
+    let mut open_sets = 0_usize;
     while let Some(first) = rest.chars().next() {
         if let Some(quoted) = rest.strip_prefix(r"\Q") {
             let (text, after) = quoted.split_once(r"\E").unwrap_or((quoted, ""));
@@ -182,10 +225,30 @@ fn without_icu_syntax(pattern: &str) -> String {
             rest = after;
             continue;
         }
+        if let Some((set, after)) = named_set(rest) {
+            plain.push_str(&set);
+            rest = after;
+            continue;
+        }
+        if let Some((code, after)) = control_character(rest) {
+            plain.push_str(&format!(r"\x{{{code:X}}}"));
+            rest = after;
+            continue;
+        }
         if let Some((_, set)) = ICU_SETS.iter().find(|(name, _)| rest.starts_with(name)) {
             plain.push_str(set);
             rest = &rest[2..];
             continue;
+        }
+        if open_sets > 0 && rest.starts_with(r"\b") {
+            plain.push('b');
+            rest = &rest[2..];
+            continue;
+        }
+        match first {
+            '[' => open_sets += 1,
+            ']' => open_sets = open_sets.saturating_sub(1),
+            _ => {}
         }
         let escaped = rest.chars().nth(1).filter(|_| first == '\\');
         let length = first.len_utf8() + escaped.map_or(0, char::len_utf8);
@@ -253,6 +316,12 @@ mod tests {
             (r"^a\Vb$", "a b", "a\nb"),
             (r"^a\Rb$", "a\r\nb", "a\n\nb"),
             (r"^\\h$", r"\h", " "),
+            (r"^a\<[\<\>]b$", "a<>b", "ab"),
+            (r"^[[:digit:]]$", "\u{663}", "a"),
+            (r"^[[:^alpha:]]$", "1", "\u{e9}"),
+            (r"^[[:punct:]_]$", "-", "$"),
+            (r"^[\b]$", "b", "\u{8}"),
+            (r"^\cI\011$", "\t\t", "II"),
         ] {
             let regex = Regex::new(&without_icu_syntax(pattern)).expect("the pattern is valid");
             assert!(matches!(regex.is_match(matching), Ok(true)), "{pattern}");

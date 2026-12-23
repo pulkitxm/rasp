@@ -260,7 +260,7 @@ Code that only this compiler does not read is no error. The compiler skips a bra
 
 ## Swift: a named file that `.swiftlint.yml` leaves out
 
-`swiftlint lint Pods/a.swift` lints the file even when `excluded` holds `Pods`, unless `--force-exclude` is given. rasp always works as with `--force-exclude`, and applies `included` to named files as well, because Git hooks name every staged file and must not change vendored or generated code.
+`swiftlint lint Pods/a.swift` lints the file even when `excluded` holds `Pods`, unless `--force-exclude` is given. rasp always works as with `--force-exclude`, and applies `included` to named files as well, because Git hooks name every staged file and must not change vendored or generated code. When that leaves out every Swift file of a run, rasp says so.
 
 ## Swift: a `.swiftlint.yml` below the root
 

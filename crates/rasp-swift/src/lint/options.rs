@@ -103,20 +103,14 @@ impl Options {
     }
 
     pub fn severity_of(&self, key: &str) -> Option<Severity> {
-        self.read(key, |value| Severity::from_name(value.as_str()?))
+        self.read(key, |value| {
+            let name = value.get("severity").unwrap_or(value);
+            Severity::from_name(name.as_str()?)
+        })
     }
 
     pub fn bool(&self, key: &str, default: bool) -> bool {
-        let read = |value: &Value| match value {
-            Value::Bool(value) => Some(*value),
-            Value::String(text) => match text.to_lowercase().as_str() {
-                "yes" | "on" => Some(true),
-                "no" | "off" => Some(false),
-                _ => None,
-            },
-            _ => None,
-        };
-        self.read(key, read).unwrap_or(default)
+        self.read(key, Value::as_bool).unwrap_or(default)
     }
 
     pub fn usize(&self, key: &str) -> Option<usize> {

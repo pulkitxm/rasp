@@ -2,7 +2,7 @@ use super::Rule;
 use crate::lint::file::{File, Line};
 use crate::lint::options::Options;
 use crate::lint::report::Report;
-use crate::syntax::StringLiteralExprSyntax;
+use crate::syntax::{StringLiteralExprSyntax, TokenKind};
 
 pub const RULE: Rule = Rule::warning("trailing_whitespace", check);
 
@@ -12,6 +12,12 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let ignores_empty_lines = options.bool("ignores_empty_lines", false);
     let ignores_comments = options.bool("ignores_comments", true);
     let ignores_literals = options.bool("ignores_literals", false);
+    let mut texts = file
+        .tokens
+        .iter()
+        .filter(|token| token.token_kind() == TokenKind::StringSegment)
+        .map(|token| token.start_position()..token.end_position_before_trailing_trivia())
+        .peekable();
     for line in &file.lines {
         let text = line.text.trim_end_matches([' ', '\t']);
         let end = line.start + text.len();
@@ -23,7 +29,10 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             continue;
         }
         report.at(end, REASON);
-        report.edit(end, end..line.end(), "");
+        while texts.next_if(|text| text.end <= end).is_some() {}
+        if texts.peek().is_none_or(|text| text.start > end) {
+            report.edit(end, end..line.end(), "");
+        }
     }
 }
 
@@ -43,4 +52,19 @@ fn ends_in_string(file: &File<'_>, line: &Line<'_>) -> bool {
         literal.start_position() < line.start
             && literal.end_position_before_trailing_trivia() > line.start
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::lint::testing::{fixed, positions};
+
+    #[test]
+    fn the_text_of_a_string_keeps_its_blanks() {
+        let source = "let a = \"\"\"\n  b  \n  \n  \\(c)  \n  \"\"\"  \n";
+        assert_eq!(positions("trailing_whitespace", source).len(), 4);
+        assert_eq!(
+            fixed("trailing_whitespace", source),
+            "let a = \"\"\"\n  b  \n  \n  \\(c)  \n  \"\"\"\n"
+        );
+    }
 }

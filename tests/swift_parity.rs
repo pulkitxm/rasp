@@ -1095,6 +1095,8 @@ fn a_named_file_that_the_config_leaves_out_stays_as_it_is() {
     for name in ["Pods/with space.swift", "Other/b.swift"] {
         let output = rasp(&root, &["lint", "--fix", name]);
         assert!(output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("leaves out every Swift file"), "{stderr}");
         assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), source);
     }
 }

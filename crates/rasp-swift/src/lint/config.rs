@@ -225,7 +225,7 @@ fn checked_options(name: &str, value: &Value, warnings: &mut Vec<String>) -> Opt
 impl Configuration {
     pub fn from_yaml(text: &str) -> Result<Self, String> {
         let mut value: Value = serde_yaml_ng::from_str(text).map_err(|error| error.to_string())?;
-        value.apply_merge().map_err(|error| error.to_string())?;
+        apply_merge_keys(&mut value);
         if text.contains("${") {
             with_environment(&mut value);
         }
@@ -506,11 +506,37 @@ impl Selection {
     }
 }
 
+fn apply_merge_keys(value: &mut Value) {
+    match value {
+        Value::Sequence(list) => list.iter_mut().for_each(apply_merge_keys),
+        Value::Mapping(mapping) => {
+            mapping.values_mut().for_each(apply_merge_keys);
+            let merged = match mapping.remove("<<") {
+                Some(Value::Sequence(list)) => list,
+                Some(value) => vec![value],
+                None => return,
+            };
+            for (key, value) in merged
+                .into_iter()
+                .filter_map(|value| match value {
+                    Value::Mapping(mapping) => Some(mapping),
+                    _ => None,
+                })
+                .flatten()
+            {
+                _ = mapping.entry(key).or_insert(value);
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
     use super::Configuration;
+    use crate::lint::options::Severity;
 
     fn warnings(text: &str) -> Vec<String> {
         let config = Configuration::from_yaml(text).expect("the configuration is valid");
@@ -553,12 +579,13 @@ mod tests {
 
     #[test]
     fn a_merged_mapping_gives_its_options() {
-        let text = "x: &base {warning: 40, error: 50}\nline_length:\n  <<: *base\n";
+        let text = "x: &a {warning: 40}\ny: &b\n  <<: *a\n  error: 45\nline_length:\n  <<: [*b, 3]\n  error: 300\n";
         let config = Configuration::from_yaml(text).expect("the configuration is valid");
         let source = format!("// {}\n", "a b ".repeat(11));
         let found = crate::lint::lint(Path::new("a.swift"), &source, &config);
         let found = found.expect("the source is valid");
-        assert!(found.iter().any(|found| found.rule == "line_length"));
+        let found = found.iter().find(|found| found.rule == "line_length");
+        assert_eq!(found.map(|found| found.severity), Some(Severity::Warning));
     }
 
     #[test]
@@ -570,5 +597,13 @@ mod tests {
                  so the rule runs with its default options"
             ]
         );
+    }
+
+    #[test]
+    fn only_true_and_false_are_booleans() {
+        for value in ["yes", "on", "'true'"] {
+            let text = format!("line_length: {{ignores_comments: {value}}}");
+            assert_eq!(warnings(&text).len(), 1, "{value}");
+        }
     }
 }

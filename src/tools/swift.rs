@@ -135,6 +135,15 @@ fn for_each<T: Send>(
         };
         work(file, &relative, &text, &folder)
     };
+    let is_left_out = |file: &PathBuf| {
+        let relative = crate::engine::relative(root, file);
+        matches!(project.folder(Path::new(&relative)), Ok(None))
+    };
+    if !files.is_empty() && files.iter().all(is_left_out) {
+        note(format!(
+            "`{CONFIG_FILE_NAME}` leaves out every Swift file here, so none was linted"
+        ));
+    }
     let results: Vec<Result<Read<T>>> =
         crate::fmt::on_large_stacks(|| files.par_iter().map(read).collect())?;
     let mut done = Vec::with_capacity(files.len());

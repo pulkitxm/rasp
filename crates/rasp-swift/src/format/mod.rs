@@ -59,6 +59,7 @@ pub fn format(source: &str, config: &Configuration) -> Result<String, FormatErro
         return result;
     }
     if source.contains("\r\n")
+        && !source.contains("\r\r\n")
         && let Ok(formatted) = format(&source.replace("\r\n", "\n"), config)
     {
         return Ok(formatted);
@@ -180,6 +181,29 @@ mod tests {
     fn a_string_with_windows_line_breaks_is_formatted() {
         let source = "let  a = \"\"\"\n    b\n\n      c\n    \"\"\"\n";
         assert_eq!(formatted(&source.replace('\n', "\r\n")), formatted(source));
+    }
+
+    #[test]
+    fn a_string_with_doubled_carriage_returns_is_left_alone() {
+        let source = "let a = \"\"\"\r\n    b\r\r\n      c\r\n    \"\"\"\r\n";
+        let result = format(source, &Configuration::default());
+        assert!(matches!(result, Err(FormatError::Unsafe(_))));
+    }
+
+    #[test]
+    fn a_returned_operator_that_has_a_value_stays() {
+        for source in [
+            "func a(b: B) -> Int? {\n  return b += {}\n}\n",
+            "var a: Int? {\n  return b += {}\n}\n",
+            "let a = {\n  return b += {}\n}\n",
+        ] {
+            assert_eq!(formatted(source), source);
+        }
+        for clause in ["", " -> Void", " -> ()"] {
+            let source = format!("func a(){clause} {{\n  return b += 1\n}}\n");
+            let expected = format!("func a() {{\n  b += 1\n  return\n}}\n");
+            assert_eq!(formatted(&source), expected);
+        }
     }
 
     #[test]

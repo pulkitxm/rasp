@@ -82,17 +82,20 @@ impl From<SyntaxError> for LintError {
     }
 }
 
-const RULES_THAT_MISS_SKIPPED_CODE: [&str; 16] = [
+const RULES_THAT_MISS_SKIPPED_CODE: [&str; 19] = [
     "accessibility_label_for_image",
     "accessibility_trait_for_button",
     "async_without_await",
     "balanced_xctest_lifecycle",
     "convenience_type",
     "empty_xctest_method",
+    "file_name",
     "overridden_super_call",
     "required_deinit",
+    "required_enum_case",
     "unneeded_escaping",
     "unneeded_override",
+    "unneeded_synthesized_initializer",
     "unneeded_throws_rethrows",
     "unused_closure_parameter",
     "unused_control_flow_label",

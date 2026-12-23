@@ -4,8 +4,9 @@ use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    DeclReferenceExprSyntax, ExprSyntax, FunctionCallExprSyntax, GenericSpecializationExprSyntax,
-    MemberAccessExprSyntax,
+    ClosureParameterSyntax, ClosureShorthandParameterSyntax, DeclReferenceExprSyntax, ExprSyntax,
+    FunctionCallExprSyntax, FunctionParameterSyntax, GenericSpecializationExprSyntax,
+    IdentifierPatternSyntax, MemberAccessExprSyntax, TokenSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("explicit_init", check).opt_in();
@@ -34,7 +35,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
                         .all(|comment| {
                             comment.end() <= removed.start && comment.text.starts_with("/*")
                         });
-                if keeps_comments {
+                if keeps_comments && !is_variable(file, base) {
                     report.edit(position, removed, "");
                 }
             }
@@ -42,6 +43,25 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             _ => {}
         }
     }
+}
+
+fn is_variable(file: &File<'_>, base: ExprSyntax<'_>) -> bool {
+    let Some(name) = base.as_::<DeclReferenceExprSyntax<'_>>() else {
+        return false;
+    };
+    let name = name.base_name().text();
+    let is_name = |token: TokenSyntax<'_>| token.text() == name;
+    file.nodes::<IdentifierPatternSyntax<'_>>()
+        .any(|pattern| is_name(pattern.identifier()))
+        || file
+            .nodes::<ClosureShorthandParameterSyntax<'_>>()
+            .any(|parameter| is_name(parameter.name()))
+        || file
+            .nodes::<ClosureParameterSyntax<'_>>()
+            .any(|parameter| is_name(parameter.second_name().unwrap_or(parameter.first_name())))
+        || file
+            .nodes::<FunctionParameterSyntax<'_>>()
+            .any(|parameter| is_name(parameter.second_name().unwrap_or(parameter.first_name())))
 }
 
 fn is_type_name(file: &File<'_>, expression: ExprSyntax<'_>) -> bool {
@@ -86,5 +106,16 @@ mod tests {
             fixed("explicit_init", "_ = Foo // why\n  .init(1)"),
             "_ = Foo // why\n  .init(1)"
         );
+    }
+
+    #[test]
+    fn a_variable_that_holds_a_type_keeps_the_call() {
+        for source in [
+            "[A.self].map { Type in Type.init(1) }",
+            "func f(Type: A.Type) { Type.init(1) }",
+            "let Type = A.self; Type.init(1)",
+        ] {
+            assert_eq!(fixed("explicit_init", source), source);
+        }
     }
 }
