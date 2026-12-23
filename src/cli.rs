@@ -1160,13 +1160,19 @@ fn targets(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
 fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = Vec::new();
     let mut skip_value = false;
+    let mut only_paths = false;
     for arg in rest {
-        let Some(text) = arg.to_str() else { continue };
         if skip_value {
             skip_value = false;
             continue;
         }
+        let text = &*arg.to_string_lossy();
+        if only_paths {
+            targets.push(cwd.join(arg));
+            continue;
+        }
         if text == "--" {
+            only_paths = true;
             continue;
         }
         if text.starts_with('-') {
@@ -1177,7 +1183,7 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
                         .unwrap_or(false));
             continue;
         }
-        targets.push(cwd.join(text));
+        targets.push(cwd.join(arg));
     }
     if targets.is_empty() {
         targets.push(cwd.to_path_buf());

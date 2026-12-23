@@ -166,3 +166,46 @@ fn markdown_links() {
     }
     each_name_has_the_findings_of_the_plain_one("md", "# A\n\n[a](nope.md)\n", "links/");
 }
+
+#[test]
+fn only_the_file_named_after_two_dashes_is_fixed() {
+    if official("RASP_PARITY_MAGO").is_none() {
+        return;
+    }
+    let text = "<?php\n\n$a = array(1);\n";
+    for name in ["-x.php", "@x.php", "plain.php"] {
+        let (_dir, root) = project("php", text);
+        let (code, stdout, stderr) = rasp(&root, &["lint", "--fix", "--", name]);
+        assert!(matches!(code, Some(0 | 1)), "{stdout}{stderr}");
+        for other in NAMES.iter().chain(&["plain"]) {
+            let other = format!("{other}.php");
+            let changed = std::fs::read_to_string(root.join(&other)).unwrap() != text;
+            assert_eq!(changed, other == name, "{name} {other}: {stdout}{stderr}");
+        }
+        assert!(stdout.contains("1 file"), "{stdout}{stderr}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_name_that_is_not_unicode_does_not_stand_for_the_whole_project() {
+    use std::os::unix::ffi::OsStrExt as _;
+    if official("RASP_PARITY_MAGO").is_none() {
+        return;
+    }
+    let text = "<?php\n\n$a = array(1);\n";
+    let (_dir, root) = project("php", text);
+    let name = std::ffi::OsStr::from_bytes(b"\xff.php");
+    std::fs::write(root.join(name), text).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix"])
+        .arg(name)
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let shown = String::from_utf8_lossy(&output.stderr);
+    for other in NAMES.iter().chain(&["plain"]) {
+        let now = std::fs::read_to_string(root.join(format!("{other}.php"))).unwrap();
+        assert_eq!(now, text, "{other}: {shown}");
+    }
+}
