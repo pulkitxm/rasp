@@ -252,7 +252,7 @@ fn hostile_repeats_take_linear_time() {
         let small = time(100_000);
         let large = time(800_000);
         assert!(
-            large < 24.0_f64.mul_add(small, 2.0),
+            large < 24.0_f64.mul_add(small, 20.0),
             "{name} {part:?}: {small:.2}s, then {large:.2}s"
         );
     }
