@@ -586,9 +586,11 @@ impl Scheduler<'_> {
             log: format!("{error:#}"),
             diagnostics: Vec::new(),
             failed: Vec::new(),
+            waits: false,
             duration: Duration::ZERO,
         });
         if finished.success
+            && !finished.waits
             && let Some(key) = self.keys.get(message.index).cloned().flatten()
         {
             let mut record = Record {

@@ -10,6 +10,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::{FileFailure, Found, run_tool};
 use crate::diagnostic::Severity;
+use crate::skipped::Skipped;
 
 pub(crate) static BUF: Tool = Tool {
     name: "buf",
@@ -170,6 +171,23 @@ struct Annotation {
 
 const NO_TARGET: &str = "no .proto files were targeted";
 const NO_IMPORT: &str = "imported file does not exist";
+const OUT_OF_REACH: [(&str, &str); 2] = [
+    (
+        "remote is unavailable",
+        "waiting for modules from a buf registry that is not reachable",
+    ),
+    (
+        "is a MessageSet",
+        "in a module with a MessageSet, which buf cannot read",
+    ),
+];
+
+fn out_of_reach(reason: &str) -> Option<&'static str> {
+    OUT_OF_REACH
+        .iter()
+        .find(|(said, _)| reason.contains(said))
+        .map(|(_, why)| *why)
+}
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut modules: BTreeMap<Module, Vec<String>> = BTreeMap::new();
@@ -187,6 +205,16 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         let run = run.map_err(|_| anyhow!("buf lint panicked"))??;
         linted.found.extend(run.found);
         linted.failed.extend(run.failed);
+        linted.skipped.extend(run.skipped);
+    }
+    if let Some(first) = linted.skipped.first() {
+        let count = linted.skipped.len();
+        super::note(format!(
+            "buf did not lint {}, for example {}, which is {}",
+            crate::style::plural(count, "file"),
+            first.path,
+            first.reason
+        ));
     }
     Ok(linted)
 }
@@ -325,7 +353,12 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
     let mut annotations = match annotate(dir, &[], wanted.len())? {
         Ok(annotations) => annotations,
         Err(reason) => {
-            linted.failed.push(failure(folder, reason));
+            match out_of_reach(&reason) {
+                Some(why) => linted
+                    .skipped
+                    .extend(wanted.iter().map(|file| Skipped::new(file, why))),
+                None => linted.failed.push(failure(folder, reason)),
+            }
             return Ok(linted);
         }
     };
@@ -386,9 +419,9 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
     for (path, line) in unresolved {
         let path = crate::engine::relative(root, &dir.join(path));
         if wanted.contains(&path) {
-            linted.failed.push(failure(
-                path,
-                format!("line {line} imports a file that is not in {folder}"),
+            linted.skipped.push(Skipped::new(
+                &path,
+                format!("missing an import (line {line} names a file that is not in {folder})"),
             ));
         }
     }

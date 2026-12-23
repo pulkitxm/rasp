@@ -573,8 +573,8 @@ fn collect(
 
 const TEXT_ONLY: &[Linter] = &[
     Linter::Swiftlint,
-    Linter::Mago,
     Linter::Lychee,
+    Linter::Dart,
     #[cfg(feature = "sql")]
     Linter::Sqruff,
 ];
@@ -617,7 +617,7 @@ fn selected(
             skipped.extend(files.iter().map(|file| {
                 Skipped::new(
                     &engine::relative(root, file),
-                    "not linted without its runtime",
+                    crate::skipped::WITHOUT_RUNTIME,
                 )
             }));
             return false;
@@ -1099,7 +1099,10 @@ pub(crate) fn lint(
         .iter()
         .filter(|file| linter(file).is_some())
         .count()
-        .saturating_sub(skipped.len());
+        .saturating_sub(skipped.len() + crate::skipped::unread_files());
+    skipped.extend(crate::skipped::reported(root));
+    skipped.sort();
+    skipped.dedup_by(|left, right| left.path == right.path);
     outcome.skipped = skipped;
     outcome.duration = started.elapsed();
     outcome.failed = failures

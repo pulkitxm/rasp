@@ -1,6 +1,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
@@ -9,6 +10,9 @@ use super::lint_cache::Linted;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
+use vet_output::{Nothing, Placed};
+
+mod vet_output;
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -70,76 +74,54 @@ fn position(root: &Path, module: &Path, posn: &str) -> Option<(String, usize, us
     Some((crate::engine::relative(root, &file), line, column))
 }
 
-fn go_command(go: &Path, module: &Path, online: bool) -> Command {
-    let mut command = Command::new(go);
-    _ = command.current_dir(module);
-    if !online {
-        _ = command.env("GOPROXY", "off").env("GOTOOLCHAIN", "local");
-    }
-    command
+struct Module<'a> {
+    go: &'a Path,
+    dir: &'a Path,
+    online: bool,
+    outside_workspace: AtomicBool,
 }
 
-fn vet_json(stdout: &str, stderr: &str) -> (String, Vec<String>) {
-    let mut json = String::new();
-    let mut other = Vec::new();
-    let mut inside = false;
-    for line in stdout.lines().chain(stderr.lines()) {
-        if !inside && line.starts_with('{') {
-            inside = true;
+impl Module<'_> {
+    fn run(&self, args: &[&str]) -> Result<Output> {
+        let output = self.command(args).output().with_context(|| self.lost())?;
+        if vet_output::is_outside_workspace(&String::from_utf8_lossy(&output.stderr)) {
+            self.outside_workspace.store(true, Ordering::Relaxed);
+            return self.command(args).output().with_context(|| self.lost());
         }
-        if inside {
-            json.push_str(line);
-            json.push('\n');
-            if line.starts_with('}') {
-                inside = false;
-            }
-        } else if !line.starts_with('#')
-            && !line.starts_with("go: downloading ")
-            && !line.trim().is_empty()
-        {
-            other.push(line.to_owned());
-        }
+        Ok(output)
     }
-    (json, other)
-}
 
-fn position_of(line: &str) -> Option<(&str, &str)> {
-    let mut colons = line.match_indices(": ");
-    colons.find_map(|(at, _)| {
-        let (posn, message) = line.split_at(at);
-        let mut parts = posn.rsplitn(3, ':');
-        let numbered =
-            parts.next()?.parse::<usize>().is_ok() && parts.next()?.parse::<usize>().is_ok();
-        (numbered && is_go(parts.next()?)).then(|| (posn, message.trim_start_matches(": ")))
-    })
-}
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(self.go);
+        _ = command
+            .args(args)
+            .current_dir(self.dir)
+            .env("PWD", dunce::simplified(self.dir));
+        if self.outside_workspace.load(Ordering::Relaxed) {
+            _ = command.env("GOWORK", "off");
+        }
+        if !self.online {
+            _ = command.env("GOPROXY", "off").env("GOTOOLCHAIN", "local");
+        }
+        command
+    }
 
-const NOT_DOWNLOADED: [&str; 8] = [
-    "GOPROXY=off",
-    "GOTOOLCHAIN=local",
-    "could not import",
-    "cannot find module",
-    "cannot find package",
-    "missing go.sum entry",
-    "no required module",
-    "module lookup disabled",
-];
-
-fn is_not_downloaded(message: &str) -> bool {
-    NOT_DOWNLOADED.iter().any(|sign| message.contains(sign))
+    fn lost(&self) -> String {
+        format!("cannot run {}", self.go.display())
+    }
 }
 
 enum Vetted {
     Done,
+    NoPackages,
+    NoModule,
+    NotLoaded,
+    MissingEmbed(String),
     NotDownloaded(String),
 }
 
-fn compile_error(root: &Path, module: &Path, line: &str) -> Option<Found> {
-    if is_not_downloaded(line) {
-        return None;
-    }
-    let (posn, message) = position_of(line.strip_prefix("vet: ")?)?;
-    let (path, line, column) = position(root, module, posn)?;
+fn compile_error(root: &Path, module: &Path, error: Placed) -> Option<Found> {
+    let (path, line, column) = position(root, module, &error.position)?;
     Some(Found {
         rule: "govet/compile".to_owned(),
         severity: Severity::Error,
@@ -148,16 +130,9 @@ fn compile_error(root: &Path, module: &Path, line: &str) -> Option<Found> {
         column,
         end_line: line,
         end_column: column,
-        message: message.to_owned(),
+        message: error.message,
         fixes: Vec::new(),
     })
-}
-
-fn is_noise(line: &str) -> bool {
-    line == "no packages to vet"
-        || line.starts_with("exit status ")
-        || line.starts_with("go: warning: ")
-        || line.starts_with("go: finding ")
 }
 
 fn findings(root: &Path, module: &Path, json: &str) -> Result<Vec<Found>> {
@@ -196,64 +171,84 @@ fn findings(root: &Path, module: &Path, json: &str) -> Result<Vec<Found>> {
     Ok(found)
 }
 
-fn vet(go: &Path, root: &Path, module: &Path, online: bool, linted: &mut Linted) -> Result<Vetted> {
-    let output = go_command(go, module, online)
-        .args(["vet", "-json", "./..."])
-        .output()
-        .with_context(|| format!("cannot run {}", go.display()))?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let (json, other) = vet_json(&stdout, &stderr);
-    linted.found.extend(findings(root, module, &json)?);
-    if output.status.success() {
-        if json.is_empty() && !stderr.contains("no packages to vet") {
-            bail!("it printed no report");
-        }
-        return Ok(Vetted::Done);
-    }
-    let mut unknown = Vec::new();
-    let mut explained = !json.is_empty();
-    for line in &other {
-        explained |= line == "no packages to vet";
-        if is_noise(line) {
-            continue;
-        }
-        if let Some(error) = compile_error(root, module, line) {
-            linted.found.push(error);
-            explained = true;
-        } else {
-            unknown.push(line.trim_start_matches("vet: "));
+fn vet(module: &Module<'_>, root: &Path, linted: &mut Linted) -> Result<Vetted> {
+    let output = module.run(&["vet", "-json", "./..."])?;
+    let said = vet_output::read(
+        &String::from_utf8_lossy(&output.stdout),
+        &String::from_utf8_lossy(&output.stderr),
+    );
+    linted.found.extend(findings(root, module.dir, &said.json)?);
+    let placed = !said.errors.is_empty();
+    for error in said.errors {
+        let text = format!("{}: {}", error.position, error.message);
+        match compile_error(root, module.dir, error) {
+            Some(found) => linted.found.push(found),
+            None => bail!("{text}"),
         }
     }
-    if !online && let Some(line) = unknown.iter().find(|line| is_not_downloaded(line)) {
-        let line = line
-            .trim_end_matches("to add:")
-            .trim_end_matches([' ', ';']);
-        return Ok(Vetted::NotDownloaded(line.to_owned()));
+    match said.nothing {
+        Some(Nothing::NoModule) => return Ok(Vetted::NoModule),
+        Some(Nothing::MissingEmbed(line)) => return Ok(Vetted::MissingEmbed(line)),
+        Some(Nothing::NoPackages) if !placed && said.unplaced.is_empty() => {
+            return Ok(Vetted::NoPackages);
+        }
+        Some(Nothing::NoPackages) | None => {}
     }
-    match unknown.first() {
-        Some(line) => bail!("{line}"),
-        None if explained => Ok(Vetted::Done),
-        None => bail!("{}", super::reason(&output)),
+    if let Some(problem) = said.unplaced.first() {
+        bail!("{problem}");
     }
+    if let Some(line) = said.not_downloaded {
+        if module.online {
+            bail!("{line}");
+        }
+        return Ok(Vetted::NotDownloaded(line));
+    }
+    if placed && !said.reached_packages {
+        return Ok(Vetted::NotLoaded);
+    }
+    if said.json.is_empty() && !placed {
+        bail!(
+            "{}",
+            if output.status.success() {
+                "it printed no report".to_owned()
+            } else {
+                super::reason(&output)
+            }
+        );
+    }
+    Ok(Vetted::Done)
 }
 
-fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Found>> {
-    let output = go_command(go, module, online)
-        .args(["mod", "tidy", "-diff"])
-        .output()
-        .with_context(|| format!("cannot run {}", go.display()))?;
+enum Tidied {
+    Yes,
+    No,
+    Unknown(&'static str),
+}
+
+fn tidy(module: &Module<'_>) -> Result<Tidied> {
+    let output = module.run(&["mod", "tidy", "-diff"])?;
     if output.status.success() {
-        return Ok(None);
+        return Ok(Tidied::Yes);
     }
-    if output.stdout.is_empty() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if !online && is_not_downloaded(&stderr) {
-            return Ok(None);
-        }
-        bail!("{}", super::reason(&output));
+    if !output.stdout.is_empty() {
+        return Ok(Tidied::No);
     }
-    Ok(Some(Found {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if stderr.contains("flag provided but not defined: -diff") {
+        return Ok(Tidied::Unknown(
+            "`go mod tidy -diff` needs Go 1.23 or newer",
+        ));
+    }
+    if !module.online && vet_output::is_not_downloaded(&stderr) {
+        return Ok(Tidied::Unknown(
+            "`go mod tidy` needs modules that are not downloaded; run `go mod tidy`, or pass --online",
+        ));
+    }
+    bail!("{}", super::reason(&output))
+}
+
+fn untidy(root: &Path, module: &Path) -> Found {
+    Found {
         rule: "gomod/tidy".to_owned(),
         severity: Severity::Error,
         path: crate::engine::relative(root, &module.join("go.mod")),
@@ -263,7 +258,7 @@ fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Fo
         end_column: 1,
         message: "go.mod or go.sum is not tidy; run `go mod tidy`".to_owned(),
         fixes: Vec::new(),
-    }))
+    }
 }
 
 fn is_vetted(module: &Path, dir: &Path) -> bool {
@@ -293,7 +288,8 @@ fn go_sources(dir: &Path) -> std::io::Result<Vec<(String, String)>> {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
         if is_go(&name) && entry.path().is_file() {
-            sources.push((name, std::fs::read_to_string(entry.path())?));
+            let bytes = std::fs::read(entry.path())?;
+            sources.push((name, String::from_utf8_lossy(&bytes).into_owned()));
         }
     }
     sources.sort();
@@ -340,7 +336,8 @@ fn failure(root: &Path, module: &Path, tool: &'static str, error: &anyhow::Error
 }
 
 fn syntax_error(root: &Path, file: &Path) -> Option<Found> {
-    let text = std::fs::read_to_string(file).ok()?;
+    let bytes = std::fs::read(file).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
     let Err(rasp_go::FormatError::Syntax(error)) =
         rasp_go::format(&text, rasp_go::Options::default())
     else {
@@ -360,31 +357,41 @@ fn syntax_error(root: &Path, file: &Path) -> Option<Found> {
 }
 
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "PascalCase", default)]
+#[derive(Default)]
 struct Package {
     dir: PathBuf,
-    #[serde(default)]
-    ignored_go_files: Vec<String>,
+    go_files: Vec<String>,
+    cgo_files: Vec<String>,
+    test_go_files: Vec<String>,
+    x_test_go_files: Vec<String>,
 }
 
-fn left_out_by_constraints(go: &Path, module: &Path, online: bool) -> HashSet<PathBuf> {
-    let Ok(output) = go_command(go, module, online)
-        .args(["list", "-e", "-json=Dir,IgnoredGoFiles", "./..."])
-        .output()
-    else {
-        return HashSet::new();
-    };
-    serde_json::Deserializer::from_slice(&output.stdout)
-        .into_iter::<Package>()
-        .map_while(Result::ok)
-        .flat_map(|package| {
-            let dir = package.dir;
-            package
-                .ignored_go_files
-                .into_iter()
-                .map(move |name| dir.join(name))
-        })
-        .collect()
+fn built_files(module: &Module<'_>) -> Option<HashSet<PathBuf>> {
+    let output = module
+        .run(&[
+            "list",
+            "-e",
+            "-json=Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles",
+            "./...",
+        ])
+        .ok()?;
+    let mut built = HashSet::new();
+    for package in serde_json::Deserializer::from_slice(&output.stdout).into_iter::<Package>() {
+        let package = package.ok()?;
+        for name in [
+            package.go_files,
+            package.cgo_files,
+            package.test_go_files,
+            package.x_test_go_files,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            _ = built.insert(package.dir.join(name));
+        }
+    }
+    output.status.success().then_some(built)
 }
 
 fn module_of(file: &Path) -> Option<&Path> {
@@ -394,15 +401,55 @@ fn module_of(file: &Path) -> Option<&Path> {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
-    let sources = || {
-        files
-            .iter()
-            .filter(|file| file.extension().is_some_and(|extension| extension == "go"))
-    };
+    let sources: Vec<&PathBuf> = files
+        .iter()
+        .filter(|file| file.extension().is_some_and(|extension| extension == "go"))
+        .collect();
     let mut linted = Linted::default();
-    let outside: Vec<PathBuf> = sources()
+    lint_outside_modules(root, &sources, &mut linted);
+    linted.skipped.extend(
+        sources
+            .iter()
+            .filter(|file| {
+                module_of(file)
+                    .zip(file.parent())
+                    .is_some_and(|(module, dir)| !is_vetted(module, dir))
+            })
+            .map(|file| skip(root, file, "in a folder that go vet leaves out")),
+    );
+    let Some(go) = go_binary() else {
+        linted.found.extend(vet_without_go(root, files));
+        return linted;
+    };
+    for dir in module_roots(files) {
+        let module = Module {
+            go: &go,
+            dir: &dir,
+            online,
+            outside_workspace: AtomicBool::new(false),
+        };
+        let sources: Vec<&PathBuf> = sources
+            .iter()
+            .filter(|file| {
+                module_of(file) == Some(&dir)
+                    && file.parent().is_some_and(|folder| is_vetted(&dir, folder))
+            })
+            .copied()
+            .collect();
+        lint_module(&module, root, &sources, &mut linted);
+    }
+    linted
+}
+
+fn skip(root: &Path, file: &Path, reason: &str) -> Skipped {
+    Skipped::new(&crate::engine::relative(root, file), reason)
+}
+
+fn lint_outside_modules(root: &Path, sources: &[&PathBuf], linted: &mut Linted) {
+    let outside: Vec<&PathBuf> = sources
+        .iter()
         .filter(|file| module_of(file).is_none())
-        .cloned()
+        .copied()
         .collect();
     let dirs: BTreeSet<&Path> = outside.iter().filter_map(|file| file.parent()).collect();
     linted.found.par_extend(
@@ -414,59 +461,75 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         dirs.into_par_iter()
             .flat_map_iter(|dir| vet_package(root, dir)),
     );
-    for file in sources() {
-        let unvetted = module_of(file)
-            .zip(file.parent())
-            .is_some_and(|(module, dir)| !is_vetted(module, dir));
-        if unvetted {
-            linted.skipped.push(Skipped::new(
-                &crate::engine::relative(root, file),
-                "in a folder that go vet leaves out",
-            ));
-        }
-    }
-    let Some(go) = go_binary() else {
-        linted.found.extend(vet_without_go(root, files));
-        return linted;
+}
+
+fn lint_module(module: &Module<'_>, root: &Path, sources: &[&PathBuf], linted: &mut Linted) {
+    let manifest = crate::engine::relative(root, &module.dir.join("go.mod"));
+    let (built, (vetted, state)) = rayon::join(
+        || built_files(module),
+        || {
+            let mut linted = Linted::default();
+            let state = vet(module, root, &mut linted);
+            (linted, state)
+        },
+    );
+    let built = if module.outside_workspace.load(Ordering::Relaxed) {
+        built_files(module)
+    } else {
+        built
     };
-    for module in module_roots(files) {
-        let (left_out, (vetted, state)) = rayon::join(
-            || left_out_by_constraints(&go, &module, online),
-            || {
-                let mut linted = Linted::default();
-                let state = vet(&go, root, &module, online, &mut linted);
-                (linted, state)
-            },
+    let with_error: HashSet<String> = vetted.found.iter().map(|item| item.path.clone()).collect();
+    linted.found.extend(vetted.found);
+    let mut skip_all = |reason: &str| {
+        linted.skipped.extend(
+            sources
+                .iter()
+                .map(|file| skip(root, file, reason))
+                .filter(|file| !with_error.contains(&file.path)),
         );
-        linted.found.extend(vetted.found);
-        let leave_out = |file: &PathBuf, reason: &str| {
-            Skipped::new(&crate::engine::relative(root, file), reason)
-        };
-        match state {
-            Ok(Vetted::Done) => linted.skipped.extend(
-                sources()
-                    .filter(|file| left_out.contains(*file))
-                    .map(|file| leave_out(file, "left out by its Go build constraints")),
-            ),
-            Ok(Vetted::NotDownloaded(line)) => {
-                super::note(format!(
-                    "go vet could not load the modules that {} needs, so its Go files were not fully linted: {line}; rasp lint runs Go offline, so run `go mod download` first or pass --online",
-                    crate::engine::relative(root, &module.join("go.mod")),
-                ));
-                linted.skipped.extend(
-                    sources()
-                        .filter(|file| module_of(file) == Some(module.as_path()))
-                        .map(|file| leave_out(file, "waiting for `go mod download`")),
-                );
-            }
-            Err(error) => linted.failed.push(failure(root, &module, "go vet", &error)),
+    };
+    match state {
+        Ok(Vetted::NoModule) => return skip_all("below a go.mod without a module line"),
+        Ok(Vetted::NoPackages) if sources.is_empty() => return,
+        Ok(Vetted::NotLoaded) => skip_all("in a module that go vet could not load"),
+        Ok(Vetted::MissingEmbed(line)) => {
+            super::note(format!(
+                "go vet could not load {manifest}, so its Go files were not linted: {line}; build the embedded files first"
+            ));
+            skip_all("waiting for the files that go:embed names");
         }
-        match tidy(&go, root, &module, online) {
-            Ok(found) => linted.found.extend(found),
-            Err(error) => linted
+        Ok(Vetted::NotDownloaded(line)) => {
+            super::note(format!(
+                "go vet could not load the modules that {manifest} needs, so its Go files were not fully linted: {line}; rasp lint runs Go offline, so run `go mod download` first or pass --online"
+            ));
+            return skip_all("waiting for `go mod download`");
+        }
+        Ok(Vetted::Done | Vetted::NoPackages) => match built {
+            Some(built) => linted.skipped.extend(
+                sources
+                    .iter()
+                    .filter(|file| !built.contains(**file))
+                    .map(|file| skip(root, file, "left out by its Go build constraints")),
+            ),
+            None => super::note(format!(
+                "`go list` did not say which Go files of {manifest} belong to the build, so files left out by build constraints are not counted"
+            )),
+        },
+        Err(error) => {
+            linted
                 .failed
-                .push(failure(root, &module, "go mod tidy", &error)),
+                .push(failure(root, module.dir, "go vet", &error));
+            return;
         }
     }
-    linted
+    match tidy(module) {
+        Ok(Tidied::Yes) => {}
+        Ok(Tidied::No) => linted.found.push(untidy(root, module.dir)),
+        Ok(Tidied::Unknown(why)) => super::note(format!(
+            "rasp could not check whether {manifest} is tidy: {why}"
+        )),
+        Err(error) => linted
+            .failed
+            .push(failure(root, module.dir, "go mod tidy", &error)),
+    }
 }

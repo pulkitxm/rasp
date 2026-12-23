@@ -259,14 +259,21 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             Ok((found, None)) => linted.found.extend(found),
             Ok((found, Some((text, error)))) => {
                 linted.found.extend(found);
+                let (line, column, message) = (error.line, error.column, error.reason.clone());
                 let error = unparsed(&config, &text, &error);
                 if error.is::<crate::fmt::LeftAlone>() {
                     linted.skipped.push(Skipped::new(&path, error.to_string()));
                 } else {
-                    linted.failed.push(FileFailure {
-                        tool: "sqruff",
+                    linted.found.push(Found {
+                        rule: "sqruff/PRS".to_owned(),
+                        severity: Severity::Error,
                         path,
-                        reason: format!("{error:#}"),
+                        line,
+                        column,
+                        end_line: line,
+                        end_column: column,
+                        message,
+                        fixes: Vec::new(),
                     });
                 }
             }

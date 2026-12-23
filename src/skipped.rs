@@ -165,7 +165,22 @@ pub(crate) fn advice(path: &Path) -> &'static str {
     }
 }
 
-pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
+const WAITING: &str = "waiting for ";
+pub(crate) const WITHOUT_RUNTIME: &str = "not linted without its runtime";
+
+pub(crate) fn waits(said: &str) -> bool {
+    said.contains(WAITING) || said.contains(WITHOUT_RUNTIME)
+}
+
+pub(crate) fn line(skipped: &[Skipped]) -> String {
+    format!(
+        "Skipped {}: {}",
+        crate::style::plural(skipped.len(), "file"),
+        by_reason(skipped)
+    )
+}
+
+fn by_reason(skipped: &[Skipped]) -> String {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for file in skipped {
         let reason = if file.said {
@@ -188,6 +203,15 @@ pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
         })
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+pub(crate) fn unread_files() -> usize {
+    UNREAD
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .keys()
+        .filter(|path| path.is_file())
+        .count()
 }
 
 pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {

@@ -140,18 +140,18 @@ pub(crate) fn summary(out: &mut dyn Write, outcome: &Outcome, style: Style) -> R
             outcome.duration
         )
     )?;
-    if !outcome.skipped.is_empty() {
-        writeln!(out, "{}", style.dim(&skipped_line(outcome)))?;
-    }
-    Ok(())
+    skipped(out, outcome, style)
 }
 
-fn skipped_line(outcome: &Outcome) -> String {
-    format!(
-        "Skipped {}: {}",
-        plural(outcome.skipped.len(), "file"),
-        crate::skipped::by_reason(&outcome.skipped)
-    )
+pub(crate) fn skipped(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
+    if !outcome.skipped.is_empty() {
+        writeln!(
+            out,
+            "{}",
+            style.dim(&crate::skipped::line(&outcome.skipped))
+        )?;
+    }
+    Ok(())
 }
 
 pub(crate) fn counts(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
@@ -456,7 +456,7 @@ fn github_summary(outcome: &Outcome) -> Result<String> {
         )?;
     }
     if !outcome.skipped.is_empty() {
-        writeln!(table, "{}\n", skipped_line(outcome))?;
+        writeln!(table, "{}\n", crate::skipped::line(&outcome.skipped))?;
     }
     let mut per_rule: BTreeMap<&str, usize> = BTreeMap::new();
     for d in &outcome.diagnostics {

@@ -1600,10 +1600,11 @@ fn merged_lint(
         }
     };
     found.failed.extend(unreadable);
+    let unread = crate::skipped::unread_files();
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan.checked.saturating_sub(found.skipped.len()),
+        files_checked: scan.checked.saturating_sub(found.skipped.len() + unread),
         duration: started.elapsed(),
         failed: found.failed,
         skipped: found.skipped,
@@ -1621,6 +1622,7 @@ fn merged_lint(
         Format::Pretty => {
             output::findings(&mut out, &outcome, Style::stdout())?;
             output::counts(&mut out, &outcome, Style::stdout())?;
+            output::skipped(&mut out, &outcome, Style::stdout())?;
             crate::footer::say(format!("Linted {}", plural(outcome.files_checked, "file")));
         }
         _ => output::render(&mut out, format, &outcome, &root)?,
@@ -1686,10 +1688,11 @@ fn lint_to_file(
         }
     };
     found.failed.extend(unreadable);
+    let unread = crate::skipped::unread_files();
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan.checked.saturating_sub(found.skipped.len()),
+        files_checked: scan.checked.saturating_sub(found.skipped.len() + unread),
         duration: started.elapsed(),
         failed: found.failed,
         skipped: found.skipped,

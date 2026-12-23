@@ -12,6 +12,9 @@ use super::tool_key::Key;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
+use compiled::Compiled;
+
+mod compiled;
 
 pub(crate) fn is_rust(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "rs")
@@ -191,7 +194,7 @@ fn file_dir(path: &Path) -> PathBuf {
     std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf())
 }
 
-fn manifest(path: &Path) -> Option<PathBuf> {
+fn manifest_of(path: &Path) -> Option<PathBuf> {
     path.ancestors()
         .skip(1)
         .map(|dir| dir.join("Cargo.toml"))
@@ -202,7 +205,7 @@ fn edition(path: &Path) -> Option<String> {
     let read = |manifest: PathBuf| -> Option<toml::Table> {
         toml::from_str(&crate::engine::read_text(&manifest).ok()?).ok()
     };
-    let member = manifest(path)?;
+    let member = manifest_of(path)?;
     let table = read(member.clone())?;
     let shared = |workspace: &toml::Value| {
         Some(
@@ -343,13 +346,13 @@ fn workspaces(
     cargo: &Path,
     root: &Path,
     files: &[PathBuf],
-) -> (BTreeSet<PathBuf>, Vec<FileFailure>) {
-    let manifests: BTreeSet<PathBuf> = files.iter().filter_map(|file| manifest(file)).collect();
-    let mut found = BTreeSet::new();
+) -> (BTreeMap<PathBuf, BTreeSet<PathBuf>>, Vec<FileFailure>) {
+    let manifests: BTreeSet<PathBuf> = files.iter().filter_map(|file| manifest_of(file)).collect();
+    let mut found: BTreeMap<PathBuf, BTreeSet<PathBuf>> = BTreeMap::new();
     let mut failed = Vec::new();
     for manifest in manifests {
         match workspace_of(cargo, &manifest) {
-            Ok(workspace) => _ = found.insert(workspace),
+            Ok(workspace) => _ = found.entry(workspace).or_default().insert(manifest),
             Err(error) => failed.push(FileFailure {
                 tool: "cargo",
                 path: crate::engine::relative(root, &manifest),
@@ -377,9 +380,39 @@ struct Suggested {
 struct Fixes {
     suggestions: Vec<(String, rustfix::Suggestion)>,
     broken: BTreeSet<(String, String)>,
-    failure: Option<String>,
-    not_downloaded: bool,
+    trouble: Option<Trouble>,
+    compiled: Compiled,
+    refused: bool,
 }
+
+enum Trouble {
+    NotDownloaded,
+    NoClippy,
+    NoBuild(&'static str),
+    Failed(String),
+}
+
+const NO_BUILD: [(&str, &str); 3] = [
+    (
+        "believes it's in a workspace when it's not",
+        "in a package that its workspace does not list",
+    ),
+    (
+        "no targets specified in the manifest",
+        "in a package without a target",
+    ),
+    ("{{", "in the template of a package"),
+];
+
+fn no_build(reason: &str) -> Option<&'static str> {
+    NO_BUILD
+        .iter()
+        .find(|(said, _)| reason.contains(said))
+        .map(|(_, why)| *why)
+}
+
+const OFFLINE: [&str; 2] = ["--offline", "offline mode"];
+const NO_CLIPPY: [&str; 2] = ["cargo-clippy", "no such command: `clippy`"];
 
 #[derive(Deserialize)]
 struct Message {
@@ -533,6 +566,10 @@ fn clippy(
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
     for line in String::from_utf8_lossy(&output.stdout).lines() {
+        if line.starts_with(r#"{"reason":"compiler-artifact""#) {
+            fixes.compiled.add(workspace, line);
+            continue;
+        }
         let Ok(Event {
             reason,
             package_id,
@@ -586,19 +623,28 @@ fn clippy(
             fixes: Vec::new(),
         });
     }
-    let unexplained = !found.iter().any(|item| item.severity == Severity::Error);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let build_script = stderr.contains("failed to run custom build command");
-    if !output.status.success() && (unexplained || build_script) {
-        fixes.failure = Some(super::reason(&output));
-        fixes.not_downloaded = !online && stderr.contains("without `--offline`");
-    }
-    if output.status.success()
-        && !String::from_utf8_lossy(&output.stdout).contains("\"build-finished\"")
-    {
-        fixes.failure = Some("it printed no report".to_owned());
-    }
+    fixes.trouble = trouble(&output, &found, online);
+    fixes.refused = !output.status.success();
     Ok(found)
+}
+
+fn trouble(output: &Output, found: &[Found], online: bool) -> Option<Trouble> {
+    if output.status.success() {
+        return (!String::from_utf8_lossy(&output.stdout).contains("\"build-finished\""))
+            .then(|| Trouble::Failed("it printed no report".to_owned()));
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let unexplained = !found.iter().any(|item| item.severity == Severity::Error);
+    if !unexplained && !stderr.contains("failed to run custom build command") {
+        return None;
+    }
+    if !online && OFFLINE.iter().any(|sign| stderr.contains(sign)) {
+        return Some(Trouble::NotDownloaded);
+    }
+    if NO_CLIPPY.iter().any(|sign| stderr.contains(sign)) {
+        return Some(Trouble::NoClippy);
+    }
+    Some(no_build(&stderr).map_or_else(|| Trouble::Failed(super::reason(output)), Trouble::NoBuild))
 }
 
 pub(crate) fn available() -> bool {
@@ -618,7 +664,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
         .map(|file| crate::engine::relative(root, file))
         .collect();
     let mut fixed = BTreeSet::new();
-    for workspace in workspaces(&cargo, root, files).0 {
+    for workspace in workspaces(&cargo, root, files).0.into_keys() {
         let mut offered = Fixes::default();
         drop(clippy(&cargo, root, &workspace, online, &mut offered)?);
         let known = offered.broken.clone();
@@ -710,14 +756,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
         return Ok(linted);
     };
-    let wanted: BTreeSet<String> = files
-        .iter()
-        .map(|file| crate::engine::relative(root, file))
-        .collect();
     linted.skipped.extend(
         files
             .iter()
-            .filter(|file| manifest(file).is_none())
+            .filter(|file| manifest_of(file).is_none())
             .map(|file| {
                 Skipped::new(
                     &crate::engine::relative(root, file),
@@ -726,43 +768,119 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             }),
     );
     let (workspaces, unknown) = workspaces(&cargo, root, files);
-    linted.failed.extend(unknown);
-    for workspace in workspaces {
-        let mut run = Fixes::default();
-        let found = clippy(&cargo, root, &workspace, online, &mut run)?;
-        linted.found.extend(
-            found
-                .into_iter()
-                .filter(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path)),
-        );
-        let Some(reason) = run.failure else {
+    for unknown in unknown {
+        let Some(why) = no_build(&unknown.reason) else {
+            linted.failed.push(unknown);
             continue;
         };
-        let manifest = crate::engine::relative(root, &workspace.join("Cargo.toml"));
-        if run.not_downloaded {
+        let named = root.join(&unknown.path);
+        linted.skipped.extend(
+            files
+                .iter()
+                .filter(|file| manifest_of(file).is_some_and(|manifest| manifest == named))
+                .map(|file| Skipped::new(&crate::engine::relative(root, file), why)),
+        );
+    }
+    for (workspace, manifests) in workspaces {
+        let sources: Vec<&PathBuf> = files
+            .iter()
+            .filter(|file| manifest_of(file).is_some_and(|manifest| manifests.contains(&manifest)))
+            .collect();
+        lint_workspace(&cargo, root, &workspace, &sources, online, &mut linted)?;
+    }
+    Ok(linted)
+}
+
+fn lint_workspace(
+    cargo: &Path,
+    root: &Path,
+    workspace: &Path,
+    sources: &[&PathBuf],
+    online: bool,
+    linted: &mut Linted,
+) -> Result<()> {
+    let mut run = Fixes::default();
+    let found = clippy(cargo, root, workspace, online, &mut run)?;
+    let manifest = crate::engine::relative(root, &workspace.join("Cargo.toml"));
+    let wanted: BTreeSet<String> = sources
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .collect();
+    let skip = |file: &String, reason: &str| Skipped::new(file, reason);
+    let is_broken = |path: &String| run.broken.iter().any(|(_, broken)| broken == path);
+    if !wanted.iter().any(is_broken)
+        && let Some(error) = found.iter().find(|item| is_broken(&item.path))
+    {
+        linted.failed.push(FileFailure {
+            tool: "clippy",
+            path: manifest.clone(),
+            reason: format!(
+                "{}:{}:{} has an error that stops it: {}",
+                error.path, error.line, error.column, error.message
+            ),
+        });
+    }
+    let is_stale = found.iter().any(|item| item.rule == "cargo/lockfile");
+    if run.broken.is_empty() && run.trouble.is_none() && !is_stale {
+        let stopped: BTreeSet<PathBuf> = found
+            .iter()
+            .filter(|item| item.severity == Severity::Error)
+            .filter_map(|item| manifest_of(&root.join(&item.path)))
+            .collect();
+        let why = if run.refused {
+            "not reached, because clippy stopped at an error in another package"
+        } else {
+            "not compiled by any target of its package here"
+        };
+        linted.skipped.extend(
+            sources
+                .iter()
+                .filter(|file| run.compiled.leaves_out(file))
+                .filter(|file| {
+                    !manifest_of(file).is_some_and(|manifest| stopped.contains(&manifest))
+                })
+                .map(|file| skip(&crate::engine::relative(root, file), why)),
+        );
+    }
+    linted.found.extend(
+        found
+            .into_iter()
+            .filter(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path)),
+    );
+    match run.trouble {
+        None => {}
+        Some(Trouble::NotDownloaded) => {
             super::note(format!(
                 "cargo clippy could not load the crates that {manifest} needs, so its Rust files were not fully linted; rasp lint runs cargo offline, so run `cargo fetch` first or pass --online"
             ));
             linted.skipped.extend(
-                files
+                wanted
                     .iter()
-                    .filter(|file| file.starts_with(&workspace))
-                    .map(|file| {
-                        Skipped::new(
-                            &crate::engine::relative(root, file),
-                            "waiting for `cargo fetch`",
-                        )
-                    }),
+                    .map(|file| skip(file, "waiting for `cargo fetch`")),
             );
-            continue;
         }
-        linted.failed.push(FileFailure {
+        Some(Trouble::NoClippy) => {
+            super::note(format!(
+                "cargo has no clippy, so rasp did not lint the Rust files of {manifest}; run `rustup component add clippy`"
+            ));
+            linted.skipped.extend(
+                wanted
+                    .iter()
+                    .map(|file| skip(file, "waiting for `rustup component add clippy`")),
+            );
+        }
+        Some(Trouble::NoBuild(why)) => {
+            linted
+                .skipped
+                .extend(wanted.iter().map(|file| skip(file, why)));
+        }
+        Some(Trouble::Failed(reason)) => linted.failed.push(FileFailure {
             tool: "clippy",
             path: manifest,
             reason,
-        });
+        }),
     }
-    Ok(linted)
+    Ok(())
 }
 
 #[cfg(test)]

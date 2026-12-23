@@ -167,7 +167,7 @@ fn failure(output: &Output) -> String {
     let message = super::reason(output);
     if stderr.contains("sourcekitdInProc") {
         format!(
-            "{message}\nSwiftLint needs SourceKit from a Swift toolchain; install Swift from https://www.swift.org/install so sourcekitdInProc is on PATH"
+            "{message}; SwiftLint needs SourceKit from a Swift toolchain; install Swift from https://www.swift.org/install so sourcekitdInProc is on PATH"
         )
     } else {
         message

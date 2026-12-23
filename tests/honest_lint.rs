@@ -113,12 +113,17 @@ impl Project {
 }
 
 const FAKE_GO: &str = r#"case "$1" in
+mod)
+  case "$PWD" in
+  */docs) echo 'diff current/go.mod tidy/go.mod'; exit 1;;
+  esac;;
 vet)
   case "$PWD" in
+  */fence) echo 'go: error reading go.mod: missing module declaration. To specify the module path:' >&2; exit 1;;
   */docs) echo 'go: warning: "./..." matched no packages' >&2; echo 'no packages to vet' >&2; exit 1;;
   */syntax) echo '# example.com/syntax' >&2; echo "vet: ./s.go:3:9: expected ')', found '{'" >&2; exit 1;;
   */crash) echo 'panic: out of range' >&2; exit 2;;
-  */away) echo 'main.go:3:8: missing go.sum entry for module providing package example.com/dep; to add:' >&2; exit 1;;
+  */away) echo 'main.go:3:8: module lookup disabled by GOPROXY=off' >&2; exit 1;;
   esac
   printf '{"example.com/app":{"printf":[{"posn":"%s/main.go:3:2","message":"bad call"}]}}\n' "$PWD";;
 esac
@@ -191,6 +196,44 @@ fn a_go_module_without_its_downloads_is_skipped_and_named() {
     assert!(
         ran.text
             .contains("warning: go vet could not load the modules that away/go.mod needs"),
+        "{}",
+        ran.text
+    );
+}
+
+#[test]
+fn a_go_mod_without_a_module_line_only_skips_its_files() {
+    let project = modules(&["app", "fence"]);
+    let go = project.tool("go", FAKE_GO);
+    let ran = project.lint(Some(("RASP_GO", &go)));
+    assert_eq!(ran.rules(), ["govet/printf"], "{}", ran.text);
+    assert_eq!(
+        ran.skipped(),
+        [("fence/main.go", "below a go.mod without a module line")]
+    );
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
+}
+
+#[test]
+fn skipped_files_are_counted_next_to_python_findings() {
+    let project = Project::new(&[("a.py", b"x = 1\n"), ("b.md", b"# \xe9\n")]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("lint")
+        .current_dir(&project.root)
+        .env("RASP_CACHE_DIR", project.cache.path().join("cache"))
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("Skipped 1 file: 1 not UTF-8 text"), "{text}");
+}
+
+#[test]
+fn php_with_other_bytes_keeps_its_findings() {
+    let project = Project::new(&[("a.php", b"<?php\n# c\n$a = \"\xe9\";\n")]);
+    let ran = project.lint(None);
+    assert!(
+        ran.rules().contains(&"mago/no-hash-comment"),
         "{}",
         ran.text
     );
@@ -389,11 +432,11 @@ fn a_linter_that_gives_no_answer_never_means_no_problems() {
 #[test]
 fn text_that_a_linter_cannot_decode_is_counted() {
     let utf16: Vec<u8> = "# a\n".encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let project = Project::new(&[("a.md", &utf16), ("b.php", b"<?php echo \"\xe9t\xe9\";\n")]);
+    let project = Project::new(&[("a.md", &utf16), ("b.swift", b"// \xe9t\xe9\n")]);
     let ran = project.lint(None);
     assert_eq!(
         ran.skipped(),
-        [("a.md", "not UTF-8 text"), ("b.php", "not UTF-8 text")]
+        [("a.md", "not UTF-8 text"), ("b.swift", "not UTF-8 text")]
     );
     assert_eq!(ran.code, Some(0), "{}", ran.text);
 }
@@ -408,6 +451,6 @@ fn sql_that_sqruff_reads_only_in_part_is_named() {
     assert_eq!(ran.code, Some(0), "{}", ran.text);
     let project = Project::new(&[("a.sql", b"select from where ((;\n")]);
     let ran = project.lint(None);
-    assert_eq!(ran.failed().len(), 1, "{}", ran.text);
-    assert_eq!(ran.code, Some(2), "{}", ran.text);
+    assert!(ran.rules().contains(&"sqruff/PRS"), "{}", ran.text);
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
 }

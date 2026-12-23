@@ -15,6 +15,7 @@ use super::graph::Node;
 use crate::canonical::Canonical;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::ToolFailure;
+use crate::skipped::Skipped;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Finished {
@@ -23,6 +24,7 @@ pub(crate) struct Finished {
     pub(crate) log: String,
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) failed: Vec<ToolFailure>,
+    pub(crate) waits: bool,
     pub(crate) duration: Duration,
 }
 
@@ -125,6 +127,7 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         log: step.log,
         diagnostics: step.diagnostics,
         failed: step.failed,
+        waits: step.waits,
         duration: started.elapsed(),
     })
 }
@@ -141,6 +144,7 @@ struct StepResult {
     log: String,
     diagnostics: Vec<Diagnostic>,
     failed: Vec<ToolFailure>,
+    waits: bool,
 }
 
 impl StepResult {
@@ -150,6 +154,7 @@ impl StepResult {
             log,
             diagnostics: Vec::new(),
             failed: Vec::new(),
+            waits: false,
         }
     }
 }
@@ -177,11 +182,13 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
             if diagnostics.is_none() {
                 log.insert_str(0, &out.stdout);
             }
+            log_skipped(&parse_skipped(&out.stdout), &mut log);
             Ok(StepResult {
                 code: out.code,
                 log,
                 diagnostics: diagnostics.unwrap_or_default(),
                 failed: value.as_ref().map_or_else(Vec::new, failures),
+                waits: false,
             })
         }
         Step::Fmt => {
@@ -211,11 +218,16 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
                     (Vec::new(), Vec::new())
                 });
             log.push_str(&quiet_stderr(&out.stderr));
+            let skipped = parse_skipped(&out.stdout);
+            log_skipped(&skipped, &mut log);
             Ok(StepResult {
                 code: out.code,
                 log,
                 diagnostics,
                 failed,
+                waits: skipped
+                    .iter()
+                    .any(|file| crate::skipped::waits(&file.reason)),
             })
         }
         Step::Audit => {
@@ -234,9 +246,35 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
             }
             _ = command.args(&node.spec.args);
             let captured = capture(command)?;
-            Ok(StepResult::plain(captured.code, captured.output))
+            Ok(StepResult {
+                waits: step == Step::Lint && crate::skipped::waits(&captured.output),
+                ..StepResult::plain(captured.code, captured.output)
+            })
         }
     }
+}
+
+#[derive(Deserialize)]
+struct SkippedFiles {
+    #[serde(default)]
+    skipped: Vec<Skipped>,
+}
+
+fn log_skipped(skipped: &[Skipped], log: &mut String) {
+    if !skipped.is_empty() {
+        log.push_str(&crate::skipped::line(skipped));
+        log.push('\n');
+    }
+}
+
+fn parse_skipped(stdout: &str) -> Vec<Skipped> {
+    serde_json::Deserializer::from_str(stdout)
+        .into_iter::<&RawValue>()
+        .map_while(Result::ok)
+        .filter(|document| document.get().starts_with('{'))
+        .filter_map(|document| serde_json::from_str::<SkippedFiles>(document.get()).ok())
+        .flat_map(|document| document.skipped)
+        .collect()
 }
 
 fn quiet_stderr(stderr: &str) -> String {
