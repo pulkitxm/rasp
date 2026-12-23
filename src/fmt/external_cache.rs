@@ -8,8 +8,7 @@ use crate::tools::tool_key::Key;
 use crate::tools::{self, Formatter, project_formatter};
 
 pub(super) struct Caches {
-    open: Vec<(Formatter, ResultCache)>,
-    settings: tools::SettingsKeys,
+    open: Vec<(Formatter, ResultCache, tools::SettingsKeys)>,
 }
 
 pub(super) enum Cached {
@@ -25,10 +24,7 @@ pub(super) enum Found {
 
 impl Caches {
     pub(super) fn none() -> Self {
-        Self {
-            open: Vec::new(),
-            settings: tools::SettingsKeys::default(),
-        }
+        Self { open: Vec::new() }
     }
 
     pub(super) fn open(root: &Path, files: Vec<(Formatter, PathBuf)>, config: &FmtConfig) -> Self {
@@ -47,27 +43,25 @@ impl Caches {
             .filter_map(|(formatter, paths)| {
                 let namespace = namespace(formatter, root, &paths, config)?;
                 let results = ResultCache::open(root, &name(formatter), namespace);
-                results.enabled().then_some((formatter, results))
+                let settings = tools::SettingsKeys::from(settings(formatter));
+                results.enabled().then_some((formatter, results, settings))
             })
             .collect();
-        Self {
-            open,
-            settings: tools::SettingsKeys::default(),
-        }
+        Self { open }
     }
 
-    fn get(&self, formatter: Formatter) -> Option<&ResultCache> {
+    fn get(&self, formatter: Formatter) -> Option<(&ResultCache, &tools::SettingsKeys)> {
         self.open
             .iter()
-            .find(|(known, _)| *known == formatter)
-            .map(|(_, results)| results)
+            .find(|(known, ..)| *known == formatter)
+            .map(|(_, results, settings)| (results, settings))
     }
 
     pub(super) fn lookup(&self, tool: Formatter, path: &Path, rel: &str) -> Found {
         let found = self
             .get(tool)
-            .and_then(|results| {
-                let settings = self.settings.of(path)?;
+            .and_then(|(results, settings)| {
+                let settings = settings.of(path)?;
                 Some(results.lookup_covering(path, (rel, settings), &Settled::covers))
             })
             .unwrap_or(Lookup::Miss(None));
@@ -84,13 +78,21 @@ impl Caches {
         }
     }
 
-    pub(super) fn lookup_text(&self, tool: Formatter, rel: &str, text: &str) -> Cached {
-        self.get(tool).map_or(Cached::Miss(None), |results| {
-            match results.lookup_text(rel, text, &Settled::covers) {
-                Lookup::Hit((settled, content)) => Cached::Known(settled.known_for(content)),
-                Lookup::Miss(pending) => Cached::Miss(pending),
-            }
-        })
+    pub(super) fn lookup_text(
+        &self,
+        tool: Formatter,
+        path: &Path,
+        rel: &str,
+        text: &str,
+    ) -> Cached {
+        let found = self.get(tool).and_then(|(results, settings)| {
+            let settings = settings.of(path)?;
+            Some(results.lookup_text((rel, settings), text, &Settled::covers))
+        });
+        match found.unwrap_or(Lookup::Miss(None)) {
+            Lookup::Hit((settled, content)) => Cached::Known(settled.known_for(content)),
+            Lookup::Miss(pending) => Cached::Miss(pending),
+        }
     }
 
     pub(super) fn store(
@@ -100,10 +102,8 @@ impl Caches {
         pending: Option<Pending>,
         settled: &Settled,
     ) {
-        if let (Some(results), Some(pending)) = (self.get(tool), pending)
-            && self
-                .settings
-                .still_hold(&tools::SettingsKeys::default(), path)
+        if let (Some((results, settings)), Some(pending)) = (self.get(tool), pending)
+            && settings.still_hold(path)
         {
             results.store(pending, settled);
         }
@@ -119,6 +119,26 @@ fn known(settled: Settled, content: u128, bytes: Option<Vec<u8>>) -> Found {
 
 fn name(formatter: Formatter) -> String {
     format!("fmt-{formatter:?}").to_ascii_lowercase()
+}
+
+fn settings(formatter: Formatter) -> tools::Sources {
+    let files: &[&str] = match formatter {
+        Formatter::Shfmt | Formatter::Ktlint => &[".editorconfig"],
+        Formatter::ClangFormat => &[".clang-format", "_clang-format", ".clang-format-ignore"],
+        Formatter::Buf => &["buf.yaml", "buf.work.yaml"],
+        Formatter::Rustfmt => &[
+            "rustfmt.toml",
+            ".rustfmt.toml",
+            "rust-toolchain",
+            "rust-toolchain.toml",
+        ],
+        Formatter::SwiftFormat => &[".swift-format", ".swiftformat", ".swift-version"],
+        _ => &[],
+    };
+    tools::Sources {
+        files,
+        derived: (formatter == Formatter::Rustfmt).then_some(tools::rust::edition),
+    }
 }
 
 const RUBOCOP_FILES: &[&str] = &[
@@ -146,7 +166,6 @@ fn namespace(
     match formatter {
         Formatter::Shfmt => {
             key.tool(&tools::shell::SHFMT)?;
-            key.ancestors(files, &[".editorconfig"])?;
         }
         Formatter::Gofmt => {}
         #[cfg(feature = "sql")]
@@ -154,14 +173,9 @@ fn namespace(
         Formatter::Terraform => key.tool(&tools::terraform::TERRAFORM)?,
         Formatter::ClangFormat => {
             key.tool(&tools::cfamily::CLANG_FORMAT)?;
-            key.ancestors(
-                files,
-                &[".clang-format", "_clang-format", ".clang-format-ignore"],
-            )?;
         }
         Formatter::Buf => {
             key.tool(&tools::proto::BUF)?;
-            key.ancestors(files, &["buf.yaml", "buf.work.yaml"])?;
         }
         Formatter::Mago => {
             key.tool(&tools::php::MAGO)?;
@@ -174,7 +188,6 @@ fn namespace(
         Formatter::Ktlint => {
             key.tool(&tools::kotlin::KTLINT)?;
             key.binary(tools::kotlin::java()?)?;
-            key.ancestors(files, &[".editorconfig"])?;
             key.part(Some(project_formatter::identity(files, |path| {
                 project_formatter::formats_kotlin(path).to_string()
             })))?;
@@ -204,16 +217,6 @@ fn namespace(
         }
         Formatter::Rustfmt => {
             tools::rust::format_identity(&mut key, files)?;
-            key.ancestors(
-                files,
-                &[
-                    "rustfmt.toml",
-                    ".rustfmt.toml",
-                    "Cargo.toml",
-                    "rust-toolchain",
-                    "rust-toolchain.toml",
-                ],
-            )?;
             key.home(&[
                 "rustfmt.toml",
                 ".rustfmt.toml",
@@ -234,7 +237,6 @@ fn namespace(
         }
         Formatter::SwiftFormat => {
             tools::swift::format_identity(&mut key, root)?;
-            key.ancestors(files, &[".swift-format", ".swiftformat", ".swift-version"])?;
             key.env(&["TOOLCHAINS", "DEVELOPER_DIR", "SWIFTLY_", "SDKROOT"]);
         }
         Formatter::Rubocop => {

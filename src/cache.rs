@@ -605,7 +605,7 @@ impl ResultCache {
 
     pub(crate) fn lookup_text<T: DeserializeOwned>(
         &self,
-        rel: &str,
+        (rel, settings): (&str, u128),
         text: &str,
         covers: Covers<'_, T>,
     ) -> Lookup<(T, u128)> {
@@ -613,9 +613,10 @@ impl ResultCache {
             return Lookup::Miss(None);
         }
         let hash = table::hash(rel);
+        let namespace = self.namespace ^ settings;
         let content = content(text.as_bytes());
         let found = self.known(hash, rel, |entry| {
-            if entry.namespace != self.namespace {
+            if entry.namespace != namespace {
                 return None;
             }
             decoded(&entry).filter(|value| entry.content == content || covers(value, content))
@@ -628,7 +629,7 @@ impl ResultCache {
             rel: rel.to_owned(),
             stamp: Stamp::UNKNOWN,
             content,
-            namespace: self.namespace,
+            namespace,
             bytes: Vec::new(),
         }))
     }

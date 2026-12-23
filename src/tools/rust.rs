@@ -196,7 +196,7 @@ fn manifest(path: &Path) -> Option<PathBuf> {
         .find(|manifest| manifest.is_file())
 }
 
-fn edition(path: &Path) -> Option<String> {
+pub(crate) fn edition(path: &Path) -> Option<String> {
     let read = |manifest: PathBuf| -> Option<toml::Table> {
         toml::from_str(&crate::engine::read_text(&manifest).ok()?).ok()
     };
