@@ -9,6 +9,14 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 checked=0
 
+quietly() {
+  if ! "$@" >"$work/step.log" 2>&1; then
+    cat "$work/step.log" >&2
+    echo "$* failed" >&2
+    exit 1
+  fi
+}
+
 holds() {
   local name="$1"
   shift
@@ -119,10 +127,10 @@ tar -xf "$release/rasp-x86_64-unknown-linux-musl.tar.xz" -C "$work/aur"
 )
 holds "the AUR package" cat "$work/aur-package/usr/share/licenses/rasp-bin/THIRD-PARTY-NOTICES.txt"
 
-"$root/scripts/build-ppa-sources.sh" "$tag" "$work/ppa" >/dev/null 2>&1
+quietly "$root/scripts/build-ppa-sources.sh" "$tag" "$work/ppa"
 mkdir -p "$work/ppa-build"
-dpkg-source -x "$(find "$work/ppa" -name '*.dsc' | sort | head -n 1)" "$work/ppa-build/rasp" >/dev/null 2>&1
-(cd "$work/ppa-build/rasp" && dpkg-buildpackage -b -us -uc >/dev/null 2>&1)
+quietly dpkg-source -x "$(find "$work/ppa" -name '*.dsc' | sort | head -n 1)" "$work/ppa-build/rasp"
+quietly env -C "$work/ppa-build/rasp" dpkg-buildpackage -b -us -uc
 holds "the PPA package" from_ppa "$(find "$work/ppa-build" -name 'rasp_*.deb')"
 
 "$root/scripts/stage-image.sh" "$work/bin" "$work/context"

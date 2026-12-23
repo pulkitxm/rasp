@@ -81,6 +81,7 @@ pub struct Emitter {
     held: bool,
     raw: Vec<Raw>,
     seen: Option<HashSet<(usize, &'static str, Cow<'static, str>)>>,
+    budget: Budget,
 }
 
 #[derive(Debug)]
@@ -95,7 +96,7 @@ impl Emitter {
     #[must_use]
     pub fn emit(&mut self, offset: usize, message: impl Into<Cow<'static, str>>) -> bool {
         self.push(offset, message.into(), !self.held);
-        let fix = self.autocorrect && !self.held;
+        let fix = self.autocorrect && !self.held && self.budget.check(0).is_ok();
         self.fixed |= fix;
         fix
     }
@@ -333,6 +334,11 @@ impl Run<'_> {
         self.tree.version() != attached && self.replaced(node)
     }
 
+    fn stayed_in_time(&self) -> Result<(), Broken> {
+        let mut budget = self.budget;
+        budget.join(&self.emitter.budget).map_err(Broken::Limit)
+    }
+
     fn visit_node(
         &mut self,
         node: Node,
@@ -362,9 +368,12 @@ impl Run<'_> {
                 Phase::Before => active.rule.before_visit(self.tree, node, self.emitter),
                 Phase::After => active.rule.after_visit(self.tree, node, self.emitter),
             };
-            if result.is_err() || self.tree.has_crashed() {
+            let failed = result.is_err() || self.tree.has_crashed();
+            let rule = active.id;
+            self.stayed_in_time()?;
+            if failed {
                 return Err(Broken::Rule {
-                    rule: active.id,
+                    rule,
                     offset: Some(self.tree.start(node)),
                 });
             }
@@ -426,11 +435,11 @@ impl Run<'_> {
                 };
                 self.emitter.rule = active.id;
                 let result = active.rule.after_last_node(self.tree, self.emitter);
-                if result.is_err() || self.tree.has_crashed() {
-                    return Err(Broken::Rule {
-                        rule: active.id,
-                        offset: None,
-                    });
+                let failed = result.is_err() || self.tree.has_crashed();
+                let rule = active.id;
+                self.stayed_in_time()?;
+                if failed {
+                    return Err(Broken::Rule { rule, offset: None });
                 }
             }
         }
@@ -609,6 +618,7 @@ impl<'a> Session<'a> {
                 })
                 .collect();
             let interests = Interests::new(&rules, self.config.every_kind);
+            emitter.budget = self.config.budget;
             let mut run = Run {
                 tree: &mut self.tree,
                 rules,
