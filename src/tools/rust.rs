@@ -361,6 +361,36 @@ struct Metadata {
 struct Package {
     id: String,
     manifest_path: PathBuf,
+    targets: Vec<Target>,
+}
+
+impl Package {
+    fn unlinted(&self, root: &Path, checked: &Checked, wanted: &BTreeSet<String>) -> bool {
+        let entries: BTreeSet<String> = self
+            .targets
+            .iter()
+            .map(|target| crate::engine::relative(root, &target.src_path))
+            .collect();
+        self.targets
+            .iter()
+            .filter(|target| !target.is_build_script() && target.required_features.is_empty())
+            .map(|target| crate::engine::relative(root, &target.src_path))
+            .filter(|entry| !checked.targets.contains(entry))
+            .any(|entry| {
+                let dir = entry.rsplit_once('/').map_or("", |(dir, _)| dir);
+                wanted.iter().any(|file| {
+                    !checked.files.contains(file)
+                        && (*file == entry
+                            || (Path::new(file).starts_with(dir) && !entries.contains(file)))
+                })
+            })
+    }
+}
+
+#[derive(Default)]
+struct Checked {
+    targets: BTreeSet<String>,
+    files: BTreeSet<String>,
 }
 
 struct Workspace {
@@ -438,9 +468,9 @@ fn together(broken: Broken) -> Broken {
                 first
                     .ancestors()
                     .skip(1)
-                    .find(|dir| same.iter().all(|(manifest, _)| manifest.starts_with(dir)))
+                    .filter(|dir| same.iter().all(|(manifest, _)| manifest.starts_with(dir)))
                     .map(|dir| dir.join("Cargo.toml"))
-                    .filter(|manifest| manifest.is_file())
+                    .find(|manifest| manifest.is_file())
             });
             if let (Some(shared), Some((first, _))) = (shared, same.first_mut()) {
                 *first = shared;
@@ -458,32 +488,71 @@ struct Event {
     package_id: String,
     #[serde(default)]
     target: Target,
+    #[serde(default)]
+    filenames: Vec<PathBuf>,
     message: Option<Message>,
 }
 
 #[derive(Default, Deserialize)]
 struct Target {
     kind: Vec<String>,
+    src_path: PathBuf,
+    #[serde(default, rename = "required-features")]
+    required_features: Vec<String>,
+}
+
+impl Target {
+    fn is_build_script(&self) -> bool {
+        self.kind.iter().any(|kind| kind == "custom-build")
+    }
+}
+
+fn sources(artifact: &Path) -> Vec<PathBuf> {
+    let listed = artifact.file_stem().and_then(|stem| {
+        let stem = stem.to_string_lossy();
+        let name = stem.strip_prefix("lib").unwrap_or(&stem);
+        std::fs::read_to_string(artifact.with_file_name(format!("{name}.d"))).ok()
+    });
+    listed
+        .iter()
+        .flat_map(|text| text.lines())
+        .filter_map(|line| line.strip_suffix(':'))
+        .map(|path| PathBuf::from(path.replace("\\ ", " ")))
+        .collect()
+}
+
+fn read_files(root: &Path, workspace: &Path, artifacts: &[PathBuf]) -> BTreeSet<String> {
+    artifacts
+        .iter()
+        .flat_map(|artifact| sources(artifact))
+        .map(|file| crate::engine::relative(root, &workspace.join(file)))
+        .collect()
 }
 
 struct Stopped {
     reason: String,
-    linted: BTreeSet<String>,
+    checked: Checked,
     explained: bool,
 }
 
 impl Stopped {
-    fn unlinted(self, workspace: Workspace, fixes: &Fixes, wanted: &BTreeSet<String>) -> Broken {
+    fn unlinted(
+        self,
+        root: &Path,
+        workspace: Workspace,
+        fixes: &Fixes,
+        wanted: &BTreeSet<String>,
+    ) -> Broken {
         let shown = |id: &str| {
             fixes
                 .broken
                 .iter()
                 .any(|(at, path)| at == id && wanted.contains(path))
         };
-        let (done, left): (Vec<Package>, Vec<Package>) = workspace
+        let (left, done): (Vec<Package>, Vec<Package>) = workspace
             .members
             .into_iter()
-            .partition(|member| self.linted.contains(&member.id) || shown(&member.id));
+            .partition(|member| !shown(&member.id) && member.unlinted(root, &self.checked, wanted));
         let manifests =
             if (left.is_empty() && !self.explained) || (done.is_empty() && left.len() > 1) {
                 vec![workspace.root.join("Cargo.toml")]
@@ -604,18 +673,14 @@ fn compile_error(code: &str) -> bool {
         .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-fn clippy(
+fn run_clippy(
     cargo: &Path,
     root: &Path,
-    Workspace {
-        root: workspace,
-        target,
-        ..
-    }: &Workspace,
+    workspace: &Path,
+    target: &Path,
     online: bool,
     found: &mut Vec<Found>,
-    fixes: &mut Fixes,
-) -> Result<Option<Stopped>> {
+) -> Result<Option<Output>> {
     let lock = workspace.join("Cargo.lock");
     let had_lock = lock.is_file();
     let locked = had_lock && !ignored(root, &lock);
@@ -651,21 +716,44 @@ fn clippy(
         found.push(stale_lockfile(root, &lock));
         return Ok(None);
     }
+    Ok(Some(output))
+}
+
+fn clippy(
+    cargo: &Path,
+    root: &Path,
+    Workspace {
+        root: workspace,
+        target,
+        ..
+    }: &Workspace,
+    online: bool,
+    found: &mut Vec<Found>,
+    fixes: &mut Fixes,
+) -> Result<Option<Stopped>> {
+    let Some(output) = run_clippy(cargo, root, workspace, target, online, found)? else {
+        return Ok(None);
+    };
     let mut explained = false;
-    let mut linted = BTreeSet::new();
+    let mut checked = Checked::default();
+    let mut failed = BTreeSet::new();
+    let mut artifacts = Vec::new();
     let mut seen = BTreeSet::new();
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let Ok(Event {
             reason,
             package_id,
             target,
+            filenames,
             message,
         }) = serde_json::from_str::<Event>(line)
         else {
             continue;
         };
-        if reason == "compiler-artifact" && target.kind.iter().all(|kind| kind != "custom-build") {
-            _ = linted.insert(package_id);
+        let entry = crate::engine::relative(root, &target.src_path);
+        if reason == "compiler-artifact" {
+            artifacts.extend(filenames);
+            _ = checked.targets.insert(entry);
             continue;
         }
         let Some(message) = message else {
@@ -688,8 +776,9 @@ fn clippy(
         if message.level == "error" {
             if code == "rustc" || compile_error(code) {
                 _ = fixes.broken.insert((package_id.clone(), path.clone()));
+                _ = failed.insert(entry);
             } else {
-                _ = linted.insert(package_id.clone());
+                _ = checked.targets.insert(entry);
             }
         }
         if let Ok(Suggested { message }) = serde_json::from_str(line)
@@ -701,17 +790,18 @@ fn clippy(
         {
             fixes.suggestions.push((package_id, suggestion));
         }
+        let severity = if message.level == "error" {
+            Severity::Error
+        } else {
+            Severity::Warn
+        };
         let rule = code
             .strip_prefix("clippy::")
             .map_or_else(|| format!("rustc/{code}"), |lint| format!("clippy/{lint}"));
         explained |= message.level == "error";
         found.push(Found {
             rule,
-            severity: if message.level == "error" {
-                Severity::Error
-            } else {
-                Severity::Warn
-            },
+            severity,
             path,
             line: span.line_start,
             column: span.column_start,
@@ -721,9 +811,14 @@ fn clippy(
             fixes: Vec::new(),
         });
     }
-    Ok((!output.status.success()).then(|| Stopped {
+    if output.status.success() {
+        return Ok(None);
+    }
+    checked.targets.retain(|entry| !failed.contains(entry));
+    checked.files = read_files(root, workspace, &artifacts);
+    Ok(Some(Stopped {
         reason: super::reason(&output),
-        linted,
+        checked,
         explained,
     }))
 }
@@ -871,7 +966,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             &mut offered,
         ) {
             Ok(None) => {}
-            Ok(Some(stopped)) => broken.extend(stopped.unlinted(workspace, &offered, &wanted)),
+            Ok(Some(stopped)) => {
+                broken.extend(stopped.unlinted(root, workspace, &offered, &wanted));
+            }
             Err(error) => broken.push((workspace.root.join("Cargo.toml"), error)),
         }
     }
