@@ -1928,6 +1928,8 @@ type Id =
   Brand<string>;
 ```
 
+In front of a union, or of a conditional type that checks a type with type arguments, Prettier needs one run, and rasp prints the same: `type Id = string | number; // from the API`.
+
 ## JSX: a comment at the end of a nested closing tag stays in the tag
 
 ```jsx
@@ -1982,3 +1984,5 @@ A comment on its own line behind the last type of `(A | B)["id"]` stays in the p
 ```
 
 Prettier 3.10.3 leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps them.
+
+With `/* prettier-ignore */` in front of the `)`, Prettier's second run formats the code as well and prints `new Shop(/* prettier-ignore */ 1)`. rasp prints `new Shop()(/* prettier-ignore */ 1)`.
