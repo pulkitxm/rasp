@@ -3821,6 +3821,26 @@ const LINE_COMMENTS_BEHIND_BLOCK_COMMENTS_OF_A_PARAMETER: &str = "function f( //
  /* d */ /* e */ /* g */ a = b.c) {}
 ";
 
+const COMMENTS_IN_FRONT_OF_THE_FIRST_PARAMETER: &str = "class A { a(/** @type {T} */
+ b, // d
+ c) {} }
+class A { a(/** @type {Taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa} */
+ baaaaaaaaaaaaaaaaaaaaaaaaaaaa, caaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) {} }
+x = { a(/** @satisfies {T} */
+ b, // d
+ c) {} };
+class A { a(/** @type {T} */
+ ...b) {} }
+class A { a(/** @type {T} */
+ b) {} }
+class A { #a(// c
+ b) {} }
+class A { a(/** c */
+ b) {} }
+function f(/** @type {T} */
+ b, c) {}
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4999,6 +5019,11 @@ fn an_empty_line_between_the_comments_in_the_head_of_a_loop_stays() {
 #[test]
 fn a_line_comment_breaks_the_parameters_with_block_comments_behind_it() {
     assert_matches_prettier("a.js", LINE_COMMENTS_BEHIND_BLOCK_COMMENTS_OF_A_PARAMETER);
+}
+
+#[test]
+fn a_comment_in_front_of_the_first_parameter_stays_where_prettier_keeps_it() {
+    assert_matches_prettier("a.js", COMMENTS_IN_FRONT_OF_THE_FIRST_PARAMETER);
 }
 
 fn assert_keeps(name: &str, source: &str) {

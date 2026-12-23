@@ -862,10 +862,20 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
     f: &mut JsFormatter<'_, 'a>,
 ) {
     write!(f, type_parameters);
+    // Behind a private name only a line comment moves: `#a(/* b */⏎ c) {}`
+    let stays_behind_parenthesis =
+        matches!(
+            params.parent(),
+            AstNodes::Function(function) if matches!(
+                function.parent(),
+                AstNodes::MethodDefinition(method) if method.key.is_private_identifier()
+            )
+        ) && !f.comments().comments_before(params.span.end).iter().any(Comment::is_line);
     // The value of a method with a body starts at the `(` in TypeScript, so a comment behind it leads the first parameter
-    if type_parameters.is_some()
-        || !f.context().source_type().is_typescript()
-        || matches!(params.parent(), AstNodes::Function(function) if function.body.is_none())
+    if !stays_behind_parenthesis
+        && (type_parameters.is_some()
+            || !f.context().source_type().is_typescript()
+            || matches!(params.parent(), AstNodes::Function(function) if function.body.is_none()))
     {
         write_comments_in_front_of_parameters(params, this_param, f);
     }
