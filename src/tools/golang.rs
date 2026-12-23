@@ -284,11 +284,12 @@ fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Fo
         return Ok(None);
     }
     if output.stdout.is_empty() {
-        let message = super::reason(&output);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let message = first_lookup(&stderr).unwrap_or_else(|| super::reason(&output));
         bail!(
             "go mod tidy failed in {}: {message}{}",
             module.display(),
-            offline_hint(online, &String::from_utf8_lossy(&output.stderr))
+            offline_hint(online, &stderr)
         );
     }
     Ok(Some(Found {
@@ -302,6 +303,13 @@ fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Fo
         message: "go.mod or go.sum is not tidy; run `go mod tidy`".to_owned(),
         fixes: Vec::new(),
     }))
+}
+
+fn first_lookup(stderr: &str) -> Option<String> {
+    let lookups = stderr
+        .lines()
+        .filter(|line| line.starts_with("go: ") && line.contains("GOPROXY=off"));
+    lookups.min().map(str::to_owned)
 }
 
 fn offline_hint(online: bool, message: &str) -> &'static str {
