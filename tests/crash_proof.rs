@@ -798,6 +798,17 @@ fn check_through_mcp(
     crashes: &str,
     arguments: &serde_json::Value,
 ) -> serde_json::Value {
+    let check = call_through_mcp(project, crashes, "check", arguments);
+    assert_eq!(check["isError"], false, "{check}");
+    check["structuredContent"].clone()
+}
+
+fn call_through_mcp(
+    project: &Project,
+    crashes: &str,
+    tool: &str,
+    arguments: &serde_json::Value,
+) -> serde_json::Value {
     let request = |id: u8, method: &str, params: serde_json::Value| {
         serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
             .to_string()
@@ -807,7 +818,7 @@ fn check_through_mcp(
         request(
             1,
             "tools/call",
-            serde_json::json!({ "name": "check", "arguments": arguments }),
+            serde_json::json!({ "name": tool, "arguments": arguments }),
         ),
         request(2, "ping", serde_json::json!({})),
     ]
@@ -819,9 +830,8 @@ fn check_through_mcp(
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     assert_eq!(replies.len(), 2, "{replies:?}");
-    let check = replies.iter().find(|reply| reply["id"] == 1).unwrap();
-    assert_eq!(check["result"]["isError"], false, "{check}");
-    check["result"]["structuredContent"].clone()
+    let reply = replies.iter().find(|reply| reply["id"] == 1).unwrap();
+    reply["result"].clone()
 }
 
 #[test]
@@ -835,6 +845,25 @@ fn a_crash_in_a_check_does_not_end_the_mcp_server() {
     assert_eq!(result["errors"], 2, "{result}");
     assert_eq!(result["files_checked"], 2, "{result}");
     assert!(result["failed"].to_string().contains("b.sh"), "{result}");
+}
+
+#[test]
+fn a_crash_in_a_fix_does_not_end_the_mcp_server() {
+    let project = Project::new(&[
+        ("rasp.toml", ""),
+        ("a.sh", "echo   \n"),
+        ("b.sh", "echo   \n"),
+    ]);
+    let paths = serde_json::json!({ "paths": ["b.sh"] });
+    let result = call_through_mcp(&project, "check=b.sh", "fix", &paths);
+    assert_eq!(result["isError"], true, "{result}");
+    let message = result["content"].to_string();
+    assert!(message.contains("b.sh"), "{message}");
+    assert_eq!(project.read("b.sh"), "echo   \n");
+    let result = call_through_mcp(&project, "", "fix", &serde_json::json!({}));
+    assert_eq!(result["isError"], false, "{result}");
+    assert_eq!(project.read("a.sh"), "echo\n");
+    assert_eq!(project.read("b.sh"), "echo\n");
 }
 
 fn git(project: &Project, arguments: &[&str]) {

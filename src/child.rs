@@ -19,9 +19,13 @@ pub(crate) fn rasp() -> std::io::Result<Command> {
     Ok(command)
 }
 
+pub(crate) fn started_by_rasp() -> bool {
+    std::env::var_os(SPAWNED).is_some()
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) fn end_with_parent() {
-    if std::env::var_os(SPAWNED).is_some() {
+    if started_by_rasp() {
         _ = nix::sys::prctl::set_pdeathsig(nix::sys::signal::Signal::SIGTERM);
     }
 }
@@ -142,9 +146,17 @@ pub(crate) fn run_unless(
     command: &mut Command,
     cancelled: &AtomicBool,
 ) -> std::io::Result<Option<Finished>> {
+    run_with_input(command, Stdio::null(), cancelled)
+}
+
+pub(crate) fn run_with_input(
+    command: &mut Command,
+    input: Stdio,
+    cancelled: &AtomicBool,
+) -> std::io::Result<Option<Finished>> {
     let mut child = ProcessTree::foreground(
         command
-            .stdin(Stdio::null())
+            .stdin(input)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped()),
     )?;
