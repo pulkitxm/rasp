@@ -311,6 +311,10 @@ fn without_icu_syntax(pattern: &str) -> String {
             let comment = rest.strip_prefix("(?#").and_then(|text| text.find(')'));
             if let Some(length) = comment {
                 rest = &rest[length + 4..];
+                let is_only_a_comment = plain.is_empty() && rest.is_empty();
+                if is_only_a_comment || rest.starts_with(|next: char| next.is_ascii_digit()) {
+                    plain.push_str("(?:)");
+                }
                 continue;
             }
             groups.push(ignores_blanks);

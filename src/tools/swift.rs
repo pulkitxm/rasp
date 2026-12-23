@@ -66,10 +66,10 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         .or_else(|| rest.strip_prefix(is_line_break))
         .unwrap_or(rest);
     let formatted = format_code(path, &format!("\n{rest}"))?;
-    let formatted = formatted.trim_start_matches(is_line_break);
-    if formatted == rest.trim_start() && rest.contains("swift-format-ignore-file") {
+    if formatted.trim_start() == rest.trim_start() && rest.contains("swift-format-ignore-file") {
         return Ok(text.to_owned());
     }
+    let formatted = formatted.trim_start_matches(is_line_break);
     let gap = if rest
         .trim_start_matches([' ', '\t'])
         .starts_with(is_line_break)

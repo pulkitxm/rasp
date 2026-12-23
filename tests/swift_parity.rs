@@ -1258,6 +1258,9 @@ fn an_ignored_file_keeps_every_byte() {
         "#!/usr/bin/env swift\r\n\r\n// swift-format-ignore-file\r\nlet  a = 1\r\n",
         "#!/usr/bin/env swift\r\r// swift-format-ignore-file\rlet  a = 1\r",
         "#!/usr/bin/env swift\r\n//swift-format-ignore-file\r\nlet  a = 1\r\n",
+        "#!/usr/bin/env swift\r\n  \r\n// swift-format-ignore-file\r\nlet  a = 1\r\n",
+        "#!/usr/bin/env swift\n  \n// swift-format-ignore-file\nlet  a = 1\n",
+        "#!/usr/bin/env swift\r\n  // swift-format-ignore-file\r\nlet  a = 1\r\n",
     ];
     for source in sources {
         let (_dir, root) = project_with(&[("a.swift", source)]);
