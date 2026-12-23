@@ -537,6 +537,37 @@ fn ignored_files_report_no_missing_packages() {
 }
 
 #[test]
+fn files_of_karma_node_flags_and_npx_are_used() {
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"k\",\"scripts\":{\"test\":\"karma start\",\"a\":\"npx tsx ./tools/a.ts\",\"b\":\"node --disable-warning ExperimentalWarning tools/b.js\",\"c\":\"node --test-reporter=./tools/c.mjs tools/d.js\",\"e\":\"npx webpack --progress --config build/pack.js\"},\"devDependencies\":{\"karma\":\"6.0.0\",\"tsx\":\"4.0.0\",\"webpack\":\"5.0.0\"}}",
+        ),
+        (
+            "karma.conf.js",
+            "module.exports = (config) => config.set({ files: ['spec/one.js', 'spec/test_*.js'], exclude: ['spec/idle_*.js'] });\n",
+        ),
+        (
+            "build/pack.js",
+            "module.exports = { entry: './app/main.js' };\n",
+        ),
+        ("app/main.js", EMPTY),
+        ("spec/one.js", EMPTY),
+        ("spec/test_a.js", EMPTY),
+        ("spec/idle_a.js", EMPTY),
+        ("tools/a.ts", EMPTY),
+        ("tools/b.js", EMPTY),
+        ("tools/c.mjs", EMPTY),
+        ("tools/d.js", EMPTY),
+        ("tools/idle.js", EMPTY),
+    ];
+    assert_eq!(
+        unused(&files),
+        ["files spec/idle_a.js", "files tools/idle.js"]
+    );
+}
+
+#[test]
 fn a_project_flag_names_no_script() {
     let files = [
         (
@@ -642,6 +673,9 @@ fn long_comments_pages_and_configs_take_little_time() {
         ("index.html", &page),
         ("vite.config.js", &config),
     ]);
+    let moves = "cd a && node b.js; ".repeat(20_000);
+    let manifest = format!("{{\"name\":\"t\",\"scripts\":{{\"x\":\"{moves}\"}}}}");
+    ends_soon(&[("package.json", &manifest)]);
 }
 
 #[test]

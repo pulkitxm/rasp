@@ -191,6 +191,13 @@ const VALUE_FLAGS: &[&str] = &[
     "--import",
     "--loader",
     "--experimental-loader",
+    "--disable-warning",
+    "--test-concurrency",
+    "--test-name-pattern",
+    "--test-reporter",
+    "--test-reporter-destination",
+    "--test-skip-pattern",
+    "--test-timeout",
     "-e",
     "--eval",
     "-p",
@@ -213,7 +220,7 @@ const VALUE_FLAGS: &[&str] = &[
     "-f",
 ];
 
-const FOLDER_LENGTH: usize = 1000;
+const FOLDER_LENGTH: usize = 400;
 
 pub(crate) fn parse(script: &str) -> Parsed {
     let mut parsed = Parsed::default();
@@ -385,11 +392,11 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 parsed
                     .optional_binaries
                     .push(name.rsplit('/').next().unwrap_or(name).to_owned());
-                command_into(
-                    args.get(index..).unwrap_or(&[]),
-                    &mut Parsed::default(),
-                    depth + 1,
-                );
+                let mut found = Parsed::default();
+                command_into(args.get(index..).unwrap_or(&[]), &mut found, depth + 1);
+                parsed.files.extend(found.files);
+                parsed.patterns.extend(found.patterns);
+                parsed.configs.extend(found.configs);
             }
         }
         "npm" | "pnpm" | "yarn" => {
@@ -535,6 +542,8 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
                 "-r" | "--require" | "--import" | "--loader" | "--experimental-loader"
             ) {
                 loader(value, parsed);
+            } else if flag == "--test-reporter" && is_script_file(value) {
+                parsed.files.push(value.to_owned());
             }
             index += 1;
             continue;
@@ -547,6 +556,8 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
                     "-r" | "--require" | "--import" | "--loader" | "--experimental-loader"
                 ) {
                     loader(value, parsed);
+                } else if arg == "--test-reporter" && is_script_file(value) {
+                    parsed.files.push(value.clone());
                 } else if binary == "nodemon" && matches!(arg.as_str(), "--exec" | "-x") {
                     commands_into(value, parsed, depth + 1);
                 }
