@@ -67,3 +67,34 @@ pub fn scan(t: &str, pos: usize, unclosed: &mut Unclosed) -> Option<usize> {
     }
     tag_end(bytes, i, closing, true)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Unclosed;
+
+    fn scan(t: &str, pos: usize) -> Option<usize> {
+        super::scan(t, pos, &mut Unclosed::default())
+    }
+
+    #[test]
+    fn tags() {
+        // Past the name, `syntax::html::tag_end` owns the grammar (and its tests)
+        assert_eq!(scan("<a>", 0), Some(3));
+        assert_eq!(scan("</a-b x=1>", 0), None, "closing tags take no attributes");
+        assert_eq!(scan("<1>", 0), None);
+        assert_eq!(scan("< a>", 0), None);
+        assert_eq!(scan("<a", 0), None);
+    }
+
+    #[test]
+    fn comments_and_friends() {
+        assert_eq!(scan("<!-->", 0), Some(5));
+        assert_eq!(scan("<!--->", 0), Some(6));
+        assert_eq!(scan("<!-- c -->x", 0), Some(10));
+        assert_eq!(scan("<!-- c", 0), None);
+        assert_eq!(scan("<![CDATA[x]]>", 0), Some(13));
+        assert_eq!(scan("<?php ?>", 0), Some(8));
+        assert_eq!(scan("<!DOCTYPE a>", 0), Some(12));
+        assert_eq!(scan("<!1>", 0), None);
+    }
+}

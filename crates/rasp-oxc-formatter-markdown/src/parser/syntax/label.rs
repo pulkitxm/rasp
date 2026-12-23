@@ -78,3 +78,60 @@ fn is_normalized(raw: &str) -> bool {
         }
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::normalize;
+    use std::borrow::Cow;
+
+    /// The fast path must agree with the building path:
+    /// a borrowed result means "already normalized", so normalizing again must be a no-op,
+    /// and an owned result must itself be in normalized (borrowed) form.
+    #[test]
+    fn idempotent() {
+        for raw in [
+            "",
+            "a",
+            "a b",
+            "toc",
+            "ß",
+            "ẞ",
+            "ss",
+            "A",
+            "Толпой",
+            "толпой",
+            " a",
+            "a ",
+            "a  b",
+            "a\tb",
+            "a\nb",
+            "é",
+            "É",
+            "漢字",
+            "ﬀ",
+        ] {
+            let once = normalize(raw);
+            let twice = normalize(&once);
+            assert_eq!(once, twice, "not idempotent for {raw:?}");
+            assert!(matches!(twice, Cow::Borrowed(_)), "owned twice for {raw:?}");
+        }
+    }
+
+    #[test]
+    fn matches_relation() {
+        assert_eq!(normalize("  A  B\t"), "a b");
+        assert_eq!(normalize("ẞ"), "ss");
+        assert_eq!(normalize("ß"), "ss");
+        assert_eq!(normalize("ТОЛПОЙ"), normalize("Толпой"));
+        // micromark's fold unifies these; lowercasing alone would not
+        assert_eq!(normalize("σ"), normalize("ς"));
+        assert_eq!(normalize("ﬀ"), normalize("ff"));
+        // Only markdown whitespace collapses or trims
+        assert_ne!(normalize("a\u{3000}b"), normalize("a b"));
+        assert_eq!(normalize("\u{a0}"), "\u{a0}");
+        assert!(matches!(normalize("a b"), Cow::Borrowed(_)));
+        assert!(matches!(normalize("A b"), Cow::Owned(_)));
+        assert!(matches!(normalize("a  b"), Cow::Owned(_)));
+        assert!(matches!(normalize("ß"), Cow::Owned(_)));
+    }
+}

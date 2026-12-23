@@ -22,3 +22,18 @@ pub fn math_fence_open(tail: &str) -> Option<(u32, Range<usize>)> {
     }
     Some((run as u32, trim_range(tail, run..tail.len())))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fence_open() {
+        assert_eq!(math_fence_open("$$"), Some((2, 2..2)));
+        assert_eq!(math_fence_open("$$$  "), Some((3, 5..5)), "whitespace only is no meta");
+        // Surrounding whitespace is stripped
+        assert_eq!(math_fence_open("$$ meta "), Some((2, 3..7)));
+        assert_eq!(math_fence_open("$"), None);
+        assert_eq!(math_fence_open("$$a$"), None, "meta cannot contain `$`");
+    }
+}

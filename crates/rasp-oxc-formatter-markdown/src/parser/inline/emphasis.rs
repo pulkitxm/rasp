@@ -401,3 +401,60 @@ fn group(c: Option<char>) -> u8 {
         Some(_) => 0,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(marker: u8, len: usize, prev: Option<char>, next: Option<char>) -> Run {
+        Run::new(marker, len, prev, next, &Constructs::markdown())
+    }
+
+    #[test]
+    fn pairs_nested_and_rule_of_three() {
+        // `***b***`: strong inside emphasis, both from the same two runs
+        let runs = [run(b'*', 3, None, Some('b')), run(b'*', 3, Some('b'), None)];
+        assert_eq!(
+            pairs(&runs, false),
+            vec![
+                Pair { opener: 0, closer: 1, strong: false },
+                Pair { opener: 0, closer: 1, strong: true }
+            ]
+        );
+        // `*a**b*`: the `**` cannot pair (rule of three), the outer pair forms
+        let runs = [
+            run(b'*', 1, None, Some('a')),
+            run(b'*', 2, Some('a'), Some('b')),
+            run(b'*', 1, Some('b'), None),
+        ];
+        assert_eq!(pairs(&runs, false), vec![Pair { opener: 0, closer: 2, strong: false }]);
+        // `**a _**b**_ c**` (micromark): `**a _` strong, then `**_ c**` strong
+        let runs = [
+            run(b'*', 2, None, Some('a')),
+            run(b'_', 1, Some(' '), Some('*')),
+            run(b'*', 2, Some('_'), Some('b')),
+            run(b'*', 2, Some('b'), Some('_')),
+            run(b'_', 1, Some('*'), Some(' ')),
+            run(b'*', 2, Some('c'), None),
+        ];
+        assert_eq!(
+            pairs(&runs, false),
+            vec![
+                Pair { opener: 0, closer: 2, strong: true },
+                Pair { opener: 3, closer: 5, strong: true }
+            ]
+        );
+    }
+
+    #[test]
+    fn pairs_family_order() {
+        // `~~*a~~*`: strikethrough first (its run comes first) swallows the `*` opener
+        let runs = [
+            run(b'~', 2, None, Some('*')),
+            run(b'*', 1, Some('~'), Some('a')),
+            run(b'~', 2, Some('a'), Some('*')),
+            run(b'*', 1, Some('~'), None),
+        ];
+        assert_eq!(pairs(&runs, true), vec![Pair { opener: 0, closer: 2, strong: false }]);
+    }
+}

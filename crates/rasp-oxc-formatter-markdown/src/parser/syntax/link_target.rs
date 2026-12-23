@@ -124,3 +124,51 @@ pub fn footnote_label(t: &str, start: usize) -> Option<(Range<usize>, usize)> {
     }
     data.then_some((start + 2..i, i + 1))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn destinations() {
+        assert_eq!(destination("<a b>", 0), Some((0..5, true)));
+        assert_eq!(destination("<a\\>b>", 0), Some((0..6, true)));
+        assert_eq!(destination("<a\nb>", 0), None);
+        assert_eq!(destination("<a<b>", 0), None);
+
+        assert_eq!(destination("/u(x) t", 0), Some((0..5, false)));
+        assert_eq!(destination("/u) t", 0), Some((0..2, false)));
+        assert_eq!(destination("/u(x t", 0), None, "unbalanced parens");
+        assert_eq!(destination("", 0), Some((0..0, false)));
+    }
+
+    #[test]
+    fn titles() {
+        assert_eq!(title("\"t\" x", 0), Some(0..3));
+        assert_eq!(title("'a\\'b'", 0), Some(0..6));
+        assert_eq!(title("(a\nb)", 0), Some(0..5));
+        assert_eq!(title("(a(b))", 0), None, "nested paren in paren title");
+        assert_eq!(title("\"open", 0), None);
+        assert_eq!(title("x", 0), None);
+    }
+
+    #[test]
+    fn labels() {
+        assert_eq!(label_end("[a]", 0), Some(3));
+        assert_eq!(label_end("[a\\]b]", 0), Some(6));
+        assert_eq!(label_end("[ ]", 0), None, "needs a non-whitespace character");
+        assert_eq!(label_end("[a[b]]", 0), None);
+        assert_eq!(label_end("[a", 0), None);
+        let long = format!("[{}]", "x".repeat(1000));
+        assert_eq!(label_end(&long, 0), None);
+    }
+
+    #[test]
+    fn footnote_labels() {
+        assert_eq!(footnote_label("[^a]:", 0), Some((2..3, 4)));
+        assert_eq!(footnote_label("[^a\\]b]", 0), Some((2..6, 7)));
+        assert_eq!(footnote_label("[^]", 0), None);
+        assert_eq!(footnote_label("[^a b]", 0), None);
+        assert_eq!(footnote_label("[a]", 0), None);
+    }
+}

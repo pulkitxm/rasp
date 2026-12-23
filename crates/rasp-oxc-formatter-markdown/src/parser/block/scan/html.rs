@@ -168,3 +168,52 @@ pub fn html_block_end(tail: &str, kind: u8) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn block_starts_by_type() {
+        assert_eq!(html_block_start("<script>", false), Some(1));
+        assert_eq!(html_block_start("<PRE lang=x>", false), Some(1));
+        assert_eq!(html_block_start("<textarea", false), Some(1));
+        assert_eq!(html_block_start("<!-- c", false), Some(2));
+        assert_eq!(html_block_start("<?php", false), Some(3));
+        assert_eq!(html_block_start("<!DOCTYPE html>", false), Some(4));
+        assert_eq!(html_block_start("<![CDATA[x", false), Some(5));
+        assert_eq!(html_block_start("<div", false), Some(6));
+        assert_eq!(html_block_start("</DIV>", false), Some(6));
+        assert_eq!(html_block_start("<div/>", false), Some(6));
+        assert_eq!(html_block_start("<div>text", false), Some(6));
+        assert_eq!(html_block_start("<x-tag a=\"1\">  ", false), Some(7));
+        assert_eq!(html_block_start("<x-tag a=\"1\">", true), None, "type 7 never interrupts");
+        assert_eq!(html_block_start("<x>y", false), None, "type 7 needs only whitespace after");
+        assert_eq!(html_block_start("<div/ >", false), None);
+        assert_eq!(html_block_start("<!1", false), None);
+        assert_eq!(html_block_start("<>", false), None);
+        assert_eq!(html_block_start("text", false), None);
+    }
+
+    /// Verbatim names are only type 1 as plain open tags; otherwise they fall through to type 7.
+    #[test]
+    fn verbatim_tags_closing_or_self_closing_are_type_7() {
+        assert_eq!(html_block_start("</pre>", false), Some(7));
+        assert_eq!(html_block_start("<pre/>", false), Some(7));
+    }
+
+    #[test]
+    fn block_ends() {
+        assert!(html_block_end("x</PRE>", 1));
+        assert!(html_block_end("</textarea>y", 1));
+        assert!(!html_block_end("</pre", 1));
+        assert!(!html_block_end("</prefoo>", 1));
+        assert!(!html_block_end("</pre >", 1));
+        assert!(!html_block_end("</div>", 1));
+        assert!(html_block_end("a --> b", 2));
+        assert!(html_block_end("?>", 3));
+        assert!(html_block_end("x>", 4));
+        assert!(html_block_end("]]>", 5));
+        assert!(!html_block_end("</div>", 6), "types 6/7 end on blank lines only");
+    }
+}

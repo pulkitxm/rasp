@@ -106,3 +106,27 @@ fn scan_email(bytes: &[u8], start: usize) -> Option<usize> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::scan;
+
+    #[test]
+    fn uri_autolinks() {
+        assert_eq!(scan("<https://x.y/a?b>", 0), Some((17, false)));
+        assert_eq!(scan("x <a+b-c.d:e>", 2), Some((13, false)));
+        assert_eq!(scan("<a:b c>", 0), None, "whitespace");
+        assert_eq!(scan("<a>", 0), None, "no scheme");
+        assert_eq!(scan("<1a:b>", 0), None, "scheme must start with a letter");
+        assert_eq!(scan("<a:b", 0), None);
+    }
+
+    #[test]
+    fn email_autolinks() {
+        assert_eq!(scan("<a.b+c@ex-ample.com>", 0), Some((20, true)));
+        assert_eq!(scan("<a@b>", 0), Some((5, true)));
+        assert_eq!(scan("<a@-b.c>", 0), None, "label starts with hyphen");
+        assert_eq!(scan("<a@b-.c>", 0), None, "label ends with hyphen");
+        assert_eq!(scan("<@b.c>", 0), None);
+    }
+}

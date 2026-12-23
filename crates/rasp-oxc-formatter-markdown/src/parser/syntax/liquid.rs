@@ -16,3 +16,18 @@ pub fn open(tail: &str) -> Option<u8> {
 pub fn close(tail: &str, closer: u8) -> Option<usize> {
     tail.as_bytes().windows(2).position(|w| w == [closer, b'}']).map(|i| i + 2)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delimiters() {
+        assert_eq!(open("{% t %}"), Some(b'%'));
+        assert_eq!(open("{{ v }}"), Some(b'}'));
+        assert_eq!(open("{ x }"), None);
+        assert_eq!(close("t %} tail", b'%'), Some(4));
+        assert_eq!(close("v }} }}", b'}'), Some(4));
+        assert_eq!(close("t }}", b'%'), None);
+    }
+}

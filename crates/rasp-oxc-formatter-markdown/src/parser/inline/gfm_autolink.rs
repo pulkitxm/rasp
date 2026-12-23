@@ -246,3 +246,84 @@ fn trail_check(t: &str, mut i: usize) -> Result<(), usize> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// At an email candidate (the tokenizer's gate)
+    fn scan(t: &str, pos: usize, prev: Option<char>) -> Option<usize> {
+        super::scan(t, pos, prev, true)
+    }
+
+    #[test]
+    fn scans_with_trailing_punctuation_trimmed() {
+        assert_eq!(scan("www.x.y.", 0, None), Some(7));
+        assert_eq!(scan("http://x.y/p(q)", 0, None), Some(15));
+        assert_eq!(scan("http://x.y/p)", 0, None), Some(12), "unbalanced paren excluded");
+        assert_eq!(scan("a@b.cd,", 0, None), Some(6));
+        assert_eq!(super::scan("a@b.cd", 0, None, false), None, "no email off a candidate");
+    }
+
+    #[test]
+    fn previous_character_gates() {
+        assert_eq!(scan("www.x.y", 0, Some(' ')), Some(7));
+        assert_eq!(scan("www.x.y", 0, Some('_')), Some(7), "micromark's `previousWww` admits `_`");
+        assert_eq!(scan("www.x.y", 0, Some('a')), None);
+        assert_eq!(scan("www.x.y", 0, Some('\u{A0}')), None, "NBSP is not a markdown space");
+        assert_eq!(scan("http://x.y", 0, Some('a')), None);
+        assert_eq!(scan("http://x.y", 0, Some('1')), Some(10));
+        assert_eq!(scan("a@b.cd", 0, Some('/')), None);
+        assert_eq!(scan("a@b.cd", 0, Some('.')), None, "atext before an email is part of it");
+    }
+
+    #[test]
+    fn no_match_where_may_start_rejects() {
+        for b in (0..0x80u8).filter(|&b| !may_start(b, false)) {
+            for rest in ["ttp://x.y", "ww.x.y", "@b.cd"] {
+                let t = format!("{}{rest}", char::from(b));
+                assert_eq!(super::scan(&t, 0, None, false), None, "{t:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn starts_are_atext_but_underscore() {
+        for b in 0..=u8::MAX {
+            assert_eq!(is_start(b), b != b'_' && is_atext(b), "{b}");
+        }
+    }
+
+    #[test]
+    fn emails_start_only_at_candidates() {
+        // The tokenizer tries an email nowhere else
+        for t in [
+            "a@b.cd",
+            "x a.b+c@d.ef",
+            "a@b@c.de",
+            "日a@b.cd",
+            "_a@b.cd",
+            "/a@b.cd x@y.zz",
+            "@a@b.cd",
+        ] {
+            for pos in (0..t.len()).filter(|&p| t.is_char_boundary(p)) {
+                if email(t, pos, t[..pos].chars().next_back()).is_some() {
+                    assert_eq!(
+                        next_email_start(t, 0, pos).map(|(s, _)| s),
+                        Some(pos),
+                        "{t:?} at {pos}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_start_after_an_ascii_letter() {
+        // The tokenizer skips the rest of a word on this
+        for t in ["http://x.y", "HTTPS://x.y", "www.x.y", "a@b.cd", "+a@b.cd"] {
+            assert_eq!(scan(t, 0, Some('a')), None, "{t}");
+            assert_eq!(scan(t, 0, Some('Z')), None, "{t}");
+        }
+    }
+}

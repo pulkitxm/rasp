@@ -2135,3 +2135,12 @@ static ENTITIES: &[(&str, &str)] = &[
     ("zwj", "‍"),
     ("zwnj", "‌"),
 ];
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sorted() {
+        // Binary-search precondition; the table is static, so once is enough.
+        assert!(super::ENTITIES.is_sorted_by_key(|&(n, _)| n));
+    }
+}

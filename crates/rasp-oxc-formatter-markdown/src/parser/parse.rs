@@ -91,3 +91,35 @@ impl<'a> Parser<'a> {
         ParserReturn { root, diagnostics, blanks: blanks.all }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::ast::{Block, HeadingKind};
+
+    /// Every blank line is listed; only some loosen the list:
+    /// a bare `>` line inside a blockquote does not (it still ends an HTML block for consumers).
+    #[test]
+    fn blank_lines_listed_vs_loosening() {
+        for (source, blank_at, tight) in
+            [("- > a\n  >\n  > b\n", 9, true), ("- a\n\n- b\n", 4, false)]
+        {
+            let allocator = Allocator::default();
+            let ret = Parser::new(&allocator, source).parse();
+            assert_eq!(ret.blanks, vec![Span::empty(blank_at)], "{source:?}");
+            let Some(Block::List(list)) = ret.root.children.first() else { panic!("list") };
+            assert_eq!(list.tight, tight, "{source:?}");
+        }
+    }
+
+    /// A lazy line absorbed into a setext heading stays recorded.
+    #[test]
+    fn setext_heading_keeps_lazy_lines() {
+        let allocator = Allocator::default();
+        let ret = Parser::new(&allocator, "> a\nb\n> ===\n").parse();
+        let Some(Block::Blockquote(quote)) = ret.root.children.first() else { panic!("quote") };
+        let Some(Block::Heading(heading)) = quote.children.first() else { panic!("heading") };
+        let HeadingKind::Setext { lazy_lines, .. } = &heading.kind else { panic!("setext") };
+        assert_eq!(lazy_lines.as_slice(), &[Span::new(4, 5)]);
+    }
+}

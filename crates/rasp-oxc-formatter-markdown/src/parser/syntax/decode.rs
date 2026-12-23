@@ -130,3 +130,36 @@ pub fn destination<'s>(source: &'s str, destination: &Destination) -> Cow<'s, st
     let raw = if destination.angle_bracketed { &raw[1..raw.len() - 1] } else { raw };
     decode(raw, true)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::Span;
+
+    #[test]
+    fn decodes_escapes_and_entities() {
+        assert!(matches!(decode("plain", true), Cow::Borrowed(_)));
+        assert_eq!(decode(r"\*a\\b\c", true), r"*a\b\c");
+        assert_eq!(decode("&amp; &#35; &#x41; &unknown; &", true), "& # A &unknown; &");
+        // `escapes: false` keeps backslashes but still decodes entities
+        assert_eq!(decode(r"\&amp;", false), r"\&");
+        assert_eq!(decode(r"\&amp;", true), "&amp;");
+    }
+
+    #[test]
+    fn entity_recognition() {
+        assert_eq!(entity("&amp;x", 0), Some((Cow::Borrowed("&"), 5)));
+        assert_eq!(entity("&#0;", 0), Some((Cow::Borrowed("\u{FFFD}"), 4)));
+        assert_eq!(entity("&#xD800;", 0), Some((Cow::Borrowed("\u{FFFD}"), 8)));
+        assert_eq!(entity("&amp", 0), None);
+        assert_eq!(entity("&#;", 0), None);
+        assert_eq!(entity("&#12345678;", 0), None, "more than 7 decimal digits");
+    }
+
+    #[test]
+    fn title_joins_pieces() {
+        let source = "\"a\n    b\"";
+        let pieces = [Segment::new(Span::new(0, 2), 0), Segment::new(Span::new(3, 9), 0)];
+        assert_eq!(title(source, &pieces), "a\nb");
+    }
+}

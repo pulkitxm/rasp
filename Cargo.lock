@@ -3441,6 +3441,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxc-markdown-parser"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "84191e2da7e74a74f216bd26aa99d927169021c373462774cf22954198dd47b3"
+dependencies = [
+ "memchr",
+ "oxc_allocator",
+]
+
+[[package]]
 name = "oxc-schemars"
 version = "0.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4755,6 +4765,7 @@ version = "0.1.6"
 dependencies = [
  "cow-utils",
  "memchr",
+ "oxc-markdown-parser",
  "oxc_allocator",
  "oxc_diagnostics",
  "oxc_span",

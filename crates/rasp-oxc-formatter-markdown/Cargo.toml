@@ -13,7 +13,6 @@ categories = ["development-tools"]
 [lib]
 name = "oxc_formatter_markdown"
 path = "src/lib.rs"
-test = false
 doctest = false
 
 [dependencies]
@@ -24,6 +23,9 @@ oxc_diagnostics = { version = "=0.163.0" }
 oxc_formatter_core = { package = "rasp-oxc-formatter-core", version = "=0.1.6", path = "../rasp-oxc-formatter-core" }
 oxc_span = { version = "=0.163.0" }
 unicode-general-category = { version = "1.1.0" }
+
+[dev-dependencies]
+oxc-markdown-parser = "=0.0.6"
 
 [lints.rust]
 absolute_paths_not_starting_with_crate = "warn"
