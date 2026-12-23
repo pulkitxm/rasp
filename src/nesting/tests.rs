@@ -122,10 +122,10 @@ fn python_openers_never_hide_a_deep_file() {
             text.push_str(parts[(round + (seed >> 8) % chosen) % parts.len()]);
         }
         let nesting = super::depth::nesting(&text, super::depth::Syntax::Python);
-        let blanks = text.matches([' ', '\t']).count();
-        let levels = (1..).take_while(|level| level * (level + 1) / 2 <= blanks);
-        let bound = 2 * super::python_openers(&text) + levels.count();
-        assert!(nesting <= bound, "{nesting} > {bound}: {text:?}");
+        assert!(
+            nesting == 0 || super::python_could_nest(&text, nesting - 1),
+            "{nesting}: {text:?}"
+        );
         deepest = deepest.max(nesting);
     }
     assert!(deepest >= 60, "{deepest}");
@@ -148,6 +148,6 @@ fn deep_python_is_found_whatever_nests_it() {
             super::python_too_deep(&deep(limit + 10)).is_some(),
             "{open}"
         );
-        assert!(super::python_too_deep(&deep(limit / 8)).is_none(), "{open}");
+        assert!(super::python_too_deep(&deep(1_250)).is_none(), "{open}");
     }
 }

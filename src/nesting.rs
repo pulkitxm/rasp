@@ -6,7 +6,6 @@ use crate::fmt::depth::{self, Patterns};
 
 const MAX_NESTING: usize = 20_000;
 const MAX_PYTHON_NESTING: usize = 10_000;
-const PYTHON_INDENTATION: usize = (MAX_PYTHON_NESTING / 2).pow(2) / 2;
 const HARMLESS_NESTING: usize = 1000;
 const STACK_OF_THE_REST: usize = 48 << 20;
 const STACK_OF_A_BRACKET: usize = 2400;
@@ -33,7 +32,7 @@ fn bytes_between_words(text: &[u8]) -> usize {
     })
 }
 
-fn python_openers(source: &str) -> usize {
+fn python_could_nest(source: &str, limit: usize) -> bool {
     let word = |word: &str| memmem::find_iter(source.as_bytes(), word).count();
     let signs = |byte| {
         u8::from(matches!(
@@ -41,7 +40,20 @@ fn python_openers(source: &str) -> usize {
             b'(' | b'[' | b'{' | b'.' | b'-' | b'+' | b'~'
         ))
     };
-    count(source.as_bytes(), signs) + word("not") + word("lambda")
+    let openers = count(source.as_bytes(), signs) + word("not") + word("lambda");
+    let indented = source.len().saturating_mul(2).isqrt();
+    2 * openers + indented > limit && openers + calls_of_results(source) + indented > limit
+}
+
+fn calls_of_results(source: &str) -> usize {
+    let bytes = source.as_bytes().iter();
+    bytes
+        .clone()
+        .zip(bytes.skip(1))
+        .filter(|(before, byte)| {
+            matches!(before, b')' | b']') && matches!(byte, b'(' | b'[' | b'{')
+        })
+        .count()
 }
 
 fn count(text: &[u8], counted: impl Fn(u8) -> u8) -> usize {
@@ -76,7 +88,7 @@ fn has_brackets_for(text: &[u8], stack: usize) -> bool {
 
 pub(crate) fn python_too_deep(source: &str) -> Option<String> {
     let too_deep = source.len() > MAX_PYTHON_NESTING
-        && (source.len() > PYTHON_INDENTATION || python_openers(source) > MAX_PYTHON_NESTING / 4)
+        && python_could_nest(source, MAX_PYTHON_NESTING)
         && (depth::nesting(source, depth::Syntax::Python) > MAX_PYTHON_NESTING
             || may_overflow(source.as_bytes()));
     too_deep.then(|| reason(MAX_PYTHON_NESTING))
