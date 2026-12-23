@@ -449,3 +449,57 @@ fn a_closing_tag_in_a_value_hides_no_name() {
     let source = "<A b={<i>x</i>} c={d} />\n\n<B b={<i/>} c=\"/\" />\n\nimport './side.js'\n";
     assert_eq!(imports("a.mdx", source), ["./side.js"]);
 }
+
+#[test]
+fn a_fence_ends_where_its_list_or_quote_ends() {
+    let used = "import { u } from './used.js'\n";
+    let pages = [
+        format!("* * *\n\n  ```sh\nnpm i\n  ```\n\n{used}\n  ```js\n  a\n  ```\n"),
+        format!("- - -\n\n  ```sh\nnpm i\n  ```\n\n{used}\n  ```js\n  a\n  ```\n"),
+        format!("text\n   2. ```sh\n\n{used}\n10) ```sh\n    ```\n"),
+        format!("    > ```sh\n ```\n\nimport './text.js'\n\n```\n\n{used}"),
+        format!("- \n\n   ```\n\nimport './text.js'\n{{}}\n   ```\n\n{used}"),
+        format!(" * a\na\n==\n\n      ~~~\n\n{used}"),
+        format!("- a\n\n  - b\n\n    ```\n  c\n\n{used}\n"),
+        format!("1. a\n\n   ```sh\n   npm i\n   ```\n\n{used}"),
+    ];
+    for page in pages {
+        assert_eq!(imports("a.mdx", &page), ["./used.js"], "\n{page}");
+        let windows = page.replace('\n', "\r\n");
+        assert_eq!(imports("a.mdx", &windows), ["./used.js"], "\n{page}");
+    }
+}
+
+#[test]
+fn a_line_of_a_paragraph_is_no_code() {
+    for before in [
+        "To use the button, first",
+        "- a",
+        "> a",
+        "<b>x</b>",
+        "a <b/>",
+        "a\n1.",
+    ] {
+        for line in [
+            "import { Button } from the package and render it.",
+            "export function getStaticProps() to load data.",
+        ] {
+            let page = format!("import './side.js'\n\n{before}\n{line}\n");
+            assert_eq!(imports("a.mdx", &page), ["./side.js"], "\n{page}");
+        }
+    }
+    for before in ["", "# a\n", "{1}\n", "<b/>\n", "* * *\n", "a\n\n"] {
+        let page = format!("{before}import {{ Button }} from the package.\n");
+        assert!(read("a.mdx", &page).broken.is_some(), "\n{page}");
+    }
+}
+
+#[test]
+fn a_mark_in_a_custom_block_hides_no_script() {
+    for mark in ["<!--", "{/*", "{`", "<style>", "--> <!-- a"] {
+        let page = format!(
+            "<docs>\nuse {mark} to open\n</docs>\n<script>\nimport './side.js'\n</script>\n<!-- end -->\n<style>\n/* */`}}\n</style>\n"
+        );
+        assert_eq!(imports("a.vue", &page), ["./side.js"], "\n{page}");
+    }
+}

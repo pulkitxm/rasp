@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -92,13 +93,10 @@ pub(super) fn scripts(source: &str, start: usize, syntax: Syntax) -> Vec<Script>
     let mut settled = start;
     while let Some(open) = find(from, OPEN) {
         from = open + OPEN.len();
-        let block = blocks
-            .get(blocks.partition_point(|block| block.end <= open))
-            .filter(|block| block.start <= open)
-            .copied();
+        let block = block_at(&blocks, open);
         let around: Vec<Quote> = marks
             .iter_mut()
-            .filter_map(|mark| mark.around(source, open, settled))
+            .filter_map(|mark| mark.around(source, open, settled, &blocks))
             .chain(block)
             .collect();
         if let Some(comment) = around.iter().find(|quote| quote.is_comment) {
@@ -327,7 +325,13 @@ impl Mark {
         }
     }
 
-    fn around(&mut self, source: &str, at: usize, settled: usize) -> Option<Quote> {
+    fn around(
+        &mut self,
+        source: &str,
+        at: usize,
+        settled: usize,
+        blocks: &[Quote],
+    ) -> Option<Quote> {
         loop {
             match self.next.filter(|quote| quote.start >= settled) {
                 Some(quote) if quote.end > at => return (quote.start <= at).then_some(quote),
@@ -340,6 +344,11 @@ impl Mark {
             }
             self.next = self.find(source);
             self.is_over = self.next.is_none();
+            if let Some(quote) = self.next
+                && let Some(block) = block_at(blocks, quote.start)
+            {
+                (self.next, self.from) = (None, block.end);
+            }
         }
     }
 
@@ -362,6 +371,13 @@ impl Mark {
             is_comment: is_comment && string.is_none(),
         })
     }
+}
+
+fn block_at(blocks: &[Quote], at: usize) -> Option<Quote> {
+    blocks
+        .get(blocks.partition_point(|block| block.end <= at))
+        .filter(|block| block.start <= at)
+        .copied()
 }
 
 fn custom_blocks(source: &str) -> Vec<Quote> {
@@ -556,11 +572,125 @@ fn ends_a_block(rest: &[u8], is_closed: bool) -> bool {
     is_closed && (rest.is_empty() || is_followed_by_a_blank_line)
 }
 
+fn is_divider(text: &str) -> bool {
+    let mut marks = text.bytes().filter(|byte| !byte.is_ascii_whitespace());
+    let Some(first) = marks.next().filter(|mark| b"-*_".contains(mark)) else {
+        return false;
+    };
+    let mut count = 1;
+    marks.all(|mark| {
+        count += 1;
+        mark == first
+    }) && count > 2
+}
+
+fn indent(text: &str, from: usize) -> (usize, &str) {
+    let rest = text.trim_start_matches([' ', '\t']);
+    let blank = text.get(..text.len() - rest.len()).unwrap_or("");
+    let column = blank.bytes().fold(from, |column, byte| match byte {
+        b'\t' => (column + 1).next_multiple_of(4),
+        _ => column + 1,
+    });
+    (column, rest)
+}
+
+fn list_mark(text: &str) -> Option<(&str, &str)> {
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    let is_mark = match text.as_bytes().get(digits)? {
+        b'-' | b'*' | b'+' => digits == 0,
+        b'.' | b')' => (1..10).contains(&digits),
+        _ => false,
+    };
+    let (mark, rest) = text.split_at_checked(digits + 1)?;
+    let ends = rest.is_empty() || rest.starts_with([' ', '\t', '\r', '\n']);
+    (is_mark && ends && !is_divider(text)).then_some((mark, rest))
+}
+
+#[derive(Debug, Default)]
+struct Lists {
+    columns: Vec<usize>,
+    is_in_a_paragraph: bool,
+    is_empty: bool,
+}
+
+impl Lists {
+    fn inner(&self) -> usize {
+        self.columns.last().copied().unwrap_or(0)
+    }
+
+    fn close(&mut self, column: usize) {
+        while self.inner() > column {
+            _ = self.columns.pop();
+        }
+    }
+
+    fn enter<'a>(&mut self, line: &'a str) -> &'a str {
+        let (mut column, mut rest) = indent(line, 0);
+        if rest.trim().is_empty() {
+            self.is_in_a_paragraph = false;
+            if std::mem::take(&mut self.is_empty) {
+                _ = self.columns.pop();
+            }
+            return rest;
+        }
+        self.is_empty = false;
+        let interrupts = |mark: &str, after: &str| {
+            !self.columns.is_empty()
+                || !after.trim().is_empty() && (mark == "1." || mark == "1)" || mark.len() == 1)
+        };
+        let mut mark = list_mark(rest)
+            .filter(|(mark, after)| !self.is_in_a_paragraph || interrupts(mark, after));
+        let is_lazy_line = column < self.inner() && is_underline(rest) && !is_divider(rest);
+        let is_text = mark.is_none() && (is_prose(rest) || is_lazy_line);
+        if !(self.is_in_a_paragraph && is_text) {
+            self.close(column);
+        }
+        while let Some((own, after)) = mark {
+            let begin = column + own.len();
+            let (end, text) = indent(after, begin);
+            self.is_empty = text.trim().is_empty();
+            let is_far = end > begin + 4 || self.is_empty;
+            self.columns.push(if is_far { begin + 1 } else { end });
+            (column, rest) = (end, text);
+            mark = list_mark(rest);
+        }
+        self.is_in_a_paragraph = is_prose(if rest.starts_with('>') {
+            without_list_marks(rest)
+        } else {
+            rest
+        }) || self.is_in_a_paragraph && is_lazy_line;
+        rest
+    }
+}
+
+fn holds_text(line: &str) -> bool {
+    static TAG: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"</?[A-Za-z][\w.:-]*\s*/?>").ok());
+    let outside = TAG
+        .as_ref()
+        .map_or(Cow::Borrowed(line), |tag| tag.replace_all(line, ""));
+    !outside.trim().is_empty() && !outside.contains(['<', '>', '{', '}'])
+}
+
+fn is_underline(text: &str) -> bool {
+    ['=', '-']
+        .iter()
+        .any(|mark| text.trim().chars().all(|c| c == *mark))
+}
+
+fn is_prose(text: &str) -> bool {
+    let text = text.trim();
+    let is_block = text.starts_with('<') && !holds_text(text)
+        || text.starts_with(['{', '#', '>'])
+        || ["```", "~~~"].iter().any(|mark| text.starts_with(mark));
+    !is_block && !is_underline(text) && !is_divider(text)
+}
+
 fn mdx(source: &str) -> (Vec<Range>, Vec<Range>) {
     let (mut keep, mut examples) = (Vec::new(), Vec::new());
     let mut patience = MOST_READ_TWICE;
-    let mut fence: Option<(&str, &str, usize)> = None;
-    let mut is_in_a_list = false;
+    let mut fence: Option<(&str, bool, usize, usize)> = None;
+    let mut lists = Lists::default();
     let start = source.len() - source.trim_start_matches('\u{feff}').len();
     let mut at = start;
     while let Some(line) = source
@@ -572,11 +702,12 @@ fn mdx(source: &str) -> (Vec<Range>, Vec<Range>) {
         let trimmed = line.trim_start();
         let is_marked = |text: &str| text.starts_with("```") || text.starts_with("~~~");
         let marks = |text: &'_ str| text.len() - text.trim_start_matches(['`', '~']).len();
-        let text = without_list_marks(line);
-        if let Some((open, lead, begin)) = fence {
-            let is_quoted = lead.contains('>');
-            let has_left = (is_in_a_list && !lead.is_empty() || is_quoted)
-                && line.starts_with(|c: char| !c.is_whitespace() && c != '>');
+        if let Some((open, is_quoted, column, begin)) = fence {
+            let has_left = if is_quoted {
+                !trimmed.starts_with('>')
+            } else {
+                !trimmed.is_empty() && indent(line, 0).0 < column
+            };
             if has_left {
                 examples.push((begin, here));
                 fence = None;
@@ -591,16 +722,18 @@ fn mdx(source: &str) -> (Vec<Range>, Vec<Range>) {
                 continue;
             }
         }
-        let lead = line.get(..line.len() - text.len()).unwrap_or("");
-        if !lead.trim().trim_matches('>').is_empty() {
-            is_in_a_list = true;
-        } else if line.starts_with(|c: char| !c.is_whitespace()) {
-            is_in_a_list = false;
-        }
+        let follows_prose = lists.is_in_a_paragraph;
+        let text = lists.enter(line);
+        let is_quoted = text.starts_with('>');
+        let text = if is_quoted {
+            without_list_marks(text)
+        } else {
+            text
+        };
         let length = marks(text);
         let (own, after) = text.split_at(length);
         if is_marked(own) && !(own.starts_with('`') && after.contains('`')) {
-            fence = Some((own, lead, here));
+            fence = Some((own, is_quoted, lists.inner(), here));
             continue;
         }
         let is_esm = ["import", "export"].iter().any(|word| {
@@ -643,10 +776,15 @@ fn mdx(source: &str) -> (Vec<Range>, Vec<Range>) {
         if !is_whole {
             end = first;
         }
-        if is_whole || trimmed.len() == line.len() && is_code(within(source, (here, first))) {
+        let is_broken = !is_whole
+            && !follows_prose
+            && trimmed.len() == line.len()
+            && is_code(within(source, (here, first)));
+        if is_whole || is_broken {
             keep.push((here, end));
+            lists.is_in_a_paragraph = false;
+            at = end.max(next);
         }
-        at = end.max(next);
     }
     (keep, examples)
 }
