@@ -2706,11 +2706,11 @@ fn format_web(
         output::fmt_report(
             &mut out,
             &report,
+            &prepared.root.to_string_lossy(),
             others.unwrap_or_default(),
             dry,
             Style::stdout(),
         )?;
-        output::left_out(&mut out, &prepared.root.to_string_lossy(), Style::stdout())?;
     } else if captured.is_some() && !flags.diff {
         output::left_out(&mut out, &prepared.root.to_string_lossy(), Style::stdout())?;
     }

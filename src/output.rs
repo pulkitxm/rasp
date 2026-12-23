@@ -150,6 +150,7 @@ pub(crate) fn summary(
     style: Style,
 ) -> Result<()> {
     counts(out, outcome, style)?;
+    skipped(out, outcome, root, style)?;
     writeln!(
         out,
         "{}",
@@ -159,7 +160,7 @@ pub(crate) fn summary(
             outcome.duration
         )
     )?;
-    skipped(out, outcome, root, style)
+    Ok(())
 }
 
 pub(crate) fn skipped(
@@ -771,6 +772,7 @@ pub(crate) struct Others {
 pub(crate) fn fmt_report(
     out: &mut dyn Write,
     report: &crate::fmt::Report,
+    root: &str,
     others: Others,
     check: bool,
     style: Style,
@@ -826,6 +828,7 @@ pub(crate) fn fmt_report(
         _ = write!(line, " because {names} could not be installed");
     }
     writeln!(out, "{line}")?;
+    left_out(out, root, style)?;
     writeln!(
         out,
         "{} {}",
