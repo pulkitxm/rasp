@@ -683,14 +683,14 @@ mod tests {
             let bytes = if url.path() == "/sitemap.xml" {
                 index.as_bytes().to_vec()
             } else {
-                std::thread::sleep(Duration::from_millis(60));
+                std::thread::sleep(Duration::from_millis(600));
                 urlset(&["/a/"]).into_bytes()
             };
             Ok(vec![(url.clone(), bytes)])
         };
         let start = [Url::parse("https://a.test/sitemap.xml").unwrap()];
         let limits = Limits {
-            time: Duration::from_millis(100),
+            time: Duration::from_secs(1),
             ..LIMITS
         };
         let found = crawl(&start, limits, &Watch::start(), &fetch);
