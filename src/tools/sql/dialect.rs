@@ -158,7 +158,7 @@ fn known_dir(dir: &Path, in_migrations: bool) -> Option<&'static str> {
     }
     let found = look_in(dir, in_migrations);
     if let Ok(mut seen) = seen.lock() {
-        seen.insert(key, found);
+        _ = seen.insert(key, found);
     }
     found
 }

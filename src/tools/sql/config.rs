@@ -27,7 +27,7 @@ pub(super) fn settings_for(path: &Path, text: &str) -> Result<Settings> {
             .entry("core".to_owned())
             .or_insert_with(|| Value::Map(HashMap::new()));
         if let Value::Map(core) = core {
-            core.insert("dialect".to_owned(), Value::String(inferred.dialect.into()));
+            drop(core.insert("dialect".to_owned(), Value::String(inferred.dialect.into())));
         }
     }
     Ok(settings)
