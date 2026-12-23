@@ -101,12 +101,22 @@ impl<'a> MacroCallReconstructor<'a> {
     }
 
     pub fn take_result(mut self) -> UnwrappedLine<'a> {
-        self.finalize();
-        let level = self.lines[RESULT].level;
-        match self.lines[RESULT].tokens[0].children.first() {
-            Some(first) => self.create_unwrapped_line(*first, level),
-            None => UnwrappedLine::default(),
-        }
+        let level = self.level_of(RESULT);
+        self.finalize().map_or_else(UnwrappedLine::default, |top| {
+            self.create_unwrapped_line(top, level)
+        })
+    }
+
+    fn level_of(&self, line: usize) -> u32 {
+        self.lines.get(line).map_or(0, |line| line.level)
+    }
+
+    fn last_node(&self, line: usize) -> Option<&LineNode<'a>> {
+        self.lines.get(line)?.tokens.last()
+    }
+
+    fn is_filled(&self, line: usize) -> bool {
+        self.last_node(line).is_some()
     }
 
     fn add(
@@ -140,15 +150,13 @@ impl<'a> MacroCallReconstructor<'a> {
             .last()
             .map(|state| state.macro_call_l_paren)
             .and_then(|l_paren| self.parent_in_result(Some(l_paren)));
-        let current = self.current_line();
         if new_line
-            || self.lines[current]
-                .tokens
-                .last()
+            || self
+                .last_node(self.current_line())
                 .is_some_and(|last| same_tok(parent, last.tok))
         {
             while self.active_lines.len() > 1 {
-                match self.lines[self.current_line()].tokens.last() {
+                match self.last_node(self.current_line()) {
                     Some(last)
                         if same_tok(parent, last.tok) || same_tok(last.tok, open_macro_parent) =>
                     {
@@ -163,7 +171,11 @@ impl<'a> MacroCallReconstructor<'a> {
                 tokens: Vec::new(),
             });
             let current = self.current_line();
-            if let Some(last) = self.lines[current].tokens.last_mut() {
+            if let Some(last) = self
+                .lines
+                .get_mut(current)
+                .and_then(|line| line.tokens.last_mut())
+            {
                 last.children.push(child);
             }
             self.active_lines.push(child);
@@ -220,19 +232,19 @@ impl<'a> MacroCallReconstructor<'a> {
             .last()
             .is_some_and(|expansion| expansion.current().is_some())
         {
-            if role != MacroRole::Hidden {
-                self.process_next_reconstructed();
-            } else {
+            if role == MacroRole::Hidden {
                 let parent = self
                     .active_lines
                     .iter()
                     .rev()
-                    .find_map(|line| self.lines[*line].tokens.last())
+                    .find_map(|line| self.last_node(*line))
                     .map(|last| last.tok);
                 if let Some(parent) = parent {
                     self.spelled_parent_to_reconstructed_parent
                         .insert(token_key(token), parent);
                 }
+            } else {
+                self.process_next_reconstructed();
             }
         }
         if ends {
@@ -250,7 +262,7 @@ impl<'a> MacroCallReconstructor<'a> {
                     .expanded_from
                     .len()
                     .saturating_sub(self.active_expansions.len());
-                ctx.expanded_from[..count].to_vec()
+                ctx.expanded_from.iter().take(count).copied().collect()
             });
         for id in started.iter().rev() {
             let Some(spelled) = unexpanded.get(&token_key(id)) else {
@@ -327,20 +339,17 @@ impl<'a> MacroCallReconstructor<'a> {
             self.spelled_parent_to_reconstructed_parent
                 .insert(optional_key(state.parent_last_token), Some(token));
             self.append_token(token, self.current_line());
-            self.prepare_parent(Some(token), true, self.lines[state.line].level);
+            self.prepare_parent(Some(token), true, self.level_of(state.line));
             token.macro_parent.set(true);
             return false;
         } else if let Some(state) = self.macro_call_structure.last().copied() {
             if token.is(Kind::Comma) {
-                let last = self.lines[state.line]
-                    .tokens
-                    .last()
-                    .and_then(|last| last.tok);
+                let last = self.last_node(state.line).and_then(|last| last.tok);
                 self.spelled_parent_to_reconstructed_parent
                     .insert(optional_key(last), Some(token));
                 token.macro_parent.set(true);
                 self.append_token(token, state.line);
-                self.prepare_parent(Some(token), true, self.lines[state.line].level);
+                self.prepare_parent(Some(token), true, self.level_of(state.line));
                 return true;
             }
             if token.is(Kind::RParen) {
@@ -355,18 +364,20 @@ impl<'a> MacroCallReconstructor<'a> {
         false
     }
 
-    fn finalize(&mut self) {
-        let children = std::mem::take(&mut self.lines[RESULT].tokens[0].children);
-        let mut children = children.into_iter();
-        let Some(top) = children.next() else {
-            return;
-        };
+    fn finalize(&mut self) -> Option<usize> {
+        let root = self.lines.get_mut(RESULT)?.tokens.first_mut()?;
+        let mut children = std::mem::take(&mut root.children).into_iter();
+        let top = children.next()?;
         let mut last = top;
         for child in children {
-            if self.lines[child].tokens.is_empty() {
+            if !self.is_filled(child) {
                 continue;
             }
-            if let Some(node) = self.lines[last].tokens.last_mut() {
+            if let Some(node) = self
+                .lines
+                .get_mut(last)
+                .and_then(|line| line.tokens.last_mut())
+            {
                 node.children.push(child);
                 if let Some(tok) = node.tok {
                     tok.macro_parent.set(true);
@@ -374,14 +385,16 @@ impl<'a> MacroCallReconstructor<'a> {
             }
             last = child;
         }
-        self.lines[RESULT].tokens[0].children.push(top);
+        Some(top)
     }
 
     fn append_token(&mut self, token: Tok<'a>, line: usize) {
-        self.lines[line].tokens.push(LineNode {
-            tok: Some(token),
-            children: Vec::new(),
-        });
+        if let Some(line) = self.lines.get_mut(line) {
+            line.tokens.push(LineNode {
+                tok: Some(token),
+                children: Vec::new(),
+            });
+        }
     }
 
     fn create_unwrapped_line(&self, line: usize, level: u32) -> UnwrappedLine<'a> {
@@ -389,7 +402,8 @@ impl<'a> MacroCallReconstructor<'a> {
             level,
             ..UnwrappedLine::default()
         };
-        for node in &self.lines[line].tokens {
+        let nodes = self.lines.get(line).map_or(&[][..], |line| &line.tokens);
+        for node in nodes {
             let Some(tok) = node.tok else {
                 continue;
             };
@@ -398,7 +412,7 @@ impl<'a> MacroCallReconstructor<'a> {
                 .children
                 .iter()
                 .copied()
-                .filter(|child| !self.lines[*child].tokens.is_empty());
+                .filter(|child| self.is_filled(*child));
             let count = children.clone().count();
             if count == 1 && tok.is_one_of((Kind::LParen, Kind::Comma)) {
                 result.tokens.push(current);
@@ -413,13 +427,13 @@ impl<'a> MacroCallReconstructor<'a> {
                 let min_child_level = node
                     .children
                     .iter()
-                    .map(|child| self.lines[*child].level)
+                    .map(|child| self.level_of(*child))
                     .min()
                     .unwrap_or(0);
                 for child in children {
                     let child_level = level
                         .wrapping_add(1)
-                        .wrapping_add(self.lines[child].level.wrapping_sub(min_child_level));
+                        .wrapping_add(self.level_of(child).wrapping_sub(min_child_level));
                     current
                         .children
                         .push(self.create_unwrapped_line(child, child_level));
@@ -431,8 +445,9 @@ impl<'a> MacroCallReconstructor<'a> {
     }
 
     fn last_token_of_parent_line(&self) -> Option<Tok<'a>> {
-        let line = self.active_lines[self.active_lines.len().saturating_sub(2)];
-        self.lines[line].tokens.last().and_then(|last| last.tok)
+        let parent = self.active_lines.iter().rev().nth(1);
+        let line = parent.or_else(|| self.active_lines.last())?;
+        self.last_node(*line)?.tok
     }
 
     fn current_line(&self) -> usize {
