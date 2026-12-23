@@ -568,8 +568,8 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
         .all(|settings| !below_md(&settings.file_resolver.project_root))
         && paths.iter().all(|file| {
             file.as_ref().is_ok_and(|file| {
-                !(file.is_root() && is_md(file.file_name()))
-                    && !file.path().parent().is_some_and(below_md)
+                let named = file.is_root() && is_md(file.file_name());
+                !named && !file.path().parent().is_some_and(below_md)
             })
         });
     paths.retain(|file| !file.as_ref().is_ok_and(|file| is_md(file.file_name())));
