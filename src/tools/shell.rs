@@ -2,6 +2,7 @@ use std::collections::HashMap;
 mod embedded;
 mod fixes;
 mod makefile;
+mod markdown;
 #[cfg(feature = "js")]
 mod pipelines;
 mod text;

@@ -19,6 +19,7 @@ pub(super) enum Kind {
     #[cfg(feature = "js")]
     Package,
     Make,
+    Markdown,
 }
 
 pub(super) struct Step {
@@ -34,6 +35,12 @@ pub(super) fn kind(path: &Path) -> Option<Kind> {
     let name = path.file_name()?.to_str()?;
     if matches!(name, "Makefile" | "makefile" | "GNUmakefile") || name.ends_with(".mk") {
         return Some(Kind::Make);
+    }
+    if path
+        .extension()
+        .is_some_and(|end| end == "md" || end == "markdown")
+    {
+        return Some(Kind::Markdown);
     }
     #[cfg(feature = "js")]
     return pipeline(path, name);
@@ -68,6 +75,7 @@ fn pipeline(path: &Path, name: &str) -> Option<Kind> {
 pub(super) fn steps(kind: Kind, source: &str) -> Result<Vec<Step>, String> {
     match kind {
         Kind::Make => Ok(super::makefile::steps(source)),
+        Kind::Markdown => Ok(super::markdown::steps(source)),
         #[cfg(feature = "js")]
         _ => super::pipelines::steps(kind, source),
     }
