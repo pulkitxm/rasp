@@ -2525,9 +2525,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, Statement<'a>> {
     #[inline]
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         if write_suppressed_statement(self, f) {
+            let span = self.inner.span();
+            // Its own comments behind the terminator have printed: `a; /* b */⏎// c⏎}`
+            let printed_end =
+                f.comments().printed_comments().last().map_or(span.end, |last| last.span.end);
             format_trailing_comments(
                 self.parent.span(),
-                self.inner.span(),
+                Span::new(span.start, span.end.max(printed_end)),
                 self.following_span_start,
             )
             .fmt(f);
