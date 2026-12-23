@@ -80,9 +80,19 @@ fn canonical_unit(lowercased: &str) -> Option<&'static str> {
     }
 }
 
+/// `8.` and `8.e3`, which is no number in CSS
+fn has_empty_fraction(raw: &str) -> bool {
+    raw.split_once('.').is_some_and(|(_, rest)| !rest.starts_with(|c: char| c.is_ascii_digit()))
+}
+
 pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
     let source = f.context().source_text();
     let raw = source.text_for(&to_span(number.span));
+    // A browser drops the declaration, and would read it without the dot
+    if f.options().variant == CssVariant::Css && has_empty_fraction(raw) {
+        write!(f, text(raw));
+        return;
+    }
     let printed = print_css_number(raw);
     write!(f, text(arena_cow_str(&printed, f)));
     let is_dot_division = matches!(f.options().variant, CssVariant::Less)
