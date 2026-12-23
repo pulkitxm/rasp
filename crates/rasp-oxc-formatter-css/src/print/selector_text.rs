@@ -1,4 +1,5 @@
 //! Ports Prettier's `parseSelector` and the `selector-*` cases of `genericPrint` for selectors kept as text.
+//! The parser follows postcss-selector-parser, see `LICENSE-postcss-selector-parser`.
 
 use cow_utils::CowUtils;
 use smallvec::SmallVec;

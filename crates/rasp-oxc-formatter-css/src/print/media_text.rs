@@ -1,4 +1,5 @@
 //! Ports Prettier's `parseMediaQueries` and the `media-*` cases of its `genericPrint`.
+//! The parser follows postcss-media-query-parser, see `LICENSE-postcss-media-query-parser`.
 
 use cow_utils::CowUtils;
 use oxc_formatter_core::{

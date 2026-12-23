@@ -1,4 +1,5 @@
 //! Ports Prettier's `parseValue`, `parseNestedValue`, `printCommaSeparatedValueGroup` and `printParenthesizedValueGroup`.
+//! The parser follows postcss-values-parser, see `LICENSE-postcss-values-parser`.
 
 use std::cell::OnceCell;
 
