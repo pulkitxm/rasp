@@ -175,7 +175,7 @@ impl<'a> FormatConditionalLike<'a, '_> {
         let self_span = self.span();
 
         match self.parent() {
-            AstNodes::ConditionalExpression(parent) => {
+            AstNodes::ConditionalExpression(parent) if !is_cast_target(self_span, f) => {
                 let parent_expr = parent.as_ref();
                 if parent_expr.test.span() == self_span {
                     ConditionalLayout::NestedTest

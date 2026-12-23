@@ -4020,6 +4020,12 @@ x = a || /** @type {T} */ ([b, c, dddddddddddddddddddddddddddddd, eeeeeeeeeeeeee
 if (a || /** @type {T} */ ({ b, c, dddddddddddddddddddddddddddddd, eeeeeeeeeeeeeeeeeeeeeeeeeeee })) f;
 ";
 
+const TERNARIES_IN_A_TYPE_CAST: &str = "f(a ? { b } : /** @type {T} */ (isBlock ? block : info.as === EMBEDDED ? embedded : sheettttttttttttttttttttt));
+x = a ? { b } : /** @type {T} */ (isBlock ? block : info.as === EMBEDDED ? embedded : sheettttttttttttttttttttt);
+x = /** @type {T} */ (a ? b : c) ? d : /** @type {T} */ (e ? f : ggggggggggggggggggggggggggggggggggggggggggggg);
+x = a ? /** @type {T} */ (e ? f : ggggggggggggggggggggggggggggggggggggggggggggg) : b;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5278,6 +5284,11 @@ fn comments_around_new_without_arguments_match_prettier() {
 #[test]
 fn a_type_cast_behind_a_logical_operator_goes_on_its_own_line() {
     assert_matches_prettier("a.js", TYPE_CASTS_BEHIND_A_LOGICAL_OPERATOR);
+}
+
+#[test]
+fn the_branches_of_a_ternary_in_a_type_cast_are_indented() {
+    assert_matches_prettier("a.js", TERNARIES_IN_A_TYPE_CAST);
 }
 
 fn assert_keeps(name: &str, source: &str) {
