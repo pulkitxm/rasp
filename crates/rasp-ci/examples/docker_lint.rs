@@ -203,10 +203,17 @@ fn check(
         .into_iter()
         .map(|analysis| {
             let own: Vec<Vec<Issue>> = issues.by_ref().take(analysis.scripts().len()).collect();
-            let findings: Vec<Value> = analysis
-                .finish(&own)
+            let checked = analysis.finish(&own);
+            let findings: Vec<Value> = checked
+                .findings
                 .into_iter()
                 .map(|found| json!([found.rule, found.line, found.column, level(found.severity)]))
+                .chain(
+                    checked
+                        .unchecked
+                        .iter()
+                        .map(|reason| json!([reason.to_string(), 0, 0, "error"])),
+                )
                 .collect();
             Value::from(findings)
         })

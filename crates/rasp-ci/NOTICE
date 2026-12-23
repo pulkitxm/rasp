@@ -52,6 +52,7 @@ are about, and what the released hadolint program prints for a file. The message
 were written for this crate. PROVENANCE.md names the source of every rule and of
 every list of words.
 
-An unreleased state of this crate held lists of pip and dnf options that matched
-the source of hadolint. They were deleted and written again from the help texts of
-pip and dnf, see PROVENANCE.md.
+An unreleased state of this crate held lists of pip and dnf options and of the
+version operators of pip that matched the source of hadolint. They were deleted
+and written again from the help texts of pip and dnf and from PEP 440, see
+PROVENANCE.md.

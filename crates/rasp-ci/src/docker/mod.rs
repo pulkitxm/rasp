@@ -15,19 +15,16 @@ mod stage;
 pub use config::{Config, Environment, LabelType, Locations, Threshold};
 
 use crate::shell::{Issue, Script, ShellLinter};
-use crate::{Finding, Severity};
+use crate::{Checked, Finding, Severity, Unchecked};
 use ast::Dockerfile;
 use pragma::Pragma;
 use rules::catalog;
 use std::collections::BTreeMap;
 
-const UNREAD_COMMANDS: &str =
-    "the commands of this RUN take too much work to read, so they were not checked";
-const UNREAD_SCRIPT: &str = "the script of this RUN was not checked, because the RUN instructions and variables of this file are too many";
-
 #[derive(Debug, Clone)]
 pub struct Analysis {
     findings: Vec<Finding>,
+    unchecked: Vec<Unchecked>,
     scripts: Vec<Script>,
     lines: Vec<usize>,
     filter: Filter,
@@ -40,7 +37,7 @@ struct Filter {
     overrides: Config,
 }
 
-pub fn lint(text: &str, config: &Config, shell: &dyn ShellLinter) -> Result<Vec<Finding>, String> {
+pub fn lint(text: &str, config: &Config, shell: &dyn ShellLinter) -> Result<Checked, String> {
     let analysis = analyse(text, config);
     let issues = shell.lint(analysis.scripts())?;
     Ok(analysis.finish(&issues))
@@ -52,6 +49,7 @@ pub fn analyse(text: &str, config: &Config) -> Analysis {
         Ok(file) => analyse_file(&file, config),
         Err(error) => Analysis {
             findings: vec![syntax_finding(error)],
+            unchecked: Vec::new(),
             scripts: Vec::new(),
             lines: Vec::new(),
             filter: Filter::default(),
@@ -87,26 +85,23 @@ fn analyse_file(file: &Dockerfile, config: &Config) -> Analysis {
         .into_iter()
         .filter_map(|(rule, line)| filter.known(rule, line))
         .collect();
-    findings.extend(
-        runs.iter()
-            .filter(|run| run.commands.unread)
-            .filter_map(|run| {
-                filter.finding(
-                    catalog::SYNTAX,
-                    Severity::Warning,
-                    run.line,
-                    UNREAD_COMMANDS,
-                )
-            }),
-    );
+    let unread: Vec<usize> = runs
+        .iter()
+        .filter(|run| run.commands.unread)
+        .map(|run| run.line)
+        .collect();
     let (known, skipped) = scripts::scripts(&sources);
-    findings.extend(skipped.into_iter().filter_map(|line| {
-        filter.finding(catalog::SYNTAX, Severity::Warning, line, UNREAD_SCRIPT)
-    }));
+    let first = |lines: &[usize]| lines.first().map(|line| (lines.len(), *line));
+    let unchecked = first(&unread)
+        .map(|(runs, line)| Unchecked::Commands { runs, line })
+        .into_iter()
+        .chain(first(&skipped).map(|(runs, line)| Unchecked::Scripts { runs, line }))
+        .collect();
     findings.sort_by(|left, right| (left.line, &left.rule).cmp(&(right.line, &right.rule)));
     let (lines, scripts) = known.into_iter().unzip();
     Analysis {
         findings,
+        unchecked,
         scripts,
         lines,
         filter,
@@ -185,7 +180,7 @@ impl Analysis {
     }
 
     #[must_use]
-    pub fn finish(mut self, issues: &[Vec<Issue>]) -> Vec<Finding> {
+    pub fn finish(mut self, issues: &[Vec<Issue>]) -> Checked {
         let shell = self.lines.iter().zip(&self.scripts).zip(issues).filter_map(
             |((&line, script), issues)| self.filter.shell_finding(line, script, issues),
         );
@@ -194,7 +189,10 @@ impl Analysis {
         self.findings.sort_by(|left, right| {
             (left.line, left.column, &left.rule).cmp(&(right.line, right.column, &right.rule))
         });
-        self.findings
+        Checked {
+            findings: self.findings,
+            unchecked: self.unchecked,
+        }
     }
 }
 

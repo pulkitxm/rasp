@@ -54,7 +54,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
         }
     }
     let shellcheck = Shellcheck {
-        linter: Linter::Actionlint.tool(),
         root,
         follow_sources: true,
     };
@@ -69,22 +68,23 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
     let checked = shellcheck.check_files(&scripts);
     failed.extend(checked.failed);
     let python = check_python(&workflows, &mut failed);
+    let deps = workflows
+        .iter()
+        .map(|workflow| (workflow.path.clone(), workflow.deps.clone()))
+        .collect();
+    let uncacheable = workflows
+        .iter()
+        .filter(|workflow| sources_files(workflow.analysis.scripts()))
+        .map(|workflow| workflow.path.clone())
+        .collect();
+    let mut all = Vec::new();
+    for ((workflow, issues), python) in workflows.into_iter().zip(checked.issues).zip(python) {
+        all.extend(found(workflow, &issues, &python, &mut failed));
+    }
     Linted {
-        deps: workflows
-            .iter()
-            .map(|workflow| (workflow.path.clone(), workflow.deps.clone()))
-            .collect(),
-        uncacheable: workflows
-            .iter()
-            .filter(|workflow| sources_files(workflow.analysis.scripts()))
-            .map(|workflow| workflow.path.clone())
-            .collect(),
-        found: workflows
-            .into_iter()
-            .zip(checked.issues)
-            .zip(python)
-            .flat_map(|((workflow, issues), python)| found(workflow, &issues, &python))
-            .collect(),
+        deps,
+        uncacheable,
+        found: all,
         failed,
         unchecked: checked.unchecked,
     }
@@ -186,15 +186,26 @@ fn project_of<'a, 'f>(
     }
 }
 
-fn found(workflow: Workflow, issues: &[Vec<Issue>], python: &[Vec<PythonIssue>]) -> Vec<Found> {
+fn found(
+    workflow: Workflow,
+    issues: &[Vec<Issue>],
+    python: &[Vec<PythonIssue>],
+    failed: &mut Vec<FileFailure>,
+) -> Vec<Found> {
     let Workflow {
         path,
         source,
         analysis,
         ..
     } = workflow;
-    analysis
-        .finish(&source, issues, python)
+    let checked = analysis.finish(&source, issues, python);
+    failed.extend(checked.unchecked.iter().map(|unchecked| FileFailure {
+        tool: Linter::Actionlint.tool(),
+        path: path.clone(),
+        reason: unchecked.to_string(),
+    }));
+    checked
+        .findings
         .into_iter()
         .map(|finding| Found {
             rule: format!("actionlint/{}", finding.rule),

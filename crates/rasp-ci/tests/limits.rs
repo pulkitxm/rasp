@@ -4,13 +4,13 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use rasp_ci::Finding;
+use rasp_ci::Checked;
 use rasp_ci::actions::lint;
 use rasp_ci::shell::NoShellLinter;
 
 const STACK: usize = 1024 * 1024;
 
-fn findings(source: &str) -> Vec<Finding> {
+fn findings(source: &str) -> Checked {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(STACK)
@@ -31,9 +31,13 @@ fn findings(source: &str) -> Vec<Finding> {
 }
 
 fn messages(source: &str) -> Vec<String> {
-    findings(source)
+    let checked = findings(source);
+    let unchecked = checked.unchecked.iter().map(ToString::to_string);
+    checked
+        .findings
         .into_iter()
         .map(|finding| finding.message)
+        .chain(unchecked)
         .collect()
 }
 
@@ -241,7 +245,7 @@ fn a_wrong_output_used_many_times_is_reported_every_time() {
         writeln!(source, "      A{index}: ${{{{ needs.a.outputs.wrong }}}}").unwrap();
     }
     source.push_str("    steps:\n      - run: make\n");
-    assert_eq!(findings(&source).len(), 2_000);
+    assert_eq!(findings(&source).findings.len(), 2_000);
 }
 
 #[test]

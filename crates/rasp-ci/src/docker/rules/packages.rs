@@ -29,21 +29,21 @@ pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
     });
     sources.report_commands(reports, "DL3030", |command| {
         command.is(&["yum"])
-            && command.has_any(&["install", "groupinstall", "localinstall"])
+            && command.has_any(&["groupinstall", "install", "localinstall"])
             && !command.has_flag(&["y", "assumeyes"])
     });
     sources.report_commands(reports, "DL3034", |command| {
         command.is(&["zypper"])
             && command.has_any(&[
-                "install",
                 "in",
+                "install",
+                "patch",
                 "remove",
                 "rm",
-                "patch",
-                "source-install",
                 "si",
+                "source-install",
             ])
-            && !command.has_flag(&["y", "n", "no-confirm", "non-interactive"])
+            && !command.has_flag(&["n", "no-confirm", "non-interactive", "y"])
     });
     sources.report_commands(reports, "DL3035", |command| {
         command.is(&["zypper"]) && command.has_any(&["dist-upgrade", "dup"])
@@ -53,7 +53,7 @@ pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
     });
     sources.report_commands(reports, "DL3038", |command| {
         command.is(&DNF)
-            && command.has_any(&["install", "groupinstall", "localinstall"])
+            && command.has_any(&["groupinstall", "install", "localinstall"])
             && !command.has_flag(&["y", "assumeyes"])
     });
     versions(sources, reports);

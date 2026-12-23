@@ -167,7 +167,10 @@ impl Command {
     }
 
     fn flags(&self) -> impl Iterator<Item = String> + '_ {
-        self.arguments.iter().flat_map(|word| flag_names(word))
+        let valued = short_values(&self.name);
+        self.arguments
+            .iter()
+            .flat_map(move |word| flag_names(word, valued))
     }
 
     fn has_flag(&self, names: &[&str]) -> bool {
@@ -182,7 +185,9 @@ impl Command {
         let mut plain = Vec::new();
         let mut words = self.arguments.iter();
         while let Some(word) = words.next() {
-            if !is_flag(word) {
+            if word == "--" {
+                plain.extend(words.by_ref().map(String::as_str));
+            } else if !is_flag(word) {
                 plain.push(word.as_str());
             } else if awaits_value(word, valued) {
                 let _ = words.next();
@@ -203,18 +208,41 @@ fn awaits_value(word: &str, valued: &[&str]) -> bool {
     if let Some(name) = word.strip_prefix("--") {
         return name.len() > 1 && valued.contains(&name);
     }
-    let mut letters = flag_names(word).into_iter();
+    let mut letters = flag_names(word, "").into_iter();
     let found = letters.any(|name| valued.contains(&name.as_str()));
     found && letters.next().is_none()
 }
 
-fn flag_names(word: &str) -> Vec<String> {
+fn short_values(program: &str) -> &'static str {
+    match program {
+        "apt-get" => "Pacot",
+        "dnf" | "microdnf" | "yum" => "Rcdex",
+        "gem" => "BPinpsv",
+        "tar" => "CFHIKLNTVXbfg",
+        "useradd" => "GKPRZbcdefgkpsu",
+        "wget" => "ABDIOPQRTUXaeiltow",
+        "zypper" => "cprst",
+        _ if program.starts_with("pip") || program.starts_with("python") => "Cbcdefirt",
+        _ => "",
+    }
+}
+
+fn flag_names(word: &str, valued: &str) -> Vec<String> {
     if !is_flag(word) {
         return Vec::new();
     }
     let name = word.split('=').next().unwrap_or_default();
     name.strip_prefix("--").map_or_else(
-        || name.chars().skip(1).map(String::from).collect(),
+        || {
+            let mut names = Vec::new();
+            for letter in name.chars().skip(1) {
+                names.push(String::from(letter));
+                if valued.contains(letter) {
+                    break;
+                }
+            }
+            names
+        },
         |long| vec![String::from(long)],
     )
 }

@@ -5,7 +5,7 @@ const MAX_BRACE_EXPANSION: usize = 4096;
 pub(super) fn declares(name: &str) -> bool {
     matches!(
         name,
-        "export" | "declare" | "local" | "readonly" | "typeset"
+        "declare" | "export" | "local" | "readonly" | "typeset"
     )
 }
 

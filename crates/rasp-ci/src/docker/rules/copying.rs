@@ -2,9 +2,12 @@ use super::super::ast::{Kind, Transfer};
 use super::super::script::Command;
 use super::{Reports, Sources, unquoted, values};
 
-const ARCHIVES: [&str; 15] = [
+const UNPACKED: [&str; 9] = [
+    ".bz2", ".gz", ".tar", ".tb2", ".tbz", ".tbz2", ".tgz", ".txz", ".xz",
+];
+const ADDED: [&str; 17] = [
     ".Z", ".bz2", ".gz", ".lz", ".lzma", ".tZ", ".tar", ".tb2", ".tbz", ".tbz2", ".tgz", ".tlz",
-    ".tpz", ".txz", ".xz",
+    ".tpz", ".txz", ".tzst", ".xz", ".zst",
 ];
 
 pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
@@ -51,7 +54,7 @@ pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
 }
 
 fn fits_add(source: &str) -> bool {
-    source.starts_with("http://") || source.starts_with("https://") || is_archive(source)
+    source.starts_with("http://") || source.starts_with("https://") || ends_with(source, &ADDED)
 }
 
 fn copy_rules(copy: &Transfer, workdir: bool) -> Vec<&'static str> {
@@ -139,7 +142,11 @@ fn extracted_later(sources: &Sources<'_>, index: usize, copy: &Transfer) -> bool
 }
 
 fn is_archive(path: &str) -> bool {
-    ARCHIVES.iter().any(|extension| path.ends_with(extension))
+    ends_with(path, &UNPACKED)
+}
+
+fn ends_with(path: &str, extensions: &[&str]) -> bool {
+    extensions.iter().any(|extension| path.ends_with(extension))
 }
 
 fn base_name(path: &str) -> &str {

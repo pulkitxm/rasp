@@ -67,7 +67,7 @@ RUN apk add --no-cache "{}"
 npm-option: --loglevel ; --registry ; --prefix ; --cache ; --userconfig ; --omit ; --tag ; --workspace ; -w ; --before ; -C ; -d
 RUN npm install {} word a@1
 
-npm-package: a ; a@1 ; a@latest ; @b/a ; @b/a@1 ; ./a ; ../a ; /a ; ~/a ; a.tgz ; a.tar.gz ; a.tar ; a.zip ; git+https://x/a ; git+https://x/a#1 ; git://x/a ; github:x/a ; github:x/a#1 ; x/a ; file:a ; https://x/a
+npm-package: b/a#1 ; bitbucket:b/a#1 ; gist:1#1 ; gitlab:b/a#1 ; github:b/a ; b/a ; git@b.c:d/a.git ; git@b.c:d/a.git#1 ; a ; a@1 ; a@latest ; @b/a ; @b/a@1 ; ./a ; ../a ; /a ; ~/a ; a.tgz ; a.tar.gz ; a.tar ; a.zip ; git+https://x/a ; git+https://x/a#1 ; git://x/a ; github:x/a ; github:x/a#1 ; x/a ; file:a ; https://x/a
 RUN npm install {}
 
 pip-program: pip ; pip2 ; pip3 ; pip3.11 ; pip-3 ; pipx ; pipenv ; uv ; python -m pip ; python3 -m pip ; python3.11 -m pip ; pypy -m pip
@@ -170,7 +170,7 @@ LABEL {}=1
 user: root ; 0 ; 0:0 ; root:root ; 1 ; 1:1 ; a ; a:1 ; 1:a ; $A
 USER {}
 
-shellcheck-excluded: . $a ; . ./a ; source ./a ; a=(1 2) ; echo $a ; local a=1 ; [ a == b ] ; #!/bin/sh -e -x
+shellcheck-excluded: . $a ; . ./a ; source ./a ; a=(1 2) ; echo $a ; local a=1 ; [ a == b ]
 RUN {}
 
 shellcheck-ash: echo a ; . ./a ; [ "$a" == b ] ; local a=1
@@ -179,3 +179,27 @@ RUN {}
 
 shellcheck-proxy: HTTP_PROXY ; http_proxy ; HTTPS_PROXY ; https_proxy ; FTP_PROXY ; ftp_proxy ; NO_PROXY ; no_proxy ; ALL_PROXY ; all_proxy ; SOCKS_PROXY
 RUN echo "${}"
+
+mount: bind,target=/b,Z ; bind,destination=/b ; bind,dst=/b ; bind,target=/b,env=a ; bind,target=/b,from=a ; bind,target=/b,gid=1 ; bind,target=/b,id=a ; bind,target=/b,mode=1 ; bind,target=/b,readonly ; bind,target=/b,readwrite ; bind,target=/b,relabel=shared ; bind,target=/b,required ; bind,target=/b,ro ; bind,target=/b,rw ; bind,target=/b,sharing=locked ; bind,target=/b,size=1 ; bind,target=/b,source=a ; bind,target=/b,src=a ; bind,target=/b ; bind,target=/b,uid=1 ; bind,target=/b,z ; bind ; bind,target=/b ; cache,target=/b,Z ; cache,destination=/b ; cache,dst=/b ; cache,target=/b,env=a ; cache,target=/b,from=a ; cache,target=/b,gid=1 ; cache,target=/b,id=a ; cache,target=/b,mode=1 ; cache,target=/b,readonly ; cache,target=/b,readwrite ; cache,target=/b,relabel=shared ; cache,target=/b,required ; cache,target=/b,ro ; cache,target=/b,rw ; cache,target=/b,sharing=locked ; cache,target=/b,size=1 ; cache,target=/b,source=a ; cache,target=/b,src=a ; cache,target=/b ; cache,target=/b,uid=1 ; cache,target=/b,z ; cache ; cache,target=/b ; secret,Z ; secret,destination=/b ; secret,dst=/b ; secret,env=a ; secret,from=a ; secret,gid=1 ; secret,id=a ; secret,mode=1 ; secret,readonly ; secret,readwrite ; secret,relabel=shared ; secret,required ; secret,ro ; secret,rw ; secret,sharing=locked ; secret,size=1 ; secret,source=a ; secret,src=a ; secret,target=/b ; secret,uid=1 ; secret,z ; secret ; secret,target=/b ; ssh,Z ; ssh,destination=/b ; ssh,dst=/b ; ssh,env=a ; ssh,from=a ; ssh,gid=1 ; ssh,id=a ; ssh,mode=1 ; ssh,readonly ; ssh,readwrite ; ssh,relabel=shared ; ssh,required ; ssh,ro ; ssh,rw ; ssh,sharing=locked ; ssh,size=1 ; ssh,source=a ; ssh,src=a ; ssh,target=/b ; ssh,uid=1 ; ssh,z ; ssh ; ssh,target=/b ; tmpfs,target=/b,Z ; tmpfs,destination=/b ; tmpfs,dst=/b ; tmpfs,target=/b,env=a ; tmpfs,target=/b,from=a ; tmpfs,target=/b,gid=1 ; tmpfs,target=/b,id=a ; tmpfs,target=/b,mode=1 ; tmpfs,target=/b,readonly ; tmpfs,target=/b,readwrite ; tmpfs,target=/b,relabel=shared ; tmpfs,target=/b,required ; tmpfs,target=/b,ro ; tmpfs,target=/b,rw ; tmpfs,target=/b,sharing=locked ; tmpfs,target=/b,size=1 ; tmpfs,target=/b,source=a ; tmpfs,target=/b,src=a ; tmpfs,target=/b ; tmpfs,target=/b,uid=1 ; tmpfs,target=/b,z ; tmpfs ; tmpfs,target=/b
+RUN --mount=type={} a
+
+mount-value: bind,target=/b,relabel=private ; bind,target=/b,relabel=Z ; cache,target=/b,sharing=shared ; cache,target=/b,sharing=private ; cache,target=/b,sharing=a ; bind,target=/b,ro=true ; bind,target=/b,ro=FALSE ; bind,target=/b,ro=a
+RUN --mount=type={} a
+
+blank: \u{85} ; \u{a0} ; \u{1680} ; \u{2000} ; \u{2001} ; \u{2002} ; \u{2003} ; \u{2004} ; \u{2005} ; \u{2006} ; \u{2007} ; \u{2008} ; \u{2009} ; \u{200a} ; \u{200b} ; \u{200c} ; \u{200d} ; \u{2028} ; \u{2029} ; \u{202f} ; \u{205f} ; \u{2060} ; \u{3000} ; \u{feff}
+RUN a &&{}sudo b
+
+brace-end: }"b" ; }x ; } ; }"b" && c ; }x && c ; }= ; } x ; }"
+RUN { sudo a; {}
+
+comment-start: b ; b\u{20} ; 1 ; - ; / ; = ; "c" ; . ; $c ; b\u{9} ; b;
+RUN a {}# && sudo c
+
+expansion-end: \u{3b} } ; \u{20}} ; } ; \u{3b} }b
+RUN echo "${ sudo a{}"
+
+joined-value: apt-get install --no-install-recommends -tbullseye-security a=1 ; apt-get install --no-install-recommends -yt b a=1 ; apt-get install --no-install-recommends -oDebug::Yes=1 a=1 ; pip install --no-cache-dir -t/usr/local/lib a ; pip install --no-cache-dir -f/wheels a ; pip install --no-cache-dir -Csetup-args=1 a ; pip install --no-cache-dir -ra ; pip install --no-cache-dir -e. ; pip install --no-cache-dir -Ue . ; dnf install -xpython a-1 && dnf clean all ; yum install -c/etc/my.conf a-1 && yum clean all ; wget -O/opt/a https://x ; wget -qO/opt/a https://x ; useradd -gusers -u 100000 a ; useradd -d/usr/x -u 100000 a ; useradd -u100000 a ; useradd -u 100000 -gwheel a
+RUN {}
+
+end-of-options: pip install --no-cache-dir -- a==1 ; pip install --no-cache-dir -- a ; dnf install -y -- a-1 && dnf clean all ; apt-get install -y --no-install-recommends -- a=1 ; apt-get install -y --no-install-recommends -- a ; apk add --no-cache -- a=1 ; npm install -- a@1 ; gem install a:1 -- --b
+RUN {}

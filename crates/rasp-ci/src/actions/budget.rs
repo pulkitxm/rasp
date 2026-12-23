@@ -5,8 +5,6 @@ const BASE: usize = 16_000_000;
 pub(crate) const REPORT: usize = 256;
 const PER_BYTE: usize = 64;
 
-pub(crate) const EXHAUSTED: &str = "this workflow is too large to check completely. its aliases, lists and expressions expand to more work than one file may take, so findings may be missing";
-
 #[derive(Debug, Clone)]
 pub(crate) struct Budget {
     left: Rc<Cell<usize>>,

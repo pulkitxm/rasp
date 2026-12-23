@@ -100,7 +100,7 @@ fn a_workflow_that_expands_without_end_is_reported_next_to_the_others() {
     let (stdout, stderr) = lint(&root, &[]);
     assert!(stdout.contains("no-such-label"), "{stdout}{stderr}");
     assert!(
-        stdout.contains("too large to check completely"),
+        stderr.contains("rasp: actionlint could not lint .github/workflows/bomb.yml: it is too large to check completely"),
         "{stdout}{stderr}"
     );
 }

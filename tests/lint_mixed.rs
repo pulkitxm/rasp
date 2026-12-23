@@ -194,7 +194,7 @@ fn engine_results_do_not_depend_on_lint_jobs() {
     };
     let serial = lint("1");
     let (code, stdout, stderr) = &serial;
-    assert_eq!(*code, Some(1), "{stdout}{stderr}");
+    assert_eq!(*code, Some(2), "{stdout}{stderr}");
     assert!(stdout.contains("F401"), "ruff ran: {stdout}{stderr}");
     assert!(
         stdout.contains("no-debugger"),
@@ -204,15 +204,12 @@ fn engine_results_do_not_depend_on_lint_jobs() {
         stdout.contains("hadolint/DL3006"),
         "the Dockerfile linter ran: {stdout}{stderr}"
     );
-    for warning in [
-        "shellcheck could not run",
-        "shellcheck could not check the scripts that hadolint found",
-        "shellcheck could not check the scripts that actionlint found",
+    for message in [
+        "warning: shellcheck could not run",
+        "rasp: shellcheck could not check the scripts in Dockerfile: ",
+        "rasp: shellcheck could not check the scripts in .github/workflows/ci.yml: ",
     ] {
-        assert!(
-            stderr.contains(&format!("warning: {warning}")),
-            "{warning}: {stderr}"
-        );
+        assert!(stderr.contains(message), "{message}: {stderr}");
     }
     let parallel = lint("3");
     let lines = |text: &str| {

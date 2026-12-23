@@ -117,6 +117,13 @@ pub(super) fn commands(text: &str) -> Commands {
     }
 }
 
+const fn is_blank(character: char) -> bool {
+    matches!(
+        character,
+        ' ' | '\t' | NO_BREAK_SPACE | '\u{2002}'..='\u{2009}' | '\u{200b}' | '\u{202f}'
+    )
+}
+
 impl<'a> Reader<'a> {
     fn new(chars: &'a [char], depth: usize) -> Self {
         Self {
@@ -241,7 +248,7 @@ impl<'a> Reader<'a> {
     fn skip_blanks(&mut self) {
         loop {
             match self.peek() {
-                Some(' ' | '\t' | NO_BREAK_SPACE | '\u{2000}'..='\u{200b}') => self.advance(1),
+                Some(blank) if is_blank(blank) => self.advance(1),
                 Some('\\') if self.at(1) == Some('\n') => self.advance(2),
                 Some('#') if self.comment_allowed() => {
                     while self
@@ -260,7 +267,10 @@ impl<'a> Reader<'a> {
         self.position
             .checked_sub(1)
             .and_then(|before| self.chars.get(before))
-            .is_none_or(|character| !character.is_alphanumeric())
+            .is_none_or(|before| {
+                is_blank(*before)
+                    || matches!(before, '\n' | ';' | '&' | '|' | '(' | ')' | '<' | '>')
+            })
     }
 
     fn skip_newlines(&mut self) -> Step<()> {
@@ -316,8 +326,8 @@ impl<'a> Reader<'a> {
     }
 
     fn closing_word(&self) -> bool {
-        const CLOSING: [&str; 8] = ["then", "elif", "else", "fi", "do", "done", "esac", "}"];
-        self.starts_with("}\"") || CLOSING.iter().any(|word| self.keyword(word))
+        const CLOSING: [&str; 7] = ["do", "done", "elif", "else", "esac", "fi", "then"];
+        self.starts_with("}") || CLOSING.iter().any(|word| self.keyword(word))
     }
 
     fn keyword(&self, word: &str) -> bool {

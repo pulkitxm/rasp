@@ -255,16 +255,16 @@ fn truthy(value: Option<&str>) -> bool {
 
 fn check_format(name: &str) -> Result<(), String> {
     const FORMATS: [&str; 10] = [
-        "tty",
-        "json",
         "checkstyle",
+        "codacy",
         "codeclimate",
         "gitlab_codeclimate",
         "gnu",
-        "codacy",
-        "sonarqube",
-        "sarif",
+        "json",
         "junit",
+        "sarif",
+        "sonarqube",
+        "tty",
     ];
     if FORMATS.contains(&name) {
         Ok(())

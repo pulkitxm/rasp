@@ -9,6 +9,7 @@ const RULES: [(&str, &str, &str); 2] = [
 fn reports(rule: &str, run: &str) -> bool {
     analyse(&format!("FROM a:1\n{run}\n"), &Config::default())
         .finish(&[])
+        .findings
         .iter()
         .any(|finding| finding.rule == rule)
 }

@@ -22,8 +22,8 @@ pub use metadata::Input;
 pub use project::Project;
 
 use crate::shell::{Issue, PythonIssue, PythonScript, Script, ShellLinter};
-use crate::{Finding, Severity};
-use budget::{Budget, EXHAUSTED};
+use crate::{Checked, Finding, Severity, Unchecked};
+use budget::Budget;
 use report::Report;
 use rules::Scripts;
 use yaml::YamlError;
@@ -174,21 +174,14 @@ impl Analysis {
         source: &[u8],
         issues: &[Vec<Issue>],
         python: &[Vec<PythonIssue>],
-    ) -> Vec<Finding> {
+    ) -> Checked {
         self.reports
             .extend(self.embedded.shell.reports(issues, &self.budget));
         self.reports
             .extend(self.embedded.python.reports(python, &self.budget));
         self.reports
             .retain(|report| !self.ignored.iter().any(|re| re.is_match(&report.message)));
-        if self.budget.is_spent() {
-            self.reports.push(Report {
-                line: 1,
-                column: 1,
-                message: EXHAUSTED.to_owned(),
-                rule: "syntax-check",
-            });
-        }
+        let unchecked = self.budget.is_spent().then_some(Unchecked::Workflow);
         self.reports
             .sort_by(|a, b| (a.line, a.column, &a.message).cmp(&(b.line, b.column, &b.message)));
         self.reports
@@ -196,7 +189,8 @@ impl Analysis {
         let source = String::from_utf8_lossy(source);
         let lines: Vec<&str> = source.lines().collect();
         let mut columns = Columns::default();
-        self.reports
+        let findings = self
+            .reports
             .into_iter()
             .map(|report| Finding {
                 rule: report.rule.to_owned(),
@@ -206,7 +200,11 @@ impl Analysis {
                 end_column: columns.end(&lines, &report),
                 message: report.message,
             })
-            .collect()
+            .collect();
+        Checked {
+            findings,
+            unchecked: unchecked.into_iter().collect(),
+        }
     }
 }
 
@@ -216,7 +214,7 @@ pub fn lint(
     shown_path: &str,
     project: Option<&Project>,
     shell: &dyn ShellLinter,
-) -> Result<Vec<Finding>, String> {
+) -> Result<Checked, String> {
     let analysis = analyze(source, path, shown_path, project);
     let issues = shell.lint(analysis.scripts())?;
     Ok(analysis.finish(source, &issues, &[]))

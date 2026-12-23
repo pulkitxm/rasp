@@ -144,6 +144,12 @@ pub(crate) struct FixFailure {
     reason: String,
 }
 
+impl Linter {
+    pub(crate) const fn is_built_in(self) -> bool {
+        matches!(self, Self::Hadolint | Self::Actionlint)
+    }
+}
+
 impl std::fmt::Display for FixFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{} could not fix its files: {}", self.tool, self.reason)
@@ -166,15 +172,16 @@ impl std::error::Error for Crashed {}
 #[derive(Debug)]
 pub(crate) struct ScriptsUnchecked {
     pub(crate) tool: &'static str,
-    linter: &'static str,
+    paths: Vec<String>,
 }
 
 impl std::fmt::Display for ScriptsUnchecked {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{} could not check the scripts that {} found",
-            self.tool, self.linter
+            "{} could not check the scripts in {}",
+            self.tool,
+            self.paths.join(", ")
         )
     }
 }
@@ -212,8 +219,22 @@ fn run_tool_with(
     cwd: Option<&Path>,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    let binary = tool.binary()?;
-    let mut command = Command::new(&binary);
+    let mut command = tool_command(tool, args, settings, cwd)?;
+    let output = crate::child::output(&mut command, stdin, limits);
+    output.with_context(|| cannot_run(&command))
+}
+
+fn cannot_run(command: &Command) -> String {
+    format!("cannot run {}", Path::new(command.get_program()).display())
+}
+
+fn tool_command(
+    tool: &'static managed::Tool,
+    args: &[String],
+    settings: &[(&str, &Path)],
+    cwd: Option<&Path>,
+) -> Result<Command> {
+    let mut command = Command::new(tool.binary()?);
     _ = command
         .args(args)
         .env("CHECKPOINT_DISABLE", "1")
@@ -223,8 +244,7 @@ fn run_tool_with(
     if let Some(dir) = cwd.filter(|dir| !dir.as_os_str().is_empty()) {
         _ = command.current_dir(dir);
     }
-    crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", binary.display()))
+    Ok(command)
 }
 
 pub(crate) struct Corrected {
@@ -463,9 +483,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
         return Some(Linter::Actionlint);
     }
     let name = path.file_name()?.to_str()?;
-    if docker::may_be_image(name)
-        && std::fs::read_to_string(path).is_ok_and(|text| docker::is_image(path, &text))
-    {
+    if docker::may_be_image(name) && docker::holds_image(path) {
         return Some(Linter::Hadolint);
     }
     if shell::is_shell(name) {

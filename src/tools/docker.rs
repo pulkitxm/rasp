@@ -1,3 +1,4 @@
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -32,6 +33,13 @@ pub(crate) fn is_image(path: &Path, text: &str) -> bool {
                 });
                 starts && words.nth(1) != Some("import")
             })
+}
+
+pub(crate) fn holds_image(path: &Path) -> bool {
+    std::fs::read(path).map_or_else(
+        |error| error.kind() != ErrorKind::NotFound && path.is_file(),
+        |bytes| is_image(path, &String::from_utf8_lossy(&bytes)),
+    )
 }
 
 pub(crate) fn config_file(root: &Path) -> Option<PathBuf> {
@@ -89,7 +97,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         }
     }
     let shellcheck = Shellcheck {
-        linter: Linter::Hadolint.tool(),
         root,
         follow_sources: false,
     };
@@ -105,7 +112,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     failed.extend(results.failed);
     let mut found = Vec::new();
     for ((path, analysis), issues) in checked.into_iter().zip(results.issues) {
-        found.extend(analysis.finish(&issues).into_iter().map(|finding| Found {
+        let checked = analysis.finish(&issues);
+        failed.extend(checked.unchecked.iter().map(|unchecked| FileFailure {
+            tool: Linter::Hadolint.tool(),
+            path: path.clone(),
+            reason: unchecked.to_string(),
+        }));
+        found.extend(checked.findings.into_iter().map(|finding| Found {
             rule: format!("hadolint/{}", finding.rule),
             severity: match finding.severity {
                 rasp_ci::Severity::Error | rasp_ci::Severity::Warning => Severity::Error,

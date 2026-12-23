@@ -14,13 +14,24 @@ fn official(variable: &str) -> Option<PathBuf> {
     found
 }
 
+fn unescaped(word: &str) -> String {
+    let mut parts = word.split("\\u{");
+    let mut text = parts.next().unwrap().to_owned();
+    for part in parts {
+        let (code, rest) = part.split_once('}').unwrap();
+        text.push(char::from_u32(u32::from_str_radix(code, 16).unwrap()).unwrap());
+        text.push_str(rest);
+    }
+    text
+}
+
 fn cases() -> BTreeMap<String, String> {
     let mut cases = BTreeMap::new();
     for group in WORDS.split("\n\n") {
         let (head, template) = group.trim().split_once('\n').unwrap();
         let (name, words) = head.split_once(": ").unwrap();
         for (index, word) in words.split(" ; ").enumerate() {
-            let text = template.replace("{}", word);
+            let text = template.replace("{}", &unescaped(word));
             let file = format!("{name}/{index}.dockerfile");
             let text = format!("# {word}\nFROM a:1\n{text}\n");
             assert!(cases.insert(file.clone(), text).is_none(), "{file}");
@@ -41,12 +52,100 @@ fn cases() -> BTreeMap<String, String> {
     cases
 }
 
-const BETTER: [(&str, usize, usize); 4] = [
-    ("github:x/a#1", 1, 0),
-    ("#!/bin/ash", 0, 1),
-    ("#!/bin/dash", 1, 2),
-    ("#!/usr/bin/bash", 0, 1),
+const BETTER: [(&str, &str, &[&str], &[&str]); 29] = [
+    ("add-archive", ".tzst", &["DL3020"], &[]),
+    ("add-archive", ".zst", &["DL3020"], &[]),
+    ("copy-archive", ".Z", &["DL3010"], &[]),
+    ("copy-archive", ".lz", &["DL3010"], &[]),
+    ("copy-archive", ".lzma", &["DL3010"], &[]),
+    ("copy-archive", ".tZ", &["DL3010"], &[]),
+    ("copy-archive", ".tlz", &["DL3010"], &[]),
+    ("copy-archive", ".tpz", &["DL3010"], &[]),
+    (
+        "end-of-options",
+        "pip install --no-cache-dir -- a==1",
+        &["DL3013"],
+        &[],
+    ),
+    (
+        "end-of-options",
+        "dnf install -y -- a-1 && dnf clean all",
+        &["DL3041"],
+        &[],
+    ),
+    (
+        "end-of-options",
+        "apt-get install -y --no-install-recommends -- a=1",
+        &["DL3008"],
+        &[],
+    ),
+    (
+        "end-of-options",
+        "apk add --no-cache -- a=1",
+        &["DL3018"],
+        &[],
+    ),
+    ("end-of-options", "npm install -- a@1", &["DL3016"], &[]),
+    (
+        "joined-value",
+        "apt-get install --no-install-recommends -tbullseye-security a=1",
+        &[],
+        &["DL3014"],
+    ),
+    (
+        "joined-value",
+        "yum install -c/etc/my.conf a-1 && yum clean all",
+        &[],
+        &["DL3030"],
+    ),
+    ("joined-value", "wget -O/opt/a https://x", &[], &["DL3047"]),
+    (
+        "joined-value",
+        "useradd -u 100000 -gwheel a",
+        &[],
+        &["DL3046"],
+    ),
+    (
+        "joined-value",
+        "pip install --no-cache-dir -t/usr/local/lib a",
+        &[],
+        &["DL3013"],
+    ),
+    (
+        "joined-value",
+        "pip install --no-cache-dir -f/wheels a",
+        &[],
+        &["DL3013"],
+    ),
+    (
+        "joined-value",
+        "dnf install -xpython a-1 && dnf clean all",
+        &[],
+        &["DL3038"],
+    ),
+    ("npm-package", "b/a#1", &["DL3016"], &[]),
+    ("npm-package", "bitbucket:b/a#1", &["DL3016"], &[]),
+    ("npm-package", "gist:1#1", &["DL3016"], &[]),
+    ("npm-package", "github:x/a#1", &["DL3016"], &[]),
+    ("npm-package", "gitlab:b/a#1", &["DL3016"], &[]),
+    ("shell-heredoc", "#!/bin/ash", &[], &["SC2266"]),
+    (
+        "shell-heredoc",
+        "#!/bin/dash",
+        &["DL4006"],
+        &["DL4006", "SC2266"],
+    ),
+    ("shell-heredoc", "#!/usr/bin/bash", &[], &["SC2266"]),
+    ("shellcheck-proxy", "all_proxy", &["SC2154"], &[]),
 ];
+
+fn is_better(file: &str, word: &str, want: &BTreeSet<String>, ours: &BTreeSet<String>) -> bool {
+    let is = |codes: &BTreeSet<String>, listed: &[&str]| codes.iter().eq(listed);
+    let group = file.split('/').next().unwrap();
+    BETTER.iter().any(|(at, named, hadolint, rasp)| {
+        (*at, *named) == (group, word) && is(want, hadolint) && is(ours, rasp)
+    })
+}
 
 fn first_word(text: &str) -> &str {
     text.lines().next().unwrap().trim_start_matches("# ")
@@ -165,7 +264,7 @@ fn every_known_word_is_judged_like_the_official_program() {
             let removed = want.remove("DL3013") || want.remove("DL3041");
             assert!(removed, "hadolint knows it now: {text}");
         }
-        if BETTER.contains(&(first_word(text), want.len(), ours.len())) {
+        if is_better(file, first_word(text), &want, &ours) {
             continue;
         }
         if want != ours {

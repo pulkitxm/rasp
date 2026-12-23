@@ -1735,6 +1735,7 @@ impl External {
         let (fatal, skipped): (Vec<_>, Vec<_>) =
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
+                    || linter.is_built_in()
                     || error.is::<engine::Unsaved>()
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
@@ -1747,10 +1748,6 @@ impl External {
         for (linter, failure) in &skipped {
             if let Some(file) = failure.downcast_ref::<tools::FileFailure>() {
                 writeln!(err, "warning: {}", first_line(&file.to_string()))?;
-                continue;
-            }
-            if failure.downcast_ref::<tools::ScriptsUnchecked>().is_some() {
-                writeln!(err, "warning: {}", first_line(&format!("{failure:#}")))?;
                 continue;
             }
             if let Some(fixer) = failure.downcast_ref::<tools::FixFailure>() {

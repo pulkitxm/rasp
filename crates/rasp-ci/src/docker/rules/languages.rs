@@ -1,6 +1,6 @@
 use super::super::ast::{Kind, Pair};
 use super::super::script::Command;
-use super::options::PIP_VALUES;
+use super::options::{PIP_ALIASES, PIP_VALUES};
 use super::packages::keeps;
 use super::{Reports, Sources, has_extension, is_flag};
 
@@ -63,7 +63,7 @@ fn pip_pinned(install: &Command) -> bool {
     if listed || install.has_flag(&["c", "constraint", "e", "editable"]) {
         return true;
     }
-    let packages = install.plain_without(&PIP_VALUES);
+    let packages = install.plain_without(&[&PIP_VALUES[..], &PIP_ALIASES].concat());
     packages.contains(&".") || packages.into_iter().all(pip_package_pinned)
 }
 
@@ -146,9 +146,10 @@ fn npm_pinned(command: &Command) -> bool {
         return true;
     }
     words.into_iter().skip(1).all(|package| {
-        const LOCAL: [&str; 4] = ["/", "./", "../", "~/"];
+        const LOCAL: [&str; 4] = ["../", "./", "/", "~/"];
         const ARCHIVES: [&str; 3] = [".tar", ".tar.gz", ".tgz"];
-        if package.starts_with("git") && package.contains(':') {
+        const REMOTE: [&str; 6] = ["bitbucket:", "gist:", "git+", "git:", "github:", "gitlab:"];
+        if REMOTE.iter().any(|prefix| package.starts_with(prefix)) {
             return package.contains('#');
         }
         let name = package.strip_prefix('@').unwrap_or(package);
@@ -157,6 +158,7 @@ fn npm_pinned(command: &Command) -> bool {
                 .iter()
                 .any(|extension| package.ends_with(extension))
             || name.contains('@')
+            || name.contains('/') && name.contains('#')
     })
 }
 
@@ -212,7 +214,7 @@ fn pecl_pinned(command: &Command) -> bool {
 
 fn composer_pinned(command: &Command) -> bool {
     let words = command.plain();
-    if !command.has_any(&["require", "update", "upgrade", "u", "r"]) {
+    if !command.has_any(&["r", "require", "u", "update", "upgrade"]) {
         return true;
     }
     words.iter().enumerate().all(|(index, package)| {

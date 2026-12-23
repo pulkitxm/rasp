@@ -95,9 +95,16 @@ fn main() -> Result<(), String> {
                 lint(&source, &path, relative, project.as_ref(), shell.as_ref())
             });
         let findings: Vec<_> = match result {
-            Ok(findings) => findings
+            Ok(checked) => checked
+                .findings
                 .iter()
                 .map(|f| serde_json::json!([f.line, f.column, f.rule, f.message, f.end_column]))
+                .chain(
+                    checked
+                        .unchecked
+                        .iter()
+                        .map(|reason| serde_json::json!([0, 0, "error", reason.to_string(), 0])),
+                )
                 .collect(),
             Err(error) => vec![serde_json::json!([0, 0, "error", error, 0])],
         };

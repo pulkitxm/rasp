@@ -40,12 +40,7 @@ impl Reader<'_> {
 
     fn group(&mut self, close: &str) -> Step<()> {
         let any = self.inner_list()?;
-        let closed = if close == ")" {
-            self.eat(close)
-        } else {
-            self.eat_keyword(close)
-        };
-        if any && closed {
+        if any && self.eat(close) {
             Ok(())
         } else {
             Err(Halt::Fatal)

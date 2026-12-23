@@ -96,10 +96,21 @@ pub(super) const PIP_VALUES: [&str; 55] = [
     "use-feature",
 ];
 
+pub(super) const PIP_ALIASES: [&str; 7] = [
+    "default-timeout",
+    "local-log",
+    "log-file",
+    "pypi-url",
+    "source",
+    "source-dir",
+    "source-directory",
+];
+
 #[cfg(test)]
 mod tests {
-    use super::{DNF_VALUES, PIP_VALUES};
+    use super::{DNF_VALUES, PIP_ALIASES, PIP_VALUES};
     use std::collections::BTreeSet;
+    use std::ffi::{OsStr, OsString};
     use std::process::{Command, Output};
 
     const RECORDED: &str = include_str!("../../../tests/data/options.tsv");
@@ -138,20 +149,27 @@ mod tests {
             .collect()
     }
 
-    fn run(variable: &str, tool: &str, arguments: &[&str]) -> Option<String> {
+    fn installed(variable: &str) -> Option<OsString> {
         let chosen = std::env::var_os(variable);
         assert!(
             chosen.is_some() || std::env::var_os("CI").is_none() || !cfg!(target_os = "linux"),
-            "{variable} must point at {tool} in CI"
+            "{variable} must be set in CI"
         );
-        let output = Command::new(chosen.unwrap_or_else(|| tool.into()))
+        chosen
+    }
+
+    fn run(program: &OsStr, arguments: &[&str]) -> Output {
+        Command::new(program)
             .args(arguments)
             .env("COLUMNS", "80")
-            .output();
-        let Output { status, stdout, .. } = output.ok()?;
-        status
-            .success()
-            .then(|| String::from_utf8_lossy(&stdout).into_owned())
+            .output()
+            .unwrap_or_else(|error| panic!("{}: {error}", program.display()))
+    }
+
+    fn text(program: &OsStr, arguments: &[&str]) -> String {
+        let Output { status, stdout, .. } = run(program, arguments);
+        assert!(status.success(), "{} {arguments:?}", program.display());
+        String::from_utf8_lossy(&stdout).into_owned()
     }
 
     fn valued(help: &str) -> BTreeSet<&str> {
@@ -173,21 +191,65 @@ mod tests {
             let names: BTreeSet<&str> = recorded(tool).iter().map(|option| option.name).collect();
             assert_eq!(table, names.into_iter().collect::<Vec<_>>(), "{tool}");
         }
+        assert!(PIP_ALIASES.is_sorted());
+    }
+
+    #[test]
+    fn the_options_that_only_older_programs_know_are_these() {
+        let older: BTreeSet<&str> = TOOLS
+            .iter()
+            .flat_map(|(tool, ..)| {
+                let newest = recorded(tool).into_iter().map(|option| option.last).max();
+                recorded(tool)
+                    .into_iter()
+                    .filter(move |option| Some(&option.last) != newest.as_ref())
+            })
+            .map(|option| option.name)
+            .collect();
+        let wanted = [
+            "b",
+            "build",
+            "d",
+            "download",
+            "global-option",
+            "install-option",
+        ];
+        assert_eq!(older, BTreeSet::from(wanted));
+    }
+
+    #[test]
+    fn pip_accepts_the_names_that_its_help_leaves_out() {
+        let Some(program) = installed("RASP_PARITY_PIP") else {
+            return;
+        };
+        let accepts = |arguments: &[&str]| run(&program, arguments).status.success();
+        assert!(!accepts(&["install", "--gribble", "1", "--help"]));
+        for name in PIP_ALIASES {
+            let option = format!("--{name}");
+            assert!(accepts(&["install", &option, "1", "--help"]), "{option}");
+            assert!(!accepts(&["install", &option, "--help"]), "{option}");
+        }
     }
 
     #[test]
     fn the_installed_programs_name_the_same_options() {
         for (tool, variable, table) in TOOLS {
-            let Some(help) = run(variable, tool, &["install", "--help"]) else {
+            let Some(program) = installed(variable) else {
                 continue;
             };
-            let numbers = run(variable, tool, &["--version"]).unwrap_or_default();
+            let help = text(&program, &["install", "--help"]);
+            let numbers = text(&program, &["--version"]);
             let installed = numbers
                 .split_whitespace()
                 .map(version)
                 .find(|numbers| numbers.len() > 1)
                 .unwrap_or_default();
-            assert!(!installed.is_empty(), "{tool}: {numbers}");
+            let newest = recorded(tool).into_iter().map(|option| option.last).max();
+            assert_eq!(
+                newest.as_ref(),
+                Some(&installed),
+                "record the help text of this {tool} with parity/options.py"
+            );
             let named = valued(&help);
             assert!(named.len() > 20, "{tool}: {named:?}");
             let unknown: Vec<_> = named.iter().filter(|name| !table.contains(name)).collect();

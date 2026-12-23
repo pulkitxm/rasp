@@ -1368,7 +1368,10 @@ fn findings(config: &str, source: &str) -> Vec<String> {
     let config = Config::parse(config).unwrap();
     let analysis = analyse(source, &config);
     let issues = vec![Vec::new(); analysis.scripts().len()];
-    rendered(&analysis.finish(&issues))
+    let checked = analysis.finish(&issues);
+    let mut lines = rendered(&checked.findings);
+    lines.extend(checked.unchecked.iter().map(ToString::to_string));
+    lines
 }
 
 fn check(cases: &[Case]) {
@@ -1590,7 +1593,10 @@ fn commands_that_look_like_something_else_are_read_once() {
 #[test]
 fn commands_too_deep_to_read_are_reported() {
     let text = format!("FROM a:1\nRUN {}b{}\n", "$(".repeat(200), ")".repeat(200));
-    assert_eq!(findings("", &text), ["DL1000 2:1 warning"]);
+    let wanted = "the commands of 1 RUN take too much work to read, the first at line 2";
+    for ignored in ["", "ignored: [DL1000]\n"] {
+        assert_eq!(findings(ignored, &text), [wanted]);
+    }
 }
 
 #[test]
@@ -1684,7 +1690,7 @@ fn a_test_before_commands_too_deep_to_read_is_no_excuse() {
     assert!(
         found
             .iter()
-            .any(|finding| finding.starts_with("DL1000 2:1")),
+            .any(|finding| finding.contains("too much work to read, the first at line 2")),
         "{found:?}"
     );
 }

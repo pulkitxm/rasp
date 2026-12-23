@@ -1,6 +1,6 @@
 use super::{Halt, Reader, Step, Word, word};
 
-const COMPOUNDS: [&str; 7] = ["if", "while", "until", "for", "select", "case", "function"];
+const COMPOUNDS: [&str; 7] = ["case", "for", "function", "if", "select", "until", "while"];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in crate::docker) struct Command {
@@ -17,7 +17,7 @@ impl Command {
         let mut name = words.next()?;
         while matches!(
             name.text.as_str(),
-            "command" | "builtin" | "busybox" | "exec"
+            "builtin" | "busybox" | "command" | "exec"
         ) {
             if name.text == "exec" && words.peek().is_some_and(|word| word.text == "-a") {
                 let _ = words.next();

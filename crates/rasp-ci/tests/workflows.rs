@@ -43,6 +43,7 @@ fn findings(source: &str) -> Vec<(String, usize, usize)> {
         &NoShellLinter,
     )
     .unwrap()
+    .findings
     .into_iter()
     .map(|finding| (finding.rule, finding.line, finding.column))
     .collect()
@@ -133,17 +134,21 @@ fn messages(config: &str, source: &str) -> Vec<String> {
     std::fs::write(dir.path().join(".github/actionlint.yaml"), config).unwrap();
     let project = Project::open(dir.path()).unwrap();
     let path = dir.path().join(".github/workflows/ci.yml");
-    lint(
+    let checked = lint(
         source.as_bytes(),
         &path,
         "ci.yml",
         Some(&project),
         &NoShellLinter,
     )
-    .unwrap()
-    .into_iter()
-    .map(|finding| finding.message)
-    .collect()
+    .unwrap();
+    let unchecked = checked.unchecked.iter().map(ToString::to_string);
+    checked
+        .findings
+        .into_iter()
+        .map(|finding| finding.message)
+        .chain(unchecked)
+        .collect()
 }
 
 fn wide_matrix(rows: usize, excludes: usize) -> String {
@@ -210,6 +215,10 @@ fn an_end_column_counts_the_bytes_of_a_cut_character() {
         &NoShellLinter,
     )
     .unwrap();
-    let ends: Vec<usize> = found.iter().map(|finding| finding.end_column).collect();
+    let ends: Vec<usize> = found
+        .findings
+        .iter()
+        .map(|finding| finding.end_column)
+        .collect();
     assert_eq!(ends, [39]);
 }

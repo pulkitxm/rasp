@@ -1,0 +1,283 @@
+#![cfg(unix)]
+
+use std::fmt::Write as _;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+const QUIET: &str = "echo '[]'\n";
+const DOCKERFILE: &str = "FROM debian:12\nRUN make\n";
+const WORKFLOW: &str =
+    "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n";
+
+struct Project {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+}
+
+struct Run {
+    code: Option<i32>,
+    stdout: String,
+    stderr: String,
+}
+
+impl Project {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for (rel, text) in [&[(".git/HEAD", "ref: refs/heads/main\n")], files].concat() {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        Self { _dir: dir, root }
+    }
+
+    fn lint(&self, shellcheck: &str, args: &[&str]) -> Run {
+        let tool = self.root.join(".git/shellcheck");
+        std::fs::write(&tool, format!("#!/bin/sh\n{shellcheck}")).unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        self.lint_with(&tool, args)
+    }
+
+    fn lint_with(&self, shellcheck: &Path, args: &[&str]) -> Run {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("lint")
+            .args(args)
+            .current_dir(&self.root)
+            .env("NO_COLOR", "1")
+            .env("RASP_SHELLCHECK", shellcheck)
+            .env("RASP_CACHE_DIR", self.root.join(".git/cache"))
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        Run {
+            code: output.status.code(),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+
+    fn assert_fails(&self, shellcheck: &str, message: &str) {
+        for attempt in 1..=2 {
+            let run = self.lint(shellcheck, &[]);
+            let shown = format!("run {attempt}: {}{}", run.stdout, run.stderr);
+            assert_eq!(run.code, Some(2), "{shown}");
+            assert!(run.stderr.contains(&format!("rasp: {message}")), "{shown}");
+            assert!(run.stdout.contains("incomplete"), "{shown}");
+        }
+        let run = self.lint(shellcheck, &["--output-format", "json"]);
+        let report: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
+        assert_eq!(report["summary"]["complete"], false, "{report}");
+        let failed = report["failed"].as_array().unwrap();
+        assert!(
+            failed.iter().any(|failure| failure["message"]
+                .as_str()
+                .is_some_and(|text| text.starts_with(message))),
+            "{report}"
+        );
+        assert_eq!(run.code, Some(2), "{report}");
+    }
+}
+
+#[test]
+fn checked_files_pass() {
+    let project = Project::new(&[
+        ("Dockerfile", DOCKERFILE),
+        (".github/workflows/a.yml", WORKFLOW),
+    ]);
+    let run = project.lint(QUIET, &[]);
+    assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_fails_the_run() {
+    for (file, tool) in [
+        ("a/Dockerfile", "hadolint"),
+        ("a/Dockerfile.dev", "hadolint"),
+        (".github/workflows/a.yml", "actionlint"),
+    ] {
+        let project = Project::new(&[(file, DOCKERFILE), ("Dockerfile", DOCKERFILE)]);
+        let path = project.root.join(file);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&path).is_ok() {
+            return;
+        }
+        project.assert_fails(QUIET, &format!("{tool} could not lint {file}: "));
+    }
+}
+
+#[test]
+fn a_broken_config_fails_the_run() {
+    let project = Project::new(&[
+        (".github/actionlint.yaml", "paths: [\n"),
+        (".github/workflows/a.yml", WORKFLOW),
+    ]);
+    project.assert_fails(QUIET, "actionlint could not lint .github/workflows/a.yml: ");
+    let project = Project::new(&[
+        (".hadolint.yaml", "ignored: {\n"),
+        ("Dockerfile", DOCKERFILE),
+    ]);
+    project.assert_fails(QUIET, "hadolint failed: ");
+}
+
+#[test]
+fn a_script_over_the_time_limit_fails_the_run() {
+    let hangs = "for file; do case $file in /*) grep -q HANG \"$file\" && sleep 60 ;; esac; done\necho '[]'\n";
+    for (file, text, line) in [
+        ("Dockerfile", DOCKERFILE.replace("make", "echo HANG"), 2),
+        (
+            ".github/workflows/a.yml",
+            WORKFLOW.replace("make", "echo HANG"),
+            6,
+        ),
+    ] {
+        let project = Project::new(&[("rasp.toml", "[limits]\ntimeout = 1\n"), (file, &text)]);
+        project.assert_fails(
+            hangs,
+            &format!(
+                "shellcheck could not lint {file}: shellcheck timed out after 1s on the script at line {line}"
+            ),
+        );
+    }
+}
+
+#[test]
+fn scripts_without_a_working_shellcheck_fail_the_run_and_name_every_file() {
+    let project = Project::new(&[
+        ("Dockerfile", DOCKERFILE),
+        ("b/Dockerfile", "FROM debian:12\nRUN make b\n"),
+        ("c/Dockerfile", "FROM debian:12\n"),
+        (".github/workflows/a.yml", WORKFLOW),
+    ]);
+    let broken = "echo broken >&2\nexit 2\n";
+    for message in [
+        "shellcheck could not check the scripts in Dockerfile, b/Dockerfile: ",
+        "shellcheck could not check the scripts in .github/workflows/a.yml: ",
+    ] {
+        project.assert_fails(broken, message);
+    }
+    let missing = project.lint_with(&project.root.join("none"), &[]);
+    assert_eq!(missing.code, Some(2), "{}", missing.stderr);
+}
+
+#[test]
+fn a_python_step_over_the_length_limit_fails_the_run() {
+    let mut workflow = WORKFLOW.replace("- run: make", "- shell: python\n        run: |");
+    for line in 0..9_000 {
+        writeln!(workflow, "          a{line} = 1").unwrap();
+    }
+    let project = Project::new(&[(".github/workflows/a.yml", &workflow)]);
+    project.assert_fails(
+        QUIET,
+        "actionlint could not lint .github/workflows/a.yml: the Python script at line 7 was not checked: ",
+    );
+}
+
+#[test]
+fn a_dockerfile_with_too_many_scripts_fails_the_run_even_without_its_rule() {
+    let mut source = String::from("FROM debian:12\n");
+    let long = "x".repeat(60_000);
+    for index in 0..150 {
+        writeln!(source, "RUN echo {index} {long}").unwrap();
+    }
+    let project = Project::new(&[
+        (".hadolint.yaml", "ignored: [DL1000]\n"),
+        ("rasp.toml", "[rules]\n\"hadolint/DL1000\" = \"off\"\n"),
+        ("Dockerfile", &source),
+    ]);
+    project.assert_fails(
+        QUIET,
+        "hadolint could not lint Dockerfile: its RUN instructions and variables are too many, so the scripts of ",
+    );
+}
+
+#[test]
+fn commands_that_take_too_much_work_fail_the_run_even_without_the_rule() {
+    let deep = format!("{}a{}", "$(".repeat(70), ")".repeat(70));
+    let source =
+        format!("FROM debian:12\n# hadolint ignore=DL1000\nRUN [ a ] > {deep} && sudo ls\n");
+    let project = Project::new(&[
+        (".hadolint.yaml", "ignored: [DL1000]\n"),
+        ("Dockerfile", &source),
+    ]);
+    project.assert_fails(
+        QUIET,
+        "hadolint could not lint Dockerfile: the commands of 1 RUN take too much work to read, the first at line 3",
+    );
+}
+
+#[test]
+fn a_workflow_that_expands_without_end_fails_the_run_even_without_its_rule() {
+    let mut bomb = String::from("a0: &a0 [x, x]\n");
+    for level in 1..60 {
+        writeln!(bomb, "a{level}: &a{level} [*a{0}, *a{0}]", level - 1).unwrap();
+    }
+    bomb.push_str(&WORKFLOW.replace(
+        "    runs-on",
+        "    strategy: {matrix: {v: [*a59]}}\n    runs-on",
+    ));
+    let project = Project::new(&[
+        (
+            "rasp.toml",
+            "[rules]\n\"actionlint/syntax-check\" = \"off\"\n",
+        ),
+        (
+            ".github/actionlint.yaml",
+            "paths: {'**': {ignore: ['.*']}}\n",
+        ),
+        (".github/workflows/a.yml", &bomb),
+    ]);
+    project.assert_fails(
+        QUIET,
+        "actionlint could not lint .github/workflows/a.yml: it is too large to check completely",
+    );
+}
+
+fn many_runs(count: usize) -> String {
+    let mut source = String::from("FROM debian:12\n");
+    for index in 0..count {
+        writeln!(source, "RUN make {index}").unwrap();
+    }
+    source
+}
+
+#[test]
+fn the_scripts_of_one_file_share_a_time_limit() {
+    let project = Project::new(&[
+        ("rasp.toml", "[limits]\ntimeout = 1\n"),
+        ("Dockerfile", &many_runs(64 * 80)),
+        ("b/Dockerfile", "FROM debian:12\nRUN echo b\n"),
+    ]);
+    let started = Instant::now();
+    let run = project.lint("sleep 0.8\necho '[]'\n", &[]);
+    let shown = format!("{:?} {}{}", started.elapsed(), run.stdout, run.stderr);
+    assert!(started.elapsed() < Duration::from_secs(20), "{shown}");
+    assert_eq!(run.code, Some(2), "{shown}");
+    assert!(
+        run.stderr.contains(
+            "rasp: shellcheck could not lint Dockerfile: its scripts together take more than 4s, so "
+        ),
+        "{shown}"
+    );
+    assert!(!run.stderr.contains("b/Dockerfile"), "{shown}");
+    assert!(!run.stderr.contains("timed out"), "{shown}");
+}
+
+#[test]
+fn a_file_within_the_shared_time_limit_passes() {
+    let project = Project::new(&[
+        ("rasp.toml", "[limits]\ntimeout = 2\n"),
+        ("Dockerfile", &many_runs(64 * 10)),
+    ]);
+    let run = project.lint("sleep 0.1\necho '[]'\n", &[]);
+    assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
+    let project = Project::new(&[
+        ("rasp.toml", "[limits]\ntimeout = 0\n"),
+        ("Dockerfile", &many_runs(64 * 10)),
+    ]);
+    let run = project.lint("sleep 0.1\necho '[]'\n", &[]);
+    assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
+}

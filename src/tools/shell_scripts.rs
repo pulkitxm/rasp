@@ -1,7 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::process::Output;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use rasp_ci::Severity;
@@ -10,11 +12,12 @@ use serde::Deserialize;
 
 use super::managed::NotInstalled;
 use super::shell::SHELLCHECK;
-use super::{Crashed, FileFailure, ScriptsUnchecked, cores, run_bounded, run_tool};
-use crate::child::Stopped;
+use super::{Crashed, FileFailure, ScriptsUnchecked, cannot_run, cores, run_bounded, tool_command};
+use crate::child::{Limits, Stopped, timed_output};
 
 const SCRIPTS_PER_RUN: usize = 64;
 const BYTES_PER_RUN: usize = 256 << 10;
+const LIMITS_PER_FILE: u32 = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Task<'a> {
@@ -33,25 +36,102 @@ impl<'a> From<&'a Script> for Task<'a> {
     }
 }
 
-fn batches<'a>(mut tasks: &'a [(Task<'a>, PathBuf)]) -> Vec<&'a [(Task<'a>, PathBuf)]> {
+struct Job<'a> {
+    task: Task<'a>,
+    path: PathBuf,
+    files: Vec<usize>,
+}
+
+fn batches<'a, 'j>(mut jobs: &'j [Job<'a>]) -> Vec<&'j [Job<'a>]> {
     let mut found = Vec::new();
-    while !tasks.is_empty() {
+    while !jobs.is_empty() {
         let mut bytes = 0;
-        let fitting = tasks.iter().take(SCRIPTS_PER_RUN).take_while(|(task, _)| {
-            bytes += task.text.len();
+        let fitting = jobs.iter().take(SCRIPTS_PER_RUN).take_while(|job| {
+            bytes += job.task.text.len();
             bytes <= BYTES_PER_RUN
         });
-        let (batch, rest) = tasks.split_at(fitting.count().max(1));
+        let (batch, rest) = jobs.split_at(fitting.count().max(1));
         found.push(batch);
-        tasks = rest;
+        jobs = rest;
     }
     found
+}
+
+#[derive(Clone)]
+enum Unread {
+    Stopped(String),
+    OutOfTime,
+    Broken,
+}
+
+type Answer = Result<Vec<Issue>, Unread>;
+
+struct Clock {
+    limit: Option<Duration>,
+    spent: Vec<AtomicU64>,
+}
+
+impl Clock {
+    fn new(files: usize) -> Self {
+        Self {
+            limit: Limits::per_file(1).times(LIMITS_PER_FILE),
+            spent: std::iter::repeat_with(AtomicU64::default)
+                .take(files)
+                .collect(),
+        }
+    }
+
+    fn left(&self, job: &Job<'_>) -> Option<Duration> {
+        let limit = self.limit?;
+        let spent = job.files.iter().filter_map(|file| self.spent.get(*file));
+        spent
+            .map(|spent| limit.saturating_sub(Duration::from_nanos(spent.load(Ordering::Relaxed))))
+            .max()
+    }
+
+    fn is_over(&self, job: &Job<'_>) -> bool {
+        self.left(job).is_some_and(|left| left.is_zero())
+    }
+
+    fn charge(&self, jobs: &[Job<'_>], time: Duration) {
+        let nanos = u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
+        let shares = jobs.iter().map(|job| job.files.len()).sum::<usize>().max(1);
+        let share = nanos.div_ceil(u64::try_from(shares).unwrap_or(u64::MAX));
+        for spent in jobs
+            .iter()
+            .flat_map(|job| &job.files)
+            .filter_map(|file| self.spent.get(*file))
+        {
+            _ = spent.fetch_add(share, Ordering::Relaxed);
+        }
+    }
+}
+
+struct Session<'a> {
+    clock: Clock,
+    broken: AtomicBool,
+    harmless: Job<'a>,
+    works: OnceLock<bool>,
+}
+
+#[derive(Default)]
+struct Answers {
+    answers: Vec<Answer>,
+    cause: Option<anyhow::Error>,
+}
+
+impl Answers {
+    fn broken(count: usize, cause: Option<anyhow::Error>) -> Self {
+        Self {
+            answers: vec![Err(Unread::Broken); count],
+            cause,
+        }
+    }
 }
 
 const HARMLESS: &str = "true\n";
 
 pub(super) struct Shellcheck<'a> {
-    pub(super) linter: &'static str,
     pub(super) root: &'a Path,
     pub(super) follow_sources: bool,
 }
@@ -85,34 +165,68 @@ fn stop_of(error: &anyhow::Error) -> Option<String> {
 
 impl Shellcheck<'_> {
     pub(super) fn check_files(&self, files: &[Embedded<'_>]) -> Checked {
-        let scripts: Vec<&Script> = files.iter().flat_map(|file| file.scripts).collect();
-        let mut results: Vec<Result<Vec<Issue>, String>> = vec![Ok(Vec::new()); scripts.len()];
-        let unchecked = self.check(&scripts, &mut results).err().map(|error| {
-            if error.is::<NotInstalled>() {
-                return error;
-            }
-            error.context(ScriptsUnchecked {
-                tool: SHELLCHECK.name,
-                linter: self.linter,
-            })
-        });
-        let mut results = results.into_iter();
+        let count = files.iter().map(|file| file.scripts.len()).sum();
+        let mut answers: Vec<Answer> = vec![Ok(Vec::new()); count];
+        let clock = Clock::new(files.len());
+        let limit = clock.limit.unwrap_or_default().as_secs();
+        let cause = self
+            .check(files, clock, &mut answers)
+            .unwrap_or_else(|error| {
+                answers.fill(Err(Unread::Broken));
+                Some(error)
+            });
+        let mut answers = answers.into_iter();
         let mut issues = Vec::new();
         let mut failed = Vec::new();
+        let mut paths = Vec::new();
         for file in files {
             let mut found = Vec::with_capacity(file.scripts.len());
-            for (line, result) in file.lines.iter().zip(results.by_ref()) {
-                found.push(result.unwrap_or_else(|reason| {
-                    failed.push(FileFailure {
-                        tool: SHELLCHECK.name,
-                        path: file.path.to_owned(),
-                        reason: format!("{reason} on the script at line {line}"),
-                    });
-                    Vec::new()
-                }));
+            let mut late = Vec::new();
+            let mut broken = false;
+            let mut fail = |reason| {
+                failed.push(FileFailure {
+                    tool: SHELLCHECK.name,
+                    path: file.path.to_owned(),
+                    reason,
+                });
+            };
+            for (line, answer) in file.lines.iter().zip(answers.by_ref()) {
+                match answer {
+                    Ok(issues) => {
+                        found.push(issues);
+                        continue;
+                    }
+                    Err(Unread::Stopped(reason)) => {
+                        fail(format!("{reason} on the script at line {line}"));
+                    }
+                    Err(Unread::OutOfTime) => late.push(*line),
+                    Err(Unread::Broken) => broken = true,
+                }
+                found.push(Vec::new());
+            }
+            if let Some(first) = late.first() {
+                fail(format!(
+                    "its scripts together take more than {limit}s, so {} of them {} not checked, the first at line {first}",
+                    late.len(),
+                    if late.len() == 1 { "was" } else { "were" }
+                ));
+            }
+            if broken {
+                paths.push(file.path.to_owned());
             }
             issues.push(found);
         }
+        let unchecked = (!paths.is_empty()).then(|| {
+            let cause =
+                cause.unwrap_or_else(|| anyhow::anyhow!("shellcheck gave no answer for them"));
+            if cause.is::<NotInstalled>() {
+                return cause;
+            }
+            cause.context(ScriptsUnchecked {
+                tool: SHELLCHECK.name,
+                paths,
+            })
+        });
         Checked {
             issues,
             failed,
@@ -120,125 +234,194 @@ impl Shellcheck<'_> {
         }
     }
 
-    fn check(&self, scripts: &[&Script], checked: &mut [Result<Vec<Issue>, String>]) -> Result<()> {
-        if scripts.is_empty() {
-            return Ok(());
+    fn check(
+        &self,
+        files: &[Embedded<'_>],
+        clock: Clock,
+        checked: &mut [Answer],
+    ) -> Result<Option<anyhow::Error>> {
+        if checked.is_empty() {
+            return Ok(None);
         }
-        let mut uses: BTreeMap<Task<'_>, Vec<usize>> = BTreeMap::new();
-        for (index, script) in scripts.iter().enumerate() {
-            uses.entry(Task::from(*script)).or_default().push(index);
+        let mut uses: BTreeMap<Task<'_>, Vec<(usize, usize)>> = BTreeMap::new();
+        let scripts = files
+            .iter()
+            .enumerate()
+            .flat_map(|(file, embedded)| embedded.scripts.iter().map(move |script| (file, script)));
+        for (index, (file, script)) in scripts.enumerate() {
+            uses.entry(Task::from(script))
+                .or_default()
+                .push((index, file));
         }
         let dir = tempfile::tempdir().context("cannot create a directory for the scripts")?;
-        let mut tasks = Vec::new();
-        for (index, task) in uses.keys().enumerate() {
-            let path = dir.path().join(index.to_string());
+        let write = |name: String, task: Task<'_>| {
+            let path = dir.path().join(name);
             std::fs::write(&path, task.text)
                 .with_context(|| format!("cannot write {}", path.display()))?;
-            tasks.push((*task, path));
+            anyhow::Ok(path)
+        };
+        let mut jobs = Vec::new();
+        for (index, (task, uses)) in uses.iter().enumerate() {
+            let mut files: Vec<usize> = uses.iter().map(|(_, file)| *file).collect();
+            files.dedup();
+            jobs.push(Job {
+                task: *task,
+                path: write(index.to_string(), *task)?,
+                files,
+            });
         }
-        let runs = tasks
-            .chunk_by(|(a, _), (b, _)| (a.dialect, a.excluded) == (b.dialect, b.excluded))
-            .flat_map(batches)
-            .collect();
-        let mut results = Vec::new();
         let harmless = Task {
-            dialect: tasks.first().and_then(|(task, _)| task.dialect),
+            dialect: jobs.first().and_then(|job| job.task.dialect),
             excluded: &[],
             text: HARMLESS,
         };
-        let harmless = (harmless, dir.path().join("harmless"));
-        std::fs::write(&harmless.1, HARMLESS)
-            .with_context(|| format!("cannot write {}", harmless.1.display()))?;
-        let probe = LazyLock::new(|| self.run(std::slice::from_ref(&harmless)).is_ok());
-        let broken = AtomicBool::new(false);
-        for result in run_bounded(runs, cores(), |run| self.run_apart(run, &broken, || *probe)) {
-            results.extend(result.map_err(|_| anyhow::anyhow!("shellcheck panicked"))?);
+        let session = Session {
+            clock,
+            broken: AtomicBool::new(false),
+            harmless: Job {
+                task: harmless,
+                path: write("harmless".to_owned(), harmless)?,
+                files: Vec::new(),
+            },
+            works: OnceLock::new(),
+        };
+        let runs = jobs
+            .chunk_by(|a, b| (a.task.dialect, a.task.excluded) == (b.task.dialect, b.task.excluded))
+            .flat_map(batches)
+            .collect();
+        let mut answers = Vec::with_capacity(jobs.len());
+        let mut cause = None;
+        for ended in run_bounded(runs, cores(), |jobs| self.run_apart(jobs, &session)) {
+            let ended = ended.map_err(|_| anyhow::anyhow!("shellcheck panicked"))?;
+            answers.extend(ended.answers);
+            cause = cause.or(ended.cause);
         }
-        let mut outcome = Ok(());
-        for (indexes, result) in uses.values().zip(results) {
-            let result = match result {
-                Ok(found) => Ok(found),
-                Err(error) => {
-                    let reason = stop_of(&error).filter(|_| !broken.load(Ordering::Relaxed));
-                    let Some(reason) = reason else {
-                        outcome = outcome.and(Err(error));
-                        continue;
-                    };
-                    Err(reason)
-                }
-            };
-            for index in indexes {
+        for (uses, answer) in uses.values().zip(answers) {
+            for (index, _) in uses {
                 if let Some(slot) = checked.get_mut(*index) {
-                    slot.clone_from(&result);
+                    slot.clone_from(&answer);
                 }
             }
         }
-        outcome
+        Ok(cause)
     }
 
-    fn run_apart(
-        &self,
-        tasks: &[(Task<'_>, PathBuf)],
-        broken: &AtomicBool,
-        works: impl Fn() -> bool,
-    ) -> Vec<Result<Vec<Issue>>> {
-        let result = if broken.load(Ordering::Relaxed) {
-            Err(Crashed("shellcheck does not work".to_owned()).into())
-        } else {
-            self.run(tasks)
-        };
+    fn works(&self, session: &Session<'_>) -> bool {
+        *session.works.get_or_init(|| {
+            self.run(std::slice::from_ref(&session.harmless), None)
+                .0
+                .is_ok()
+        })
+    }
+
+    fn run_apart(&self, jobs: &[Job<'_>], session: &Session<'_>) -> Answers {
+        if session.broken.load(Ordering::Relaxed) {
+            return Answers::broken(jobs.len(), None);
+        }
+        let clock = &session.clock;
+        if jobs.iter().any(|job| clock.is_over(job)) {
+            return self.run_each(jobs, session);
+        }
+        let left = jobs.iter().filter_map(|job| clock.left(job)).max();
+        let limits = Limits::per_batch(jobs.len());
+        let (result, time) = self.run(jobs, left);
+        let owners: BTreeSet<usize> = jobs.iter().flat_map(|job| &job.files).copied().collect();
+        if result.is_ok() || jobs.len() == 1 || owners.len() == 1 {
+            clock.charge(jobs, time);
+        }
         let error = match result {
-            Ok(issues) => return issues.into_iter().map(Ok).collect(),
+            Ok(issues) => {
+                return Answers {
+                    answers: issues.into_iter().map(Ok).collect(),
+                    cause: None,
+                };
+            }
             Err(error) => error,
         };
-        if stop_of(&error).is_some() && !works() {
-            broken.store(true, Ordering::Relaxed);
-        } else if stop_of(&error).is_some() && tasks.len() > 1 {
-            let alone = tasks.iter().map(std::slice::from_ref).collect();
-            return run_bounded(alone, cores().div_ceil(2), |task| self.run(task))
-                .into_iter()
-                .map(|result| {
-                    result
-                        .map_err(|_| anyhow::anyhow!("shellcheck panicked"))?
-                        .map(|issues| issues.into_iter().flatten().collect())
-                })
-                .collect();
+        let Some(reason) = stop_of(&error) else {
+            return Answers::broken(jobs.len(), Some(error));
+        };
+        if !self.works(session) {
+            session.broken.store(true, Ordering::Relaxed);
+            return Answers::broken(jobs.len(), Some(error));
         }
-        std::iter::once(Err(error))
-            .chain(tasks.iter().skip(1).map(|_| Ok(Vec::new())))
-            .collect()
+        if jobs.len() > 1 {
+            return self.run_each(jobs, session);
+        }
+        let ran_out = error
+            .downcast_ref::<Stopped>()
+            .is_some_and(Stopped::ran_out_of_time);
+        let cut_short = limits.within(left) != limits;
+        Answers {
+            answers: vec![Err(if ran_out && cut_short {
+                Unread::OutOfTime
+            } else {
+                Unread::Stopped(reason)
+            })],
+            cause: None,
+        }
     }
 
-    fn run(&self, tasks: &[(Task<'_>, PathBuf)]) -> Result<Vec<Vec<Issue>>> {
-        let Some((first, _)) = tasks.first() else {
-            return Ok(Vec::new());
+    fn run_each(&self, jobs: &[Job<'_>], session: &Session<'_>) -> Answers {
+        let alone = jobs.iter().map(std::slice::from_ref).collect();
+        let mut all = Answers::default();
+        for ended in run_bounded(alone, cores().div_ceil(2), |job: &[Job<'_>]| {
+            if job.iter().any(|job| session.clock.is_over(job)) {
+                return Answers {
+                    answers: vec![Err(Unread::OutOfTime)],
+                    cause: None,
+                };
+            }
+            self.run_apart(job, session)
+        }) {
+            let ended = ended.unwrap_or_else(|_| {
+                Answers::broken(1, Some(anyhow::anyhow!("shellcheck panicked")))
+            });
+            all.answers.extend(ended.answers);
+            all.cause = all.cause.or(ended.cause);
+        }
+        all
+    }
+
+    fn run(&self, jobs: &[Job<'_>], left: Option<Duration>) -> (Result<Vec<Vec<Issue>>>, Duration) {
+        let Some(first) = jobs.first() else {
+            return (Ok(Vec::new()), Duration::ZERO);
         };
-        let excluded: Vec<String> = first.excluded.iter().map(u32::to_string).collect();
+        let excluded: Vec<String> = first.task.excluded.iter().map(u32::to_string).collect();
         let mut args = ["--norc", "-f", "json"].map(str::to_owned).to_vec();
         args.push(format!("--exclude={}", excluded.join(",")));
-        args.extend(first.dialect.map(|dialect| format!("--shell={dialect}")));
+        args.extend(
+            first
+                .task
+                .dialect
+                .map(|dialect| format!("--shell={dialect}")),
+        );
         if self.follow_sources {
             args.push("-x".to_owned());
         }
-        args.extend(tasks.iter().map(|(_, path)| path.display().to_string()));
-        let output = run_tool(
-            &SHELLCHECK,
-            &args,
-            None,
-            Some(self.root),
-            crate::child::Limits::per_batch(tasks.len()),
-        )?;
+        args.extend(jobs.iter().map(|job| job.path.display().to_string()));
+        let mut command = match tool_command(&SHELLCHECK, &args, &[], Some(self.root)) {
+            Ok(command) => command,
+            Err(error) => return (Err(error), Duration::ZERO),
+        };
+        let limits = Limits::per_batch(jobs.len()).within(left);
+        let (output, time) = timed_output(&mut command, None, limits);
+        let output = output.with_context(|| cannot_run(&command));
+        (output.and_then(|output| Self::issues(jobs, &output)), time)
+    }
+
+    fn issues(jobs: &[Job<'_>], output: &Output) -> Result<Vec<Vec<Issue>>> {
         if output.status.code().is_none_or(|code| code > 1) {
             bail!(Crashed(format!(
                 "shellcheck failed: {}",
-                super::reason(&output)
+                super::reason(output)
             )));
         }
         let comments: Vec<Comment> = serde_json::from_slice(&output.stdout)
             .map_err(|_| Crashed("shellcheck printed invalid JSON".to_owned()))?;
-        let mut issues = vec![Vec::new(); tasks.len()];
+        let mut issues = vec![Vec::new(); jobs.len()];
         for comment in comments {
-            let own = tasks.iter().position(|(_, path)| *path == comment.file);
+            let own = jobs.iter().position(|job| job.path == comment.file);
             if let Some(slot) = own.and_then(|index| issues.get_mut(index)) {
                 slot.push(Issue {
                     code: comment.code,

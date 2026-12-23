@@ -1,7 +1,7 @@
 use super::super::ast::Kind;
 use super::super::script::{COMPUTED, Command};
 use super::pipefail::{ShellOptions, guards_itself, shell_options};
-use super::{Reports, RunStep, Sources};
+use super::{Reports, RunStep, Sources, short_values};
 
 const POINTLESS: [&str; 9] = [
     "free", "kill", "mount", "ps", "service", "shutdown", "ssh", "top", "vim",
@@ -27,15 +27,18 @@ fn high_user_id(command: &Command) -> bool {
     if !command.is(&["useradd"]) || command.has_flag(&["l", "no-log-init"]) {
         return false;
     }
-    let mut words = command.arguments.iter();
-    while let Some(word) = words.next() {
-        if super::is_flag(word) && !word.starts_with("--") && word.contains('u') {
-            return words
-                .next()
-                .is_some_and(|id| id.contains(COMPUTED) || id.chars().count() > 5);
-        }
-    }
-    false
+    let ids = command.arguments.windows(2).filter_map(|words| {
+        let [word, id] = words else {
+            return None;
+        };
+        let letters = word.strip_prefix('-').filter(|_| !word.starts_with("--"))?;
+        let valued = short_values(&command.name);
+        (letters.find(|letter| valued.contains(letter)) == letters.rfind('u')
+            && letters.ends_with('u'))
+        .then_some(id)
+    });
+    ids.take(1)
+        .any(|id| id.contains(COMPUTED) || id.chars().count() > 5)
 }
 
 fn noisy_wget(command: &Command) -> bool {

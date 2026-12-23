@@ -10,26 +10,28 @@ const MAX_LISTED: usize = 500;
 const EXPORT: &str = "export ";
 const VALUE: &str = "=1\n";
 const DEFAULT_SHELL: &str = "/bin/sh -c";
-const PROXIES: [&str; 8] = [
-    "HTTP_PROXY",
-    "http_proxy",
-    "HTTPS_PROXY",
-    "https_proxy",
+const PROXIES: [&str; 10] = [
+    "ALL_PROXY",
     "FTP_PROXY",
-    "ftp_proxy",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
     "NO_PROXY",
+    "all_proxy",
+    "ftp_proxy",
+    "http_proxy",
+    "https_proxy",
     "no_proxy",
 ];
-const EXCLUDED: &[u32] = &[1090, 1091, 2096, 2187];
+const EXCLUDED: &[u32] = &[1090, 1091, 2187];
 const FOREIGN: [&str; 3] = ["cmd", "powershell", "pwsh"];
 const SHELLS: [&str; 5] = ["ash", "bash", "dash", "ksh", "sh"];
 const KNOWN_SHEBANGS: [&str; 6] = [
-    "/bin/sh",
     "/bin/bash",
     "/bin/ksh",
-    "/usr/bin/env sh",
+    "/bin/sh",
     "/usr/bin/env bash",
     "/usr/bin/env ksh",
+    "/usr/bin/env sh",
 ];
 
 #[derive(Debug, Default)]
