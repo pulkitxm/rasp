@@ -813,7 +813,7 @@ fn ends_in_word(value: &ComponentValue<'_>) -> bool {
         || matches!(raw_token(last), Some(Token::Ident(_)))
 }
 
-/// A paren glued to a name that a number starts (`1-fn(2)`, `1-var(--x)`) or to a variable is its call's.
+/// A paren glued to a name that a number (`1-fn(2)`, `1-var(--x)`), a color or a `&` starts, or to a variable, is its call's.
 fn is_glued_call(
     prev: &ComponentValue<'_>,
     curr: &ComponentValue<'_>,
@@ -1481,10 +1481,6 @@ pub(super) fn write_verbatim(span: Span, f: &mut CssFormatter<'_, '_>) {
     let source = f.context().source_text();
     write!(f, text(source.text_for(&span)));
     claim_comments_in(span, f);
-}
-
-pub(super) fn has_comment_before(end: u32, f: &CssFormatter<'_, '_>) -> bool {
-    f.context().comments().iter_before(end).next().is_some()
 }
 
 /// Claims the comments inside `span`, just written as its source text (`#{/* c */ $x}`), so they print once.
@@ -2204,37 +2200,38 @@ pub(super) fn is_sign_an_operator_after_comment(
         || is_sign_after_glued_comment(operand_end, op, source)
 }
 
-/// less.js takes a sign glued after a comment as an operator, whatever comes after it (`1/**/--1`, `@w/**/-red`),
-/// and in a word it keeps the comment's glue (`foo/**/-2px`).
+/// less.js takes a sign glued after a comment that follows an operand as an operator, whatever comes after it
+/// (`1/**/--1`, `@w/**/-red`), and in a word it keeps the comment's glue (`foo/**/-2px`).
 pub(super) fn has_sign_after_comment(span: Span, f: &CssFormatter<'_, '_>) -> bool {
     let source = f.context().source_text();
     matches!(f.options().variant, CssVariant::Less)
         && f.context().comments().iter_before(span.end).any(|comment| {
-            comment.span.start >= span.start
+            comment.span.start > span.start
                 && matches!(source.as_bytes().get(comment.span.end as usize), Some(b'+' | b'-'))
+                && !source
+                    .slice_range(span.start, comment.span.start)
+                    .trim_ascii_end()
+                    .ends_with([',', '(', ':', ';', '{', '}'])
         })
 }
 
-/// The values before the block of nested properties (`font: 12px/1.5 { … }`), on one line.
+/// The values before the block of nested properties (`font: 12px/1.5 { … }`), on one line,
+/// a word the parser splits at its sign whole (`10%-5%`).
 pub(super) fn write_words_before_block<'a>(
     values: &[ComponentValue<'a>],
     ctx: ValueContext<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
-    let (Some(first), Some(last)) = (values.first(), values.last()) else { return };
     let source = f.context().source_text();
-    let is_split_word = values.windows(2).any(|pair| {
-        is_glued(pair[0].span(), pair[1].span())
-            && matches!(source.as_bytes()[pair[1].span().start as usize], b'+' | b'-')
-    });
-    if is_split_word {
-        write_verbatim_value(Span::new(first.span().start, last.span().end), f);
-        write!(f, space());
-        return;
-    }
-    for value in values {
+    for (i, value) in values.iter().enumerate() {
         write_list_element(value, ctx, f);
-        write!(f, space());
+        let continues = values.get(i + 1).is_some_and(|next| {
+            is_glued(value.span(), next.span())
+                && matches!(source.as_bytes()[next.span().start as usize], b'+' | b'-')
+        });
+        if !continues {
+            write!(f, space());
+        }
     }
 }
 
@@ -3307,7 +3304,7 @@ fn write_calc<'a>(calc: &Calc<'a>, ctx: ValueContext<'a>, f: &mut CssFormatter<'
 ///
 /// Operator spacing mirrors Prettier's Less word lexing (postcss-values-parser) plus its math-operator rules:
 /// - `+`/`-` keep the source glue (`10px+20px`, `@a+1`: a glued sign folds into the next word),
-///   except a `+` after a CALL (`fade(@c, 4%)+1` → `fade(@c, 4%) + 1`)
+///   except a `+` after a CALL but `url()` (`fade(@c, 4%)+1` → `fade(@c, 4%) + 1`)
 /// - `*` is always spaced (`2em*1em` → `2em * 1em`), unless an `@word` on its left swallowed it
 ///   (an atword only ends at whitespace / `(` / `)` / `,` / `/` / quotes: `@base*2` stays glued)
 /// - `/` keeps the source's choice, made symmetric (DIVERGENCES.md#slash-spacing): `@w/2` and `@w/ 2` → `@w / 2`,

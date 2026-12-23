@@ -560,10 +560,11 @@ fn parse_stylesheet<'a>(
     let parse_source = mask_container_queries(allocator, parse_source);
     debug_assert!(!parse_source.starts_with('\u{feff}'), "callers must never pass a leading BOM");
 
-    if let Some(at) = nameless_class(parse_source.as_bytes(), options.variant) {
-        return Err(OxcDiagnostic::error("Syntax error: a class name cannot start this way")
-            .with_label(Span::new(at, at + 2)));
-    }
+    let hyphens = nameless_classes(parse_source.as_bytes(), options.variant).map_err(|at| {
+        OxcDiagnostic::error("Syntax error: a class name cannot start this way")
+            .with_label(Span::new(at, at + 2))
+    })?;
+    let parse_source = mask_hyphens(allocator, parse_source, &hyphens);
 
     let parse_source = end_calls_with_mixins(allocator, parse_source, options.variant);
     let parse_source = mask_moz_pref(allocator, parse_source);
@@ -631,16 +632,22 @@ fn open_string(stylesheet: &Stylesheet<'_>) -> Option<Span> {
     matches!(last.token, Token::BadStr(_)).then(|| to_span(last.span))
 }
 
-fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
-    if variant == CssVariant::Scss {
-        return None;
+/// oxc-css-parser stops the program at the hyphen of a class without a name (`.-1`).
+/// It reads a value glued to its colon as a selector first (`b:c .-1`): the hyphens to hide from it there.
+/// `Err` is the first such class of a selector.
+fn nameless_classes(source: &[u8], variant: CssVariant) -> Result<Vec<usize>, u32> {
+    let mut hyphens = Vec::new();
+    if variant == CssVariant::Scss || memmem::find(source, b".-").is_none() {
+        return Ok(hyphens);
     }
+    let refused = |at: usize| Err(u32::try_from(at).unwrap_or(u32::MAX - 2));
     let less = variant == CssVariant::Less;
     let starts_with = |at: usize, word: &[u8]| {
         source.get(at..at + word.len()).is_some_and(|found| found.eq_ignore_ascii_case(word))
     };
     let mut candidate = None;
     let mut in_value = false;
+    let mut is_glued_value = false;
     let mut at = 0;
     while let Some(&byte) = source.get(at) {
         let end_of = |open: usize, close: &[u8]| {
@@ -677,31 +684,48 @@ fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
                 }) =>
             {
                 if less || !in_value {
-                    return u32::try_from(at).ok();
+                    return refused(at);
                 }
                 candidate = candidate.or(Some(at));
+                if is_glued_value {
+                    hyphens.push(at + 1);
+                }
                 at += 2;
             }
             b'{' => {
                 if let Some(at) = candidate {
-                    return u32::try_from(at).ok();
+                    return refused(at);
                 }
                 in_value = false;
+                is_glued_value = false;
                 at += 1;
             }
             b';' | b'}' => {
                 candidate = None;
                 in_value = false;
+                is_glued_value = false;
                 at += 1;
             }
             b':' => {
                 in_value = true;
                 at += 1;
+                is_glued_value |= source.get(at).is_some_and(|byte| !byte.is_ascii_whitespace());
             }
             _ => at += 1,
         }
     }
-    None
+    Ok(hyphens)
+}
+
+fn mask_hyphens<'a>(allocator: &'a Allocator, source: &'a str, hyphens: &[usize]) -> &'a str {
+    if hyphens.is_empty() {
+        return source;
+    }
+    let mut masked = source.to_owned();
+    for &at in hyphens {
+        masked.replace_range(at..=at, "_");
+    }
+    allocator.alloc_str(&masked)
 }
 
 fn to_diagnostic(error: &oxc_css_parser::error::Error) -> OxcDiagnostic {

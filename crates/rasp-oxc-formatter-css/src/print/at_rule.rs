@@ -24,6 +24,7 @@ use oxc_formatter_core::{
     },
     format_args, write,
 };
+use oxc_span::Span;
 
 use crate::{
     comments::{self, BlockCommentAfter, FormatCommentBeforeContent, FormatLineCommentSuffix},
@@ -1881,13 +1882,13 @@ fn write_media_in_parens<'a>(in_parens: &MediaInParens<'a>, f: &mut CssFormatter
 /// Gap-based spacing never splits or fuses tokens the source kept glued or apart
 /// (`and (color)` can't collapse into a function token `and(`, `:hover` stays one pseudo-class).
 /// NOTE: Deliberately more normalized than Prettier.
-/// `close` is its `)`: the comments before it stay inside.
+/// `close` is its `)`: the comments before it stay inside. With a `//` among them all prints as written.
 fn write_general_enclosed<'a>(seq: &TokenSeq<'a>, close: u32, f: &mut CssFormatter<'_, 'a>) {
     if f.context().comments().iter_before(close).any(|comment| comment.inline) {
         let first = f.context().comments().peek().map_or(close, |comment| comment.span.start);
         let start = first.min(to_span(seq.span).start);
         write!(f, "(");
-        value::write_verbatim(oxc_span::Span::new(start, close), f);
+        value::write_verbatim(Span::new(start, close), f);
         write!(f, ")");
         return;
     }
@@ -2002,6 +2003,11 @@ fn write_comparison(kind: &MediaFeatureComparisonKind, f: &mut CssFormatter<'_, 
 fn write_media_feature_value<'a>(value: &ComponentValue<'a>, f: &mut CssFormatter<'_, 'a>) {
     // Prettier's `media-value` is flat TEXT (`adjustNumbers(adjustStrings(...))`),
     // a media query never breaks inside a feature value, however long.
+    let span = to_span(value.span());
+    if value::has_sign_after_comment(span, f) {
+        value::write_verbatim(span, f);
+        return;
+    }
     value::write_component_value(value, ValueContext { no_break: true, ..Default::default() }, f);
 }
 
@@ -2118,6 +2124,11 @@ fn write_supports_declaration<'a>(
     value::flush_trailing_value_comments(close, f);
 }
 
+fn ends_in_line_comment(text: &str) -> bool {
+    let kept = text.trim_ascii_end();
+    text[kept.len()..].contains('\n') && comments::last_line_has_inline_comment(kept)
+}
+
 fn write_supports_in_parens<'a>(in_parens: &SupportsInParens<'a>, f: &mut CssFormatter<'_, 'a>) {
     let source = f.context().source_text();
     // The term's `)`: the comments before it stay inside
@@ -2136,10 +2147,11 @@ fn write_supports_in_parens<'a>(in_parens: &SupportsInParens<'a>, f: &mut CssFor
                 write!(f, group(&format_args!("(", soft_block_indent(&content), ")")));
             }
         }
-        // The text of a custom property is its value, a `//` too
+        // A `//` in the text of a custom property ends with its line, before the `)`
         SupportsInParensKind::Feature(feature)
             if feature.decl.name.is_custom_property()
-                && source.slice_range(in_parens.span.start, close).contains("//") =>
+                && f.options().variant != crate::options::CssVariant::Css
+                && ends_in_line_comment(source.slice_range(in_parens.span.start, close)) =>
         {
             value::write_verbatim(to_span(in_parens.span), f);
         }

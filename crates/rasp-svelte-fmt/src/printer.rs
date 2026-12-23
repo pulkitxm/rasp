@@ -838,14 +838,16 @@ impl<'a> Printer<'a, '_> {
             single_line: true,
             ..Js::default()
         };
-        let expression = match self.js(each.expression, js) {
-            _ if each.context.is_none() && each.expression.contains("//") => {
-                as_written(each.expression)
+        let is_nameless = each.context.is_none();
+        let expression = if is_nameless && each.expression.contains("//") {
+            as_written(each.expression)
+        } else {
+            match self.js(each.expression, js) {
+                Doc::Code(code) if is_nameless && code::starts_with_paren(&code) => {
+                    as_written(each.expression)
+                }
+                expression => expression,
             }
-            Doc::Code(code) if each.context.is_none() && code::starts_with_paren(&code) => {
-                as_written(each.expression)
-            }
-            expression => expression,
         };
         let mut docs = vec![Doc::Text("{#each "), expression];
         if each.context.is_some() {
@@ -1412,11 +1414,13 @@ impl<'a> Printer<'a, '_> {
             Value::Chunks(chunks) => chunks,
         };
         let holds = |quote| {
-            let mut chunks = chunks.iter();
-            chunks.any(|chunk| matches!(chunk, Chunk::Text(text) if text.contains(quote)))
+            let is_held =
+                |chunk: &Chunk| matches!(chunk, Chunk::Text(text) if text.contains(quote));
+            chunks.iter().any(is_held)
         };
-        let quote = if holds('"') { "'" } else { "\"" };
-        let has_css_string = holds('"') || holds('\'');
+        let has_double = holds('"');
+        let quote = if has_double { "'" } else { "\"" };
+        let has_css_string = has_double || holds('\'');
         let mut docs = vec![Doc::Text(name), Doc::Text("="), Doc::Text(quote)];
         let last = chunks.len().saturating_sub(1);
         for (index, chunk) in chunks.iter().enumerate() {

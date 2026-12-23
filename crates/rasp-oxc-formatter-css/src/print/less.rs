@@ -93,7 +93,10 @@ pub(super) fn write_less_variable_declaration<'a>(
                 write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::HardLine));
             }
         }
-        if decl.value_is_raw || value::has_sign_after_comment(to_span(decl.value.span()), f) {
+        if decl.value_is_raw
+            || !matches!(&decl.value, ComponentValue::LessDetachedRuleset(_))
+                && value::has_sign_after_comment(to_span(decl.value.span()), f)
+        {
             // less.js `permissiveValue` text: `@{name}` substitutes these bytes as written,
             // so re-spacing would change what it compiles to (DIVERGENCES.md#substituted-raw-verbatim)
             value::write_verbatim_value(to_span(decl.value.span()), f);
@@ -361,14 +364,18 @@ pub(super) fn write_less_extend_rule<'a>(rule: &LessExtendRule<'a>, f: &mut CssF
 
 /// The `:extend(...)` argument list, shared by both positions:
 /// selectors joined by `,` + breakable space.
-/// `r_paren`: the closing `)`, bounding the comments that trail the last selector.
+/// With a comment before `r_paren`, the closing `)`, it prints as written: the comment can split a name from `all`.
 pub(super) fn write_less_extend_list<'a>(
     list: &LessExtendList<'a>,
     r_paren: u32,
     f: &mut CssFormatter<'_, 'a>,
 ) {
-    if value::has_comment_before(r_paren, f) {
-        value::write_verbatim(Span::new(list.span.start, r_paren), f);
+    let first_comment = f.context().comments().iter_before(r_paren).next().copied();
+    if let Some(comment) = first_comment {
+        let start = comment.span.start.min(list.span.start);
+        let content = f.context().source_text().slice_range(start, r_paren);
+        let trailing = content.len() - content.trim_ascii_end().len();
+        value::write_verbatim(Span::new(start, r_paren - u32::try_from(trailing).unwrap_or(0)), f);
         return;
     }
     for (i, extend) in list.elements.iter().enumerate() {
@@ -378,8 +385,6 @@ pub(super) fn write_less_extend_list<'a>(
         }
         write_less_extend(extend, f);
     }
-    // The comments before the `)` trail the last selector
-    value::flush_trailing_value_comments(r_paren, f);
 }
 
 fn write_less_extend<'a>(extend: &LessExtend<'a>, f: &mut CssFormatter<'_, 'a>) {

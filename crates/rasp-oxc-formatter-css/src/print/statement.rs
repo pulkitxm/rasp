@@ -469,13 +469,17 @@ pub(super) fn write_declaration_until<'a>(
         let value_start = decl.value[0].span().start;
         let value_end = decl.value[decl.value.len() - 1].span().end;
         let value_text = source.slice_range(value_start, value_end);
-        if value_text
+        if let Some((end, is_open)) = line_comment_end(Span::new(value_start, value_end), decl, f) {
+            value::write_verbatim_value(Span::new(value_start, end), f);
+            if is_open {
+                write!(f, hard_line_break());
+            }
+        } else if value_text
             .as_bytes()
             .get(..7)
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"progid:"))
+            || value::has_sign_after_comment(Span::new(value_start, value_end), f)
         {
-            value::write_verbatim_value(Span::new(value_start, value_end), f);
-        } else if value::has_sign_after_comment(Span::new(value_start, value_end), f) {
             value::write_verbatim_value(Span::new(value_start, value_end), f);
         } else if value_text.contains('\\')
             && (value_text.contains("\\(") || value_text.contains("\\)"))
@@ -512,13 +516,6 @@ pub(super) fn write_declaration_until<'a>(
             }
             // The raw text includes any comments; drop them from the cursor.
             let _ = f.context().comments().take_before(value_end);
-        } else if let Some((end, is_open)) =
-            line_comment_end(Span::new(value_start, value_end), decl, f)
-        {
-            value::write_verbatim_value(Span::new(value_start, end), f);
-            if is_open {
-                write!(f, hard_line_break());
-            }
         } else if decl.value_is_raw && is_custom_property {
             // Text the typed grammar could not read (`--z: */;`, `--x: 1px !foo;`, // Scss `--x: // (\n);`):
             // verbatim in every variant (DIVERGENCES.md#custom-property-raw-verbatim).
@@ -650,28 +647,35 @@ pub(super) fn write_terminator_tail_comments(content_end: u32, f: &mut CssFormat
     value::flush_trailing_value_comments(bound, f);
 }
 
-/// The text of a custom property is its value, a `//` too: as written up to the last comment before the `;` or `}`,
-/// and whether that one ends with its line.
+/// Where a custom property's value that a `//` keeps as written ends, and whether the `//` ends it.
+/// A `//` in the value ends with its line. After it, less.js reads one as text where the value has `@{}` or is a block,
+/// and drops it elsewhere.
 fn line_comment_end(
     value: Span,
     decl: &Declaration<'_>,
     f: &CssFormatter<'_, '_>,
 ) -> Option<(u32, bool)> {
-    if !decl.name.is_custom_property() || decl.important.is_some() {
+    if !decl.name.is_custom_property() {
         return None;
     }
     let source = f.context().source_text();
+    let text = source.text_for(&value);
+    let is_block = text.starts_with('{');
+    let has_text_after = decl.important.is_none()
+        && (f.options().variant != CssVariant::Less || is_block || text.contains("@{"));
     let mut end = value.end;
     let mut has_line_comment = false;
     let mut is_open = false;
     for comment in f.context().comments().iter_remaining() {
-        if comment.span.start >= end {
-            if !source.slice_range(end, comment.span.start).trim_ascii().is_empty() {
-                break;
-            }
-            end = comment.span.end;
-            is_open = comment.inline;
+        if comment.span.start < value.end {
+            has_line_comment |= comment.inline && !is_block;
+            continue;
         }
+        if !has_text_after || !source.slice_range(end, comment.span.start).trim_ascii().is_empty() {
+            break;
+        }
+        end = comment.span.end;
+        is_open = comment.inline;
         has_line_comment |= comment.inline;
     }
     has_line_comment.then_some((end, is_open))

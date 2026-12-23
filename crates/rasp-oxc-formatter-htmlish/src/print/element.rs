@@ -292,6 +292,7 @@ fn should_preserve_content(t: &Tree<'_>, id: NodeId) -> bool {
             (item.pre_like && t.children(id).any(|child| !t.is_text_content(child)))
                 || item.raw
                 || t.is_non_html_sfc_block(id)
+                || has_markup_after_misread_line(t, id)
         }
     }
 }
@@ -338,14 +339,31 @@ fn breaks_content(t: &Tree<'_>, id: NodeId) -> bool {
 }
 
 /// The compiler of Astro 6 and older reads a quote or a `/` in the text of a fragment as the start of a string or a regex
-/// that ends with the line, and misses a `</>` on that line. Inside an element with a name it reads both right.
+/// that ends with the line, and misses all markup on the rest of that line. Inside an element with a name it reads it right.
+/// The content from the first such text on.
+fn misread_content<'a>(t: &'a Tree<'a>, id: NodeId) -> Option<&'a str> {
+    let last = t[id].last_child.filter(|_| t.is_fragment(id))?;
+    let start = t.children(id).filter(|&child| t.is_text(child)).find_map(|child| {
+        let start = t[child].span.start as usize;
+        let text = t[child].span.slice(t.source());
+        text.find(['\'', '"', '`', '/']).map(|at| start + at)
+    })?;
+    std::iter::successors(t[id].parent, |&ancestor| t[ancestor].parent)
+        .all(|ancestor| t.element(ancestor).is_none() || t.is_fragment(ancestor))
+        .then(|| &t.source()[start..t[last].span.end as usize])
+}
+
+/// Markup on a line after a misread one, which joined lines would hide ([`misread_content`]).
+fn has_markup_after_misread_line(t: &Tree<'_>, id: NodeId) -> bool {
+    misread_content(t, id)
+        .and_then(|content| content.split_once('\n'))
+        .is_some_and(|(_, lines)| lines.contains(['{', '<']))
+}
+
+/// The `</>` stands on a line after a misread text, and stays off its line.
 fn hides_fragment_end(t: &Tree<'_>, id: NodeId) -> bool {
-    t.is_fragment(id)
-        && t[id].last_child.is_some_and(|last| t[last].has_trailing_spaces)
-        && t.children(id)
-            .any(|child| t.is_text(child) && t.text(child).contains(['\'', '"', '`', '/']))
-        && std::iter::successors(t[id].parent, |&ancestor| t[ancestor].parent)
-            .all(|ancestor| t.element(ancestor).is_none() || t.is_fragment(ancestor))
+    t[id].last_child.is_some_and(|last| t[last].has_trailing_spaces)
+        && misread_content(t, id).is_some()
 }
 
 fn force_break_content(t: &Tree<'_>, id: NodeId) -> bool {

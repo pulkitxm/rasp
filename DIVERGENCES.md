@@ -1731,7 +1731,7 @@ Checked with `@astrojs/compiler` 2.10.3, 2.13.1, 3.0.1 and 4.0.0, which Astro 4,
 
 ## Astro: the end of a fragment an older compiler misses
 
-In the text of a fragment, the compiler of Astro 6 and older reads a quote or a slash as the start of a string that ends with the line. In `<>it's</>` it misses the `</>` and puts the rest of the page into the fragment. In a project that uses `html` or `none`, rasp keeps the `</>` of such a fragment on a line of its own when the page has it there, where Prettier pulls it up:
+In the text of a fragment, the compiler of Astro 6 and older reads a quote or a slash as the start of a string that ends with the line. Tags and expressions on the rest of that line become text. In `<>it's</>` it misses the `</>` and puts the rest of the page into the fragment. In a project that uses `html` or `none`, rasp prints the `</>` of such a fragment on a line of its own when there is a space or a line break before it, where Prettier pulls it up. When a tag or an expression stands on a later line than the quote, rasp leaves the content of the fragment as written, because joined lines would turn it into text.
 
 ```text
 {
@@ -1755,7 +1755,7 @@ a {
 
 ## Less: a value with a sign right after a comment stays as written
 
-Less takes a minus or a plus right after a comment as an operator, so `1/**/--1` is 2 and `@w/**/-red` subtracts a color. With a space before the minus, as Prettier prints it, both are lists of two values. rasp leaves such a value as it is.
+Less takes a minus or a plus right after a comment as an operator, so `1/**/--1` is 2 and `@w/**/-red` subtracts a color. With a space before the minus, as Prettier prints it, both are lists of two values. rasp leaves such a value of a property or a variable as it is.
 
 ## Vue and Astro: a line comment does not move to the end
 

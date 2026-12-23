@@ -152,3 +152,63 @@ fn a_name_after_the_parent_selector_or_a_color_stays_glued() {
         ],
     );
 }
+
+#[test]
+fn a_comment_before_the_first_selector_of_an_extend_stays() {
+    let kept = "a {\n  &:extend(/*c*/ .e all);\n}\n";
+    assert_eq!(formatted("a.less", kept), kept);
+    let page = "a {\n  &:extend( // c\n .e);\n}\n";
+    let once = formatted("a.less", page);
+    assert!(once.contains("// c\n .e"), "{once}");
+    assert_eq!(formatted("a.less", &once), once);
+}
+
+#[test]
+fn a_comment_that_is_no_operand_leaves_the_value_formatted() {
+    assert_kept(
+        "a.less",
+        &[
+            (
+                "@r: {\n  /*c*/-webkit-x:   1;\n}\n",
+                "@r: {\n  /*c*/\n  -webkit-x: 1;\n};\n",
+            ),
+            (
+                "a {\n  b: foo(a,/*c*/-1,   2);\n}\n",
+                "a {\n  b: foo(a, /*c*/ -1, 2);\n}\n",
+            ),
+            (
+                ":root {\n  --y: blue // é\n}\n",
+                ":root {\n  --y: blue; // é\n}\n",
+            ),
+            (
+                "a {\n  --x: {a: b} // c\n  ;\n}\n",
+                "a {\n  --x: {a: b} // c\n  ;\n}\n",
+            ),
+            (
+                "@media (min-width: @a/**/-1) {\n  a {\n    b: c;\n  }\n}\n",
+                "@media (min-width: @a/**/-1) {\n  a {\n    b: c;\n  }\n}\n",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn text_around_a_kept_comment_is_still_formatted() {
+    assert_kept(
+        "a.scss",
+        &[
+            (
+                "a {\n  --z: #{$a // c\n } !important;\n}\n",
+                "a {\n  --z: #{$a // c\n } !important;\n}\n",
+            ),
+            (
+                "@supports (--x:url(http://a.b)) {\n  a {\n    b: c;\n  }\n}\n",
+                "@supports (--x: url(http://a.b)) {\n  a {\n    b: c;\n  }\n}\n",
+            ),
+            (
+                "a {\n  font: 10%-5%\n    BOLD {\n    size: 1px;\n  }\n}\n",
+                "a {\n  font: 10%-5% BOLD {\n    size: 1px;\n  }\n}\n",
+            ),
+        ],
+    );
+}

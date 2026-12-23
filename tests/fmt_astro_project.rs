@@ -548,3 +548,14 @@ fn a_fragment_with_a_quote_keeps_its_end_on_a_line_of_its_own() {
         "{a && <>it's</>}\n<p>\n  <>it's</>\n</p>\n"
     );
 }
+
+#[test]
+fn markup_on_a_line_after_a_quote_in_a_fragment_is_not_joined_to_it() {
+    let page = "{a && <>\n  it's\n long <Foo/>   {b} y\n</>}\n";
+    let expected = "{a && (\n  <>\n  it's\n long <Foo/>   {b} y\n</>\n)}\n";
+    assert_eq!(formatted_page(page, &[OLD]), expected);
+    assert_eq!(
+        formatted_page(page, &[NEW]),
+        "{a && (\n  <>\n    it's long <Foo /> {b} y\n  </>\n)}\n"
+    );
+}

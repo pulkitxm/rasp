@@ -9,6 +9,7 @@ const REFUSED: &[(&str, &str)] = &[
     ("a.css", "a { .-1; }\n"),
     ("a.css", ".a:not(.-1) { a: b }\n"),
     ("a.css", "@supports selector(.-1) { a { b: c } }\n"),
+    ("a.css", ":h.- "),
     ("a.less", ".-1 { a: b }\n"),
     ("a.less", "a { b: .-1 }\n"),
     ("a.less", "a { .-1(); }\n"),
@@ -36,6 +37,12 @@ const FORMATTED: &[(&str, &str, &str)] = &[
         "a{b:url( \"c.-1.png\")}",
         "a {\n  b: url(\"c.-1.png\");\n}\n",
     ),
+    (
+        "a.css",
+        "a{b:c.-1;d:e .- f}",
+        "a {\n  b: c.-1;\n  d: e .- f;\n}\n",
+    ),
+    ("a.css", "a{--x:c.-1}", "a {\n  --x: c.-1;\n}\n"),
     (
         "a.less",
         "// .-1 {\na{b:url(c.-1.png)}",
