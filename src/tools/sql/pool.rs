@@ -33,7 +33,7 @@ fn most() -> usize {
     if let Ok((files, _)) =
         nix::sys::resource::getrlimit(nix::sys::resource::Resource::RLIMIT_NOFILE)
     {
-        let fitting = usize::try_from(files / FILES_FOR_EACH).unwrap_or(usize::MAX);
+        let fitting = usize::try_from(files.div_euclid(FILES_FOR_EACH)).unwrap_or(usize::MAX);
         return cores.min(fitting).max(1);
     }
     cores
