@@ -559,6 +559,158 @@ fn biome_config_maps_options_and_scope() {
 
 #[test]
 #[cfg(feature = "js")]
+fn biome_uses_the_editorconfig_beside_it_only_when_told_to() {
+    const SOURCE: &str = "function f(){\n  return 1;}\n";
+    let first = |config: &str, editorconfig: &str| {
+        let project = Project::new(&[
+            ("biome.json", config),
+            (".editorconfig", editorconfig),
+            (
+                "sub/.editorconfig",
+                "[*]\nindent_style = space\nindent_size = 7\n",
+            ),
+        ]);
+        let resolver = project.resolver("");
+        let text = project
+            .format(&resolver, "sub/a.js", SOURCE)
+            .unwrap_or_default();
+        text.split_inclusive('\n')
+            .nth(1)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let on = r#"{ "formatter": { "useEditorconfig": true } }"#;
+    let width =
+        r#"{ "formatter": { "useEditorconfig": true, "indentStyle": "space", "indentWidth": 3 } }"#;
+    let every = "[*]\nindent_style = space\nindent_size = 5\n";
+    let scripts = "[*.js]\nindent_style = space\nindent_size = 5\n";
+    for (config, editorconfig, expected) in [
+        ("{}", every, "\treturn 1;\n"),
+        (on, every, "     return 1;\n"),
+        (width, every, "   return 1;\n"),
+        (width, scripts, "     return 1;\n"),
+        (on, "[*]\nindent_style = space\n", "  return 1;\n"),
+        (
+            on,
+            "[*]\nindent_style = space\nindent_size = tab\n",
+            "    return 1;\n",
+        ),
+        (
+            on,
+            "[*]\nindent_style = space\n[*.js]\nindent_style = unset\n",
+            "\treturn 1;\n",
+        ),
+        (on, "[/sub/*.js]\nindent_style = space\n", "\treturn 1;\n"),
+        (on, "[*.js]\nend_of_line = crlf\n", "\treturn 1;\r\n"),
+    ] {
+        assert_eq!(
+            first(config, editorconfig),
+            expected,
+            "{config} {editorconfig}"
+        );
+    }
+    let project = Project::new(&[
+        ("biome.json", on),
+        (".editorconfig", "[*.js]\ninsert_final_newline = false\n"),
+    ]);
+    let resolver = project.resolver("");
+    let text = project.format(&resolver, "a.js", "a\n");
+    assert_eq!(text.as_deref(), Some("a;"));
+}
+
+#[test]
+#[cfg(feature = "js")]
+fn biome_spaces_delimiters_and_leaves_out_the_last_newline() {
+    let project = Project::new(&[(
+        "biome.json",
+        r#"{
+          "formatter": { "delimiterSpacing": true },
+          "json": { "formatter": { "trailingNewline": false } },
+          "css": { "parser": { "allowWrongLineComments": true } },
+          "files": { "maxSize": 40 }
+        }"#,
+    )]);
+    let resolver = project.resolver("");
+    let format = |path: &str, text: &str| project.format(&resolver, path, text);
+    assert_eq!(format("a.js", "f(a)\n").as_deref(), Some("f( a );\n"));
+    assert_eq!(
+        format("a.json", "{\"a\":1}\n").as_deref(),
+        Some("{ \"a\": 1 }")
+    );
+    assert!(format("a.css", "// x\na{b:c}\n").is_some());
+    assert_eq!(resolver.notes(), Vec::<String>::new());
+    std::fs::write(project.root().join("big.js"), "a = 1;".repeat(10)).unwrap();
+    assert_eq!(format("big.js", "a=1\n"), None);
+    assert!(resolver.notes().join("\n").contains("maxSize"));
+}
+
+#[test]
+#[cfg(feature = "js")]
+fn biome_formats_the_first_script_of_a_component() {
+    let project = Project::new(&[(
+        "biome.json",
+        r#"{ "javascript": { "formatter": { "quoteStyle": "single" } }, "overrides": [{ "includes": ["raw/**"], "javascript": { "formatter": { "enabled": false } } }] }"#,
+    )]);
+    let resolver = project.resolver("");
+    for (path, text, expected) in [
+        (
+            "a.vue",
+            "<template><a   /></template>\n<script setup lang=\"ts\" generic=\"T extends A<B>\">\n  const a:T=\"x\"\n</script>\n<style>\na{b:c}\n</style>\n",
+            "<template><a   /></template>\n<script setup lang=\"ts\" generic=\"T extends A<B>\">\nconst a: T = 'x';\n</script>\n<style>\na{b:c}\n</style>\n",
+        ),
+        (
+            "a.svelte",
+            "<script module>\nlet a=1\n</script>\n<script>\nlet b=1\n</script>\n<p   >x</p>\n",
+            "<script module>\nlet a = 1;\n</script>\n<script>\nlet b=1\n</script>\n<p   >x</p>\n",
+        ),
+        (
+            "a.astro",
+            "---\nconst a=\"---\"\nif(a){return}\n---\n<p   >x</p>\n",
+            "---\nconst a = '---';\nif (a) {\n\treturn;\n}\n---\n<p   >x</p>\n",
+        ),
+        (
+            "one.svelte",
+            "<script> let a=1\n\n  let b </script>\n",
+            "<script>let a = 1;\n\nlet b;\n</script>\n",
+        ),
+        (
+            "babel.vue",
+            "<script type=\"text/babel\">\nlet a=1\n</script>\n",
+            "<script type=\"text/babel\">\nlet a = 1;\n</script>\n",
+        ),
+        (
+            "one.vue",
+            "<script>let a=1</script>\n",
+            "<script>let a=1</script>\n",
+        ),
+        (
+            "data.vue",
+            "<script type=\"application/json\">\n{\"a\":1}\n</script>\n",
+            "<script type=\"application/json\">\n{\"a\":1}\n</script>\n",
+        ),
+        ("none.astro", "<p   >x</p>\n", "<p   >x</p>\n"),
+        (
+            "crlf.vue",
+            "<script>\r\nlet a=1\r\n</script>\r\n",
+            "<script>\r\nlet a = 1;\n</script>\r\n",
+        ),
+    ] {
+        let once = project.format(&resolver, path, text);
+        assert_eq!(once.as_deref(), Some(expected), "{path}");
+        assert_eq!(
+            project.format(&resolver, path, expected),
+            once,
+            "{path} again"
+        );
+    }
+    assert_eq!(
+        project.format(&resolver, "raw/a.vue", "<script>\nlet a=1\n</script>\n"),
+        None
+    );
+}
+
+#[test]
+#[cfg(feature = "js")]
 fn files_biome_does_not_format_use_the_nearest_prettier_config() {
     let project = Project::new(&[
         (".prettierrc", "singleQuote: true\nuseTabs: true\n"),

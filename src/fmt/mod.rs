@@ -1,6 +1,8 @@
 #[cfg(feature = "js")]
 mod biome;
 mod biome_extends;
+#[cfg(feature = "js")]
+mod component;
 pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
@@ -365,6 +367,10 @@ pub(crate) fn format_text(
             "nested more than {} levels deep, too deep to format",
             depth::MAX_NESTING
         );
+    }
+    #[cfg(feature = "js")]
+    if options.only_the_script == Some(true) {
+        return component::format(path, options, text);
     }
     match kind {
         #[cfg(feature = "python")]

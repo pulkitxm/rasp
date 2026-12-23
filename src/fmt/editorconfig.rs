@@ -15,6 +15,7 @@ pub(super) struct EditorConfig {
 
 #[derive(Debug)]
 struct Section {
+    name: String,
     files: Option<Regex>,
     properties: Vec<(String, String)>,
 }
@@ -37,8 +38,10 @@ impl EditorConfig {
                 continue;
             }
             if line.starts_with('[') {
+                let name = section_name(line)?;
                 config.sections.push(Section {
-                    files: matcher(section_name(line)?),
+                    name: name.to_owned(),
+                    files: matcher(name),
                     properties: Vec::new(),
                 });
                 continue;
@@ -53,6 +56,44 @@ impl EditorConfig {
         }
         Some(config)
     }
+
+    pub(super) fn for_every_file(&self) -> Properties<'_> {
+        let sections = self.sections.iter().filter(|section| section.name == "*");
+        sections.flat_map(Section::pairs).collect()
+    }
+
+    pub(super) fn for_some_files(&self, path: &Path) -> Properties<'_> {
+        let relative = self.relative(path);
+        self.sections
+            .iter()
+            .filter(|section| section.name != "*" && !section.name.starts_with('/'))
+            .filter(|section| section.applies(&relative))
+            .flat_map(Section::pairs)
+            .collect()
+    }
+
+    fn relative(&self, path: &Path) -> String {
+        let relative = path.strip_prefix(&self.dir).unwrap_or(path);
+        let relative = relative.to_string_lossy();
+        if cfg!(windows) {
+            relative.replace('\\', "/")
+        } else {
+            relative.into_owned()
+        }
+    }
+}
+
+impl Section {
+    fn applies(&self, relative: &str) -> bool {
+        self.files
+            .as_ref()
+            .is_some_and(|files| files.is_match(relative))
+    }
+
+    fn pairs(&self) -> impl Iterator<Item = (&str, &str)> {
+        let pairs = self.properties.iter();
+        pairs.map(|(key, value)| (key.as_str(), value.as_str()))
+    }
 }
 
 pub(super) fn properties<'a>(
@@ -61,26 +102,10 @@ pub(super) fn properties<'a>(
 ) -> Properties<'a> {
     let mut found = Properties::new();
     for config in configs {
-        let relative = path.strip_prefix(&config.dir).unwrap_or(path);
-        let relative = relative.to_string_lossy();
-        let relative = if cfg!(windows) {
-            relative.replace('\\', "/").into()
-        } else {
-            relative
-        };
-        for section in &config.sections {
-            if section
-                .files
-                .as_ref()
-                .is_some_and(|files| files.is_match(&relative))
-            {
-                found.extend(
-                    section
-                        .properties
-                        .iter()
-                        .map(|(key, value)| (key.as_str(), value.as_str())),
-                );
-            }
+        let relative = config.relative(path);
+        let sections = config.sections.iter();
+        for section in sections.filter(|section| section.applies(&relative)) {
+            found.extend(section.pairs());
         }
     }
     found

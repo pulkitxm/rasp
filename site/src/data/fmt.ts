@@ -137,10 +137,33 @@ export const biomeOptions: { option: string; support: string }[] = [
     support: "decide which files are formatted",
   },
   {
-    option: "css.parser.cssModules, css.parser.tailwindDirectives",
+    option:
+      "css.parser.cssModules, css.parser.tailwindDirectives, css.parser.allowWrongLineComments",
     support: "passed to the Biome CSS parser",
   },
-  { option: "useEditorconfig", support: "turns .editorconfig on or off" },
+  {
+    option: "delimiterSpacing, trailingNewline",
+    support: "JavaScript, TypeScript, JSON, CSS and GraphQL, as in Biome",
+  },
+  {
+    option: "useEditorconfig",
+    support:
+      "off by default, as in Biome; true reads indent_style, indent_size, end_of_line and insert_final_newline from the .editorconfig beside the Biome config",
+  },
+  {
+    option: "files.maxSize",
+    support: "a larger file is not formatted, and one line names it",
+  },
+  {
+    option: "formatWithErrors",
+    support:
+      "true is reported: rasp never changes a file with a syntax error",
+  },
+  {
+    option: "html.formatter.enabled",
+    support:
+      "true is reported: rasp formats HTML in the style of Prettier; when it is off, the first script of a Vue, Svelte or Astro file is formatted, as in Biome",
+  },
   {
     option: "selfCloseVoidElements and anything else",
     support: "reported and ignored",
