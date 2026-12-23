@@ -14,6 +14,13 @@ const BLOCKS: [Kind; 6] = [
 ];
 const INNER_TYPES: [Kind; 3] = [Kind::ClassDef, Kind::InterfaceDef, Kind::RecordDef];
 
+fn is_body(source: &Source<'_, '_>, at: Ref) -> bool {
+    matches!(
+        source.kind(at),
+        Kind::Objblock | Kind::CompilationUnit | Kind::CompactCompilationUnit
+    )
+}
+
 pub(super) fn declaration_order(_: &mut Options<'_>) -> Check {
     Box::new(|_, _| {})
 }
