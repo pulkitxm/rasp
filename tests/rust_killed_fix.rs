@@ -257,8 +257,11 @@ fn a_file_that_cannot_be_restored_stays_in_the_journal() {
     }
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(said.contains("cannot restore"), "{said}");
-    assert_eq!(output.status.code(), Some(2), "{said}");
     assert_eq!(project.journals(), 1, "{said}");
+    let lint = project.rasp(&["lint", "."]).output().unwrap();
+    let told = String::from_utf8_lossy(&lint.stderr);
+    assert_eq!(lint.status.code(), Some(2), "{told}");
+    assert!(told.contains("could not restore it"), "{told}");
     mode(0o644);
     let output = project.next_run();
     let said = String::from_utf8_lossy(&output.stderr);
