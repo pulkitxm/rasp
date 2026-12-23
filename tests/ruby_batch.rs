@@ -368,3 +368,32 @@ fn options_of_the_project_do_not_change_what_formatting_does() {
         }
     }
 }
+
+#[test]
+fn a_change_of_the_options_of_the_project_is_noticed() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let (_dir, root) = project(&[
+        ("a.rb", "if x\n  puts  1\nend\n"),
+        (".rubocop", "--except Layout\n"),
+    ]);
+    let cache = tempfile::tempdir().unwrap();
+    let check = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--check"])
+            .current_dir(&root)
+            .env("RASP_RUBOCOP", &rubocop)
+            .env("RASP_CACHE_DIR", cache.path())
+            .env_remove("RASP_NO_CACHE")
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let text = check();
+    assert!(!text.contains("would reformat"), "{text}");
+    std::fs::remove_file(root.join(".rubocop")).unwrap();
+    let text = check();
+    assert!(text.contains("would reformat a.rb"), "{text}");
+}

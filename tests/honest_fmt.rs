@@ -403,6 +403,10 @@ fn code_that_is_only_shown_is_not_a_block_of_the_file() {
         ("a.astro", format!("<script>\n{template}</script>\n")),
         ("b.astro", format!("---\n{template}---\n\n<p>a</p>\n")),
         (
+            "c.svelte",
+            "<script>\nconst a = html`<SCRIPT src=\"a\"><\\/SCRIPT>`;\n</script>\n".to_owned(),
+        ),
+        (
             "b.vue",
             format!("<docs lang=\"md\">\n{shown}</docs>\n\n<script>\nconst a = 1;\n</script>\n"),
         ),
