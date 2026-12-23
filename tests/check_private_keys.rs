@@ -233,7 +233,7 @@ fn a_key_in_pieces_is_found_and_hidden() {
         for (file, _) in &files {
             assert!(report.contains(file), "{format} {file}: {report}");
         }
-        assert!(!report.contains(&key[..14]), "{format}: {report}");
+        assert!(!report.contains(pieces(&key, 14)[0]), "{format}: {report}");
     }
 }
 
