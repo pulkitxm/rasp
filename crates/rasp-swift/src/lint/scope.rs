@@ -64,7 +64,7 @@ pub fn absolute(directory: &Path, entry: &str) -> String {
     }
 }
 
-fn with_slashes(path: &Path) -> String {
+pub fn with_slashes(path: &Path) -> String {
     let text = path.to_string_lossy();
     if cfg!(windows) {
         text.trim_start_matches(r"\\?\").replace('\\', "/")

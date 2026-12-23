@@ -264,7 +264,11 @@ Two patterns differ as well. `included: ["Sources/.*"]` lints the whole project 
 
 ## Swift: a `.swiftlint.yml` that cannot be read
 
-When a configuration contradicts itself (`only_rules` next to `disabled_rules` or `opt_in_rules`, one rule under two names, a cycle of files), rasp does what SwiftLint does: it says so and lints with the default configuration. When a file cannot be read at all, SwiftLint uses the default configuration too, or crashes: invalid YAML, a remote file that cannot be loaded, `strict` together with `lenient`. rasp then lints no Swift file, says why and reports the run as incomplete, because the default configuration would also report the folders and rules that the file turns off.
+When a configuration contradicts itself (`only_rules` next to `disabled_rules` or `opt_in_rules`, one rule under two names, a cycle of files), rasp does what SwiftLint does: it says so and lints with the default configuration. `rasp lint --fix` changes no Swift file then, because the default configuration knows nothing of `excluded`. A contradiction in a nested file stops SwiftLint with a crash, and rasp reports the run as incomplete.
+
+When a file cannot be read at all, SwiftLint uses the default configuration too, or crashes: invalid YAML, a remote file that cannot be loaded, `strict` together with `lenient`. rasp then lints no Swift file, says why and reports the run as incomplete, because the default configuration would also report the folders and rules that the file turns off.
+
+SwiftLint drops a whole list, such as `excluded`, without a word when one of its entries is empty. rasp ignores only that entry and says so. SwiftLint also drops a custom rule that it cannot read, with a warning; rasp runs the other rules and reports the run as incomplete.
 
 ## Swift: projects with `.swiftformat`
 

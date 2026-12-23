@@ -22,10 +22,7 @@ pub fn load(path: &Path) -> Result<(Configuration, Vec<PathBuf>), String> {
         Ok(loaded) => Ok(loaded),
         Err(LoadError::Failed(reason)) => Err(reason),
         Err(LoadError::Contradictory(reason)) => {
-            let mut configuration = Configuration::default();
-            configuration.add_warnings(vec![format!(
-                "{reason}, so SwiftLint ignores {CONFIG_FILE_NAME} and uses its default configuration"
-            )]);
+            let configuration = Configuration::instead_of_contradiction(&reason);
             Ok((configuration, vec![standardized(path)]))
         }
     }
@@ -59,7 +56,10 @@ fn read_consistent(path: &Path) -> Result<Configuration, LoadError> {
 }
 
 pub fn load_nested(path: &Path) -> Result<Configuration, String> {
-    read(path)?.checked()
+    let configuration = read(path)?;
+    configuration
+        .checked()
+        .map_err(|error| format!("{}: {error}", path.display()))
 }
 
 fn chain(

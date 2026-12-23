@@ -5,6 +5,7 @@ use serde_yaml_ng::{Mapping, Value};
 
 use super::baseline::Baseline;
 use super::commands::ALL;
+use super::config_file::CONFIG_FILE_NAME;
 use super::custom_rules::{CUSTOM_RULES, CustomRule};
 use super::options::{Options, Severity, strings};
 use super::reads_of;
@@ -86,6 +87,8 @@ pub struct Configuration {
     pub warning_threshold: Option<usize>,
     baseline_path: Option<String>,
     contradiction: Option<String>,
+    broken_rules: Vec<String>,
+    replaces_contradiction: bool,
 }
 
 impl Default for Configuration {
@@ -107,8 +110,25 @@ impl Default for Configuration {
             warning_threshold: None,
             baseline_path: None,
             contradiction: None,
+            broken_rules: Vec::new(),
+            replaces_contradiction: false,
         }
     }
+}
+
+fn entries(key: &str, value: &Value, warnings: &mut Vec<String>) -> Vec<String> {
+    let values = match value {
+        Value::Null => return Vec::new(),
+        Value::Sequence(values) => values.as_slice(),
+        value => std::slice::from_ref(value),
+    };
+    let entries: Vec<_> = values.iter().filter_map(strings).flatten().collect();
+    if values.iter().any(|value| strings(value).is_none()) {
+        warnings.push(format!(
+            "`{key}` has an entry that is not a text, so rasp ignores that entry"
+        ));
+    }
+    entries
 }
 
 fn is_custom_rule(mapping: &Mapping, name: &str) -> bool {
@@ -133,7 +153,9 @@ fn unknown_names(mapping: &Mapping) -> Vec<String> {
         "opt_in_rules",
         "enabled_rules",
     ] {
-        let names = mapping.get(key).and_then(strings).unwrap_or_default();
+        let names = mapping
+            .get(key)
+            .map_or_default(|names| entries(key, names, &mut Vec::new()));
         for name in names {
             let is_all = name == ALL && key != "only_rules" && key != "disabled_rules";
             if !is_all && !is_known(&name) && !is_custom_rule(mapping, &name) {
@@ -150,8 +172,7 @@ fn contradiction(mapping: &Mapping) -> Option<String> {
     let is_filled = |key: &str| {
         mapping
             .get(key)
-            .and_then(strings)
-            .is_some_and(|names| !names.is_empty())
+            .is_some_and(|names| !entries(key, names, &mut Vec::new()).is_empty())
     };
     if is_filled("only_rules")
         && ["disabled_rules", "opt_in_rules", "enabled_rules"]
@@ -220,7 +241,12 @@ impl Configuration {
                 "rasp follows SwiftLint {SWIFTLINT_VERSION} but configuration specified version {version}"
             ));
         }
-        let list = |key: &str| root.strings(key).unwrap_or_default();
+        let mut warnings = unknown_names(mapping);
+        let mut list = |key: &str| {
+            mapping
+                .get(key)
+                .map_or_default(|value| entries(key, value, &mut warnings))
+        };
         let only = list("only_rules");
         let selection = if only.is_empty() {
             Selection::Default {
@@ -234,26 +260,30 @@ impl Configuration {
         } else {
             Selection::Only(only)
         };
-        let mut warnings = unknown_names(mapping);
+        let included = list("included");
+        let excluded = list("excluded");
         let options = mapping
             .iter()
             .filter_map(|(key, value)| Some((key.as_str()?, value)))
             .filter(|(key, _)| is_known(key))
             .map(|(key, value)| (key.to_owned(), checked_options(key, value, &mut warnings)))
             .collect();
+        let mut broken_rules = Vec::new();
         let custom_rules = mapping
             .get(CUSTOM_RULES)
-            .map_or_default(|rules| CustomRule::all(rules, &mut warnings));
+            .map_or_default(|rules| CustomRule::all(rules, &mut broken_rules));
         Ok(Self {
             selection,
             options,
             warnings,
             custom_rules,
             contradiction: contradiction(mapping),
+            broken_rules,
+            replaces_contradiction: false,
             strict: root.bool("strict", false),
             lenient: root.bool("lenient", false),
-            included: list("included"),
-            excluded: list("excluded"),
+            included,
+            excluded,
             parent_config: root.string("parent_config").map(str::to_owned),
             child_config: root.string("child_config").map(str::to_owned),
             warning_threshold: root.usize("warning_threshold"),
@@ -276,6 +306,24 @@ impl Configuration {
             return Err("strict and lenient cannot both be true".to_owned());
         }
         self.contradiction.clone().map_or(Ok(self), Err)
+    }
+
+    pub fn instead_of_contradiction(reason: &str) -> Self {
+        Self {
+            warnings: vec![format!(
+                "{reason}, so SwiftLint ignores {CONFIG_FILE_NAME} and uses its default configuration; `rasp lint --fix` changes no Swift file until that is repaired"
+            )],
+            replaces_contradiction: true,
+            ..Self::default()
+        }
+    }
+
+    pub const fn replaces_contradiction(&self) -> bool {
+        self.replaces_contradiction
+    }
+
+    pub fn broken_rules(&self) -> &[String] {
+        &self.broken_rules
     }
 
     pub fn contradiction(&self) -> Option<&str> {
@@ -337,6 +385,8 @@ impl Configuration {
             warning_threshold: None,
             baseline_path: None,
             contradiction: None,
+            broken_rules: [self.broken_rules.clone(), nested.broken_rules].concat(),
+            replaces_contradiction: self.replaces_contradiction,
         }
     }
 

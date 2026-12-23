@@ -2,7 +2,9 @@ use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
-use crate::syntax::{ExprListSyntax, PrefixOperatorExprSyntax, SyntaxCollection, SyntaxKind};
+use crate::syntax::{
+    ExprListSyntax, PrefixOperatorExprSyntax, Syntax, SyntaxCollection, SyntaxKind,
+};
 
 pub const RULE: Rule = Rule::warning("toggle_bool", check).opt_in();
 
@@ -32,10 +34,20 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         report.at(position, REASON);
         let start = target.end_position_before_trailing_trivia();
         let end = negation.end_position_before_trailing_trivia();
-        if file.comments_between(start, end).is_empty() {
+        if file.comments_between(start, end).is_empty() && !runs_code(*target) {
             report.edit(position, start..end, ".toggle()");
         }
     }
+}
+
+fn runs_code(target: Syntax<'_>) -> bool {
+    matches!(
+        target.kind(),
+        SyntaxKind::AwaitExpr
+            | SyntaxKind::ClosureExpr
+            | SyntaxKind::FunctionCallExpr
+            | SyntaxKind::MacroExpansionExpr
+    ) || target.children().any(runs_code)
 }
 
 #[cfg(test)]
@@ -51,5 +63,12 @@ mod tests {
     #[test]
     fn ignores_other_values() {
         assert_marked("toggle_bool", "", "a = !b\na = !a && b\na.b = !b");
+    }
+
+    #[test]
+    fn a_target_that_runs_code_twice_is_not_shortened() {
+        let source = "flags[next()] = !flags[next()]";
+        assert_marked("toggle_bool", "", "↓flags[next()] = !flags[next()]");
+        assert_eq!(fixed("toggle_bool", source), source);
     }
 }

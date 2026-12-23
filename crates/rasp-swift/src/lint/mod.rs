@@ -144,10 +144,43 @@ pub fn fix(path: &Path, source: &str, config: &Configuration) -> Result<String, 
             passes = 0;
         }
     }
-    if source.contains("\r\n") {
-        text = text.replace('\n', "\r\n");
+    Ok(if text == start {
+        source.to_owned()
+    } else {
+        with_line_breaks_of(source, &text)
+    })
+}
+
+fn with_line_breaks_of(source: &str, fixed: &str) -> String {
+    if !source.contains("\r\n") {
+        return fixed.to_owned();
     }
-    Ok(text)
+    let old: Vec<&str> = source.split_inclusive('\n').collect();
+    let new: Vec<&str> = fixed.split_inclusive('\n').collect();
+    let is_same = |(old, new): &(&&str, &&str)| {
+        old.trim_end_matches(['\r', '\n']) == new.trim_end_matches('\n')
+            && old.ends_with('\n') == new.ends_with('\n')
+    };
+    let first = old.iter().zip(&new).take_while(is_same).count();
+    let last = old[first..]
+        .iter()
+        .rev()
+        .zip(new[first..].iter().rev())
+        .take_while(is_same)
+        .count();
+    let windows = old.iter().filter(|line| line.ends_with("\r\n")).count();
+    let line_break = if windows * 2 >= old.len() {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let changed = new[first..new.len() - last].iter().map(|line| {
+        line.strip_suffix('\n')
+            .map_or_else(|| (*line).to_owned(), |text| format!("{text}{line_break}"))
+    });
+    let kept = |lines: &[&str]| lines.concat();
+    let middle: String = changed.collect();
+    [kept(&old[..first]), middle, kept(&old[old.len() - last..])].concat()
 }
 
 fn fix_once(

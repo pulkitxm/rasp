@@ -960,3 +960,125 @@ fn a_file_that_does_not_parse_is_reported_and_left_alone() {
         source
     );
 }
+
+#[test]
+fn a_contradictory_configuration_never_leads_to_a_fix() {
+    let source = "let value : Int = 1\n";
+    let (_dir, root) = project_with(&[
+        (
+            ".swiftlint.yml",
+            "only_rules: [todo]\ndisabled_rules: [colon]\nexcluded: [Pods]\n",
+        ),
+        ("a.swift", source),
+        ("Pods/b.swift", source),
+    ]);
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("changes no Swift file"), "{stderr}");
+    for name in ["a.swift", "Pods/b.swift"] {
+        assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), source);
+    }
+}
+
+#[test]
+fn an_empty_entry_does_not_empty_its_list() {
+    let source = "let value : Int = 1\n";
+    let (_dir, root) = project_with(&[
+        (".swiftlint.yml", "excluded:\n  - Pods\n  -\n"),
+        ("Pods/b.swift", source),
+    ]);
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("`excluded` has an entry that is not a text"),
+        "{stderr}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("Pods/b.swift")).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn a_broken_custom_rule_leaves_the_run_incomplete_and_the_other_rules_running() {
+    for (rule, reason) in [
+        ("regex: '('", "has an invalid regex"),
+        ("regex: abc\n    capture_group: 3", "has no group 3"),
+        ("name: none", "has no regex"),
+    ] {
+        let config = format!("custom_rules:\n  broken:\n    {rule}\n");
+        let (_dir, root) = project_with(&[
+            (".swiftlint.yml", &config),
+            ("a.swift", "let value : Int = 1\n"),
+        ]);
+        let report = rasp_report(&root);
+        assert_eq!(report["summary"]["complete"], false, "{report}");
+        let message = report["failed"][0]["message"].as_str().unwrap();
+        assert!(message.contains(reason), "{message}");
+        assert!(message.contains(".swiftlint.yml"), "{message}");
+        assert_eq!(rasp_findings(&root).len(), 1, "{report}");
+    }
+}
+
+#[test]
+fn lint_fix_keeps_the_line_breaks_of_every_other_line() {
+    let (_dir, root) = project_with(&[
+        (".swiftlint.yml", "only_rules: [colon]\n"),
+        ("clean.swift", "let abc = 1\r\nlet bcd = 2\n"),
+        (
+            "mixed.swift",
+            "let abc = 1\r\nlet bcd : Int = 2\nlet cde = 3\nlet def = 4\r\n",
+        ),
+    ]);
+    drop(rasp(&root, &["lint", "--fix", "."]));
+    assert_eq!(
+        std::fs::read_to_string(root.join("clean.swift")).unwrap(),
+        "let abc = 1\r\nlet bcd = 2\n"
+    );
+    let mixed = std::fs::read_to_string(root.join("mixed.swift")).unwrap();
+    assert!(mixed.starts_with("let abc = 1\r\nlet bcd: Int = 2"));
+    assert!(
+        mixed.ends_with("\nlet cde = 3\nlet def = 4\r\n"),
+        "{mixed:?}"
+    );
+}
+
+#[test]
+fn code_that_nests_without_end_leaves_the_other_files_checked() {
+    let (_dir, root) = project_with(&[
+        (
+            "calls.swift",
+            &format!("let abc = x{}\n", ".b()".repeat(50_000)),
+        ),
+        (
+            "sums.swift",
+            &format!("let abc = x{}\n", " + x".repeat(50_000)),
+        ),
+        (
+            "types.swift",
+            &format!("typealias F = {}A\n", "() -> ".repeat(50_000)),
+        ),
+        (
+            "branches.swift",
+            &format!("if a {{ }}{}\n", " else if a { }".repeat(50_000)),
+        ),
+        ("good.swift", "let value : Int = 1\n"),
+    ]);
+    let report = rasp_report(&root);
+    assert_eq!(report["failed"].as_array().unwrap().len(), 4, "{report}");
+    assert_eq!(rasp_findings(&root).len(), 1);
+    let source = std::fs::read_to_string(root.join("sums.swift")).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--stdin-filepath", "sums.swift"])
+        .current_dir(&root)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), source.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("nesting level"), "{stderr}");
+}

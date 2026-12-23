@@ -28,6 +28,7 @@ pub struct RawNode<'a> {
     pub data: RawData<'a>,
     pub byte_len: u32,
     pub node_count: u32,
+    pub depth: u32,
 }
 
 impl<'a> RawNode<'a> {
@@ -100,21 +101,29 @@ impl Arena {
             data: RawData::Token(token),
             byte_len: byte_len as u32,
             node_count: 1,
+            depth: 1,
         })
     }
 
     pub fn raw_layout<'a>(&'a self, kind: SyntaxKind, children: &[Option<Raw<'a>>]) -> Raw<'a> {
         let children = self.slice(children);
-        let (mut byte_len, mut node_count) = (0, 1);
+        let (mut byte_len, mut node_count, mut deepest) = (0, 1, 0);
         for child in children.iter().flatten() {
             byte_len += child.byte_len;
             node_count += child.node_count;
+            deepest = deepest.max(child.depth);
         }
+        let folded = if kind == SyntaxKind::ExprList {
+            children.len() as u32
+        } else {
+            0
+        };
         self.alloc(RawNode {
             kind,
             data: RawData::Layout(children),
             byte_len,
             node_count,
+            depth: deepest + folded + 1,
         })
     }
 

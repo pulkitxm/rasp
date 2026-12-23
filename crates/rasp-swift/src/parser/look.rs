@@ -8,6 +8,7 @@ pub struct Look<'a> {
     pub lexemes: Lexemes<'a>,
     pub current: Lexeme<'a>,
     pub tokens_consumed: usize,
+    pub recursion: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -23,6 +24,7 @@ impl<'a> Look<'a> {
             lexemes,
             current,
             tokens_consumed: 0,
+            recursion: 0,
         }
     }
 

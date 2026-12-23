@@ -26,6 +26,10 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn parse_type_scalar(&mut self) -> PResult<Raw<'a>> {
+        self.deeper(|parser| parser.parse_type_scalar_inside())
+    }
+
+    fn parse_type_scalar_inside(&mut self) -> PResult<Raw<'a>> {
         let modifiers = self.parse_type_attribute_list()?;
         let mut base = self.parse_simple_or_composition_type()?;
         if self.lookahead().can_parse_function_type_arrow() {

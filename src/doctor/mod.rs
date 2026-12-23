@@ -624,6 +624,9 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
 }
 
 fn exit(report: &Report) -> Result<ExitCode> {
+    for note in crate::tools::swift::take_notes() {
+        writeln!(std::io::stderr(), "rasp doctor: warning: {note}")?;
+    }
     let failed = |engine: &&engines::EngineRun| engine.status == engines::Status::Failed;
     if report.engines.iter().any(|engine| failed(&engine)) {
         let mut err = std::io::stderr().lock();

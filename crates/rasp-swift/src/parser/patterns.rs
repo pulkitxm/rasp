@@ -96,6 +96,10 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn parse_matching_pattern(&mut self, context: PatternContext) -> PResult<Raw<'a>> {
+        self.deeper(|parser| parser.parse_matching_pattern_inside(context))
+    }
+
+    fn parse_matching_pattern_inside(&mut self, context: PatternContext) -> PResult<Raw<'a>> {
         if let Some(is_keyword) = self.consume_if(Keyword::Is) {
             let checked_type = self.parse_type()?;
             return Ok(self.layout(

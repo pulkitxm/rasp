@@ -3,7 +3,7 @@ use super::look::LoopProgress;
 use super::modifiers::DECLARATION_MODIFIERS;
 use super::recovery::TokenPrecedence;
 use super::validate::{contains_editor_placeholder, validate};
-use super::{LanguageMode, PResult, Parser};
+use super::{LanguageMode, MAXIMUM_TREE_DEPTH, NESTED_TOO_DEEPLY, PResult, Parser};
 use crate::arena::Arena;
 use crate::syntax::{Keyword, Raw, RawToken, SourceFileSyntax, SyntaxKind, SyntaxNode, TokenKind};
 
@@ -24,6 +24,9 @@ impl<'a> Parser<'a> {
     fn parse_source_file(&mut self) -> PResult<Raw<'a>> {
         let shebang = self.consume_if(TokenKind::Shebang);
         let statements = self.parse_top_level_code_block_items()?;
+        if statements.depth > MAXIMUM_TREE_DEPTH {
+            return self.error(NESTED_TOO_DEEPLY);
+        }
         let end_of_file = self.expect(TokenKind::EndOfFile, "end of file")?;
         Ok(self.layout(
             SyntaxKind::SourceFile,

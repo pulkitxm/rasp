@@ -278,6 +278,14 @@ impl<'a> Parser<'a> {
         flavor: ExprFlavor,
         pattern: PatternContext,
     ) -> PResult<Raw<'a>> {
+        self.deeper(|parser| parser.parse_sequence_expression_element_inside(flavor, pattern))
+    }
+
+    fn parse_sequence_expression_element_inside(
+        &mut self,
+        flavor: ExprFlavor,
+        pattern: PatternContext,
+    ) -> PResult<Raw<'a>> {
         if (self.at((TokenKind::AtSign, Keyword::Inout))
             || self.can_parse_nonisolated_as_specifier_in_expression_context())
             && self.lookahead().can_parse_type()
@@ -348,6 +356,14 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_unary_expression(
+        &mut self,
+        flavor: ExprFlavor,
+        pattern: PatternContext,
+    ) -> PResult<Raw<'a>> {
+        self.deeper(|parser| parser.parse_unary_expression_inside(flavor, pattern))
+    }
+
+    fn parse_unary_expression_inside(
         &mut self,
         flavor: ExprFlavor,
         pattern: PatternContext,

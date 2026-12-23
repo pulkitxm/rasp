@@ -112,6 +112,7 @@ fn for_each<T: Send>(
     files: &[PathBuf],
     work: impl Fn(&Path, &str, &str, &Folder) -> Result<Read<T>> + Sync,
 ) -> Result<(Vec<T>, Vec<FileFailure>)> {
+    note_problems(project.root_configuration());
     let read = |file: &PathBuf| -> Result<Read<T>> {
         let relative = crate::engine::relative(root, file);
         let Some(folder) = project
@@ -163,6 +164,9 @@ fn note_problems(configuration: &Configuration) {
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let (changed, _) = for_each(root, &open(root)?, files, |file, _, text, folder| {
+        if folder.configuration.replaces_contradiction() {
+            return Ok(Read::Skipped);
+        }
         let Ok(fixed) = lint::fix(file, text, &folder.configuration) else {
             return Ok(Read::Skipped);
         };
@@ -183,11 +187,26 @@ pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &str) -> Result<
     let project = Configuration::from_yaml(config)
         .and_then(|configuration| Project::with_configuration(root, configuration))
         .map_err(|error| anyhow!("{error}"))?;
+    if let Some(reason) = project.root_configuration().broken_rules().first() {
+        return Err(anyhow!("{reason}"));
+    }
     lint_project(root, &project, files)
 }
 
+fn broken_rules(root: &Path, project: &Project) -> Vec<FileFailure> {
+    project
+        .broken_rules()
+        .into_iter()
+        .map(|(folder, reason)| FileFailure {
+            tool: "swiftlint",
+            path: crate::engine::relative(root, &root.join(folder).join(CONFIG_FILE_NAME)),
+            reason,
+        })
+        .collect()
+}
+
 fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Linted> {
-    let (found, failed) = for_each(root, project, files, |file, relative, text, folder| {
+    let (found, mut failed) = for_each(root, project, files, |file, relative, text, folder| {
         let violations = match lint::lint(file, text, &folder.configuration) {
             Ok(violations) => violations,
             Err(LintError::InvalidSyntax(error)) if error.is_nested_too_deeply() => {
@@ -232,6 +251,7 @@ fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Lin
     let mut found: Vec<Found> = found.into_iter().flatten().collect();
     found.extend(exceeded_thresholds(root, project, &found));
     let mut linted = Linted::from(found);
+    failed.extend(broken_rules(root, project));
     linted.failed = failed;
     Ok(linted)
 }

@@ -2,6 +2,7 @@ use std::path::Path;
 
 use super::config_file::{SWIFT_FORMAT_FILENAME, standardized};
 use crate::characters::characters;
+use crate::lint::scope::with_slashes;
 
 pub const SWIFT_FORMAT_IGNORE_FILENAME: &str = ".swift-format-ignore";
 
@@ -15,11 +16,12 @@ pub fn is_ignored(path: &Path) -> bool {
         else {
             continue;
         };
-        let Some(relative_path) = file.strip_prefix(directory).ok().and_then(Path::to_str) else {
+        let Ok(relative_path) = file.strip_prefix(directory) else {
             continue;
         };
+        let relative_path = with_slashes(relative_path);
         for pattern in ignore_patterns(&content) {
-            if pattern.matches(relative_path) {
+            if pattern.matches(&relative_path) {
                 should_ignore = !pattern.is_negation;
             }
         }

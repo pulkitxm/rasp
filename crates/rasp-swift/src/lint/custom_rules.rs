@@ -6,6 +6,7 @@ use super::kinds::{Kind, KindRange, kind_ranges};
 use super::loose::loose;
 use super::options::{Options, Severity};
 use super::report::Violation;
+use super::scope::with_slashes;
 
 pub const CUSTOM_RULES: &str = "custom_rules";
 const DEFAULT_MODE: &str = "default_execution_mode";
@@ -33,15 +34,15 @@ enum KindFilter {
 }
 
 impl CustomRule {
-    pub fn all(value: &Value, warnings: &mut Vec<String>) -> Vec<Self> {
+    pub fn all(value: &Value, broken: &mut Vec<String>) -> Vec<Self> {
         let Some(mapping) = value.as_mapping() else {
-            warnings.push("`custom_rules` is not a mapping, so it is ignored".to_owned());
+            broken.push("`custom_rules` is not a mapping, so no custom rule runs".to_owned());
             return Vec::new();
         };
         if let Some(mode) = mapping.get(DEFAULT_MODE).and_then(Value::as_str)
             && !MODES.contains(&mode)
         {
-            warnings.push(format!(
+            broken.push(format!(
                 "`{DEFAULT_MODE}` has the unknown value `{mode}`, so no custom rule runs"
             ));
             return Vec::new();
@@ -53,7 +54,7 @@ impl CustomRule {
             };
             match Self::new(id, &Options::new(value.clone())) {
                 Ok(rule) => rules.push(rule),
-                Err(reason) => warnings.push(format!("{reason}, so it does not run")),
+                Err(reason) => broken.push(format!("{reason}, so it does not run")),
             }
         }
         rules
@@ -63,7 +64,7 @@ impl CustomRule {
         let pattern = options
             .string("regex")
             .ok_or_else(|| format!("the custom rule {id} has no regex"))?;
-        let with_flags = |pattern: &str| format!("(?ms){pattern}");
+        let with_flags = |pattern: &str| format!("(?ms){}", without_icu_syntax(pattern));
         let compile = |pattern: &str| {
             RegexBuilder::new(&with_flags(pattern))
                 .backtrack_limit(MAXIMUM_STEPS)
@@ -90,11 +91,18 @@ impl CustomRule {
                     .collect(),
             ))
         };
+        let regex = compile(pattern)?;
+        let capture_group = options.usize("capture_group").unwrap_or(0);
+        if capture_group >= regex.captures_len() {
+            return Err(format!(
+                "the regex of the custom rule {id} has no group {capture_group}"
+            ));
+        }
         Ok(Self {
             id: id.to_owned(),
-            pattern: compile(pattern)?,
+            pattern: regex,
             loose: loose(&with_flags(pattern)),
-            capture_group: options.usize("capture_group").unwrap_or(0),
+            capture_group,
             message: options
                 .string("message")
                 .unwrap_or("Regex matched")
@@ -152,6 +160,28 @@ impl CustomRule {
     }
 }
 
+fn without_icu_syntax(pattern: &str) -> String {
+    let mut plain = String::with_capacity(pattern.len());
+    let mut rest = pattern;
+    while let Some(first) = rest.chars().next() {
+        if let Some(quoted) = rest.strip_prefix(r"\Q") {
+            let (text, after) = quoted.split_once(r"\E").unwrap_or((quoted, ""));
+            plain.push_str(&fancy_regex::escape(text));
+            rest = after;
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix("(?w)") {
+            rest = after;
+            continue;
+        }
+        let escaped = rest.chars().nth(1).filter(|_| first == '\\');
+        let length = first.len_utf8() + escaped.map_or(0, char::len_utf8);
+        plain.push_str(&rest[..length]);
+        rest = &rest[length..];
+    }
+    plain
+}
+
 impl KindFilter {
     fn accept(&self, ranges: &[KindRange], start: usize, end: usize) -> bool {
         let first = ranges.partition_point(|range| range.end <= start);
@@ -171,7 +201,7 @@ pub fn check<'r>(
     file: &File<'_>,
     rules: impl Iterator<Item = &'r CustomRule>,
 ) -> Result<Vec<(&'r CustomRule, Vec<Violation>)>, String> {
-    let path = file.path.to_string_lossy();
+    let path = with_slashes(file.path);
     let (matching, silent): (Vec<_>, Vec<_>) = rules
         .filter(|rule| rule.applies_to(&path))
         .partition(|rule| rule.may_match(file.source));

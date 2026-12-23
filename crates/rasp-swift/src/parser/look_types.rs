@@ -1,3 +1,4 @@
+use super::MAXIMUM_RECURSION;
 use super::TokenSpec;
 use super::look::{Look, LoopProgress};
 use super::parameters::SIMPLE_TYPE_SPECIFIERS;
@@ -67,6 +68,16 @@ impl<'a> Look<'a> {
     }
 
     pub(super) fn can_parse_type_scalar(&mut self) -> bool {
+        if self.recursion == MAXIMUM_RECURSION {
+            return false;
+        }
+        self.recursion += 1;
+        let can_parse = self.can_parse_type_scalar_inside();
+        self.recursion -= 1;
+        can_parse
+    }
+
+    fn can_parse_type_scalar_inside(&mut self) -> bool {
         if !self.can_parse_type_attribute_list() || !self.can_parse_simple_or_composition_type() {
             return false;
         }

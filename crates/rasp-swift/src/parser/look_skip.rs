@@ -1,3 +1,4 @@
+use super::MAXIMUM_RECURSION;
 use super::look::{Look, LoopProgress, is_contextual_punctuator};
 use super::spec::SpecSet;
 use crate::lexer::Lexeme;
@@ -73,6 +74,16 @@ impl<'a> Look<'a> {
     }
 
     pub(super) fn consume_if_config_of_attributes(&mut self) -> bool {
+        if self.recursion == MAXIMUM_RECURSION {
+            return false;
+        }
+        self.recursion += 1;
+        let is_consumed = self.consume_if_config_of_attributes_inside();
+        self.recursion -= 1;
+        is_consumed
+    }
+
+    fn consume_if_config_of_attributes_inside(&mut self) -> bool {
         let mut did_see_any_attributes = false;
         let mut progress = LoopProgress::default();
         loop {

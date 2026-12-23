@@ -6,6 +6,7 @@ use crate::lint::declarations::{qualified_name, type_declarations};
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
+use crate::lint::scope::with_slashes;
 use crate::syntax::{MacroDeclSyntax, Syntax, TypeAliasDeclSyntax};
 
 pub const RULE: Rule = Rule::warning("file_name", check).opt_in();
@@ -50,11 +51,11 @@ fn is_path_excluded(file: &File<'_>, options: &Options) -> bool {
         return false;
     }
     let path = std::path::absolute(file.path).unwrap_or_else(|_| file.path.to_owned());
-    let path = path.to_string_lossy();
+    let path = with_slashes(&path);
     patterns
         .iter()
         .filter_map(|pattern| Regex::new(pattern).ok())
-        .any(|pattern| pattern.is_match(&*path).unwrap_or_default())
+        .any(|pattern| pattern.is_match(&path).unwrap_or_default())
 }
 
 fn type_name(file_name: &str, options: &Options) -> String {

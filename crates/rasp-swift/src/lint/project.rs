@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
@@ -85,6 +86,23 @@ impl Project {
         thresholds.sort_unstable();
         thresholds.dedup();
         thresholds
+    }
+
+    pub fn broken_rules(&self) -> Vec<(PathBuf, String)> {
+        let folders = self.folders.read().unwrap_or_else(PoisonError::into_inner);
+        let mut seen = BTreeSet::new();
+        let mut all: Vec<_> = folders.iter().collect();
+        all.sort_unstable_by_key(|(folder, _)| *folder);
+        [(&PathBuf::new(), &self.main)]
+            .into_iter()
+            .chain(all)
+            .flat_map(|(path, folder)| {
+                let reasons = folder.configuration.broken_rules();
+                reasons.iter().map(move |reason| (path, reason))
+            })
+            .filter(|(_, reason)| seen.insert((*reason).clone()))
+            .map(|(path, reason)| (path.clone(), reason.clone()))
+            .collect()
     }
 
     fn folder_at(&self, directory: &Path) -> Result<Folder, String> {

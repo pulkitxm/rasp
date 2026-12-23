@@ -4,6 +4,10 @@ use crate::syntax::{Keyword, Raw, SyntaxKind, TokenKind};
 
 impl<'a> Parser<'a> {
     pub(super) fn parse_if_expression(&mut self) -> PResult<Raw<'a>> {
+        self.deeper(|parser| parser.parse_if_expression_inside())
+    }
+
+    fn parse_if_expression_inside(&mut self) -> PResult<Raw<'a>> {
         let if_keyword = self.expect(Keyword::If, "'if'")?;
         if self.at(TokenKind::LeftBrace) {
             return self.expected("condition in 'if' statement");

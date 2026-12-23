@@ -37,6 +37,8 @@ use crate::location::SourceLocations;
 use crate::syntax::{Raw, RawToken, SyntaxKind, TokenKind};
 
 const MAXIMUM_NESTING_LEVEL: usize = 256;
+const MAXIMUM_RECURSION: usize = 1000;
+const MAXIMUM_TREE_DEPTH: u32 = 5000;
 const NESTED_TOO_DEEPLY: &str = "structure nesting level exceeded maximum";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,6 +93,7 @@ pub struct Parser<'a> {
     look: Look<'a>,
     language_mode: LanguageMode,
     nesting_level: usize,
+    recursion: usize,
     error: Option<ParseError>,
 }
 
@@ -109,6 +112,7 @@ impl<'a> Parser<'a> {
             language_mode,
             look: Look::new(arena, source),
             nesting_level: 0,
+            recursion: 0,
             error: None,
         }
     }
@@ -155,6 +159,16 @@ impl<'a> Parser<'a> {
             | TokenKind::PoundEndif => self.nesting_level = self.nesting_level.saturating_sub(1),
             _ => {}
         }
+    }
+
+    fn deeper<T>(&mut self, parse: impl FnOnce(&mut Self) -> PResult<T>) -> PResult<T> {
+        if self.recursion == MAXIMUM_RECURSION {
+            return self.error(NESTED_TOO_DEEPLY);
+        }
+        self.recursion += 1;
+        let parsed = parse(self);
+        self.recursion -= 1;
+        parsed
     }
 
     pub fn check_nesting(&self) -> PResult<()> {
