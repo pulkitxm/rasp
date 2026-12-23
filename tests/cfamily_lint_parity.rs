@@ -714,7 +714,7 @@ fn a_header_read_twice_notices_what_appears_and_changes_around_it() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let write = |rel: &str, text: &str| std::fs::write(root.join(rel), text).unwrap();
-    std::fs::create_dir(root.join("parts")).unwrap();
+    std::fs::create_dir_all(root.join("parts")).unwrap();
     write(
         "vec.h",
         "#pragma once\n#include <cstddef>\n#include \"parts/dep.h\"\nnamespace demo {}\n",
