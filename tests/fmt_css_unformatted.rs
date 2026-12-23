@@ -1714,3 +1714,12 @@ fn many_slashes_on_one_line_take_no_quadratic_time() {
     );
     assert!(started.elapsed().as_secs() < 30);
 }
+
+#[test]
+fn the_empty_fallback_of_var_stays_in_composes() {
+    check(
+        "a.css",
+        "a { composes: var(--a,) }
+",
+    );
+}

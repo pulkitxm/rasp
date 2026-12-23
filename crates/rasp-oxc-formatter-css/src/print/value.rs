@@ -3308,6 +3308,11 @@ pub(super) fn write_function<'a>(
 
     // `no_break` (composes `removeLines` / media-value flat text):
     // no break opportunities, args joined inline.
+    // `var(--baz,)`: an empty fallback is meaningful,
+    // so a source trailing comma is preserved for `var()` ONLY
+    // (Prettier's `printTrailingComma` checks `isVarFunctionNode`; every other function drops it).
+    let has_trailing_comma = func.args.last().is_some_and(is_comma)
+        && (name_text.eq_ignore_ascii_case("var") || ctx.keeps_last_comma(f));
     if ctx.no_break {
         write!(f, "(");
         for (i, &(group_values, comma)) in groups.iter().enumerate() {
@@ -3317,6 +3322,9 @@ pub(super) fn write_function<'a>(
                 write!(f, " ");
             }
         }
+        if has_trailing_comma {
+            write!(f, ",");
+        }
         flush_trailing_value_comments(func.span().end.saturating_sub(1), f);
         write!(f, ")");
         return;
@@ -3324,11 +3332,6 @@ pub(super) fn write_function<'a>(
 
     let groups_ref = &groups;
     let r_paren = func.span().end.saturating_sub(1);
-    // `var(--baz,)`: an empty fallback is meaningful,
-    // so a source trailing comma is preserved for `var()` ONLY
-    // (Prettier's `printTrailingComma` checks `isVarFunctionNode`; every other function drops it).
-    let has_trailing_comma = func.args.last().is_some_and(is_comma)
-        && (name_text.eq_ignore_ascii_case("var") || ctx.keeps_last_comma(f));
     // Function arguments are "map item" positions (maps break)
     let ctx = ValueContext {
         map_break: true,
