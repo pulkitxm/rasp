@@ -334,7 +334,7 @@ pub(super) fn write_word<'a>(word: Word<'a>, f: &mut CssFormatter<'_, 'a>) {
     if word.is_spaced {
         write!(f, soft_line_break_or_space());
     }
-    value::write_adjusted_verbatim(word.text, f);
+    value::write_adjusted_whole_text(word.text, f);
     if word.is_combinator {
         write!(f, space());
     }

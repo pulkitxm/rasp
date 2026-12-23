@@ -101,16 +101,11 @@ fn write_media_query<'a>(query: &'a str, f: &mut CssFormatter<'_, 'a>) {
             None if kind == WordKind::Type
                 || kind == WordKind::Keyword && !word.bytes().any(|byte| byte.is_ascii_digit()) =>
             {
-                write_text(word, f);
+                value::write_adjusted_whole_text(word, f);
             }
             None => write_whole_text(word, f),
         }
     }
-}
-
-fn write_text<'a>(source: &'a str, f: &mut CssFormatter<'_, 'a>) {
-    let adjusted = value::adjust_numbers_and_strings(source, f.options(), f.allocator());
-    write_whole_text(arena_cow_str(&adjusted, f), f);
 }
 
 fn kinds_of(words: &[&str]) -> SmallVec<[WordKind; 8]> {
@@ -200,7 +195,7 @@ fn write_media_feature<'a>(feature: &'a str, f: &mut CssFormatter<'_, 'a>) {
     write_feature_name(name, f);
     if let Some(colon) = colon {
         write!(f, [":", space()]);
-        write_text(trim(&feature[colon + 1..]), f);
+        value::write_adjusted_whole_text(trim(&feature[colon + 1..]), f);
     }
     write!(f, ")");
 }

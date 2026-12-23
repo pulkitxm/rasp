@@ -1806,3 +1806,17 @@ fn a_semicolon_in_an_address_a_string_or_a_comment_ends_no_declaration() {
 ",
     );
 }
+
+#[test]
+fn a_line_break_in_less_parentheses_breaks_nothing_around_it() {
+    check(
+        "a.less",
+        ".a (@b: 1px,
+    @c: 2px) { a: b }
+.a when (@b
+= c) { a: b }
+.a .c when (@b
+= c), (@d) { a: b }
+",
+    );
+}

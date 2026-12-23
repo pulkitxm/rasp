@@ -260,23 +260,18 @@ pub(super) fn write_adjusted_verbatim<'a>(raw: &'a str, f: &mut CssFormatter<'_,
     write!(f, text(arena_cow_str(&adjusted, f)));
 }
 
+/// [`write_adjusted_verbatim`] for text whose line breaks leave the groups around it alone.
+pub(super) fn write_adjusted_whole_text<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) {
+    let adjusted = adjust_numbers_and_strings(raw, f.options(), f.allocator());
+    comments::write_whole_text(arena_cow_str(&adjusted, f), f);
+}
+
 /// Prettier's `adjustNumbers(adjustStrings(...))` over a raw source slice:
 /// strings re-quote via `printString`,
 /// standalone numbers (not glued to a word part) get `printCssNumber` + lowercased/canonical unit;
 /// Everything else (whitespace and newlines included) stays verbatim.
-/// Used where Prettier prints raw selector text: Less mixin definitions/calls and `when` guards,
-/// and a media keyword glued to its parens (`and(...)`).
-///
-/// NOTE: every caller's slice is a typed node
-/// (`LessMixinParameters`, `LessConditions`, `LessMixinCall` args, `MediaInParens`),
-/// so splicing the printed `Number` / `Dimension` / `Str` leaves into the verbatim slice is possible
-/// and would retire this byte re-scan, with its comment / `url()` / hash skips.
-/// However, we keep the scan for now: `oxc-css-parser` has no visitor to collect those leaves.
-///
-/// TODO: the slice keeps its source `/` spacing (`.m(@a/ 2)`, `when (@a/ 2 > 1)`), unlike a declaration value's
-/// symmetric `/`; Prettier prints the slice as written too.
-/// Re-spacing `/` here would re-scan bytes it does not own (escapes, detached rulesets, `./`);
-/// the leaf-splicing above, printing the typed operations, is what lifts it.
+/// Used where Prettier prints raw text: selectors, media queries, Less mixin definitions/calls and `when` guards.
+/// The slice keeps its source `/` spacing (`.m(@a/ 2)`, `when (@a/ 2 > 1)`), as in Prettier.
 pub(super) fn adjust_numbers_and_strings<'a>(
     raw: &'a str,
     options: &CssFormatOptions,
