@@ -112,13 +112,18 @@ pub fn comment_content(text: &str) -> &str {
 
 pub fn is_beside_comment(tree: &Tree, list: Node) -> bool {
     tree.children(list).any(|child| is_comment(tree, child))
-        || is_before_comment(tree, list, |space| !tree.is_white_space_with_newline(space))
+        || is_before_comment_in_line(tree, list)
 }
 
 pub fn is_around_comment(tree: &Tree, list: Node) -> bool {
     let first = tree.first_child_leaf_or_self(list);
     is_beside_comment(tree, list)
-        || tree.next_code_sibling(list).is_some() && is_before_comment(tree, list, |_| true)
+        || tree.next_code_sibling(list).is_some_and(|next| {
+            is_before_comment(tree, list, |_| true)
+                || tree
+                    .find_child(next, LBRACE)
+                    .is_some_and(|brace| is_before_comment_in_line(tree, brace))
+        })
         || tree
             .leaves_before(first)
             .find(|leaf| !tree.is_white_space(*leaf))
@@ -163,6 +168,10 @@ fn is_comment(tree: &Tree, node: Node) -> bool {
         SHEBANG_COMMENT => false,
         _ => tree.is_part_of_comment(node),
     }
+}
+
+fn is_before_comment_in_line(tree: &Tree, node: Node) -> bool {
+    is_before_comment(tree, node, |space| !tree.has_line_break(space))
 }
 
 fn is_before_comment(tree: &Tree, list: Node, skips: impl Fn(Node) -> bool) -> bool {

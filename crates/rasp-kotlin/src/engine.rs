@@ -873,7 +873,7 @@ fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Fa
         let known = parted.len();
         parted.extend(change.parted);
         if parted.len() == known {
-            return Err(broken(&format!("The ktlint rules would {}", change.what)));
+            return Err(would(change.what));
         }
         settled = settle(&on_own_lines(source, &parted), path, config)?;
     }
@@ -981,13 +981,29 @@ fn format_until_stable(source: &str, path: &str, config: &Config) -> Result<Stri
     for _ in 0..MOST_ROUNDS {
         let next = format_safely(&text, path, config)?;
         if next == text {
-            return Ok(text);
+            return unless_changed(source, text, path, config);
         }
         text = next;
     }
     Err(broken(
         "The ktlint rules change this file again on every run",
     ))
+}
+
+fn unless_changed(
+    source: &str,
+    text: String,
+    path: &str,
+    config: &Config,
+) -> Result<String, Failure> {
+    match changes(source, &text, path, config.budget).map_err(limited)? {
+        Some(change) => Err(would(change.what)),
+        None => Ok(text),
+    }
+}
+
+fn would(what: &str) -> Failure {
+    broken(&format!("The ktlint rules would {what}"))
 }
 
 pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
@@ -1008,7 +1024,8 @@ pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failu
         if has_comment(&text) {
             return Ok(text);
         }
-        format_until_stable(&text, &path, &config)
+        let text = format_until_stable(&text, &path, &config)?;
+        unless_changed(&source, text, &path, &config)
     })
     .unwrap_or_else(|error| Err(broken(&error.to_string())))
 }
