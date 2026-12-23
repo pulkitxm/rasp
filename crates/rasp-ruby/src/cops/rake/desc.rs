@@ -18,20 +18,10 @@ crate::patterns! {
 
 #[derive(Default)]
 struct Desc<'a> {
-    tasks: HashMap<(u32, Node<'a>), Vec<Node<'a>>>,
+    first_equal: HashMap<(u32, Node<'a>), Node<'a>>,
 }
 
 impl<'a> Desc<'a> {
-    fn first_equal(&mut self, parent: Node<'a>, task: Node<'a>) -> Node<'a> {
-        let call = task.send_node().unwrap_or(task);
-        let tasks = self.tasks.entry((parent.id(), call)).or_default();
-        if let Some(first) = tasks.iter().find(|earlier| **earlier == task) {
-            return *first;
-        }
-        tasks.push(task);
-        task
-    }
-
     fn has_description(&mut self, node: Node<'a>) -> bool {
         let block = node
             .parent()
@@ -43,7 +33,8 @@ impl<'a> Desc<'a> {
         if !parent.is_any(&[Kind::Begin, Kind::Block, Kind::Kwbegin]) {
             return true;
         }
-        let candidate = match self.first_equal(parent, task).sibling_index() {
+        let first = *self.first_equal.entry((parent.id(), task)).or_insert(task);
+        let candidate = match first.sibling_index() {
             Some(0) | None => parent.last_child(),
             Some(index) => parent.child(index - 1),
         };
