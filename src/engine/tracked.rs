@@ -39,20 +39,32 @@ fn tracked_folders(path: &Path) -> Option<Folders> {
     if let Some((_, _, folders)) = last.filter(|(known, at, _)| known == path && *at == changed) {
         return Some(folders);
     }
-    let folders = Arc::new(output_folders(&std::fs::read(path).ok()?));
+    let index = output_folders(&std::fs::read(path).ok()?);
+    let mut folders = index.folders;
+    if let Some(shared) = index.shared {
+        let shared = path.with_file_name(format!("sharedindex.{shared}"));
+        folders.extend(output_folders(&std::fs::read(shared).ok()?).folders);
+    }
+    let folders = Arc::new(folders);
     let read = (path.to_path_buf(), changed, Arc::clone(&folders));
     *LAST.lock().unwrap_or_else(PoisonError::into_inner) = Some(read);
     Some(folders)
 }
 
-fn output_folders(index: &[u8]) -> HashSet<Vec<u8>> {
+#[derive(Default)]
+struct Index {
+    folders: HashSet<Vec<u8>>,
+    shared: Option<String>,
+}
+
+fn output_folders(index: &[u8]) -> Index {
     [20, 32]
         .into_iter()
         .find_map(|hash| folders_with(index, TIMES_AND_OWNER + hash))
         .unwrap_or_default()
 }
 
-fn folders_with(index: &[u8], flags: usize) -> Option<HashSet<Vec<u8>>> {
+fn folders_with(index: &[u8], flags: usize) -> Option<Index> {
     let number = |at: usize| {
         let bytes = index.get(at..at + 4)?.try_into().ok()?;
         Some(u32::from_be_bytes(bytes))
@@ -86,7 +98,18 @@ fn folders_with(index: &[u8], flags: usize) -> Option<HashSet<Vec<u8>>> {
         };
         add_folders(&name, &mut folders);
     }
-    Some(folders)
+    let hash = at + 8..at + 8 + flags - TIMES_AND_OWNER;
+    let shared = index
+        .get(at..at + 4)
+        .filter(|name| *name == b"link")
+        .and_then(|_| index.get(hash))
+        .map(|hash| {
+            hash.iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<Vec<_>>()
+                .concat()
+        });
+    Some(Index { folders, shared })
 }
 
 fn dropped_bytes(bytes: &[u8]) -> Option<(usize, usize)> {
@@ -165,6 +188,7 @@ mod tests {
         for version in [2, 3, 4] {
             for hash in [20, 32] {
                 let mut found: Vec<String> = output_folders(&index(version, hash, &names))
+                    .folders
                     .into_iter()
                     .map(|name| String::from_utf8(name).unwrap())
                     .collect();
@@ -182,7 +206,7 @@ mod tests {
     fn a_broken_index_names_no_folder() {
         let whole = index(2, 20, &["a/build/x.js", "b/build/x.js"]);
         for end in 0..whole.len() - 8 {
-            let found = output_folders(&whole[..end]);
+            let found = output_folders(&whole[..end]).folders;
             assert!(found.is_empty(), "{end}: {found:?}");
         }
     }
