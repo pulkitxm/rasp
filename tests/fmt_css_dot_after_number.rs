@@ -29,7 +29,7 @@ fn a_comment_after_the_dot_is_no_division() {
     assert_eq!(formatted("a.css", &printed), printed);
     assert_eq!(
         formatted("a.css", "a {\n  b: 16./9;\n  c: 16/9.;\n}\n"),
-        "a {\n  b: 16/9;\n  c: 16/9.;\n}\n"
+        "a {\n  b: 16/9;\n  c: 16/9;\n}\n"
     );
 }
 

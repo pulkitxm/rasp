@@ -594,6 +594,10 @@ fn a_space_between_named_slots_makes_no_default_slot() {
             "<Card>\n  <b slot=\"x\">a</b>\n</Card>\n",
         ),
         (
+            "<Card>{/*c*/}<b slot=\"x\">a</b> </Card>\n",
+            "<Card>\n  {/*c*/}\n  <b slot=\"x\">a</b>\n</Card>\n",
+        ),
+        (
             "<Card><b slot=\"x\">a</b> <!--c--> <i slot=\"y\">b</i></Card>\n",
             "<Card>\n  <b slot=\"x\">a</b> <!--c--> <i slot=\"y\">b</i>\n</Card>\n",
         ),

@@ -85,22 +85,22 @@ fn has_empty_fraction(raw: &str) -> bool {
     raw.split_once('.').is_some_and(|(_, rest)| !rest.starts_with(|c: char| c.is_ascii_digit()))
 }
 
-fn is_before_slash(rest: &str) -> bool {
-    let rest = rest.trim_ascii_start();
-    rest.starts_with('/') && !rest.starts_with("/*")
+/// Not a comment's `/`.
+fn is_beside_slash(source: &str, number: &Number) -> bool {
+    let before = source[..number.span.start as usize].trim_ascii_end();
+    let after = source[number.span.end as usize..].trim_ascii_start();
+    (before.ends_with('/') && !before.ends_with("*/"))
+        || (after.starts_with('/') && !after.starts_with("/*"))
 }
 
 pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
     let source = f.context().source_text();
     let raw = source.text_for(&to_span(number.span));
-    // A browser drops the declaration, and would read it without the dot; one before a `/` goes, as Prettier has it.
+    // A browser drops the declaration, and would read it without the dot; one beside a `/` goes, as Prettier has it.
     // Sass and Less stop at it, but in the text of a custom property
     let reads_as_text =
         f.options().variant == CssVariant::Css || f.context().in_custom_property().get();
-    if reads_as_text
-        && has_empty_fraction(raw)
-        && !is_before_slash(&source.as_str()[number.span.end as usize..])
-    {
+    if reads_as_text && has_empty_fraction(raw) && !is_beside_slash(source.as_str(), number) {
         write!(f, text(raw));
         return;
     }

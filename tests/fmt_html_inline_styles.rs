@@ -31,6 +31,7 @@ fn text_in_an_element_styled_to_keep_white_space_stays() {
         "white-space: pre-line",
         "white-space: break-spaces",
         "white-space: preserve",
+        "white-space: /* kept */ pre",
         "white-space: preserve nowrap",
         "white-space-collapse: preserve-breaks",
     ] {

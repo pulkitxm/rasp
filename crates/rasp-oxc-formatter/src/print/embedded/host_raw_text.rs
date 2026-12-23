@@ -4,7 +4,7 @@
 //! Asked from one line where the JSX printer lays out an element and splits its children (find them by `host_raw_text::`).
 
 use oxc_allocator::ArenaVec;
-use oxc_ast::ast::{JSXAttributeItem, JSXChild, JSXElement, JSXElementName};
+use oxc_ast::ast::{JSXAttributeItem, JSXChild, JSXElement, JSXElementName, JSXExpression};
 
 use crate::{
     ast_nodes::{AstNode, AstNodes},
@@ -74,6 +74,9 @@ pub fn drops_spaces<'a>(element: &JSXElement<'_>, f: &JsFormatter<'_, 'a>) -> Dr
             {
                 drops = DropsSpaces::OnlySpaceExpressions;
                 false
+            }
+            JSXChild::ExpressionContainer(container) => {
+                !matches!(container.expression, JSXExpression::EmptyExpression(_))
             }
             _ => true,
         };

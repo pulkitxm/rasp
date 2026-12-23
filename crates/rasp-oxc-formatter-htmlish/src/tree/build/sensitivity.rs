@@ -113,7 +113,8 @@ impl Builder<'_> {
         el.namespace == Namespace::Html
             && ["white-space", "white-space-collapse"].iter().any(|property| {
                 self.style_value(id, property).is_some_and(|value| {
-                    value.split_ascii_whitespace().any(|word| {
+                    // A comment stands between words, or glued to one
+                    value.split(['/', '*']).flat_map(str::split_ascii_whitespace).any(|word| {
                         KEEPS_WHITE_SPACE.iter().any(|keyword| word.eq_ignore_ascii_case(keyword))
                     })
                 })

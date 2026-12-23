@@ -156,9 +156,14 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
             if opening_end_borrowed(t, id) {
                 // Whoever borrows the `>` prints the line break before it
             } else if t.element(id).is_some_and(|el| el.ignores_first_lf)
-                && starts_with_line_break_reference(t, id)
+                && is_line_break_reference(
+                    t.source()[t.content_start(id) as usize..].trim_start_matches(['\r', '\n']),
+                )
             {
-                // The parser drops it as it drops a line break, and would drop the one added in its place
+                // The parser drops it as it drops a line break: one before it stays, and none is added
+                if starts_with_line_break(t, id) {
+                    write!(f, dedent_to_root(&hard_line_break()));
+                }
             } else if !t.rules().keeps_pre_start {
                 write!(f, dedent_to_root(&soft_line_break()));
             } else if starts_with_line_break(t, id) {
@@ -286,9 +291,8 @@ fn starts_with_line_break(t: &Tree<'_>, id: NodeId) -> bool {
     t.source()[t.content_start(id) as usize..].starts_with(['\n', '\r'])
 }
 
-/// `&NewLine;`, or `&#10;` or `&#xA;` with or without its `;`.
-fn starts_with_line_break_reference(t: &Tree<'_>, id: NodeId) -> bool {
-    let content = &t.source()[t.content_start(id) as usize..];
+/// `content` starts with `&NewLine;`, or `&#10;` or `&#xA;` with or without its `;`.
+fn is_line_break_reference(content: &str) -> bool {
     let Some(digits) = content.strip_prefix("&#") else {
         return content.starts_with("&NewLine;");
     };

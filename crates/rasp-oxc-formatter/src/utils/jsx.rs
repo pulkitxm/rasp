@@ -301,7 +301,7 @@ pub enum DropsSpaces<'a> {
     AfterExpressions,
     /// As [`Self::AfterExpressions`]. The siblings hold no content but a `{" "}`, which stays an expression.
     OnlySpaceExpressions,
-    /// One that only comments are before or after.
+    /// One that only comments and markup the host takes out are before or after.
     BesideComments(PartKinds<'a>),
     Always,
 }
@@ -310,7 +310,7 @@ pub enum DropsSpaces<'a> {
 struct SiblingSpaces<'a, 'b> {
     drops: DropsSpaces<'a>,
     siblings: &'b [JSXChild<'a>],
-    /// All before the first are comments, and all after the last.
+    /// All before the first are such markup, and all after the last.
     others: Option<(usize, usize)>,
 }
 
@@ -321,8 +321,12 @@ impl<'a, 'b> SiblingSpaces<'a, 'b> {
         is_space: impl Fn(&JSXChild<'a>) -> bool,
     ) -> Self {
         let others = if let DropsSpaces::BesideComments(kinds) = drops {
-            let is_comment = |child: &JSXChild<'_>| matches!(child, JSXChild::Element(element) if kinds.get(element.span.start) == Some(PartKind::Comment));
-            let is_other = |child: &JSXChild<'a>| !is_comment(child) && !is_space(child);
+            let is_taken_out = |child: &JSXChild<'_>| {
+                let JSXChild::Element(element) = child else { return false };
+                let kind = kinds.get(element.span.start);
+                matches!(kind, Some(PartKind::Comment | PartKind::Hoisted))
+            };
+            let is_other = |child: &JSXChild<'a>| !is_taken_out(child) && !is_space(child);
             siblings.iter().position(is_other).zip(siblings.iter().rposition(is_other))
         } else {
             None
