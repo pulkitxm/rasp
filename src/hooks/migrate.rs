@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context as _, Result, bail};
+use regex::Regex;
 use serde_json::Value as Json;
 use serde_yaml_ng::Value as Yaml;
 
@@ -125,6 +126,9 @@ fn map_tool(line: &str, files: &str) -> Mapped {
         return Mapped::Unknown;
     };
     let tool = tool.rsplit('/').next().unwrap_or(tool);
+    if ["&&", "||", ";"].iter().any(|join| line.contains(join)) {
+        return Mapped::Unknown;
+    }
     match tool {
         "lint-staged" => return Mapped::LintStaged,
         "commitlint" | "cz" | "commitizen" | "conventional-pre-commit" => {
@@ -379,10 +383,70 @@ fn shell_line(top: &Path, migration: &mut Migration, hook: &str, line: &str) -> 
     Ok(())
 }
 
-const COMPOUND: &[&str] = &[
-    "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac",
-    "function", "{", "}",
+const STATEFUL: &[&str] = &[
+    ".", "[", "[[", "alias", "case", "cd", "do", "done", "elif", "else", "esac", "eval", "exec",
+    "exit", "export", "fi", "for", "function", "if", "nvm", "popd", "pushd", "read", "return",
+    "set", "shift", "source", "test", "then", "trap", "ulimit", "umask", "unset", "until", "wait",
+    "while", "{", "}",
 ];
+
+fn stands_alone(line: &str) -> bool {
+    let parts: Vec<&str> = line.split("&&").map(str::trim).collect();
+    let is_open = line.ends_with(['\\', '|', '&']) || line.contains("<<");
+    !is_open
+        && (parts.len() == 1 || !line.contains("||"))
+        && parts.iter().all(|part| {
+            let count = |char: char| part.matches(char).count();
+            let mut words = part.split_whitespace();
+            let first = words.next().unwrap_or_default();
+            let sets = first.contains('=') && (first.contains("$(") || words.next().is_none());
+            ['"', '\'', '`'].iter().all(|quote| count(*quote) % 2 == 0)
+                && count('(') == count(')')
+                && !sets
+                && !first.ends_with("()")
+                && !STATEFUL.contains(&first)
+        })
+}
+
+fn shell_script(
+    top: &Path,
+    migration: &mut Migration,
+    hook: &str,
+    (origin, stops): (&str, &str),
+    text: &str,
+) -> Result<()> {
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.contains("husky.sh") && !line.starts_with("#!"))
+        .collect();
+    let script = kept.join("\n").trim().to_owned();
+    let lines: Vec<&str> = script
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    if lines.iter().all(|line| stands_alone(line)) {
+        for line in lines {
+            shell_line(top, migration, hook, line)?;
+        }
+        return Ok(());
+    }
+    if script.contains("$0") {
+        migration.notes.push(format!(
+            "{origin} {hook} uses `$0`, which is the name of the hook in rasp and not the path of the script; check that line"
+        ));
+    }
+    let stops = if lines.len() > 1 { stops } else { "" };
+    migration.command(
+        hook,
+        HookCommand {
+            name: Some(format!("{origin} {hook}")),
+            run: format!("{stops}{script}"),
+            ..HookCommand::default()
+        },
+    );
+    Ok(())
+}
 
 fn husky(top: &Path, migration: &mut Migration) -> Result<()> {
     let dir = top.join(".husky");
@@ -398,34 +462,7 @@ fn husky(top: &Path, migration: &mut Migration) -> Result<()> {
             continue;
         };
         found = true;
-        let lines: Vec<&str> = text
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty() && !line.starts_with('#'))
-            .filter(|line| !line.contains("husky.sh"))
-            .collect();
-        let compound = lines.iter().any(|line| {
-            line.ends_with('\\')
-                || line.contains("<<")
-                || line
-                    .split_whitespace()
-                    .next()
-                    .is_some_and(|word| COMPOUND.contains(&word) || word.ends_with("()"))
-        });
-        if compound {
-            migration.command(
-                name,
-                HookCommand {
-                    name: Some(format!("husky {name}")),
-                    run: lines.join("\n"),
-                    ..HookCommand::default()
-                },
-            );
-            continue;
-        }
-        for line in lines {
-            shell_line(top, migration, name, line)?;
-        }
+        shell_script(top, migration, name, ("husky", "set -e\n"), &text)?;
     }
     if found {
         migration.imported.push(".husky".to_owned());
@@ -523,9 +560,7 @@ fn simple_git_hooks(top: &Path, migration: &mut Migration) -> Result<()> {
                 .push(format!("simple-git-hooks entry `{hook}` is not a git hook"));
             continue;
         }
-        for line in command.lines().map(str::trim).filter(|l| !l.is_empty()) {
-            shell_line(top, migration, hook, line)?;
-        }
+        shell_script(top, migration, hook, ("simple-git-hooks", ""), command)?;
     }
     migration.imported.push("simple-git-hooks".to_owned());
     migration.sources.push(source);
@@ -596,9 +631,12 @@ fn lefthook_run(migration: &mut Migration, run: &str) -> String {
 }
 
 fn lefthook_line(migration: &mut Migration, line: &str) -> String {
+    if !stands_alone(line.trim()) {
+        return line.to_owned();
+    }
     let parts: Vec<String> = line
         .split("&&")
-        .map(|part| match map_tool(part, "{files}") {
+        .map(|part| match map_tool(part, "") {
             Mapped::Command(mapped) => {
                 note_dropped(migration, part);
                 mapped
@@ -837,34 +875,173 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
     Ok(())
 }
 
-fn type_globs(types: &[String]) -> Vec<String> {
-    let mut globs = Vec::new();
-    for kind in types {
-        let patterns: &[&str] = match kind.as_str() {
-            "python" => &["*.py", "*.pyi"],
-            "pyi" => &["*.pyi"],
-            "javascript" => &["*.js", "*.mjs", "*.cjs"],
-            "jsx" => &["*.jsx"],
-            "ts" => &["*.ts", "*.mts", "*.cts"],
-            "tsx" => &["*.tsx"],
-            "json" => &["*.json"],
-            "yaml" => &["*.yaml", "*.yml"],
-            "toml" => &["*.toml"],
-            "markdown" => &["*.md", "*.markdown"],
-            "rust" => &["*.rs"],
-            "go" => &["*.go"],
-            "shell" | "bash" | "sh" => &["*.sh", "*.bash"],
-            "css" => &["*.css"],
-            "scss" => &["*.scss"],
-            "html" => &["*.html", "*.htm"],
-            "vue" => &["*.vue"],
-            "svelte" => &["*.svelte"],
-            "graphql" => &["*.graphql", "*.gql"],
-            _ => &[],
-        };
-        globs.extend(patterns.iter().map(|p| (*p).to_owned()));
+const ANY_TYPE: &[&str] = &["file", "non-executable", "text"];
+const PRETTIER_FILES: &[&str] = &[
+    "*.cjs",
+    "*.css",
+    "*.cts",
+    "*.gql",
+    "*.graphql",
+    "*.hbs",
+    "*.htm",
+    "*.html",
+    "*.js",
+    "*.json",
+    "*.json5",
+    "*.jsonc",
+    "*.jsx",
+    "*.less",
+    "*.markdown",
+    "*.md",
+    "*.mdx",
+    "*.mjs",
+    "*.mts",
+    "*.scss",
+    "*.ts",
+    "*.tsx",
+    "*.vue",
+    "*.yaml",
+    "*.yml",
+];
+const BIOME_FILES: &[&str] = &[
+    "*.astro",
+    "*.cjs",
+    "*.css",
+    "*.cts",
+    "*.gql",
+    "*.graphql",
+    "*.js",
+    "*.json",
+    "*.jsonc",
+    "*.jsx",
+    "*.mjs",
+    "*.mts",
+    "*.svelte",
+    "*.ts",
+    "*.tsx",
+    "*.vue",
+];
+
+fn type_globs(kind: &str) -> Option<&'static [&'static str]> {
+    Some(match kind {
+        "python" => &["*.py", "*.pyi"],
+        "pyi" => &["*.pyi"],
+        "jupyter" => &["*.ipynb"],
+        "javascript" => &["*.js", "*.mjs", "*.cjs"],
+        "jsx" => &["*.jsx"],
+        "ts" => &["*.ts", "*.mts", "*.cts"],
+        "tsx" => &["*.tsx"],
+        "json" => &["*.json"],
+        "yaml" => &["*.yaml", "*.yml"],
+        "toml" => &["*.toml"],
+        "markdown" => &["*.md", "*.markdown"],
+        "rust" => &["*.rs"],
+        "go" => &["*.go"],
+        "shell" | "bash" | "sh" => &["*.sh", "*.bash"],
+        "css" => &["*.css"],
+        "scss" => &["*.scss"],
+        "html" => &["*.html", "*.htm"],
+        "vue" => &["*.vue"],
+        "svelte" => &["*.svelte"],
+        "graphql" => &["*.graphql", "*.gql"],
+        _ => return None,
+    })
+}
+
+fn default_globs(id: &str) -> &'static [&'static str] {
+    match id {
+        "ruff" | "ruff-check" | "ruff-format" => &["*.py", "*.pyi", "*.ipynb"],
+        "black" | "isort" | "flake8" => &["*.py", "*.pyi"],
+        "eslint" => &["*.js", "*.mjs", "*.cjs"],
+        "prettier" => PRETTIER_FILES,
+        "check-json" => &["*.json"],
+        "check-toml" => &["*.toml"],
+        id if id.starts_with("biome-") => BIOME_FILES,
+        _ => &[],
     }
-    globs
+}
+
+fn pre_commit_globs(id: &str, spec: &Yaml) -> Option<Vec<String>> {
+    let named = |key: &str| -> Vec<String> {
+        let mut kinds = yaml_list(spec, key);
+        kinds.retain(|kind| !ANY_TYPE.contains(&kind.as_str()));
+        kinds
+    };
+    let (all, any) = (named("types"), named("types_or"));
+    let has_any = !yaml_list(spec, "types_or").is_empty();
+    let kinds = match (all.as_slice(), any.as_slice()) {
+        ([], []) if has_any || !yaml_list(spec, "types").is_empty() => return Some(Vec::new()),
+        ([], []) => {
+            let globs = default_globs(id).iter();
+            return Some(globs.map(|glob| (*glob).to_owned()).collect());
+        }
+        ([one], []) => std::slice::from_ref(one),
+        ([], any) if any.len() == yaml_list(spec, "types_or").len() => any,
+        _ => return None,
+    };
+    let mut globs = Vec::new();
+    for kind in kinds {
+        globs.extend(type_globs(kind)?.iter().map(|glob| (*glob).to_owned()));
+    }
+    Some(globs)
+}
+
+struct Filters {
+    glob: Vec<String>,
+    regex: Option<String>,
+    exclude_regex: Option<String>,
+}
+
+fn pre_commit_filters(doc: &Yaml, spec: &Yaml, id: &str) -> Option<Filters> {
+    let both = |key: &str| (yaml_str(doc, key), yaml_str(spec, key));
+    if !yaml_list(spec, "exclude_types").is_empty() {
+        return None;
+    }
+    let regex = match both("files") {
+        (Some(_), Some(_)) => return None,
+        (one, other) => one.or(other),
+    };
+    let exclude_regex = match both("exclude") {
+        (Some(one), Some(other)) => Some(format!("(?:{one})|(?:{other})")),
+        (one, other) => one.or(other),
+    };
+    let is_readable =
+        |regex: &Option<String>| regex.as_ref().is_none_or(|regex| Regex::new(regex).is_ok());
+    (is_readable(&regex) && is_readable(&exclude_regex)).then_some(Filters {
+        glob: pre_commit_globs(id, spec)?,
+        regex,
+        exclude_regex,
+    })
+}
+
+fn runs_in_a_shell(spec: &Yaml) -> bool {
+    yaml_list(spec, "additional_dependencies").is_empty()
+        && yaml_str(spec, "language").is_none_or(|language| {
+            let language = language.as_str();
+            matches!(
+                language,
+                "system" | "script" | "unsupported" | "unsupported_script"
+            )
+        })
+}
+
+fn note_pre_commit_keys(migration: &mut Migration, id: &str, spec: &Yaml) {
+    let is_set = |key: &str| {
+        spec.get(key)
+            .is_some_and(|value| value.as_sequence().is_none_or(|list| !list.is_empty()))
+    };
+    for key in [
+        "additional_dependencies",
+        "fail_fast",
+        "log_file",
+        "verbose",
+    ] {
+        if is_set(key) {
+            migration.notes.push(format!(
+                "`{key}` of pre-commit hook `{id}` was dropped; check that you do not need it"
+            ));
+        }
+    }
 }
 
 fn rasp_check(rule: &str, fix: bool) -> String {
@@ -893,8 +1070,11 @@ fn known_pre_commit(id: &str, args: &[String]) -> Option<Mapped> {
         "biome-check" | "biome-ci" | "biome-format" | "biome-lint" => "biome",
         other => other,
     };
+    let line_ending = |arg: &String| {
+        id == "mixed-line-ending" && !matches!(arg.as_str(), "--fix=lf" | "--fix=auto" | "-flf")
+    };
     if arguments::split(tool, &words).is_some_and(|found| !found.paths.is_empty())
-        || args.iter().any(|arg| arg == "--fix=no")
+        || args.iter().any(line_ending)
     {
         return None;
     }
@@ -957,14 +1137,13 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
             stages
         }
     };
-    let global_files = yaml_str(&doc, "files");
-    let global_exclude = yaml_str(&doc, "exclude");
     let repos = doc
         .get("repos")
         .and_then(Yaml::as_sequence)
         .cloned()
         .unwrap_or_default();
     let mut delegated: Vec<String> = Vec::new();
+    let before: Vec<String> = migration.hooks.keys().cloned().collect();
     for repo in &repos {
         let url = yaml_str(repo, "repo").unwrap_or_default();
         let hooks = repo
@@ -987,18 +1166,20 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                 stages.clone_from(&default_stages);
             }
             let args = yaml_list(spec, "args");
-            let mut types = yaml_list(spec, "types_or");
-            types.extend(yaml_list(spec, "types"));
             let pass_filenames = !matches!(spec.get("pass_filenames"), Some(Yaml::Bool(false)));
             let always = matches!(spec.get("always_run"), Some(Yaml::Bool(true)));
             let local = url == "local";
+            let filters = pre_commit_filters(&doc, spec, &id);
             let mapped = if local {
                 None
             } else {
                 known_pre_commit(&id, &args)
+                    .filter(|mapped| filters.is_some() || matches!(mapped, Mapped::Conventional))
             };
+            let runs_here = local && filters.is_some() && runs_in_a_shell(spec);
             if matches!(mapped, Some(Mapped::Command(_))) {
                 note_dropped(migration, &hook_line(&id, &args));
+                note_pre_commit_keys(migration, &id, spec);
             }
             for stage in &stages {
                 let Some(hook) = stage_hook(stage) else {
@@ -1012,8 +1193,9 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                         migration.conventional(hook);
                         continue;
                     }
-                    Some(Mapped::Command(run)) => run.clone(),
-                    _ if local => {
+                    Some(Mapped::Command(run)) if pass_filenames => run.clone(),
+                    Some(Mapped::Command(run)) => run.replace(" {files}", ""),
+                    _ if runs_here => {
                         let entry = yaml_str(spec, "entry").unwrap_or_else(|| id.clone());
                         let mut run = entry;
                         for arg in &args {
@@ -1027,29 +1209,28 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                     }
                     _ => delegate(&mut delegated, &id, stage),
                 };
-                let filters = local || matches!(mapped, Some(Mapped::Command(_)));
+                let is_translated = runs_here || matches!(mapped, Some(Mapped::Command(_)));
+                let filters = filters.as_ref().filter(|_| is_translated);
                 let command = HookCommand {
                     name: Some(id.clone()),
                     run,
-                    glob: if filters && !always {
-                        type_globs(&types)
-                    } else {
-                        Vec::new()
-                    },
-                    regex: if filters && !always {
-                        yaml_str(spec, "files").or_else(|| global_files.clone())
-                    } else {
-                        None
-                    },
-                    exclude_regex: if filters {
-                        yaml_str(spec, "exclude").or_else(|| global_exclude.clone())
-                    } else {
-                        None
-                    },
+                    glob: filters
+                        .filter(|_| !always)
+                        .map_or_default(|filters| filters.glob.clone()),
+                    regex: filters
+                        .filter(|_| !always)
+                        .and_then(|filters| filters.regex.clone()),
+                    exclude_regex: filters.and_then(|filters| filters.exclude_regex.clone()),
                     ..HookCommand::default()
                 };
                 migration.command(hook, command);
             }
+        }
+    }
+    let stops = matches!(doc.get("fail_fast"), Some(Yaml::Bool(true)));
+    for (name, hook) in &mut migration.hooks {
+        if !before.contains(name) && hook.commands.len() > 1 {
+            hook.fail_fast = Some(stops);
         }
     }
     migration
@@ -1330,6 +1511,81 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::{Mapped, known_pre_commit, map_tool};
+
+    #[test]
+    fn only_lines_without_shared_state_are_split() {
+        for line in [
+            "npm test && cargo test",
+            "CI=1 npm test",
+            "npm test || true",
+            "npx commitlint --edit \"$1\"",
+        ] {
+            assert!(super::stands_alone(line), "{line}");
+        }
+        for line in [
+            "cd web && npm test",
+            "[ -n \"$CI\" ] && exit 0",
+            "export A=1",
+            "A=1",
+            "branch=$(git branch --show-current)",
+            ". ./nvm.sh",
+            "npm test || (echo \"no && no\"; exit 1)",
+            "a && b || c",
+            "cat <<EOF",
+            "npm test |",
+        ] {
+            assert!(!super::stands_alone(line), "{line}");
+        }
+    }
+
+    #[test]
+    fn pre_commit_filters_are_exact_or_absent() {
+        let read = |doc: &str, spec: &str, id: &str| {
+            let doc = serde_yaml_ng::from_str(doc).unwrap();
+            let spec = serde_yaml_ng::from_str(spec).unwrap();
+            super::pre_commit_filters(&doc, &spec, id)
+                .map(|found| (found.glob.join(" "), found.regex, found.exclude_regex))
+        };
+        let some = |text: &str| Some(text.to_owned());
+        assert_eq!(
+            read("{}", "id: black", "black"),
+            Some(("*.py *.pyi".to_owned(), None, None)),
+            "default"
+        );
+        assert_eq!(
+            read(
+                "exclude: ^vendor/",
+                "{exclude: '\\.md$', types: [text, yaml]}",
+                "x"
+            ),
+            Some((
+                "*.yaml *.yml".to_owned(),
+                None,
+                some("(?:^vendor/)|(?:\\.md$)")
+            )),
+            "both"
+        );
+        for spec in [
+            "types: [ruby]",
+            "types: [python, executable]",
+            "types_or: [css, ruby]",
+            "exclude_types: [json]",
+            "files: ^(?!a)",
+        ] {
+            assert_eq!(read("{}", spec, "x"), None, "{spec}");
+        }
+        assert_eq!(read("files: a", "files: b", "x"), None, "two lists");
+        for spec in [
+            "language: pygrep",
+            "{language: node, entry: a}",
+            "additional_dependencies: [a]",
+        ] {
+            assert!(
+                !super::runs_in_a_shell(&serde_yaml_ng::from_str(spec).unwrap()),
+                "{spec}"
+            );
+        }
+    }
 
     #[test]
     fn pre_commit_args_keep_flags_and_drop_their_values() {

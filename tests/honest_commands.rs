@@ -1210,3 +1210,34 @@ fn migrated_hooks_keep_their_meaning_and_name_what_they_lose() {
     let (_, said) = project.rasp(&["hooks", "migrate", "--dry-run"]);
     assert!(said.contains("lefthook.toml was not imported"), "{said}");
 }
+
+#[test]
+fn hooks_that_rasp_cannot_express_stay_as_they_are() {
+    let project = with(&[
+        (".husky/pre-commit", "cd web && npm test\n"),
+        (
+            ".husky/pre-push",
+            "[ -n \"$CI\" ] && exit 0\nexport NODE_ENV=test\nnpm test\n",
+        ),
+        (
+            ".pre-commit-config.yaml",
+            "exclude: ^vendor/\nrepos:\n- repo: https://example.com/ruff\n  hooks:\n  - id: ruff-format\n  \
+             - id: black\n    exclude: '\\.md$'\n- repo: local\n  hooks:\n  - id: no-pdb\n    language: pygrep\n    \
+             entry: import pdb\n  - id: cop\n    language: system\n    entry: rubocop\n    types: [ruby]\n",
+        ),
+        ("package.json", "{ \"name\": \"a\" }\n"),
+    ]);
+    git(&project.root, &["init", "-q"]);
+    let (code, said) = project.rasp(&["hooks", "migrate", "--dry-run"]);
+    assert_eq!(code, Some(0), "{said}");
+    for expected in [
+        "\"cd web && npm test\"",
+        "set -e\n[ -n \"$CI\" ] && exit 0\nexport NODE_ENV=test\nnpm test",
+        "\"*.ipynb\"",
+        "(?:^vendor/)|(?:",
+        "pre-commit run no-pdb",
+        "pre-commit run cop",
+    ] {
+        assert!(said.contains(expected), "{expected}: {said}");
+    }
+}

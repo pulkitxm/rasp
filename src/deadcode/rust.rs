@@ -6,6 +6,9 @@ use regex::Regex;
 
 use super::report::Finding;
 
+const GENERATES_CODE: &[&str] = &[
+    "askama", "html", "in", "j2", "jinja", "lalrpop", "stpl", "tera", "txt", "xml",
+];
 const SECTIONS: &[&str] = &["dependencies", "dev-dependencies", "build-dependencies"];
 
 #[derive(Debug)]
@@ -184,7 +187,7 @@ fn lib_name(key: &str) -> String {
     key.replace('-', "_")
 }
 
-fn sources(dir: &Path, nested: &[PathBuf], wanted: &str, ignores: bool) -> String {
+fn sources(dir: &Path, nested: &[PathBuf], wanted: &[&str], ignores: bool) -> String {
     let mut text = String::new();
     let walker = ignore::WalkBuilder::new(dir)
         .hidden(false)
@@ -203,7 +206,11 @@ fn sources(dir: &Path, nested: &[PathBuf], wanted: &str, ignores: bool) -> Strin
         {
             continue;
         }
-        if path.extension().is_none_or(|e| e != wanted) || path.is_dir() {
+        if path
+            .extension()
+            .is_none_or(|e| !wanted.iter().any(|own| e == *own))
+            || path.is_dir()
+        {
             continue;
         }
         if crate::skipped::is_broken_link(path) {
@@ -273,7 +280,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             continue;
         }
         let skip = ignored(&text);
-        let code = sources(dir, &packages, "rs", true);
+        let code = sources(dir, &packages, &["rs"], true);
         let idents: BTreeMap<String, String> = deps
             .iter()
             .map(|d| (d.key.clone(), lib_name(&d.key)))
@@ -356,6 +363,19 @@ fn shared_dependencies(dir: &Path) -> toml::Table {
 static PATH_START: std::sync::LazyLock<Option<Regex>> =
     std::sync::LazyLock::new(|| Regex::new(r"(?:^|[^A-Za-z0-9_:$])([a-z][a-z0-9_]*)\s*::").ok());
 
+fn macro_paths(root: &Path) -> BTreeSet<String> {
+    static ABSOLUTE: std::sync::LazyLock<Option<Regex>> = std::sync::LazyLock::new(|| {
+        Regex::new(r"(?:^|[^A-Za-z0-9_>:])::([a-z][a-z0-9_]*)\s*::").ok()
+    });
+    let code = sources(root, &[], &["rs"], false);
+    let found = ABSOLUTE.as_ref().into_iter();
+    found
+        .flat_map(|regex| regex.captures_iter(&code))
+        .filter_map(|found| found.get(1))
+        .map(|name| name.as_str().to_owned())
+        .collect()
+}
+
 struct Package {
     words: BTreeSet<String>,
     imported: BTreeSet<String>,
@@ -375,7 +395,7 @@ impl Package {
         });
         static HARMLESS: std::sync::LazyLock<Option<Regex>> =
             std::sync::LazyLock::new(|| Regex::new(r"\binclude_(?:str|bytes)!").ok());
-        let mut code = sources(dir, &[], "rs", false);
+        let mut code = sources(dir, &[], &["rs"], false);
         let has_hidden_code = INCLUDED.as_ref().is_none_or(|included| {
             let count = |regex: &Option<Regex>| {
                 regex
@@ -394,10 +414,17 @@ impl Package {
             .map(str::to_owned)
             .collect();
         if code.contains(".md\"") {
-            code.push_str(&sources(dir, &[], "md", false));
+            code.push_str(&sources(dir, &[], &["md"], false));
         }
+        let others = sources(dir, &[], GENERATES_CODE, false);
+        let paths = PATH_START.as_ref().into_iter();
+        let generated = paths
+            .flat_map(|regex| regex.captures_iter(&others))
+            .filter_map(|found| found.get(1))
+            .map(|name| name.as_str());
         let words = code
             .split(|char: char| !(char.is_alphanumeric() || char == '_'))
+            .chain(generated)
             .map(|word| word.replace('_', ""))
             .collect();
         let features = manifest
@@ -434,7 +461,12 @@ impl Package {
         })
     }
 
-    fn reason(&self, name: &str, entry: &toml_edit::Item) -> Option<&'static str> {
+    fn reason(
+        &self,
+        name: &str,
+        entry: &toml_edit::Item,
+        macros: &BTreeSet<String>,
+    ) -> Option<&'static str> {
         let table = entry.as_table_like();
         let shared = self.shared.get(name).filter(|_| {
             let inherits = table.and_then(|table| table.get("workspace"));
@@ -452,6 +484,8 @@ impl Package {
             Some("the package includes code that rasp does not read")
         } else if self.words.contains(&name.replace(['-', '_'], "")) {
             Some("its name appears in the code")
+        } else if macros.contains(&lib_name(name)) {
+            Some("a macro in the workspace may write its name")
         } else if self.may_have_another_name(name) {
             Some("the code uses a crate with a similar name")
         } else if name.ends_with("-sys") || name.ends_with("-src") {
@@ -479,11 +513,17 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<Fixed> {
         removed: 0,
         kept: Vec::new(),
     };
+    let mut known: BTreeMap<PathBuf, BTreeSet<String>> = BTreeMap::new();
     for (file, list) in by_file {
         let path = cwd.join(file);
+        let folder = path.parent().unwrap_or(cwd);
+        let root = manifest_root(folder).unwrap_or_else(|| folder.to_path_buf());
+        let macros = known
+            .entry(root)
+            .or_insert_with_key(|root| macro_paths(root));
         let text = crate::engine::read_text(&path)?;
         let mut doc: toml_edit::DocumentMut = text.parse()?;
-        let package = Package::read(path.parent().unwrap_or(cwd), &doc);
+        let package = Package::read(folder, &doc);
         let mut changed = false;
         for finding in list {
             let section = finding
@@ -499,7 +539,7 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<Fixed> {
             if let Some(table) = item.and_then(toml_edit::Item::as_table_like_mut)
                 && let Some(entry) = table.get(&finding.name)
             {
-                if let Some(reason) = package.reason(&finding.name, entry) {
+                if let Some(reason) = package.reason(&finding.name, entry, macros) {
                     fixed
                         .kept
                         .push(format!("{} in {file}, because {reason}", finding.name));

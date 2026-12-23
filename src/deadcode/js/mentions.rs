@@ -9,6 +9,7 @@ use serde_json::Value as Json;
 
 use super::super::glob::{Glob, compile};
 use super::fix::{Plan, Removal};
+use super::loaded;
 use super::{is_script, rel_path};
 use crate::skipped::is_excluded;
 
@@ -52,11 +53,31 @@ const RUNNERS: &[&str] = &[
     "jasmine",
     "jest",
     "karma",
+    "lab",
     "mocha",
+    "nightwatch",
     "playwright",
+    "pta",
+    "qunit",
     "tap",
     "tape",
+    "testcafe",
+    "uvu",
     "vitest",
+    "zora",
+];
+const RUN_TEST_BY_DEFAULT: &[&str] = &["lab", "qunit"];
+const TEST_FOLDERS: &[&str] = &["__tests__", "e2e", "spec", "specs", "test", "tests"];
+const SOURCE_FOLDERS: &[&str] = &["app", "dist", "lib", "packages", "source", "src"];
+const READ_BY_NAME: &[&str] = &["knexfile", "newrelic", "nightwatch", "ormconfig"];
+const FILLED_FOLDERS: &[&str] = &["_data", "migrations", "seeders", "seeds"];
+const FRAMEWORKS: &[&str] = &[
+    "@adonisjs/core",
+    "@midwayjs/core",
+    "@strapi/strapi",
+    "egg",
+    "sails",
+    "strapi",
 ];
 const TEST_RUNNERS: &[&str] = &["ava", "cypress", "jest", "playwright", "vitest"];
 const BUILDERS: &[&str] = &[
@@ -147,7 +168,6 @@ impl Target {
     }
 }
 
-#[derive(Default)]
 struct Index<'t> {
     targets: &'t [Target],
     names: HashMap<&'t str, Vec<usize>>,
@@ -155,6 +175,7 @@ struct Index<'t> {
     folders: HashMap<&'t str, BTreeSet<&'t [String]>>,
     odd: HashMap<&'t str, Vec<usize>>,
     dependencies: &'t [Dependency],
+    top: &'t Path,
     exporters: BTreeSet<usize>,
 }
 
@@ -195,15 +216,22 @@ pub(crate) fn keep_what_is_named(
     if plan.unused.is_empty() && plan.exports.is_empty() && plan.dependencies.is_empty() {
         return result;
     }
-    let (apart, removable) = std::mem::take(&mut plan.files)
-        .into_iter()
-        .partition(|path| is_config(path) || is_excluded(path));
-    plan.files = removable;
-    result.apart = apart;
     let top = root
         .ancestors()
         .find(|folder| folder.join(".git").exists())
         .unwrap_or(root);
+    let mut frameworks = HashMap::new();
+    let (apart, removable) =
+        std::mem::take(&mut plan.files)
+            .into_iter()
+            .partition(|path: &PathBuf| {
+                is_config(top, path)
+                    || is_excluded(path)
+                    || is_filled(top, path)
+                    || has_framework(top, path, &mut frameworks)
+            });
+    plan.files = removable;
+    result.apart = apart;
     let unused: HashSet<PathBuf> = plan.unused.iter().cloned().collect();
     let targets: Vec<Target> = plan
         .unused
@@ -218,7 +246,7 @@ pub(crate) fn keep_what_is_named(
         .iter()
         .map(|(manifest, _, name)| dependency(manifest, name))
         .collect();
-    let mut index = index(&targets, &dependencies);
+    let mut index = index(top, &targets, &dependencies);
     let exporting: HashSet<&PathBuf> = plan.exports.iter().map(|removal| &removal.path).collect();
     index.exporters = numbered(&index)
         .filter(|(_, target)| exporting.contains(&target.path))
@@ -268,8 +296,23 @@ pub(crate) fn keep_what_is_named(
         .into_iter()
         .map(|removal: Removal| (removal.name, removal.path))
         .collect();
+    let needed = needed_dependencies(plan, &dependencies, &staying);
+    plan.dependencies
+        .retain(|(_, _, name)| !needed.contains_key(name.as_str()));
+    result.dependencies = needed
+        .into_iter()
+        .map(|(name, path)| (name.to_owned(), path.clone()))
+        .collect();
+    result
+}
+
+fn needed_dependencies<'d>(
+    plan: &Plan,
+    dependencies: &'d [Dependency],
+    staying: &[&'d Text],
+) -> BTreeMap<&'d str, &'d PathBuf> {
     let mut needed: BTreeMap<&str, &PathBuf> = BTreeMap::new();
-    for text in &staying {
+    for text in staying {
         let names = text
             .dependencies
             .iter()
@@ -278,13 +321,23 @@ pub(crate) fn keep_what_is_named(
             _ = needed.entry(&dependency.package).or_insert(&text.path);
         }
     }
-    plan.dependencies
-        .retain(|(_, _, name)| !needed.contains_key(name.as_str()));
-    result.dependencies = needed
-        .into_iter()
-        .map(|(name, path)| (name.to_owned(), path.clone()))
-        .collect();
-    result
+    loop {
+        let more: Vec<(&str, &PathBuf)> = dependencies
+            .iter()
+            .map(|dependency| dependency.package.as_str())
+            .filter(|name| !needed.contains_key(name))
+            .filter_map(|name| {
+                let hosts = plan.hosts.get(name)?;
+                let place = hosts.iter().find_map(|host| needed.get(host.as_str()))?;
+                Some((name, *place))
+            })
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        needed.extend(more);
+    }
+    needed
 }
 
 fn dependency(manifest: &Path, name: &str) -> Dependency {
@@ -310,9 +363,38 @@ fn dependency(manifest: &Path, name: &str) -> Dependency {
     }
 }
 
-fn is_config(path: &Path) -> bool {
+fn is_filled(top: &Path, path: &Path) -> bool {
+    let rel = rel_path(top, path);
+    let folders = rel.rsplit_once('/').map_or("", |(folders, _)| folders);
+    folders
+        .split('/')
+        .any(|step| FILLED_FOLDERS.contains(&step))
+}
+
+fn has_framework(top: &Path, path: &Path, known: &mut HashMap<PathBuf, bool>) -> bool {
+    let folders = path.ancestors().skip(1);
+    folders
+        .take_while(|folder| folder.starts_with(top))
+        .any(|folder| {
+            *known.entry(folder.to_path_buf()).or_insert_with(|| {
+                let manifest = crate::engine::read_text(folder.join("package.json"))
+                    .ok()
+                    .and_then(|text| serde_json::from_str::<Json>(&text).ok());
+                manifest
+                    .as_ref()
+                    .and_then(|manifest| manifest.get("dependencies"))
+                    .and_then(Json::as_object)
+                    .is_some_and(|all| FRAMEWORKS.iter().any(|name| all.contains_key(*name)))
+            })
+        })
+}
+
+fn is_config(top: &Path, path: &Path) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    name.starts_with('.')
+    rel_path(top, path)
+        .split('/')
+        .any(|step| step.starts_with('.') && step != "..")
+        || READ_BY_NAME.contains(&stem(&name))
         || name.contains(".config.")
         || name.contains(".conf.")
         || BUILDERS.contains(&stem(&name))
@@ -347,17 +429,22 @@ fn target(top: &Path, path: &Path) -> Target {
     }
 }
 
-fn stem(name: &str) -> &str {
+pub(super) fn stem(name: &str) -> &str {
     let name = name.strip_suffix(".d.ts").unwrap_or(name);
     name.rsplit_once('.')
         .map_or(name, |(stem, _)| if stem.is_empty() { name } else { stem })
 }
 
-fn index<'t>(targets: &'t [Target], dependencies: &'t [Dependency]) -> Index<'t> {
+fn index<'t>(top: &'t Path, targets: &'t [Target], dependencies: &'t [Dependency]) -> Index<'t> {
     let mut index = Index {
         targets,
         dependencies,
-        ..Index::default()
+        top,
+        names: HashMap::new(),
+        stems: HashMap::new(),
+        folders: HashMap::new(),
+        odd: HashMap::new(),
+        exporters: BTreeSet::new(),
     };
     for (at, target) in targets.iter().enumerate() {
         let Some((name, folder)) = target.parts.split_last() else {
@@ -630,11 +717,7 @@ fn search(
     let folder = path.parent().unwrap_or(top);
     let mut found = BTreeSet::new();
     let is_code = is_script(path);
-    let loads = is_code
-        && (loads_by_name(&parts.body)
-            || ["autoload", "readdir"]
-                .iter()
-                .any(|word| parts.body.contains(word)));
+    let loads = is_code && loaded::loads_folders(&parts.body);
     for (text, is_exact) in [(&parts.body, false), (&parts.exact, true)] {
         let mut seen: HashSet<(&str, bool)> = HashSet::new();
         let mut odd: BTreeSet<usize> = BTreeSet::new();
@@ -674,28 +757,38 @@ fn search(
             }));
         }
     }
+    add_loaded(path, &parts.body, loads, index, &mut found);
     let mut known = HashSet::new();
     for command in parts.commands.iter().filter(|line| known.insert(*line)) {
         add_arguments(command, index, &mut found);
     }
+    let is_builder = is_code && is_builder(path);
     for glob in &parts.globs {
-        add_matches(glob, index, &mut found);
+        let within = (is_code && !is_builder && has_no_folder(glob)).then_some(folder);
+        add_matches(glob, within, index, &mut found);
     }
     if !parts.published.is_empty() {
         let start = rel_path(top, folder).to_lowercase();
         add_published(&start, &parts.published, index, &mut found);
     }
     found.retain(|at| index.targets.get(*at).is_none_or(|t| t.path != path));
-    let only_quoted = is_code && !is_unused && !is_config(path);
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let own = name.trim_start_matches('.').to_lowercase();
+    let only_quoted = is_code && !is_unused && !is_config(top, path);
+    let rel = rel_path(top, path).to_lowercase();
+    let own: Vec<&str> = rel
+        .split('/')
+        .enumerate()
+        .filter(|(at, step)| step.starts_with('.') || *at == rel.matches('/').count())
+        .map(|(_, step)| step.trim_start_matches('.'))
+        .collect();
+    let is_config = is_config(top, path);
     let dependencies = index
         .dependencies
         .iter()
         .enumerate()
         .filter(|(_, dependency)| {
-            let tool = dependency.package.split('-').next().unwrap_or_default();
-            (is_config(path) && own.starts_with(tool))
+            let package = dependency.package.trim_start_matches('@');
+            let tool = package.split(['-', '/']).next().unwrap_or_default();
+            (is_config && tool.len() > 2 && own.iter().any(|name| name.starts_with(tool)))
                 || dependency
                     .types_of
                     .as_ref()
@@ -719,24 +812,133 @@ fn has(text: &str, package: &str, only_quoted: bool) -> bool {
             .and_then(|text| text.chars().next());
         let quote = |char| matches!(char, '"' | '\'' | '`');
         if only_quoted {
-            return before.is_some_and(quote) && after.is_some_and(|c| quote(c) || c == '/');
+            let is_alone = |c: char| quote(c) || c.is_whitespace();
+            return before.is_some_and(is_alone)
+                && after.is_some_and(|c| is_alone(c) || c == '/')
+                && (before.is_some_and(quote) && after.is_some_and(|c| quote(c) || c == '/')
+                    || is_run(text, at));
         }
         let is_installed = text
             .get(..at)
             .is_some_and(|text| text.ends_with("node_modules/") || text.ends_with(".bin/"));
         (is_installed
-            || before.is_none_or(|c| c.is_whitespace() || quote(c) || "=[(,:".contains(c)))
-            && after.is_none_or(|c| c.is_whitespace() || quote(c) || "/@,;:)]".contains(c))
+            || before.is_none_or(|c| c.is_whitespace() || quote(c) || "=[({|,;:".contains(c)))
+            && after.is_none_or(|c| c.is_whitespace() || quote(c) || "/@,;:|)]}".contains(c))
     })
 }
 
-fn loads_by_name(text: &str) -> bool {
-    ["require(", "import("].iter().any(|load| {
-        text.match_indices(load).any(|(at, _)| {
-            let argument = text.get(at + load.len()..).unwrap_or_default();
-            !argument.trim_start().starts_with(['"', '\''])
+fn is_run(text: &str, at: usize) -> bool {
+    let before = text.get(..at).unwrap_or_default();
+    let start = before.rfind('\n').map_or(0, |at| at + 1);
+    let line = before.get(start..).unwrap_or_default();
+    ["exec", "spawn", "npx ", "$`", "run("]
+        .iter()
+        .any(|word| line.contains(word))
+}
+
+fn is_builder(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    BUILDERS.iter().any(|start| name.starts_with(start))
+}
+
+fn has_no_folder(glob: &str) -> bool {
+    let mut steps: Vec<&str> = glob.split('/').collect();
+    _ = steps.pop();
+    !steps
+        .iter()
+        .any(|step| !step.contains('*') && step.contains(char::is_alphanumeric))
+}
+
+fn add_loaded(
+    path: &Path,
+    body: &str,
+    loads: bool,
+    index: &Index<'_>,
+    found: &mut BTreeSet<usize>,
+) {
+    let is_code = is_script(path) || body.contains("module.exports");
+    let from = path.parent().unwrap_or(index.top);
+    for name in loaded::stems(path, body, is_code) {
+        add_stem(&name, index, found);
+    }
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let is_checker = CHECKERS
+        .iter()
+        .chain(COVERERS)
+        .any(|start| name.starts_with(start));
+    if !is_code || is_checker {
+        return;
+    }
+    let is_builder = is_builder(path);
+    let is_config = is_config(index.top, path);
+    let is_known = |name: &str| {
+        let last = name
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or(name);
+        index.folders.contains_key(last.to_lowercase().as_str())
+            && (loads || !SOURCE_FOLDERS.contains(&last))
+    };
+    let mut folders: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut add = |name: &str| {
+        if is_known(name) {
+            folders.extend(loaded::folder(index.top, from, name));
+        }
+    };
+    for joined in loaded::joined(body) {
+        if joined.is_open || !is_builder {
+            add(&joined.path);
+        }
+        let start = if joined.is_here { "./" } else { "" };
+        let token = format!("{start}{}", joined.path);
+        add_named(index.top, from, &token, (false, true), index, found);
+    }
+    for name in loaded::loaded_folders(body) {
+        add(name);
+    }
+    let walks = loads || body.contains("glob");
+    for quoted in quoted(body) {
+        let is_test = is_config && TEST_FOLDERS.contains(&quoted);
+        let is_path = quoted.contains('/') && !is_builder;
+        let has_index = || !loads && resolved(index.top, from, quoted).is_some();
+        if (is_test || is_path || (walks && !is_builder)) && is_known(quoted) && !has_index() {
+            add(quoted);
+        }
+    }
+    if loads && loaded::loads_own_folder(body) {
+        _ = folders.insert(from.to_path_buf());
+    }
+    for folder in folders {
+        found.extend(
+            numbered(index)
+                .filter(|(_, target)| target.path.starts_with(&folder))
+                .map(|(at, _)| at),
+        );
+    }
+}
+
+fn quoted(body: &str) -> impl Iterator<Item = &str> {
+    static FOLDER: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r#"["'`]([\w./@-]{2,200})["'`]"#).ok());
+    let found = FOLDER.as_ref().into_iter();
+    found
+        .flat_map(move |regex| regex.captures_iter(body))
+        .filter_map(|found| found.get(1))
+        .map(|name| name.as_str())
+}
+
+fn add_stem(name: &str, index: &Index<'_>, found: &mut BTreeSet<usize>) {
+    let lower = name.trim_start_matches("./").to_lowercase();
+    let last = lower.rsplit('/').next().unwrap_or(&lower);
+    let candidates = index.stems.get(last).into_iter().flatten();
+    found.extend(candidates.copied().filter(|at| {
+        index.targets.get(*at).is_some_and(|target| {
+            let bare = stem(&target.lower);
+            let bare = bare.strip_suffix("/index").unwrap_or(bare);
+            target.is_open() && (bare == lower || bare.ends_with(&format!("/{lower}")))
         })
-    })
+    }));
 }
 
 fn add_named(
@@ -871,13 +1073,21 @@ fn add_arguments(command: &str, index: &Index<'_>, found: &mut BTreeSet<usize>) 
     let has_runner = runs(command, RUNNERS);
     let is_checker = !has_runner && runs(command, NOT_RUN);
     let only_tests = runs(command, TEST_RUNNERS);
+    let finds = words(command).next() == Some("find");
+    if runs(command, RUN_TEST_BY_DEFAULT) {
+        add_folder("test", false, index, found);
+    }
     let mut previous = "";
     for word in words(command) {
         let takes_folder = previous == RULES;
         previous = word;
         if word.contains('*') && !word.starts_with('!') && !is_checker {
-            add_matches(word, index, found);
-        } else if has_runner || takes_folder {
+            add_matches(word, None, index, found);
+        } else if has_runner
+            || takes_folder
+            || (finds && !SOURCE_FOLDERS.contains(&word))
+            || (!is_checker && TEST_FOLDERS.contains(&word.trim_end_matches('/')))
+        {
             add_folder(word, only_tests && !takes_folder, index, found);
         }
     }
@@ -899,7 +1109,12 @@ fn anchored(pattern: &str) -> Option<Glob> {
     .flatten()
 }
 
-fn add_matches(pattern: &str, index: &Index<'_>, found: &mut BTreeSet<usize>) {
+fn add_matches(
+    pattern: &str,
+    within: Option<&Path>,
+    index: &Index<'_>,
+    found: &mut BTreeSet<usize>,
+) {
     let Some(glob) = anchored(pattern) else {
         return;
     };
@@ -910,6 +1125,7 @@ fn add_matches(pattern: &str, index: &Index<'_>, found: &mut BTreeSet<usize>) {
             .filter_map(|start| target.lower.get(start..))
             .any(|tail| glob.is_match(tail))
             .then_some(at)
+            .filter(|_| within.is_none_or(|folder| target.path.starts_with(folder)))
     }));
 }
 

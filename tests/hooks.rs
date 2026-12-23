@@ -833,7 +833,10 @@ fn migrates_husky_with_lint_staged_and_commitlint() {
         .collect();
     assert_eq!(push, ["npm test", "cargo test"], "split chain");
     let merge = hooks["post-merge"]["commands"][0]["run"].as_str().unwrap();
-    assert!(merge.starts_with("if [ -f package.json ]"), "{merge}");
+    assert!(
+        merge.starts_with("set -e\nif [ -f package.json ]"),
+        "{merge}"
+    );
     assert!(!dir.path().join(".husky").exists(), "husky removed");
     let package: serde_json::Value =
         serde_json::from_str(&read(dir.path(), "package.json")).unwrap();

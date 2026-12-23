@@ -905,6 +905,7 @@ fn a_crate_that_may_be_in_use_is_not_removed() {
         ),
         ("xml-rs = \"1\"\n", "use xml::a;\n"),
         ("libz-sys = \"1\"\n", ""),
+        ("once_cell = \"1\"\n", "m::lazy!();\n"),
         (
             "new_debug_unreachable = \"1\"\n",
             "use debug_unreachable::a;\n",
@@ -925,6 +926,10 @@ fn a_crate_that_may_be_in_use_is_not_removed() {
             ("Cargo.toml", workspace.as_bytes()),
             ("b/Cargo.toml", manifest.as_bytes()),
             ("b/src/lib.rs", code.as_bytes()),
+            (
+                "m/src/lib.rs",
+                b"macro_rules! lazy { () => { ::once_cell::sync::Lazy::new() } }\n",
+            ),
         ]);
         let (_, out, err) = project.deadcode(&["--fix"]);
         let now = std::fs::read_to_string(project.0.path().join("b/Cargo.toml")).unwrap();
@@ -1013,6 +1018,71 @@ fn every_way_to_name_a_file_keeps_it() {
         ),
         ("t/run.js", "x.sh", "eslint --rulesdir t src\n"),
         ("src/w/index.js", "Procfile", "x: node src/w\n"),
+        (
+            "src/entity/u.ts",
+            "src/a.js",
+            "source({ entities: [\"src/entity/*.ts\"] });\n",
+        ),
+        (
+            "db/migrations/a.js",
+            "knexfile.js",
+            "module.exports = { directory: \"./db/migrations\" };\n",
+        ),
+        (
+            "db/x/a.js",
+            ".sequelizerc",
+            "module.exports = { a: path.resolve(\"db\", \"x\") };\n",
+        ),
+        ("migrations/a.js", "x.txt", "\n"),
+        (
+            "src/plugins/a.js",
+            "src/a.js",
+            "app.register(load, { dir: path.join(__dirname, \"plugins\") });\n",
+        ),
+        (
+            "src/c/a.js",
+            "src/a.js",
+            "require(\"require-all\")(__dirname + \"/c\");\n",
+        ),
+        ("commands/a.js", "src/a.js", "loadAll(\"commands\");\n"),
+        (
+            "src/pages/a.js",
+            "webpack.config.js",
+            "module.exports = (n) => path.join(__dirname, \"src\", \"pages\", n + \".js\");\n",
+        ),
+        ("tests/a.js", "Makefile", "x:\n\tuvu tests\n"),
+        ("tests/a.js", "Makefile", "x:\n\ttestcafe chrome tests/\n"),
+        ("test/a.js", "Makefile", "x:\n\tnpx qunit\n"),
+        (
+            "handler.js",
+            "serverless.yml",
+            "functions:\n  a:\n    handler: handler.hello\n",
+        ),
+        ("lambda/main.js", "main.tf", "handler = \"main.run\"\n"),
+        (
+            "jobs/a.js",
+            "x.sh",
+            "find jobs -name \"*.js\" -exec node {} +\n",
+        ),
+        ("extra/go.js", "x.sh", "cd extra\nnode go\n"),
+        (
+            "src/w3.js",
+            "src/a.js",
+            "fork(path.join(__dirname, \"w3\"));\n",
+        ),
+        (
+            "src/jobs/w4.js",
+            "src/a.js",
+            "fork(path.join(__dirname, \"jobs\", \"w4\"));\n",
+        ),
+        (
+            "js/site.js",
+            "a.php",
+            "<?= $this->Html->script('site') ?>\n",
+        ),
+        (".vuepress/a.js", "x.txt", "\n"),
+        ("newrelic.js", "x.txt", "\n"),
+        ("src/_data/a.js", "x.txt", "\n"),
         (
             "src/r/a.js",
             "src/a.js",
@@ -1403,4 +1473,84 @@ fn many_exports_in_one_file_stay_fast() {
     let now = std::fs::read_to_string(project.0.path().join("src/c.js")).unwrap();
     assert_eq!(now, format!("let {all};\nexport {{}};\n"), "{}", said.len());
     assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+}
+
+#[test]
+fn whatever_a_loader_finds_in_its_own_folder_stays() {
+    let models = "fs.readdirSync(__dirname).forEach((f) => require(path.join(__dirname, f)));\n";
+    let (project, said) = fixed(
+        &[
+            PLAIN,
+            ("src/a.js", "import \"./models/index.js\";\n"),
+            ("src/models/index.js", models),
+            ("src/models/user.js", "\n"),
+            ("src/dead.js", "\n"),
+        ],
+        FIX,
+    );
+    assert!(project.has("src/models/user.js"), "{said}");
+    assert!(!project.has("src/dead.js"), "{said}");
+}
+
+#[test]
+fn a_framework_that_loads_by_convention_keeps_its_files() {
+    let manifest = "{ \"name\": \"a\", \"private\": true, \"main\": \"src/a.js\", \"dependencies\": { \"egg\": \"1\" } }\n";
+    let (project, said) = fixed(
+        &[
+            ("package.json", manifest),
+            ("src/a.js", "\n"),
+            ("app/controller/home.js", "\n"),
+        ],
+        FIX,
+    );
+    assert!(project.has("app/controller/home.js"), "{said}");
+}
+
+#[test]
+fn a_peer_of_a_dependency_that_stays_is_kept() {
+    let manifest = "{ \"name\": \"a\", \"private\": true, \"main\": \"src/a.js\", \"devDependencies\": { \"karma-jasmine\": \"1\", \"jasmine-core\": \"1\", \"left-pad\": \"1\" } }\n";
+    let (project, said) = fixed(
+        &[
+            ("package.json", manifest),
+            ("src/a.js", "\n"),
+            ("x.yml", "plugins: [karma-jasmine]\n"),
+            (
+                "node_modules/karma-jasmine/package.json",
+                "{ \"name\": \"karma-jasmine\", \"peerDependencies\": { \"jasmine-core\": \"1\" } }\n",
+            ),
+            (
+                "node_modules/jasmine-core/package.json",
+                "{ \"name\": \"jasmine-core\" }\n",
+            ),
+            (
+                "node_modules/left-pad/package.json",
+                "{ \"name\": \"left-pad\" }\n",
+            ),
+        ],
+        FIX,
+    );
+    let now = std::fs::read_to_string(project.0.path().join("package.json")).unwrap();
+    assert!(
+        now.contains("jasmine-core") && now.contains("karma-jasmine"),
+        "{now}{said}"
+    );
+    assert!(!now.contains("left-pad"), "{now}{said}");
+}
+
+#[test]
+fn a_dead_folder_next_to_ordinary_code_is_still_removed() {
+    let (project, said) = fixed(
+        &[
+            PLAIN,
+            (
+                "src/a.js",
+                "import \"./b/used.js\";\nconst kind = \"old\";\n",
+            ),
+            ("src/b/used.js", "\n"),
+            ("src/old/a.js", "\n"),
+            ("build.js", "const src = path.join(__dirname, \"src\");\n"),
+        ],
+        FIX,
+    );
+    assert!(!project.has("src/old/a.js"), "{said}");
 }

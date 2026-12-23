@@ -37,6 +37,7 @@ pub(crate) struct Plan {
     pub(crate) exports: Vec<Removal>,
     pub(crate) dependencies: Vec<(PathBuf, String, String)>,
     pub(crate) kept: Vec<&'static str>,
+    pub(crate) hosts: BTreeMap<String, BTreeSet<String>>,
 }
 
 #[derive(Debug, Default)]

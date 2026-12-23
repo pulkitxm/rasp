@@ -9,6 +9,7 @@ pub(crate) mod config;
 mod exports;
 pub(crate) mod fix;
 mod html;
+mod loaded;
 pub(crate) mod mentions;
 mod pages;
 mod parse;
@@ -3165,6 +3166,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         });
     }
     for ws in &workspaces {
+        for (peer, hosts) in &ws.hosts {
+            let known = plan.hosts.entry(peer.clone()).or_default();
+            known.extend(hosts.iter().cloned());
+        }
         let manifest = rel_path(root, &ws.dir.join("package.json"));
         let mut production_deps: Vec<&String> = ws.deps.iter().collect();
         if options.strict {
