@@ -8,11 +8,11 @@ use oxc_allocator::Allocator;
 use oxc_ast::ast::{ClassElement, Statement, TSSignature};
 use oxc_ast_visit::{Visit, walk};
 use oxc_diagnostics::OxcDiagnostic;
-use oxc_formatter_core::Formatted;
+use oxc_formatter_core::{FormatContext as _, Formatted};
 use oxc_parser::Source;
 use oxc_span::{SourceType, Span};
 
-use crate::{JsFormatContext, parse};
+use crate::{JsFormatContext, Semicolons, parse};
 
 /// Compares the statements and members of the source and of the printed code.
 /// Only parses them when the formatted program holds a comment that can cause a difference.
@@ -28,7 +28,15 @@ impl<'a> StatementCheck<'a> {
         source: &'a str,
         source_type: SourceType,
     ) -> Self {
-        let comment = formatted.context().comments().comment_that_can_split_code();
+        let context = formatted.context();
+        let comments = context.comments();
+        // Without semicolons, the parentheses of a type cast can call the statement above:
+        // `a⏎/** @type {T} */ (b)`
+        let comment = comments.comment_that_can_split_code().or_else(|| {
+            (context.options().semicolons == Semicolons::AsNeeded)
+                .then(|| comments.first_type_cast())
+                .flatten()
+        });
         Self { comment, source, source_type }
     }
 
@@ -44,7 +52,7 @@ impl<'a> StatementCheck<'a> {
             return Ok(());
         }
         Err(OxcDiagnostic::error(
-            "The file stays as it is, or moving the comment would change the code",
+            "The file stays as it is, or the code around the comment would change",
         )
         .with_label(comment))
     }
@@ -107,5 +115,11 @@ mod tests {
     #[test]
     fn a_dropped_empty_statement_is_no_difference() {
         assert!(is_same("a /* é\n */;; b", "a;\n/* é\n */\nb;\n"));
+    }
+
+    #[test]
+    fn a_type_cast_that_calls_the_line_above_is_found() {
+        assert!(!is_same("a;\n/** @type {T} */ (b);", "a\n/** @type {T} */ (b)\n"));
+        assert!(is_same("a;\n/** @type {T} */ (b);", "a\n;/** @type {T} */ (b)\n"));
     }
 }

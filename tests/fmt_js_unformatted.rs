@@ -1403,6 +1403,74 @@ for (;;) a // c
 e;
 ";
 
+const TYPE_CASTS_THAT_START_A_LINE: &str = "foo();
+/** @type {T} */ (new B());
+if (a) b;
+/** @type {T} */ (await x);
+foo();
+/** @type {T} */ (b.c) = d;
+foo();
+/** @type {T} */ (b) = d;
+foo();
+/** @type {T} */ (b[c]) = d;
+foo();
+/** @type {T} */ (b.c) += d;
+foo();
+/** @type {T} */ (b)++;
+foo();
+/** @satisfies {T} */ (b)++;
+foo();
+/** @type {T} */ (b).c = d;
+foo();
+/** @type {T} */ (b).c();
+foo();
+/** @type {T} */ (b)`c`;
+foo();
+/** @type {T} */ (b) ? c : d;
+foo();
+/** @type {T} */ (b) + c;
+foo();
+/** @type {T} */ (class {}).c;
+foo();
+/** @type {T} */ (() => {});
+foo();
+/** @type {T} */ (typeof b);
+foo();
+/** @type {T} */ (a, b);
+foo();
+/** @type {T} */ (a = b);
+foo();
+/** @type {T} */ (import(\"a\"));
+foo();
+/** @type {T} */ ({ a } = b);
+foo();
+/** @type {T} */ (`a`);
+foo();
+/** @type {T} */ (function () {})();
+foo();
+/** @type {T} */ (/a/);
+foo();
+/** @type {T} */ (\"a\");
+let a, b;
+/** @type {[A, B]} */
+[a, b] = c();
+let a, b;
+/** @type {[A, B]} */
+[\"a\",\"b\"].forEach(g);
+let a, b;
+/** @type {[A, B]} */
+`a`;
+let a, b;
+/** @type {[A, B]} */
++a;
+let a, b;
+/** c */
+[a] = c;
+let a, b;
+/** @type {A} */ // c
+[a] = c;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -2212,6 +2280,11 @@ fn all_comments_of_the_line_in_front_of_a_semicolon_move_with_it() {
 #[test]
 fn a_no_break_space_does_not_join_two_comments() {
     assert_matches_prettier("a.ts", COMMENTS_BEHIND_NO_BREAK_SPACES);
+}
+
+#[test]
+fn a_type_cast_does_not_call_the_line_above_it() {
+    assert_matches_prettier("a.js", TYPE_CASTS_THAT_START_A_LINE);
 }
 
 fn assert_keeps(name: &str, source: &str) {

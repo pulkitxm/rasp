@@ -150,6 +150,10 @@ pub struct Comments<'a> {
     /// Used to prevent duplicate processing of special TypeScript type cast comments.
     last_handled_type_cast_comment: usize,
     type_cast_node_span: Span,
+    /// The first comment that printed in front of code that stands before it in the source.
+    moved_to_front: Option<Span>,
+    /// See [`Self::mark_call_parenthesis`].
+    call_parenthesis: Option<u32>,
     /// See [`Self::mark_suppressed`].
     suppressed_start: Option<u32>,
     semicolon_in_place: Option<u32>,
@@ -182,6 +186,8 @@ impl<'a> Comments<'a> {
             inner: comments,
             printed_count: 0,
             last_handled_type_cast_comment: 0,
+            moved_to_front: None,
+            call_parenthesis: None,
             type_cast_node_span: Span::default(),
             suppressed_start: None,
             semicolon_in_place: None,
@@ -199,6 +205,22 @@ impl<'a> Comments<'a> {
             matches!(next, Some(b'(' | b'/')) && result.is_type_cast_comment(comment)
         });
         result
+    }
+
+    /// The first comment that can make the parentheses behind it a type cast.
+    pub(crate) fn first_type_cast(&self) -> Option<Span> {
+        self.inner
+            .iter()
+            .find(|comment| self.is_type_cast_comment_followed_by_paren(comment))
+            .map(|comment| comment.span)
+    }
+
+    /// Is a type cast in the parentheses of the call that ends at `call_end`?
+    pub(crate) fn has_type_cast_in_arguments(&self, callee_end: u32, call_end: u32) -> bool {
+        self.has_type_casts
+            && self
+                .all_comments_in_range(self.position_after_character(callee_end, b'('), call_end)
+                .any(|comment| self.is_type_cast_comment_followed_by_paren(comment))
     }
 
     /// Can any node be the target of a type cast? Most files have none, which spares each node the look at its comments.
@@ -257,7 +279,11 @@ impl<'a> Comments<'a> {
     /// The first comment that can bring a line break to where it ends a statement or a member:
     /// one of several lines with code in front of it on its first line, or any behind `static`.
     /// Behind `{`, `,` and `;` a line break changes nothing, wherever the comment goes.
+    /// A comment that moved to the front can also end up behind a `return`.
     pub(crate) fn comment_that_can_split_code(&self) -> Option<Span> {
+        if self.moved_to_front.is_some() {
+            return self.moved_to_front;
+        }
         let mut end = 0;
         let mut is_behind_code = false;
         let mut is_behind_static = false;
@@ -1124,6 +1150,28 @@ impl Comments<'_> {
             && self.source_text.next_non_whitespace_byte_is(comment.span.end, b'(')
             && self.is_type_cast_comment(comment)
             && !self.follows_word_that_takes_parens(comment.span.start)
+            && !self.call_parenthesis.is_some_and(|parenthesis| {
+                comment.span.end <= parenthesis
+                    && self.source_text.is_blank_between(comment.span.end, parenthesis, "")
+            })
+    }
+
+    pub fn note_moved_to_front(&mut self, comment: &Comment) {
+        self.moved_to_front = self.moved_to_front.or(Some(comment.span));
+    }
+
+    /// Notes that a type comment in front of the `(` of a call is no type cast: `f(a) /** @type {T} */ (b)`.
+    /// The text alone does not tell, as `if (a) /** @type {T} */ (b).c = d` looks the same.
+    pub fn mark_call_parenthesis(&mut self, callee_end: u32) {
+        if self.has_type_casts {
+            let parenthesis = self.position_after_character(callee_end, b'(') - 1;
+            let is_behind_type_comment = self
+                .all_comments_in_range(callee_end, parenthesis)
+                .any(|comment| self.is_type_cast_comment(comment));
+            if is_behind_type_comment {
+                self.call_parenthesis = Some(parenthesis);
+            }
+        }
     }
 
     /// Whether the `(` behind a comment at `pos` belongs to the word in front of it
