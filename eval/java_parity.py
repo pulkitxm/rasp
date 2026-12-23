@@ -959,9 +959,7 @@ def adapted(tools, tree, config, defines, scratch):
     except UnicodeDecodeError:
         text = data.decode("latin-1")
     for _ in range(64):
-        _, stdout, stderr = tools.checkstyle_run(
-            tree, [str(probe)], current, defines
-        )
+        _, stdout, stderr = tools.checkstyle_run(tree, [str(probe)], current, defines)
         if "Audit done." in stdout:
             return current, notes, ""
         try:
