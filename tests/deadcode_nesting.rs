@@ -119,3 +119,23 @@ fn a_python_import_is_found_at_its_line_and_column() {
     });
     assert_eq!(found, expected, "{text}");
 }
+
+#[test]
+fn a_very_long_list_of_names_is_printed() {
+    let dir = tempfile::tempdir().unwrap();
+    let names = (0..10_000)
+        .map(|index| format!("a as b{index}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    write(
+        dir.path(),
+        &[
+            ("package.json", "{\"name\":\"a\",\"main\":\"index.js\"}\n"),
+            ("index.js", "import { b1 } from \"./names.js\";\nb1;\n"),
+            ("names.js", &format!("let a;\nexport {{ {names} }};\n")),
+        ],
+    );
+    let (code, text) = deadcode(dir.path(), &[]);
+    assert_eq!(code, Some(1), "{}", text.len());
+    assert!(text.contains("b9999"), "{}", text.len());
+}
