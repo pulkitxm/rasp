@@ -182,6 +182,7 @@ const CRASHES_OF_KTLINT: &[&str] = &[
     "string-template",
     "string-template-indent",
     "then-spacing",
+    "trailing-comma-on-declaration-site",
     "when-entry-bracing",
     "wrapping",
 ];
@@ -396,6 +397,7 @@ fn config(case: &Case, folder: &Path) -> Option<Config> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Comment {
     None,
+    Name,
     Line,
     Block(usize),
 }
@@ -403,6 +405,9 @@ enum Comment {
 impl Comment {
     fn next(self, before: &str, token: &str) -> Self {
         match (self, before, token) {
+            (Self::None, _, "`") => Self::Name,
+            (Self::Name, _, "`") => Self::None,
+            (Self::Name, ..) if token.contains(['\n', '\r']) => Self::None,
             (Self::None, "/", "/") => Self::Line,
             (Self::None, "/", "*") => Self::Block(1),
             (Self::Block(depth), "/", "*") => Self::Block(depth + 1),
@@ -428,28 +433,35 @@ fn words(text: &str) -> BTreeMap<&str, usize> {
     let mut after_return = [""; 2];
     let mut words = BTreeMap::new();
     let mut is_import = false;
+    let mut last = "";
     let mut comment = Comment::None;
     let mut is_directive = false;
     let mut before = "";
     for token in tokens(text) {
         let ends_line = token.contains(['\n', '\r']);
         let state = comment.next(before, token);
-        is_directive =
-            state != Comment::None && (is_directive || before == "ktlint" && token == "-");
+        is_directive = !matches!(state, Comment::None | Comment::Name)
+            && (is_directive || before == "ktlint" && token == "-");
         before = if state == comment { token } else { "" };
         comment = state;
         if comment == Comment::None {
-            let is_in_path = token.starts_with(|c: char| {
-                c.is_alphanumeric() || c.is_whitespace() || "_.*`/".contains(c)
-            });
+            let is_word = token.starts_with(|c: char| c.is_alphanumeric() || c == '_');
+            let is_in_path = if is_word {
+                token == "as" || ["import", "as", "."].contains(&last)
+            } else {
+                token.starts_with(|c: char| c.is_whitespace() || ".*`/".contains(c))
+            };
             is_import = token.trim_start_matches(|c: char| c.is_ascii_digit()) == "import"
                 || is_import && !ends_line && is_in_path;
+        }
+        if !token.starts_with(char::is_whitespace) {
+            last = token.trim_start_matches(|c: char| c.is_ascii_digit());
         }
         let is_label = after_return == ["return", "@"];
         after_return = [after_return[1], token];
         if is_label
             || is_directive
-            || is_import && comment == Comment::None
+            || is_import && matches!(comment, Comment::None | Comment::Name)
             || MAY_GO.contains(&token)
         {
             continue;
@@ -474,6 +486,15 @@ fn markers(text: &str) -> Vec<&str> {
         .collect();
     markers.sort_unstable();
     markers
+}
+
+#[test]
+fn the_words_of_an_import_are_not_the_words_behind_it() {
+    assert!(words("import a.b as c\nimport d.`e/*`\n").is_empty());
+    let count = |text| words(text).into_keys().collect::<Vec<_>>();
+    assert_eq!(count("import a.b in \nval c"), ["c", "in", "val"]);
+    assert_eq!(count("import a.b in val c"), ["c", "in", "val"]);
+    assert_eq!(count("import a.`b/*` val c"), ["c", "val"]);
 }
 
 fn is_expected(failure: &Failure) -> bool {
@@ -527,7 +548,13 @@ fn problem(case: &Case, folder: &Path) -> Option<String> {
             ));
         }
     }
-    if markers(source) != markers(&once) {
+    let outside_names = |text: &str| {
+        let parts = text.lines().flat_map(|line| line.split('`').step_by(2));
+        parts.collect::<Vec<_>>().join("\n")
+    };
+    if markers(source) != markers(&once)
+        && markers(&outside_names(source)) != markers(&outside_names(&once))
+    {
         return Some(format!("a comment is gone or doubled: {once:?}"));
     }
     let returns = |text: &str| text.matches("return").count() - text.matches("return@").count();
