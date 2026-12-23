@@ -246,8 +246,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         });
 
         let leads_with_line = leading_soft_line_break_or_space && !self.needs_parentheses(f);
-        let follows_bracket =
-            matches!(union_type_at_top.parent(), AstNodes::TSIndexedAccessType(_));
+        let follows_bracket = match union_type_at_top.parent() {
+            AstNodes::TSIndexedAccessType(_) => true,
+            AstNodes::TSConditionalType(conditional) => {
+                conditional.check_type.span() == union_type_at_top.span()
+                    && conditional.needs_parentheses(f)
+            }
+            _ => false,
+        };
         let format_inner_content = format_with(|f| {
             let only_type = union_type_at_top.types.len() == 1;
             let has_own_line_comment = comment_info.has_own_line_comment

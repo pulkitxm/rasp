@@ -64,6 +64,13 @@ type M = // n
  O;
 ";
 
+const CONDITIONAL_TYPES_THAT_START_WITH_A_UNION: &str =
+    "type A = (B | C extends D ? E : F)[];
+type A = keyof (B | C extends D ? E : F);
+type A = (B | C extends D ? E : F) extends G ? H : I;
+type A = (Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb | Cccccccccccccccccccccccccccccccccccc extends D ? E : F)[];
+";
+
 const SUPPRESSED_CATCH_PARAMETERS: &str =
     "try { a(); } catch (/* prettier-ignore */ { b  , c }) { d(b); }
 try { a(); } catch (/* prettier-ignore */ e) { d(e); }
@@ -1283,6 +1290,11 @@ fn a_chain_breaks_at_a_line_comment_behind_a_bracket() {
 #[test]
 fn a_comment_stays_on_its_side_of_the_equals_sign_of_a_type() {
     assert_matches_prettier("a.ts", COMMENTS_AROUND_THE_EQUALS_SIGN_OF_A_TYPE);
+}
+
+#[test]
+fn a_union_at_the_start_of_parentheses_has_no_space_in_front() {
+    assert_matches_prettier("a.ts", CONDITIONAL_TYPES_THAT_START_WITH_A_UNION);
 }
 
 #[test]
