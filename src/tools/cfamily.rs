@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -235,33 +235,69 @@ pub(crate) fn tidy_args(root: &Path, options: &CppLint) -> Result<(Vec<String>, 
 
 fn file_tail(file: &Path, tail: &[String]) -> Vec<String> {
     let mut args = tail.to_vec();
-    if !tail.is_empty()
-        && let Some(language) = header_language(file)
-    {
-        args.extend(["-x".to_owned(), language.to_owned()]);
+    if !tail.is_empty() && file.extension().is_some_and(|ext| ext == "h++") {
+        args.extend(["-x".to_owned(), "c++-header".to_owned()]);
     }
     args
 }
 
-fn header_language(file: &Path) -> Option<&'static str> {
-    match file.extension()?.to_str()? {
-        "h++" => Some("c++-header"),
-        "h" if is_cpp_header(file) => Some("c++-header"),
-        _ => None,
-    }
-}
-
-fn is_cpp_header(file: &Path) -> bool {
+fn twin_language(file: &Path) -> Option<bool> {
     let has_twin = |extensions: &[&str]| {
         extensions
             .iter()
             .any(|extension| file.with_extension(extension).is_file())
     };
     if has_twin(&["c"]) {
-        return false;
+        return Some(false);
     }
-    has_twin(&["cc", "cpp", "cxx", "c++", "hh", "hpp", "hxx"])
-        || std::fs::read(file).is_ok_and(|bytes| reads_as_cpp(&String::from_utf8_lossy(&bytes)))
+    has_twin(&["cc", "cpp", "cxx", "c++", "hh", "hpp", "hxx"]).then_some(true)
+}
+
+fn may_be_cpp(file: &Path) -> bool {
+    file.extension().is_some_and(|ext| ext == "h")
+        && twin_language(file).unwrap_or_else(|| {
+            std::fs::read(file).is_ok_and(|bytes| reads_as_cpp(&String::from_utf8_lossy(&bytes)))
+        })
+}
+
+fn errors(run: &Run) -> HashSet<(&str, usize, usize, &str)> {
+    run.found
+        .iter()
+        .filter(|found| found.rule == "clang-tidy/clang-diagnostic-error")
+        .map(|found| {
+            (
+                found.path.as_str(),
+                found.line,
+                found.column,
+                found.message.as_str(),
+            )
+        })
+        .collect()
+}
+
+fn tidy_in_its_language(
+    root: &Path,
+    file: &Path,
+    base: &[String],
+    tail: &[String],
+    extra: &[String],
+) -> Result<Run> {
+    let rel = crate::engine::relative(root, file);
+    let tail = file_tail(file, tail);
+    let mut run = tidy(root, &rel, base, &tail, extra)?;
+    if tail.is_empty() || errors(&run).is_empty() || !may_be_cpp(file) {
+        return Ok(run);
+    }
+    let mut as_cpp = tail;
+    as_cpp.extend(["-x".to_owned(), "c++-header".to_owned()]);
+    let mut cpp = tidy(root, &rel, base, &as_cpp, extra)?;
+    let (before, after) = (errors(&run), errors(&cpp));
+    if cpp.failure.is_none() && after.len() < before.len() && after.is_subset(&before) {
+        cpp.stderr.push_str(&run.stderr);
+        return Ok(cpp);
+    }
+    run.stderr.push_str(&cpp.stderr);
+    Ok(run)
 }
 
 #[expect(
@@ -344,7 +380,7 @@ pub(crate) fn lint(
     } else {
         bounded(files.iter().enumerate().collect(), |(at, file)| {
             let rel = crate::engine::relative(root, file);
-            let run = tidy(root, &rel, &base, &file_tail(file, &tail), &[])?;
+            let run = tidy_in_its_language(root, file, &base, &tail, &[])?;
             merged.add(at, run.found);
             Ok(run.failure.map(|reason| (rel, reason)))
         })?
@@ -408,16 +444,19 @@ fn lint_cached(
     let mut misses = Vec::new();
     for (at, file) in files.iter().enumerate() {
         let rel = crate::engine::relative(root, file);
-        let tail = file_tail(file, tail);
-        let key = format!("{rel}\n{}", tail.join(" "));
+        let key = format!(
+            "{rel}\n{}\n{:?}",
+            file_tail(file, tail).join(" "),
+            twin_language(file)
+        );
         match results.lookup(file, &key, |cached: &Cached| {
             stamps.digest(&cached.deps, &cached.bases, &cached.missing) == cached.digest
         }) {
             Lookup::Hit(cached) => merged.add(at, cached.found),
             Lookup::Miss(pending) => misses.push((
                 at,
+                file,
                 rel,
-                tail,
                 pending.map(|mut pending| {
                     pending.release_bytes();
                     pending
@@ -426,8 +465,8 @@ fn lint_cached(
         }
     }
     let extra = ["--extra-arg=-H".to_owned(), "--extra-arg=-v".to_owned()];
-    let failures = bounded(misses, |(at, rel, tail, pending)| {
-        let run = tidy(root, &rel, base, &tail, &extra)?;
+    let failures = bounded(misses, |(at, file, rel, pending)| {
+        let run = tidy_in_its_language(root, file, base, tail, &extra)?;
         if let Some(reason) = run.failure {
             merged.add(at, run.found);
             return Ok(Some((rel, reason)));
@@ -763,7 +802,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 mod tests {
     use std::path::Path;
 
-    use super::{Found, Merged, Severity, header_language, reads_as_cpp};
+    use super::{Found, Merged, Severity, may_be_cpp, reads_as_cpp};
 
     fn found(line: usize, severity: Severity) -> Found {
         Found {
@@ -794,24 +833,20 @@ mod tests {
     }
 
     #[test]
-    fn only_headers_get_a_language() {
+    fn a_twin_decides_the_language_of_a_header_before_its_text() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("vec.hpp"), "").unwrap();
-        for (file, language) in [
-            ("vec.h++", Some("c++-header")),
-            ("vec.h", Some("c++-header")),
-            ("vec.ipp", None),
-            ("vec.inl", None),
-            ("vec.cuh", None),
-            ("table.h", None),
-            ("table.hpp", None),
-            ("table.c", None),
+        for twin in ["vec.hpp", "table.c", "table.cpp"] {
+            std::fs::write(dir.path().join(twin), "").unwrap();
+        }
+        std::fs::write(dir.path().join("table.h"), "namespace a {}\n").unwrap();
+        std::fs::write(dir.path().join("alone.h"), "namespace a {}\n").unwrap();
+        for (file, cpp) in [
+            ("vec.h", true),
+            ("alone.h", true),
+            ("table.h", false),
+            ("vec.inl", false),
         ] {
-            assert_eq!(
-                header_language(&dir.path().join(Path::new(file))),
-                language,
-                "{file}"
-            );
+            assert_eq!(may_be_cpp(&dir.path().join(Path::new(file))), cpp, "{file}");
         }
     }
 

@@ -630,6 +630,37 @@ fn headers_are_linted_in_the_language_of_their_project() {
 }
 
 #[test]
+fn a_c_header_that_only_looks_like_cpp_is_read_as_c() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in [
+        (
+            "lib.h",
+            "#pragma once\nvoid copy(char *restrict to, const char *restrict from);\n",
+        ),
+        ("lib.hpp", "#pragma once\n"),
+        (
+            "guard.h",
+            "#pragma once\n#include <stdlib.h>\n#ifdef c_plusplus\nextern \"C\" {\n#endif\nstatic inline char *room(void) { char *at = malloc(8); return at; }\n#ifdef c_plusplus\n}\n#endif\n",
+        ),
+        (
+            "text.h",
+            "#pragma once\n#include <stdlib.h>\nstatic const char *const name = \"std::string\";\nstatic inline char *room(void) { char *at = malloc(8); return at; }\n",
+        ),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(value["summary"]["errors"], 0, "{value}");
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+    }
+}
+
+#[test]
 fn a_fragment_of_a_header_is_not_linted_on_its_own() {
     let Some(tidy) = official() else {
         return;
