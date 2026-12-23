@@ -76,15 +76,11 @@ fn within_limits(root: &Path, files: Vec<PathBuf>, stdin: Option<&str>) -> Resul
             continue;
         }
         let parent = file.parent().map(Path::to_path_buf);
-        let limits = if let Some(limits) = limits.get(&parent) {
-            *limits
-        } else {
-            let found = settings(&file)
+        let limits = *limits.entry(parent).or_insert_with(|| {
+            settings(&file)
                 .and_then(|settings| Limits::new(&settings))
-                .ok();
-            _ = limits.insert(parent, found);
-            found
-        };
+                .ok()
+        });
         let reason = limits.filter(|limits| !limits.fail).and_then(|limits| {
             stdin.map_or_else(
                 || limits.exceeded_by(&file),
@@ -133,10 +129,10 @@ fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
 }
 
 pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
-    crate::fmt::on_large_stack(|| fix_files(files))?
+    crate::fmt::on_large_stack(|| fix_files(files))
 }
 
-fn fix_files(files: &[PathBuf]) -> Result<usize> {
+fn fix_files(files: &[PathBuf]) -> usize {
     quiet();
     let mut fixed = 0;
     for file in files {
@@ -160,7 +156,7 @@ fn fix_files(files: &[PathBuf]) -> Result<usize> {
             Err(error) => crate::skipped::report(file, &format!("{error:#}")),
         }
     }
-    Ok(fixed)
+    fixed
 }
 
 fn fix_file(file: &Path, text: &str) -> Result<Fixed> {

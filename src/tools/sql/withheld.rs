@@ -132,7 +132,7 @@ pub(super) fn never_changes_case(code: &str, dialect: DialectKind) -> bool {
 
 pub(super) fn withhold(
     code: &str,
-    results: &mut Vec<LintResult>,
+    results: &mut [LintResult],
     context: &RuleContext<'_>,
     words: &mut WordsOfStatement,
 ) {
