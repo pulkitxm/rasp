@@ -297,12 +297,28 @@ fn java_in_many_batches_matches_google_java_format_file_by_file() {
         .write_all(broken.as_bytes())
         .unwrap();
     let failed = child.wait_with_output().unwrap();
-    let message = String::from_utf8_lossy(&failed.stderr)
+    let told = String::from_utf8_lossy(&failed.stderr)
         .trim()
         .replace("<stdin>", &broken_path.display().to_string());
+    let (message, excerpt) = told.split_once('\n').unwrap();
     assert!(
-        stdout.contains(&format!("failed {deep}/Broken.java  {message}")),
+        stdout.contains(&format!("failed {deep}/Broken.java  {message}\n"))
+            && !stdout.contains(excerpt),
         "{stdout}"
+    );
+    let output = rasp(
+        &root,
+        &[
+            "fmt",
+            "--check",
+            "--verbose",
+            &format!("{deep}/Broken.java"),
+        ],
+    );
+    let verbose = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        verbose.contains(&format!("failed {deep}/Broken.java  {told}")),
+        "{verbose}"
     );
     assert_eq!(rasp(&root, &["fmt", "."]).status.code(), Some(2));
     let expected: Vec<String> = templates

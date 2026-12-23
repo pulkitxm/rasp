@@ -439,9 +439,10 @@ fn format_range(
         .iter()
         .enumerate()
         .map(|(at, target)| {
-            errors
-                .remove(&at)
-                .map_or_else(|| mirror.read(target), |message| Err(anyhow!("{message}")))
+            errors.remove(&at).map_or_else(
+                || mirror.read(target),
+                |message| Err(anyhow!("{}", super::message::message(&message))),
+            )
         })
         .collect())
 }

@@ -662,16 +662,8 @@ fn reason(output: &Output) -> String {
 }
 
 fn reason_from(output: &Output, marker: &str) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let lines: Vec<&str> = stderr
-        .lines()
-        .skip_while(|line| !line.contains(marker))
-        .collect();
-    if lines.is_empty() {
-        reason(output)
-    } else {
-        message::message(&lines.join("\n"))
-    }
+    message::message_from(&String::from_utf8_lossy(&output.stderr), marker)
+        .unwrap_or_else(|| reason(output))
 }
 
 fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {

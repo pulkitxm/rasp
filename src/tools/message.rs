@@ -10,6 +10,16 @@ pub(crate) fn message(text: &str) -> String {
     }
 }
 
+pub(crate) fn message_from(text: &str, marker: &str) -> Option<String> {
+    let told = from_marker(text, marker)?;
+    Some(message(if verbose() { text } else { told }))
+}
+
+fn from_marker<'t>(text: &'t str, marker: &str) -> Option<&'t str> {
+    let before = text.get(..text.find(marker)?)?;
+    text.get(before.rfind('\n').map_or(0, |end| end + 1)..)
+}
+
 fn verbose() -> bool {
     static VERBOSE: OnceLock<bool> = OnceLock::new();
     *VERBOSE.get_or_init(|| std::env::args_os().any(|arg| arg == "--verbose"))
@@ -75,7 +85,21 @@ fn location(line: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::summary;
+    use super::{from_marker, summary};
+
+    #[test]
+    fn what_a_tool_prints_before_its_reason_is_dropped() {
+        let text = "Resolving the SDK\nDone in 2s\nCould not format because the source could not be parsed:\n\nline 2, column 1 of d.dart: Expected an identifier.\n";
+        assert_eq!(
+            from_marker(text, "Could not format")
+                .map(summary)
+                .as_deref(),
+            Some(
+                "Could not format because the source could not be parsed: line 2, column 1 of d.dart: Expected an identifier."
+            )
+        );
+        assert_eq!(from_marker(text, ": error: "), None);
+    }
 
     #[test]
     fn a_rustfmt_error_keeps_its_place_and_drops_the_shuffled_warning() {
