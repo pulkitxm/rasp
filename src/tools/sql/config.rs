@@ -18,6 +18,21 @@ pub(super) fn settings(path: &Path) -> Result<Settings> {
     Ok(settings)
 }
 
+pub(super) fn settings_for(path: &Path, text: &str) -> Result<Settings> {
+    let mut settings = settings(path)?;
+    if core(&settings, "dialect").is_none()
+        && let Some(inferred) = super::dialect::infer(path, text)
+    {
+        let core = settings
+            .entry("core".to_owned())
+            .or_insert_with(|| Value::Map(HashMap::new()));
+        if let Value::Map(core) = core {
+            core.insert("dialect".to_owned(), Value::String(inferred.dialect.into()));
+        }
+    }
+    Ok(settings)
+}
+
 pub(super) fn core<'a>(settings: &'a Settings, key: &str) -> Option<&'a Value> {
     settings.get("core")?.as_map()?.get(key)
 }
