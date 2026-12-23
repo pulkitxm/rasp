@@ -438,3 +438,22 @@ fn a_link_to_nothing_does_not_stand_for_the_whole_project() {
     let now = std::fs::read_to_string(root.join("a.php")).unwrap();
     assert_eq!(now, text, "{stdout}{stderr}");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_environment_variable_that_is_not_unicode_does_not_stop_lint() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let (_dir, root) = tree(&[("a.sh", "echo $1\n")]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "concise"])
+        .env("SOME_NAME", std::ffi::OsStr::from_bytes(b"\xff"))
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(shown.contains("a.sh:1:6: "), "{shown}");
+}

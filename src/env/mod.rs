@@ -390,9 +390,10 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         );
     }
     if args.process {
-        let values: BTreeMap<String, (String, usize)> = std::env::vars()
+        let values: BTreeMap<String, (String, usize)> = std::env::vars_os()
+            .filter_map(|(key, value)| Some((key.into_string().ok()?, value)))
             .filter(|(key, _)| vars.contains_key(key))
-            .map(|(key, value)| (key, (value, 0)))
+            .map(|(key, value)| (key, (value.to_string_lossy().into_owned(), 0)))
             .collect();
         let own: BTreeSet<String> = values.keys().cloned().collect();
         check_values(Path::new(""), &values, &vars, true, &mut reporter, &own);
