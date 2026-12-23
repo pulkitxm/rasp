@@ -15,14 +15,15 @@ Every compared file is identical, but for the differences listed below, which ar
 | All 107 rules, `ktlint_official`, `intellij_idea`, `android_studio` and unusual settings | 600 files each: lint and format identical                                                                                                                                                                                                                                                                                                                                                                           |
 | Synthetic files in `tests/kotlin_parity.rs`, 4 configs                                   | 5,568 files: lint identical, in files that crash ktlint compared with ktlint without the rule that crashes; format identical, but for 84 files that are refused, 80 that have the text ktlint reaches in a later run, 12 where ktlint removes a bar, 8 where it leaves a `;` before an accessor, 6 with a value in a string that stays as it was and 114 that are equal to ktlint without the rules that break them |
 | Stable result and unchanged meaning, corpus                                              | 12,665 files: 12,654 pass, 9 are not valid Kotlin, 2 crash the official tool too                                                                                                                                                                                                                                                                                                                                    |
+| Broken files, made from the corpus                                                       | 40,000 files: the same findings as ktlint, and for 34,938 that are not valid Kotlin the same place of the error. 100,000 files: no crash, none slower than 5 seconds, no result that a second run changes                                                                                                                                                                                                           |
 
 | Measure                          | Value                                                                |
 | -------------------------------- | -------------------------------------------------------------------- |
 | Files of the first two sets      | 33,590                                                               |
 | Identical (lint and format)      | 33,590                                                               |
 | Different                        | 0                                                                    |
-| Lint, 3,000 files, 374,798 lines | `rasp lint` 3.45 s, ktlint 67.0 s: 19 times as fast                  |
-| Format, the same files           | `rasp fmt` 13.2 s, ktlint 480.2 s: 36 times as fast                  |
+| Lint, 3,000 files, 374,798 lines | `rasp lint` 1.77 s, ktlint 53.7 s: 30 times as fast                  |
+| Format, the same files           | `rasp fmt` 5.57 s, ktlint 406.1 s: 73 times as fast                  |
 | Added binary size                | 752 KB, 0.8% of rasp, optimized build without link time optimization |
 
 The speed is the whole command on 4 cores with an empty cache, in an optimized build without link time optimization, against `java -jar ktlint` with the default settings: the median of three runs of rasp and one run of ktlint on the same files and the same machine. Formatting includes the check that the result is stable and that the meaning did not change. The goal of 100 times as fast is not reached. The binary size is measured with `panic = "abort"` before and after. Unwinding after a crash, which every language uses, adds another 18,940 KB to such a build.
@@ -116,6 +117,8 @@ The corpus is the Kotlin projects on GitLab with the most stars, because the wor
 | panoramax/clients/mobile-app                            | 403d418b16ec |     3 |
 | souch/SMP                                               | e28a6ac7052c |     2 |
 | flauncher/flauncher                                     | 4930cd738a5a |     1 |
+
+The broken files are made with a fixed seed: `cargo run --release -p rasp-kotlin --example kotlin_broken -- <file list> 100000 1 4 <directory>`. Each one is a real file that is cut off, has parts removed, doubled, swapped or taken from another file, or has a stray token in it.
 
 ## Second set of files
 
@@ -303,4 +306,6 @@ Parity tests for other tools that are not installed there, such as SwiftLint and
 
 ## Next
 
-Nothing is open for ktlint 2.0.0. Custom rule sets, given to ktlint as jar files, are not supported.
+- `rasp lint` and `rasp fmt` are not yet 100 times as fast as ktlint.
+- Thousands of nested or chained operators, annotations or lambdas in one statement take quadratic time. The time limit ends it.
+- Custom rule sets, given to ktlint as jar files, are not supported.
