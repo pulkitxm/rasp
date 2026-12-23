@@ -293,7 +293,7 @@ fn code_after_a_header_is_no_key() {
         (
             "encrypted.pod",
             format!(
-                " {}\n Proc-Type: 4,ENCRYPTED\n DEK-Info: DES-EDE3-CBC,0A1B2C3D\n\n ...base64 encoded data...\n -----END RSA PRIVATE KEY-----\n",
+                " {}\n Proc-Type: 4,ENCRYPTED\n DEK-Info: AES-256-CBC,0A1B2C3D\n\n ...base64 encoded data...\n -----END RSA PRIVATE KEY-----\n",
                 header("RSA ")
             ),
         ),
