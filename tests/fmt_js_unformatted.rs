@@ -4,6 +4,16 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+const BLOCK_COMMENTS_AROUND_A_UNION: &str = "export type A = /**
+ * one
+ */ | \"b\" /**
+ * two
+ */ | \"d\";
+type B = /** three
+*/ \"b\" | \"d\";
+type C = /** four */ | \"b\" | /** five */ \"d\";
+";
+
 const COMMENTS_IN_PARENTHESES_BEHIND_AN_EQUALS_SIGN: &str = "var functions = ( // one
 'a' + \"b\");
 v = ( // two
@@ -1439,6 +1449,11 @@ fn a_comment_in_dropped_parentheses_behind_an_equals_sign_stays_on_its_line() {
 #[test]
 fn a_comment_on_a_new_line_in_front_of_a_dot_stays_there() {
     assert_matches_prettier("dots.js", COMMENTS_IN_FRONT_OF_THE_DOT);
+}
+
+#[test]
+fn a_comment_of_several_lines_leads_the_whole_union() {
+    assert_matches_prettier("union.ts", BLOCK_COMMENTS_AROUND_A_UNION);
 }
 
 #[test]

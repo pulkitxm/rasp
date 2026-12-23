@@ -136,7 +136,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // The inline ones stay unprinted for the first member's own leading pass.
         // One of several lines leads the whole union, or it would push the first member away from the others.
         let before_pipe_comments = if comment_info.has_end_of_line_comment
-            || (!is_alias_level && leading_comments.iter().any(Comment::is_multiline_block))
+            || leading_comments.iter().any(Comment::is_multiline_block)
         {
             leading_comments
         } else {
