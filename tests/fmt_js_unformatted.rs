@@ -4164,6 +4164,34 @@ const COMMENTS_IN_THE_TYPE_ARGUMENTS_OF_NEW: &str = "const createdFunctions = ne
 (...args: unknown[]) => unknown>();
 ";
 
+const LINE_COMMENTS_IN_FRONT_OF_A_LOOP_KEYWORD: &str = "for (const { a, b } // c
+of c) d;
+for ([a, b] // c
+of c) d;
+for (a.b(c).d // c
+of c) d;
+for (a // c
+of c) d;
+for (a /* c */
+of c) d;
+for (a
+/* c */
+of c) d;
+for (a
+// c
+in c) d;
+for (const a // c
+// d
+
+/* e */ in c) d;
+for ((a // c
+) /* d */ of b) c;
+for ((a /* c */
+) /* d */ of b) c;
+for (a /* c
+ x */ of b) c;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5467,6 +5495,11 @@ fn an_arrow_chain_behind_a_wide_name_leaves_an_empty_line() {
 #[test]
 fn a_comment_in_the_type_arguments_of_new_does_not_move_it() {
     assert_matches_prettier("a.ts", COMMENTS_IN_THE_TYPE_ARGUMENTS_OF_NEW);
+}
+
+#[test]
+fn a_line_comment_in_front_of_a_loop_keyword_breaks_the_left_side() {
+    assert_matches_prettier("a.js", LINE_COMMENTS_IN_FRONT_OF_A_LOOP_KEYWORD);
 }
 
 fn assert_keeps(name: &str, source: &str) {

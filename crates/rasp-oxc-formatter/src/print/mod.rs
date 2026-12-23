@@ -95,8 +95,7 @@ use crate::{
         },
         statement_body::{
             FormatStatementBody, has_body_first_comments, is_own_line_or_end_of_line_comment,
-            write_body_first_comments, write_comments_between_blocks,
-            write_comments_on_their_lines, write_head_body_separator,
+            write_body_first_comments, write_comments_between_blocks, write_head_body_separator,
             write_head_body_separator_moving_into_body, write_node_with_terminator,
             write_node_with_trailing_comments_before, write_trailing_comments_before,
         },
@@ -1163,15 +1162,17 @@ fn write_for_head_left<'a>(
         .take_while(|comment| f.comments().is_type_cast_comment(comment))
         .count();
     let in_front = &in_front[..in_front.len() - moved_len];
-    write_comments_on_their_lines(in_front, f);
-    if in_front.last().is_some_and(Comment::preceded_by_newline)
-        || f.comments().printed_line_comment_after(left_end).is_some()
-    {
-        write!(f, [hard_line_break(), token("  ")]);
-    } else {
-        write!(f, [space()]);
-    }
-    write!(f, [keyword, space()]);
+    write!(
+        f,
+        [
+            FormatTrailingComments::Comments(in_front),
+            // Prettier aligns by one column, and the space that follows is the second
+            align(2, &line_suffix_boundary()),
+            space(),
+            keyword,
+            space()
+        ]
+    );
     if stay && let Some(last) = before_type_cast.last() {
         // With a type cast from in front of the keyword
         let comments = f.context().comments().comments_before(last.span.end);
