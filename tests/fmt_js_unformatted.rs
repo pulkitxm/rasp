@@ -7,8 +7,6 @@ use std::process::{Command, Output, Stdio};
 const SIGNATURE_PARAMETERS: &str = "declare function f( // é
   a: b, c: d
 ): number;
-declare function f( /* c */
-  a: b): number;
 declare function f<T>( // c
 a: T): number;
 declare class A { f( // c
@@ -19,6 +17,11 @@ a: T): number }
 type C = ( // c
 a: T) => number;
 type D = (/* c */ a: T) => number;
+declare function e /* c */ (a: b): number;
+declare function e<T> /* c */ ({ a }: T): number;
+interface E { f? /* c */ (a: b): T; new /* c */ (a: T): number; f /* c */ (): T }
+type F = new /* c */ (a: b) => c;
+declare class G { f /* c */ (a: b): c }
 function g( // c
   a: number): number;
 function g(/* c */ a: number): number;

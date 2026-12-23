@@ -44,7 +44,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
         //               ^^^ keep comments printed before parameters
         let comments = f.context().comments().comments_before(self.span.start);
         // `function /**/ (a) {}` has no name in front of the comment: it leads the first parameter or the body
-        let moves_behind = !comments.is_empty() && is_anonymous_function(self);
+        let moves_behind = !comments.is_empty()
+            && (is_anonymous_function(self) || is_signature_with_parameters(self));
         if !comments.is_empty() && !moves_behind {
             write!(f, [space(), FormatTrailingComments::Comments(comments)]);
         }
@@ -110,6 +111,24 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
             write!(f, [")"]);
         }
     }
+}
+
+/// The parameters of a signature that is no function of its own: a comment in front of the `(` leads the first one.
+/// `declare function f /* c */ (a);` -> `declare function f(/* c */ a);`
+fn is_signature_with_parameters(params: &AstNode<'_, '_, FormalParameters<'_>>) -> bool {
+    (params.has_parameter() || get_this_param(params.parent()).is_some())
+        && match params.parent() {
+            AstNodes::Function(function) => {
+                function.body.is_none()
+                    && !matches!(function.parent(), AstNodes::MethodDefinition(_))
+            }
+            AstNodes::TSFunctionType(_)
+            | AstNodes::TSConstructorType(_)
+            | AstNodes::TSCallSignatureDeclaration(_)
+            | AstNodes::TSConstructSignatureDeclaration(_)
+            | AstNodes::TSMethodSignature(_) => true,
+            _ => false,
+        }
 }
 
 fn is_anonymous_function(list: &AstNode<'_, '_, FormalParameters<'_>>) -> bool {
