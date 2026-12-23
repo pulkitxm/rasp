@@ -907,6 +907,17 @@ fn span(root: &Path, files: &[&PathBuf]) -> String {
     }
 }
 
+const SHOWN: usize = 20;
+
+fn first_of(files: &BTreeSet<String>) -> String {
+    let shown: Vec<&str> = files.iter().take(SHOWN).map(String::as_str).collect();
+    match files.len() - shown.len() {
+        0 => shown.join(", "),
+        1 => format!("{} and 1 more file", shown.join(", ")),
+        more => format!("{} and {more} more files", shown.join(", ")),
+    }
+}
+
 fn left_out(groups: &mut [Group]) -> BTreeMap<String, BTreeSet<Option<String>>> {
     let mut runs: BTreeMap<Option<String>, usize> = BTreeMap::new();
     let mut failed: BTreeMap<(Option<String>, String), Vec<&str>> = BTreeMap::new();
@@ -977,8 +988,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     linted
         .failed
         .extend(crashes.into_iter().map(|(cop, files)| {
-            let reason = format!("RuboCop itself failed in {cop}, so that cop did not finish");
-            failure(Vec::from_iter(files).join(", "), reason)
+            let hint = if files.len() > SHOWN {
+                format!("; `rubocop --only {cop}` shows them all")
+            } else {
+                String::new()
+            };
+            let reason =
+                format!("RuboCop itself failed in {cop}, so that cop did not finish{hint}");
+            failure(first_of(&files), reason)
         }));
     Ok(linted)
 }
@@ -1040,7 +1057,9 @@ mod tests {
 
     use rayon::prelude::*;
 
-    use super::{Answer, argument, available, format, format_all, other_encoding, together};
+    use super::{
+        Answer, argument, available, first_of, format, format_all, other_encoding, together,
+    };
 
     const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
 
@@ -1048,6 +1067,15 @@ mod tests {
         let path = root.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn a_long_list_of_files_is_cut_with_a_count() {
+        let files = |count: usize| (0..count).map(|name| format!("{name:04}")).collect();
+        assert_eq!(first_of(&files(3)), "0000, 0001, 0002");
+        assert!(first_of(&files(20)).ends_with(", 0019"));
+        assert!(first_of(&files(21)).ends_with(", 0019 and 1 more file"));
+        assert!(first_of(&files(2031)).ends_with(", 0019 and 2011 more files"));
     }
 
     #[test]

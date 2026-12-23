@@ -305,3 +305,17 @@ class = "tool failure"
 command = "lint (second run)"
 message = "go vet could not lint"
 reason = "lib/api/auto does not compile before the build script has written its generated file; rasp names it and what imports it"
+
+[[known]]
+repo = "chatwoot/chatwoot"
+class = "tool failure"
+command = "lint"
+message = "rubocop could not lint"
+reason = "its own cop rubocop/one_class_per_file.rb reopens Style/OneClassPerFile, a cop that RuboCop 1.93.0 has too, and the mix of both raises an error on every file with a class; every other cop runs"
+
+[[known]]
+repo = "chatwoot/chatwoot"
+class = "tool failure"
+command = "lint (second run)"
+message = "rubocop could not lint"
+reason = "its own cop rubocop/one_class_per_file.rb reopens Style/OneClassPerFile, a cop that RuboCop 1.93.0 has too, and the mix of both raises an error on every file with a class; every other cop runs"
