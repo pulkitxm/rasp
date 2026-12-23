@@ -53,6 +53,24 @@ mod tests {
     }
 
     #[test]
+    fn adds_parentheses_where_they_are_needed() {
+        assert_eq!(fixed(RULE, "", "CGRectGetWidth(a ?? b)"), "(a ?? b).width");
+    }
+
+    #[test]
+    fn keeps_calls_that_cannot_be_rewritten() {
+        for source in [
+            "CGRectGetWidth(/* a */ b)",
+            "CGRectGetWidth(.zero)",
+            "CGRectContainsRect(a, .zero)",
+            "CGRectGetWidth(a) { b }",
+        ] {
+            assert_eq!(positions(RULE, "", source), [(1, Some(1))]);
+            assert_eq!(fixed(RULE, "", source), source);
+        }
+    }
+
+    #[test]
     fn allows_other_functions() {
         assert!(positions(RULE, "", "CGRectEqualToRect(a, b)\na.CGRectUnion(b, c)").is_empty());
     }

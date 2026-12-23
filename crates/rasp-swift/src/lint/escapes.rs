@@ -2,49 +2,38 @@ use crate::lint::scopes::is_local_name_in_type;
 use crate::syntax::{
     ArrayElementSyntax, AssignmentExprSyntax, ClosureExprSyntax, CodeBlockItemListSyntax,
     DeclReferenceExprSyntax, DictionaryElementSyntax, ExprSyntax, FunctionCallExprSyntax,
-    FunctionDeclSyntax, IdentifierPatternSyntax, InfixOperatorExprSyntax, MemberAccessExprSyntax,
+    IdentifierPatternSyntax, InfixOperatorExprSyntax, MemberAccessExprSyntax,
     OptionalChainingExprSyntax, PatternBindingSyntax, ReturnStmtSyntax, Syntax, SyntaxCollection,
     SyntaxKind, SyntaxVisitor, TernaryExprSyntax, TokenSyntax, TupleExprSyntax, TuplePatternSyntax,
     VariableDeclSyntax, VisitorContinueKind, walk,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Escape {
-    Certain,
-    Possible,
-    Impossible,
-}
-
-pub fn escape_of(name: &str, is_autoclosure: bool, body: Syntax<'_>) -> Escape {
+pub fn escapes(name: &str, is_autoclosure: bool, body: Syntax<'_>) -> bool {
     let mut finder = Finder {
         is_autoclosure,
         names: vec![name.trim_matches('`')],
-        functions: Vec::new(),
-        escape: Escape::Impossible,
+        escapes: false,
     };
     walk(&mut finder, body);
-    finder.escape
+    finder.escapes
 }
 
 struct Finder<'a> {
     is_autoclosure: bool,
     names: Vec<&'a str>,
-    functions: Vec<&'a str>,
-    escape: Escape,
+    escapes: bool,
 }
 
 impl<'a> SyntaxVisitor<'a> for Finder<'a> {
     fn visit(&mut self, node: Syntax<'a>) -> VisitorContinueKind {
         if self.is_certain_escape(node) {
-            self.escape = Escape::Certain;
+            self.escapes = true;
         }
-        if self.escape == Escape::Certain {
+        if self.escapes {
             return VisitorContinueKind::SkipChildren;
         }
         if let Some(assignment) = node.as_::<InfixOperatorExprSyntax<'_>>() {
             self.follow_assignment(assignment);
-        } else if let Some(reference) = node.as_::<DeclReferenceExprSyntax<'_>>() {
-            self.check_use(reference);
         }
         VisitorContinueKind::VisitChildren
     }
@@ -54,10 +43,6 @@ impl<'a> SyntaxVisitor<'a> for Finder<'a> {
             for binding in variable.bindings().iter() {
                 self.follow_binding(binding);
             }
-        } else if let Some(function) = node.as_::<FunctionDeclSyntax<'_>>()
-            && self.is_used_in(node)
-        {
-            self.functions.push(plain(function.name()));
         }
     }
 }
@@ -141,7 +126,6 @@ impl<'a> Finder<'a> {
             && let Some(local) = assigned_local(assignment.left_operand())
         {
             self.names.push(local);
-            self.escape = Escape::Possible;
         }
     }
 
@@ -155,9 +139,6 @@ impl<'a> Finder<'a> {
                 && self.hands_out(value)
             {
                 self.names.push(plain(name.identifier()));
-                if binding.type_annotation().is_some() {
-                    self.escape = Escape::Possible;
-                }
             }
             return;
         };
@@ -177,20 +158,6 @@ impl<'a> Finder<'a> {
             {
                 self.names.push(plain(name.identifier()));
             }
-        }
-    }
-
-    fn check_use(&mut self, reference: DeclReferenceExprSyntax<'a>) {
-        let name = plain(reference.base_name());
-        let is_member = reference
-            .parent()
-            .and_then(Syntax::as_::<MemberAccessExprSyntax<'_>>)
-            .is_some_and(|member| member.decl_name() == reference);
-        let may_escape = !is_member
-            && (self.names.contains(&name) && !is_kept_inside(*reference)
-                || self.functions.contains(&name) && !is_called(*reference));
-        if may_escape {
-            self.escape = Escape::Possible;
         }
     }
 }
@@ -213,65 +180,4 @@ fn assigned_local(target: ExprSyntax<'_>) -> Option<&str> {
         .ancestors()
         .any(|node| node.kind() == SyntaxKind::MemberBlock);
     (!is_in_type && is_local_name_in_type(*target, name)).then_some(name)
-}
-
-fn is_called(reference: Syntax<'_>) -> bool {
-    let callee = unwrapped(reference);
-    let is_callee = callee
-        .parent()
-        .and_then(Syntax::as_::<FunctionCallExprSyntax<'_>>)
-        .is_some_and(|call| *call.called_expression() == callee);
-    is_callee && !is_in_async_binding(callee)
-}
-
-fn is_kept_inside(reference: Syntax<'_>) -> bool {
-    if is_called(reference) {
-        return true;
-    }
-    let value = unwrapped(reference);
-    let Some(parent) = value.parent() else {
-        return false;
-    };
-    if let Some(operation) = parent.as_::<InfixOperatorExprSyntax<'_>>() {
-        return is_assignment(operation)
-            || [operation.left_operand(), operation.right_operand()]
-                .iter()
-                .any(|operand| operand.kind() == SyntaxKind::NilLiteralExpr);
-    }
-    parent.kind() == SyntaxKind::InitializerClause && !is_in_async_binding(value)
-}
-
-fn unwrapped(reference: Syntax<'_>) -> Syntax<'_> {
-    reference
-        .ancestors_or_self()
-        .take_while(|node| {
-            matches!(
-                node.kind(),
-                SyntaxKind::DeclReferenceExpr
-                    | SyntaxKind::TupleExpr
-                    | SyntaxKind::LabeledExprList
-                    | SyntaxKind::LabeledExpr
-                    | SyntaxKind::OptionalChainingExpr
-                    | SyntaxKind::ForceUnwrapExpr
-            )
-        })
-        .filter(|node| {
-            !matches!(
-                node.kind(),
-                SyntaxKind::LabeledExprList | SyntaxKind::LabeledExpr
-            )
-        })
-        .last()
-        .unwrap_or(reference)
-}
-
-fn is_in_async_binding(node: Syntax<'_>) -> bool {
-    node.ancestors()
-        .find_map(Syntax::as_::<VariableDeclSyntax<'_>>)
-        .is_some_and(|variable| {
-            variable
-                .modifiers()
-                .iter()
-                .any(|modifier| modifier.name().text() == "async")
-        })
 }

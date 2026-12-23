@@ -28,12 +28,7 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         {
             continue;
         }
-        let start = argument.start_position();
-        let end = argument.end_position();
-        report.at(start, REASON);
-        if call.arguments().len() == 1 && file.comments_between(start, end).is_empty() {
-            report.edit(start, start..end, "");
-        }
+        report.at(argument.start_position(), REASON);
     }
 }
 
@@ -42,20 +37,12 @@ mod tests {
     use crate::lint::testing::fixed;
 
     #[test]
-    fn keeps_other_arguments_and_comments() {
-        assert_eq!(
-            fixed(
-                "joined_default_parameter",
-                r#"a.joined(separator: "" /* why */)"#
-            ),
-            r#"a.joined(separator: "" /* why */)"#
-        );
-        assert_eq!(
-            fixed(
-                "joined_default_parameter",
-                r#"a.joined(separator: "", b: 1)"#
-            ),
-            r#"a.joined(separator: "", b: 1)"#
-        );
+    fn keeps_what_only_types_could_rewrite_safely() {
+        for source in [
+            r#"a.joined(separator: "")"#,
+            r#"[["a"], ["b"]].joined(separator: "")"#,
+        ] {
+            assert_eq!(fixed("joined_default_parameter", source), source);
+        }
     }
 }

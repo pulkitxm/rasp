@@ -20,12 +20,27 @@ struct Example {
     fixed: Option<String>,
 }
 
-const NEVER_FIXED: [&str; 5] = [
+const NEVER_FIXED: [&str; 20] = [
+    "async_without_await",
     "empty_count",
+    "final_test_case",
     "invisible_character",
+    "joined_default_parameter",
+    "legacy_nsgeometry_functions",
+    "legacy_swiftui_aspect_ratio",
+    "prefer_key_path",
+    "private_swiftui_state",
+    "private_unit_test",
     "redundant_nil_coalescing",
+    "return_value_from_void_function",
+    "self_binding",
     "strong_iboutlet",
+    "test_case_accessibility",
     "trailing_closure",
+    "unneeded_escaping",
+    "unneeded_override",
+    "unneeded_synthesized_initializer",
+    "unneeded_throws_rethrows",
 ];
 
 const KEPT_EXAMPLES: [(&str, &str); 3] = [

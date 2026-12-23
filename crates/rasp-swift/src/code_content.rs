@@ -161,7 +161,11 @@ impl<'a> Walker<'a> {
             && slots.len() == sorted.len()
         {
             let is_code = |token: &&CodeToken<'a>| token.kind != Kind::Comment;
-            let flags: Vec<bool> = slots.iter().filter(is_code).map(|slot| slot.starts_item).collect();
+            let flags: Vec<bool> = slots
+                .iter()
+                .filter(is_code)
+                .map(|slot| slot.starts_item)
+                .collect();
             let mut flags = flags.into_iter();
             for (slot, token) in slots.iter_mut().zip(sorted) {
                 let starts_item = if keeps_flags_in_place {

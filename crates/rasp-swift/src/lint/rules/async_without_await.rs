@@ -1,6 +1,6 @@
 use super::Rule;
 use crate::lint::attributes::has_attribute;
-use crate::lint::effects::{function_type, is_untyped_closure_or_nil};
+use crate::lint::effects::function_type;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
@@ -21,35 +21,22 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         ..Finder::default()
     };
     walk(&mut finder, *file.root);
-    for unneeded in finder.found {
-        let start = unneeded.keyword.start_position();
-        report.at(start, REASON);
-        if unneeded.is_removable {
-            let end = unneeded.keyword.end_position_before_trailing_trivia();
-            let blanks = &file.source[end..];
-            let blanks = blanks.len() - blanks.trim_start_matches([' ', '\t']).len();
-            report.edit(start, start..end + blanks, "");
-        }
+    for keyword in finder.found {
+        report.at(keyword.start_position(), REASON);
     }
-}
-
-#[derive(Clone, Copy)]
-struct Keyword<'a> {
-    keyword: TokenSyntax<'a>,
-    is_removable: bool,
 }
 
 #[derive(Default)]
 struct Scope<'a> {
-    keyword: Option<Keyword<'a>>,
+    keyword: Option<TokenSyntax<'a>>,
     awaits: bool,
 }
 
 #[derive(Default)]
 struct Finder<'a> {
     scopes: Vec<Scope<'a>>,
-    typed_closures: Vec<(Syntax<'a>, Keyword<'a>)>,
-    found: Vec<Keyword<'a>>,
+    typed_closures: Vec<(Syntax<'a>, TokenSyntax<'a>)>,
+    found: Vec<TokenSyntax<'a>>,
 }
 
 impl<'a> SyntaxVisitor<'a> for Finder<'a> {
@@ -86,7 +73,7 @@ impl<'a> SyntaxVisitor<'a> for Finder<'a> {
 }
 
 impl<'a> Finder<'a> {
-    fn keyword_of_closure(&mut self, node: Syntax<'a>) -> Option<Keyword<'a>> {
+    fn keyword_of_closure(&mut self, node: Syntax<'a>) -> Option<TokenSyntax<'a>> {
         let (_, keyword) = self
             .typed_closures
             .pop_if(|(closure, _)| *closure == node)?;
@@ -140,7 +127,7 @@ fn awaits(node: Syntax<'_>) -> bool {
     }
 }
 
-fn async_keyword(declaration: Syntax<'_>) -> Option<Keyword<'_>> {
+fn async_keyword(declaration: Syntax<'_>) -> Option<TokenSyntax<'_>> {
     let (attributes, modifiers, keyword) =
         if let Some(function) = declaration.as_::<FunctionDeclSyntax<'_>>() {
             let effects = function.signature().effect_specifiers()?;
@@ -160,10 +147,7 @@ fn async_keyword(declaration: Syntax<'_>) -> Option<Keyword<'_>> {
             (attributes, modifiers, keyword)
         };
     let is_needed = has_attribute(attributes, "concurrent") || has_modifier(modifiers, "override");
-    (!is_needed).then_some(Keyword {
-        keyword,
-        is_removable: true,
-    })
+    (!is_needed).then_some(keyword)
 }
 
 fn is_in_actor(initializer: Syntax<'_>) -> bool {
@@ -199,21 +183,13 @@ fn has_modifier(modifiers: DeclModifierListSyntax<'_>, name: &str) -> bool {
         .any(|modifier| modifier.name().text() == name)
 }
 
-fn keyword_of_type(binding: PatternBindingSyntax<'_>) -> Option<Keyword<'_>> {
+fn keyword_of_type(binding: PatternBindingSyntax<'_>) -> Option<TokenSyntax<'_>> {
     let type_ = binding.type_annotation()?.type_();
     let keyword = function_type(type_, false)?
         .effect_specifiers()?
         .async_specifier()?;
-    if binding.initializer().is_none() && binding.accessor_block().is_none() {
-        return None;
-    }
-    let is_removable = binding
-        .initializer()
-        .is_some_and(|initializer| is_untyped_closure_or_nil(initializer.value()));
-    Some(Keyword {
-        keyword,
-        is_removable,
-    })
+    let has_value = binding.initializer().is_some() || binding.accessor_block().is_some();
+    has_value.then_some(keyword)
 }
 
 fn first_closure(binding: Syntax<'_>) -> Option<Syntax<'_>> {
@@ -239,21 +215,14 @@ mod tests {
     }
 
     #[test]
-    fn keeps_comments_in_place() {
-        assert_eq!(
-            fixed(
-                "async_without_await",
-                "func f() async /* why */ throws { a() }"
-            ),
-            "func f() /* why */ throws { a() }"
-        );
-    }
-
-    #[test]
-    fn keeps_the_type_of_a_stored_value() {
-        assert_eq!(
-            fixed("async_without_await", "let a: () async -> Void = b"),
-            "let a: () async -> Void = b"
-        );
+    fn keeps_the_keyword_because_callers_and_overrides_are_unknown() {
+        for source in [
+            "class B { func f() async {} }",
+            "func load() async -> Int { 1 }\nfunc load() -> Int { 2 }",
+            "let a: () async -> Void = b",
+            "let a: () async -> Void = {}",
+        ] {
+            assert_eq!(fixed("async_without_await", source), source);
+        }
     }
 }

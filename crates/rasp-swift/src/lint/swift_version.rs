@@ -25,7 +25,9 @@ fn declared(path: &Path) -> Option<(u32, u32)> {
 
 fn parsed(text: &str) -> Option<(u32, u32)> {
     let digits = |text: &str| -> Option<u32> {
-        let end = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
+        let end = text
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(text.len());
         text.get(..end)?.parse().ok()
     };
     let major = digits(text)?;
@@ -49,7 +51,10 @@ mod tests {
         assert!(!is_at_least(&file, (5, 0)));
         let write = |path: &Path, text: &str| std::fs::write(path, text).expect("a file");
         let manifest = root.path().join("Package.swift");
-        write(&manifest, "// swift-tools-version:5.9\nimport PackageDescription\n");
+        write(
+            &manifest,
+            "// swift-tools-version:5.9\nimport PackageDescription\n",
+        );
         assert!(is_at_least(&file, (5, 8)));
         assert!(!is_at_least(&file, (5, 10)));
         write(&manifest, "//swift-tools-version: 6\n");

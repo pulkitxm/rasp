@@ -1,7 +1,6 @@
 use super::Rule;
 use crate::lint::attributes::{has_attribute, has_private_modifier};
 use crate::lint::file::File;
-use crate::lint::file::end_of_blanks;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
@@ -22,40 +21,21 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             && !has_private_modifier(variable.modifiers())
             && is_member_of_container(*variable)
         {
-            check_state(file, variable, report);
+            check_state(variable, report);
         }
     }
 }
 
-fn check_state(file: &File<'_>, variable: VariableDeclSyntax<'_>, report: &mut Report<'_, '_>) {
-    let specifier = variable.binding_specifier().start_position();
-    let levels: Vec<_> = variable
+fn check_state(variable: VariableDeclSyntax<'_>, report: &mut Report<'_, '_>) {
+    let level = variable
         .modifiers()
         .iter()
-        .filter(|modifier| is_access_level(*modifier))
-        .collect();
-    let position = levels
-        .first()
-        .map_or(specifier, |level| level.start_position());
+        .find(|modifier| is_access_level(*modifier));
+    let position = level.map_or_else(
+        || variable.binding_specifier().start_position(),
+        |level| level.start_position(),
+    );
     report.at(position, REASON);
-
-    let start = variable
-        .modifiers()
-        .first()
-        .map_or(specifier, |modifier| modifier.start_position());
-    let replaces_first = start == position && !levels.is_empty();
-    if !replaces_first {
-        report.edit(position, start..start, "private ");
-    }
-    for (index, level) in levels.iter().enumerate() {
-        let end = level.end_position_before_trailing_trivia();
-        if index == 0 && replaces_first {
-            report.edit(position, level.start_position()..end, "private");
-        } else {
-            let end = end_of_blanks(file.source, end);
-            report.edit(position, level.start_position()..end, "");
-        }
-    }
 }
 
 fn is_access_level(modifier: DeclModifierSyntax<'_>) -> bool {
@@ -102,4 +82,15 @@ fn inheritance(owner: Syntax<'_>) -> Option<InheritanceClauseSyntax<'_>> {
         return declaration.inheritance_clause();
     }
     owner.as_::<ActorDeclSyntax<'_>>()?.inheritance_clause()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::lint::testing::fixed;
+
+    #[test]
+    fn keeps_what_only_types_could_rewrite_safely() {
+        let source = "struct C: View { @State var count = 0 }\nlet c = C(count: 5)";
+        assert_eq!(fixed("private_swiftui_state", source), source);
+    }
 }

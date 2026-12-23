@@ -8,8 +8,8 @@ use crate::syntax::{
     DeclReferenceExprSyntax, FunctionParameterListSyntax, FunctionParameterSyntax,
     IdentifierPatternSyntax, InitializerDeclSyntax, Keyword, MemberAccessExprSyntax,
     PatternBindingSyntax, SequenceExprSyntax, StructDeclSyntax, Syntax, SyntaxCollection,
-    SyntaxKind, SyntaxNode, SyntaxVisitor, TokenKind, TypeSyntax, VariableDeclSyntax,
-    VisitorContinueKind, walk,
+    SyntaxKind, SyntaxNode, SyntaxVisitor, TypeSyntax, VariableDeclSyntax, VisitorContinueKind,
+    walk,
 };
 
 pub const RULE: Rule = Rule::warning("unneeded_synthesized_initializer", check);
@@ -95,13 +95,6 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
                 .is_empty();
             let position = initializer.start_position();
             report.at(position, if is_default { DEFAULT } else { MEMBERWISE });
-            let range = initializer.position()..initializer.end_position();
-            let has_semicolon = initializer
-                .next_token()
-                .is_some_and(|token| token.token_kind() == TokenKind::Semicolon);
-            if !has_semicolon && file.comments_between(range.start, range.end).is_empty() {
-                report.edit(position, range, "");
-            }
         }
     }
 }
@@ -265,26 +258,14 @@ mod tests {
     const RULE: &str = "unneeded_synthesized_initializer";
 
     #[test]
-    fn keeps_an_initializer_with_comments() {
-        let source = "struct A {\n  let a: Int\n  /// Doc\n  init(a: Int) { self.a = a }\n}";
-        assert_eq!(positions(RULE, "", source), [(4, Some(3))]);
-        assert_eq!(fixed(RULE, "", source), source);
-    }
-
-    #[test]
-    fn leaves_no_lonely_semicolon() {
-        let source = "struct A { init() {}; func f() {} }";
-        assert_eq!(positions(RULE, "", source), [(1, Some(12))]);
-        assert_eq!(fixed(RULE, "", source), source);
-    }
-
-    #[test]
-    fn accepts_assignments_in_any_order() {
-        let source = "struct A {\n  let a: Int\n  let b: Int\n  init(a: Int, b: Int) {\n    self.b = b\n    self.a = a\n  }\n}";
-        assert_eq!(
-            fixed(RULE, "", source),
-            "struct A {\n  let a: Int\n  let b: Int\n}"
-        );
+    fn keeps_initializers_because_only_types_show_what_is_synthesized() {
+        for source in [
+            "struct S { @Box var a: Int; init(a: Int) { self.a = a } }",
+            "struct S { var a = 0; init() {} }\nextension S { init(a: Int) { self.a = a } }",
+            "final class R {}\nstruct S { private var cache = 0; private init() {}; static let shared = S() }",
+        ] {
+            assert_eq!(fixed(RULE, "", source), source);
+        }
     }
 
     #[test]

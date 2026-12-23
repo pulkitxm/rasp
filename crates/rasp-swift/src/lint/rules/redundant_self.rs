@@ -9,9 +9,8 @@ use crate::syntax::{
     ClosureExprSyntax, CodeBlockItemListSyntax, ConditionElementListSyntax,
     DeclReferenceExprSyntax, ExtensionDeclSyntax, FunctionCallExprSyntax, GuardStmtSyntax,
     IdentifierPatternSyntax, IdentifierTypeSyntax, IfExprSyntax, Keyword, MemberAccessExprSyntax,
-    OptionalBindingConditionSyntax, OptionalTypeSyntax, Syntax,
-    SyntaxCollection, SyntaxKind, SyntaxVisitor, TokenKind, TokenSyntax, TypeSyntax,
-    VisitorContinueKind, WhileStmtSyntax, walk,
+    OptionalBindingConditionSyntax, OptionalTypeSyntax, Syntax, SyntaxCollection, SyntaxKind,
+    SyntaxVisitor, TokenKind, TokenSyntax, TypeSyntax, VisitorContinueKind, WhileStmtSyntax, walk,
 };
 
 pub const RULE: Rule = Rule::warning("redundant_self", check)

@@ -56,7 +56,6 @@ const fn rewrites_comments(comments: Comments) -> Policy {
 
 pub(super) fn policy(rule: &str) -> Policy {
     match rule {
-        "async_without_await" => changes(&["async", "reasync"], &[]),
         "comma_inheritance" => changes(&["&"], &[","]),
         "comment_spacing" | "period_spacing" => rewrites_comments(Comments::Respaced),
         "mark" => rewrites_comments(Comments::Marks),
@@ -72,25 +71,21 @@ pub(super) fn policy(rule: &str) -> Policy {
         "empty_enum_arguments" => changes(&["(", ")", "_", ",", NAME, ":", "let", "var"], &[]),
         "empty_parentheses_with_trailing_closure" => changes(&["(", ")"], &[]),
         "explicit_init" => changes(&[".", "init"], &[]),
-        "final_test_case" => changes(&["open", "class"], &["final", "public", "class"]),
         "implicit_optional_initialization" => changes(&["=", "nil"], &["=", "nil"]),
         "implicit_return" => changes(&["return"], &[]),
         "incompatible_concurrency_annotation" => changes(&[], &["@", "preconcurrency"]),
-        "joined_default_parameter" => changes(&["separator", ":", "\""], &[]),
         "legacy_constant" => changes(&[NAME, "(", ")"], &[NAME, "."]),
         "legacy_constructor" => changes(&[NAME], &[NAME, ":"]),
-        "legacy_swiftui_aspect_ratio" => changes(
-            &[NAME, "(", ")", ":", ".", ","],
-            &["scaledToFill", "scaledToFit", "(", ")"],
-        ),
         "lower_acl_than_parent" => changes(&["public", "open", "package", "internal"], &["public"]),
-        "legacy_cggeometry_functions" | "legacy_nsgeometry_functions" => changes(
+        "legacy_cggeometry_functions" => changes(
             &[NAME, "(", ")", ",", "."],
-            &[NAME, ".", "(", ")", ":", ",", "==", "!"],
+            &[NAME, ".", "(", ")", ":", ","],
         ),
         "modifier_order" => reorders_with(Unordered::Modifiers, Comments::Moving),
         "nimble_operator" => changes(
-            &[".", "to", "toNot", "notTo", "expect", "(", ")", ",", ":", NAME],
+            &[
+                ".", "to", "toNot", "notTo", "expect", "(", ")", ",", ":", NAME,
+            ],
             &[
                 "==", "!=", ">", ">=", "<", "<=", "===", "!==", "(", ")", "true", "false", "nil",
             ],
@@ -101,23 +96,16 @@ pub(super) fn policy(rule: &str) -> Policy {
         "number_separator" => changes(&[NAME, ANY], &[ANY]),
         "optional_enum_case_matching" => changes(&["?", "(", ")"], &[]),
         "prefer_condition_list" => changes(&["&&", "(", ")"], &[",", "(", ")"]),
-        "prefer_key_path" => changes(
-            &["{", "}", "(", ")", "$0", ".", NAME, ":", "in"],
-            &["\\", ".", "(", ")", NAME, ":"],
-        ),
         "prefer_self_in_static_references" => changes(&[NAME, "<", ">", ",", "."], &["Self"]),
         "prefer_self_type_over_type_of_self" => changes(
             &["type", "(", "of", ":", "self", ")", "Swift", "."],
             &["Self"],
         ),
         "prefer_type_checking" => changes(&["as?", "as", "?", "!=", "nil"], &["is"]),
-        "prefer_zero_over_explicit_init" => changes(&["(", ")", ":", ",", NAME, ANY], &[".", "zero"]),
+        "prefer_zero_over_explicit_init" => {
+            changes(&["(", ")", ":", ",", NAME, ANY], &[".", "zero"])
+        }
         "private_over_fileprivate" => changes(&["fileprivate"], &["private"]),
-        "private_swiftui_state" => changes(
-            &["fileprivate", "internal", "public", "(", "set", ")"],
-            &["private"],
-        ),
-        "private_unit_test" => changes(&["private", "fileprivate"], &[]),
         "protocol_property_accessors_order" => {
             reorders_with(Unordered::Accessors, Comments::Moving)
         }
@@ -127,8 +115,6 @@ pub(super) fn policy(rule: &str) -> Policy {
         "redundant_sendable" => changes(&["Sendable", ":", ",", "@", "unchecked"], &[]),
         "redundant_type_annotation" => changes(&[ANY], &[]),
         "redundant_void_return" => changes(&["->", "Void", "(", ")", "Swift", "."], &[]),
-        "return_value_from_void_function" => changes(&["return"], &["return"]),
-        "self_binding" => changes(&[NAME], &[NAME, "=", "self"]),
         "shorthand_optional_binding" => changes(&["=", "self", ".", NAME], &[]),
         "redundant_final" => changes(&["final"], &[]),
         "sorted_imports" => reorders_with(Unordered::Imports, Comments::Shuffled),
@@ -149,15 +135,11 @@ pub(super) fn policy(rule: &str) -> Policy {
             ],
             &["?", "!", "[", "]", ":", "(", ")"],
         ),
-        "test_case_accessibility" => changes(&["fileprivate", "public", "internal"], &["private"]),
         "toggle_bool" => changes(&["=", "!", NAME, ".", "self"], &[".", "toggle", "(", ")"]),
         "trailing_comma" => changes(&[","], &[","]),
         "trailing_semicolon" => changes(&[";"], &[]),
         "unneeded_break_in_switch" => changes(&["break", ";"], &[]),
-        "unneeded_escaping" => changes(&["@", "escaping"], &[]),
-        "unneeded_override" | "unneeded_synthesized_initializer" => changes(&[ANY], &[]),
         "unneeded_parentheses_in_closure_argument" => changes(&["(", ")"], &[]),
-        "unneeded_throws_rethrows" => changes(&["throws", "rethrows", "(", ")", NAME, "."], &[]),
         "untyped_error_in_catch" => changes(&["(", "let", "var", NAME, ")"], &[]),
         "unused_closure_parameter" => changes(&[NAME], &["_"]),
         "unused_control_flow_label" => changes(&[NAME, ":"], &[]),
@@ -362,7 +344,8 @@ fn is_one_of(text: &str, kind: Kind, words: &[&str]) -> bool {
     }
     words.iter().any(|word| match *word {
         ANY => true,
-        NAME => text.starts_with(|first: char| matches!(first, '_' | '`' | '$') || first.is_alphabetic()),
+        NAME => text
+            .starts_with(|first: char| matches!(first, '_' | '`' | '$') || first.is_alphabetic()),
         word => word == text,
     })
 }
@@ -370,18 +353,27 @@ fn is_one_of(text: &str, kind: Kind, words: &[&str]) -> bool {
 fn are_kept(before: &[CodeToken<'_>], after: &[CodeToken<'_>], follows_change: bool) -> bool {
     let next = before.iter().position(|token| token.kind != Kind::Comment);
     before.len() == after.len()
-        && before.iter().zip(after).enumerate().all(|(index, (old, new))| {
-            old.text == new.text
-                && old.kind == new.kind
-                && (old.starts_item == new.starts_item || (Some(index) == next && follows_change))
-        })
+        && before
+            .iter()
+            .zip(after)
+            .enumerate()
+            .all(|(index, (old, new))| {
+                old.text == new.text
+                    && old.kind == new.kind
+                    && (old.starts_item == new.starts_item
+                        || (Some(index) == next && follows_change))
+            })
 }
 
 fn tokens_within(tokens: &[CodeToken<'_>], region: &Range<usize>, from: usize) -> Range<usize> {
-    let start = tokens.partition_point(|token| token.start < region.start).max(from);
-    let count = tokens
-        .get(start..)
-        .map_or(0, |rest| rest.iter().take_while(|token| token.end <= region.end).count());
+    let start = tokens
+        .partition_point(|token| token.start < region.start)
+        .max(from);
+    let count = tokens.get(start..).map_or(0, |rest| {
+        rest.iter()
+            .take_while(|token| token.end <= region.end)
+            .count()
+    });
     start..start + count
 }
 

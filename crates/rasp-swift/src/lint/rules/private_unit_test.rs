@@ -6,7 +6,7 @@ use crate::lint::report::Report;
 use crate::syntax::{
     ActorDeclSyntax, AttributeListSyntax, ClassDeclSyntax, DeclModifierListSyntax, EnumDeclSyntax,
     ExtensionDeclSyntax, FunctionDeclSyntax, InitializerDeclSyntax, Keyword, ProtocolDeclSyntax,
-    StructDeclSyntax, SubscriptDeclSyntax, Syntax, SyntaxCollection, SyntaxVisitor, TriviaPiece,
+    StructDeclSyntax, SubscriptDeclSyntax, Syntax, SyntaxCollection, SyntaxVisitor,
     VariableDeclSyntax, VisitorContinueKind, walk,
 };
 
@@ -39,7 +39,6 @@ impl<'a> SyntaxVisitor<'a> for Visitor<'_, '_, '_> {
             if is_private_test(function) {
                 let position = function.func_keyword().start_position();
                 self.report.at(position, REASON);
-                self.remove_private(position, function.modifiers());
             }
             return VisitorContinueKind::SkipChildren;
         }
@@ -66,32 +65,7 @@ impl Visitor<'_, '_, '_> {
         }
         let position = class.class_keyword().start_position();
         self.report.at(position, REASON);
-        self.remove_private(position, class.modifiers());
-        let functions = class
-            .member_block()
-            .members()
-            .iter()
-            .filter_map(|member| member.decl().as_::<FunctionDeclSyntax<'_>>());
-        for function in functions.filter(|function| is_private_test(*function)) {
-            self.remove_private(position, function.modifiers());
-        }
         VisitorContinueKind::SkipChildren
-    }
-
-    fn remove_private(&mut self, position: usize, modifiers: DeclModifierListSyntax<'_>) {
-        for modifier in modifiers.iter() {
-            if modifier.name().is_keyword(Keyword::Private) {
-                let blanks: usize = modifier
-                    .trailing_trivia()
-                    .iter()
-                    .take_while(|piece| piece.is_space_or_tab())
-                    .map(|piece| TriviaPiece::byte_len(*piece))
-                    .sum();
-                let end = modifier.end_position_before_trailing_trivia() + blanks;
-                self.report
-                    .edit(position, modifier.start_position()..end, "");
-            }
-        }
     }
 }
 
@@ -126,14 +100,11 @@ mod tests {
     const RULE: &str = "private_unit_test";
 
     #[test]
-    fn fixes_the_tests_of_a_private_class_with_it() {
-        let source = "private class A: XCTestCase {\n    private func testA() {}\n    private func helper() {}\n}\n";
-        assert_eq!(positions(RULE, source), [(1, 9)]);
-        let expected =
-            "class A: XCTestCase {\n    func testA() {}\n    private func helper() {}\n}\n";
-        assert_eq!(fixed(RULE, source), expected);
-        let source = format!("// swiftlint:disable:next {RULE}\n{source}");
-        assert_eq!(fixed(RULE, &source), source);
+    fn keeps_private_because_a_signature_may_need_it() {
+        let source =
+            "private struct H {}\nprivate class A: XCTestCase {\n    func use(_ h: H) {}\n}\n";
+        assert_eq!(positions(RULE, source), [(2, 9)]);
+        assert_eq!(fixed(RULE, source), source);
     }
 
     #[test]
@@ -144,14 +115,5 @@ mod tests {
         let options = "{test_parent_classes: [B]}";
         let source = "class A: B { private func testA() {} }\nclass C: XCTestCase { private func testA() {} }";
         assert_eq!(positions_with(RULE, options, source), [(1, 22), (2, 31)]);
-    }
-
-    #[test]
-    fn fix_keeps_comments_behind_the_modifier() {
-        let source = "class A: QuickSpec { private /* why */ func testA() {} }\n";
-        assert_eq!(
-            fixed(RULE, source),
-            "class A: QuickSpec { /* why */ func testA() {} }\n"
-        );
     }
 }

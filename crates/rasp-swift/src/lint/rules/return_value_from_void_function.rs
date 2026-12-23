@@ -3,8 +3,8 @@ use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    CodeBlockItemListSyntax, ExprSyntax, FunctionDeclSyntax, IdentifierTypeSyntax,
-    ReturnClauseSyntax, ReturnStmtSyntax, Syntax, SyntaxCollection, SyntaxKind, TupleTypeSyntax,
+    ExprSyntax, FunctionDeclSyntax, IdentifierTypeSyntax, ReturnClauseSyntax, ReturnStmtSyntax,
+    SyntaxCollection, SyntaxKind, TupleTypeSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("return_value_from_void_function", check).opt_in();
@@ -13,13 +13,8 @@ const REASON: &str = "Returning values from Void functions should be avoided";
 
 fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
     for statement in file.nodes::<ReturnStmtSyntax<'_>>() {
-        let Some(value) = value_in_void_function(statement) else {
-            continue;
-        };
-        report.at(statement.start_position(), REASON);
-        let mut lists = statement.ancestors().filter_map(Syntax::as_);
-        if lists.next().is_some_and(ends_with_a_finding) && !lists.any(ends_with_a_finding) {
-            split_statement(file, statement, value, report);
+        if value_in_void_function(statement).is_some() {
+            report.at(statement.start_position(), REASON);
         }
     }
 }
@@ -53,38 +48,6 @@ fn is_void(clause: ReturnClauseSyntax<'_>) -> bool {
             .is_some_and(|tuple| tuple.elements().is_empty())
 }
 
-fn ends_with_a_finding(list: CodeBlockItemListSyntax<'_>) -> bool {
-    list.last()
-        .and_then(|item| item.item().as_::<ReturnStmtSyntax<'_>>())
-        .and_then(value_in_void_function)
-        .is_some()
-}
-
-fn split_statement(
-    file: &File<'_>,
-    statement: ReturnStmtSyntax<'_>,
-    value: ExprSyntax<'_>,
-    report: &mut Report<'_, '_>,
-) {
-    let start = statement.start_position();
-    let first_comment = file.comments_between(start, value.start_position()).first();
-    let kept = first_comment.map_or(value.start_position(), |comment| comment.start);
-    report.edit(start, start..kept, "");
-
-    let before = &file.source[statement.position()..start];
-    let indent = before.rsplit_once('\n').map_or("", |(_, line)| {
-        &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
-    });
-    let end = value.end_position();
-    let semicolon = statement.next_token().filter(|token| {
-        token.text() == ";"
-            && file.source[token.end_position()..].starts_with(['\r', '\n'])
-            && file.comments_between(end, token.end_position()).is_empty()
-    });
-    let end = end..semicolon.map_or(end, |token| token.end_position());
-    report.edit(start, end, format!("\n{indent}return"));
-}
-
 #[cfg(test)]
 mod tests {
     use crate::lint::marked::assert_marked;
@@ -100,13 +63,12 @@ mod tests {
     }
 
     #[test]
-    fn keeps_comments_in_place() {
-        assert_eq!(
-            fixed(
-                "return_value_from_void_function",
-                "func f() {\n  return /* why */ g()\n}"
-            ),
-            "func f() {\n  /* why */ g()\n  return\n}"
-        );
+    fn keeps_returns_that_only_types_could_split() {
+        for source in [
+            "func f() {\n  return cast(())\n}",
+            "func f() {\n  log()\n  return { print(1) }()\n}",
+        ] {
+            assert_eq!(fixed("return_value_from_void_function", source), source);
+        }
     }
 }
