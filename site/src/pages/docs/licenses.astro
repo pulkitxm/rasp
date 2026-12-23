@@ -48,12 +48,11 @@ const groups = [...new Set(licenses.crates.map((crate) => crate.license))]
     </>
   )}
 
-  <h2>Ported and bundled code and data</h2>
+  <h2>Code and data from other projects</h2>
   <table>
     <thead>
       <tr>
         <th>Project</th>
-        <th>Version</th>
         <th>License</th>
       </tr>
     </thead>
@@ -61,10 +60,9 @@ const groups = [...new Set(licenses.crates.map((crate) => crate.license))]
       {licenses.components.map((component) => (
         <tr>
           <td>
-            <a href={component.url}>{component.name}</a>
-          </td>
-          <td>
-            {component.version}
+            <a href={component.url}>
+              {[component.name, component.version].filter(Boolean).join(" ")}
+            </a>
             {component.commit && <> ({component.commit.slice(0, 12)})</>}
           </td>
           <td>

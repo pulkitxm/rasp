@@ -10,10 +10,7 @@ tar -xJf "$archive" -C "$work/src"
 
 (
   cd "$work/src"
-  export pkgdir="$work/aur" pkgname=rasp-bin
-  # shellcheck disable=SC1091
-  source "$root/packaging/aur/PKGBUILD"
-  package
+  pkgdir="$work/aur" bash -euo pipefail -c 'source "$1" && package' recipe "$root/packaging/aur/PKGBUILD"
 )
 python3 "$root/scripts/check-package-licenses.py" "$work/aur/usr/share/licenses/rasp-bin"
 

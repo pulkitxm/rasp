@@ -82,7 +82,7 @@ jobs:
           TAG: ${{ steps.release.outputs.tag }}
         run: |
           sudo snap install snapcraft --classic
-          scripts/build-snap.sh "$TAG" "$RUNNER_TEMP/bin/x86_64-unknown-linux-musl/rasp" amd64 "$RUNNER_TEMP/snaps"
+          sudo env "PATH=$PATH" scripts/build-snap.sh "$TAG" "$RUNNER_TEMP/bin/x86_64-unknown-linux-musl/rasp" amd64 "$RUNNER_TEMP/snaps"
 
   archives:
     name: Release archive (${{ matrix.target }})

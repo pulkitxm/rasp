@@ -191,6 +191,17 @@ class Components(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("crates/ported/Cargo.toml says `MIT`", result.stderr)
 
+    def test_a_choice_of_licenses_is_not_the_same_as_all_of_them(self):
+        for field in ["MIT OR LicenseRef-Lab", "LicenseRef-Lab OR MIT"]:
+            with (
+                self.subTest(field=field),
+                workspace("dependencies", "MIT", manifest=PORTED) as root,
+            ):
+                vendor(root, field)
+                result = generate(root)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"crates/ported/Cargo.toml says `{field}`", result.stderr)
+
     def test_a_component_under_a_copyleft_license_is_refused(self):
         manifest = PORTED.replace("LicenseRef-Lab", "LGPL-2.1-only")
         with workspace("dependencies", "MIT", manifest=manifest) as root:

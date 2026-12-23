@@ -385,7 +385,7 @@ jobs:
           fi
           scripts/fetch-binaries.sh "$TAG" bin
           sudo snap install snapcraft --classic
-          scripts/build-snap.sh "$TAG" "bin/$TARGET/rasp" "$PLATFORM" snaps
+          sudo env "PATH=$PATH" scripts/build-snap.sh "$TAG" "bin/$TARGET/rasp" "$PLATFORM" snaps
           sudo snap install --dangerous snaps/*.snap
           rasp --version
           snapcraft upload --release=stable snaps/*.snap

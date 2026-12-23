@@ -412,8 +412,9 @@ def files_named(component):
     return found
 
 
-def license_ids(expression):
-    return {name for option in alternatives(expression) for name in option}
+def required(expression):
+    options = {frozenset(option) for option in alternatives(expression)}
+    return {option for option in options if not any(other < option for other in options)}
 
 
 def check_crates(own, components, packages):
@@ -429,11 +430,12 @@ def check_crates(own, components, packages):
         package = declared.get(folder)
         if not package:
             continue
-        wanted = {"MIT"}.union(*(license_ids(c["license"]) for c in covering))
-        if license_ids(package["license"]) != wanted:
+        ported = " AND ".join(f"({c['license']})" for c in covering) or "MIT"
+        accepted_fields = [required(ported), required(f"MIT AND {ported}")]
+        if required(package["license"]) not in accepted_fields:
             fail(
                 f"{relative}/Cargo.toml says `{package['license']}` and its code is "
-                f"under {' AND '.join(sorted(wanted))}"
+                f"under {ported}"
             )
 
 

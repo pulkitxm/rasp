@@ -105,7 +105,7 @@ files = ["crates/rasp-oxc-linter/LICENSE-aria-query"]
 [[component]]
 name = "eslint-plugin-react-refresh"
 url = "https://github.com/ArnaudBarre/eslint-plugin-react-refresh"
-version = "rules as in oxlint 1.98.0, licence read at main"
+version = "as in oxlint 1.98.0"
 commit = "d867da5ae070f63fc54782c0365bc274fcac4b4f"
 license = "MIT"
 paths = ["crates/rasp-oxc-linter"]
@@ -114,7 +114,7 @@ files = ["crates/rasp-oxc-linter/LICENSE-eslint-plugin-react-refresh"]
 [[component]]
 name = "eslint-react"
 url = "https://github.com/Rel1cx/eslint-react"
-version = "rules as in oxlint 1.98.0, licence read at main"
+version = "as in oxlint 1.98.0"
 commit = "199fd2ccc07747d7deb1c4f37b8e701980cd147b"
 license = "MIT"
 paths = ["crates/rasp-oxc-linter"]
@@ -246,6 +246,7 @@ name = "VarCon"
 url = "http://wordlist.aspell.net/"
 license = "LicenseRef-VarCon"
 files = ["packaging/licenses/varcon.txt"]
+acknowledgement = "rasp includes spelling variant data from VarCon, by Kevin Atkinson, Benjamin Titze and contributors, with word lists from the Ispell distribution by Geoff Kuenning. It is a modified version: typos merges and edits the lists, and rasp converts the result into its own lookup table."
 
 [[component]]
 name = "musl"

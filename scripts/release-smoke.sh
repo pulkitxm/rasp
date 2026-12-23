@@ -18,17 +18,6 @@ version=$(awk -F'"' '/^version = / { print $2; exit }' "$root/Cargo.toml")
 fixture="$root/tests/fixtures/release-smoke"
 started=$SECONDS
 
-wrap=()
-if [[ "$archive" == *x86_64-apple-darwin* && "$(uname -m)" == arm64 ]]; then
-  if arch -x86_64 /usr/bin/true 2>/dev/null; then
-    wrap=(arch -x86_64)
-    echo "running the x86_64 binary under Rosetta on $(uname -m)"
-  else
-    echo "skipped: x86_64-apple-darwin needs Rosetta on this arm64 runner and arch -x86_64 /usr/bin/true failed"
-    exit 0
-  fi
-fi
-
 work=$(mktemp -d) || exit 2
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/project"
@@ -61,6 +50,17 @@ for file in LICENSE THIRD-PARTY-LICENSES.txt; do
     exit 1
   }
 done
+
+wrap=()
+if [[ "$archive" == *x86_64-apple-darwin* && "$(uname -m)" == arm64 ]]; then
+  if arch -x86_64 /usr/bin/true 2>/dev/null; then
+    wrap=(arch -x86_64)
+    echo "running the x86_64 binary under Rosetta on $(uname -m)"
+  else
+    echo "skipped: x86_64-apple-darwin needs Rosetta on this arm64 runner and arch -x86_64 /usr/bin/true failed"
+    exit 0
+  fi
+fi
 
 cp -R "$fixture/." "$work/project/"
 cd "$work/project" || exit 2

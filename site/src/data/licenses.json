@@ -1,6 +1,11 @@
 {
   "expression": "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CC-BY-SA-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND LicenseRef-VarCon AND MIT-0 AND MPL-2.0 AND PSF-2.0 AND Unicode-3.0 AND Unicode-DFS-2016 AND WTFPL AND Zlib",
-  "acknowledgements": [],
+  "acknowledgements": [
+    {
+      "name": "VarCon",
+      "text": "rasp includes spelling variant data from VarCon, by Kevin Atkinson, Benjamin Titze and contributors, with word lists from the Ispell distribution by Geoff Kuenning. It is a modified version: typos merges and edits the lists, and rasp converts the result into its own lookup table."
+    }
+  ],
   "components": [
     {
       "name": "Go",
@@ -61,14 +66,14 @@
     {
       "name": "eslint-plugin-react-refresh",
       "url": "https://github.com/ArnaudBarre/eslint-plugin-react-refresh",
-      "version": "rules as in oxlint 1.98.0, licence read at main",
+      "version": "as in oxlint 1.98.0",
       "commit": "d867da5ae070f63fc54782c0365bc274fcac4b4f",
       "license": "MIT"
     },
     {
       "name": "eslint-react",
       "url": "https://github.com/Rel1cx/eslint-react",
-      "version": "rules as in oxlint 1.98.0, licence read at main",
+      "version": "as in oxlint 1.98.0",
       "commit": "199fd2ccc07747d7deb1c4f37b8e701980cd147b",
       "license": "MIT"
     },
