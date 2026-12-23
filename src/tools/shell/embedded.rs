@@ -16,6 +16,8 @@ pub(super) enum Kind {
     CircleCi,
     #[cfg(feature = "js")]
     Action,
+    #[cfg(feature = "js")]
+    Package,
     Make,
 }
 
@@ -41,6 +43,9 @@ pub(super) fn kind(path: &Path) -> Option<Kind> {
 
 #[cfg(feature = "js")]
 fn pipeline(path: &Path, name: &str) -> Option<Kind> {
+    if name == "package.json" {
+        return Some(Kind::Package);
+    }
     if !name.ends_with(".yml") && !name.ends_with(".yaml") {
         return None;
     }
@@ -153,6 +158,8 @@ mod tests {
             (".circleci/config.yml", Some(Kind::CircleCi)),
             ("config.yml", None),
             ("a/action.yml", Some(Kind::Action)),
+            ("a/package.json", Some(Kind::Package)),
+            ("a/package-lock.json", None),
             ("ci/other.yml", None),
             ("Makefile", Some(Kind::Make)),
             ("a/rules.mk", Some(Kind::Make)),

@@ -106,13 +106,15 @@ fn circleci_scripts_are_checked_where_they_stand() {
 }
 
 #[test]
-fn makefiles_and_composite_actions_are_checked_where_they_stand() {
+fn makefiles_packages_and_composite_actions_are_checked_where_they_stand() {
     let makefile = "all: a\n\t@echo $$HOME $@ $(X)\n\t$(Q)for i in $$LIST; do \\\n\t  rm \"$$i\" $$i; \\\n\tdone\n";
     let action = "runs:\n  using: composite\n  steps:\n    - run: cd $DIR && ls \"${{ inputs.a }}\"\n      shell: bash\n";
+    let package = "{\n  \"scripts\": {\n    \"build\": \"rm -r \\\"$OUT\\\" $OUT\"\n  }\n}\n";
     for ending in ["\n", "\r\n"] {
         let dir = repo(&[
             ("a b/Makefile", &makefile.replace('\n', ending)),
             ("action.yml", &action.replace('\n', ending)),
+            ("web/package.json", &package.replace('\n', ending)),
         ]);
         let (found, output, _) = lint(dir.path(), &["."]);
         assert_eq!(
@@ -121,6 +123,7 @@ fn makefiles_and_composite_actions_are_checked_where_they_stand() {
                 "a b/Makefile:2:8 SC2086",
                 "a b/Makefile:4:13 SC2086",
                 "action.yml:4:15 SC2086",
+                "web/package.json:3:33 SC2086",
             ],
             "{output}"
         );

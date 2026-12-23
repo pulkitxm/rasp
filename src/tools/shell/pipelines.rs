@@ -35,6 +35,7 @@ pub(super) fn steps(kind: Kind, source: &str) -> Result<Vec<Step>, String> {
         match kind {
             Kind::CircleCi => pipeline.circleci(document, 0),
             Kind::Action => pipeline.action(),
+            Kind::Package => pipeline.package(),
             _ => pipeline.gitlab(),
         }
         .ok_or("its jobs repeat too much text to check them all")?;
@@ -196,6 +197,18 @@ impl<'a> Pipeline<'a> {
                 let (text, filled) = filled(&script.value, "${{", "}}", |_| true);
                 let step = Step::new((script.clone(), &text, filled), shell, Vec::new());
                 self.found.push(step);
+            }
+        }
+        Some(())
+    }
+
+    fn package(&mut self) -> Option<()> {
+        let scripts = self.document.get("scripts");
+        for (_, script) in scripts.map_or(&[][..], |scripts| scripts.entries()) {
+            if let Some(script) = script.text() {
+                self.spend(script.value.len() + 1)?;
+                let step = (script.clone(), script.value.as_str(), Vec::new());
+                self.found.push(Step::new(step, ("sh", ""), Vec::new()));
             }
         }
         Some(())
@@ -508,6 +521,14 @@ runs:
                 "e".to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn the_scripts_of_a_package_are_scripts() {
+        let source = "{\n\t\"name\": \"a\",\n\t\"scripts\": {\n\t\t\"b\": \"c \\\"$D\\\" && e\"\n\t},\n\t\"g\": {\"scripts\": {\"h\": \"i\"}}\n}\n";
+        assert_eq!(texts(Kind::Package, source), ["c \"$D\" && e"]);
+        assert!(texts(Kind::Package, "[]").is_empty());
+        assert!(texts(Kind::Package, "").is_empty());
     }
 
     #[test]
