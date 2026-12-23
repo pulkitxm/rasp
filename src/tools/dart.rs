@@ -14,7 +14,7 @@ pub(crate) fn is_dart(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "dart")
 }
 
-fn dart() -> Option<&'static PathBuf> {
+pub(super) fn dart() -> Option<&'static PathBuf> {
     static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
@@ -144,7 +144,7 @@ struct Analyzer {
     exclude: Option<Vec<String>>,
 }
 
-fn runs(targets: BTreeMap<PathBuf, usize>) -> Vec<Vec<PathBuf>> {
+pub(super) fn runs(targets: BTreeMap<PathBuf, usize>) -> Vec<Vec<PathBuf>> {
     let mut runs: Vec<Vec<PathBuf>> = Vec::new();
     let mut size = 0;
     for (target, files) in targets {
@@ -188,7 +188,7 @@ fn excluded_by(dir: &Path) -> Option<globset::GlobSet> {
     set.build().ok()
 }
 
-fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     let mut options: std::collections::HashMap<PathBuf, Option<globset::GlobSet>> =
         std::collections::HashMap::new();
     files
@@ -215,63 +215,11 @@ fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
         .collect()
 }
 
-fn package(file: &Path) -> Option<PathBuf> {
+pub(super) fn package(file: &Path) -> Option<PathBuf> {
     file.ancestors()
         .skip(1)
         .find(|dir| dir.join("pubspec.yaml").is_file())
         .map(Path::to_path_buf)
-}
-
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
-    if !available() {
-        return Ok(0);
-    }
-    let files = in_scope(root, files);
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
-    let others = others(&packages, &files);
-    let done = packages
-        .iter()
-        .try_for_each(|package| apply(package, files.len()));
-    for (file, old) in others {
-        if std::fs::read(&file).is_ok_and(|now| now != old) {
-            crate::write::replace(&file, old)?;
-        }
-    }
-    done?;
-    Ok(files
-        .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
-}
-
-fn apply(package: &Path, files: usize) -> Result<()> {
-    let limits = crate::child::Limits::per_file(files);
-    let output = run(&["fix", "--apply"], None, package, limits)?;
-    if !output.status.success() {
-        bail!(
-            "dart fix failed in {}: {}",
-            package.display(),
-            super::reason(&output)
-        );
-    }
-    Ok(())
-}
-
-fn others(packages: &BTreeSet<PathBuf>, files: &[PathBuf]) -> Vec<(PathBuf, Vec<u8>)> {
-    let asked: BTreeSet<&PathBuf> = files.iter().collect();
-    let starts: Vec<PathBuf> = packages.iter().cloned().collect();
-    let found: BTreeSet<PathBuf> = crate::engine::walk(&starts, true)
-        .into_iter()
-        .filter(|entry| !entry.is_dir && entry.path.extension().is_some_and(|ext| ext == "dart"))
-        .map(|entry| entry.path)
-        .filter(|path| !asked.contains(path))
-        .collect();
-    found
-        .into_iter()
-        .filter_map(|path| std::fs::read(&path).ok().map(|bytes| (path, bytes)))
-        .collect()
 }
 
 fn fields(line: &str) -> Vec<String> {

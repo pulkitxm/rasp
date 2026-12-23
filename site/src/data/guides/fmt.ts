@@ -63,7 +63,7 @@ const guide: CommandGuide = {
               ],
               [
                 "Terraform",
-                "`.tf`, `.tfvars`, `.tftest.hcl`",
+                "`.tf`, `.tfvars`, `.tftest.hcl`, `.tfmock.hcl`, `.tfquery.hcl`",
                 "terraform fmt 1.17.3",
                 "managed",
               ],
@@ -175,7 +175,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--config <FILE>",
-              text: 'With a Prettier or Biome config file, such as `.prettierrc.json` or `biome.json`, use it for every web file and skip discovery. Anything else goes to ruff: a `pyproject.toml`, a `ruff.toml`, or a single setting such as `--config "indent-width = 2"`.',
+              text: 'With a Prettier, oxfmt or Biome config file, such as `.prettierrc.json`, `.oxfmtrc.json` or `biome.json`, use it for every web file and skip discovery. Anything else goes to ruff: a `pyproject.toml`, a `ruff.toml`, or a single setting such as `--config "indent-width = 2"`.',
             },
             {
               flag: "--no-config",
@@ -311,7 +311,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A file could not be formatted, for example because it does not parse, a Prettier config could not be loaded, or a usage error such as `--range` with more than one file. Prettier exits `2` in the same cases.",
+                "A file could not be formatted, for example because it does not parse, a Prettier or Ruff config could not be loaded, or a usage error such as `--range` with more than one file. Prettier exits `2` in the same cases.",
               ],
             ],
           },
