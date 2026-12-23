@@ -93,7 +93,7 @@ const SHAPES: &[Shape] = &[
         format!("fun f() {{\n{}}}\n", "if (a) {\n b() // c\n }\n".repeat(n))
     }),
     ("comments_between_code", |n| {
-        format!("{}", "// c\n@Suppress(\"x\")\nval  a=1 /* d */\n".repeat(n))
+        "// c\n@Suppress(\"x\")\nval  a=1 /* d */\n".repeat(n)
     }),
     ("block_comment", |n| {
         format!("/*\n{}*/\n", "* a  \n".repeat(n))

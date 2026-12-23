@@ -778,6 +778,9 @@ pub fn format_once(source: &str, path: &str, config: &Config) -> Result<String, 
     drop_split_semicolons(&mut session.tree, &joined);
     session.check()?;
     text = session.text();
+    if session.tree.has_crashed() {
+        return Err(broken("Internal Error while writing the formatted file"));
+    }
     if session.crlf() {
         text = text.replace('\n', "\r\n");
     }

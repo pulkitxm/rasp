@@ -425,7 +425,7 @@ impl<'a> Builder<'a> {
     }
 
     pub fn lex(&mut self, start: usize, end: usize) {
-        let text = self.text.get(start..end).unwrap_or_default();
+        let text = self.slice(start, end);
         lex(text, start, &mut self.tokens, &mut self.limits);
     }
 
