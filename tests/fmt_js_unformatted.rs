@@ -7215,6 +7215,23 @@ let a = // c
  `a${ b  }`;
 ";
 
+const BLOCK_COMMENTS_BEHIND_THE_EQUALS_SIGN_OF_A_FIELD: &str = "class A { x = /* c */
+ b  .c }
+class A { x =
+/* c */ b  .c }
+class A { x = /* c */ b  .c }
+class A { x = /* prettier-ignore */ b  .c }
+class A { x = /* prettier-ignore */ /* c */
+ b  .c }
+class A { x: B  <C> = /* prettier-ignore */
+ b  .c }
+class A { static x = /* c */
+ { b: c } }
+class A { accessor x = /* c */
+ { b: c } }
+class A { x: B  <C> /* prettier-ignore */ = b  .c }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -9222,6 +9239,11 @@ fn an_ignored_link_in_the_last_argument_stays_as_it_is_where_it_is_hugged() {
 #[test]
 fn a_line_comment_stays_in_front_of_a_template() {
     assert_matches_prettier("a.ts", LINE_COMMENTS_IN_FRONT_OF_TEMPLATES);
+}
+
+#[test]
+fn an_ignore_comment_that_ends_the_line_of_a_field_does_not_ignore_its_value() {
+    assert_matches_prettier("a.ts", BLOCK_COMMENTS_BEHIND_THE_EQUALS_SIGN_OF_A_FIELD);
 }
 
 fn assert_keeps(name: &str, source: &str) {

@@ -1309,10 +1309,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 && !comments.all_comments_in_range(self.left_end(), operator_end).any(|comment| {
                     comment.preceded_by_newline() || comment.is_line()
                 })
-                && !run.iter().any(|comment| {
-                    comments.is_suppression_comment(comment)
-                        || comments.is_type_cast_comment(comment)
-                })
+                && !run.iter().any(|comment| comments.is_type_cast_comment(comment))
             {
                 formatted_left.write(f, |f| write!(f, FormatTrailingComments::Comments(run)));
             }
