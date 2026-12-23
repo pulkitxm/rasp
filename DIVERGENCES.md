@@ -1994,6 +1994,10 @@ The same happens to ignored code that starts with `{`, `class`, `async function`
 (function ( ) {}  .a) /* prettier-ignore */.b;
 ```
 
+## TypeScript: `let` in front of `as` keeps its parentheses in the head of a loop
+
+Prettier 3.10.3 prints `for ((let) as Shop;;);` as `for (let as Shop; ;);`, which does not parse. rasp keeps the parentheses, as Prettier does at the start of a statement.
+
 ## JavaScript and TypeScript: an ignored `new` without arguments keeps its parentheses
 
 ```js

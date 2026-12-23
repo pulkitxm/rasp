@@ -120,7 +120,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, IdentifierReference<'_>> {
                         if m.object.span() == self.span() && !m.optional
                 );
 
-                let Some(LeftmostContainer { node, child_span, .. }) =
+                let Some(LeftmostContainer { node, child_span, is_parenthesized }) =
                     leftmost_container(self.span, self.parent(), f)
                 else {
                     return false;
@@ -128,7 +128,13 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, IdentifierReference<'_>> {
                 match node {
                     node if starts_statement(node, f) => is_computed_member_object,
                     AstNodes::ForStatement(s) => {
-                        is_computed_member_object
+                        (is_computed_member_object
+                            // `for ((let) as B;;)`
+                            || !is_parenthesized
+                                && matches!(
+                                    self.parent(),
+                                    AstNodes::TSAsExpression(_) | AstNodes::TSSatisfiesExpression(_)
+                                ))
                             && matches!(&s.init, Some(init) if init.span() == child_span)
                     }
                     AstNodes::ForOfStatement(s) => s.left.span() == child_span,

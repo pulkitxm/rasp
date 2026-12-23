@@ -8060,6 +8060,13 @@ fn an_ignored_class_field_keeps_its_brackets_and_its_question_mark() {
     assert_matches_prettier("a.ts", IGNORED_CLASS_FIELDS);
 }
 
+#[test]
+fn let_in_front_of_as_keeps_its_parentheses_in_the_head_of_a_loop() {
+    for text in ["for ((let) as B;;);\n", "for ((let as B);;);\n"] {
+        assert_formats_to("a.ts", text, "for ((let) as B; ;);\n");
+    }
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
