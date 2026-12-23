@@ -202,7 +202,9 @@ def check(rasp, name):
     report(f"```text\n{compiled}```\n")
     broken = compiled.count('"NO LONGER COMPILES"')
     if changed or broken:
-        raise SystemExit(f"{len(changed)} files changed by a second run, {broken} kinds broke")
+        raise SystemExit(
+            f"{len(changed)} files changed by a second run, {broken} kinds broke"
+        )
 
 
 def main():
