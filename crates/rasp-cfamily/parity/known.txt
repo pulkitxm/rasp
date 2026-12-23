@@ -42,6 +42,7 @@ differs emacs/src/process.c
 differs emacs/src/regex-emacs.c
 differs emacs/src/regex-emacs.h
 differs emacs/src/sound.c
+differs emacs/src/sysdep.c
 differs emacs/src/termhooks.h
 differs emacs/src/textconv.c
 differs emacs/src/textprop.c
