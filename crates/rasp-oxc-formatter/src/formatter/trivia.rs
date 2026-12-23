@@ -123,6 +123,9 @@ pub enum FormatLeadingComments<'a> {
     /// Like [`Self::Comments`], claimed by the node starting at the given position
     /// (see `lines_after_skipping_terminators`)
     CommentsOfNode(&'a [Comment], u32),
+    /// Like [`Self::Comments`], in front of comments that are not printed yet.
+    /// The caller moves the cursor past them once those are printed.
+    OutOfOrder(&'a [Comment]),
 }
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatLeadingComments<'a> {
@@ -147,11 +150,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatLeadingComments<'a> {
             comments: impl IntoIterator<Item = &'a Comment>,
             // The claiming node's start (see `lines_after_skipping_terminators`)
             terminator_limit: Option<u32>,
+            is_out_of_order: bool,
             f: &mut JsFormatter<'_, 'a>,
         ) {
             let mut leading_comments_iter = comments.into_iter().peekable();
             while let Some(comment) = leading_comments_iter.next() {
-                f.context_mut().comments_mut().increment_printed_leading_count(comment);
+                if !is_out_of_order {
+                    f.context_mut().comments_mut().increment_printed_leading_count(comment);
+                }
                 write!(f, format_comment_text(comment));
 
                 let lines_after = f
@@ -191,13 +197,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatLeadingComments<'a> {
             Self::Node(span) => {
                 (f.context().comments().comments_before(span.start), Some(span.start))
             }
-            Self::Comments(comments) => (*comments, None),
+            Self::Comments(comments) | Self::OutOfOrder(comments) => (*comments, None),
             Self::CommentsOfNode(comments, node_start) => (*comments, Some(*node_start)),
         };
         if comments.is_empty() {
             return;
         }
-        format_leading_comments_impl(comments, terminator_limit, f);
+        let is_out_of_order = matches!(self, Self::OutOfOrder(_));
+        format_leading_comments_impl(comments, terminator_limit, is_out_of_order, f);
     }
 }
 

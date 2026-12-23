@@ -170,6 +170,17 @@ impl<'a> LeftSide<'a> {
         Some(Self::Expression(left))
     }
 
+    pub fn as_member_expression(self) -> Option<&'a MemberExpression<'a>> {
+        match self {
+            Self::Expression(Expression::ChainExpression(chain)) => {
+                chain.expression.as_member_expression()
+            }
+            Self::Expression(expression) => expression.as_member_expression(),
+            Self::AssignmentTarget(target) => target.as_member_expression(),
+            Self::SimpleAssignmentTarget(target) => target.as_member_expression(),
+        }
+    }
+
     /// See [Self::of].
     pub fn left(self) -> Option<Self> {
         let (node, assignment) = match self {

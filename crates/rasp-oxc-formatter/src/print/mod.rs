@@ -45,6 +45,7 @@ pub use embedded::{
     FormatName, FormatRoot, check_root, host_js_string, host_markup, host_pipe, host_raw_text,
     object_prints_double_brace, root_wrapper, split_host_suffix,
 };
+pub use member_expression::comments_leading_member;
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;
 pub use union_type::{

@@ -20,8 +20,8 @@ use crate::{
     },
     print::{
         BinaryLikeExpression, FormatTypeAnnotation, alias_union_breaks_after_operator,
-        alias_union_owns_break, embed_hug, is_line_ending_trailing_jsdoc_comment,
-        type_alias_left_end, write_static,
+        alias_union_owns_break, comments_leading_member, embed_hug,
+        is_line_ending_trailing_jsdoc_comment, type_alias_left_end, write_static,
     },
     utils::{
         call_expression::comments_kept_by_callee,
@@ -996,6 +996,12 @@ fn should_break_after_operator<'a>(
     // A cast-wrapped RHS has no shape (`x = /** @type {T} */ (a || b);` stays inline)
     if is_cast_target(right.span(), f) {
         return false;
+    }
+
+    if right.as_member_expression().is_some_and(|member| {
+        comments_leading_member(member, f).iter().any(Comment::followed_by_newline)
+    }) {
+        return true;
     }
 
     match right.as_ref() {

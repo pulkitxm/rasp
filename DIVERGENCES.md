@@ -356,6 +356,37 @@ interface Props {
 }
 ```
 
+## JavaScript: a comment of several lines above a returned `a.b++` goes into parentheses
+
+```text
+function f() {
+  return a
+    /* b
+     */ .c++;
+}
+```
+
+Prettier prints the comment directly behind `return`.
+JavaScript ends the statement at the line break in the comment, so the function returns nothing.
+
+```text
+function f() {
+  return /* b
+     */ a.c++;
+}
+```
+
+rasp puts the comment and the value in parentheses, as Prettier does for `a.c`.
+
+```js
+function f() {
+  return (
+    /* b
+     */ a.c++
+  );
+}
+```
+
 ## JavaScript: a type cast on the left of an assignment stays there
 
 With the source:

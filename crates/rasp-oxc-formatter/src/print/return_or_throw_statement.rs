@@ -9,7 +9,10 @@ use crate::{
         prelude::*,
         trivia::{DanglingIndentMode, FormatDanglingComments},
     },
-    print::semicolon::{OptionalSemicolon, assignment_chain_leaf_end},
+    print::{
+        comments_leading_member,
+        semicolon::{OptionalSemicolon, assignment_chain_leaf_end},
+    },
     utils::{
         experimental_conditional::has_nested_conditional, expression::LeftSide,
         format_node_without_trailing_comments::format_content_without_comments_after,
@@ -201,37 +204,24 @@ fn has_argument_leading_comments(argument: &AstNode<Expression>, f: &JsFormatter
             return true;
         }
 
-        let is_own_line_comment_or_multi_line_comment = |leading_comments: &[Comment]| {
-            leading_comments.iter().any(|comment| {
-                (comment.is_multiline_block() || comment.preceded_by_newline())
-                    && type_cast_comment_end.is_none_or(|end| comment.span.start < end)
-            })
-        };
-
-        // Only for Prettier compatibility, the syntax does not need these parens:
-        // the argument still starts on the line of `return`, `throw` or `yield`.
+        // Prettier attaches an own-line comment behind a member's object to the whole member,
+        // so it prints in front of the argument and would end the statement without the parentheses:
         // ```js
         // return (
-        //   a
-        //     // c
-        //     .b()
+        //   // c
+        //   a.b++
         // );
         // ```
-        // Prettier attaches an own-line comment after a member's object as the member's leading comment,
-        // so the argument has a leading comment and gets wrapped.
-        if let LeftSide::Expression(left_side) = left_side {
-            let member = match left_side {
-                Expression::ChainExpression(chain) => chain.expression.as_member_expression(),
-                _ => left_side.as_member_expression(),
-            };
-            // `a.b` and `a.#b`, the comments after the object
-            let has_leading_own_line_comment = member.is_some_and(|member| {
-                !member.is_computed()
-                    && is_own_line_comment_or_multi_line_comment(
-                        f.comments()
-                            .comments_in_range(member.object().span().end, member.span().end),
-                    )
-            });
+        if let Some(member) = left_side.as_member_expression() {
+            let has_leading_own_line_comment = !comments_leading_member(member, f).is_empty()
+                || !member.is_computed()
+                    && comments
+                        .comments_in_range(member.object().span().end, member.span().end)
+                        .iter()
+                        .any(|comment| {
+                            comment.preceded_by_newline()
+                                && type_cast_comment_end.is_none_or(|end| comment.span.start < end)
+                        });
 
             if has_leading_own_line_comment {
                 return true;

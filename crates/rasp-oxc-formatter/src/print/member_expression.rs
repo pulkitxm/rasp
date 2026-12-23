@@ -6,11 +6,16 @@ use crate::{
     JsLabels,
     ast_nodes::{AstNode, AstNodes},
     format_args,
-    formatter::{JsFormatter, prelude::*, trivia::FormatLeadingComments},
+    formatter::{
+        JsFormatter,
+        prelude::*,
+        trivia::{FormatLeadingComments, FormatTrailingComments},
+    },
     utils::{
-        expression::as_call_expression_without_chain_wrappers,
+        expression::{LeftSide, as_call_expression_without_chain_wrappers},
         member_chain::chain_member::FormatComputedMemberExpressionWithoutObject,
-        statement_body::write_boundary_behind_line_comment, typecast::is_cast_target,
+        statement_body::write_boundary_behind_line_comment,
+        typecast::is_cast_target,
     },
     write,
 };
@@ -20,7 +25,13 @@ use super::FormatWrite;
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ComputedMemberExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let object = self.object();
-        write!(f, object);
+        let comments = match &self.expression {
+            Expression::Identifier(property) => {
+                comments_above_property(&object, property.span.start, f)
+            }
+            _ => &[],
+        };
+        write_object(&object, comments, f);
         write_boundary_behind_line_comment(f);
         FormatComputedMemberExpressionWithoutObject(self).fmt(f);
     }
@@ -49,11 +60,16 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
 ) where
     AstNode<'b, 'a, P>: Format<'a, JsFormatContext<'a>>,
 {
+    let comments = if property_is_private {
+        &[]
+    } else {
+        comments_above_property(&object, property.span().start, f)
+    };
     // Before the recording: printing the object consumes its cast comment
     let object_is_cast_target = is_cast_target(object.span(), f);
     let is_member_chain = {
         let start = f.elements().len();
-        write!(f, [object]);
+        write_object(&object, comments, f);
         f.elements()[start..].has_label(LabelId::of(JsLabels::MemberChain))
             && !has_non_null_assertion(&object)
     };
@@ -100,6 +116,74 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
             );
         }
     }
+}
+
+/// The comments on lines of their own between an object and a property that is a name.
+/// Outside of a member chain they lead the whole member expression:
+/// ```js
+/// a = b
+///   // c
+///   .d;
+/// ```
+/// Not in front of a type cast, which has to stay behind its comment.
+fn comments_above_property<'a>(
+    object: &Expression<'_>,
+    property_start: u32,
+    f: &JsFormatter<'_, 'a>,
+) -> &'a [Comment] {
+    let comments = f.context().comments();
+    let gap = comments.comments_in_range(object.span().end, property_start);
+    let start = gap.iter().position(Comment::preceded_by_newline).unwrap_or(gap.len());
+    let above = &gap[start..];
+    let stays = |comment: &Comment| {
+        !comment.preceded_by_newline()
+            || comments.is_suppression_comment(comment)
+            || comments.is_type_cast_comment(comment)
+    };
+    if above.is_empty()
+        || above.iter().any(stays)
+        || (comments.has_type_casts()
+            && LeftSide::Expression(object).iter().any(|left| is_cast_target(left.span(), f)))
+    {
+        return &[];
+    }
+    above
+}
+
+/// See [`comments_above_property`].
+pub fn comments_leading_member<'a>(
+    member: &MemberExpression<'_>,
+    f: &JsFormatter<'_, 'a>,
+) -> &'a [Comment] {
+    let property_start = match member {
+        MemberExpression::StaticMemberExpression(member) => member.property.span.start,
+        MemberExpression::ComputedMemberExpression(member) => match &member.expression {
+            Expression::Identifier(property) => property.span.start,
+            _ => return &[],
+        },
+        MemberExpression::PrivateFieldExpression(_) => return &[],
+    };
+    comments_above_property(member.object(), property_start, f)
+}
+
+/// Writes the object of a member expression behind the comments that lead the whole expression.
+fn write_object<'a>(
+    object: &AstNode<'_, 'a, Expression<'a>>,
+    comments: &'a [Comment],
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    let (Some(first), Some(last)) = (comments.first(), comments.last()) else {
+        return write!(f, object);
+    };
+    write!(f, FormatLeadingComments::OutOfOrder(comments));
+    f.context_mut().comments_mut().note_moved_to_front(first);
+    let previous_limit = f.context_mut().comments_mut().limit_comments_up_to(first.span.start);
+    write!(f, object);
+    let behind_object = f.context().comments().comments_before(first.span.start);
+    write!(f, FormatTrailingComments::Comments(behind_object));
+    let cursor = f.context_mut().comments_mut();
+    cursor.restore_view_limit(previous_limit);
+    cursor.skip_comments_before(last.span.end);
 }
 
 fn has_non_null_assertion(object: &Expression<'_>) -> bool {

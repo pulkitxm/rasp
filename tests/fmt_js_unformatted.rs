@@ -1584,6 +1584,269 @@ C | D
 ) | E;
 ";
 
+const COMMENTS_ABOVE_A_MEMBER: &str = "const v = config
+  // c
+  .value;
+const v = config
+  /* c */
+  .value;
+config
+  // c
+  .value.b;
+config.b
+  // c
+  .value
+  // d
+  .e;
+config
+  // c
+  .value = 1;
+f(config
+  // c
+  .value);
+config // c
+  .value;
+const v = config // c
+  .value;
+config
+  // c
+  .value();
+config().b
+  // c
+  .value;
+config
+  // c
+  ?.value;
+config.
+  // c
+  value;
+config!
+  // c
+  .value;
+return_(a + config
+  // c
+  .value);
+a = b ? config
+  // c
+  .value : d;
+const f = () => config
+  // c
+  .value;
+function f() { return config
+  // c
+  .value; }
+function f() { throw config
+  // c
+  .value; }
+function* f() { yield config
+  // c
+  .value; }
+async () => { await config
+  // c
+  .value; }
+`${config
+  // c
+  .value}`;
+const v = config
+  // c
+  .value.b;
+const v = config
+  // c
+
+  .value;
+const v = config
+  // c
+  // d
+  .value;
+new (config
+  // c
+  .value)();
+new config
+  // c
+  .value();
+config
+  // c
+  .value++;
+if (config
+  // c
+  .value) {}
+a = [config
+  // c
+  .value];
+a = { b: config
+  // c
+  .value };
+class A { b = config
+  // c
+  .value }
+config
+  // c
+  .value`a`;
+for (const a of config
+  // c
+  .value) {}
+a(b, config
+  // c
+  .value);
+(config
+  // c
+  .value as B);
+export default config
+  // c
+  .value;
+({ ...config
+  // c
+  .value });
+!config
+  // c
+  .value;
+a = { b: config
+  // c
+  .value };
+a = { b: config
+  // c
+  .value, d: 1 };
+a = { b:
+  // c
+  value };
+a = { b: config
+  /* c */
+  .value };
+a = { b: x + config
+  // c
+  .value };
+a = { b: f(config
+  // c
+  .value) };
+a = { \"b\": config
+  // c
+  .value };
+a = { [b]: config
+  // c
+  .value };
+function f() { return this
+ // c
+ .id++; }
+function f() { throw this
+ // c
+ .id++; }
+function* f() { yield this
+ // c
+ .id++; }
+function f() { return a
+ // c
+ [id]++; }
+function f() { return a
+ // c
+ [id]; }
+function f() { return a
+ // c
+ .b!; }
+function f() { return a
+ // c
+ .b!++; }
+function f() { return a
+ // c
+ ?.b.c; }
+function f() { return a
+ // c
+ ?.b.c!; }
+function f() { return a
+ /* c */ .b++; }
+function f() { return a /* c
+ */ .b++; }
+function f() { return a
+ // c
+ .b`x`; }
+function f() { return a
+ // c
+ .b<c>; }
+function f() { return [1, // d
+2]
+ // c
+ .length; }
+const v = /** @type {T} */ (config)
+ // c
+ .value;
+x = foo(/* a */ 1)
+ // c
+ .value;
+x = [1, // one
+2]
+ // c
+ .length;
+config // a
+ // c
+ .value;
+config /* a */
+ // c
+ .value;
+config
+ /* c */ .value;
+config
+// c
+.a
+// d
+.b;
+config
+// c
+[value];
+config[
+// c
+value];
+x = config
+// c
+[value];
+config
+// c
+[\"a\"];
+config
+// c
+?.[a];
+config
+// c
+[a + b];
+config
+// c
+[value]();
+x = (a ? b : c)
+// c
+.b;
+x = import.meta
+// c
+.env;
+x = (a
+// c
+).b;
+x = config
+// c
+// d
+
+.b;
+x = config
+/* a */
+/* b */ .b;
+x = config
+// a
+/* b */ .b;
+x = (() => {
+// q
+a;
+})
+// c
+.b;
+function f() { return a /* c
+ */ .b; }
+function f() { return a /* c
+ */ .b + 1; }
+function f() { return a /* c
+ */ .b = 1; }
+function f() { return a /* c
+ */ .b++; }
+function f() { return a /* c
+ */ ?.b; }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -2413,6 +2676,20 @@ fn a_chain_with_a_type_cast_in_its_arguments_breaks() {
 #[test]
 fn comments_in_the_parentheses_of_a_union_stay_in_them() {
     assert_matches_prettier("a.ts", COMMENTS_IN_THE_PARENTHESES_OF_A_UNION);
+}
+
+#[test]
+fn a_comment_above_a_member_leads_the_whole_expression() {
+    assert_matches_prettier("a.ts", COMMENTS_ABOVE_A_MEMBER);
+}
+
+#[test]
+fn a_block_comment_above_a_member_does_not_end_a_return() {
+    assert_formats_to(
+        "a.js",
+        "function f() {\n  return a\n    /* b\n     */ .c++;\n}\n",
+        "function f() {\n  return (\n    /* b\n     */ a.c++\n  );\n}\n",
+    );
 }
 
 fn assert_keeps(name: &str, source: &str) {
