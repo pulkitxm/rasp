@@ -381,6 +381,7 @@ struct Graph<'r> {
     gitignores: Mutex<HashMap<PathBuf, Arc<Gitignore>>>,
     root: PathBuf,
     resolvers: [&'r Resolver; 2],
+    paths: Vec<alias::Mapping>,
     mappings: Vec<alias::Mapping>,
     nodes: Vec<Node>,
     index: HashMap<PathBuf, usize>,
@@ -516,6 +517,13 @@ impl Graph<'_> {
                 .and_then(|path| dunce::canonicalize(path).ok())
         {
             return Ok(found);
+        }
+        for path in self.paths.iter().flat_map(|m| m.apply(from, clean)) {
+            for resolver in self.resolvers {
+                if let Ok(found) = resolver.resolve_file(from, &path) {
+                    return Ok(found.into_path_buf());
+                }
+            }
         }
         let mut builtin = false;
         for resolver in self.resolvers {
@@ -2605,12 +2613,22 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
 
     let primary = resolver(true);
     let fallback = resolver(false);
+    let mut paths: Vec<alias::Mapping> = workspaces
+        .iter()
+        .flat_map(|ws| {
+            ws.scope
+                .paths
+                .iter()
+                .map(|(key, targets)| alias::Mapping::new(&ws.dir, key, targets))
+        })
+        .collect();
+    alias::sort(&mut paths);
     let mut mappings: Vec<alias::Mapping> = workspaces
         .iter()
         .flat_map(|ws| {
-            let plugins = ws.plugins.iter().flat_map(|plugin| &plugin.alias);
-            plugins
-                .chain(&ws.scope.paths)
+            ws.plugins
+                .iter()
+                .flat_map(|plugin| &plugin.alias)
                 .map(|(key, targets)| alias::Mapping::new(&ws.dir, key, targets))
         })
         .collect();
@@ -2625,6 +2643,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         gitignores: Mutex::default(),
         root: root.to_path_buf(),
         resolvers: [&primary, &fallback],
+        paths,
         mappings,
         nodes: Vec::new(),
         index: HashMap::new(),

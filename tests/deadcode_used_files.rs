@@ -425,3 +425,28 @@ fn long_comments_pages_and_configs_take_little_time() {
         ("vite.config.js", &config),
     ]);
 }
+
+#[test]
+fn knip_paths_win_over_an_installed_package_of_the_same_name() {
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"app\",\"dependencies\":{\"utils\":\"1.0.0\"}}",
+        ),
+        (
+            "knip.json",
+            "{\"entry\":[\"src/index.ts\"],\"paths\":{\"utils/*\":[\"./src/utils/*\"]}}",
+        ),
+        (
+            "node_modules/utils/package.json",
+            "{\"name\":\"utils\",\"version\":\"1.0.0\"}",
+        ),
+        ("node_modules/utils/fmt.js", "module.exports = {};\n"),
+        (
+            "src/index.ts",
+            "import { fmt } from \"utils/fmt\";\nconsole.log(fmt);\n",
+        ),
+        ("src/utils/fmt.ts", "export const fmt = 1;\n"),
+    ];
+    assert_eq!(unused(&files), Vec::<String>::new());
+}
