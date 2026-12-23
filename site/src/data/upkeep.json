@@ -1,0 +1,942 @@
+{
+  "rasp": "0.1.6",
+  "date": "2026-12-23",
+  "repos": [
+    {
+      "repo": "affaan-m/ECC",
+      "commit": "2cf567c031dc11b42375b90924b6bbeed6bed43e",
+      "files": 5262,
+      "errors": 21,
+      "rules": {
+        "no-em-dash": 17116,
+        "debug-leftovers": 4060,
+        "trailing-whitespace": 254,
+        "final-newline": 25,
+        "secrets": 20,
+        "lockfile-conflict": 1
+      },
+      "left_errors": 21,
+      "left": {
+        "debug-leftovers": 4060,
+        "no-em-dash": 3385,
+        "secrets": 20,
+        "lockfile-conflict": 1
+      },
+      "again": 0,
+      "changed": 1566,
+      "python": 15,
+      "strings": 1,
+      "score": 9
+    },
+    {
+      "repo": "Avaiga/taipy",
+      "commit": "5bcb5749521f9ddcc725c009aca00a88ff724e87",
+      "files": 1601,
+      "errors": 0,
+      "rules": {
+        "final-newline": 38,
+        "debug-leftovers": 23,
+        "trailing-whitespace": 3,
+        "no-em-dash": 2,
+        "max-file-size": 1
+      },
+      "left_errors": 0,
+      "left": {
+        "debug-leftovers": 23,
+        "max-file-size": 1
+      },
+      "again": 0,
+      "changed": 40,
+      "python": 16,
+      "strings": 0,
+      "score": 0
+    },
+    {
+      "repo": "BaaRai/ARTEX",
+      "commit": "fee84d1060af8a2989febbf5bfc6dc31a1ac7afb",
+      "files": 2333,
+      "errors": 38,
+      "rules": {
+        "no-em-dash": 2333,
+        "trailing-whitespace": 41,
+        "secrets": 36,
+        "debug-leftovers": 13,
+        "final-newline": 7,
+        "invisible-unicode": 2
+      },
+      "left_errors": 38,
+      "left": {
+        "no-em-dash": 1077,
+        "secrets": 36,
+        "debug-leftovers": 13,
+        "invisible-unicode": 2
+      },
+      "again": 0,
+      "changed": 299,
+      "python": 2,
+      "strings": 0,
+      "score": 3
+    },
+    {
+      "repo": "bernaferrari/FigmaToCode",
+      "commit": "d279a7149cc305da2b8fad8072b7a230068a0395",
+      "files": 339,
+      "errors": 0,
+      "rules": {
+        "trailing-whitespace": 1022,
+        "no-em-dash": 6,
+        "debug-leftovers": 5,
+        "final-newline": 1
+      },
+      "left_errors": 0,
+      "left": {
+        "no-em-dash": 5,
+        "debug-leftovers": 5
+      },
+      "again": 0,
+      "changed": 4,
+      "python": 0,
+      "strings": 0,
+      "score": 18
+    },
+    {
+      "repo": "biomejs/biome",
+      "commit": "5aa48594520558a2d96cbf10a1795e0131bc2d88",
+      "files": 39344,
+      "errors": 259,
+      "rules": {
+        "final-newline": 1437,
+        "debug-leftovers": 1222,
+        "trailing-whitespace": 1100,
+        "no-em-dash": 480,
+        "json-syntax": 214,
+        "invisible-unicode": 33,
+        "secrets": 12,
+        "max-file-size": 6
+      },
+      "left_errors": 237,
+      "left": {
+        "debug-leftovers": 1222,
+        "json-syntax": 214,
+        "no-em-dash": 71,
+        "secrets": 12,
+        "invisible-unicode": 11,
+        "max-file-size": 6,
+        "final-newline": 4
+      },
+      "again": 22,
+      "changed": 1801,
+      "python": 0,
+      "strings": 0,
+      "score": 0
+    },
+    {
+      "repo": "clash-verge-rev/clash-verge-rev",
+      "commit": "b0a3d70ccca4e804e1aa2ca10da1e1c7e9f87fa1",
+      "files": 848,
+      "errors": 0,
+      "rules": {
+        "no-em-dash": 154,
+        "debug-leftovers": 76,
+        "trailing-whitespace": 18,
+        "final-newline": 12,
+        "max-file-size": 1
+      },
+      "left_errors": 0,
+      "left": {
+        "debug-leftovers": 76,
+        "no-em-dash": 30,
+        "max-file-size": 1
+      },
+      "again": 0,
+      "changed": 34,
+      "python": 0,
+      "strings": 0,
+      "score": 11
+    },
+    {
+      "repo": "crowdsecurity/crowdsec",
+      "commit": "78d381b65791a6a7363628c21cb7d9f7b9e43c86",
+      "files": 1724,
+      "errors": 8,
+      "rules": {
+        "no-em-dash": 206,
+        "final-newline": 187,
+        "trailing-whitespace": 126,
+        "json-syntax": 5,
+        "secrets": 3,
+        "debug-leftovers": 2,
+        "max-file-size": 1
+      },
+      "left_errors": 8,
+      "left": {
+        "no-em-dash": 17,
+        "json-syntax": 5,
+        "secrets": 3,
+        "debug-leftovers": 2,
+        "max-file-size": 1
+      },
+      "again": 6,
+      "changed": 288,
+      "python": 0,
+      "strings": 0,
+      "score": 0
+    },
+    {
+      "repo": "dandavison/delta",
+      "commit": "9e52d03fb020f3f64f59116caa85f03d40c7e354",
+      "files": 261,
+      "errors": 0,
+      "rules": {
+        "trailing-whitespace": 89,
+        "final-newline": 18,
+        "max-file-size": 2,
+        "debug-leftovers": 1
+      },
+      "left_errors": 0,
+      "left": {
+        "max-file-size": 2,
+        "debug-leftovers": 1
+      },
+      "again": 0,
+      "changed": 27,
+      "python": 0,
+      "strings": 0,
+      "score": 6
+    },
+    {
+      "repo": "dataease/dataease",
+      "commit": "add4f0fbd94cfe4142379674199e5f6de4b50aa9",
+      "files": 9166,
+      "errors": 2,
+      "rules": {
+        "final-newline": 187,
+        "trailing-whitespace": 82,
+        "no-em-dash": 63,
+        "debug-leftovers": 35,
+        "max-file-size": 22,
+        "invisible-unicode": 2
+      },
+      "left_errors": 2,
+      "left": {
+        "debug-leftovers": 35,
+        "no-em-dash": 27,
+        "max-file-size": 22,
+        "invisible-unicode": 2
+      },
+      "again": 3,
+      "changed": 213,
+      "python": 0,
+      "strings": 0,
+      "score": 16
+    },
+    {
+      "repo": "DataRecce/recce",
+      "commit": "af9e57120da529041a6bd7403e8d5762bf7ea95b",
+      "files": 1140,
+      "errors": 2,
+      "rules": {
+        "no-em-dash": 1164,
+        "debug-leftovers": 30,
+        "final-newline": 11,
+        "invisible-unicode": 2,
+        "trailing-whitespace": 1,
+        "max-file-size": 1
+      },
+      "left_errors": 2,
+      "left": {
+        "no-em-dash": 404,
+        "debug-leftovers": 30,
+        "invisible-unicode": 2,
+        "max-file-size": 1
+      },
+      "again": 0,
+      "changed": 218,
+      "python": 50,
+      "strings": 0,
+      "score": 1
+    },
+    {
+      "repo": "fail2ban/fail2ban",
+      "commit": "93641e096fde72de699c3fa982b577fae6d65c72",
+      "files": 528,
+      "errors": 1,
+      "rules": {
+        "trailing-whitespace": 1539,
+        "final-newline": 76,
+        "secrets": 1
+      },
+      "left_errors": 1,
+      "left": {
+        "secrets": 1
+      },
+      "again": 4,
+      "changed": 244,
+      "python": 64,
+      "strings": 1,
+      "score": 0
+    },
+    {
+      "repo": "FuelLabs/sway",
+      "commit": "ef3690f2a1226a121b2468facd20ee9079b4d2b2",
+      "files": 8030,
+      "errors": 1,
+      "rules": {
+        "final-newline": 1598,
+        "trailing-whitespace": 593,
+        "no-em-dash": 58,
+        "debug-leftovers": 16,
+        "toml-syntax": 1
+      },
+      "left_errors": 1,
+      "left": {
+        "no-em-dash": 18,
+        "debug-leftovers": 16,
+        "toml-syntax": 1
+      },
+      "again": 2,
+      "changed": 1784,
+      "python": 0,
+      "strings": 0,
+      "score": 0
+    },
+    {
+      "repo": "GraphiteEditor/Graphite",
+      "commit": "ff90ac3ca113ac58d0bea763024a91ed76a83757",
+      "files": 1998,
+      "errors": 0,
+      "rules": {
+        "no-em-dash": 324,
+        "debug-leftovers": 36,
+        "trailing-whitespace": 7,
+        "final-newline": 3
+      },
+      "left_errors": 0,
+      "left": {
+        "debug-leftovers": 36,
+        "no-em-dash": 25
+      },
+      "again": 0,
+      "changed": 41,
+      "python": 0,
+      "strings": 0,
+      "score": 11
+    },
+    {
+      "repo": "huntabyte/bits-ui",
+      "commit": "b742f2b843bbef6a1c5ce7200efbb85d7e0e363a",
+      "files": 1507,
+      "errors": 10,
+      "rules": {
+        "no-em-dash": 31,
+        "debug-leftovers": 21,
+        "invisible-unicode": 10,
+        "final-newline": 4
+      },
+      "left_errors": 0,
+      "left": {
+        "debug-leftovers": 21,
+        "no-em-dash": 14
+      },
+      "again": 0,
+      "changed": 18,
+      "python": 0,
+      "strings": 0,
+      "score": 24
+    },
+    {
+      "repo": "johnkerl/miller",
+      "commit": "9467e5ce473bc93940e847517c02e6f8b97d844b",
+      "files": 20081,
+      "errors": 41,
+      "rules": {
+        "final-newline": 869,
+        "trailing-whitespace": 836,
+        "no-em-dash": 342,
+        "json-syntax": 41,
+        "max-file-size": 4
+      },
+      "left_errors": 41,
+      "left": {
+        "json-syntax": 41,
+        "no-em-dash": 25,
+        "max-file-size": 4
+      },
+      "again": 2,
+      "changed": 974,
+      "python": 0,
+      "strings": 0,
+      "score": 0
+    },
+    {
+      "repo": "lzanini/mdbook-katex",
+      "commit": "b82414b2841909c43711d3ec88b86e14be8ad5b8",
+      "files": 23,
+      "errors": 0,
+      "rules": {
+        "final-newline": 1
+      },
+      "left_errors": 0,
+      "left": {},
+      "again": 0,
+      "changed": 1,
+      "python": 0,
+      "strings": 0,
+      "score": 93
+    },
+    {
+      "repo": "make-all/tuya-local",
+      "commit": "d2640dcb34b1d2b602a461148e7106936c4753f7",
+      "files": 1980,
+      "errors": 0,
+      "rules": {
+        "no-em-dash": 16,
+        "trailing-whitespace": 9,
+        "final-newline": 4
+      },
+      "left_errors": 0,
+      "left": {
+        "no-em-dash": 3
+      },
+      "again": 0,
+      "changed": 16,
+      "python": 3,
+      "strings": 0,
+      "score": 5
+    },
+    {
+      "repo": "NoorQureshi/security-skills",
+      "commit": "ee0e0c50d2f6d941a14b73dd85a2b470d0ab976e",
+      "files": 332,
+      "errors": 0,
+      "rules": {
+        "no-em-dash": 3198,
+        "final-newline": 1
+      },
+      "left_errors": 0,
+      "left": {
+        "no-em-dash": 349
+      },
+      "again": 0,
+      "changed": 301,
+      "python": 4,
+      "strings": 0,
+      "score": 0
+    },
+    {
+      "repo": "PDFMathTranslate/PDFMathTranslate",
+      "commit": "4bb97bab1d27a2d5acac4e982e2031603e660b04",
+      "files": 85,
+      "errors": 0,
+      "rules": {
+        "trailing-whitespace": 16,
+        "final-newline": 16,
+        "no-em-dash": 8
+      },
+      "left_errors": 0,
+      "left": {
+        "no-em-dash": 6,
+        "final-newline": 1
+      },
+      "again": 1,
+      "changed": 18,
+      "python": 1,
+      "strings": 0,
+      "score": 0
+    },
+    {
+      "repo": "readest/readest",
+      "commit": "de6ca3b86ea4274a7b387f600b5321623d651867",
+      "files": 5801,
+      "errors": 122,
+      "rules": {
+        "no-em-dash": 9193,
+        "debug-leftovers": 255,
+        "invisible-unicode": 121,
+        "trailing-whitespace": 44,
+        "final-newline": 33,
+        "max-file-size": 15,
+        "secrets": 1
+      },
+      "left_errors": 117,
+      "left": {
+        "no-em-dash": 2502,
+        "debug-leftovers": 255,
+        "invisible-unicode": 116,
+        "max-file-size": 15,
+        "secrets": 1
+      },
+      "again": 0,
+      "changed": 1644,
+      "python": 4,
+      "strings": 0,
+      "score": 12
+    },
+    {
+      "repo": "rockerBOO/awesome-neovim",
+      "commit": "4543f761867f06c7bc305a2e1f8a8469cb551d3e",
+      "files": 21,
+      "errors": 0,
+      "rules": {
+        "no-em-dash": 5,
+        "final-newline": 1,
+        "trailing-whitespace": 1
+      },
+      "left_errors": 0,
+      "left": {},
+      "again": 0,
+      "changed": 3,
+      "python": 0,
+      "strings": 0,
+      "score": 59
+    },
+    {
+      "repo": "rubocop/rubocop",
+      "commit": "e2c13ec9a7fef56ca568b6fc7f56fe75fadeb40e",
+      "files": 2304,
+      "errors": 6,
+      "rules": {
+        "no-em-dash": 76,
+        "debug-leftovers": 26,
+        "trailing-whitespace": 16,
+        "invisible-unicode": 6,
+        "final-newline": 2,
+        "max-file-size": 1
+      },
+      "left_errors": 1,
+      "left": {
+        "debug-leftovers": 26,
+        "no-em-dash": 3,
+        "max-file-size": 1,
+        "invisible-unicode": 1
+      },
+      "again": 1,
+      "changed": 23,
+      "python": 0,
+      "strings": 0,
+      "score": 13
+    },
+    {
+      "repo": "scylladb/scylladb",
+      "commit": "a5d69ef543c96e81928a76fa20563cc8f1ae77ea",
+      "files": 5773,
+      "errors": 12,
+      "rules": {
+        "trailing-whitespace": 3080,
+        "no-em-dash": 620,
+        "final-newline": 553,
+        "json-syntax": 6,
+        "secrets": 4,
+        "invisible-unicode": 2,
+        "max-file-size": 1
+      },
+      "left_errors": 11,
+      "left": {
+        "no-em-dash": 179,
+        "json-syntax": 6,
+        "secrets": 4,
+        "invisible-unicode": 1,
+        "max-file-size": 1
+      },
+      "again": 32,
+      "changed": 1176,
+      "python": 168,
+      "strings": 8,
+      "score": 0
+    },
+    {
+      "repo": "scylladb/seastar",
+      "commit": "4fda50e02d7e9b698c7b4b40a13eeff580ec9d97",
+      "files": 701,
+      "errors": 0,
+      "rules": {
+        "final-newline": 56,
+        "no-em-dash": 49
+      },
+      "left_errors": 0,
+      "left": {
+        "no-em-dash": 4
+      },
+      "again": 0,
+      "changed": 71,
+      "python": 1,
+      "strings": 0,
+      "score": 0
+    },
+    {
+      "repo": "sharkdp/hyperfine",
+      "commit": "c5161524980522320c7d3425e714cc0965a869a5",
+      "files": 75,
+      "errors": 0,
+      "rules": {
+        "trailing-whitespace": 3,
+        "no-em-dash": 1
+      },
+      "left_errors": 0,
+      "left": {
+        "no-em-dash": 1
+      },
+      "again": 0,
+      "changed": 1,
+      "python": 0,
+      "strings": 0,
+      "score": 21
+    },
+    {
+      "repo": "skyhook-io/radar",
+      "commit": "6b80a2cdb049dac8de561c57a4d244af9ff2ca29",
+      "files": 6716,
+      "errors": 28,
+      "rules": {
+        "no-em-dash": 11362,
+        "final-newline": 30,
+        "secrets": 24,
+        "debug-leftovers": 21,
+        "trailing-whitespace": 17,
+        "invisible-unicode": 4
+      },
+      "left_errors": 28,
+      "left": {
+        "no-em-dash": 3174,
+        "secrets": 24,
+        "debug-leftovers": 21,
+        "invisible-unicode": 4
+      },
+      "again": 0,
+      "changed": 1410,
+      "python": 0,
+      "strings": 0,
+      "score": 18
+    },
+    {
+      "repo": "stephenh/ts-proto",
+      "commit": "ccbe827529b1e4ff176efc5faf374ec0478bd073",
+      "files": 1149,
+      "errors": 0,
+      "rules": {
+        "final-newline": 93,
+        "trailing-whitespace": 26,
+        "debug-leftovers": 24,
+        "no-em-dash": 4,
+        "max-file-size": 1
+      },
+      "left_errors": 0,
+      "left": {
+        "debug-leftovers": 24,
+        "max-file-size": 1
+      },
+      "again": 1,
+      "changed": 112,
+      "python": 0,
+      "strings": 0,
+      "score": 43
+    },
+    {
+      "repo": "subzeroid/instagrapi",
+      "commit": "1cfc2879f9a65214ace9769b808fe3dbc7b8adbc",
+      "files": 285,
+      "errors": 0,
+      "rules": {
+        "no-em-dash": 113
+      },
+      "left_errors": 0,
+      "left": {
+        "no-em-dash": 28
+      },
+      "again": 0,
+      "changed": 11,
+      "python": 3,
+      "strings": 0,
+      "score": 2
+    },
+    {
+      "repo": "supabase/wrappers",
+      "commit": "e6200d846af1d395abd8469dde337303ff4d9ef8",
+      "files": 386,
+      "errors": 10,
+      "rules": {
+        "no-em-dash": 239,
+        "final-newline": 28,
+        "secrets": 10,
+        "trailing-whitespace": 10
+      },
+      "left_errors": 10,
+      "left": {
+        "no-em-dash": 49,
+        "secrets": 10
+      },
+      "again": 0,
+      "changed": 81,
+      "python": 1,
+      "strings": 0,
+      "score": 1
+    },
+    {
+      "repo": "taosdata/TDengine",
+      "commit": "e31c915666f79d461a7c39b9e25c5777b01a2e12",
+      "files": 10518,
+      "errors": 54,
+      "rules": {
+        "trailing-whitespace": 27990,
+        "no-em-dash": 3039,
+        "final-newline": 1774,
+        "debug-leftovers": 86,
+        "max-file-size": 44,
+        "invisible-unicode": 42,
+        "secrets": 8,
+        "json-syntax": 4
+      },
+      "left_errors": 23,
+      "left": {
+        "no-em-dash": 1270,
+        "debug-leftovers": 86,
+        "max-file-size": 44,
+        "invisible-unicode": 11,
+        "secrets": 8,
+        "json-syntax": 4,
+        "final-newline": 2
+      },
+      "again": 66,
+      "changed": 2977,
+      "python": 1105,
+      "strings": 64,
+      "score": 1
+    },
+    {
+      "repo": "terraform-aws-modules/terraform-aws-lambda",
+      "commit": "a3aef1392880f02f6b52bbd553c4d12f565541db",
+      "files": 217,
+      "errors": 0,
+      "rules": {
+        "debug-leftovers": 2,
+        "no-em-dash": 1
+      },
+      "left_errors": 0,
+      "left": {
+        "debug-leftovers": 2
+      },
+      "again": 0,
+      "changed": 1,
+      "python": 1,
+      "strings": 0,
+      "score": 0
+    },
+    {
+      "repo": "Textualize/textual",
+      "commit": "f69e7d783f28bea326823a6a8d03ac7c2f4e6a18",
+      "files": 2120,
+      "errors": 0,
+      "rules": {
+        "trailing-whitespace": 790,
+        "final-newline": 39,
+        "no-em-dash": 16,
+        "debug-leftovers": 2
+      },
+      "left_errors": 0,
+      "left": {
+        "no-em-dash": 9,
+        "debug-leftovers": 2
+      },
+      "again": 1,
+      "changed": 600,
+      "python": 85,
+      "strings": 73,
+      "score": 1
+    },
+    {
+      "repo": "trycua/cua",
+      "commit": "36ca2582d702eb48b59dd81f8f65c82f8f9ddabe",
+      "files": 11951,
+      "errors": 16,
+      "rules": {
+        "no-em-dash": 6415,
+        "final-newline": 577,
+        "trailing-whitespace": 377,
+        "debug-leftovers": 321,
+        "secrets": 12,
+        "max-file-size": 11,
+        "invisible-unicode": 2,
+        "json-syntax": 2
+      },
+      "left_errors": 16,
+      "left": {
+        "no-em-dash": 3279,
+        "debug-leftovers": 321,
+        "secrets": 12,
+        "max-file-size": 11,
+        "invisible-unicode": 2,
+        "json-syntax": 2
+      },
+      "again": 0,
+      "changed": 1223,
+      "python": 91,
+      "strings": 7,
+      "score": 1
+    },
+    {
+      "repo": "tw93/Pake",
+      "commit": "d16d66f6670b83e90fa851755285671f03555dd0",
+      "files": 398,
+      "errors": 0,
+      "rules": {
+        "debug-leftovers": 96,
+        "max-file-size": 6,
+        "no-em-dash": 1
+      },
+      "left_errors": 0,
+      "left": {
+        "debug-leftovers": 96,
+        "max-file-size": 6,
+        "no-em-dash": 1
+      },
+      "again": 0,
+      "changed": 0,
+      "python": 0,
+      "strings": 0,
+      "score": 18
+    },
+    {
+      "repo": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "files": 2076,
+      "errors": 10,
+      "rules": {
+        "no-em-dash": 430,
+        "debug-leftovers": 60,
+        "trailing-whitespace": 46,
+        "final-newline": 14,
+        "secrets": 5,
+        "json-syntax": 5,
+        "max-file-size": 2
+      },
+      "left_errors": 10,
+      "left": {
+        "debug-leftovers": 60,
+        "no-em-dash": 38,
+        "secrets": 5,
+        "json-syntax": 5,
+        "max-file-size": 2
+      },
+      "again": 0,
+      "changed": 145,
+      "python": 0,
+      "strings": 0,
+      "score": 7
+    },
+    {
+      "repo": "vitalik/django-ninja",
+      "commit": "c9dd485c63f08192823dba5ee8bbe5bdc0a032eb",
+      "files": 306,
+      "errors": 2,
+      "rules": {
+        "no-em-dash": 392,
+        "final-newline": 25,
+        "trailing-whitespace": 4,
+        "debug-leftovers": 2,
+        "invisible-unicode": 2,
+        "max-file-size": 1
+      },
+      "left_errors": 2,
+      "left": {
+        "no-em-dash": 41,
+        "debug-leftovers": 2,
+        "invisible-unicode": 2,
+        "max-file-size": 1
+      },
+      "again": 0,
+      "changed": 59,
+      "python": 0,
+      "strings": 0,
+      "score": 0
+    },
+    {
+      "repo": "webadderallorg/Recordly",
+      "commit": "d6efddf035b7ab7b4470c78f39d6d680cabbf41b",
+      "files": 3023,
+      "errors": 0,
+      "rules": {
+        "debug-leftovers": 206,
+        "no-em-dash": 160,
+        "final-newline": 90,
+        "trailing-whitespace": 2
+      },
+      "left_errors": 0,
+      "left": {
+        "debug-leftovers": 206,
+        "no-em-dash": 74
+      },
+      "again": 0,
+      "changed": 131,
+      "python": 0,
+      "strings": 0,
+      "score": 17
+    },
+    {
+      "repo": "wshobson/agents",
+      "commit": "9b7e23a38c2224c4e5d04bcda73b690a529f9e97",
+      "files": 1247,
+      "errors": 0,
+      "rules": {
+        "no-em-dash": 2225,
+        "trailing-whitespace": 23,
+        "final-newline": 21,
+        "debug-leftovers": 4
+      },
+      "left_errors": 0,
+      "left": {
+        "no-em-dash": 617,
+        "debug-leftovers": 4
+      },
+      "again": 0,
+      "changed": 308,
+      "python": 19,
+      "strings": 0,
+      "score": 8
+    }
+  ],
+  "example": {
+    "repo": "dandavison/delta",
+    "config": "[[overrides]]\nfiles = [\"src/**\"]\nrules = { trailing-whitespace = \"off\" }\n\n[[overrides]]\nfiles = [\"etc/performance/**\"]\nrules = { max-file-size = \"off\" }\n\n[[overrides]]\nfiles = [\"src/features/navigate.rs\"]\nrules = { debug-leftovers = \"off\" }\n",
+    "steps": [
+      {
+        "command": "rasp --deny-warnings",
+        "exit": 1,
+        "said": [
+          "! 0 errors and 110 warnings in 30 files · 107 fixable with --fix"
+        ]
+      },
+      {
+        "command": "rasp --fix",
+        "exit": 0,
+        "said": ["✓ fixed 19 problems in 19 files", "✓ no problems"]
+      },
+      {
+        "command": "rasp --fix",
+        "exit": 0,
+        "said": ["✓ no problems"]
+      },
+      {
+        "command": "rasp --deny-warnings",
+        "exit": 0,
+        "said": ["✓ no problems"]
+      },
+      {
+        "command": "rasp doctor --base HEAD --fail-on warn",
+        "exit": 1,
+        "said": ["gate failed: 1 new finding at warn or worse"]
+      },
+      {
+        "command": "rasp --changed --deny-warnings",
+        "exit": 1,
+        "said": ["! 0 errors and 1 warning in 1 file"]
+      },
+      {
+        "command": "rasp --deny-warnings",
+        "exit": 2,
+        "said": [
+          "rasp: unknown rule `no-em-dsh` in [rules] (did you mean `no-em-dash`?); run `rasp rules` to list them"
+        ]
+      }
+    ]
+  }
+}

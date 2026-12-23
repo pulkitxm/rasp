@@ -22,6 +22,7 @@ import * as ci from "../data/ci-steps";
 import * as moved from "../data/migrations";
 import * as release from "../data/release-times";
 import * as sweeps from "../data/sweeps";
+import * as upkeep from "../data/upkeep";
 
 const repo = "https://github.com/pulkitxm/rasp";
 const run = environment.run;
@@ -62,6 +63,15 @@ const movedColumns = [
   ["Files", "number"],
   ["Lines", "number"],
   ["Packages gone", "number"],
+];
+const exampleSteps = [
+  "Look",
+  "Add the config, then fix",
+  "Fix again",
+  "Check, as CI does",
+  "Commit, add a file with a forgotten dbg!, compare",
+  "Check only what changed",
+  "Write a rule name wrong",
 ];
 const listed = (names: string[]) => new Intl.ListFormat("en").format(names);
 const signed = (value: number) =>
@@ -1043,6 +1053,133 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         </tbody>
       </table>
     </details>
+    <h3 id="config-upkeep">
+      Without a config, {upkeep.repos.length - upkeep.clean.length} of{" "}
+      {upkeep.repos.length} repositories need decisions, for a median of{" "}
+      {upkeep.rulesLeft} rules
+    </h3>
+    <p>
+      The {upkeep.repos.length} repositories of the{" "}
+      <a href="#ci-steps">CI jobs above</a>, on {upkeep.date} with rasp{" "}
+      {upkeep.rasp} and no <code>rasp.toml</code>: first <code>rasp</code>, then{" "}
+      <code>rasp --fix</code>, then <code>rasp</code> again. A bar is a number
+      of repositories.
+    </p>
+    <BarList
+      label="Repositories in which a rule finds something, before and after rasp --fix"
+      rows={upkeep.listed.map((row) => ({
+        name: row.rule,
+        code: true,
+        bars: [
+          { value: row.repos, text: `${row.repos}`, note: "before" },
+          { value: row.left, text: `${row.left}`, note: "after" },
+        ],
+      }))}
+    />
+    <ul>
+      <li>
+        <strong>Findings.</strong> {count(upkeep.found)} before the fix,{" "}
+        {count(upkeep.left)} after. {upkeep.clean.length} repositories have none
+        left, and at most {upkeep.mostRulesLeft} rules are left in one.
+      </li>
+      <li>
+        <strong>Errors</strong>, which fail a run: {upkeep.passing.length}{" "}
+        repositories have none after the fix, {upkeep.passingBefore.length} had
+        none before. So {upkeep.repos.length - upkeep.passing.length} need work
+        before rasp can guard them.
+      </li>
+      <li>
+        <strong>One fix is not always enough.</strong> A second{" "}
+        <code>rasp --fix</code> changed files again in {upkeep.again.length}{" "}
+        repositories, almost always for one reason: when a file ends in lines
+        that hold only spaces, the first run removes the spaces and only the
+        second one removes the lines. A third run changed nothing.
+      </li>
+      <li>
+        <strong>The fix can change what a program does.</strong> Removing
+        trailing whitespace also removes it inside a string of several lines. Of{" "}
+        {count(upkeep.pythonFiles)} Python files the fix changed in{" "}
+        {upkeep.python.length} repositories, {upkeep.stringFiles} in{" "}
+        {upkeep.strings.length} repositories then held another string value,
+        docstrings not counted, most of them in {upkeep.strings[0].repo}.
+        Python's own parser counted them. Other languages have the same fault,
+        but it was not counted there.
+      </li>
+    </ul>
+    <h3 id="config-example">An example: {upkeep.example.repo}</h3>
+    <p>
+      The tests of this project compare output in strings, with spaces at the
+      end of lines. So the config comes before the first fix, and it only holds
+      the decisions the findings ask for:
+    </p>
+    <pre
+      data-lang="toml"
+      data-title="rasp.toml"
+    ><code>{upkeep.example.config}</code></pre>
+    <p>The commands in this order, with the end of their output:</p>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Step</th>
+          <th scope="col">Command</th>
+          <th scope="col">Output</th>
+          <th scope="col">Exit</th>
+        </tr>
+      </thead>
+      <tbody>
+        {upkeep.example.steps.map((step, index) => (
+          <tr>
+            <td>{exampleSteps[index]}</td>
+            <td>
+              <code>{step.command}</code>
+            </td>
+            <td>{step.said.join(". ")}</td>
+            <td>{step.exit}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <h3 id="config-rules">Rules for a config that stays good</h3>
+    <ol>
+      <li>
+        <strong>Decide before the first fix.</strong> Run <code>rasp</code>,
+        read which rules find something, and switch{" "}
+        <code>trailing-whitespace</code> off for source files with long strings.
+        Run the fix until it changes nothing, commit it alone and run the tests.
+      </li>
+      <li>
+        <strong>Decide per rule, not per finding.</strong> It is a median of{" "}
+        {upkeep.rulesLeft} rules. No fix exists for{" "}
+        {listed(upkeep.neverFixed.map((row) => row.rule))}, so these need an
+        answer: repair it, or an <code>[[overrides]]</code> entry for the
+        folder.
+      </li>
+      <li>
+        <strong>Guard new code first.</strong> rasp has no file with accepted
+        old findings. <code>rasp --changed --deny-warnings</code> checks only
+        the files you changed, all of their lines, and{" "}
+        <code>rasp doctor --base main --fail-on warn</code> fails only on new
+        findings. Both work before the old ones are gone.
+      </li>
+      <li>
+        <strong>Compare the score of doctor, do not aim for it.</strong> With
+        its own strict rules, <code>rasp doctor</code> gave these repositories a
+        median score of {upkeep.score} out of a hundred. The best one is{" "}
+        {upkeep.bestScore.score}, for {upkeep.bestScore.repo}. It says little
+        about a project, but a change of it says something about a commit.
+      </li>
+      <li>
+        <strong>Let rasp check its config.</strong> An unknown rule name stops
+        the run, as in the last step of the example, so a typing error cannot
+        switch a check off.
+      </li>
+      <li>
+        <strong>Delete the old config in the same commit</strong>, after reading
+        what the import could not take over. In{" "}
+        {moved.repos.length - moved.all.length} of {moved.repos.length} imports
+        above something was left.
+      </li>
+    </ol>
   </section>
 
   <section aria-labelledby="stability">
@@ -1238,6 +1375,11 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         and without network, and counts lines over all files that changed.
       </li>
       <li>
+        <strong>Upkeep.</strong> <code>eval/project_upkeep.py</code> works on
+        copies of the repositories of the CI jobs, without network, and stops
+        when a run of rasp is not complete.
+      </li>
+      <li>
         <strong>Languages and sizes.</strong> {release.measured.length}{" "}
         repositories, rasp {release.rasp} and the published version of each
         tool: {tools}. Every file is named on the command line, except for buf,
@@ -1293,6 +1435,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       <a href={`${repo}/blob/main/site/src/data/migrations.json`}>
         migrations.json
       </a>
+      <a href={`${repo}/blob/main/site/src/data/upkeep.json`}>upkeep.json</a>
       <a href={`${repo}/blob/main/site/src/data/release-times.json`}>
         release-times.json
       </a>
