@@ -132,6 +132,8 @@ pub(crate) struct FmtConfig {
     pub(crate) go: crate::tools::GoFormat,
     #[serde(default)]
     pub(crate) java: crate::tools::JavaFormat,
+    #[serde(skip)]
+    pub(crate) ruby: crate::tools::RubySettings,
     #[serde(default)]
     pub(crate) overrides: Vec<FmtOverride>,
     #[serde(flatten)]
@@ -184,6 +186,8 @@ pub(crate) struct Config {
     pub(crate) doctor: crate::doctor::config::DoctorConfig,
     #[serde(default)]
     pub(crate) limits: Limits,
+    #[serde(default)]
+    pub(crate) ruby: crate::tools::RubySettings,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
@@ -247,10 +251,11 @@ impl Config {
     fn from_table(table: toml::Table, origin: &Path) -> Result<Self> {
         #[cfg(debug_assertions)]
         let checked = toml::Value::Table(table.clone());
-        let config: Self = toml::Value::Table(table)
+        let mut config: Self = toml::Value::Table(table)
             .try_into()
             .map_err(|error: toml::de::Error| anyhow::anyhow!(one_line(&error)))
             .with_context(|| format!("invalid config {}", origin.display()))?;
+        config.fmt.ruby = config.ruby;
         config.check_names_and_limits()?;
         #[cfg(debug_assertions)]
         schema_agrees(&checked, origin)?;

@@ -6,6 +6,7 @@ use crate::config::Config;
 use crate::cop::{BoxCop, CopDef, Cx, Failure, Offense, Options, Status, is_correcting};
 use crate::file::SourceFile;
 use crate::kind::Kind;
+use crate::meaning::fingerprint;
 use crate::parse::parse;
 use crate::rewriter::Corrector;
 use crate::source::Source;
@@ -176,7 +177,14 @@ pub fn pass<'a>(
     });
     let corrected = options
         .autocorrect
-        .then(|| corrected(file, &results, config, keep_valid))
+        .then(|| {
+            let results: Vec<&CopResult<'a>> = if options.safe && options.keep_code {
+                keeping_the_layout_meaning(file, &results, config)
+            } else {
+                results.iter().collect()
+            };
+            corrected(file, &results, config, keep_valid)
+        })
         .flatten();
     let is_corrected = corrected.is_some();
     let mut pass = Pass {
@@ -215,14 +223,43 @@ where
     merged
 }
 
+fn keeping_the_layout_meaning<'a, 'r>(
+    file: &'a SourceFile<'a>,
+    results: &'r [CopResult<'a>],
+    config: &Config,
+) -> Vec<&'r CopResult<'a>> {
+    let changes_layout = |result: &CopResult<'a>| {
+        result.def.department() == "Layout" && !result.corrector.is_empty()
+    };
+    if !results.iter().any(changes_layout) {
+        return results.iter().collect();
+    }
+    let meaning = fingerprint(file.root);
+    let keeps_meaning = |corrector: Corrector<'a>| {
+        let source = Source::new(&file.src.path, corrector.process());
+        let parsed = parse(&source, config.target_ruby_version());
+        parsed.is_valid() && fingerprint(parsed.tree.root()) == meaning
+    };
+    if keeps_meaning(merged(
+        file,
+        results.iter().filter(|result| changes_layout(result)),
+    )) {
+        return results.iter().collect();
+    }
+    results
+        .iter()
+        .filter(|result| !changes_layout(result) || keeps_meaning(result.corrector.clone()))
+        .collect()
+}
+
 fn corrected<'a>(
     file: &'a SourceFile<'a>,
-    results: &[CopResult<'a>],
+    results: &[&CopResult<'a>],
     config: &Config,
     keep_valid: bool,
 ) -> Option<String> {
     let changed = |corrector: Corrector<'a>| (!corrector.is_empty()).then(|| corrector.process());
-    let all = changed(merged(file, results.iter()))?;
+    let all = changed(merged(file, results.iter().copied()))?;
     let is_valid = |text: &str| {
         let source = Source::new(&file.src.path, text.to_owned());
         parse(&source, config.target_ruby_version()).is_valid()
@@ -230,7 +267,7 @@ fn corrected<'a>(
     if !keep_valid || is_valid(&all) {
         return Some(all);
     }
-    let sound = results.iter().filter(|result| {
+    let sound = results.iter().copied().filter(|result| {
         !result.corrector.is_empty() && is_valid(&result.corrector.clone().process())
     });
     changed(merged(file, sound)).filter(|text| is_valid(text))

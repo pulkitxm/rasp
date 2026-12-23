@@ -1,5 +1,5 @@
+use std::cell::Cell;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use fancy_regex::{Regex, RegexBuilder};
@@ -317,18 +317,24 @@ impl Regexp {
     }
 }
 
-static GAVE_UP: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    static GAVE_UP: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn note_given_up() {
+    GAVE_UP.set(true);
+}
 
 fn answer<T>(result: Result<T, fancy_regex::Error>) -> Option<T> {
     if result.is_err() {
-        GAVE_UP.store(true, Ordering::Relaxed);
+        note_given_up();
     }
     result.ok()
 }
 
 #[must_use]
-pub fn has_given_up() -> bool {
-    GAVE_UP.load(Ordering::Relaxed)
+pub fn take_given_up() -> bool {
+    GAVE_UP.replace(false)
 }
 
 #[macro_export]

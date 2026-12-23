@@ -121,8 +121,10 @@ fn extensions_that_do_not_run_are_named() {
         ("a.rb", b"foo # rubocop:disable Rails/Output\n"),
     ]);
     for command in ["fmt", "lint"] {
-        let shown = text(&rasp(&root, &[command, "."]));
-        let warning = "the cops from rubocop-rails, ./cops.rb were left out";
+        let output = rasp(&root, &[command, "."]);
+        let shown = text(&output);
+        assert_eq!(output.status.code(), Some(2), "{shown}");
+        let warning = "did not follow the cops from rubocop-rails, ./cops.rb";
         assert!(shown.contains(warning), "{shown}");
         assert!(!shown.contains("rubocop/Lint"), "{shown}");
     }
@@ -156,11 +158,12 @@ fn settings_without_effect_are_named() {
         ("a.rb", b"foo\n"),
     ]);
     for command in ["fmt", "lint"] {
-        let shown = text(&rasp(&root, &[command, "."]));
-        assert!(
-            shown.contains("options from .rubocop, so --only had no effect"),
-            "{shown}"
-        );
+        let output = rasp(&root, &[command, "."]);
+        let shown = text(&output);
+        assert_eq!(output.status.code(), Some(2), "{shown}");
+        assert!(shown.contains("--only in .rubocop"), "{shown}");
         assert!(shown.contains("UseProjectIndex"), "{shown}");
+        assert!(!shown.contains("--display-cop-names"), "{shown}");
+        assert!(!shown.contains("--fail-level"), "{shown}");
     }
 }

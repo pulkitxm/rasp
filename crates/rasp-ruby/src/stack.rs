@@ -1,6 +1,8 @@
 use std::cell::Cell;
 use std::{panic, thread};
 
+use crate::ruby_regex::{note_given_up, take_given_up};
+
 pub(crate) const SHALLOW: usize = 1000;
 pub(crate) const DEEP: usize = 12_000;
 const LARGE: usize = 1 << 30;
@@ -19,13 +21,16 @@ pub fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Option<T> {
             .stack_size(LARGE)
             .spawn_scoped(scope, || {
                 MAX_NESTING.set(DEEP);
-                work()
+                let done = work();
+                (done, take_given_up())
             })
             .ok()?;
-        Some(
-            thread
-                .join()
-                .unwrap_or_else(|cause| panic::resume_unwind(cause)),
-        )
+        let (done, gave_up) = thread
+            .join()
+            .unwrap_or_else(|cause| panic::resume_unwind(cause));
+        if gave_up {
+            note_given_up();
+        }
+        Some(done)
     })
 }

@@ -12,11 +12,13 @@ use rasp_ruby::cop::{Offense, Options, Severity as CopSeverity};
 use rasp_ruby::encoding;
 use rasp_ruby::meaning::fingerprint;
 use rasp_ruby::parse::parse;
+use rasp_ruby::ruby_regex::take_given_up;
 use rasp_ruby::runner::{self, Error, Linted as Inspected, Outcome, Request, run};
 use rasp_ruby::source::Source;
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
+use super::ruby_follow::{CommandLine, RubySettings};
 use super::{FileFailure, Fixed, Found, rubocop};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
@@ -111,6 +113,7 @@ pub(crate) fn is_script_text(path: &Path, text: &str) -> bool {
 }
 
 const VERSION: &str = "1.93.0";
+const GAVE_UP: &str = "a pattern, such as one in AllowedPatterns of a RuboCop configuration, took too long on some text, so this file was not fully checked";
 const NEWEST_RUBY: u16 = 40;
 
 static NOTES: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
@@ -144,56 +147,10 @@ pub(super) fn note(text: String) {
         .insert(text);
 }
 
-const DISPLAY_OPTIONS: &[&str] = &[
-    "--cache",
-    "--cache-root",
-    "--color",
-    "--debug",
-    "--display-cop-names",
-    "--display-only-fail-level-offenses",
-    "--display-only-failed",
-    "--display-time",
-    "--extra-details",
-    "--fail-fast",
-    "--fail-level",
-    "--force-exclusion",
-    "--format",
-    "--no-color",
-    "--no-parallel",
-    "--no-server",
-    "--out",
-    "--parallel",
-    "--server",
-    "-D",
-    "-E",
-    "-F",
-    "-P",
-    "-d",
-    "-f",
-    "-o",
-];
-
-fn note_options(root: &Path) {
-    let file = std::fs::read_to_string(root.join(".rubocop")).unwrap_or_default();
-    let variable = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
-    for (origin, options) in [(".rubocop", file), ("RUBOCOP_OPTS", variable)] {
-        let ignored: Vec<&str> = options
-            .split_whitespace()
-            .filter_map(|word| word.split('=').next())
-            .filter(|option| option.starts_with('-') && !DISPLAY_OPTIONS.contains(option))
-            .collect();
-        if !ignored.is_empty() {
-            note(format!(
-                "rasp does not read command line options from {origin}, so {} had no effect",
-                ignored.join(", ")
-            ));
-        }
-    }
-}
-
 #[derive(Clone)]
 enum Engine {
     BuiltIn(Arc<Config>),
+    Partial(Arc<Config>, ConfigError),
     Installed(Chosen<Arc<Config>>),
     Left(ConfigError),
 }
@@ -203,17 +160,20 @@ type Chosen<T = Engine> = Result<T, ConfigError>;
 struct Configs {
     root: PathBuf,
     beside_files: bool,
+    settings: RubySettings,
+    command_line: CommandLine,
     chosen: Mutex<HashMap<PathBuf, Arc<OnceLock<Chosen>>>>,
     stores: Mutex<HashMap<PathBuf, Arc<ConfigStore>>>,
     locked: Mutex<HashMap<PathBuf, Option<String>>>,
 }
 
 impl Configs {
-    fn new(root: &Path, beside_files: bool) -> Self {
-        note_options(root);
+    fn new(root: &Path, beside_files: bool, settings: RubySettings) -> Self {
         Self {
             root: root.to_path_buf(),
             beside_files,
+            settings,
+            command_line: CommandLine::read(root),
             chosen: Mutex::default(),
             stores: Mutex::default(),
             locked: Mutex::default(),
@@ -290,32 +250,95 @@ impl Configs {
         let is_standard = store
             .config_path(path)
             .is_some_and(|path| is_standard(&path));
-        if rubocop::is_chosen() || (config.is_err() && !is_standard && rubocop::available()) {
+        let can_run = rubocop::available() && self.command_line.writes.is_empty();
+        if (rubocop::is_chosen() && self.command_line.writes.is_empty())
+            || (config.is_err() && !is_standard && can_run)
+        {
             return Ok(Engine::Installed(config));
         }
         let config = match config {
-            Err(error) if needs_gem => return Ok(Engine::Left(error)),
+            Err(error) if needs_gem && self.settings.allow_unfollowed_settings => {
+                return Ok(Engine::Left(error));
+            }
             config => config?,
         };
-        let gaps = gaps(&config);
-        if !gaps.is_empty() && !is_standard && rubocop::available() {
-            return Ok(Engine::Installed(Ok(config)));
-        }
-        let dir = path.parent().filter(|_| !is_standard);
-        let locked = dir.and_then(|dir| self.locked_version(dir));
-        if let Some(locked) = locked.filter(|version| version != VERSION) {
-            if rubocop::available() && rubocop::version() == Some(&locked) {
+        let locked = self.other_locked_version(path, is_standard);
+        let has_gaps = !gaps(&config).is_empty()
+            || (!is_standard && self.command_line.changes_results());
+        if !is_standard && can_run {
+            let is_locked_one = locked
+                .as_deref()
+                .is_some_and(|locked| rubocop::version() == Some(locked));
+            if has_gaps || is_locked_one {
                 return Ok(Engine::Installed(Ok(config)));
             }
-            note(format!(
-                "this project is locked to RuboCop {locked}, and rasp used its built-in cops of RuboCop {VERSION}; to run {locked}, install it and start rasp with `bundle exec`, or set RASP_RUBOCOP"
-            ));
         }
-        gaps.into_iter().for_each(note);
+        match self.shortfall(path, &config) {
+            None => Ok(Engine::BuiltIn(config)),
+            Some(error) => Ok(Engine::Partial(config, error)),
+        }
+    }
+
+    fn other_locked_version(&self, path: &Path, is_standard: bool) -> Option<String> {
+        let dir = path.parent().filter(|_| !is_standard)?;
+        self.locked_version(dir).filter(|version| version != VERSION)
+    }
+
+    fn shortfall(&self, path: &Path, config: &Config) -> Option<ConfigError> {
         for warning in config.warnings() {
             note(warning.split_whitespace().collect::<Vec<_>>().join(" "));
         }
-        Ok(Engine::BuiltIn(config))
+        let config_file = self.store(path).config_path(path);
+        let is_standard = config_file.as_deref().is_some_and(is_standard);
+        let mut missing = gaps(config);
+        let locked = self.other_locked_version(path, is_standard);
+        if let Some(locked) = &locked {
+            missing.push(format!(
+                "the locked RuboCop {locked}, in whose place rasp has {VERSION} built in"
+            ));
+        }
+        if !is_standard {
+            missing.extend(self.command_line.gaps());
+        }
+        if missing.is_empty() {
+            return None;
+        }
+        let named = config_file
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.source_of_gaps(locked.is_some()));
+        let missing = missing.join(", ");
+        if self.settings.allow_unfollowed_settings {
+            note(format!(
+                "{}: rasp did not follow {missing}, and allow_unfollowed_settings accepts that",
+                crate::engine::relative(&absolute(Path::new(".")), &named)
+            ));
+            return None;
+        }
+        let remedy = match (is_standard, self.command_line.writes.is_empty()) {
+            (true, _) => "Run standardrb".to_owned(),
+            (false, true) => "Install RuboCop and what the configuration asks for".to_owned(),
+            (false, false) => format!(
+                "Remove {} from .rubocop or RUBOCOP_OPTS, so that rasp can run RuboCop",
+                self.command_line.writes.join(" and ")
+            ),
+        };
+        Some(ConfigError::new(
+            named,
+            format!(
+                "rasp did not follow {missing}, so the Ruby files that use this configuration were not fully checked and are not rewritten. {remedy}, or set allow_unfollowed_settings = true under [ruby] in rasp.toml to accept this"
+            ),
+        ))
+    }
+
+    fn source_of_gaps(&self, is_locked: bool) -> PathBuf {
+        let name = if is_locked {
+            "Gemfile.lock"
+        } else if self.command_line.in_file.is_empty() {
+            "RUBOCOP_OPTS"
+        } else {
+            ".rubocop"
+        };
+        absolute(&self.root).join(name)
     }
 }
 
@@ -331,36 +354,20 @@ fn gaps(config: &Config) -> Vec<String> {
                 settings.push(item.to_string());
             }
             Unsupported::GemVersion { gem, wanted, used } => versions.push(format!(
-                "this project is locked to {gem} {wanted}, and rasp used the {gem} {used} it has built in"
+                "the locked {gem} {wanted}, in whose place rasp has {used} built in"
             )),
         }
     }
     let mut gaps = versions;
     if !cops.is_empty() {
-        gaps.push(format!(
-            "rasp has RuboCop's own cops built in, so the cops from {} were left out; {} to run them",
-            cops.join(", "),
-            if config.is_standard() {
-                "run standardrb"
-            } else {
-                "install RuboCop and these extensions"
-            }
-        ));
+        gaps.push(format!("the cops from {}", cops.join(", ")));
     }
-    if !settings.is_empty() {
-        gaps.push(format!(
-            "the RuboCop configuration was followed without {}, which only an installed RuboCop can read",
-            settings.join(", ")
-        ));
-    }
+    gaps.extend(settings);
     if matches!(
         config.all_cops().get("UseProjectIndex"),
         Some(Value::Bool(true))
     ) {
-        gaps.push(
-            "rasp has no project index, so UseProjectIndex in the RuboCop configuration had no effect"
-                .to_owned(),
-        );
+        gaps.push("UseProjectIndex, as rasp has no project index".to_owned());
     }
     gaps
 }
@@ -378,20 +385,36 @@ fn left_alone(error: &ConfigError) -> String {
     )
 }
 
-fn note_fallback(error: &anyhow::Error) {
+fn first_reason(error: &anyhow::Error) -> String {
     let reason = format!("{error:#}");
+    reason
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn note_fallback(error: &anyhow::Error) {
     note(format!(
         "rasp used its built-in cops, because the installed RuboCop could not run: {}",
-        reason
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or_default()
+        first_reason(error)
     ));
 }
 
-pub(crate) fn needs_rubocop(files: &[PathBuf]) -> bool {
-    let configs = Configs::new(Path::new("."), true);
+fn with_failure(shortfall: &ConfigError, error: &anyhow::Error) -> ConfigError {
+    ConfigError::new(
+        shortfall.path.clone(),
+        format!(
+            "{} (the installed RuboCop could not run: {})",
+            shortfall.reason,
+            first_reason(error)
+        ),
+    )
+}
+
+pub(crate) fn needs_rubocop(files: &[PathBuf], settings: RubySettings) -> bool {
+    let configs = Configs::new(Path::new("."), true, settings);
     rubocop::available()
         && files.par_iter().any(|file| {
             let file = std::path::absolute(file).unwrap_or_else(|_| file.clone());
@@ -435,12 +458,12 @@ fn check_corrections(outcome: &Outcome) -> Result<()> {
     Ok(())
 }
 
-fn unreadable_on_purpose(path: &Path, text: &str, config: &Config) -> Option<String> {
-    let name = path.file_name().unwrap_or(path.as_os_str()).display();
+fn why_unreadable(path: &Path, text: &str, config: &Config) -> Option<String> {
     if text.contains("<%") && text.contains("%>") {
-        return Some(format!(
-            "{name} is a template and not plain Ruby, so it was left unformatted"
-        ));
+        return Some(
+            "this is a template and not plain Ruby, so it was not formatted; exclude it in .rubocop.yml"
+                .to_owned(),
+        );
     }
     let version = config.target_ruby_version();
     let source = Source::new(&path.to_string_lossy(), text.to_owned());
@@ -451,7 +474,7 @@ fn unreadable_on_purpose(path: &Path, text: &str, config: &Config) -> Option<Str
     };
     (version < NEWEST_RUBY && parse(&source, NEWEST_RUBY).is_valid()).then(|| {
         format!(
-            "{name} needs a newer Ruby than {}.{}, the version RuboCop finds for it, so it was left unformatted; set {setting}",
+            "this needs a newer Ruby than {}.{}, the version RuboCop finds for it, so it was not formatted; set {setting}",
             version.div_euclid(10),
             version.rem_euclid(10)
         )
@@ -462,6 +485,7 @@ fn format_built_in(path: &Path, text: &str, config: &Config) -> Result<String> {
     if is_skipped(config, path, || is_script_text(path, text)) {
         return Ok(text.to_owned());
     }
+    _ = take_given_up();
     let request = Request {
         only: &["Layout"],
         options: Options {
@@ -475,14 +499,14 @@ fn format_built_in(path: &Path, text: &str, config: &Config) -> Result<String> {
     let outcome = match run(&path.to_string_lossy(), text, config, request) {
         Ok(outcome) => outcome,
         Err(error @ Error::Syntax(_)) => {
-            let Some(reason) = unreadable_on_purpose(path, text, config) else {
-                return Err(explain(path, text, error));
-            };
-            note(reason);
-            return Ok(text.to_owned());
+            return Err(why_unreadable(path, text, config)
+                .map_or_else(|| explain(path, text, error), |reason| anyhow!(reason)));
         }
         Err(error) => return Err(explain(path, text, error)),
     };
+    if take_given_up() {
+        bail!(GAVE_UP);
+    }
     check_corrections(&outcome)?;
     let changes_encoding = outcome
         .output
@@ -544,6 +568,7 @@ fn is_same_program(before: &str, after: &str) -> bool {
 }
 
 fn without_rubocop(
+    configs: &Configs,
     path: &Path,
     text: &str,
     result: Result<String>,
@@ -561,37 +586,55 @@ fn without_rubocop(
     record(path, false);
     match fallback {
         Ok(_) if rubocop::is_chosen() => Err(Err(error)),
-        Ok(config) => {
-            note_fallback(&error);
-            Ok(config)
-        }
+        Ok(config) => match configs.shortfall(path, &config) {
+            Some(shortfall) => Err(Err(with_failure(&shortfall, &error).into())),
+            None => {
+                note_fallback(&error);
+                Ok(config)
+            }
+        },
         Err(_) if error.is::<ConfigError>() => Err(Err(error)),
         Err(refused) => Err(Err(refused.into())),
     }
 }
 
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+impl Configs {
+    fn run_alone(&self) -> bool {
+        !self.command_line.in_file.is_empty()
+    }
+
+    fn format_installed(&self, path: &Path, text: &str) -> Result<String> {
+        if self.run_alone() {
+            rubocop::format_from(&absolute(&self.root), path, text)
+        } else {
+            rubocop::format(path, text)
+        }
+    }
+}
+
+pub(crate) fn format(path: &Path, text: &str, settings: RubySettings) -> Result<String> {
     let at = absolute(path);
-    let config = match Configs::new(Path::new("."), true).choose(&at)? {
+    let configs = Configs::new(Path::new("."), true, settings);
+    let config = match configs.choose(&at)? {
         Engine::BuiltIn(config) => config,
+        Engine::Partial(_, error) => return Err(error.into()),
         Engine::Left(error) => {
             note_left_alone(&error);
             return Ok(text.to_owned());
         }
         Engine::Installed(fallback) => {
-            match without_rubocop(&at, text, rubocop::format(path, text), fallback) {
+            let result = configs.format_installed(&at, text);
+            match without_rubocop(&configs, &at, text, result, fallback) {
                 Ok(config) => config,
                 Err(result) => return result,
             }
         }
     };
-    let formatted = crate::fmt::on_large_stack(|| format_built_in(&at, text, &config));
-    note_slow_patterns();
-    formatted?
+    crate::fmt::on_large_stack(|| format_built_in(&at, text, &config))?
 }
 
-pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
-    let configs = Configs::new(Path::new("."), true);
+pub(crate) fn format_all(files: &[(&Path, &str)], settings: RubySettings) -> Vec<Result<String>> {
+    let configs = Configs::new(Path::new("."), true, settings);
     let format = || {
         let engines: Vec<Chosen> = files
             .par_iter()
@@ -607,10 +650,16 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
             .iter()
             .filter_map(|index| files.get(*index).copied())
             .collect();
-        let mut answers: HashMap<usize, Result<String>> = installed
-            .into_iter()
-            .zip(rubocop::format_all(&sources))
-            .collect();
+        let results: Vec<Result<String>> = if configs.run_alone() {
+            sources
+                .par_iter()
+                .map(|(path, text)| configs.format_installed(&absolute(path), text))
+                .collect()
+        } else {
+            rubocop::format_all(&sources)
+        };
+        let mut answers: HashMap<usize, Result<String>> =
+            installed.into_iter().zip(results).collect();
         let work: Vec<_> = files
             .iter()
             .zip(engines)
@@ -621,6 +670,7 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
             .map(|((path, text), engine, answer)| {
                 let config = match (engine?, answer) {
                     (Engine::BuiltIn(config), _) => config,
+                    (Engine::Partial(_, error), _) => return Err(error.into()),
                     (Engine::Left(error), _) => {
                         note_left_alone(&error);
                         return Ok((*text).to_owned());
@@ -628,7 +678,7 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
                     (Engine::Installed(fallback), answer) => {
                         let answer =
                             answer.unwrap_or_else(|| Err(anyhow!("RuboCop returned no result")));
-                        match without_rubocop(path, text, answer, fallback) {
+                        match without_rubocop(&configs, path, text, answer, fallback) {
                             Ok(config) => config,
                             Err(result) => return result,
                         }
@@ -639,7 +689,6 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
             .collect()
     };
     let formatted = crate::fmt::on_large_stacks(format);
-    note_slow_patterns();
     formatted.unwrap_or_else(|error| {
         let reason = format!("{error:#}");
         files.iter().map(|_| Err(anyhow!("{reason}"))).collect()
@@ -704,6 +753,7 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<bool> {
 
 struct Split {
     built_in: Vec<(PathBuf, Arc<Config>)>,
+    partial: Vec<(PathBuf, Arc<Config>)>,
     installed: Vec<(PathBuf, Chosen<Arc<Config>>)>,
     refused: Vec<ConfigError>,
     left: BTreeMap<PathBuf, String>,
@@ -715,8 +765,8 @@ impl Configs {
     }
 }
 
-fn split(root: &Path, files: &[PathBuf]) -> Split {
-    let configs = Configs::new(root, false);
+fn split(root: &Path, files: &[PathBuf], settings: RubySettings) -> Split {
+    let configs = Configs::new(root, false, settings);
     let at_root = configs.at_root();
     let engines: Vec<(&PathBuf, Chosen)> = files
         .par_iter()
@@ -725,16 +775,30 @@ fn split(root: &Path, files: &[PathBuf]) -> Split {
                 .as_deref()
                 .is_none_or(|config| !is_file_skipped(config, file))
         })
-        .map(|file| (file, configs.choose(file)))
+        .map(|file| {
+            _ = take_given_up();
+            let engine = configs.choose(file);
+            let engine = if take_given_up() {
+                Err(ConfigError::new(file.clone(), GAVE_UP.to_owned()))
+            } else {
+                engine
+            };
+            (file, engine)
+        })
         .collect();
     let mut split = Split {
         built_in: Vec::new(),
+        partial: Vec::new(),
         installed: Vec::new(),
         refused: Vec::new(),
         left: BTreeMap::new(),
     };
     for (file, engine) in engines {
         match engine {
+            Ok(Engine::Partial(config, error)) => {
+                split.partial.push((file.clone(), config));
+                split.refuse(error);
+            }
             Ok(Engine::BuiltIn(config))
                 if config.is_standard() && is_file_skipped(&config, file) => {}
             Ok(Engine::BuiltIn(config)) => split.built_in.push((file.clone(), config)),
@@ -756,7 +820,11 @@ impl Split {
         }
     }
 
-    fn run_installed<T>(&mut self, run: impl Fn(&[PathBuf]) -> Result<T>) -> Result<Option<T>> {
+    fn run_installed<T>(
+        &mut self,
+        configs: &Configs,
+        run: impl Fn(&[PathBuf]) -> Result<T>,
+    ) -> Result<Option<T>> {
         if self.installed.is_empty() {
             return Ok(None);
         }
@@ -785,9 +853,15 @@ impl Split {
         if rubocop::is_chosen() {
             return Err(error);
         }
-        note_fallback(&error);
         for (file, fallback) in std::mem::take(&mut self.installed) {
-            if let Ok(config) = fallback {
+            let Ok(config) = fallback else {
+                continue;
+            };
+            if let Some(shortfall) = configs.shortfall(&file, &config) {
+                self.partial.push((file, config));
+                self.refuse(with_failure(&shortfall, &error));
+            } else {
+                note_fallback(&error);
                 self.built_in.push((file, config));
             }
         }
@@ -802,10 +876,11 @@ impl Split {
     }
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
-    let mut split = split(root, files);
+pub(crate) fn fix(root: &Path, files: &[PathBuf], settings: RubySettings) -> Fixed {
+    let mut split = split(root, files, settings);
+    let configs = Configs::new(root, false, settings);
     let mut fixed = Fixed::default();
-    match split.run_installed(|files| rubocop::fix(root, files)) {
+    match split.run_installed(&configs, |files| rubocop::fix(root, files)) {
         Ok(installed) => fixed = installed.unwrap_or_default(),
         Err(error) => fixed.fail(error),
     }
@@ -866,19 +941,11 @@ fn lint_file(rel: &str, file: &Path, config: &Config) -> Result<Inspected> {
     })
 }
 
-fn note_slow_patterns() {
-    if rasp_ruby::ruby_regex::has_given_up() {
-        note(
-            "a pattern, such as one in AllowedPatterns of a RuboCop configuration, took too long on some text and counted as no match there"
-                .to_owned(),
-        );
-    }
-}
-
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let mut split = split(root, files);
+pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Result<Linted> {
+    let mut split = split(root, files, settings);
+    let configs = Configs::new(root, false, settings);
     let mut linted = Linted::default();
-    match split.run_installed(|files| rubocop::lint(root, files)) {
+    match split.run_installed(&configs, |files| rubocop::lint(root, files)) {
         Ok(found) => linted.found = found.unwrap_or_default(),
         Err(error) if split.refused.is_empty() => return Err(error),
         Err(error) => linted.failed.push(FileFailure {
@@ -891,14 +958,15 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         split
             .built_in
             .par_iter()
+            .chain(&split.partial)
             .map(|(file, config)| {
                 let rel = crate::engine::relative(root, file);
+                _ = take_given_up();
                 let inspected = lint_file(&rel, file, config);
-                (rel, inspected)
+                (file, rel, inspected, take_given_up())
             })
             .collect()
     })?;
-    note_slow_patterns();
     linted.refused = split.refused;
     for (config, reason) in split.left {
         linted.failed.push(FileFailure {
@@ -907,19 +975,18 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             reason,
         });
     }
-    for (path, inspected) in results {
-        let fail = |reason: String| FileFailure {
-            tool: "rasp",
-            path: path.clone(),
-            reason,
-        };
+    for (file, path, inspected, gave_up) in results {
+        let mut unchecked = Vec::new();
+        if gave_up {
+            unchecked.push(GAVE_UP.to_owned());
+        }
         match inspected {
             Ok(inspected) => {
                 for failure in inspected.failures {
-                    linted.failed.push(fail(format!(
+                    unchecked.push(format!(
                         "{} stopped at line {}, as it does in RuboCop, so findings may be missing",
                         failure.cop, failure.line
-                    )));
+                    ));
                 }
                 let offenses = inspected.offenses.into_iter();
                 linted
@@ -932,8 +999,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                         linted.refused.push(config);
                     }
                 }
-                Err(error) => linted.failed.push(fail(format!("{error:#}"))),
+                Err(error) => unchecked.push(format!("{error:#}")),
             },
+        }
+        if !unchecked.is_empty() {
+            linted
+                .refused
+                .push(ConfigError::new(file.clone(), unchecked.join("; ")));
         }
     }
     Ok(linted)

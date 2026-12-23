@@ -82,18 +82,30 @@ fn asks_for_a_server(dir: &Path) -> bool {
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    format_from(dir, path, text)
+}
+
+pub(super) fn format_from(dir: &Path, path: &Path, text: &str) -> Result<String> {
     if other_encoding(text.as_bytes()).is_some() {
         return Ok(text.to_owned());
     }
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let name = path.file_name().unwrap_or(path.as_os_str());
+    let name = path
+        .strip_prefix(dir)
+        .ok()
+        .filter(|name| !name.as_os_str().is_empty())
+        .unwrap_or(path);
     let args = [
         "--fix-layout".to_owned(),
         "--force-exclusion".to_owned(),
         "--stderr".to_owned(),
         "--format=quiet".to_owned(),
         "--stdin".to_owned(),
-        Path::new(".").join(name).display().to_string(),
+        if name.is_absolute() {
+            name.display().to_string()
+        } else {
+            Path::new(".").join(name).display().to_string()
+        },
     ];
     let output = run_correction(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
     if output.status.code().is_none_or(|code| code > 1) {

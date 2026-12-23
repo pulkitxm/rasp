@@ -6,6 +6,7 @@ use std::process::{Command, Output, Stdio};
 const UGLY: &str = "x  =  1\nputs  x\n";
 const NEAT: &str = "x = 1\nputs x\n";
 const PLAIN: &str = "AllCops:\n  NewCops: disable\n";
+const ALLOW: &str = "[ruby]\nallow_unfollowed_settings = true\n";
 
 struct Project {
     _dir: tempfile::TempDir,
@@ -402,6 +403,23 @@ fn what_needs_ruby_is_named_once_and_the_rest_is_checked() {
         assert_eq!(count(&output, "rubocop/Layout/ExtraSpacing"), 6, "{text}");
         let errors = String::from_utf8_lossy(&output.stderr).into_owned();
         assert_eq!(errors.matches(named).count(), 1, "{errors}");
+        for args in [
+            &["lint", "."][..],
+            &["lint", "a.rb"],
+            &["lint", "--fix", "."],
+            &["fmt", "--check", "."],
+            &["fmt", "."],
+        ] {
+            let output = project.rasp(args);
+            let text = shown(&output);
+            assert_eq!(output.status.code(), Some(2), "{args:?} {text}");
+            assert_eq!(text.matches(named).count(), 1, "{args:?} {text}");
+            assert!(text.contains(".rubocop.yml"), "{args:?} {text}");
+            assert_eq!(project.read("a.rb"), UGLY, "{args:?}");
+            assert_eq!(project.read("b.rb"), UGLY, "{args:?}");
+        }
+
+        project.write("rasp.toml", ALLOW);
         let output = project.rasp(&["fmt", "."]);
         assert!(output.status.success(), "{}", shown(&output));
         assert_eq!(
@@ -412,6 +430,8 @@ fn what_needs_ruby_is_named_once_and_the_rest_is_checked() {
         );
         assert_eq!(project.read("a.rb"), NEAT);
         assert_eq!(project.read("b.rb"), NEAT);
+        let output = project.rasp(&["lint", "."]);
+        assert!(output.status.success(), "{}", shown(&output));
     }
 }
 
@@ -457,14 +477,19 @@ fn a_locked_version_that_is_not_used_is_named() {
         ("a.rb", UGLY),
         ("lib/b.rb", UGLY),
     ]);
-    let output = project.rasp(&["lint", "."]);
-    let errors = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(
-        errors.matches("locked to RuboCop 1.50.0").count(),
-        1,
-        "{errors}"
-    );
-    assert!(errors.contains("1.93.0"), "{errors}");
+    for args in [&["lint", "."][..], &["fmt", "--check", "."], &["fmt", "."]] {
+        let output = project.rasp(args);
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?} {text}");
+        assert_eq!(text.matches("locked RuboCop 1.50.0").count(), 1, "{text}");
+        assert!(text.contains("1.93.0"), "{text}");
+        assert_eq!(project.read("a.rb"), UGLY);
+    }
+    project.write("rasp.toml", ALLOW);
+    let output = project.rasp(&["fmt", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    assert!(shown(&output).contains("locked RuboCop 1.50.0"));
+    assert_eq!(project.read("a.rb"), NEAT);
 }
 
 #[test]
@@ -543,7 +568,7 @@ fn a_range_that_ends_at_a_line_start_ends_in_column_1() {
 }
 
 #[test]
-fn templates_and_newer_ruby_are_left_alone_without_a_failure() {
+fn templates_and_newer_ruby_are_left_alone_and_fail() {
     let template = "class <%= name %>\n  x  =  1\nend\n";
     let newer = "def area(w, h)  =  { w:, h: }\n";
     let project = Project::new(&[
@@ -552,14 +577,18 @@ fn templates_and_newer_ruby_are_left_alone_without_a_failure() {
         ("lib/newer.rb", newer),
         ("lib/broken.rb", "def {{{\n"),
     ]);
-    let output = project.rasp(&["fmt", "lib/templates", "lib/newer.rb"]);
-    let text = shown(&output);
-    assert!(output.status.success(), "{text}");
-    assert!(text.contains("model.rb is a template"), "{text}");
-    assert!(
-        text.contains("newer.rb needs a newer Ruby than 2.7"),
-        "{text}"
-    );
+    for args in [
+        &["fmt", "lib/templates", "lib/newer.rb"][..],
+        &["fmt", "--check", "lib/templates", "lib/newer.rb"],
+    ] {
+        let output = project.rasp(args);
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(2), "{text}");
+        assert!(text.contains("lib/templates/model.rb"), "{text}");
+        assert!(text.contains("is a template"), "{text}");
+        assert!(text.contains("lib/newer.rb"), "{text}");
+        assert!(text.contains("needs a newer Ruby than 2.7"), "{text}");
+    }
     assert_eq!(project.read("lib/templates/model.rb"), template);
     assert_eq!(project.read("lib/newer.rb"), newer);
     assert_eq!(project.rasp(&["fmt", "."]).status.code(), Some(2));
@@ -632,11 +661,13 @@ fn an_installed_rubocop_runs_only_for_what_the_built_in_cops_cannot_do() {
         let output = project.rasp(&JSON);
         let errors = String::from_utf8_lossy(&output.stderr).into_owned();
         assert!(project.root.join("calls").exists(), "{errors}");
+        assert_eq!(output.status.code(), Some(2), "{errors}");
         assert_eq!(count(&output, "rubocop/Layout/ExtraSpacing"), 3, "{errors}");
         assert!(errors.contains("could not run"), "{errors}");
         assert!(errors.contains("cannot load such file"), "{errors}");
-        drop(project.rasp(&["fmt", "."]));
-        assert_eq!(project.read("a.rb"), NEAT);
+        let output = project.rasp(&["fmt", "."]);
+        assert_eq!(output.status.code(), Some(2), "{}", shown(&output));
+        assert_eq!(project.read("a.rb"), UGLY);
     }
 }
 
@@ -662,7 +693,7 @@ fn a_file_that_neither_side_can_check_is_named() {
 }
 
 #[test]
-fn files_whose_settings_are_in_a_missing_gem_are_left_alone() {
+fn a_missing_gem_leaves_its_files_alone_and_fails() {
     let project = Project::new(&[
         ("a/.rubocop.yml", "inherit_gem:\n  our-style: rubocop.yml\n"),
         ("a/a.rb", UGLY),
@@ -670,29 +701,33 @@ fn files_whose_settings_are_in_a_missing_gem_are_left_alone() {
         ("b/.rubocop.yml", PLAIN),
         ("b/b.rb", NEAT),
     ]);
+    for args in [
+        &["lint", "."][..],
+        &["lint", "a/a.rb"],
+        &["lint", "--fix", "."],
+        &["fmt", "--check", "."],
+        &["fmt", "."],
+    ] {
+        let output = project.rasp(args);
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?} {text}");
+        assert_eq!(
+            text.matches("Unable to find gem our-style").count(),
+            1,
+            "{args:?} {text}"
+        );
+        assert!(text.contains("a/.rubocop.yml"), "{args:?} {text}");
+        assert_eq!(project.read("a/a.rb"), UGLY);
+    }
+
+    project.write("rasp.toml", ALLOW);
     let output = project.rasp(&["lint", "."]);
     let text = shown(&output);
     assert!(output.status.success(), "{text}");
-    assert_eq!(
-        text.matches("Unable to find gem our-style").count(),
-        1,
-        "{text}"
-    );
     assert!(text.contains("left alone"), "{text}");
-    assert!(
-        text.contains("rubocop/Style/FrozenStringLiteralComment"),
-        "{text}"
-    );
-    assert_eq!(project.rasp(&["lint", "a/a.rb"]).status.code(), Some(2));
-
     let output = project.rasp(&["fmt", "."]);
     let text = shown(&output);
     assert!(output.status.success(), "{text}");
-    assert_eq!(
-        text.matches("Unable to find gem our-style").count(),
-        1,
-        "{text}"
-    );
     assert!(text.contains("warning: a/.rubocop.yml: "), "{text}");
     assert_eq!(project.read("a/a.rb"), UGLY);
 }
@@ -738,7 +773,7 @@ fn an_installed_rubocop_that_stops_early_hides_nothing() {
     let output = nested.rasp(&["lint", "--fix", "."]);
     assert_eq!(output.status.code(), Some(2), "{}", shown(&output));
     assert!(nested.read("a.rb").contains("x = 1"));
-    assert!(nested.read("odd/c.rb").contains("x = 1"));
+    assert_eq!(nested.read("odd/c.rb"), UGLY);
     assert_eq!(nested.read("bad/b.rb"), UGLY);
 }
 
@@ -769,6 +804,7 @@ fn a_result_of_the_built_in_cops_is_not_kept_for_an_installed_rubocop() {
         ("odd/.rubocop.yml", "plugins: rubocop-unknown\n"),
         ("odd/a.rb", NEAT),
         ("Gemfile", ""),
+        ("rasp.toml", ALLOW),
     ]);
     for (value, code) in [("0", 0), ("1", 1)] {
         let output = project
@@ -933,6 +969,10 @@ fn text_that_is_not_the_program_is_not_taken_from_an_installed_rubocop() {
         ("Gemfile", ""),
     ]);
     project.write("bin/rubocop", "#!/bin/sh\necho garbage\n");
+    let output = project.rasp(&["fmt", "."]);
+    assert_eq!(output.status.code(), Some(2), "{}", shown(&output));
+    assert_eq!(project.read("a.rb"), UGLY);
+    project.write("rasp.toml", ALLOW);
     let output = project.rasp(&["fmt", "."]);
     assert!(project.read("a.rb").contains("x = 1"), "{}", shown(&output));
     assert!(!project.read("a.rb").contains("garbage"));

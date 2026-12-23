@@ -20,6 +20,7 @@ pub(crate) mod proto;
 pub(crate) mod relative;
 pub(crate) mod rubocop;
 pub(crate) mod ruby;
+mod ruby_follow;
 pub(crate) mod rust;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
@@ -32,6 +33,7 @@ pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
+pub(crate) use self::ruby_follow::RubySettings;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
@@ -346,7 +348,7 @@ pub(crate) fn format(
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
         Formatter::Buf => proto::format(path, text),
         Formatter::Mago => php::format(path, text),
-        Formatter::Rubocop => ruby::format(path, text),
+        Formatter::Rubocop => ruby::format(path, text, config.ruby),
         #[cfg(feature = "sql")]
         Formatter::Sqruff => sql::format(path, text),
     }?;
@@ -435,7 +437,7 @@ pub(crate) fn format_all(
     let output = match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
-        Formatter::Rubocop => Ok(ruby::format_all(files)),
+        Formatter::Rubocop => Ok(ruby::format_all(files, config.ruby)),
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
         _ => Ok(files
@@ -819,7 +821,7 @@ fn run_linter(
         Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
-        Linter::Rubocop => return ruby::lint(root, files),
+        Linter::Rubocop => return ruby::lint(root, files, config.ruby),
         Linter::Lychee => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
@@ -969,6 +971,7 @@ fn run_fixers(
     root: &Path,
     files: &[PathBuf],
     online: bool,
+    ruby_settings: RubySettings,
     unfixed: &mut Vec<EngineFailure>,
 ) -> (usize, Vec<String>) {
     let sources = |fixer: Linter| -> Vec<PathBuf> {
@@ -990,7 +993,9 @@ fn run_fixers(
         (Linter::Ktlint, &kotlin::fix),
         (Linter::Dart, &dart_fix::fix),
         (Linter::Mago, &php::fix),
-        (Linter::Rubocop, &ruby::fix),
+        (Linter::Rubocop, &|root, files| {
+            ruby::fix(root, files, ruby_settings)
+        }),
     ];
     let mut fixed = 0;
     let mut notes = Vec::new();
@@ -1021,7 +1026,8 @@ pub(crate) fn lint(
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
     if fix {
-        (outcome.files_fixed, warnings) = run_fixers(root, files, options.online, &mut unfixed);
+        (outcome.files_fixed, warnings) =
+            run_fixers(root, files, options.online, config.ruby, &mut unfixed);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
