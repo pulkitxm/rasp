@@ -4398,6 +4398,29 @@ class A { f(/** a
  b, c) {} }
 ";
 
+const IGNORED_RIGHT_SIDES_OF_A_LOOP: &str = "for (const a of // prettier-ignore
+// prettier-ignore
+ b) {}
+for (a of // c1
+/* c2 */
+// prettier-ignore
+ b) {}
+for (a of // eslint-disable-line
+  // prettier-ignore
+  [1,2,   3]) {}
+for (a of\x20
+  // prettier-ignore
+  [1,2,   3]) {}
+for (const a /** a
+ *//**
+ * @type {T}
+ */ of (c)) d;
+for (a of /* prettier-ignore */ [1,2,   3]) {}
+for (a /* prettier-ignore */ of [1,2,   3]) {}
+for (a in // c
+ /* prettier-ignore */ [1,2,   3]) {}
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5842,6 +5865,11 @@ fn a_comment_behind_the_colon_of_an_ignored_type_prints_once() {
 #[test]
 fn nestled_comments_in_front_of_parameters_stay_together() {
     assert_matches_prettier("a.js", NESTLED_COMMENTS_IN_FRONT_OF_PARAMETERS);
+}
+
+#[test]
+fn an_ignored_right_side_of_a_loop_stays_as_it_is() {
+    assert_matches_prettier("a.js", IGNORED_RIGHT_SIDES_OF_A_LOOP);
 }
 
 fn assert_keeps(name: &str, source: &str) {

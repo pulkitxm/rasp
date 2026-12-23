@@ -72,8 +72,8 @@ use crate::{
         token::number::{format_number_token, format_trimmed_number},
         trivia::{
             DanglingIndentMode, FormatDanglingComments, FormatLeadingComments,
-            FormatTrailingComments, format_leading_comments, format_trailing_comments,
-            should_nestle_adjacent_comments,
+            FormatTrailingComments, first_nestled_comment, format_leading_comments,
+            format_trailing_comments, should_nestle_adjacent_comments,
         },
     },
     options::{FormatTrailingCommas, Semicolons, TrailingSeparator},
@@ -1150,21 +1150,24 @@ fn write_for_head_left<'a>(
     let comments = f.context().comments().split_at_token_before(expression_start).1;
     // The expression prints its type cast itself
     let is_type_cast = |comment: &Comment| f.comments().is_type_cast_comment(comment);
-    let before_type_cast =
-        comments.iter().position(is_type_cast).map_or(comments, |index| &comments[..index]);
-    let stay = before_type_cast.iter().any(Comment::followed_by_newline)
-        && !comments.iter().any(|comment| f.comments().is_suppression_comment(comment));
-    let left_end = left.span().end;
-    let is_suppressed = f
-        .comments()
-        .comments_before_character(left_end, keyword.as_bytes()[0])
+    let source_text = f.source_text();
+    let before_type_cast = comments
         .iter()
-        .any(|comment| f.comments().is_suppression_comment(comment));
-    if is_suppressed {
+        .position(is_type_cast)
+        .map_or(comments, |index| &comments[..first_nestled_comment(comments, index, source_text)]);
+    let stay = before_type_cast.iter().any(Comment::followed_by_newline);
+    // The expression prints them itself
+    let is_right_suppressed =
+        comments.iter().any(|comment| f.comments().is_suppression_comment(comment));
+    let left_end = left.span().end;
+    let behind_left =
+        f.context().comments().comments_before_character(left_end, keyword.as_bytes()[0]);
+    if behind_left.iter().any(|comment| f.comments().is_suppression_comment(comment)) {
         write!(f, FormatLeadingComments::Node(left.span()));
         FormatSuppressedNode(left.span()).fmt(f);
     } else if stay {
-        format_content_without_comments_after(left, comments[0].span.start, f);
+        let end = behind_left.last().map_or(left_end, |comment| comment.span.end);
+        format_content_without_comments_after(left, end, f);
     } else {
         write!(f, left);
     }
@@ -1175,7 +1178,8 @@ fn write_for_head_left<'a>(
         .rev()
         .take_while(|comment| f.comments().is_type_cast_comment(comment))
         .count();
-    let in_front = &in_front[..in_front.len() - moved_len];
+    let moved_start = first_nestled_comment(in_front, in_front.len() - moved_len, f.source_text());
+    let in_front = &in_front[..moved_start];
     write!(
         f,
         [
@@ -1187,7 +1191,10 @@ fn write_for_head_left<'a>(
             space()
         ]
     );
-    if stay && let Some(last) = before_type_cast.last() {
+    if stay
+        && !is_right_suppressed
+        && let Some(last) = before_type_cast.last()
+    {
         // With a type cast from in front of the keyword
         let comments = f.context().comments().comments_before(last.span.end);
         write!(f, [FormatLeadingComments::Comments(comments)]);
