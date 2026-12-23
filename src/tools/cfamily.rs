@@ -512,7 +512,7 @@ type Slot = Arc<Once>;
 
 struct Whole {
     run: Run,
-    files: BTreeSet<PathBuf>,
+    files: BTreeSet<String>,
 }
 
 struct Tidy<'a> {
@@ -546,7 +546,6 @@ impl Tidy<'_> {
         let Some(error) = error.filter(|_| run.partial || run.failure.is_none()) else {
             return Ok(run);
         };
-        let part = self.root.join(rel);
         let mut tried = None;
         let mut failures = 0;
         let sources = if error.contains("file not found") {
@@ -561,7 +560,7 @@ impl Tidy<'_> {
             };
             let failed = whole.run.failure.as_ref().filter(|_| !whole.run.partial);
             let failed = failed.or(whole.run.error.as_ref());
-            if failed.is_none() && whole.files.contains(&part) {
+            if failed.is_none() && whole.files.contains(rel) {
                 let mut found = whole.run.found.clone();
                 found.retain(|item| item.path == rel);
                 return Ok(Run {
@@ -841,17 +840,29 @@ fn is_cuda(rel: &str) -> bool {
         .is_some_and(|(_, ext)| matches!(ext, "cu" | "cuh"))
 }
 
-fn included<'text>(root: &'text Path, stderr: &'text str) -> impl Iterator<Item = PathBuf> {
+fn included<'text>(root: &'text Path, stderr: &'text str) -> impl Iterator<Item = String> {
     stderr
         .lines()
         .filter_map(header)
-        .map(|header| cleaned(&root.join(header)))
+        .map(|header| crate::engine::relative(root, &cleaned(&root.join(header))))
 }
 
-fn header(line: &str) -> Option<&str> {
-    line.strip_prefix('.')?
+fn header(line: &str) -> Option<String> {
+    let escaped = line
+        .strip_prefix('.')?
         .trim_start_matches('.')
-        .strip_prefix(' ')
+        .strip_prefix(' ')?;
+    Some(unescaped(escaped))
+}
+
+fn unescaped(printed: &str) -> String {
+    let mut chars = printed.chars().peekable();
+    let mut path = String::with_capacity(printed.len());
+    while let Some(c) = chars.next() {
+        let escaped = chars.next_if(|next| c == '\\' && matches!(next, '\\' | '"'));
+        path.push(escaped.unwrap_or(c));
+    }
+    path
 }
 
 fn finding(root: &Path, line: &str) -> Option<Found> {
@@ -1081,6 +1092,17 @@ mod tests {
             message: "suspicious".to_owned(),
             fixes: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_header_is_read_the_way_clang_escapes_it() {
+        let read = |line| super::header(line).unwrap();
+        assert_eq!(read(". ./a.h"), "./a.h");
+        assert_eq!(read(r"... .\\sub\\a.inl"), r".\sub\a.inl");
+        assert_eq!(read(r". \\\\?\\C:\\work dir\\a.h"), r"\\?\C:\work dir\a.h");
+        assert_eq!(read(r#". ./odd\"name.h"#), r#"./odd"name.h"#);
+        assert_eq!(read(r". .\plain\a.h"), r".\plain\a.h");
+        assert!(super::header("warning: x").is_none());
     }
 
     #[test]

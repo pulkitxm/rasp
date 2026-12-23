@@ -123,7 +123,7 @@ fn headers_with_an_extension_clang_does_not_know_are_linted() {
 
 const PART: &str = "HIDDEN int part(size_t a) {\n  if (a = 1) return LIMIT;\n  return 3;\n}\n";
 
-const WHOLE: &str = "typedef unsigned long size_t;\n#define HIDDEN static\n#define LIMIT 9\n#include \"../parts/middle.inl\"\nint whole(void) { return part(1); }\n";
+const WHOLE: &str = "typedef __SIZE_TYPE__ size_t;\n#define HIDDEN static\n#define LIMIT 9\n#include \"../parts/middle.inl\"\nint whole(void) { return part(1); }\n";
 
 const MIDDLE: &str = "  #  include  \"part.inl\"\n";
 
@@ -416,7 +416,7 @@ fn an_includer_with_a_mark_and_others_with_the_include_in_a_comment() {
         ("parts/k.hpp", bare.as_bytes()),
         (
             "parts/size.h",
-            b"typedef unsigned long size_t;\n#define HIDDEN static\n#define LIMIT 9\n",
+            b"typedef __SIZE_TYPE__ size_t;\n#define HIDDEN static\n#define LIMIT 9\n",
         ),
         ("parts/part.inl", PART.as_bytes()),
         (

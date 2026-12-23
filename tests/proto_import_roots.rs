@@ -228,7 +228,7 @@ fn a_file_without_imports_belongs_to_the_folder_others_import_it_from() {
             .lines()
             .find(|line| line.contains("alone.proto") && line.contains("PACKAGE_DIRECTORY_MATCH"))
             .unwrap_or_else(|| panic!("{text}"));
-        assert!(line.contains(r#""shop/api""#), "{line}");
+        assert!(line.replace('\\', "/").contains(r#""shop/api""#), "{line}");
     }
 }
 
