@@ -264,18 +264,48 @@ impl<'a> Cx<'a> {
         )
     }
 
-    fn loses_comment(&self, corrector: &Corrector<'a>) -> bool {
-        self.keeps_code()
-            && is_extension_cop(self.def.name)
-            && corrector.edits().iter().any(|(begin, end, text)| {
-                let first = self
-                    .comments
-                    .partition_point(|comment| comment.range.begin_pos() < *begin);
-                self.comments[first..]
-                    .iter()
-                    .take_while(|comment| comment.range.begin_pos() < *end)
-                    .any(|comment| !text.contains(comment.text()))
-            })
+    fn loses_text(&self, corrector: &Corrector<'a>) -> bool {
+        if !self.keeps_code() || !is_extension_cop(self.def.name) {
+            return false;
+        }
+        let edits = corrector.edits();
+        self.loses_comment(&edits) || self.loses_heredoc(&edits)
+    }
+
+    fn loses_comment(&self, edits: &[(usize, usize, String)]) -> bool {
+        edits.iter().any(|(begin, end, text)| {
+            let first = self
+                .comments
+                .partition_point(|comment| comment.range.begin_pos() < *begin);
+            self.comments[first..]
+                .iter()
+                .take_while(|comment| comment.range.begin_pos() < *end)
+                .any(|comment| !text.contains(comment.text()))
+        })
+    }
+
+    fn loses_heredoc(&self, edits: &[(usize, usize, String)]) -> bool {
+        let is_inserted = |part: &str| edits.iter().any(|(_, _, text)| text.contains(part));
+        let is_removed = |part: Range<'_>| {
+            edits
+                .iter()
+                .any(|(begin, end, _)| *begin <= part.begin_pos() && part.end_pos() <= *end)
+        };
+        edits.iter().any(|(begin, end, _)| {
+            if begin == end {
+                return false;
+            }
+            let heredocs = self.heredocs();
+            let first = heredocs.partition_point(|heredoc| heredoc.terminator.end_pos() <= *begin);
+            heredocs[first..]
+                .iter()
+                .take_while(|heredoc| heredoc.terminator.begin_pos() < *end)
+                .any(|heredoc| {
+                    let opening = heredoc.opening.source();
+                    let is_gone = is_removed(heredoc.opening) && !is_inserted(opening);
+                    !is_gone && !is_inserted(heredoc.text.source())
+                })
+        })
     }
 
     #[must_use]
@@ -351,7 +381,7 @@ impl<'a> Cx<'a> {
                 self.abort();
                 return false;
             }
-            if !corrector.is_empty() && !self.loses_comment(corrector) {
+            if !corrector.is_empty() && !self.loses_text(corrector) {
                 if self.correcting {
                     if self.corrector.borrow_mut().merge(corrector).is_err() {
                         self.abort();

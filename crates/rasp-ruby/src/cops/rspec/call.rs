@@ -136,3 +136,13 @@ pub fn is_plain_stub(mut call: Node<'_>) -> bool {
     }
     !call.has_block_argument()
 }
+
+#[must_use]
+pub fn has_block(call: Node<'_>) -> bool {
+    let is_inside = |sent: Node<'_>| sent.end_pos() >= call.end_pos();
+    call.has_block_argument()
+        || call
+            .ancestors()
+            .take_while(|outer| outer.is_call() || outer.is_any_block())
+            .any(|outer| outer.has_block_argument() || outer.send_node().is_some_and(is_inside))
+}

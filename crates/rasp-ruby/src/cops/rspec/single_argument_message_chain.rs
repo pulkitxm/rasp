@@ -1,7 +1,7 @@
 use crate::ast::Node;
 use crate::config::inspect_sym;
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::rspec::call::only_argument;
+use crate::cops::rspec::call::{has_block, only_argument};
 use crate::kind::Kind;
 
 pub static COP: CopDef = CopDef {
@@ -63,15 +63,6 @@ fn is_equivalent(argument: Node<'_>) -> bool {
         return key.is_some_and(is_method_name);
     }
     is_method_name(argument)
-}
-
-fn has_block(chain: Node<'_>) -> bool {
-    let is_inside = |call: Node<'_>| call.end_pos() >= chain.end_pos();
-    chain.has_block_argument()
-        || chain
-            .ancestors()
-            .take_while(|outer| outer.is_call() || outer.is_any_block())
-            .any(|outer| outer.has_block_argument() || outer.send_node().is_some_and(is_inside))
 }
 
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {

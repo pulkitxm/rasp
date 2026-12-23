@@ -218,3 +218,15 @@ assert_operator a, :<, b
 assert ::File.exist?('a')
 ==
 assert_path_exists 'a'
+@@ RSpec/ImplicitExpect
+it { should eq(1) }
+==
+it { is_expected.to eq(1) }
+@@ RSpec/MatchArray
+expect(a).to match_array([1, b(<<~SQL)])
+  c
+SQL
+==
+expect(a).to contain_exactly(1, b(<<~SQL))
+  c
+SQL

@@ -194,6 +194,7 @@ The same holds for corrections of rubocop-rspec 3.11.0. `tests/rspec.rs` has a c
 | `RSpec/DescribedClass`            | `foo.described_class`                              | `Foo`                                       |
 | `RSpec/EmptyExampleGroup`         | `RSpec.describe('x') { }.run`                      | an empty file                               |
 | `RSpec/Eq`                        | `be == { a: 1 }`                                   | `eq { a: 1 }`                               |
+| `RSpec/Eq`                        | `be ==` with its value on the next line            | `eq` without a value                        |
 | `RSpec/ExampleWording`            | `"should #{x ? 'a' : 'b'}"`                        | `"#{xes ? 'a' : 'b'}"`                      |
 | `RSpec/ExcessiveDocstringSpacing` | `"does #{x  +  1} "`                               | spaces inside the code removed              |
 | `RSpec/ExpectChange`              | `change(a + b, :c)`                                | `change { a + b.c }`                        |

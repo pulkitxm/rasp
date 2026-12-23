@@ -16,10 +16,13 @@ pub static COP: CopDef = CopDef {
 struct Eq;
 
 fn keeps_its_argument(matcher: Node<'_>, expected: Node<'_>) -> bool {
+    let is_next_line = matcher
+        .loc_selector()
+        .is_some_and(|selector| selector.last_line() < expected.first_line());
     let is_separated = matcher
         .loc_selector()
         .and_then(|selector| selector.src.char(selector.end_pos()))
-        .is_some_and(|next| next == '(' || is_space(next));
+        .is_some_and(|next| next == '(' || (is_space(next) && !is_next_line));
     is_separated && (!expected.source().starts_with('{') || matcher.is_parenthesized())
 }
 

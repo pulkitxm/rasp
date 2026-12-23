@@ -497,3 +497,45 @@ allow(foo).to receive_message_chain(bar: 1) do
 end
 @@ Performance/DoubleStartEndWith
 a::B.start_with?('a') || a::B.start_with?('b')
+@@ RSpec/MatchArray
+expect(a).to match_array([
+  <<~SQL,
+    b
+  SQL
+  'c'
+])
+
+d(<<~SQL)
+  e
+SQL
+@@ RSpec/ContainExactly
+expect(a).to contain_exactly(
+  *b(<<~SQL)
+    c
+  SQL
+)
+
+d(<<~SQL)
+  e
+SQL
+@@ Minitest/RedundantMessageArgument
+assert_equal("a\n", <<~SQL,
+  a
+SQL
+  nil)
+
+b(<<~SQL)
+  c
+SQL
+@@ Minitest/AssertIncludes
+assert a.member?(b)
+@@ Minitest/RefuteIncludes
+refute a.member?(b)
+@@ RSpec/ImplicitExpect
+it 'x' do
+  a { should { b c: 1 } }
+end
+@@ RSpec/ImplicitExpect
+it 'x' do
+  should { b }
+end

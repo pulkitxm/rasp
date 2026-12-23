@@ -15,7 +15,7 @@ impl TargetRule {
         if self.is_inverse {
             return is_plain_value(argument) && call.receiver().is_none_or(is_plain_value);
         }
-        call.receiver().is_some()
+        call.receiver().is_some() && !call.is_method("member?")
     }
 
     fn check<'a>(&self, node: Node<'a>, cx: &Cx<'a>) -> Option<()> {

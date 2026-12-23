@@ -60,6 +60,7 @@ fn assert_messages(name: &str, cases: &[(&str, &str, &str)]) {
 fn corrections_that_change_the_program_are_not_applied() {
     let cases = [
         ("Eq", "expect(foo).to be == { a: 1 }\n"),
+        ("Eq", "expect(foo).to be ==\n  1\n"),
         ("ImplicitExpect", "it { should == 1 }\n"),
         (
             "ChangeByZero",
