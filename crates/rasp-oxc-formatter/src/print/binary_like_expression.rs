@@ -181,6 +181,16 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
         should_flatten(self.operator(), left_operator) && !is_cast_target(left.span(), f)
     }
 
+    /// Whether it is the left side of an expression that it is printed as a part of.
+    fn is_flattened(&self, f: &JsFormatter<'_, '_>) -> bool {
+        let parent = match self.parent() {
+            AstNodes::LogicalExpression(parent) => BinaryLikeExpression::LogicalExpression(parent),
+            AstNodes::BinaryExpression(parent) => BinaryLikeExpression::BinaryExpression(parent),
+            _ => return false,
+        };
+        parent.left_span() == self.span() && parent.can_flatten(f)
+    }
+
     /// Returns the left hand side, which [Self::can_flatten] checked to be a binary like expression.
     ///
     /// It is in the arena, as it is the parent of the sides formatted after it,
@@ -509,6 +519,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
             } => {
                 let mut binary_like_expression = *binary_like_expression;
                 let outer = binary_like_expression;
+                if f.comments().has_suppressions() && outer.is_flattened(f) {
+                    f.context_mut().comments_mut().mark_flattened(outer.span().end);
+                }
                 // // It's only possible to suppress the formatting of the whole binary expression formatting OR
                 // // the formatting of the right hand side value but not of a nested binary expression.
                 // // This aligns with Prettier's behaviour.
@@ -578,6 +591,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                                 f,
                             );
                         } else {
+                            let left_end = right_logical.left().span().end;
+                            f.context_mut().comments_mut().mark_flattened(left_end);
                             right_logical.left().fmt(f);
                         }
 

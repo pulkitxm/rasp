@@ -160,6 +160,8 @@ pub struct Comments<'a> {
     call_parenthesis: Option<u32>,
     /// See [`Self::mark_suppressed`].
     suppressed_start: Option<u32>,
+    /// The end of a flattened binary expression, see [`Self::mark_flattened`]
+    flattened_end: Option<u32>,
     semicolon_in_place: Option<u32>,
     /// Optional limit for the unprinted_comments view.
     ///
@@ -204,6 +206,7 @@ impl<'a> Comments<'a> {
             call_parenthesis: None,
             type_cast_node_span: Span::default(),
             suppressed_start: None,
+            flattened_end: None,
             semicolon_in_place: None,
             view_limit: None,
             in_specifiers: false,
@@ -1071,6 +1074,14 @@ impl<'a> Comments<'a> {
         std::mem::replace(&mut self.suppressed_start, start)
     }
 
+    /// A suppression comment behind a flattened binary expression has no effect, as in Prettier:
+    /// it trails the whole expression, which no longer prints as one: `a && b /* prettier-ignore */ && c`
+    pub fn mark_flattened(&mut self, end: u32) {
+        if self.has_suppressions {
+            self.flattened_end = Some(end);
+        }
+    }
+
     pub fn mark_semicolon_in_place(&mut self, start: u32) {
         self.semicolon_in_place = Some(start);
     }
@@ -1092,6 +1103,7 @@ impl<'a> Comments<'a> {
     pub fn has_trailing_suppression_comment(&self, pos: u32) -> bool {
         // Asked once per node: gate on the (cache-hot) source bytes before searching the comment array.
         self.has_suppressions
+            && self.flattened_end != Some(pos)
             && self.may_start_comment_behind(pos)
             && self.is_suppressed_by_run(
                 &self.inner[self.inner.partition_point(|comment| comment.span.end < pos)..],
