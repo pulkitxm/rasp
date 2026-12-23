@@ -1736,6 +1736,28 @@ type Id =
   Brand<string>;
 ```
 
+## JavaScript: a comment in front of an argument list makes no type cast
+
+```js
+node = new Node /** @type {Options} */({ value });
+```
+
+Prettier 3.10.3 moves the comment into the parentheses:
+
+```js
+node = new Node(/** @type {Options} */ { value });
+```
+
+rasp leaves the comment in front of the `(`, so it is never read as a cast of the first argument.
+
+## JSX: a tag with a comment in its name stays as written
+
+```text
+page = <Menu./* rows */Item></Menu.Item>;
+```
+
+rasp keeps the source of a tag with a comment inside its name. Printing the name again could put the comment behind a `>`, where it is text that the page shows.
+
 ## JSX: a line comment behind the `=` of an attribute stays in the tag
 
 ```jsx

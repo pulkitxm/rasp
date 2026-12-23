@@ -157,10 +157,7 @@ pub struct FormatConstructor<'b, 'a>(pub &'b AstNode<'b, 'a, NewExpression<'a>>)
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatConstructor<'_, 'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
-        let comments = comments_kept_by_constructor(self.0, f);
-        if !comments.iter().any(|comment| f.comments().is_type_cast_comment(comment)) {
-            write_comments_between_blocks(comments, f);
-        }
+        write_comments_between_blocks(comments_kept_by_constructor(self.0, f), f);
     }
 }
 

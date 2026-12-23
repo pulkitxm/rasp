@@ -892,3 +892,66 @@ fn a_comment_behind_the_equals_stays_in_a_tag_that_keeps_its_bracket_on_the_line
         }
     }
 }
+
+#[test]
+fn a_block_comment_stays_in_front_of_the_semicolon_of_a_type_alias() {
+    assert_matches_prettier(
+        "blocks.ts",
+        "type A = B /* é */\n;\ntype C = | D | E /* c */\n;\ntype F = () => void /* c */ // d\n;\ntype G = H<I> /* c */ /* d */\n;\ntype J = K /* c */\n\n;\ntype L = M /* c */;\ntype N = O /* c */\n// e\n;\ntype P = Q\n/* c */\n;\ntype R = S /* c */; // e\ntype T = (U /* c */)\n;\nx;\n",
+    );
+}
+
+#[test]
+fn a_comment_in_front_of_an_argument_list_makes_no_type_cast() {
+    for name in ["a.js", "a.jsx"] {
+        for text in [
+            "new foo /** @type {T} */({ b });\n",
+            "new foo /** @type {T} */(b);\n",
+            "new foo /** @type {T} */(a, b);\n",
+            "foo /** @type {T} */({ b });\n",
+            "a.b().c /** @type {T} */({ b }).d().e().f();\n",
+            "x = /** @type {T} */ (foo /** @type {U} */({ b }));\n",
+        ] {
+            assert_formats_to(name, text, text);
+            let crlf = text.replace('\n', "\r\n");
+            assert_formats_to(name, &crlf, &crlf);
+        }
+    }
+}
+
+#[test]
+fn a_comment_inside_the_name_of_a_tag_does_not_become_text() {
+    for (text, expected) in [
+        (
+            "x = <a.// é\nb></a.b>;\n",
+            "x = (\n  <a.// é\nb></a.b>\n);\n",
+        ),
+        (
+            "x = <a.b></a.// é\nb>;\n",
+            "x = (\n  <a.b></a.// é\nb>\n);\n",
+        ),
+        (
+            "x = <b // é\n <T>></b>;\n",
+            "x = (\n  <b // é\n <T>></b>\n);\n",
+        ),
+        ("x = <a:/* é */b />;\n", "x = <a:/* é */b />;\n"),
+    ] {
+        assert_formats_to("a.tsx", text, expected);
+    }
+}
+
+#[test]
+fn a_comment_of_several_lines_stays_inside_double_parentheses() {
+    for (text, expected) in [
+        (
+            "type A = ((B | C) /* é\n f */)[];\n",
+            "type A = (\n  | B\n  | C /* é\n f */\n)[];\n",
+        ),
+        (
+            "type A = ((B | C) /* é\n f */)[\"k\"];\n",
+            "type A = (\n  | B\n  | C /* é\n f */\n)[\"k\"];\n",
+        ),
+    ] {
+        assert_formats_to("a.ts", text, expected);
+    }
+}

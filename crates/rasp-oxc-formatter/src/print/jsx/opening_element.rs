@@ -3,12 +3,12 @@ use std::ops::Deref;
 use oxc_ast::ast::{JSXAttributeItem, JSXAttributeValue, JSXElementName, JSXOpeningElement};
 use oxc_span::GetSpan;
 
-use super::{FormatTagName, has_line_comment_before};
+use super::{FormatTagName, has_comment_in_tag_name, has_line_comment_before};
 use crate::{
     ast_nodes::AstNode,
     format_args,
     formatter::{prelude::*, trivia::FormatTrailingComments},
-    utils::tailwindcss::tailwind_context_for_jsx_attribute,
+    utils::{suppressed::FormatSuppressedNode, tailwindcss::tailwind_context_for_jsx_attribute},
     write,
 };
 
@@ -103,6 +103,12 @@ fn string_literal_attribute_has_line_break(
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatOpeningElement<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        let name_end =
+            self.type_arguments().map_or_else(|| self.name.span().end, |t| t.span.start);
+        if has_comment_in_tag_name(&self.element.name, name_end, f) {
+            write!(f, FormatSuppressedNode(self.span));
+            return;
+        }
         let layout = self.compute_layout(f);
 
         let attributes = self.attributes();

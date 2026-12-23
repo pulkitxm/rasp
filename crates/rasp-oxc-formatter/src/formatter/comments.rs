@@ -162,6 +162,7 @@ pub struct Comments<'a> {
     /// Did the comment printed last lead a node? Then a line break ends it already.
     has_printed_leading: bool,
     has_type_casts: bool,
+    argument_openers: Vec<u32>,
 }
 
 // Construction and the printed cursor / view state
@@ -184,6 +185,7 @@ impl<'a> Comments<'a> {
             skipped: None,
             has_printed_leading: false,
             has_type_casts: false,
+            argument_openers: Vec::new(),
         };
         result.has_type_casts = comments.iter().any(|comment| {
             let next = source_text.next_non_whitespace_byte(comment.span.end);
@@ -1005,6 +1007,31 @@ impl Comments<'_> {
         comment.is_block()
             && self.source_text.next_non_whitespace_byte_is(comment.span.end, b'(')
             && self.is_type_cast_comment(comment)
+            && !self.argument_openers.contains(&comment.span.start)
+    }
+
+    pub fn mark_argument_opener(&mut self, callee_end: u32) {
+        if !self.has_type_casts {
+            return;
+        }
+        let mut cursor = callee_end;
+        let last = self
+            .all_comments_after(callee_end)
+            .iter()
+            .take_while(|comment| {
+                let same_gap = !self.source_text.bytes_contain(cursor, comment.span.start, b'(');
+                cursor = comment.span.end;
+                same_gap
+            })
+            .last()
+            .filter(|comment| {
+                let rest = &self.source_text[comment.span.end as usize..];
+                rest.trim_start()
+                    .strip_prefix('(')
+                    .is_some_and(|inside| !inside.trim_start().starts_with('('))
+            })
+            .map(|comment| comment.span.start);
+        self.argument_openers.extend(last);
     }
 }
 

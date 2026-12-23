@@ -52,6 +52,19 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatChainArguments<'a, '_> {
 
 impl<'a> AstNode<'_, 'a, ArenaVec<'a, Argument<'a>>> {
     fn write_in_tailwind_context(&self, in_member_chain: bool, f: &mut JsFormatter<'_, 'a>) {
+        let callee_end = match self.parent() {
+            AstNodes::CallExpression(call) => Some(
+                call.type_arguments.as_ref().map_or_else(|| call.callee.span().end, |a| a.span.end),
+            ),
+            AstNodes::NewExpression(new) => Some(
+                new.type_arguments.as_ref().map_or_else(|| new.callee.span().end, |a| a.span.end),
+            ),
+            _ => None,
+        };
+        if let Some(end) = callee_end {
+            f.context_mut().comments_mut().mark_argument_opener(end);
+        }
+
         // Pushed here, so this call's context covers only its arguments, not its callee (e.g. `cn.foo["a  b"](...)`),
         // for both a call and the calls a `MemberChain` prints
         // (an outer context still covers the callee, as the plugin does)

@@ -1790,6 +1790,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeAliasDeclaration<'a>> {
                 self.type_annotation.span().end,
                 self.span.end
             )
+            .keeping_block_comments()
         );
     }
 }

@@ -303,15 +303,12 @@ fn comments_inside_parentheses<'a>(
 ) -> &'a [Comment] {
     let end = union.span().end;
     let comments = f.context().comments();
-    let Some(before_paren) = comments.comments_before_closing_paren(end) else {
-        return &[];
-    };
     let inside = match parent {
         AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_) => return &[],
         AstNodes::TSArrayType(_) | AstNodes::TSIndexedAccessType(_) => {
             comments.comments_before_character(end, b'[')
         }
-        _ => before_paren,
+        _ => comments.comments_before_closing_paren(end).unwrap_or_default(),
     };
     if inside.iter().any(|comment| comments.is_suppression_comment(comment)) {
         return &[];

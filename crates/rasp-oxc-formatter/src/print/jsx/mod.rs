@@ -19,7 +19,7 @@ use crate::{
         trivia::{DanglingIndentMode, FormatDanglingComments},
     },
     utils::{
-        expression::as_call_expression_without_chain_wrappers,
+        expression::as_call_expression_without_chain_wrappers, suppressed::FormatSuppressedNode,
         tailwindcss::tailwind_context_for_jsx_attribute,
     },
     write,
@@ -63,9 +63,22 @@ fn has_comment_with_line_break(tag: Span, f: &JsFormatter<'_, '_>) -> bool {
     })
 }
 
+fn has_comment_in_tag_name(
+    name: &JSXElementName<'_>,
+    end: u32,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let start = name.span().start;
+    f.comments().comments_in_range(start, end).iter().any(|comment| comment.span.start >= start)
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSXClosingElement<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let name = self.name();
+        if has_comment_in_tag_name(name.as_ref(), name.span().end, f) {
+            write!(f, FormatSuppressedNode(self.span));
+            return;
+        }
         let is_nested = matches!(
             self.parent(),
             AstNodes::JSXElement(element)
