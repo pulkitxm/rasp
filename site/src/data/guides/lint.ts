@@ -43,6 +43,12 @@ const guide: CommandGuide = {
                 "`shellcheck/SC2086`",
               ],
               [
+                "GitLab CI files, `.circleci/*.yml`",
+                "rasp's shell linter, on the scripts in them",
+                "compiled in",
+                "`shellcheck/SC2086`",
+              ],
+              [
                 "Dockerfile, Containerfile",
                 "hadolint 2.16.1",
                 "managed",
