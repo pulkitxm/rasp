@@ -850,7 +850,7 @@ struct Prepared {
     ruff_args: Vec<OsString>,
     overrides: Vec<String>,
     unreadable: Vec<Unreadable>,
-    walked: Arc<Vec<engine::WalkEntry>>,
+    walked: Arc<[engine::WalkEntry]>,
 }
 
 #[derive(Debug, Clone)]
@@ -861,7 +861,7 @@ struct Setup {
     config: config::Config,
     overrides: Vec<String>,
     unreadable: Vec<Unreadable>,
-    walked: Arc<Vec<engine::WalkEntry>>,
+    walked: Arc<[engine::WalkEntry]>,
 }
 
 impl Setup {
@@ -926,7 +926,7 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
         config: loaded.config,
         overrides,
         unreadable,
-        walked: Arc::new(walked),
+        walked: walked.into(),
     })
 }
 
