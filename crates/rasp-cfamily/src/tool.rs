@@ -43,6 +43,9 @@ pub fn format_with_style(
     if style.disable_format {
         return Ok(code.to_owned());
     }
+    if i32::try_from(code.len()).is_err() {
+        return Err("the file is too large to format".to_owned());
+    }
     let includes = sort_includes(style, code, file_name);
     let sorted = if includes.is_empty() {
         None
