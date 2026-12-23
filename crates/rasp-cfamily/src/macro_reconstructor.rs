@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
+use crate::budget::{is_spent, is_too_deep_to_lay_out};
 use crate::kinds::Kind;
 use crate::line::{UnwrappedLine, UnwrappedLineNode};
 use crate::token::{MacroRole, OptTok, Tok, same_tok};
@@ -402,6 +403,14 @@ impl<'a> MacroCallReconstructor<'a> {
             level,
             ..UnwrappedLine::default()
         };
+        self.add_nodes(line, level, &mut result.tokens);
+        result
+    }
+
+    fn add_nodes(&self, line: usize, level: u32, tokens: &mut Vec<UnwrappedLineNode<'a>>) {
+        if is_too_deep_to_lay_out() || is_spent() {
+            return;
+        }
         let nodes = self.lines.get(line).map_or(&[][..], |line| &line.tokens);
         for node in nodes {
             let Some(tok) = node.tok else {
@@ -415,11 +424,9 @@ impl<'a> MacroCallReconstructor<'a> {
                 .filter(|child| self.is_filled(*child));
             let count = children.clone().count();
             if count == 1 && tok.is_one_of((Kind::LParen, Kind::Comma)) {
-                result.tokens.push(current);
+                tokens.push(current);
                 if let Some(child) = children.next() {
-                    result
-                        .tokens
-                        .append(&mut self.create_unwrapped_line(child, level).tokens);
+                    self.add_nodes(child, level, tokens);
                 }
                 continue;
             }
@@ -439,9 +446,8 @@ impl<'a> MacroCallReconstructor<'a> {
                         .push(self.create_unwrapped_line(child, child_level));
                 }
             }
-            result.tokens.push(current);
+            tokens.push(current);
         }
-        result
     }
 
     fn last_token_of_parent_line(&self) -> Option<Tok<'a>> {

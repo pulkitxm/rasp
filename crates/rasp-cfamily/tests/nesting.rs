@@ -95,3 +95,18 @@ fn a_definition_inside_an_open_macro_call_does_not_loop_forever() {
         Ok(code.to_owned())
     );
 }
+
+#[test]
+fn macro_calls_that_are_nested_too_deep_are_reported() {
+    let config = "BasedOnStyle: LLVM\nMacros: ['A(x)=x']\n";
+    let limits = Limits {
+        time: Some(Duration::from_secs(60)),
+        memory: None,
+        stack: Some(512 << 10),
+    };
+    let code = format!("int a = {}1{};\n", "A(".repeat(20_000), ")".repeat(20_000));
+    assert_eq!(
+        formatted(config, "x.cpp", &code, limits).map_err(|failure| failure.to_string()),
+        Err(TOO_DEEP.to_owned())
+    );
+}

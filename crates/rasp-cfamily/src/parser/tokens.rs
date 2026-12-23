@@ -7,6 +7,7 @@ use std::mem;
 
 use rustc_hash::FxHashSet;
 
+use crate::budget::is_too_deep_to_parse;
 use crate::kinds::{Kind, Pp, TT};
 use crate::line::{UnwrappedLine, UnwrappedLineNode};
 use crate::macro_reconstructor::{MacroCallReconstructor, token_key};
@@ -329,6 +330,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                     && !self.line.in_pp_directive
                     && self.macro_work < MAX_MACRO_WORK
                     && self.macros.defined(self.format_tok.text.get())
+                    && !is_too_deep_to_parse()
                 {
                     self.expand_macro_call();
                 }
