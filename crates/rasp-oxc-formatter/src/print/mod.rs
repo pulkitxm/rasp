@@ -2355,9 +2355,26 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSImportType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         write!(f, ["import("]);
 
-        let has_comment = f.context().comments().has_comment_before(self.source.span().start);
+        let comments = f.context().comments();
+        let leading = comments.comments_before(self.source.span().start);
+        let has_comment = if let Some(options) = &self.options {
+            comments.comments_before(options.span.start).iter().any(Comment::followed_by_newline)
+        } else {
+            let end = self.source.span().end;
+            !leading.is_empty() || !comments.comments_before_character(end, b')').is_empty()
+        };
 
-        let format_argument = self.source().memoized();
+        let source = self.source();
+        let format_argument = format_with(|f| {
+            if self.options.is_some() {
+                return write!(f, source);
+            }
+            write!(f, FormatNodeWithoutTrailingComments(&source));
+            let comments =
+                f.context().comments().comments_before_character(source.span().end, b')');
+            write!(f, FormatTrailingComments::Comments(comments));
+        })
+        .memoized();
         let format_options = self.options().memoized();
 
         if has_comment || self.options().is_some() {
@@ -2375,9 +2392,23 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSImportType<'a>> {
                 );
             });
             if has_comment {
-                write!(f, [&soft_block_indent(&format_inner)]);
+                let expand = self.options.is_some();
+                write!(f, [group(&soft_block_indent(&format_inner)).should_expand(expand)]);
             } else if self.options().is_some() {
-                write!(f, [best_fitting!(format_inner, &soft_block_indent(&format_inner))]);
+                // Like the last argument of a call, the options break before the parentheses do
+                let hugged = format_with(|f| {
+                    let options = group(&format_options).should_expand(true);
+                    write!(f, [format_argument, ",", space(), options]);
+                });
+                let expanded = format_with(|f| {
+                    write!(f, group(&soft_block_indent(&format_inner)).should_expand(true));
+                });
+                format_argument.inspect(f);
+                if format_options.inspect(f).will_break() {
+                    write!(f, [best_fitting!(hugged, expanded)]);
+                } else {
+                    write!(f, [best_fitting!(format_inner, hugged, expanded)]);
+                }
             } else {
                 write!(f, [format_inner]);
             }

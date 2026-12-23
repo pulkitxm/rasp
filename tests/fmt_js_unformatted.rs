@@ -26,6 +26,15 @@ d/* three */ <T>(e);
 new F/* four */ <T>(g);
 ";
 
+const COMMENTS_IN_AN_IMPORT_TYPE: &str = "let a: import(/* one */ \"b\" /* two */).C<D>;
+let e: import(\"f\" // three
+).G;
+let h: import(/* four */ \"i\", { with: { \"resolution-mode\": \"import\" } }).J;
+let k: import(\"l\", { with: { \"resolution-mode\": \"require\" } }).M;
+let n: import(\"o\", // five
+{ with: { \"resolution-mode\": \"require\" } }).P;
+";
+
 const BLOCK_COMMENTS_AROUND_A_UNION: &str = "export type A = /**
  * one
  */ | \"b\" /**
@@ -1531,6 +1540,11 @@ fn a_comment_of_several_lines_behind_a_method_name_keeps_the_parameters_together
 #[test]
 fn a_comment_in_front_of_type_parameters_stays_there() {
     assert_matches_prettier("a.ts", COMMENTS_IN_FRONT_OF_TYPE_PARAMETERS);
+}
+
+#[test]
+fn an_import_type_breaks_like_a_call() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_AN_IMPORT_TYPE);
 }
 
 #[test]
