@@ -290,8 +290,10 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
             .find(|item| !matches!(item, Item::Comment(_)))
             .and_then(Item::code);
         let content = &items[open + 1..close];
-        let may_declare =
-            is_argument_of_a_declaration[open] && content.last().is_some_and(|last| last.is(")"));
+        let may_declare = is_argument_of_a_declaration[open]
+            && content
+                .last()
+                .is_some_and(|last| last.is(")") || last.is("]"));
         if is_argument_of_a_macro[open] || may_declare || holds_comma_or_fold(content) {
             continue;
         }
@@ -1004,7 +1006,18 @@ impl Braces<'_> {
         let at = self.at;
         self.copy();
         self.group(")")?;
-        let mut has_body = self.sees("{");
+        let goes_on = self
+            .items
+            .get(self.at)
+            .and_then(Item::code)
+            .is_some_and(|code| {
+                matches!(
+                    code,
+                    "." | "->" | "<<" | ">>" | "||" | "?" | ":" | "=" | "==" | "," | ")" | ";"
+                )
+            });
+        let is_ended = !goes_on && self.is_ended.get(at) == Some(&true);
+        let mut has_body = !is_ended && self.sees("{");
         if has_body {
             self.group("}")?;
             has_body = !self
@@ -1023,7 +1036,7 @@ impl Braces<'_> {
                 || self.at >= self.items.len()
                 || self.sees("}")
                 || self.sees("else")
-                || self.is_ended.get(at) == Some(&true),
+                || is_ended,
         )
     }
 

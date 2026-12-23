@@ -464,8 +464,9 @@ pub fn follows_a_result_type<'t>(backwards: impl Iterator<Item = Option<&'t str>
     match codes.peek().copied().unwrap_or_default() {
         "*" | "&" | "&&" | "::" | "~" => true,
         "static" | "typedef" | "const" | "inline" | "extern" | "constexpr" | "volatile"
-        | "friend" | "virtual" | "explicit" | "return" | "throw" | "co_return" | "co_yield"
-        | "co_await" | "else" | "do" | "case" | "new" => false,
+        | "friend" | "mutable" | "thread_local" | "__thread" | "register" | "constinit"
+        | "consteval" | "__extension__" | "virtual" | "explicit" | "return" | "throw"
+        | "co_return" | "co_yield" | "co_await" | "else" | "do" | "case" | "new" => false,
         code if is_closing_angle(code) => {
             skip_angles(&mut codes) && codes.next() != Some("template")
         }

@@ -73,7 +73,7 @@ fn process_in<'a>(
     let runs =
         UnwrappedLineParser::new(arenas, &style, env.first_start_column, tokens.clone()).parse();
     let mut result = Replacements::default();
-    let mut penalty = 0;
+    let mut penalty = 0_u32;
     let context = Context {
         arenas,
         env: *env,
@@ -101,7 +101,7 @@ fn process_in<'a>(
         for line in &lines {
             line.release();
         }
-        penalty += run_penalty;
+        penalty = penalty.wrapping_add(run_penalty);
         for replacement in replacements {
             if result.add(replacement).is_err() {
                 return (Replacements::default(), 0);

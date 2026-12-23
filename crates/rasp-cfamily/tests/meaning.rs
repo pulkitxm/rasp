@@ -354,6 +354,7 @@ fn a_macro_in_front_of_a_body_keeps_its_semicolon() {
     for code in [
         "STRUCT(A) { int a; };\n",
         "static STRUCT(A) { int a; };\n",
+        "thread_local STRUCT(A) { int a; };\n",
         "extern \"C\" STRUCT(A) { int a; };\n",
         "template <class T> STRUCT(A) { int a; };\n",
         "STRUCT(A) ATTR(1) { int a; };\n",
@@ -403,6 +404,7 @@ fn parentheses_that_make_a_variable_stay() {
         "std::array<char, N + 1> x((A()));",
         "Matrix<double, 'a'> x((A()));",
         "int n::y((A()));",
+        "T x((A(b)[1]));",
         "T n::m<int>::x((A()));",
         "T (&r)((A()));",
     ] {
@@ -607,6 +609,19 @@ fn a_macro_after_a_wrapped_condition_is_measured_from_its_first_line() {
         "x.cpp",
         "void f() {\n  if (a &&\n      b) LOG(i)\n  n++;\n}\n",
         "void f() {\n  if (a && b) {\n    LOG(i)\n  }\n  n++;\n}\n",
+    );
+}
+
+#[test]
+fn a_call_that_goes_on_in_the_next_line_is_not_ended() {
+    let options = "InsertBraces: true\n";
+    for rest in ["|| bar();", "<< \"m\";", ".m();"] {
+        let code = format!("void f() {{\n  if (a) foo(b)\n  {rest}\n  g();\n}}\n");
+        assert!(result(options, "x.cpp", &code).is_ok(), "{rest}");
+    }
+    refused(
+        options,
+        "void f() {\n  if (a)\n    LOG(x)\n  {\n    b();\n  }\n}\n",
     );
 }
 
