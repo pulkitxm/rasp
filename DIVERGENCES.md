@@ -367,13 +367,24 @@ for a call the rule cannot read, so the other rules still run.
 
 sqruff parses a whole file at once, skips a file larger than 20,000 bytes and
 gives up on one of a few hundred kilobytes. `rasp fmt` cuts a file at each `;`
-that ends its line, so it also formats a dump of several megabytes. A file with
-a `noqa` comment, a setting inside it or a templater is still formatted as a
-whole.
+that ends its line, so it also formats a dump of several megabytes. It still
+formats a file as a whole, and a very large one not at all, when the file has
 
-The result is that of the whole file, with one exception. After some statements,
-such as `SELECT * FROM t UNPIVOT (a FOR b IN (c));` in Spark SQL, sqruff indents
-all statements that follow. rasp does not.
+- a `noqa` comment, a setting inside it or a templater,
+- both Windows and Unix line endings,
+- a backslash, if the dialect is ANSI, Athena or Redshift, or
+- a config that sets `maximum_empty_lines_between_statements` or
+  `maximum_empty_lines_between_batches` to 0, or
+  `minimum_empty_lines_between_statements` above 0.
+
+The result is that of the whole file, except that a statement does not suffer
+from another one:
+
+- After some statements, such as `SELECT * FROM t UNPIVOT (a FOR b IN (c));` in
+  Spark SQL, sqruff indents all statements that follow. rasp does not.
+- When sqruff cannot read back what one fix of a rule made, it drops all fixes
+  of that rule in the file. rasp drops those of that statement.
+- sqruff leaves the blanks at the end of some files. rasp removes them.
 
 ## SQL text that a space would change keeps its spacing
 
