@@ -5,6 +5,7 @@ use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::SyntaxKind;
 use sqruff_lib_core::helpers::ToMatchable as _;
 use sqruff_lib_core::parser::grammar::Ref;
+use sqruff_lib_core::parser::lexer::Matcher;
 use sqruff_lib_core::parser::matchable::{Matchable, MatchableTrait as _};
 use sqruff_lib_core::parser::node_matcher::NodeMatcher;
 
@@ -24,6 +25,14 @@ mod tests;
 mod tsql;
 
 type Rules = &'static [&'static str];
+type Tokens = &'static [(&'static str, &'static str, SyntaxKind)];
+
+const fn tokens(kind: DialectKind) -> Tokens {
+    match kind {
+        DialectKind::Sqlite => sqlite::TOKENS,
+        _ => &[],
+    }
+}
 
 const fn rules(kind: DialectKind) -> Rules {
     match kind {
@@ -45,6 +54,13 @@ pub(super) fn extend(dialect: &mut Dialect) {
 }
 
 fn broken(dialect: &mut Dialect) -> Vec<&'static str> {
+    let tokens = tokens(dialect.name()).iter();
+    let tokens: Vec<_> = tokens
+        .map(|(name, pattern, kind)| Matcher::regex(name, pattern, *kind))
+        .collect();
+    if !tokens.is_empty() {
+        dialect.insert_lexer_matchers(tokens, "whitespace");
+    }
     let rules = rules(dialect.name()).iter().copied();
     let found = rules.filter(|rule| add(dialect, rule).is_none()).collect();
     dialect.expand();

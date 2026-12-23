@@ -1,1 +1,1 @@
-pub(super) const RULES: super::Rules = &[];
+pub(super) const RULES: super::Rules = &["DatatypeSegment |= DEC [ BracketedArguments ]"];

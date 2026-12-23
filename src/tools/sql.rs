@@ -18,6 +18,7 @@ use crate::fmt::Left;
 mod client;
 mod config;
 mod dialect;
+mod extended;
 mod fixed;
 mod grammar;
 mod guard;

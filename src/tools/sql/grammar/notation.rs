@@ -5,7 +5,7 @@ use sqruff_lib_core::parser::grammar::delimited::Delimited;
 use sqruff_lib_core::parser::grammar::sequence::{Bracketed, Sequence};
 use sqruff_lib_core::parser::grammar::{Anything, Ref};
 use sqruff_lib_core::parser::matchable::Matchable;
-use sqruff_lib_core::parser::parsers::{StringParser, TypedParser};
+use sqruff_lib_core::parser::parsers::{MultiStringParser, StringParser, TypedParser};
 use sqruff_lib_core::parser::segments::meta::MetaSegment;
 
 pub(super) struct Notation {
@@ -142,6 +142,16 @@ impl Reader {
         if let kind @ ("square" | "curly" | "angle") = name {
             return self.eat("(").then(|| self.bracketed(kind)).flatten();
         }
+        if name == "name" {
+            let (words, rest) = self.rest.strip_prefix('(')?.split_once(')')?;
+            self.rest = rest.trim_start();
+            let words = words.split_whitespace().map(str::to_owned).collect();
+            let kind = SyntaxKind::NakedIdentifier;
+            return Some(MultiStringParser::new(words, kind).to_matchable());
+        }
+        if name == "joined" {
+            return self.eat("(").then(|| self.joined()).flatten();
+        }
         if name == "token" {
             let (kind, rest) = self.rest.strip_prefix('(')?.split_once(')')?;
             self.rest = rest.trim_start();
@@ -155,6 +165,16 @@ impl Reader {
             "anything" => Anything::new().to_matchable(),
             _ => return None,
         })
+    }
+
+    fn joined(&mut self) -> Option<Matchable> {
+        let mut parts = Vec::new();
+        while !self.eat(")") {
+            parts.push(self.part()?);
+        }
+        let mut found = Sequence::new(parts);
+        found.disallow_gaps();
+        Some(found.to_matchable())
     }
 
     fn bracketed(&mut self, kind: &'static str) -> Option<Matchable> {
