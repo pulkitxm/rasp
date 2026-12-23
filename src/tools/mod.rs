@@ -703,6 +703,14 @@ where
     done.into_iter().map(|(_, result)| result).collect()
 }
 
+fn argument(rel: &str) -> String {
+    if rel.starts_with(['-', '@', '!', '~']) {
+        format!("./{rel}")
+    } else {
+        rel.to_owned()
+    }
+}
+
 fn lint_batches(
     tool: &'static str,
     root: &Path,

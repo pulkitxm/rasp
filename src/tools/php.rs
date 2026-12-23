@@ -210,11 +210,6 @@ fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<String>> {
     for file in files {
         let dir = workspace(root, file);
         let rel = crate::engine::relative(&dir, file);
-        let rel = if rel.starts_with('-') {
-            format!("./{rel}")
-        } else {
-            rel
-        };
         groups.entry(dir).or_default().push(rel);
     }
     groups
@@ -295,7 +290,7 @@ fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
             "--only".to_owned(),
             rules.join(","),
         ]);
-        args.extend(chunk.iter().cloned());
+        args.extend(chunk.iter().map(|rel| super::argument(rel)));
         let texts: Texts = chunk
             .iter()
             .filter_map(|file| {
@@ -476,7 +471,7 @@ fn lint_group(root: &Path, dir: &Path, paths: &[String], found: &mut Vec<Found>)
             "--reporting-format".to_owned(),
             "json".to_owned(),
         ]);
-        args.extend(chunk.iter().cloned());
+        args.extend(chunk.iter().map(|rel| super::argument(rel)));
         let output = run_tool(
             &MAGO,
             &args,

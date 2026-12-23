@@ -504,7 +504,7 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
         args.push(format!("--checks={DEFAULT_CHECKS}"));
     }
     args.extend_from_slice(extra);
-    args.push(rel.to_owned());
+    args.push(super::argument(rel));
     args.extend_from_slice(tail);
     let output = match run_tool(
         &CLANG_TIDY,
