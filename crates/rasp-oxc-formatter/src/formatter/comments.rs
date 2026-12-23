@@ -169,6 +169,8 @@ pub struct Comments<'a> {
     has_type_casts: bool,
     /// Whether any comment is a suppression comment, see [`Self::is_suppression_comment`].
     has_suppressions: bool,
+    /// Whether the nodes being printed are specifiers, see [`Self::comments_around_separator`].
+    pub in_specifiers: bool,
     /// See [`Self::comments_around_separator`]: where the node with the separator ends,
     /// and where the comments end that print behind it.
     moved_ends: Option<(u32, u32)>,
@@ -192,6 +194,7 @@ impl<'a> Comments<'a> {
             suppressed_start: None,
             semicolon_in_place: None,
             view_limit: None,
+            in_specifiers: false,
             skipped: None,
             has_printed_leading: false,
             has_type_casts: !source_type.is_typescript(),
@@ -687,7 +690,7 @@ impl<'a> Comments<'a> {
     /// ; // end of line
     /// b;
     /// ```
-    /// The separator moves up to the node, and Prettier takes the second kind with it.
+    /// The separator moves up to the node, and Prettier takes the second kind with it, but not between specifiers.
     pub fn comments_around_separator(
         &self,
         enclosing_span: Span,
@@ -695,7 +698,8 @@ impl<'a> Comments<'a> {
     ) -> Option<(&'a [Comment], &'a [Comment])> {
         let comments = self.unprinted_comments();
         let first = comments.first()?;
-        if first.span.start >= following_span_start
+        if self.in_specifiers
+            || first.span.start >= following_span_start
             || !first.preceded_by_newline()
             || following_span_start >= enclosing_span.end
             // Most comments stand in front of code

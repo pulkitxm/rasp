@@ -2766,6 +2766,86 @@ function f() { throw a
 function f() { return ( /* c */ a = 1); }
 ";
 
+const COMMENTS_AROUND_THE_COMMA_OF_A_SPECIFIER: &str = "import { a
+// c
+, // d
+b } from \"a\";
+export { a
+// c
+, // d
+b } from \"a\";
+import { a // c
+, // d
+b } from \"a\";
+import { a, // d
+b } from \"a\";
+import { a
+// c
+, b } from \"a\";
+import { a
+// c
+,
+// d
+b } from \"a\";
+import { a
+/* c */
+, /* d */ b } from \"a\";
+import { a, // d
+b } from \"a\";
+import { a
+// c
+, // d
+b } from \"a\";
+import { a
+, // d
+b } from \"a\";
+import { a
+// c
+, // d
+} from \"a\";
+import { a
+// c
+, // d
+b // e
+, c } from \"a\";
+import { a
+// c
+// c2
+, // d
+b } from \"a\";
+import { a
+// c
+, /* d */
+b } from \"a\";
+import { a
+// c
+, /* d */ b } from \"a\";
+import z, { a
+// c
+, // d
+b } from \"a\";
+f([a
+// c
+, // d
+b]);
+x = { a
+// c
+, // d
+b };
+import { type a
+// c
+, // d
+b } from \"a\";
+export { a as x
+// c
+, // d
+b as y };
+enum A { a
+// c
+, // d
+b }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3751,6 +3831,11 @@ fn a_block_comment_behind_a_line_comment_and_a_return_type_stays_behind_it() {
         "function f(): A // b\n/* c */ {}\n",
         "function f(): A {\n  // b\n  /* c */\n}\n",
     );
+}
+
+#[test]
+fn comments_around_the_comma_of_a_specifier_keep_their_order() {
+    assert_matches_prettier("a.ts", COMMENTS_AROUND_THE_COMMA_OF_A_SPECIFIER);
 }
 
 fn assert_keeps(name: &str, source: &str) {

@@ -209,6 +209,7 @@ pub fn write_specifiers<'a, S: Format<'a, JsFormatContext<'a>> + GetSpan>(
     specifiers: impl Iterator<Item = S>,
     f: &mut JsFormatter<'_, 'a>,
 ) {
+    f.context_mut().comments_mut().in_specifiers = true;
     for (index, specifier) in specifiers.enumerate() {
         if index > 0 {
             let comments = f.context().comments();
@@ -222,6 +223,7 @@ pub fn write_specifiers<'a, S: Format<'a, JsFormatContext<'a>> + GetSpan>(
         }
         write!(f, specifier);
     }
+    f.context_mut().comments_mut().in_specifiers = false;
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ImportSpecifier<'a>> {
