@@ -2069,7 +2069,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSPropertySignature<'a>> {
             write!(f, ["readonly", space()]);
         }
         let key = self.key();
-        format_property_key(&key, f);
+        if self.type_annotation.is_some() && !self.key.is_computed() {
+            let content = format_with(|f| {
+                format_property_key(&key, f);
+            });
+            format_content_without_comments_after(&content, key.span().end, f);
+        } else {
+            format_property_key(&key, f);
+        }
         if let Some(type_annotation) = &self.type_annotation {
             // The key and the type are the nodes around these comments, the annotation is not one of them
             let comments = f.context().comments().get_trailing_comments(
@@ -2095,7 +2102,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSPropertySignature<'a>> {
         if self.optional() {
             write!(f, "?");
         }
-        write!(f, FormatTypeAnnotation(self.type_annotation()));
+        if let Some(type_annotation) = self.type_annotation()
+            && f.comments().has_comment_before(type_annotation.span.start)
+        {
+            // Those left lead the union or the intersection
+            type_annotation.write(f);
+        } else {
+            write!(f, FormatTypeAnnotation(self.type_annotation()));
+        }
     }
 }
 

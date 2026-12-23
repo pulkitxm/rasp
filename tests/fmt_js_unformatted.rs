@@ -2339,6 +2339,32 @@ export class A /* c
 * d */ extends B<{ a: b }> { c }
 ";
 
+const COMMENTS_BEHIND_A_PROPERTY_NAME: &str = "interface A { a // c
+?: B | undefined; }
+interface A { a // c
+: B | undefined; }
+interface A { a // c
+/* d */: B | undefined; }
+interface A { a /* d */: B | undefined; }
+interface A { a /* d */?: B | undefined; }
+interface A { [a /* d */]?: B | undefined; }
+interface A { [a] /* d */?: B | undefined; }
+interface A { a // c
+// d
+: B & { c: d }; }
+interface A { a // c
+: B }
+interface A { a
+// c
+: B | C }
+interface A { a?
+// c
+: B | C }
+type A = { a // c
+: B | undefined; b // d
+: C }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3247,6 +3273,11 @@ fn a_comment_behind_the_last_parameter_of_a_method_without_a_body_trails_it() {
 #[test]
 fn a_comment_in_the_head_of_a_class_stays_in_place() {
     assert_matches_prettier("a.ts", COMMENTS_IN_THE_HEAD_OF_A_CLASS);
+}
+
+#[test]
+fn a_comment_behind_a_property_name_leads_the_union() {
+    assert_matches_prettier("a.ts", COMMENTS_BEHIND_A_PROPERTY_NAME);
 }
 
 #[test]
