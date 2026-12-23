@@ -473,8 +473,12 @@ impl Resolver {
             .extend([note]);
     }
 
-    pub(crate) fn ignored(&self, path: &Path) -> bool {
-        self.ignores.iter().any(|ignore| ignores(ignore, path)) || in_helm_templates(path)
+    pub(crate) fn ignored(&self, path: &Path) -> Option<&'static str> {
+        if self.ignores.iter().any(|ignore| ignores(ignore, path)) {
+            Some("is listed in an ignore file")
+        } else {
+            in_helm_templates(path).then_some("is a template of a Helm chart")
+        }
     }
 
     fn external_for(&self, dir: &Path) -> Found {

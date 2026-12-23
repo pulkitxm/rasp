@@ -279,6 +279,28 @@ fn files_that_the_project_leaves_out_of_formatting_are_counted() {
     );
 }
 
+#[test]
+fn a_template_of_a_helm_chart_is_counted_under_its_own_reason() {
+    let project = Project::new(&[
+        ("chart/Chart.yaml", b"name: a\n"),
+        (
+            "chart/templates/a.yaml",
+            b"{{ if .a }}\na:   1\n{{ end }}\n",
+        ),
+    ]);
+    for target in [".", "chart/templates", "chart/templates/a.yaml"] {
+        let ran = project.rasp(&["fmt", "--check", target]);
+        assert_eq!(ran.code, Some(0), "{}", ran.both());
+        assert!(ran.stdout.contains("1 file skipped"), "{}", ran.both());
+        assert!(
+            ran.stderr
+                .contains("chart/templates/a.yaml is a template of a Helm chart"),
+            "{target}: {}",
+            ran.both()
+        );
+    }
+}
+
 #[cfg(feature = "python")]
 #[test]
 fn a_named_python_file_of_any_kind_is_not_called_skipped() {

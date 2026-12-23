@@ -890,13 +890,13 @@ pub(crate) fn run(
         .into_iter()
         .filter(|path| {
             let ignored = resolver.ignored(path);
-            if ignored {
+            if let Some(reason) = ignored {
                 let rel = engine::relative(request.root, path);
                 if named.contains(path) || (has_formatter(&rel) && !engine::skip_by_name(&rel)) {
-                    skipped.push(Skipped::new(&rel, "is listed in an ignore file"));
+                    skipped.push(Skipped::new(&rel, reason));
                 }
             }
-            !ignored
+            ignored.is_none()
         })
         .filter(|path| {
             if crate::python::is_python(path) {

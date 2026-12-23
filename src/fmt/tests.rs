@@ -275,7 +275,9 @@ fn prettier_overrides_and_ignore_apply() {
         "excludeFiles wins"
     );
     assert!(
-        resolver.ignored(&project.root().join("ignored/a.js")),
+        resolver
+            .ignored(&project.root().join("ignored/a.js"))
+            .is_some(),
         ".prettierignore is honoured"
     );
 }
