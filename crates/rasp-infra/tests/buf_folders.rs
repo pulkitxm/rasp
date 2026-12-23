@@ -1,12 +1,12 @@
 #![cfg(unix)]
 
-use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
 use std::io;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use rasp_infra::buf::{Disk, Entry, Files, Inputs, Memory, Report, inputs, lint};
@@ -302,12 +302,12 @@ fn a_folder_without_permission_is_named() -> Outcome {
 struct Counted {
     texts: BTreeMap<String, String>,
     closed: Option<String>,
-    reads: Cell<usize>,
+    reads: AtomicUsize,
 }
 
 impl Files for Counted {
     fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
-        self.reads.set(self.reads.get() + 1);
+        self.reads.fetch_add(1, Ordering::Relaxed);
         if self.closed.as_deref() == Some(path) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
@@ -334,7 +334,8 @@ fn each_config_is_read_once_to_place_all_folders() {
     for at in 0..3000 {
         assert_eq!(inputs.of(&format!("p{at}/v1")).as_deref(), Some("."));
     }
-    assert!(files.reads.get() < 30_000, "{}", files.reads.get());
+    let reads = files.reads.into_inner();
+    assert!(reads < 30_000, "{reads}");
     assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
 }
 

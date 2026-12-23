@@ -14,6 +14,7 @@ use super::text::{Escape, scan_escape};
 use super::token::{Span, TokenId, TokenKind, Tokens};
 use super::tree::Diagnostic;
 use crate::limit;
+use crate::text::word_length;
 
 struct Lexer<'a> {
     text: &'a str,
@@ -201,7 +202,7 @@ impl<'a> Lexer<'a> {
 
     fn word(&mut self) {
         let rest = self.rest();
-        let length = rest.find(|c| !continues_ident(c)).unwrap_or(rest.len());
+        let length = word_length(rest, false, continues_ident);
         let word = rest.get(..length).unwrap_or_default();
         if let Some(keyword) = Keyword::from_word(word) {
             self.push(length, TokenKind::Ident, Some(keyword));
@@ -285,7 +286,13 @@ impl<'a> Lexer<'a> {
                 terminated = true;
                 break;
             }
-            self.string_content(c);
+            let plain =
+                |byte: &u8| byte.is_ascii() && !matches!(byte, 0 | b'\n' | b'\\' | b'"' | b'\'');
+            let run = self.rest().bytes().position(|byte| !plain(&byte));
+            match run.unwrap_or(self.rest().len()) {
+                0 => self.string_content(c),
+                run => self.cursor += run,
+            }
         }
         let end = self.cursor;
         self.cursor = start;

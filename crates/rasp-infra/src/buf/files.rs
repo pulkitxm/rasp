@@ -25,7 +25,7 @@ pub struct Entry {
     pub is_link: bool,
 }
 
-pub trait Files {
+pub trait Files: Sync {
     fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>>;
 
     fn list(&self, dir: &str) -> io::Result<Vec<Entry>>;

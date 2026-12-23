@@ -11,6 +11,7 @@ use super::super::names::quote;
 use super::super::unit::{Edition, MemberKind};
 use super::image::{At, Side};
 use super::value::Value;
+use crate::limit;
 use crate::proto::Keyword;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,25 +198,26 @@ impl Side<'_> {
         })
     }
 
-    pub(super) fn enum_values(&self, ty: At) -> Vec<(i128, &str, At)> {
+    pub(super) fn enum_values(&self, ty: At) -> impl Iterator<Item = (i128, &str, At)> {
         let members = self.ty(ty).into_iter().flat_map(|ty| &ty.members);
         members
-            .filter_map(|at| {
+            .take_while(|_| !limit::step())
+            .filter_map(move |at| {
                 let at = At { at: *at, ..ty };
                 Some((self.number(at)?, self.member(at)?.name.as_str(), at))
             })
-            .collect()
     }
 
     fn enum_default(&self, field: At, symbol: Symbol) -> Option<Value> {
         let ty = Self::type_symbol(symbol);
-        let values = self.enum_values(ty);
+        let mut values = self.enum_values(ty);
         let set = self.evaluated(field.unit)?.defaults.get(&field.at);
-        let number = match set {
-            Some(Item::Enum(number) | Item::Int(number)) => *number,
-            _ => values.first()?.0,
+        let (number, name, _) = match set {
+            Some(Item::Enum(set) | Item::Int(set)) => {
+                values.find(|(number, _, _)| number == set)?
+            }
+            _ => values.next()?,
         };
-        let (_, name, _) = values.iter().find(|(found, _, _)| *found == number)?;
         let text = format!("{}.{name}", self.ty(ty)?.name);
         Some(Value::Enum(number, text))
     }

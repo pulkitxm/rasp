@@ -7,6 +7,7 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::io;
+use std::sync::OnceLock;
 
 use super::compile::import_key;
 use super::files::Files;
@@ -27,7 +28,39 @@ pub(super) struct Slot {
     real: String,
     is_target: bool,
     known: Option<&'static str>,
-    text: OnceCell<String>,
+    text: OnceLock<String>,
+}
+
+impl Slot {
+    fn parse(&self, files: &impl Files) -> Result<Parsed<'_>, String> {
+        let mut broken = None;
+        let text = self.known.unwrap_or_else(|| {
+            self.text.get_or_init(|| {
+                decoded(files.read(&self.external)).unwrap_or_else(|error| {
+                    broken = Some(error);
+                    String::new()
+                })
+            })
+        });
+        let file = match crate::proto::parse(text) {
+            Ok(file) => file,
+            Err(error) => {
+                let range = Range {
+                    start_line: error.line,
+                    start_column: error.column,
+                    end_line: error.line,
+                    end_column: error.column,
+                };
+                broken = Some((range, error.message));
+                crate::proto::parse("").map_err(|error| error.to_string())?
+            }
+        };
+        Ok(Parsed {
+            slot: self,
+            file,
+            broken,
+        })
+    }
 }
 
 #[derive(Default)]
@@ -73,7 +106,7 @@ pub(super) fn slots(workspace: &Workspace) -> Vec<Slot> {
             real: found.real.clone(),
             is_target: workspace.targets.contains(&found.module),
             known: None,
-            text: OnceCell::new(),
+            text: OnceLock::new(),
         })
         .collect();
     for (path, text) in wkt::FILES {
@@ -85,7 +118,7 @@ pub(super) fn slots(workspace: &Workspace) -> Vec<Slot> {
                 real: String::new(),
                 is_target: false,
                 known: Some(text),
-                text: OnceCell::new(),
+                text: OnceLock::new(),
             });
         }
     }
@@ -158,7 +191,7 @@ impl<'s, F: Files> Loader<'s, F> {
             real,
             bytes,
         } = hidden;
-        let text = OnceCell::new();
+        let text = OnceLock::new();
         if let Ok(decoded) = decoded(bytes.map(Some)) {
             text.get_or_init(|| decoded);
         }
@@ -176,60 +209,45 @@ impl<'s, F: Files> Loader<'s, F> {
         slot
     }
 
-    fn load(&mut self, path: &str) -> Result<(), String> {
+    fn wanted(&mut self, path: &str, waiting: &mut Vec<&'s Slot>) {
         if self.known.contains_key(path) || limit::look() {
-            return Ok(());
+            return;
         }
         let Some(slot) = self.find(path) else {
-            return Ok(());
+            return;
         };
-        if let Some(at) = self.known.get(&slot.path).copied() {
-            self.known.insert(path.to_owned(), at);
-            return Ok(());
+        let next = self.parsed.len() + waiting.len();
+        let at = *self.known.entry(slot.path.clone()).or_insert(next);
+        if at == next {
+            waiting.push(slot);
         }
-        limit::at(&slot.external);
-        let mut broken = None;
-        let text = if let Some(text) = slot.known {
-            text
-        } else if let Some(text) = slot.text.get() {
-            text
-        } else {
-            let text = decoded(self.files.read(&slot.external)).unwrap_or_else(|error| {
-                broken = Some(error);
-                String::new()
-            });
-            slot.text.get_or_init(|| text)
-        };
-        let file = match crate::proto::parse(text) {
-            Ok(file) => file,
-            Err(error) => {
-                let range = Range {
-                    start_line: error.line,
-                    start_column: error.column,
-                    end_line: error.line,
-                    end_column: error.column,
-                };
-                broken = Some((range, error.message));
-                crate::proto::parse("").map_err(|error| error.to_string())?
-            }
-        };
-        let at = self.parsed.len();
-        self.known.insert(slot.path.clone(), at);
         self.known.insert(path.to_owned(), at);
-        self.parsed.push(Parsed { slot, file, broken });
+    }
+
+    fn load(&mut self, waiting: &[&'s Slot]) -> Result<(), String> {
+        let files = self.files;
+        let parsed = limit::spread(waiting, |slot| &slot.external, |_, slot| slot.parse(files));
+        for parsed in parsed {
+            self.parsed.push(parsed?);
+        }
         Ok(())
     }
 
     pub(super) fn all(&mut self, slots: &'s [Slot]) -> Result<(), String> {
+        let mut waiting = Vec::new();
         for slot in slots.iter().filter(|slot| slot.is_target) {
-            self.load(&slot.path)?;
+            self.wanted(&slot.path, &mut waiting);
         }
-        self.load(DESCRIPTOR)?;
+        self.wanted(DESCRIPTOR, &mut waiting);
         let mut next = 0;
-        while let Some(parsed) = self.parsed.get(next) {
-            next += 1;
-            for path in Unit::import_paths(&parsed.file) {
-                self.load(&import_key(&path))?;
+        while !waiting.is_empty() {
+            self.load(&waiting)?;
+            waiting.clear();
+            while let Some(parsed) = self.parsed.get(next) {
+                next += 1;
+                for path in Unit::import_paths(&parsed.file) {
+                    self.wanted(&import_key(&path), &mut waiting);
+                }
             }
         }
         Ok(())

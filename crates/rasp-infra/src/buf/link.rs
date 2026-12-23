@@ -4,19 +4,21 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::features::Features;
 use super::locate::{is_scalar, scalar_of};
 use super::names::{append, scope_of};
 use super::option::{OptionUse, Options, collect};
-use super::unit::{Edition, Member, MemberKind, Unit, canonical, generic_map};
+use super::table::Table;
+use super::unit::{Edition, Member, Unit, canonical, generic_map};
 use crate::limit;
 use crate::proto::tree::{Expr, FieldExpr, Path, Type as TypeExpr, TypeList};
 use crate::proto::{Keyword, Span, Tokens};
 
 const MAX_EXPR_DEPTH: usize = 64;
+const LAST_VISIBLE: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum SymbolKind {
@@ -81,15 +83,17 @@ struct Visible {
     unknown: bool,
 }
 
+type LastVisible = Mutex<Option<(usize, Arc<Visible>)>>;
+
 #[derive(Debug)]
 pub(super) struct Program<'a> {
     pub(super) units: Vec<Unit<'a>>,
-    symbols: HashMap<String, Vec<Symbol>>,
+    symbols: Table,
     packages: HashMap<String, Vec<usize>>,
     pub(super) repeated: Vec<String>,
     repeats: Vec<Vec<(usize, Symbol)>>,
     pub(super) targets: Vec<Vec<Target>>,
-    last_visible: Mutex<Option<(usize, Arc<Visible>)>>,
+    last_visible: [LastVisible; LAST_VISIBLE],
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -206,22 +210,31 @@ impl SymbolKind {
 impl<'a> Program<'a> {
     pub(super) fn new(units: Vec<Unit<'a>>, targets: Vec<Vec<Target>>) -> Self {
         let mut program = Self {
+            symbols: Table::new(&units),
             units,
-            symbols: HashMap::new(),
             packages: HashMap::new(),
             repeated: Vec::new(),
             repeats: Vec::new(),
             targets,
-            last_visible: Mutex::default(),
+            last_visible: Default::default(),
         };
-        for at in 0..program.units.len() {
-            program.add_symbols(at);
+        program.add_packages();
+        let mut repeated = BTreeSet::new();
+        for symbols in program.symbols.lists().filter(|list| list.len() > 1) {
+            let mut names = HashSet::new();
+            for symbol in symbols {
+                let name = program.full_name(*symbol);
+                if !names.insert(name) {
+                    repeated.insert(name.to_owned());
+                }
+            }
         }
-        let repeated = program.symbols.iter().filter(|(name, symbols)| {
-            symbols.len() > 1 || program.packages.contains_key(name.as_str())
-        });
-        program.repeated = repeated.map(|(name, _)| name.clone()).collect();
-        program.repeated.sort();
+        for name in program.packages.keys() {
+            if program.declared(name).next().is_some() {
+                repeated.insert(name.clone());
+            }
+        }
+        program.repeated = repeated.into_iter().collect();
         let mut repeats = vec![Vec::new(); program.units.len()];
         for (name_at, name) in program.repeated.iter().enumerate() {
             for symbol in program.symbol(name) {
@@ -234,56 +247,17 @@ impl<'a> Program<'a> {
         program
     }
 
-    fn add_symbols(&mut self, unit_at: usize) {
-        let Some(unit) = self.units.get(unit_at) else {
-            return;
-        };
-        let mut package = unit.package.as_str();
-        while !package.is_empty() && !limit::step() {
-            if let Some(units) = self.packages.get_mut(package) {
-                units.push(unit_at);
-            } else {
-                self.packages.insert(package.to_owned(), vec![unit_at]);
+    fn add_packages(&mut self) {
+        for (unit_at, unit) in self.units.iter().enumerate() {
+            let mut package = unit.package.as_str();
+            while !package.is_empty() && !limit::step() {
+                if let Some(units) = self.packages.get_mut(package) {
+                    units.push(unit_at);
+                } else {
+                    self.packages.insert(package.to_owned(), vec![unit_at]);
+                }
+                package = scope_of(package);
             }
-            package = scope_of(package);
-        }
-        let symbols = &mut self.symbols;
-        let mut add = |name: &str, kind, at| {
-            let symbol = Symbol {
-                kind,
-                unit: unit_at,
-                at,
-            };
-            if let Some(list) = symbols.get_mut(name) {
-                list.push(symbol);
-            } else {
-                symbols.insert(name.to_owned(), vec![symbol]);
-            }
-        };
-        for (at, ty) in unit.types.iter().enumerate() {
-            let kind = if ty.is_enum {
-                SymbolKind::Enum
-            } else {
-                SymbolKind::Message
-            };
-            add(&ty.full_name, kind, at);
-        }
-        for (at, member) in unit.members.iter().enumerate() {
-            let kind = match member.kind {
-                MemberKind::Field => SymbolKind::Field,
-                MemberKind::Extension => SymbolKind::Extension,
-                MemberKind::EnumValue => SymbolKind::EnumValue,
-            };
-            add(&member.full_name, kind, at);
-        }
-        for (at, oneof) in unit.oneofs.iter().enumerate() {
-            add(&oneof.full_name, SymbolKind::Oneof, at);
-        }
-        for (at, service) in unit.services.iter().enumerate() {
-            add(&service.full_name, SymbolKind::Service, at);
-        }
-        for (at, method) in unit.methods.iter().enumerate() {
-            add(&method.full_name, SymbolKind::Method, at);
         }
     }
 
@@ -305,6 +279,11 @@ impl<'a> Program<'a> {
         .map_or("", String::as_str)
     }
 
+    fn declared(&self, name: &str) -> impl Iterator<Item = Symbol> {
+        let symbols = self.symbols.get(name).iter().copied();
+        symbols.filter(move |symbol| self.full_name(*symbol) == name)
+    }
+
     pub(super) fn symbol(&self, name: &str) -> impl Iterator<Item = Symbol> {
         let at = name.len();
         let packages = self.packages.get(name).into_iter().flatten();
@@ -314,7 +293,7 @@ impl<'a> Program<'a> {
                 unit: *unit,
                 at,
             })
-            .chain(self.symbols.get(name).into_iter().flatten().copied())
+            .chain(self.declared(name))
     }
 
     pub(super) fn member(&self, symbol: Symbol) -> Option<&Member<'a>> {
@@ -431,10 +410,10 @@ impl<'a> Program<'a> {
     }
 
     fn visible(&self, at: usize) -> Arc<Visible> {
-        let mut last = self
-            .last_visible
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let Some(last) = self.last_visible.get(at % LAST_VISIBLE) else {
+            return Arc::new(self.find_visible(at));
+        };
+        let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((known, visible)) = &*last
             && *known == at
         {
@@ -606,15 +585,12 @@ impl<'a> Linker<'_, 'a> {
     fn lookup(&self, name: &str) -> Option<Symbol> {
         self.package(name).or_else(|| {
             self.program
-                .symbols
-                .get(name)?
-                .iter()
+                .declared(name)
                 .filter(|symbol| self.sees(symbol.unit))
                 .min_by_key(|symbol| {
                     let path = self.program.units.get(symbol.unit).map(|unit| unit.path);
                     (symbol.kind, path, symbol.at)
                 })
-                .copied()
         })
     }
 
@@ -625,11 +601,18 @@ impl<'a> Linker<'_, 'a> {
         };
         let mut scope = Some(scope);
         let mut last = None;
+        let mut full_name = String::with_capacity(scope.map_or(0, str::len) + first.len() + 1);
         while let Some(current) = scope {
             if limit::step() {
                 break;
             }
-            if let Some(symbol) = self.lookup(&append(current, first)) {
+            full_name.clear();
+            full_name.push_str(current);
+            if !current.is_empty() {
+                full_name.push('.');
+            }
+            full_name.push_str(first);
+            if let Some(symbol) = self.lookup(&full_name) {
                 last = Some(symbol);
                 let accepted = if rest.is_some() {
                     symbol.kind.is_scope()

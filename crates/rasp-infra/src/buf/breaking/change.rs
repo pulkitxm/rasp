@@ -262,7 +262,11 @@ impl Comparison<'_, '_> {
     }
 
     fn compatible_name(&mut self, rule: &'static str, pair: Pair) {
-        if !pair.kind.is_named() || (pair.kind == Kind::Enum && self.is_enum_extended(pair)) {
+        let is_same = || self.type_names(pair).is_none_or(|(new, old)| new == old);
+        if !pair.kind.is_named()
+            || is_same()
+            || (pair.kind == Kind::Enum && self.is_enum_extended(pair))
+        {
             return;
         }
         self.type_name_changed(rule, pair);
@@ -281,12 +285,10 @@ impl Comparison<'_, '_> {
         }
         let held: std::collections::HashMap<&str, i128> = new_side
             .enum_values(Side::type_symbol(ty))
-            .into_iter()
             .map(|(number, name, _)| (name, number))
             .collect();
-        let old_values = old_side.enum_values(Side::type_symbol(old_ty));
-        let mut old_values = old_values.iter();
-        old_values.all(|(number, name, _)| held.get(name) == Some(number))
+        let mut old_values = old_side.enum_values(Side::type_symbol(old_ty));
+        old_values.all(|(number, name, _)| held.get(name) == Some(&number))
     }
 
     fn string_options(&mut self, pair: Pair) {

@@ -123,15 +123,22 @@ impl Compiler<'_, '_> {
 
     pub(super) fn errors(&mut self, local: &[usize]) -> BTreeSet<Error> {
         let mut output = BTreeSet::new();
-        for at in reachable(self.program, local) {
-            if !self.issues.contains_key(&at) {
-                limit::at(self.externals.get(at).map_or("", |path| path));
+        let reachable = reachable(self.program, local);
+        let new = |at: &usize| !self.issues.contains_key(at);
+        let new: Vec<usize> = reachable.iter().copied().filter(new).collect();
+        let issues = limit::spread(
+            &new,
+            |at| self.externals.get(*at).map_or("", |path| path),
+            |_, at| {
                 if limit::look() {
-                    return output;
+                    Vec::new()
+                } else {
+                    self.unit(*at)
                 }
-                let issues = self.unit(at);
-                self.issues.insert(at, issues);
-            }
+            },
+        );
+        self.issues.extend(new.into_iter().zip(issues));
+        for at in reachable {
             output.extend(self.issues.get(&at).into_iter().flatten().cloned());
         }
         self.cycles(local, &mut output);

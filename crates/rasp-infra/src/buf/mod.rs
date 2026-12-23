@@ -23,6 +23,7 @@ mod path;
 mod pattern;
 mod rules;
 mod suppress;
+mod table;
 mod unit;
 mod verify;
 mod version;
@@ -35,7 +36,7 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use crate::limit;
 use breaking::{Compared, Side, compare, removed};
-use check::Checker;
+use check::Scope;
 use compile::{Compiled, Compiler};
 use eval::{Evaluated, evaluate};
 pub use files::{Disk, Entry, Files, Memory};
@@ -231,13 +232,11 @@ fn compiled<T>(
         .iter()
         .map(|parsed| parsed.slot.external.as_str())
         .collect();
-    let units: Vec<Unit<'_>> = parsed
-        .iter()
-        .map(|parsed| {
-            limit::at(&parsed.slot.external);
-            Unit::new(&parsed.slot.path, &parsed.file)
-        })
-        .collect();
+    let units = limit::spread(
+        &parsed,
+        |parsed| &parsed.slot.external,
+        |_, parsed| Unit::new(&parsed.slot.path, &parsed.file),
+    );
     for (unit, broken) in units.iter().zip(&mut broken) {
         if unit.has_long_names() && broken.is_none() {
             let message = "the names in this file are too long";
@@ -252,16 +251,16 @@ fn compiled<T>(
     let needs: Vec<Vec<usize>> = units.iter().map(|unit| resolver.needs(unit)).collect();
     let targets: Vec<Vec<Target>> = units.iter().map(|unit| resolver.targets(unit)).collect();
     let program = Program::new(units, targets);
-    let link = |(at, path): (usize, &&str)| {
-        limit::at(path);
-        program.link(at).filter(|_| !limit::look())
-    };
-    let links: Vec<Option<Linked<'_>>> = externals.iter().enumerate().map(link).collect();
-    let evaluate = |(at, path): (usize, &&str)| {
-        limit::at(path);
-        evaluate(&program, &links, at).filter(|_| !limit::look())
-    };
-    let evaluated: Vec<Option<Evaluated>> = externals.iter().enumerate().map(evaluate).collect();
+    let links = limit::spread(
+        &externals,
+        |path| path,
+        |at, _| program.link(at).filter(|_| !limit::look()),
+    );
+    let evaluated = limit::spread(
+        &externals,
+        |path| path,
+        |at, _| evaluate(&program, &links, at).filter(|_| !limit::look()),
+    );
     let mut run = Run {
         workspace: &workspace,
         parsed: &parsed,
@@ -281,7 +280,12 @@ fn compiled<T>(
     };
     run.compile(&known, &broken)?;
     run.causes = causes(&needs, &run.errors);
-    work(run)
+    let output = work(run);
+    limit::discard(evaluated);
+    limit::discard(links);
+    limit::discard(program.units);
+    limit::discard(parsed);
+    output
 }
 
 type CompileError = (usize, Range, String);
@@ -393,15 +397,17 @@ impl Run<'_, '_> {
                 .into_iter()
                 .filter(|at| causes.get(*at) == Some(&None))
                 .collect();
-            let checker = Checker::new(
-                self.program,
-                self.links,
-                &local,
+            let set = local.iter().copied().collect();
+            let scope = Scope {
+                program: self.program,
                 lint,
+                externals: self.externals,
                 rules,
-                self.externals,
-            );
-            let outcome = checker.run(self.evaluated);
+                links: self.links,
+                order: &local,
+                local: &set,
+            };
+            let outcome = scope.run(self.evaluated);
             for (at, (line, message)) in outcome.faults {
                 self.uncheck(at, at, line, message);
             }
