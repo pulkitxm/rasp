@@ -898,15 +898,18 @@ impl<'a> Comments<'a> {
         value: Span,
     ) -> &'a [Comment] {
         let comments = self.comments_before(span.end);
-        let candidates = comments
-            .iter()
+        let candidates = self
+            .runs(comments)
+            .take_while(|run| {
+                run.last().is_some_and(Comment::followed_by_newline)
+                    || (run[0].span.start > key.end
+                        && self.source_text.bytes_contain(key.end, run[0].span.start, b':'))
+            })
+            .flatten()
             .take_while(|comment| {
                 !key.contains_inclusive(comment.span)
                     && !value.contains_inclusive(comment.span)
                     && !comment.preceded_by_newline()
-                    && (!self.end_of_line_comments_after(comment.span.start).is_empty()
-                        || (comment.span.start > key.end
-                            && self.source_text.bytes_contain(key.end, comment.span.start, b':')))
                     && !self.is_type_cast_comment(comment)
                     && !self.is_suppression_comment(comment)
                     && !comment.is_pure()
@@ -1429,6 +1432,14 @@ impl<'a> Comments<'a> {
             }
         }
         &[]
+    }
+
+    /// Splits `comments` where code or a line break stands between two of them.
+    pub(crate) fn runs(&self, comments: &'a [Comment]) -> impl Iterator<Item = &'a [Comment]> {
+        comments.chunk_by(|comment, next| {
+            !comment.followed_by_newline()
+                && self.source_text.is_blank_between(comment.span.end, next.span.start, "")
+        })
     }
 
     /// The run of comments after `pos` separated only by whitespace (a prefix of `comments`).

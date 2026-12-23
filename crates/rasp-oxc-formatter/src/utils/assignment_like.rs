@@ -657,21 +657,18 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
     /// but it moves along if both stand in front of the `=`: `a /* b */ // c⏎ = [d]`
     fn end_of_comments_on_left(&self, f: &JsFormatter<'_, 'a>) -> u32 {
         let start = self.left_end();
-        let is_type_alias = matches!(self, Self::TSTypeAliasDeclaration(_));
-        f.context()
-            .comments()
-            .comments_before_character(start, b'=')
-            .iter()
-            .take_while(|comment| {
-                comment.is_block()
-                    && if is_type_alias {
-                        !comment.followed_by_newline()
-                    } else {
-                        f.comments().end_of_line_comments_after(comment.span.start).is_empty()
-                    }
-            })
-            .last()
-            .map_or(start, |comment| comment.span.end)
+        let comments = f.context().comments();
+        let in_front = comments.comments_before_character(start, b'=');
+        let last = if matches!(self, Self::TSTypeAliasDeclaration(_)) {
+            in_front.iter().take_while(|comment| !comment.followed_by_newline()).last()
+        } else {
+            comments
+                .runs(in_front)
+                .take_while(|run| !run.last().is_some_and(Comment::followed_by_newline))
+                .last()
+                .and_then(<[Comment]>::last)
+        };
+        last.map_or(start, |comment| comment.span.end)
     }
 
     /// An empty line in front of the `=` does not move behind it with the comment,
