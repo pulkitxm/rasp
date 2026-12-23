@@ -999,6 +999,9 @@ fn native(
     match stable::settle(text, |text| {
         format_with_blocks(path, kind, text, options, mode)
     }) {
+        Ok(Settled::Clean) if leaves_template(kind, text, options) => {
+            FileOutcome::Kept(stable::left(rel, "is completed by ERB"))
+        }
         Ok(settled) => finish(path, rel, text, &settled, mode),
         Err(error) => FileOutcome::Failed(Failed {
             path: rel.to_owned(),
@@ -1006,6 +1009,18 @@ fn native(
             missing: None,
         }),
     }
+}
+
+#[cfg(feature = "js")]
+fn leaves_template(kind: Kind, text: &str, options: &Options) -> bool {
+    let yaml = oxc::Language::Yaml;
+    matches!(kind, Kind::Oxc(oxc::Language::Yaml))
+        && erb::leaves_as_written(text, |text| oxc::format(options, yaml, text))
+}
+
+#[cfg(not(feature = "js"))]
+const fn leaves_template(_: Kind, _: &str, _: &Options) -> bool {
+    false
 }
 
 fn format_with_blocks(

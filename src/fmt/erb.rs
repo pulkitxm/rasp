@@ -6,12 +6,27 @@ pub(super) fn format_yaml<E>(
     format: impl Fn(&str) -> Result<String, E>,
 ) -> Result<String, E> {
     match format(text) {
-        Ok(_) if marked(text).is_some_and(|marked| has_lone_output(&marked)) => Ok(text.to_owned()),
+        Ok(formatted) if moves_output(text, &formatted) => Ok(text.to_owned()),
         Err(_) if without_tags(text).is_some_and(|plain| format(&plain).is_ok()) => {
             Ok(text.to_owned())
         }
         formatted => formatted,
     }
+}
+
+pub(super) fn leaves_as_written<E>(text: &str, format: impl Fn(&str) -> Result<String, E>) -> bool {
+    text.contains("<%") && format(text).map_or(true, |formatted| moves_output(text, &formatted))
+}
+
+fn moves_output(text: &str, formatted: &str) -> bool {
+    text.contains("<%=") && output_lines(text).ne(output_lines(formatted))
+}
+
+fn output_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.trim_start_matches('\u{feff}').lines().filter(|line| {
+        line.contains("<%=")
+            && marked(line).is_some_and(|marked| marked.contains(OUTPUT) && only_tags(&marked))
+    })
 }
 
 const fn is_tag(c: char) -> bool {
@@ -23,15 +38,9 @@ fn only_tags(line: &str) -> bool {
     !line.is_empty() && line.chars().all(|c| is_tag(c) || c.is_whitespace())
 }
 
-fn has_lone_output(marked: &str) -> bool {
-    marked
-        .lines()
-        .any(|line| line.contains(OUTPUT) && only_tags(line))
-}
-
 fn marked(text: &str) -> Option<String> {
     let mut marked = String::with_capacity(text.len());
-    let mut rest = text;
+    let mut rest = text.trim_start_matches('\u{feff}');
     let mut found = false;
     while let Some((before, after)) = rest.split_once("<%") {
         let (tag, after) = after.split_once("%>")?;

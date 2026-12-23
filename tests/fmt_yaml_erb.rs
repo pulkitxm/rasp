@@ -25,6 +25,12 @@ fn yaml_that_erb_completes_stays_as_written() {
             let (output, text) = rasp(source, args);
             assert!(output.status.success(), "{args:?} {output:?}");
             assert_eq!(text, source, "{args:?}");
+            let printed = String::from_utf8_lossy(&output.stderr).into_owned()
+                + &String::from_utf8_lossy(&output.stdout);
+            assert!(
+                printed.contains("database.yml is completed by ERB, so it was left unformatted"),
+                "{printed}"
+            );
         }
     }
 }
@@ -50,6 +56,7 @@ fn templates_with_generated_entries_stay_as_written() {
         "defaults:   &defaults\n  <%= adapter %>\nproduction:\n  <<: *defaults\n",
         "a:\r\n<% if x %>\r\n  b:   1\r\n<% else %>\r\n  b:   2\r\n<% end %>\r\n",
         "\u{feff}a:\n<% if x %>\n  b:   1\n<% end %>",
+        "\u{feff}<%= adapter %>\nb:    1\n",
     ] {
         for args in [[].as_slice(), &["--check"]] {
             let (output, text) = rasp(source, args);
@@ -71,4 +78,15 @@ fn broken_yaml_beside_erb_is_still_an_error() {
         assert_eq!(output.status.code(), Some(2), "{source:?} {output:?}");
         assert_eq!(text, source);
     }
+}
+
+#[test]
+fn an_output_line_that_stays_in_place_does_not_stop_the_formatting() {
+    let source = "env:   {A:    1}\nrun: |\n  cat <<EOF\n  <%= body %>\n  EOF\n";
+    let (output, text) = rasp(source, &[]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        text,
+        "env: { A: 1 }\nrun: |\n  cat <<EOF\n  <%= body %>\n  EOF\n"
+    );
 }
