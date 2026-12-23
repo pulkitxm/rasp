@@ -72,6 +72,7 @@ fn nested(depth: usize) -> Vec<(&'static str, String)> {
             "ternary.js",
             format!("x = {}c;\n", "a ? b : ".repeat(depth)),
         ),
+        ("powers.js", format!("x = {}b;\n", "a ** ".repeat(depth))),
         ("arrays.ts", format!("x = {};\n", wrap("[", "1", "]"))),
         ("data.json", wrap("[", "", "]") + "\n"),
         ("page.html", wrap("<div>", "x", "</div>") + "\n"),
