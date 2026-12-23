@@ -9,13 +9,15 @@ use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use url::Url;
 
 use super::config::{SitemapSource, WebConfig};
-use super::live::{self, Headers, REQUEST_WITHIN, Status, same_site};
+use super::live::{self, Headers, NoAnswer, REQUEST_WITHIN, Status, same_site};
 use super::markup::{self, Kind};
 use super::pages::{
     Choice, LeftOut, ListedPage, Page, Reason, choose, display_path, key, read_list,
 };
 use super::serve::{below, resolve};
-use super::sitemap::{self, Crawl, Entry, Fetched, LIMITS, LONGEST_ADDRESS, Listed, Watch, short};
+use super::sitemap::{
+    self, Crawl, Entry, Files, LIMITS, LONGEST_ADDRESS, Listed, Source, Watch, short,
+};
 use super::static_audit::excludes;
 
 pub(crate) const MISSING: &str = "sitemap-missing-page";
@@ -39,7 +41,6 @@ const ERROR_PAGES: [&str; 6] = [
 ];
 const MOUNT_PROBES: usize = 40;
 const LONGEST_ROBOTS: u64 = 1 << 20;
-const MOST_MISSES: usize = 10;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Kindred {
@@ -286,7 +287,7 @@ fn folder_crawl(dir: &Path, given: Option<&Path>) -> Result<Option<Crawl>> {
     let folders: Vec<&Path> = std::iter::once(dir)
         .chain(given.and_then(Path::parent))
         .collect();
-    let fetch = |url: &Url, _: Duration| -> Result<Fetched> {
+    let fetch = |url: &Url, _: Duration| -> Result<Files> {
         let local = (url.scheme() == "file")
             .then(|| url.to_file_path().ok())
             .flatten()
@@ -294,10 +295,7 @@ fn folder_crawl(dir: &Path, given: Option<&Path>) -> Result<Option<Crawl>> {
         let path = local
             .or_else(|| inside(dir, url.path()))
             .ok_or_else(|| anyhow!("the folder has no such file"))?;
-        Ok(Fetched::File {
-            at: url.clone(),
-            bytes: regular(&path, LIMITS.bytes)?,
-        })
+        Ok(vec![(url.clone(), regular(&path, LIMITS.bytes)?)])
     };
     let mut crawl = sitemap::crawl(&start, LIMITS, &Watch::start(), &fetch);
     let shown = |url: &str| {
@@ -339,8 +337,8 @@ fn public_origins(entries: &[Entry], preferred: Option<&Url>) -> Vec<Url> {
         let own = own_files
             .as_deref()
             .is_some_and(|own| entry.sitemap.starts_with(own));
-        count.0 += usize::from(own);
-        count.1 += 1;
+        count.0 += 1;
+        count.1 += usize::from(own);
     }
     let most = counts.values().max().copied();
     counts
@@ -676,27 +674,10 @@ impl Builder<'_> {
             }
             Some(SitemapSource::Switch(false)) | None => return Ok(()),
         };
-        let mut apart = BTreeSet::new();
-        let silent = RefCell::default();
-        let (crawl, public) = loop {
-            let sitemaps = Sitemaps::new(
-                origin,
-                self.request.headers,
-                asked.as_ref(),
-                &apart,
-                &silent,
-            );
-            let fetch = |url: &Url, left| sitemaps.file(url, left);
-            let mut crawl = sitemap::crawl(&start, LIMITS, &watch, &fetch);
-            let public = public_origins(&crawl.entries, Some(origin));
-            let more = sitemaps.doubtful(&public);
-            if more.is_empty() {
-                let public = public.into_iter().next().unwrap_or_else(|| origin.clone());
-                sitemaps.settle(&mut crawl, &public);
-                break (crawl, public);
-            }
-            apart.extend(more);
-        };
+        let sitemaps = Sitemaps::new(origin, self.request.headers, asked.as_ref(), &start);
+        let mut crawl = sitemap::crawl(&start, LIMITS, &watch, &sitemaps);
+        let public = public_origin(&crawl.entries, Some(origin)).unwrap_or_else(|| origin.clone());
+        sitemaps.settle(&mut crawl, &public);
         drop(watch);
         if crawl.entries.is_empty() {
             bail!(
@@ -872,41 +853,38 @@ fn robots_text(answer: Result<Vec<u8>>) -> Result<String> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Why {
-    Copy,
-    Alike,
-    Site,
-    Empty,
-    Unreadable,
-}
-
-struct StandIn {
+struct Pair {
     named: Url,
     own: Url,
-    why: Why,
-    others: Vec<Url>,
 }
 
-fn shares(one: &StandIn, direct: &BTreeSet<Url>, all: &[StandIn]) -> bool {
-    direct.contains(&one.own)
-        || all
-            .iter()
-            .any(|other| other.own == one.own && !same_site(&other.named, &one.named))
+struct Elsewhere {
+    named: Url,
+    has_own: bool,
+    beside: bool,
+}
+
+struct Unread {
+    pair: Pair,
+    reason: String,
+    replaced: bool,
 }
 
 struct Sitemaps<'a> {
     origin: &'a Url,
     headers: &'a Headers,
     asked: Option<&'a Url>,
-    apart: &'a BTreeSet<Url>,
-    silent: &'a RefCell<BTreeMap<String, String>>,
-    misses: RefCell<BTreeMap<String, usize>>,
+    start: &'a [Url],
+    silent: RefCell<BTreeMap<String, String>>,
+    read_own: RefCell<BTreeSet<Url>>,
     direct: RefCell<BTreeSet<Url>>,
-    stand_ins: RefCell<Vec<StandIn>>,
-    elsewhere: RefCell<Vec<Url>>,
+    pairs: RefCell<Vec<Pair>>,
+    copies: RefCell<Vec<Pair>>,
+    doubted: RefCell<BTreeSet<Url>>,
+    beside: RefCell<BTreeSet<Url>>,
+    elsewhere: RefCell<Vec<Elsewhere>>,
     mixed: RefCell<Vec<Url>>,
-    unclear: RefCell<Vec<(Url, Url)>>,
+    unread: RefCell<Vec<Unread>>,
 }
 
 impl<'a> Sitemaps<'a> {
@@ -914,305 +892,317 @@ impl<'a> Sitemaps<'a> {
         origin: &'a Url,
         headers: &'a Headers,
         asked: Option<&'a Url>,
-        apart: &'a BTreeSet<Url>,
-        silent: &'a RefCell<BTreeMap<String, String>>,
+        start: &'a [Url],
     ) -> Self {
         Self {
             origin,
             headers,
             asked,
-            apart,
-            silent,
-            misses: RefCell::default(),
+            start,
+            silent: RefCell::default(),
+            read_own: RefCell::default(),
             direct: RefCell::default(),
-            stand_ins: RefCell::default(),
+            pairs: RefCell::default(),
+            copies: RefCell::default(),
+            doubted: RefCell::default(),
+            beside: RefCell::default(),
             elsewhere: RefCell::default(),
             mixed: RefCell::default(),
-            unclear: RefCell::default(),
+            unread: RefCell::default(),
         }
     }
 
     fn read(&self, url: &Url, left: Duration) -> Result<Vec<u8>> {
         live::get(url, self.headers, LIMITS.bytes, left.min(REQUEST_WITHIN))
-            .and_then(|bytes| sitemap::unpacked(bytes, LIMITS.bytes))
     }
 
     fn present(&self, url: &Url, left: Duration) -> Result<Option<(Vec<u8>, Listed)>> {
-        match self.read(url, left) {
-            Ok(bytes) if markup::is_html(&bytes) => Ok(None),
-            Ok(bytes) => Ok(sitemap::listed(&bytes, url).map(|listed| (bytes, listed))),
+        let bytes = match self.read(url, left) {
+            Ok(bytes) => sitemap::unpacked(bytes, LIMITS.bytes)?,
             Err(error)
                 if error
                     .downcast_ref::<Status>()
                     .is_some_and(|status| matches!(status.0, 403 | 404 | 410)) =>
             {
-                Ok(None)
+                return Ok(None);
             }
-            Err(error) => Err(error),
+            Err(error) => return Err(error),
+        };
+        if markup::is_html(&bytes) {
+            return Ok(None);
         }
+        Ok(sitemap::listed(&bytes, url).map(|listed| (bytes, listed)))
     }
 
-    fn named(&self, url: &Url, left: Duration) -> Result<(Vec<u8>, Listed)> {
+    fn named(&self, url: &Url, left: Duration) -> Result<Option<(Vec<u8>, Listed)>> {
         let host = live::origin(url);
         if let Some(reason) = self.silent.borrow().get(&host) {
-            bail!("{host} did not answer before: {reason}");
-        }
-        let misses = self.misses.borrow().get(&host).copied().unwrap_or_default();
-        if misses >= MOST_MISSES {
-            bail!("{host} gave no sitemap before");
-        }
-        let answer = match self.present(url, left) {
-            Ok(Some(found)) => return Ok(found),
-            Ok(None) => anyhow!("{host} has no such file"),
-            Err(error) if error.downcast_ref::<Status>().is_some() => error,
-            Err(error) => {
-                drop(self.silent.borrow_mut().insert(host, format!("{error:#}")));
-                return Err(error);
+            return Err(NoAnswer {
+                reason: format!("{host} did not answer before: {reason}"),
+                silent: true,
             }
-        };
-        _ = self.misses.borrow_mut().insert(host, misses + 1);
-        Err(answer)
+            .into());
+        }
+        let answer = self.present(url, left);
+        if let Err(error) = &answer
+            && error
+                .downcast_ref::<NoAnswer>()
+                .is_some_and(|answer| answer.silent)
+        {
+            drop(self.silent.borrow_mut().insert(host, format!("{error:#}")));
+        }
+        answer
     }
 
-    fn was_read(&self, own: &Url) -> bool {
-        self.direct.borrow().contains(own)
-            || self
-                .stand_ins
-                .borrow()
-                .iter()
-                .any(|stand_in| stand_in.own == *own)
+    fn once(&self, own: &Url, bytes: Vec<u8>) -> Files {
+        if self.read_own.borrow_mut().insert(own.clone()) {
+            vec![(own.clone(), bytes)]
+        } else {
+            Vec::new()
+        }
     }
 
-    fn stand_in(
-        &self,
-        named: &Url,
-        own: &Url,
-        bytes: Vec<u8>,
-        why: Why,
-        others: Vec<Url>,
-    ) -> Fetched {
-        let again = self.was_read(own);
-        self.stand_ins.borrow_mut().push(StandIn {
+    fn pair(&self, named: &Url) -> Pair {
+        Pair {
             named: named.clone(),
-            own: own.clone(),
-            why,
-            others,
-        });
-        if again {
-            return Fetched::LeftOut;
-        }
-        Fetched::File {
-            at: own.clone(),
-            bytes,
+            own: on(self.origin, named),
         }
     }
 
-    fn file(&self, url: &Url, left: Duration) -> Result<Fetched> {
+    fn sitemap(&self, url: &Url, left: Duration) -> Result<Files> {
         let started = Instant::now();
         let left = || left.saturating_sub(started.elapsed());
-        let file = |at: &Url, bytes| {
-            Ok(Fetched::File {
-                at: at.clone(),
-                bytes,
-            })
-        };
         let own = on(self.origin, url);
         let web = matches!(url.scheme(), "http" | "https");
         let here = same_site(self.origin, url) || !web;
         if !here && self.asked.is_some_and(|asked| same_site(asked, url)) {
-            return file(url, self.read(url, left())?);
+            return Ok(vec![(url.clone(), self.read(url, left())?)]);
         }
         if here {
-            let again = self.was_read(&own);
             _ = self.direct.borrow_mut().insert(own.clone());
-            if again {
-                return Ok(Fetched::LeftOut);
+            if self.read_own.borrow().contains(&own) {
+                return Ok(Vec::new());
             }
             let as_written = web
                 && self
                     .asked
                     .is_some_and(|asked| live::origin(asked) == live::origin(url));
             let at = if as_written { url } else { &own };
-            return file(at, self.read(at, left())?);
+            let bytes = self.read(at, left())?;
+            let files = vec![(at.clone(), bytes)];
+            _ = self.read_own.borrow_mut().insert(own);
+            return Ok(files);
         }
-        let apart = self.apart.contains(url);
+        let doubted = self.doubted.borrow().contains(url);
         let there = |other: &Url| same_site(other, url);
-        let mine = match self.present(&own, left()) {
+        let mine = self.present(&own, left());
+        if !doubted {
+            self.pairs.borrow_mut().push(self.pair(url));
+        }
+        let mine = match mine {
             Ok(Some((bytes, listed)))
-                if !apart
+                if !doubted
                     && !listed.children.contains(url)
-                    && (listed.pages.iter().any(there) || listed.children.iter().any(there)) =>
+                    && listed.pages.iter().chain(&listed.children).any(there) =>
             {
-                return Ok(self.stand_in(url, &own, bytes, Why::Copy, Vec::new()));
+                self.copies.borrow_mut().push(self.pair(url));
+                return Ok(self.once(&own, bytes));
             }
             other => other,
         };
-        let named = self.named(url, left());
-        match (mine, named) {
-            (Err(missing), Err(error)) => Err(anyhow!("{missing:#}, and {error:#}")),
-            (Ok(None), Err(error)) => Err(anyhow!(
-                "{} has no such file, and {error:#}",
-                live::origin(self.origin)
-            )),
-            (Ok(Some((bytes, _))), Err(_)) => {
-                Ok(self.stand_in(url, &own, bytes, Why::Unreadable, Vec::new()))
-            }
-            (_, Ok((bytes, listed)))
-                if listed.pages.iter().any(|page| same_site(page, self.origin))
-                    || (!listed.pages.is_empty() && !listed.pages.iter().any(there))
-                    || (listed.broken.is_some() && listed.is_empty()) =>
-            {
-                file(url, bytes)
-            }
-            (Err(missing), Ok(_)) => Err(missing),
-            (Ok(None), Ok((bytes, listed))) => {
-                if !listed.pages.is_empty() && listed.pages.iter().all(there) {
-                    self.elsewhere.borrow_mut().push(url.clone());
-                    return Ok(Fetched::LeftOut);
-                }
-                if !listed.pages.is_empty() {
-                    self.mixed.borrow_mut().push(url.clone());
-                }
-                file(url, bytes)
-            }
-            (Ok(Some((bytes, own_listed))), Ok((other, listed))) => {
-                let sibling = !listed.pages.is_empty() && listed.pages.iter().all(there);
-                if apart && !sibling && !listed.is_empty() {
-                    return file(url, other);
-                }
-                if !listed.pages.is_empty() {
-                    let mut others = listed.pages;
-                    others.retain(|page| !there(page));
-                    others.sort_by_key(live::origin);
-                    others.dedup_by_key(|page| live::origin(page));
-                    return Ok(self.stand_in(url, &own, bytes, Why::Site, others));
-                }
-                if listed.children.is_empty() {
-                    return Ok(self.stand_in(url, &own, bytes, Why::Empty, Vec::new()));
-                }
-                if own_listed.broken.is_none() && own_listed.is_empty() {
-                    return file(url, other);
-                }
-                let paths: BTreeSet<&str> = own_listed.children.iter().map(Url::path).collect();
-                if listed
-                    .children
-                    .iter()
-                    .any(|child| paths.contains(child.path()))
-                {
-                    return Ok(self.stand_in(url, &own, bytes, Why::Alike, Vec::new()));
-                }
-                self.unclear.borrow_mut().push((url.clone(), own));
-                file(url, other)
-            }
-        }
+        self.both(url, &own, mine, self.named(url, left()))
     }
 
-    fn doubtful(&self, public: &[Url]) -> Vec<Url> {
-        let direct = self.direct.borrow();
-        let all = self.stand_ins.borrow();
-        let known = |url: &Url| matches!(public, [only] if same_site(url, only));
-        let another_copy = |one: &StandIn| {
-            all.iter().any(|other| {
-                other.own == one.own
-                    && other.why == Why::Copy
-                    && !same_site(&other.named, &one.named)
-            })
+    fn both(
+        &self,
+        url: &Url,
+        own: &Url,
+        mine: Result<Option<(Vec<u8>, Listed)>>,
+        named: Result<Option<(Vec<u8>, Listed)>>,
+    ) -> Result<Files> {
+        let there = |other: &Url| same_site(other, url);
+        let (bytes, listed) = match named {
+            Ok(Some(found)) => found,
+            other => {
+                let missing = other.is_ok();
+                let error = other
+                    .err()
+                    .unwrap_or_else(|| anyhow!("{} has no such file", live::origin(url)));
+                let (bytes, _) = match mine {
+                    Ok(Some(found)) => found,
+                    Ok(None) => bail!(
+                        "{} has no such file, and {error:#}",
+                        live::origin(self.origin)
+                    ),
+                    Err(own) => bail!("{own:#}, and {error:#}"),
+                };
+                let replaced = missing
+                    || error.is::<Status>()
+                    || error.is::<NoAnswer>()
+                    || error.is::<live::AnotherSite>();
+                self.unread.borrow_mut().push(Unread {
+                    pair: self.pair(url),
+                    reason: format!("{error:#}"),
+                    replaced,
+                });
+                return Ok(self.once(own, bytes));
+            }
         };
-        all.iter()
-            .filter(|one| !known(&one.named) && !self.apart.contains(&one.named))
-            .filter(|one| match one.why {
-                Why::Copy => direct.contains(&one.own) || another_copy(one),
-                Why::Alike => shares(one, &direct, &all),
-                Why::Site => {
-                    shares(one, &direct, &all)
-                        && one
-                            .others
-                            .iter()
-                            .any(|page| public.iter().any(|public| same_site(page, public)))
-                }
-                Why::Empty | Why::Unreadable => false,
-            })
-            .map(|one| one.named.clone())
-            .collect()
+        if !listed.pages.is_empty() && listed.pages.iter().all(there) {
+            let mine = mine?;
+            self.elsewhere.borrow_mut().push(Elsewhere {
+                named: url.clone(),
+                has_own: mine.is_some(),
+                beside: self.beside.borrow().contains(url),
+            });
+            return Ok(mine.map_or_else(Vec::new, |(bytes, _)| self.once(own, bytes)));
+        }
+        let mine = mine.ok().flatten();
+        if mine.is_none() && listed.pages.iter().any(there) {
+            self.mixed.borrow_mut().push(url.clone());
+        }
+        if mine.is_some() || self.beside.borrow().contains(url) {
+            self.beside.borrow_mut().extend(
+                listed
+                    .children
+                    .into_iter()
+                    .filter(|child| !self.start.contains(child)),
+            );
+        }
+        let mut files = mine.map_or_else(Vec::new, |(bytes, _)| self.once(own, bytes));
+        files.push((url.clone(), bytes));
+        Ok(files)
     }
 
     fn settle(self, crawl: &mut Crawl, public: &Url) {
         let origin = live::origin(self.origin);
         let direct = self.direct.into_inner();
-        let all = self.stand_ins.into_inner();
-        let (shared, alone): (Vec<&StandIn>, Vec<&StandIn>) =
-            all.iter().partition(|one| shares(one, &direct, &all));
+        let pairs = self.pairs.into_inner();
+        let doubted = self.doubted.into_inner();
+        let copies = self.copies.into_inner();
+        let elsewhere = self.elsewhere.into_inner();
+        let has_copies = |url: &Url| copies.iter().any(|copy| same_site(&copy.named, url));
+        let names_itself = crawl
+            .entries
+            .iter()
+            .any(|entry| direct.iter().any(|own| own.as_str() == &*entry.sitemap));
+        let stands_for = |url: &Url| {
+            copies.is_empty()
+                && !names_itself
+                && elsewhere
+                    .iter()
+                    .any(|other| other.has_own && same_site(&other.named, url))
+        };
         let of_that_site = |url: &Url| {
             format!(
                 "the sitemap {}, which lists the pages of that site",
                 short(url.as_str())
             )
         };
-        let no_copy = |url: &Url| {
-            format!(
-                "{origin} does not have its own copy of {}",
-                of_that_site(url)
-            )
-        };
-        for url in self.elsewhere.into_inner() {
-            let copied = alone.iter().any(|one| {
-                matches!(one.why, Why::Copy | Why::Alike | Why::Site) && same_site(&one.named, &url)
-            });
-            if copied || same_site(&url, public) {
-                crawl.missing.push(no_copy(&url));
-            } else {
-                crawl.notes.push(format!("left out {}", of_that_site(&url)));
-            }
+        let mut instead: BTreeMap<String, (usize, Option<String>)> = BTreeMap::new();
+        let mut left: BTreeMap<String, Vec<&Url>> = BTreeMap::new();
+        for copy in copies.iter().filter(|copy| !doubted.contains(&copy.named)) {
+            instead.entry(live::origin(&copy.named)).or_default().0 += 1;
         }
         let mixed = self.mixed.into_inner();
-        for url in mixed.iter().filter(|url| same_site(url, public)) {
-            crawl.missing.push(no_copy(url));
+        let mut only_there: Vec<&Url> = mixed.iter().filter(|url| same_site(url, public)).collect();
+        for one in &elsewhere {
+            let host = &one.named;
+            if one.has_own && same_site(host, public) {
+                instead.entry(live::origin(host)).or_default().0 += 1;
+            } else if !one.has_own
+                && !one.beside
+                && (same_site(host, public) || has_copies(host) || stands_for(host))
+            {
+                only_there.push(host);
+            } else {
+                left.entry(live::origin(host)).or_default().push(host);
+            }
         }
-        for (named, own) in self.unclear.into_inner() {
-            if !direct.contains(&own) && !all.iter().any(|one| one.own == own) {
+        for url in only_there {
+            crawl.missing.push(format!(
+                "{origin} does not have its own copy of {}",
+                of_that_site(url)
+            ));
+        }
+        for one in self.unread.into_inner() {
+            let Pair { named, own } = &one.pair;
+            let another = pairs
+                .iter()
+                .any(|other| other.own == *own && !same_site(&other.named, named));
+            if one.replaced
+                && !doubted.contains(named)
+                && !direct.contains(own)
+                && (has_copies(named) || !another)
+            {
+                let host = instead.entry(live::origin(named)).or_default();
+                host.0 += 1;
+                _ = host.1.get_or_insert(one.reason);
+            } else {
                 crawl.missing.push(format!(
-                    "{} and {} are different sitemaps, and it is not clear which one is meant",
+                    "the sitemap {} cannot be read, and {} is another sitemap: {}",
                     short(named.as_str()),
-                    short(own.as_str())
+                    short(own.as_str()),
+                    sitemap::long(&one.reason)
                 ));
             }
         }
-        let copied = |url: &Url| {
-            all.iter()
-                .any(|one| one.why == Why::Copy && same_site(&one.named, url))
-        };
-        let mut rest = alone;
-        for one in shared {
-            let only_siblings = copied(&one.named)
-                && !direct.contains(&one.own)
-                && all
-                    .iter()
-                    .filter(|other| other.own == one.own && !same_site(&other.named, &one.named))
-                    .all(|other| other.why == Why::Site && !copied(&other.named));
-            match one.why {
-                Why::Unreadable if only_siblings => rest.push(one),
-                Why::Unreadable => crawl.missing.push(format!(
-                    "the sitemap {} cannot be read, and {} is another sitemap",
-                    short(one.named.as_str()),
-                    short(one.own.as_str())
-                )),
-                Why::Site if !same_site(&one.named, public) => crawl
-                    .notes
-                    .push(format!("left out {}", of_that_site(&one.named))),
-                _ => {}
-            }
+        for (host, urls) in left {
+            crawl.notes.push(match urls.as_slice() {
+                [only] => format!("left out {}", of_that_site(only)),
+                more => format!(
+                    "left out {} sitemaps of {host}, which list the pages of that site: {}{}",
+                    more.len(),
+                    more.iter()
+                        .take(MOST_REASONS)
+                        .map(|url| short(url.as_str()))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    if more.len() > MOST_REASONS {
+                        ", ..."
+                    } else {
+                        ""
+                    }
+                ),
+            });
         }
-        let mut hosts: BTreeMap<String, usize> = BTreeMap::new();
-        for one in rest {
-            *hosts.entry(live::origin(&one.named)).or_default() += 1;
-        }
-        for (host, count) in hosts {
+        for (host, (count, reason)) in instead {
             crawl.notes.push(format!(
-                "read {} of {host} from {origin} instead, the audited site",
-                crate::style::plural(count, "sitemap")
+                "read {} of {host} from {origin} instead, the audited site{}",
+                crate::style::plural(count, "sitemap"),
+                reason.map_or_else(String::new, |reason| format!(
+                    ": {}",
+                    sitemap::long(&reason)
+                ))
             ));
         }
         crawl.missing.sort();
+    }
+}
+
+impl Source for Sitemaps<'_> {
+    fn files(&self, url: &Url, left: Duration) -> Result<Files> {
+        self.sitemap(url, left)
+    }
+
+    fn more(&self, entries: &[Entry]) -> Vec<Url> {
+        let public = public_origins(entries, Some(self.origin));
+        let known = |url: &Url| matches!(public.as_slice(), [only] if same_site(url, only));
+        let direct = self.direct.borrow();
+        let copies = self.copies.borrow();
+        let mut doubted = self.doubted.borrow_mut();
+        copies
+            .iter()
+            .filter(|copy| !known(&copy.named))
+            .filter(|copy| {
+                direct.contains(&copy.own)
+                    || copies
+                        .iter()
+                        .any(|other| other.own == copy.own && !same_site(&other.named, &copy.named))
+            })
+            .filter(|copy| doubted.insert(copy.named.clone()))
+            .map(|copy| copy.named.clone())
+            .collect()
     }
 }
 

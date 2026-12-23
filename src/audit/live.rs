@@ -218,13 +218,37 @@ pub(crate) fn get(url: &Url, headers: &Headers, limit: u64, within: Duration) ->
     page(url, headers, limit, within).map(|(_, bytes)| bytes)
 }
 
+#[derive(Debug)]
+pub(crate) struct NoAnswer {
+    pub(crate) reason: String,
+    pub(crate) silent: bool,
+}
+
+impl std::fmt::Display for NoAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.reason)
+    }
+}
+
+impl std::error::Error for NoAnswer {}
+
 fn reason(error: ureq::Error, headers: &Headers) -> anyhow::Error {
     match error {
         ureq::Error::StatusCode(status) => Status(status).into(),
         ureq::Error::BodyExceedsLimit(limit) => {
             anyhow!("it is larger than {} MB", limit.div_euclid(1 << 20))
         }
-        other => anyhow!("{}", headers.redact(&other.to_string())),
+        other => NoAnswer {
+            silent: match &other {
+                ureq::Error::Io(error) => error.kind() == std::io::ErrorKind::ConnectionRefused,
+                ureq::Error::Timeout(_)
+                | ureq::Error::HostNotFound
+                | ureq::Error::ConnectionFailed => true,
+                _ => false,
+            },
+            reason: headers.redact(&other.to_string()),
+        }
+        .into(),
     }
 }
 
