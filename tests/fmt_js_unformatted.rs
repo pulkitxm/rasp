@@ -3713,6 +3713,60 @@ const BLOCK_COMMENTS_IN_FRONT_OF_AN_EQUALS_SIGN: &str = "type A
 /* c2 */ = B[];
 ";
 
+const COMMENTS_AROUND_THE_KEYWORD_OF_A_LOOP: &str = "for (const a
+/* c1 */
+of
+/* c2 */
+b) {}
+for (const a
+/* c1 */
+in
+/* c2 */
+b) {}
+for (const a /* c1 */ of /* c2 */ b) {}
+for (const a // c1
+of // c2
+b) {}
+for (a
+/* c1 */
+of
+/* c2 */
+b) {}
+for (const a
+// c1
+of
+// c2
+b) {}
+for (a /* b */ of // c
+d) {}
+for (const a /* b */ // e
+of // c
+d) {}
+for (var a
+// b
+in
+// c
+d) {}
+for (var a
+// b
+in d) {}
+for (var a // b
+in d) {}
+for await (var a // b
+of // c
+d) {}
+for (var a /* b */
+of d) {}
+for (var a
+/* b */
+of d) {}
+for (const {a, // c
+b} of d) {}
+for (const a of /** @type {T} */ (b)) {}
+for (const a // prettier-ignore
+of b) {}
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4850,6 +4904,11 @@ fn a_block_comment_moves_with_the_line_comment_behind_it() {
 #[test]
 fn a_type_stays_on_the_line_of_a_block_comment_in_front_of_the_equals_sign() {
     assert_matches_prettier("a.ts", BLOCK_COMMENTS_IN_FRONT_OF_AN_EQUALS_SIGN);
+}
+
+#[test]
+fn comments_around_the_keyword_of_a_loop_stay_in_order() {
+    assert_matches_prettier("a.js", COMMENTS_AROUND_THE_KEYWORD_OF_A_LOOP);
 }
 
 fn assert_keeps(name: &str, source: &str) {

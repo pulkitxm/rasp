@@ -72,7 +72,8 @@ use crate::{
         token::number::{format_number_token, format_trimmed_number},
         trivia::{
             DanglingIndentMode, FormatDanglingComments, FormatLeadingComments,
-            FormatTrailingComments, format_leading_comments, format_trailing_comments,
+            FormatTrailingComments, format_comment_text, format_leading_comments,
+            format_trailing_comments,
         },
     },
     options::{FormatTrailingCommas, Semicolons, TrailingSeparator},
@@ -1134,6 +1135,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ForStatement<'a>> {
 
 /// The left side and the keyword of a for-in or for-of head.
 /// Comments between the keyword and the expression stay there if one of them ends its line.
+/// The keyword starts a line behind a comment in front of it that ends its line.
 fn write_for_head_left<'a>(
     left: &AstNode<'_, 'a, ForStatementLeft<'a>>,
     keyword: &'static str,
@@ -1148,9 +1150,31 @@ fn write_for_head_left<'a>(
         });
     if stay {
         format_content_without_comments_after(left, comments[0].span.start, f);
-        write!(f, [space(), keyword, space(), FormatLeadingComments::Comments(comments)]);
     } else {
-        write!(f, [left, space(), keyword, space()]);
+        write!(f, left);
+    }
+    let left_end = left.span().end;
+    let in_front =
+        f.context().comments().comments_before_character(left_end, keyword.as_bytes()[0]);
+    for comment in in_front {
+        if comment.preceded_by_newline() {
+            write!(f, [hard_line_break()]);
+        } else {
+            write!(f, [space()]);
+        }
+        write!(f, [format_comment_text(comment)]);
+        f.context_mut().comments_mut().increment_printed_count(comment);
+    }
+    if in_front.last().is_some_and(Comment::preceded_by_newline)
+        || f.comments().printed_line_comment_after(left_end).is_some()
+    {
+        write!(f, [indent(&hard_line_break())]);
+    } else {
+        write!(f, [space()]);
+    }
+    write!(f, [keyword, space()]);
+    if stay {
+        write!(f, [FormatLeadingComments::Comments(comments)]);
     }
 }
 
