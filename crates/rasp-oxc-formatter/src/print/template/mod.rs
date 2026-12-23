@@ -22,7 +22,9 @@ use crate::{
     utils::{
         call_expression::is_test_each_pattern,
         expression::is_member_expression_without_chain_wrappers,
-        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+        format_node_without_trailing_comments::{
+            FormatNodeWithoutTrailingComments, format_suppressed_content,
+        },
         tailwindcss::{
             tailwind_context_for_callee, tailwind_context_for_class_list,
             write_tailwind_template_element,
@@ -403,6 +405,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTemplateExpression<'a, '_> {
                     // `AnyJsxTagWithChildren::format_trailing_comments` handles
                     // the closing `}` boundary when the parent is a template literal.
                     e.fmt(f);
+                } else if f
+                    .context()
+                    .comments()
+                    .comments_before_character(e.span().end, b'}')
+                    .iter()
+                    .any(|comment| f.comments().is_suppression_comment(comment))
+                {
+                    format_suppressed_content(e, e.span(), f);
                 } else {
                     // The template owns the trailing comments;
                     // the generic trailing comments printing is not `}`-aware and could claim a later `${...}`'s comments,

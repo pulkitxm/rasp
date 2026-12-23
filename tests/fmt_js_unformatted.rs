@@ -4662,6 +4662,36 @@ ${`x
 ${() => { b }}`}`(\"f\", () => {});
 ";
 
+const IGNORE_COMMENTS_BEHIND_CALLEES_AND_IN_TEMPLATES: &str = "for (/** @type {T} */ (a.b
+// prettier-ignore
+) of c);
+test.each`a
+${`x
+y` /* prettier-ignore */}`(\"f\", () => {});
+new (/** @type {T} */ (a)
+// prettier-ignore
+);
+z = `a
+${`x
+y` /* prettier-ignore */}`;
+test.each`a
+${b( `x
+y`) /* prettier-ignore */}`(\"f\", () => {});
+new (a  .b
+// prettier-ignore
+);
+new (a  .b
+// prettier-ignore
+)();
+new (a  .b /* prettier-ignore */);
+new a  .b /* prettier-ignore */ ();
+z = `a ${b  .c /* prettier-ignore */} ${ d  .e}`;
+z = `a ${b  .c // prettier-ignore
+} ${ d  .e}`;
+z = `a ${a ? b  .c : d /* prettier-ignore */} ${ d  .e}`;
+z = `a ${(a,   b  .c) /* prettier-ignore */} ${ d  .e}`;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -6257,6 +6287,11 @@ fn a_type_comment_behind_a_typed_variable_breaks_behind_the_equals_sign() {
 #[test]
 fn templates_in_the_cells_of_a_jest_table_are_indented() {
     assert_matches_prettier("a.js", TEMPLATES_IN_JEST_CELLS);
+}
+
+#[test]
+fn an_ignore_comment_behind_a_callee_or_in_a_template_is_obeyed() {
+    assert_matches_prettier("a.js", IGNORE_COMMENTS_BEHIND_CALLEES_AND_IN_TEMPLATES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

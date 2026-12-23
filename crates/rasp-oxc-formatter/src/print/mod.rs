@@ -87,7 +87,7 @@ use crate::{
         expression::ExpressionLeftSide,
         format_node_without_trailing_comments::{
             FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments,
-            format_content_without_comments_after,
+            format_content_without_comments_after, format_suppressed_content,
         },
         is_keyword_property_key,
         object::{
@@ -1161,14 +1161,14 @@ fn write_for_head_left<'a>(
     let left_end = left.span().end;
     let behind_left =
         f.context().comments().comments_before_character(left_end, keyword.as_bytes()[0]);
-    if behind_left.iter().any(|comment| f.comments().is_suppression_comment(comment)) {
-        let comments = f.context_mut().comments_mut();
-        let previous_mark = comments.mark_suppressed(Some(left.span().start));
-        let previous_limit = comments.limit_comments_up_to(left_end);
-        write!(f, left);
-        let comments = f.context_mut().comments_mut();
-        comments.restore_view_limit(previous_limit);
-        comments.mark_suppressed(previous_mark);
+    // In the parentheses of a type cast, it stands behind what is in them
+    let behind_type_cast = f.context().comments().comments_before_closing_paren(left_end);
+    let is_left_suppressed = behind_left
+        .iter()
+        .skip(behind_type_cast.map_or(0, <[Comment]>::len))
+        .any(|comment| f.comments().is_suppression_comment(comment));
+    if is_left_suppressed {
+        format_suppressed_content(left, left.span(), f);
     } else if stay {
         let end = behind_left.last().map_or(left_end, |comment| comment.span.end);
         format_content_without_comments_after(left, end, f);

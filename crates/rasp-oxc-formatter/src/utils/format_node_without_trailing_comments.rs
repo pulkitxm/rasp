@@ -1,5 +1,5 @@
 use oxc_ast::Comment;
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     Format,
@@ -125,4 +125,19 @@ pub fn format_content_without_comments_after<'a, T>(
 
     // Restore the previous comment view limit
     f.context_mut().comments_mut().restore_view_limit(previous_limit);
+}
+
+/// Prints the node at `span` as it stands in the source, for an ignore comment behind it that only the caller sees.
+/// The comments behind it are left to the caller.
+pub fn format_suppressed_content<'a, T>(content: &T, span: Span, f: &mut JsFormatter<'_, 'a>)
+where
+    T: Format<'a, JsFormatContext<'a>>,
+{
+    let comments = f.context_mut().comments_mut();
+    let previous_mark = comments.mark_suppressed(Some(span.start));
+    let previous_limit = comments.limit_comments_up_to(span.end);
+    content.fmt(f);
+    let comments = f.context_mut().comments_mut();
+    comments.restore_view_limit(previous_limit);
+    comments.mark_suppressed(previous_mark);
 }

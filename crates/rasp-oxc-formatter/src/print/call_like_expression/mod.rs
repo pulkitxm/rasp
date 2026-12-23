@@ -1,6 +1,6 @@
 mod arguments;
 
-use oxc_ast::{Comment, ast::*};
+use oxc_ast::ast::*;
 use oxc_span::GetSpan;
 
 use crate::{
@@ -79,11 +79,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, NewExpression<'a>> {
                 write_boundary_behind_line_comment(f);
             }
         } else if self.arguments.is_empty()
-            && !f
-                .comments()
-                .comments_in_range(self.callee.span().end, self.span.end)
-                .iter()
-                .any(Comment::preceded_by_newline)
+            && !f.comments().comments_in_range(self.callee.span().end, self.span.end).iter().any(
+                |comment| {
+                    comment.preceded_by_newline() || f.comments().is_suppression_comment(comment)
+                },
+            )
         {
             write!(f, self.callee());
             write_boundary_behind_line_comment(f);

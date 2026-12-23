@@ -18,10 +18,13 @@ use crate::{
             format_comment_text,
         },
     },
+    parentheses::NeedsParentheses,
     print::semicolon::write_suppressed_statement,
     utils::{
         call_expression::{comments_kept_by_callee, comments_kept_by_constructor},
-        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+        format_node_without_trailing_comments::{
+            FormatNodeWithoutTrailingComments, format_suppressed_content,
+        },
     },
     write,
 };
@@ -162,7 +165,22 @@ pub struct FormatConstructor<'b, 'a>(pub &'b AstNode<'b, 'a, NewExpression<'a>>)
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatConstructor<'_, 'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
+        let callee = self.0.callee();
+        let is_ignored = |comment: &Comment| {
+            comment.span.end <= self.0.span.end && f.comments().is_suppression_comment(comment)
+        };
+        // With parentheses around it, the comment stays in them
+        if self.0.type_arguments.is_none()
+            && !callee.needs_parentheses(f)
+            && f.comments()
+                .comments_before_character(callee.span().end, b'(')
+                .iter()
+                .any(is_ignored)
+        {
+            format_suppressed_content(&callee, callee.span(), f);
+        } else {
+            FormatNodeWithoutTrailingComments(&callee).fmt(f);
+        }
         let comments = comments_kept_by_constructor(self.0, f);
         if self.0.type_arguments.is_none() && comments.iter().any(Comment::preceded_by_newline) {
             write!(f, [FormatTrailingComments::Comments(comments), line_suffix_boundary()]);
