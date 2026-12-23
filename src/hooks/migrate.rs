@@ -1037,6 +1037,19 @@ fn shown(top: &Path, path: &Path) -> String {
 
 pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let top = git::toplevel(&std::env::current_dir()?)?;
+    crate::migrate::refuse_broken_links(
+        &top,
+        &[
+            ".husky",
+            "lefthook",
+            ".lefthook",
+            ".pre-commit-config.",
+            "simple-git-hooks",
+            ".simple-git-hooks",
+            "lint-staged.config.",
+            ".lintstagedrc",
+        ],
+    )?;
     let migration = collect(&top)?;
     let mut out = std::io::stdout().lock();
     if migration.hooks.is_empty() {

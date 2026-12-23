@@ -14,7 +14,7 @@ struct Options {
     source: Option<String>,
 }
 
-fn read(path: &Path) -> Option<Json> {
+pub(super) fn read(path: &Path) -> Option<Json> {
     let is_installed = path
         .components()
         .any(|part| part.as_os_str() == "node_modules");

@@ -897,7 +897,9 @@ pub(crate) fn run(
     let selected: Vec<PathBuf> = engine::select_files(request)?
         .into_iter()
         .filter(|path| {
-            let ignored = resolver.ignored(path);
+            let ignored = resolver
+                .ignored(path)
+                .filter(|_| !crate::python::is_python(path));
             if let Some(reason) = ignored {
                 let rel = engine::relative(request.root, path);
                 let is_named = named.contains(path);

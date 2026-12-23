@@ -163,7 +163,7 @@ pub(crate) fn all_unread() -> BTreeSet<PathBuf> {
     unread
         .into_keys()
         .filter(|path| !path.is_dir() || is_wanted(path))
-        .chain(reported.into_keys().filter(|path| path.is_file()))
+        .chain(reported.into_keys().filter(|path| !path.is_dir()))
         .collect()
 }
 

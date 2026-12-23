@@ -1055,7 +1055,21 @@ fn vulture_config(root: &Path) -> VultureConfig {
     }
 }
 
-pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<Finding> {
+fn chosen_targets(root: &Path, given: &[PathBuf], configured: &[String]) -> Result<Vec<PathBuf>> {
+    let is_root = given.len() == 1 && given.first().is_some_and(|path| path == root);
+    if !is_root || configured.is_empty() {
+        return Ok(given.to_vec());
+    }
+    if let Some(name) = configured.iter().find(|name| !root.join(name).exists()) {
+        anyhow::bail!(
+            "`paths` in [tool.vulture] of {} names {name}, which does not exist; fix the name or remove it",
+            crate::skipped::shown(&root.join("pyproject.toml"))
+        );
+    }
+    Ok(configured.iter().map(|name| root.join(name)).collect())
+}
+
+pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Result<Vec<Finding>> {
     let config = vulture_config(root);
     let pick = |cli: &[String], file: Vec<String>| if cli.is_empty() { file } else { cli.to_vec() };
     let ignore_names: Vec<Regex> = pick(&options.ignore_names, config.ignore_names)
@@ -1082,11 +1096,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
     } else {
         config.min_confidence.unwrap_or(0)
     };
-    let mut targets = options.paths.clone();
-    let only_base = targets.len() == 1 && targets.first().is_some_and(|p| p == root);
-    if only_base && !config.paths.is_empty() {
-        targets = config.paths.iter().map(|p| root.join(p)).collect();
-    }
+    let targets = chosen_targets(root, &options.paths, &config.paths)?;
     let files = collect(&targets, &exclude);
     let results: Vec<FileResult> = files
         .par_iter()
@@ -1176,7 +1186,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         findings.extend(deps::analyze(root, cwd));
     }
 
-    findings
+    Ok(findings)
 }
 
 #[cfg(test)]

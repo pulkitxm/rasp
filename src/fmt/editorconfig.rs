@@ -4,6 +4,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::discover::ConfigError;
+
 pub(super) type Properties<'a> = BTreeMap<&'a str, &'a str>;
 
 #[derive(Debug)]
@@ -22,8 +24,24 @@ struct Section {
 const LONGEST_RANGE: usize = 10_000;
 
 impl EditorConfig {
-    pub(super) fn read(file: &Path) -> Option<Self> {
-        Self::parse(&crate::engine::read_text(file).ok()?, file.parent()?)
+    pub(super) fn read(file: &Path) -> Result<Option<Self>, ConfigError> {
+        let text = match std::fs::read(file) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).replace('\u{feff}', ""),
+            Err(_) if crate::skipped::is_broken_link(file) => {
+                return Err(ConfigError::new(
+                    file.to_path_buf(),
+                    "it is a broken link; fix or remove it".to_owned(),
+                ));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                return Err(ConfigError::new(
+                    file.to_path_buf(),
+                    "cannot read it: permission denied; make it readable".to_owned(),
+                ));
+            }
+            Err(_) => return Ok(None),
+        };
+        Ok(file.parent().and_then(|dir| Self::parse(&text, dir)))
     }
 
     fn parse(text: &str, dir: &Path) -> Option<Self> {

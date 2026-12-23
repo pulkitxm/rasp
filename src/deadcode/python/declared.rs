@@ -178,9 +178,13 @@ impl Reader<'_> {
         if !seen.insert(path.to_path_buf()) {
             return;
         }
-        let Ok(text) = crate::deadcode::read_text(path) else {
+        if !path.exists() {
+            return;
+        }
+        let Some(bytes) = crate::engine::read_bytes(path) else {
             return;
         };
+        let text = crate::deadcode::decode_words(path, bytes).replace('\u{feff}', "");
         for (index, line) in text.lines().enumerate() {
             let line = line.trim();
             if let Some(include) = ["--requirement", "-r"]

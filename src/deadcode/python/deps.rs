@@ -262,9 +262,16 @@ fn ignored_rules(source: &str, line: usize) -> Vec<String> {
         })
 }
 
-fn notebook_code(raw: &str) -> String {
-    let Ok(notebook) = serde_json::from_str::<serde_json::Value>(raw) else {
+fn notebook_code(path: &Path, raw: &str) -> String {
+    if raw.trim().is_empty() {
         return String::new();
+    }
+    let notebook = match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(notebook) => notebook,
+        Err(error) => {
+            crate::skipped::report(path, &format!("its code was not read: {error}"));
+            return String::new();
+        }
     };
     let mut out = String::new();
     for cell in notebook
@@ -321,14 +328,19 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
         .par_iter()
         .flat_map_iter(|path| {
             let raw = super::read_source(path).unwrap_or_default();
-            let source = if path.extension().is_some_and(|e| e == "ipynb") {
-                notebook_code(&raw)
+            let is_notebook = path.extension().is_some_and(|e| e == "ipynb");
+            let source = if is_notebook {
+                notebook_code(path, &raw)
             } else {
                 raw
             };
             let mut visitor = Imports::default();
-            if let Ok(parsed) = ruff_python_parser::parse_module(&source) {
-                visitor.visit_body(&parsed.syntax().body);
+            match ruff_python_parser::parse_module(&source) {
+                Ok(parsed) => visitor.visit_body(&parsed.syntax().body),
+                Err(error) if is_notebook => {
+                    crate::skipped::report(path, &format!("its code was not read: {error}"));
+                }
+                Err(_) => {}
             }
             let file = path
                 .strip_prefix(cwd)

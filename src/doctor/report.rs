@@ -329,6 +329,10 @@ pub(crate) fn markdown(out: &mut dyn Write, report: &Report) -> Result<()> {
         writeln!(out, "**{}**", capitalized(&note))?;
         writeln!(out)?;
     }
+    if report.summary.files == 0 {
+        writeln!(out, "**No file was checked**")?;
+        writeln!(out)?;
+    }
     if let Some(project) = report.project() {
         writeln!(out, "| Category | Score | Findings |")?;
         writeln!(out, "| --- | ---: | --- |")?;
@@ -562,6 +566,9 @@ fn footer(out: &mut dyn Write, report: &Report, style: Style) -> Result<()> {
         counts(report.summary.errors, report.summary.warnings),
         crate::style::plural(report.summary.files, "file")
     )?;
+    if report.summary.files == 0 {
+        writeln!(out, "{}", style.yellow("no file was checked"))?;
+    }
     if !report.skipped.is_empty() {
         writeln!(out, "{}", style.dim(&crate::skipped::line(&report.skipped)))?;
     }

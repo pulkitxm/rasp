@@ -579,20 +579,20 @@ impl Resolver {
         found
     }
 
-    fn editorconfigs(&self, dir: &Path) -> Arc<[Arc<EditorConfig>]> {
+    fn editorconfigs(&self, dir: &Path) -> Result<Arc<[Arc<EditorConfig>]>, ConfigError> {
         if let Some(found) = self
             .editorconfigs
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(dir)
         {
-            return Arc::clone(found);
+            return Ok(Arc::clone(found));
         }
-        let own = EditorConfig::read(&dir.join(".editorconfig"));
+        let own = EditorConfig::read(&dir.join(".editorconfig"))?;
         let above = dir
             .parent()
             .filter(|_| !own.as_ref().is_some_and(|own| own.root))
-            .map_or_default(|parent| self.editorconfigs(parent));
+            .map_or_else(|| Ok(Arc::default()), |parent| self.editorconfigs(parent))?;
         let found = match own {
             Some(own) => above.iter().cloned().chain([Arc::new(own)]).collect(),
             None => above,
@@ -603,7 +603,7 @@ impl Resolver {
                 .unwrap_or_else(PoisonError::into_inner)
                 .insert(dir.to_path_buf(), Arc::clone(&found)),
         );
-        found
+        Ok(found)
     }
 
     fn python_site_pages(&self, dir: &Path) -> Arc<[PathBuf]> {
@@ -667,14 +667,22 @@ impl Resolver {
         if editorconfig {
             let unlimited =
                 !matches!(origin, Origin::Biome | Origin::Oxfmt) && group != Group::Python;
-            let read = |dir: &Path| EditorConfig::read(&dir.join(".editorconfig")).map(Arc::new);
+            let read = |dir: &Path| {
+                EditorConfig::read(&dir.join(".editorconfig"))
+                    .map(|found| found.map(Arc::new))
+                    .transpose()
+            };
             let mut above = external
                 .iter()
                 .flat_map(|external| external.path.ancestors().skip(1));
             let configs = match origin {
-                Origin::Biome => above.next().and_then(read).into_iter().collect(),
-                Origin::Oxfmt => above.find_map(read).into_iter().collect(),
-                Origin::Defaults | Origin::Prettier => self.editorconfigs(dir),
+                Origin::Biome => above
+                    .next()
+                    .and_then(read)
+                    .into_iter()
+                    .collect::<Result<_, _>>()?,
+                Origin::Oxfmt => above.find_map(read).into_iter().collect::<Result<_, _>>()?,
+                Origin::Defaults | Origin::Prettier => self.editorconfigs(dir)?,
             };
             options.layer(&editorconfig_options(path, &configs, unlimited));
         }

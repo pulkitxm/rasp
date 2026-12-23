@@ -91,6 +91,10 @@ fn is_env_name(name: &str) -> bool {
         && !SKIPPED_SUFFIXES.iter().any(|s| name.ends_with(s))
 }
 
+fn names_one_file(pattern: &str) -> bool {
+    !pattern.contains(['*', '?', '[', '{'])
+}
+
 fn discover(root: &Path, config: &EnvConfig, tells: bool) -> Result<Vec<PathBuf>> {
     let Some(patterns) = &config.files else {
         let mut found: Vec<PathBuf> = std::fs::read_dir(root)?
@@ -104,8 +108,7 @@ fn discover(root: &Path, config: &EnvConfig, tells: bool) -> Result<Vec<PathBuf>
     };
     let mut builder = globset::GlobSetBuilder::new();
     for pattern in patterns {
-        let is_one_file = !pattern.contains(['*', '?', '[', '{']);
-        if tells && is_one_file && !is_there(&root.join(pattern)) {
+        if tells && names_one_file(pattern) && !is_there(&root.join(pattern)) {
             writeln!(
                 std::io::stderr().lock(),
                 "warning: [env].files names {pattern}, which is not there, so it was not checked"
@@ -148,6 +151,20 @@ fn discover(root: &Path, config: &EnvConfig, tells: bool) -> Result<Vec<PathBuf>
             })
         })
         .collect();
+    if tells {
+        for pattern in patterns.iter().filter(|p| !names_one_file(p)) {
+            let glob = crate::config::globset(std::slice::from_ref(pattern))?;
+            if !found
+                .iter()
+                .any(|path| glob.is_match(crate::engine::relative(root, path)))
+            {
+                writeln!(
+                    std::io::stderr().lock(),
+                    "warning: [env].files has {pattern}, which matches no file"
+                )?;
+            }
+        }
+    }
     found.sort();
     Ok(found)
 }

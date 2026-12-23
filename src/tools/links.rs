@@ -250,6 +250,53 @@ fn is_heading(url: &str, known: &mut HashMap<PathBuf, HashSet<String>>) -> bool 
         .contains(&fragment)
 }
 
+fn closed_targets(
+    root: &Path,
+    targets: &BTreeMap<String, BTreeSet<(PathBuf, bool)>>,
+) -> (Vec<super::FileFailure>, Vec<PathBuf>) {
+    let mut failed = Vec::new();
+    let mut unknown = Vec::new();
+    let unread: BTreeMap<&Path, String> = targets
+        .values()
+        .flatten()
+        .filter(|(path, has_fragment)| *has_fragment && is_markdown(&path.to_string_lossy()))
+        .map(|(path, _)| path.as_path())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|path| match crate::engine::read_text(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                Some((path, "permission denied".to_owned()))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                crate::skipped::report(
+                    path,
+                    &"links to its headings were not checked: it is not UTF-8 text",
+                );
+                unknown.push(path.to_path_buf());
+                None
+            }
+            _ => None,
+        })
+        .collect();
+    for (input, checked) in targets {
+        let closed = checked.iter().find_map(|(path, has_fragment)| {
+            let reason = unread.get(path.as_path()).filter(|_| *has_fragment)?;
+            Some((path, reason))
+        });
+        if let Some((path, reason)) = closed {
+            let target = crate::engine::relative(root, path);
+            failed.push(super::FileFailure {
+                tool: "lychee",
+                path: input.clone(),
+                reason: format!(
+                    "it links to a heading in {target}, which cannot be read: {reason}"
+                ),
+            });
+        }
+    }
+    (failed, unknown)
+}
+
 pub(crate) fn lychee_args(options: &LinksLint, online: bool) -> Vec<String> {
     let mut args = Vec::new();
     if online || options.online {
@@ -287,9 +334,7 @@ pub(crate) fn lint(
     track: bool,
 ) -> Result<Linted> {
     let mut base = lychee_args(options, online);
-    if track {
-        base.push("--verbose".to_owned());
-    }
+    base.push("--verbose".to_owned());
     let roots = crate::schema::fetch::root_file()?;
     let settings: Vec<_> = roots
         .iter()
@@ -364,7 +409,14 @@ pub(crate) fn lint(
             }
         }
     }
-    let mut seen: HashMap<(PathBuf, bool), Dependency> = HashMap::new();
+    let (failed, unknown) = closed_targets(root, &targets);
+    if !track {
+        targets.clear();
+    }
+    let mut seen: HashMap<(PathBuf, bool), Dependency> = unknown
+        .into_iter()
+        .map(|path| ((path.clone(), true), Dependency::unknown(path)))
+        .collect();
     let deps = targets
         .into_iter()
         .map(|(input, checked)| {
@@ -384,6 +436,7 @@ pub(crate) fn lint(
     Ok(Linted {
         found,
         deps,
+        failed,
         ..Linted::default()
     })
 }

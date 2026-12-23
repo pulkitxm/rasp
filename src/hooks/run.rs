@@ -727,6 +727,12 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
     let top = git::toplevel(&cwd)?;
     let loaded = config::load(&top, None)?;
     let Some(hook) = loaded.config.hooks.get(&options.hook) else {
+        if !super::config::GIT_HOOKS.contains(&options.hook.as_str()) {
+            bail!(
+                "`{}` is not a git hook; `rasp hooks list` shows the hooks of this project",
+                options.hook
+            );
+        }
         return Ok(ExitCode::SUCCESS);
     };
     let stdin = read_stdin(&options.hook);

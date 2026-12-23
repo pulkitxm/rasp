@@ -160,6 +160,32 @@ pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     crate::engine::read_text(path).inspect_err(|error| _ = crate::skipped::is_closed(path, error))
 }
 
+pub(crate) fn decode(path: &Path, bytes: Vec<u8>) -> String {
+    let marked = encoding_rs::Encoding::for_bom(&bytes)
+        .filter(|(encoding, _)| *encoding != encoding_rs::UTF_8);
+    if let Some((encoding, _)) = marked {
+        return encoding.decode(&bytes).0.into_owned();
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(error) if crate::engine::is_binary(error.as_bytes()) => {
+            crate::skipped::report(path, &NOT_TEXT);
+            String::new()
+        }
+        Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
+    }
+}
+
+const NOT_TEXT: &str = "its code was not read: it is not text";
+
+pub(crate) fn decode_words(path: &Path, bytes: Vec<u8>) -> String {
+    let text = decode(path, bytes);
+    if text.contains('\0') {
+        crate::skipped::report(path, &NOT_TEXT);
+    }
+    text
+}
+
 pub(crate) fn read_settings(path: &Path) -> Option<String> {
     crate::engine::read_text(path)
         .inspect_err(|error| {
@@ -399,7 +425,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         exclude: args.exclude_paths.clone(),
                         deps: !args.no_deps && !args.make_whitelist,
                     };
-                    let findings = python::analyze(&target.root, &cwd, &options);
+                    let findings = python::analyze(&target.root, &cwd, &options)?;
                     if args.stats {
                         writeln!(
                             err,

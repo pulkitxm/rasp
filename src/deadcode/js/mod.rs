@@ -729,11 +729,8 @@ impl Graph<'_> {
             let parsed: Vec<Parsed> = frontier
                 .par_iter()
                 .map(|path| {
-                    let source = crate::engine::read_bytes(path).map_or_default(|bytes| {
-                        String::from_utf8(bytes).unwrap_or_else(|error| {
-                            String::from_utf8_lossy(error.as_bytes()).into_owned()
-                        })
-                    });
+                    let source = crate::engine::read_bytes(path)
+                        .map_or_default(|bytes| crate::deadcode::decode(path, bytes));
                     let mut module = if is_script(path) {
                         parse::parse(path, &source, self.string_files.contains(path))
                     } else {
@@ -1676,12 +1673,19 @@ fn workflow_scripts(root: &Path) -> Vec<String> {
         let Ok(text) = crate::deadcode::read_text(&path) else {
             continue;
         };
-        let Ok(value) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text) else {
-            continue;
-        };
-        yaml_runs(&value, &mut out);
+        if let Some(value) = read_yaml(&path, &text) {
+            yaml_runs(&value, &mut out);
+        }
     }
     out
+}
+
+fn read_yaml(path: &Path, text: &str) -> Option<serde_yaml_ng::Value> {
+    serde_yaml_ng::from_str(text)
+        .map_err(|error| {
+            crate::skipped::report(path, &format!("its commands were not read: {error}"));
+        })
+        .ok()
 }
 
 fn yaml_runs(value: &serde_yaml_ng::Value, out: &mut Vec<String>) {
@@ -1736,8 +1740,9 @@ fn hook_scripts(root: &Path) -> Vec<String> {
         ".lefthook.yml",
         "lefthook-local.yml",
     ] {
-        if let Ok(text) = crate::deadcode::read_text(root.join(name))
-            && let Ok(value) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text)
+        let path = root.join(name);
+        if let Ok(text) = crate::deadcode::read_text(&path)
+            && let Some(value) = read_yaml(&path, &text)
         {
             yaml_runs(&value, &mut out);
         }
@@ -1843,10 +1848,7 @@ fn tsconfig_refs(dir: &Path) -> Vec<String> {
         {
             continue;
         }
-        let Ok(text) = crate::deadcode::read_text(entry.path()) else {
-            continue;
-        };
-        let Ok(value) = json5::from_str::<Json>(&text) else {
+        let Some(value) = tsconfig::read(&entry.path()) else {
             continue;
         };
         match value.get("extends") {

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use regex::Regex;
 
 use super::report::Finding;
@@ -202,10 +202,13 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
         {
             continue;
         }
-        if path.extension().is_some_and(|e| e == "rs")
-            && let Ok(content) = crate::deadcode::read_text(path)
-        {
-            text.push_str(&content);
+        if path.extension().is_none_or(|e| e != "rs") || path.is_dir() {
+            continue;
+        }
+        if crate::skipped::is_broken_link(path) {
+            crate::skipped::report(path, &"its code was not read: it is a broken link");
+        } else if let Some(bytes) = crate::engine::read_bytes(path) {
+            text.push_str(&crate::deadcode::decode_words(path, bytes));
             text.push('\n');
         }
     }
@@ -222,9 +225,8 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
     let mut findings = Vec::new();
     for dir in &packages {
         let manifest = dir.join("Cargo.toml");
-        let text = match crate::deadcode::read_text(&manifest) {
-            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => continue,
-            text => text.with_context(|| format!("cannot read {}", manifest.display()))?,
+        let Some((text, _)) = crate::deadcode::read_toml(&manifest) else {
+            continue;
         };
         let deps = dependencies(&text);
         if deps.is_empty() {

@@ -683,6 +683,11 @@ fn what_the_settings_of_other_tools_leave_out_is_counted() {
     );
 }
 
+fn git(root: &Path, args: &[&str]) {
+    let git = Command::new("git").args(args).current_dir(root).status();
+    assert!(git.unwrap().success());
+}
+
 fn with(files: &[(&str, &str)]) -> Project {
     let project = Project::new("notes.md", Harm::None).unwrap();
     for (name, text) in files {
@@ -843,12 +848,7 @@ fn a_link_that_leads_nowhere_is_counted_once_in_every_selection() {
     std::os::unix::fs::symlink("round.js", round).unwrap();
     std::fs::remove_dir_all(project.root.join(".git")).unwrap();
     for args in [&["init", "-q"][..], &["add", "."]] {
-        let git = Command::new("git")
-            .args(args)
-            .current_dir(&project.root)
-            .status()
-            .unwrap();
-        assert!(git.success());
+        git(&project.root, args);
     }
     let mut wrong = Vec::new();
     for (args, says) in [
@@ -972,4 +972,96 @@ fn a_selection_of_broken_links_alone_is_counted() {
     let json = run(rasp, &["lint", "--staged", "--output-format", "json"]).stdout;
     let report: serde_json::Value = serde_json::from_slice(&json).unwrap();
     assert_eq!(report["skipped"].as_array().unwrap().len(), 4, "{report}");
+}
+
+#[test]
+fn a_link_to_a_heading_that_was_not_checked_is_told_on_every_run() {
+    let project = with(&[("a.md", "# A [x](b.md#nope)\n")]);
+    write(&project.root.join("b.md"), b"# B\xe9\n");
+    for _ in 0..2 {
+        let (code, said) = project.rasp(&["lint", "a.md"]);
+        assert_eq!(code, Some(0), "{said}");
+        assert!(
+            said.contains("b.md: links to its headings were not checked"),
+            "{said}"
+        );
+    }
+    write(&project.root.join("b.md"), b"# B\n");
+    if !harmed(&project.root.join("b.md"), Unreadable) {
+        return;
+    }
+    for _ in 0..2 {
+        let (code, said) = project.rasp(&["lint", "a.md"]);
+        assert_eq!(code, Some(2), "{said}");
+        assert!(
+            said.contains("it links to a heading in b.md, which cannot be read"),
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn a_python_file_in_a_prettierignore_is_formatted_without_a_wrong_word() {
+    let project = with(&[(".prettierignore", "a.py\n"), ("a.py", "x  =  1\n")]);
+    let (code, said) = project.rasp(&["fmt", "a.py"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains("ignore file"), "{said}");
+    let text = std::fs::read_to_string(project.root.join("a.py")).unwrap();
+    assert_eq!(text, "x = 1\n");
+}
+
+#[test]
+fn an_editorconfig_that_cannot_be_read_stops_the_format() {
+    for harm in [Unreadable, BrokenLink] {
+        let project = with(&[
+            (".editorconfig", "[*]\nindent_size = 8\n"),
+            ("a.js", "if (a) {\n        b();\n}\n"),
+        ]);
+        if !harmed(&project.root.join(".editorconfig"), harm) {
+            continue;
+        }
+        let (code, said) = project.rasp(&["fmt"]);
+        assert_eq!(code, Some(2), "{harm:?}: {said}");
+        assert!(said.contains(".editorconfig"), "{harm:?}: {said}");
+        let text = std::fs::read_to_string(project.root.join("a.js")).unwrap();
+        assert!(text.contains("        b();"), "{harm:?}: {text}");
+    }
+}
+
+#[test]
+fn nothing_to_do_is_told_as_it_is() {
+    let project = with(&[]);
+    std::fs::create_dir_all(project.root.join("empty")).unwrap();
+    let (_, said) = project.rasp(&["doctor", "empty"]);
+    assert!(said.contains("no file was checked"), "{said}");
+    git(&project.root, &["init", "-q"]);
+    let (code, said) = project.rasp(&["hooks", "run", "pre-comit"]);
+    assert_eq!(code, Some(2), "{said}");
+    assert!(said.contains("`pre-comit` is not a git hook"), "{said}");
+    let project = with(&[
+        ("rasp.toml", "[env]\nfiles = [\"nope*\"]\n[env.vars.A]\n"),
+        (".env.example", "A=\n"),
+    ]);
+    let (code, said) = project.rasp(&["env", "check"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("nope*, which matches no file"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_config_to_migrate_behind_a_broken_link_is_named() {
+    for (name, command) in [
+        ("lefthook.yml", ["hooks", "migrate", "--dry-run"]),
+        (".eslintrc.json", ["config", "migrate", "--dry-run"]),
+    ] {
+        let project = with(&[]);
+        git(&project.root, &["init", "-q"]);
+        std::os::unix::fs::symlink("nowhere", project.root.join(name)).unwrap();
+        let (code, said) = project.rasp(&command);
+        assert_eq!(code, Some(2), "{said}");
+        assert!(
+            said.contains(&format!("cannot read {name}: it is a broken link")),
+            "{said}"
+        );
+    }
 }

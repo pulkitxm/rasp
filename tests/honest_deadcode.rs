@@ -288,3 +288,124 @@ fn a_tsconfig_with_only_a_comment_is_empty() {
     let (code, out, err) = project.deadcode(&[]);
     assert_eq!(code, Some(0), "{out}{err}");
 }
+
+const IMPORTS_USED: (&str, &[u8]) = ("src/a.js", b"import \"./used.js\";\n");
+
+fn utf_16(text: &str) -> Vec<u8> {
+    let units = std::iter::once(0xfeff).chain(text.encode_utf16());
+    units.flat_map(u16::to_le_bytes).collect()
+}
+
+#[test]
+fn a_config_that_does_not_parse_blocks_every_removal() {
+    let workflow = b"jobs:\n  a:\n    steps:\n      - run: node src/used.js\n        with: [\n";
+    let cases: [(&str, &[u8], Option<i32>); 3] = [
+        ("jsconfig.json", b"{\n", Some(2)),
+        (".github/workflows/a.yml", workflow, Some(0)),
+        ("lefthook.yml", b"pre-commit: [\n", Some(0)),
+    ];
+    for (name, text, expected) in cases {
+        let project = Project::new(&[PACKAGE, ("src/a.js", b"\n"), USED, (name, text)]);
+        let (code, out, err) = project.deadcode(FIX);
+        assert_eq!(code, expected, "{name}: {out}{err}");
+        assert!(
+            err.contains(&format!("removed nothing from js, because {name}")),
+            "{name}: {err}"
+        );
+        assert!(project.has("src/used.js"), "{name}: {err}");
+    }
+}
+
+#[test]
+fn a_script_in_utf_16_keeps_what_it_imports() {
+    let script = utf_16("import \"./used.js\";\n");
+    let project = Project::new(&[
+        PACKAGE,
+        ("src/a.js", b"import \"./b.js\";\n"),
+        ("src/b.js", &script),
+        USED,
+    ]);
+    let (code, out, err) = project.deadcode(FIX);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(project.has("src/used.js"), "{out}{err}");
+    let project = Project::new(&[PACKAGE, IMPORTS_USED, USED]);
+    let (code, out, err) = project.deadcode(&[]);
+    assert_eq!(code, Some(0), "{out}{err}");
+}
+
+const MEMBER: &[u8] =
+    b"[package]\nname = \"b\"\nversion = \"0.1.0\"\n[dependencies]\nlog = \"0.4\"\n";
+const WORKSPACE: (&str, &[u8]) = ("Cargo.toml", b"[workspace]\nmembers = [\"b\"]\n");
+
+#[test]
+fn rust_code_in_other_encodings_keeps_its_dependencies() {
+    for code in [
+        b"// caf\xe9\nuse log::info;\n".to_vec(),
+        utf_16("use log::info;\n"),
+    ] {
+        let project = Project::new(&[WORKSPACE, ("b/Cargo.toml", MEMBER), ("b/src/lib.rs", &code)]);
+        let (exit, out, err) = project.deadcode(&["--fix"]);
+        assert_eq!(exit, Some(0), "{out}{err}");
+        let kept = std::fs::read(project.0.path().join("b/Cargo.toml")).unwrap();
+        assert_eq!(kept, MEMBER, "{out}{err}");
+    }
+}
+
+#[test]
+fn a_cargo_member_that_does_not_parse_is_named() {
+    let project = Project::new(&[
+        WORKSPACE,
+        ("b/Cargo.toml", b"x = [\n"),
+        ("b/src/lib.rs", b"\n"),
+    ]);
+    let (code, out, err) = project.deadcode(&[]);
+    assert_eq!(code, Some(2), "{out}{err}");
+    assert!(err.contains("cannot parse b/Cargo.toml"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rust_module_behind_a_broken_link_blocks_every_removal() {
+    let project = Project::new(&[
+        WORKSPACE,
+        ("b/Cargo.toml", MEMBER),
+        ("b/src/lib.rs", b"mod x;\n"),
+    ]);
+    std::os::unix::fs::symlink("nowhere", project.0.path().join("b/src/x.rs")).unwrap();
+    let (code, out, err) = project.deadcode(&["--fix"]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(
+        err.contains("removed nothing from rust, because b/src/x.rs"),
+        "{err}"
+    );
+    let kept = std::fs::read(project.0.path().join("b/Cargo.toml")).unwrap();
+    assert_eq!(kept, MEMBER, "{out}{err}");
+}
+
+#[test]
+fn python_settings_and_notebooks_that_were_not_read_are_named() {
+    let missing = b"[project]\nname = \"x\"\nversion = \"1\"\n[tool.vulture]\npaths = [\"gone\"]\n";
+    let (code, out, err) = Project::new(&[("pyproject.toml", missing)]).deadcode(&[]);
+    assert_eq!(code, Some(2), "{out}{err}");
+    assert!(err.contains("names gone, which does not exist"), "{err}");
+
+    let list = utf_16("requests\n");
+    let project = Project::new(&[("requirements.txt", &list), ("a.py", b"print(1)\n")]);
+    let (code, out, err) = project.deadcode(&[]);
+    assert_eq!(code, Some(1), "{out}{err}");
+    assert!(out.contains("DEP002 'requests'"), "{out}{err}");
+
+    let half = b"{ \"cells\": [{ \"cell_type\": \"code\", \"source\": [\"x = = 1\"] }] }";
+    for text in [&b"{"[..], half] {
+        let project = Project::new(&[
+            ("requirements.txt", b"requests\n"),
+            ("a.py", b"print(1)\n"),
+            ("n.ipynb", text),
+        ]);
+        let (_, out, err) = project.deadcode(&[]);
+        assert!(
+            err.contains("skipped n.ipynb: its code was not read"),
+            "{out}{err}"
+        );
+    }
+}

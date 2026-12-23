@@ -282,8 +282,34 @@ fn diff(files: &Files, out: &mut impl std::io::Write) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn refuse_broken_links(top: &Path, names: &[&str]) -> Result<()> {
+    for entry in std::fs::read_dir(top)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if names.iter().any(|start| name.starts_with(start))
+            && crate::skipped::is_broken_link(&entry.path())
+        {
+            anyhow::bail!("cannot read {name}: it is a broken link; fix or remove it");
+        }
+    }
+    Ok(())
+}
+
 fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let top = crate::hooks::toplevel(&std::env::current_dir()?)?;
+    refuse_broken_links(
+        &top,
+        &[
+            ".eslintrc",
+            "eslint.config.",
+            "pyproject.toml",
+            "setup.cfg",
+            "tox.ini",
+            ".isort.cfg",
+            ".flake8",
+        ],
+    )?;
     let mut files = Files::new(&top);
     let mut sources = Vec::new();
     eslint::import(&mut files, &mut sources)?;

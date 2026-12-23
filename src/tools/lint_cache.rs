@@ -79,6 +79,7 @@ enum State {
     Dir,
     File,
     Content(String),
+    Unknown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -89,6 +90,14 @@ pub(crate) struct Dependency {
 }
 
 impl Dependency {
+    pub(crate) const fn unknown(path: PathBuf) -> Self {
+        Self {
+            path,
+            content: true,
+            state: State::Unknown,
+        }
+    }
+
     pub(crate) fn observe(path: PathBuf, content: bool) -> Self {
         let state = match std::fs::metadata(&path) {
             Err(_) => State::Missing,
