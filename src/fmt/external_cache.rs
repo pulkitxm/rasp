@@ -1,14 +1,16 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::stable::Settled;
 use crate::cache::{Lookup, Pending, ResultCache};
 use crate::config::FmtConfig;
 use crate::engine::read_bytes;
+use crate::tools::settings_keys::{Nearest, OfFolder, SettingsKeys, Sources};
 use crate::tools::tool_key::Key;
 use crate::tools::{self, Formatter, project_formatter};
 
 pub(super) struct Caches {
-    open: Vec<(Formatter, ResultCache, tools::SettingsKeys)>,
+    open: Vec<(Formatter, ResultCache, SettingsKeys)>,
 }
 
 pub(super) enum Cached {
@@ -23,7 +25,7 @@ pub(super) enum Found {
 }
 
 impl Caches {
-    pub(super) fn none() -> Self {
+    pub(super) const fn none() -> Self {
         Self { open: Vec::new() }
     }
 
@@ -43,14 +45,14 @@ impl Caches {
             .filter_map(|(formatter, paths)| {
                 let namespace = namespace(formatter, root, &paths, config)?;
                 let results = ResultCache::open(root, &name(formatter), namespace);
-                let settings = tools::SettingsKeys::from(settings(formatter));
+                let settings = SettingsKeys::from(sources(formatter, config));
                 results.enabled().then_some((formatter, results, settings))
             })
             .collect();
         Self { open }
     }
 
-    fn get(&self, formatter: Formatter) -> Option<(&ResultCache, &tools::SettingsKeys)> {
+    fn get(&self, formatter: Formatter) -> Option<(&ResultCache, &SettingsKeys)> {
         self.open
             .iter()
             .find(|(known, ..)| *known == formatter)
@@ -121,7 +123,7 @@ fn name(formatter: Formatter) -> String {
     format!("fmt-{formatter:?}").to_ascii_lowercase()
 }
 
-fn settings(formatter: Formatter) -> tools::Sources {
+fn sources(formatter: Formatter, config: &FmtConfig) -> Sources {
     let files: &[&str] = match formatter {
         Formatter::Shfmt | Formatter::Ktlint => &[".editorconfig"],
         Formatter::ClangFormat => &[".clang-format", "_clang-format", ".clang-format-ignore"],
@@ -132,12 +134,34 @@ fn settings(formatter: Formatter) -> tools::Sources {
             "rust-toolchain",
             "rust-toolchain.toml",
         ],
-        Formatter::SwiftFormat => &[".swift-format", ".swiftformat", ".swift-version"],
+        Formatter::SwiftFormat => &[
+            ".swift-format",
+            ".swift-format-ignore",
+            ".swiftformat",
+            ".swift-version",
+        ],
         _ => &[],
     };
-    tools::Sources {
+    let folder: Option<OfFolder> = match formatter {
+        Formatter::Rustfmt => Some(Arc::new(tools::rust::toolchain)),
+        Formatter::Ktlint => Some(Arc::new(|path| {
+            Some(project_formatter::formats_kotlin(path).to_string())
+        })),
+        Formatter::GoogleJavaFormat => {
+            let style = config.java.style;
+            Some(Arc::new(move |path| {
+                Some(format!("{:?}", project_formatter::java_style(path, style)))
+            }))
+        }
+        _ => None,
+    };
+    Sources {
         files,
-        derived: (formatter == Formatter::Rustfmt).then_some(tools::rust::edition),
+        nearest: (formatter == Formatter::Rustfmt).then_some(Nearest {
+            name: "Cargo.toml",
+            read: tools::rust::edition_in,
+        }),
+        folder,
     }
 }
 
@@ -166,6 +190,7 @@ fn namespace(
     match formatter {
         Formatter::Shfmt => {
             key.tool(&tools::shell::SHFMT)?;
+            key.home(&[".config/shfmt/editorconfig"]);
         }
         Formatter::Gofmt => {}
         #[cfg(feature = "sql")]
@@ -188,9 +213,6 @@ fn namespace(
         Formatter::Ktlint => {
             key.tool(&tools::kotlin::KTLINT)?;
             key.binary(tools::kotlin::java()?)?;
-            key.part(Some(project_formatter::identity(files, |path| {
-                project_formatter::formats_kotlin(path).to_string()
-            })))?;
             key.env(&[
                 "KTLINT_",
                 "JAVA_TOOL_OPTIONS",
@@ -199,7 +221,7 @@ fn namespace(
             ]);
         }
         Formatter::GoogleJavaFormat => {
-            tools::java::format_identity(&mut key, files, &config.java)?;
+            tools::java::format_identity(&mut key, &config.java)?;
         }
         Formatter::Dart => {
             tools::dart::format_identity(&mut key)?;
@@ -216,7 +238,7 @@ fn namespace(
             key.env(&["DART_", "FLUTTER_", "PUB_"]);
         }
         Formatter::Rustfmt => {
-            tools::rust::format_identity(&mut key, files)?;
+            tools::rust::format_identity(&mut key);
             key.home(&[
                 "rustfmt.toml",
                 ".rustfmt.toml",
@@ -237,6 +259,10 @@ fn namespace(
         }
         Formatter::SwiftFormat => {
             tools::swift::format_identity(&mut key, root)?;
+            key.home(&[
+                ".config/swift-format/config.json",
+                "Library/Application Support/swift-format/config.json",
+            ]);
             key.env(&["TOOLCHAINS", "DEVELOPER_DIR", "SWIFTLY_", "SDKROOT"]);
         }
         Formatter::Rubocop => {

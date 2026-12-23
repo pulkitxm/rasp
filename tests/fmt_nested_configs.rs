@@ -13,7 +13,7 @@ impl Project {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("repo/.git")).unwrap();
         let project = Self { dir };
-        for name in ["clang-format", "shfmt"] {
+        for name in ["clang-format", "shfmt", "rustfmt"] {
             let path = project.path(name);
             let log = project.path("log");
             let text = format!(
@@ -44,6 +44,8 @@ impl Project {
             .current_dir(self.path("repo"))
             .env("RASP_CLANG_FORMAT", self.path("clang-format"))
             .env("RASP_SHFMT", self.path("shfmt"))
+            .env("RASP_RUSTFMT", self.path("rustfmt"))
+            .env("XDG_CONFIG_HOME", self.path("home"))
             .env("RASP_CACHE_DIR", self.path("cache"))
             .env_remove("RASP_NO_CACHE")
             .output()
@@ -75,9 +77,9 @@ fn only_files_below_a_changed_config_are_formatted_again(file: &str, name: &str)
         assert!(project.formatted(&target).is_empty(), "{target}");
     }
     config("right/", "# two\n");
-    assert!(project.formatted("left").is_empty());
+    assert_eq!(project.formatted("left"), [""; 0]);
     assert_eq!(project.formatted("."), ["right"]);
-    assert!(project.formatted(".").is_empty());
+    assert_eq!(project.formatted("."), [""; 0]);
     config("", "# three\n");
     assert_eq!(project.formatted("."), ["left", "right"]);
     std::fs::remove_file(project.path("repo/right").join(name)).unwrap();
@@ -92,4 +94,38 @@ fn a_nested_clang_format_config_counts_only_for_the_files_below_it() {
 #[test]
 fn a_nested_editorconfig_counts_only_for_the_shell_scripts_below_it() {
     only_files_below_a_changed_config_are_formatted_again("a.sh", ".editorconfig");
+}
+
+#[test]
+fn a_nested_rustfmt_config_counts_only_for_the_files_below_it() {
+    only_files_below_a_changed_config_are_formatted_again("a.rs", "rustfmt.toml");
+}
+
+#[test]
+fn a_manifest_counts_only_with_its_edition_and_for_its_own_package() {
+    let project = Project::new();
+    let manifest = |version: &str, edition: &str| {
+        let package = format!("[package]\nversion = \"{version}\"\nedition = \"{edition}\"\n");
+        project.write("right/Cargo.toml", &package);
+    };
+    manifest("1.0.0", "2021");
+    for folder in ["left", "right/src"] {
+        project.write(&format!("{folder}/a.rs"), "a\n");
+    }
+    assert_eq!(project.formatted("."), ["left", "right"]);
+    manifest("1.0.1", "2021");
+    assert_eq!(project.formatted("."), [""; 0]);
+    manifest("1.0.1", "2024");
+    assert_eq!(project.formatted("."), ["right"]);
+}
+
+#[test]
+fn a_changed_global_shfmt_config_formats_every_script_again() {
+    let project = Project::new();
+    project.write("left/a.sh", "a\n");
+    assert_eq!(project.formatted("."), ["left"]);
+    assert_eq!(project.formatted("."), [""; 0]);
+    std::fs::create_dir_all(project.path("home/shfmt")).unwrap();
+    std::fs::write(project.path("home/shfmt/editorconfig"), "root = true\n").unwrap();
+    assert_eq!(project.formatted("."), ["left"]);
 }

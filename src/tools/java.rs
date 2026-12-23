@@ -47,7 +47,7 @@ pub(crate) enum Style {
 )]
 pub(crate) struct JavaFormat {
     runtime: Option<Runtime>,
-    style: Option<Style>,
+    pub(crate) style: Option<Style>,
     sort_imports: bool,
     remove_unused_imports: bool,
     reflow_long_strings: bool,
@@ -320,15 +320,7 @@ fn format_on_jvm_runtime(options: &JavaFormat) -> bool {
     )
 }
 
-pub(crate) fn format_identity(
-    key: &mut Key,
-    files: &[PathBuf],
-    options: &JavaFormat,
-) -> Option<()> {
-    key.part(Some(super::project_formatter::identity(files, |path| {
-        let style = super::project_formatter::java_style(path, options.style);
-        format!("{style:?}")
-    })))?;
+pub(crate) fn format_identity(key: &mut Key, options: &JavaFormat) -> Option<()> {
     if format_on_jvm_runtime(options) {
         key.tool(&GOOGLE_JAVA_FORMAT_JAR)?;
         key.binary(super::kotlin::java()?)?;

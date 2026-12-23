@@ -20,7 +20,7 @@ pub(crate) mod proto;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
-mod settings_keys;
+pub(crate) mod settings_keys;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
 mod sql;
@@ -48,7 +48,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
-pub(crate) use settings_keys::{SettingsKeys, Sources};
+pub(crate) use settings_keys::SettingsKeys;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {

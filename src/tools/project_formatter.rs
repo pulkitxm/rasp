@@ -301,13 +301,3 @@ pub(crate) fn formats_kotlin(path: &Path) -> bool {
     );
     false
 }
-
-pub(crate) fn identity(files: &[PathBuf], treatment: impl Fn(&Path) -> String) -> String {
-    let folders: HashMap<Option<&Path>, &PathBuf> =
-        files.iter().map(|file| (file.parent(), file)).collect();
-    let treated: BTreeSet<(Option<&Path>, String)> = folders
-        .into_iter()
-        .map(|(folder, file)| (folder, treatment(file)))
-        .collect();
-    format!("{treated:?}")
-}

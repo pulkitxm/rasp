@@ -196,12 +196,15 @@ fn manifest(path: &Path) -> Option<PathBuf> {
         .find(|manifest| manifest.is_file())
 }
 
-pub(crate) fn edition(path: &Path) -> Option<String> {
-    let read = |manifest: PathBuf| -> Option<toml::Table> {
-        toml::from_str(&crate::engine::read_text(&manifest).ok()?).ok()
+fn edition(path: &Path) -> Option<String> {
+    edition_in(&manifest(path)?)
+}
+
+pub(crate) fn edition_in(member: &Path) -> Option<String> {
+    let read = |manifest: &Path| -> Option<toml::Table> {
+        toml::from_str(&crate::engine::read_text(manifest).ok()?).ok()
     };
-    let member = manifest(path)?;
-    let table = read(member.clone())?;
+    let table = read(member)?;
     let shared = |workspace: &toml::Value| {
         Some(
             workspace
@@ -218,15 +221,18 @@ pub(crate) fn edition(path: &Path) -> Option<String> {
     if let Some(edition) = edition.as_str() {
         return Some(edition.to_owned());
     }
-    let start = match package.get("workspace").and_then(toml::Value::as_str) {
-        Some(root) => member.with_file_name(root).join("Cargo.toml"),
-        None => member,
-    };
+    let start = package
+        .get("workspace")
+        .and_then(toml::Value::as_str)
+        .map_or_else(
+            || member.to_path_buf(),
+            |root| member.with_file_name(root).join("Cargo.toml"),
+        );
     let root = start
         .ancestors()
         .skip(1)
         .map(|dir| dir.join("Cargo.toml"))
-        .filter_map(read)
+        .filter_map(|manifest| read(&manifest))
         .find_map(|mut table| table.remove("workspace"))?;
     shared(&root)
 }
@@ -237,23 +243,17 @@ fn piped(mut command: Command, stdin: &str) -> Result<Output> {
     crate::child::output(&mut command, Some(stdin), crate::child::Limits::per_file(1))
 }
 
-pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
+pub(crate) fn format_identity(key: &mut Key) {
     if let Some(home) = rustup_home() {
         key.file(home.join("settings.toml"));
     }
-    let dirs: BTreeSet<PathBuf> = files.iter().map(|file| file_dir(file)).collect();
-    let mut used = BTreeSet::new();
-    for dir in dirs {
-        let scope = scope(&dir);
-        if used.insert(scope.clone()) {
-            key.part(Some(format!("{scope:?}")))?;
-            match resolve(&dir) {
-                Ok(binary) => key.binary(&binary)?,
-                Err(error) => key.part(Some(error))?,
-            }
-        }
+}
+
+pub(crate) fn toolchain(path: &Path) -> Option<String> {
+    match resolve(&file_dir(path)) {
+        Ok(binary) => super::tool_key::stamp(&binary),
+        Err(error) => Some(error),
     }
-    Some(())
 }
 
 fn ignored_by_config(path: &Path) -> bool {
