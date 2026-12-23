@@ -45,6 +45,11 @@ fn project(config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
+    std::fs::write(
+        root.join("rasp.toml"),
+        "[fix]\ninclude = [\"migrations\"]\n",
+    )
+    .unwrap();
     if let Some(config) = config {
         std::fs::write(root.join(".sqruff"), config).unwrap();
     }

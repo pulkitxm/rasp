@@ -27,19 +27,25 @@ const guide: CommandGuide = {
     {
       title: "What a fix leaves alone",
       blocks: [
-        "In some files a changed blank is a broken file. No `--fix` changes the files in this list. A problem in them is still reported, and the message says why it was not fixed, such as `trailing whitespace (not fixed: a file listed in a checksum file)`. `rasp fmt`, `rasp lint --fix` and `rasp deadcode --fix` name the files they left alone at the end.",
+        "In some files a changed blank is a broken file. No `--fix` changes the files in this list. A problem in them is still reported, and the message says why it was not fixed, such as `trailing whitespace (not fixed: a file listed in a checksum file)`. `rasp fmt`, `rasp lint --fix` and `rasp deadcode --fix` name the files they left alone, also with `-q`, up to twenty of each kind.",
         {
           list: [
             "Encrypted files: SOPS, Ansible Vault, age, PGP and git-crypt.",
             "Signed files, also when the signature is in a file beside them, such as `install.sh.asc`, and signed PowerShell scripts.",
-            "Checksum files such as `SHA256SUMS`, and every file that a list in the same folder or in a folder above it names. `PKGBUILD`, `.cargo-checksum.json`, `atlas.sum` and Python `RECORD` files count as lists.",
-            "Files that hold a hash of their own content in a comment.",
+            "Checksum files such as `SHA256SUMS`, and every file that a list names. A name is read from the folder of the list, so `release/SHA256SUMS` can name `../src/app.ts`; a list can also name files from up to three folders above it, and then counts when one of its hashes is the hash of the file. `PKGBUILD`, `.cargo-checksum.json`, `atlas.sum`, Python `RECORD` files, the `MD5` file of an R package, the `SIGNATURE` file of a Perl package, Debian `.dsc` and `.changes` files, SPDX documents, and the `FILES.json` and `MANIFEST.json` of an Ansible collection count as lists.",
+            "Files that hold a hash of their own content in a comment. rasp computes the hash, so any other hash in a comment does not count.",
             "Keys and certificates, `known_hosts`, `.netrc`, `.env` and other credentials files.",
             "Lock files, Git LFS pointers, patches, emails and SQL migrations that a tool compares by hash.",
-            "Golden files, snapshots and recorded responses.",
+            "Golden files, snapshots and recorded responses, such as `.snap` files and the JSON, YAML, text and HTML files in a `__snapshots__` or `cassettes` folder. In a path with `test`, `spec` or `snapshot` in it, `*.approved.*`, `*.received.*`, `*.verified.*` and `*.expected.*` count too. Source code in such a folder is fixed like any other code.",
             "Generated files, licence texts and test data such as `fixtures` and `testdata` folders. `rasp fmt` still formats these.",
           ],
         },
+        "`rasp fmt --check`, `--diff` and `-l` count a file that `rasp fmt` would change and must leave alone as not formatted. They name it with the reason and exit `1`, and `json`, `sarif` and the other report formats list it. To make such a file pass, exclude it with `files.exclude` or `.raspignore`, or let rasp fix its kind:",
+        {
+          code: '[fix]\ninclude = ["snapshots", "migrations"]',
+        },
+        "`include` takes `migrations`, `snapshots`, `fixtures`, `generated` and `licences`. The other kinds are never fixed. See [`[fix]`](/docs/configuration/#fix).",
+        "rasp reads the checksum lists that git tracks and those in folders it checks. A list in a folder that git ignores counts when the folder is named `dist`, `build`, `out`, `target`, `release`, `releases`, `checksums` or `artifacts` and is next to the file or to a folder above it. rasp does not look in other ignored folders. When you name files or folders on the command line, a list that git does not track yet counts only in a folder above them. The hashes in an HTML `integrity` attribute and in the metadata of The Update Framework are not read as a list.",
         "In every other file, a fix leaves values alone. rasp does not remove blanks inside a string of more than one line, a here-document, a YAML block, a `.properties` or Makefile value, or a `<pre>` element. It keeps a blank line at the end of a CSV file, and an invisible character that holds two others apart, such as `*` and `/` in a comment. In a text format rasp does not know, it reports trailing blanks and does not remove them. `rasp spell` never changes a word inside armour, a token, a hash or base64 text.",
       ],
     },
@@ -143,6 +149,10 @@ const guide: CommandGuide = {
             [
               "`files.exclude`",
               "Globs to skip, relative to the root. A pattern without a slash matches at any depth.",
+            ],
+            [
+              "`fix.include`",
+              "Kinds of files that fixes leave alone by default and may change in this project. See [What a fix leaves alone](#what-a-fix-leaves-alone).",
             ],
             [
               "`[rules]`",

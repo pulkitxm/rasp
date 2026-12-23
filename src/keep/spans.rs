@@ -22,7 +22,7 @@ static SEALED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
         r"(?x)
         ENC\[[A-Za-z0-9_-]+,[^\]\n]*\]
-        | \$ANSIBLE_VAULT;[^\n]*(?:\r?\n[\ \t]*[0-9a-f]{2,})+
+        | \$ANSIBLE_VAULT;[^\n]*(?:\r?\n[\ \t]*[0-9a-f]{2,}\b)+
         | \beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*
         | \$(?:1|5|6|apr1)\$(?:rounds=[0-9]+\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{22,86}
         | \$2[abxy]\$[0-9][0-9]\$[./0-9A-Za-z]{53}
@@ -150,9 +150,6 @@ fn armour(text: &str, sealed: &mut Vec<Range<usize>>, signed: &mut Vec<Range<usi
 }
 
 fn uuencoded(text: &str, found: &mut Vec<Range<usize>>) {
-    if !text.contains("begin ") && !text.contains("begin-base64 ") {
-        return;
-    }
     let mut from = 0;
     let mut ends = [("\nend", 4), ("\n====", 5)].map(|(close, length)| (Next::new(close), length));
     for header in UUENCODED.iter().flat_map(|re| re.find_iter(text)) {
@@ -177,8 +174,12 @@ fn uuencoded(text: &str, found: &mut Vec<Range<usize>>) {
 fn sealed(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     let mut found = Vec::new();
     let mut signed = Vec::new();
-    armour(text, &mut found, &mut signed);
-    uuencoded(text, &mut found);
+    if find_from(text, 0, "BEGIN ").is_some() {
+        armour(text, &mut found, &mut signed);
+    }
+    if find_from(text, 0, "begin").is_some() {
+        uuencoded(text, &mut found);
+    }
     if TRIGGER.as_ref().is_some_and(|re| re.is_match(text)) {
         found.extend(
             SEALED
@@ -253,10 +254,14 @@ impl Spans {
         touches(&self.sealed, start, end)
     }
 
+    pub(crate) fn signed(&self, start: usize, end: usize) -> bool {
+        touches(&self.signed, start, end)
+    }
+
     pub(crate) fn opaque(&self, text: &str, start: usize, end: usize) -> bool {
         let random = || self.random.get_or_init(|| random(text.as_bytes()));
         self.sealed(start, end)
-            || touches(&self.signed, start, end)
+            || self.signed(start, end)
             || may_be_random(text.as_bytes(), start, end) && touches(random(), start, end)
     }
 }

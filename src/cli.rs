@@ -9,7 +9,7 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::agents::{self, hook};
 use crate::config;
-use crate::diagnostic::Severity;
+use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{self, Request};
 use crate::files::{self, FilesArgs};
 use crate::fmt;
@@ -774,7 +774,9 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     drop(err);
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     if args.quiet {
-        crate::keep::hush();
+        if args.fix {
+            crate::keep::note_findings(&scope.root, &outcome.diagnostics);
+        }
         output::render_quiet(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
     } else {
         output::render(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
@@ -888,7 +890,6 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
     let cwd = std::env::current_dir()?.canonicalize()?;
     let loaded = config::load(&cwd, None)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
-    crate::keep::start(&root);
     let mut canonical = crate::canonical::Canonical::default();
     let scope: Vec<PathBuf> = targets(&extras.rest, &cwd)
         .into_iter()
@@ -1907,12 +1908,11 @@ fn lint_with(
         .rest
         .iter()
         .any(|arg| arg == "-q" || arg == "--quiet" || arg == "--silent");
-    if quiet
-        || setup
-            .extras
-            .rest
-            .iter()
-            .any(|arg| arg == "-qq" || arg == "-s")
+    if setup
+        .extras
+        .rest
+        .iter()
+        .any(|arg| arg == "-s" || arg == "--silent")
     {
         crate::keep::hush();
     }
@@ -2130,7 +2130,7 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             }
         }
     }
-    if flags.level() < LogLevel::Warn {
+    if flags.level() < LogLevel::Error {
         crate::keep::hush();
     }
     Ok((flags, rest))
@@ -2417,7 +2417,8 @@ fn format_python(
     });
     let mut codes = vec![code];
     let captured = match invocation {
-        Some(invocation) if summarized => {
+        Some(mut invocation) if summarized => {
+            ruff_capture::use_json(&mut invocation.user_args);
             let captured = ruff_capture::run_captured(&invocation, terse)?;
             codes.push(captured.code);
             Some(captured)
@@ -2521,6 +2522,7 @@ fn format_web(
 enum JsonStyle {
     Array,
     Lines,
+    Report(Format),
 }
 
 fn ruff_json(args: &[OsString]) -> Option<JsonStyle> {
@@ -2536,8 +2538,35 @@ fn ruff_json(args: &[OsString]) -> Option<JsonStyle> {
     match value {
         Some("json") => Some(JsonStyle::Array),
         Some("json-lines") => Some(JsonStyle::Lines),
+        Some("sarif") => Some(JsonStyle::Report(Format::Sarif)),
+        Some("github") => Some(JsonStyle::Report(Format::Github)),
+        Some("junit") => Some(JsonStyle::Report(Format::Junit)),
+        Some("gitlab") => Some(JsonStyle::Report(Format::Gitlab)),
         _ => None,
     }
+}
+
+fn unformatted_files(root: &Path, items: &[serde_json::Value]) -> Vec<Diagnostic> {
+    let position = |item: &serde_json::Value, place: &str, key: &str| {
+        let number = item.get(place).and_then(|place| place.get(key));
+        let number = number.and_then(serde_json::Value::as_u64).unwrap_or(1);
+        usize::try_from(number).unwrap_or(1)
+    };
+    items
+        .iter()
+        .map(|item| Diagnostic {
+            rule: item["code"].as_str().unwrap_or("unformatted").to_owned(),
+            severity: Severity::Error,
+            path: engine::relative(root, Path::new(item["filename"].as_str().unwrap_or(""))),
+            line: position(item, "location", "row"),
+            column: position(item, "location", "column"),
+            end_line: position(item, "end_location", "row"),
+            end_column: position(item, "end_location", "column"),
+            message: item["message"].as_str().unwrap_or_default().to_owned(),
+            source: None,
+            fixable: false,
+        })
+        .collect()
 }
 
 fn unformatted(root: &Path, path: &str, code: &str, message: &str) -> serde_json::Value {
@@ -2578,7 +2607,10 @@ fn fmt_json(
             root,
             &changed.path,
             "unformatted",
-            "File would be reformatted",
+            &changed.kept.map_or_else(
+                || "File would be reformatted".to_owned(),
+                |reason| format!("File would be reformatted ({reason})"),
+            ),
         ));
     }
     let mut err = std::io::stderr().lock();
@@ -2613,6 +2645,17 @@ fn fmt_json(
                 serde_json::to_writer(&mut out, item)?;
                 writeln!(out)?;
             }
+        }
+        JsonStyle::Report(format) => {
+            let diagnostics = unformatted_files(root, &items);
+            let named: BTreeSet<&str> = diagnostics.iter().map(|item| &*item.path).collect();
+            let outcome = engine::Outcome {
+                files_checked: report.files.max(named.len()),
+                diagnostics,
+                duration: report.duration,
+                ..engine::Outcome::default()
+            };
+            output::render(&mut out, format, &outcome, &root.to_string_lossy())?;
         }
     }
     Ok(if report.failed.is_empty() {
@@ -2722,11 +2765,16 @@ fn format_stdin(
             }
         }
     };
+    let layout = crate::keep::Change::Layout;
+    let kept = formatted
+        .as_ref()
+        .filter(|formatted| **formatted != text)
+        .and_then(|formatted| crate::keep::refused(&absolute, &text, formatted, layout));
+    if let Some(keep) = kept {
+        crate::keep::note_left(&absolute, keep);
+    }
     let formatted = formatted
-        .filter(|formatted| {
-            *formatted == text
-                || !crate::keep::refuses(&absolute, &text, formatted, crate::keep::Change::Layout)
-        })
+        .filter(|_| kept.is_none())
         .unwrap_or_else(|| text.clone());
     if level >= LogLevel::Warn {
         let mut err = std::io::stderr().lock();
@@ -2734,7 +2782,7 @@ fn format_stdin(
             writeln!(err, "warning: {note}")?;
         }
     }
-    let differs = formatted != text;
+    let differs = kept.is_some() || formatted != text;
     let mut out = std::io::stdout().lock();
     if flags.list_different {
         if differs {

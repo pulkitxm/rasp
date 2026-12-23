@@ -222,6 +222,7 @@ fn scan(text: &str, syntax: Syntax, rust: bool) -> Lexed {
         bytes: text.as_bytes(),
         syntax,
         rust,
+        starts: starts(syntax, rust),
         found: Lexed::default(),
         end: 0,
         last: None,
@@ -231,11 +232,28 @@ fn scan(text: &str, syntax: Syntax, rust: bool) -> Lexed {
     lexer.found
 }
 
+fn starts(syntax: Syntax, rust: bool) -> [bool; 256] {
+    let opening = syntax.line.iter().chain([&syntax.block_open]);
+    let first = opening.filter_map(|open| open.bytes().next());
+    let mut starts = [false; 256];
+    for byte in first
+        .chain(syntax.quotes.iter().copied())
+        .chain(*b"\\`/{}\"'")
+        .chain(rust.then_some(*b"rbc").into_iter().flatten())
+    {
+        if let Some(known) = starts.get_mut(usize::from(byte)) {
+            *known = true;
+        }
+    }
+    starts
+}
+
 struct Lexer<'a> {
     text: &'a str,
     bytes: &'a [u8],
     syntax: Syntax,
     rust: bool,
+    starts: [bool; 256],
     found: Lexed,
     end: usize,
     last: Option<usize>,
@@ -248,6 +266,13 @@ impl Lexer<'_> {
         let mut depth = 0_usize;
         let mut i = from;
         while let Some(&byte) = bytes.get(i) {
+            if !self.starts.get(usize::from(byte)).copied().unwrap_or(true) {
+                if !byte.is_ascii_whitespace() {
+                    self.last = Some(i);
+                }
+                i += 1;
+                continue;
+            }
             if syntax.escapes_outside_strings && byte == b'\\' {
                 self.last = Some(i);
                 i += 2;

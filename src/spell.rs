@@ -470,7 +470,7 @@ mod checker {
                 let Some(updated) = engine::apply_fixes(&text, edits)
                     .filter(|_| lossless)
                     .filter(|updated| {
-                        let saved = engine::overwrite(path, &text, updated)
+                        let saved = engine::overwrite(path, &text, updated, crate::keep::Change::Content)
                             .map_err(|error| engine::Unsaved::new(path, error));
                         saved
                             .map_err(|error| {

@@ -104,7 +104,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "rasp does not format encrypted, signed or recorded files, or files listed in a checksum file. It names them at the end. See [the files a fix leaves alone](/docs/commands/check/#what-a-fix-leaves-alone).",
+        "rasp does not format encrypted, signed or recorded files, or files listed in a checksum file. It names them with the reason, and `--check` counts one that is not formatted as a failure. See [the files a fix leaves alone](/docs/commands/check/#what-a-fix-leaves-alone).",
         "See [Languages](/docs/languages/) for the config files each tool reads and the environment variables that point rasp at your own binaries.",
       ],
     },
@@ -307,7 +307,7 @@ const guide: CommandGuide = {
               ["`0`", "Every file is formatted, or was formatted."],
               [
                 "`1`",
-                "With `--check`, `--diff` or `-l`, at least one file would change.",
+                "With `--check`, `--diff` or `-l`, at least one file is not formatted. This includes [a file rasp must leave alone](/docs/commands/check/#what-a-fix-leaves-alone).",
               ],
               [
                 "`2`",

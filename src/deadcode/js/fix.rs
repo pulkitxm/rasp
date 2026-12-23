@@ -34,6 +34,11 @@ pub(crate) struct Applied {
     pub(crate) kept: usize,
 }
 
+fn is_specifier(text: &str, start: usize, end: usize) -> bool {
+    text.get(start..end)
+        .is_some_and(|cut| !cut.starts_with("export"))
+}
+
 impl Plan {
     pub(crate) fn retain(&mut self, issues: &[Issue]) {
         let kinds: BTreeSet<Kind> = issues.iter().map(|i| i.kind).collect();
@@ -89,10 +94,7 @@ impl Plan {
                 for (start, end) in ranges.into_iter().rev() {
                     let (start, mut end) = (start as usize, end as usize);
                     let tail = out.get(end..).unwrap_or("");
-                    let is_specifier = out
-                        .get(start..end)
-                        .is_some_and(|s| !s.starts_with("export"));
-                    if is_specifier {
+                    if is_specifier(&out, start, end) {
                         let skip = tail.len() - tail.trim_start_matches([' ', '\t']).len();
                         if out.get(end + skip..).is_some_and(|t| t.starts_with(',')) {
                             end += skip + 1;
@@ -105,10 +107,11 @@ impl Plan {
                         applied.exports += 1;
                     }
                 }
-                let out = empty.replace_all(&out, "").into_owned();
-                let out = dangling.replace_all(&out, "$1$2}").into_owned();
+                let out = dangling
+                    .replace_all(&empty.replace_all(&out, ""), "$1$2}")
+                    .into_owned();
                 if out != source {
-                    crate::engine::overwrite(path, &source, out)
+                    crate::engine::overwrite(path, &source, out, crate::keep::Change::Content)
                         .with_context(|| format!("cannot write {}", path.display()))?;
                 }
             }

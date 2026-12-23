@@ -307,14 +307,9 @@ pub(crate) fn format_path(
     // Format the source.
     let format_result = match format_source(&unformatted, Some(path), settings, range)? {
         FormattedSource::Formatted(formatted)
-            if rasp_write::is_kept(
-                path,
-                unformatted.source_code(),
-                Some(formatted.source_code()),
-                rasp_write::Change::Layout,
-            ) =>
+            if let Some(reason) = why_kept(path, &unformatted, &formatted) =>
         {
-            FormatResult::Unchanged
+            FormatResult::Kept(reason)
         }
         FormattedSource::Formatted(formatted) => match mode {
             FormatMode::Write => {
@@ -364,6 +359,20 @@ pub(crate) fn format_path(
     };
 
     Ok(format_result)
+}
+
+pub(super) fn why_kept(
+    path: &Path,
+    unformatted: &SourceKind,
+    formatted: &SourceKind,
+) -> Option<&'static str> {
+    rasp_write::why_kept(&rasp_write::Attempt {
+        path,
+        before: unformatted.source_code(),
+        after: Some(formatted.source_code()),
+        change: rasp_write::Change::Layout,
+        is_real: true,
+    })
 }
 
 #[derive(Debug)]
@@ -554,6 +563,23 @@ pub(crate) enum FormatResult {
 
     /// Skipped formatting because its an unsupported file format
     Skipped,
+
+    /// The file needs to be formatted, but it is left alone for the given reason.
+    Kept(&'static str),
+}
+
+fn kept_diagnostic(path: &Path, reason: &str) -> Diagnostic {
+    let mut diagnostic = Diagnostic::new(
+        DiagnosticId::Unformatted,
+        Severity::Error,
+        format!("File would be reformatted ({reason})"),
+    );
+    let source_file = SourceFileBuilder::new(path.to_string_lossy(), "").finish();
+    let span = Span::from(source_file).with_range(TextRange::default());
+    let mut annotation = Annotation::primary(span);
+    annotation.hide_snippet(true);
+    diagnostic.annotate(annotation);
+    diagnostic
 }
 
 /// The coupling of a [`FormatResult`] with the path of the file that was analyzed.
@@ -581,6 +607,7 @@ impl<'a> FormatResults<'a> {
     fn any_formatted(&self) -> bool {
         self.results.iter().any(|result| match result.result {
             FormatResult::Formatted | FormatResult::Diff { .. } => true,
+            FormatResult::Kept(_) => !self.mode.is_write(),
             FormatResult::Unchanged | FormatResult::Skipped => false,
         })
     }
@@ -604,6 +631,17 @@ impl<'a> FormatResults<'a> {
             .sorted_unstable_by_key(|(path, _, _)| *path)
         {
             write!(f, "{}", unformatted.diff(formatted, Some(path)).unwrap())?;
+        }
+        for (path, reason) in self
+            .results
+            .iter()
+            .filter_map(|result| match &result.result {
+                FormatResult::Kept(reason) => Some((fs::relativize_path(&result.path), reason)),
+                _ => None,
+            })
+            .sorted_unstable()
+        {
+            writeln!(f, "needs formatting {path}  {reason}")?;
         }
 
         Ok(())
@@ -660,6 +698,8 @@ impl<'a> FormatResults<'a> {
                     changed += 1;
                 }
                 FormatResult::Unchanged => unchanged += 1,
+                FormatResult::Kept(_) if self.mode.is_write() => unchanged += 1,
+                FormatResult::Kept(_) => changed += 1,
                 FormatResult::Diff { .. } => {
                     changed += 1;
                 }
@@ -727,6 +767,9 @@ impl<'a> FormatResults<'a> {
         self.results.iter().filter_map(|result| {
             let (unformatted, formatted) = match &result.result {
                 FormatResult::Skipped | FormatResult::Unchanged => return None,
+                FormatResult::Kept(reason) => {
+                    return Some(kept_diagnostic(&result.path, reason));
+                }
                 FormatResult::Diff {
                     unformatted,
                     formatted,

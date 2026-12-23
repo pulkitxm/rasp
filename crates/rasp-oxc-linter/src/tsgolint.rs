@@ -356,11 +356,7 @@ impl TsGoLintRun {
                 }
 
                 for (path, source_text, mut messages) in messages_requiring_fixes {
-                    if !may_fix(&path, &source_text, &messages) {
-                        for message in &mut messages {
-                            message.fixes = PossibleFixes::None;
-                        }
-                    }
+                    let _ = may_fix(&path, &source_text, &mut messages);
                     let source_type = SourceType::from_path(&path)
                         .ok()
                         .map(|st| if st.is_javascript() { st.with_jsx(true) } else { st });

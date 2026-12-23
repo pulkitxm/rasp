@@ -293,11 +293,23 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
             .collect();
         fix_files(root, &rels)?;
     }
-    Ok(files
-        .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+    let mut fixed = 0;
+    for (file, old) in files.iter().zip(before) {
+        let (Some(old), Ok(now)) = (old, std::fs::read(file)) else {
+            continue;
+        };
+        if old == now {
+            continue;
+        }
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        if let Some(keep) = crate::keep::damaged(&text(&old), &text(&now)) {
+            crate::write::replace(file, old)?;
+            crate::keep::note_left(file, keep);
+        } else {
+            fixed += 1;
+        }
+    }
+    Ok(fixed)
 }
 
 fn fix_files(root: &Path, rels: &[String]) -> Result<()> {

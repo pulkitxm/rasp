@@ -53,12 +53,20 @@ struct Listed {
 pub(super) struct Walk<'a> {
     pub(super) start: &'a Path,
     pub(super) rules: IgnoreRules,
+    pub(super) is_whole: bool,
+    pub(super) is_quiet: bool,
     pub(super) raspignore: bool,
     pub(super) enters: &'a (dyn Fn(&Path) -> bool + Sync),
     pub(super) wants: &'a (dyn Fn(&Path) -> bool + Sync),
 }
 
 impl Walk<'_> {
+    fn report(&self, path: &Path, reason: &dyn std::fmt::Display) {
+        if !self.is_quiet {
+            crate::skipped::report(path, reason);
+        }
+    }
+
     pub(super) fn run(&self) -> Vec<WalkEntry> {
         let real = self.start.canonicalize().ok();
         let above = real.as_deref().and_then(|real| self.above(real));
@@ -84,7 +92,7 @@ impl Walk<'_> {
         folders.reverse();
         folders.into_iter().fold(None, |up, folder| {
             let (layer, errors) = self.layer(folder, |_| true, up, true);
-            for error in &errors {
+            for error in errors.iter().filter(|_| !self.is_quiet) {
                 crate::skipped::walk_error(error);
             }
             layer
@@ -225,7 +233,10 @@ impl Inside<'_> {
                 .collect();
             levels.push(listing.into_iter());
         }
-        crate::keep::walked(walked);
+        crate::keep::walked(crate::keep::Walked {
+            folders: walked,
+            is_whole: self.walk.is_whole,
+        });
         in_order(levels)
     }
 
@@ -264,7 +275,7 @@ impl Inside<'_> {
             Ok(names) => names,
             Err(_) if is_virtualenv() => return None,
             Err(error) => {
-                crate::skipped::report(dir, &error);
+                self.walk.report(dir, &error);
                 Vec::new()
             }
         };
@@ -313,7 +324,7 @@ impl Inside<'_> {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
-                    crate::skipped::report(dir, &error);
+                    self.walk.report(dir, &error);
                     continue;
                 }
             };
@@ -323,7 +334,7 @@ impl Inside<'_> {
                     hidden: self.walk.rules.hidden && is_hidden(&entry),
                     name: entry.file_name(),
                 }),
-                Err(error) => crate::skipped::report(&entry.path(), &error),
+                Err(error) => self.walk.report(&entry.path(), &error),
             }
         }
         names.sort_unstable_by(|a, b| order(&a.name).cmp(order(&b.name)));

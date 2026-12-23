@@ -1,17 +1,42 @@
+use std::borrow::Cow;
+use std::cell::LazyCell;
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::hash::{BuildHasherDefault, Hasher};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::io::Read as _;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use regex::Regex;
+use serde_json::Value;
 
 use super::Keep;
 
 const LARGEST_LIST: u64 = 256 << 20;
 const DEPTH_WITHOUT_GIT: usize = 4;
-const SIGNATURES: &[&str] = &["asc", "sig", "sign", "minisig", "p7s", "sigstore", "gpg"];
-const SIGSTORE: &[&str] = &[".sigstore.json", ".SIGSTORE.JSON"];
+const SIGNATURES: &[&str] = &[
+    "asc", "sig", "sign", "minisig", "p7", "p7s", "sigstore", "gpg", "jws", "tsr",
+];
+const OFTEN_IGNORED: &[&str] = &[
+    "dist",
+    "build",
+    "out",
+    "target",
+    "release",
+    "releases",
+    "checksums",
+    "artifacts",
+];
+const DIGEST_LENGTHS: &[usize] = &[32, 40, 56, 64, 96, 128];
+const NAME_KEYS: &[&str] = &["name", "path", "file", "filename", "fileName", "file_name"];
+const VAGUE_DIGESTS: &[&str] = &["digests", "hash", "sum"];
+const SIGSTORE: &[&str] = &[
+    ".sigstore.json",
+    ".SIGSTORE.JSON",
+    ".cosign.bundle",
+    ".intoto.jsonl",
+];
 pub(super) const DIGESTS: &[&str] = &[
     "md5",
     "md5sum",
@@ -52,12 +77,33 @@ impl Hasher for Quick {
     }
 }
 
-type Walked = Vec<(PathBuf, Vec<String>)>;
+type Notable = (PathBuf, Vec<String>);
 type ByFolder<T> = HashMap<OsString, T, BuildHasherDefault<Quick>>;
 
 #[derive(Debug, Default)]
+pub(crate) struct Walked {
+    pub(crate) folders: Vec<Notable>,
+    pub(crate) is_whole: bool,
+}
+
+#[derive(Debug)]
+struct List {
+    path: PathBuf,
+    dir: PathBuf,
+    names: HashSet<String>,
+    elsewhere: HashSet<String>,
+    digests: OnceLock<HashMap<usize, HashSet<String>>>,
+}
+
+#[derive(Debug, Default)]
+struct Lists {
+    lists: Vec<List>,
+    by_path: Vec<(u64, usize)>,
+}
+
+#[derive(Debug, Default)]
 struct Folder {
-    lists: Vec<HashSet<String>>,
+    lists: Lists,
     signed: HashSet<String>,
     summed: HashSet<String>,
     top: bool,
@@ -65,21 +111,25 @@ struct Folder {
 
 #[derive(Debug)]
 struct Node {
-    dir: PathBuf,
     own: Folder,
     up: Option<Arc<Self>>,
     in_git: bool,
     above: usize,
+    project: OnceLock<Option<Arc<Lists>>>,
 }
 
 #[derive(Debug, Default)]
 struct Known {
-    fresh: Vec<Walked>,
+    fresh: Vec<Vec<Notable>>,
     walked: ByFolder<Vec<String>>,
+    whole: HashSet<PathBuf>,
     nodes: ByFolder<Arc<Node>>,
 }
 
+type Projects = HashMap<PathBuf, Arc<Lists>>;
+
 static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
+static PROJECTS: LazyLock<Mutex<Projects>> = LazyLock::new(Mutex::default);
 
 impl Known {
     fn walked(&mut self, dir: &Path) -> Option<&Vec<String>> {
@@ -94,46 +144,192 @@ fn known() -> MutexGuard<'static, Known> {
     KNOWN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(crate) fn walked(folders: Walked) {
-    let start = |walk: &Walked| walk.first().map(|(dir, _)| dir.clone());
-    let new = start(&folders);
-    let fresh = &mut known().fresh;
-    fresh.retain(|walk| start(walk) != new);
-    fresh.push(folders);
+fn projects() -> MutexGuard<'static, Projects> {
+    PROJECTS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn walked(walked: Walked) {
+    let start = |folders: &Vec<Notable>| folders.first().map(|(dir, _)| dir.clone());
+    let new = start(&walked.folders);
+    let mut known = known();
+    if walked.is_whole {
+        known.whole.extend(new.clone());
+    }
+    known.fresh.retain(|folders| start(folders) != new);
+    known.fresh.push(walked.folders);
 }
 
 pub(super) fn forget() {
     *known() = Known::default();
+    projects().clear();
+}
+
+impl List {
+    fn has(&self, file: &Path) -> bool {
+        if self.elsewhere.contains(&slashed(file)) {
+            return true;
+        }
+        let anchors = self.dir.ancestors().take(DEPTH_WITHOUT_GIT);
+        anchors.enumerate().any(|(above, anchor)| {
+            let Ok(rel) = file.strip_prefix(anchor) else {
+                return false;
+            };
+            let nearer = || self.dir.ancestors().take(above);
+            self.names.contains(&slashed(rel))
+                && !nearer().any(|dir| dir.join(rel).exists())
+                && (above == 0 || self.may_describe(file))
+        })
+    }
+
+    fn may_describe(&self, file: &Path) -> bool {
+        let name = self.path.file_name().unwrap_or_default();
+        let name = name.to_string_lossy().to_ascii_lowercase();
+        if ["b2", "b3", "blake", "sha3"]
+            .iter()
+            .any(|kind| name.contains(kind))
+        {
+            return true;
+        }
+        let digests = self.digests.get_or_init(|| digests_in(&self.path));
+        if digests.is_empty() {
+            return true;
+        }
+        let Ok(file) = std::fs::read(file) else {
+            return true;
+        };
+        let unix = String::from_utf8_lossy(&file).replace("\r\n", "\n");
+        digests.iter().any(|(length, known)| {
+            let holds =
+                |bytes: &[u8]| known.contains(super::own_hash::sum(*length, bytes).as_str());
+            holds(&file) || holds(unix.as_bytes())
+        })
+    }
+
+    fn hashes(&self, at: usize) -> impl Iterator<Item = (u64, usize)> {
+        let anchors = self.dir.ancestors().take(DEPTH_WITHOUT_GIT);
+        let below = anchors.flat_map(|anchor| {
+            let anchor = slashed(anchor).trim_end_matches('/').to_owned();
+            self.names.iter().map(move |name| hash_of(&anchor, name))
+        });
+        let elsewhere = self.elsewhere.iter();
+        let elsewhere = elsewhere.map(|name| twox_hash::XxHash3_64::oneshot(name.as_bytes()));
+        below.chain(elsewhere).map(move |hash| (hash, at))
+    }
+}
+
+fn digests_in(list: &Path) -> HashMap<usize, HashSet<String>> {
+    let text = contents(list).map_or_default(|bytes| text_of(&bytes).to_ascii_lowercase());
+    let mut digests: HashMap<usize, HashSet<String>> = HashMap::new();
+    for word in text.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if DIGEST_LENGTHS.contains(&word.len()) && is_hex(word) {
+            _ = digests
+                .entry(word.len())
+                .or_default()
+                .insert(word.to_owned());
+        }
+    }
+    digests
+}
+
+fn is_signature(path: &Path) -> bool {
+    let mut start = Vec::new();
+    let opened = path.is_file().then(|| std::fs::File::open(path));
+    if let Some(Ok(file)) = opened {
+        drop(file.take(4096).read_to_end(&mut start));
+    }
+    let holds = |words: &[u8]| memchr::memmem::find(&start, words).is_some();
+    let is_encrypted = matches!(start.first(), Some(0x84..=0x87 | 0x8c..=0x8f | 0xc1 | 0xc3));
+    !is_encrypted
+        && !holds(b"-----BEGIN PGP MESSAGE")
+        && !holds(b"-----BEGIN PGP PUBLIC KEY")
+        && !holds(b"-----BEGIN PGP PRIVATE KEY")
+}
+
+fn plain(path: &Path) -> Option<PathBuf> {
+    let path = std::path::absolute(path).ok()?;
+    Some(dunce::simplified(&path).to_path_buf())
+}
+
+fn slashed(path: &Path) -> String {
+    crate::slash::path(path)
+}
+
+fn from_list(dir: &Path, name: &str) -> String {
+    let mut path = PathBuf::new();
+    for part in dir.join(name).components() {
+        match part {
+            Component::ParentDir => drop(path.pop()),
+            Component::CurDir => {}
+            part => path.push(part),
+        }
+    }
+    slashed(&path)
 }
 
 impl Folder {
-    fn add(&mut self, name: &str) {
+    fn add(&mut self, dir: &Path, name: &str) {
         self.top |= name == ".git";
+        if is_of_go(name) {
+            return;
+        }
         let Some((stem, ext)) = name.rsplit_once('.') else {
             return;
         };
         let is_one =
             |known: &&str| ext == *known || ext.len() == known.len() && ext == known.to_uppercase();
         if DIGESTS.iter().any(is_one) {
-            _ = self.summed.insert(stem.to_owned());
+            if !VAGUE_DIGESTS.iter().any(is_one) || holds_a_digest(&dir.join(name)) {
+                _ = self.summed.insert(stem.to_owned());
+            }
         } else if SIGNATURES.iter().any(is_one) {
-            _ = self.signed.insert(stem.to_owned());
+            let may_encrypt = ["asc", "gpg"].iter().any(is_one);
+            if !may_encrypt || is_signature(&dir.join(name)) {
+                _ = self.signed.insert(stem.to_owned());
+            }
         } else if let Some(stem) = SIGSTORE.iter().find_map(|end| name.strip_suffix(end)) {
             _ = self.signed.insert(stem.to_owned());
         }
     }
 }
 
+static VARIABLE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"(?m)^([A-Za-z_]\w*)=["']?([^"'\s()$`]+)["']?[ \t]*$"#).ok());
+
 static LIST_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)^(?:.*(?:md5|sha[0-9]*|sha|b2|b3)sums?(?:[0-9]+)?(?:\.txt|\.asc)?|.*checksums?(?:\.txt|\.json|\.sha256|\.md5)?|(?:tag)?manifest-(?:md5|sha[0-9]+)\.txt|manifest\.(?:md5|sha[0-9]+))$",
+        r"(?ix)^(?:
+            .*(?:md5|sha[0-9]*|b2|b3|blake[23]|ck)sums?[0-9]*(?:[._-].*)?(?:\.txt|\.asc)?
+            | .*checksums?(?:[._-].*)?(?:\.(?:txt|json|ya?ml|toml|csv|sha256|md5))?
+            | (?:sha[0-9]+|md5|hashes)\.txt
+            | (?:tag)?manifest-(?:md5|sha[0-9]+)\.txt
+            | manifest\.(?:md5|sha[0-9]+|txt)
+            | (?-i:FILES|MANIFEST)\.json
+            | .*\.spdx\.json
+        )$",
     )
     .ok()
 });
 
 static DIGEST: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new("(?:^|[^0-9A-Za-z])(?:[0-9a-f]{128}|[0-9a-f]{96}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32}|[0-9A-F]{128}|[0-9A-F]{64}|[0-9A-F]{40}|[0-9A-F]{32}|h1:[0-9A-Za-z+/]{43}=|sha256[=-][0-9A-Za-z+/_-]{43}|sha384[=-][0-9A-Za-z+/_-]{64}|sha512[=-][0-9A-Za-z+/_-]{86})(?:$|[^0-9A-Za-z])").ok()
+    Regex::new("(?:^|[^0-9A-Za-z])(?:[0-9a-f]{128}|[0-9a-f]{96}|[0-9a-f]{64}|[0-9a-f]{56}|[0-9a-f]{40}|[0-9a-f]{32}|[0-9A-F]{128}|[0-9A-F]{96}|[0-9A-F]{64}|[0-9A-F]{56}|[0-9A-F]{40}|[0-9A-F]{32}|h1:[0-9A-Za-z+/]{43}=|sha256[=-][0-9A-Za-z+/_-]{43}|sha384[=-][0-9A-Za-z+/_-]{64}|sha512[=-][0-9A-Za-z+/_-]{86})(?:$|[^0-9A-Za-z])|\\) = [0-9A-Za-z+/]{27,86}=").ok()
 });
+
+pub(super) fn is_index(name: &str) -> bool {
+    matches!(
+        name,
+        "MD5"
+            | "SHA1"
+            | "SHA256"
+            | "SHA512"
+            | "SIGNATURE"
+            | "MANIFEST"
+            | "hashes.json"
+            | "integrity.json"
+            | ".signatures.json"
+    ) || name
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| matches!(ext, "dsc" | "changes" | "buildinfo"))
+}
 
 pub(super) fn is_list(name: &str) -> bool {
     may_be_a_list(name)
@@ -154,6 +350,13 @@ fn may_be_a_list(name: &str) -> bool {
     match bytes.first() {
         Some(b'm' | b'M') if starts("manifest") => return true,
         Some(b't' | b'T') if starts("tagmanifest") => return true,
+        Some(b'F') if name == "FILES.json" => return true,
+        Some(b's' | b'S' | b'h' | b'H' | b'm') if bytes.ends_with(b".txt") => {
+            if starts("sha") || starts("hashes.") || starts("md5.") {
+                return true;
+            }
+        }
+        _ if bytes.ends_with(b".spdx.json") => return true,
         _ => {}
     }
     (bytes.iter().enumerate()).any(|(at, byte)| matches!(byte, b'u' | b'U') && is_sum(at))
@@ -172,9 +375,10 @@ pub(crate) fn is_notable(name: &str) -> bool {
             name == ".cargo-checksum.json" || SIGSTORE.iter().any(|end| name.ends_with(end))
         }
         b"dist-info" => true,
+        b"bundle" | b"jsonl" => SIGSTORE.iter().any(|end| name.ends_with(end)),
         _ => SIGNATURES.iter().any(is_ext) || DIGESTS.iter().any(is_ext),
     };
-    known || is_list(name)
+    known || is_list(name) || is_index(name)
 }
 
 fn has_code_extension(name: &str) -> bool {
@@ -182,11 +386,16 @@ fn has_code_extension(name: &str) -> bool {
     lang.is_code()
 }
 
+fn is_of_go(name: &str) -> bool {
+    matches!(name, "go.sum" | "go.work.sum")
+}
+
 fn may_list_files(name: &str) -> bool {
-    if matches!(name, "go.sum" | "go.work.sum") {
+    if is_of_go(name) {
         return false;
     }
     is_list(name)
+        || is_index(name)
         || matches!(
             name,
             "PKGBUILD" | "APKBUILD" | "Manifest" | "atlas.sum" | ".cargo-checksum.json" | "RECORD"
@@ -194,6 +403,44 @@ fn may_list_files(name: &str) -> bool {
         || Path::new(name)
             .extension()
             .is_some_and(|ext| DIGESTS.iter().any(|known| ext.eq_ignore_ascii_case(known)))
+}
+
+fn holds_digest(text: &str) -> bool {
+    DIGEST.as_ref().is_some_and(|digest| digest.is_match(text))
+}
+
+fn contents(path: &Path) -> Option<Vec<u8>> {
+    let about = std::fs::metadata(path).ok()?;
+    if !about.is_file() || about.len() > LARGEST_LIST {
+        return None;
+    }
+    std::fs::read(path).ok()
+}
+
+fn holds_a_digest(path: &Path) -> bool {
+    path.is_file() && contents(path).is_none_or(|bytes| holds_digest(&text_of(&bytes)))
+}
+
+pub(super) fn is_digest_file(ext: &str, text: &str) -> bool {
+    DIGESTS.contains(&ext) && (!VAGUE_DIGESTS.contains(&ext) || holds_digest(text))
+}
+
+pub(super) fn holds_a_list(text: &str) -> bool {
+    if is_script(text) {
+        return false;
+    }
+    if text.trim_start().starts_with(['{', '[']) {
+        return holds_digest(text);
+    }
+    let lines = text.lines().map(str::trim);
+    let lines = lines.filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let (with, without): (Vec<&str>, Vec<&str>) =
+        lines.take(50).partition(|line| holds_digest(line));
+    !with.is_empty() && with.len() >= without.len()
+}
+
+fn is_script(text: &str) -> bool {
+    text.starts_with("#!")
 }
 
 pub(super) fn is_checksum_list(text: &str) -> bool {
@@ -212,40 +459,172 @@ pub(super) fn is_checksum_list(text: &str) -> bool {
         })
 }
 
-fn list(path: &Path) -> Option<HashSet<String>> {
-    if std::fs::metadata(path).ok()?.len() > LARGEST_LIST {
-        return None;
+fn text_of(bytes: &[u8]) -> Cow<'_, str> {
+    let wide = |from: fn([u8; 2]) -> u16| {
+        let (pairs, _) = bytes.as_chunks::<2>();
+        let units: Vec<u16> = pairs.iter().skip(1).map(|pair| from(*pair)).collect();
+        Cow::Owned(String::from_utf16_lossy(&units))
+    };
+    match bytes {
+        [0xff, 0xfe, ..] => wide(u16::from_le_bytes),
+        [0xfe, 0xff, ..] => wide(u16::from_be_bytes),
+        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest),
+        _ => String::from_utf8_lossy(bytes),
     }
-    let bytes = std::fs::read(path).ok()?;
-    let text = String::from_utf8_lossy(&bytes);
+}
+
+fn json_in(text: &str) -> Option<Value> {
+    let text = match text.strip_prefix("-----BEGIN PGP SIGNED MESSAGE-----") {
+        Some(rest) => {
+            let (signed, _) = rest.split_once("-----BEGIN PGP SIGNATURE-----")?;
+            signed.get(signed.find('{')?..)?
+        }
+        None => text,
+    };
+    let text = text.trim();
+    text.starts_with(['{', '['])
+        .then(|| serde_json::from_str(text).ok())
+        .flatten()
+}
+
+fn is_digest(value: &Value) -> bool {
+    value.as_str().is_some_and(holds_digest)
+}
+
+fn holds_a_digest_itself(value: &Value) -> bool {
+    value
+        .as_object()
+        .is_some_and(|map| map.values().any(is_digest))
+}
+
+fn names_in_json(value: &Value, found: &mut HashSet<String>) {
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                names_in_json(item, found);
+            }
+        }
+        Value::Object(map) => {
+            let is_described = map.values().any(|value| {
+                let items = value.as_array().into_iter().flatten();
+                is_digest(value) || items.chain([value]).any(holds_a_digest_itself)
+            });
+            for (key, value) in map {
+                if is_digest(value) || holds_a_digest_itself(value) {
+                    _ = found.insert(key.clone());
+                }
+                if is_described && NAME_KEYS.contains(&key.as_str()) {
+                    found.extend(value.as_str().map(str::to_owned));
+                }
+                names_in_json(value, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn sources_of(text: &str) -> String {
+    let mut sources = String::new();
+    for found in SOURCES.iter().flat_map(|re| re.find_iter(text)) {
+        sources.push_str(found.as_str());
+        sources.push('\n');
+    }
+    let set = VARIABLE.iter().flat_map(|re| re.captures_iter(text));
+    let mut set: Vec<(&str, &str)> = set
+        .filter_map(|found| Some((found.get(1)?.as_str(), found.get(2)?.as_str())))
+        .collect();
+    set.sort_by_key(|(name, _)| Reverse(name.len()));
+    for (name, value) in set {
+        sources = sources.replace(&format!("${{{name}}}"), value);
+        sources = sources.replace(&format!("${name}"), value);
+    }
+    sources
+}
+
+fn names_in(name: &str, text: &str) -> Option<HashSet<String>> {
     let digest = DIGEST.as_ref()?;
-    if !digest.is_match(&text) {
-        return None;
+    let mut found = HashSet::new();
+    if let Some(value) = json_in(text) {
+        names_in_json(&value, &mut found);
+        return Some(found);
     }
-    let name = path.file_name()?.to_str()?;
-    let parts: Vec<&str> = if matches!(name, "PKGBUILD" | "APKBUILD") {
-        let sources = SOURCES.as_ref()?.find_iter(&text);
-        sources.map(|found| found.as_str()).collect()
-    } else if path.extension().is_some_and(|ext| ext == "json") {
-        vec![&text]
+    let sources;
+    let lines: Vec<&str> = if matches!(name, "PKGBUILD" | "APKBUILD") {
+        sources = sources_of(text);
+        sources.lines().collect()
     } else {
         text.lines().filter(|line| digest.is_match(line)).collect()
     };
-    let mut names = HashSet::new();
-    let breaks =
-        |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '(' | ')' | ',' | '=' | '*' | ':');
-    names.extend(
-        text.lines()
-            .filter_map(named_on)
-            .map(|name| name.replace('\\', "/")),
-    );
-    for word in parts.iter().flat_map(|part| part.split(breaks)) {
-        let word = word.trim_start_matches("./");
-        if !word.is_empty() {
-            _ = names.insert(word.to_owned());
+    let breaks = |c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\'' | '(' | ')' | ',' | '=' | '*' | ':' | ';' | '|' | '`'
+            )
+    };
+    for line in lines {
+        found.extend(line.split(breaks).map(str::to_owned));
+        let field = line.split([',', ';']).next().unwrap_or(line);
+        if field.len() < line.len() {
+            _ = found.insert(field.trim_matches('"').to_owned());
+        }
+        if let Some(name) = line.strip_prefix("AUX ") {
+            let name = name.split(' ').next().unwrap_or(name);
+            _ = found.insert(format!("files/{name}"));
         }
     }
-    Some(names)
+    for name in text.lines().filter_map(named_on) {
+        _ = found.insert(name.replace('\\', "/"));
+        _ = found.insert(name.replace("\\\\", "\\"));
+    }
+    Some(found)
+}
+
+fn list(dir: &Path, name: &Path) -> Option<List> {
+    let path = dir.join(name);
+    let bytes = contents(&path)?;
+    let text = text_of(&bytes);
+    if is_script(&text) || !holds_digest(&text) {
+        return None;
+    }
+    let found = names_in(path.file_name()?.to_str()?, &text)?;
+    let found = found.iter().map(|name| name.trim_start_matches("./"));
+    let is_only_a_digest = |name: &str| name.len() >= 32 && is_hex(name);
+    let dir = plain(dir)?;
+    let (elsewhere, names): (HashSet<String>, HashSet<String>) = found
+        .filter(|name| !name.is_empty() && !is_only_a_digest(name))
+        .map(str::to_owned)
+        .partition(|name| Path::new(name).has_root() || name.split('/').any(|part| part == ".."));
+    let mut elsewhere: HashSet<String> =
+        elsewhere.iter().map(|name| from_list(&dir, name)).collect();
+    elsewhere.extend(through_links(&dir, &names));
+    (!names.is_empty() || !elsewhere.is_empty()).then_some(List {
+        path,
+        dir,
+        names,
+        elsewhere,
+        digests: OnceLock::new(),
+    })
+}
+
+fn through_links(dir: &Path, names: &HashSet<String>) -> Vec<String> {
+    let mut folders: HashMap<&str, Option<PathBuf>> = HashMap::new();
+    let real = LazyCell::new(|| dir.canonicalize().ok());
+    let names = names.iter().filter_map(|name| name.rsplit_once('/'));
+    names
+        .filter_map(|(folder, name)| {
+            let target = folders.entry(folder).or_insert_with(|| {
+                let target = dir.join(folder).canonicalize().ok()?;
+                (target != real.as_ref()?.join(folder)).then_some(target)
+            });
+            let target = dunce::simplified(target.as_ref()?).join(name);
+            Some(slashed(&target))
+        })
+        .collect()
+}
+
+fn is_hex(text: &str) -> bool {
+    text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn named_on(line: &str) -> Option<&str> {
@@ -253,27 +632,48 @@ fn named_on(line: &str) -> Option<&str> {
         .split_once(" (")
         .and_then(|(_, rest)| rest.rsplit_once(") = "))
         .map(|(name, _)| name);
-    let name = bsd.or_else(|| {
-        let (digest, name) = line.split_once([' ', '\t'])?;
-        let digest = digest.trim_start_matches('\\');
-        let hex = digest.len() >= 32 && digest.bytes().all(|byte| byte.is_ascii_hexdigit());
-        hex.then(|| name.trim_start().trim_start_matches('*'))
-    })?;
+    let is_digest = |digest: &str| digest.len() >= 32 && is_hex(digest);
+    let name = bsd
+        .or_else(|| {
+            let (digest, name) = line.split_once([' ', '\t'])?;
+            let digest = digest.trim_start_matches('\\');
+            is_digest(digest).then(|| name.trim_start().trim_start_matches('*'))
+        })
+        .or_else(|| {
+            let (name, digest) = line.trim_end().rsplit_once([' ', '\t'])?;
+            is_digest(digest).then_some(name)
+        })?;
     Some(name.trim_end().trim_start_matches("./"))
+}
+
+fn lists(dir: &Path, name: &str) -> Option<List> {
+    if name.ends_with(".dist-info") {
+        return list(dir, &Path::new(name).join("RECORD"));
+    }
+    may_list_files(name)
+        .then(|| list(dir, Path::new(name)))
+        .flatten()
 }
 
 fn read(dir: &Path, names: impl Iterator<Item = String>) -> Folder {
     let mut found = Folder::default();
+    let mut all = Vec::new();
     for name in names {
-        if may_list_files(&name) {
-            found.lists.extend(list(&dir.join(&name)));
-        }
-        if name.ends_with(".dist-info") {
-            found.lists.extend(list(&dir.join(&name).join("RECORD")));
-        }
-        found.add(&name);
+        all.extend(lists(dir, &name));
+        found.add(dir, &name);
     }
+    let below = OFTEN_IGNORED.iter().map(|name| dir.join(name));
+    for below in below.filter(|below| below.is_dir()) {
+        let names = entries_of(&below);
+        all.extend(names.filter_map(|name| lists(&below, &name)));
+    }
+    found.lists = all.into_iter().collect();
     found
+}
+
+fn entries_of(dir: &Path) -> impl Iterator<Item = String> + use<> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    entries.filter_map(|entry| entry.file_name().into_string().ok())
 }
 
 fn folder(dir: &Path) -> (Folder, Option<PathBuf>) {
@@ -286,9 +686,10 @@ fn folder(dir: &Path) -> (Folder, Option<PathBuf>) {
         });
         return (read(dir, notable.into_iter()), above);
     }
-    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    let names = entries.filter_map(|entry| entry.file_name().into_string().ok());
-    (read(dir, names), dir.parent().map(Path::to_path_buf))
+    (
+        read(dir, entries_of(dir)),
+        dir.parent().map(Path::to_path_buf),
+    )
 }
 
 fn node(dir: &Path, above: usize) -> Arc<Node> {
@@ -309,11 +710,11 @@ fn node(dir: &Path, above: usize) -> Arc<Node> {
         .filter(|parent| !own.top && goes_on(parent))
         .map(|parent| node(&parent, above.saturating_sub(1)));
     let node = Arc::new(Node {
-        dir: dir.to_path_buf(),
         in_git: own.top || up.as_ref().is_some_and(|up| up.in_git),
         own,
         up,
         above,
+        project: OnceLock::new(),
     });
     drop(
         known()
@@ -321,6 +722,108 @@ fn node(dir: &Path, above: usize) -> Arc<Node> {
             .insert(dir.as_os_str().to_owned(), Arc::clone(&node)),
     );
     node
+}
+
+fn project(top: &Path) -> Arc<Lists> {
+    let mut projects = projects();
+    if let Some(project) = projects.get(top) {
+        return Arc::clone(project);
+    }
+    let project = std::thread::scope(|scope| {
+        let read = scope.spawn(|| in_project(top));
+        Arc::new(read.join().unwrap_or_default())
+    });
+    drop(projects.insert(top.to_path_buf(), Arc::clone(&project)));
+    project
+}
+
+fn hash_of(folder: &str, name: &str) -> u64 {
+    twox_hash::XxHash3_64::oneshot([folder, "/", name].concat().as_bytes())
+}
+
+impl FromIterator<List> for Lists {
+    fn from_iter<T: IntoIterator<Item = List>>(lists: T) -> Self {
+        let lists: Vec<List> = lists.into_iter().collect();
+        let hashes = lists.iter().enumerate();
+        let mut by_path: Vec<_> = hashes.flat_map(|(at, list)| list.hashes(at)).collect();
+        by_path.sort_unstable();
+        by_path.dedup();
+        Self { lists, by_path }
+    }
+}
+
+impl Lists {
+    fn has(&self, file: &Path) -> bool {
+        if self.lists.is_empty() {
+            return false;
+        }
+        let hash = twox_hash::XxHash3_64::oneshot(slashed(file).as_bytes());
+        let start = self.by_path.partition_point(|(known, _)| *known < hash);
+        let same = self.by_path.iter().skip(start);
+        same.take_while(|(known, _)| *known == hash)
+            .filter_map(|(_, at)| self.lists.get(*at))
+            .any(|list| list.has(file))
+    }
+}
+
+fn in_project(top: &Path) -> Lists {
+    let tracked = tracked_in(top);
+    if tracked.is_none() && !known().whole.contains(top) {
+        crate::engine::walk_quietly(top);
+    }
+    let mut listing = tracked.unwrap_or_default();
+    listing.extend(listing_in(top));
+    listing.sort_unstable();
+    listing.dedup();
+    let listing = listing.iter();
+    listing.filter_map(|(dir, name)| lists(dir, name)).collect()
+}
+
+fn tracked_in(top: &Path) -> Option<Vec<(PathBuf, String)>> {
+    crate::engine::tracked::tracked(top, |path| {
+        let at = memchr::memrchr(b'/', path).map_or(0, |at| at + 1);
+        let name = str::from_utf8(path.get(at..)?).ok()?;
+        if !is_notable(name) || !may_list_files(name) {
+            return None;
+        }
+        let dir = str::from_utf8(path.get(..at)?).ok()?;
+        let parts = dir.split('/').filter(|part| !part.is_empty());
+        Some((
+            parts.fold(top.to_path_buf(), |dir, part| dir.join(part)),
+            name.to_owned(),
+        ))
+    })
+}
+
+fn listing_in(top: &Path) -> Vec<(PathBuf, String)> {
+    let mut known = known();
+    _ = known.walked(top);
+    let mut found: Vec<_> = known
+        .walked
+        .iter()
+        .filter(|(dir, names)| !names.is_empty() && Path::new(dir).starts_with(top))
+        .flat_map(|(dir, names)| {
+            names
+                .iter()
+                .map(move |name| (PathBuf::from(dir), name.clone()))
+        })
+        .filter(|(_, name)| may_list_files(name) || name.ends_with(".dist-info"))
+        .collect();
+    drop(known);
+    found.sort_unstable();
+    found
+}
+
+fn top_of(file: &Path) -> Option<&Path> {
+    let mut above = file.ancestors().skip(1);
+    above.find(|dir| dir.join(".git").exists()).or_else(|| {
+        let project = super::current();
+        let root = project.root.clone()?;
+        let is_bounded = project.is_declared;
+        drop(project);
+        let is_bounded = is_bounded || known().walked(&root).is_some();
+        file.ancestors().find(|dir| is_bounded && *dir == root)
+    })
 }
 
 pub(crate) fn beside(path: &Path) -> Option<Keep> {
@@ -342,26 +845,22 @@ pub(crate) fn beside(path: &Path) -> Option<Keep> {
     } else {
         DEPTH_WITHOUT_GIT
     };
-    let is_named = |node: &Arc<Node>| {
-        if node.own.lists.is_empty() {
-            return false;
-        }
-        let (Ok(dir), Ok(path)) = (std::path::absolute(&node.dir), std::path::absolute(path))
-        else {
-            return true;
-        };
-        dir.ancestors().take(DEPTH_WITHOUT_GIT).any(|dir| {
-            let rel = crate::engine::relative(dir, &path);
-            node.own.lists.iter().any(|list| list.contains(&rel))
-        })
-    };
+    let file = plain(path)?;
     std::iter::successors(Some(&start), |node| node.up.as_ref())
         .take(depth)
-        .any(is_named)
+        .any(|node| node.own.lists.has(&file))
         .then_some(Keep::Listed)
+        .or_else(|| {
+            let whole = start.project.get_or_init(|| {
+                let path = std::path::absolute(path).ok()?;
+                top_of(&path).map(project)
+            });
+            let is_listed = whole.as_ref().is_some_and(|whole| whole.has(&file));
+            is_listed.then_some(Keep::Listed)
+        })
 }
 
 #[cfg(test)]
 pub(super) fn patterns_compile() -> bool {
-    LIST_NAME.is_some() && DIGEST.is_some() && SOURCES.is_some()
+    LIST_NAME.is_some() && VARIABLE.is_some() && DIGEST.is_some() && SOURCES.is_some()
 }

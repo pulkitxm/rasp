@@ -1,5 +1,7 @@
+mod include;
 mod listed;
 mod literals;
+mod own_hash;
 mod scanner;
 mod spans;
 
@@ -7,17 +9,18 @@ use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::collections::BTreeSet;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
+use std::sync::{LazyLock, Mutex, PoisonError, RwLock, RwLockReadGuard};
 
 use anyhow::{Result, bail};
 use regex::Regex;
 
-use crate::diagnostic::Finding;
+use crate::diagnostic::{Finding, Fix};
 use crate::engine::relative;
 use crate::lang::Lang;
-pub(crate) use listed::{beside, is_notable, walked};
+pub(crate) use include::FixConfig;
+pub(crate) use listed::{Walked, beside, is_notable, walked};
 pub(crate) use literals::Literals;
 pub(crate) use rasp_write::Change;
 pub(crate) use spans::{Spans, damaged};
@@ -43,33 +46,52 @@ pub(crate) enum Keep {
 }
 
 impl Keep {
+    const ALL: [Self; 16] = [
+        Self::Encrypted,
+        Self::Signed,
+        Self::Listed,
+        Self::Hashed,
+        Self::Checksums,
+        Self::Pointer,
+        Self::Key,
+        Self::Credentials,
+        Self::Lock,
+        Self::Migration,
+        Self::Patch,
+        Self::Recorded,
+        Self::Mail,
+        Self::Generated,
+        Self::Licence,
+        Self::TestData,
+    ];
+
     const fn names(self) -> (&'static str, &'static str) {
         match self {
-            Self::Encrypted => ("encrypted", "an encrypted file"),
-            Self::Signed => ("signed", "a signed file"),
+            Self::Encrypted => ("encrypted", "not fixed: an encrypted file"),
+            Self::Signed => ("signed", "not fixed: a signed file"),
             Self::Listed => (
                 "listed in a checksum file",
-                "a file listed in a checksum file",
+                "not fixed: a file listed in a checksum file",
             ),
             Self::Hashed => (
                 "holding a hash of their own content",
-                "a file that holds a hash of its own content",
+                "not fixed: a file that holds a hash of its own content",
             ),
-            Self::Checksums => ("checksum files", "a checksum file"),
-            Self::Pointer => ("Git LFS pointers", "a Git LFS pointer"),
-            Self::Key => ("keys or certificates", "a key or certificate"),
-            Self::Credentials => ("credentials", "a file with credentials"),
-            Self::Lock => ("lockfiles", "a lockfile"),
+            Self::Checksums => ("checksum files", "not fixed: a checksum file"),
+            Self::Pointer => ("Git LFS pointers", "not fixed: a Git LFS pointer"),
+            Self::Key => ("keys or certificates", "not fixed: a key or certificate"),
+            Self::Credentials => ("credentials", "not fixed: a file with credentials"),
+            Self::Lock => ("lockfiles", "not fixed: a lockfile"),
             Self::Migration => (
                 "database migrations, which are compared by checksum",
-                "a database migration, which is compared by checksum",
+                "not fixed: a database migration, which is compared by checksum",
             ),
-            Self::Patch => ("patches", "a patch"),
-            Self::Recorded => ("recorded output", "recorded output"),
-            Self::Mail => ("mail messages", "a mail message"),
-            Self::Generated => ("generated", "a generated file"),
-            Self::Licence => ("licence texts", "a licence text"),
-            Self::TestData => ("test data", "test data"),
+            Self::Patch => ("patches", "not fixed: a patch"),
+            Self::Recorded => ("recorded output", "not fixed: recorded output"),
+            Self::Mail => ("mail messages", "not fixed: a mail message"),
+            Self::Generated => ("generated", "not fixed: a generated file"),
+            Self::Licence => ("licence texts", "not fixed: a licence text"),
+            Self::TestData => ("test data", "not fixed: test data"),
         }
     }
 
@@ -81,12 +103,13 @@ impl Keep {
         matches!(self, Self::Generated | Self::Licence | Self::TestData)
     }
 
-    pub(crate) const fn one(self) -> &'static str {
+    pub(crate) const fn note(self) -> &'static str {
         self.names().1
     }
 
-    pub(crate) fn note(self) -> String {
-        format!("not fixed: {}", self.one())
+    pub(crate) fn one(self) -> &'static str {
+        let note = self.note();
+        note.strip_prefix("not fixed: ").unwrap_or(note)
     }
 }
 
@@ -94,10 +117,18 @@ pub(crate) const VALUE: &str = "not fixed: part of a value";
 pub(crate) const UNKNOWN: &str = "not fixed: rasp does not know this format";
 pub(crate) const OPAQUE: &str = "not fixed: encoded text";
 
+type Finds = fn(&str, &str) -> Option<Keep>;
+
 pub(crate) fn by_itself(rel: &str, text: &str) -> Option<Keep> {
-    named(rel)
-        .or_else(|| marked(rel, text))
-        .or_else(|| placed(rel))
+    let mut weak = None;
+    let finds: [Finds; 3] = [named, marked, |rel, _| placed(rel)];
+    for find in finds {
+        match find(rel, text) {
+            Some(keep) if !keep.allows_layout() => return Some(keep),
+            found => weak = weak.or(found),
+        }
+    }
+    weak
 }
 
 pub(crate) fn whole(path: &Path, rel: &str, text: &str) -> Option<Keep> {
@@ -115,30 +146,76 @@ pub(crate) fn guard(rel: &str, text: &str, found: &mut [&mut Finding]) {
     let spans = LazyCell::new(|| Spans::find(text));
     for finding in found {
         let Some(fix) = &finding.fix else { continue };
-        let reason = match &whole {
+        let reason = match whole {
             Some(note) => note,
-            None if spans.opaque(text, fix.start, fix.end) => OPAQUE,
+            None if spans.opaque(text, fix.start, fix.end)
+                && !only_ends_lines(text, fix, &spans) =>
+            {
+                OPAQUE
+            }
             None => continue,
         };
         finding.lose_fix(reason);
     }
 }
 
-static ROOT: OnceLock<PathBuf> = OnceLock::new();
-static ABOVE: OnceLock<String> = OnceLock::new();
+fn only_ends_lines(text: &str, fix: &Fix, spans: &Spans) -> bool {
+    let cut = text.get(fix.start..fix.end).unwrap_or("");
+    let ends = |cut: &str| cut.chars().all(|c| matches!(c, '\r' | '\n'));
+    ends(cut)
+        && ends(&fix.replacement)
+        && cut.matches('\n').count() == fix.replacement.matches('\n').count()
+        && !spans.signed(fix.start, fix.end)
+}
+
+#[derive(Debug, Default)]
+struct Project {
+    root: Option<PathBuf>,
+    above: String,
+    is_declared: bool,
+}
+
+static PROJECT: RwLock<Project> = RwLock::new(Project {
+    root: None,
+    above: String::new(),
+    is_declared: false,
+});
 static HUSHED: AtomicBool = AtomicBool::new(false);
 static LEFT: Mutex<BTreeSet<(Keep, String)>> = Mutex::new(BTreeSet::new());
 
-pub(crate) fn start(root: &Path) {
-    if ROOT.set(root.to_path_buf()).is_ok() {
+fn current() -> RwLockReadGuard<'static, Project> {
+    PROJECT.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn start(root: &Path, config: &FixConfig, is_declared: bool) {
+    include::configure(config);
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let is_known = current().root.as_ref() == Some(&root);
+    if !is_known {
         let top = root.ancestors().find(|dir| dir.join(".git").exists());
-        drop(ABOVE.set(top.map_or_default(|top| relative(top, root))));
+        let above = top.map_or_default(|top| relative(top, &root));
+        *PROJECT.write().unwrap_or_else(PoisonError::into_inner) = Project {
+            is_declared: is_declared && std::env::home_dir().as_ref() != Some(&root),
+            root: Some(root),
+            above,
+        };
     }
-    rasp_write::keep_with(|path, before, after, change| {
-        after.map_or_else(
-            || leaves_alone(path, before, change) || note_if(path, spans::holds_signed(before)),
-            |after| refuses(path, before, after, change),
-        )
+    rasp_write::keep_with(|attempt| {
+        let rasp_write::Attempt {
+            path,
+            before,
+            after,
+            change,
+            is_real,
+        } = *attempt;
+        let keep = after.map_or_else(
+            || of(path, before, change).or_else(|| spans::holds_signed(before)),
+            |after| refused(path, before, after, change),
+        )?;
+        if is_real {
+            note_left(path, keep);
+        }
+        Some(keep.note())
     });
 }
 
@@ -157,16 +234,54 @@ pub(crate) fn forget() {
 
 fn shown(path: &Path) -> String {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    ROOT.get().map_or_else(
+    current().root.as_ref().map_or_else(
         || crate::skipped::shown(&path),
         |root| relative(root, &path),
     )
 }
 
-pub(crate) fn of(path: &Path, text: &str, change: Change) -> Option<Keep> {
+fn settled(path: &Path) -> Option<PathBuf> {
     let path = std::path::absolute(path).ok()?;
-    whole(&path, &shown(&path), text)
+    let climbs = |part| matches!(part, Component::ParentDir);
+    if !path.components().any(climbs) {
+        return Some(path);
+    }
+    let folder = path.parent()?.canonicalize().ok()?;
+    Some(folder.join(path.file_name()?))
+}
+
+pub(crate) fn of(path: &Path, text: &str, change: Change) -> Option<Keep> {
+    let path = settled(path)?;
+    let look = |path: &Path| whole(path, &shown(path), text);
+    let through_link = || {
+        let target = path.canonicalize().ok()?;
+        let target = dunce::simplified(&target);
+        if target == path { None } else { look(target) }
+    };
+    let found = look(&path);
+    let is_firm = found.is_some_and(|keep| !keep.allows_layout());
+    let behind = if is_firm { None } else { through_link() };
+    behind
+        .filter(|keep| found.is_none() || !keep.allows_layout())
+        .or(found)
         .filter(|keep| change == Change::Content || !keep.allows_layout())
+}
+
+pub(crate) fn named_in(message: &str) -> Option<Keep> {
+    let reason = message.strip_suffix(')')?;
+    let mut all = Keep::ALL.iter().copied();
+    all.find(|keep| {
+        let before = reason.strip_suffix(keep.note());
+        before.is_some_and(|before| before.ends_with('('))
+    })
+}
+
+pub(crate) fn note_findings(root: &Path, found: &[crate::diagnostic::Diagnostic]) {
+    for item in found {
+        if let Some(keep) = named_in(&item.message) {
+            note_left(&root.join(&item.path), keep);
+        }
+    }
 }
 
 fn note(keep: Keep, rel: String) {
@@ -176,19 +291,20 @@ fn note(keep: Keep, rel: String) {
         .insert((keep, rel));
 }
 
-fn note_if(path: &Path, keep: Option<Keep>) -> bool {
+pub(crate) fn note_left(path: &Path, keep: Keep) {
+    note(keep, shown(path));
+}
+
+pub(crate) fn leaves_alone(path: &Path, text: &str, change: Change) -> bool {
+    let keep = of(path, text, change);
     if let Some(keep) = keep {
-        note(keep, shown(path));
+        note_left(path, keep);
     }
     keep.is_some()
 }
 
-pub(crate) fn leaves_alone(path: &Path, text: &str, change: Change) -> bool {
-    note_if(path, of(path, text, change))
-}
-
-pub(crate) fn refuses(path: &Path, before: &str, after: &str, change: Change) -> bool {
-    leaves_alone(path, before, change) || note_if(path, damaged(before, after))
+pub(crate) fn refused(path: &Path, before: &str, after: &str, change: Change) -> Option<Keep> {
+    of(path, before, change).or_else(|| damaged(before, after))
 }
 
 pub(crate) fn refuse(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -221,17 +337,37 @@ const KEY_EXTENSIONS: &[&str] = &[
 ];
 const SIGNATURE_EXTENSIONS: &[&str] = &["sig", "sign", "minisig", "p7s", "sigstore", "prov", "sf"];
 const RECORDED_EXTENSIONS: &[&str] = &[
-    "golden", "approved", "received", "verified", "expected", "expect", "stdout", "stderr", "snap",
-    "ambr", "har", "cassette", "saz",
+    "golden", "approved", "received", "verified", "expected", "stdout", "stderr", "snap", "ambr",
+    "har", "cassette", "saz",
 ];
 const RECORDED_FOLDERS: &[&str] = &[
     "__snapshots__",
     "__recordings__",
     "cassettes",
     "vcr_cassettes",
+    "__image_snapshots__",
 ];
-const GOLDEN_FOLDERS: &[&str] = &["golden", "goldens", "snapshots", "recordings", "expected"];
-const TEST_FOLDERS: &[&str] = &["test", "tests", "spec", "specs", "testing", "__tests__"];
+const GOLDEN_FOLDERS: &[&str] = &[
+    "golden",
+    "goldens",
+    "golden_files",
+    "snapshots",
+    "recordings",
+    "expected",
+    "expected_output",
+    "expected-output",
+    "baselines",
+    "vcr",
+];
+const TEST_FOLDERS: &[&str] = &[
+    "test",
+    "tests",
+    "spec",
+    "specs",
+    "testing",
+    "__tests__",
+    "e2e",
+];
 const DATA_FOLDERS: &[&str] = &[
     "testdata",
     "test-data",
@@ -251,11 +387,32 @@ const LOCK_NAMES: &[&str] = &[
     "packages.lock.json",
     "verification-metadata.xml",
     "cabal.project.freeze",
-    "chart.lock",
-    "stack.yaml.lock",
+    "conda-lock.yml",
+    "conda-lock.yaml",
+    "vcpkg-lock.json",
+    "brewfile.lock.json",
+    "dub.selections.json",
+    "maven_install.json",
+    ".package-lock.json",
+    ".pnp.cjs",
+    ".pnp.loader.mjs",
 ];
 
-fn named(rel: &str) -> Option<Keep> {
+fn is_lock(name: &str) -> bool {
+    let mut known = crate::engine::SKIPPED_NAMES.iter().chain(LOCK_NAMES);
+    let is_pylock = || {
+        name.strip_prefix("pylock.")
+            .is_some_and(|rest| rest.rsplit('.').next() == Some("toml"))
+    };
+    known.any(|known| known.eq_ignore_ascii_case(name)) || is_pylock()
+}
+
+fn is_source(rel: &str) -> bool {
+    let lang = Lang::detect(rel);
+    lang.is_code() && lang != Lang::Html
+}
+
+fn named(rel: &str, text: &str) -> Option<Keep> {
     let name = rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
     let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
     let inner = name
@@ -265,10 +422,11 @@ fn named(rel: &str) -> Option<Keep> {
     if crate::engine::is_encrypted(&name) {
         return Some(Keep::Encrypted);
     }
-    if SIGNATURE_EXTENSIONS.contains(&ext) || name.ends_with(".sigstore.json") {
+    let is_signature = SIGNATURE_EXTENSIONS.contains(&ext) && !(ext == "sig" && is_ml(text));
+    if is_signature || name.ends_with(".sigstore.json") {
         return Some(Keep::Signed);
     }
-    if KEY_EXTENSIONS.contains(&ext)
+    if KEY_EXTENSIONS.contains(&ext) && (ext != "asc" || holds(text, "-----BEGIN "))
         || matches!(
             name.as_str(),
             "known_hosts"
@@ -284,16 +442,28 @@ fn named(rel: &str) -> Option<Keep> {
     {
         return Some(Keep::Key);
     }
-    if listed::DIGESTS.contains(&ext) || listed::is_list(&name) {
+    if listed::is_digest_file(ext, text)
+        || !name.ends_with(".spdx.json")
+            && (listed::is_list(rel_name(rel)) || listed::is_index(rel_name(rel)))
+            && listed::holds_a_list(text)
+    {
         return Some(Keep::Checksums);
     }
-    if ext == "lock" || ext == "lockfile" || LOCK_NAMES.contains(&name.as_str()) {
+    if ext == "lock" || ext == "lockfile" || is_lock(&name) {
         return Some(Keep::Lock);
     }
     if matches!(
         name.as_str(),
-        ".netrc" | "_netrc" | ".pgpass" | ".htpasswd" | ".htdigest" | ".my.cnf" | ".pypirc"
-    ) || is_dotenv(&name)
+        "credentials"
+            | ".netrc"
+            | "_netrc"
+            | ".pgpass"
+            | ".htpasswd"
+            | ".htdigest"
+            | ".my.cnf"
+            | ".pypirc"
+    ) || is_dotenv(&name, text)
+        || name == ".npmrc" && ["_auth", "_password"].iter().any(|key| holds(text, key))
     {
         return Some(Keep::Credentials);
     }
@@ -303,10 +473,8 @@ fn named(rel: &str) -> Option<Keep> {
     if matches!(ext, "eml" | "mbox" | "mbx") {
         return Some(Keep::Mail);
     }
-    if RECORDED_EXTENSIONS.contains(&ext)
-        || inner == "golden"
-        || matches!(inner, "approved" | "received" | "verified" | "expected")
-            && !Lang::detect(rel).is_code()
+    if include::is_refused(Keep::Recorded)
+        && (RECORDED_EXTENSIONS.contains(&ext) || is_result(rel, inner) && !is_source(rel))
     {
         return Some(Keep::Recorded);
     }
@@ -314,20 +482,36 @@ fn named(rel: &str) -> Option<Keep> {
         .rsplit('/')
         .next()
         .is_some_and(|name| name.starts_with(|c: char| c.is_ascii_uppercase()));
-    is_licence(&name, ext, loud).then_some(Keep::Licence)
+    (is_licence(&name, ext, loud, text) && include::is_refused(Keep::Licence))
+        .then_some(Keep::Licence)
 }
 
-fn is_dotenv(name: &str) -> bool {
-    let shared = ["example", "sample", "template", "dist", "defaults"];
-    name.strip_prefix(".env").is_some_and(|rest| {
-        rest.is_empty()
-            || rest
-                .strip_prefix('.')
-                .is_some_and(|kind| !shared.iter().any(|word| kind.ends_with(word)))
+fn names_a_secret(text: &str) -> bool {
+    let words = ["KEY", "TOKEN", "SECRET", "PASS", "CREDENTIAL", "AUTH"];
+    let mut names = text.lines().filter_map(|line| line.split_once('='));
+    names.any(|(name, value)| {
+        let name = name.to_ascii_uppercase();
+        !value.trim().is_empty() && words.iter().any(|word| name.contains(word))
     })
 }
 
-fn is_licence(name: &str, ext: &str, loud: bool) -> bool {
+fn is_dotenv(name: &str, text: &str) -> bool {
+    let shared = ["example", "sample", "template", "dist", "defaults"];
+    let is_own = |kind: &str| !shared.iter().any(|word| kind.ends_with(word));
+    let is_named_first = || name.strip_suffix(".env").is_some_and(is_own) && names_a_secret(text);
+    !is_source(name)
+        && (is_named_first()
+            || name
+                .strip_prefix(".env")
+                .is_some_and(|rest| rest.is_empty() || rest.strip_prefix('.').is_some_and(is_own)))
+}
+
+fn is_ml(text: &str) -> bool {
+    let mut lines = text.lines().map(str::trim_start);
+    lines.any(|line| line.starts_with("signature ") && line.contains('='))
+}
+
+fn is_licence(name: &str, ext: &str, loud: bool, text: &str) -> bool {
     const NAMES: &[&str] = &[
         "license",
         "licenses",
@@ -344,13 +528,34 @@ fn is_licence(name: &str, ext: &str, loud: bool) -> bool {
     ];
     let stem = name.strip_suffix(ext).unwrap_or(name).trim_end_matches('.');
     let known = NAMES.iter().any(|known| {
-        name.strip_prefix(known).is_some_and(|rest| {
-            rest.is_empty() || rest.starts_with('.') || loud && rest.starts_with(['-', '_'])
-        }) || stem
-            .strip_suffix(known)
-            .is_some_and(|rest| rest.ends_with(['.', '-', '_']))
+        name.strip_prefix(known)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-', '_']))
+            || stem
+                .strip_suffix(known)
+                .is_some_and(|rest| rest.ends_with(['.', '-', '_']))
     });
-    known && (Lang::detect(name) == Lang::Text || matches!(ext, "md" | "markdown" | "html" | "htm"))
+    let is_exact = loud && (NAMES.contains(&stem) || !name.contains('.'));
+    known
+        && match ext {
+            "html" | "htm" => loud && says_licence(text),
+            "md" | "markdown" => is_exact || grants(text),
+            _ => Lang::detect(name) == Lang::Text && (is_exact || says_licence(text)),
+        }
+}
+
+fn grants(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    let words = [
+        "hereby granted",
+        "terms and conditions",
+        "redistribution and use",
+        "without warrant",
+    ];
+    words.iter().any(|words| holds(&text, words))
+}
+
+fn says_licence(text: &str) -> bool {
+    LICENCE.as_ref().is_some_and(|re| re.is_match(head(text)))
 }
 
 fn inside_project(rel: &str) -> &str {
@@ -370,7 +575,7 @@ fn inside_project(rel: &str) -> &str {
 }
 
 fn placed(rel: &str) -> Option<Keep> {
-    let above = ABOVE.get().map_or("", String::as_str);
+    let above = current().above.clone();
     let rel = match inside_project(rel) {
         inside if above.is_empty() || Path::new(rel).is_absolute() => Cow::Borrowed(inside),
         inside => Cow::Owned(format!("{above}/{inside}")),
@@ -382,21 +587,25 @@ fn placed(rel: &str) -> Option<Keep> {
             .iter()
             .any(|folder| names.iter().any(|name| folder.eq_ignore_ascii_case(name)))
     };
-    if within(RECORDED_FOLDERS) {
-        return Some(Keep::Recorded);
-    }
-    if folders.last() == Some(&"LICENSES") {
-        return Some(Keep::Licence);
-    }
-    if is_migration(&folders, name) {
-        return Some(Keep::Migration);
-    }
     let data = within(DATA_FOLDERS);
-    let tested = data || within(TEST_FOLDERS);
-    if tested && within(GOLDEN_FOLDERS) {
-        return Some(Keep::Recorded);
-    }
-    data.then_some(Keep::TestData)
+    let is_recorded = || {
+        let tested = || data || within(TEST_FOLDERS);
+        let is_page = is_readme(name)
+            || within(&["docs", "doc"])
+                && matches!(Lang::detect(name), Lang::Text | Lang::Markdown);
+        !is_source(name)
+            && !is_page
+            && (within(RECORDED_FOLDERS) || tested() && within(GOLDEN_FOLDERS))
+    };
+    let is_text = || matches!(Lang::detect(name), Lang::Text | Lang::Markdown | Lang::Html);
+    let is = |keep: Keep, holds: bool| (holds && include::is_refused(keep)).then_some(keep);
+    is(Keep::Migration, is_migration(&folders, name))
+        .or_else(|| is(Keep::Recorded, is_recorded()))
+        .or_else(|| {
+            let licences = folders.last() == Some(&"LICENSES");
+            is(Keep::Licence, licences && is_text())
+        })
+        .or_else(|| is(Keep::TestData, data))
 }
 
 fn is_migration(folders: &[&str], name: &str) -> bool {
@@ -415,7 +624,13 @@ fn is_migration(folders: &[&str], name: &str) -> bool {
         .is_some_and(|rest| rest.contains("__"));
     let below = folders.iter().any(|folder| {
         let folder = folder.to_ascii_lowercase();
-        folder.contains("migration") || folder == "migrate" || folder == "drizzle"
+        let version = |c: char| c.is_ascii_digit() || matches!(c, 'v' | '_' | '-' | '.');
+        let folder = folder.trim_end_matches(version);
+        let last = folder.rsplit(['_', '-', '.', ' ']).next();
+        matches!(
+            last,
+            Some("migration" | "migrations" | "migrate" | "drizzle")
+        ) || folder.ends_with("dbmigrations")
     });
     versioned
         || stem.starts_with("R__")
@@ -431,20 +646,26 @@ const HEAD: usize = 2048;
 const HEAD_LINES: usize = 20;
 
 static SOPS_MAC: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r#"(?m)^[ \t]*"?(?:sops_)?(?:lastmodified|mac)"?[ \t]*[:=][ \t]*"?ENC\[AES256_GCM,"#)
+    Regex::new(r#"(?m)(?:^|[\s{,"'])(?:sops_)?(?:lastmodified|mac)["']?[ \t]*[:=]\s*(?:[>|][+-]?\s+)?["']?ENC\[AES256_GCM,"#)
         .ok()
-});
-const SHORTEST_DIGEST: usize = 32;
-
-static OWN_HASH: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(
-        r"(?im)^\s*(?://|/?\*|#|--|;|<!--|%).*(?:SignedSource<<|\b(?:sha-?(?:1|256|512)|md5|checksum|hash|signature|digest)\b\W+(?:sha\d+[:-])?[0-9a-f]{32,128}\b)",
-    )
-    .ok()
 });
 static GENERATED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)@generated\b|\bdo not (?:edit|modify)\b.*(?:generated|manually|by hand|directly)|\b(?:code|file|automatically|auto-?) ?generated\b.*\bdo not (?:edit|modify)\b|\b(?:this file (?:is|was) (?:auto(?:matically)?[- ]?)?generated|code generated by|autogenerated by)\b",
+        r"(?i)(?:^|[.;:!*/#] *|-- *)[\W_]*(?:(?:@[\w-]+ +)*(?:this file (?:is|was) )?(?:automatically )?@generated(?:[^\w-]|$)|this file (?:is|was) (?:(?:auto(?:matically)?|machine)[- ]?)?generated|(?:(?:this )?file |this (?:is|was) |(?:is|was) )?(?:code |auto(?:matically)?[- ]?)generated by\b)|\bdo not (?:edit|modify)\b(?: (?:this|it|the|file|files|contents?|of))*,? ?(?:(?:manually|by hand|directly)\b|.*\bgenerated\b)|\b(?:code|file|automatically|auto-?) ?generated\b.*\bdo not (?:edit|modify)\b",
+    )
+    .ok()
+});
+static LICENCE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)permission is hereby granted|licensed under|(?:apache|mozilla public|gnu [a-z ]*general public|boost software|bsd [0-9a-z-]*|mit|isc) licen[cs]e|copyright (?:\(c\)|\u{a9}|[0-9]{4})|redistribution and use|all rights reserved",
+    )
+    .ok()
+});
+static LIQUIBASE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?mi)^--[ \t]*liquibase formatted").ok());
+static CHANGE_LOG: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?m)^\s*(?:<(?:\w+:)?databaseChangeLog\b|databaseChangeLog:|\{?\s*"databaseChangeLog")"#,
     )
     .ok()
 });
@@ -460,6 +681,48 @@ fn matches(regex: &LazyLock<Option<Regex>>, text: &str) -> bool {
 
 fn holds(text: &str, needle: &str) -> bool {
     memchr::memmem::find(text.as_bytes(), needle.as_bytes()).is_some()
+}
+
+fn is_result(rel: &str, inner: &str) -> bool {
+    match inner {
+        "golden" | "snap" => true,
+        "approved" | "received" | "verified" | "expected" => {
+            let rel = rel.to_ascii_lowercase();
+            ["test", "spec", "snapshot"]
+                .iter()
+                .any(|word| rel.contains(word))
+        }
+        _ => false,
+    }
+}
+
+fn is_signed_json(text: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+        return false;
+    };
+    let signatures = value
+        .get("signatures")
+        .and_then(serde_json::Value::as_array);
+    let has = |key: &str| value.get(key).is_some_and(|value| !value.is_null());
+    let every = |key: &str| {
+        signatures
+            .is_some_and(|all| !all.is_empty() && all.iter().all(|one| one.get(key).is_some()))
+    };
+    every("sig") && (has("signed") && every("keyid") || has("payload") && has("payloadType"))
+}
+
+fn ends_with_a_signature(text: &str) -> bool {
+    let has_block = |line: &str| {
+        let words = line.trim_end().split_once(" Begin signature block");
+        words.is_some_and(|(mark, rest)| {
+            mark.len() <= 12 && mark.contains("SIG") && matches!(rest, "" | " -->" | " */")
+        })
+    };
+    let mut lines = text.lines().skip_while(|line| !has_block(line)).peekable();
+    let Some(mark) = lines.peek().and_then(|line| line.get(..1)) else {
+        return false;
+    };
+    lines.all(|line| line.trim().is_empty() || line.starts_with(mark))
 }
 
 fn marked(rel: &str, text: &str) -> Option<Keep> {
@@ -480,42 +743,36 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
     }
     let lang = Lang::detect(rel);
     let may_be_signed = matches!(lang, Lang::PowerShell | Lang::JavaScript) || !lang.is_code();
-    let has_block = |line: &str| {
-        let line = line.trim();
-        let words = line.split_once(" Begin signature block");
-        words.is_some_and(|(mark, rest)| {
-            mark.len() <= 12 && mark.contains("SIG") && matches!(rest, "" | " -->" | " */")
-        })
-    };
     if start.starts_with("-----BEGIN PGP SIGNED MESSAGE-----")
-        || may_be_signed && holds(text, "Begin signature block") && text.lines().any(has_block)
+        || may_be_signed && holds(text, "Begin signature block") && ends_with_a_signature(text)
     {
         return Some(Keep::Signed);
     }
-    let prose = lang == Lang::Markdown || has_prose_extension(rel);
-    if !prose && holds(text, "ENC[AES256_GCM,") && matches(&SOPS_MAC, text) {
+    let prose = lang == Lang::Markdown || has_prose_extension(rel) || is_readme(rel);
+    let is_wrapped = || start.starts_with('{') && start.trim_end().ends_with('}');
+    if holds(text, "ENC[AES256_GCM,") && (!prose || is_wrapped()) && matches(&SOPS_MAC, text) {
         return Some(Keep::Encrypted);
     }
-    if matches!(lang, Lang::Html | Lang::Text)
+    if !prose
+        && matches!(lang, Lang::Html | Lang::Text)
         && holds(text, "http://www.w3.org/2000/09/xmldsig#")
-        && holds(text, "SignatureValue")
-        || lang == Lang::Json
-            && holds(text, "\"signatures\"")
-            && holds(text, "\"signed\"")
-            && holds(text, "\"keyid\"")
+        && holds(text, "SignatureValue>")
+        || lang == Lang::Json && holds(text, "\"signatures\"") && is_signed_json(start)
     {
         return Some(Keep::Signed);
     }
     let head = head(text);
-    if holds_own_hash(head, lang, rel) {
+    if !prose && own_hash::holds_own(text, head) {
         return Some(Keep::Hashed);
     }
     if lang == Lang::Text && !prose && listed::is_checksum_list(text) {
         return Some(Keep::Checksums);
     }
-    if lang == Lang::Sql && holds(head, "--liquibase formatted") || {
-        matches!(lang, Lang::Yaml | Lang::Json | Lang::Html) && holds(head, "databaseChangeLog")
-    } {
+    let is_change_log = lang == Lang::Sql && matches(&LIQUIBASE, text)
+        || matches!(lang, Lang::Yaml | Lang::Json | Lang::Html)
+            && holds(text, "databaseChangeLog")
+            && matches(&CHANGE_LOG, text);
+    if is_change_log && include::is_refused(Keep::Migration) {
         return Some(Keep::Migration);
     }
     if lang == Lang::Text && !prose {
@@ -532,8 +789,21 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
     let names_a_generator = may_name_one
         && lower
             .lines()
-            .any(|line| !line.contains(['"', '`']) && says_generated(line));
-    (!prose && names_a_generator).then_some(Keep::Generated)
+            .any(|line| !is_a_string(line) && says_generated(line));
+    (!prose && names_a_generator && include::is_refused(Keep::Generated)).then_some(Keep::Generated)
+}
+
+fn is_a_string(line: &str) -> bool {
+    line.contains(['"', '`']) || line.contains('=') && line.contains('\'')
+}
+
+fn rel_name(rel: &str) -> &str {
+    rel.rsplit('/').next().unwrap_or(rel)
+}
+
+fn is_readme(rel: &str) -> bool {
+    let start = rel_name(rel).get(.."readme".len());
+    start.is_some_and(|start| start.eq_ignore_ascii_case("readme"))
 }
 
 fn says_generated(line: &str) -> bool {
@@ -546,38 +816,6 @@ pub(crate) fn has_prose_extension(rel: &str) -> bool {
             .iter()
             .any(|known| ext.eq_ignore_ascii_case(known))
     })
-}
-
-fn holds_long_hex(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let is_hex = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_hexdigit);
-    (SHORTEST_DIGEST - 1..bytes.len())
-        .step_by(SHORTEST_DIGEST)
-        .any(|at| {
-            let before = (0..=at).rev().take_while(|at| is_hex(*at)).count();
-            let after = (at + 1..bytes.len()).take_while(|at| is_hex(*at));
-            before > 0 && before + after.take(SHORTEST_DIGEST).count() >= SHORTEST_DIGEST
-        })
-}
-
-fn holds_own_hash(head: &str, lang: Lang, rel: &str) -> bool {
-    if !holds_long_hex(head) && !holds(head, "SignedSource<<") {
-        return false;
-    }
-    let dashes = lang == Lang::Sql
-        || Path::new(rel)
-            .extension()
-            .is_some_and(|ext| ext == "lua" || ext == "hs");
-    OWN_HASH
-        .iter()
-        .flat_map(|re| re.find_iter(head))
-        .any(|found| {
-            let line = found.as_str().trim_start().to_ascii_lowercase();
-            let about_git = ["commit", "revision", "upstream", "git"]
-                .iter()
-                .any(|word| line.contains(word));
-            !about_git && (dashes || !line.starts_with("--"))
-        })
 }
 
 fn head(text: &str) -> &str {
@@ -593,7 +831,7 @@ fn head(text: &str) -> &str {
 }
 
 fn summary(kept: &[(Keep, String)]) -> Vec<String> {
-    const SHOWN: usize = 3;
+    const SHOWN: usize = 20;
     kept.chunk_by(|a, b| a.0 == b.0)
         .filter_map(|group| {
             let (keep, _) = group.first()?;

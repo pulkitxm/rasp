@@ -9,6 +9,7 @@ use rustc_hash::FxHashMap;
 use oxc_diagnostics::{DiagnosticSender, DiagnosticService, OxcDiagnostic};
 use oxc_span::SourceType;
 
+use crate::service::may_fix;
 use crate::{
     AllowWarnDeny, DisableDirectives, FixKind, Fixer, LintService, LintServiceOptions, Linter,
     Message, OsFileSystem, RuleTimingStore, RuntimeFileSystem, TsGoLintState,
@@ -83,15 +84,13 @@ impl DirectivesStore {
             }
 
             let source_text = std::fs::read_to_string(path.as_path()).unwrap_or_default();
-            if fix_kind.is_some()
-                && directives.matches_source(&source_text)
-                && !rasp_write::is_kept(path, &source_text, None, rasp_write::Change::Content)
-            {
+            if fix_kind.is_some() && directives.matches_source(&source_text) {
                 messages = create_unused_directives_messages(
                     directives,
                     severity,
                     Some((fix_kind, &source_text)),
                 );
+                let _ = may_fix(path, &source_text, &mut messages);
                 let source_type = SourceType::from_path(path)
                     .ok()
                     .map(|st| if st.is_javascript() { st.with_jsx(true) } else { st });

@@ -443,7 +443,6 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let (root, config) = project()?;
     let paths = path_args(args, &root)?;
     let dry_run = bool_arg(args, "dry_run")?;
-    crate::keep::start(&root);
     let plan = Plan::new(&config, &[]).map_err(|e| fail(&e))?;
     let files = engine::collect_files(&root, &paths, &config).map_err(|e| fail(&e))?;
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
@@ -459,7 +458,7 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             continue;
         };
         if !dry_run {
-            engine::overwrite(&path, &before, &after)
+            engine::overwrite(&path, &before, &after, crate::keep::Change::Content)
                 .map_err(|e| ToolError(format!("cannot write {rel}: {e}")))?;
         }
         let diff = similar::TextDiff::from_lines(&before, &after)

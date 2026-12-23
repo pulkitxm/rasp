@@ -357,6 +357,9 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
                 eprintln!("Added {modifications} {suppression}{s}.");
             }
         }
+        if diagnostics::has_refused() {
+            return Ok(ExitStatus::Failure);
+        }
         return Ok(ExitStatus::Success);
     }
 
@@ -492,7 +495,7 @@ https://github.com/astral-sh/ruff/issues/new?title=%5BLinter%20panic%5D
             // If we're printing a diff, we always want to exit non-zero if there are
             // any fixable violations (since we've printed the diff, but not applied the
             // fixes).
-            if !diagnostics.fixed.is_empty() {
+            if !diagnostics.fixed.is_empty() || diagnostics::has_refused() {
                 return Ok(ExitStatus::Failure);
             }
         } else if fix_only {

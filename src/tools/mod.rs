@@ -222,7 +222,12 @@ impl Fixed {
             if file.before == file.after {
                 continue;
             }
-            match engine::overwrite(&file.path, &file.before, &file.after) {
+            match engine::overwrite(
+                &file.path,
+                &file.before,
+                &file.after,
+                crate::keep::Change::Content,
+            ) {
                 Ok(()) => self.files += 1,
                 Err(error) => self.fail(engine::Unsaved::new(&file.path, error)),
             }
@@ -901,6 +906,21 @@ fn fixable(files: &[PathBuf]) -> Vec<PathBuf> {
         .collect()
 }
 
+fn fixes_on_its_own(path: &Path) -> bool {
+    matches!(
+        linter(path),
+        Some(
+            Linter::Sqruff
+                | Linter::Clippy
+                | Linter::Swiftlint
+                | Linter::Ktlint
+                | Linter::Dart
+                | Linter::Mago
+                | Linter::Rubocop
+        )
+    )
+}
+
 fn keep_found(root: &Path, found: &mut [Found], fix: bool) {
     use crate::keep::{Change, leaves_alone, of};
 
@@ -919,7 +939,7 @@ fn keep_found(root: &Path, found: &mut [Found], fix: bool) {
             keep
         });
         if let Some(keep) = keep
-            && !item.fixes.is_empty()
+            && (!item.fixes.is_empty() || fix && fixes_on_its_own(&root.join(&item.path)))
         {
             item.fixes.clear();
             item.message = format!("{} ({})", item.message, keep.note());
@@ -964,9 +984,13 @@ fn write_fixes(
         let count = fixes.len();
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
-            && !crate::keep::refuses(&absolute, &text, &updated, crate::keep::Change::Content)
         {
-            match engine::overwrite(&absolute, &text, updated) {
+            let content = crate::keep::Change::Content;
+            if let Some(keep) = crate::keep::refused(&absolute, &text, &updated, content) {
+                crate::keep::note_left(&absolute, keep);
+                continue;
+            }
+            match engine::overwrite(&absolute, &text, updated, content) {
                 Ok(()) => {
                     outcome.files_fixed += 1;
                     outcome.fixes_applied += count;

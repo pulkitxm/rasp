@@ -538,6 +538,7 @@ pub(crate) struct Changed {
     pub(crate) added: usize,
     pub(crate) removed: usize,
     pub(crate) diff: Option<String>,
+    pub(crate) kept: Option<&'static str>,
 }
 
 #[derive(Debug)]
@@ -1160,12 +1161,17 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
 }
 
 fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
-    if crate::keep::refuses(path, text, formatted, crate::keep::Change::Layout) {
-        return FileOutcome::Kept;
+    let layout = crate::keep::Change::Layout;
+    let kept = crate::keep::refused(path, text, formatted, layout);
+    if let Some(keep) = kept {
+        crate::keep::note_left(path, keep);
+        if mode.write {
+            return FileOutcome::Kept;
+        }
     }
     let (added, removed) = line_changes(text, formatted);
     if mode.write
-        && let Err(error) = engine::overwrite(path, text, formatted)
+        && let Err(error) = engine::overwrite(path, text, formatted, layout)
     {
         return FileOutcome::Failed(Failed {
             path: rel.to_owned(),
@@ -1177,7 +1183,8 @@ fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> 
         path: rel.to_owned(),
         added,
         removed,
-        diff: mode.diff.then(|| unified_diff(rel, text, formatted)),
+        diff: (mode.diff && kept.is_none()).then(|| unified_diff(rel, text, formatted)),
+        kept: kept.map(crate::keep::Keep::note),
     })
 }
 

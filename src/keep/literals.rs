@@ -5,7 +5,6 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::scanner::scan;
-use crate::comments;
 use crate::lang::Lang;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -704,7 +703,16 @@ fn is_word(c: char) -> bool {
 }
 
 impl Literals {
+    #[cfg(test)]
     pub(crate) fn find(rel: &str, text: &str) -> Self {
+        Self::with(rel, text, |lang| crate::comments::lex(text, lang).strings)
+    }
+
+    pub(crate) fn with(
+        rel: &str,
+        text: &str,
+        strings: impl Fn(Lang) -> Vec<(usize, usize)>,
+    ) -> Self {
         let (lang, ext) = language(rel, text);
         let ext = if rel.ends_with("CMakeLists.txt") {
             "cmake"
@@ -718,12 +726,8 @@ impl Literals {
             return Self { ranges, lost, rule };
         }
         if lang.is_js_family() || lang == Lang::Rust {
-            ranges.extend(
-                comments::lex(text, lang)
-                    .strings
-                    .iter()
-                    .map(|&(start, end)| start..end),
-            );
+            let strings = strings(lang).into_iter();
+            ranges.extend(strings.map(|(start, end)| start..end));
         } else if lang == Lang::Yaml {
             ranges.extend(yaml_blocks(text));
         } else if lang == Lang::Makefile {
@@ -742,12 +746,8 @@ impl Literals {
             ranges.extend(xml_content(text));
         }
         if lang == Lang::Html {
-            ranges.extend(
-                comments::lex(text, Lang::Vue)
-                    .strings
-                    .iter()
-                    .map(|&(start, end)| start..end),
-            );
+            let strings = strings(Lang::Vue).into_iter();
+            ranges.extend(strings.map(|(start, end)| start..end));
         }
         if lang == Lang::Sql {
             ranges.extend(copied_rows(text));

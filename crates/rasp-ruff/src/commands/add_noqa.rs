@@ -221,6 +221,17 @@ fn add_suppressions_to_path(
     }
     output.push_str(&contents[TextRange::new(last_append, TextSize::of(contents))]);
 
+    let attempt = rasp_write::Attempt {
+        path,
+        before: contents,
+        after: Some(&output),
+        change: rasp_write::Change::Content,
+        is_real: true,
+    };
+    if rasp_write::why_kept(&attempt).is_some() {
+        crate::diagnostics::mark_refused();
+        return Ok(0);
+    }
     rasp_write::replace(path, output)?;
     Ok(by_line.len())
 }

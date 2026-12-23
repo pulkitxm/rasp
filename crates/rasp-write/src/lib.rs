@@ -13,7 +13,16 @@ pub enum Change {
     Content,
 }
 
-pub type Keeps = fn(&Path, &str, Option<&str>, Change) -> bool;
+#[derive(Debug, Clone, Copy)]
+pub struct Attempt<'a> {
+    pub path: &'a Path,
+    pub before: &'a str,
+    pub after: Option<&'a str>,
+    pub change: Change,
+    pub is_real: bool,
+}
+
+pub type Keeps = fn(&Attempt<'_>) -> Option<&'static str>;
 
 static KEEPS: OnceLock<Keeps> = OnceLock::new();
 
@@ -21,10 +30,18 @@ pub fn keep_with(keeps: Keeps) {
     _ = KEEPS.set(keeps);
 }
 
-pub fn is_kept(path: &Path, before: &str, after: Option<&str>, change: Change) -> bool {
-    KEEPS
-        .get()
-        .is_some_and(|keeps| keeps(path, before, after, change))
+pub fn why_kept(attempt: &Attempt<'_>) -> Option<&'static str> {
+    KEEPS.get().and_then(|keeps| keeps(attempt))
+}
+
+pub fn why_unfixable(path: &Path, text: &str) -> Option<&'static str> {
+    why_kept(&Attempt {
+        path,
+        before: text,
+        after: None,
+        change: Change::Content,
+        is_real: false,
+    })
 }
 
 pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {

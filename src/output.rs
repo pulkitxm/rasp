@@ -623,6 +623,16 @@ pub(crate) fn fmt_report(
     style: Style,
 ) -> Result<()> {
     for changed in &report.changed {
+        if let Some(reason) = changed.kept {
+            writeln!(
+                out,
+                "{} {}  {}",
+                style.dim("needs formatting"),
+                style.bold(&changed.path),
+                style.dim(reason)
+            )?;
+            continue;
+        }
         let verb = if check { "would reformat" } else { "formatted" };
         writeln!(
             out,

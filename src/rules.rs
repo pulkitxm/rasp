@@ -1,4 +1,4 @@
-use std::cell::LazyCell;
+use std::cell::{LazyCell, OnceCell};
 use std::sync::LazyLock;
 
 use aho_corasick::{AhoCorasick, MatchKind};
@@ -15,6 +15,37 @@ pub(crate) struct FileCtx<'a> {
     pub(crate) path: &'a str,
     pub(crate) text: &'a str,
     pub(crate) lang: Lang,
+    lexed: OnceCell<comments::Lexed>,
+    literals: OnceCell<Literals>,
+}
+
+impl<'a> FileCtx<'a> {
+    pub(crate) const fn new(path: &'a str, text: &'a str, lang: Lang) -> Self {
+        Self {
+            path,
+            text,
+            lang,
+            lexed: OnceCell::new(),
+            literals: OnceCell::new(),
+        }
+    }
+
+    fn lexed(&self) -> &comments::Lexed {
+        self.lexed
+            .get_or_init(|| comments::lex(self.text, self.lang))
+    }
+
+    fn literals(&self) -> &Literals {
+        self.literals.get_or_init(|| {
+            Literals::with(self.path, self.text, |lang| {
+                if lang == self.lang {
+                    self.lexed().strings.clone()
+                } else {
+                    comments::lex(self.text, lang).strings
+                }
+            })
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -337,15 +368,15 @@ pub(crate) enum Place {
     Value,
 }
 
-pub(crate) struct Places {
-    lexed: comments::Lexed,
-    literals: Option<Literals>,
+pub(crate) struct Places<'a> {
+    lexed: &'a comments::Lexed,
+    literals: Option<&'a Literals>,
     yaml_values: Vec<std::ops::Range<usize>>,
     outside: Place,
 }
 
-impl Places {
-    pub(crate) fn new(ctx: &FileCtx<'_>) -> Self {
+impl<'a> Places<'a> {
+    pub(crate) fn new(ctx: &'a FileCtx<'_>) -> Self {
         let extension = std::path::Path::new(ctx.path).extension();
         let outside = match ctx.lang {
             Lang::Markdown => Place::Prose,
@@ -366,8 +397,8 @@ impl Places {
             Lang::TypeScript | Lang::JavaScript | Lang::Rust | Lang::Go
         );
         Self {
-            lexed: comments::lex(ctx.text, ctx.lang),
-            literals: (!is_lexed).then(|| Literals::find(ctx.path, ctx.text)),
+            lexed: ctx.lexed(),
+            literals: (!is_lexed).then(|| ctx.literals()),
             yaml_values: if ctx.lang == Lang::Yaml {
                 yaml_values(ctx.text)
             } else {
@@ -378,7 +409,7 @@ impl Places {
     }
 
     pub(crate) const fn lexed(&self) -> &comments::Lexed {
-        &self.lexed
+        self.lexed
     }
 
     pub(crate) fn at(&self, at: usize) -> Place {
@@ -388,10 +419,7 @@ impl Places {
             .get(..after)
             .and_then(<[_]>::last)
             .is_some_and(|block| block.contains(&at));
-        let in_literal = || {
-            let literals = self.literals.as_ref();
-            literals.is_some_and(|literals| literals.holds(at))
-        };
+        let in_literal = || self.literals.is_some_and(|literals| literals.holds(at));
         if in_value || self.lexed.in_string(at) || in_literal() {
             Place::Value
         } else if self.lexed.comment_at(at).is_some() {
@@ -781,20 +809,21 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
     let is_page = ctx.lang == Lang::Html || has_extension(ctx, &["xml", "svg", "xhtml"]);
     let places = LazyCell::new(|| Places::new(ctx));
-    let mut chars = ctx.text.char_indices().peekable();
-    let mut last = None;
-    let mut visible = None;
+    let mut run: (usize, Option<char>) = (0, None);
     let mut next = (0, None);
-    while let Some((at, c)) = chars.next() {
-        let before = last.replace(c);
-        if !is_invisible(c) {
-            visible = Some(c);
+    for at in memchr::memchr3_iter(0xC2, 0xE2, 0xEF, ctx.text.as_bytes()) {
+        let (head, tail) = ctx.text.split_at(at);
+        let mut following = tail.chars();
+        let Some(c) = following.next().filter(|c| is_invisible(*c)) else {
             continue;
-        }
+        };
+        let before = head.chars().next_back();
+        let visible = if run.0 == at { run.1 } else { before };
+        run = (at + c.len_utf8(), visible);
         if at == 0 && c == '\u{FEFF}' {
             continue;
         }
-        if shapes_text(c, before, chars.peek().map(|&(_, after)| after)) {
+        if shapes_text(c, before, following.next()) {
             continue;
         }
         let finding = Finding::new(
@@ -881,13 +910,12 @@ pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Ve
         return;
     }
     let Some(re) = re.as_ref() else { return };
-    let lexed = LazyCell::new(|| comments::lex(ctx.text, ctx.lang));
     let mut offset = 0;
     for line in ctx.text.split_inclusive('\n') {
         for found in re.find_iter(line) {
             let start = offset + found.start();
             let at = start + found.as_str().len() - found.as_str().trim_start().len();
-            if lexed.in_string(at) {
+            if ctx.lexed().in_string(at) {
                 continue;
             }
             out.push(Finding::new(
@@ -918,7 +946,6 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let bytes = ctx.text.as_bytes();
-    let literals = LazyCell::new(|| Literals::find(ctx.path, ctx.text));
     let mut start = 0;
     for end in memchr::memchr_iter(b'\n', bytes).chain([bytes.len()]) {
         let line = ctx.text.get(start..end).unwrap_or("");
@@ -931,11 +958,13 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
                     start + content.len(),
                     "trailing whitespace",
                 );
-                out.push(if literals.keeps_blank(ctx.text, start + kept.len()) {
-                    finding.without_fix(literals.reason())
-                } else {
-                    finding.with_fix("")
-                });
+                out.push(
+                    if ctx.literals().keeps_blank(ctx.text, start + kept.len()) {
+                        finding.without_fix(ctx.literals().reason())
+                    } else {
+                        finding.with_fix("")
+                    },
+                );
             }
         }
         start = end + 1;
@@ -1004,7 +1033,7 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         (finding, newline, is_value)
     };
     let kept = || {
-        let literals = Literals::find(ctx.path, text);
+        let literals = ctx.literals();
         literals.keeps_end(text).then(|| literals.reason())
     };
     let reason = if is_value {
@@ -1025,7 +1054,7 @@ pub(crate) fn no_crlf(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let kept = LazyCell::new(|| {
-        let literals = Literals::find(ctx.path, ctx.text);
+        let literals = ctx.literals();
         literals
             .keeps_carriage_returns(ctx.path, ctx.text)
             .then(|| literals.reason())
@@ -1130,14 +1159,24 @@ mod tests {
         text: &str,
         check: impl Fn(&FileCtx<'_>, &mut Vec<Finding>),
     ) -> Vec<Finding> {
-        let ctx = FileCtx {
-            path,
-            text,
-            lang: Lang::detect(path),
-        };
+        let ctx = FileCtx::new(path, text, Lang::detect(path));
         let mut out = Vec::new();
         check(&ctx, &mut out);
         out
+    }
+
+    #[test]
+    fn every_invisible_character_is_found_among_others() {
+        let all: Vec<char> = ('\0'..=char::MAX)
+            .filter(|c| super::is_invisible(*c))
+            .collect();
+        assert_eq!(all.len(), 15, "{all:?}");
+        for c in all {
+            for text in [format!("a{c}b\n"), format!("\u{a9}\u{2028}{c}\u{ff01}\n")] {
+                let found = run("a.txt", &text, invisible_unicode);
+                assert_eq!(found.len(), 1, "{text:?}");
+            }
+        }
     }
 
     #[test]

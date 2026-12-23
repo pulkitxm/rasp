@@ -1,5 +1,5 @@
 mod path_order;
-mod tracked;
+pub(crate) mod tracked;
 mod walk;
 
 use std::borrow::Cow;
@@ -18,6 +18,7 @@ use crate::cache::{self, Computed, FileState, ResultCache};
 use crate::config::{self, Config, RuleSetting};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
 use crate::jvm_package::is_jvm_package;
+use crate::keep::Change;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 use walk::Walk;
@@ -58,7 +59,7 @@ pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
 pub(crate) const VENDORED: &[&str] =
     &["vendor", "Vendor", "third_party", "third-party", "external"];
 
-const SKIPPED_NAMES: &[&str] = &[
+pub(crate) const SKIPPED_NAMES: &[&str] = &[
     "package-lock.json",
     "pnpm-lock.yaml",
     "yarn.lock",
@@ -653,6 +654,8 @@ pub(crate) fn walk_by(
         let walk = Walk {
             start,
             rules,
+            is_whole: within.is_empty() && !rules.hidden,
+            is_quiet: false,
             raspignore,
             wants: &|path| scope.holds(path),
             enters: &|dir| !is_pruned_name(start, dir, vendored),
@@ -660,6 +663,24 @@ pub(crate) fn walk_by(
         found.append(&mut walk.run());
     }
     found
+}
+
+pub(crate) fn walk_quietly(start: &Path) {
+    let walk = Walk {
+        start,
+        rules: IgnoreRules {
+            hidden: false,
+            dot_ignore: true,
+            git: true,
+            parents: true,
+        },
+        is_whole: true,
+        is_quiet: true,
+        raspignore: true,
+        wants: &|_| true,
+        enters: &|dir| !is_pruned_name(start, dir, false),
+    };
+    drop(walk.run());
 }
 
 struct Scope<'a> {
@@ -777,13 +798,14 @@ pub(crate) fn like(read: &str, updated: &str) -> String {
 
 pub(crate) fn rewrite(path: &Path, read: &[u8], updated: &str) -> std::io::Result<()> {
     let before = std::str::from_utf8(read).map_err(std::io::Error::other)?;
-    overwrite(path, read, like(before, updated))
+    overwrite(path, read, like(before, updated), Change::Content)
 }
 
 pub(crate) fn overwrite(
     path: &Path,
     read: impl AsRef<[u8]>,
     updated: impl AsRef<[u8]>,
+    change: Change,
 ) -> std::io::Result<()> {
     if std::fs::read(path)? != read.as_ref() {
         return Err(std::io::Error::other(
@@ -791,6 +813,12 @@ pub(crate) fn overwrite(
         ));
     }
     let (read, updated) = (read.as_ref(), updated.as_ref());
+    if let Some(keep) = crate::keep::of(path, &String::from_utf8_lossy(read), change) {
+        return Err(std::io::Error::other(format!(
+            "it is {}, so it was left alone",
+            keep.one()
+        )));
+    }
     if let (Ok(before), Ok(after)) = (std::str::from_utf8(read), std::str::from_utf8(updated))
         && crate::keep::damaged(before, after).is_some()
     {
@@ -965,7 +993,7 @@ pub(crate) fn fixes(text: &str, found: &[(String, Severity, Finding)]) -> Vec<Fi
         .iter()
         .filter(|(rule, _, finding)| finding.start < end || rule == "final-newline")
         .filter(|(rule, _, finding)| {
-            let (line, _) = index.position(text, finding.start);
+            let line = index.line_of(finding.start) + 1;
             !is_suppressed(&suppressed, line, rule)
         })
         .filter_map(|(_, _, finding)| finding.fix.clone())
@@ -1005,7 +1033,7 @@ impl FilePlan<'_> {
         if fixes > 0
             && let Some(updated) = apply_fixes(&text, edits)
         {
-            match overwrite(path, &text, &updated) {
+            match overwrite(path, &text, &updated, Change::Content) {
                 Ok(()) => {
                     return Some(FileResult {
                         diagnostics: self.check(rel, &updated),
@@ -1079,11 +1107,7 @@ fn end_like_the_rest(found: &mut [(String, Severity, Finding)]) {
 
 impl FilePlan<'_> {
     fn analyze(&self, rel: &str, text: &str, lang: Lang) -> Vec<(String, Severity, Finding)> {
-        let ctx = FileCtx {
-            path: rel,
-            text,
-            lang,
-        };
+        let ctx = FileCtx::new(rel, text, lang);
         let mut out: Vec<(String, Severity, Finding)> = Vec::new();
         let mut run = |id: &'static str, check: &dyn Fn(&mut Vec<Finding>)| {
             let level = self.level(id);
@@ -1164,10 +1188,13 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     }
     let text = std::fs::read_to_string(path).ok()?;
     let found = plan.for_file(rel).analyze(rel, &text, Lang::detect(rel));
-    if found.is_empty() || crate::keep::leaves_alone(path, &text, crate::keep::Change::Content) {
+    let edits = fixes(&text, &found);
+    let messages = || found.iter().map(|(_, _, finding)| &finding.message);
+    let has_a_fix =
+        !edits.is_empty() || messages().any(|text| crate::keep::named_in(text).is_some());
+    if !has_a_fix || crate::keep::leaves_alone(path, &text, Change::Content) {
         return None;
     }
-    let edits = fixes(&text, &found);
     let updated = apply_fixes(&text, edits)?;
     Some((text, updated))
 }

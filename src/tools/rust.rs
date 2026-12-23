@@ -671,7 +671,13 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
         }
         let updated = code.finish()?;
         if updated != text {
-            crate::write::replace(&file, updated)?;
+            let content = crate::keep::Change::Content;
+            if let Some(keep) = crate::keep::refused(&file, &text, &updated, content) {
+                crate::keep::note_left(&file, keep);
+                continue;
+            }
+            crate::engine::overwrite(&file, &text, updated, content)
+                .map_err(|error| crate::engine::Unsaved::new(&file, error))?;
             drop(edits.insert(path, (package, text)));
         }
     }

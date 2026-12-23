@@ -428,9 +428,25 @@ pub trait RuntimeFileSystem {
 
 pub struct OsFileSystem;
 
-pub fn may_fix(path: &Path, source_text: &str, messages: &[Message]) -> bool {
-    messages.iter().any(|message| !message.fixes.is_empty())
-        && !rasp_write::is_kept(path, source_text, None, rasp_write::Change::Content)
+pub fn may_fix(path: &Path, source_text: &str, messages: &mut [Message]) -> bool {
+    let mut fixable = messages.iter_mut().filter(|message| !message.fixes.is_empty()).peekable();
+    if fixable.peek().is_none() {
+        return false;
+    }
+    let Some(reason) = rasp_write::why_kept(&rasp_write::Attempt {
+        path,
+        before: source_text,
+        after: None,
+        change: rasp_write::Change::Content,
+        is_real: true,
+    }) else {
+        return true;
+    };
+    for message in fixable {
+        message.fixes = PossibleFixes::None;
+        message.error.message = format!("{} ({reason})", message.error.message).into();
+    }
+    false
 }
 
 impl RuntimeFileSystem for OsFileSystem {
@@ -1004,7 +1020,7 @@ impl Runtime {
                         }
 
                         if me.linter.options().fix.is_some()
-                            && may_fix(path, dep.source_text, &messages)
+                            && may_fix(path, dep.source_text, &mut messages)
                         {
                             let fix_result = Fixer::new(
                                 dep.source_text,

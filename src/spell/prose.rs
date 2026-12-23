@@ -234,7 +234,7 @@ const CODE_MARKS: [char; 13] = [
 struct Prose<'a> {
     text: &'a str,
     lang: Lang,
-    places: Places,
+    places: Places<'a>,
     examples: OnceCell<Vec<bool>>,
     page: Page,
     unknown: bool,
@@ -256,14 +256,10 @@ struct Line<'a> {
 }
 
 impl<'a> Prose<'a> {
-    fn new(rel: &'a str, text: &'a str) -> Self {
-        let lang = Lang::detect(rel);
-        let name = rel.to_ascii_lowercase();
-        let places = Places::new(&FileCtx {
-            path: rel,
-            text,
-            lang,
-        });
+    fn new(ctx: &'a FileCtx<'a>) -> Self {
+        let (text, lang) = (ctx.text, ctx.lang);
+        let name = ctx.path.to_ascii_lowercase();
+        let places = Places::new(ctx);
         Self {
             text,
             lang,
@@ -785,7 +781,8 @@ impl Page {
 }
 
 pub(super) fn fix_only_prose(rel: &str, text: &str, found: &mut [Finding]) {
-    let prose = LazyCell::new(|| Prose::new(rel, text));
+    let ctx = FileCtx::new(rel, text, Lang::detect(rel));
+    let prose = LazyCell::new(|| Prose::new(&ctx));
     let mut names = HashSet::new();
     let mut slips: HashMap<String, usize> = HashMap::new();
     let word = |finding: &Finding| {
