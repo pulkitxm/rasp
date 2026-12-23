@@ -4,7 +4,32 @@ Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
 use crate::presets::apply_predefined_style;
-use crate::style::*;
+use crate::style::{
+    AlignConsecutiveStyle, ArrayInitializerAlignmentStyle, AttributeBreakingStyle,
+    BinPackArgumentsStyle, BinPackParametersStyle, BinPackStyle, BinaryOperationBreakRule,
+    BinaryOperatorStyle, BitFieldColonSpacingStyle, BraceBreakingStyle, BraceWrapping,
+    BraceWrappingAfterControlStatementStyle, BracedListStyle, BreakBeforeConceptDeclarationsStyle,
+    BreakBeforeInlineASMColonStyle, BreakBeforeNoexceptSpecifierStyle, BreakBeforeReturnTypeStyle,
+    BreakBinaryOperationsOptions, BreakBinaryOperationsStyle, BreakConstructorInitializersStyle,
+    BreakInheritanceListStyle, BreakTemplateDeclarationsStyle, DAGArgStyle,
+    DefinitionReturnTypeBreakingStyle, EmptyLineAfterAccessModifierStyle,
+    EmptyLineBeforeAccessModifierStyle, EnumTrailingCommaStyle, EscapedNewlineAlignmentStyle,
+    FormatStyle, IncludeBlocksStyle, IncludeCategory, IndentExternBlockStyle, IndentGotoLabelStyle,
+    IntegerLiteralSeparatorStyle, JavaScriptQuoteStyle, KeepEmptyLinesStyle,
+    LambdaBodyIndentationKind, LanguageKind, LanguageStandard, LineEndingStyle,
+    MainIncludeCharDiscriminator, NamespaceIndentationKind, NumericLiteralCaseStyle,
+    NumericLiteralComponentStyle, OperandAlignmentStyle, PPDirectiveIndentStyle,
+    PackArgumentsStyle, PackConstructorInitializersStyle, PackParametersStyle,
+    PointerAlignmentStyle, QualifierAlignmentStyle, RawStringFormat, ReferenceAlignmentStyle,
+    ReflowCommentsStyle, RemoveParenthesesStyle, RequiresClausePositionStyle,
+    RequiresExpressionIndentationKind, ReturnTypeBreakingStyle, SeparateDefinitionStyle,
+    ShortBlockStyle, ShortCaseStatementsAlignmentStyle, ShortFunctionStyle, ShortIfStyle,
+    ShortLambdaStyle, ShortRecordStyle, SortIncludesOptions, SortJavaStaticImportOptions,
+    SortUsingDeclarationsOptions, SpaceAroundPointerQualifiersStyle, SpaceBeforeParensCustom,
+    SpaceBeforeParensStyle, SpaceInEmptyBracesStyle, SpacesInAnglesStyle, SpacesInLineComment,
+    SpacesInParensCustom, SpacesInParensStyle, TrailingCommaStyle, TrailingCommentsAlignmentKinds,
+    TrailingCommentsAlignmentStyle, UseTabStyle, WrapNamespaceBodyWithEmptyLinesStyle,
+};
 use crate::yaml::{Io, Yaml, yamlize_enum, yamlize_enum_input};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

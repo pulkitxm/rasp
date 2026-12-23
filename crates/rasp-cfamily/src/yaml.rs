@@ -5,6 +5,7 @@ Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 
 use rustc_hash::FxHashMap;
 
@@ -167,22 +168,19 @@ fn format_message(
     let Some(location) = location else {
         return format!("<unknown>:0: {kind}: {message}\n");
     };
-    let location = location.min(buffer.len());
+    let (before, after) = buffer.split_at_checked(location).unwrap_or((buffer, &[]));
     let is_break = |byte: &u8| matches!(byte, b'\n' | b'\r');
-    let line_start = buffer[..location]
+    let line_start = before
         .iter()
         .rposition(is_break)
         .map_or(0, |position| position + 1);
-    let line_end = buffer[location..]
+    let line_end = after
         .iter()
         .position(is_break)
-        .map_or(buffer.len(), |position| location + position);
-    let line = &buffer[line_start..line_end];
-    let line_number = buffer[..location].iter().filter(|&&b| b == b'\n').count() + 1;
-    let column = buffer[..location]
-        .iter()
-        .rposition(|&b| b == b'\n')
-        .map_or(location, |position| location - position - 1);
+        .map_or(buffer.len(), |position| before.len() + position);
+    let line = buffer.get(line_start..line_end).unwrap_or_default();
+    let line_number = before.split(|&byte| byte == b'\n').count();
+    let column = before.iter().rev().take_while(|&&b| b != b'\n').count();
     let name = if name == "-" { "<stdin>" } else { name };
     let mut out = format!("{name}:{line_number}:{}: {kind}: {message}\n", column + 1);
     push_source_line(line, &mut out);
@@ -201,7 +199,9 @@ fn format_message(
         }
     }
     let position = column.min(line.len());
-    caret[position] = b'^';
+    if let Some(place) = caret.get_mut(position) {
+        *place = b'^';
+    }
     while caret.last() == Some(&b' ') {
         caret.pop();
     }
@@ -370,10 +370,9 @@ impl<'a> Scanner<'a> {
 
     fn skip_nb_char(&self, position: usize) -> usize {
         match self.at(position) {
-            None => position,
             Some(0x09 | 0x20..=0x7E) => position + 1,
             Some(byte) if byte & 0x80 != 0 => {
-                let (value, len) = decode_utf8(&self.buffer[position..]);
+                let (value, len) = decode_utf8(self.buffer.get(position..).unwrap_or_default());
                 let is_printable_value = matches!(
                     value,
                     0x85 | 0xA0..=0xD7FF | 0xE000..=0xFFFD | 0x1_0000..=0x10_FFFF
@@ -381,7 +380,7 @@ impl<'a> Scanner<'a> {
                 let printable = len != 0 && value != 0xFEFF && is_printable_value;
                 if printable { position + len } else { position }
             }
-            Some(_) => position,
+            _ => position,
         }
     }
 
@@ -608,9 +607,9 @@ impl<'a> Scanner<'a> {
         self.consume(b'%');
         let name_start = self.current;
         self.current = self.skip_while(Self::skip_ns_char, self.current);
-        let kind = match &self.buffer[name_start..self.current] {
-            b"YAML" => TokenKind::VersionDirective,
-            b"TAG" => TokenKind::TagDirective,
+        let kind = match self.buffer.get(name_start..self.current) {
+            Some(b"YAML") => TokenKind::VersionDirective,
+            Some(b"TAG") => TokenKind::TagDirective,
             _ => {
                 self.current = self.skip_while(Self::skip_s_white, self.current);
                 return false;
@@ -711,7 +710,10 @@ impl<'a> Scanner<'a> {
                 if self.is_at_end() {
                     break;
                 }
-                let backslashes = self.buffer[start + 1..self.current]
+                let backslashes = self
+                    .buffer
+                    .get(start + 1..self.current)
+                    .unwrap_or_default()
                     .iter()
                     .rev()
                     .take_while(|&&byte| byte == b'\\')
@@ -966,8 +968,9 @@ impl<'a> Scanner<'a> {
             }
             let line_start = self.current;
             self.advance_while(Self::skip_nb_char);
-            if line_start != self.current {
-                let line = &self.buffer[line_start..self.current];
+            if line_start != self.current
+                && let Some(line) = self.buffer.get(line_start..self.current)
+            {
                 if line_breaks > 0 && is_folded && !is_blank(&text) {
                     if line_breaks == 1 {
                         text.push(if is_blank(line) { b'\n' } else { b' ' });
@@ -1028,7 +1031,10 @@ impl<'a> Scanner<'a> {
 
     fn is_document_indicator(&self, indicator: &[u8]) -> bool {
         self.column == 0
-            && self.buffer[self.current..].starts_with(indicator)
+            && self
+                .buffer
+                .get(self.current..)
+                .is_some_and(|rest| rest.starts_with(indicator))
             && (self.current + 3 == self.buffer.len() || self.is_blank_or_break(self.current + 3))
     }
 
@@ -1250,20 +1256,14 @@ fn parse_bool(text: &str) -> Option<bool> {
 }
 
 fn parse_unsigned(text: &str) -> Option<u64> {
-    let starts = |prefix: &str| {
-        text.get(..2)
-            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
-    };
-    let (digits, radix) = if starts("0x") {
-        (&text[2..], 16)
-    } else if starts("0b") {
-        (&text[2..], 2)
-    } else if let Some(rest) = text.strip_prefix("0o") {
-        (rest, 8)
-    } else if text.len() > 1 && text.starts_with('0') && text.as_bytes()[1].is_ascii_digit() {
-        (&text[1..], 8)
-    } else {
-        (text, 10)
+    let (digits, radix) = match text.split_at_checked(2) {
+        Some(("0x" | "0X", rest)) => (rest, 16),
+        Some(("0b" | "0B", rest)) => (rest, 2),
+        Some(("0o", rest)) => (rest, 8),
+        _ => match text.strip_prefix('0') {
+            Some(rest) if rest.starts_with(|c: char| c.is_ascii_digit()) => (rest, 8),
+            _ => (text, 10),
+        },
     };
     if digits.is_empty() {
         return None;
@@ -1815,7 +1815,7 @@ impl<'a> Input<'a> {
         }
     }
 
-    fn add_hnode(&mut self, node: &Node, data: HNodeData) -> Option<usize> {
+    fn add_hnode(&mut self, node: &Node, data: HNodeData) -> usize {
         let id = self.nodes.len();
         self.nodes.push(HNode {
             data,
@@ -1825,7 +1825,7 @@ impl<'a> Input<'a> {
         if !node.anchor.is_empty() {
             self.aliases.insert(node.anchor.clone(), id);
         }
-        Some(id)
+        id
     }
 
     fn create_hnode(&mut self, node: &Node, depth: u32) -> Option<usize> {
@@ -1833,22 +1833,18 @@ impl<'a> Input<'a> {
             self.scanner.set_error("nesting too deep", node.start);
             return None;
         }
-        match &node.data {
-            NodeData::Null => self.add_hnode(node, HNodeData::Empty),
-            NodeData::Scalar => {
-                let value = self.scalar_value(node);
-                self.add_hnode(node, HNodeData::Scalar(value))
-            }
+        let data = match &node.data {
+            NodeData::Null => HNodeData::Empty,
+            NodeData::Scalar => HNodeData::Scalar(self.scalar_value(node)),
             NodeData::BlockScalar(value) => {
-                let value = String::from_utf8_lossy(value).into_owned();
-                self.add_hnode(node, HNodeData::Scalar(value))
+                HNodeData::Scalar(String::from_utf8_lossy(value).into_owned())
             }
             NodeData::Alias(name) => {
                 let found = self.aliases.get(name).copied();
                 if found.is_none() {
                     self.report((node.start, node.end), &format!("undefined alias '{name}'"));
                 }
-                found
+                return found;
             }
             NodeData::Sequence(kind) => {
                 let mut entries = Vec::new();
@@ -1860,13 +1856,11 @@ impl<'a> Input<'a> {
                     }
                     entries.extend(id);
                 }
-                self.add_hnode(node, HNodeData::Sequence(entries))
+                HNodeData::Sequence(entries)
             }
-            NodeData::Mapping(kind) => {
-                let entries = self.map_entries(*kind, depth);
-                self.add_hnode(node, HNodeData::Map(entries))
-            }
-        }
+            NodeData::Mapping(kind) => HNodeData::Map(self.map_entries(*kind, depth)),
+        };
+        Some(self.add_hnode(node, data))
     }
 
     fn map_entries(&mut self, kind: Collection, depth: u32) -> Vec<MapEntry> {
@@ -1926,24 +1920,26 @@ impl<'a> Input<'a> {
 
     fn unfold(&mut self, mut start: usize, end: usize, quote: u8) -> Vec<u8> {
         let buffer = self.scanner.buffer;
+        let part = |from: usize, to: usize| buffer.get(from..to).unwrap_or_default();
         let is_special = |byte: u8| {
             matches!(byte, b'\r' | b'\n')
                 || (quote == b'"' && byte == b'\\')
                 || (quote == b'\'' && byte == b'\'')
         };
-        let skip_white = |mut position: usize| {
-            while position < end && matches!(buffer[position], b' ' | b'\t') {
-                position += 1;
-            }
-            position
+        let skip_white = |position: usize| {
+            let rest = part(position, end).iter();
+            position + rest.take_while(|byte| matches!(byte, b' ' | b'\t')).count()
         };
         let mut out: Vec<u8> = Vec::with_capacity(end - start);
         let mut last_new_line = 0_u8;
-        while let Some(index) = buffer[start..end].iter().position(|&byte| is_special(byte)) {
+        while let Some((index, &byte)) = part(start, end)
+            .iter()
+            .enumerate()
+            .find(|(_, byte)| is_special(**byte))
+        {
             let position = start + index;
-            let byte = buffer[position];
             if !matches!(byte, b'\r' | b'\n') {
-                out.extend_from_slice(&buffer[start..position]);
+                out.extend_from_slice(part(start, position));
                 last_new_line = 0;
                 if quote == b'\'' {
                     out.push(b'\'');
@@ -1961,11 +1957,11 @@ impl<'a> Input<'a> {
                 };
                 continue;
             }
-            if let Some(last) = buffer[start..position]
+            if let Some(last) = part(start, position)
                 .iter()
                 .rposition(|byte| !matches!(byte, b' ' | b'\t'))
             {
-                out.extend_from_slice(&buffer[start..=start + last]);
+                out.extend_from_slice(part(start, start + last + 1));
                 out.push(b' ');
                 last_new_line = b' ';
             } else {
@@ -1982,23 +1978,22 @@ impl<'a> Input<'a> {
                     }
                 }
             }
-            let is_crlf = byte == b'\r' && position + 1 < end && buffer[position + 1] == b'\n';
+            let is_crlf = part(position, end).starts_with(b"\r\n");
             start = skip_white(position + 1 + usize::from(is_crlf));
         }
-        out.extend_from_slice(&buffer[start..end]);
+        out.extend_from_slice(part(start, end));
         out
     }
 
     fn unescape(&mut self, position: usize, end: usize, out: &mut Vec<u8>) -> Option<usize> {
-        let buffer = self.scanner.buffer;
-        if position >= end {
+        let rest = self.scanner.buffer.get(position..end).unwrap_or_default();
+        let Some((&byte, after)) = rest.split_first() else {
             self.scanner
-                .set_error("Unrecognized escape code", Some(position - 1));
+                .set_error("Unrecognized escape code", position.checked_sub(1));
             return None;
-        }
-        let byte = buffer[position];
+        };
         let simple = match byte {
-            b'\r' if position + 1 < end && buffer[position + 1] == b'\n' => {
+            b'\r' if after.starts_with(b"\n") => {
                 return Some(position + 2);
             }
             b'\r' | b'\n' => return Some(position + 1),
@@ -2026,10 +2021,10 @@ impl<'a> Input<'a> {
                     _ => 8,
                 };
                 let first = position + 1;
-                if first + digits > end {
+                let Some(code) = after.get(..digits) else {
                     return Some(first);
-                }
-                let value = std::str::from_utf8(&buffer[first..first + digits])
+                };
+                let value = std::str::from_utf8(code)
                     .ok()
                     .filter(|text| text.bytes().all(|byte| byte.is_ascii_hexdigit()))
                     .and_then(|text| u32::from_str_radix(text, 16).ok())
@@ -2229,8 +2224,8 @@ impl Io for Input<'_> {
     }
 }
 
-fn is_numeric(text: &str) -> bool {
-    let skip_digits = |text: &str| -> usize { text.bytes().take_while(u8::is_ascii_digit).count() };
+fn is_numeric<'t>(text: &'t str) -> bool {
+    let after_digits = |text: &'t str| text.trim_start_matches(|c: char| c.is_ascii_digit());
     if matches!(text, "" | "+" | "-") {
         return false;
     }
@@ -2255,12 +2250,12 @@ fn is_numeric(text: &str) -> bool {
     if tail.starts_with(['E', 'e']) {
         return false;
     }
-    let mut rest = &tail[skip_digits(tail)..];
+    let mut rest = after_digits(tail);
     if rest.is_empty() {
         return true;
     }
     if let Some(fraction) = rest.strip_prefix('.') {
-        rest = &fraction[skip_digits(fraction)..];
+        rest = after_digits(fraction);
         if rest.is_empty() {
             return true;
         }
@@ -2269,7 +2264,7 @@ fn is_numeric(text: &str) -> bool {
         return false;
     };
     let digits = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
-    !digits.is_empty() && skip_digits(digits) == digits.len()
+    !digits.is_empty() && after_digits(digits).is_empty()
 }
 
 fn needs_quotes(text: &str, preserve_as_string: bool) -> Quoting {
@@ -2338,7 +2333,9 @@ fn escape(text: &str) -> String {
             '\u{2028}' => out.push_str("\\L"),
             '\u{2029}' => out.push_str("\\P"),
             '\x7F' => out.push(c),
-            c if c.is_control() => out.push_str(&format!("\\x{:02X}", u32::from(c))),
+            c if c.is_control() => {
+                let _ = write!(out, "\\x{:02X}", u32::from(c));
+            }
             c => out.push(c),
         }
     }
@@ -2573,4 +2570,91 @@ impl Io for Output {
     }
 
     fn set_error(&mut self, _message: &str) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_next_to_wide_characters() {
+        for text in [
+            "0x\u{e9}",
+            "0\u{e9}",
+            "\u{e9}0",
+            "0b\u{4e2d}",
+            "0o\u{e9}",
+            "1\u{1f600}",
+        ] {
+            assert_eq!(parse_unsigned(text), None, "{text}");
+            assert!(!is_numeric(text), "{text}");
+        }
+        for (text, value) in [
+            ("0X1f", 31),
+            ("0B11", 3),
+            ("0o17", 15),
+            ("017", 15),
+            ("0", 0),
+            ("90", 90),
+        ] {
+            assert_eq!(parse_unsigned(text), Some(value), "{text}");
+        }
+        for text in ["12.5e+3", "-1", ".5", "1.", "0x1F", "0o7"] {
+            assert!(is_numeric(text), "{text}");
+        }
+        for text in [
+            "12.\u{e9}",
+            "1.5e\u{e9}",
+            "+\u{e9}",
+            ".\u{e9}",
+            "1.5e",
+            "0x\u{e9}",
+        ] {
+            assert!(!is_numeric(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn messages_about_lines_with_wide_characters() {
+        let buffer = "a\n\u{e9}\u{4e2d}x\r\nb: c\n".as_bytes();
+        for position in 0..=buffer.len() + 2 {
+            let text = format_message(buffer, "-", Some(position), "error", "m", Some((3, 5)));
+            assert!(text.starts_with("<stdin>:"), "{text}");
+        }
+        assert_eq!(
+            format_message(buffer, "f", Some(5), "error", "m", None),
+            "f:2:4: error: m\n\u{e9}\u{4e2d}x\n"
+        );
+        assert_eq!(
+            format_message(buffer, "f", Some(12), "error", "m", Some((10, 14))),
+            "f:3:3: error: m\nb: c\n~~^~\n"
+        );
+        assert_eq!(
+            format_message(b"a", "f", Some(9), "error", "m", None),
+            "f:1:2: error: m\na\n ^\n"
+        );
+    }
+
+    #[test]
+    fn scalars_with_wide_characters() {
+        for (text, value) in [
+            ("\"\u{e9}\\x41\u{4e2d}\"", "\u{e9}A\u{4e2d}"),
+            ("\"\\x4\u{e9}\"", "\u{fffd}\u{fffd}"),
+            ("\"\\u\u{e9}\"", "\u{e9}"),
+            ("\"\u{e9} \r\n  \u{4e2d}\"", "\u{e9} \u{4e2d}"),
+            ("\"\u{e9}\\\r\n  \u{4e2d}\"", "\u{e9}\u{4e2d}"),
+            ("\"\u{e9}\n\n\n\u{4e2d}\"", "\u{e9}\n\n\u{4e2d}"),
+            ("'\u{e9}''\u{4e2d}'", "\u{e9}'\u{4e2d}"),
+            ("\u{e9} \u{4e2d} ", "\u{e9} \u{4e2d}"),
+        ] {
+            let mut input = Input::new(text.as_bytes(), "f", LanguageKind::Cpp, false);
+            let node = Node {
+                data: NodeData::Scalar,
+                start: Some(0),
+                end: text.len(),
+                anchor: String::new(),
+            };
+            assert_eq!(input.scalar_value(&node), value, "{text:?}");
+        }
+    }
 }
