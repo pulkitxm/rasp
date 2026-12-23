@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 
 const FAKE: &str = r#"#!/bin/sh
+. "$0.env"
 [ "$1" = stand-in-for-chrome ] && { sleep 30; exit; }
 while IFS= read -r line; do
 url=$(printf '%s' "$line" | sed 's/.*"url":"\([^"]*\)".*/\1/')
@@ -16,6 +17,7 @@ case "$line" in *'"desktop":true'*) ff=desktop ;; esac
 headers=$(printf '%s' "$line" | sed -n 's/.*"headers":\({[^}]*}\).*/\1/p')
 path="/${url#http://*/}"
 echo "$path $ff $headers" >> "$FAKE_LOG"
+env > "$FAKE_LOG.env"
 tries=$(grep -c "^$path $ff" "$FAKE_LOG")
 case "$path" in
   *crash-once*) [ "$tries" = 1 ] && { echo "Chrome went away $headers" >&2; exit 1; } ;;
@@ -74,6 +76,7 @@ impl Site {
             std::fs::Permissions::from_mode(0o755),
         )
         .unwrap();
+        site.tell(&[]);
         for page in pages {
             site.page(page, "");
         }
@@ -99,7 +102,18 @@ impl Site {
         );
     }
 
+    fn tell(&self, values: &[(&str, &str)]) {
+        let log = self.root().join("log").display().to_string();
+        let lines: Vec<String> = std::iter::once(&("FAKE_LOG", log.as_str()))
+            .chain(values)
+            .filter(|(name, _)| name.starts_with("FAKE_"))
+            .map(|(name, value)| format!("{name}='{value}'\n"))
+            .collect();
+        self.write("fake.env", &lines.concat());
+    }
+
     fn run_with(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        self.tell(env);
         let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
         for name in [
             "GITHUB_ACTIONS",
@@ -116,7 +130,6 @@ impl Site {
             .current_dir(self.root())
             .env("NO_COLOR", "1")
             .env("RASP_LIGHTHOUSE", self.root().join("fake"))
-            .env("FAKE_LOG", self.root().join("log"))
             .envs(env.iter().copied())
             .output()
             .unwrap()
@@ -635,7 +648,6 @@ fn a_run_that_is_killed_keeps_its_results() {
         .current_dir(site.root())
         .env_remove("RASP_CACHE_DIR")
         .env("RASP_LIGHTHOUSE", site.root().join("fake"))
-        .env("FAKE_LOG", site.root().join("log"))
         .env("TMPDIR", site.root())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -999,6 +1011,8 @@ fn a_timeout_and_a_signal_end_everything_the_audit_started() {
             .filter(|line| line.contains(&marker))
             .count()
     };
+    let scratch = tempfile::tempdir().unwrap();
+    let folders = || std::fs::read_dir(scratch.path()).unwrap().count();
     drop(site.audit(&["--timeout", "1"]));
     assert_eq!(left(), 0, "after a timeout");
     for signal in ["-INT", "-TERM"] {
@@ -1007,7 +1021,7 @@ fn a_timeout_and_a_signal_end_everything_the_audit_started() {
             .args(["audit", "web", "--chrome", "fake-chrome", "--no-static"])
             .current_dir(site.root())
             .env("RASP_LIGHTHOUSE", site.root().join("fake"))
-            .env("FAKE_LOG", site.root().join("log"))
+            .env("TMPDIR", scratch.path())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
@@ -1022,6 +1036,7 @@ fn a_timeout_and_a_signal_end_everything_the_audit_started() {
         };
         wait(&|| left() >= 2);
         assert!(left() >= 2, "the program and what it started run");
+        assert_eq!(folders(), 1, "it has a folder");
         let pid = child.id().to_string();
         assert!(
             Command::new("kill")
@@ -1033,6 +1048,7 @@ fn a_timeout_and_a_signal_end_everything_the_audit_started() {
         drop(child.wait());
         wait(&|| left() == 0);
         assert_eq!(left(), 0, "after {signal}");
+        assert_eq!(folders(), 0, "after {signal}");
     }
 }
 
@@ -1049,7 +1065,6 @@ fn a_run_with_a_header_does_not_continue_one_without() {
         .current_dir(site.root())
         .env_remove("RASP_CACHE_DIR")
         .env("RASP_LIGHTHOUSE", site.root().join("fake"))
-        .env("FAKE_LOG", site.root().join("log"))
         .env("TMPDIR", site.root())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -1112,4 +1127,28 @@ fn the_home_page_is_audited_when_the_sitemap_forgets_it() {
         report["left_out"].to_string().contains("copy"),
         "a page that is not audited is named: {report}"
     );
+}
+
+#[test]
+fn lighthouse_gets_no_secret_from_the_environment() {
+    let site = Site::new(ONE, &["/"]);
+    let output = site.run_with(
+        &["audit", "web", "--chrome", "fake-chrome", "--no-static"],
+        &[
+            ("GITHUB_TOKEN", "hunter2-token"),
+            ("PREVIEW_SECRET", "hunter2-preview"),
+            ("SOMETHING_NEW", "hunter2-new"),
+            ("LC_TIME", "C"),
+            ("https_proxy", "http://127.0.0.1:9"),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let given = std::fs::read_to_string(site.root().join("log.env")).unwrap();
+    assert!(!given.contains("hunter2"), "{given}");
+    for kept in ["PATH=", "LC_TIME=C", "https_proxy=", "TMPDIR="] {
+        assert!(
+            given.lines().any(|line| line.starts_with(kept)),
+            "{kept}: {given}"
+        );
+    }
 }

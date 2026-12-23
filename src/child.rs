@@ -616,10 +616,40 @@ fn release(slot: u64) {
     );
 }
 
+fn unused_folder() -> PathBuf {
+    use std::hash::{BuildHasher as _, Hasher as _};
+    let random = std::hash::RandomState::new().build_hasher().finish();
+    std::env::temp_dir().join(format!("rasp-audit-{:08x}", random >> 32_u32))
+}
+
+const CLEAR_WITHIN: Duration = Duration::from_secs(10);
+
+const CLEAR_EVERY: Duration = Duration::from_millis(25);
+
+const GONE_FOR: usize = 4;
+
+fn clear(folder: &Path) {
+    let started = Instant::now();
+    let mut gone = 0;
+    while gone < GONE_FOR && started.elapsed() < CLEAR_WITHIN {
+        if let Err(error) = std::fs::remove_dir_all(folder)
+            && error.kind() == ErrorKind::NotFound
+            && !folder.exists()
+        {
+            gone += 1;
+        } else {
+            gone = 0;
+        }
+        if gone < GONE_FOR {
+            thread::sleep(CLEAR_EVERY);
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Companion {
     tree: ProcessTree,
-    scratch: Option<tempfile::TempDir>,
+    scratch: PathBuf,
 }
 
 impl Companion {
@@ -628,20 +658,20 @@ impl Companion {
     ) -> std::io::Result<Self> {
         watch_signals();
         let mut companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
-        let scratch = tempfile::Builder::new().prefix("rasp-audit-").tempdir()?;
-        let mut command = command(scratch.path())?;
+        let scratch = unused_folder();
+        let mut command = command(&scratch)?;
         let tree = crate::tools::managed::spawn(
             command
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped()),
-        )?;
-        drop(companions.insert(tree.id(), scratch.path().to_path_buf()));
+        )
+        .inspect_err(|_| drop(std::fs::remove_dir_all(&scratch)))?;
+        #[cfg(windows)]
+        tree.keep_background_processes();
+        drop(companions.insert(tree.id(), scratch.clone()));
         drop(companions);
-        Ok(Self {
-            tree,
-            scratch: Some(scratch),
-        })
+        Ok(Self { tree, scratch })
     }
 
     pub(crate) fn pipes(&mut self) -> Option<(ChildStdin, ChildStdout, ChildStderr)> {
@@ -653,8 +683,8 @@ impl Companion {
         let mut companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
         if companions.remove(&self.tree.id()).is_some() {
             self.tree.kill();
+            clear(&self.scratch);
         }
-        drop(self.scratch.take());
         drop(companions);
     }
 }
@@ -689,9 +719,7 @@ pub(crate) fn watch_signals() {
                         }
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
                         companions.keys().copied().for_each(kill_group);
-                        for folder in companions.values() {
-                            drop(std::fs::remove_dir_all(folder));
-                        }
+                        companions.values().for_each(|folder| clear(folder));
                         let _written = rasp_write::wait_and_block();
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                         drop(companions);

@@ -7,6 +7,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::Value;
 
+use super::environment;
 use super::runtime::{Engine, Runtime};
 use crate::child::Companion;
 
@@ -66,16 +67,20 @@ impl Worker {
     pub(crate) fn start(runtime: &Runtime) -> Result<Self> {
         let mut process = Companion::start(|scratch| {
             let mut command = match &runtime.engine {
-                Engine::Managed(home) => {
-                    let script = scratch.join("worker.mjs");
-                    std::fs::write(&script, SCRIPT)?;
-                    let mut command = Command::new("node");
-                    _ = command.arg(script).arg(home);
+                Engine::Managed { home, node } => {
+                    let mut command = Command::new(node);
+                    _ = command
+                        .args(["--input-type=module", "--eval", SCRIPT, "--"])
+                        .arg(home);
                     command
                 }
-                Engine::Program(program) => Command::new(program),
+                Engine::Program(program) => {
+                    std::fs::DirBuilder::new().create(scratch)?;
+                    Command::new(program)
+                }
             };
             _ = command.arg(&runtime.chrome).arg(scratch);
+            environment::clean(&mut command);
             for variable in ["TMPDIR", "TEMP", "TMP"] {
                 _ = command.env(variable, scratch);
             }

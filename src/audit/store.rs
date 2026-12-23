@@ -62,7 +62,7 @@ fn digest(parts: &[&str]) -> String {
 
 fn engine_print(engine: &Engine) -> String {
     match engine {
-        Engine::Managed(_) => super::worker::SCRIPT.to_owned(),
+        Engine::Managed { .. } => super::worker::SCRIPT.to_owned(),
         Engine::Program(program) => std::fs::read(program)
             .map_or_else(|_| String::new(), |bytes| hex(&Sha256::digest(bytes))),
     }

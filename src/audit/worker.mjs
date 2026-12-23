@@ -1,11 +1,41 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 
-const [home, chromePath, scratch] = process.argv.slice(2);
+const [home, chromePath, scratch] = process.argv.slice(1);
+let chrome;
+let stopping = false;
+
+const endChrome = () => {
+  if (chrome?.exitCode !== null || chrome.signalCode !== null) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/PID", String(chrome.pid), "/T", "/F"], {
+      stdio: "ignore",
+    });
+  }
+  chrome.kill("SIGKILL");
+};
+const clear = () => {
+  try {
+    rmSync(scratch, { recursive: true, force: true });
+  } catch {}
+};
+for (const signal of ["SIGINT", "SIGBREAK"]) process.on(signal, () => {});
+process.on("exit", () => {
+  endChrome();
+  clear();
+});
+mkdirSync(scratch, { mode: 0o700 });
+
 const load = async (from, name) => {
   const require = createRequire(from);
   return [
@@ -42,8 +72,8 @@ const say = (message) =>
     process.stdout.write(`${JSON.stringify(message)}\n`, resolve),
   );
 
-let chrome;
 const startChrome = async () => {
+  if (stopping) throw new Error("the audit was stopped");
   const profile = mkdtempSync(join(scratch, "chrome-"));
   chrome = spawn(
     chromePath,
@@ -57,7 +87,10 @@ const startChrome = async () => {
       `--user-data-dir=${profile}`,
       "about:blank",
     ],
-    { stdio: ["ignore", "ignore", "pipe"] },
+    {
+      env: { ...process.env, BREAKPAD_DUMP_LOCATION: scratch },
+      stdio: ["ignore", "ignore", "pipe"],
+    },
   );
   let said = "";
   chrome.stderr.on("data", (part) => {
@@ -181,23 +214,29 @@ const audit = async (browser, { url, desktop, headers, origins }) => {
     for (const name of UNUSED) delete lhr[name];
     return { report: lhr };
   } finally {
-    await guard?.detach().catch(() => {});
     await context.close().catch(() => {});
+    await guard?.detach().catch(() => {});
   }
 };
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const endGroup = () => {
+  try {
+    process.kill(-process.pid, "SIGKILL");
+  } catch {}
+};
+
 const stop = async () => {
-  chrome?.kill("SIGKILL");
+  stopping = true;
+  endChrome();
   const end = Date.now() + CLEANUP_MS;
   for (let gone = 0; gone < 5 && Date.now() < end; gone++) {
     if (existsSync(scratch)) gone = 0;
-    try {
-      rmSync(scratch, { recursive: true, force: true });
-    } catch {}
+    clear();
     await pause(100);
   }
+  if (process.platform !== "win32") endGroup();
   process.exit(0);
 };
 

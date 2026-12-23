@@ -155,7 +155,7 @@ impl ProcessTree {
         drop(self.leader.inner_mut().wait());
     }
 
-    fn keep_background_processes(&self) {
+    pub(crate) fn keep_background_processes(&self) {
         drop(
             self.ends_with_rasp
                 .set_extended_limit_info(&win32job::ExtendedLimitInfo::new()),
