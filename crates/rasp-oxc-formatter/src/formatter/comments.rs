@@ -517,23 +517,13 @@ impl<'a> Comments<'a> {
                 // `A || /* @type {Number} */ (B)`:
                 //      ^^^^^^^^^^^^^^^^^^^^^^^^
                 // Type cast comments should always be treated as leading comment to the following node,
-                // with the JSDoc comments they touch (`*//**`)
-                // and those of several lines behind a token that cannot start a line in a type
-                let end = preceding_span.end;
-                let gap = source_text.bytes_range(end, end.max(comment.span.start));
-                let gap = gap.trim_ascii_start();
-                let keeps_lines =
-                    [&b"extends"[..], b"is", b"["].iter().any(|token| gap.starts_with(token));
-                gap_end = comment.span.start;
+                // with the JSDoc comments they touch: `*//**`
                 while let Some(previous) = comments[trailing_count..comment_index].last()
-                    && (keeps_lines && previous.is_multiline_block()
-                        || previous.span.end == gap_end && is_jsdoc_comment(previous))
+                    && previous.span.end == comments[comment_index].span.start
+                    && is_jsdoc_comment(previous)
                 {
                     comment_index -= 1;
-                    gap_end = previous.span.start;
-                }
-                if comment_index > trailing_count {
-                    gap_end = following_span_start;
+                    gap_end = comments[comment_index].span.start;
                 }
                 break;
             } else if comment.preceded_by_newline() {
@@ -566,11 +556,40 @@ impl<'a> Comments<'a> {
                 gap_end = comment.span.start;
             } else {
                 // If there is a non-whitespace character, we stop here
-                return &comments[..=idx];
+                trailing_count = idx + 1;
+                break;
             }
         }
 
-        &comments[..trailing_count]
+        self.without_comments_that_end_a_type(&comments[..trailing_count], preceding_span.end)
+    }
+
+    /// `[`, `is` and `extends` cannot follow a line break in a type,
+    /// so a comment of several lines behind one of them does not move in front of it:
+    /// ```ts
+    /// type A = B[/* c
+    ///  */ /** @type {D} */ "e"];
+    /// ```
+    fn without_comments_that_end_a_type(
+        &self,
+        comments: &'a [Comment],
+        preceding_end: u32,
+    ) -> &'a [Comment] {
+        if !comments.iter().any(Comment::is_multiline_block) {
+            return comments;
+        }
+        let mut end = preceding_end;
+        for (index, comment) in comments.iter().enumerate() {
+            let gap =
+                self.source_text.bytes_range(end, end.max(comment.span.start)).trim_ascii_end();
+            if [&b"extends"[..], b"is", b"["].iter().any(|token| gap.ends_with(token))
+                && comments[index..].iter().any(Comment::is_multiline_block)
+            {
+                return &comments[..index];
+            }
+            end = comment.span.end;
+        }
+        comments
     }
 
     /// The comments from `start` to the module source of an import or export that trail its last specifier:

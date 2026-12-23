@@ -131,10 +131,12 @@ pub fn classify_type_cast<'a>(span: Span, f: &JsFormatter<'_, 'a>) -> TypeCast<'
 /// Every cast target closes with `)`: the byte peek rejects the common case before any comment lookup.
 pub fn is_cast_target(span: Span, f: &JsFormatter<'_, '_>) -> bool {
     let source = f.source_text();
-    // A target is preceded by its `(` or by the `/` closing a comment:
+    // A target is preceded by its `(`, by the `/` closing a comment or by the end of a line comment:
     // one byte peek rejects most nodes before the `)` peek (true for every last argument and parenthesized test)
     // and the comment lookup.
-    if !matches!(source.previous_non_whitespace_byte(span.start), Some(b'(' | b'/')) {
+    if !matches!(source.previous_non_whitespace_byte(span.start), Some(b'(' | b'/'))
+        && !source.has_line_terminator_before(span.start)
+    {
         return false;
     }
     let comments = f.context().comments();
