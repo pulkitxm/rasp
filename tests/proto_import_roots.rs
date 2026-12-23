@@ -261,3 +261,28 @@ fn copies_of_a_file_do_not_break_each_other() {
         "{found:?}"
     );
 }
+
+#[test]
+fn borrowed_files_with_unusual_bytes_are_linted_and_keep_them() {
+    let shared = "\u{feff}syntax = \"proto3\";\r\npackage base;\r\n// größe 日本\r\nmessage Shared { int64 size = 1; }";
+    let user = "\u{feff}syntax = \"proto3\";\r\npackage app;\r\nimport \"base/größe.proto\";\r\n// 日本\r\nmessage App { base.Shared Bad = 1; }";
+    let (_dir, root) = project(&[
+        ("a module/src/base/größe.proto", shared),
+        ("a module/src/base/leaf.proto", MONEY),
+        ("other/src/app/user.proto", user),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert!(named(&found, "COMPILE").is_empty(), "{found:?}");
+    assert_eq!(
+        named(&found, NAME),
+        ["other/src/app/user.proto:5"],
+        "{found:?}"
+    );
+    for (name, text) in [
+        ("a module/src/base/größe.proto", shared),
+        ("other/src/app/user.proto", user),
+    ] {
+        assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), text);
+    }
+}

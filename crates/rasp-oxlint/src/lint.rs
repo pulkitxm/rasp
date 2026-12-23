@@ -38,15 +38,11 @@ pub struct CliRunner {
     /// Callback for loading JavaScript/TypeScript config files.
     /// This is only available when running via Node.js with NAPI.
     js_config_loader: Option<JsConfigLoaderCb>,
-    /// Filled in when the type-aware linter is not installed. Its rules are then left out, and
-    /// every other rule still runs.
     left_out: Option<Arc<OnceLock<LeftOut>>>,
 }
 
-/// What a run without the type-aware linter did not check.
 #[derive(Debug, Clone)]
 pub struct LeftOut {
-    /// The number of type-aware rules, or `None` when it differs between nested configs.
     pub rules: Option<usize>,
     pub type_check: bool,
     pub unused_directives: bool,

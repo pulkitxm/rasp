@@ -1,0 +1,405 @@
+[[known]]
+repo = "233boy/v2ray"
+class = "tool failure"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on src/core.sh; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "233boy/v2ray"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on src/core.sh; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "acmesh-official/acme.sh"
+class = "tool failure"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on acme.sh; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "acmesh-official/acme.sh"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on acme.sh; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "alibaba/nacos"
+class = "tool failure"
+command = "lint"
+reason = "the named files import google/rpc/status.proto and google/api/field_behavior.proto, which are not in the project"
+issue = 794
+
+[[known]]
+repo = "alibaba/nacos"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the named files import google/rpc/status.proto and google/api/field_behavior.proto, which are not in the project"
+issue = 794
+
+[[known]]
+repo = "apache/kafka"
+class = "tool failure"
+command = "lint"
+reason = "the files under archetype-resources are Velocity templates that start with package ${package}, not Java"
+issue = 794
+
+[[known]]
+repo = "apache/kafka"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the files under archetype-resources are Velocity templates that start with package ${package}, not Java"
+issue = 794
+
+[[known]]
+repo = "bilibili/ijkplayer"
+class = "tool failure"
+command = "lint"
+reason = "the files under ijkj4a/java are input of a generator and hold constructors without a body, which javac refuses too"
+issue = 794
+
+[[known]]
+repo = "bilibili/ijkplayer"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the files under ijkj4a/java are input of a generator and hold constructors without a body, which javac refuses too"
+issue = 794
+
+[[known]]
+repo = "bluesky-social/social-app"
+class = "tool failure"
+command = "lint"
+reason = ".oxlintrc.json turns on react/react-compiler, a rule oxlint 1.98.0 does not have"
+issue = 794
+
+[[known]]
+repo = "bluesky-social/social-app"
+class = "tool failure"
+command = "lint (second run)"
+reason = ".oxlintrc.json turns on react/react-compiler, a rule oxlint 1.98.0 does not have"
+issue = 794
+
+[[known]]
+repo = "facebookresearch/faiss"
+class = "tool failure"
+command = "lint"
+reason = "the .cuh headers need the CUDA toolkit and the include paths of the build"
+issue = 794
+
+[[known]]
+repo = "facebookresearch/faiss"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the .cuh headers need the CUDA toolkit and the include paths of the build"
+issue = 794
+
+[[known]]
+repo = "FFmpeg/FFmpeg"
+class = "tool failure"
+command = "lint"
+reason = "libavfilter/cuda/vector_helpers.cuh compiles neither alone nor through the file that includes it without the CUDA toolkit"
+issue = 794
+
+[[known]]
+repo = "FFmpeg/FFmpeg"
+class = "tool failure"
+command = "lint (second run)"
+reason = "libavfilter/cuda/vector_helpers.cuh compiles neither alone nor through the file that includes it without the CUDA toolkit"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "tool failure"
+command = "lint"
+reason = "the .cuh headers need the CUDA toolkit and the include paths of the build"
+issue = 794
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the .cuh headers need the CUDA toolkit and the include paths of the build"
+issue = 794
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "tool failure"
+command = "lint"
+reason = "the .cuh headers need the CUDA toolkit and the include paths of the build"
+issue = 794
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the .cuh headers need the CUDA toolkit and the include paths of the build"
+issue = 794
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "tool failure"
+command = "lint"
+reason = "the samples Math.inl, epoll_reactor.ipp and scalarProd_kernel.cuh are parts of other projects and do not compile alone"
+issue = 794
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the samples Math.inl, epoll_reactor.ipp and scalarProd_kernel.cuh are parts of other projects and do not compile alone"
+issue = 794
+
+[[known]]
+repo = "lichess-org/lila"
+class = "tool failure"
+command = "lint"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "lichess-org/lila"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "meta/zstd"
+class = "tool failure"
+command = "lint"
+reason = "the .inl files hold only array values, and the files that include them need headers that the build generates"
+issue = 794
+
+[[known]]
+repo = "meta/zstd"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the .inl files hold only array values, and the files that include them need headers that the build generates"
+issue = 794
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "tool failure"
+command = "lint"
+reason = "the .cuh header includes a file that the build copies from another project"
+issue = 794
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the .cuh header includes a file that the build copies from another project"
+issue = 794
+
+[[known]]
+repo = "nomic-ai/gpt4all"
+class = "tool failure"
+command = "lint"
+reason = "utils.inl needs Qt and fmt, which are not installed"
+issue = 794
+
+[[known]]
+repo = "nomic-ai/gpt4all"
+class = "tool failure"
+command = "lint (second run)"
+reason = "utils.inl needs Qt and fmt, which are not installed"
+issue = 794
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "tool failure"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "ollama/ollama"
+class = "tool failure"
+command = "lint"
+reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on llama-ollama-compat-util.cpp; every other check runs"
+issue = 794
+
+[[known]]
+repo = "ollama/ollama"
+class = "tool failure"
+command = "lint (second run)"
+reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on llama-ollama-compat-util.cpp; every other check runs"
+issue = 794
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "tool failure"
+command = "lint"
+reason = "the named files use or import message_set_wire_format, which buf cannot read"
+issue = 794
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the named files use or import message_set_wire_format, which buf cannot read"
+issue = 794
+
+[[known]]
+repo = "qbittorrent/qBittorrent"
+class = "tool failure"
+command = "lint"
+reason = "clang-tidy 23.1.7 crashes in cert-ctr56-cpp on plugin.cpp; every other check runs"
+issue = 794
+
+[[known]]
+repo = "qbittorrent/qBittorrent"
+class = "tool failure"
+command = "lint (second run)"
+reason = "clang-tidy 23.1.7 crashes in cert-ctr56-cpp on plugin.cpp; every other check runs"
+issue = 794
+
+[[known]]
+repo = "sbt/sbt"
+class = "tool failure"
+command = "lint"
+reason = "the test Fail.java is broken on purpose, and javac refuses it too"
+issue = 794
+
+[[known]]
+repo = "sbt/sbt"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the test Fail.java is broken on purpose, and javac refuses it too"
+issue = 794
+
+[[known]]
+repo = "scala/scala"
+class = "tool failure"
+command = "lint"
+reason = "the compiler tests keep Java files that javac refuses too"
+issue = 794
+
+[[known]]
+repo = "scala/scala"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the compiler tests keep Java files that javac refuses too"
+issue = 794
+
+[[known]]
+repo = "scala/scala3"
+class = "tool failure"
+command = "lint"
+reason = "the compiler tests keep Java files that javac refuses too"
+issue = 794
+
+[[known]]
+repo = "scala/scala3"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the compiler tests keep Java files that javac refuses too"
+issue = 794
+
+[[known]]
+repo = "sharkdp/bat"
+class = "tool failure"
+command = "lint"
+reason = "tests/syntax-tests/highlighted/Java/test.java holds terminal colour codes, and javac refuses it too"
+issue = 794
+
+[[known]]
+repo = "sharkdp/bat"
+class = "tool failure"
+command = "lint (second run)"
+reason = "tests/syntax-tests/highlighted/Java/test.java holds terminal colour codes, and javac refuses it too"
+issue = 794
+
+[[known]]
+repo = "software-mansion/react-native-reanimated"
+class = "tool failure"
+command = "lint"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "software-mansion/react-native-reanimated"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "TanStack/query"
+class = "tool failure"
+command = "lint"
+reason = "oxlint.config.ts loads the npm package @tanstack/oxlint-config, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+issue = 794
+
+[[known]]
+repo = "TanStack/query"
+class = "tool failure"
+command = "lint (second run)"
+reason = "oxlint.config.ts loads the npm package @tanstack/oxlint-config, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+issue = 794
+
+[[known]]
+repo = "trpc/trpc"
+class = "tool failure"
+command = "lint"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "trpc/trpc"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "ventoy/Ventoy"
+class = "tool failure"
+command = "lint"
+reason = "civetweb.c leaves mod_duktape.inl, mod_lua.inl and timer.inl out without build flags, and they do not compile alone"
+issue = 794
+
+[[known]]
+repo = "ventoy/Ventoy"
+class = "tool failure"
+command = "lint (second run)"
+reason = "civetweb.c leaves mod_duktape.inl, mod_lua.inl and timer.inl out without build flags, and they do not compile alone"
+issue = 794
+
+[[known]]
+repo = "vercel/turborepo"
+class = "tool failure"
+command = "lint"
+reason = ".oxlintrc.json extends the npm package ultracite, which is not installed in a fresh clone, and a buf.yaml names a dependency that its buf.lock lacks"
+issue = 794
+
+[[known]]
+repo = "vercel/turborepo"
+class = "tool failure"
+command = "lint (second run)"
+reason = ".oxlintrc.json extends the npm package ultracite, which is not installed in a fresh clone, and a buf.yaml names a dependency that its buf.lock lacks"
+issue = 794
+
+[[known]]
+repo = "vitejs/vite"
+class = "tool failure"
+command = "lint"
+reason = "oxlint.config.ts loads the npm package eslint-plugin-regexp, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+issue = 794
+
+[[known]]
+repo = "vitejs/vite"
+class = "tool failure"
+command = "lint (second run)"
+reason = "oxlint.config.ts loads the npm package eslint-plugin-regexp, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+issue = 794

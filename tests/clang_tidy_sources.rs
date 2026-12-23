@@ -278,3 +278,49 @@ fn a_check_that_crashes_leaves_the_other_checks_their_findings() {
         assert_eq!(linted.code, Some(2), "{name}");
     }
 }
+
+#[test]
+fn parts_with_unusual_bytes_are_linted_and_keep_them() {
+    let slip = SLIP.trim_end();
+    let files = [
+        ("bom.inl", format!("\u{feff}{SLIP}")),
+        ("windows.inl", SLIP.replace('\n', "\r\n")),
+        ("open end.inl", slip.to_owned()),
+        ("größe/日本.inl", format!("// größe 日本\n{SLIP}")),
+        ("empty.inl", String::new()),
+    ];
+    let bytes: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(name, text)| (*name, text.as_bytes()))
+        .collect();
+    let (_dir, root) = project(&bytes);
+    let locked = root.join("open end.inl");
+    let mut permissions = std::fs::metadata(&locked).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&locked, permissions).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("bom.inl", root.join("link.inl")).unwrap();
+    let linted = lint(&root, &["."], None);
+    assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+    for (name, line) in [
+        ("bom.inl", 2),
+        ("windows.inl", 2),
+        ("open end.inl", 2),
+        ("größe/日本.inl", 3),
+    ] {
+        assert_eq!(
+            linted.lines(RULE, name),
+            [line],
+            "{name}: {:?}",
+            linted.found
+        );
+    }
+    assert!(linted.errors().is_empty(), "{:?}", linted.found);
+    for (name, text) in &files {
+        assert_eq!(
+            std::fs::read(root.join(name)).unwrap(),
+            text.as_bytes(),
+            "{name}"
+        );
+    }
+}
