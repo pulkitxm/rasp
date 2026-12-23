@@ -378,8 +378,8 @@ fn many_macros_that_quote_are_read_once() {
         let _ = writeln!(code, "#define Q{index}(x) #x");
     }
     for index in 0..count {
-        code.push_str(&format!("#define A{index}(a, b) a##_mid{index}_##b(a)\n"));
-        code.push_str(&format!("#define q_mid{index}_r(x) #x\n"));
+        let _ = writeln!(code, "#define A{index}(a, b) a##_mid{index}_##b(a)");
+        let _ = writeln!(code, "#define q_mid{index}_r(x) #x");
     }
     code.push_str("#define ALL(p)");
     for index in 0..count {
