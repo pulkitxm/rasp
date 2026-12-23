@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-version="${1:?usage: scripts/publish-npm.sh <version> [--dry-run]}"
+version="${1:?usage: scripts/publish-npm.sh <version> [--dry-run|--pack-only]}"
 dry_run="${2:-}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
@@ -9,8 +9,13 @@ trap 'rm -rf "$work"' EXIT
 
 "$root/scripts/fetch-binaries.sh" "v${version}" "$work/bin"
 
+mkdir -p "$work/packed"
+
 publish() {
   local name
+  if [ "$dry_run" = "--pack-only" ]; then
+    return
+  fi
   name="$(node -p "require('$1/package.json').name")"
   if [ "$dry_run" != "--dry-run" ] && npm view "$name@$version" version >/dev/null 2>&1; then
     echo "$name@$version is already published"
@@ -30,7 +35,7 @@ while read -r suffix target os cpu exe; do
   dir="$work/pkg-$suffix"
   mkdir -p "$dir/bin"
   install -m 755 "$work/bin/$target/rasp$exe" "$dir/bin/rasp$exe"
-  install -m 644 "$work/bin/$target/THIRD-PARTY-NOTICES.txt" "$dir/THIRD-PARTY-NOTICES.txt"
+  install -m 644 "$root/LICENSE" "$root/THIRD-PARTY-LICENSES.txt" "$dir"
   cat >"$dir/package.json" <<JSON
 {
   "name": "@pulkitxm/rasp-$suffix",
@@ -41,10 +46,12 @@ while read -r suffix target os cpu exe; do
   "license": "MIT",
   "os": ["$os"],
   "cpu": ["$cpu"],
-  "files": ["bin", "THIRD-PARTY-NOTICES.txt"],
+  "files": ["bin", "THIRD-PARTY-LICENSES.txt"],
   "preferUnplugged": true
 }
 JSON
+  npm pack --silent --pack-destination "$work/packed" "$dir" >/dev/null
+  python3 "$root/scripts/check-package-licenses.py" "$work/packed/pulkitxm-rasp-$suffix-$version.tgz"
   publish "$dir"
 done <<'TABLE'
 darwin-arm64 aarch64-apple-darwin darwin arm64
