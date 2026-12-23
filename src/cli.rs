@@ -292,7 +292,7 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         Some(Command::Rules { json }) => list_rules(json),
         Some(Command::Explain { rule }) => explain(&rule),
         Some(Command::Mcp) => agents::mcp_server::serve(),
-        Some(Command::Lsp(args)) => crate::lsp::run(&args),
+        Some(Command::Lsp(args)) => crate::lsp::run(args),
         Some(Command::Hook { agent, event }) => hook::run(agent, event),
         Some(Command::Init {
             agents,

@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use lsp_server::RequestId;
@@ -49,6 +49,14 @@ const SOON: Duration = Duration::from_millis(5);
 const LEAST_PAUSE: Duration = Duration::from_millis(20);
 const LONGEST_PAUSE: Duration = Duration::from_millis(250);
 
+pub(super) fn names(path: &Path) -> Vec<PathBuf> {
+    let real = dunce::canonicalize(path).ok().or_else(|| {
+        let folder = dunce::canonicalize(path.parent()?).ok()?;
+        Some(folder.join(path.file_name()?))
+    });
+    std::iter::once(path.to_path_buf()).chain(real).collect()
+}
+
 impl Document {
     pub(super) fn is_settled(&self) -> bool {
         self.due.is_none() && !self.runs.keys().any(|slot| matches!(slot, Slot::Buffer(_)))
@@ -86,6 +94,14 @@ impl Document {
     }
 
     pub(super) fn saved(&mut self) {
+        let was_missing = self
+            .results
+            .values()
+            .any(|analysis| analysis.state == State::Missing);
+        if was_missing {
+            self.names = names(&self.path);
+            self.refresh();
+        }
         drop(self.runs.remove(&Slot::Disk));
         self.tried_disk = None;
     }

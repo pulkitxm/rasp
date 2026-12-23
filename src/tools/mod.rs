@@ -90,11 +90,7 @@ pub(crate) enum Linter {
 
 impl Linter {
     pub(crate) const fn runs_in_process(self) -> bool {
-        #[cfg(feature = "sql")]
-        if matches!(self, Self::Sqruff) {
-            return true;
-        }
-        false
+        cfg!(feature = "sql") && matches!(self, Self::Sqruff)
     }
 
     pub(crate) const fn tool(self) -> &'static str {

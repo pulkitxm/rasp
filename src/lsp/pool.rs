@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read, Write as _};
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, TryRecvError, after, bounded, never, select, unbounded};
@@ -12,6 +12,7 @@ use crate::process_tree::ProcessTree;
 
 const LIMIT: Duration = Duration::from_secs(30);
 const EXTERNAL_LIMIT: Duration = Duration::from_mins(5);
+const CLOSING: Duration = Duration::from_secs(3);
 const MOST_EXTERNAL: usize = 2;
 const REFILL_AFTER: Duration = Duration::from_millis(40);
 
@@ -51,13 +52,21 @@ struct Order<T> {
 #[derive(Debug)]
 pub(super) struct Pool<T> {
     orders: Sender<Order<T>>,
+    attendant: JoinHandle<()>,
 }
 
 impl<T: Send + 'static> Pool<T> {
     pub(super) fn new(done: Sender<(T, Ended)>) -> Self {
         let (orders, waiting) = unbounded();
-        drop(thread::spawn(move || attend(&waiting, done)));
-        Self { orders }
+        Self {
+            orders,
+            attendant: thread::spawn(move || attend(&waiting, done)),
+        }
+    }
+
+    pub(super) fn close(self) {
+        drop(self.orders);
+        drop(self.attendant.join());
     }
 
     pub(super) fn analyze(&self, kind: Kind, job: &Job, token: T) -> Cancel {
@@ -138,6 +147,13 @@ fn attend<T: Send + 'static>(orders: &Receiver<Order<T>>, done: Sender<(T, Ended
     }
     for spare in desk.spares.values_mut() {
         spare.kill();
+    }
+    let patience = after(CLOSING);
+    while desk.running > 0 {
+        select! {
+            recv(returned) -> _ => desk.running -= 1,
+            recv(patience) -> _ => return,
+        }
     }
 }
 

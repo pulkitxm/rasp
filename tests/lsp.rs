@@ -475,3 +475,116 @@ fn an_answer_for_an_older_text_is_refused() {
     client.replace(&path, 2, "x  =  1\n");
     assert_eq!(client.finish(id).unwrap_err()["code"], -32801);
 }
+
+#[cfg(unix)]
+fn fake_shellcheck(dir: &Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = dir.join("shellcheck");
+    let found = r#"{"comments":[{"file":"a.sh","line":2,"endLine":2,"column":6,"endColumn":8,"level":"info","code":2086,"message":"Double quote to prevent globbing and word splitting.","fix":null}]}"#;
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\necho run >> '{}'\necho '{found}'\nexit 1\n",
+            dir.join("log").display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+#[cfg(unix)]
+#[test]
+fn an_outside_tool_reads_the_saved_file_and_its_findings_move_with_edits() {
+    let text = "#!/bin/sh\necho $1\n";
+    let dir = project(&[("a.sh", text)]);
+    let path = dir.path().join("a.sh");
+    let tools = tempfile::tempdir().unwrap();
+    let tool = fake_shellcheck(tools.path());
+    let cache = tools.path().join("cache");
+    let mut client = Client::start_with(
+        dir.path(),
+        &json!({}),
+        &[("RASP_SHELLCHECK", &tool), ("RASP_CACHE_DIR", &cache)],
+    );
+    let is_shellcheck = |item: &Value| item["code"].as_str().unwrap().contains("SC2086");
+    client.open(&path, text);
+    assert!(!client.published(&path, 1).iter().any(is_shellcheck));
+    let found = client.published(&path, 1);
+    let warning = found.iter().find(|item| is_shellcheck(item)).unwrap();
+    assert_eq!(slice(text, &warning["range"]), "$1");
+    let start = json!({ "line": 1, "character": 0 });
+    client.change(
+        &path,
+        2,
+        &json!([{ "range": { "start": start, "end": start }, "text": "# note\n" }]),
+    );
+    let found = client.published(&path, 2);
+    let moved = found.iter().find(|item| is_shellcheck(item)).unwrap();
+    assert_eq!(slice("#!/bin/sh\n# note\necho $1\n", &moved["range"]), "$1");
+    std::fs::write(&path, "#!/bin/sh\n# note\necho $1\n").unwrap();
+    client.save(&path);
+    drop(client.published(&path, 2));
+    assert_eq!(client.stop(), Some(0));
+    let runs = std::fs::read_to_string(tools.path().join("log")).unwrap();
+    assert_eq!(runs, "run\nrun\n");
+}
+
+#[test]
+fn a_file_in_a_skipped_folder_stays_quiet_and_says_so() {
+    let dir = project(&[("node_modules/a/b.js", "debugger;\n")]);
+    let path = dir.path().join("node_modules/a/b.js");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, "debugger;\n");
+    assert_eq!(client.published(&path, 1), Vec::<Value>::new());
+    let said = client.wait(|message| message["method"] == "window/logMessage");
+    assert!(
+        said["params"]["message"].as_str().unwrap().contains("skip"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_new_file_is_checked_once_it_is_saved() {
+    let dir = project(&[]);
+    let path = dir.path().join("new.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, "import os\n");
+    assert_eq!(client.published(&path, 1), Vec::<Value>::new());
+    std::fs::write(&path, "import os\n").unwrap();
+    client.save(&path);
+    assert_eq!(rules(&client.published(&path, 1)), ["ruff/F401"]);
+}
+
+#[test]
+fn a_client_that_writes_everything_before_it_reads_is_served() {
+    let dir = project(&[("a.py", "")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    let ids: Vec<i64> = (0..3000)
+        .map(|_| client.begin("rasp/nothing", &json!({ "pad": "x".repeat(200) })))
+        .collect();
+    client.open(&path, "import os\n");
+    for id in ids {
+        assert_eq!(client.finish(id).unwrap_err()["code"], -32601);
+    }
+    assert_eq!(rules(&client.published(&path, 1)), ["ruff/F401"]);
+    assert_eq!(client.stop(), Some(0));
+}
+
+#[test]
+fn malformed_messages_end_the_server_with_an_error() {
+    let dir = project(&[]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.raw(b"Content-Length: 5\r\n\r\n{{{{{");
+    assert_eq!(client.code(), Some(2));
+    let mut client = Client::spawn(dir.path());
+    let refused = client
+        .ask("initialize", &json!({ "capabilities": 3 }))
+        .unwrap_err();
+    assert_eq!(refused["code"], -32602);
+    let taken = client.ask("initialize", &json!({ "capabilities": {} }));
+    assert_eq!(taken.unwrap()["serverInfo"]["name"], "rasp");
+    client.tell("initialized", &json!({}));
+    assert_eq!(client.stop(), Some(0));
+}

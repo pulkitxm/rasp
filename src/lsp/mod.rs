@@ -22,9 +22,6 @@ pub(crate) struct LspArgs {
     worker: Option<worker::Kind>,
 }
 
-pub(crate) fn run(args: &LspArgs) -> Result<ExitCode> {
-    match args.worker {
-        Some(kind) => worker::run(kind),
-        None => server::serve(),
-    }
+pub(crate) fn run(args: LspArgs) -> Result<ExitCode> {
+    args.worker.map_or_else(server::serve, worker::run)
 }

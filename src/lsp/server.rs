@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::thread;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result};
@@ -24,7 +25,7 @@ use serde_json::Value;
 
 use super::actions::{self, FIX_ALL, FIX_SPELLING, Shape, Target};
 use super::analysis::{self, Analysis};
-use super::document::{Document, Run, Slot};
+use super::document::{self, Document, Run, Slot};
 use super::pool::{Cancel, Ended, Pool};
 use super::text::{Encoding, Text};
 use super::worker::{Job, Kind, Source, State};
@@ -104,11 +105,9 @@ struct Server {
 
 pub(super) fn serve() -> Result<ExitCode> {
     let (connection, threads) = Connection::stdio();
-    let Ok((id, params)) = connection.initialize_start() else {
+    let Some((id, params)) = introduced(&connection) else {
         return Ok(ExitCode::FAILURE);
     };
-    let params: InitializeParams =
-        serde_json::from_value(params).context("cannot read the initialize request")?;
     let capabilities = &params.capabilities;
     let encoding = Encoding::negotiate(
         capabilities
@@ -130,8 +129,15 @@ pub(super) fn serve() -> Result<ExitCode> {
         return Ok(ExitCode::FAILURE);
     }
     let (done, finished) = unbounded();
+    let (out, outbox) = unbounded();
+    let writer = connection.sender.clone();
+    let forwarder = thread::spawn(move || {
+        outbox
+            .into_iter()
+            .try_for_each(|message| writer.send(message))
+    });
     let mut server = Server {
-        out: connection.sender.clone(),
+        out,
         pool: Pool::new(done),
         shape: Shape {
             encoding,
@@ -172,10 +178,26 @@ pub(super) fn serve() -> Result<ExitCode> {
         }
         server.start_due();
     }
-    drop(server);
+    server.stop();
+    drop(forwarder.join());
     drop(connection);
-    drop(threads);
+    threads
+        .join()
+        .context("cannot read the editor's messages")?;
     Ok(code)
+}
+
+fn introduced(connection: &Connection) -> Option<(RequestId, InitializeParams)> {
+    loop {
+        let (id, params) = connection.initialize_start().ok()?;
+        match read(params) {
+            Ok(params) => return Some((id, params)),
+            Err(refusal) => {
+                let refusal = Response::new_err(id, refusal.code, refusal.message);
+                connection.sender.send(refusal.into()).ok()?;
+            }
+        }
+    }
 }
 
 fn offered(encoding: Encoding) -> ServerCapabilities {
@@ -301,6 +323,13 @@ fn is_config(path: &Path) -> bool {
 }
 
 impl Server {
+    fn stop(self) {
+        drop(self.documents);
+        drop(self.asks);
+        drop(self.out);
+        self.pool.close();
+    }
+
     fn send(&self, message: impl Into<Message>) {
         drop(self.out.send(message.into()));
     }
@@ -443,11 +472,9 @@ impl Server {
                 .unwrap_or_default()
                 .join(format!("untitled.{}", stand_in(&item.language_id)))
         });
-        let mut names = vec![path.clone()];
-        names.extend(dunce::canonicalize(&path).ok());
         let document = Document {
             folder: self.folder_of(&path),
-            names,
+            names: document::names(&path),
             path,
             is_file,
             version: item.version,
@@ -654,6 +681,11 @@ impl Server {
         }
         let notes = std::mem::take(&mut analysis.notes);
         let is_unsaved = analysis.state == State::Unsaved;
+        let (method, typ) = if analysis.state == State::Done {
+            ("window/showMessage", MessageType::WARNING)
+        } else {
+            ("window/logMessage", MessageType::INFO)
+        };
         if !is_unsaved {
             drop(document.results.insert(slot, analysis));
         }
@@ -663,9 +695,9 @@ impl Server {
         for note in notes {
             if self.said.insert(note.clone()) {
                 self.tell(
-                    "window/showMessage",
+                    method,
                     ShowMessageParams {
-                        typ: MessageType::WARNING,
+                        typ,
                         message: format!("rasp: {note}"),
                     },
                 );

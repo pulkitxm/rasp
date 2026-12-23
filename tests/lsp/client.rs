@@ -70,8 +70,13 @@ fn read(reader: &mut impl BufRead) -> Option<Value> {
 
 impl Client {
     pub(crate) fn spawn(dir: &Path) -> Self {
+        Self::spawn_with(dir, &[])
+    }
+
+    pub(crate) fn spawn_with(dir: &Path, env: &[(&str, &Path)]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .arg("lsp")
+            .envs(env.iter().copied())
             .current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -98,7 +103,11 @@ impl Client {
     }
 
     pub(crate) fn start(dir: &Path, capabilities: &Value) -> Self {
-        let mut client = Self::spawn(dir);
+        Self::start_with(dir, capabilities, &[])
+    }
+
+    pub(crate) fn start_with(dir: &Path, capabilities: &Value, env: &[(&str, &Path)]) -> Self {
+        let mut client = Self::spawn_with(dir, env);
         let params = json!({
             "processId": null,
             "capabilities": capabilities,

@@ -54,6 +54,19 @@ fn unchecked(message: impl Into<String>) -> Found {
     }
 }
 
+fn skipped(state: State, names: &[PathBuf]) -> Vec<String> {
+    let shown = names
+        .first()
+        .map_or_default(|name| name.display().to_string());
+    match state {
+        State::Outside => vec![format!(
+            "{shown} is in a folder that project runs skip, so its findings are not shown"
+        )],
+        State::Missing => vec![format!("{shown} is checked once it is saved to disk")],
+        _ => Vec::new(),
+    }
+}
+
 const fn verb(kind: Kind) -> &'static str {
     match kind {
         Kind::Check => "check",
@@ -103,6 +116,7 @@ impl Analysis {
         };
         if trailer.state != State::Done {
             return Self {
+                notes: skipped(trailer.state, names),
                 state: trailer.state,
                 ..Self::default()
             };

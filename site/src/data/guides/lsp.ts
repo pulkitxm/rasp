@@ -1,0 +1,100 @@
+import type { CommandGuide } from "../commands";
+
+const guide: CommandGuide = {
+  group: "Editors",
+  lead: "`rasp lsp` runs a language server over stdio, so any editor that speaks the Language Server Protocol shows rasp's findings while you type, formats with `rasp fmt` and offers every fix. It uses the same engines and the same config as the command line, so the editor and CI agree.",
+  sections: [
+    {
+      title: "What you get",
+      blocks: [
+        {
+          list: [
+            "Findings from `rasp check`, `rasp lint` and `rasp spell` for the open file, on the text in the editor, saved or not.",
+            "Formatting of a file or a selection with `rasp fmt`. Code that does not parse is refused with the reason and left as it is.",
+            "A quick fix for every finding that has one. Fixes that may change behavior say so in their title.",
+            'Fix all, as the code action `source.fixAll.rasp`. It makes the same edits as `rasp lint --fix` and `rasp check --fix`, for engines that are built in. `source.fixSpelling.rasp` corrects the misspelled words and never runs as part of fix all.',
+            "New findings for every open file when `rasp.toml`, `ruff.toml`, `.oxlintrc.json` or another tool config changes.",
+          ],
+        },
+      ],
+    },
+    {
+      title: "Neovim",
+      blocks: [
+        "Neovim 0.11 or newer needs no plugin. Leave out `filetypes`, and the server runs for every file:",
+        {
+          title: "init.lua",
+          code: 'vim.lsp.config("rasp", {\n  cmd = { "rasp", "lsp" },\n  root_markers = { "rasp.toml", ".git" },\n})\nvim.lsp.enable("rasp")',
+        },
+        "To format on save:",
+        {
+          title: "init.lua",
+          code: 'vim.api.nvim_create_autocmd("BufWritePre", {\n  callback = function(event)\n    vim.lsp.buf.format({ bufnr = event.buf, name = "rasp" })\n  end,\n})',
+        },
+      ],
+    },
+    {
+      title: "Helix",
+      blocks: [
+        "Declare the server once and add it to each language you want. Helix replaces the server list of a language, so keep the servers you already use:",
+        {
+          title: "~/.config/helix/languages.toml",
+          code: '[language-server.rasp]\ncommand = "rasp"\nargs = ["lsp"]\n\n[[language]]\nname = "python"\nlanguage-servers = [\n  { name = "pyright", except-features = ["format"] },\n  "rasp",\n]\nauto-format = true\n\n[[language]]\nname = "typescript"\nlanguage-servers = [\n  { name = "typescript-language-server", except-features = ["format"] },\n  "rasp",\n]\nauto-format = true',
+        },
+      ],
+    },
+    {
+      title: "Zed",
+      blocks: [
+        "Zed starts a language server only through an extension, and rasp has none yet. Until then, Zed can format with rasp:",
+        {
+          title: "~/.config/zed/settings.json",
+          code: '{\n  "formatter": {\n    "external": {\n      "command": "rasp",\n      "arguments": ["fmt", "--stdin-filepath", "{buffer_path}"]\n    }\n  },\n  "format_on_save": "on"\n}',
+        },
+        "[Coding agents](/docs/agents/) shows how to give Zed's agent rasp as an MCP server.",
+      ],
+    },
+    {
+      title: "Other editors",
+      blocks: [
+        "Register the command `rasp` with the argument `lsp` as a stdio language server for the file types you want.",
+      ],
+    },
+    {
+      title: "How it works",
+      blocks: [
+        "The server keeps the text of each open file. After a change it runs the checks in short-lived child processes on the text in memory and publishes once all of them are done. A new change stops the runs it makes stale, so typing never waits for rasp.",
+        "Linters that are separate programs, such as shellcheck, hadolint, clippy and go vet, read files from disk. They run when the text in the editor is the text on disk, that is on open and after each save. Their findings move along with your edits until the next save.",
+        "The server never writes files. Fixes and formatting are sent to the editor as edits, and an edit made for an older text is refused.",
+      ],
+    },
+    {
+      title: "Options",
+      blocks: [
+        "`rasp lsp` takes no options. `--stdio` is accepted because some editors always pass it.",
+      ],
+    },
+    {
+      title: "Limits and troubleshooting",
+      blocks: [
+        {
+          list: [
+            "A file that could not be checked gets a `rasp/unchecked` error on its first line with the reason, for example a broken `rasp.toml`.",
+            "Files in folders that project runs skip, such as `node_modules` and `dist`, and files listed in `.raspignore` get no findings. The server says so in its log.",
+            "A new file gets findings once it exists on disk. Formatting works before that.",
+            "The folder you open is the folder the checks run in. A file outside every open folder is checked from its own folder.",
+            "In a notebook, the findings of the Python linter are shown on the first line.",
+          ],
+        },
+      ],
+    },
+  ],
+  related: [
+    { href: "/docs/commands/check/", label: "rasp check" },
+    { href: "/docs/commands/lint/", label: "rasp lint" },
+    { href: "/docs/commands/fmt/", label: "rasp fmt" },
+    { href: "/docs/agents/", label: "Coding agents" },
+  ],
+};
+
+export default guide;

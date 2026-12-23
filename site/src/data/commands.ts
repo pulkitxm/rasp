@@ -8,6 +8,7 @@ export type CommandGroup =
   | "Pipelines"
   | "Performance"
   | "Translations and audits"
+  | "Editors"
   | "Agents"
   | "Setup";
 
@@ -46,6 +47,10 @@ export const commandGroups: { title: CommandGroup; text: string }[] = [
   {
     title: "Translations and audits",
     text: "Keep locale files complete and hold built sites to performance budgets.",
+  },
+  {
+    title: "Editors",
+    text: "See findings, format and fix in any editor as you type.",
   },
   { title: "Agents", text: "Give coding agents rasp as hooks and MCP tools." },
   { title: "Setup", text: "Set rasp up in a project and look up its rules." },

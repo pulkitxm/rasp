@@ -16,7 +16,13 @@ use crate::process_tree::{ask_to_end, kill_group};
 const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
 pub(crate) fn rasp() -> std::io::Result<Command> {
-    let mut command = Command::new(std::env::current_exe()?);
+    let exe = std::env::current_exe()?;
+    let replaced = cfg!(target_os = "linux") && !exe.exists();
+    let mut command = Command::new(if replaced {
+        PathBuf::from("/proc/self/exe")
+    } else {
+        exe
+    });
     _ = command.env(SPAWNED, "1");
     Ok(command)
 }
