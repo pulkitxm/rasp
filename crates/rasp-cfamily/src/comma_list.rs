@@ -233,8 +233,12 @@ impl<'a> CommaSeparatedList<'a> {
                 } else {
                     *item_length
                 };
-                column_sizes[column] = column_sizes[column].max(length);
-                min_size_in_column[column] = min_size_in_column[column].min(length);
+                if let Some(size) = column_sizes.get_mut(column) {
+                    *size = length.max(*size);
+                }
+                if let Some(minimum) = min_size_in_column.get_mut(column) {
+                    *minimum = length.min(*minimum);
+                }
                 column += 1;
             }
             if !has_row_with_sufficient_columns {
@@ -243,8 +247,9 @@ impl<'a> CommaSeparatedList<'a> {
             let total_width = column_sizes
                 .iter()
                 .fold(columns - 1, |total, size| total.wrapping_add(*size));
-            let has_excessive_spaces = column_sizes[..column_count - 1]
+            let has_excessive_spaces = column_sizes
                 .iter()
+                .take(column_count - 1)
                 .zip(&min_size_in_column)
                 .any(|(size, minimum)| size.wrapping_sub(*minimum) > 10);
             if has_excessive_spaces || (total_width > style.column_limit && columns > 1) {
