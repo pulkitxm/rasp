@@ -1495,7 +1495,7 @@ The compiler of Astro 6 and older (`@astrojs/compiler`) misreads some markup in 
 | `{(<>x</>)}` and `{ <>x</> }`          | `{<>x</>}`                       | `(void 0)` followed by a template, which stops the page with an error |
 | `<table>…{ok && (<tr>…</tr>)}</table>` | `{ok && <tr>…</tr>}`             | a table that takes in all that follows it                             |
 
-rasp prints the first two with brackets, and the row on lines of its own:
+A space or line break beside the markup does the same work as the brackets, so `{ <b>x</b><i>y</i> }` gets them too. rasp prints the first two with brackets, and the row on lines of its own:
 
 ```text
 {ok && (
@@ -1505,13 +1505,22 @@ rasp prints the first two with brackets, and the row on lines of its own:
 )}
 ```
 
-Markup that already sits right against its `{` or `}` stays there. Checked with `@astrojs/compiler` 2.13.0.
+Markup that already sits right against its `{` and `}` stays there. Checked with `@astrojs/compiler` 2.10.3, 2.13.1, 3.0.1 and 4.0.0.
 
-## Astro: an export an older compiler cuts in two
+## Astro: brackets around markup that code or a comment follows
 
-The compiler of Astro 6 and older moves each `export` of the frontmatter out of the page's function. It finds the end of the statement by its line breaks, not with a parser, so `export type Props = Omit<A, "b">` works on one line and fails the build when `Omit<` ends the line. The same goes for a union, a condition, a chain of calls and `as const` after a list on several lines. Prettier wraps such a statement when it is too long.
+In `{(<b>x</b>) || other}` the brackets make the markup a value in an expression. Without them, the compiler of Astro 7 reads everything after the opening tag as part of the page, and visitors see the text `|| other`. The same happens to a comment: `{(<b>x</b> /* note */)}` shows nothing of it, and `{<b>x</b> /* note */}` shows `/* note */`. Prettier removes the brackets in both. rasp leaves such an expression as written, for every version of Astro.
 
-In a project that uses `html` or `none`, rasp leaves the statement as written when the compiler reads it whole as the page has it and would cut it in the new layout. `export function`, `export interface`, objects, lists and calls are formatted as usual.
+A space between two elements in an expression, as in `{ok && (<Card /> <Card />)}`, stays a space when the line is too long. Prettier puts the elements in a `<>` of their own and writes `{" "}` between them. rasp adds no fragment, and without one Astro accepts no `{" "}` there.
+
+## Astro: an export an older compiler misreads
+
+The compiler of Astro 6 and older moves each `export` of the frontmatter out of the page's function. It finds the end of the statement by its line breaks and brackets, not with a parser. That goes wrong in two ways:
+
+- It stops too early. `export type Props = Omit<A, "b">` works on one line and fails the build when `Omit<` ends the line. The same goes for a union, a condition, a chain of calls and `as const` after a list on several lines.
+- It stops too late. After an arrow function it waits for a `{` or for a list on several lines. When `[⏎ () => import("./a.astro") ⏎]` is joined into one line, the statement after it, such as `const { title } = Astro.props`, moves out of the page's function too, and the page loses its props.
+
+In a project that uses `html` or `none`, rasp leaves the statement as written when the compiler reads it right as the page has it and would misread it in the new layout. `export function`, `export interface`, objects and most lists and calls are formatted as usual.
 
 ```text
 export type Props = Omit<HTMLAttributes<"button">, "type" | "onclick" | "aria-label">;
@@ -1529,9 +1538,9 @@ a {
 }
 ```
 
-## Vue: parentheses that close a line comment stay
+## Vue and Astro: a line comment does not move to the end
 
-Vue puts the code of `{{ }}` in a call without a line break after it. A line comment at the end of the code takes in the closing bracket of that call, and the page no longer compiles. Parentheses around the code prevent that, and Prettier removes them. rasp leaves such an expression as written.
+Vue puts the code of `{{ }}` in a call without a line break after it, and Astro 6 and older do the same with `{ }`. A line comment at the end of the code takes in the closing bracket, and the page no longer compiles. Parentheses around the code prevent that, and Prettier removes them. rasp leaves an expression as written when a line comment would come last in it and does not in the page.
 
 ```vue
 <p>

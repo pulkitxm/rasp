@@ -390,7 +390,7 @@ pub fn write_expression<'a>(
     f: &mut HtmlishFormatter<'_, 'a>,
 ) {
     let NodeKind::AstroExpression(expression) = t.kind(id) else { return };
-    if starts_with_markup_in_parens(t, id) {
+    if starts_with_markup_in_parens(t, id) || holds_text_or_code(t, id) {
         write!(f, text(Span::new(t[id].span.start + 1, t[id].span.end - 1).slice(t.source())));
         return;
     }
@@ -448,25 +448,36 @@ pub(super) fn starts_with_markup_in_parens(t: &Tree<'_>, id: NodeId) -> bool {
     let before = Span::new(expression.code.start, t[chunk].span.start).slice(t.source());
     let after = Span::new(t[chunk].span.end, expression.code.end).slice(t.source());
     let is_code = |b: u8| !b.is_ascii_whitespace() && b != b')';
-    before.trim_ascii_end().ends_with('(')
-        && after.bytes().any(is_code)
-        && only_parens_and_comments(before)
+    after.bytes().any(is_code) && opens_paren(before)
 }
 
-/// `code` holds nothing but white space, `(` and comments.
-fn only_parens_and_comments(mut code: &str) -> bool {
+/// `code` holds a `(`, and nothing else but white space and comments.
+fn opens_paren(mut code: &str) -> bool {
+    let mut holds_paren = false;
     loop {
-        code = code.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '(');
-        let rest = if code.starts_with("//") {
-            code.split_once('\n')
-        } else if code.starts_with("/*") {
-            code.split_once("*/")
+        let rest = code.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '(');
+        holds_paren |= code[..code.len() - rest.len()].contains('(');
+        let after = if rest.starts_with("//") {
+            rest.split_once('\n')
+        } else if rest.starts_with("/*") {
+            rest.split_once("*/")
         } else {
-            return code.is_empty();
+            return holds_paren && rest.is_empty();
         };
-        let Some((_, rest)) = rest else { return false };
-        code = rest;
+        let Some((_, after)) = after else { return false };
+        code = after;
     }
+}
+
+/// Astro expression `id` starts with markup and holds text after it (`{<a/> || b}`),
+/// which Astro 6 and older read as code and Astro 7 as text of the page: neither may lose a space or a line break of it.
+fn holds_text_or_code(t: &Tree<'_>, id: NodeId) -> bool {
+    !t.rules().jsx_template
+        && matches!(
+            t.kind(id),
+            NodeKind::AstroExpression(expression) if expression.kind == AstroExpressionKind::Markup
+        )
+        && t.chunks(id).any(|chunk| t.children(chunk).any(|child| t.is_text(child)))
 }
 
 /// What is between spread `id`'s `{` and its argument: its `...`, and comments before it (`{/* c */ ...a}`).

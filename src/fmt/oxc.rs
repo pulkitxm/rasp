@@ -538,7 +538,7 @@ fn vue_root(part: JsInVueTemplate) -> (JsRoot, JsEmbeddedIn) {
         JsEmbeddedIn {
             in_html_attribute: part != JsInVueTemplate::Interpolation,
             inlines_code: true,
-            joins_last_line: part == JsInVueTemplate::Interpolation,
+            joins_last_line: true,
             ..JsEmbeddedIn::default()
         },
     )
@@ -584,7 +584,7 @@ fn astro_root(part: JsInAstroExpression) -> (JsRoot, JsEmbeddedIn) {
     } = part;
     let embedded_in = JsEmbeddedIn {
         inlines_code: true,
-        joins_last_line: position == AstroExpressionPosition::Child,
+        joins_last_line: position != AstroExpressionPosition::Markup,
         jsx_markup: Some(JsxMarkup {
             children: JsInAstroExpression::MARKUP_CHILDREN,
             reads_raw_text: JsInAstroExpression::READS_RAW_TEXT,

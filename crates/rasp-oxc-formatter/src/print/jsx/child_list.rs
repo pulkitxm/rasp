@@ -26,9 +26,17 @@ use crate::print::{host_markup, host_raw_text};
 #[derive(Debug, Clone, Default)]
 pub struct FormatJsxChildList {
     layout: JsxChildListLayout,
+    /// A space between two children prints as one, in no `{" "}` with a line break after it:
+    /// the host's markup in its code (`{a && <b /> <i />}`), where it reads no container after an element.
+    plain_spaces: bool,
 }
 
 impl FormatJsxChildList {
+    pub fn with_plain_spaces(mut self, plain_spaces: bool) -> Self {
+        self.plain_spaces = plain_spaces;
+        self
+    }
+
     pub fn with_options(mut self, options: JsxChildListLayout) -> Self {
         self.layout = options;
         self
@@ -129,6 +137,11 @@ impl FormatJsxChildList {
                 // * Whitespace after the opening tag and before a meaningful text: `<div> a`
                 // * Whitespace before the closing tag: `a </div>`
                 // * Whitespace before an opening tag: `a <div>`
+                JsxChild::Whitespace if self.plain_spaces => {
+                    flat.write(&space(), f);
+                    multiline.write_separator(&space(), f);
+                }
+
                 JsxChild::Whitespace => {
                     flat.write(&JsxSpace, f);
 

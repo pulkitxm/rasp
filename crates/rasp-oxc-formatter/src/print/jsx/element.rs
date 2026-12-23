@@ -135,8 +135,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AnyJsxTagWithChildren<'a, '_> {
                 && host_markup::is_children(element, f)
             {
                 let children = self.children();
+                let is_in_code = !matches!(self.parent(), AstNodes::JSXExpressionContainer(_))
+                    && !f.context().is_embedded_root(self.parent());
                 FormatJsxChildList::default()
                     .with_options(JsxChildListLayout::Multiline)
+                    .with_plain_spaces(is_in_code)
                     .fmt_children(&children, f)
                     .fmt_unindented(f);
                 return;

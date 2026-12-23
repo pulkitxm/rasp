@@ -66,3 +66,14 @@ fn parens_that_close_a_line_comment_stay_in_an_interpolation() {
         call.replace("a // c", "a, // c")
     );
 }
+
+#[test]
+fn a_line_comment_that_code_follows_does_not_move_to_the_end() {
+    for kept in [
+        "<template>\n  <p>\n    {{ total// cents\n / 100 }}\n  </p>\n</template>\n",
+        "<template>\n  <p>\n    {{ ok && (a // b\n) }}\n  </p>\n</template>\n",
+        "<template>\n  <p\n    :style=\"({ k: a }// b\n)\"\n  >\n    c\n  </p>\n</template>\n",
+    ] {
+        assert_eq!(formatted("a.vue", kept), kept);
+    }
+}

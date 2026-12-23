@@ -339,3 +339,68 @@ fn an_end_tag_that_takes_in_the_next_element_is_an_error() {
     let after = std::fs::read_to_string(project.path().join("a.astro"));
     assert_eq!(after.unwrap_or_else(|error| panic!("{error}")), page);
 }
+
+#[test]
+fn markup_in_brackets_with_more_after_it_stays_as_written() {
+    for project in [OLD, NEW] {
+        for code in [
+            "(<b>x</b>) || other",
+            "(<b>x</b> /* note */)",
+            "(<b>x</b>) /* note */",
+            "(/* a */ <b>x</b> /* b */)",
+        ] {
+            let page = format!("<p>\n  {{{code}}}\n</p>\n");
+            let printed = formatted_page(&page, &[project]);
+            assert!(printed.contains(&format!("{{{code}}}")), "{printed}");
+        }
+    }
+}
+
+#[test]
+fn a_space_beside_markup_becomes_brackets_in_an_older_project() {
+    for (code, expected) in [
+        ("<>x</> ", "(<>x</>)"),
+        (" <b>x</b><i>y</i> ", "(<b>x</b><i>y</i>)"),
+        (" <Card /><Card /> ", "(<Card /><Card />)"),
+        (" <b>x</b> ", "<b>x</b>"),
+    ] {
+        assert_eq!(
+            formatted_page(&format!("<div>{{{code}}}</div>\n"), &[OLD]),
+            format!("<div>{{{expected}}}</div>\n")
+        );
+    }
+    let code = "{\n  <b>x</b><i>y</i> || z}";
+    let printed = formatted_page(&format!("<p>{code}</p>\n"), &[OLD]);
+    assert!(printed.contains(code), "{printed}");
+}
+
+#[test]
+fn a_line_comment_does_not_move_to_the_end_in_an_older_project() {
+    for code in ["(total // c\n)", "ok && (<b>x</b> // c\n)", "a// c\n / 2"] {
+        let printed = formatted_page(&format!("<p>{{{code}}}</p>\n"), &[OLD]);
+        assert!(printed.contains(&format!("{{{code}}}")), "{printed}");
+    }
+}
+
+#[test]
+fn a_space_between_elements_in_code_stays_a_space() {
+    let page = "<ul>{ok && <CardWithALongName title=\"the first\" /> <CardWithALongName title=\"the second\" />}</ul>\n";
+    let expected = "<ul>
+  {ok && (
+    <CardWithALongName title=\"the first\" /> <CardWithALongName title=\"the second\" />
+  )}
+</ul>
+";
+    assert_eq!(formatted_page(page, &[NEW]), expected);
+}
+
+#[test]
+fn an_export_that_would_take_in_the_next_statement_stays_as_written() {
+    let next = "const { t } = Astro.props;";
+    let kept = format!("export const loaders = [\n  () => import('./a.astro')\n];\n{next}");
+    assert_eq!(formatted_frontmatter(&kept, OLD), kept);
+    assert_eq!(
+        formatted_frontmatter(&kept, NEW),
+        format!("export const loaders = [() => import(\"./a.astro\")];\n{next}")
+    );
+}
