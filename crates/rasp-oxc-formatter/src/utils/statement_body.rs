@@ -3,7 +3,7 @@ use oxc_ast::{
     ast::{CallExpression, NewExpression, Statement, TSTypeParameterInstantiation},
 };
 use oxc_formatter_core::Format;
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     ast_nodes::{AstNode, AstNodeKind, AstNodes},
@@ -24,6 +24,7 @@ use crate::{
         format_node_without_trailing_comments::{
             FormatNodeWithoutTrailingComments, format_suppressed_content,
         },
+        suppressed::FormatSuppressedNode,
         typecast::cast_target_end,
     },
     write,
@@ -92,9 +93,32 @@ pub fn write_head_body_separator_moving_into_body(
     ignore_node_behind(outer, body_start, f);
 }
 
-pub fn write_body_first_comments(body_start: u32, f: &mut JsFormatter<'_, '_>) {
+/// Prints the `body` at `span` behind the head of a class, an interface, an enum or a module:
+/// as written where a comment in front of the `{` ignores it, those that end a line go into it.
+pub fn write_body_with_members<'a>(
+    span: Span,
+    body: &impl Format<'a, JsFormatContext<'a>>,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    write_head_body_separator_moving_into_body(span.start, is_own_line_or_end_of_line_comment, f);
+    if f.comments().is_marked_suppressed(span.start) {
+        FormatSuppressedNode(span).fmt(f);
+    } else {
+        body.fmt(f);
+    }
+}
+
+/// Prints the comments in front of the `{` at `body_start` in front of the first member, which they can ignore.
+pub fn write_body_first_comments(
+    body_start: u32,
+    first_member_start: Option<u32>,
+    f: &mut JsFormatter<'_, '_>,
+) {
     let comments = f.context().comments().comments_before(body_start);
     FormatLeadingComments::Comments(comments).fmt(f);
+    if let Some(start) = first_member_start {
+        ignore_node_behind(comments, start, f);
+    }
 }
 
 pub fn has_body_first_comments(body_start: u32, f: &JsFormatter<'_, '_>) -> bool {

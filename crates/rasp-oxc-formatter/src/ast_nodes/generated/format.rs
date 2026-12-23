@@ -3867,7 +3867,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ClassHeritage<'a>> 
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ClassBody<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        // The comments that are left go into the body
+        let is_suppressed = f.comments().has_suppression_comment_behind(self.span());
         if is_suppressed {
             format_leading_comments(self.span()).fmt(f);
             FormatSuppressedNode(self.span()).fmt(f);

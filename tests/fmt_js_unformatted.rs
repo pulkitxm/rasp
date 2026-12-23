@@ -6474,6 +6474,57 @@ type A = [...a: (B  <C> | D  <E> // prettier-ignore
 )];
 ";
 
+const IGNORE_COMMENTS_IN_FRONT_OF_MEMBERS: &str = "class A extends (a  || b // prettier-ignore
+) { d  = 1 }
+class A extends B /* prettier-ignore */ { a  = 1 }
+class A extends (B  || C) /* prettier-ignore */ { a  = 1 }
+class A extends B // prettier-ignore
+{ a  = 1 }
+class A extends B  .C // prettier-ignore
+{ a  = 1 }
+class A extends B  .C
+// prettier-ignore
+{ a  = 1 }
+class A /* prettier-ignore */ { a  = 1 }
+class A // prettier-ignore
+{ a  = 1 }
+class A extends B<C  .D> /* prettier-ignore */ { a  = 1 }
+interface A extends B  .C /* prettier-ignore */ { a  : 1 }
+interface A /* prettier-ignore */ { a  : 1 }
+class A { a(b  , c) /* prettier-ignore */ { c  .d } }
+class A extends (a  || b /* prettier-ignore */) implements C  .D { d  = 1 }
+class A extends (a  || b /* c */) { d  = 1 }
+class A { a:  B /* prettier-ignore */; c:  D }
+class A { a:  B  = c  .d /* prettier-ignore */; c:  D }
+class A { abstract  a:  B // prettier-ignore
+; c:  D }
+enum A // prettier-ignore
+{ a  = 1, b  = 2 }
+enum A /* prettier-ignore */ { a  = 1, b  = 2 }
+enum A
+// prettier-ignore
+{ a  = 1, b  = 2 }
+enum A /* prettier-ignore */ { }
+enum A /* c */ { a  = 1, b  = 2 }
+namespace A // prettier-ignore
+{ a  .b; c  .d }
+namespace A /* prettier-ignore */ { a  .b; c  .d }
+namespace A
+// prettier-ignore
+{ a  .b; c  .d }
+namespace A.B /* prettier-ignore */ { a  .b; c  .d }
+declare global /* prettier-ignore */ { let  a: b; }
+declare global // prettier-ignore
+{ let  a: b; let  c: d; }
+declare module \"a\" /* prettier-ignore */ { let  a: b; }
+declare module \"a\" // prettier-ignore
+{ let  a: b; let  c: d; }
+class A extends B /* prettier-ignore */ { }
+class A /* prettier-ignore */ { }
+interface A /* prettier-ignore */ { }
+namespace A /* prettier-ignore */ { }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8413,6 +8464,11 @@ fn an_ignored_member_without_a_semicolon_ends_its_line() {
 #[test]
 fn a_line_comment_in_the_parentheses_of_a_union_ignores_its_last_member() {
     assert_matches_prettier("a.ts", IGNORED_LAST_MEMBERS_OF_UNIONS);
+}
+
+#[test]
+fn an_ignore_comment_in_front_of_a_body_with_members_is_obeyed() {
+    assert_matches_prettier("a.ts", IGNORE_COMMENTS_IN_FRONT_OF_MEMBERS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

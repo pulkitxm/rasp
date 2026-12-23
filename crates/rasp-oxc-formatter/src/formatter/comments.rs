@@ -1337,6 +1337,11 @@ impl<'a> Comments<'a> {
         self.is_suppressed(span.start) || self.has_suppression_comment_behind(span)
     }
 
+    /// Whether an ignore comment that has printed marked the node at `start` ([`Self::mark_suppressed`]).
+    pub fn is_marked_suppressed(&self, start: u32) -> bool {
+        self.suppressed_start == Some(start)
+    }
+
     pub fn has_suppressions(&self) -> bool {
         self.has_suppressions
     }

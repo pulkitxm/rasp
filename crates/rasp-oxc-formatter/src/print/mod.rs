@@ -96,7 +96,7 @@ use crate::{
         },
         statement_body::{
             FormatStatementBody, has_body_first_comments, ignore_node_behind,
-            is_own_line_or_end_of_line_comment, write_body_first_comments,
+            is_own_line_or_end_of_line_comment, write_body_first_comments, write_body_with_members,
             write_comments_between_blocks, write_head_body_separator,
             write_head_body_separator_moving_into_body, write_node_with_terminator,
             write_node_with_trailing_comments_before, write_trailing_comments_before,
@@ -1584,21 +1584,17 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSEnumDeclaration<'a>> {
         }
         let body = self.body();
         write!(f, ["enum", space(), FormatNodeWithoutTrailingComments(&self.id())]);
-        write_head_body_separator_moving_into_body(
-            body.span().start,
-            is_own_line_or_end_of_line_comment,
-            f,
-        );
-        write!(f, "{");
-        body.write(f);
-        write!(f, "}");
+        write_body_with_members(body.span(), &format_with(|f| body.write(f)), f);
     }
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSEnumBody<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let body_start = self.span().start;
-        let first_comments = format_with(|f| write_body_first_comments(body_start, f));
+        let first_member_start = self.members().first().map(|member| member.span().start);
+        let first_comments =
+            format_with(|f| write_body_first_comments(body_start, first_member_start, f));
+        write!(f, "{");
         if self.members().is_empty() && !has_body_first_comments(body_start, f) {
             write!(f, format_dangling_comments(self.span()).with_soft_block_indent());
         } else if self.members().is_empty() {
@@ -1607,6 +1603,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSEnumBody<'a>> {
         } else {
             write!(f, block_indent(&format_args!(first_comments, self.members())));
         }
+        write!(f, "}");
     }
 }
 
@@ -2111,12 +2108,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSInterfaceDeclaration<'a>> {
                 write!(f, [&format_args!(format_id, format_extends)]);
             }
 
-            write_head_body_separator_moving_into_body(
-                body.span().start,
-                is_own_line_or_end_of_line_comment,
-                f,
-            );
-            body.write(f);
+            write_body_with_members(body.span(), &format_with(|f| body.write(f)), f);
         });
 
         write!(f, group(&content));
@@ -2125,10 +2117,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSInterfaceDeclaration<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSInterfaceBody<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, [space(), "{"]);
+        write!(f, "{");
 
         let body_start = self.span.start;
-        let first_comments = format_with(|f| write_body_first_comments(body_start, f));
+        let first_member_start = self.body.first().map(|member| member.span().start);
+        let first_comments =
+            format_with(|f| write_body_first_comments(body_start, first_member_start, f));
         if self.body.is_empty() && !has_body_first_comments(body_start, f) {
             write!(f, format_dangling_comments(self.span).with_block_indent());
         } else if self.body.is_empty() {
@@ -2408,12 +2402,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSExternalModuleDeclaration<'a>> {
             } else {
                 write!(f, FormatNodeWithoutTrailingComments(&id));
             }
-            write_head_body_separator_moving_into_body(
-                body.span().start,
-                is_own_line_or_end_of_line_comment,
-                f,
-            );
-            write!(f, body);
+            write_body_with_members(body.span(), &format_with(|f| body.write(f)), f);
         } else if let Some(attributes) = attributes {
             write!(f, [attributes, OptionalSemicolon]);
         } else {
@@ -2443,12 +2432,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSNamespaceDeclaration<'a>> {
                 }
                 AstNodeKind::TSModuleBlock(block) => {
                     write!(f, FormatNodeWithoutTrailingComments(&id));
-                    write_head_body_separator_moving_into_body(
-                        block.span().start,
-                        is_own_line_or_end_of_line_comment,
-                        f,
-                    );
-                    block.write(f);
+                    write_body_with_members(block.span(), &format_with(|f| block.write(f)), f);
                     break;
                 }
                 _ => {
@@ -2468,12 +2452,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSGlobalDeclaration<'a>> {
         write!(f, FormatLeadingComments::Comments(comments_before_global));
         let body = self.body();
         write!(f, "global");
-        write_head_body_separator_moving_into_body(
-            body.span().start,
-            is_own_line_or_end_of_line_comment,
-            f,
-        );
-        body.write(f);
+        write_body_with_members(body.span(), &format_with(|f| body.write(f)), f);
     }
 }
 
@@ -2484,7 +2463,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSModuleBlock<'a>> {
         let span = self.span();
 
         write!(f, "{");
-        let first_comments = format_with(|f| write_body_first_comments(span.start, f));
+        let first_statement_start = directives
+            .first()
+            .map(|directive| directive.span().start)
+            .or_else(|| body.first().map(|statement| statement.span().start));
+        let first_comments =
+            format_with(|f| write_body_first_comments(span.start, first_statement_start, f));
         if is_empty_block(&self.body)
             && directives.is_empty()
             && !has_body_first_comments(span.start, f)
