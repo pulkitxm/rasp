@@ -130,6 +130,7 @@ const SIGNS: &[Sign] = &[
     ("PRAGMA EXCEPTION_INIT", &[(Oracle, 9)]),
     ("PRAGMA SERIALLY_REUSABLE", &[(Oracle, 9)]),
     ("WITHOUT ROWID", &[(Sqlite, 6)]),
+    (") STRICT", &[(Sqlite, 6)]),
     ("INSERT OR", &[(Sqlite, 5), (Duckdb, 2)]),
     ("CREATE VIRTUAL TABLE", &[(Sqlite, 6)]),
     ("SQLITE_MASTER", &[(Sqlite, 6)]),

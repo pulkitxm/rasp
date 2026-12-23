@@ -95,10 +95,11 @@ pub(super) fn forget(file: &Path) {
 }
 
 const SYNTAX: &str = "their syntax";
+const AROUND: &str = "the syntax of the files around them";
 
 impl Choice {
     pub(super) fn is_a_guess(&self) -> bool {
-        self.why == SYNTAX
+        [SYNTAX, AROUND].contains(&self.why.as_str())
     }
 }
 
@@ -322,14 +323,19 @@ const OTHERS: &[DialectKind] = &[
     DialectKind::Duckdb,
 ];
 
-fn has_double_slash(text: &str) -> bool {
-    text.match_indices("//")
-        .any(|(at, _)| !text.get(..at).is_some_and(|before| before.ends_with(':')))
+fn has_slash_comments(text: &str) -> bool {
+    let is_word = |word: &str| word.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    text.lines()
+        .filter_map(|line| line.split_once("//"))
+        .any(|(before, after)| {
+            let starts_a_word = after.trim_start().starts_with(char::is_alphabetic);
+            !before.ends_with(':') && starts_a_word && after.split_whitespace().all(is_word)
+        })
 }
 
 pub(super) fn others(text: &str, tried: &[Choice]) -> impl Iterator<Item = Choice> {
     let is_tried = |dialect| tried.iter().any(|choice| choice.dialect == dialect);
-    let is_a_comment_elsewhere = has_double_slash(text);
+    let is_a_comment_elsewhere = has_slash_comments(text);
     let choice = |dialect| Choice {
         dialect,
         why: "the first dialect that reads them".to_owned(),
@@ -368,7 +374,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Vec<Choice> {
     choices.extend(clear.map(syntax));
     let mut near = project.folders.iter().take(2);
     let around = near.find_map(|folder| *folder.neighbours);
-    choices.extend(around.map(|dialect| of(dialect, "the syntax of the files around them")));
+    choices.extend(around.map(|dialect| of(dialect, AROUND)));
     choices.extend(RANKS.iter().filter_map(|rank| {
         let of_rank = |known: &&Evidence| known.rank == *rank;
         let mut evidence = project.evidence();

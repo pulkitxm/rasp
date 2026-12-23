@@ -2,9 +2,10 @@
 repo = "apache/spark"
 class = "tool failure"
 command = "lint"
-reason = "Statements that Spark rejects, which test its error messages. A table named `from` without quotes, which Spark reads only outside its ANSI mode."
+reason = "Statements that Spark rejects, which test its error messages. A `$` without quotes in the value of SET, which the lexer of sqruff cannot read. A table named `from` without quotes, which Spark reads only outside its ANSI mode."
 files = [
     "sql/core/src/test/resources/sql-tests/inputs/bitwise.sql",
+    "sql/core/src/test/resources/sql-tests/inputs/comments.sql",
     "sql/core/src/test/resources/sql-tests/inputs/cte.sql",
     "sql/core/src/test/resources/sql-tests/inputs/execute-immediate.sql",
     "sql/core/src/test/resources/sql-tests/inputs/grouping_set.sql",
@@ -13,12 +14,14 @@ files = [
     "sql/core/src/test/resources/sql-tests/inputs/join-asof-grammar.sql",
     "sql/core/src/test/resources/sql-tests/inputs/join-nearest-by.sql",
     "sql/core/src/test/resources/sql-tests/inputs/literals.sql",
+    "sql/core/src/test/resources/sql-tests/inputs/non-excludable-rule.sql",
     "sql/core/src/test/resources/sql-tests/inputs/postgreSQL/window_part3.sql",
     "sql/core/src/test/resources/sql-tests/inputs/predicate-functions.sql",
     "sql/core/src/test/resources/sql-tests/inputs/selectExcept.sql",
     "sql/core/src/test/resources/sql-tests/inputs/show-tables.sql",
     "sql/core/src/test/resources/sql-tests/inputs/sql-compatibility-functions.sql",
     "sql/core/src/test/resources/sql-tests/inputs/sql-session-variables.sql",
+    "sql/core/src/test/resources/sql-tests/inputs/timezone.sql",
     "sql/core/src/test/resources/sql-tests/inputs/transform.sql",
     "sql/core/src/test/resources/sql-tests/inputs/udaf/udaf-grouping-set.sql",
     "sql/core/src/test/resources/sql-tests/inputs/variant-field-extractions.sql",
@@ -40,6 +43,15 @@ command = "lint"
 reason = "Statements without a separator between them."
 files = [
     "scripts/delete-empty-google-credentials.sql",
+]
+
+[[known]]
+repo = "dbeaver/dbeaver"
+class = "tool failure"
+command = "lint"
+reason = "A separator is missing between an UPDATE and a SELECT."
+files = [
+    "plugins/org.jkiss.dbeaver.ui.editors.sql/src/org/jkiss/dbeaver/ui/editors/sql/preferences/format_preview.sql",
 ]
 
 [[known]]
@@ -131,6 +143,15 @@ files = [
 ]
 
 [[known]]
+repo = "infiniflow/ragflow"
+class = "tool failure"
+command = "lint"
+reason = "`ALTER SYSTEM SET` of OceanBase, which no dialect of sqruff reads."
+files = [
+    "docker/oceanbase/init.d/vec_memory.sql",
+]
+
+[[known]]
 repo = "jeecgboot/JeecgBoot"
 class = "tool failure"
 command = "lint"
@@ -195,21 +216,29 @@ files = [
 repo = "spring-projects/spring-boot"
 class = "tool failure"
 command = "lint"
-reason = "Comments that start with `**`, which test a script splitter."
+reason = "Comments that start with `**`, which test a script splitter. One statement a line without a separator, as Hibernate imports them."
 files = [
     "module/spring-boot-quartz/src/test/resources/org/springframework/boot/quartz/autoconfigure/tables_custom_comment_prefix.sql",
+    "smoke-test/spring-boot-smoke-test-data-rest/src/main/resources/import.sql",
+    "smoke-test/spring-boot-smoke-test-hibernate/src/main/resources/import.sql",
 ]
 
 [[known]]
 repo = "spring-projects/spring-framework"
 class = "tool failure"
 command = "lint"
-reason = "Comment signs that no database has, which test the script parser of Spring. `CREATE ALIAS` with Java source, which only H2 reads."
+reason = "Statement separators that no database has, which test the script parser of Spring. Comment signs that no database has, which test the script parser of Spring. `CREATE ALIAS` with Java source, which only H2 reads."
 files = [
+    "spring-jdbc/src/test/resources/org/springframework/jdbc/config/db-test-data-endings.sql",
     "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/embedded/db-schema-block-comments.sql",
     "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/embedded/db-schema-custom-comments.sql",
+    "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/db-test-data-endings.sql",
     "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/db-test-data-h2-alias.sql",
+    "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/db-test-data-multi-newline.sql",
+    "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/db-test-data-newline.sql",
     "spring-jdbc/src/test/resources/org/springframework/jdbc/datasource/init/test-data-with-multi-prefix-comments.sql",
+    "spring-r2dbc/src/test/resources/org/springframework/r2dbc/connection/init/db-test-data-endings.sql",
+    "spring-r2dbc/src/test/resources/org/springframework/r2dbc/connection/init/db-test-data-multi-newline.sql",
     "spring-r2dbc/src/test/resources/org/springframework/r2dbc/connection/init/test-data-with-multi-prefix-comments.sql",
     "spring-test/src/test/resources/org/springframework/test/context/jdbc/data-add-users-with-custom-script-syntax.sql",
 ]
@@ -250,8 +279,9 @@ files = [
 repo = "xkcoding/spring-boot-demo"
 class = "tool failure"
 command = "lint"
-reason = "A comma after the last column, which only H2 1 reads. Informix comments in braces, which no dialect of sqruff reads."
+reason = "Two statements without a separator between them. A comma after the last column, which only H2 1 reads. Informix comments in braces, which no dialect of sqruff reads."
 files = [
+    "demo-task-quartz/init/dbTables/tables_db2.sql",
     "demo-task-quartz/init/dbTables/tables_h2.sql",
     "demo-task-quartz/init/dbTables/tables_informix.sql",
 ]
