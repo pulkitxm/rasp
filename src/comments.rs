@@ -9,6 +9,37 @@ pub(crate) struct Comment {
 
 const DEEPEST: usize = 200;
 
+pub(crate) struct Marks([bool; 256]);
+
+impl Marks {
+    pub(crate) fn new(bytes: impl IntoIterator<Item = u8>) -> Self {
+        let mut marks = [false; 256];
+        for byte in bytes {
+            if let Some(mark) = marks.get_mut(usize::from(byte)) {
+                *mark = true;
+            }
+        }
+        Self(marks)
+    }
+
+    fn has(&self, byte: u8) -> bool {
+        self.0.get(usize::from(byte)).is_some_and(|mark| *mark)
+    }
+
+    pub(crate) fn next(&self, bytes: &[u8], from: usize, last: &mut Option<usize>) -> usize {
+        let rest = bytes.get(from..).unwrap_or(&[]);
+        let plain = rest
+            .iter()
+            .position(|byte| self.has(*byte))
+            .unwrap_or(rest.len());
+        let skipped = rest.get(..plain).unwrap_or(&[]);
+        if let Some(index) = skipped.iter().rposition(|byte| !byte.is_ascii_whitespace()) {
+            *last = Some(from + index);
+        }
+        from + plain
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Literals {
     Quoted,
@@ -40,7 +71,7 @@ struct Syntax {
     javascript: bool,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct Lexed {
     pub(crate) comments: Vec<Comment>,
     pub(crate) strings: Vec<(usize, usize)>,
@@ -103,10 +134,6 @@ const SCRIPT: Syntax = Syntax {
     javascript: true,
     ..CLIKE
 };
-
-pub(crate) fn find(text: &str, lang: Lang) -> Vec<Comment> {
-    lex(text, lang).comments
-}
 
 pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
     if let Some(lexed) = crate::quoting::lex(text, lang) {
@@ -245,7 +272,24 @@ pub(crate) fn script_blocks(text: &str) -> Vec<(usize, usize)> {
 }
 
 fn scan(text: &str, syntax: Syntax) -> Lexed {
+    let openers = match syntax.literals {
+        Literals::Rust => &b"rbc'"[..],
+        Literals::Swift => b"#",
+        Literals::Css => b"uU",
+        Literals::Cpp => b"R",
+        Literals::CSharp => b"@$",
+        _ => b"",
+    };
+    let markers = syntax.line.iter().chain([&syntax.block_open]);
+    let marks = Marks::new(
+        markers
+            .filter_map(|marker| marker.bytes().next())
+            .chain(syntax.quotes.iter().copied())
+            .chain(openers.iter().copied())
+            .chain(b"\\\"'`{}".iter().copied()),
+    );
     let mut lexer = Lexer {
+        marks,
         text,
         bytes: text.as_bytes(),
         syntax,
@@ -259,6 +303,7 @@ fn scan(text: &str, syntax: Syntax) -> Lexed {
 }
 
 struct Lexer<'a> {
+    marks: Marks,
     text: &'a str,
     bytes: &'a [u8],
     syntax: Syntax,
@@ -274,7 +319,11 @@ impl Lexer<'_> {
         let rust = syntax.literals == Literals::Rust;
         let mut depth = 0_usize;
         let mut i = from;
-        while let Some(&byte) = bytes.get(i) {
+        loop {
+            i = self.marks.next(bytes, i, &mut self.last);
+            let Some(&byte) = bytes.get(i) else {
+                break;
+            };
             if syntax.escapes_outside_strings && byte == b'\\' {
                 self.last = Some(i);
                 i += 2;
@@ -853,11 +902,15 @@ fn block_end(bytes: &[u8], start: usize, syntax: Syntax) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{find, lex};
+    use super::lex;
     use crate::lang::Lang;
 
     fn bodies(text: &str, lang: Lang) -> Vec<String> {
-        find(text, lang).into_iter().map(|c| c.body).collect()
+        lex(text, lang)
+            .comments
+            .into_iter()
+            .map(|c| c.body)
+            .collect()
     }
 
     fn strings(text: &str, lang: Lang) -> Vec<&str> {

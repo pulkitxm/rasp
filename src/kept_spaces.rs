@@ -1,3 +1,4 @@
+use std::cell::LazyCell;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -79,8 +80,7 @@ impl<'a> Places<'a> {
             lang if is_strict(lang) && !has_scripts && !may_hold_markup() => Place::Code,
             _ => Place::Value,
         };
-        let (mut lexed, markup_text) =
-            parsed.unwrap_or_else(|| (comments::lex(text, lang), Vec::new()));
+        let (mut lexed, markup_text) = parsed.unwrap_or_else(|| (ctx.lexed().clone(), Vec::new()));
         if lang == Lang::Html {
             lexed.strings = comments::lex(text, Lang::Vue).strings;
         }
@@ -141,12 +141,8 @@ impl<'a> Places<'a> {
         self.outside == Place::Prose
     }
 
-    pub(crate) fn keep_spaces(&self, start: usize, end: usize) -> bool {
+    fn keep_spaces(&self, start: usize, end: usize) -> bool {
         let before = self.text.get(..start).unwrap_or("");
-        let backslashes = before.len() - before.trim_end_matches('\\').len();
-        if backslashes % 2 == 1 {
-            return true;
-        }
         if let Some(block) = self.yaml_block(start) {
             let is_padding = (before.is_empty() || before.ends_with('\n'))
                 && !self.text.get(start..end).unwrap_or("").contains('\t')
@@ -165,6 +161,53 @@ impl<'a> Places<'a> {
             .and_then(<[_]>::last)
             .filter(|block| at < block.end)
     }
+}
+
+pub(crate) struct Spaces<'c, 'a> {
+    ctx: &'c FileCtx<'a>,
+    may_hold: LazyCell<bool, Box<dyn FnOnce() -> bool + 'c>>,
+}
+
+impl<'c, 'a> Spaces<'c, 'a> {
+    pub(crate) fn new(ctx: &'c FileCtx<'a>) -> Self {
+        Self {
+            ctx,
+            may_hold: LazyCell::new(Box::new(|| holds_long_literals(ctx))),
+        }
+    }
+
+    pub(crate) fn keep(&self, start: usize, end: usize) -> bool {
+        let before = self.ctx.text.get(..start).unwrap_or("");
+        let backslashes = before.len() - before.trim_end_matches('\\').len();
+        backslashes % 2 == 1 || (*self.may_hold && self.ctx.places().keep_spaces(start, end))
+    }
+}
+
+fn prints_an_expression(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    memchr::memchr_iter(b'=', bytes).any(|at| {
+        let mut after = bytes.get(at + 1..).unwrap_or(&[]).iter();
+        matches!(
+            after.find(|byte| !matches!(byte, b' ' | b'\t' | b'\r')),
+            Some(b'}' | b'!' | b':' | b'\n')
+        )
+    })
+}
+
+fn holds_long_literals(ctx: &FileCtx<'_>) -> bool {
+    let marks: &[&str] = match ctx.lang {
+        Lang::C | Lang::Cpp => &["R\""],
+        Lang::Java | Lang::Kotlin | Lang::Swift => &["\"\"\""],
+        Lang::Python if prints_an_expression(ctx.text) => return true,
+        Lang::Python | Lang::Text => &["\"\"\"", "'''"],
+        Lang::CSharp => &["\"\"\"", "@\"", "@$\""],
+        Lang::Go => &["`"],
+        Lang::JavaScript | Lang::TypeScript => &["`", "</", "/>"],
+        _ => return true,
+    };
+    marks
+        .iter()
+        .any(|mark| memchr::memmem::find(ctx.text.as_bytes(), mark.as_bytes()).is_some())
 }
 
 pub(crate) fn has_extension(path: &str, extensions: &[&str]) -> bool {
@@ -284,19 +327,32 @@ pub(crate) fn keeps_missing_newline(ctx: &FileCtx<'_>) -> bool {
     if ctx.lang == Lang::Yaml {
         return last_yaml_chomping(ctx.text).is_some_and(|chomping| chomping != "-");
     }
-    let text = format!("{}\n", ctx.text);
-    let ended = FileCtx {
-        text: &text,
-        ..*ctx
-    };
-    Places::new(&ended).lexed.in_string(ctx.text.len())
+    if !holds_long_literals(ctx) {
+        return false;
+    }
+    let last_line = ctx.text.rsplit('\n').next().unwrap_or("");
+    let may_open = ctx
+        .places()
+        .lexed
+        .strings
+        .last()
+        .is_some_and(|&(_, end)| end >= ctx.text.len())
+        || last_line.contains("<<")
+        || last_line == "__END__";
+    may_open && {
+        let text = format!("{}\n", ctx.text);
+        let ended = FileCtx::new(ctx.path, &text, ctx.lang);
+        ended.places().lexed.in_string(ctx.text.len())
+    }
 }
 
 pub(crate) fn keeps_blank_lines(ctx: &FileCtx<'_>) -> bool {
     if ctx.lang == Lang::Yaml {
         return last_yaml_chomping(ctx.text) == Some("+");
     }
-    Places::new(ctx)
-        .lexed
-        .in_string(ctx.text.len().saturating_sub(1))
+    holds_long_literals(ctx)
+        && ctx
+            .places()
+            .lexed
+            .in_string(ctx.text.len().saturating_sub(1))
 }

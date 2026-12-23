@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::comments::{Comment, Lexed, position as find};
+use crate::comments::{Comment, Lexed, Marks, position as find};
 use crate::lang::Lang;
 
 #[derive(Clone, Copy)]
@@ -258,6 +258,9 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Option<Lexed> {
         Lang::Nix => &NIX,
         Lang::Sql => return Some(sql(text)),
         Lang::Toml => &TOML,
+        Lang::Text if !text.contains("\"\"\"") && !text.contains("'''") => {
+            return Some(Lexed::default());
+        }
         Lang::Text => &TEXT,
         _ => return None,
     };
@@ -340,7 +343,33 @@ const RUBY_KEYWORDS: &[&[u8]] = &[
     b"else", b"elsif", b"do", b"in", b"puts", b"yield", b"begin", b"case", b"raise",
 ];
 
+fn marks(grammar: &Grammar) -> Marks {
+    let first = |mark: &str| mark.bytes().next();
+    let special = match grammar.heredoc {
+        Some(Heredoc::Shell) => &b"\n<("[..],
+        Some(Heredoc::Ruby) => b"\n<$=?/%",
+        Some(Heredoc::Php) => b"\n<?",
+        Some(Heredoc::Terraform) => b"\n<",
+        Some(Heredoc::Dollar) => b"\n<$",
+        None => b"",
+    };
+    let comments = grammar.line_comments.iter().copied();
+    let blocks = grammar.block_comment.iter().map(|(open, _)| *open);
+    let quotes = grammar.quotes.iter().map(|quote| quote.open);
+    let inner = grammar.interpolation.iter();
+    Marks::new(
+        comments
+            .chain(blocks)
+            .chain(quotes)
+            .filter_map(first)
+            .chain(grammar.escape)
+            .chain(inner.flat_map(|inner| [inner.nests, inner.close]))
+            .chain(special.iter().copied()),
+    )
+}
+
 struct Scanner<'a> {
+    marks: Marks,
     text: &'a str,
     bytes: &'a [u8],
     grammar: &'a Grammar,
@@ -381,6 +410,7 @@ static SHELL_HEREDOC: LazyLock<Option<Regex>> = LazyLock::new(|| {
 impl<'a> Scanner<'a> {
     fn new(text: &'a str, grammar: &'a Grammar) -> Self {
         Self {
+            marks: marks(grammar),
             text,
             bytes: text.as_bytes(),
             grammar,
@@ -405,7 +435,11 @@ impl<'a> Scanner<'a> {
         let is_php = self.grammar.heredoc == Some(Heredoc::Php);
         let mut open = 0_usize;
         let mut i = from;
-        while let Some(&byte) = self.bytes.get(i) {
+        loop {
+            i = self.marks.next(self.bytes, i, &mut self.last);
+            let Some(&byte) = self.bytes.get(i) else {
+                break;
+            };
             if self.grammar.escape == Some(byte) {
                 self.last = Some(i);
                 i += 2;
@@ -679,7 +713,33 @@ impl<'a> Scanner<'a> {
     fn string(&mut self, start: usize, quote: Quote) -> usize {
         let mut segment = start;
         let mut i = start + quote.open.len();
-        while let Some(&byte) = self.bytes.get(i) {
+        let close = quote.close.bytes().next().unwrap_or(b'\n');
+        let mut stops = [close; 5];
+        let inner = self.grammar.interpolation.iter().take(2);
+        let others = [
+            quote.escape,
+            quote.one_line.then_some(b'\n'),
+            inner
+                .clone()
+                .next()
+                .and_then(|inner| inner.open.bytes().next()),
+            inner
+                .clone()
+                .nth(1)
+                .and_then(|inner| inner.open.bytes().next()),
+        ];
+        for (stop, other) in stops.iter_mut().zip(others) {
+            *stop = other.unwrap_or(close);
+        }
+        loop {
+            let rest = self.bytes.get(i..).unwrap_or(&[]);
+            i += rest
+                .iter()
+                .position(|byte| stops.contains(byte))
+                .unwrap_or(rest.len());
+            let Some(&byte) = self.bytes.get(i) else {
+                break;
+            };
             if quote.escape == Some(byte) {
                 i += 2;
                 continue;

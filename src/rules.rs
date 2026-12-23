@@ -1,13 +1,15 @@
-use std::cell::LazyCell;
+use std::cell::{LazyCell, OnceCell};
 use std::sync::LazyLock;
 
 use aho_corasick::{AhoCorasick, MatchKind};
 use regex::Regex;
 
-use crate::comments;
+use crate::comments::{self, Lexed};
 use crate::config::{Config, Preset, RuleSetting};
 use crate::diagnostic::{Finding, Severity};
-use crate::kept_spaces::{Place, Places, has_extension, keeps_blank_lines, keeps_missing_newline};
+use crate::kept_spaces::{
+    Place, Places, Spaces, has_extension, keeps_blank_lines, keeps_missing_newline,
+};
 use crate::lang::Lang;
 
 #[derive(Debug)]
@@ -15,6 +17,29 @@ pub(crate) struct FileCtx<'a> {
     pub(crate) path: &'a str,
     pub(crate) text: &'a str,
     pub(crate) lang: Lang,
+    lexed: OnceCell<Lexed>,
+    places: OnceCell<Places<'a>>,
+}
+
+impl<'a> FileCtx<'a> {
+    pub(crate) const fn new(path: &'a str, text: &'a str, lang: Lang) -> Self {
+        Self {
+            path,
+            text,
+            lang,
+            lexed: OnceCell::new(),
+            places: OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn lexed(&self) -> &Lexed {
+        self.lexed
+            .get_or_init(|| comments::lex(self.text, self.lang))
+    }
+
+    pub(crate) fn places(&self) -> &Places<'a> {
+        self.places.get_or_init(|| Places::new(self))
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -308,7 +333,7 @@ fn directive(body: &str) -> bool {
 }
 
 pub(crate) fn no_comments(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Finding>) {
-    for comment in comments::find(ctx.text, ctx.lang) {
+    for comment in &ctx.lexed().comments {
         if directive(&comment.body)
             || options
                 .comment_allow
@@ -360,7 +385,7 @@ pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if found.peek().is_none() {
         return;
     }
-    let places = Places::new(ctx);
+    let places = ctx.places();
     let kept = if places.is_prose() {
         kept_in_prose(ctx.text)
     } else {
@@ -636,22 +661,28 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if ctx.text.is_ascii() {
         return;
     }
-    let places = LazyCell::new(|| Places::new(ctx));
     let kept = LazyCell::new(|| kept_in_prose(ctx.text));
-    let mut chars = ctx.text.char_indices().peekable();
-    let mut last = None;
-    let mut last_visible = None;
+    let (mut last_visible, mut run_end) = (None, 0);
     let mut next_visible = (0, None);
-    while let Some((at, c)) = chars.next() {
-        let before = last.replace(c);
-        if !is_invisible(c) || (at == 0 && c == '\u{FEFF}') {
-            last_visible = Some(c);
+    for at in memchr::memchr3_iter(0xC2, 0xE2, 0xEF, ctx.text.as_bytes()) {
+        let Some(c) = ctx
+            .text
+            .get(at..)
+            .and_then(|rest| rest.chars().next())
+            .filter(|c| is_invisible(*c) && !(at == 0 && *c == '\u{FEFF}'))
+        else {
             continue;
-        }
-        if shapes_text(c, before, chars.peek().map(|&(_, after)| after)) {
-            continue;
-        }
+        };
         let end = at + c.len_utf8();
+        let before = ctx.text.get(..at).and_then(|text| text.chars().next_back());
+        let after = ctx.text.get(end..).and_then(|text| text.chars().next());
+        if run_end != at || at == 0 {
+            last_visible = before;
+        }
+        run_end = end;
+        if shapes_text(c, before, after) {
+            continue;
+        }
         let finding = Finding::new(
             at,
             end,
@@ -664,7 +695,7 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
                 .find(|&(_, next)| !is_invisible(next))
                 .map_or((ctx.text.len(), None), |(by, next)| (end + by, Some(next)));
         }
-        let fixable = match places.at(at) {
+        let fixable = match ctx.places().at(at) {
             Place::Comment => !holds_apart(last_visible, next_visible.1),
             Place::Prose => {
                 !holds_apart(last_visible, next_visible.1) && !comments::is_within(&kept, at)
@@ -698,15 +729,17 @@ pub(crate) fn no_smart_quotes(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if ctx.text.is_ascii() || !ctx.lang.is_code() {
         return;
     }
-    let places = LazyCell::new(|| Places::new(ctx));
-    for (at, c) in ctx.text.char_indices() {
+    for at in memchr::memmem::find_iter(ctx.text.as_bytes(), b"\xE2\x80") {
+        let Some(c) = ctx.text.get(at..).and_then(|rest| rest.chars().next()) else {
+            continue;
+        };
         let replacement = match c {
             '\u{2018}' | '\u{2019}' => "'",
             '\u{201C}' | '\u{201D}' => "\"",
             _ => continue,
         };
         let finding = Finding::new(at, at + c.len_utf8(), "curly quote in code");
-        out.push(if places.at(at) == Place::Value {
+        out.push(if ctx.places().at(at) == Place::Value {
             finding
         } else {
             finding.with_fix(replacement)
@@ -742,13 +775,12 @@ pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Ve
         return;
     }
     let Some(re) = re.as_ref() else { return };
-    let lexed = LazyCell::new(|| comments::lex(ctx.text, ctx.lang));
     let mut offset = 0;
     for line in ctx.text.split_inclusive('\n') {
         for found in re.find_iter(line) {
             let start = offset + found.start();
             let at = start + found.as_str().len() - found.as_str().trim_start().len();
-            if lexed.in_string(at) {
+            if ctx.lexed().in_string(at) {
                 continue;
             }
             out.push(Finding::new(
@@ -772,7 +804,7 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let bytes = ctx.text.as_bytes();
-    let places = LazyCell::new(|| Places::new(ctx));
+    let spaces = Spaces::new(ctx);
     let mut start = 0;
     for end in memchr::memchr_iter(b'\n', bytes).chain([bytes.len()]) {
         let line = ctx.text.get(start..end).unwrap_or("");
@@ -781,7 +813,7 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             let kept = content.trim_end_matches([' ', '\t']);
             if kept.len() < content.len() {
                 let (from, to) = (start + kept.len(), start + content.len());
-                out.push(if places.keep_spaces(from, to) {
+                out.push(if spaces.keep(from, to) {
                     Finding::new(from, to, "trailing whitespace in a value")
                 } else {
                     Finding::new(from, to, "trailing whitespace").with_fix("")
@@ -859,7 +891,7 @@ static TODO: LazyLock<Option<Regex>> =
 
 pub(crate) fn todo_comments(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let Some(re) = TODO.as_ref() else { return };
-    for comment in comments::find(ctx.text, ctx.lang) {
+    for comment in &ctx.lexed().comments {
         if let Some(found) = re.find(&comment.body) {
             out.push(Finding::new(
                 comment.start,
@@ -925,11 +957,7 @@ mod tests {
         text: &str,
         check: impl Fn(&FileCtx<'_>, &mut Vec<Finding>),
     ) -> Vec<Finding> {
-        let ctx = FileCtx {
-            path,
-            text,
-            lang: Lang::detect(path),
-        };
+        let ctx = FileCtx::new(path, text, Lang::detect(path));
         let mut out = Vec::new();
         check(&ctx, &mut out);
         out

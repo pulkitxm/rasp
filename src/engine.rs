@@ -961,14 +961,18 @@ impl FilePlan<'_> {
             return None;
         }
         let mut current = self.settled(rel, text.to_owned());
+        let mut is_settled = true;
         for custom in self.custom_rules(rel) {
             let found: Vec<_> = self.custom_findings(custom, &current).collect();
             if let Some(updated) = apply_fixes(&current, wanted_fixes(&current, &found)) {
                 current = updated;
+                is_settled = false;
             }
         }
-        let updated = self.settled(rel, current);
-        (updated != text).then_some(updated)
+        if !is_settled {
+            current = self.settled(rel, current);
+        }
+        (current != text).then_some(current)
     }
 
     fn settled(&self, rel: &str, mut text: String) -> String {
@@ -1044,11 +1048,7 @@ impl FilePlan<'_> {
     }
 
     fn built_in(&self, rel: &str, text: &str, lang: Lang) -> Vec<(String, Severity, Finding)> {
-        let ctx = FileCtx {
-            path: rel,
-            text,
-            lang,
-        };
+        let ctx = FileCtx::new(rel, text, lang);
         let mut out: Vec<(String, Severity, Finding)> = Vec::new();
         let mut run = |id: &'static str, check: &dyn Fn(&mut Vec<Finding>)| {
             let level = self.level(id);
