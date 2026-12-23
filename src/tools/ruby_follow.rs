@@ -36,11 +36,17 @@ const SHOWS: &[&str] = &[
 ];
 
 const HIDES: &[&str] = &[
+    "--changed",
+    "--disable-all-cops",
     "--display-only-correctable",
     "--display-only-fail-level-offenses",
     "--display-only-failed",
     "--display-only-safe-correctable",
+    "--display-suppressed",
     "--fail-fast",
+    "--list-target-files",
+    "--max-offenses-per-cop",
+    "--only-recognized-file-types",
 ];
 
 const WRITES: &[&str] = &[
@@ -98,7 +104,7 @@ fn options_in(word: &str) -> Vec<(Effect, String)> {
     for flag in word.chars().skip(1) {
         let (effect, takes_the_rest) = match flag {
             'a' | 'A' | 'x' => (Effect::Writes, false),
-            'F' => (Effect::Hides, false),
+            'F' | 'L' => (Effect::Hides, false),
             'l' => (Effect::Selects, false),
             'D' | 'E' | 'P' | 'S' | 'd' => (Effect::Shows, false),
             'C' | 'f' | 'o' => (Effect::Shows, true),
@@ -145,6 +151,18 @@ impl CommandLine {
             dir,
             ..Self::parse(&file, &variable, formatting)
         }
+    }
+
+    pub(super) fn options_of_a_folder(dir: &Path) -> Vec<String> {
+        let file = std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default();
+        let line = Self::parse(&file, "", true);
+        let mut options = line.in_file;
+        for name in line.held_back {
+            if !options.contains(&name) {
+                options.push(name);
+            }
+        }
+        options
     }
 
     fn parse(file: &str, variable: &str, formatting: bool) -> Self {

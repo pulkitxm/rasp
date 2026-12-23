@@ -508,3 +508,31 @@ fn an_excluded_link_is_never_rewritten() {
     }
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), UGLY);
 }
+
+#[cfg(unix)]
+#[test]
+fn an_options_file_in_a_subfolder_never_widens_what_fmt_does() {
+    let Some(official) = official() else {
+        return;
+    };
+    let source = "x = { :a => \"s\" }\nif x\n  puts \"a\"\nend\n";
+    let project = Project::new(&[
+        (
+            "svc/.rubocop.yml",
+            "require:\n  - ./cop.rb\nAllCops:\n  NewCops: disable\n",
+        ),
+        ("svc/cop.rb", "# frozen_string_literal: true\n"),
+        ("svc/.rubocop", "--only Style\n"),
+        ("svc/a.rb", source),
+    ]);
+    for args in [&["fmt", "."][..], &["fmt", "svc"], &["fmt", "svc/a.rb"]] {
+        let output = project
+            .with_rubocop_on_path(args, &official)
+            .output()
+            .unwrap();
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?} {text}");
+        assert!(text.contains("--only in svc/.rubocop"), "{args:?} {text}");
+        assert_eq!(project.read("svc/a.rb"), source, "{args:?}");
+    }
+}

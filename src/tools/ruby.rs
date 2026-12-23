@@ -274,10 +274,9 @@ impl Configs {
         let is_standard = store
             .config_path(path)
             .is_some_and(|path| is_standard(&path));
-        let can_run = rubocop::available() && self.command_line.held_back.is_empty();
-        if (rubocop::is_chosen() && self.command_line.held_back.is_empty())
-            || (config.is_err() && !is_standard && can_run)
-        {
+        let may_run = self.command_line.held_back.is_empty() && self.options_beside(path).is_none();
+        let can_run = rubocop::available() && may_run;
+        if (rubocop::is_chosen() && may_run) || (config.is_err() && !is_standard && can_run) {
             return Ok(Engine::Installed(config));
         }
         let config = match config {
@@ -301,6 +300,20 @@ impl Configs {
             None => Ok(Engine::BuiltIn(config)),
             Some(error) => Ok(Engine::Partial(config, error)),
         }
+    }
+
+    fn options_beside(&self, path: &Path) -> Option<String> {
+        let dir = path
+            .parent()
+            .filter(|dir| self.beside_files && *dir != self.command_line.dir)?;
+        let options = CommandLine::options_of_a_folder(dir);
+        (!options.is_empty()).then(|| {
+            format!(
+                "{} in {}, which an installed RuboCop would read there",
+                options.join(" and "),
+                crate::engine::relative(&absolute(&self.root), &dir.join(".rubocop"))
+            )
+        })
     }
 
     fn other_locked_version(&self, path: &Path, is_standard: bool) -> Option<Locked> {
@@ -327,6 +340,11 @@ impl Configs {
         }
         if !is_standard {
             missing.extend(self.command_line.gaps());
+            if (rubocop::is_chosen() || !missing.is_empty())
+                && let Some(options) = self.options_beside(path)
+            {
+                missing.push(options);
+            }
             if rubocop::is_chosen() && !self.command_line.held_back.is_empty() {
                 missing.push(format!(
                     "the RuboCop that RASP_RUBOCOP names, which rasp does not run with {}",
