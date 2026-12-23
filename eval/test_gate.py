@@ -100,7 +100,6 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("| a/a | lost finding | `lint` | F401 1 lost |", text)
         self.assertIn("| b/b: panic | `fmt` | #8 |", text)
 
-
     def test_a_known_failure_can_give_a_reason_in_place_of_an_issue(self):
         known = [{"repo": "a/a", **PANIC, "reason": "a repo | of its own"}]
         verdict = gate.judge([result("a/a", PANIC)], known, ["a/a", "b/b"])
@@ -171,7 +170,12 @@ class RunTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as out:
             args = SimpleNamespace(
-                manifest="any.toml", shard="1/1", only=None, out=out, baseline="old", online=True
+                manifest="any.toml",
+                shard="1/1",
+                only=None,
+                out=out,
+                baseline="old",
+                online=True,
             )
             with (
                 mock.patch.object(gate, "load", return_value=(repos, [])) as load,

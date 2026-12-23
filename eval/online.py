@@ -48,7 +48,9 @@ def tracked(path, *patterns):
         check=False,
     ).stdout
     return sorted(
-        name for name in os.fsdecode(listed).split("\0") if name and not SKIPPED.search(name)
+        name
+        for name in os.fsdecode(listed).split("\0")
+        if name and not SKIPPED.search(name)
     )
 
 
@@ -147,9 +149,7 @@ def prepare(path):
     os.environ["GEM_HOME"] = str(home / "gems")
     if system:
         os.environ["GEM_PATH"] = os.pathsep.join([str(home / "gems"), system.strip()])
-    return [
-        note for language in (go, rust, ruby) for note in language(path) if note
-    ]
+    return [note for language in (go, rust, ruby) for note in language(path) if note]
 
 
 def clean(path):

@@ -40,7 +40,14 @@ class PluginsTest(unittest.TestCase):
             self.assertEqual(online.plugins(text), {"rubocop-shopify"}, text)
 
     def test_a_name_that_is_not_a_known_plugin_is_never_installed(self):
-        for name in ("evil", "rubocop-acme", "rubocop-x; rm", "--source", "../rubocop-x", "rubocop"):
+        for name in (
+            "evil",
+            "rubocop-acme",
+            "rubocop-x; rm",
+            "--source",
+            "../rubocop-x",
+            "rubocop",
+        ):
             self.assertEqual(online.plugins(f"plugins:\n  - {name}\n"), set(), name)
 
 
