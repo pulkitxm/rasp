@@ -106,6 +106,7 @@ impl Suppressions {
         !self.annotated.is_empty() || !self.ranges.is_empty()
     }
 
+    #[inline(never)]
     fn refresh(&mut self, tree: &mut Tree) {
         self.version = Some(tree.version());
         self.current.node = None;
@@ -157,6 +158,7 @@ impl Suppressions {
         }
     }
 
+    #[inline(never)]
     pub fn suppress(&mut self, tree: &Tree, node: Node, rule: &str) -> bool {
         if self.current.node != Some(node) {
             self.current = Current {

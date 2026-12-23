@@ -11,7 +11,7 @@ pub struct Node(NonZeroU32);
 
 impl Node {
     const fn index(self) -> usize {
-        (self.0.get() as usize).saturating_sub(1)
+        self.0.get() as usize - 1
     }
 }
 
@@ -29,7 +29,7 @@ struct Data {
     len16: u32,
 }
 
-const DETACHED: Data = Data {
+static DETACHED: Data = Data {
     kind: ERROR_ELEMENT,
     leaf: false,
     parent: None,
@@ -95,6 +95,17 @@ impl Tree {
             self.crash();
             &DETACHED
         })
+    }
+
+    #[inline]
+    fn read<T>(&self, node: Node, read: impl FnOnce(&Data) -> T) -> T {
+        match self.nodes.get(node.index()) {
+            Some(data) => read(data),
+            None => {
+                self.crash();
+                read(&DETACHED)
+            }
+        }
     }
 
     fn change(&mut self, node: Node, change: impl FnOnce(&mut Data)) {
@@ -245,10 +256,9 @@ impl Tree {
 
     #[must_use]
     pub fn kind(&self, node: Node) -> Kind {
-        self.data(node).kind
+        self.read(node, |data| data.kind)
     }
 
-    #[cold]
     pub(crate) fn crash(&self) {
         self.crashed.set(true);
     }
@@ -259,42 +269,42 @@ impl Tree {
 
     #[must_use]
     pub fn is_leaf_element(&self, node: Node) -> bool {
-        self.data(node).leaf
+        self.read(node, |data| data.leaf)
     }
 
     #[must_use]
     pub fn parent(&self, node: Node) -> Option<Node> {
-        self.data(node).parent
+        self.read(node, |data| data.parent)
     }
 
     #[must_use]
     pub fn prev(&self, node: Node) -> Option<Node> {
-        self.data(node).prev
+        self.read(node, |data| data.prev)
     }
 
     #[must_use]
     pub fn next(&self, node: Node) -> Option<Node> {
-        self.data(node).next
+        self.read(node, |data| data.next)
     }
 
     #[must_use]
     pub fn first(&self, node: Node) -> Option<Node> {
-        self.data(node).first
+        self.read(node, |data| data.first)
     }
 
     #[must_use]
     pub fn last(&self, node: Node) -> Option<Node> {
-        self.data(node).last
+        self.read(node, |data| data.last)
     }
 
     #[must_use]
     pub fn len(&self, node: Node) -> usize {
-        self.data(node).len16 as usize
+        self.read(node, |data| data.len16 as usize)
     }
 
     #[must_use]
     pub fn is_empty(&self, node: Node) -> bool {
-        self.data(node).len16 == 0
+        self.read(node, |data| data.len16 == 0)
     }
 
     #[must_use]
