@@ -1,5 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ffi::OsStr;
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::UNIX_EPOCH;
@@ -441,50 +443,179 @@ fn watched(stderr: &str, main: &Path) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
     Some((deps, bases.into_iter().collect()))
 }
 
+type Stamp = Option<(u64, u128)>;
+
+enum Folder {
+    Missing,
+    Unlisted,
+    Listed(HashSet<String>),
+}
+
+impl Folder {
+    fn read(path: &Path) -> Self {
+        let entries = match std::fs::read_dir(path) {
+            Ok(entries) => entries,
+            Err(error) => {
+                return match error.kind() {
+                    ErrorKind::NotFound | ErrorKind::NotADirectory => Self::Missing,
+                    _ => Self::Unlisted,
+                };
+            }
+        };
+        entries
+            .map(|entry| Ok(entry?.file_name().to_string_lossy().to_ascii_lowercase()))
+            .collect::<std::io::Result<_>>()
+            .map_or(Self::Unlisted, Self::Listed)
+    }
+
+    fn may_hold(&self, name: &str) -> bool {
+        match self {
+            Self::Missing => false,
+            Self::Unlisted => true,
+            Self::Listed(names) => !name.is_ascii() || names.contains(name),
+        }
+    }
+}
+
+enum Door {
+    Missing,
+    Plain,
+    Link(PathBuf),
+}
+
+impl Door {
+    fn read(path: &Path) -> Self {
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) if meta.is_dir() => Self::Plain,
+            Ok(meta) if meta.is_symlink() => path.canonicalize().map_or(Self::Missing, Self::Link),
+            _ => Self::Missing,
+        }
+    }
+}
+
 #[derive(Default)]
-struct Stamps(Mutex<HashMap<PathBuf, Option<(u64, u128)>>>);
+struct Seen {
+    files: HashMap<PathBuf, Stamp>,
+    folders: HashMap<PathBuf, Folder>,
+    doors: HashMap<PathBuf, Door>,
+}
+
+impl Seen {
+    fn stamp(&mut self, path: &Path) -> Stamp {
+        if let Some(stamp) = self.files.get(path) {
+            return *stamp;
+        }
+        let stamp = std::fs::metadata(path).ok().and_then(|meta| {
+            let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+            Some((meta.len(), modified.as_nanos()))
+        });
+        _ = self.files.insert(path.to_path_buf(), stamp);
+        stamp
+    }
+
+    fn real_folder(&mut self, from: &Path, to: &Path) -> Option<PathBuf> {
+        let mut real = from.to_path_buf();
+        for part in to.components() {
+            match part {
+                Component::CurDir => {}
+                Component::ParentDir => _ = real.pop(),
+                Component::Prefix(_) | Component::RootDir => real.push(part),
+                Component::Normal(name) => {
+                    real.push(name);
+                    if !self.doors.contains_key(&real) {
+                        drop(self.doors.insert(real.clone(), Door::read(&real)));
+                    }
+                    match self.doors.get(&real)? {
+                        Door::Missing => return None,
+                        Door::Plain => {}
+                        Door::Link(target) => real.clone_from(target),
+                    }
+                }
+            }
+        }
+        Some(real)
+    }
+
+    fn real_file(&mut self, path: &Path) -> Option<PathBuf> {
+        let folder = self.real_folder(Path::new(""), path.parent()?)?;
+        Some(folder.join(path.file_name()?))
+    }
+
+    fn present(&mut self, folder: PathBuf, names: &Names<'_>) -> Vec<PathBuf> {
+        let listed = self
+            .folders
+            .entry(folder)
+            .or_insert_with_key(|path| Folder::read(path));
+        let held = names.iter().filter(|(_, folded)| listed.may_hold(folded));
+        held.map(|(name, _)| PathBuf::from(name)).collect()
+    }
+}
+
+type Names<'a> = BTreeSet<(&'a OsStr, String)>;
+
+fn by_folder<'a>(files: impl Iterator<Item = &'a Path>) -> BTreeMap<&'a Path, Names<'a>> {
+    let mut names: BTreeMap<_, Names<'_>> = BTreeMap::new();
+    for file in files {
+        if let (Some(folder), Some(name)) = (file.parent(), file.file_name()) {
+            let folded = name.to_string_lossy().to_ascii_lowercase();
+            _ = names.entry(folder).or_default().insert((name, folded));
+        }
+    }
+    names
+}
+
+#[derive(Default)]
+struct Stamps(Mutex<Seen>);
 
 impl Stamps {
     fn digest(&self, deps: &[PathBuf], bases: &[PathBuf], missing: &[String]) -> String {
-        let mut memo = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let mut hasher = XxHash3_128::new();
-        let mut visit = |path: &Path| {
-            let stamp = memo.get(path).copied().unwrap_or_else(|| {
-                let stamp = std::fs::metadata(path).ok().and_then(|meta| {
-                    let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-                    Some((meta.len(), modified.as_nanos()))
-                });
-                _ = memo.insert(path.to_path_buf(), stamp);
-                stamp
-            });
-            match stamp {
-                Some((len, modified)) => {
-                    hasher.write(&[1]);
-                    hasher.write(&len.to_le_bytes());
-                    hasher.write(&modified.to_le_bytes());
-                }
-                None => hasher.write(&[0]),
-            }
-        };
-        for path in deps.iter().chain(bases) {
-            visit(path);
-        }
         for dep in deps {
-            for base in bases {
-                let Ok(rest) = dep.strip_prefix(base) else {
-                    continue;
-                };
-                for shadow in bases {
-                    visit(&shadow.join(rest));
+            let real = seen.real_file(dep);
+            write_stamp(&mut hasher, real.and_then(|real| seen.stamp(&real)));
+        }
+        let mut real_bases = BTreeSet::new();
+        for base in bases {
+            let real = seen.real_folder(Path::new(""), base);
+            write_stamp(&mut hasher, real.as_ref().and_then(|real| seen.stamp(real)));
+            real_bases.extend(real);
+        }
+        let included = bases
+            .iter()
+            .flat_map(|base| {
+                deps.iter()
+                    .filter_map(move |dep| dep.strip_prefix(base).ok())
+            })
+            .chain(missing.iter().map(Path::new));
+        let mut found = BTreeSet::new();
+        for (folder, names) in by_folder(included) {
+            for base in &real_bases {
+                if let Some(place) = seen.real_folder(base, folder) {
+                    let present = seen.present(place.clone(), &names);
+                    found.extend(present.into_iter().map(|name| place.join(name)));
                 }
             }
         }
-        for name in missing {
-            for base in bases {
-                visit(&base.join(name));
+        for path in found {
+            if let stamp @ Some(_) = seen.stamp(&path) {
+                hasher.write(path.as_os_str().as_encoded_bytes());
+                write_stamp(&mut hasher, stamp);
             }
         }
+        drop(seen);
         format!("{:x}", hasher.finish_128())
+    }
+}
+
+fn write_stamp(hasher: &mut XxHash3_128, stamp: Stamp) {
+    match stamp {
+        Some((len, modified)) => {
+            hasher.write(&[1]);
+            hasher.write(&len.to_le_bytes());
+            hasher.write(&modified.to_le_bytes());
+        }
+        None => hasher.write(&[0]),
     }
 }
 
@@ -543,8 +674,8 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
             .components()
         {
             match part {
-                std::path::Component::ParentDir => _ = file.pop(),
-                std::path::Component::CurDir => {}
+                Component::ParentDir => _ = file.pop(),
+                Component::CurDir => {}
                 part => file.push(part),
             }
         }
@@ -686,7 +817,10 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Found, Merged, Severity};
+    use std::path::PathBuf;
+    use std::sync::PoisonError;
+
+    use super::{Found, Merged, Severity, Stamps};
 
     fn found(line: usize, severity: Severity) -> Found {
         Found {
@@ -714,5 +848,100 @@ mod tests {
             .map(|item| (item.line, item.severity))
             .collect();
         assert_eq!(kept, [(3, Severity::Warn), (7, Severity::Error)]);
+    }
+
+    fn project(folders: usize, headers: usize) -> (tempfile::TempDir, Vec<PathBuf>, Vec<PathBuf>) {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let bases: Vec<PathBuf> = (0..folders)
+            .map(|at| dir.path().join(format!("Include {at}")))
+            .collect();
+        for base in &bases {
+            std::fs::create_dir_all(base.join("sub")).unwrap_or_else(|error| panic!("{error}"));
+        }
+        let deps: Vec<PathBuf> = (0..headers)
+            .map(|at| bases[at % folders].join(format!("sub/Header{at}.h")))
+            .collect();
+        for dep in &deps {
+            std::fs::write(dep, "").unwrap_or_else(|error| panic!("{error}"));
+        }
+        (dir, bases, deps)
+    }
+
+    #[test]
+    fn headers_that_do_not_exist_take_no_memory() {
+        let (_dir, bases, deps) = project(40, 400);
+        let stamps = Stamps::default();
+        drop(stamps.digest(&deps, &bases, &["gone.h".to_owned()]));
+        let seen = stamps
+            .0
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner);
+        assert_eq!(seen.files.len(), 440);
+        assert_eq!(seen.folders.len(), 80);
+    }
+
+    #[test]
+    fn the_same_folder_under_many_names_is_held_once() {
+        let (dir, bases, deps) = project(4, 8);
+        let mut spelled = bases.clone();
+        for _ in 0..3 {
+            spelled = spelled
+                .iter()
+                .flat_map(|base| (0..4).map(move |at| base.join(format!("../Include {at}"))))
+                .collect();
+        }
+        let named: Vec<PathBuf> = spelled
+            .iter()
+            .map(|base| base.join("sub/Header1.h"))
+            .collect();
+        let stamps = Stamps::default();
+        let digest = || stamps.digest(&named, &spelled, &[]);
+        let before = digest();
+        assert_eq!(digest(), before);
+        std::fs::remove_file(&deps[1]).unwrap_or_else(|error| panic!("{error}"));
+        assert_ne!(Stamps::default().digest(&named, &spelled, &[]), before);
+        drop(dir);
+        let seen = stamps
+            .0
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner);
+        assert_eq!(seen.files.len(), 8);
+        assert_eq!(seen.folders.len(), 4);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_way_up_from_a_linked_folder_leaves_its_target() {
+        let (dir, bases, _) = project(2, 0);
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(bases[0].join("sub"), &link)
+            .unwrap_or_else(|error| panic!("{error}"));
+        let missing = ["../near.h".to_owned()];
+        let digest = || Stamps::default().digest(&[], std::slice::from_ref(&link), &missing);
+        let before = digest();
+        std::fs::write(dir.path().join("near.h"), "").unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(digest(), before);
+        std::fs::write(bases[0].join("near.h"), "").unwrap_or_else(|error| panic!("{error}"));
+        assert_ne!(digest(), before);
+    }
+
+    #[test]
+    fn only_a_header_that_could_be_included_changes_the_digest() {
+        let (dir, bases, deps) = project(3, 5);
+        let missing = ["sub/gone.h".to_owned(), "sub/\u{dc}nder.h".to_owned()];
+        let digest = || Stamps::default().digest(&deps, &bases, &missing);
+        let mut before = digest();
+        for (new, included) in [
+            ("Include 1/sub/unrelated.h", false),
+            ("Include 0/sub/Header1.h", true),
+            ("Include 1/sub/gone.h", true),
+            ("Include 2/sub/\u{dc}nder.h", true),
+        ] {
+            std::fs::write(dir.path().join(new), "int x;")
+                .unwrap_or_else(|error| panic!("{error}"));
+            let after = digest();
+            assert_eq!(after != before, included, "{new}");
+            before = after;
+        }
     }
 }
