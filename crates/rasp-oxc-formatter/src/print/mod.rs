@@ -66,7 +66,7 @@ use crate::{
         JsFormatter, TopLevelSemicolons,
         prelude::*,
         separated::FormatSeparatedIter,
-        token::number::{format_number_token, format_trimmed_number, is_simple_number},
+        token::number::{format_number_token, format_trimmed_number},
         trivia::{
             FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments,
             format_leading_comments, format_trailing_comments,
@@ -94,7 +94,7 @@ use crate::{
             write_head_body_separator_moving_into_body, write_node_with_terminator,
             write_node_with_trailing_comments_before, write_trailing_comments_before,
         },
-        string::{FormatLiteralStringToken, StringLiteralParentKind},
+        string::{FormatLiteralStringToken, StringLiteralParentKind, is_simple_number_key},
         tailwindcss::{tailwind_context_for_class_list, write_tailwind_string_literal},
         typecast::is_cast_target,
     },
@@ -1391,26 +1391,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, NumericLiteral<'a>> {
             // Get the formatted number text
             let formatted = format_trimmed_number(source_text, keep_one_trailing_decimal_zero);
 
-            // Check if the number is "simple" (only digits, or digits.digits)
-            // and the value matches the formatted representation.
-            // This follows Prettier's behavior in shouldQuotePropertyKey.
-            //
-            // For TypeScript, quoting numbers is not safe (it changes the type),
-            // so we skip this logic for TypeScript files.
-            let should_quote =
-                !f.context().source_type().is_typescript() && is_simple_number(&formatted) && {
-                    // Check if String(value) === formatted
-                    // In JavaScript: String(1.0) = "1", String(1.5) = "1.5"
-                    let value = self.value;
-                    let value_str = if value.fract() == 0.0 && value.abs() < 1e15 {
-                        // Integer-like values: format without decimal point
-                        format!("{value:.0}")
-                    } else {
-                        // Use default float formatting
-                        format!("{value}")
-                    };
-                    value_str == *formatted
-                };
+            // Like Prettier's `shouldQuotePropertyKey`: only a number whose name in JavaScript is its own text
+            let should_quote = is_simple_number_key(&formatted, f.context().source_type());
 
             if should_quote {
                 let quote_str = f.context().string_quote_style().as_str();

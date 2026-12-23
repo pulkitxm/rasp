@@ -13,6 +13,12 @@ try { a(); } catch (
 try { a(); } catch (/* prettier-ignore */ e  :  any) { d(e); }
 ";
 
+const NUMBER_KEYS_BESIDE_QUOTED_ONES: &str =
+    "x = { 1000000000000000000000: 1, 0x10: 3, 1_0: 2, .5: 3, 1.0: 4, 999: 5, \"a-b\": 2 };
+x = { 0.0000001: 1, 0.000001: 2, 1.50: 1, 123456789012345680000: 1, \"a-b\": 2 };
+const { 0.0000001: a, 1: b, \"a-b\": c } = d;
+";
+
 const INFERRED_TYPES: &str = "type A = F extends ((x: any) => x is infer T) ? T : never;
 type A = F extends ((x: any) => infer T) ? T : never;
 type A = F extends ((x: any) => x is B) ? T : never;
@@ -1721,6 +1727,16 @@ fn a_computed_member_in_front_of_a_chain_stays_on_its_line() {
 #[test]
 fn a_suppressed_catch_parameter_keeps_its_parentheses() {
     assert_matches_prettier("a.ts", SUPPRESSED_CATCH_PARAMETERS);
+}
+
+#[test]
+fn a_number_key_is_quoted_only_when_its_name_stays_the_same() {
+    assert_matches_prettier("a.js", NUMBER_KEYS_BESIDE_QUOTED_ONES);
+    assert_same(
+        r#"{"endOfLine":"auto","quoteProps":"consistent"}"#,
+        "a.js",
+        NUMBER_KEYS_BESIDE_QUOTED_ONES,
+    );
 }
 
 fn assert_keeps(name: &str, source: &str) {
