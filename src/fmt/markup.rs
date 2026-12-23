@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::num::NonZeroUsize;
-use std::ops::Range;
 
 use anyhow::{Result, anyhow};
 use markup_fmt::Language;
@@ -9,6 +8,7 @@ use markup_fmt::config::{
     WhitespaceSensitivity,
 };
 
+use super::block;
 use super::options::{EndOfLine, Options, WhitespaceSensitivity as Sensitivity};
 
 #[derive(Debug, Clone, Copy)]
@@ -63,9 +63,8 @@ pub(super) fn format_svelte(
         });
         Ok(match embedded(hints.ext, code, at) {
             Some(Ok(formatted)) => Cow::Owned(formatted),
-            Some(Err(_)) if broken.is_none() && !hints.attr => {
-                broken = in_its_place(text, code, hints.ext)
-                    .and_then(|block| embedded(hints.ext, &block, None)?.err());
+            Some(Err(error)) if broken.is_none() && !hints.attr => {
+                broken = in_its_place(text, code, hints.ext, embedded).or(Some(error));
                 Cow::Borrowed(code)
             }
             _ => Cow::Borrowed(code),
@@ -82,32 +81,21 @@ pub(super) fn format_svelte(
     })
 }
 
-fn in_its_place(text: &str, code: &str, ext: &str) -> Option<String> {
-    let body = if matches!(ext, "css" | "scss" | "less") {
-        style_body(text)?
-    } else {
-        script_body(text, code)?
-    };
-    let blank = |c: char| match c {
-        '\n' => "\n".to_owned(),
-        _ => " ".repeat(c.len_utf8()),
-    };
-    let mut placed: String = text.get(..body.start)?.chars().map(blank).collect();
-    placed.push_str(text.get(body)?);
-    Some(placed)
-}
-
-fn style_body(text: &str) -> Option<Range<usize>> {
-    let tag = text.find("<style")?;
-    let start = tag + text.get(tag..)?.find('>')? + 1;
-    let end = start + text.get(start..)?.find("</style")?;
-    Some(start..end)
-}
-
-fn script_body(text: &str, code: &str) -> Option<Range<usize>> {
-    let start = code.as_ptr().addr().checked_sub(text.as_ptr().addr())?;
-    let before = text.get(..start)?;
-    let tag = before.get(before.rfind("<script")?..)?;
-    let opens = tag.trim_end().ends_with('>') && !tag.contains("</script");
-    opens.then(|| start..start + code.len())
+fn in_its_place(
+    text: &str,
+    code: &str,
+    ext: &str,
+    embedded: &Embedded<'_>,
+) -> Option<anyhow::Error> {
+    block::holding(text, block::tag_of(ext), code)
+        .into_iter()
+        .find_map(|body| {
+            let blank = |c: char| match c {
+                '\n' => "\n".to_owned(),
+                _ => " ".repeat(c.len_utf8()),
+            };
+            let mut placed: String = text.get(..body.start)?.chars().map(blank).collect();
+            placed.push_str(text.get(body)?);
+            embedded(ext, &placed, None)?.err()
+        })
 }

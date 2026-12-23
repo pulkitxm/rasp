@@ -101,6 +101,8 @@ pub(crate) fn take_notes() -> BTreeSet<String> {
     )
 }
 
+pub(super) const BY_SWIFTFORMAT: &str = "is formatted by SwiftFormat, as .swiftformat says";
+
 fn swiftformat_config(path: &Path) -> Option<PathBuf> {
     let path = std::path::absolute(path).ok()?;
     let find = |name: &str| {
@@ -121,7 +123,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
                 "left the Swift files under {} as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
                 config.parent().unwrap_or(&config).display()
             ));
-        return crate::fmt::LeftAlone::because("is formatted by SwiftFormat, as .swiftformat says");
+        return crate::fmt::LeftAlone::because(BY_SWIFTFORMAT);
     }
     if !text.starts_with("#!") {
         return format_code(path, text);

@@ -1,9 +1,9 @@
 #![cfg(all(feature = "markup", feature = "js"))]
 
 use std::io::Write as _;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
-fn rasp(text: &str) -> String {
+fn run(text: &str) -> Output {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -21,7 +21,11 @@ fn rasp(text: &str) -> String {
         .unwrap()
         .write_all(text.as_bytes())
         .unwrap();
-    let output = child.wait_with_output().unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn rasp(text: &str) -> String {
+    let output = run(text);
     assert!(
         output.status.success(),
         "{}",
@@ -67,12 +71,15 @@ fn a_script_in_another_language_keeps_the_indentation_of_its_lines() {
 }
 
 #[test]
-fn a_script_that_cannot_be_formatted_keeps_its_indentation_on_every_run() {
-    let source = "<script>
+fn a_script_that_does_not_parse_fails_with_its_place_in_the_file() {
+    let output = run("<script>
     interface Entry {
         name: string;
     }
 </script>
-";
-    check(source, source);
+");
+    assert_eq!(output.status.code(), Some(2));
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("a.svelte") && said.contains("2:14"), "{said}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
 }

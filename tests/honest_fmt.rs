@@ -154,6 +154,16 @@ const BROKEN_BLOCKS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "crlf.vue",
+        "<script>\r\nconst a = 1;\r\nconst b = ;\r\n</script>\r\n",
+        "3:11",
+    ),
+    (
+        "second.svelte",
+        "<!-- a <style> tag -->\n<svelte:head>\n  <style>\n    b {\n      color: red;\n    }\n  </style>\n</svelte:head>\n\n<style>\n  a {\n    color red;\n  }\n</style>\n",
+        "12:",
+    ),
+    (
         "a.svelte",
         "<script lang=\"ts\">\n  let a = 1;\n  let b = ;\n</script>\n\n<p>{a}</p>\n",
         "3:11",
@@ -200,6 +210,10 @@ fn components_with_languages_rasp_does_not_read_are_no_failure() {
             "<i18n>\n{ \"a\": \"b\" }\n</i18n>\n\n<template>\n  <p @click=\"a = 1; b()\">{{ a | upper }}</p>\n</template>\n",
         ),
         (
+            "blocks.vue",
+            "<custom lang=\"js\">\nconst = ;\n</custom>\n\n<script>\nconst a = 1;\n</script>\n",
+        ),
+        (
             "d.astro",
             "<p>a</p>\n<script type=\"text/x-template\">\n  {{ not js }}\n</script>\n",
         ),
@@ -227,7 +241,7 @@ fn a_named_file_that_nothing_reads_is_never_passed_over_in_silence() {
         (&["fmt", "--check", "data/a.json"], excluded),
         (
             &["check", "data"],
-            "a folder that `files.exclude` leaves out",
+            "Skipped 1 folder: 1 left out by `files.exclude`",
         ),
         (&["lint", "notes.txt"], "has no linter in rasp"),
         (&["lint", "notes.txt", "c.sh"], "has no linter in rasp"),

@@ -136,9 +136,10 @@ fn tools() -> Value {
                     "warnings": { "type": "integer" },
                     "files_checked": { "type": "integer" },
                     "failed": failed_schema("What could not be read; these files were not checked"),
-                    "skipped": skipped_schema()
+                    "skipped": skipped_schema(),
+                    "left_out": failed_schema("Folders that were left out by default; name one in `paths` to include it")
                 },
-                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "failed", "skipped"]
+                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "failed", "skipped", "left_out"]
             },
             "annotations": read_only()
         },
@@ -470,7 +471,8 @@ fn tool_check(args: &Value) -> ToolResult {
         "warnings": outcome.count(Severity::Warn),
         "files_checked": outcome.files_checked,
         "failed": super::unchecked(&outcome),
-        "skipped": limited(skipped).0
+        "skipped": limited(skipped).0,
+        "left_out": crate::left_out::folders(&root)
     }))
 }
 

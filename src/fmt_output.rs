@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::Path;
@@ -6,11 +7,12 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::engine::Outcome;
+use crate::engine::{Outcome, Problem, ToolFailure};
 use crate::fmt::Report;
 use crate::output::{self, Format};
 use crate::ruff_capture::Captured;
 use crate::skipped::Skipped;
+use crate::style::plural;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Style {
@@ -63,8 +65,17 @@ pub(crate) fn as_json(args: &[OsString]) -> Vec<OsString> {
     replaced
 }
 
+fn place(message: &str) -> (usize, usize) {
+    message
+        .rsplit_once(" at ")
+        .and_then(|(_, place)| place.split_once(':'))
+        .and_then(|(row, column)| Some((row.parse().ok()?, column.parse().ok()?)))
+        .unwrap_or((1, 1))
+}
+
 fn entry(root: &Path, path: &str, code: &str, message: &str) -> Value {
-    let start = json!({ "column": 1, "row": 1 });
+    let (row, column) = place(message);
+    let start = json!({ "column": column, "row": row });
     json!({
         "cell": null,
         "code": code,
@@ -80,8 +91,8 @@ fn entry(root: &Path, path: &str, code: &str, message: &str) -> Value {
     })
 }
 
-fn entries(root: &Path, captured: Option<&Captured>, report: &Report) -> Vec<Value> {
-    let mut items: Vec<Value> = captured.map_or_else(Vec::new, |captured| {
+fn ruff_items(captured: Option<&Captured>) -> Vec<Value> {
+    captured.map_or_else(Vec::new, |captured| {
         serde_json::Deserializer::from_str(&captured.stdout)
             .into_iter::<Value>()
             .map_while(Result::ok)
@@ -90,7 +101,10 @@ fn entries(root: &Path, captured: Option<&Captured>, report: &Report) -> Vec<Val
                 other => vec![other],
             })
             .collect()
-    });
+    })
+}
+
+fn entries(root: &Path, mut items: Vec<Value>, report: &Report) -> Vec<Value> {
     if report.failed.iter().any(|failed| failed.unread) {
         items.retain(|item| item["code"] != "io" || !item["filename"].is_null());
     }
@@ -155,7 +169,7 @@ fn diagnostic(root: &Path, item: &Value) -> Diagnostic {
         end_column: number(item, "/end_location/column"),
         message: text(&item["message"]),
         source: None,
-        fixable: item["code"] == "unformatted",
+        fixable: false,
     }
 }
 
@@ -184,14 +198,55 @@ fn reviewdog(items: &[Diagnostic]) -> Value {
     })
 }
 
-pub(crate) fn write(
-    root: &Path,
-    captured: Option<&Captured>,
-    report: &Report,
-    files: usize,
-    style: Style,
-) -> Result<u8> {
-    let items = entries(root, captured, report);
+fn incomplete(items: &[Value], python: &Python<'_>) -> Option<ToolFailure> {
+    let files: BTreeSet<&str> = items
+        .iter()
+        .filter(|item| !matches!(item["code"].as_str(), Some("unformatted" | "skipped")))
+        .map(|item| item["filename"].as_str().unwrap_or_default())
+        .collect();
+    let message = if !files.is_empty() {
+        format!("{} could not be formatted", plural(files.len(), "file"))
+    } else if python.failed() {
+        "ruff could not check the Python files; its message is on stderr".to_owned()
+    } else {
+        return None;
+    };
+    Some(ToolFailure {
+        tool: "fmt".to_owned(),
+        problem: Problem::Failed,
+        message,
+    })
+}
+
+pub(crate) struct Python<'a> {
+    pub(crate) captured: Option<&'a Captured>,
+    pub(crate) files: usize,
+    pub(crate) stopped: bool,
+}
+
+impl Python<'_> {
+    fn failed(&self) -> bool {
+        self.stopped || self.captured.is_some_and(|captured| captured.code >= 2)
+    }
+
+    fn checked(&self, items: &[Value]) -> usize {
+        let failed: BTreeSet<&str> = items
+            .iter()
+            .filter(|item| item["code"] != "unformatted")
+            .filter_map(|item| item["filename"].as_str())
+            .collect();
+        if self.failed() && failed.is_empty() {
+            0
+        } else {
+            self.files.saturating_sub(failed.len())
+        }
+    }
+}
+
+pub(crate) fn write(root: &Path, python: &Python<'_>, report: &Report, style: Style) -> Result<u8> {
+    let from_ruff = ruff_items(python.captured);
+    let files = report.files.saturating_sub(report.failed.len()) + python.checked(&from_ruff);
+    let items = entries(root, from_ruff, report);
     for failed in &report.failed {
         writeln!(
             std::io::stderr(),
@@ -226,6 +281,7 @@ pub(crate) fn write(
                 duration: report.duration,
                 skipped,
                 diagnostics,
+                failed: incomplete(&items, python).into_iter().collect(),
                 ..Outcome::default()
             };
             output::render(&mut out, format, &outcome, &root.to_string_lossy())?;
@@ -234,6 +290,9 @@ pub(crate) fn write(
             writeln!(out)?;
             output::tell_skipped(&skipped)?;
         }
+    }
+    if !matches!(style, Style::Rendered(_)) {
+        output::tell_left_out(&root.to_string_lossy())?;
     }
     Ok(if report.failed.is_empty() {
         u8::from(!report.changed.is_empty())

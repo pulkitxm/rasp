@@ -53,6 +53,7 @@ pub(super) struct Walk<'a> {
     pub(super) start: &'a Path,
     pub(super) rules: IgnoreRules,
     pub(super) raspignore: bool,
+    pub(super) chooses_files: bool,
     pub(super) enters: &'a (dyn Fn(&Path) -> bool + Sync),
     pub(super) wants: &'a (dyn Fn(&Path) -> bool + Sync),
 }
@@ -249,7 +250,10 @@ impl Inside<'_> {
         let is_virtualenv = || !is_start && dir.join(VIRTUALENV).is_file();
         let names = match self.names(dir) {
             Ok(names) => names,
-            Err(_) if is_virtualenv() => return None,
+            Err(_) if is_virtualenv() => {
+                self.leave_out(dir);
+                return None;
+            }
             Err(error) => {
                 crate::skipped::read_error(dir, &error);
                 Vec::new()
@@ -260,6 +264,7 @@ impl Inside<'_> {
             .any(|found| found.name.eq_ignore_ascii_case(VIRTUALENV))
             && is_virtualenv()
         {
+            self.leave_out(dir);
             return None;
         }
         let has = |name: &str| names.iter().any(|found| found.name == name);
@@ -291,9 +296,15 @@ impl Inside<'_> {
     fn enters(&self, folder: &Path) -> bool {
         let enters = (self.walk.enters)(folder);
         if !enters {
-            crate::left_out::add(folder);
+            self.leave_out(folder);
         }
         enters
+    }
+
+    fn leave_out(&self, folder: &Path) {
+        if self.walk.chooses_files {
+            crate::left_out::add(folder);
+        }
     }
 
     fn names(&self, dir: &Path) -> std::io::Result<Vec<Found>> {
@@ -519,10 +530,17 @@ mod tests {
         raspignore: bool,
         vendored: bool,
     ) -> Vec<(PathBuf, bool)> {
-        walk_by(&[start.to_path_buf()], within, rules, raspignore, vendored)
-            .into_iter()
-            .map(|entry| (entry.path, entry.is_dir))
-            .collect()
+        walk_by(
+            &[start.to_path_buf()],
+            within,
+            rules,
+            raspignore,
+            vendored,
+            false,
+        )
+        .into_iter()
+        .map(|entry| (entry.path, entry.is_dir))
+        .collect()
     }
 
     #[test]

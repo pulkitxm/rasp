@@ -1,0 +1,243 @@
+use std::path::PathBuf;
+use std::process::Command;
+
+use serde_json::Value;
+
+struct Project {
+    root: PathBuf,
+    cache: tempfile::TempDir,
+    _dir: tempfile::TempDir,
+}
+
+struct Ran {
+    code: Option<i32>,
+    out: String,
+    err: String,
+}
+
+impl Project {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        for (name, text) in files {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        Self {
+            root,
+            cache: tempfile::tempdir().unwrap(),
+            _dir: dir,
+        }
+    }
+
+    fn rasp(&self, args: &[&str]) -> Ran {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(&self.root)
+            .env("RASP_CACHE_DIR", self.cache.path())
+            .env_remove("GITHUB_ACTIONS")
+            .env_remove("GITHUB_STEP_SUMMARY")
+            .output()
+            .unwrap();
+        Ran {
+            code: output.status.code(),
+            out: String::from_utf8(output.stdout).unwrap(),
+            err: String::from_utf8(output.stderr).unwrap(),
+        }
+    }
+
+    fn json(&self, args: &[&str]) -> Value {
+        let ran = self.rasp(args);
+        serde_json::from_str(&ran.out)
+            .unwrap_or_else(|error| panic!("{args:?}: {error}: {}{}", ran.out, ran.err))
+    }
+}
+
+const GOOD: (&str, &str) = ("good.py", "x = 1\n");
+const UGLY: (&str, &str) = ("ugly.py", "x=1\n");
+const BROKEN: (&str, &str) = ("broken.py", "def f(:\n");
+const NATIVE: (&str, &str) = ("good.yaml", "a: 1\n");
+const WRONG_CONFIG: (&str, &str) = ("ruff.toml", "line-length = \"x\"\n");
+
+#[test]
+fn every_format_of_fmt_tells_the_truth_about_python() {
+    let cases: [(&str, &[(&str, &str)], i32); 7] = [
+        ("good", &[GOOD], 0),
+        ("ugly", &[GOOD, UGLY], 1),
+        ("broken", &[BROKEN], 2),
+        ("broken beside a good file", &[BROKEN, GOOD, UGLY], 2),
+        ("broken beside another language", &[BROKEN, NATIVE], 2),
+        ("a wrong config", &[WRONG_CONFIG, GOOD], 2),
+        (
+            "a wrong config beside another language",
+            &[WRONG_CONFIG, GOOD, NATIVE],
+            2,
+        ),
+    ];
+    let formats = [
+        "github",
+        "gitlab",
+        "sarif",
+        "junit",
+        "rdjson",
+        "json",
+        "json-lines",
+        "concise",
+        "full",
+    ];
+    for (name, files, code) in cases {
+        let project = Project::new(files);
+        for format in formats {
+            let ran = project.rasp(&["fmt", "--check", "--preview", "--output-format", format]);
+            let context = format!("{name}, {format}: {}\n{}", ran.out, ran.err);
+            assert_eq!(ran.code, Some(code), "{context}");
+            assert!(!context.contains("panicked"), "{context}");
+            let is_clean = match format {
+                "github" => ran.out.contains("no problems"),
+                "gitlab" => serde_json::from_str::<Vec<Value>>(&ran.out)
+                    .unwrap()
+                    .is_empty(),
+                "sarif" => {
+                    let report: Value = serde_json::from_str(&ran.out).unwrap();
+                    let run = &report["runs"][0];
+                    run["results"].as_array().unwrap().is_empty()
+                        && run["invocations"][0]["executionSuccessful"] == true
+                }
+                "junit" => ran.out.contains("failures=\"0\" errors=\"0\""),
+                "rdjson" => {
+                    let report: Value = serde_json::from_str(&ran.out).unwrap();
+                    report["diagnostics"].as_array().unwrap().is_empty()
+                }
+                _ => {
+                    ran.out.trim().trim_matches(['[', ']']).trim().is_empty() && code < 2
+                        || ran.out.contains('✓')
+                        || ran.out.contains("already formatted") && code == 0
+                }
+            };
+            assert_eq!(is_clean, code == 0, "{context}");
+        }
+    }
+}
+
+#[test]
+fn a_file_that_cannot_be_formatted_makes_the_sarif_run_unsuccessful() {
+    let project = Project::new(&[("bad.js", "const a = 1;\nconst  = ;\n"), NATIVE]);
+    let report = project.json(&["fmt", "--check", "--output-format", "sarif"]);
+    let run = &report["runs"][0];
+    assert_eq!(run["invocations"][0]["executionSuccessful"], false);
+    let region = &run["results"][0]["locations"][0]["physicalLocation"]["region"];
+    assert_eq!(region["startLine"], 2, "{run}");
+    let ran = project.rasp(&["fmt", "--check", "--output-format", "github"]);
+    assert!(ran.out.contains("Checked 1 file"), "{}", ran.out);
+    assert!(!ran.out.contains("--fix"), "{}", ran.out);
+}
+
+#[test]
+fn the_summary_is_not_green_when_no_python_file_could_be_read_by_ruff() {
+    for files in [&[BROKEN, NATIVE][..], &[WRONG_CONFIG, GOOD, NATIVE]] {
+        let project = Project::new(files);
+        for args in [&["fmt", "--check"][..], &["fmt"]] {
+            let ran = project.rasp(args);
+            assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
+            assert!(!ran.out.contains('✓'), "{}{}", ran.out, ran.err);
+            assert!(
+                ran.out.contains("1 file could not be formatted"),
+                "{}{}",
+                ran.out,
+                ran.err
+            );
+        }
+    }
+}
+
+const WARNS: &str = "#!/bin/sh\necho $a\n";
+
+#[test]
+fn no_folder_is_called_left_out_when_its_files_were_read() {
+    let project = Project::new(&[
+        ("ok.sh", "#!/bin/sh\necho hello\n"),
+        ("dist/b.sh", WARNS),
+        ("dist/b.py", "import os\n"),
+        ("dist/b.js", "var a = a;\n"),
+        ("node_modules/x/c.sh", WARNS),
+        ("node_modules/x/c.js", "var a = a;\n"),
+        ("vendor/a.sh", WARNS),
+        ("vendor/a.py", "import os\n"),
+        ("vendor/a.js", "var a = a;\n"),
+    ]);
+    for (command, flag) in [("lint", "--output-format"), ("check", "--format")] {
+        let report = project.json(&[command, flag, "json"]);
+        let folders: Vec<&str> = report["leftOut"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|folder| folder.as_str().unwrap())
+            .collect();
+        assert!(folders.contains(&"vendor"), "{command}: {folders:?}");
+        for found in report["diagnostics"].as_array().unwrap() {
+            let path = found["path"].as_str().unwrap();
+            assert!(
+                !folders.iter().any(|folder| path.starts_with(folder)),
+                "{command} reads {path} and leaves out {folders:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_left_out_folder_can_be_named_and_is_told_by_every_format() {
+    let project = Project::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"vendor/**\"]\n"),
+        ("a.json", "{ \"a\": 1 }\n"),
+        ("vendor/a.json", "{ \"a\": 1 }\n"),
+        ("env/pyvenv.cfg", "home = /usr\n"),
+        ("env/a.json", "{ \"a\": 1 }\n"),
+    ]);
+    let line = "Left out 1 folder by default: env; name a folder to include it";
+    for format in ["pretty", "compact", "github", "gitlab", "junit"] {
+        let ran = project.rasp(&["check", "--format", format]);
+        assert!(
+            format!("{}{}", ran.out, ran.err).contains(line),
+            "{format}: {}{}",
+            ran.out,
+            ran.err
+        );
+    }
+    let report = project.json(&["check", "--format", "json"]);
+    assert_eq!(report["leftOut"], serde_json::json!(["env"]));
+    let report = project.json(&["check", "--format", "sarif"]);
+    let told = &report["runs"][0]["properties"]["leftOut"];
+    assert_eq!(*told, serde_json::json!(["env"]));
+    for args in [
+        &["check", "env"][..],
+        &["fmt", "--check", "env"],
+        &["spell", "env"],
+    ] {
+        let ran = project.rasp(args);
+        assert!(!ran.out.contains("Left out"), "{args:?}: {}", ran.out);
+        assert!(!ran.out.contains(" 0 files in"), "{args:?}: {}", ran.out);
+    }
+}
+
+#[test]
+fn a_named_file_without_a_linter_is_in_every_report() {
+    let project = Project::new(&[GOOD, ("n.txt", "hello\n"), ("a.js", "export {};\n")]);
+    for beside in ["good.py", "a.js"] {
+        let report = project.json(&["lint", beside, "n.txt", "--output-format", "json"]);
+        assert_eq!(report["skipped"][0]["path"], "n.txt", "{beside}: {report}");
+        let ran = project.rasp(&["lint", beside, "n.txt", "--output-format", "sarif"]);
+        assert!(ran.out.contains("skipped n.txt"), "{beside}: {}", ran.out);
+    }
+}
+
+#[test]
+fn an_empty_exclude_pattern_leaves_out_nothing() {
+    for pattern in ["/", "./", "."] {
+        let config = format!("[files]\nexclude = [\"{pattern}\"]\n");
+        let project = Project::new(&[("rasp.toml", &config), ("a.json", "{\"a\":1}\n")]);
+        let ran = project.rasp(&["fmt", "--check"]);
+        assert_eq!(ran.code, Some(1), "{pattern}: {}{}", ran.out, ran.err);
+    }
+}

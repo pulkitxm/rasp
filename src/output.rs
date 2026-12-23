@@ -33,15 +33,24 @@ pub(crate) fn render(
 ) -> Result<()> {
     match format {
         Format::Pretty => pretty(out, outcome, root, Style::stdout()),
-        Format::Compact => compact(out, outcome),
+        Format::Compact => {
+            compact(out, outcome)?;
+            tell_left_out(root)
+        }
         Format::Json => json_report(out, outcome, root),
-        Format::Sarif => sarif(out, outcome),
+        Format::Sarif => sarif(out, outcome, &crate::left_out::folders(Path::new(root))),
         Format::Github => {
             github(out, outcome, root)?;
             pretty(out, outcome, root, Style { color: false })
         }
-        Format::Junit => junit(out, outcome),
-        Format::Gitlab => gitlab(out, outcome),
+        Format::Junit => {
+            junit(out, outcome)?;
+            tell_left_out(root)
+        }
+        Format::Gitlab => {
+            gitlab(out, outcome)?;
+            tell_left_out(root)
+        }
     }
 }
 
@@ -250,7 +259,7 @@ fn compact(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         _ = write!(
             line,
             ", {} skipped ({})",
-            plural(outcome.skipped.len(), "file"),
+            crate::skipped::count(&outcome.skipped),
             crate::skipped::by_reason(&outcome.skipped)
         );
     }
@@ -338,7 +347,7 @@ fn sarif_rule(id: &str) -> serde_json::Value {
     }
 }
 
-fn sarif(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
+fn sarif(out: &mut dyn Write, outcome: &Outcome, left_out: &[String]) -> Result<()> {
     let mut rule_ids: Vec<&str> = outcome
         .diagnostics
         .iter()
@@ -367,6 +376,7 @@ fn sarif(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
                 }))).collect::<Vec<_>>(),
             }]),
             results: Each(&outcome.diagnostics, sarif_result),
+            properties: (!left_out.is_empty()).then(|| json!({ "leftOut": left_out })),
         }],
     };
     serde_json::to_writer_pretty(&mut *out, &report)?;
@@ -398,6 +408,8 @@ struct SarifRun<'a> {
     tool: serde_json::Value,
     invocations: serde_json::Value,
     results: Each<'a, Diagnostic>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    properties: Option<serde_json::Value>,
 }
 
 fn sarif_result(d: &Diagnostic) -> serde_json::Value {
@@ -710,6 +722,13 @@ impl Serialize for Gitlab<'_> {
     }
 }
 
+pub(crate) fn tell_left_out(root: &str) -> Result<()> {
+    if let Some(line) = crate::left_out::line(Path::new(root)) {
+        writeln!(std::io::stderr().lock(), "{line}")?;
+    }
+    Ok(())
+}
+
 pub(crate) fn tell_skipped(skipped: &[Skipped]) -> std::io::Result<()> {
     if skipped.is_empty() {
         return Ok(());
@@ -723,8 +742,9 @@ pub(crate) fn tell_skipped(skipped: &[Skipped]) -> std::io::Result<()> {
 
 fn gitlab(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
     serde_json::to_writer_pretty(&mut *out, &Gitlab(outcome))?;
-    tell_skipped(&outcome.skipped)?;
     writeln!(out)?;
+    out.flush()?;
+    tell_skipped(&outcome.skipped)?;
     Ok(())
 }
 
@@ -734,7 +754,7 @@ pub(crate) fn sarif_value(diagnostics: &[Diagnostic]) -> serde_json::Value {
         diagnostics: diagnostics.to_vec(),
         ..Outcome::default()
     };
-    if sarif(&mut buffer, &outcome).is_err() {
+    if sarif(&mut buffer, &outcome, &[]).is_err() {
         return serde_json::Value::Null;
     }
     serde_json::from_slice(&buffer).unwrap_or(serde_json::Value::Null)
@@ -792,7 +812,7 @@ pub(crate) fn fmt_report(
         _ = write!(line, ", {} could not be formatted", plural(failed, "file"));
     }
     if !report.skipped.is_empty() {
-        _ = write!(line, ", {} skipped", plural(report.skipped.len(), "file"));
+        _ = write!(line, ", {} skipped", crate::skipped::count(&report.skipped));
     }
     let mut missing: Vec<&str> = report.failed.iter().filter_map(|f| f.missing).collect();
     missing.sort_unstable();

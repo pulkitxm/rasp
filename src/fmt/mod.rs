@@ -1,5 +1,7 @@
 #[cfg(feature = "js")]
 mod biome;
+#[cfg(any(feature = "js", feature = "markup"))]
+mod block;
 pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;

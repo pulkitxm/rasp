@@ -62,6 +62,7 @@ pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
 
 pub(crate) const NO_LINTER: &str = "has no linter in rasp";
 pub(crate) const EXCLUDED_FILE: &str = "is left out by `files.exclude`";
+pub(crate) const EXCLUDED_FOLDER: &str = "is a folder left out by `files.exclude`";
 
 pub(crate) fn of_linted(skipped: &[Skipped]) -> usize {
     skipped
@@ -144,7 +145,7 @@ fn is_wanted(path: &Path) -> bool {
     selected && !is_excluded(path)
 }
 
-fn is_excluded(path: &Path) -> bool {
+pub(crate) fn is_excluded(path: &Path) -> bool {
     let configs = EXCLUDED.lock().unwrap_or_else(PoisonError::into_inner);
     if configs.is_empty() {
         return false;
@@ -202,11 +203,21 @@ pub(crate) fn tell_that_it_waits() {
 }
 
 pub(crate) fn line(skipped: &[Skipped]) -> String {
-    format!(
-        "Skipped {}: {}",
-        crate::style::plural(skipped.len(), "file"),
-        by_reason(skipped)
-    )
+    format!("Skipped {}: {}", count(skipped), by_reason(skipped))
+}
+
+pub(crate) fn count(skipped: &[Skipped]) -> String {
+    let folders = skipped
+        .iter()
+        .filter(|entry| entry.reason == EXCLUDED_FOLDER)
+        .count();
+    let files = skipped.len() - folders;
+    let said: Vec<String> = [(files, "file"), (folders, "folder")]
+        .into_iter()
+        .filter(|(number, _)| *number > 0)
+        .map(|(number, noun)| crate::style::plural(number, noun))
+        .collect();
+    said.join(" and ")
 }
 
 pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
@@ -215,7 +226,11 @@ pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
         let reason = if file.said {
             "named in a warning"
         } else {
-            let reason = file.reason.strip_prefix("is ").unwrap_or(&file.reason);
+            let reason = match (file.reason.as_str(), file.reason.strip_prefix("is ")) {
+                (NO_LINTER, _) => "without a linter in rasp",
+                (EXCLUDED_FOLDER, _) => "left out by `files.exclude`",
+                (whole, reason) => reason.unwrap_or(whole),
+            };
             let end = [" (", "; "]
                 .iter()
                 .filter_map(|sign| reason.find(sign))

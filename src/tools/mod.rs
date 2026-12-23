@@ -38,7 +38,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::{Result, bail};
@@ -1343,7 +1343,18 @@ pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
     })
 }
 
-pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<Item = PathBuf> {
+pub(crate) const TOLD_IN_A_NOTE: [&str; 3] = [
+    java::BY_ANOTHER_TOOL,
+    kotlin::BY_KTFMT,
+    swift::BY_SWIFTFORMAT,
+];
+
+pub(crate) fn walk_lintable(
+    roots: &[PathBuf],
+    vendored: bool,
+    left_out: &Arc<Mutex<BTreeSet<PathBuf>>>,
+) -> impl Iterator<Item = PathBuf> {
+    let left_out = Arc::clone(left_out);
     let workflows = paths(roots, |builder| {
         _ = builder
             .hidden(false)
@@ -1358,11 +1369,17 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
     .filter(|path| actions::is_workflow(path));
     paths(roots, move |builder| {
         _ = builder.hidden(false).filter_entry(move |entry| {
-            entry.file_name() != ".git"
-                && (vendored
-                    || entry.depth() == 0
-                    || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                    || !engine::is_vendored(entry.path()))
+            let is_vendored = !vendored
+                && entry.depth() > 0
+                && entry.file_type().is_some_and(|kind| kind.is_dir())
+                && engine::is_vendored(entry.path());
+            if is_vendored {
+                _ = left_out
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(entry.path().to_path_buf());
+            }
+            entry.file_name() != ".git" && !is_vendored
         });
     })
     .chain(workflows)

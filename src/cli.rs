@@ -1,8 +1,9 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
@@ -1283,7 +1284,8 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     let mut external = Vec::new();
     let mut checked = HashSet::new();
     let mut canonical = crate::canonical::Canonical::default();
-    for path in tools::walk_lintable(&targets, setup.config.files.vendored) {
+    let left_out = Arc::new(Mutex::new(BTreeSet::new()));
+    for path in tools::walk_lintable(&targets, setup.config.files.vendored, &left_out) {
         let linted = tools::linter(&path).is_some();
         let lintable = linted
             || (python && python::is_python(&path))
@@ -1306,6 +1308,9 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
             _ = checked.insert(path);
         }
     }
+    crate::left_out::of_lint(std::mem::take(
+        &mut *left_out.lock().unwrap_or_else(PoisonError::into_inner),
+    ));
     external.sort();
     external.dedup();
     Ok(Scan {
@@ -1498,6 +1503,11 @@ impl Reports {
             return Err(Box::new(self));
         };
         let mut outcome = self.external.unwrap_or_default();
+        for entry in crate::skipped::reported(&setup.root) {
+            if !outcome.skipped.contains(&entry) {
+                outcome.skipped.push(entry);
+            }
+        }
         pipeline::resolve_links(&mut outcome.diagnostics, &setup.root);
         outcome.diagnostics.extend(found);
         outcome
@@ -2374,7 +2384,6 @@ struct Ruff {
     captured: Option<ruff_capture::Captured>,
     others: Option<output::Others>,
     unexplained: bool,
-    own_format: Option<Vec<OsString>>,
     files: usize,
 }
 
@@ -2401,7 +2410,11 @@ fn python_tally(
             duration: std::time::Duration::ZERO,
         });
     };
-    let tally = captured.tally?;
+    let tally = match captured.tally {
+        Some(tally) => tally,
+        None if captured.code >= 2 => ruff_capture::Tally::default(),
+        None => return None,
+    };
     let accounted = tally.changed + tally.unchanged;
     let failed = if captured.code >= 2 {
         files.formattable.saturating_sub(accounted).max(1)
@@ -2488,7 +2501,6 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
                             duration: std::time::Duration::ZERO,
                         }),
                         unexplained: false,
-                        own_format: None,
                         files: 0,
                     });
                 }
@@ -2512,7 +2524,9 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
             writeln!(err, "warning: {note}")?;
         }
         let mut by_reason: BTreeMap<&str, Vec<&Skipped>> = BTreeMap::new();
-        for file in report.skipped.iter().filter(|file| !file.said) {
+        let to_say =
+            |file: &&Skipped| !file.said && !tools::TOLD_IN_A_NOTE.contains(&file.reason.as_str());
+        for file in report.skipped.iter().filter(to_say) {
             let kind = file
                 .reason
                 .split_once(" (")
@@ -2560,9 +2574,9 @@ fn format_python(
         .filter(|invocation| {
             fmt_output::style(&invocation.user_args).is_some_and(|style| !style.is_ruff_json())
         })
-        .map(|invocation| invocation.user_args.clone());
-    let invocation = match (invocation, &own_format) {
-        (Some(invocation), Some(own)) => Some(invocation.with_args(&fmt_output::as_json(own))?),
+        .map(|invocation| fmt_output::as_json(&invocation.user_args));
+    let invocation = match (invocation, own_format) {
+        (Some(invocation), Some(own)) => Some(invocation.with_args(&own)?),
         (invocation, _) => invocation,
     };
     let captured = match invocation {
@@ -2586,7 +2600,6 @@ fn format_python(
                     .is_some_and(|tally| tally.changed + tally.unchanged >= files.formattable)
         }),
         captured,
-        own_format,
         files: files.formattable,
     });
     Ok((codes.into_iter().max().unwrap_or(0), ruff))
@@ -2621,19 +2634,15 @@ fn format_web(
             }
             Native::Report(report) => {
                 warn_notes(&report, flags.level())?;
-                if let Some(own) = ruff
-                    .and_then(|ruff| ruff.own_format.as_ref())
-                    .filter(|_| !report.has_summary())
-                {
-                    let own = python::parse(python::Mode::Format, own, &prepared.overrides)
-                        .unwrap_or_else(|error| error.exit());
-                    let captured = ruff_capture::run_captured(&own, false)?;
-                    captured.print(false)?;
-                    return Ok(captured.code);
-                }
-                let files = report.files.saturating_sub(report.failed.len())
-                    + ruff.map_or(0, |ruff| ruff.files);
-                fmt_output::write(&prepared.root, captured, &report, files, style)
+                let python = fmt_output::Python {
+                    captured,
+                    files: ruff.map_or(0, |ruff| ruff.files),
+                    stopped: captured.is_none()
+                        && ruff
+                            .and_then(|ruff| ruff.others)
+                            .is_some_and(|others| others.failed > 0),
+                };
+                fmt_output::write(&prepared.root, &python, &report, style)
             }
         };
     }

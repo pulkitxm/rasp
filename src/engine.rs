@@ -456,7 +456,14 @@ fn collect_within(
     } else {
         paths.to_vec()
     };
-    let entries = walk_with(&starts, within, true, true, config.files.vendored);
+    let entries = walk_by(
+        &starts,
+        within,
+        ALL_FILES,
+        true,
+        config.files.vendored,
+        true,
+    );
     if within.is_empty() {
         name_excluded(root, paths, config)?;
     }
@@ -472,7 +479,7 @@ pub(crate) fn name_excluded(root: &Path, paths: &[PathBuf], config: &Config) -> 
         let rel = relative(root, path);
         if path.is_dir() {
             if excludes.is_match(format!("{rel}/any-file-of-this-folder")) {
-                crate::skipped::asked(path, "is a folder that `files.exclude` leaves out");
+                crate::skipped::asked(path, crate::skipped::EXCLUDED_FOLDER);
             }
         } else if excludes.is_match(&rel) {
             crate::skipped::asked(path, crate::skipped::EXCLUDED_FILE);
@@ -636,6 +643,13 @@ pub(crate) struct IgnoreRules {
     pub(crate) parents: bool,
 }
 
+const ALL_FILES: IgnoreRules = IgnoreRules {
+    hidden: false,
+    dot_ignore: true,
+    git: true,
+    parents: true,
+};
+
 pub(crate) fn walk_with(
     starts: &[PathBuf],
     within: &[PathBuf],
@@ -645,11 +659,9 @@ pub(crate) fn walk_with(
 ) -> Vec<WalkEntry> {
     let rules = IgnoreRules {
         hidden: !include_hidden,
-        dot_ignore: true,
-        git: true,
-        parents: true,
+        ..ALL_FILES
     };
-    walk_by(starts, within, rules, raspignore, vendored)
+    walk_by(starts, within, rules, raspignore, vendored, false)
 }
 
 pub(crate) fn walk_by(
@@ -658,6 +670,7 @@ pub(crate) fn walk_by(
     rules: IgnoreRules,
     raspignore: bool,
     vendored: bool,
+    chooses_files: bool,
 ) -> Vec<WalkEntry> {
     let scope = Scope::new(within);
     let mut found = Vec::new();
@@ -682,6 +695,7 @@ pub(crate) fn walk_by(
             start,
             rules,
             raspignore,
+            chooses_files,
             wants: &|path| scope.holds(path),
             enters: &|dir| !is_pruned_name(start, dir, vendored),
         };

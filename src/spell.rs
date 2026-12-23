@@ -209,6 +209,7 @@ mod checker {
                         start.ignores,
                         true,
                         request.config.files.vendored,
+                        true,
                     )
                 })
                 .collect();

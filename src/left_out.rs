@@ -7,6 +7,7 @@ use crate::style::plural;
 const NAMED: usize = 3;
 
 static FOLDERS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static OF_LINT: Mutex<Option<BTreeSet<PathBuf>>> = Mutex::new(None);
 
 pub(crate) fn add(folder: &Path) {
     if folder.file_name().is_some_and(|name| name != ".git") {
@@ -17,7 +18,12 @@ pub(crate) fn add(folder: &Path) {
     }
 }
 
+pub(crate) fn of_lint(folders: BTreeSet<PathBuf>) {
+    *OF_LINT.lock().unwrap_or_else(PoisonError::into_inner) = Some(folders);
+}
+
 pub(crate) fn start_afresh() {
+    *OF_LINT.lock().unwrap_or_else(PoisonError::into_inner) = None;
     FOLDERS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -25,10 +31,26 @@ pub(crate) fn start_afresh() {
 }
 
 pub(crate) fn folders(root: &Path) -> Vec<String> {
-    let folders: BTreeSet<String> = FOLDERS
+    let cache = crate::cache::base_dir(root)
+        .and_then(|dir| dir.ancestors().find_map(|dir| dir.canonicalize().ok()));
+    let of_lint = OF_LINT
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let found = of_lint.unwrap_or_else(|| {
+        FOLDERS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    });
+    let folders: BTreeSet<String> = found
         .iter()
+        .filter(|folder| !crate::skipped::is_excluded(folder))
+        .filter(|folder| {
+            !cache
+                .as_ref()
+                .is_some_and(|cache| cache.starts_with(folder))
+        })
         .map(|folder| crate::engine::relative(root, folder))
         .collect();
     folders.into_iter().collect()

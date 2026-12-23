@@ -26,6 +26,7 @@ use oxc_formatter_toml::TomlFormatOptions;
 use oxc_formatter_yaml::{YamlFormatContext, YamlFormatOptions};
 use oxc_span::Span;
 
+use super::block::{self, Place};
 use super::options::Options;
 use super::template;
 
@@ -227,31 +228,49 @@ fn format_with(
     if matches!(
         language,
         Language::Html(HtmlishVariant::Vue | HtmlishVariant::Astro)
-    ) && let Some(block) = broken.lock().unwrap_or_else(PoisonError::into_inner).take()
+    ) && let Some(message) = first_broken(&broken, text)
     {
-        bail!("{}", block.message(text));
+        bail!("{message}");
     }
     Ok(formatted)
 }
 
-type Broken = Arc<Mutex<Option<BrokenBlock>>>;
+type Broken = Arc<Mutex<Vec<BrokenBlock>>>;
 
 struct BrokenBlock {
     error: OxcDiagnostic,
-    address: usize,
+    code: String,
 }
 
 impl BrokenBlock {
-    fn message(&self, text: &str) -> String {
-        let start = self
-            .address
-            .checked_sub(text.as_ptr().addr())
-            .filter(|start| *start <= text.len());
-        match (start, offset(&self.error)) {
-            (Some(start), Some(offset)) => located(&self.error.message, start + offset, text),
-            _ => self.error.message.to_string(),
+    fn message(&self, text: &str) -> Option<String> {
+        match (block::place(text, &self.code), offset(&self.error)) {
+            (Place::Elsewhere, _) => None,
+            (Place::At(start), Some(offset)) => {
+                Some(located(&self.error.message, start + offset, text))
+            }
+            _ => Some(self.error.message.to_string()),
         }
     }
+}
+
+fn note_broken(broken: &Broken, error: &OxcDiagnostic, code: &str) {
+    broken
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(BrokenBlock {
+            error: error.clone(),
+            code: code.to_owned(),
+        });
+}
+
+fn first_broken(broken: &Broken, text: &str) -> Option<String> {
+    let blocks = std::mem::take(&mut *broken.lock().unwrap_or_else(PoisonError::into_inner));
+    if blocks.is_empty() {
+        return None;
+    }
+    let text = text.replace("\r\n", "\n");
+    blocks.iter().find_map(|block| block.message(&text))
 }
 
 fn is_block(request: &DispatchRequest<'_, '_>, language: Language) -> bool {
@@ -492,16 +511,6 @@ fn dispatch<'a>(
         Err(EmbeddedError::Syntax(error)) => DispatchResponse::SyntaxError(error),
         Err(EmbeddedError::Unformattable(_)) => DispatchResponse::PreserveOriginal,
     }
-}
-
-fn note_broken(broken: &Broken, error: &OxcDiagnostic, text: &str) {
-    _ = broken
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get_or_insert_with(|| BrokenBlock {
-            error: error.clone(),
-            address: text.as_ptr().addr(),
-        });
 }
 
 fn breaks_template_tags(

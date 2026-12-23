@@ -532,6 +532,9 @@ pub(crate) fn globset(patterns: &[String]) -> Result<GlobSet> {
 
 pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
     let folder = pattern.trim_start_matches("./").trim_end_matches('/');
+    if folder.is_empty() || folder == "." {
+        return Vec::new();
+    }
     let normalized = match folder.strip_prefix('/') {
         Some(anchored) => anchored.to_owned(),
         None if folder.contains('/') || folder.starts_with("**") => folder.to_owned(),

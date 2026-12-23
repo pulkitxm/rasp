@@ -362,7 +362,7 @@ fn styled(path: &Path, options: &JavaFormat) -> Option<JavaFormat> {
     })
 }
 
-const BY_ANOTHER_TOOL: &str = "is formatted by another tool in its build";
+pub(super) const BY_ANOTHER_TOOL: &str = "is formatted by another tool in its build";
 
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
     styled(path, options).map_or_else(

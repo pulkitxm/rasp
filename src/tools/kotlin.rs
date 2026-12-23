@@ -151,7 +151,7 @@ fn failure(output: &Output) -> String {
     }
 }
 
-const BY_KTFMT: &str = "is formatted by ktfmt in its build";
+pub(super) const BY_KTFMT: &str = "is formatted by ktfmt in its build";
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if !super::project_formatter::formats_kotlin(path) {
