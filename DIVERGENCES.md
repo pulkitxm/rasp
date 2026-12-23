@@ -551,10 +551,11 @@ handle: `CP05`, `CV10`, `LT05`, `LT08`, `LT10`, `ST02` and `ST08`. An option
 with a value on which sqruff panics, such as `aliasing = foo`, is an error that
 names the option.
 
-## SQL: LT09 adds no empty line in Spark SQL
+## SQL: LT09 adds no empty line before FROM
 
 When the only column moves up to `SELECT`, sqruff 0.44.0 leaves an empty line
-before `FROM` in the dialects `sparksql` and `databricks`. rasp leaves none.
+before `FROM` in the dialects `sparksql` and `databricks`, and in some
+statements of other dialects. rasp leaves none.
 
 ## ClickHouse engines and types keep their case
 
