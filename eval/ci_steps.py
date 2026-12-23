@@ -112,7 +112,8 @@ SETUP_COMMAND = re.compile(
     r"|bun install\b|corepack\b|(?:python3? -m )?pip3? install\b|uv (?:sync|pip|venv)\b"
     r"|poetry install\b|pipx install\b|bundle install\b|gem install\b|composer install\b"
     r"|apt(?:-get)? \b|brew install\b|rustup\b|go install\b|cargo install\b"
-    r"|curl\b|wget\b|chmod\b|echo\b|printf\b|exit\b|cd\b|set\b|mkdir\b|export\b|git config\b|source\b|:$)"
+    r"|curl\b|wget\b|chmod\b|echo\b|printf\b|exit\b|cd\b|set\b|mkdir\b|export\b|git config\b|source\b|:$"
+    r"|(?:fi|done|else|then|do|esac|\)|\}|\{)(?:\s|$)|(?:for|while|case|\[\[?)\s|\w+=\S*$)"
 )
 RUNNER = re.compile(
     r"^(?:[A-Z_][A-Z0-9_]*=\S* )*(?:sudo |time )?"
@@ -121,14 +122,18 @@ RUNNER = re.compile(
     r"|uvx |uv run(?: --(?:group|extra|with|python|package) \S+| --\S+)* |poetry run |pipenv run |hatch run |pipx run "
     r"|bundle exec |python3? -m |[\w.$/{}-]*bin/|(?:\./)?node_modules/\.bin/)?"
 )
+ASSIGNMENT = re.compile(
+    r"""^(?:(?:then|else|do|export|local) )*\$?\w+\+? ?=(?: ?"[^"`(]*"| ?'[^']*'|[^\s"'`(]*|\(.*)$"""
+)
 WRAPPING = re.compile(
-    r"^(?:if |then |do |! |test -z |\[ -z |\w+=\$\((?!\()|\$\([^()]*\)/(?:\S*/)?|\$\{\w+\}/|\$\()+"
+    r"^(?:if |elif |then |else |do |! |(?:test|\[\[?) -[nz] (?=\$\()|\w+=\$\([^()]*\) (?=\S)|\w+=\$\((?!\()|\$\([^()]*\)/(?:\S*/)?|\$\{\w+\}/|\$\()+"
 )
 HIDING = re.compile(
-    r"^(?:\S+=\S* )*(?:sudo |time |xvfb-run (?:-\S+ )*)?(?:make|gmake|ninja|just|task|tox|nox|(?:bundle exec )?(?:bin/)?rake|gulp|hatch"
+    r"^(?:\w+=\S* )*(?:sudo |time |xvfb-run (?:-\S+ )*|uv run |poetry run |pipenv run )?(?:make|gmake|ninja|just|task|tox|nox|(?:bundle exec )?(?:bin/)?rake|gulp|hatch"
     r"|gradle|(?:\./)?gradlew|mvn|(?:\./)?mvnw|composer|cargo (?:make|xtask)|docker (?:run|compose|build)"
     r"|(?:npx |pnpm |yarn |bunx )?(?:nx|turbo|lerna|moon|vp|wireit|concurrently|run-s|run-p|npm-run-all2?)|(?:pnpm|yarn|npm|bun) .*"
-    r"|(?:bash|sh|zsh|python3?|node|ruby|perl|php|deno run|tsx|bun)\b.*\.\w+|\S+\.(?:sh|py|js|mjs|ts|rb|pl|php))"
+    r"|(?:bash|sh|zsh|python3?|node|ruby|perl|php|deno run|tsx|bun)\b.*\.\w+|[^\s=]+\.(?:sh|py|js|mjs|ts|rb|pl|php)"
+    r"|(?:(?:bash|sh|python3?|node) )?\$\{?\w+\}?(?!\s*(?:[]=|]|!=)))"
     r"(?=\s|$)"
 )
 PLAIN = re.compile(
@@ -152,7 +157,6 @@ def split(text):
 
 
 def tool_of(command):
-    command = WRAPPING.sub("", command.replace('"', ""))
     rest = RUNNER.sub("", command, count=1)
     rest = re.sub(r"^([\w-]+)(?:==|@)[\w.^~-]+", r"\1", rest)
     for pattern, name in COMMANDS:
@@ -176,6 +180,9 @@ def script_folder(command, folder):
 
 
 def classify(command, scripts, hooks, folder=".", depth=0):
+    if ASSIGNMENT.match(command):
+        return ["setup"]
+    command = WRAPPING.sub("", command.replace('"', "")).strip()
     if SETUP_COMMAND.match(command) or re.search(r"\s--version$", command):
         return ["setup"]
     tool = tool_of(command)

@@ -14,11 +14,11 @@
     "unread": 2,
     "jobs": 6308,
     "kinds": {
-      "whole": 49,
-      "part": 188,
-      "keep": 2571,
-      "unclear": 3382,
-      "setup": 118
+      "whole": 51,
+      "part": 186,
+      "keep": 2342,
+      "unclear": 3561,
+      "setup": 168
     }
   },
   "install_s": 3.097,

@@ -27,6 +27,11 @@ class Files(unittest.TestCase):
         text = json.dumps({"devDependencies": {"husky": "9"}}, indent=2)
         self.assertEqual(migrate.tools_in({"package.json": text}), [])
 
+    def test_a_husky_folder_below_the_root_is_left(self):
+        files = {"js/.husky/pre-commit": "npm test\n"}
+        self.assertEqual(migrate.tools_in(files), [])
+        self.assertEqual(migrate.tools_in(files, nested=True), ["Husky"])
+
     def test_flake8_does_not_read_its_section_in_pyproject(self):
         for name, section, tools in (
             ("pyproject.toml", "[flake8]", []),

@@ -20,9 +20,9 @@ SHARED = re.compile(r"(?:^|/)(?:package\.json|pyproject\.toml|setup\.cfg|tox\.in
 TOOLS = {
     "ESLint": r"(?:^|/)(?:\.eslintrc[^/]*|eslint\.config\.\w+|\.eslintignore)$|\"eslintConfig\": \{",
     "Black": r"\[tool\.black\]",
-    "isort": r"(?:^|/)\.isort\.cfg$|\[(?:tool\.)?isort\]",
+    "isort": r"(?:^|/)\.isort\.cfg$|^(?:\S*/)?(?:setup\.cfg|tox\.ini)\n[\s\S]*\[isort\]|\[tool\.isort\]",
     "Flake8": r"(?:^|/)\.flake8$|^(?:\S*/)?(?:setup\.cfg|tox\.ini)\n[\s\S]*\[flake8\]|\[tool\.flake8\]",
-    "Husky": r"^\.husky/|\"husky\": \{",
+    "Husky": r"(?:^|/)\.husky/|\"husky\": \{",
     "lint-staged": r"(?:^|/)(?:\.lintstagedrc[^/]*|lint-staged\.config\.\w+)$|\"lint-staged\": \{",
     "simple-git-hooks": r"(?:^|/)\.simple-git-hooks\.\w+$|\"simple-git-hooks\": \{",
     "Lefthook": r"^\.?lefthook\.ya?ml$",

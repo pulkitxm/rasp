@@ -31,7 +31,8 @@ class Commands(unittest.TestCase):
             ("blackbox run", None),
             ("eslint-doc-generator", None),
         ):
-            self.assertEqual(ci.tool_of(command), tool, command)
+            found = ci.TOOLS.intersection(ci.classify(command, {}, []))
+            self.assertEqual(found, {tool} - {None}, command)
 
     def test_a_script_is_followed_to_its_tools(self):
         scripts = {
@@ -114,6 +115,24 @@ class Jobs(unittest.TestCase):
             steps = [{"run": "npm run lint"}]
             found = ci.job_report({"steps": steps}, {".": {"lint": script}}, [], {})
             self.assertEqual(found["verdict"], "unclear")
+
+    def test_a_quoted_or_wrapped_script_is_not_readable(self):
+        for run in (
+            'bash "scripts/lint.sh"',
+            '"$GITHUB_WORKSPACE/lint.sh"',
+            "if ! make lint; then\n  exit 1\nfi",
+            "uv run tox -e lint",
+            "THREADS=$(nproc) LOW=1 bash ./ci/run.sh",
+            'python3 "${SCRIPT}" --apply',
+            "$TEST_COMMAND",
+        ):
+            found = ci.job_report({"steps": [{"run": run}]}, {}, [], {})
+            self.assertEqual(found["verdict"], "unclear", run)
+
+    def test_the_shape_of_a_shell_script_is_no_work(self):
+        run = 'NAME="a.sh b $C"\nif [ -z "$f" ]; then\n  exit 1\nfi\nfor f in *.sh; do\n  shellcheck "$f"\ndone'
+        found = ci.job_report({"steps": [{"run": run}]}, {}, [], {})
+        self.assertEqual(found["verdict"], "whole")
 
     def test_asking_for_a_version_is_no_check(self):
         found = ci.job_report({"steps": [{"run": "clang-tidy --version"}]}, {}, [], {})
