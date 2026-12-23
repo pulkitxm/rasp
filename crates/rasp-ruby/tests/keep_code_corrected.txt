@@ -34,10 +34,6 @@ send(:ping)
 a.public_send("ping")
 ==
 a.public_send(:ping)
-@@ Performance/ConstantRegexp
-x =~ /#{A::B}x/
-==
-x =~ /#{A::B}x/o
 @@ Performance/RegexpMatch
 if a + b =~ /c/
   d
@@ -150,3 +146,15 @@ case
 when a then b.squeeze!('c')
 end
 nil
+@@ Performance/RedundantMatch
+if /b/.match(a)
+  c
+end
+==
+if /b/ =~ a
+  c
+end
+@@ Performance/BigDecimalWithNumericArgument
+BigDecimal(1.25)
+==
+BigDecimal('1.25')

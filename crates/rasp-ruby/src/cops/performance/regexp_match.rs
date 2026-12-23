@@ -103,7 +103,11 @@ fn keeps_meaning(node: Node<'_>, cx: &Cx<'_>) -> bool {
     let every_object_matches = cx.ruby < 32;
     !node.is_method("===")
         && (is_regexp(node.receiver())
-            || (is_regexp(node.first_argument()) && !every_object_matches))
+            || (is_regexp(node.first_argument())
+                && !every_object_matches
+                && !node
+                    .receiver()
+                    .is_some_and(|receiver| receiver.is(Kind::Const))))
 }
 
 fn correct<'a>(fix: &mut Corrector<'a>, node: Node<'a>) -> Option<()> {

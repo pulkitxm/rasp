@@ -249,3 +249,14 @@ end
 if a =~ /(d)/
   e = $1
 end
+@@ Performance/RegexpMatch
+if FILTER =~ /b/
+  a
+end
+@@ Performance/RedundantMatch
+a.match(/b/)
+c
+@@ Performance/ConstantRegexp
+a =~ /#{B}/
+@@ Performance/BigDecimalWithNumericArgument
+0.123456789012345678.to_d

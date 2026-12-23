@@ -13,6 +13,8 @@ pub static COP: CopDef = CopDef {
 
 struct BigDecimalWithNumericArgument;
 
+const EXACT_DIGITS: usize = 15;
+
 fn is_digits(node: Node<'_>) -> bool {
     node.is(Kind::Str)
         && node.str_value().is_some_and(|text| {
@@ -31,9 +33,11 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     };
     if number.is(Kind::Float) {
         let message = "Convert float literal to string and pass it to `BigDecimal`.";
-        let has_precision = node.arguments().len() > usize::from(!is_conversion);
+        let digits = number.source().chars().filter(char::is_ascii_digit).count();
+        let is_rounded =
+            digits > EXACT_DIGITS || node.arguments().len() > usize::from(!is_conversion);
         cx.add(number, message, |fix| {
-            if cx.keeps_code() && has_precision {
+            if cx.keeps_code() && is_rounded {
                 return;
             }
             if is_conversion {
