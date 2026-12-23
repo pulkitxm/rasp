@@ -77,7 +77,7 @@ def main():
     ).stdout
     ours = cpu_time() - ours
 
-    results = classify(report, stopped)
+    results = classify(report, names, stopped)
     known = read_known(set(files))
     unexpected = sorted(
         (name, result)
@@ -132,8 +132,10 @@ def unpack(archive, folder):
             _, _, name = member.name.partition("/")
             folders = name.split("/")
             is_style = folders[-1] in STYLES
-            is_code = name.endswith((*CODE, ".m")) and 0 < member.size <= LARGEST_FILE
-            if not member.isfile() or ".." in folders or not (is_style or is_code):
+            is_code = name.endswith((*CODE, ".m")) and member.size > 0
+            is_wanted = (is_style or is_code) and member.size <= LARGEST_FILE
+            is_inside = not {"", ".", ".."}.intersection(folders)
+            if not (member.isfile() and is_wanted and is_inside):
                 continue
             target = folder / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -202,14 +204,20 @@ def settle(clang_format, folder, names):
     return stopped
 
 
-def classify(report, stopped):
+def classify(report, names, stopped):
     results = {}
     for line in report.splitlines():
         kind, _, rest = line.partition(" ")
-        name = rest.split(" ")[0]
+        if kind not in {"DIFFERS", "REFUSED", "UNREADABLE"}:
+            continue
+        name = max(
+            (name for name in names if f"{rest} ".startswith(f"{name} ")), key=len
+        )
         if kind == "DIFFERS":
             results[name] = "differs"
-        elif kind == "REFUSED":
+        elif kind == "UNREADABLE":
+            results[name] = "unreadable"
+        else:
             would_change = "would change the code" in rest
             results[name] = (
                 "refused"
@@ -218,6 +226,9 @@ def classify(report, stopped):
                 if name in stopped
                 else "only rasp stops"
             )
+    same = len(names) - len(results)
+    if f"\n{same} of {len(names)} identical in " not in f"\n{report}":
+        sys.exit(f"the formatter did not compare every file:\n{report[-2000:]}")
     for name in stopped - results.keys():
         results[name] = "only clang-format stops"
     return results

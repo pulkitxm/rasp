@@ -219,8 +219,9 @@ def main():
     parser.add_argument(
         "--check", action="store_true", help="fail when the file is out of date"
     )
+    options = parser.parse_args()
     text = render()
-    if not parser.parse_args().check:
+    if not options.check:
         NOTICES.write_text(text, encoding="utf-8", newline="\n")
     elif not NOTICES.is_file() or NOTICES.read_text(encoding="utf-8") != text:
         sys.exit(f"{NOTICES.name} is out of date, run scripts/third-party-notices.py")

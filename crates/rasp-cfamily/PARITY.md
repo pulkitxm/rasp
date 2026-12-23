@@ -78,7 +78,7 @@ Two more, found by hand:
 - Two equal includes in a row become one only when they name a header. Files such as `x.def` can be included twice for a reason.
 - With `KeepFormFeed`, which the GNU style sets, clang-format copies a form feed before a comment into every line of that comment. Each copy makes the next run move the comment by one more column. rasp writes the form feed once, where it was.
 - In a few files clang-format moves the text inside comments by some spaces on every run, for ever. When 16 runs in a row change nothing else, rasp writes the text from before them.
-- An unclosed call inside a call of the same macro of the `Macros` option, as in `T(T(a);`, makes clang-format run for ever. rasp formats it.
+- An unclosed call or one with too many arguments, around a call of the same macro of the `Macros` option, as in `T(T(a);`, makes clang-format run for ever. rasp formats it.
 - Code that is nested so deep that it needs more than 64 MB of stack is reported and left as it is. clang-format crashes on it.
 - An Objective-C interface with a `MacroBlockEnd` macro and no `MacroBlockBegin` macro makes clang-format run for ever. rasp formats it.
 
@@ -122,7 +122,7 @@ The refused file is `src/init.c` of mimalloc. It has a comment inside a broken `
 
 100,000 broken files, made from the files of this set with random edits, gave no crash and no file that changes on a second run. One in six kept the style of its project, the others ran under five option sets that rewrite code. Every night `tests/broken_code.rs` breaks the C, C++ and Objective-C files of its fixtures 100,000 times with a new seed, in the same way.
 
-The table comes from the state before the rules under "Macros" were complete. Of these files, 8,681 from 64 projects were measured again with them. The workflow `C family parity` repeats this comparison, and every file that is not identical is listed in [parity/known.txt](parity/known.txt):
+The table comes from the state before the rules under "Macros" were complete. Of these files, 8,681 from 64 projects were measured again with them. The workflow `C family parity` repeats this comparison, and [parity/known.txt](parity/known.txt) lists every file that differs or is refused:
 
 | Result                                                                                                                            | Files |
 | --------------------------------------------------------------------------------------------------------------------------------- | ----- |

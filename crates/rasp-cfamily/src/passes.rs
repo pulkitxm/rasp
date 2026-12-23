@@ -470,20 +470,24 @@ fn run_cpp_passes(style: &FormatStyle, expanded: &FormatStyle, runner: &mut Runn
 
     if style.fix_namespace_comments
         && (runner.holds("namespace", 1)
-            || style.macros.iter().any(|text| text.contains("namespace"))
+            || expands_to(style, "namespace")
             || style
                 .namespace_macros
                 .iter()
-                .any(|name| runner.holds(name, 1)))
+                .any(|name| runner.holds(name, 1) || expands_to(style, name)))
     {
         runner.run(|env| process(env, expanded, false, &mut NamespaceEndCommentsFixer));
     }
 
     if style.sort_using_declarations != SortUsingDeclarationsOptions::Never
-        && (runner.holds("using", 2) || style.macros.iter().any(|text| text.contains("using")))
+        && (runner.holds("using", 2) || expands_to(style, "using"))
     {
         runner.run(|env| process(env, expanded, false, &mut UsingDeclarationsSorter));
     }
+}
+
+fn expands_to(style: &FormatStyle, word: &str) -> bool {
+    style.macros.iter().any(|text| text.contains(word))
 }
 
 pub fn is_likely_objc_header(code: &str, file_name: &str) -> bool {

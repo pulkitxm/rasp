@@ -43,18 +43,28 @@ fn a_comment_that_settles_after_some_runs_is_followed_to_its_place() {
 
 #[test]
 fn a_namespace_from_a_macro_of_the_style_is_closed_with_its_name() {
-    let config = "BasedOnStyle: LLVM\nMacros: ['BEG=namespace q {']\n";
-    for start in ["// the namespace q\n", ""] {
-        let code = format!("{start}BEG\nint a;\nint b;\nint c;\n}}\n");
-        let text = settled(config, &code);
-        assert!(text.ends_with("} // namespace q\n"), "{text}");
+    for (start, name) in [("namespace q", "namespace q"), ("SUITE(q)", "SUITE(q)")] {
+        let config =
+            format!("BasedOnStyle: LLVM\nNamespaceMacros: [SUITE]\nMacros: ['BEG={start} {{']\n");
+        for comment in ["// the namespace SUITE q\n", ""] {
+            let code = format!("{comment}BEG\nint a;\nint b;\nint c;\n}}\n");
+            let text = settled(&config, &code);
+            assert!(text.ends_with(&format!("}} // {name}\n")), "{text}");
+        }
     }
 }
 
 #[test]
-fn an_unclosed_call_inside_a_call_of_the_same_macro_ends() {
+fn a_wrong_call_around_a_call_of_the_same_macro_ends() {
     let config = "BasedOnStyle: LLVM\nMacros: ['T(x)=x']\n";
-    for code in ["T(T(a);\n", "T(T(a){\n", "T(T(a), T(b);\nint  c;\n"] {
+    for code in [
+        "T(T(a);\n",
+        "T(T(a){\n",
+        "T(T(a), T(b);\nint  c;\n",
+        "T(T(a), b);\n",
+        "T(a, T(b));\n",
+        "T(a, [&]{ T(b) ; });\n",
+    ] {
         let text = settled(config, code);
         let letters = |text: &str| text.replace(char::is_whitespace, "");
         assert_eq!(letters(&text), letters(code));

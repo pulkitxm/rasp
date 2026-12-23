@@ -405,7 +405,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                 self.format_tok = self.tokens.insert_tokens(&expansion);
             }
         } else {
-            self.has_repeated_tokens |= !self.comments_before_next_token.is_empty();
+            self.has_repeated_tokens = true;
             self.tokens.set_position(position);
             self.format_tok = id;
         }
