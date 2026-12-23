@@ -233,8 +233,44 @@ fn a_macro_that_quotes_is_seen_when_its_name_is_put_together() {
             "n-rc",
         ),
         (
+            "#define STR(x) #x\n#define A_Q STR\n#define P(a) a##_Q\n#define WRAP(a) P(a)\nauto s = WRAP(A)(b+c);\n",
+            "WRAP(A)(b+c)",
+        ),
+        (
+            "#define ABXABC(y) #y\n#define P(x) x##AB##C\nauto t = P(ABX)(b+c);\n",
+            "P(ABX)(b+c)",
+        ),
+        (
             "#define s1(x) #x\n#define eat(x) \"\"\n#define IF_1(t, f) t\n#define IF(c) IF_##c\nauto a = IF(1)(s1, eat)(a+b);\n",
             "(a+b)",
+        ),
+        (
+            "#define PFX(n) lib_##n\n#define lib_str(x) #x\n#define str PFX(str)\nauto a = str(c+d);\n",
+            "str(c+d)",
+        ),
+        (
+            "#define F_n(x) #x\n#define CAT(a, b) a##b\n#define M CAT(F, _n)\n#define K M\nauto a = K(c+d);\n",
+            "K(c+d)",
+        ),
+        (
+            "#define F_n(x) #x\n#define CAT(a, b) a##b\n#define M CAT(F, _n)\n#define K(x) M(x)\nauto a = K(c+d);\n",
+            "K(c+d)",
+        ),
+        (
+            "#define Foo_name(x) #x\n#define ID(x) x\n#define NAME(x) ID(x##_name)\n#define N2 NAME(Foo)\nauto a = N2(c+d);\n",
+            "N2(c+d)",
+        ),
+        (
+            "#define F_n(x) #x\n#define CAT(a, b) a##b\n#define ID(f) f\n#define K(x) ID(CAT(F_, n))(x)\nauto a = K(c+d);\n",
+            "K(c+d)",
+        ),
+        (
+            "#define F_n(x) #x\n#define CAT(a, b) a##b\n#define ID(f) f\nauto a = ID(ID(CAT(F_, n)))(c+d);\n",
+            "(c+d)",
+        ),
+        (
+            "#define F_n(x) #x\n#define CAT(a, b) a##b\n#define CALL(f, x) f(x)\nauto a = CALL(CAT(F_, n), c+d);\n",
+            "c+d)",
         ),
     ] {
         keeps("", code, text);
@@ -243,6 +279,23 @@ fn a_macro_that_quotes_is_seen_when_its_name_is_put_together() {
     keeps("", &code, "int CAT(a, b) = c + d;");
     let code = "#define S(x) #x\n#define NAME(t, x) other_##t(x)\nint a = NAME(b,c+d);\n";
     keeps("", code, "NAME(b, c + d)");
+}
+
+#[test]
+fn a_path_that_a_macro_puts_into_an_include_keeps_its_spelling() {
+    for (code, text) in [
+        (
+            "#define HDR(x) <foo/x.h>\n#define HH HDR(a-b)\n#include HH\n",
+            "HDR(a-b)",
+        ),
+        (
+            "#define HDR(x) <foo-x/x.h>\n#include HDR(a-b)\n",
+            "HDR(a-b)",
+        ),
+        ("#define HDR <a-b/c-d.h>\n#  include HDR\n", "<a-b/c-d.h>"),
+    ] {
+        keeps("", code, text);
+    }
 }
 
 #[test]

@@ -119,4 +119,4 @@ rasp init --ci github
 
 ## License
 
-rasp is available under the [MIT License](LICENSE). It contains the work of others: every release archive and package holds a `THIRD-PARTY-NOTICES` file with their names and licenses.
+rasp is available under the [MIT License](LICENSE). It contains the work of others: every release archive and package holds a `THIRD-PARTY-NOTICES.txt` file with their names and licenses.

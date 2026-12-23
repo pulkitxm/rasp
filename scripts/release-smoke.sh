@@ -55,13 +55,6 @@ esac
   exit 1
 }
 
-for notice in LICENSE THIRD-PARTY-NOTICES; do
-  [ -s "$work/bin/$notice" ] || {
-    echo "release-smoke: $archive does not contain $notice" >&2
-    exit 1
-  }
-done
-
 cp -R "$fixture/." "$work/project/"
 cd "$work/project" || exit 2
 git init -q .
@@ -118,7 +111,12 @@ expect "files lists the project" 0 $? "README.md" "app.js" "notes.txt" "package.
 run loc
 expect "loc counts" 0 $? "JavaScript" "Python" "Markdown"
 
-checks=8
+for file in LICENSE THIRD-PARTY-NOTICES.txt; do
+  cmp "$work/bin/$file" "$root/$file" >"$out" 2>&1
+  expect "the archive has $file" 0 $?
+done
+
+checks=10
 if [[ "$archive" == *-linux-musl.* ]]; then
   checks=$((checks + 1))
   readelf -h -r "$binary" >"$out" 2>&1

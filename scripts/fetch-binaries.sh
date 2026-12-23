@@ -18,7 +18,4 @@ for archive in "$out"/archives/rasp-*; do
     *.zip) unzip -qo "$archive" -d "$out/$target" ;;
     *) tar -xJf "$archive" -C "$out/$target" ;;
   esac
-  if [ ! -s "$out/$target/THIRD-PARTY-NOTICES" ]; then
-    python3 "$(dirname "$0")/third-party-notices.py" "$out/$target/THIRD-PARTY-NOTICES"
-  fi
 done

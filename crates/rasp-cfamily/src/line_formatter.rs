@@ -44,6 +44,7 @@ pub struct UnwrappedLineFormatter<'a, 's> {
     status: FormattingAttemptStatus,
     penalty_cache: FxHashMap<(usize, usize, u32), u32>,
     spare_stacks: Vec<Vec<ParenState<'a>>>,
+    needs_penalty: bool,
 }
 
 impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
@@ -52,6 +53,7 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
         whitespaces: &'s WhitespaceManager<'a, 's>,
         style: &'s FormatStyle,
         code: &'a str,
+        needs_penalty: bool,
     ) -> Self {
         Self {
             indenter,
@@ -65,6 +67,7 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
             },
             penalty_cache: FxHashMap::default(),
             spare_stacks: Vec::new(),
+            needs_penalty,
         }
     }
 
@@ -155,13 +158,15 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
                 } else {
                     LineStrategy::Optimize
                 };
-                penalty = penalty.wrapping_add(self.format_line(
-                    strategy,
-                    line,
-                    next_start_column.wrapping_add(indent),
-                    if is_first_line { first_start_column } else { 0 },
-                    dry_run,
-                ));
+                if dry_run || self.needs_penalty || !is_finished(line) {
+                    penalty = penalty.wrapping_add(self.format_line(
+                        strategy,
+                        line,
+                        next_start_column.wrapping_add(indent),
+                        if is_first_line { first_start_column } else { 0 },
+                        dry_run,
+                    ));
+                }
                 range_min_level = range_min_level.min(level);
             } else {
                 if line.children_affected.get() {
@@ -454,6 +459,11 @@ fn line_number(code: &str, offset: u32) -> u32 {
         previous = *byte;
     }
     number
+}
+
+fn is_finished(line: Line<'_>) -> bool {
+    std::iter::successors(Some(line.first), |tok| tok.nxt())
+        .all(|tok| tok.finalized.get() && tok.children.borrow().is_empty())
 }
 
 fn mark_finalized(tok: Tok<'_>) {

@@ -5,7 +5,7 @@ Translated to Rust and changed for rasp. */
 
 use std::sync::LazyLock;
 
-use crate::analyzer::{Analyzer, Context};
+use crate::analyzer::{Analyzer, Context, KeptLines};
 use crate::budget::is_spent;
 use crate::kinds::{Kind, TT};
 use crate::line::Line;
@@ -278,6 +278,10 @@ pub fn namespace_token_text<'a>(line: Line<'a>, lines: &[Line<'a>]) -> &'a str {
 pub struct NamespaceEndCommentsFixer;
 
 impl Analyzer for NamespaceEndCommentsFixer {
+    fn kept_lines(&self) -> KeptLines {
+        KeptLines::All
+    }
+
     fn analyze<'a>(
         &mut self,
         _context: &Context<'a, '_>,

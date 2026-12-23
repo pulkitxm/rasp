@@ -15,8 +15,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/snap" "$work/binary"
 sed "s/@VERSION@/$version/g" "$root/packaging/snap/snapcraft.yaml" >"$work/snap/snapcraft.yaml"
 install -m 755 "$binary" "$work/binary/rasp"
-install -m 644 "$root/LICENSE" "$work/binary/LICENSE"
-install -m 644 "$(dirname "$binary")/THIRD-PARTY-NOTICES" "$work/binary/THIRD-PARTY-NOTICES"
+install -m 644 "$root/LICENSE" "$root/THIRD-PARTY-NOTICES.txt" "$work/binary/"
 (cd "$work" && snapcraft pack --destructive-mode --platform "$platform" --output "rasp_${version}_${platform}.snap")
 mv "$work/rasp_${version}_${platform}.snap" "$out/"
 ls -l "$out"

@@ -3,6 +3,9 @@ LLVM 23.1.8.
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+mod reuse;
+
+use self::reuse::Reuse;
 use crate::annotator::TokenAnnotator;
 use crate::budget::{self, is_spent};
 use crate::kinds::{Kind, LangOpts};
@@ -42,6 +45,13 @@ pub struct Context<'a, 'r> {
     pub tokens: &'r [Tok<'a>],
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeptLines {
+    None,
+    Finished,
+    All,
+}
+
 pub trait Analyzer {
     fn analyze<'a>(
         &mut self,
@@ -49,6 +59,10 @@ pub trait Analyzer {
         style: &mut FormatStyle,
         lines: &[Line<'a>],
     ) -> (Replacements, u32);
+
+    fn kept_lines(&self) -> KeptLines {
+        KeptLines::Finished
+    }
 }
 
 pub fn process(
@@ -144,7 +158,9 @@ fn process_in<'a>(
         env: *env,
         tokens: &tokens,
     };
+    let mut reuse = Reuse::new(analyzer.kept_lines());
     for run in &runs {
+        reuse.start_run(&style);
         let mut lines = Vec::with_capacity(run.len());
         {
             let mut annotator = TokenAnnotator::new(&style);
@@ -152,11 +168,11 @@ fn process_in<'a>(
                 if is_spent() {
                     return (Replacements::default(), 0);
                 }
-                let line = line.annotated(arenas);
-                if !skip_annotation {
-                    annotator.annotate(line);
-                }
-                lines.push(line);
+                lines.push(if skip_annotation {
+                    line.annotated(arenas)
+                } else {
+                    reuse.annotate(arenas, line, &mut annotator)
+                });
             }
         }
         if budget::spent().is_some() {

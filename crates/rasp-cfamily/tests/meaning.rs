@@ -39,7 +39,7 @@ fn a_file_path_in_a_macro_keeps_its_bytes() {
     );
     stays("", "#embed <my-data/logo.png>\n");
     stays("", "#include FIND(<my-x/b.h>)\n");
-    refused("", "#define H(x) <x>\n#include H(sys/types.h)\n");
+    stays("", "#define H(x) <x>\n#include H(sys/types.h)\n");
     stays("", "#include /* x */ <a/b-c.h>\n");
     stays("", "#pragma include_alias(<a-b/c.h>, <d.h>)\n");
 }

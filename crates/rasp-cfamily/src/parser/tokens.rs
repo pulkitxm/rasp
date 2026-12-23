@@ -67,6 +67,12 @@ pub(super) struct CommentColumn<'a> {
     is_settled: bool,
 }
 
+#[derive(Clone, Copy)]
+struct Place {
+    position: usize,
+    directives: usize,
+}
+
 impl<'a> UnwrappedLineParser<'a, '_> {
     pub(super) fn add_unwrapped_line(&mut self) {
         self.finish_line(false);
@@ -88,7 +94,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             return;
         }
         if self.has_repeated_tokens {
-            self.remove_repeated_tokens();
+            remove_repeated_tokens(&mut self.line, &mut FxHashSet::default());
         }
         let closes_whitesmiths_block = self.line.matching_opening_block_line_index.is_some()
             && self.style.break_before_braces == BraceBreakingStyle::Whitesmiths;
@@ -118,15 +124,6 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         self.format_tok.previous.set(None);
     }
 
-    fn remove_repeated_tokens(&mut self) {
-        let mut seen = FxHashSet::default();
-        let mut nodes = mem::take(&mut self.line.tokens);
-        nodes.reverse();
-        nodes.retain(|node| seen.insert(token_key(node.tok)));
-        nodes.reverse();
-        self.line.tokens = nodes;
-    }
-
     fn finish_expanded_line(&mut self) {
         let line = self.take_line();
         let mut reconstruct = self
@@ -139,7 +136,10 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             self.reconstruct = Some(reconstruct);
             return;
         }
-        let reconstructed = reconstruct.take_result();
+        let mut reconstructed = reconstruct.take_result();
+        if self.has_repeated_tokens {
+            remove_repeated_tokens(&mut reconstructed, &mut FxHashSet::default());
+        }
         let mut expanded = mem::take(&mut self.current_expanded_lines);
         match reconstructed.tokens.first() {
             Some(first) => {
@@ -376,7 +376,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
     fn expand_macro_call(&mut self) {
         let id = self.format_tok;
         let name = id.text.get();
-        let position = self.tokens.position();
+        let place = self.place();
 
         let pre_call = mem::take(&mut self.line);
         let old_in_expansion = mem::replace(&mut self.in_expansion, true);
@@ -395,8 +395,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         {
             args = None;
             spelled.truncate(1);
-            self.has_repeated_tokens = true;
-            self.tokens.set_position(position);
+            self.go_back(place);
             if self.eof() {
                 self.tokens.next_token();
             } else {
@@ -416,10 +415,22 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                 self.format_tok = self.tokens.insert_tokens(&expansion);
             }
         } else {
-            self.has_repeated_tokens |= !self.comments_before_next_token.is_empty();
-            self.tokens.set_position(position);
+            self.go_back(place);
             self.format_tok = id;
         }
+    }
+
+    fn place(&self) -> Place {
+        Place {
+            position: self.tokens.position(),
+            directives: self.preprocessor_directives.len(),
+        }
+    }
+
+    fn go_back(&mut self, place: Place) {
+        self.has_repeated_tokens = true;
+        self.tokens.set_position(place.position);
+        self.preprocessor_directives.truncate(place.directives);
     }
 
     fn parse_macro_call(&mut self) -> Option<Vec<Vec<Tok<'a>>>> {
@@ -427,7 +438,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         if self.format_tok.is_not(Kind::LParen) {
             return None;
         }
-        let position = self.tokens.position();
+        let place = self.place();
         let tok = self.format_tok;
         self.next_token();
         let mut args = Vec::new();
@@ -460,7 +471,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             }
         }
         self.line.tokens.truncate(1);
-        self.tokens.set_position(position);
+        self.go_back(place);
         self.format_tok = tok;
         None
     }
@@ -483,4 +494,16 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             self.at_end_of_pp_line = false;
         }
     }
+}
+
+fn remove_repeated_tokens(line: &mut UnwrappedLine<'_>, seen: &mut FxHashSet<usize>) {
+    line.tokens.reverse();
+    line.tokens.retain_mut(|node| {
+        for child in node.children.iter_mut().rev() {
+            remove_repeated_tokens(child, seen);
+        }
+        node.children.retain(|child| !child.tokens.is_empty());
+        seen.insert(token_key(node.tok))
+    });
+    line.tokens.reverse();
 }

@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+NOTICES = ROOT / "THIRD-PARTY-NOTICES.txt"
 
 TARGETS = [
     "aarch64-apple-darwin",
@@ -72,6 +73,7 @@ SKIPPED_FOLDERS = {
 
 def read(path):
     text = path.read_text(encoding="utf-8", errors="replace").lstrip("\ufeff")
+    text = text.replace("\N{EM DASH}", "-")
     lines = [line.rstrip() for line in text.replace("\r\n", "\n").split("\n")]
     return "\n".join(lines).strip("\n") + "\n"
 
@@ -214,8 +216,15 @@ def render():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("out", type=Path)
-    parser.parse_args().out.write_text(render(), encoding="utf-8", newline="\n")
+    parser.add_argument(
+        "--check", action="store_true", help="fail when the file is out of date"
+    )
+    options = parser.parse_args()
+    text = render()
+    if not options.check:
+        NOTICES.write_text(text, encoding="utf-8", newline="\n")
+    elif not NOTICES.is_file() or NOTICES.read_text(encoding="utf-8") != text:
+        sys.exit(f"{NOTICES.name} is out of date, run scripts/third-party-notices.py")
 
 
 main()

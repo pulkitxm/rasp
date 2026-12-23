@@ -47,7 +47,7 @@ def metadata(version: str) -> str:
     )
 
 
-def build(version: str, binary: Path, tag: str, out: Path, notices: bytes) -> Path:
+def build(version: str, binary: Path, tag: str, out: Path) -> Path:
     name = "rasp.exe" if binary.name.endswith(".exe") else "rasp"
     info = f"rasp_cli-{version}.dist-info"
     entries = [
@@ -58,8 +58,10 @@ def build(version: str, binary: Path, tag: str, out: Path, notices: bytes) -> Pa
             f"Wheel-Version: 1.0\nGenerator: rasp build-wheels\nRoot-Is-Purelib: false\nTag: py3-none-{tag}\n".encode(),
             0o644,
         ),
-        (f"{info}/licenses/LICENSE", (ROOT / "LICENSE").read_bytes(), 0o644),
-        (f"{info}/licenses/THIRD-PARTY-NOTICES", notices, 0o644),
+        *(
+            (f"{info}/licenses/{name}", (ROOT / name).read_bytes(), 0o644)
+            for name in ("LICENSE", "THIRD-PARTY-NOTICES.txt")
+        ),
     ]
     record = "".join(
         f"{path},{digest(data)},{len(data)}\n" for path, data, _ in entries
@@ -88,14 +90,10 @@ def main() -> int:
     assets = args.only or list(PLATFORMS)
     for asset in assets:
         binary = args.binaries / asset
-        notices = binary.parent / "THIRD-PARTY-NOTICES"
-        if asset not in PLATFORMS or not binary.is_file() or not notices.is_file():
-            print(
-                f"build-wheels: no {asset} with its notices in {args.binaries}",
-                file=sys.stderr,
-            )
+        if asset not in PLATFORMS or not binary.is_file():
+            print(f"build-wheels: no {asset} in {args.binaries}", file=sys.stderr)
             return 1
-        print(build(version, binary, PLATFORMS[asset], args.out, notices.read_bytes()))
+        print(build(version, binary, PLATFORMS[asset], args.out))
     return 0
 
 

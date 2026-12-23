@@ -12,11 +12,13 @@ fn main() {
         println!("usage: tree once|settled FROM WANT THREADS < files");
         std::process::exit(2);
     };
-    let files: Vec<String> = std::io::stdin()
-        .lock()
-        .lines()
-        .map_while(Result::ok)
-        .collect();
+    let files: Vec<String> = match std::io::stdin().lock().lines().collect() {
+        Ok(files) => files,
+        Err(error) => {
+            println!("no list of files: {error}");
+            std::process::exit(2);
+        }
+    };
     let next = AtomicUsize::new(0);
     let started = Instant::now();
     let same = AtomicUsize::new(0);
@@ -32,7 +34,7 @@ fn main() {
     };
     std::thread::scope(|scope| {
         for _ in 0..threads.parse().unwrap_or(4) {
-            let _ = std::thread::Builder::new()
+            let started = std::thread::Builder::new()
                 .stack_size(256 << 20)
                 .spawn_scoped(scope, || {
                     while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
@@ -70,6 +72,10 @@ fn main() {
                         }
                     }
                 });
+            if let Err(error) = started {
+                println!("no thread: {error}");
+                std::process::exit(2);
+            }
         }
     });
     println!(

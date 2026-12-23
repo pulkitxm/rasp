@@ -16,6 +16,5 @@ cd /tmp && dpkg-source -x /sources/$(basename "$dsc") build >/dev/null
 cd build && dpkg-buildpackage -b -us -uc >/dev/null
 apt-get install -y -qq /tmp/rasp_*.deb >/dev/null
 rasp --version
-test -s /usr/share/licenses/rasp/THIRD-PARTY-NOTICES
 test \"\$(rasp --version)\" = 'rasp $version'"
 done

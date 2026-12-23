@@ -67,9 +67,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - if: runner.os == 'Windows'
         run: git config --global core.longpaths true
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
       - run: cargo build --release --locked --target ${{ matrix.target }}
         env:
           CFLAGS_aarch64_unknown_linux_musl: -mno-outline-atomics
@@ -80,19 +77,18 @@ jobs:
         run: |
           mkdir -p dist
           stage="$(mktemp -d)"
-          cp LICENSE "$stage/"
-          python scripts/third-party-notices.py "$stage/THIRD-PARTY-NOTICES"
+          cp LICENSE THIRD-PARTY-NOTICES.txt "$stage/"
           if [[ "$TARGET" == *windows* ]]; then
             binary="$stage/rasp.exe"
             archive="dist/rasp-$TARGET.zip"
             cp "target/$TARGET/release/rasp.exe" "$binary"
-            (cd "$stage" && 7z a -tzip -mx=9 "$GITHUB_WORKSPACE/$archive" rasp.exe LICENSE THIRD-PARTY-NOTICES > /dev/null)
+            (cd "$stage" && 7z a -tzip -mx=9 "$GITHUB_WORKSPACE/$archive" rasp.exe LICENSE THIRD-PARTY-NOTICES.txt > /dev/null)
           else
             binary="$stage/rasp"
             archive="dist/rasp-$TARGET.tar.xz"
             install -m 755 "target/$TARGET/release/rasp" "$binary"
             "$binary" --version
-            tar -C "$stage" -cf - rasp LICENSE THIRD-PARTY-NOTICES | xz -9e -T0 > "$archive"
+            tar -C "$stage" -cf - rasp LICENSE THIRD-PARTY-NOTICES.txt | xz -9e -T0 > "$archive"
           fi
           echo "$TARGET: binary $(wc -c < "$binary") bytes, archive $(wc -c < "$archive") bytes" >> "$GITHUB_STEP_SUMMARY"
       - name: Smoke test the packaged binary

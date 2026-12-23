@@ -1,4 +1,4 @@
-use super::{Definition, Source};
+use super::{Definition, Source, is_a_word};
 use crate::budget::is_late;
 use crate::passes::splits_a_word;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -34,7 +34,7 @@ struct Quoting<'a> {
 }
 
 struct Paste<'a> {
-    pieces: Vec<Option<&'a str>>,
+    pieces: Vec<Option<String>>,
     owner: &'a str,
     is_called: bool,
 }
@@ -45,30 +45,40 @@ impl Paste<'_> {
     }
 
     fn makes(&self, name: &str) -> bool {
-        let mut rest = name;
-        let mut is_free = false;
-        for piece in &self.pieces {
-            let Some(piece) = piece else {
-                is_free = true;
-                continue;
-            };
-            let after = if std::mem::take(&mut is_free) {
-                rest.split_once(piece).map(|(_, after)| after)
-            } else {
-                rest.strip_prefix(piece)
-            };
-            let Some(after) = after else {
+        let mut name = name;
+        let mut pieces = self.pieces.as_slice();
+        if let [Some(only)] = pieces {
+            return name == only;
+        }
+        if let [Some(first), others @ ..] = pieces {
+            let Some(rest) = name.strip_prefix(first.as_str()) else {
                 return false;
             };
-            rest = after;
+            (name, pieces) = (rest, others);
         }
-        is_free
-            || rest.is_empty()
-            || self
-                .pieces
-                .last()
-                .is_some_and(|last| last.is_some_and(|last| name.ends_with(last)))
+        if let [others @ .., Some(last)] = pieces {
+            let Some(rest) = name.strip_suffix(last.as_str()) else {
+                return false;
+            };
+            (name, pieces) = (rest, others);
+        }
+        pieces.iter().flatten().all(|piece| {
+            let found = name.split_once(piece.as_str());
+            name = found.map_or(name, |(_, rest)| rest);
+            found.is_some()
+        })
     }
+}
+
+fn joined<'a>(parts: impl Iterator<Item = Option<&'a str>>) -> Vec<Option<String>> {
+    let mut pieces: Vec<Option<String>> = Vec::new();
+    for part in parts {
+        match (pieces.last_mut(), part) {
+            (Some(Some(piece)), Some(part)) => piece.push_str(part),
+            _ => pieces.push(part.map(str::to_owned)),
+        }
+    }
+    pieces
 }
 
 struct Argument {
@@ -77,7 +87,7 @@ struct Argument {
 }
 
 struct Made<'p, 'a> {
-    by_piece: FxHashMap<&'a str, Vec<&'p Paste<'a>>>,
+    by_piece: FxHashMap<&'p str, Vec<&'p Paste<'a>>>,
     lengths: Vec<usize>,
     of_any_name: Vec<&'a str>,
 }
@@ -143,6 +153,17 @@ pub fn may_quote(text: &str) -> bool {
         .filter_map(|(at, _)| text.get(at..))
         .any(defines_with_a_hash)
         || splits_a_word(text) && text.contains('#')
+        || text.contains("define") && includes_a_name(text)
+}
+
+fn includes_a_name(text: &str) -> bool {
+    text.match_indices("include").any(|(at, word)| {
+        let before = text.get(..at).unwrap_or_default();
+        let after = text.get(at + word.len()..).unwrap_or_default();
+        let before = before.trim_end_matches([' ', '\t']);
+        (before.ends_with('#') || before.ends_with("%:"))
+            && is_a_word(after.trim_start_matches([' ', '\t']))
+    })
 }
 
 struct Uses<'a> {
@@ -223,7 +244,7 @@ impl<'a> Source<'a> {
                 }
                 at += 1;
                 pastes.push(Paste {
-                    pieces,
+                    pieces: joined(pieces.into_iter()),
                     owner: definition.name,
                     is_called: at < definition.body.end && self.code(at) == "(",
                 });
@@ -255,7 +276,6 @@ impl<'a> Source<'a> {
         let naming_a_macro = self
             .definitions
             .iter()
-            .filter(|definition| definition.body.start > definition.at + 1)
             .flat_map(|definition| made.by(definition.name));
         let of_any_name = pastes.iter().filter(|paste| paste.is_open());
         quoting.pasting = self.with_users(
@@ -271,6 +291,10 @@ impl<'a> Source<'a> {
             .flatten()
             .filter_map(|&at| uses.owners.get(at).copied())
             .collect();
+        for name in self.macros_around(&quoting.pasting, &uses) {
+            quoting.calls.insert(name);
+            pasting.extend(uses.owners.get(name));
+        }
         let mut changed: Vec<&str> = quoting.macros.keys().copied().collect();
         let mut is_passed_on = false;
         while !changed.is_empty() && !is_late() {
@@ -329,6 +353,23 @@ impl<'a> Source<'a> {
             }
         }
         quoting
+    }
+
+    fn macros_around(&self, names: &FxHashSet<&'a str>, uses: &Uses<'a>) -> FxHashSet<usize> {
+        let mut around = FxHashSet::default();
+        let places = names.iter().filter_map(|name| uses.places.get(name));
+        for &at in places.flatten() {
+            let mut opener = uses.openers.get(at).copied().unwrap_or(usize::MAX);
+            while let Some(name) = opener.checked_sub(1)
+                && opener != usize::MAX
+            {
+                if self.by_name.contains_key(self.code(name)) && !around.insert(name) {
+                    break;
+                }
+                opener = uses.openers.get(opener).copied().unwrap_or(usize::MAX);
+            }
+        }
+        around
     }
 
     fn calls_of_parameters(&self, calls: &mut FxHashSet<usize>) -> Vec<usize> {
@@ -395,11 +436,12 @@ impl<'a> Source<'a> {
                 open = close + 1;
             }
         }
-        if is_whole {
-            arguments.push(Argument {
-                range: at + 2..close,
-                is_expanded: true,
-            });
+        let first = Argument {
+            range: at + 2..close,
+            is_expanded: true,
+        };
+        if is_whole || is_pasting && self.named(name).any(|(_, known)| !known.is_called()) {
+            arguments.push(first);
         }
         let Some(quoted) = quoted.filter(|_| !is_whole) else {
             return arguments;
@@ -433,15 +475,31 @@ impl<'a> Source<'a> {
         arguments
     }
 
+    fn included_names(&self) -> Vec<Argument> {
+        let includes = self.words.iter().enumerate().filter(|(at, word)| {
+            word.breaks
+                && word.code == "#"
+                && matches!(self.code(at + 1), "include" | "include_next" | "import")
+                && self.by_name.contains_key(self.code(at + 2))
+        });
+        includes
+            .map(|(at, _)| Argument {
+                range: at + 2..self.end_of_line(at + 1),
+                is_expanded: true,
+            })
+            .collect()
+    }
+
     fn quoted_ranges(&self) -> Vec<Range<usize>> {
         let quoting = self.quoting();
-        if quoting.macros.is_empty() {
-            return Vec::new();
+        let mut arguments = self.included_names();
+        if !quoting.macros.is_empty() {
+            arguments.extend(self.quoted_within(0..self.words.len(), &quoting));
         }
         let mut ranges = Vec::new();
         let mut seen = FxHashSet::default();
         let mut queue = Vec::new();
-        for argument in self.quoted_within(0..self.words.len(), &quoting) {
+        for argument in arguments {
             if argument.is_expanded {
                 queue.extend(argument.range.clone());
             }
