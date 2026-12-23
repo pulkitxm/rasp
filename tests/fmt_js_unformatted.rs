@@ -4421,6 +4421,120 @@ for (a in // c
  /* prettier-ignore */ [1,2,   3]) {}
 ";
 
+const BRACKETS_OF_NEW: &str = "abc = new B // 1
+// 2
+<C>();
+abc = new B // 1
+<C>();
+abc = new B // 1
+<C, D>();
+abc = new B /* 1 */ <C>();
+abc = new B // 1
+// 2
+<C>(d);
+abc = new B<C>
+/* 1 */
+();
+abc = new B<C>
+/* 1 */
+(d);
+abc = new B<C>
+// 1
+(d);
+abc = new B<C>
+/* 1 */ ();
+abc = new B<C> /* 1 */ ();
+abc = new B<C> /* 1 */\x20
+();
+abc = new B<C, D>
+/* 1 */
+();
+abc = new B<C, D>
+// 1
+();
+abc = new B<{a: C}>
+// 1
+();
+abc = new B<C[]>
+// 1
+();
+abc = new B<\"a\">
+// 1
+();
+abc = new B<typeof a>
+// 1
+();
+abc = new B<string>
+// 1
+();
+abc = new B<a.C>
+// 1
+();
+abc = new (b(c))
+// 1
+();
+abc = new (b())
+// 1
+();
+abc = new (b[0])
+// 1
+();
+abc = new (b[\"a\"])
+// 1
+();
+abc = new (b[c])
+// 1
+();
+abc = new (b[c].d.e)
+// 1
+();
+abc = new b.c.d
+// 1
+();
+abc = new (a || b)
+// 1
+();
+abc = new (a!)
+// 1
+();
+abc = new this.a
+// 1
+();
+abc = new (class { })
+// 1
+();
+abc = new (class A extends B<C, D> { a })
+// 1
+();
+abc = new (function() { })
+// 1
+();
+abc = new (a`b`)
+// 1
+();
+abc = new (a`${b}`)
+// 1
+();
+abc = new (new b())
+// 1
+();
+abc = new (new b(c).d)
+// 1
+();
+new B<C>
+/* 1 */
+();
+new B<C>(
+/* 1 */
+);
+new B<C>
+/* 1 */
+(/* 2 */);
+new (B<C>
+/* 1 */
+);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5870,6 +5984,11 @@ fn nestled_comments_in_front_of_parameters_stay_together() {
 #[test]
 fn an_ignored_right_side_of_a_loop_stays_as_it_is() {
     assert_matches_prettier("a.js", IGNORED_RIGHT_SIDES_OF_A_LOOP);
+}
+
+#[test]
+fn the_brackets_of_new_break_in_front_of_a_comment() {
+    assert_matches_prettier("a.ts", BRACKETS_OF_NEW);
 }
 
 fn assert_keeps(name: &str, source: &str) {

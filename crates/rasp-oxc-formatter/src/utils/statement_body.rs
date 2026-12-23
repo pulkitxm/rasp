@@ -164,6 +164,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatConstructor<'_, 'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
         let comments = comments_kept_by_constructor(self.0, f);
+        if self.0.type_arguments.is_none() && comments.iter().any(Comment::preceded_by_newline) {
+            write!(f, [FormatTrailingComments::Comments(comments), line_suffix_boundary()]);
+            return;
+        }
         write_comments_before_arguments(comments, self.0.type_arguments.as_deref(), false, f);
         write_boundary_behind_line_comment(f);
     }

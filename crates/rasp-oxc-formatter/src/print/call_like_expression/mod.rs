@@ -69,8 +69,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, NewExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         write!(f, ["new", space()]);
         if let Some(type_arguments) = self.type_arguments() {
+            let comments = f.comments().comments_in_range(type_arguments.span.end, self.span.end);
+            let has_comments_on_their_lines = self.arguments.is_empty()
+                && comments.iter().any(|it| it.is_block() && it.preceded_by_newline());
             write!(f, [FormatConstructor(self), type_arguments]);
-            write_boundary_behind_line_comment(f);
+            if has_comments_on_their_lines {
+                write!(f, line_suffix_boundary());
+            } else {
+                write_boundary_behind_line_comment(f);
+            }
         } else if self.arguments.is_empty()
             && !f
                 .comments()

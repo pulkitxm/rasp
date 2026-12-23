@@ -33,6 +33,7 @@ use crate::{
         object::{format_property_key, write_member_name},
         tailwindcss::{collapsed_class_list_width, tailwind_context_for_callee},
         typecast::is_cast_target,
+        typescript::is_simple_type,
     },
     write,
 };
@@ -974,6 +975,30 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
     }
 }
 
+/// Whether nothing in the callee of `new` can break when a comment behind it takes the rest of its line.
+fn stays_on_one_line(callee: &Expression<'_>) -> bool {
+    match callee {
+        Expression::StaticMemberExpression(member) => stays_on_one_line(&member.object),
+        Expression::ComputedMemberExpression(member) => {
+            matches!(member.expression, Expression::NumericLiteral(_))
+                && stays_on_one_line(&member.object)
+        }
+        Expression::CallExpression(call) => {
+            call.arguments.is_empty() && stays_on_one_line(&call.callee)
+        }
+        Expression::NewExpression(new) => {
+            new.arguments.is_empty() && stays_on_one_line(&new.callee)
+        }
+        Expression::TSNonNullExpression(non_null) => stays_on_one_line(&non_null.expression),
+        Expression::TaggedTemplateExpression(template) => stays_on_one_line(&template.tag),
+        Expression::Identifier(_)
+        | Expression::ThisExpression(_)
+        | Expression::ImportMeta(_)
+        | Expression::NewTarget(_) => true,
+        _ => false,
+    }
+}
+
 /// Checks if the function is entitled to be printed with layout [AssignmentLikeLayout::BreakAfterOperator]
 ///
 /// Based on <https://github.com/prettier/prettier/blob/0273e33fc691e28e4ab3f3c8ee86918b65cf823d/src/language-js/print/assignment.js#L196-L264>
@@ -1029,7 +1054,24 @@ fn should_break_after_operator<'a>(
                 && !is_cast_target(assignment.right.span(), f)
         }
         // `a =⏎ new B⏎ // c⏎ ()`, but not if the line ends earlier: `a = /* b⏎ */ new B⏎// c⏎()`
-        Expression::NewExpression(new) if !is_left_short && new.arguments.is_empty() => {
+        Expression::NewExpression(new)
+            if !is_left_short
+                && new.type_arguments.as_ref().is_some_and(|arguments| {
+                    comments
+                        .all_comments_in_range(new.callee.span().end, arguments.span.start)
+                        .any(Comment::is_line)
+                }) =>
+        {
+            stays_on_one_line(&new.callee)
+        }
+        Expression::NewExpression(new)
+            if !is_left_short
+                && new.arguments.is_empty()
+                && stays_on_one_line(&new.callee)
+                && new.type_arguments.as_ref().is_none_or(|arguments| {
+                    matches!(arguments.params.as_slice(), [first] if is_simple_type(first))
+                }) =>
+        {
             let callee_end = new.callee.span().end;
             let arguments_start = new.type_arguments.as_ref().map_or(callee_end, |it| it.span.end);
             let behind_callee = comments.comments_before_character(arguments_start, b'(');
