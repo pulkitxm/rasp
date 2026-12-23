@@ -178,6 +178,14 @@ fn a_statement_after_a_loop_is_not_part_of_it() {
             "while match a { _ => true }",
             "for P { x } in unsafe { b }",
             "for x in 0..",
+            "for x in foo::<A, { N }>()",
+            "for x in foo::<{ N }, { M }>()",
+            "while a > { b }",
+            "while a >> { b } == c",
+            "while 'a: { break 'a true }",
+            "for x in 'l: { y }",
+            "while let 0..=5 | S { .. } = x",
+            "for 0..=5 | S { .. } in x",
         ] {
             let once = formatted(&format!("fn f() {{\n{header} {{ g() }};\n{next}\n}}\n"));
             let without = formatted(&format!("fn f() {{\n{header} {{ g() }}\n{next}\n}}\n"));
@@ -187,8 +195,48 @@ fn a_statement_after_a_loop_is_not_part_of_it() {
 }
 
 #[test]
+fn a_loop_after_an_item_is_found() {
+    for item in [
+        "fn g<F: for<'a> Fn(&'a u8)>(f: F) {}",
+        "fn g<F>(f: F) where F: for<'a> Fn(&'a u8) {}",
+        "trait A: for<'a> B<'a> {}",
+        "impl<T: for<'a> X<'a>> A for T {}",
+        "impl A for B where for<'a> E: F<'a>, {}",
+        "impl A for for<'a> fn(&'a u8) {}",
+        "struct Q<F: for<'a> Fn(&'a u8)> { f: F }",
+    ] {
+        let once = formatted(&format!("fn f() {{ {item} loop {{ a() }}; }}\n"));
+        let without = formatted(&format!("fn f() {{ {item} loop {{ a() }} }}\n"));
+        assert_eq!(once, without);
+    }
+}
+
+#[test]
+fn the_value_of_a_loop_stays_unused() {
+    for text in [
+        "fn f() {\n    let f = || {\n        loop {\n            break 1;\n        };\n    };\n}\n",
+        "fn f() {\n    match x {\n        _ => {\n            'a: loop {\n                break 'a 1;\n            };\n        }\n    }\n}\n",
+        "fn f() {\n    loop {\n        break g();\n    };\n    g();\n}\n",
+    ] {
+        assert_eq!(formatted(text), text);
+    }
+    assert_eq!(
+        formatted("fn f() {\n    let f = || { loop { break }; };\n}\n"),
+        "fn f() {\n    let f = || loop {\n        break;\n    };\n}\n"
+    );
+}
+
+#[test]
 fn a_harmless_rewrite_is_not_refused() {
     for (text, expected) in [
+        (
+            "fn f() {\n    let f = || { match loop { break a } { _ => b } };\n}\n",
+            "fn f() {\n    let f = || match loop {\n        break a;\n    } {\n        _ => b,\n    };\n}\n",
+        ),
+        (
+            "macro_rules! r {\n    () => {\n        impl A {\n            const O: P = t!(\n                a,\n                /** e\n                 * d\n                 */\n                b\n            );\n        }\n    };\n}\n",
+            "macro_rules! r {\n    () => {\n        impl A {\n            const O: P = t!(\n                a,\n                /** e\n                 * d\n                 */\n                b\n            );\n        }\n    };\n}\n",
+        ),
         (
             "fn f() {\n    impl<T> A for B<T> where T: C, { }\n    let a = D {\n        b: c\n    };\n}\n",
             "fn f() {\n    impl<T> A for B<T> where T: C {}\n    let a = D { b: c };\n}\n",

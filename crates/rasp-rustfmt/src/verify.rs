@@ -381,13 +381,7 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
         } = kind
             && !allowed.comments
         {
-            let line = token.trim_end_matches('\r');
-            let breaks_line = line.ends_with("  ");
-            found.push(Cow::Borrowed(if breaks_line {
-                line
-            } else {
-                line.trim_end()
-            }));
+            found.push(doc_text(token));
         }
         if at < joined_until || is_trivia(kind) {
             continue;
@@ -437,6 +431,23 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
         }
     }
     (closing, found)
+}
+
+fn doc_text(comment: &str) -> Cow<'_, str> {
+    if !comment.contains('\n') {
+        return Cow::Borrowed(doc_line(comment));
+    }
+    let lines: Vec<&str> = comment
+        .lines()
+        .map(|line| doc_line(line.trim_start()))
+        .collect();
+    Cow::Owned(lines.join("\n"))
+}
+
+fn doc_line(line: &str) -> &str {
+    let line = line.trim_end_matches('\r');
+    let breaks_line = line.ends_with("  ");
+    if breaks_line { line } else { line.trim_end() }
 }
 
 fn string_value(literal: &str) -> String {
@@ -558,8 +569,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
     let mut out: Vec<Node<'a>> = Vec::with_capacity(nodes.len());
     let mut leaves_block = false;
     let mut opened = 0_usize;
-    let mut open_headers = 0_usize;
-    let mut in_pattern = false;
+    let mut header = LoopHeader::default();
     let mut after_loop = false;
     let mut nodes = nodes.into_iter().peekable();
     let mut previous: Option<Node<'a>> = None;
@@ -572,6 +582,9 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
             Leaf(text) => Leaf(text),
             Group(open, _) => Group(open, Vec::new()),
         };
+        if let Leaf(text) = node {
+            header.word(text, previous.as_ref(), next, after_arrow);
+        }
         match node {
             Leaf(",") => {
                 leaves_block = leaves_block && opened > 0;
@@ -590,8 +603,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                 let redundant = next.is_none() && (leaves_block || has_arms)
                     || after_loop && matches!(out.last(), Some(Group("{", _)));
                 leaves_block = false;
-                open_headers = 0;
-                in_pattern = false;
+                header = LoopHeader::default();
                 if !(redundant || matches!(previous, None | Some(Leaf(";")))) {
                     out.push(node);
                 }
@@ -639,18 +651,6 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                         opened = 0;
                     }
                     "<" => opened += 1,
-                    "for" => {
-                        open_headers += 1;
-                        in_pattern = after_arrow
-                            || matches!(
-                                previous,
-                                None | Some(Leaf(";" | ":") | Group("{" | "[", _))
-                            );
-                    }
-                    "while" | "loop" => open_headers += 1,
-                    "if" | "match" if open_headers > 0 => open_headers += 1,
-                    "let" if open_headers > 0 => in_pattern = true,
-                    "in" | "=" => in_pattern = false,
                     "|" => {
                         after_operator = pipes & 1 == 0
                             && match &previous {
@@ -673,18 +673,12 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
             }
             Group(open, inner) => {
                 if open == "{" {
-                    let ends_header =
-                        open_headers > 0 && !in_pattern && !expects_operand(previous.as_ref());
-                    after_loop = ends_header && open_headers == 1;
-                    open_headers -= usize::from(ends_header);
+                    after_loop = header.ends_with_block(previous.as_ref())
+                        && !(is_leaf(previous.as_ref(), "loop")
+                            && is_leaf(next, ";")
+                            && breaks_with_value(&inner));
                 }
-                let start = out.len();
                 push_group(&mut out, open, inner, previous.as_ref(), next);
-                if let Some(added @ [_, _, ..]) = out.get(start..) {
-                    after_loop = added
-                        .iter()
-                        .any(|node| matches!(node, Leaf("for" | "while" | "loop")));
-                }
             }
         }
         if place == Place::Fields {
@@ -880,23 +874,129 @@ fn is_operator(node: &Node<'_>) -> bool {
     )
 }
 
-fn expects_operand(previous: Option<&Node<'_>>) -> bool {
-    previous.is_some_and(|node| {
-        *node != Leaf(">") && is_operator(node)
-            || matches!(
-                node,
-                Leaf(
-                    "in" | "while"
-                        | "if"
-                        | "match"
-                        | "else"
-                        | "unsafe"
-                        | "async"
-                        | "const"
-                        | "move"
+#[derive(Default)]
+struct LoopHeader {
+    blocks: usize,
+    in_pattern: bool,
+    generics: usize,
+    closes_generics: bool,
+    after_label: bool,
+}
+
+impl LoopHeader {
+    fn word(
+        &mut self,
+        text: &str,
+        previous: Option<&Node<'_>>,
+        next: Option<&Node<'_>>,
+        after_arrow: bool,
+    ) {
+        let after_label = std::mem::replace(
+            &mut self.after_label,
+            text == ":"
+                && matches!(previous, Some(Leaf(label)) if label.starts_with('\'') && !label.ends_with('\'')),
+        );
+        let starts_statement = after_arrow
+            || match previous {
+                None | Some(Leaf(";") | Group("{" | "[", _)) => true,
+                Some(Leaf(":")) => after_label,
+                _ => false,
+            };
+        let closes_generics = text == ">" && self.generics > 0 && !is_leaf(previous, "-");
+        self.closes_generics = closes_generics;
+        match text {
+            "for" | "while" | "loop" if self.blocks > 0 || starts_statement => {
+                if !is_leaf(next, "<") {
+                    self.blocks += 1;
+                    self.in_pattern = text == "for";
+                }
+            }
+            _ if self.blocks == 0 => {}
+            "if" | "match" => self.blocks += 1,
+            "let" => self.in_pattern = true,
+            "in" => self.in_pattern = false,
+            "=" if !is_leaf(previous, ".") => self.in_pattern = false,
+            "<" if self.generics > 0
+                || is_leaf(previous, "::")
+                || self.expects_operand(previous) =>
+            {
+                self.generics += 1;
+            }
+            ">" if closes_generics => self.generics -= 1,
+            _ => {}
+        }
+    }
+
+    fn ends_with_block(&mut self, previous: Option<&Node<'_>>) -> bool {
+        if self.blocks == 0
+            || self.in_pattern
+            || self.generics > 0
+            || self.expects_operand(previous)
+        {
+            return false;
+        }
+        self.blocks -= 1;
+        self.blocks == 0
+    }
+
+    fn expects_operand(&self, previous: Option<&Node<'_>>) -> bool {
+        previous.is_some_and(|node| {
+            is_operator(node) && !self.closes_generics
+                || matches!(
+                    node,
+                    Leaf(
+                        "in" | "while"
+                            | "if"
+                            | "match"
+                            | "else"
+                            | "unsafe"
+                            | "async"
+                            | "const"
+                            | "move"
+                            | "return"
+                            | "break"
+                            | ":"
+                    )
                 )
-            )
+        })
+    }
+}
+
+fn breaks_with_value(nodes: &[Node<'_>]) -> bool {
+    nodes.iter().enumerate().any(|(at, node)| match node {
+        Group(_, inner) => breaks_with_value(inner),
+        Leaf("break") => {
+            let rest = nodes.get(at + 1..).unwrap_or_default();
+            let value = match rest {
+                [Leaf(label), value @ ..] if label.starts_with('\'') && !label.ends_with('\'') => {
+                    value
+                }
+                value => value,
+            };
+            !matches!(value.first(), None | Some(Leaf(";" | ",")))
+        }
+        Leaf(_) => false,
     })
+}
+
+pub(crate) fn has_break_with_value(text: &str) -> bool {
+    let mut words = tokens(text)
+        .filter(|(kind, _)| !is_trivia(*kind))
+        .map(|(_, word)| word)
+        .peekable();
+    while let Some(word) = words.next() {
+        if word != "break" {
+            continue;
+        }
+        let _ = words.next_if(|word| word.starts_with('\'') && !word.ends_with('\''));
+        if words
+            .peek()
+            .is_some_and(|word| !matches!(*word, ";" | "," | "}" | ")" | "]"))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn binds_weaker_than_try(nodes: &[Node<'_>]) -> bool {

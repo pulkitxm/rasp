@@ -1272,6 +1272,10 @@ For a few files, a second run of rustfmt changes its own output. rasp formats su
 
 rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens, such as `stringify!`, then gives another result. rasp leaves such a call as it was written. That covers parentheses, `&&`, `||`, `->` and the other joined operators, `for<>`, literals and doc comments. Like rustfmt, it still changes the case of hexadecimal numbers, writes `vec!(..)` as `vec![..]`, adds or removes trailing commas, sorts `use` lines, adds or removes braces around the body of a closure or match arm, drops empty statements, and may drop a single space at the end of a doc comment line. Only a macro that looks at those tokens one by one can see the difference.
 
+## Rust: the value of a loop stays unused
+
+rustfmt 1.11.0 removes the `;` after every loop. Two runs turn `|| { loop { break 1 }; }` into `|| loop { break 1; }`, which returns 1 instead of nothing. rasp keeps the `;` when the loop contains a `break` with a value.
+
 ## Rust: a file that opts out is left untouched
 
 With `#![rustfmt::skip]` or `disable_all_formatting = true`, rustfmt still turns Windows line endings into Unix ones when it reads from standard input. It also formats a file with `#![rustfmt::skip]` when a module with `#[cfg_attr(.., path = "..")]` leads to it. rasp leaves the file untouched in both cases.
