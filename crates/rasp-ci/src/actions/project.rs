@@ -244,6 +244,8 @@ mod tests {
                 "{open}{close}"
             );
         }
+        let many = format!("{}label", "()".repeat(70_000));
+        assert!(go_regex::compile(&many, &mut room()).is_ok_and(|regex| regex.is_match("a label")));
         let nested = |open: &str, depth: usize| {
             let pattern = format!("{}a{}", open.repeat(depth), ")".repeat(depth));
             go_regex::compile(&pattern, &mut room()).is_ok()

@@ -5,7 +5,7 @@ use super::pragma::{self, Pragma};
 use super::rules::Sources;
 use crate::shell::Script;
 
-const MAX_SCRIPT_BYTES: usize = 64 << 20;
+const MAX_SCRIPT_BYTES: usize = 8 << 20;
 const EXPORT: &str = "export ";
 const VALUE: &str = "=1\n";
 const DEFAULT_SHELL: &str = "/bin/sh -c";

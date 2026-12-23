@@ -71,7 +71,17 @@ fn uses_itself(pairs: &[Pair], known: &HashSet<&str>) -> bool {
             *last = index;
         }
     }
-    let lengths: BTreeSet<usize> = defined.keys().map(|name| name.len()).collect();
+    let lengths: BTreeSet<(u8, usize)> = defined
+        .keys()
+        .filter_map(|name| Some((*name.as_bytes().first()?, name.len())))
+        .collect();
+    let fitting = |rest: &str| {
+        let first = rest.bytes().next().unwrap_or_default();
+        lengths
+            .range((first, 1)..=(first, usize::MAX))
+            .map(|&(_, length)| length)
+            .chain(defined.contains_key("").then_some(0))
+    };
     pairs.iter().enumerate().any(|(user, pair)| {
         let is_other = |name: &str| {
             defined
@@ -79,10 +89,9 @@ fn uses_itself(pairs: &[Pair], known: &HashSet<&str>) -> bool {
                 .is_some_and(|&(count, last)| count > 1 || last != user)
         };
         references(&pair.value).any(|rest| {
-            lengths.iter().any(|&length| {
-                bare(rest, length).is_some_and(is_other)
-                    || braced(rest, length).is_some_and(is_other)
-            })
+            let inside = rest.strip_prefix('{').unwrap_or_default();
+            fitting(rest).any(|length| bare(rest, length).is_some_and(is_other))
+                || fitting(inside).any(|length| closed(inside, length).is_some_and(is_other))
         })
     })
 }
@@ -100,8 +109,8 @@ fn bare(rest: &str, length: usize) -> Option<&str> {
     (!continues).then_some(name)
 }
 
-fn braced(rest: &str, length: usize) -> Option<&str> {
-    let (name, after) = rest.strip_prefix('{')?.split_at_checked(length)?;
+fn closed(rest: &str, length: usize) -> Option<&str> {
+    let (name, after) = rest.split_at_checked(length)?;
     after.starts_with('}').then_some(name)
 }
 

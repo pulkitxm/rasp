@@ -1,6 +1,6 @@
 use super::{Halt, Reader, Step, Word};
 
-const BACKTICK_TEXT: &str = "??????";
+pub(in super::super) const BACKTICK_TEXT: &str = "??????";
 
 const fn is_special(character: char) -> bool {
     matches!(character, '@' | '*' | '#' | '?' | '-' | '$' | '!')

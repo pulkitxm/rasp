@@ -35,7 +35,7 @@ struct Translator<'a> {
     out: String,
     flags: std::ops::Range<usize>,
     item: usize,
-    open: Vec<usize>,
+    open: Vec<(usize, bool)>,
 }
 
 const fn perl_class(c: char) -> Option<&'static str> {
@@ -251,8 +251,8 @@ impl<'a> Translator<'a> {
         }
     }
 
-    fn open_group(&mut self, start: usize) {
-        self.open.push(start);
+    fn open_group(&mut self, start: usize, captures: bool) {
+        self.open.push((start, captures));
         if self.open.len() >= MAX_GROUPS && self.fault.is_none() && self.is_too_deep() {
             self.refuse("expression nests too deeply", "");
         }
@@ -262,11 +262,8 @@ impl<'a> Translator<'a> {
     }
 
     fn is_too_deep(&self) -> bool {
-        let captures = |start: &&usize| {
-            let group = self.out.get(**start..).unwrap_or_default();
-            !group.starts_with("(?")
-        };
-        self.open.len() > MAX_OPEN || self.open.iter().filter(captures).count() >= MAX_GROUPS
+        let captures = self.open.iter().filter(|(_, captures)| *captures).count();
+        self.open.len() > MAX_OPEN || captures >= MAX_GROUPS
     }
 
     fn next_item(&mut self) {
@@ -276,7 +273,7 @@ impl<'a> Translator<'a> {
     }
 
     fn close_group(&mut self) {
-        self.item = self.open.pop().unwrap_or_default();
+        self.item = self.open.pop().unwrap_or_default().0;
         self.weight = self.weight.max(self.heaviest);
         self.heaviest = self.outer.pop().unwrap_or_default();
         self.operand = Operand::Ready;
@@ -289,7 +286,8 @@ impl<'a> Translator<'a> {
         self.out.push('(');
         let whole = self.rest;
         let Some(special) = self.rest.strip_prefix('?') else {
-            self.open_group(opened);
+            self.out.push_str("?:");
+            self.open_group(opened, true);
             return;
         };
         let name = special
@@ -297,7 +295,8 @@ impl<'a> Translator<'a> {
             .or_else(|| special.strip_prefix('<'));
         if let Some((name, rest)) = name.and_then(|name| name.split_once('>')) {
             self.rest = rest;
-            self.open_group(opened);
+            self.out.push_str("?:");
+            self.open_group(opened, true);
             let valid =
                 !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
             if !valid {
@@ -314,7 +313,7 @@ impl<'a> Translator<'a> {
         };
         self.rest = rest;
         if self.next() == Some(':') {
-            self.open_group(opened);
+            self.open_group(opened, false);
             self.out.push('?');
             self.out.push_str(&flags);
             self.out.push(':');

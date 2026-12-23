@@ -163,7 +163,8 @@ impl Reader<'_> {
         let closed = !named || self.at(end) == Some('}');
         let end = end + usize::from(named);
         let redirects = matches!(self.at(end), Some('<' | '>')) && self.at(end + 1) != Some('(');
-        if length > 0 && closed && redirects {
+        let is_name = !named || !self.at(start).is_some_and(|first| first.is_ascii_digit());
+        if length > 0 && is_name && closed && redirects {
             self.advance(end);
         }
     }
@@ -198,6 +199,9 @@ impl Reader<'_> {
     ) -> Step<()> {
         loop {
             self.skip_blanks();
+            if self.peek() == Some('{') {
+                self.redirected_descriptor();
+            }
             if self.redirect()? {
                 *settled = true;
                 continue;

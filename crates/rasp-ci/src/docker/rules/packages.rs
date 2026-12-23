@@ -1,4 +1,4 @@
-use super::super::script::Command;
+use super::super::script::{BACKTICK_TEXT, Command};
 use super::{Reports, RunStep, Sources, has_extension};
 use regex::Regex;
 use std::sync::LazyLock;
@@ -99,7 +99,7 @@ fn versions(sources: &Sources<'_>, reports: &mut Reports) {
             Vec::new()
         };
         let any = |refuses: &dyn Fn(&Command) -> bool| step.commands.list.iter().any(refuses);
-        if any(&|command| command.is(&["yum"]) && !versioned(command, &[], &YUM_VERSION, &known)) {
+        if any(&|command| command.is(&["yum"]) && !yum_pinned(command, &known)) {
             reports.push(("DL3033", step.line));
         }
         if any(&|command| command.is(&DNF) && !dnf_pinned(command, &known)) {
@@ -142,7 +142,10 @@ fn caches(sources: &Sources<'_>, reports: &mut Reports) {
         let kept = DNF.into_iter().any(|name| {
             keeps(
                 step,
-                |command| command.is(&[name]) && command.has_any(&["install", "upgrade"]),
+                |command| {
+                    command.is(&[name])
+                        && command.has_any(&["install", "reinstall", "upgrade", "upgrade-minimal"])
+                },
                 |command| cleans(command, name) || removes(command, "/var/cache/libdnf5"),
             )
         });
@@ -241,9 +244,10 @@ fn versioned(
         .filter(|word| *word != "install")
         .all(|package| {
             let package = with_known(package, known);
-            version
-                .as_ref()
-                .is_some_and(|version| version.is_match(&package))
+            !package.contains(BACKTICK_TEXT)
+                && version
+                    .as_ref()
+                    .is_some_and(|version| version.is_match(&package))
                 || package.contains('-')
                     && (package.contains(KNOWN) || has_extension(&package, "rpm"))
         })
@@ -259,16 +263,25 @@ fn with_known(package: &str, known: &[&str]) -> String {
     })
 }
 
-fn dnf_pinned(command: &Command, known: &[&str]) -> bool {
-    let words = command.plain_without(&DNF_VALUES);
-    if words.contains(&"module") {
-        return !words.contains(&"install")
+fn module_streams(words: &[&str]) -> Option<bool> {
+    words.contains(&"module").then(|| {
+        !words.contains(&"install")
             || words
                 .iter()
                 .filter(|word| !matches!(**word, "module" | "install"))
-                .all(|word| word.contains(':'));
-    }
-    versioned(command, &DNF_VALUES, &DNF_VERSION, known)
+                .all(|word| word.contains(':'))
+    })
+}
+
+fn yum_pinned(command: &Command, known: &[&str]) -> bool {
+    module_streams(&command.plain()).unwrap_or_else(|| versioned(command, &[], &YUM_VERSION, known))
+}
+
+fn dnf_pinned(command: &Command, known: &[&str]) -> bool {
+    let words = command.plain_without(&DNF_VALUES);
+    module_streams(&words).unwrap_or_else(|| {
+        words.contains(&"group") || versioned(command, &DNF_VALUES, &DNF_VERSION, known)
+    })
 }
 
 fn is_zypper_install(command: &Command) -> bool {

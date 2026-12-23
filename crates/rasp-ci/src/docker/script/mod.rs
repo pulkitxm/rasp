@@ -5,6 +5,8 @@ mod expansion;
 mod heredoc;
 mod word;
 
+pub(super) use expansion::BACKTICK_TEXT;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::rc::Rc;

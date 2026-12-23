@@ -1880,3 +1880,32 @@ fn a_value_set_inside_a_package_name_is_no_version() {
         assert_eq!(found, Vec::<String>::new(), "{name}");
     }
 }
+
+#[test]
+fn package_groups_modules_and_reinstalls_are_known() {
+    let cases: [(&str, &[&str]); 9] = [
+        ("yum module install -y n:18 && yum clean all", &[]),
+        ("yum module install -y n && yum clean all", &["DL3033"]),
+        ("dnf group install -y tools && dnf clean all", &[]),
+        ("dnf module install -y group && dnf clean all", &["DL3041"]),
+        ("dnf reinstall -y a", &["DL3040"]),
+        ("microdnf upgrade-minimal -y", &["DL3040"]),
+        ("yum install -y a-`b`-1 && yum clean all", &["DL3033"]),
+        ("apk add --no-cache a=1 {fd}>f", &[]),
+        ("apk add --no-cache a=1 {1}>f", &["DL3018"]),
+    ];
+    for (command, rules) in cases {
+        let found = findings("", &format!("FROM a:1\nRUN {command}\n"));
+        let wanted: Vec<String> = rules
+            .iter()
+            .map(|rule| format!("{rule} 2:1 warning"))
+            .collect();
+        assert_eq!(found, wanted, "{command}");
+    }
+}
+
+#[test]
+fn an_empty_variable_name_is_a_variable_too() {
+    let found = findings("", "FROM a:1\nENV \"\"=a b=$ c=1\n");
+    assert_eq!(found, ["DL3044 2:1 error"]);
+}
