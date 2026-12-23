@@ -337,7 +337,21 @@ fn breaks_content(t: &Tree<'_>, id: NodeId) -> bool {
     !t.is_text(id) && !matches!(t.kind(id), NodeKind::AstroExpression(_))
 }
 
+/// The compiler of Astro 6 and older reads a quote or a `/` in the text of a fragment as the start of a string or a regex
+/// that ends with the line, and misses a `</>` on that line. Inside an element with a name it reads both right.
+fn hides_fragment_end(t: &Tree<'_>, id: NodeId) -> bool {
+    t.is_fragment(id)
+        && t[id].last_child.is_some_and(|last| t[last].has_trailing_spaces)
+        && t.children(id)
+            .any(|child| t.is_text(child) && t.text(child).contains(['\'', '"', '`', '/']))
+        && std::iter::successors(t[id].parent, |&ancestor| t[ancestor].parent)
+            .all(|ancestor| t.element(ancestor).is_none() || t.is_fragment(ancestor))
+}
+
 fn force_break_content(t: &Tree<'_>, id: NodeId) -> bool {
+    if hides_fragment_end(t, id) {
+        return true;
+    }
     let item = &t[id];
     if t.element(id).is_some()
         && (item.script_like

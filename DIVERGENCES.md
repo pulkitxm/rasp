@@ -1728,6 +1728,20 @@ export type Props = Omit<HTMLAttributes<"button">, "type" | "onclick" | "aria-la
 
 Checked with `@astrojs/compiler` 2.10.3, 2.13.1, 3.0.1 and 4.0.0, which Astro 4, 5 and 6 use.
 
+## Astro: the end of a fragment an older compiler misses
+
+In the text of a fragment, the compiler of Astro 6 and older reads a quote or a slash as the start of a string that ends with the line. In `<>it's</>` it misses the `</>` and puts the rest of the page into the fragment. In a project that uses `html` or `none`, rasp keeps the `</>` of such a fragment on a line of its own when the page has it there, where Prettier pulls it up:
+
+```text
+{
+  isLate && (
+    <>
+      It's late
+    </>
+  )
+}
+```
+
 ## SCSS: a subtraction after a comment stays a subtraction
 
 `width: $a/* c */ -$b` subtracts in Sass, because the comment sits right against `$a`. Prettier writes `$a /* c */ -$b`, which Sass 2 rejects because it could also be a list of two values. rasp writes the minus with a space on both sides, and Sass gives the same value as before.

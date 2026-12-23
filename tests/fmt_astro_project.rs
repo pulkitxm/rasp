@@ -537,3 +537,14 @@ fn the_last_text_of_a_page_keeps_its_line_break_or_none() {
         assert_eq!(formatted_page(page, &[NEW]), page);
     }
 }
+
+#[test]
+fn a_fragment_with_a_quote_keeps_its_end_on_a_line_of_its_own() {
+    let page = "{a && <>\n  it's\n</>}\n<p><>\n it's\n</></p>\n";
+    let expected = "{a && (\n  <>\n    it's\n  </>\n)}\n<p><> it's </></p>\n";
+    assert_eq!(formatted_page(page, &[OLD]), expected);
+    assert_eq!(
+        formatted_page(page, &[NEW]),
+        "{a && <>it's</>}\n<p>\n  <>it's</>\n</p>\n"
+    );
+}
