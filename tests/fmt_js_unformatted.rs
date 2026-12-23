@@ -2327,6 +2327,18 @@ class A { f(a): void // c
 ; }
 ";
 
+const COMMENTS_IN_THE_HEAD_OF_A_CLASS: &str = "class A extends B/* c */ <C> {}
+class A extends B/* c */ <C, D> { a }
+class A implements B/* c */ <C> {}
+interface A extends B/* c */ <C> {}
+class A extends B.// c
+C {}
+export class A /* c
+* d */ extends B {}
+export class A /* c
+* d */ extends B<{ a: b }> { c }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3230,6 +3242,11 @@ fn a_line_break_behind_a_comment_in_front_of_else_stays() {
 #[test]
 fn a_comment_behind_the_last_parameter_of_a_method_without_a_body_trails_it() {
     assert_matches_prettier("a.ts", COMMENTS_BEHIND_THE_LAST_PARAMETER);
+}
+
+#[test]
+fn a_comment_in_the_head_of_a_class_stays_in_place() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_THE_HEAD_OF_A_CLASS);
 }
 
 #[test]

@@ -418,7 +418,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
                 } else {
                     f.context().comments().split_at_token_before(first_heritage).0
                 };
-                if comments.iter().any(Comment::preceded_by_newline) {
+                if comments
+                    .iter()
+                    .any(|comment| comment.preceded_by_newline() || comment.is_multiline_block())
+                {
                     indent(&FormatTrailingComments::Comments(comments)).fmt(f);
                 } else {
                     FormatTrailingComments::Comments(comments).fmt(f);
@@ -476,6 +479,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
                     // After the superclass and its own parens: `extends (B<T>)` would make `B<T>` the superclass
                     if let Some(type_arguments) = type_arguments {
                         if implements.is_empty() {
+                            let start = type_arguments.span.start;
+                            let comments = f.context().comments().comments_before(start);
+                            write!(f, FormatLeadingComments::Comments(comments));
                             type_arguments.write(f);
                         } else {
                             type_arguments.fmt(f);
