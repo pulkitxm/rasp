@@ -24,7 +24,7 @@ const DETAILS: &str = "RASP_CRASH_DETAILS";
 const ISSUES: &str = "https://github.com/pulkitxm/rasp/issues";
 const LONGEST_REASON: usize = 200;
 const LONGEST_PRINT: Duration = Duration::from_secs(5);
-const LONGEST_WRITE: Duration = Duration::from_secs(10);
+const LONGEST_WRITE: Duration = Duration::from_mins(1);
 
 static RESTARTS: AtomicBool = AtomicBool::new(false);
 static STUCK: AtomicBool = AtomicBool::new(false);

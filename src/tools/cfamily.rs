@@ -239,8 +239,7 @@ fn sysroot() -> Option<&'static str> {
         if !cfg!(target_os = "macos") {
             return None;
         }
-        let output =
-            crate::child::unlimited(Command::new("xcrun").arg("--show-sdk-path"), false).ok()?;
+        let output = crate::child::unlimited(Command::new("xcrun").arg("--show-sdk-path")).ok()?;
         let path = String::from_utf8(output.stdout).ok()?.trim().to_owned();
         (output.status.success() && !path.is_empty()).then_some(path)
     })

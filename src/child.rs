@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::process_tree::ProcessTree;
 #[cfg(unix)]
-use crate::process_tree::kill_group;
+use crate::process_tree::{kill_group, kill_leader};
 
 const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
@@ -337,18 +337,14 @@ pub(crate) fn output(
     }
 }
 
-pub(crate) fn unlimited(command: &mut Command, may_ask: bool) -> std::io::Result<Output> {
+pub(crate) fn unlimited(command: &mut Command) -> std::io::Result<Output> {
     _ = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     watch_signals();
     let starting = STARTING.pass();
-    let mut child = if may_ask {
-        ProcessTree::foreground(command)?
-    } else {
-        crate::tools::managed::spawn(command)?
-    };
+    let mut child = ProcessTree::foreground(command)?;
     let running = || UNLIMITED.lock().unwrap_or_else(PoisonError::into_inner);
     _ = running().insert(child.id());
     drop(starting);
@@ -778,6 +774,11 @@ fn end_detached(dir: &Path) {
 }
 
 #[cfg(windows)]
+fn kill_leader(id: u32) {
+    kill_group(id);
+}
+
+#[cfg(windows)]
 fn kill_group(id: u32) {
     drop(
         Command::new("taskkill")
@@ -796,11 +797,7 @@ pub(crate) fn end_all() {
             .for_each(kill_group);
     }
     if let Ok(running) = UNLIMITED.lock() {
-        for id in running.iter().copied() {
-            kill_group(id);
-            #[cfg(unix)]
-            crate::process_tree::kill_leader(id);
-        }
+        running.iter().copied().for_each(kill_leader);
     }
     if let Ok(folders) = DETACHED.lock() {
         for folder in folders.iter() {

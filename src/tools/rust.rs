@@ -117,7 +117,7 @@ fn rustup(rustup: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
         .args(args)
         .current_dir(dir)
         .env("RUSTUP_AUTO_INSTALL", "0");
-    let output = crate::child::unlimited(&mut command, false).map_err(|error| error.to_string())?;
+    let output = crate::child::unlimited(&mut command).map_err(|error| error.to_string())?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
     }
@@ -332,7 +332,7 @@ fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {
                 .args(["locate-project", "--workspace", "--message-format=plain"])
                 .arg("--manifest-path")
                 .arg(&manifest);
-            let output = crate::child::unlimited(&mut command, false).ok()?;
+            let output = crate::child::unlimited(&mut command).ok()?;
             let path = String::from_utf8(output.stdout).ok()?;
             Some(PathBuf::from(path.trim()).parent()?.to_path_buf())
         })
@@ -389,7 +389,7 @@ fn ignored(root: &Path, path: &Path) -> bool {
         .args(["check-ignore", "-q"])
         .arg(path)
         .current_dir(root);
-    crate::child::unlimited(&mut command, false).is_ok_and(|output| output.status.success())
+    crate::child::unlimited(&mut command).is_ok_and(|output| output.status.success())
 }
 
 #[derive(Deserialize)]
@@ -405,7 +405,7 @@ fn private_target(cargo: &Path, root: &Path, workspace: &Path) -> Option<PathBuf
     _ = command
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .current_dir(workspace);
-    let output = crate::child::unlimited(&mut command, false).ok()?;
+    let output = crate::child::unlimited(&mut command).ok()?;
     let target = serde_json::from_slice::<Metadata>(&output.stdout)
         .ok()?
         .target_directory;
@@ -496,7 +496,7 @@ fn clippy(
     if let Some(target) = private_target(cargo, root, workspace) {
         _ = command.arg("--target-dir").arg(target);
     }
-    let output = crate::child::unlimited(&mut command, online)
+    let output = crate::child::unlimited(&mut command)
         .with_context(|| format!("cannot run {}", cargo.display()))?;
     if !had_lock && lock.is_file() && !ignored(root, &lock) {
         drop(std::fs::remove_file(&lock));

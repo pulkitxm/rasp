@@ -208,11 +208,9 @@ struct Vetted {
 }
 
 fn vet(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Vetted> {
-    let output = crate::child::unlimited(
-        go_command(go, module, online).args(["vet", "-json", "./..."]),
-        online,
-    )
-    .with_context(|| format!("cannot run {}", go.display()))?;
+    let output =
+        crate::child::unlimited(go_command(go, module, online).args(["vet", "-json", "./..."]))
+            .with_context(|| format!("cannot run {}", go.display()))?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let VetOutput {
@@ -277,11 +275,9 @@ fn vet(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Vetted> {
 }
 
 fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Found>> {
-    let output = crate::child::unlimited(
-        go_command(go, module, online).args(["mod", "tidy", "-diff"]),
-        online,
-    )
-    .with_context(|| format!("cannot run {}", go.display()))?;
+    let output =
+        crate::child::unlimited(go_command(go, module, online).args(["mod", "tidy", "-diff"]))
+            .with_context(|| format!("cannot run {}", go.display()))?;
     if output.status.success() {
         return Ok(None);
     }

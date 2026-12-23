@@ -1284,8 +1284,15 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
             assert!(!project.path("Cargo.lock").exists(), "{}", text(&output));
             let started = std::fs::read_to_string(log).unwrap();
             for id in started.lines() {
-                let id = nix::unistd::Pid::from_raw(id.parse().unwrap());
-                assert!(nix::sys::signal::kill(id, None).is_err(), "{id} still runs");
+                let state = Command::new("ps")
+                    .args(["-o", "stat=", "-p", id])
+                    .output()
+                    .unwrap();
+                let state = stdout(&state);
+                assert!(
+                    matches!(state.trim().chars().next(), None | Some('Z')),
+                    "{id} still runs: {state}"
+                );
             }
             started.lines().count() == 2
         });
@@ -1325,7 +1332,7 @@ fn a_name_behind_a_file_that_was_left_out_is_not_called_missing() {
     let project = Project::new(&[
         (
             ".oxlintrc.json",
-            r#"{"plugins":["import"],"rules":{"import/named":"error","import/namespace":"error"}}"#,
+            r#"{"plugins":["import"],"rules":{"import/named":"error","import/namespace":"error","import/export":"error"}}"#,
         ),
         ("more.js", "export const m = 1;\n"),
         ("lib.js", "export * from \"./more.js\";\n"),
@@ -1336,9 +1343,12 @@ fn a_name_behind_a_file_that_was_left_out_is_not_called_missing() {
         ),
         (
             "wrong.js",
-            "import { none } from \"./more2.js\";\nconsole.log(none);\n",
+            "import { none } from \"./sound.js\";\nconsole.log(none);\n",
         ),
-        ("more2.js", "export const m = 1;\n"),
+        (
+            "sound.js",
+            "export * from \"a-package\";\nexport const s = 1;\n",
+        ),
     ]);
     let found = |crashes: &str| {
         let output = project.rasp(&["lint", "--output-format", "json", "."], crashes);

@@ -93,6 +93,8 @@ pub struct ModuleRecord {
 
     sorted_loaded_modules: RwLock<Option<SortedLoadedModules>>,
 
+    left_out_modules: RwLock<Vec<CompactStr>>,
+
     // Published after linking; all lint workers read the same labels.
     import_graph_component: OnceLock<ImportGraphSlot>,
 
@@ -151,6 +153,7 @@ impl fmt::Debug for ModuleRecord {
             .field("requested_modules", &self.requested_modules)
             .field("loaded_modules", &loaded_modules)
             .field("sorted_loaded_modules", &self.sorted_loaded_modules)
+            .field("left_out_modules", &self.left_out_modules)
             .field(
                 "import_graph_component",
                 &self.import_graph_component.get().map(|slot| slot.index),
@@ -648,25 +651,34 @@ impl ModuleRecord {
         loaded_modules.get(key).map(|weak| Weak::upgrade(weak).unwrap())
     }
 
-    pub(crate) fn may_export_through_a_star(&self, name: &str) -> bool {
-        let known = self
-            .exported_bindings_from_star_export()
-            .values()
-            .any(|names| names.iter().any(|known| known.as_str() == name));
-        known
-            || rasp_crash::crashes_of(crate::ENGINE) > 0
-                && self.misses_a_star_export(&mut FxHashSet::default())
+    pub(crate) fn leave_out(&self, specifier: CompactStr) {
+        self.left_out_modules.write().unwrap().push(specifier);
     }
 
-    fn misses_a_star_export(&self, visited: &mut FxHashSet<PathBuf>) -> bool {
+    pub(crate) fn may_export_through_a_star(&self, name: &str) -> bool {
+        self.exported_bindings_from_star_export()
+            .values()
+            .any(|names| names.iter().any(|known| known.as_str() == name))
+            || self.lost_a_star_export()
+    }
+
+    pub(crate) fn lost_a_star_export(&self) -> bool {
+        rasp_crash::crashes_of(crate::ENGINE) > 0
+            && self.finds_a_lost_star_export(&mut FxHashSet::default())
+    }
+
+    fn finds_a_lost_star_export(&self, visited: &mut FxHashSet<PathBuf>) -> bool {
         visited.insert(self.resolved_absolute_path.clone())
             && self
                 .star_export_entries
                 .iter()
                 .filter_map(|entry| entry.module_request.as_ref())
                 .any(|request| {
-                    self.get_loaded_module(request.name())
-                        .is_none_or(|module| module.misses_a_star_export(visited))
+                    let name = request.name();
+                    self.left_out_modules.read().unwrap().iter().any(|left_out| left_out == name)
+                        || self
+                            .get_loaded_module(name)
+                            .is_some_and(|module| module.finds_a_lost_star_export(visited))
                 })
     }
 

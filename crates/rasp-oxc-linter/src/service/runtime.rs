@@ -277,8 +277,11 @@ fn link_group(
             let mut loaded_modules = record.write_loaded_modules();
             for request in requests {
                 // TODO: revise how to store multiple sections in loaded_modules
-                let Some(target) = modules.get(&request.resolved_requested_path).unwrap().last()
-                else {
+                let path = &request.resolved_requested_path;
+                let Some(target) = modules.get(path).unwrap().last() else {
+                    if rasp_crash::left_out(ENGINE, Path::new(path)).is_some() {
+                        record.leave_out(request.specifier);
+                    }
                     continue;
                 };
                 if let Some(edges) = &mut edges
