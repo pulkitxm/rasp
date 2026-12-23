@@ -225,8 +225,10 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
     let mut findings = Vec::new();
     for dir in &packages {
         let manifest = dir.join("Cargo.toml");
-        let text = crate::deadcode::read_text(&manifest)
-            .with_context(|| format!("cannot read {}", manifest.display()))?;
+        let text = match crate::deadcode::read_text(&manifest) {
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => continue,
+            text => text.with_context(|| format!("cannot read {}", manifest.display()))?,
+        };
         let deps = dependencies(&text);
         if deps.is_empty() {
             continue;

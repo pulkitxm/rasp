@@ -655,7 +655,11 @@ mod closed {
             let json = project.rasp(&["deadcode", "--reporter", "json"]);
             open(&file);
             assert_eq!(ran.code, Some(2), "{}", ran.both());
-            assert!(ran.stderr.contains("removed nothing"), "{}", ran.both());
+            assert!(
+                ran.stderr.contains("removed nothing from "),
+                "{}",
+                ran.both()
+            );
             assert_eq!(read(), before, "{}", ran.both());
             assert_eq!(json.code, Some(2), "{}", json.both());
             assert!(

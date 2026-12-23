@@ -160,12 +160,12 @@ pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     crate::engine::read_text(path).inspect_err(|error| _ = crate::skipped::is_closed(path, error))
 }
 
-fn read_everything(err: &mut dyn std::io::Write) -> Result<bool> {
+fn read_everything(err: &mut dyn std::io::Write, label: &str) -> Result<bool> {
     let all = crate::skipped::unread_so_far().is_empty();
     if !all {
         writeln!(
             err,
-            "rasp deadcode: removed nothing, because code that rasp cannot read may use it"
+            "rasp deadcode: removed nothing from {label}, because code that rasp cannot read may use it"
         )?;
     }
     Ok(all)
@@ -313,7 +313,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                             issue.file = rel.to_string_lossy().replace('\\', "/");
                         }
                     }
-                    if args.fix && read_everything(&mut err)? {
+                    if args.fix && read_everything(&mut err, &label)? {
                         let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
                         let applied = analysis.fixes.apply(&types, args.allow_remove_files)?;
                         writeln!(
@@ -380,7 +380,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         crate::style::duration(lang_started.elapsed())
                     )?;
                 }
-                if args.fix && read_everything(&mut err)? {
+                if args.fix && read_everything(&mut err, &label)? {
                     let removed = rust::fix(&findings, &cwd)?;
                     writeln!(err, "rasp deadcode: removed {removed} Rust dependencies")?;
                 }
