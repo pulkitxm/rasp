@@ -395,7 +395,7 @@ fn lint_reports_scripts_that_are_nested_too_deep_and_lints_the_rest() {
         })
     };
     for (file, _) in &deep {
-        let message = "nested more than 10000 levels deep, too deep to lint";
+        let message = "nested more than 20000 levels deep, too deep to lint";
         assert!(found(file, message), "{file}: {text}");
     }
     assert!(found("flat.js", "debugger"), "{text}");

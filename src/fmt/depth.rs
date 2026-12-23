@@ -1,5 +1,3 @@
-use std::sync::LazyLock;
-
 pub(crate) const MAX_NESTING: usize = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,7 +15,7 @@ pub(crate) enum Syntax {
 pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
     let bytes = text.as_bytes();
     match syntax {
-        Syntax::Script { jsx } => script(bytes, jsx, MAX_NESTING),
+        Syntax::Script { jsx } => script(bytes, jsx, MAX_NESTING).0,
         Syntax::Css => plain(bytes, Comments::Css),
         Syntax::Toml | Syntax::Graphql => plain(bytes, Comments::Hash),
         Syntax::Yaml => yaml(text),
@@ -27,10 +25,11 @@ pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
     }
 }
 
-pub(crate) fn script(bytes: &[u8], jsx: bool, limit: usize) -> usize {
+pub(crate) fn script(bytes: &[u8], jsx: bool, limit: usize) -> (usize, usize) {
     let mut script = Script::new(bytes, 0, jsx);
     script.limit = limit;
-    script.run(false).0
+    script.scan(false);
+    (script.deepest, script.total)
 }
 
 fn for_language(info: &str) -> Option<Syntax> {
@@ -896,13 +895,16 @@ const fn word_kind(word: &[u8]) -> Word {
     }
 }
 
-static IN_WORDS: LazyLock<[bool; 256]> = LazyLock::new(|| {
-    std::array::from_fn(|byte| {
-        u8::try_from(byte).is_ok_and(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$' | b'#') || !byte.is_ascii()
-        })
-    })
-});
+const fn in_words(byte: u8) -> bool {
+    matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'$' | b'#') || !byte.is_ascii()
+}
+
+fn length_while(bytes: &[u8], wanted: impl Fn(u8) -> bool) -> usize {
+    bytes
+        .iter()
+        .position(|byte| !wanted(*byte))
+        .unwrap_or(bytes.len())
+}
 
 impl<'b> Script<'b> {
     fn new(bytes: &'b [u8], index: usize, jsx: bool) -> Self {
@@ -940,7 +942,7 @@ impl<'b> Script<'b> {
             && let Some(count) = chains.get_mut(chain)
         {
             *count += 1;
-            self.total += 1;
+            self.deeper();
         }
     }
 
@@ -993,7 +995,14 @@ impl<'b> Script<'b> {
 
     fn push(&mut self, frame: Frame) {
         self.frames.push(frame);
+        self.deeper();
+    }
+
+    const fn deeper(&mut self) {
         self.total += 1;
+        if self.total > self.deepest {
+            self.deepest = self.total;
+        }
     }
 
     fn pop(&mut self) -> Option<Frame> {
@@ -1020,11 +1029,16 @@ impl<'b> Script<'b> {
     }
 
     fn run(mut self, stop_at_root: bool) -> (usize, usize) {
+        self.scan(stop_at_root);
+        (self.deepest, self.index)
+    }
+
+    fn scan(&mut self, stop_at_root: bool) {
         let mut started = false;
-        while self.index < self.bytes.len() {
-            if stop_at_root && started && self.frames.len() == 1 {
-                break;
-            }
+        while self.index < self.bytes.len()
+            && self.deepest <= self.limit
+            && !(stop_at_root && started && self.frames.len() == 1)
+        {
             match self.frames.last() {
                 Some(Frame::Template) => self.template(),
                 Some(Frame::JsxTag) => self.jsx_tag(),
@@ -1032,12 +1046,7 @@ impl<'b> Script<'b> {
                 _ => self.code_token(),
             }
             started = true;
-            self.deepest = self.deepest.max(self.total);
-            if self.deepest > self.limit {
-                break;
-            }
         }
-        (self.deepest, self.index)
     }
 
     fn template(&mut self) {
@@ -1113,18 +1122,17 @@ impl<'b> Script<'b> {
 
     fn word(&mut self) {
         let start = self.index;
-        let number = self.bytes.get(start).is_some_and(u8::is_ascii_digit)
-            || self.bytes.get(start) == Some(&b'.');
         let rest = self.bytes.get(start..).unwrap_or_default();
-        let in_words = &*IN_WORDS;
-        let length = rest
-            .iter()
-            .position(|&byte| {
-                !(in_words.get(usize::from(byte)) == Some(&true) || number && byte == b'.')
-            })
-            .unwrap_or(rest.len());
+        let number = rest
+            .first()
+            .is_some_and(|byte| matches!(byte, b'0'..=b'9' | b'.'));
+        let length = if number {
+            length_while(rest, |byte| in_words(byte) || byte == b'.')
+        } else {
+            length_while(rest, in_words)
+        };
         self.index += length.max(1);
-        let word = self.bytes.get(start..start + length).unwrap_or_default();
+        let word = rest.get(..length).unwrap_or_default();
         let member = self.index_before(start) == Some(b'.');
         if self.newline && self.ended_operand && !member {
             self.end_statement();
@@ -1144,6 +1152,7 @@ impl<'b> Script<'b> {
                 {
                     self.total = self.total - *statement + *saved_statement;
                     *statement = *saved_statement;
+                    self.deepest = self.deepest.max(self.total);
                 }
                 self.operator();
             }
