@@ -185,14 +185,14 @@ const KEYWORDS: &[&str] = &[
 
 const SEQUENCE_KEYWORDS: &[&str] = &["nextval", "currval"];
 
-pub(super) struct Keywords(Vec<HashSet<&'static str>>);
+struct Keywords(Vec<HashSet<&'static str>>);
 
 impl Keywords {
-    pub(super) fn new(dialect: &Dialect) -> Self {
+    fn new(dialect: &Dialect) -> Self {
         Self(KEYWORD_SETS.iter().map(|name| dialect.sets(name)).collect())
     }
 
-    pub(super) fn contain(&self, word: &str) -> bool {
+    fn contain(&self, word: &str) -> bool {
         let word = word.to_uppercase();
         self.0.iter().any(|set| set.contains(word.as_str())) || KEYWORDS.contains(&word.as_str())
     }

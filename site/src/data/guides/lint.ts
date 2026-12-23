@@ -162,7 +162,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of ShellCheck, sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. mago fixes that can change what a program does are only reported. A SQL file is left alone, with a warning, when the fixes would change more of it than their rules intend. SQL fixes that can change the result of a query are only reported: `sqruff/AL07`, `sqruff/CV05`, `sqruff/CV12`, `sqruff/RF03`, `sqruff/ST05`, `sqruff/ST06`, `sqruff/ST07` and `sqruff/TQ02`, and other rules where the name, alias or bracket is needed.",
+              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of ShellCheck, sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. mago fixes that can change what a program does are only reported. A SQL file is left alone, with a warning, when the fixes would change more of it than their rules intend. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes.",
             },
             { flag: "--unsafe-fixes", text: "Also apply ruff's unsafe fixes." },
             {

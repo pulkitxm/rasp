@@ -145,8 +145,10 @@ fn fix_files(files: &[PathBuf]) -> Result<usize> {
         };
         match fix_file(file, &text) {
             Ok(Fixed::Text(updated)) if updated != text => {
-                crate::engine::overwrite(file, &text, &updated)?;
-                fixed += 1;
+                match crate::engine::overwrite(file, &text, &updated) {
+                    Ok(()) => fixed += 1,
+                    Err(error) => crate::skipped::report(file, &format!("{error:#}")),
+                }
             }
             Ok(Fixed::Text(_)) => {}
             Ok(Fixed::Unparsed(reason)) => {

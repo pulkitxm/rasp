@@ -146,7 +146,10 @@ impl Setup {
                 dialect.as_ref(),
                 problem.line_no.max(1)
             ),
-            Some(problem) => format!("could not be parsed: {}", problem.description),
+            Some(problem) => format!(
+                "could not be parsed: {}",
+                problem.description.trim_end_matches('.')
+            ),
         }
     }
 

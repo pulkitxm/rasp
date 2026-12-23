@@ -430,23 +430,31 @@ sqruff writes this, which swaps `p` and `q`:
 INSERT INTO x (p, q) SELECT a, b + 1 FROM t;
 ```
 
-`rasp lint --fix` reports the finding and leaves the code. It never applies the
-fixes of `AL07`, `CV05`, `CV12`, `RF03`, `ST05`, `ST06`, `ST07` and `TQ02`. For
-these rules it leaves out the fixes that are not safe:
+`rasp lint --fix` reports the finding and leaves the code. It applies the fixes
+of the layout and capitalisation rules and of `AL01`, `AL02`, `AL05`, `AL09`,
+`AM02`, `AM03`, `AM05`, `CV01`, `CV02`, `CV03`, `CV04`, `CV06`, `CV07`, `CV10`,
+`CV11`, `ST01`, `ST08`, `ST09`, `ST12`, `TQ03` and `TQ04`. All other rules only
+report. For the rules it does apply, it leaves out the fixes that are not safe:
 
+- `AL02` never removes an `AS`, and adds none before a string, which some
+  dialects join with the string before it.
+- `AM02` adds `DISTINCT` to `UNION` only where the dialect knows it, and `AM05`
+  changes no join in ClickHouse, where `SEMI INNER JOIN` is an error.
 - `AL05` keeps an alias that is used elsewhere in the statement, also in a hint,
-  and the alias of a subquery, a function or a column list.
+  the alias of a subquery, a function or a column list, and the alias of a table
+  whose name stands elsewhere in the statement.
 - `AL09`, `AL05` and `CP02` keep the names of a T-SQL query with `FOR JSON` or
   `FOR XML`. `AL09` keeps them in ClickHouse too.
 - `CP02` changes names only in dialects that fold their case, and never a name
   with letters outside ASCII or the JSON path of an Oracle column.
-- `CP03` and `CP05` change only functions of BigQuery and types that rasp knows
-  where names keep their case. In ClickHouse they change nothing.
-- `RF06` keeps quotes around words of the language, such as `"user"`.
+- `CP05` changes only types that rasp knows, and `CP03` in BigQuery only its own
+  functions. In ClickHouse they change nothing.
 - `ST08` keeps the brackets of a row and of a subquery.
-- `ST02` does not write `NOT coalesce(...)`, `CV11` does not rewrite a cast that
-  is followed by `[`, `.` or `:`, `CV10` keeps the quotes of `ADD FILE` and
-  `ADD JAR`, and `CV02` keeps `NVL` in Oracle.
+- `ST01` keeps the `ELSE NULL` of a PL/SQL `CASE` statement, which raises an
+  error without it.
+- `CV02` changes functions only in queries, and keeps `NVL` in Oracle.
+- `CV11` does not rewrite a cast that is followed by `[`, `.` or `:`, nor from or
+  to `CONVERT`. `CV10` keeps the quotes of `ADD FILE` and `ADD JAR`.
 
 ## ClickHouse engines and types keep their case
 

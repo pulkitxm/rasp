@@ -365,19 +365,31 @@ fn files_of_every_shape_are_formatted_once() {
     ];
     all.extend(files.map(|(rel, text, _)| (rel, text)));
     let dir = project(&all);
-    let locked = dir.path().join("windows.sql");
-    let mut permissions = std::fs::metadata(&locked).unwrap().permissions();
-    permissions.set_readonly(true);
-    std::fs::set_permissions(&locked, permissions).unwrap();
     let output = rasp(dir.path(), &["fmt", "."]);
-    for (rel, text, expected) in files {
-        let result = read(dir.path(), rel);
-        if rel == "windows.sql" && !output.status.success() {
-            assert_eq!(result, text, "{}", stderr(&output));
-            assert!(shown(&output).contains(rel), "{}", shown(&output));
-        } else {
-            assert_eq!(result, expected, "{rel}");
+    assert!(output.status.success(), "{}", shown(&output));
+    for (rel, _, expected) in files {
+        assert_eq!(read(dir.path(), rel), expected, "{rel}");
+    }
+}
+
+#[test]
+fn a_file_that_cannot_be_written_is_named_and_the_others_are_fixed() {
+    for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+        let messy = "SELECT  a FROM t;\n";
+        let dir = project(&[("a.sql", messy), ("b.sql", messy)]);
+        let locked = dir.path().join("a.sql");
+        let mut permissions = std::fs::metadata(&locked).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&locked, permissions).unwrap();
+        let output = rasp(dir.path(), args);
+        if read(dir.path(), "a.sql") == messy {
+            assert!(shown(&output).contains("a.sql"), "{}", shown(&output));
         }
+        assert_eq!(
+            read(dir.path(), "b.sql"),
+            "SELECT a FROM t;\n",
+            "{output:?}"
+        );
     }
 }
 
@@ -598,8 +610,29 @@ fn fixes_that_change_the_result_of_a_query_are_only_reported() {
         ),
         ("sparksql", "ADD JAR '/a.jar';"),
         ("ansi", "SELECT a FROM t WHERE b = NULL;"),
+        ("sqlite", "SELECT a FROM t UNION SELECT b FROM u;"),
+        ("sparksql", "SELECT 'a' 'b' FROM t;"),
+        ("sparksql", "SELECT `1d` FROM ret;"),
+        (
+            "sqlite",
+            "SELECT CASE WHEN qty THEN TRUE ELSE FALSE END AS q FROM t;",
+        ),
+        (
+            "postgres",
+            "ALTER FUNCTION ifnull(a int, b int) OWNER TO x;",
+        ),
+        ("clickhouse", "SELECT a.x FROM a SEMI JOIN b ON a.x = b.x;"),
+        ("snowflake", "SELECT a FROM t, u RIGHT JOIN v ON u.x = v.x;"),
+        (
+            "sqlite",
+            "SELECT id FROM emp WHERE sal > (SELECT avg(sal) FROM emp AS e2 WHERE dept = emp.dept);",
+        ),
+        (
+            "postgres",
+            "SELECT id FROM emp WHERE EXISTS (SELECT 1 FROM hr.emp AS e2 WHERE dept = emp.dept);",
+        ),
     ];
-    let layout = "exclude_rules = LT01,LT02,LT05,LT07,LT08,LT09,LT14,AL01,RF01,RF02,RF04\n";
+    let layout = "exclude_rules = LT01,LT02,LT05,LT07,LT08,LT09,LT11,LT14,AL01,RF01,RF02,RF04\n";
     for (dialect, code) in kept {
         let text = format!("{code}\n");
         let config = format!("{}{layout}", config(dialect, "all"));
@@ -609,16 +642,13 @@ fn fixes_that_change_the_result_of_a_query_are_only_reported() {
         assert!(!shown(&output).contains("was left alone"), "{output:?}");
     }
     let dir = project(&[
-        (".sqruff", &config("postgres", "AL05,CP02,ST08,RF06")),
-        (
-            "a.sql",
-            "SELECT DISTINCT(a), \"b\", Foo, bar FROM foo AS zz;\n",
-        ),
+        (".sqruff", &config("postgres", "AL05,CP02,ST08")),
+        ("a.sql", "SELECT DISTINCT(a), b, Baz, bar FROM foo AS zz;\n"),
     ]);
     drop(rasp(dir.path(), &["lint", "--fix", "a.sql"]));
     assert_eq!(
         read(dir.path(), "a.sql"),
-        "SELECT DISTINCT a, b, foo, bar FROM foo;\n"
+        "SELECT DISTINCT a, b, baz, bar FROM foo;\n"
     );
 }
 

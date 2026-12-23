@@ -6,11 +6,13 @@ use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
-use super::guard::{Keywords, TYPES};
+use super::guard::TYPES;
 use super::lexer::NESTED_TYPES;
 
-const CHANGE_RESULTS: &[&str] = &[
-    "AL07", "CV05", "CV12", "RF03", "ST05", "ST06", "ST07", "TQ02",
+const KEEP_RESULTS: &[&str] = &[
+    "AL01", "AL02", "AL05", "AL09", "AM02", "AM03", "AM05", "CP01", "CP02", "CP03", "CP04", "CP05",
+    "CV01", "CV02", "CV03", "CV04", "CV06", "CV07", "CV10", "CV11", "JJ01", "ST01", "ST08", "ST09",
+    "ST12", "TQ03", "TQ04",
 ];
 
 const BIGQUERY_FUNCTIONS: &[&str] = &[
@@ -140,7 +142,7 @@ pub(super) fn withhold(
     let dialect = context.dialect.name();
     let segment = &context.segment;
     let raw = segment.raw();
-    let all = CHANGE_RESULTS.contains(&code)
+    let all = !(code.starts_with("LT") || KEEP_RESULTS.contains(&code))
         || never_changes_case(code, dialect)
         || match code {
             "AL09" => dialect == DialectKind::Clickhouse || names_its_output(context, words),
@@ -153,17 +155,16 @@ pub(super) fn withhold(
                 dialect == DialectKind::Bigquery
                     && !BIGQUERY_FUNCTIONS.contains(&raw.to_uppercase().as_str())
             }
-            "CP05" => {
-                raw.contains('[') && dialect == DialectKind::Tsql
-                    || (!folds_names(dialect) && !is_known_type(raw))
-            }
-            "CV02" => dialect == DialectKind::Oracle,
+            "CP05" => raw.contains('[') && dialect == DialectKind::Tsql || !is_known_type(raw),
+            "AM02" => !has_union_distinct(dialect),
+            "AM05" => dialect == DialectKind::Clickhouse,
+            "CV02" => dialect == DialectKind::Oracle || !is_in_a_query(context),
             "CV10" => context.parent_stack.iter().any(|parent| {
                 parent.is_type(SyntaxKind::AddFileStatement)
                     || parent.is_type(SyntaxKind::AddJarStatement)
             }),
-            "CV11" => is_subscripted(context),
-            "RF06" => is_part_of_an_account(context) || is_a_word_of_the_language(context),
+            "CV11" => is_subscripted(context) || turns_around(results),
+            "ST01" => raw.contains(';'),
             "ST08" => is_a_row_or_a_query(segment),
             _ => false,
         };
@@ -193,14 +194,10 @@ pub(super) fn withhold(
                 }
             }
         }
-        "RF06" | "ST02" => {
+        "AL02" => {
             for result in results.iter_mut() {
                 let unsafe_fix = result.fixes.iter().any(|fix| {
-                    if code == "RF06" {
-                        fix.anchor().raw().starts_with('\'')
-                    } else {
-                        adds_a_not(fix)
-                    }
+                    matches!(fix, LintFix::Delete { .. }) || raw.starts_with(['\'', '"'])
                 });
                 if unsafe_fix {
                     result.fixes.clear();
@@ -254,25 +251,33 @@ fn is_alias_needed(
     words: &HashMap<String, usize>,
 ) -> bool {
     let is_word = |letter: char| letter.is_alphanumeric() || letter == '_';
-    let used_elsewhere = alias
-        .raw()
-        .split(|letter| !is_word(letter))
-        .filter(|word| !word.is_empty() && !word.eq_ignore_ascii_case("as"))
-        .any(|word| {
-            words
-                .get(&word.to_uppercase())
-                .is_none_or(|count| *count > 1)
+    let is_repeated = |name: &str| {
+        name.split(|letter| !is_word(letter))
+            .filter(|word| !word.is_empty() && !word.eq_ignore_ascii_case("as"))
+            .any(|word| {
+                words
+                    .get(&word.to_uppercase())
+                    .is_none_or(|count| *count > 1)
+            })
+    };
+    let is_in = |element: &&ErasedSegment| {
+        let mut parts = element.segments().iter();
+        parts.any(|part| part.id() == alias.id())
+    };
+    let hides_a_name = |element: &ErasedSegment| {
+        let source = element
+            .segments()
+            .iter()
+            .find(|part| part.is_type(SyntaxKind::TableExpression));
+        let repeated = source.is_none_or(|table| {
+            let raw = table.raw();
+            is_repeated(raw.rsplit('.').next().unwrap_or(raw))
         });
-    let computed = elements
-        .iter()
-        .filter(|element| {
-            element
-                .segments()
-                .iter()
-                .any(|part| part.id() == alias.id())
-        })
-        .any(|element| element.raw().contains('('));
-    used_elsewhere || computed || is_join_word(alias)
+        repeated || element.raw().contains('(')
+    };
+    is_repeated(alias.raw())
+        || is_join_word(alias)
+        || elements.iter().filter(is_in).any(hides_a_name)
 }
 
 const JOIN_WORDS: &[&str] = &[
@@ -327,25 +332,26 @@ pub(super) fn is_called(context: &RuleContext<'_>) -> bool {
     next_code(context).is_some_and(|part| part.raw().starts_with('('))
 }
 
-fn is_subscripted(context: &RuleContext<'_>) -> bool {
-    next_code(context).is_some_and(|part| part.raw().starts_with(['[', '.', ':']))
-}
-
-fn is_part_of_an_account(context: &RuleContext<'_>) -> bool {
-    context.parent_stack.last().is_some_and(|parent| {
-        parent.segments().windows(2).any(|pair| match pair {
-            [left, right] => {
-                (left.id() == context.segment.id() && right.raw().starts_with('@'))
-                    || (right.id() == context.segment.id() && left.raw().ends_with('@'))
+fn turns_around(results: &[LintResult]) -> bool {
+    let is_convert = |part: &ErasedSegment| {
+        part.get_raw_segments()
+            .iter()
+            .find(|token| !token.raw().is_empty())
+            .is_some_and(|token| token.raw().eq_ignore_ascii_case("convert"))
+    };
+    results
+        .iter()
+        .flat_map(|result| &result.fixes)
+        .any(|fix| match fix {
+            LintFix::Replace { anchor, edit, .. } => {
+                is_convert(anchor) || edit.iter().any(is_convert)
             }
             _ => false,
         })
-    })
 }
 
-fn is_a_word_of_the_language(context: &RuleContext<'_>) -> bool {
-    let quotes: &[char] = &['"', '`', '[', ']'];
-    Keywords::new(context.dialect).contain(context.segment.raw().trim_matches(quotes))
+fn is_subscripted(context: &RuleContext<'_>) -> bool {
+    next_code(context).is_some_and(|part| part.raw().starts_with(['[', '.', ':']))
 }
 
 fn is_a_row_or_a_query(clause: &ErasedSegment) -> bool {
@@ -361,13 +367,28 @@ fn is_a_row_or_a_query(clause: &ErasedSegment) -> bool {
             .any(|token| token.raw().eq_ignore_ascii_case("select"))
 }
 
-fn adds_a_not(fix: &LintFix) -> bool {
-    let (LintFix::Replace { edit, .. }
-    | LintFix::CreateBefore { edit, .. }
-    | LintFix::CreateAfter { edit, .. }) = fix
-    else {
-        return false;
-    };
-    edit.iter()
-        .any(|part| part.raw().trim().eq_ignore_ascii_case("not"))
+const fn has_union_distinct(dialect: DialectKind) -> bool {
+    matches!(
+        dialect,
+        DialectKind::Ansi
+            | DialectKind::Athena
+            | DialectKind::Bigquery
+            | DialectKind::Clickhouse
+            | DialectKind::Databricks
+            | DialectKind::Doris
+            | DialectKind::Hive
+            | DialectKind::Impala
+            | DialectKind::Mariadb
+            | DialectKind::Mysql
+            | DialectKind::Snowflake
+            | DialectKind::Starrocks
+            | DialectKind::Trino
+            | DialectKind::Vertica
+    )
+}
+
+fn is_in_a_query(context: &RuleContext<'_>) -> bool {
+    context.parent_stack.iter().any(|parent| {
+        parent.is_type(SyntaxKind::SelectStatement) || parent.is_type(SyntaxKind::Expression)
+    })
 }

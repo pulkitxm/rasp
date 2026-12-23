@@ -147,6 +147,7 @@ impl Rule for Guarded {
         let mut results = match self.code() {
             "CP01" if is_clickhouse_name(context) => Vec::new(),
             code if code.starts_with("AL") && is_join_word(&context.segment) => Vec::new(),
+            "ST02" if context.segment.raw().contains(';') => Vec::new(),
             "LT06" if !is_plain_call(&context.segment) => Vec::new(),
             "LT07" => misplaced_brackets(context),
             "LT08" => self.0.eval(&RuleContext::new(
@@ -164,7 +165,7 @@ impl Rule for Guarded {
                     result.fixes.clear();
                 }
             }
-            "CV06" => keep_client_commands(&mut results, context),
+            "CV06" | "ST12" => keep_client_commands(&mut results, context),
             _ => {}
         }
         if results.is_empty() {
