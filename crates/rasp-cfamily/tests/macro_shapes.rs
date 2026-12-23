@@ -1,0 +1,232 @@
+mod common;
+
+use common::formatted;
+use rasp_cfamily::budget::Limits;
+use rasp_cfamily::verify::first_difference;
+use std::time::{Duration, Instant};
+
+const INSERT: &str = "InsertBraces: true\n";
+const REMOVE: &str = "RemoveBracesLLVM: true\n";
+
+fn result(options: &str, code: &str) -> Result<String, String> {
+    let config = format!("BasedOnStyle: LLVM\n{options}");
+    let limits = Limits {
+        time: Some(Duration::from_secs(60)),
+        ..Limits::default()
+    };
+    formatted(&config, "x.cpp", code, limits).map_err(|failure| failure.to_string())
+}
+
+fn keeps(options: &str, code: &str, text: &str) {
+    let output = result(options, code).unwrap_or_else(|reason| panic!("{code}: {reason}"));
+    assert!(output.contains(text), "{code} became {output}");
+    assert_eq!(result(options, &output).as_ref(), Ok(&output), "{code}");
+}
+
+#[test]
+fn a_macro_that_quotes_is_seen_when_it_is_passed_on() {
+    for (code, text) in [
+        (
+            "#define LIST(V) V(a-b) V(1<2) V(int*)\n#define NAME(x) #x,\nconst char *n[] = {LIST(NAME)};\n",
+            "V(a-b) V(1<2) V(int*)",
+        ),
+        (
+            "#define LIST(V, x) V(x) V(c-d)\n#define NAME(x) #x\nauto a = LIST(NAME, a+b);\n",
+            "LIST(NAME, a+b)",
+        ),
+        (
+            "#define CHECK_IMPL(...) puts(#__VA_ARGS__)\n#define CHECK CHECK_IMPL\nvoid f() { CHECK(a==b); }\n",
+            "CHECK(a==b)",
+        ),
+        (
+            "#define S(x) #x\n#define T S\n#define U T\nauto a = U(a+b);\n",
+            "U(a+b)",
+        ),
+        (
+            "#define S(x) #x\n#define EVAL(m, x) m(x)\nauto a = EVAL(S, a+b);\n",
+            "EVAL(S, a+b)",
+        ),
+        (
+            "#define S(x) #x\nauto a = FOR_EACH(S, a+b, c-d);\n",
+            "a+b, c-d",
+        ),
+        (
+            "#define S(x) #x\n#define T(x) S x\nauto a = T((a+b));\n",
+            "T((a+b))",
+        ),
+    ] {
+        keeps("", code, text);
+    }
+}
+
+#[test]
+fn asking_whether_a_macro_exists_does_not_pass_it_on() {
+    let head = "#define S(x) #x\n#ifdef S\n#endif\n#if defined(S) && defined S\n#endif\n";
+    let code = format!("{head}#define CALL(f, x) f(x)\nint a = CALL(g, a+b);\n#undef S\n");
+    keeps("", &code, "CALL(g, a + b)");
+}
+
+#[test]
+fn a_definition_is_found_in_every_form() {
+    for head in [
+        "\u{feff}#define S(x) #x\n",
+        "\u{feff}#define S(x) #x\r\n",
+        "/* c */ #define S(x) #x\n",
+        "#/**/define S(x) #x\n",
+        "#\\\ndefine S(x) #x\n",
+        "#def\\\nine S(x) #x\n",
+        "#define S(x) /* a\n b */ #x\n",
+        "#define S(x) %:x\n",
+        "%:define S(x) %:x\n",
+        "#define S(x) \\\n#x\n",
+        "#define S(x) \\\r\n#x\r\n",
+    ] {
+        for options in ["", "SkipMacroDefinitionBody: true\n"] {
+            keeps(options, &format!("{head}auto a = S(a+b);\n"), "S(a+b)");
+        }
+    }
+}
+
+#[test]
+fn a_word_after_a_joined_line_is_read() {
+    let skip = "SkipMacroDefinitionBody: true\n";
+    let head = "#define S(x) #x\n#define X(x) \\\nS(x)\n";
+    keeps(skip, &format!("{head}auto a = X(a+b);\n"), "X(a+b)");
+    keeps(
+        "",
+        "#define def(name) \\\n  { \\\n#name, (void **)&name \\\n  }\nstruct sy s[] = { def(name1) };\n",
+        "#name,",
+    );
+    keeps("", "int a;int b =\\\n__LINE__;\n", "__LINE__");
+    keeps("", "#define S(x) #x\nauto a = S(a\\\n+b);\n", "S(a");
+    for body in [
+        "#define two(x) a(x); b(x)\n#define again(x) \\\ntwo(x)\n",
+        "#define again(x) a(x) \\\n; b(x)\n",
+        "#define A_BODY a(); b()\n#define again(x) A##_BODY\n",
+    ] {
+        let code = format!("{body}void f() {{ if (c) {{ x = again(1); }} g(); }}\n");
+        for options in [
+            REMOVE,
+            "RemoveBracesLLVM: true\nSkipMacroDefinitionBody: true\n",
+        ] {
+            keeps(options, &code, "if (c) {");
+        }
+    }
+}
+
+#[test]
+fn a_macro_that_starts_with_else_keeps_its_if() {
+    for head in [
+        "#define ELSE else\n",
+        "#define els else\n#define ELSE els\n",
+        "#define ELSE else if (d)\n",
+    ] {
+        keeps(
+            INSERT,
+            &format!("{head}void f() {{\n  if (e)\n    if (c) a();\n    ELSE b();\n}}\n"),
+            "if (e)\n    if (c)\n      a();",
+        );
+        keeps(
+            REMOVE,
+            &format!(
+                "{head}void f() {{\n  if (e) {{\n    if (c)\n      a();\n  }}\n  ELSE b();\n}}\n"
+            ),
+            "if (e) {",
+        );
+    }
+    keeps(
+        INSERT,
+        "#define CATCH catch (...)\nvoid f() {\n  if (c) try { a(); }\n  CATCH { b(); }\n}\n",
+        "if (c)\n    try {",
+    );
+}
+
+#[test]
+fn options_that_rewrite_code_leave_quoted_text_alone() {
+    let head = "#define S(...) f(#__VA_ARGS__, __VA_ARGS__)\n";
+    for (options, text) in [
+        ("NumericLiteralCase:\n  HexDigit: Lower\n", "0XAB"),
+        ("IntegerLiteralSeparator:\n  Decimal: 3\n", "1000000"),
+        ("QualifierAlignment: Right\n", "const int"),
+        ("QualifierAlignment: Left\n", "int const x"),
+        (INSERT, "[&] { if (a) b(); c(); }"),
+        (INSERT, "[&] { if (a) b(); }"),
+        (REMOVE, "({ if (a) { b+c; } })"),
+        (
+            "RemoveParentheses: ReturnStatement\n",
+            "[&] { return (a); }",
+        ),
+        ("RemoveSemicolon: true\n", "[&] { a();; }"),
+    ] {
+        keeps(options, &format!("{head}void f() {{ S({text}); }}\n"), text);
+    }
+    keeps(
+        "NumericLiteralCase:\n  HexDigit: Lower\n",
+        &format!("{head}int a = 0xAB;\nint b = S(0xAB);\n"),
+        "int a = 0xab;\nint b = S(0xAB);",
+    );
+}
+
+#[test]
+fn no_line_ends_inside_a_quoted_word_pair() {
+    let head = "#define L(f, ...) printf(f, #__VA_ARGS__)\n#define X(x) #x\n";
+    let options = "ColumnLimit: 0\nBinPackArguments: false\n";
+    keeps(
+        options,
+        &format!("{head}void f() {{ L(\"%s\",\na,b); }}\n"),
+        "a,b",
+    );
+    keeps(
+        "ColumnLimit: 0\n",
+        &format!("{head}auto a = X(a\n?b:c);\n"),
+        "?b:c",
+    );
+}
+
+#[test]
+fn a_block_may_end_with_a_directive() {
+    for options in [INSERT, REMOVE] {
+        for directive in ["#pragma foo\n", "#ifdef A\n#endif\n"] {
+            let code =
+                format!("void f() {{\n  for (;;) if (y) {{ b();\n{directive}}}\n  g();\n}}\n");
+            keeps(options, &code, "g();");
+        }
+    }
+}
+
+#[test]
+fn a_loop_whose_condition_is_a_macro_call_keeps_its_block() {
+    for options in [INSERT, REMOVE] {
+        let code = "void f() {\n  while LIKELY(x) {\n    g();\n    h();\n  }\n}\n";
+        assert_eq!(result(options, code), result("", code));
+    }
+}
+
+#[test]
+fn many_macros_that_quote_are_read_once() {
+    let count = 1500;
+    let mut code = String::new();
+    for index in 0..count {
+        code.push_str(&format!("#define Q{index}(x) #x\n"));
+    }
+    code.push_str("#define ALL(p)");
+    for index in 0..count {
+        code.push_str(&format!(" Q{index}(p)"));
+    }
+    code.push('\n');
+    let started = Instant::now();
+    assert_eq!(
+        first_difference(
+            &rasp_cfamily::presets::predefined_style(
+                "LLVM",
+                rasp_cfamily::style::LanguageKind::Cpp
+            )
+            .unwrap(),
+            &code,
+            &code.replace("(p)", "( p )")
+        )
+        .map(|_| ()),
+        None
+    );
+    assert!(started.elapsed() < Duration::from_secs(20));
+}

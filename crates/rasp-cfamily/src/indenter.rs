@@ -14,6 +14,7 @@ use crate::comma_list::starts_next_parameter;
 use crate::encoding::column_width_with_tabs;
 use crate::kinds::{Kind, Kw, Pp, Prec, TT};
 use crate::line::{Line, LineType};
+use crate::macros::Gap;
 use crate::passes::internal_reformat;
 use crate::posix_regex::PosixRegex;
 use crate::presets::{llvm_style, predefined_style};
@@ -508,6 +509,9 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
         let Some(previous) = current.prev() else {
             return false;
         };
+        if current.kept_gap.get() == Some(Gap::Touching) {
+            return false;
+        }
         let current_state = state.top();
         if style.brace_wrapping.before_lambda_body
             && current.can_break_before.get()

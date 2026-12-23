@@ -79,7 +79,7 @@ fn arguments_of_a_macro_keep_their_parentheses() {
     let options = "RemoveParentheses: ReturnStatement\n";
     stays(options, "MOCK_METHOD(int, Foo, (int), (override));\n");
     stays(options, "int a = ELEMENT(0, (a));\n");
-    refused(options, "#define str(x) #x\nconst char *a = str((a));\n");
+    stays(options, "#define str(x) #x\nconst char *a = str((a));\n");
     becomes(
         options,
         "x.cpp",

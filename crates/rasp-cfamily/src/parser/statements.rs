@@ -581,6 +581,13 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         if self.is_cpp && self.format_tok.is(Kind::KwCoAwait) {
             self.next_token();
         }
+        let may_change_braces = self.style.insert_braces || self.style.remove_braces_llvm;
+        if may_change_braces
+            && self.format_tok.is(Kind::Identifier)
+            && self.tokens.peek_next_token().is(Kind::LParen)
+        {
+            self.next_token();
+        }
         if self.format_tok.is(Kind::LParen) {
             self.parse_parens(TT::Unknown, false);
         }

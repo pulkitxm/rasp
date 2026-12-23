@@ -856,7 +856,10 @@ impl Braces<'_, '_> {
         if is_too_deep_to_lay_out() || is_spent() {
             return None;
         }
-        self.copy_directives();
+        if self.sees("#") {
+            self.copy_directives();
+            return Some(());
+        }
         match self.items.get(self.at).and_then(Item::code) {
             Some("{") => self.group("}")?,
             Some("(") => self.group(")")?,
