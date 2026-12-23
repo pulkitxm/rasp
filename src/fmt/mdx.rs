@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Once;
 use std::sync::mpsc::channel;
 
@@ -21,7 +22,8 @@ pub(crate) fn format(
     pass: &dyn Fn(&str, Markup) -> Result<String>,
     format_code: FormatCode<'_>,
 ) -> Result<String> {
-    let attempt = |markup| settled(text, &|text| pass(text, markup), format_code);
+    let expected = read(text).map_err(|error| kept(format!("MDX cannot read it: {error}")))?;
+    let attempt = |markup| settled(text, &expected, &|text| pass(text, markup), format_code);
     for markup in [Markup::Formatted, Markup::Checked] {
         match attempt(markup) {
             Ok(formatted) if formatted == text || markup == Markup::Formatted => {
@@ -41,6 +43,7 @@ pub(crate) fn format(
 
 fn settled(
     text: &str,
+    expected: &[Item],
     pass: &dyn Fn(&str) -> Result<String>,
     format_code: FormatCode<'_>,
 ) -> Result<String> {
@@ -48,10 +51,8 @@ fn settled(
     for _ in 0..PASSES {
         let again = pass(&formatted)?;
         if again == formatted {
-            if readable(text) == readable(&formatted) {
-                read(text).map_err(kept)?;
-            } else {
-                check(text, &formatted, format_code)?;
+            if readable(text) != readable(&formatted) {
+                reads_the_same(expected, &formatted, format_code).map_err(kept)?;
             }
             return Ok(formatted);
         }
@@ -85,27 +86,19 @@ pub(crate) fn has_pragma(text: &str) -> bool {
 
 type FormatCode<'f> = &'f dyn Fn(Language, &str) -> Option<String>;
 
-fn read(text: &str) -> Result<(), String> {
+fn read(text: &str) -> Result<Vec<Item>, String> {
     let text = readable(text);
-    contained(move || outline(&text).map(drop))
+    contained(move || outline(&text))
         .unwrap_or_else(|| Err("the MDX parser failed on it".to_owned()))
-        .map_err(|error| format!("MDX cannot read it: {error}"))
 }
 
-fn same_meaning(before: &str, after: &str, format_code: FormatCode<'_>) -> Result<(), String> {
-    let before = readable(before);
-    let after = readable(after);
-    if before == after {
-        return Ok(());
-    }
-    let read = contained(move || {
-        let expected = outline(&before).map_err(|error| format!("MDX cannot read it: {error}"))?;
-        let found = outline(&after)
-            .map_err(|error| format!("MDX could not read it once formatted: {error}"))?;
-        Ok((expected, found))
-    });
-    let (expected, found) =
-        read.unwrap_or_else(|| Err("the MDX parser failed on it".to_owned()))?;
+fn reads_the_same(
+    expected: &[Item],
+    after: &str,
+    format_code: FormatCode<'_>,
+) -> Result<(), String> {
+    let found =
+        read(after).map_err(|error| format!("MDX could not read it once formatted: {error}"))?;
     let same = expected.len() == found.len()
         && expected
             .iter()
@@ -116,6 +109,14 @@ fn same_meaning(before: &str, after: &str, format_code: FormatCode<'_>) -> Resul
     } else {
         Err("formatting it would change what MDX reads".to_owned())
     }
+}
+
+fn same_meaning(before: &str, after: &str, format_code: FormatCode<'_>) -> Result<(), String> {
+    if readable(before) == readable(after) {
+        return Ok(());
+    }
+    let expected = read(before).map_err(|error| format!("MDX cannot read it: {error}"))?;
+    reads_the_same(&expected, after, format_code)
 }
 
 type OnPanic = Box<dyn FnOnce()>;
@@ -228,32 +229,52 @@ enum Braces {
     AnyCount,
 }
 
-fn incomplete() -> MdxSignal {
-    MdxSignal::Eof(
-        "this is not valid JavaScript".to_owned(),
-        Box::default(),
-        Box::default(),
-    )
+const UNFINISHED_CODE: usize = 128 << 20;
+
+struct Reader {
+    braces: Braces,
+    left: Rc<Cell<usize>>,
+    mark: Option<char>,
 }
 
-fn signal(script: Script, code: &str) -> MdxSignal {
-    if script.reads(code) {
-        MdxSignal::Ok
-    } else {
-        incomplete()
+impl Reader {
+    fn module(&self, code: &str) -> MdxSignal {
+        let is_whole = self.braces == Braces::AnyCount || is_balanced(code);
+        self.signal(is_whole, Script::Module, code)
     }
-}
 
-fn parses_expression(code: &str, kind: &MdxExpressionKind, braces: Braces) -> MdxSignal {
-    if braces == Braces::Balanced && code.matches('{').count() > code.matches('}').count() {
-        return incomplete();
+    fn expression(&self, code: &str, kind: &MdxExpressionKind) -> MdxSignal {
+        let is_whole = self.braces == Braces::AnyCount
+            || code.matches('{').count() <= code.matches('}').count();
+        let script = match kind {
+            MdxExpressionKind::AttributeExpression => Script::Spread,
+            MdxExpressionKind::Expression => Script::Expression,
+            MdxExpressionKind::AttributeValueExpression => Script::AttributeValue,
+        };
+        self.signal(is_whole, script, code)
     }
-    let script = match kind {
-        MdxExpressionKind::AttributeExpression => Script::Spread,
-        MdxExpressionKind::Expression => Script::Expression,
-        MdxExpressionKind::AttributeValueExpression => Script::AttributeValue,
-    };
-    signal(script, code)
+
+    fn signal(&self, is_whole: bool, script: Script, code: &str) -> MdxSignal {
+        if is_whole && script.reads(&unmarked(code, self.mark)) {
+            return MdxSignal::Ok;
+        }
+        let left = self.left.get().saturating_sub(code.len());
+        self.left.set(left);
+        if left > 0 {
+            MdxSignal::Eof(
+                "this is not valid JavaScript".to_owned(),
+                Box::default(),
+                Box::default(),
+            )
+        } else {
+            MdxSignal::Error(
+                "the code that starts here is too long to read".to_owned(),
+                0,
+                Box::default(),
+                Box::default(),
+            )
+        }
+    }
 }
 
 fn readable(source: &str) -> String {
@@ -286,15 +307,26 @@ fn whole_ampersands(source: &str) -> String {
 }
 
 fn outline(source: &str) -> Result<Vec<Item>, String> {
-    outline_with(source, Braces::Balanced).or_else(|_| outline_with(source, Braces::AnyCount))
+    let left = Rc::new(Cell::new(UNFINISHED_CODE));
+    outline_with(source, Braces::Balanced, &left).or_else(|error| {
+        if left.get() == 0 {
+            return Err(error);
+        }
+        outline_with(source, Braces::AnyCount, &left)
+    })
 }
 
-fn outline_with(source: &str, braces: Braces) -> Result<Vec<Item>, String> {
+fn outline_with(source: &str, braces: Braces, left: &Rc<Cell<usize>>) -> Result<Vec<Item>, String> {
     let mut outline = Outline::default();
     let body = outline.front_matter(source)?;
     outline.blank_lines = body.lines().map(is_blank_line).collect();
     let mark = ('\u{E000}'..='\u{F8FF}').find(|mark| !source.contains(*mark));
     let body = mark.map_or_else(|| body.clone(), |mark| marked(&body, mark));
+    let [modules, expressions] = [(); 2].map(|()| Reader {
+        braces,
+        left: Rc::clone(left),
+        mark,
+    });
     let options = ParseOptions {
         constructs: Constructs {
             gfm_autolink_literal: true,
@@ -305,15 +337,9 @@ fn outline_with(source: &str, braces: Braces) -> Result<Vec<Item>, String> {
             gfm_task_list_item: true,
             ..Constructs::mdx()
         },
-        mdx_esm_parse: Some(Box::new(move |code| {
-            if braces == Braces::Balanced && !is_balanced(code) {
-                incomplete()
-            } else {
-                signal(Script::Module, &unmarked(code, mark))
-            }
-        })),
+        mdx_esm_parse: Some(Box::new(move |code| modules.module(code))),
         mdx_expression_parse: Some(Box::new(move |code, kind| {
-            parses_expression(&unmarked(code, mark), kind, braces)
+            expressions.expression(code, kind)
         })),
         ..ParseOptions::default()
     };
@@ -907,5 +933,25 @@ impl Outline {
             Node::TableCell(_) => format!("cell {:?}", self.unclear_marks(node)),
             _ => format!("other {}", node.to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn code_without_an_end_is_given_up_after_its_budget() {
+        let reader = Reader {
+            braces: Braces::Balanced,
+            left: Rc::new(Cell::new(20)),
+            mark: None,
+        };
+        let read = |code| reader.expression(code, &MdxExpressionKind::Expression);
+        assert!(matches!(read("{ a: {"), MdxSignal::Eof(..)));
+        assert!(matches!(read("a + 1"), MdxSignal::Ok));
+        assert!(matches!(read("{ a: { b"), MdxSignal::Eof(..)));
+        assert!(matches!(read("{ a: { b, c"), MdxSignal::Error(..)));
+        assert_eq!(reader.left.get(), 0);
     }
 }
