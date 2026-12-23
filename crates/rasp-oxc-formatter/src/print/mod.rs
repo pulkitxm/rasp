@@ -102,7 +102,7 @@ use crate::{
             write_node_with_trailing_comments_before, write_trailing_comments_before,
         },
         string::{FormatLiteralStringToken, StringLiteralParentKind, is_simple_number_key},
-        suppressed::is_arrow_ignored_in_head,
+        suppressed::{FormatSuppressedNode, is_arrow_ignored_in_head, is_default_ignored},
         tailwindcss::{tailwind_context_for_class_list, write_tailwind_string_literal},
         typecast::is_cast_target,
     },
@@ -455,12 +455,22 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AssignmentTargetRest<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AssignmentTargetWithDefault<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        if is_default_ignored(self.binding.span(), self.init.span(), f) {
+            write!(f, FormatSuppressedNode(self.span));
+            return;
+        }
         write!(f, [self.binding(), space(), "=", space(), self.init()]);
     }
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AssignmentTargetPropertyIdentifier<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        if let Some(init) = &self.init
+            && is_default_ignored(self.binding.span, init.span(), f)
+        {
+            write!(f, FormatSuppressedNode(self.span));
+            return;
+        }
         write!(f, self.binding());
         if let Some(expr) = &self.init() {
             write!(f, [space(), "=", space(), expr]);
@@ -1436,6 +1446,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameterRest<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AssignmentPattern<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        if is_default_ignored(self.left.span(), self.right.span(), f) {
+            write!(f, FormatSuppressedNode(self.span));
+            return;
+        }
         let left = self.left().memoized();
         // Format `left` early before writing leading comments, so that comments
         // inside `left` are not treated as leading comments of `= right`

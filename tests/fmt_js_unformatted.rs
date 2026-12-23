@@ -7232,6 +7232,57 @@ class A { accessor x = /* c */
 class A { x: B  <C> /* prettier-ignore */ = b  .c }
 ";
 
+const IGNORED_DEFAULT_VALUES: &str = "const { a =
+/* c */ b  .c } = x;
+const { a = /* c */
+ b  .c } = x;
+const { a = /* prettier-ignore */
+ b  .c } = x;
+const { a = /* prettier-ignore */ b  .c } = x;
+const { a
+/* c */ = b  .c } = x;
+const { a // c
+ = b  .c } = x;
+const { a /* c */ = b  .c } = x;
+const { a = // prettier-ignore
+ b  .c } = x;
+function f(a =
+/* c */ b  .c) {}
+function f(a =
+/* prettier-ignore */ b  .c) {}
+function f(a = /* prettier-ignore */ b  .c) {}
+function f(a = /* prettier-ignore */
+ b  .c) {}
+function f(a = // prettier-ignore
+ b  .c) {}
+function f(a /* prettier-ignore */ = b  .c) {}
+function f(a: B =
+// c
+ b  .c) {}
+({ a =
+/* prettier-ignore */ b  .c } = x);
+({ a: d =
+/* prettier-ignore */ b  .c } = x);
+[a =
+/* prettier-ignore */ b  .c] = x;
+class A { constructor(private a: B  <C> =
+// prettier-ignore
+ b  .c, d  ) {} }
+class A { constructor(private a =
+/* prettier-ignore */ b  .c) {} }
+function f({ a =
+// prettier-ignore
+ b  .c, d }, [e
+/* prettier-ignore */
+ = f  .g]) {}
+function f(a: B  <C> =
+// prettier-ignore
+ b  .c, d: E  <F>) {}
+for (const [a =
+// prettier-ignore
+ b  .c] of d) {}
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -9244,6 +9295,11 @@ fn a_line_comment_stays_in_front_of_a_template() {
 #[test]
 fn an_ignore_comment_that_ends_the_line_of_a_field_does_not_ignore_its_value() {
     assert_matches_prettier("a.ts", BLOCK_COMMENTS_BEHIND_THE_EQUALS_SIGN_OF_A_FIELD);
+}
+
+#[test]
+fn an_ignore_comment_on_its_own_line_ignores_the_whole_default_value() {
+    assert_matches_prettier("a.ts", IGNORED_DEFAULT_VALUES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

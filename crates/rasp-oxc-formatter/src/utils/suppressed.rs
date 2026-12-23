@@ -135,6 +135,16 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatSuppressedNode {
     }
 }
 
+/// Whether a comment on a line of its own around the `=` ignores `left = right`:
+/// that comment goes in front of the whole default value.
+pub fn is_default_ignored(left: Span, right: Span, f: &JsFormatter<'_, '_>) -> bool {
+    let comments = f.comments();
+    comments.has_suppressions()
+        && comments.all_comments_in_range(left.end, right.start).any(|comment| {
+            comment.preceded_by_newline() && comments.is_suppression_comment(comment)
+        })
+}
+
 /// Whether a comment in front of the `=>` ignores the whole function: `(a) /* prettier-ignore */ => b`
 pub fn is_arrow_ignored_in_head(
     arrow: &ArrowFunctionExpression<'_>,

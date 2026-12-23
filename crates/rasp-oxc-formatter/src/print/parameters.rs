@@ -17,6 +17,7 @@ use crate::{
     utils::{
         call_expression::{is_angular_test_wrapper, is_test_call_expression},
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+        suppressed::{FormatSuppressedNode, is_default_ignored},
     },
     write,
 };
@@ -158,7 +159,7 @@ fn is_anonymous_function(list: &AstNode<'_, '_, FormalParameters<'_>>) -> bool {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameter<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let content = format_with(|f| {
-            let left = format_with(|f| {
+            let modifiers = format_with(|f| {
                 if let Some(accessibility) = self.accessibility() {
                     write!(f, [accessibility.as_str(), space()]);
                 }
@@ -168,6 +169,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameter<'a>> {
                 if self.readonly {
                     write!(f, ["readonly", space()]);
                 }
+            });
+            let left = format_with(|f| {
+                write!(f, modifiers);
                 let pattern = self.pattern();
                 if self.type_annotation.is_some()
                     && matches!(self.pattern, BindingPattern::BindingIdentifier(_))
@@ -185,6 +189,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameter<'a>> {
             .memoized();
 
             if let Some(initializer) = self.initializer() {
+                let left_end =
+                    self.type_annotation.as_ref().map_or(self.pattern.span().end, |it| it.span.end);
+                let left_span = Span::new(self.pattern.span().start, left_end);
+                if is_default_ignored(left_span, initializer.span(), f) {
+                    write!(
+                        f,
+                        [modifiers, FormatSuppressedNode(left_span.merge(initializer.span()))]
+                    );
+                    return;
+                }
                 // Format `left` early before writing leading comments, so that comments
                 // inside `left` are not treated as leading comments of `= right`
                 left.inspect(f);
