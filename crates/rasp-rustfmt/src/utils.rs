@@ -8,7 +8,7 @@ use crate::syntax::ast::{
 };
 use crate::syntax::pretty;
 use crate::syntax::span::{BytePos, Ident, Span, sym};
-use crate::verify::has_break_with_value;
+use crate::verify::is_loop_with_value;
 use unicode_width::UnicodeWidthStr;
 
 use crate::comment::{CharClasses, FullCodeCharKind, LineClasses, filter_normal_code};
@@ -307,7 +307,7 @@ pub(crate) fn semicolon_for_stmt(
     match stmt.kind {
         ast::StmtKind::Semi(ref expr) => match expr.kind {
             ast::ExprKind::While(..) | ast::ExprKind::ForLoop { .. } => false,
-            ast::ExprKind::Loop(..) => has_break_with_value(context.snippet(expr.span)),
+            ast::ExprKind::Loop(..) => is_loop_with_value(context.snippet(expr.span)),
             ast::ExprKind::Break(..) | ast::ExprKind::Continue(..) | ast::ExprKind::Ret(..) => {
                 context.config.trailing_semicolon() || !is_last_expr
             }

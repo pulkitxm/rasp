@@ -1274,7 +1274,7 @@ rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts
 
 ## Rust: the value of a loop stays unused
 
-rustfmt 1.11.0 removes the `;` after every loop. Two runs turn `|| { loop { break 1 }; }` into `|| loop { break 1; }`, which returns 1 instead of nothing. rasp keeps the `;` when the loop contains a `break` with a value.
+rustfmt 1.11.0 removes the `;` after every loop. Two runs turn `|| { loop { break 1 }; }` into `|| loop { break 1; }`, which returns 1 instead of nothing. rasp keeps the `;` when the loop contains a `break` with a value, or a macro call that could hide one.
 
 ## Rust: a file that opts out is left untouched
 

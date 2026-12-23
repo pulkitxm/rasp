@@ -210,7 +210,7 @@ Other differences:
 
 - The file is formatted again until a run changes nothing.
 - The tokens and comments before and after must be the same, apart from the changes rustfmt makes on purpose, such as sorted imports and trailing commas.
-- Memory, stack depth and work are bounded. 88 hostile inputs, such as 20,000 nested brackets, end within 1.4 seconds with a message and without a crash. 100,000 inputs made by breaking 13,240 real files gave 25,922 formatted files and 74,078 messages, without a crash. The slowest took 0.05 seconds. For three of them the message is an internal error, where rustfmt panics too.
+- Memory, stack depth and work are bounded. 88 hostile inputs, such as 20,000 nested brackets, end within 1.4 seconds with a message and without a crash. 100,000 inputs made by breaking 13,240 real files gave 25,922 formatted files and 74,078 messages, without a crash. The slowest took less than 0.1 seconds. For three of them the message is an internal error, where rustfmt panics too.
 
 ## Speed and size
 

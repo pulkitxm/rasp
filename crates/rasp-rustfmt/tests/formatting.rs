@@ -178,6 +178,10 @@ fn a_statement_after_a_loop_is_not_part_of_it() {
             "while match a { _ => true }",
             "for P { x } in unsafe { b }",
             "for x in 0..",
+            "for x in 0..1 << n",
+            "while a << 1 != b",
+            "while a <<= 1",
+            "for x in a as Vec<u8>",
             "for x in foo::<A, { N }>()",
             "for x in foo::<{ N }, { M }>()",
             "while a > { b }",
@@ -217,12 +221,13 @@ fn the_value_of_a_loop_stays_unused() {
         "fn f() {\n    let f = || {\n        loop {\n            break 1;\n        };\n    };\n}\n",
         "fn f() {\n    match x {\n        _ => {\n            'a: loop {\n                break 'a 1;\n            };\n        }\n    }\n}\n",
         "fn f() {\n    loop {\n        break g();\n    };\n    g();\n}\n",
+        "fn f() {\n    let f = || {\n        loop {\n            m!(a);\n        };\n    };\n}\n",
     ] {
         assert_eq!(formatted(text), text);
     }
     assert_eq!(
-        formatted("fn f() {\n    let f = || { loop { break }; };\n}\n"),
-        "fn f() {\n    let f = || loop {\n        break;\n    };\n}\n"
+        formatted("fn f() {\n    let f = || { loop { if !(a) { break } }; };\n}\n"),
+        "fn f() {\n    let f = || loop {\n        if !(a) {\n            break;\n        }\n    };\n}\n"
     );
 }
 

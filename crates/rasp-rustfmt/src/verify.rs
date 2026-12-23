@@ -676,7 +676,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                     after_loop = header.ends_with_block(previous.as_ref())
                         && !(is_leaf(previous.as_ref(), "loop")
                             && is_leaf(next, ";")
-                            && breaks_with_value(&inner));
+                            && may_break_with_value(&inner));
                 }
                 push_group(&mut out, open, inner, previous.as_ref(), next);
             }
@@ -881,6 +881,7 @@ struct LoopHeader {
     generics: usize,
     closes_generics: bool,
     after_label: bool,
+    in_cast: bool,
 }
 
 impl LoopHeader {
@@ -902,6 +903,8 @@ impl LoopHeader {
                 Some(Leaf(":")) => after_label,
                 _ => false,
             };
+        let in_cast = self.in_cast;
+        self.in_cast = text == "as" || in_cast && (text == "::" || is_word(&Leaf(text)));
         let closes_generics = text == ">" && self.generics > 0 && !is_leaf(previous, "-");
         self.closes_generics = closes_generics;
         match text {
@@ -917,8 +920,9 @@ impl LoopHeader {
             "in" => self.in_pattern = false,
             "=" if !is_leaf(previous, ".") => self.in_pattern = false,
             "<" if self.generics > 0
+                || in_cast
                 || is_leaf(previous, "::")
-                || self.expects_operand(previous) =>
+                || self.expects_operand(previous) && !is_leaf(previous, "<") =>
             {
                 self.generics += 1;
             }
@@ -962,41 +966,30 @@ impl LoopHeader {
     }
 }
 
-fn breaks_with_value(nodes: &[Node<'_>]) -> bool {
-    nodes.iter().enumerate().any(|(at, node)| match node {
-        Group(_, inner) => breaks_with_value(inner),
-        Leaf("break") => {
-            let rest = nodes.get(at + 1..).unwrap_or_default();
-            let value = match rest {
-                [Leaf(label), value @ ..] if label.starts_with('\'') && !label.ends_with('\'') => {
-                    value
-                }
-                value => value,
-            };
-            !matches!(value.first(), None | Some(Leaf(";" | ",")))
+fn may_break_with_value(nodes: &[Node<'_>]) -> bool {
+    nodes.iter().enumerate().any(|(at, node)| {
+        let rest = nodes.get(at + 1..).unwrap_or_default();
+        match node {
+            Group(_, inner) => may_break_with_value(inner),
+            Leaf("break") => {
+                let value = match rest {
+                    [Leaf(label), value @ ..]
+                        if label.starts_with('\'') && !label.ends_with('\'') =>
+                    {
+                        value
+                    }
+                    value => value,
+                };
+                !matches!(value.first(), None | Some(Leaf(";" | ",")))
+            }
+            Leaf("if" | "while" | "match" | "return" | "in" | "try" | "r#try") => false,
+            _ => is_word(node) && matches!(rest, [Leaf("!"), Group(..), ..]),
         }
-        Leaf(_) => false,
     })
 }
 
-pub(crate) fn has_break_with_value(text: &str) -> bool {
-    let mut words = tokens(text)
-        .filter(|(kind, _)| !is_trivia(*kind))
-        .map(|(_, word)| word)
-        .peekable();
-    while let Some(word) = words.next() {
-        if word != "break" {
-            continue;
-        }
-        let _ = words.next_if(|word| word.starts_with('\'') && !word.ends_with('\''));
-        if words
-            .peek()
-            .is_some_and(|word| !matches!(*word, ";" | "," | "}" | ")" | "]"))
-        {
-            return true;
-        }
-    }
-    false
+pub(crate) fn is_loop_with_value(text: &str) -> bool {
+    read(text).is_none_or(|source| may_break_with_value(&source.nodes))
 }
 
 fn binds_weaker_than_try(nodes: &[Node<'_>]) -> bool {

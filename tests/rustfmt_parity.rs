@@ -191,17 +191,52 @@ fn rewrites_a_string(before: &str, after: &str, reason: &str) -> bool {
     })
 }
 
+fn lines_in_strings(text: &str) -> HashSet<usize> {
+    let mut lines = HashSet::new();
+    let mut line = 0;
+    let plain = text
+        .replace("\\\\", "  ")
+        .replace("\\\"", "  ")
+        .replace("'\"'", "   ");
+    for (index, piece) in plain.split('"').enumerate() {
+        let breaks = piece.matches('\n').count();
+        if index % 2 == 1 && breaks > 0 {
+            lines.extend(line..=line + breaks);
+        }
+        line += breaks;
+    }
+    lines
+}
+
 fn differs_only_in_kept_strings(source: &str, got: &str, expected: &str) -> bool {
     let written: HashSet<&str> = source.lines().collect();
-    let keeps_a_string = got
-        .split('"')
-        .map(|text| format!("\"{text}\""))
-        .any(|text| text.contains('\n') && source.contains(&text) && !expected.contains(&text));
-    keeps_a_string
-        && got.lines().count() == expected.lines().count()
-        && got.lines().zip(expected.lines()).all(|(got, expected)| {
-            got == expected || got.trim() == expected.trim() && written.contains(got)
-        })
+    let strings = lines_in_strings(got);
+    let pairs: Vec<(&str, &str)> = got.lines().zip(expected.lines()).collect();
+    let indexed: Vec<(usize, &(&str, &str))> = pairs.iter().enumerate().collect();
+    got.lines().count() == expected.lines().count()
+        && indexed
+            .split(|(_, (got, expected))| got == expected && !got.trim().is_empty())
+            .filter(|run| run.iter().any(|(_, (got, expected))| got != expected))
+            .all(|run| {
+                run.iter().any(|(line, _)| strings.contains(line))
+                    && run.iter().all(|(_, (got, expected))| {
+                        got.trim() == expected.trim() && written.contains(got)
+                    })
+            })
+}
+
+#[test]
+fn only_kept_strings_may_differ_from_rustfmt() {
+    let expected = "f(\n    m!(\"a\n    b\"),\n);\ng(\"x\");\n    h(\"y\");\n";
+    let kept = "f(\n    m!(\"a\n  b\"),\n);\ng(\"x\");\n    h(\"y\");\n";
+    let unformatted = "f(\n    m!(\"a\n  b\"),\n);\ng(\"x\");\n  h(\"y\");\n";
+    assert!(differs_only_in_kept_strings(kept, kept, expected));
+    assert!(!differs_only_in_kept_strings("", kept, expected));
+    assert!(!differs_only_in_kept_strings(
+        unformatted,
+        unformatted,
+        expected
+    ));
 }
 
 fn rasp_fmt(root: &Path) -> (BTreeMap<String, String>, String) {
