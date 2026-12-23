@@ -667,6 +667,7 @@ pub(crate) struct Mode {
     pub(crate) diff: bool,
     pub(crate) range: Option<Span>,
     pub(crate) trace: bool,
+    pub(crate) ignore_unknown: bool,
     pub(crate) python_blocks: crate::python::Blocks,
 }
 
@@ -703,7 +704,7 @@ impl FileOutcome {
                 },
             )),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                Self::Skipped(Skipped::new(rel, "was removed while rasp was running"))
+                Self::Skipped(Skipped::by_design(rel, "was removed while rasp was running"))
             }
             Err(error) => {
                 crate::skipped::unread(path, &error);
@@ -799,7 +800,7 @@ fn settled_text(
             None => formatted,
         },
         Settled::Never => {
-            resolver.warn(left_unformatted(rel, &stable::never()));
+            resolver.leave(rel, &stable::never());
             text.to_owned()
         }
         Settled::LeftAlone(reason) => {
@@ -851,7 +852,7 @@ pub(crate) fn run(
         .filter(|path| {
             let ignored = resolver.ignored(path);
             if ignored && named.contains(path) {
-                skipped.push(Skipped::new(
+                skipped.push(Skipped::by_design(
                     &engine::relative(request.root, path),
                     "is listed in an ignore file",
                 ));
@@ -866,6 +867,7 @@ pub(crate) fn run(
         .collect();
     let scoped = crate::tools::in_scope(request.root, selected, None)?;
     let mut files = Vec::with_capacity(scoped.len());
+    let mut unhandled = Vec::new();
     for path in scoped {
         let rel = engine::relative(request.root, &path);
         match Kind::detect(&rel) {
@@ -874,7 +876,20 @@ pub(crate) fn run(
                     files.push((path, rel, kind));
                 }
             }
-            _ => skipped.extend(unformattable(named.contains(&path), &path, &rel)),
+            _ => match unformattable(named.contains(&path), &path, &rel) {
+                Some(Unformattable::Skipped(file)) => skipped.push(file),
+                Some(Unformattable::Unknown) if mode.ignore_unknown => {
+                    skipped.push(Skipped::by_design(&rel, "has no formatter in rasp"));
+                }
+                Some(Unformattable::Unknown) => unhandled.push(Failed {
+                    path: rel,
+                    message: "rasp has no formatter for it; leave it out or pass --ignore-unknown"
+                        .to_owned(),
+                    missing: None,
+                    unread: false,
+                }),
+                None => {}
+            },
         }
     }
     let total = files.len();
@@ -934,6 +949,7 @@ pub(crate) fn run(
     };
     report.notes.extend(crate::tools::take_notes());
     report.skipped = skipped;
+    report.failed = unhandled;
     report.gather(request.root, outcomes.into_iter().chain(batched_outcomes));
     report.duration = started.elapsed();
     Ok(report)
@@ -943,16 +959,27 @@ pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
     format!("{path} {reason}, so it was left unformatted")
 }
 
-fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Skipped> {
-    if let Some(reason) = engine::name_skip(rel) {
+enum Unformattable {
+    Skipped(Skipped),
+    Unknown,
+}
+
+fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
+    if let Some(reason) = engine::name_skip(rel)
+        && (!asked || Kind::detect(rel).is_some())
+    {
         let known = asked || reason == "lock file" || Kind::detect(rel).is_some_and(Kind::native);
-        return known.then(|| Skipped {
-            said: !asked,
-            ..Skipped::new(rel, format!("is left out by its name ({reason})"))
+        return known.then(|| {
+            Unformattable::Skipped(Skipped {
+                said: !asked,
+                ..Skipped::by_design(rel, format!("is left out by its name ({reason})"))
+            })
         });
     }
-    let reason = crate::tools::missing_formatter(rel)
-        .or_else(|| asked.then(|| "has no formatter in rasp".to_owned()))?;
+    let missing = crate::tools::missing_formatter(rel);
+    if missing.is_none() && !asked {
+        return None;
+    }
     if crate::python::is_python(path) || crate::python::is_named(path, crate::python::Mode::Format)
     {
         return None;
@@ -963,7 +990,9 @@ fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Skipped> {
             crate::skipped::unread(path, &error);
             None
         }
-        _ => Some(Skipped::new(rel, reason)),
+        _ => Some(missing.map_or(Unformattable::Unknown, |reason| {
+            Unformattable::Skipped(Skipped::new(rel, reason))
+        })),
     }
 }
 
@@ -975,7 +1004,7 @@ fn turned_off(rel: &str, settings: &discover::Resolved) -> FileOutcome {
         .map_or_else(|| "its config".into(), std::ffi::OsStr::to_string_lossy);
     FileOutcome::Skipped(Skipped {
         said: true,
-        ..Skipped::new(rel, format!("is left out by {by}"))
+        ..Skipped::by_design(rel, format!("is left out by {by}"))
     })
 }
 

@@ -134,6 +134,8 @@ pub(crate) struct FmtConfig {
     pub(crate) java: crate::tools::JavaFormat,
     #[serde(default)]
     pub(crate) overrides: Vec<FmtOverride>,
+    #[serde(default)]
+    pub(crate) strict: bool,
     #[serde(flatten)]
     pub(crate) options: FmtOptions,
 }
@@ -184,6 +186,17 @@ pub(crate) struct Config {
     pub(crate) doctor: crate::doctor::config::DoctorConfig,
     #[serde(default)]
     pub(crate) limits: Limits,
+    #[serde(default)]
+    pub(crate) check: Gate,
+    #[serde(default)]
+    pub(crate) spell: Gate,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Gate {
+    #[serde(default)]
+    pub(crate) strict: bool,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
@@ -220,6 +233,8 @@ impl Default for Limits {
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LintConfig {
+    #[serde(default)]
+    pub(crate) strict: bool,
     #[serde(default)]
     #[schemars(with = "OpenTable")]
     pub(crate) python: toml::Table,

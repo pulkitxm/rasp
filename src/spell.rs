@@ -418,7 +418,7 @@ mod checker {
                 let (policy, explicit) = (&resolved.policy, resolved.explicit);
                 let size = std::fs::metadata(path).map(|meta| meta.len());
                 if size.as_ref().is_err_and(is_gone) {
-                    leave_out(&rel, REMOVED);
+                    leave_out(&rel, crate::skipped::REMOVED);
                     return Vec::new();
                 }
                 if let Some(size) = size.ok().filter(|size| *size > super::MAX_BYTES) {
@@ -515,14 +515,12 @@ mod checker {
         )
     }
 
-    const REMOVED: &str = "removed while rasp was running";
-
     fn lost(path: &Path, unread: &AtomicUsize) -> Option<&'static str> {
         let gone = path.symlink_metadata().as_ref().is_err_and(is_gone);
         if !gone {
             _ = unread.fetch_add(1, Ordering::Relaxed);
         }
-        gone.then_some(REMOVED)
+        gone.then_some(crate::skipped::REMOVED)
     }
 
     fn is_gone(error: &std::io::Error) -> bool {
@@ -542,7 +540,7 @@ mod checker {
 
     fn unread_kind(rel: &str, policy: &Policy<'_>) -> Option<&'static str> {
         if !policy.check_files {
-            return Some(engine::name_skip(rel).unwrap_or("left out by typos' file policy"));
+            return Some(engine::name_skip(rel).unwrap_or(crate::skipped::LEFT_OUT_BY_TYPOS));
         }
         engine::is_encrypted(rel).then_some("encrypted")
     }

@@ -10,6 +10,8 @@ pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 type Ledger = Mutex<BTreeMap<PathBuf, String>>;
 
 static REPORTED: Ledger = Mutex::new(BTreeMap::new());
+static LEFT_OUT: Ledger = Mutex::new(BTreeMap::new());
+static WALK: Ledger = Mutex::new(BTreeMap::new());
 static UNREAD: Ledger = Mutex::new(BTreeMap::new());
 static EXCLUDED: Mutex<BTreeMap<PathBuf, globset::GlobSet>> = Mutex::new(BTreeMap::new());
 static ONLY: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
@@ -20,14 +22,44 @@ pub(crate) struct Skipped {
     pub(crate) reason: String,
     #[serde(skip)]
     pub(crate) said: bool,
+    #[serde(
+        default,
+        rename = "byDesign",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub(crate) by_design: bool,
 }
+
+pub(crate) const REMOVED: &str = "removed while rasp was running";
+
+pub(crate) const LEFT_OUT_BY_TYPOS: &str = "left out by typos' file policy";
+
+const BY_DESIGN: [&str; 7] = [
+    "lock file",
+    "minified",
+    "generated",
+    "encrypted",
+    "binary",
+    REMOVED,
+    LEFT_OUT_BY_TYPOS,
+];
 
 impl Skipped {
     pub(crate) fn new(path: &str, reason: impl Into<String>) -> Self {
+        let reason = reason.into();
+        let by_design = BY_DESIGN.contains(&reason.as_str());
         Self {
             path: path.to_owned(),
-            reason: reason.into(),
+            reason,
             said: false,
+            by_design,
+        }
+    }
+
+    pub(crate) fn by_design(path: &str, reason: impl Into<String>) -> Self {
+        Self {
+            by_design: true,
+            ..Self::new(path, reason)
         }
     }
 }
@@ -41,21 +73,33 @@ fn enter(ledger: &Ledger, path: &Path, reason: &dyn std::fmt::Display) -> bool {
     entries.len() > known
 }
 
-pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
-    REPORTED
+fn entries(ledger: &Ledger) -> Vec<(PathBuf, String)> {
+    ledger
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .iter()
-        .map(|(path, reason)| Skipped {
-            path: crate::engine::relative(root, path),
-            reason: reason.clone(),
-            said: true,
-        })
+        .map(|(path, reason)| (path.clone(), reason.clone()))
         .collect()
 }
 
+pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
+    let said = entries(&REPORTED).into_iter().map(|(path, reason)| Skipped {
+        said: true,
+        ..Skipped::new(&crate::engine::relative(root, &path), reason)
+    });
+    let left_out = entries(&LEFT_OUT).into_iter().map(|(path, reason)| Skipped {
+        said: true,
+        ..Skipped::by_design(&crate::engine::relative(root, &path), reason)
+    });
+    said.chain(left_out).collect()
+}
+
+pub(crate) fn leave_out(path: &Path, reason: &str) {
+    _ = enter(&LEFT_OUT, path, &reason);
+}
+
 pub(crate) fn start_afresh() {
-    for ledger in [&REPORTED, &UNREAD] {
+    for ledger in [&REPORTED, &LEFT_OUT, &WALK, &UNREAD] {
         ledger
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -188,18 +232,22 @@ pub(crate) fn line(skipped: &[Skipped]) -> String {
     )
 }
 
+pub(crate) fn kind(reason: &str) -> &str {
+    let reason = reason.strip_prefix("is ").unwrap_or(reason);
+    let end = [" (", "; "]
+        .iter()
+        .filter_map(|sign| reason.find(sign))
+        .min();
+    end.and_then(|end| reason.get(..end)).unwrap_or(reason)
+}
+
 pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for file in skipped {
-        let reason = if file.said {
+        let reason = if file.said && !file.by_design {
             "named in a warning"
         } else {
-            let reason = file.reason.strip_prefix("is ").unwrap_or(&file.reason);
-            let end = [" (", "; "]
-                .iter()
-                .filter_map(|sign| reason.find(sign))
-                .min();
-            end.and_then(|end| reason.get(..end)).unwrap_or(reason)
+            kind(&file.reason)
         };
         *counts.entry(reason).or_default() += 1;
     }
@@ -251,14 +299,24 @@ pub(crate) fn walk_error(error: &ignore::Error) {
     match error {
         ignore::Error::WithPath { path, err } => match err.io_error() {
             Some(error) => read_error(path, error),
-            None => report(path, &reason(err)),
+            None => walk_warning(path, &reason(err)),
         },
         ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
             walk_error(err);
         }
         ignore::Error::Partial(errors) => errors.iter().for_each(walk_error),
-        ignore::Error::Loop { child, .. } => report(child, &"it is a symlink loop"),
+        ignore::Error::Loop { child, .. } => walk_warning(child, &"it is a symlink loop"),
         other => drop(writeln!(std::io::stderr().lock(), "warning: {other}")),
+    }
+}
+
+fn walk_warning(path: &Path, reason: &dyn std::fmt::Display) {
+    if enter(&WALK, path, reason) {
+        drop(writeln!(
+            std::io::stderr().lock(),
+            "warning: {}: {reason}",
+            shown(path)
+        ));
     }
 }
 

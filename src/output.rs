@@ -162,17 +162,23 @@ pub(crate) fn counts(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Re
         writeln!(
             out,
             "{} fixed {} in {}",
-            style.green("✓"),
+            style.passed(!outcome.skipped.is_empty()),
             plural(outcome.fixes_applied, "problem"),
             plural(outcome.files_fixed, "file")
         )?;
     }
     if errors + warnings == 0 {
         if outcome.failed.is_empty() {
-            let verdict = if outcome.files_checked == 0 && !outcome.skipped.is_empty() {
-                format!("{} no file was checked", style.yellow("!"))
+            let mark = style.passed(!outcome.skipped.is_empty());
+            let verdict = if outcome.skipped.is_empty() {
+                format!("{mark} no problems")
+            } else if outcome.files_checked == 0 {
+                format!("{mark} no file was checked")
             } else {
-                format!("{} no problems", style.green("✓"))
+                format!(
+                    "{mark} no problems, {} skipped",
+                    plural(outcome.skipped.len(), "file")
+                )
             };
             writeln!(out, "{verdict}")?;
         }
@@ -714,7 +720,7 @@ pub(crate) fn fmt_report(
     let mark = if failed > 0 || (check && changed > 0) {
         style.red("✗")
     } else {
-        style.green("✓")
+        style.passed(!report.skipped.is_empty())
     };
     let mut line = if check {
         let verb = if changed == 1 { "needs" } else { "need" };

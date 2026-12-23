@@ -178,16 +178,28 @@ fn a_named_file_without_a_formatter_is_never_passed_over_in_silence() {
         ("Dockerfile", b"FROM alpine:3\n"),
         ("package-lock.json", b"{}\n"),
     ]);
-    for (name, reason) in [
-        ("Dockerfile", "has no formatter in rasp"),
-        ("package-lock.json", "is left out by its name (lock file)"),
+    let ran = project.rasp(&["fmt", "--check", "Dockerfile"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert!(
+        ran.stdout.contains("rasp has no formatter for it"),
+        "{}",
+        ran.both()
+    );
+    for (args, reason) in [
+        (
+            ["fmt", "--check", "--ignore-unknown", "Dockerfile"].as_slice(),
+            "Dockerfile has no formatter in rasp",
+        ),
+        (
+            ["fmt", "--check", "package-lock.json"].as_slice(),
+            "package-lock.json is left out by its name (lock file)",
+        ),
     ] {
-        let ran = project.rasp(&["fmt", "--check", name]);
+        let ran = project.rasp(args);
         assert_eq!(ran.code, Some(0), "{}", ran.both());
         assert!(
-            ran.stderr.contains(&format!(
-                "warning: {name} {reason}, so it was left unformatted"
-            )),
+            ran.stderr
+                .contains(&format!("warning: {reason}, so it was left unformatted")),
             "{}",
             ran.both()
         );

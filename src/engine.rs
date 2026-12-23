@@ -650,6 +650,11 @@ pub(crate) fn walk_by(
                         path: start.clone(),
                         is_dir: false,
                     });
+                } else {
+                    crate::skipped::unread(
+                        start,
+                        &std::io::Error::other("it is not a regular file"),
+                    );
                 }
                 continue;
             }

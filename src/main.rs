@@ -60,6 +60,7 @@ mod selection;
 mod skipped;
 mod slash;
 mod spell;
+mod strict;
 mod style;
 mod tools;
 mod workspaces;

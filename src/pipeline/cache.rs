@@ -26,6 +26,8 @@ pub(crate) struct Record {
     pub(crate) log: String,
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) outputs: Vec<String>,
+    #[serde(default)]
+    pub(crate) skipped: bool,
 }
 
 #[derive(Debug)]
@@ -139,7 +141,7 @@ pub(crate) struct KeyParts<'a> {
     pub(crate) extra: Vec<String>,
 }
 
-const TOOLCHAIN: [&str; 19] = [
+const TOOLCHAIN: [&str; 20] = [
     "CARGO_ENCODED_RUSTFLAGS",
     "CGO_ENABLED",
     "CLIPPY_CONF_DIR",
@@ -159,6 +161,7 @@ const TOOLCHAIN: [&str; 19] = [
     "RUSTC_WRAPPER",
     "RUSTFLAGS",
     "RUSTUP_TOOLCHAIN",
+    crate::strict::VARIABLE,
 ];
 
 fn is_cargo_setting(name: &str) -> bool {
