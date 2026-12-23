@@ -1094,3 +1094,14 @@ $b: \u{3000}b !default;
     );
     check_kept("a.less", "@a: \u{a0}1px;\n.a {\n  .m(\u{a0}b\u{a0});\n}\n");
 }
+
+#[test]
+fn a_prefix_after_a_comment_stays_a_prefix() {
+    check_kept(
+        "a.scss",
+        "@forward \"a\" as /* c */ b-* show c, d;
+@forward \"b\" as // c
+  d-*;
+",
+    );
+}

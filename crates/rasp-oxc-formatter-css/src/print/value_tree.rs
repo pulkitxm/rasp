@@ -1537,7 +1537,10 @@ fn arrange<'a>(
         };
         if root.scope == AtRuleScope::Forward
             && node.is_word()
-            && previous.is_some_and(|previous| previous.is_word_of(&["as"]))
+            && groups[..i]
+                .iter()
+                .rfind(|before| !before.is_comment())
+                .is_some_and(|before| before.is_word_of(&["as"]))
             && next.is_operator("*")
             || root.scope == AtRuleScope::Utility && node.is_word() && next.is_operator("*")
             || next.is_operator("*")
@@ -2112,12 +2115,7 @@ pub(super) fn write_plain_params(span: Span, f: &mut CssFormatter<'_, '_>) -> bo
 fn parse_params<'a>(source: &'a str, span: Span, f: &CssFormatter<'_, 'a>) -> Option<Node<'a>> {
     let node =
         parse(source, f.options().variant, f.context().at_rule_scope().get(), f.allocator())?;
-    let is_split_by_a_comment = f.context().at_rule_scope().get() == AtRuleScope::Forward
-        && node
-            .children()
-            .windows(2)
-            .any(|pair| pair[0].is_word_of(&["as"]) && pair[1].is_comment());
-    if is_split_by_a_comment || !holds_all_comments(&node, span, f) {
+    if !holds_all_comments(&node, span, f) {
         return None;
     }
     f.context().comments().take_before(span.end);

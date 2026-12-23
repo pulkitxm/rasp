@@ -777,6 +777,8 @@ Prettier prints:
 
 rasp keeps the source as it is.
 
+Prettier also prints that space in `@forward "a" as /* c */ b-*;` when a comment stands before the prefix. Sass does not read `b- *`, so rasp keeps `b-*`.
+
 ## Less: a lookup stays next to its mixin call
 
 Prettier 3.10.3 puts a space between a mixin call and the `[` of a lookup. Less cannot read the result. rasp prints no space.
