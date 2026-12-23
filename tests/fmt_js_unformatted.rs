@@ -6960,6 +6960,16 @@ a.b /* a */!.c;
 a.b() /* a */!();
 ";
 
+const IGNORED_ARROW_FUNCTIONS_WITHOUT_SEMICOLONS: &str = "// prettier-ignore
+a =>  b;
+// prettier-ignore
+async a =>  b;
+// prettier-ignore
+(a) =>  b;
+// prettier-ignore
+[a  ].b;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8929,6 +8939,11 @@ fn an_ignore_comment_in_braces_ignores_only_the_element_behind_it() {
 #[test]
 fn a_comment_in_front_of_a_non_null_mark_does_not_break_the_line() {
     assert_matches_prettier("a.ts", COMMENTS_IN_FRONT_OF_NON_NULL_MARKS);
+}
+
+#[test]
+fn without_semicolons_an_ignored_arrow_function_needs_none_in_front_of_it() {
+    assert_matches_prettier("a.js", IGNORED_ARROW_FUNCTIONS_WITHOUT_SEMICOLONS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

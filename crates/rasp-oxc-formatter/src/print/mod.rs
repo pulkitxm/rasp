@@ -681,7 +681,8 @@ fn expression_statement_needs_semicolon<'a>(
         return false;
     }
 
-    if verbatim && f.source_text().as_bytes()[stmt.span().start as usize] == b'(' {
+    let starts_with = |byte| f.source_text().as_bytes()[stmt.span().start as usize] == byte;
+    if verbatim && starts_with(b'(') {
         return true;
     }
 
@@ -693,7 +694,7 @@ fn expression_statement_needs_semicolon<'a>(
     // Arrow functions need semicolon only if they will have parentheses
     // e.g., `(a) => {}` needs `;(a) => {}` but `a => {}` doesn't need semicolon
     if let Expression::ArrowFunctionExpression(arrow) = &stmt.expression {
-        return !can_avoid_parentheses(arrow, f);
+        return if verbatim { starts_with(b'<') } else { !can_avoid_parentheses(arrow, f) };
     }
 
     // Expressions starting with keywords don't need ASI protection
