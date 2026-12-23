@@ -1,5 +1,19 @@
 [[known]]
 repo = "233boy/v2ray"
+class = "high memory"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on src/core.sh; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "233boy/v2ray"
+class = "high memory"
+command = "lint (second run)"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on src/core.sh; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "233boy/v2ray"
 class = "tool failure"
 command = "lint"
 reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on src/core.sh; the rules that work without it run"
