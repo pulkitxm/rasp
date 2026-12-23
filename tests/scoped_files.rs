@@ -55,14 +55,18 @@ fn said_with_mode(root: &Path, folder: &str, mode: u32, args: &[&str]) -> Option
     let folder = root.join(folder);
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
     let reads_everything = folder.join("inside").metadata().is_ok();
-    let (_, said) = rasp(root, args);
+    let (found, said) = rasp(root, args);
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
-    (!reads_everything).then_some(said)
+    (!reads_everything).then_some(found + &said)
 }
 
 fn skipped(said: &str) -> Vec<&str> {
     said.lines()
-        .filter(|line| line.contains("skipped") || line.contains("open"))
+        .filter(|line| {
+            ["skipped", "open", "cannot read"]
+                .iter()
+                .any(|sign| line.contains(sign))
+        })
         .collect()
 }
 
@@ -91,7 +95,7 @@ fn a_selected_file_that_cannot_be_read_is_named_once() {
                 return;
             };
             assert!(
-                said.contains("skipped locked") && said.contains("Permission denied"),
+                said.contains("locked") && said.contains("permission denied"),
                 "{args:?} with {mode:o}: {said}"
             );
             let named = skipped(&said);
@@ -115,7 +119,7 @@ fn a_new_folder_that_cannot_be_read_is_named_unless_it_is_ignored() {
         let Some(said) = said_with_mode(root, "shut", 0o000, &args) else {
             return;
         };
-        assert!(said.contains("skipped shut: "), "{args:?}: {said}");
+        assert!(said.contains("cannot read shut: "), "{args:?}: {said}");
         assert_eq!(skipped(&said).len(), 1, "{args:?}: {said}");
     }
     write(root, &[(".raspignore", "shut\n")]);
@@ -180,7 +184,10 @@ fn every_file_of_an_affected_package_is_checked() {
     }
     assert!(!found.contains("two.txt"), "{found}");
     if let Some(said) = said_with_mode(root, "packages/a/nested/shut", 0o000, &args) {
-        assert!(said.contains("skipped packages/a/nested/shut: "), "{said}");
+        assert!(
+            said.contains("cannot read packages/a/nested/shut: "),
+            "{said}"
+        );
     }
     assert!(!found.contains("three.txt"), "{found}");
     git(

@@ -55,7 +55,8 @@ impl Project {
             .args(args)
             .current_dir(self.root())
             .env("RASP_CACHE_DIR", self.cache.path())
-            .env_remove("GITHUB_ACTIONS");
+            .env_remove("GITHUB_ACTIONS")
+            .env_remove("CI");
         command
     }
 
