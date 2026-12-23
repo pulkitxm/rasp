@@ -84,7 +84,8 @@ fn a_second_check_says_what_the_first_said() {
 #[test]
 fn a_second_fmt_changes_nothing() {
     let dir = project(TREE);
-    _ = rasp(dir.path(), &["fmt"]);
+    let first = rasp(dir.path(), &["fmt"]);
+    assert_eq!(first.status.code(), Some(2), "{first:?}");
     let read = || -> Vec<Vec<u8>> {
         TREE.iter()
             .map(|(name, _)| std::fs::read(dir.path().join(name)).unwrap())
@@ -153,5 +154,21 @@ fn a_broken_config_in_a_folder_nobody_checks_is_not_an_error() {
         let run = rasp(dir.path(), args);
         assert_eq!(run.status.code(), Some(0), "{run:?}");
         assert!(!said(&run).contains("nonsense"), "{run:?}");
+    }
+}
+
+#[test]
+fn a_notebook_with_another_extension_keeps_its_numbers() {
+    let notebook = r#"{"cells":[{"cell_type":"code","execution_count":null,"id":"a","metadata":{"z":1,"wide":123456789012345678901234567890,"a":2},"outputs":[],"source":["import os\n","x  = 1\n"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"#;
+    for args in [
+        &["fmt", "--extension", "foo:ipynb", "n.foo"][..],
+        &["lint", "--fix", "--extension", "foo:ipynb", "n.foo"],
+    ] {
+        let dir = project(&[("n.foo", notebook)]);
+        let run = rasp(dir.path(), args);
+        let after = std::fs::read_to_string(dir.path().join("n.foo")).unwrap();
+        assert_ne!(after, notebook, "{run:?}");
+        assert!(after.contains("123456789012345678901234567890"), "{after}");
+        assert!(after.find("\"a\": 2") < after.find("\"z\": 1"), "{after}");
     }
 }

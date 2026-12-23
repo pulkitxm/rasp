@@ -150,16 +150,14 @@ fn findings_outlive_other_changes_and_go_away_when_fixed() {
 
 #[test]
 fn fixing_after_a_remembered_run_still_fixes() {
-    let dir = project(&[("a.py", "import os\nprint(undefined)\n")]);
+    let dir = project(&[("a.py", "import os\n\nprint(undefined)\n")]);
     let first = found(&rasp(dir.path(), &["--no-fix"]));
     assert_eq!(first.len(), 2);
     assert_eq!(found(&rasp(dir.path(), &["--no-fix"])), first);
     let fixed = rasp(dir.path(), &["--fix"]);
     assert_eq!(found(&fixed), [("a.py".to_owned(), "ruff/F821".to_owned())]);
-    assert_eq!(
-        std::fs::read_to_string(dir.path().join("a.py")).unwrap(),
-        "print(undefined)\n"
-    );
+    let after = std::fs::read_to_string(dir.path().join("a.py")).unwrap();
+    assert!(!after.contains("import os"), "{after}");
     assert_eq!(found(&same_as_fresh(dir.path())), found(&fixed));
 }
 

@@ -503,6 +503,7 @@ fn check_with(
     } else {
         writer
     };
+    let clean = diagnostics.inner.is_empty() && diagnostics.recalled.is_empty();
     if let Some(findings) = hooks.findings {
         if config_arguments.log_level > LogLevel::Silent
             && printer_flags.intersects(PrinterFlags::SHOW_VIOLATIONS)
@@ -522,7 +523,6 @@ fn check_with(
         )?;
     }
 
-    let clean = diagnostics.inner.is_empty() && diagnostics.recalled.is_empty();
     if !cli.exit_zero {
         let max_severity = diagnostics
             .inner

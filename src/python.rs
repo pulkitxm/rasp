@@ -551,8 +551,6 @@ fn blocks_of(found: &ruff::Found<'_>) -> Blocks {
 
 pub(crate) struct Session {
     project: ruff::Project,
-    user_args: Vec<OsString>,
-    overrides: Vec<String>,
     writes: bool,
 }
 
@@ -568,14 +566,17 @@ pub(crate) struct Formatted {
     pub(crate) too_deep: Vec<PathBuf>,
 }
 
+fn is_script(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext == "py" || ext == "pyi")
+}
+
 fn named_markdown(name: Option<&OsStr>) -> bool {
     name.is_some_and(|name| name.as_encoded_bytes().ends_with(b".md"))
 }
 
 fn exceeds_depth(path: &Path, text: &str) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext == "py" || ext == "pyi")
-        && depth::nesting(text, depth::Syntax::Python) > depth::MAX_NESTING
+    is_script(path) && depth::nesting(text, depth::Syntax::Python) > depth::MAX_NESTING
 }
 
 impl Session {
@@ -584,8 +585,6 @@ impl Session {
         ruff::set_up(&invocation.args)?;
         Ok(Self {
             project: ruff::Project::to_format(invocation.args)?,
-            user_args: invocation.user_args,
-            overrides: invocation.overrides,
             writes: invocation.writes,
         })
     }
@@ -604,17 +603,6 @@ impl PythonFiles<'_> {
     }
 
     pub(crate) fn format(self, out: &mut (dyn Write + Send)) -> Result<Formatted> {
-        let below_markdown_folder = self.files.paths().any(|path| {
-            path.ancestors()
-                .skip(1)
-                .any(|folder| named_markdown(folder.file_name()))
-        });
-        if below_markdown_folder {
-            let mut args = self.session.user_args.clone();
-            args.extend(["--extend-exclude".into(), "*.md".into()]);
-            let project = project(&args, &self.session.overrides)?;
-            return format_found(project.find()?, self.session.writes, out);
-        }
         let mut files = self.files;
         files.retain(|path| !named_markdown(path.file_name()));
         format_found(files, self.session.writes, out)
@@ -633,7 +621,7 @@ fn format_found(
         return Ok(Formatted::default());
     }
     let before = if writes {
-        read_notebooks(files.paths())
+        read_notebooks(files.notebooks())
     } else {
         Vec::new()
     };
@@ -774,7 +762,7 @@ impl Invocation {
             && self
                 .files
                 .iter()
-                .all(|file| file.extension().is_none_or(|ext| ext != "ipynb") && file.is_file())
+                .all(|file| is_script(file) && file.is_file())
     }
 }
 
@@ -844,7 +832,7 @@ fn keeping_notebooks(
         findings,
         before_fixing: &mut || {
             if searches {
-                before = read_notebooks(project(&selection, &overrides)?.find()?.paths());
+                before = read_notebooks(project(&selection, &overrides)?.find()?.notebooks());
             }
             Ok(())
         },
@@ -920,7 +908,6 @@ struct Notebook {
 
 fn read_notebooks<'a>(paths: impl Iterator<Item = &'a Path>) -> Vec<Notebook> {
     paths
-        .filter(|path| path.extension().is_some_and(|ext| ext == "ipynb"))
         .filter_map(|path| {
             let bytes = std::fs::read(path).ok()?;
             Some(Notebook {
