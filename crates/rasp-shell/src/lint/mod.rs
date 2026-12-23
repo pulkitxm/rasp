@@ -38,6 +38,7 @@ pub use decode::decode;
 pub use fix::{Insertion, Replacement};
 
 const REPEATED: u16 = 2213;
+const STRAY_KEYWORD: u16 = 1010;
 const EXTENDED: [u16; 5] = [2317, 2319, 2320, 2324, 2329];
 const STACK: usize = 64 << 20;
 const NESTING: u32 = 400;
@@ -310,18 +311,22 @@ fn script(
         .directives
         .disabled
         .extend(library.disabled.iter().copied());
-    let checked = reading.end != End::Broken;
-    let file = match read_file(text, &reading, 0, (lang, header.ksh), max_nesting) {
-        Ok(file) => file,
-        Err(_) if !checked => File::default(),
-        Err(error) if error.is_too_deep() => return Err(Failure::TooDeep),
+    let broken = reading.end == End::Broken;
+    let explained = broken
+        || reading
+            .notes
+            .iter()
+            .any(|raw| raw.severity == Severity::Error || raw.code == STRAY_KEYWORD);
+    let (file, checked) = match read_file(text, &reading, 0, (lang, header.ksh), max_nesting) {
+        Ok(file) => (file, !broken),
+        Err(error) if !broken && error.is_too_deep() => return Err(Failure::TooDeep),
+        Err(_) if explained => (File::default(), false),
         Err(error) => return Err(Failure::Other(error.to_string())),
     };
     let mut tree = Tree::new(&library.text, &file, &library);
     if !checked {
         tree = tree.with_backquotes(&reading.backquotes);
     }
-    let broken = reading.end == End::Broken;
     let mut found = reading.notes;
     found.retain(|raw| !broken || raw.code < 2000);
     found.extend(

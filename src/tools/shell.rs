@@ -279,7 +279,7 @@ fn moves_out_of_backquotes(text: &str) -> bool {
         && inner.matches('{').count() == inner.matches('}').count()
         && !inner.contains("|&")
         && !inner.contains("LINENO")
-        && !["case", "function", "select", "<<"]
+        && !["case", "coproc", "function", "select", "<<"]
             .iter()
             .any(|word| inner.contains(word))
         && rasp_shell::same_script(inner, inner)

@@ -94,6 +94,7 @@ fn lint_fix_leaves_what_could_change_a_script() {
         "#!/bin/bash\r\ncd ${DIR:-~/Library} || exit\r\n",
         "#!/bin/bash\nf() {\n\tshopt -s extglob\n\techo \"`echo !(*.txt)`\"\n}\nf\n",
         "#!/bin/sh\nif [ -n \"$BASH\" ]; then\n\techo \"`function f { echo f; }; f`\"\nfi\n",
+        "#!/bin/bash\nx=`coproc cat`\necho \"$x\"\n",
         "#!/bin/ksh\nx=`echo }`\necho \"$x\"\n",
         "#!/bin/mksh\nf() { echo \"`hi`\"; }\nalias hi='echo hello'\nf\n",
         "#!/bin/bash\nx=`true\necho $LINENO`\necho \"$x\"\n",

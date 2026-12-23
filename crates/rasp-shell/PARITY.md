@@ -12,14 +12,16 @@ ShellCheck has the GPL-3.0 licence, and rasp is MIT. The linter is written from 
 
 The lists of names in `src/lint/names.rs` were deleted and built again. For each list, every candidate went through the official binary in a small script, and the list holds the candidates for which the binary acts differently.
 
-| List                                                     | Candidates                                                                                                                                                                                                                                                         |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Utilities                                                | The utilities of POSIX, editions of 2017 and 2024                                                                                                                                                                                                                  |
-| Options of `find`, `grep`, `wc`, words of `expr`         | The manuals of GNU findutils, grep and coreutils                                                                                                                                                                                                                   |
-| Builtins, options of `set`, what only bash has           | The manuals of bash, dash and ksh93                                                                                                                                                                                                                                |
-| Shells and commands that take code or run their operands | The command names in the package index of Ubuntu 24.04                                                                                                                                                                                                             |
-| Variables that a shell or the system sets                | The variables in the manuals of bash 5.2, dash, ksh93, mksh and zsh, about 2,084 names. 21 members are not in the manual of bash 5.2: names of shFlags, of X11, of the dynamic linker, of Kerberos, of locales and the login, and three that a newer bash may have |
-| Folders at the start of a path                           | The Filesystem Hierarchy Standard and the folders in the package index of Ubuntu 24.04                                                                                                                                                                             |
+| List                                                     | Candidates                                                                                                                                                                                                  |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Utilities                                                | The utilities of POSIX, editions of 2017 and 2024                                                                                                                                                           |
+| Options of `find`, `grep`, `wc`, words of `expr`         | The manuals of GNU findutils, grep and coreutils                                                                                                                                                            |
+| Builtins, options of `set`, what only bash has           | The manuals of bash, dash and ksh93                                                                                                                                                                         |
+| Shells and commands that take code or run their operands | The command names in the package index of Ubuntu 24.04                                                                                                                                                      |
+| Variables that a shell or the system sets                | The 119,908 variable names in the scripts below and the words in the manuals of bash 5.2, dash, ksh93, mksh, zsh, POSIX and others, 172,261 names in all, and 16,971 words in the documentation of bash 5.3 |
+| Folders at the start of a path                           | The Filesystem Hierarchy Standard and the folders in the package index of Ubuntu 24.04                                                                                                                      |
+
+Nine names of the library shFlags, such as `FLAGS_HELP` and `flags_error`, are in no manual that was at hand. They were kept from an earlier version of the list, and only the binary confirms them.
 
 These short lists outside that file were checked against 49,647 command names from the package index of Ubuntu 24.04 and the builtins of bash. The binary acts differently for exactly the names in them:
 
@@ -84,27 +86,27 @@ Each file is formatted, the output is parsed again, and its syntax tree is compa
 
 ## Linter against ShellCheck 0.12.0
 
-The official binary ran on 22,107 of the files with `--norc`, and gave no answer on 108 more, within 60 seconds and 3 GB of memory. The other 6,975 files, the largest ones, were not compared. A finding counts as the same when code, level, start and end are the same.
+The official binary ran on all 29,190 files with `--norc`. It gave no answer on 137 of them within 60 seconds and 3 GB of memory, which leaves 29,053. A finding counts as the same when code, level, start and end are the same.
 
 | Result                            |   Count |
 | --------------------------------- | ------: |
-| Same findings                     | 381,622 |
-| Only the official tool reports it |      78 |
-| Only rasp reports it              |      71 |
-| Files with a difference           |      18 |
+| Same findings                     | 511,922 |
+| Only the official tool reports it |      81 |
+| Only rasp reports it              |      72 |
+| Files with a difference           |      20 |
 
 These differences are open:
 
-| Project and file                                                                  | Codes                          |
-| --------------------------------------------------------------------------------- | ------------------------------ |
-| rpm `tests/rpmtests`                                                              | SC2030, 53 at another position |
-| neovim `scripts/update_terminfo.sh`                                               | SC2154, 15 missing             |
-| casper, drbd-utils, pacemaker, resource-agents                                    | SC2086, 11 extra               |
-| openjdk `update_copyright_year.sh`, ubiquity `zsys-setup`                         | SC2086, 3 missing              |
-| apt `test-bug-818628-unreadable-source`                                           | SC3057, 2 missing              |
-| bind9 `catz/tests.sh`                                                             | SC2235, 2 extra                |
-| docker.io `containerd.installer`, smartmontools `cppcheck.sh`                     | SC2089 and SC2090              |
-| laptop-mode-tools, wolfSSL in mariadb, `mysql-multi.server.sh`, pacman, zfs-linux | one finding each               |
+| Project and file                                                                                                | Codes                          |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| rpm `tests/rpmtests`                                                                                            | SC2030, 53 at another position |
+| neovim `scripts/update_terminfo.sh`                                                                             | SC2154, 15 missing             |
+| casper, drbd-utils, pacemaker, percona-toolkit `pt-summary`, resource-agents                                    | SC2086, 13 extra               |
+| openjdk `update_copyright_year.sh`, ubiquity `zsys-setup`, zfs-linux `zpool_create_draid_001_pos.ksh`           | SC2086, 4 missing              |
+| apt `test-bug-818628-unreadable-source`                                                                         | SC3057, 2 missing              |
+| bind9 `catz/tests.sh`                                                                                           | SC2235, 2 extra                |
+| docker.io `containerd.installer` and `.variables`, smartmontools `cppcheck.sh`                                  | SC2089 and SC2090              |
+| laptop-mode-tools `lm-profiler`, `mysql-multi.server.sh`, pacman `util.sh.in`, zfs-linux `zfs_list_001_pos.ksh` | one finding each               |
 
 2,000 of the scripts of up to 30,000 bytes, chosen at random, were also compared with Windows line ends. One differs, in SC2086.
 
@@ -114,6 +116,7 @@ Flaws of the official tool found on the way:
 
 - After `{ a; } # shellcheck disable=SC2086` (a compound command with such a comment on its last line) it reports a syntax error and checks nothing else.
 - ``[[ $a =~ `c` ]]``, backquotes without double quotes after `=~`, is valid bash. The official tool reports a syntax error and checks nothing else. rasp checks the script.
+- `a &>&1`, `a &>|b` and `a= time (b)` are syntax errors in bash, and so is a script that ends in `if\` or `select\`. The official tool reports no error for them. rasp says that it cannot read the file.
 - `$a > a` runs the command named in `a` and writes the file `a`. The official tool reports SC2094 (the same file is read and written) because the names are equal. rasp does not.
 
 `SHELLCHECK_OPTS` is not read, and rasp says so when it is set. Use `.shellcheckrc`.
@@ -122,6 +125,6 @@ Flaws of the official tool found on the way:
 
 The official fixes are meant to be read by a person, and most of them change what a script does. `rasp lint --fix` applies two of them, SC2250 (braces around a variable) and SC2006 (`$( )` for backquotes), and each only where both forms mean the same: `DIVERGENCES.md` has the rules. The other findings are reported and stay for a person.
 
-Proof: 4,000 generated scripts and 1,399 scripts of the projects, with all optional checks on. Scripts that install, build, test or configure something were left out, and the sandbox had no network. The fixes changed 4,442 of them. Each of those ran before and after in a sandbox with bash, dash, mksh, zsh and ksh93, 22,136 runs in all, and the output, the exit code and the files were compared. No fix changed one of them, apart from four scripts that print random numbers or the names of temporary files. Those gave the same results before and after once the random values were fixed. The error text of the shell may quote the source line, so it can differ.
+Proof: 7,500 generated scripts and 1,399 scripts of the projects, with all optional checks on. Scripts that install, build, test or configure something were left out, and the sandbox had no network. The fixes changed 7,378 of them. Each of those ran before and after with bash, dash, mksh, zsh and ksh93, 36,816 runs in all, and the output, the exit code and the files were compared. No generated script changed. Three scripts of the projects gave another result, because they use random numbers or names of temporary files. They gave the same results before and after once those values were fixed. The error text of the shell may quote the source line, so it can differ.
 
 A script that does not parse after the fixes stays as it was, with a message.

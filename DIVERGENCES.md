@@ -1012,7 +1012,7 @@ rm -f $files
 rm -f "$files"
 ```
 
-`lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks is plain enough to mean the same in both forms. It holds no backslash, no `#`, no parenthesis other than in `$(`, and none of `case`, `function` and `select`, and the script is not for ksh or mksh and defines no alias: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands. `$name` becomes `${name}` (SC2250) when the project turns that rule on. It stays when a brace, a comma or a continued line follows, because bash reads `$x{a,b}` as `$xa $xb`.
+`lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks is plain enough to mean the same in both forms. It holds no backslash, no `#`, no parenthesis other than in `$(`, and none of `case`, `coproc`, `function` and `select`, and the script is not for ksh or mksh and defines no alias: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands. `$name` becomes `${name}` (SC2250) when the project turns that rule on. It stays when a brace, a comma or a continued line follows, because bash reads `$x{a,b}` as `$xa $xb`.
 
 ## Markdown: the label of a link stays as written
 
