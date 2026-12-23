@@ -126,6 +126,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
             ));
         return Ok(text.to_owned());
     }
+    let text = &text.replace("\r\n", "\n");
     if !text.starts_with("#!") {
         return format_code(path, text);
     }

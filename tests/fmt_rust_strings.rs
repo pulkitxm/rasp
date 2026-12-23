@@ -1,0 +1,63 @@
+use std::path::Path;
+use std::process::Command;
+
+const CHANGED: &[&str] = &[
+    "fn f() {\n    html! {\n        <p>\"one\ntwo\"</p>\n    }\n}\n",
+    "fn f() {\n    html! {\n        <p>r\"one\ntwo\"</p>\n    }\n}\n",
+    "fn f() {\r\n    html! {\r\n        <p>\"one\r\ntwo\"</p>\r\n    }\r\n}\r\n",
+];
+
+const KEPT: &[(&str, &str)] = &[
+    (
+        "fn f() {\n    let  a = \"one\n  two\";\n}\n",
+        "fn f() {\n    let a = \"one\n  two\";\n}\n",
+    ),
+    (
+        "fn  f() {\n        g(\"one \\\n    two\");\n}\n",
+        "fn f() {\n    g(\"one \\\n    two\");\n}\n",
+    ),
+    (
+        "fn  f() {\n    html! {\n        <p>\"one\"</p>\n    }\n}\n",
+        "fn f() {\n    html! {\n        <p>\"one\"</p>\n    }\n}\n",
+    ),
+];
+
+fn fmt(root: &Path, text: &str) -> (Option<i32>, String, String) {
+    let path = root.join("a.rs");
+    std::fs::write(&path, text).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "a.rs"])
+        .current_dir(root)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let printed = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = std::fs::read_to_string(&path).unwrap();
+    (output.status.code(), printed, text)
+}
+
+#[test]
+fn a_file_rustfmt_would_change_a_string_of_is_left_as_it_was() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join(".git")).unwrap();
+    for source in CHANGED {
+        let (code, printed, text) = fmt(project.path(), source);
+        assert_eq!(text, *source, "{printed}");
+        assert_eq!(code, Some(2), "{printed}");
+        assert!(
+            printed.contains("a.rs  rustfmt changes the text of a string"),
+            "{printed}"
+        );
+    }
+    for (source, want) in KEPT {
+        let (code, printed, text) = fmt(project.path(), source);
+        assert_eq!(text, *want, "{printed}");
+        assert_eq!(code, Some(0), "{printed}");
+    }
+}

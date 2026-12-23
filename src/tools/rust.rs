@@ -314,6 +314,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if drops_a_comment(text, &formatted) {
         bail!("rustfmt drops a comment from this file, so it was left as it was");
     }
+    if changes_a_string(text, &formatted) {
+        bail!("rustfmt changes the text of a string in this file, so it was left as it was");
+    }
     let body = text.strip_prefix('\u{feff}').unwrap_or(text);
     if formatted != text
         && formatted == body.replace("\r\n", "\n")
@@ -341,6 +344,36 @@ fn keeps_line_endings(rustfmt: &Path, dir: &Path) -> bool {
                     String::from_utf8_lossy(&output.stdout).contains("newline_style = \"Auto\"")
                 })
         })
+}
+
+fn changes_a_string(before: &str, after: &str) -> bool {
+    let strings = |text: &str| -> Vec<String> {
+        crate::comments::lex(text, crate::lang::Lang::Rust)
+            .strings
+            .iter()
+            .filter_map(|&(start, end)| text.get(start..end))
+            .filter(|string| string.contains('\n'))
+            .map(|string| {
+                if string.trim_start_matches(['b', 'c']).starts_with('r') {
+                    return string.to_owned();
+                }
+                let mut lines = string.split('\n');
+                let mut joined = lines.next().unwrap_or_default().to_owned();
+                for line in lines {
+                    if let Some(continued) = joined.strip_suffix('\\') {
+                        joined.truncate(continued.len());
+                        joined.push_str(line.trim_start());
+                    } else {
+                        joined.push('\n');
+                        joined.push_str(line);
+                    }
+                }
+                joined
+            })
+            .collect()
+    };
+    let (before, after) = (before.replace("\r\n", "\n"), after.replace("\r\n", "\n"));
+    before.contains('"') && strings(&before) != strings(&after)
 }
 
 fn drops_a_comment(before: &str, after: &str) -> bool {

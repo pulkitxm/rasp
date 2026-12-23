@@ -3,16 +3,24 @@ use std::process::Command;
 
 const KEPT: &[(&str, &str)] = &[
     (
-        "import B\n\n// first\n\n// second\n\nimport A\nlet x=1\n",
-        "import B\n\n// first\n\n// second\n\nimport A\nlet x = 1\n",
+        "import  B\n\n// first\n\n// second\n\nimport A\n",
+        "import B\n\n// first\n\n// second\n\nimport A\n",
     ),
     (
-        "let x = 1\n/* lost */\n\nimport A\n",
+        "let x=1\n/* lost */\n\nimport A\n",
         "let x = 1\n/* lost */\n\nimport A\n",
     ),
     (
         "import B // b\nimport A // a\nlet x=1 // c\n",
         "import A // a\nimport B // b\n\nlet x = 1 // c\n",
+    ),
+    (
+        "let a=1 // a\r\nlet b = 2\r\n/* c */\r\nlet s = \"\"\"\r\n  x\r\n  \"\"\"\r\n",
+        "let a = 1 // a\nlet b = 2\n/* c */\nlet s = \"\"\"\n  x\n  \"\"\"\n",
+    ),
+    (
+        "#!/usr/bin/swift\r\nlet a=1 // a\r\nlet b = 2\r\n",
+        "#!/usr/bin/swift\nlet a = 1 // a\nlet b = 2\n",
     ),
 ];
 
@@ -41,7 +49,7 @@ fn fmt(root: &Path, text: &str) -> (Option<i32>, String, String) {
 }
 
 #[test]
-fn comments_between_imports_stay_when_swift_format_would_drop_them() {
+fn comments_stay_once_and_in_place() {
     if std::env::var_os("RASP_PARITY_SWIFT_FORMAT").is_none() {
         return;
     }

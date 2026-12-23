@@ -68,7 +68,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let output = run_tool(
         &BUF,
         &args,
-        Some(text),
+        Some(&text.replace("\r\n", "\n")),
         path.parent(),
         crate::child::Limits::per_file(1),
     )?;
@@ -103,7 +103,7 @@ fn format_together(files: &[(&Path, &str)]) -> Result<HashMap<usize, String>> {
     let target = |index: usize| dir.path().join(format!("{index}.proto"));
     let mut left: BTreeSet<usize> = (0..files.len()).collect();
     for (index, (_, text)) in files.iter().enumerate() {
-        std::fs::write(target(index), text)?;
+        std::fs::write(target(index), text.replace("\r\n", "\n"))?;
     }
     for _ in 0..ROUNDS {
         if left.len() < 2 {
