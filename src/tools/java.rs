@@ -362,9 +362,11 @@ fn styled(path: &Path, options: &JavaFormat) -> Option<JavaFormat> {
     })
 }
 
+const BY_ANOTHER_TOOL: &str = "is formatted by another tool in its build";
+
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
     styled(path, options).map_or_else(
-        || Ok(text.to_owned()),
+        || crate::fmt::LeftAlone::because(BY_ANOTHER_TOOL),
         |options| format_styled(path, text, &options),
     )
 }
@@ -399,6 +401,7 @@ pub(crate) fn format_all(
 ) -> Result<Vec<Result<String>>> {
     super::format_groups(
         files,
+        BY_ANOTHER_TOOL,
         |path| styled(path, options).and_then(|options| options.style),
         |files, style| {
             let options = JavaFormat {

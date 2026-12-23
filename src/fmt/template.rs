@@ -1,7 +1,10 @@
 use std::ops::Range;
 use std::sync::LazyLock;
 
+use anyhow::Result;
 use regex::Regex;
+
+use super::LeftAlone;
 
 const RAW_TEXT: &[&str] = &["script", "style", "textarea", "title"];
 const JSX_TYPES: &[&str] = &["babel", "jsx", "tsx", "typescript"];
@@ -12,11 +15,13 @@ static FLUID_IN_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"^\{\s*(?:[\w.-]+\s*(?:\}|->)|[A-Za-z][\w.]*:[A-Za-z][\w.]*\()").ok()
 });
 
-pub(super) fn format_html<E>(
+const BREAKS: &str = "holds template tags that formatting would break";
+
+pub(super) fn format_html(
     name: &str,
     text: &str,
-    format: impl Fn(&str) -> Result<String, E>,
-) -> Result<String, E> {
+    format: impl Fn(&str) -> Result<String>,
+) -> Result<String> {
     let fluid = is_fluid(name, text);
     if !has_html_tags(text, fluid) {
         return format(text);
@@ -24,12 +29,12 @@ pub(super) fn format_html<E>(
     let Some(hidden) =
         Marks::unused_in(text).and_then(|marks| Html::new(text, marks, fluid).hide())
     else {
-        return Ok(text.to_owned());
+        return LeftAlone::because(BREAKS);
     };
     let formatted = hidden.format(text, format)?;
-    Ok(hidden
+    hidden
         .restore(&formatted)
-        .unwrap_or_else(|| text.to_owned()))
+        .map_or_else(|| LeftAlone::because(BREAKS), Ok)
 }
 
 fn is_fluid(name: &str, text: &str) -> bool {
@@ -42,7 +47,7 @@ fn has_html_tags(text: &str, fluid: bool) -> bool {
         .any(|(at, _)| tag_end(text, at, braces).is_some())
 }
 
-pub(super) fn breaks_html<E>(text: &str, format: impl Fn(&str) -> Result<String, E>) -> bool {
+pub(super) fn breaks_html(text: &str, format: impl Fn(&str) -> Result<String>) -> bool {
     has_html_tags(text, is_fluid("", text))
         && format(text).is_ok_and(|plain| {
             format_html("", text, format)

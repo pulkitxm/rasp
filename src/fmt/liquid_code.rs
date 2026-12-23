@@ -1,7 +1,10 @@
 use std::ops::Range;
 use std::sync::LazyLock;
 
+use anyhow::Result;
 use regex::Regex;
+
+use super::LeftAlone;
 
 static OPEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"(?:\{%-?\s*|\{\{[<%]\s*)(highlight|codeblock|code|mermaid)\b").ok()
@@ -9,16 +12,18 @@ static OPEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static CLOSE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\{%-?\s*end(\w+)\s*-?%\}|\{\{[<%]\s*/\s*(\w+)\s*[>%]\}\}").ok());
 
-pub(super) fn format_markdown<E>(
+const BREAKS: &str = "holds Liquid code blocks that formatting would break";
+
+pub(super) fn format_markdown(
     text: &str,
-    format: impl Fn(&str) -> Result<String, E>,
-) -> Result<String, E> {
+    format: impl Fn(&str) -> Result<String>,
+) -> Result<String> {
     let blocks = blocks(text);
     if blocks.is_empty() {
         return format(text);
     }
     let Some(mark) = ('\u{E000}'..='\u{F8FF}').find(|mark| !text.contains(*mark)) else {
-        return Ok(text.to_owned());
+        return LeftAlone::because(BREAKS);
     };
     let mut hidden = String::with_capacity(text.len());
     let mut kept = Vec::with_capacity(blocks.len());
@@ -33,7 +38,7 @@ pub(super) fn format_markdown<E>(
     }
     hidden.push_str(text.get(at..).unwrap_or_default());
     let formatted = format(&hidden)?;
-    Ok(restore(&formatted, &kept, mark).unwrap_or_else(|| text.to_owned()))
+    restore(&formatted, &kept, mark).map_or_else(|| LeftAlone::because(BREAKS), Ok)
 }
 
 fn blocks(text: &str) -> Vec<Range<usize>> {

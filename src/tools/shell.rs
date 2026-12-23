@@ -199,7 +199,7 @@ fn shfmt_args(options: &ShellFormat) -> Vec<String> {
 
 pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<String> {
     if is_shader(text) {
-        return Ok(text.to_owned());
+        return crate::fmt::LeftAlone::because("is a shader, not a shell script");
     }
     let formatted = run_shfmt(path, text, options, true)?;
     if !formatted.is_empty() || text.trim().is_empty() {

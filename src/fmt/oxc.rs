@@ -1,7 +1,7 @@
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use oxc_allocator::Allocator;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter::{
@@ -164,12 +164,13 @@ fn format_with(
         return Ok(String::new());
     }
     let allocator = Allocator::default();
+    let broken = Broken::default();
     let session = || {
         FormatSession::with_services(
             &allocator,
             InputKind::PhysicalFile,
             SessionServices {
-                dispatcher: Some(dispatcher(Arc::clone(settings))),
+                dispatcher: Some(dispatcher(Arc::clone(settings), Arc::clone(&broken))),
                 string_embedder: None,
                 tailwind_sorter: None,
                 embedded_languages_off: !settings.embedded,
@@ -222,7 +223,39 @@ fn format_with(
         )
         .and_then(print),
     };
-    result.map_err(|error| anyhow!("{}", describe(&error, text)))
+    let formatted = result.map_err(|error| anyhow!("{}", describe(&error, text)))?;
+    if matches!(
+        language,
+        Language::Html(HtmlishVariant::Vue | HtmlishVariant::Astro)
+    ) && let Some(block) = broken.lock().unwrap_or_else(PoisonError::into_inner).take()
+    {
+        bail!("{}", block.message(text));
+    }
+    Ok(formatted)
+}
+
+type Broken = Arc<Mutex<Option<BrokenBlock>>>;
+
+struct BrokenBlock {
+    error: OxcDiagnostic,
+    address: usize,
+}
+
+impl BrokenBlock {
+    fn message(&self, text: &str) -> String {
+        let start = self
+            .address
+            .checked_sub(text.as_ptr().addr())
+            .filter(|start| *start <= text.len());
+        match (start, offset(&self.error)) {
+            (Some(start), Some(offset)) => located(&self.error.message, start + offset, text),
+            _ => self.error.message.to_string(),
+        }
+    }
+}
+
+fn is_block(request: &DispatchRequest<'_, '_>, language: Language) -> bool {
+    request.parent_context.is_none() && matches!(language, Language::Js(_) | Language::Css(_))
 }
 
 fn body_start(text: &str) -> usize {
@@ -298,15 +331,18 @@ fn unterminated_quote(error: &OxcDiagnostic) -> Option<usize> {
 }
 
 fn describe(error: &OxcDiagnostic, text: &str) -> String {
-    let message = error.message.to_string();
-    let Some(offset) = error
-        .labels
-        .iter()
-        .next()
-        .map(|label| usize::try_from(label.offset()).unwrap_or(usize::MAX))
-    else {
-        return message;
-    };
+    offset(error).map_or_else(
+        || error.message.to_string(),
+        |offset| located(&error.message, offset, text),
+    )
+}
+
+fn offset(error: &OxcDiagnostic) -> Option<usize> {
+    let label = error.labels.iter().next()?;
+    Some(usize::try_from(label.offset()).unwrap_or(usize::MAX))
+}
+
+fn located(message: &str, offset: usize, text: &str) -> String {
     let before = text
         .as_bytes()
         .get(..offset.min(text.len()))
@@ -330,12 +366,13 @@ fn print_from<C: FormatContext>(
         .map_err(|error| OxcDiagnostic::error(format!("failed to print: {error}")))
 }
 
-fn dispatcher(settings: Arc<Settings>) -> FormatDispatcher {
-    Arc::new(move |session, request| Ok(dispatch(&settings, session, &request)))
+fn dispatcher(settings: Arc<Settings>, broken: Broken) -> FormatDispatcher {
+    Arc::new(move |session, request| Ok(dispatch(&settings, &broken, session, &request)))
 }
 
 fn dispatch<'a>(
     settings: &Arc<Settings>,
+    broken: &Broken,
     session: &FormatSession<'a>,
     request: &DispatchRequest<'a, '_>,
 ) -> DispatchResponse<'a> {
@@ -445,6 +482,17 @@ fn dispatch<'a>(
             .map_err(Into::into)
         }
     };
+    if let Err(EmbeddedError::Syntax(error) | EmbeddedError::Unformattable(error)) = &ir
+        && is_block(request, language)
+    {
+        _ = broken
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(|| BrokenBlock {
+                error: error.clone(),
+                address: text.as_ptr().addr(),
+            });
+    }
     match ir {
         Ok(embedded) => DispatchResponse::Formatted(embedded),
         Err(EmbeddedError::Syntax(error)) => DispatchResponse::SyntaxError(error),

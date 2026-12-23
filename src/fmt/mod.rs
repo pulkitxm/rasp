@@ -349,11 +349,17 @@ pub(crate) fn format_text(
     text: &str,
     options: &Options,
 ) -> Result<String> {
-    if options.require_pragma == Some(true) && !ignores_require_pragma(kind) && !has_pragma(text) {
-        return Ok(text.to_owned());
+    if text.trim().is_empty() {
+        return format_kind(path, kind, text, options);
     }
-    if is_xml(path, text) || is_machine_description(path, text) {
-        return Ok(text.to_owned());
+    if options.require_pragma == Some(true) && !ignores_require_pragma(kind) && !has_pragma(text) {
+        return LeftAlone::because("has no `@format` comment, which `requirePragma` asks for");
+    }
+    if is_xml(path, text) {
+        return LeftAlone::because("holds XML, not TypeScript");
+    }
+    if is_machine_description(path, text) {
+        return LeftAlone::because("is a GCC machine description, not Markdown");
     }
     if depth_syntax(kind, path)
         .is_some_and(|syntax| depth::nesting(text, syntax) > depth::MAX_NESTING)
@@ -363,6 +369,10 @@ pub(crate) fn format_text(
             depth::MAX_NESTING
         );
     }
+    format_kind(path, kind, text, options)
+}
+
+fn format_kind(path: &Path, kind: Kind, text: &str, options: &Options) -> Result<String> {
     match kind {
         #[cfg(feature = "python")]
         Kind::Python => python::format(path, text, options),
@@ -371,7 +381,7 @@ pub(crate) fn format_text(
             let name = path.to_string_lossy();
             let group = kind.group();
             if matches!(group, Group::Html) && server_tags::has(text) {
-                return Ok(text.to_owned());
+                return LeftAlone::because("is a template with code for a server");
             }
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
                 return biome::format(&name, group, options, text);
@@ -439,7 +449,12 @@ fn json_in_yaml_config(path: &Path, options: &Options, text: &str) -> Option<Str
 }
 
 #[cfg(feature = "markup")]
-fn embedded(options: &Options, ext: &str, code: &str, at: Option<markup::At>) -> Option<String> {
+fn embedded(
+    options: &Options,
+    ext: &str,
+    code: &str,
+    at: Option<markup::At>,
+) -> Option<Result<String>> {
     #[cfg(feature = "js")]
     {
         let language = oxc::Language::embedded(ext)?;
@@ -453,7 +468,9 @@ fn embedded(options: &Options, ext: &str, code: &str, at: Option<markup::At>) ->
             let column = at.column + usize::from(prints_no_semicolon);
             (narrowed, u32::try_from(column).unwrap_or(0))
         });
-        oxc::format_marking_verbatim_lines(&options, language, code, column).ok()
+        Some(oxc::format_marking_verbatim_lines(
+            &options, language, code, column,
+        ))
     }
     #[cfg(not(feature = "js"))]
     {
@@ -575,6 +592,10 @@ pub(crate) struct LeftAlone(String);
 impl LeftAlone {
     pub(crate) fn new(reason: impl Into<String>) -> Self {
         Self(reason.into())
+    }
+
+    pub(crate) fn because<T>(reason: &str) -> Result<T> {
+        Err(Self::new(reason).into())
     }
 
     fn settled(error: anyhow::Error) -> Result<Settled> {
@@ -795,7 +816,10 @@ fn settle_external(
     config: &crate::config::FmtConfig,
 ) -> Result<Settled> {
     let format = |text: &str| crate::tools::format(tool, path, text, config);
-    let first = format(text)?;
+    let first = match format(text) {
+        Ok(first) => first,
+        Err(error) => return LeftAlone::settled(error),
+    };
     if first == text {
         return Ok(Settled::Clean);
     }
@@ -1177,8 +1201,7 @@ fn external(
     let Some(text) = source(tool, path, rel) else {
         return (!engine::skip_by_name(rel)).then(|| FileOutcome::unread(path, rel));
     };
-    let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config))
-        .or_else(LeftAlone::settled);
+    let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config));
     Some(match settled {
         Ok(settled) => {
             caches.store(tool, pending, &settled);

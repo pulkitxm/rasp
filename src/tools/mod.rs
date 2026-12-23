@@ -332,7 +332,7 @@ pub(crate) fn format(
         return Ok(String::new());
     }
     if docker::is_image(path, text) {
-        return Ok(text.to_owned());
+        return crate::fmt::LeftAlone::because(IS_DOCKERFILE);
     }
     let output = match formatter {
         Formatter::Shfmt => shell::format(path, text, &config.shell),
@@ -353,18 +353,24 @@ pub(crate) fn format(
     not_emptied(text, output)
 }
 
+const NO_RESULT: &str = "the formatter returned no result";
+const IS_DOCKERFILE: &str = "is a Dockerfile, which rasp does not format";
+
 fn format_groups<K: Ord + Copy + Sync>(
     files: &[(&Path, &str)],
+    left_alone: &str,
     group: impl Fn(&Path) -> Option<K>,
     format: impl Fn(&[(&Path, &str)], K) -> Result<Vec<Result<String>>> + Sync,
 ) -> Result<Vec<Result<String>>> {
     let mut groups: BTreeMap<K, Vec<usize>> = BTreeMap::new();
     let mut results: Vec<Result<String>> = Vec::with_capacity(files.len());
-    for (at, (path, text)) in files.iter().enumerate() {
-        if let Some(group) = group(path) {
+    for (at, (path, _)) in files.iter().enumerate() {
+        results.push(if let Some(group) = group(path) {
             groups.entry(group).or_default().push(at);
-        }
-        results.push(Ok((*text).to_owned()));
+            Err(anyhow::anyhow!(NO_RESULT))
+        } else {
+            crate::fmt::LeftAlone::because(left_alone)
+        });
     }
     for (group, members) in groups {
         let format = |files: &[(&Path, &str)]| format(files, group);
@@ -448,7 +454,7 @@ pub(crate) fn format_all(
         .zip(output)
         .map(|((path, text), result)| {
             if docker::is_image(path, text) {
-                return Ok((*text).to_owned());
+                return crate::fmt::LeftAlone::because(IS_DOCKERFILE);
             }
             not_emptied(text, result?)
         })

@@ -299,7 +299,7 @@ fn ignored_by_config(path: &Path) -> bool {
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if ignored_by_config(path) {
-        return Ok(text.to_owned());
+        return crate::fmt::LeftAlone::because("is listed under `ignore` in the rustfmt config");
     }
     let dir = file_dir(path);
     let rustfmt = resolve(&dir).map_err(anyhow::Error::msg)?;

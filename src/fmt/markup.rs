@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::num::NonZeroUsize;
+use std::ops::Range;
 
 use anyhow::{Result, anyhow};
 use markup_fmt::Language;
@@ -16,13 +17,14 @@ pub(super) struct At {
     pub(super) column: usize,
 }
 
-type Embedded<'a> = dyn Fn(&str, &str, Option<At>) -> Option<String> + 'a;
+type Embedded<'a> = dyn Fn(&str, &str, Option<At>) -> Option<Result<String>> + 'a;
 
 pub(super) fn format_svelte(
     text: &str,
     options: &Options,
     embedded: &Embedded<'_>,
 ) -> Result<String> {
+    let mut broken = None;
     let indent = options.svelte_indent_script_and_style.unwrap_or(true);
     let format = FormatOptions {
         layout: LayoutOptions {
@@ -59,12 +61,53 @@ pub(super) fn format_svelte(
             width: hints.print_width,
             column,
         });
-        Ok(embedded(hints.ext, code, at).map_or(Cow::Borrowed(code), Cow::Owned))
+        Ok(match embedded(hints.ext, code, at) {
+            Some(Ok(formatted)) => Cow::Owned(formatted),
+            Some(Err(_)) if broken.is_none() && !hints.attr => {
+                broken = in_its_place(text, code, hints.ext)
+                    .and_then(|block| embedded(hints.ext, &block, None)?.err());
+                Cow::Borrowed(code)
+            }
+            _ => Cow::Borrowed(code),
+        })
     })
     .map_err(|e| anyhow!("{e:?}"))?;
+    if let Some(error) = broken {
+        return Err(error);
+    }
     Ok(if formatted.contains('\0') && !text.contains('\0') {
         formatted.replace('\0', "")
     } else {
         formatted
     })
+}
+
+fn in_its_place(text: &str, code: &str, ext: &str) -> Option<String> {
+    let body = if matches!(ext, "css" | "scss" | "less") {
+        style_body(text)?
+    } else {
+        script_body(text, code)?
+    };
+    let blank = |c: char| match c {
+        '\n' => "\n".to_owned(),
+        _ => " ".repeat(c.len_utf8()),
+    };
+    let mut placed: String = text.get(..body.start)?.chars().map(blank).collect();
+    placed.push_str(text.get(body)?);
+    Some(placed)
+}
+
+fn style_body(text: &str) -> Option<Range<usize>> {
+    let tag = text.find("<style")?;
+    let start = tag + text.get(tag..)?.find('>')? + 1;
+    let end = start + text.get(start..)?.find("</style")?;
+    Some(start..end)
+}
+
+fn script_body(text: &str, code: &str) -> Option<Range<usize>> {
+    let start = code.as_ptr().addr().checked_sub(text.as_ptr().addr())?;
+    let before = text.get(..start)?;
+    let tag = before.get(before.rfind("<script")?..)?;
+    let opens = tag.trim_end().ends_with('>') && !tag.contains("</script");
+    opens.then(|| start..start + code.len())
 }

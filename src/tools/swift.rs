@@ -121,7 +121,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
                 "left the Swift files under {} as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
                 config.parent().unwrap_or(&config).display()
             ));
-        return Ok(text.to_owned());
+        return crate::fmt::LeftAlone::because("is formatted by SwiftFormat, as .swiftformat says");
     }
     if !text.starts_with("#!") {
         return format_code(path, text);

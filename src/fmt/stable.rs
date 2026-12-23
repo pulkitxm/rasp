@@ -1,6 +1,8 @@
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
+use super::LeftAlone;
+
 pub(crate) const MAX_PASSES: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,11 +85,11 @@ pub(crate) fn settle(
     text: &str,
     mut format: impl FnMut(&str) -> Result<String>,
 ) -> Result<Settled> {
-    let first = format(text)?;
-    if first == text {
-        return Ok(Settled::Clean);
+    match format(text) {
+        Ok(first) if first == text => Ok(Settled::Clean),
+        Ok(first) => resume(text, first, format).or_else(LeftAlone::settled),
+        Err(error) => LeftAlone::settled(error),
     }
-    resume(text, first, format)
 }
 
 pub(crate) fn resume(
