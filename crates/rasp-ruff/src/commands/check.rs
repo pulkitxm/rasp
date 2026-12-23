@@ -74,7 +74,11 @@ pub(crate) fn check(
 
     // Load the caches.
     let caches = if cache.is_enabled() {
-        Some(PackageCacheMap::init(&package_roots, &resolver))
+        Some(PackageCacheMap::init(
+            &package_roots,
+            &resolver,
+            root_project.project.settings.linter.preview,
+        ))
     } else {
         None
     };

@@ -14,7 +14,7 @@ use ruff_db::diagnostic::{
     Annotation, Diagnostic, DiagnosticId, DisplayDiagnosticConfig, Severity, Span,
 };
 use ruff_linter::message::{RenderContext, create_panic_diagnostic, render_diagnostics};
-use ruff_linter::settings::types::OutputFormat;
+use ruff_linter::settings::types::{OutputFormat, PreviewMode};
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_notebook::NotebookIndex;
 use ruff_python_parser::ParseError;
@@ -110,7 +110,11 @@ pub(crate) fn format(
         #[cfg(debug_assertions)]
         crate::warn_user!("Detected debug build without --no-cache.");
 
-        Some(PackageCacheMap::init(&package_roots, resolver))
+        Some(PackageCacheMap::init(
+            &package_roots,
+            resolver,
+            PreviewMode::default(),
+        ))
     };
 
     let start = Instant::now();

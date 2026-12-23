@@ -53,12 +53,16 @@ fn is_source(root: &Path, relative: &Path) -> bool {
 }
 
 impl Surroundings {
-    pub(crate) fn new(settings: &Settings, directory: Option<&PathBuf>) -> Self {
+    pub(crate) fn new(
+        settings: &Settings,
+        preview: PreviewMode,
+        directory: Option<&PathBuf>,
+    ) -> Self {
         let mut hasher = CacheKeyHasher::new();
         settings.cache_key(&mut hasher);
         Self {
             settings: hasher.finish(),
-            preview: settings.linter.preview,
+            preview,
             directory: directory.cloned(),
             src: settings.linter.src.clone(),
             folders: RwLock::default(),
@@ -87,6 +91,7 @@ impl Surroundings {
 
     fn place(&self, package: Option<PackageRoot<'_>>, modules: &str) -> u64 {
         let mut hasher = FxHasher::default();
+        self.preview.is_enabled().hash(&mut hasher);
         self.directory.hash(&mut hasher);
         match package {
             Some(PackageRoot::Root { path }) => (1, path).hash(&mut hasher),

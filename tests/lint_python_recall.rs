@@ -183,3 +183,26 @@ fn a_run_from_a_subfolder_names_files_from_there() {
     assert_eq!(below.len(), 1);
     assert_eq!(found(&same_as_fresh(dir.path())), above);
 }
+
+#[test]
+fn a_syntax_error_keeps_its_rule_below_a_nested_preview_config() {
+    let dir = project(&[
+        ("ruff.toml", "[lint]\nselect = [\"F\"]\n"),
+        (
+            "sub/ruff.toml",
+            "preview = true\n[lint]\nselect = [\"F\"]\n",
+        ),
+        ("sub/a.py", "def broken(:\n"),
+    ]);
+    let first = found(&rasp(dir.path(), &["--no-fix"]));
+    assert!(!first.is_empty());
+    assert_eq!(found(&same_as_fresh(dir.path())), first);
+    write(
+        dir.path(),
+        "ruff.toml",
+        "preview = true\n[lint]\nselect = [\"F\"]\n",
+    );
+    let after = found(&same_as_fresh(dir.path()));
+    assert_eq!(found(&same_as_fresh(dir.path())), after);
+    assert_ne!(after, first);
+}

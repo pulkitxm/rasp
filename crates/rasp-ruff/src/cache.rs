@@ -509,6 +509,7 @@ impl<'a> PackageCacheMap<'a> {
     pub(crate) fn init(
         package_roots: &FxHashMap<&'a Path, Option<PackageRoot<'a>>>,
         resolver: &Resolver,
+        preview: PreviewMode,
     ) -> Self {
         fn init_cache(path: &Path) {
             if let Err(e) = init(path) {
@@ -527,7 +528,7 @@ impl<'a> PackageCacheMap<'a> {
                 .map(|settings| {
                     (
                         address(settings),
-                        Surroundings::new(settings, directory.as_ref()),
+                        Surroundings::new(settings, preview, directory.as_ref()),
                     )
                 })
                 .collect(),
