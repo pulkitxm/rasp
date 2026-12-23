@@ -37,8 +37,10 @@ Other checks:
   folders and 410 in scripts without an extension, which rasp does not read, 123 in 3 projects whose
   configuration comes from a gem or a page that was not there, and 1 syntax error with another text.
   81 are extra: 80 in one of these 3 projects and the other text.
-- `rasp fmt` on 264 projects from the same place: 8159 files changed, each with the same Prism syntax tree as before when
+- `rasp fmt` on 264 projects from the same place: 8161 files changed, each with the same Prism syntax tree as before when
   strings are compared by value, and none changed by a second run.
+- `rasp lint --fix` on 263 of these projects: 9949 files changed, each still valid for Prism, and none
+  changed by a second run. The run on google-api-client passed the limit of 100 s and was not compared.
 - 885 snippets with the recorded offenses and corrections of 584 cops are part of the tests of this crate.
   `tests/ruby_parity.rs` runs the same snippets through RuboCop and rasp, with all cops at once: 4891
   offenses, all identical, and so are the results of `--fix-layout` and `--autocorrect`. rasp refuses the
@@ -188,8 +190,8 @@ Same files, one thread, without cache, processor time on a busy machine:
 | rack    | 105   | 4.7 s   | 0.28 s    | 7.1 s                   | 0.41 s    |
 
 This is a build with optimisation level 2, not the release profile. A program with only this crate and
-its dependencies has 10.6 MB without symbols. rasp has some of the dependencies already, so it grows by
-less; the exact number needs a release build.
+its dependencies has 10.6 MB without symbols. rasp has some of the dependencies already: at the same
+level and without symbols it grows by 7679 KB, from 124188 to 131867 KB. The release profile was not measured.
 
 ## Next
 
