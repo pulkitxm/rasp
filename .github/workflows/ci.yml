@@ -272,6 +272,13 @@ jobs:
           --test clang_tidy_timeout --test shellcheck_batch_limit
       - run: cargo test --release --locked -p rasp-kotlin --no-fail-fast
 
+  kotlin-fuzz:
+    name: Kotlin
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/kotlin-fuzz.yml
+    with:
+      minutes: 30
+
   package-notices:
     name: Packages contain the third-party notices
     runs-on: ubuntu-latest

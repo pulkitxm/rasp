@@ -35,3 +35,9 @@ jobs:
         with:
           name: fuzz
           path: target/tmp/fuzz
+
+  kotlin:
+    name: Kotlin
+    uses: ./.github/workflows/kotlin-fuzz.yml
+    with:
+      minutes: 60
