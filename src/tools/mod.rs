@@ -1206,12 +1206,18 @@ pub(crate) fn lint(
     outcome.diagnostics.sort();
     skipped.sort();
     skipped.dedup_by(|left, right| left.path == right.path);
-    unlinted.extend(skipped.iter().map(|file| file.path.clone()));
-    outcome.files_checked = files
+    for file in &skipped {
+        _ = unlinted.remove(&file.path);
+    }
+    let selected: BTreeSet<String> = files
         .iter()
         .filter(|file| linter(file).is_some())
-        .count()
-        .saturating_sub(unlinted.len() + crate::skipped::unread_files());
+        .map(|file| engine::relative(root, file))
+        .collect();
+    outcome.files_failed = unlinted.intersection(&selected).count();
+    outcome.files_checked = selected
+        .len()
+        .saturating_sub(skipped.len() + outcome.files_failed + crate::skipped::unread_files());
     skipped.extend(crate::skipped::reported(root));
     skipped.sort();
     skipped.dedup_by(|left, right| left.path == right.path);

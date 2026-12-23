@@ -355,7 +355,6 @@ fn lint_module(module: &Module<'_>, root: &Path, sources: &[&PathBuf], linted: &
             super::note(format!(
                 "rasp could not check whether {manifest} is tidy: {why}"
             ));
-            crate::skipped::tell_that_it_waits();
         }
         Err(error) => linted
             .failed

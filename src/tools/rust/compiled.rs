@@ -32,12 +32,19 @@ struct Source {
     src_path: PathBuf,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Stop {
+    Lint,
+    Error,
+    NoHarness,
+}
+
 #[derive(PartialEq, Eq, Hash)]
 struct Stopped {
     source: PathBuf,
     name: String,
     is_build_script: bool,
-    is_compiled: bool,
+    stop: Stop,
 }
 
 impl Stopped {
@@ -59,6 +66,8 @@ pub(super) const NOT_COMPILED: &str = "in a package that does not compile";
 pub(super) const NOT_REACHED: &str = "not reached, because clippy stopped at an error before";
 pub(super) const NOT_STARTED: &str = "not linted, because cargo clippy could not start";
 pub(super) const AS_TEXT: &str = "only read as text by an include_str! or include_bytes!";
+pub(super) const NO_HARNESS: &str =
+    "in no target that can be built here, where the test harness of Rust is missing";
 pub(super) const NO_TARGET: &str = "not compiled by any target of its package here";
 
 #[derive(Default)]
@@ -166,13 +175,13 @@ impl Compiled {
         _ = self.files.insert(resolved(file));
     }
 
-    pub(super) fn stop_at(&mut self, event: &str, is_compiled: bool) {
+    pub(super) fn stop_at(&mut self, event: &str, stop: Stop) {
         if let Ok(Told { target }) = serde_json::from_str(event) {
             _ = self.stopped.insert(Stopped {
                 is_build_script: target.kind.iter().any(|kind| kind == "custom-build"),
                 source: resolved(&target.src_path),
                 name: target.name.replace('-', "_"),
-                is_compiled,
+                stop,
             });
         }
     }
@@ -181,11 +190,11 @@ impl Compiled {
         self.stopped
             .iter()
             .filter(|stopped| {
-                stopped.is_compiled
+                stopped.stop == Stop::Lint
                     && !self
                         .stopped
                         .iter()
-                        .any(|other| !other.is_compiled && other.source == stopped.source)
+                        .any(|other| other.stop == Stop::Error && other.source == stopped.source)
             })
             .collect()
     }
@@ -194,13 +203,34 @@ impl Compiled {
         !self.stopped_by_a_lint().is_empty()
     }
 
-    pub(super) fn set_text_apart(&mut self, package_of: impl Fn(&Path) -> Option<PathBuf>) {
+    pub(super) fn set_text_apart(
+        &mut self,
+        package_of: impl Fn(&Path) -> Option<PathBuf>,
+        targets: impl FnOnce() -> Vec<PathBuf>,
+    ) {
         self.roots
             .extend(self.stopped.iter().map(|stopped| stopped.source.clone()));
-        for file in as_text::only_text(&self.files, &self.roots, package_of) {
-            _ = self.files.remove(&file);
-            _ = self.as_text.insert(file);
+        let found = as_text::only_text(&self.files, &self.roots, package_of);
+        if found.is_empty() {
+            return;
         }
+        let targets: HashSet<PathBuf> = targets().iter().map(|file| resolved(file)).collect();
+        for file in found {
+            _ = self.files.remove(&file);
+            if !targets.contains(&file) {
+                _ = self.as_text.insert(file);
+            }
+        }
+    }
+
+    pub(super) fn lacks_harness(&self, file: &Path) -> bool {
+        self.is_stopped(&resolved(file), Stop::NoHarness)
+    }
+
+    fn is_stopped(&self, file: &Path, by: Stop) -> bool {
+        self.stopped
+            .iter()
+            .any(|stopped| stopped.stop == by && stopped.holds(file))
     }
 
     pub(super) fn prove(&mut self, workspace: &Path, targets: &[PathBuf], since: SystemTime) {
@@ -244,11 +274,13 @@ impl Compiled {
         if self.files.is_empty() && self.stopped.is_empty() {
             return Some(NOT_STARTED);
         }
-        let is_broken = self
-            .stopped
-            .iter()
-            .any(|stopped| !stopped.is_compiled && stopped.holds(&file));
-        Some(if is_broken { NOT_COMPILED } else { NOT_REACHED })
+        Some(if self.is_stopped(&file, Stop::Error) {
+            NOT_COMPILED
+        } else if self.is_stopped(&file, Stop::NoHarness) {
+            NO_HARNESS
+        } else {
+            NOT_REACHED
+        })
     }
 }
 
@@ -256,7 +288,7 @@ impl Compiled {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{Compiled, NOT_COMPILED, NOT_REACHED, sources};
+    use super::{Compiled, NO_HARNESS, NOT_COMPILED, NOT_REACHED, Stop, sources};
 
     #[test]
     fn an_error_covers_the_files_below_its_target_and_no_other_program() {
@@ -265,15 +297,17 @@ mod tests {
         };
         let mut compiled = Compiled::default();
         compiled.refuse();
-        compiled.stop_at(&event("/w/a/src/lib.rs", "lib"), true);
-        compiled.stop_at(&event("/w/b/src/lib.rs", "lib"), false);
-        compiled.stop_at(&event("/w/c/build.rs", "custom-build"), false);
+        compiled.stop_at(&event("/w/a/src/lib.rs", "lib"), Stop::Lint);
+        compiled.stop_at(&event("/w/b/src/lib.rs", "lib"), Stop::Error);
+        compiled.stop_at(&event("/w/c/build.rs", "custom-build"), Stop::Error);
+        compiled.stop_at(&event("/w/d/src/lib.rs", "lib"), Stop::NoHarness);
         for (file, why) in [
             ("/w/a/src/deep/x.rs", Some(NOT_REACHED)),
             ("/w/a/src/main.rs", Some(NOT_REACHED)),
             ("/w/a/tests/t.rs", Some(NOT_REACHED)),
             ("/w/b/src/x.rs", Some(NOT_COMPILED)),
             ("/w/c/build.rs", Some(NOT_COMPILED)),
+            ("/w/d/src/tests.rs", Some(NO_HARNESS)),
             ("/w/c/src/lib.rs", Some(NOT_REACHED)),
         ] {
             assert_eq!(compiled.why_not(&PathBuf::from(file)), why, "{file}");
@@ -306,7 +340,7 @@ mod tests {
         let source = serde_json::to_string(&root.join("src/lib.rs")).unwrap();
         compiled.stop_at(
             &format!(r#"{{"target":{{"kind":["lib"],"name":"my-crate","src_path":{source}}}}}"#),
-            true,
+            Stop::Lint,
         );
         assert!(compiled.needs_proof());
         compiled.prove(&root, &[root.join("target")], start);

@@ -295,6 +295,16 @@ pub(crate) fn lint(
 }
 
 const NO_CUDA: &str = "cannot find CUDA installation";
+const TOOLKIT_HEADERS: [&str; 8] = [
+    "cuda.h",
+    "cudaGL.h",
+    "cuda_bf16.h",
+    "cuda_fp16.h",
+    "cuda_fp8.h",
+    "cuda_gl_interop.h",
+    "cuda_runtime.h",
+    "cuda_runtime_api.h",
+];
 const CUDA_WORDS: [&str; 5] = [
     "'__global__'",
     "'__device__'",
@@ -304,7 +314,9 @@ const CUDA_WORDS: [&str; 5] = [
 ];
 
 fn is_about_cuda(message: &str) -> bool {
-    (message.starts_with("'cuda") && message.ends_with("file not found"))
+    TOOLKIT_HEADERS
+        .iter()
+        .any(|name| message == format!("'{name}' file not found"))
         || CUDA_WORDS.iter().any(|word| message.contains(word))
 }
 

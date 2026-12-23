@@ -1622,7 +1622,9 @@ fn merged_lint(
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan.checked.saturating_sub(found.skipped.len() + unread),
+        files_checked: scan
+            .checked
+            .saturating_sub(found.skipped.len() + found.files_failed + unread),
         duration: started.elapsed(),
         failed: found.failed,
         skipped: found.skipped,
@@ -1710,7 +1712,9 @@ fn lint_to_file(
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan.checked.saturating_sub(found.skipped.len() + unread),
+        files_checked: scan
+            .checked
+            .saturating_sub(found.skipped.len() + found.files_failed + unread),
         duration: started.elapsed(),
         failed: found.failed,
         skipped: found.skipped,

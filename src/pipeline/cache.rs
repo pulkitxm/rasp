@@ -139,17 +139,25 @@ pub(crate) struct KeyParts<'a> {
     pub(crate) extra: Vec<String>,
 }
 
-const TOOLCHAIN: [&str; 9] = [
-    "CARGO_BUILD_TARGET",
+const TOOLCHAIN: [&str; 12] = [
+    "CARGO_ENCODED_RUSTFLAGS",
     "CGO_ENABLED",
     "CLIPPY_CONF_DIR",
     "GOARCH",
+    "GOENV",
+    "GOEXPERIMENT",
     "GOFLAGS",
     "GOOS",
     "GOTOOLCHAIN",
+    "GOWORK",
     "RUSTFLAGS",
     "RUSTUP_TOOLCHAIN",
 ];
+
+fn is_cargo_setting(name: &str) -> bool {
+    name.starts_with("CARGO_BUILD_")
+        || (name.starts_with("CARGO_TARGET_") && name != "CARGO_TARGET_DIR")
+}
 
 pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {
     let mut hasher = Sha256::new();
@@ -162,6 +170,13 @@ pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {
         if let Ok(value) = std::env::var(name) {
             drop(env.insert(name, value));
         }
+    }
+    let settings: BTreeMap<String, String> = std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .filter(|(name, _)| is_cargo_setting(name))
+        .collect();
+    for (name, value) in &settings {
+        drop(env.insert(name, value.clone()));
     }
     for item in [
         env!("CARGO_PKG_VERSION"),

@@ -13,7 +13,7 @@ use super::tool_key::Key;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
-use compiled::{AS_TEXT, Compiled, NO_TARGET, NOT_REACHED};
+use compiled::{AS_TEXT, Compiled, NO_HARNESS, NO_TARGET, NOT_REACHED, Stop};
 use trouble::Trouble;
 
 mod as_text;
@@ -399,6 +399,8 @@ struct Event {
     package_id: String,
     #[serde(default)]
     manifest_path: PathBuf,
+    #[serde(default)]
+    target: serde_json::Value,
     message: Option<Message>,
 }
 
@@ -425,6 +427,23 @@ struct Message {
     code: Option<Code>,
     spans: Vec<Span>,
     rendered: Option<String>,
+    #[serde(default)]
+    children: Vec<Note>,
+}
+
+#[derive(Deserialize)]
+struct Note {
+    message: String,
+}
+
+impl Message {
+    fn lacks_harness(&self) -> bool {
+        self.children
+            .iter()
+            .map(|note| &note.message)
+            .chain([&self.text])
+            .any(|said| NO_TEST_HARNESS.iter().any(|sign| said.contains(sign)))
+    }
 }
 
 #[derive(Deserialize)]
@@ -458,6 +477,18 @@ fn ignored(root: &Path, path: &Path) -> bool {
 struct Metadata {
     target_directory: PathBuf,
     build_directory: Option<PathBuf>,
+    #[serde(default)]
+    packages: Vec<Targets>,
+}
+
+#[derive(Deserialize)]
+struct Targets {
+    targets: Vec<Target>,
+}
+
+#[derive(Deserialize)]
+struct Target {
+    src_path: PathBuf,
 }
 
 fn metadata(cargo: &Path, workspace: &Path) -> Option<Metadata> {
@@ -551,6 +582,14 @@ fn compile_error(code: &str) -> bool {
         .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+struct WithoutPlace<'a> {
+    line: &'a str,
+    target: String,
+    package_id: String,
+    manifest: PathBuf,
+    text: String,
+}
+
 fn clippy(
     cargo: &Path,
     root: &Path,
@@ -590,7 +629,11 @@ fn clippy(
     }
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
+    let mut without_std = BTreeSet::new();
+    let mut excused = BTreeSet::new();
+    let mut without_place = Vec::new();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for line in stdout.lines() {
         if line.starts_with(r#"{"reason":"compiler-artifact""#) {
             fixes.compiled.add(workspace, line);
             continue;
@@ -599,6 +642,7 @@ fn clippy(
             reason,
             package_id,
             manifest_path,
+            target,
             message: Some(message),
         }) = serde_json::from_str::<Event>(line)
         else {
@@ -612,33 +656,40 @@ fn clippy(
             .as_ref()
             .map_or("rustc", |code| code.code.as_str());
         let is_broken = message.level == "error" && (code == "rustc" || compile_error(code));
-        let said = message.rendered.as_ref().unwrap_or(&message.text);
-        if is_broken && NO_TEST_HARNESS.iter().any(|sign| said.contains(sign)) {
-            fixes.compiled.stop_at(line, false);
+        if ["E0152", "E0463"].contains(&code) && message.lacks_harness() {
+            fixes.compiled.stop_at(line, Stop::NoHarness);
             fixes.has_no_harness = true;
+            if code == "E0463" {
+                _ = without_std.insert(target.to_string());
+            }
             continue;
         }
         let span = message.spans.iter().find(|span| span.is_primary);
         if span.is_none() && (!is_broken || message.text.starts_with("aborting due to ")) {
             continue;
         }
+        let Some(span) = span else {
+            without_place.push(WithoutPlace {
+                line,
+                target: target.to_string(),
+                package_id,
+                manifest: manifest_path,
+                text: message.text,
+            });
+            continue;
+        };
         if message.level == "error" {
-            fixes.compiled.stop_at(line, !is_broken);
+            fixes
+                .compiled
+                .stop_at(line, if is_broken { Stop::Error } else { Stop::Lint });
         }
         if !seen.insert(message.rendered.clone().unwrap_or_else(|| line.to_owned())) {
             continue;
         }
-        let path = span.map_or_else(
-            || crate::engine::relative(root, &manifest_path),
-            |span| located(root, workspace, &span.file_name),
-        );
+        let path = located(root, workspace, &span.file_name);
         if is_broken {
             _ = fixes.broken.insert((package_id.clone(), path.clone()));
         }
-        let Some(span) = span else {
-            _ = fixes.without_place.insert((manifest_path, message.text));
-            continue;
-        };
         fixes
             .suggestions
             .extend(suggestion(line).map(|suggestion| (package_id, suggestion)));
@@ -661,6 +712,16 @@ fn clippy(
             fixes: Vec::new(),
         });
     }
+    for error in without_place {
+        if without_std.contains(&error.target) && excused.insert((error.target, error.text.clone()))
+        {
+            continue;
+        }
+        fixes.compiled.stop_at(error.line, Stop::Error);
+        let path = crate::engine::relative(root, &error.manifest);
+        _ = fixes.broken.insert((error.package_id, path));
+        _ = fixes.without_place.insert((error.manifest, error.text));
+    }
     let has_error = fixes.has_no_harness
         || !fixes.without_place.is_empty()
         || found.iter().any(|item| item.severity == Severity::Error);
@@ -676,7 +737,14 @@ fn clippy(
             .collect();
         fixes.compiled.prove(workspace, &folders, started);
     }
-    fixes.compiled.set_text_apart(package_of);
+    fixes.compiled.set_text_apart(package_of, || {
+        metadata(cargo, workspace)
+            .into_iter()
+            .flat_map(|known| known.packages)
+            .flat_map(|package| package.targets)
+            .map(|target| target.src_path)
+            .collect()
+    });
     Ok(found)
 }
 
@@ -911,6 +979,7 @@ fn lint_workspace(
         .filter_map(|file| dunce::canonicalize(manifest_of(file)?).ok())
         .collect();
     let mut stops_here = false;
+    let mut elsewhere = Vec::new();
     for (path, message) in std::mem::take(&mut run.without_place) {
         let is_own = dunce::canonicalize(&path).is_ok_and(|path| own.contains(&path));
         let path = crate::engine::relative(root, &path);
@@ -922,9 +991,7 @@ fn lint_workspace(
                 reason: message,
             });
         } else {
-            super::note(format!(
-                "clippy also stopped at {path}, a package outside this run: {message}"
-            ));
+            elsewhere.push((path, message));
         }
     }
     let mut left: Vec<Skipped> = Vec::new();
@@ -941,14 +1008,39 @@ fn lint_workspace(
             left.push(Skipped::new(&path, why));
         }
     }
+    let is_unexplained = !is_stale
+        && !stops_here
+        && !found.iter().any(|item| is_told(&item))
+        && left
+            .iter()
+            .any(|file| ![NO_TARGET, NO_HARNESS, AS_TEXT].contains(&&*file.reason));
     let stopper = found
         .iter()
         .find(|item| item.severity == Severity::Error && !wanted.contains(&item.path))
-        .filter(|_| !is_stale && !stops_here && !found.iter().any(|item| is_told(&item)))
-        .filter(|_| {
-            left.iter()
-                .any(|file| ![NO_TARGET, AS_TEXT].contains(&&*file.reason))
-        });
+        .filter(|_| is_unexplained);
+    for (path, message) in elsewhere {
+        if is_unexplained && stopper.is_none() {
+            linted.failed.push(FileFailure {
+                tool: "clippy",
+                path: manifest.clone(),
+                reason: format!("{path} has an error that stops it: {message}"),
+            });
+        } else {
+            super::note(format!(
+                "clippy also stopped at {path}, a package outside this run: {message}"
+            ));
+        }
+    }
+    let untested = sources
+        .iter()
+        .filter(|file| run.has_no_harness && run.compiled.lacks_harness(file))
+        .find(|file| std::fs::read_to_string(file).is_ok_and(|text| text.contains("#[cfg(test)]")));
+    if let Some(file) = untested {
+        super::note(format!(
+            "clippy did not lint the test code of {}, because the test harness of Rust cannot be built for its target",
+            crate::engine::relative(root, file)
+        ));
+    }
     if let Some(error) = stopper {
         linted.failed.push(FileFailure {
             tool: "clippy",

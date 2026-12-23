@@ -905,6 +905,7 @@ pub(crate) fn run(
         outcome: Outcome {
             diagnostics,
             files_checked,
+            files_failed: 0,
             files_fixed: 0,
             fixes_applied: 0,
             duration: started.elapsed(),

@@ -400,14 +400,18 @@ pub(super) fn tidy(module: &Module<'_>) -> Result<Tidied> {
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     if stderr.contains("flag provided but not defined: -diff") {
+        crate::skipped::tell_that_it_waits();
         return Ok(Tidied::Unknown(
             "`go mod tidy -diff` needs Go 1.23 or newer",
         ));
     }
     if takes_from_workspace(module, &stderr) {
-        return Ok(Tidied::Yes);
+        return Ok(Tidied::Unknown(
+            "it requires a module that only go.work provides",
+        ));
     }
     if !module.online && vet_output::is_not_downloaded(&stderr) {
+        crate::skipped::tell_that_it_waits();
         return Ok(Tidied::Unknown(
             "`go mod tidy` needs modules that are not downloaded; run `go mod tidy`, or pass --online",
         ));

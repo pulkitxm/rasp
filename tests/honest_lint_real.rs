@@ -774,7 +774,12 @@ fn modules_of_one_go_workspace_share_their_findings() {
     .unwrap();
     let ran = project.lint(&[]);
     assert_eq!(ran.code, Some(0), "{}", ran.text);
-    assert!(!ran.text.contains("tidy"), "{}", ran.text);
+    assert!(
+        ran.text
+            .contains("could not check whether b/go.mod is tidy: it requires a module that only go.work provides"),
+        "{}",
+        ran.text
+    );
 }
 
 #[cfg(unix)]
@@ -1094,4 +1099,196 @@ fn terraform_files_whose_config_cannot_load_do_not_count_as_linted() {
     assert_eq!(ran.failed.len(), 1, "{}", ran.text);
     assert!(ran.failed[0].contains("own/.tflint.hcl"), "{}", ran.text);
     assert!(ran.text.contains("\"filesChecked\": 1,"), "{}", ran.text);
+}
+
+#[test]
+fn a_file_that_failed_never_counts_as_checked_next_to_other_languages() {
+    let project = Project::new(&[
+        ("a.js", "const a = 1;\nconsole.log(a);\n"),
+        ("a.py", "x = 1\n"),
+        ("own/main.tf", "variable \"a\" {\n  type = string\n}\n"),
+        (
+            "own/.tflint.hcl",
+            "plugin \"not-there\" {\n  enabled = true\n}\n",
+        ),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(ran.failed.len(), 1, "{}", ran.text);
+    assert!(ran.text.contains("\"filesChecked\": 2,"), "{}", ran.text);
+}
+
+#[test]
+fn a_firmware_library_without_a_panic_handler_is_correct() {
+    let library = "#![no_std]\npub mod led;\n\n#[cfg(test)]\nmod tests;\n";
+    let project = Project::new(&[
+        ("Cargo.toml", &package("one")),
+        ("src/lib.rs", library),
+        ("src/led.rs", "pub const fn on() {}\n"),
+        ("src/tests.rs", "#[test]\nfn a() {}\n"),
+    ]);
+    let target = "thumbv7em-none-eabi";
+    let config = format!("[build]\ntarget = \"{target}\"\n");
+    std::fs::create_dir_all(project.root.join(".cargo")).unwrap();
+    std::fs::write(project.root.join(".cargo/config.toml"), config).unwrap();
+    if !has_rust_target(target) {
+        return;
+    }
+    let ran = project.lint(&[]);
+    assert_eq!(ran.failed, [""; 0], "{}", ran.text);
+    assert_eq!(ran.rules, [], "{}", ran.text);
+    assert_eq!(
+        ran.skipped,
+        pairs(&[(
+            "src/tests.rs",
+            "in no target that can be built here, where the test harness of Rust is missing"
+        )]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
+    assert!(
+        ran.text
+            .contains("did not lint the test code of src/lib.rs"),
+        "{}",
+        ran.text
+    );
+    std::fs::write(
+        project.root.join("src/main.rs"),
+        "#![no_std]\n#![no_main]\n",
+    )
+    .unwrap();
+    let ran = project.lint(&[]);
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
+    assert!(
+        ran.failed.iter().any(|said| said.contains("panic_handler")),
+        "{}",
+        ran.text
+    );
+}
+
+fn has_rust_target(target: &str) -> bool {
+    Command::new("rustc")
+        .args(["--print", "target-libdir", "--target", target])
+        .output()
+        .ok()
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .is_some_and(|folder| std::path::Path::new(folder.trim()).is_dir())
+}
+
+#[test]
+fn an_error_whose_source_names_the_test_harness_is_a_finding() {
+    let project = Project::new(&[
+        ("Cargo.toml", &package("one")),
+        (
+            "src/lib.rs",
+            "pub const A: [&str; 1] = [\"can't find crate for `test`\", \"(which `test` depends on)\"];\n",
+        ),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(
+        ran.rules,
+        pairs(&[("src/lib.rs", "rustc/E0308")]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
+}
+
+#[test]
+fn an_example_that_the_docs_include_is_no_text() {
+    let project = Project::new(&[
+        ("Cargo.toml", &package("one")),
+        (
+            "src/lib.rs",
+            "#![doc = include_str!(\"../examples/demo.rs\")]\n#![deny(clippy::needless_return)]\npub fn a() -> i32 {\n    return 1;\n}\n",
+        ),
+        (
+            "examples/demo.rs",
+            "fn main() {\n    let _: i32 = \"a\";\n}\n",
+        ),
+    ]);
+    let ran = project.lint(&["examples/demo.rs"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
+    assert!(ran.failed[0].contains("src/lib.rs:4:5"), "{}", ran.text);
+}
+
+#[test]
+fn a_dependency_outside_the_run_that_does_not_link_fails_the_run() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n",
+        ),
+        (
+            "a/Cargo.toml",
+            &format!(
+                "{}[dependencies]\nb = {{ path = \"../b\" }}\n",
+                package("a")
+            ),
+        ),
+        ("a/src/lib.rs", "pub const A: i32 = \"a\";\n"),
+        (
+            "b/Cargo.toml",
+            &format!(
+                "{}[lib]\ncrate-type = [\"rlib\", \"cdylib\"]\n",
+                package("b")
+            ),
+        ),
+        ("b/src/lib.rs", "#![no_std]\n"),
+    ]);
+    let ran = project.lint(&["a"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
+    assert!(
+        ran.failed[0].contains("b/Cargo.toml has an error"),
+        "{}",
+        ran.text
+    );
+}
+
+#[test]
+fn a_proto_file_with_a_missing_import_is_judged_only_by_what_is_certain() {
+    let extended = "syntax = \"proto2\";\npackage shop.v1;\nimport \"vendor/base.proto\";\nimport \"google/protobuf/descriptor.proto\";\nextend vendor.Request { optional string shop_id = 1000; }\nextend vendor.Response { optional string shop_name = 1000; }\nextend google.protobuf.FieldOptions { optional vendor.Rules rules = 50001; }\nmessage Item { optional string name = 1 [(rules).min_len = 1]; }\n";
+    let project = Project::new(&[
+        ("build.gradle", "\n"),
+        ("src/main/proto/shop/v1/a.proto", extended),
+        (
+            "src/main/proto/shop/v1/b.proto",
+            "syntax = \"proto3\";\npackage shop.v1;\nimport \"shop/v1/a.proto\";\nmessage B { Item item = 1; }\n",
+        ),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(ran.rules, [], "{}", ran.text);
+    assert_eq!(ran.skipped.len(), 2, "{}", ran.text);
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
+    let alone = project.lint(&["src/main/proto/shop/v1/b.proto"]);
+    assert_eq!(alone.skipped.len(), 1, "{}", alone.text);
+    assert_eq!(alone.code, Some(0), "{}", alone.text);
+    std::fs::write(
+        project.root.join("src/main/proto/shop/v1/a.proto"),
+        format!("{extended}message Item {{}}\n"),
+    )
+    .unwrap();
+    let ran = project.lint(&[]);
+    assert_eq!(ran.rules.len(), 1, "{}", ran.text);
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
+}
+
+#[test]
+fn proto_files_that_buf_never_read_do_not_count_as_checked() {
+    let project = Project::new(&[
+        ("buf.yaml", "version: v9\n"),
+        ("a.proto", "syntax = \"proto3\";\n"),
+        ("b.proto", "syntax = \"proto3\";\n"),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
+    assert!(ran.text.contains("\"filesChecked\": 0,"), "{}", ran.text);
+}
+
+#[test]
+fn a_missing_header_of_the_project_in_a_cuda_file_is_a_finding() {
+    let project = Project::new(&[("a.cu", "#include \"cuda_helpers.h\"\n")]);
+    let ran = project.lint(&[]);
+    assert_eq!(ran.skipped, [], "{}", ran.text);
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
 }

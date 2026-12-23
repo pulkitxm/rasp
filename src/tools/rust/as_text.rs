@@ -45,6 +45,33 @@ fn module_name(file: &Path) -> Option<String> {
     Some(stem)
 }
 
+fn may_declare(declaring: &Path, text: &str, file: &Path) -> bool {
+    let is_mod = file.file_stem().is_some_and(|stem| stem == "mod");
+    let folder = if is_mod {
+        file.parent().and_then(Path::parent)
+    } else {
+        file.parent()
+    };
+    let (Some(folder), Some(own)) = (folder, declaring.parent()) else {
+        return true;
+    };
+    let below = declaring.with_extension("");
+    let between = if let Ok(between) = folder.strip_prefix(&below) {
+        between
+    } else if let Ok(between) = folder.strip_prefix(own) {
+        between
+    } else {
+        return false;
+    };
+    between.components().all(|part| {
+        let part = part.as_os_str().to_string_lossy();
+        text.contains(&format!("mod {part}"))
+            || text
+                .lines()
+                .any(|line| line.contains("path") && line.contains(&format!("\"{part}")))
+    })
+}
+
 fn is_module(file: &Path, texts: &[(&PathBuf, String)]) -> bool {
     let Some(name) = module_name(file) else {
         return true;
@@ -55,8 +82,8 @@ fn is_module(file: &Path, texts: &[(&PathBuf, String)]) -> bool {
     texts
         .iter()
         .filter(|(path, _)| *path != file)
-        .flat_map(|(_, text)| text.lines())
-        .any(|line| {
+        .flat_map(|(path, text)| text.lines().map(move |line| (*path, text, line)))
+        .any(|(declaring, text, line)| {
             let declares = line.split_once("mod ").is_some_and(|(_, rest)| {
                 rest.trim_start()
                     .trim_start_matches("r#")
@@ -65,7 +92,7 @@ fn is_module(file: &Path, texts: &[(&PathBuf, String)]) -> bool {
                         !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')
                     })
             });
-            declares
+            (declares && may_declare(declaring, text, file))
                 || (line.contains(&named) && (line.contains("path") || line.contains("include!")))
         })
 }
@@ -104,7 +131,9 @@ mod tests {
                 "src/lib.rs",
                 "#![doc = include_str!(\"snip.rs\")]\npub mod both;\n#[path = \"named.rs\"]\nmod other;\nconst A: &str = include_str!(\"both.rs\");\nconst B: &str = include_str!(\n    \"named.rs\"\n);\nconst C: &[u8] = include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/tpl/é.rs\"));\nconst D: &str = include_str!(\"main.rs\");\n",
             ),
-            ("src/snip.rs", ""),
+            ("src/snip.rs", "pub mod kept;\nconst A: &str = include_str!(\"tpl/kept.rs\");\nmod deep {\n    mod inner;\n}\nconst B: &str = include_str!(\"snip/deep/inner.rs\");\n"),
+            ("src/snip/deep/inner.rs", ""),
+            ("src/tpl/kept.rs", ""),
             ("src/both.rs", ""),
             ("src/named.rs", ""),
             ("src/main.rs", ""),
@@ -121,6 +150,9 @@ mod tests {
         let roots = ["src/lib.rs", "src/main.rs"].map(|name| root.join(name));
         let mut read = only_text(&files, &HashSet::from(roots), |_| Some(root.clone()));
         read.sort();
-        assert_eq!(read, [root.join("src/snip.rs"), root.join("tpl/é.rs")]);
+        assert_eq!(
+            read,
+            ["src/snip.rs", "src/tpl/kept.rs", "tpl/é.rs"].map(|name| root.join(name))
+        );
     }
 }
