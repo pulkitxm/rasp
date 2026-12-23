@@ -130,7 +130,6 @@ fn format_trailing_comments<'a>(
 
         let source_text = f.context().source_text();
         let mut index_before_operator = None;
-        let content_end = start;
         for (index, comment) in comments.iter().enumerate() {
             // This comment is after the `end` position, or a type cast comment that stays with its parentheses,
             // so we stop here and return the comments before this comment
@@ -139,10 +138,8 @@ fn format_trailing_comments<'a>(
             {
                 return &comments[..index_before_operator.unwrap_or(index)];
             }
-            // A type behind the operator belongs to the operand behind it
-            if f.comments().is_type_cast_comment(comment)
-                && source_text.bytes_contain(content_end, comment.span.start, operator)
-            {
+            // A type belongs to the operand behind it
+            if f.comments().is_type_cast_comment(comment) {
                 return &comments[..index_before_operator.unwrap_or(index)];
             }
             start = start.min(comment.span.start);
