@@ -6970,6 +6970,92 @@ async a =>  b;
 [a  ].b;
 ";
 
+const BLOCK_COMMENTS_THAT_LEAD_THE_RIGHT_SIDE: &str = "let x /* prettier-ignore */
+ = b  .c;
+let x /* c */
+ = b  .c;
+let x /* c */ /* d */
+ = b  .c;
+let x // c
+ = b  .c;
+x /* c */
+ = b  .c;
+x /* prettier-ignore */
+ = b  .c;
+x = /* c */
+ b  .c;
+x = /* prettier-ignore */
+ b  .c;
+let x /* c
+*/
+ = b  .c;
+let x = /* c */
+ b  .c;
+class A { a /* prettier-ignore */
+= b  .c }
+class A { a = // prettier-ignore
+b  .c }
+class A { a = /* c */
+b  .c }
+class A { a = /* prettier-ignore */ b  .c }
+let x /* c */
+
+ = b  .c;
+let x /* c */
+ = { b:  c };
+let x /* c */
+ = b  .c, d /* e */
+ = f;
+a.b.c /* c */
+ = b  .c + d;
+a = b /* c */
+ = b  .c + d;
+({ a /* c */
+ = b  .c } = d);
+x += /* c */
+ b  .c;
+x /* c */
++= b  .c;
+type A<T extends () => D> // prettier-ignore
+= B  <C>;
+type A<T extends \"=\"> // prettier-ignore
+ = B  <T>;
+type A<T = D> // prettier-ignore
+ = B  <T>;
+type A /* c */ /* d */
+= B  <C>;
+type A /* c */
+
+= B  <C>;
+type A<T extends () => D> /* prettier-ignore */ = B  <C>;
+x = a  .b as
+/* prettier-ignore */ B  .C;
+let x: A /* c */
+ = b  .c;
+type A /* c */
+
+= B  | C;
+type A // c
+
+= B  | C;
+type A /* c */
+
+= { a: b };
+type A
+
+/* c */
+= B  <C>;
+type A
+
+/* c */
+
+= B  <C>;
+type A
+// c
+
+= B  <C>;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8960,6 +9046,11 @@ fn an_arrow_ignored_in_its_head_keeps_the_semicolon_in_front_of_its_parenthesis(
             expected
         );
     }
+}
+
+#[test]
+fn a_block_comment_that_ends_its_line_leads_the_right_side() {
+    assert_matches_prettier("a.ts", BLOCK_COMMENTS_THAT_LEAD_THE_RIGHT_SIDE);
 }
 
 fn assert_keeps(name: &str, source: &str) {
