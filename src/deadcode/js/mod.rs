@@ -9,6 +9,7 @@ pub(crate) mod config;
 mod exports;
 pub(crate) mod fix;
 mod html;
+pub(crate) mod mentions;
 mod pages;
 mod parse;
 pub(crate) mod plugins;
@@ -2888,6 +2889,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     plan.exports.push(fix::Removal {
                         path: node.path.clone(),
                         kind,
+                        name: export.name.clone(),
                         range,
                         together: node
                             .module

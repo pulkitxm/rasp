@@ -224,6 +224,32 @@ pub(crate) fn read_toml(path: &Path) -> Option<(String, toml::Table)> {
     }
 }
 
+fn quantity(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+#[cfg(feature = "js")]
+fn tell_kept(err: &mut dyn std::io::Write, kept: &js::mentions::Kept) -> Result<()> {
+    if let Some((file, namer)) = &kept.example {
+        writeln!(
+            err,
+            "rasp deadcode: kept {}, because other files name them, such as {} in {}; delete them by hand when nothing runs them",
+            plural(kept.files, "unused file"),
+            crate::skipped::shown(file),
+            crate::skipped::shown(namer)
+        )?;
+    }
+    if kept.exports + kept.dependencies > 0 {
+        writeln!(
+            err,
+            "rasp deadcode: kept {} and {} that the unused files left in place use",
+            plural(kept.exports, "export"),
+            quantity(kept.dependencies, "dependency", "dependencies")
+        )?;
+    }
+    Ok(())
+}
+
 #[cfg(feature = "js")]
 fn has_bases(err: &mut dyn std::io::Write, label: &str) -> Result<bool> {
     let Some((config, base)) = js::missing_base() else {
@@ -390,7 +416,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         only_exports: args.exports,
                         only_files: args.files,
                     };
-                    let analysis = js::analyze(&root, &options)?;
+                    let mut analysis = js::analyze(&root, &options)?;
                     let mut issues = analysis.issues;
                     for issue in &mut issues {
                         if let Ok(rel) = root.join(&issue.file).strip_prefix(&cwd) {
@@ -401,6 +427,12 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         && has_bases(&mut err, &label)?
                         && read_everything(&mut err, &label)?
                     {
+                        let kept = js::mentions::keep_what_is_named(
+                            &mut analysis.fixes,
+                            &root,
+                            args.allow_remove_files,
+                        );
+                        tell_kept(&mut err, &kept)?;
                         let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
                         let applied = analysis.fixes.apply(&types, args.allow_remove_files)?;
                         writeln!(
@@ -482,8 +514,19 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                     )?;
                 }
                 if args.fix && read_everything(&mut err, &label)? {
-                    let removed = rust::fix(&findings, &cwd)?;
-                    writeln!(err, "rasp deadcode: removed {removed} Rust dependencies")?;
+                    let fixed = rust::fix(&findings, &cwd)?;
+                    if let Some(example) = fixed.kept.first() {
+                        writeln!(
+                            err,
+                            "rasp deadcode: kept {} that may be in use, such as {example}; check and remove by hand",
+                            quantity(fixed.kept.len(), "Rust dependency", "Rust dependencies")
+                        )?;
+                    }
+                    writeln!(
+                        err,
+                        "rasp deadcode: removed {} Rust dependencies",
+                        fixed.removed
+                    )?;
                 }
                 report.findings.extend(findings);
             }

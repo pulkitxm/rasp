@@ -774,3 +774,157 @@ fn every_way_to_import_a_crate_counts() {
         assert_eq!(exit, Some(1), "{code}: {out}{err}");
     }
 }
+
+#[test]
+fn a_file_that_something_names_is_not_removed() {
+    let scripts = |script: &str| {
+        format!(
+            "{{ \"name\": \"a\", \"main\": \"src/a.js\", \"scripts\": {{ \"x\": \"{script}\" }} }}\n"
+        )
+    };
+    let plain = "{ \"name\": \"a\", \"main\": \"src/a.js\" }\n".to_owned();
+    for (manifest, name, text) in [
+        (scripts("npx tsx src/used.js"), "x", ""),
+        (scripts("node $OPTS src/used.js"), "x", ""),
+        (scripts("sh -c 'node src/used'"), "x", ""),
+        (scripts("cd src && node used.js"), "x", ""),
+        (scripts("node bin/fix.js mocha src/**/*.js"), "x", ""),
+        (scripts("nyc mocha src"), "x", ""),
+        (plain.clone(), "Makefile", "x:\n\tnode src/used.js\n"),
+        (
+            plain.clone(),
+            "Dockerfile",
+            "CMD [\"node\", \"/app/src/used.js\"]\n",
+        ),
+        (
+            plain.clone(),
+            ".gitlab-ci.yml",
+            "x:\n  script:\n    - node ./src/used.js\n",
+        ),
+        (
+            plain.clone(),
+            "src/a.js",
+            "new Worker(path.join(__dirname, \"used.js\"));\n",
+        ),
+        (
+            plain.clone(),
+            "karma.conf.cjs",
+            "module.exports = { files: [{ pattern: \"src/**/*.js\" }] };\n",
+        ),
+        (plain.clone(), "ci.yml", "x: npx mocha 'src/**/*.js'\n"),
+        (
+            "{ \"name\": \"a\", \"main\": \"src/a.js\", \"files\": [\"src\"] }\n".to_owned(),
+            "x",
+            "",
+        ),
+        (plain.clone(), "x.config.js", "import \"./src/used.js\";\n"),
+        (
+            plain,
+            "src/a.js",
+            "for (const file of fs.readdirSync(\"src\")) require(join(\"src\", file));\n",
+        ),
+    ] {
+        let project = Project::new(&[
+            ("package.json", manifest.as_bytes()),
+            ("src/a.js", b"\n"),
+            USED,
+            (name, text.as_bytes()),
+        ]);
+        let (code, out, err) = project.deadcode(FIX);
+        assert_eq!(code, Some(0), "{manifest}{text}: {out}{err}");
+        assert!(project.has("src/used.js"), "{manifest}{text}: {out}{err}");
+    }
+}
+
+#[test]
+fn a_file_that_only_linters_and_prose_name_is_removed() {
+    let project = Project::new(&[
+        (
+            "package.json",
+            b"{ \"name\": \"a\", \"main\": \"src/a.js\", \"private\": true, \"files\": [\"src/dead.js\"], \"scripts\": { \"x\": \"eslint src/**/*.js\" } }\n",
+        ),
+        ("tsconfig.json", b"{ \"include\": [\"src/dead.js\"] }\n"),
+        ("README.md", b"See src/dead.js.\n"),
+        (".prettierignore", b"src/dead.js\n"),
+        ("lib/dead.js", b"export {};\n"),
+        ("src/a.js", b"import \"../lib/dead.js\";\n"),
+        ("src/dead.js", b"import \"./also.js\";\n"),
+        ("src/also.js", b"export {};\n"),
+    ]);
+    let (code, out, err) = project.deadcode(FIX);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(!project.has("src/dead.js"), "{out}{err}");
+    assert!(!project.has("src/also.js"), "{out}{err}");
+    assert!(project.has("lib/dead.js"), "{out}{err}");
+}
+
+#[test]
+fn what_a_kept_file_uses_stays_too() {
+    let files: [(&str, &[u8]); 5] = [
+        (
+            "package.json",
+            b"{ \"name\": \"a\", \"main\": \"src/a.js\", \"scripts\": { \"x\": \"npx tsx tools/run.js\" }, \"devDependencies\": { \"left-pad\": \"1\" } }\n",
+        ),
+        ("src/a.js", b"import { a } from \"./b.js\";\n\na();\n"),
+        ("src/b.js", b"export const a = () => 1;\nexport const b = 2;\nexport const c = 3;\n"),
+        ("tools/run.js", b"import pad from \"left-pad\";\nimport { b } from \"../src/b.js\";\nimport \"./part.js\";\n\npad(b);\n"),
+        ("tools/part.js", b"export {};\n"),
+    ];
+    for args in [FIX, &["--fix"]] {
+        let project = Project::new(&files);
+        let (code, out, err) = project.deadcode(args);
+        assert_eq!(code, Some(0), "{out}{err}");
+        assert!(
+            project.has("tools/run.js") && project.has("tools/part.js"),
+            "{out}{err}"
+        );
+        let read = |name: &str| std::fs::read_to_string(project.0.path().join(name)).unwrap();
+        assert_eq!(
+            read("src/b.js"),
+            "export const a = () => 1;\nexport const b = 2;\nconst c = 3;\n",
+            "{out}{err}"
+        );
+        assert!(read("package.json").contains("left-pad"), "{out}{err}");
+    }
+}
+
+#[test]
+fn a_crate_that_may_be_in_use_is_not_removed() {
+    let package = "[package]\nname = \"b\"\nversion = \"0.1.0\"\n";
+    let workspace = "[workspace]\nmembers = [\"b\"]\n";
+    for (tail, code) in [
+        ("log = \"1\"\n", "#[serde(with = \"log\")]\nstruct A;\n"),
+        ("l-og = \"1\"\n", "use log::a;\n"),
+        ("log = { version = \"1\", features = [\"std\"] }\n", ""),
+        ("log = \"1\"\n[features]\na = [\"log/std\"]\n", ""),
+        (
+            "log = { version = \"1\", optional = true }\n[features]\na = [\"dep:log\"]\n",
+            "",
+        ),
+        (
+            "log = \"1\"\n",
+            "include!(concat!(env!(\"OUT_DIR\"), \"/a.rs\"));\n",
+        ),
+    ] {
+        let manifest = format!("{package}[dependencies]\n{tail}");
+        let project = Project::new(&[
+            ("Cargo.toml", workspace.as_bytes()),
+            ("b/Cargo.toml", manifest.as_bytes()),
+            ("b/src/lib.rs", code.as_bytes()),
+        ]);
+        let (_, out, err) = project.deadcode(&["--fix"]);
+        let now = std::fs::read_to_string(project.0.path().join("b/Cargo.toml")).unwrap();
+        assert_eq!(now, manifest, "{code}: {out}{err}");
+        assert!(err.contains("kept 1 Rust dependency"), "{code}: {out}{err}");
+    }
+    let manifest = format!("{package}[dependencies]\nlog = \"1\"\n");
+    let project = Project::new(&[
+        ("Cargo.toml", workspace.as_bytes()),
+        ("b/Cargo.toml", manifest.as_bytes()),
+        ("b/src/lib.rs", b"include!(\"a.rs\");\n"),
+        ("b/src/a.rs", b"\n"),
+    ]);
+    let (_, out, err) = project.deadcode(&["--fix"]);
+    let now = std::fs::read_to_string(project.0.path().join("b/Cargo.toml")).unwrap();
+    assert_eq!(now, format!("{package}[dependencies]\n"), "{out}{err}");
+}

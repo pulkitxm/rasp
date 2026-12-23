@@ -15,6 +15,7 @@ use crate::skipped::is_excluded;
 pub(crate) struct Removal {
     pub(crate) path: PathBuf,
     pub(crate) kind: Kind,
+    pub(crate) name: String,
     pub(crate) range: (u32, u32),
     pub(crate) together: usize,
 }

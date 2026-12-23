@@ -184,7 +184,7 @@ fn lib_name(key: &str) -> String {
     key.replace('-', "_")
 }
 
-fn sources(dir: &Path, nested: &[PathBuf]) -> String {
+fn sources(dir: &Path, nested: &[PathBuf], wanted: &str) -> String {
     let mut text = String::new();
     let walker = ignore::WalkBuilder::new(dir)
         .hidden(false)
@@ -202,7 +202,7 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
         {
             continue;
         }
-        if path.extension().is_none_or(|e| e != "rs") || path.is_dir() {
+        if path.extension().is_none_or(|e| e != wanted) || path.is_dir() {
             continue;
         }
         if crate::skipped::is_broken_link(path) {
@@ -271,7 +271,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             continue;
         }
         let skip = ignored(&text);
-        let code = sources(dir, &packages);
+        let code = sources(dir, &packages, "rs");
         let idents: BTreeMap<String, String> = deps
             .iter()
             .map(|d| (d.key.clone(), lib_name(&d.key)))
@@ -329,7 +329,69 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
     Ok(findings)
 }
 
-pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
+struct Package {
+    words: BTreeSet<String>,
+    features: BTreeSet<String>,
+    has_hidden_code: bool,
+}
+
+impl Package {
+    fn read(dir: &Path, manifest: &toml_edit::DocumentMut) -> Self {
+        static INCLUDED: std::sync::LazyLock<Option<Regex>> = std::sync::LazyLock::new(|| {
+            Regex::new(r#"\binclude!\s*[(\[{]\s*"[^"]*\.rs"\s*[)\]}]"#).ok()
+        });
+        let mut code = sources(dir, &[], "rs");
+        let has_hidden_code = INCLUDED.as_ref().is_none_or(|included| {
+            code.matches("include!").count() > included.find_iter(&code).count()
+        });
+        if code.contains(".md\"") {
+            code.push_str(&sources(dir, &[], "md"));
+        }
+        let words = code
+            .split(|char: char| !(char.is_alphanumeric() || char == '_'))
+            .map(|word| word.replace('_', ""))
+            .collect();
+        let features = manifest
+            .get("features")
+            .and_then(toml_edit::Item::as_table_like)
+            .into_iter()
+            .flat_map(|table| table.iter())
+            .filter_map(|(_, list)| list.as_array())
+            .flat_map(toml_edit::Array::iter)
+            .filter_map(toml_edit::Value::as_str)
+            .map(|entry| entry.strip_prefix("dep:").unwrap_or(entry))
+            .map(|entry| entry.split(['?', '/']).next().unwrap_or(entry).to_owned())
+            .collect();
+        Self {
+            words,
+            features,
+            has_hidden_code,
+        }
+    }
+
+    fn reason(&self, name: &str, entry: &toml_edit::Item) -> Option<&'static str> {
+        let table = entry.as_table_like();
+        let has = |key: &str| table.is_some_and(|table| table.contains_key(key));
+        if self.features.contains(name) || has("optional") {
+            Some("a feature of the package names it")
+        } else if has("features") {
+            Some("it may be there to turn its features on")
+        } else if self.has_hidden_code {
+            Some("the package includes code that rasp does not read")
+        } else if self.words.contains(&name.replace(['-', '_'], "")) {
+            Some("its name appears in the code")
+        } else {
+            None
+        }
+    }
+}
+
+pub(crate) struct Fixed {
+    pub(crate) removed: usize,
+    pub(crate) kept: Vec<String>,
+}
+
+pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<Fixed> {
     let mut by_file: BTreeMap<&str, Vec<&Finding>> = BTreeMap::new();
     for finding in findings.iter().filter(|f| f.lang == "rust") {
         by_file
@@ -337,11 +399,16 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
             .or_default()
             .push(finding);
     }
-    let mut removed = 0;
+    let mut fixed = Fixed {
+        removed: 0,
+        kept: Vec::new(),
+    };
     for (file, list) in by_file {
         let path = cwd.join(file);
         let text = crate::engine::read_text(&path)?;
         let mut doc: toml_edit::DocumentMut = text.parse()?;
+        let package = Package::read(path.parent().unwrap_or(cwd), &doc);
+        let mut changed = false;
         for finding in list {
             let section = finding
                 .message
@@ -354,14 +421,24 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
                 item = item.and_then(|i| i.get_mut(part.as_str()));
             }
             if let Some(table) = item.and_then(toml_edit::Item::as_table_like_mut)
-                && table.remove(&finding.name).is_some()
+                && let Some(entry) = table.get(&finding.name)
             {
-                removed += 1;
+                if let Some(reason) = package.reason(&finding.name, entry) {
+                    fixed
+                        .kept
+                        .push(format!("{} in {file}, because {reason}", finding.name));
+                } else {
+                    drop(table.remove(&finding.name));
+                    fixed.removed += 1;
+                    changed = true;
+                }
             }
         }
-        crate::write::replace(&path, doc.to_string())?;
+        if changed {
+            crate::write::replace(&path, doc.to_string())?;
+        }
     }
-    Ok(removed)
+    Ok(fixed)
 }
 
 fn split_section(section: &str) -> Vec<String> {
