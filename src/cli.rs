@@ -786,6 +786,9 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     for failure in &outcome.failed {
         writeln!(err, "rasp: {}", failure.message)?;
     }
+    if !outcome.failed.is_empty() {
+        crate::skipped::mark_unchecked();
+    }
     drop(err);
     if args.fix {
         crate::keep::note_findings(&scope.root, &outcome.diagnostics, !args.quiet);
@@ -1798,6 +1801,10 @@ impl External {
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
             });
+        let has_unchecked = skipped.iter().any(|(linter, failure)| {
+            failure.is::<tools::FixFailure>()
+                || failure.is::<tools::FileFailure>() && *linter != tools::Linter::Govet
+        });
         let mut err = std::io::stderr().lock();
         for warning in &self.warnings {
             writeln!(err, "warning: {warning}")?;
@@ -1821,7 +1828,7 @@ impl External {
         for (_, failure) in &fatal {
             writeln!(err, "rasp: {failure:#}")?;
         }
-        if !fatal.is_empty() {
+        if has_unchecked || !fatal.is_empty() {
             return Ok(2);
         }
         let failing = self.outcome.count(Severity::Error) > 0
@@ -2784,13 +2791,16 @@ fn format_stdin(
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let absolute = std::env::current_dir()?.join(path);
+    let rel = engine::relative(root, &absolute);
+    let ignored =
+        resolver.ignored(&absolute) || tools::in_scope(root, vec![absolute.clone()])?.is_empty();
     let text = match String::from_utf8(bytes) {
         Ok(text) => text,
         Err(error) => {
             if !flags.dry() {
                 std::io::stdout().lock().write_all(error.as_bytes())?;
             }
-            if resolver.ignored(&absolute) {
+            if ignored || !fmt::has_formatter(&rel) {
                 return Ok(0);
             }
             if level >= LogLevel::Error {
@@ -2804,9 +2814,6 @@ fn format_stdin(
             return Ok(2);
         }
     };
-    let rel = engine::relative(root, &absolute);
-    let ignored =
-        resolver.ignored(&absolute) || tools::in_scope(root, vec![absolute.clone()])?.is_empty();
     let formatted = if ignored {
         None
     } else {

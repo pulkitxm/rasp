@@ -430,6 +430,18 @@ fn is_script(path: &Path) -> bool {
         .is_some_and(|e| parse::SCRIPT_EXTENSIONS.contains(&e))
 }
 
+fn read_module(path: &Path) -> String {
+    let decoded = crate::engine::read_bytes(path).map(String::from_utf8);
+    match decoded {
+        Some(Ok(source)) => source,
+        Some(Err(error)) if is_script(path) => {
+            crate::skipped::unchecked(path, &error);
+            String::new()
+        }
+        _ => String::new(),
+    }
+}
+
 const ASSET_EXTENSIONS: &[&str] = &[
     "avif", "css", "eot", "gif", "html", "ico", "jpeg", "jpg", "json", "less", "mp3", "otf", "png",
     "sass", "scss", "sh", "styl", "stylus", "svg", "ttf", "webp", "woff", "woff2", "yaml", "yml",
@@ -729,9 +741,7 @@ impl Graph<'_> {
             let parsed: Vec<Parsed> = frontier
                 .par_iter()
                 .map(|path| {
-                    let source = crate::engine::read_bytes(path)
-                        .and_then(|bytes| String::from_utf8(bytes).ok())
-                        .unwrap_or_default();
+                    let source = read_module(path);
                     let mut module = if is_script(path) {
                         parse::parse(path, &source, self.string_files.contains(path))
                     } else {

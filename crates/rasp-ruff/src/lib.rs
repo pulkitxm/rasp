@@ -29,6 +29,7 @@ pub mod args;
 mod cache;
 mod commands;
 mod diagnostics;
+pub use diagnostics::has_unread;
 mod printer;
 pub mod resolve;
 mod stdin;
@@ -476,16 +477,19 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
     let is_unreported = fix_only || cli.diff;
     if is_unreported || cli.exit_zero {
         for diagnostic in &diagnostics.inner {
-            if diagnostic.is_invalid_syntax() || diagnostic.name() == "io-error" {
+            let span = diagnostic.primary_span();
+            let file = span.as_ref().and_then(|span| span.as_ruff_file());
+            let name = file.map_or("-", |file| file.name());
+            if diagnostic.name() == "io-error"
+                || diagnostic.is_invalid_syntax() && diagnostics::is_unparsed(name)
+            {
                 diagnostics::mark_unread();
                 if is_unreported && config_arguments.log_level > LogLevel::Silent {
-                    let span = diagnostic.primary_span();
-                    let file = span.as_ref().and_then(|span| span.as_ruff_file());
                     #[expect(clippy::print_stderr)]
                     {
                         eprintln!(
                             "error: Failed to lint {}: {}",
-                            file.map_or("-", |file| file.name()),
+                            name,
                             diagnostic.concise_message()
                         );
                     }

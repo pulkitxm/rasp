@@ -816,6 +816,10 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     run_here(invocation)
 }
 
+pub(crate) fn has_unread() -> bool {
+    ruff::has_unread()
+}
+
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     crate::child::watch_signals();
     let before = notebooks(&invocation)?;
@@ -861,6 +865,9 @@ fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
         drop(stdin.write_all(&input));
     }
     let output = child.wait_with_output()?;
+    if output.status.code().is_none_or(|code| code > 1) {
+        crate::skipped::mark_unchecked();
+    }
     let stdout = sort_notebook(&output.stdout, &wide_integers(&input)).unwrap_or(output.stdout);
     std::io::stdout().lock().write_all(&stdout)?;
     Ok(output

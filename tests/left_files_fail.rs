@@ -188,6 +188,7 @@ fn text_from_an_editor_that_is_not_checked_fails() {
         ("a.hbs.js", b"a   =  1\n", 2),
         ("a.py", b"a = '\xe9'\n", 2),
         ("ignored.ts", b"const a = '\xe9'\n", 0),
+        ("a.png", b"\x89PNG\xe9", 0),
     ] {
         for how in [&[][..], &["--check"], &["-l"], &["-q"]] {
             let arguments = [&["fmt", "--stdin-filepath", name][..], how].concat();
@@ -308,11 +309,17 @@ fn scripts_that_are_not_utf8_fail_even_when_findings_are_forgiven() {
 #[test]
 fn a_reader_that_stops_early_does_not_turn_a_failure_into_a_success() {
     let large = "var needle = 1;\n".repeat(700_000);
-    let dir = project(&[
-        ("bundle.js", large.as_bytes()),
-        ("a.ts", b"const a   = 1\n"),
-    ]);
-    for arguments in [&["fmt", "--check"][..], &["fmt", "--diff"]] {
+    for (name, text, arguments) in [
+        ("bundle.js", large.as_bytes(), &["fmt", "--check"][..]),
+        ("bad.ts", b"const a = '\xe9'\n", &["fmt"]),
+        ("bad.ts", b"const a = '\xe9'\n", &["fmt", "--check"]),
+        ("bad.ts", b"const a = '\xe9'\n", &["fmt", "--diff"]),
+        ("bad.ts", b"const a = '\xe9'\n", &["lint"]),
+        ("bad.py", b"a = '\xe9'\n", &["fmt", "--check"]),
+        ("bad.py", b"a = '\xe9'\n", &["lint"]),
+        ("bad.py", b"a = '\xe9'\n", &["lint", "--fix"]),
+    ] {
+        let dir = project(&[(name, text), ("a.ts", b"const a   = 1\n")]);
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -324,7 +331,7 @@ fn a_reader_that_stops_early_does_not_turn_a_failure_into_a_success() {
             .stderr(Stdio::piped())
             .output()
             .unwrap();
-        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+        assert_eq!(output.status.code(), Some(2), "{name} {arguments:?}");
     }
 }
 
@@ -361,4 +368,78 @@ fn python_that_is_not_utf8_fails_a_search_for_dead_code() {
         ("pyproject.toml", b"[project]\nname = \"a\"\n"),
     ]);
     expect(dir.path(), &["deadcode"], 2, "bad.py");
+}
+
+#[test]
+fn a_large_file_that_no_formatter_handles_passes() {
+    let large = "a = 1\n".repeat(2_000_000);
+    let dir = project(&[
+        ("video.mp4", large.as_bytes()),
+        ("data.csv", large.as_bytes()),
+        ("notes", large.as_bytes()),
+        ("a.ts", b"const a = 1;\n"),
+    ]);
+    let output = run(dir.path(), &["fmt", "--check"], b"");
+    let said = said(&output);
+    assert_eq!(output.status.code(), Some(0), "{said}");
+    assert!(!said.contains("skipped"), "{said}");
+}
+
+#[test]
+fn python_of_a_newer_version_is_checked() {
+    let text = b"import os\n\nmatch 1:\n    case _:\n        pass\n";
+    let settings: &[u8] = b"target-version = \"py38\"\n";
+    for arguments in [
+        &["lint", "--fix-only"][..],
+        &["lint", "--add-noqa"],
+        &["lint", "--exit-zero"],
+    ] {
+        let dir = project(&[("m.py", text), ("ruff.toml", settings)]);
+        expect(dir.path(), arguments, 0, "");
+    }
+}
+
+#[test]
+fn an_export_stays_when_a_script_that_may_use_it_cannot_be_read() {
+    let used = b"export const a = () => 1;\nexport const b = 1;\n";
+    let dir = project(&[
+        ("package.json", br#"{"name": "a", "main": "src/main.ts"}"#),
+        (
+            "src/main.ts",
+            b"import \"./bad\";\nimport { b } from \"./used\";\nconsole.log(b);\n",
+        ),
+        (
+            "src/bad.ts",
+            b"// \xe9\nimport { a } from \"./used\";\na();\n",
+        ),
+        ("src/used.ts", used),
+    ]);
+    expect(dir.path(), &["deadcode", "--fix"], 2, "bad.ts");
+    let after = std::fs::read(dir.path().join("src/used.ts")).unwrap();
+    assert_eq!(after, used);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_its_linter_could_not_check_fails() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = project(&[
+        ("a.sh", b"#!/bin/sh\necho 1\n"),
+        ("rasp.toml", b"[limits]\ntimeout = 1\n"),
+        ("tool", b"#!/bin/sh\nsleep 20\n"),
+    ]);
+    let tool = dir.path().join("tool");
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("lint")
+        .current_dir(dir.path())
+        .env("RASP_SHELLCHECK", &tool)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let said = said(&output);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains("a.sh"), "{said}");
 }

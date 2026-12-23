@@ -202,7 +202,9 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
             continue;
         }
         if path.extension().is_some_and(|e| e == "rs")
-            && let Ok(content) = std::fs::read_to_string(path)
+            && let Some(content) = std::fs::read_to_string(path)
+                .map_err(|error| crate::skipped::unchecked(path, &error))
+                .ok()
         {
             text.push_str(&content);
             text.push('\n');

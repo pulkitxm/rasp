@@ -216,6 +216,17 @@ pub(crate) struct PythonOptions {
     pub(crate) deps: bool,
 }
 
+fn has_read_all(err: &mut dyn std::io::Write) -> Result<bool> {
+    if crate::skipped::has_unchecked() {
+        writeln!(
+            err,
+            "rasp deadcode: removed nothing, because a file that could not be read may use what looks unused"
+        )?;
+        return Ok(false);
+    }
+    Ok(true)
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "dispatches every language and reporter"
@@ -297,7 +308,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                             issue.file = rel.to_string_lossy().replace('\\', "/");
                         }
                     }
-                    if args.fix {
+                    if args.fix && has_read_all(&mut err)? {
                         let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
                         let applied = analysis.fixes.apply(&types, args.allow_remove_files)?;
                         writeln!(
@@ -371,7 +382,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         crate::style::duration(lang_started.elapsed())
                     )?;
                 }
-                if args.fix {
+                if args.fix && has_read_all(&mut err)? {
                     let removed = rust::fix(&findings, &cwd)?;
                     writeln!(err, "rasp deadcode: removed {removed} Rust dependencies")?;
                 }

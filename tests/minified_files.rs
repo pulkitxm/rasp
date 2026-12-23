@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
-const SCRIPT: &str = "function a(b){return b?c(b):d(b)}function c(b){for(var e=0;e<b.length;e++)f(b[e]);return e}function d(b){g(b);h(b);i(b)}function f(b){j(b,1);j(b,2);j(b,3)}function g(b){return k(b)+k(b)}function h(b){throw new Error(b)}";
-const SHEET: &str = ".a,.b{margin:0;padding:0}.a:hover{color:#fff;background:#000}.c>.d{display:flex;align-items:center;justify-content:space-between}@media (min-width:640px){.a{width:50%}.b{width:25%;float:left}}.e{font-size:4rem;font-weight:700}";
+const SCRIPT: &str = "function a(b){return b?c(b):d(b)}function c(b){for(var e=0;e<b.length;e++)f(b[e]);return e}function d(b){g(b);h(b);i(b)}function f(b){j(b,1);j(b,2);j(b,3)}function g(b){return k(b)+k(b)}function h(b){throw new Error(b)}function k(b){var e=l(b);return e?m(e,b):n(b)}function m(b,e){for(var o=0;o<e.length;o++)b[o]=e[o];return b}function n(b){return p(b,function(e){return q(e,b)})}function q(b,e){return b===e?r(b):s(b,e)}function s(b,e){t(b);t(e);return u(b,e)}";
+const SHEET: &str = ".a,.b{margin:0;padding:0}.a:hover{color:#fff;background:#000}.c>.d{display:flex;align-items:center;justify-content:space-between}@media (min-width:640px){.a{width:50%}.b{width:25%;float:left}}.e{font-size:4rem;font-weight:700}.g{font:1rem/1.5 a,b;letter-spacing:0;text-align:center;vertical-align:middle;white-space:nowrap}.h{border:1px solid #ddd;border-radius:4px;box-shadow:0 1px 2px rgba(0,0,0,.05)}.i{position:absolute;top:0;right:0;bottom:0;left:0;z-index:10}.j{margin:0 auto;max-width:60rem}.k{padding:1rem 2rem;border-radius:.25rem}.l{color:#123456;opacity:.8}";
 const MAP: &str =
     "{\"version\":3,\"file\":\"a.js\",\"sources\":[\"a.ts\"],\"names\":[],\"mappings\":\"AAAA\"}";
 const LINKED: &str = "\"use strict\"\nvar a  =  1\n//# sourceMappingURL=c.js.map";

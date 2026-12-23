@@ -614,6 +614,10 @@ impl FileOutcome {
     }
 }
 
+pub(crate) fn has_formatter(rel: &str) -> bool {
+    Kind::detect(rel).is_some()
+}
+
 pub(crate) const NOT_UTF8: &str = "could not be read as UTF-8 text";
 
 pub(crate) fn left_unformatted(reason: &str) -> String {
@@ -731,18 +735,39 @@ fn is_video(bytes: &[u8]) -> bool {
 }
 
 fn why_not_text(root: &Path, path: &str) -> Option<&'static str> {
-    let bytes = std::fs::read(root.join(path)).ok()?;
-    if is_video(&bytes) {
-        return None;
+    let Ok(bytes) = std::fs::read(root.join(path)) else {
+        return Some("could not be read");
+    };
+    if std::str::from_utf8(&bytes).is_err() {
+        return (!is_video(&bytes)).then_some(NOT_UTF8);
     }
-    let reason = if std::str::from_utf8(&bytes).is_err() {
-        NOT_UTF8
-    } else if bytes.contains(&0) {
+    Some(if bytes.contains(&0) {
         "contains a NUL byte"
     } else {
         "names another encoding than UTF-8"
-    };
-    Some(reason)
+    })
+}
+
+fn files_to_format(
+    request: &Request<'_>,
+    resolver: &Resolver,
+) -> Result<Vec<(PathBuf, String, Kind)>> {
+    let selected = engine::select_files(request)?
+        .into_iter()
+        .filter(|path| !resolver.ignored(path))
+        .collect();
+    Ok(crate::tools::in_scope(request.root, selected)?
+        .into_iter()
+        .filter_map(|path| {
+            let rel = engine::relative(request.root, &path);
+            Kind::detect(&rel)
+                .filter(|kind| kind.native())
+                .map(|kind| (path, rel, kind))
+        })
+        .filter(|(path, _, _)| {
+            !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+        })
+        .collect())
 }
 
 pub(crate) fn run(
@@ -752,22 +777,7 @@ pub(crate) fn run(
     progress: &(dyn Fn(usize) + Sync),
 ) -> Result<Report> {
     let started = Instant::now();
-    let selected = engine::select_files(request)?
-        .into_iter()
-        .filter(|path| !resolver.ignored(path))
-        .filter(|path| {
-            !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
-        })
-        .collect();
-    let files: Vec<_> = crate::tools::in_scope(request.root, selected)?
-        .into_iter()
-        .filter_map(|path| {
-            let rel = engine::relative(request.root, &path);
-            Kind::detect(&rel)
-                .filter(|kind| kind.native())
-                .map(|kind| (path, rel, kind))
-        })
-        .collect();
+    let files = files_to_format(request, resolver)?;
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);
@@ -866,6 +876,9 @@ pub(crate) fn run(
     }
     report.changed.sort_by(|a, b| a.path.cmp(&b.path));
     report.failed.sort_by(|a, b| a.path.cmp(&b.path));
+    if !report.failed.is_empty() {
+        crate::skipped::mark_unchecked();
+    }
     report.sources.sort();
     built.sort();
     report.notes.extend(crate::keep::summary("skipped", &built));

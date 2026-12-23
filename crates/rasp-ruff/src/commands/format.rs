@@ -191,6 +191,10 @@ pub(crate) fn format(
     // Store the caches.
     caches.persist()?;
 
+    if !errors.is_empty() {
+        crate::diagnostics::mark_unread();
+    }
+
     // Report on any errors.
     //
     // We only convert errors to `Diagnostic`s in `Check` mode, otherwise we fall back on printing

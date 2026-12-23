@@ -17,6 +17,10 @@ pub(crate) fn must_read_all() {
     MUST_READ_ALL.store(true, Ordering::Relaxed);
 }
 
+pub(crate) fn has_unchecked() -> bool {
+    HAS_UNCHECKED.load(Ordering::Relaxed)
+}
+
 pub(crate) fn mark_unchecked() {
     HAS_UNCHECKED.store(true, Ordering::Relaxed);
 }
@@ -27,7 +31,7 @@ pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
 }
 
 pub(crate) fn settle(code: ExitCode) -> ExitCode {
-    if HAS_UNCHECKED.load(Ordering::Relaxed) && MUST_READ_ALL.load(Ordering::Relaxed) {
+    if has_unchecked() && MUST_READ_ALL.load(Ordering::Relaxed) {
         ExitCode::from(2)
     } else {
         code

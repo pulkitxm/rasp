@@ -72,9 +72,10 @@ pub(super) fn tools() -> Vec<Value> {
                             "required": ["path", "message"]
                         }
                     },
+                    "left_alone": { "type": "array", "items": { "type": "string" }, "description": "Files that may not be formatted, such as signed files, with the reason" },
                     "diff": { "type": "string", "description": "Only with `dry_run`" }
                 },
-                "required": ["dry_run", "files", "omitted", "failed"]
+                "required": ["dry_run", "files", "omitted", "failed", "left_alone"]
             },
             "annotations": writes
         }),
@@ -220,16 +221,19 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let report = runner.json(&["fmt", "--check", "--output-format", "json"], false)?;
     let mut files: Vec<String> = Vec::new();
     let mut failed = Vec::new();
+    let mut left_alone = Vec::new();
     for entry in items(Some(&report)) {
         let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
         let path = engine::relative(&runner.root, Path::new(text("filename")));
         if text("code") != "unformatted" {
             failed.push(json!({ "path": path, "message": text("message") }));
+        } else if let Some(keep) = crate::keep::named_in(text("message")) {
+            left_alone.push(format!("{path}: {}", keep.note()));
         } else if !files.contains(&path) {
             files.push(path);
         }
     }
-    let mut result = json!({ "dry_run": dry_run, "failed": failed });
+    let mut result = json!({ "dry_run": dry_run, "failed": failed, "left_alone": left_alone });
     if dry_run {
         let printed = runner.run(&["fmt", "--diff"], false)?;
         let diff: String = String::from_utf8_lossy(&printed.stdout)

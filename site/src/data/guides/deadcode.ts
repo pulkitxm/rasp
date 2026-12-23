@@ -467,7 +467,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run: a path that does not exist, or a config it cannot parse. Also when it could not read a file, for example one without read permission or a Python file that is not UTF-8 text; the run names it, and `--no-exit-code` does not change this.",
+                "rasp could not run: a path that does not exist, or a config it cannot parse. Also when it could not read a file, for example one without read permission, a script that is not UTF-8 text or a Python file with a syntax error; the run names it, `--fix` then removes nothing in JavaScript, TypeScript and Rust, and `--no-exit-code` does not change this.",
               ],
             ],
           },

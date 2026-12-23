@@ -176,7 +176,7 @@ fn add_suppressions_to_path(
         target_version,
         &suppressions,
     );
-    if parsed.has_syntax_errors() {
+    if parsed.has_invalid_syntax() {
         error!("Failed to parse {}", path.display());
         crate::diagnostics::mark_unread();
     }

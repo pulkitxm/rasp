@@ -162,12 +162,13 @@ openapi.json`}</code></pre>
   <p>
     <code>rasp fmt</code>, <code>rasp lint</code> and <code>rasp doctor</code>{" "}
     leave out files over 10 MiB, such as a generated bundle; ruff still reads
-    Python files of that size. A file or folder
-    rasp cannot read, for example one without read permission, is skipped too.
-    In both cases rasp carries on with the rest of the project and prints one
-    line per path. Every command but <code>rasp doctor</code> then exits{" "}
-    <code>2</code>, because it did not check every file. To leave a path out on
-    purpose, list it in <code>.raspignore</code>, and for JavaScript and
+    Python files of that size. A file or folder rasp cannot read, for example
+    one without read permission, is skipped too. In both cases rasp carries on
+    with the rest of the project and prints one line per path.{" "}
+    <code>rasp check</code>, <code>rasp fmt</code>, <code>rasp lint</code>,{" "}
+    <code>rasp spell</code> and <code>rasp deadcode</code> then exit{" "}
+    <code>2</code>, because they did not check every file. To leave a path out
+    on purpose, list it in <code>.raspignore</code>, and for JavaScript and
     TypeScript in <code>rasp lint</code> in the <code>ignorePatterns</code> of
     your oxlint config:
   </p>
