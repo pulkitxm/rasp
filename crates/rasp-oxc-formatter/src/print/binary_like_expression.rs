@@ -107,6 +107,7 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
         match left.as_kind() {
             AstNodeKind::LogicalExpression(logical) => logical.format_trailing_comments(f),
             AstNodeKind::BinaryExpression(binary) => binary.format_trailing_comments(f),
+            AstNodeKind::PrivateInExpression(check) => check.format_trailing_comments(f),
             _ => {}
         }
     }

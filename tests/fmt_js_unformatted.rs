@@ -3841,6 +3841,12 @@ function f(/** @type {T} */
  b, c) {}
 ";
 
+const COMMENTS_BEHIND_A_CHECK_FOR_A_PRIVATE_NAME: &str = "x = #a in b /* c */ in d;
+x = #a in b /* c */ < d;
+x = #a in b < // c
+ d;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5024,6 +5030,11 @@ fn a_line_comment_breaks_the_parameters_with_block_comments_behind_it() {
 #[test]
 fn a_comment_in_front_of_the_first_parameter_stays_where_prettier_keeps_it() {
     assert_matches_prettier("a.js", COMMENTS_IN_FRONT_OF_THE_FIRST_PARAMETER);
+}
+
+#[test]
+fn a_comment_behind_a_check_for_a_private_name_stays_in_front_of_the_operator() {
+    assert_matches_prettier("a.js", COMMENTS_BEHIND_A_CHECK_FOR_A_PRIVATE_NAME);
 }
 
 fn assert_keeps(name: &str, source: &str) {
