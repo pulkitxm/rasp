@@ -173,7 +173,7 @@ The 706 repositories are those behind the most downloaded packages of crates.io,
 
 ## Bugs in rustfmt
 
-rasp compares the tokens and the comments of the file before and after. When something is missing, was added or no longer parses, it leaves the file as it was and names the place. A macro definition is compared on its own: it stays as it was, and the rest of the file is formatted. Of the 80,802 files in the first two rows above it left 91 alone when they were measured, before macro definitions were compared on their own, 90 of them in the Rust source tree, most of them compiler tests. These are the kinds of damage:
+rasp compares the tokens and the comments of the file before and after. When something is missing, was added or no longer parses, it leaves the file as it was and names the place. A macro definition is compared on its own: when formatting would damage it, it stays as it was written, apart from its indent and the spaces at the end of code lines, and the rest of the file is formatted. Of the 80,802 files in the first two rows above it left 91 alone when they were measured, before macro definitions were compared on their own, 90 of them in the Rust source tree, most of them compiler tests. These are the kinds of damage:
 
 | Bug | Example | rustfmt writes |
 | --- | --- | --- |

@@ -270,10 +270,12 @@ fn comment_words<'a>(lines: &[&'a str]) -> BTreeSet<&'a str> {
 }
 
 fn is_kept(written: &HashSet<Vec<&str>>, got: &[&str], expected: &[&str]) -> bool {
-    let indent = |lines: &[&str]| {
-        lines
-            .first()
-            .map(|line| line.len() - line.trim_start().len())
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let first = expected.first().map_or(0, |line| indent(line));
+    let compared = if got.iter().all(|line| line.trim_start().starts_with("//")) {
+        got.len()
+    } else {
+        1
     };
     let trimmed = |lines: &[&str]| {
         lines
@@ -284,7 +286,7 @@ fn is_kept(written: &HashSet<Vec<&str>>, got: &[&str], expected: &[&str]) -> boo
     let lines: Vec<&str> = got.iter().map(|line| line.trim_start()).collect();
     written.contains(&lines)
         && !trimmed(got)
-        && indent(got) == indent(expected)
+        && got.iter().take(compared).all(|line| indent(line) == first)
         && comment_words(got) == comment_words(expected)
 }
 
@@ -315,6 +317,11 @@ fn only_kept_comments_may_differ_from_rustfmt() {
             "mod m {\n    /// a\n    fn f() {}\n}\n",
             "mod m {\n/// a\n    fn f() {}\n}\n",
             "mod m {\n    /// a\n    fn f() {}\n}\n",
+        ),
+        (
+            "mod m {\n/// a  \n/// b\n    fn f() {}\n}\n",
+            "mod m {\n    /// a  \n/// b\n    fn f() {}\n}\n",
+            "mod m {\n    /// a\n    /// b\n    fn f() {}\n}\n",
         ),
         (
             "/* a */ fn  f() {}\n",

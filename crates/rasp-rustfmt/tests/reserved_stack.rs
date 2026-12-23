@@ -13,7 +13,8 @@ fn peak_of_reserved_kib() -> Option<usize> {
 #[test]
 fn a_large_file_reserves_no_larger_stack() {
     let text = format!("fn f( {{\n// {}\n", "a".repeat(10 << 20));
-    assert!(format(&text, &Config::default()).is_err());
+    let error = format(&text, &Config::default()).unwrap_err().to_string();
+    assert!(!error.contains("cannot start a thread"), "{error}");
     let peak = peak_of_reserved_kib().unwrap();
     assert!(peak < 1 << 20, "{peak} KiB");
 }

@@ -1535,7 +1535,7 @@ Prettier prints the lines without the spaces. rasp prints them as they are.
 
 ## Rust: files that rustfmt would damage are left alone
 
-rustfmt 1.11.0 deletes some code and comments that it does not print. rasp compares the tokens and the comments before and after, and leaves the file as it was when one is missing. It names the place, so you can move the comment or put `#[rustfmt::skip]` on the item. When the code is in a macro definition, only that definition stays as it was, and the rest of the file is formatted. For example, rustfmt turns this:
+rustfmt 1.11.0 deletes some code and comments that it does not print. rasp compares the tokens and the comments before and after, and leaves the file as it was when one is missing. It names the place, so you can move the comment or put `#[rustfmt::skip]` on the item. When the code is in a macro definition, only that definition stays as it was written, apart from its indent and the spaces at the end of code lines. The rest of the file is formatted, and rasp does not name the macro. For example, rustfmt turns this:
 
 ```rust
 unsafe mod inner;
