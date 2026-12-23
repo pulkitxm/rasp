@@ -919,3 +919,13 @@ fn the_dots_after_a_number_are_kept() {
 ",
     );
 }
+
+#[test]
+fn a_class_before_a_nested_block_is_not_split() {
+    check(
+        "a.scss",
+        "a { bottom: 0   .5
+  .b { c: d } e: f.g { c: d } }
+",
+    );
+}

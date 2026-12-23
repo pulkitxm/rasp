@@ -22,7 +22,7 @@ use crate::{
     options::CssVariant,
     print::{
         CssFormatter, at_rule, block_comment_end, format_with, has_comments_between, is_glued,
-        less, postcss_simple_vars, scss, selector,
+        less, normalize_whitespace, postcss_simple_vars, scss, selector,
         value::{self, ValueContext},
         value_tree::{self, AtRuleScope, Place},
         write_maybe_lowercase,
@@ -546,6 +546,16 @@ pub(super) fn write_declaration_until<'a>(
             // `prop: <values> { decls }`:
             // A trailing nested block hugs the declaration; leading values are space-joined flat.
             if let Some(ComponentValue::SassNestingDeclaration(nesting)) = values.last() {
+                let before = source.slice_range(value_start, nesting.block.span.start);
+                let is_raw = values.iter().any(|v| matches!(v, ComponentValue::TokenWithSpan(_)));
+                if is_raw && !before.contains("//") {
+                    f.context().comments().take_before(nesting.block.span.start);
+                    let before = normalize_whitespace(before);
+                    value::write_adjusted_verbatim(f.allocator().alloc_str(&before), f);
+                    write!(f, space());
+                    write_block(&nesting.block, f);
+                    return;
+                }
                 for v in &values[..values.len() - 1] {
                     value::write_list_element(v, ctx, f);
                     write!(f, space());
