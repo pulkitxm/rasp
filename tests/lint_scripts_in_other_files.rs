@@ -186,8 +186,8 @@ fn hidden_levels_do_not_stop_the_formatter_or_the_linter() {
             .current_dir(dir.path())
             .output()
             .unwrap();
-        let errors = String::from_utf8_lossy(&output.stderr);
-        assert!(errors.contains("nested too deep"), "{errors}");
+        let output = String::from_utf8_lossy(&output.stdout);
+        assert!(output.contains("nested too deep"), "{output}");
         let after = std::fs::read_to_string(dir.path().join(".gitlab-ci.yml")).unwrap();
         assert_eq!(after, text);
         let other = std::fs::read_to_string(dir.path().join("a.json")).unwrap();
