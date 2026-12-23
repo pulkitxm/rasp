@@ -1820,3 +1820,15 @@ fn a_line_break_in_less_parentheses_breaks_nothing_around_it() {
 ",
     );
 }
+
+#[test]
+fn a_media_query_with_interpolations_is_printed_as_written() {
+    check("a.scss", "@media not #{$q} and (min-width: #{$w}) { a { b: c; } }
+@media screen and (max-width:#{$a}) #{$b} { a { b: c; } }
+@media $var and (min-width: #{$a}px) { a { b: c; } }
+@media (a: #{$v}) and not (b) { a { b: c; } }
+@media #{$a} #{$b} and (min-width: 100px) and (max-width: 200px) and (orientation: landscape) { a { b: c; } }
+");
+    check("a.less", "@media only screen and @phone-landscape and (max-width: @screen-lg-max) and (orientation: landscape) { a { b: c } }
+");
+}

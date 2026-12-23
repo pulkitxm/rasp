@@ -184,9 +184,9 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
         return;
     }
 
-    if matches!(at_rule.prelude, Some(AtRulePrelude::Media(_) | AtRulePrelude::CustomMedia(_)))
-        && media_text::write_media_queries(Span::new(name_span.end, region_end), f)
-    {
+    let is_media =
+        name_raw.eq_ignore_ascii_case("media") || name_raw.eq_ignore_ascii_case("custom-media");
+    if is_media && media_text::write_media_queries(Span::new(name_span.end, region_end), f) {
         if let Some(block) = &at_rule.block {
             write!(f, space());
             statement::write_block(block, f);
@@ -228,9 +228,7 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
         let is_plain_text = f.context().template_placeholder().is_none()
             && match prelude {
                 AtRulePrelude::Layer(_) | AtRulePrelude::Keyframes(_) => true,
-                AtRulePrelude::Media(_) | AtRulePrelude::CustomMedia(_) => {
-                    source.text_for(&to_span(prelude.span())).contains("#{")
-                }
+                _ if is_media => source.text_for(&to_span(prelude.span())).contains("#{"),
                 AtRulePrelude::CustomSelector(_) => {
                     f.options().variant == crate::options::CssVariant::Scss
                 }
