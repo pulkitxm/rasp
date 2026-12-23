@@ -413,7 +413,7 @@ fn run(root: &Path, files: &[PathBuf]) -> Result<Vec<Report>> {
     for chunk in files.chunks(256) {
         let args = chunk
             .iter()
-            .map(|p| crate::engine::relative(root, p))
+            .map(|p| super::argument(&crate::engine::relative(root, p)))
             .collect();
         reports.append(&mut lint_reports(
             args,

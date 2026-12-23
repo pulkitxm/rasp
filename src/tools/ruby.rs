@@ -496,7 +496,11 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
             "--force-exclusion".to_owned(),
             "--format=quiet".to_owned(),
         ];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
+        args.extend(
+            chunk
+                .iter()
+                .map(|p| super::argument(&crate::engine::relative(root, p))),
+        );
         let output = run_correction(
             &args,
             None,
@@ -531,7 +535,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             format!("--out={}", report.display()),
             "--force-exclusion".to_owned(),
         ];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
+        args.extend(
+            chunk
+                .iter()
+                .map(|p| super::argument(&crate::engine::relative(root, p))),
+        );
         let output = run(
             &args,
             None,

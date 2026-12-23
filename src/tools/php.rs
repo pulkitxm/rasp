@@ -279,7 +279,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
                 "--only".to_owned(),
                 rules.join(","),
             ]);
-            args.extend(chunk.iter().cloned());
+            args.extend(chunk.iter().map(|rel| super::argument(rel)));
             let output = run_tool(
                 &MAGO,
                 &args,
@@ -334,7 +334,7 @@ fn lint_group(root: &Path, dir: &Path, paths: &[String], found: &mut Vec<Found>)
             "--reporting-format".to_owned(),
             "json".to_owned(),
         ]);
-        args.extend(chunk.iter().cloned());
+        args.extend(chunk.iter().map(|rel| super::argument(rel)));
         let output = run_tool(
             &MAGO,
             &args,
