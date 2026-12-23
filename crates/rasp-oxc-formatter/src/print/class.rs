@@ -198,7 +198,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
         }
 
         if let Some(body) = &value.body() {
-            write!(f, body);
+            write!(f, [space(), body]);
             return;
         }
 

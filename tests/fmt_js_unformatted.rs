@@ -4692,6 +4692,20 @@ z = `a ${a ? b  .c : d /* prettier-ignore */} ${ d  .e}`;
 z = `a ${(a,   b  .c) /* prettier-ignore */} ${ d  .e}`;
 ";
 
+const IGNORE_COMMENTS_BEHIND_PARAMETERS: &str = "function f /* prettier-ignore */ (a,   b) {}
+function f(a,   b) /* prettier-ignore */ {}
+function f(a,   b): /* prettier-ignore */ C<d,   e> {}
+function f(a,   b): C<d,   e> /* prettier-ignore */ {}
+class A { m(a,   b) /* prettier-ignore */ {}
+ n(a,   b): // prettier-ignore
+ c {} }
+interface A { m(a,   b): // prettier-ignore
+ c<d,   e>; n: (a,   b) => // prettier-ignore
+ c }
+class A { a<B>(c: D): // prettier-ignore
+ E {} }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -6292,6 +6306,11 @@ fn templates_in_the_cells_of_a_jest_table_are_indented() {
 #[test]
 fn an_ignore_comment_behind_a_callee_or_in_a_template_is_obeyed() {
     assert_matches_prettier("a.js", IGNORE_COMMENTS_BEHIND_CALLEES_AND_IN_TEMPLATES);
+}
+
+#[test]
+fn an_ignore_comment_behind_parameters_does_not_ignore_them() {
+    assert_matches_prettier("a.ts", IGNORE_COMMENTS_BEHIND_PARAMETERS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
