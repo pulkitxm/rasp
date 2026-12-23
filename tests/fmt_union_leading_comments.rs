@@ -90,6 +90,65 @@ let a7: C & (// a
   /* b */ A | B);
 ";
 
+const LONG: &str = "FirstVeryLongTypeName | SecondVeryLongTypeName | ThirdVeryLongTypeName";
+
+const BEFORE_THE_PIPE: &str = "type A1 = // a
+  /** @type {X} */ LONG;
+type A2 = // a
+  /** @satisfies {X} */ LONG;
+type A3 /*
+ * a
+ */ = /* b */ LONG;
+type A4<T> = T extends /* a */
+  /* b */ LONG ? 1 : 2;
+type A5 = // a
+  /* b */ | ({ a: 1 } | null);
+type A6 = A | (
+  /* a */ // b
+  LONG);
+type A7 = A | (
+  /* a */ /* b */
+  LONG) | B;
+type A8 = A | (
+  /* a */
+  /* b */ | { a: 1 });
+type A9 = B[/* a */
+  /* b */ (A | B)];
+";
+
+const ONE_UNION_IN_PARENTHESES: &str = "type A1 = /* a */
+  | (LONG);
+type A2 = | /* a */
+  (/* b */ LONG);
+type A3 =
+  /** a */
+  | // b
+  (| (A | B));
+type A4 = [/* a */
+  | (LONG), 1];
+type A5 = /* a */
+  | (A | B);
+type A6 = /* a */
+  | (({ a: 1 } | null));
+";
+
+const STABLE_ON_THE_SECOND_RUN: &str = "type A1 = // a
+  /* b */ (LONG);
+type A2 = [/* a */
+  /* b */ LONG];
+type A3 = /* a */
+  /* b */ | (LONG);
+let a4: /* a */
+  // c
+  /* b */ ((LONG));
+type A5 /*
+ * a
+ */
+/* b */ = LONG;
+type A6<T> = T extends 1 ? // a
+  /* b */ LONG : 2;
+";
+
 const IN_UNION: &str = "type A1 = Z | (// a
   /* b */ A | B);
 type A2 = Z | (// a
@@ -129,6 +188,28 @@ fn the_comments_before_a_union_stay_in_place_in_every_type_position() {
 #[test]
 fn the_comments_inside_the_parentheses_of_a_union_stay_there() {
     assert_matches_prettier("parentheses.ts", PARENTHESES);
+}
+
+#[test]
+fn comments_that_belong_to_the_union_stay_before_its_first_pipe() {
+    assert_matches_prettier("before.ts", &BEFORE_THE_PIPE.replace("LONG", LONG));
+}
+
+#[test]
+fn a_union_that_only_holds_another_union_prints_one_pipe() {
+    assert_matches_prettier("one.ts", &ONE_UNION_IN_PARENTHESES.replace("LONG", LONG));
+}
+
+#[test]
+fn a_comment_prettier_moves_on_its_second_run_is_moved_on_the_first() {
+    let source = STABLE_ON_THE_SECOND_RUN.replace("LONG", LONG);
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let output = prettier::format_stdin(rasp, &["fmt"], "stable.ts", &source);
+    assert_eq!(output.status.code(), Some(0));
+    let formatted = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(formatted.matches("/* b */").count(), 6);
+    assert_eq!(formatted.matches("| /* b */ First").count(), 6);
+    assert_matches_prettier("stable.ts", &formatted);
 }
 
 #[test]

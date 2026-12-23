@@ -415,8 +415,9 @@ pub fn format_outer_leading_comments_and_open_paren(
 }
 
 /// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
-/// up to the last one with a `(` after it, then the own-line ones following them
-/// (after an inline one inside, printed or not, those that end a line or span several).
+/// up to the last one with a `(` after it, then, when the next one starts its line,
+/// up to the last one that starts or ends a line
+/// (after an inline one inside, printed or not, all but the ones left to the first member, `trailing_inline_len`).
 pub fn outer_leading_comments_len(
     leading: &[Comment],
     start: u32,
@@ -430,10 +431,13 @@ pub fn outer_leading_comments_len(
         }
     }
     if outside_len == 0 && follows_inline_comment(leading, f) {
-        return leading.len() - trailing_inline_len(leading);
+        return leading.len() - trailing_inline_len(leading, start, f);
     }
-    while leading.get(outside_len).is_some_and(Comment::preceded_by_newline) {
-        outside_len += 1;
+    if leading.get(outside_len).is_some_and(Comment::preceded_by_newline) {
+        outside_len = leading
+            .iter()
+            .rposition(|comment| comment.preceded_by_newline() || comment.followed_by_newline())
+            .map_or(outside_len, |index| index + 1);
     }
     outside_len
 }

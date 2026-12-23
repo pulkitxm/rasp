@@ -20,6 +20,38 @@ const IMPORTS: &str = "@import /* a */ url() '';
 @import /* a */ url(one-long-path/another-long-path/style.css) 'c', 'another-long-name' e(f);
 ";
 
+const TAILS: &str = "@import 'x' foo(1), /* b */ bar(2);
+@import /* a */ 'x' foo(1), /* b */ bar(2) /* c */;
+@import /* a
+ * b */ 'a', 'c';
+@import url() /* b */ supports(display: grid);
+";
+
+const SCSS_TAILS: &str = "@import 'x' foo(1), // b
+ bar(2);
+@import /* a */ 'x' foo(1), // b
+ bar(2);
+@import // a
+ 'long path' foo(1) bar /* t */;
+@import /* a */ \"a#{$x}b\", 'c';
+";
+
+const LESS_TAILS: &str = "@import (reference) 'x' foo(1), /* b */ bar(2);
+@import (reference) url() /* b */ supports(display: grid);
+@import (reference) \"a@{x}\" /* b */ c(d);
+";
+
+const LESS_PARENTHESES: &str = "a {
+  a: (/* b */ c);
+  b: (/* b */ var(--x));
+  c: src/* a */(/* b */ var(--x));
+  d: (/* a */ (/* b */ c /* d */) /* e */);
+  e: (/* a */ (/* b */ @c /* d */) + 1 /* e */);
+  f: (// b
+    c);
+}
+";
+
 const SCSS: &str = "@import // a
   url() '';
 @import url(/* a */) '';
@@ -68,6 +100,20 @@ fn a_comment_before_an_import_path_is_a_word_of_the_import() {
     for name in ["imports.css", "imports.scss", "imports.less"] {
         assert_matches_prettier(name, IMPORTS);
     }
+}
+
+#[test]
+fn a_comment_in_the_tail_of_an_import_is_printed_once() {
+    for name in ["tails.css", "tails.scss", "tails.less"] {
+        assert_matches_prettier(name, TAILS);
+    }
+    assert_matches_prettier("tails.scss", SCSS_TAILS);
+    assert_matches_prettier("tails.less", LESS_TAILS);
+}
+
+#[test]
+fn a_comment_that_starts_a_less_parenthesis_stays_first() {
+    assert_matches_prettier("parentheses.less", LESS_PARENTHESES);
 }
 
 #[test]

@@ -1534,18 +1534,27 @@ fn write_import_modifiers<'a>(
     let head = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         let href_start = import.href.span().start;
         let comments = f.context().comments();
-        let leads: Vec<FormatCommentBeforeContent> = if comments
-            .iter_before(href_start)
-            .any(|comment| comment.inline)
-        {
-            vec![]
-        } else {
-            comments
-                .take_before(href_start)
-                .iter()
-                .map(|&comment| FormatCommentBeforeContent::new(comment, BlockCommentAfter::None))
-                .collect()
+        let source = f.context().source_text();
+        let is_interpolated = match &import.href {
+            ImportPreludeHref::Str(path) => !matches!(path, InterpolableStr::Literal(_)),
+            _ => false,
         };
+        let leads: Vec<FormatCommentBeforeContent> =
+            if comments.iter_before(href_start).any(|comment| {
+                comment.inline
+                    || (is_interpolated
+                        && source.bytes_contain(comment.span.start, comment.span.end, b'\n'))
+            }) {
+                vec![]
+            } else {
+                comments
+                    .take_before(href_start)
+                    .iter()
+                    .map(|&comment| {
+                        FormatCommentBeforeContent::new(comment, BlockCommentAfter::None)
+                    })
+                    .collect()
+            };
         let has_leads = !leads.is_empty();
         let word_count = leads.len() + 1 + first_group.len();
         let words = format_with(move |f: &mut CssFormatter<'_, 'a>| {
@@ -1772,7 +1781,7 @@ fn write_media_query<'a>(query: &MediaQuery<'a>, f: &mut CssFormatter<'_, 'a>) {
         _ if source.text_for(&to_span(query.span())).starts_with('~') => {
             write_glued_word(to_span(query.span()), f);
         }
-        _ => value::write_verbatim(to_span(query.span()), f),
+        _ => value::write_verbatim_value(to_span(query.span()), f),
     }
 }
 

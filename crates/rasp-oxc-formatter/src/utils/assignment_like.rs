@@ -16,9 +16,9 @@ use crate::{
         trivia::{FormatLeadingComments, FormatTrailingComments, is_alignable_block_comment},
     },
     print::{
-        BinaryLikeExpression, alias_union_breaks_after_operator, alias_union_owns_break,
-        comments_before_first_pipe, embed_hug, is_line_ending_trailing_jsdoc_comment,
-        type_alias_left_end, union_prints_itself, write_static,
+        BinaryLikeExpression, alias_union_breaks_after_operator, alias_union_owns_break, embed_hug,
+        is_line_ending_trailing_jsdoc_comment, type_alias_left_end, union_prints_itself,
+        write_static,
     },
     utils::{
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
@@ -821,14 +821,6 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
-    fn right_is_union(&self, f: &JsFormatter<'_, 'a>) -> bool {
-        matches!(
-            self,
-            AssignmentLike::TSTypeAliasDeclaration(decl)
-                if union_prints_itself(&decl.type_annotation, f.comments())
-        )
-    }
-
     fn right_is_union_with_leading_line(&self, f: &JsFormatter<'_, 'a>) -> bool {
         let AssignmentLike::TSTypeAliasDeclaration(decl) = self else {
             return false;
@@ -1064,8 +1056,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
             let (right_leading_run, operator_line_run) = if moves_comments_to_right {
                 let right_start = self.right_start().unwrap_or_default();
                 let comments = f.context().comments().comments_before(right_start);
-                let run = if self.right_is_union(f) {
-                    comments_before_first_pipe(comments)
+                let run = if matches!(
+                    self,
+                    AssignmentLike::TSTypeAliasDeclaration(decl)
+                        if union_prints_itself(&decl.type_annotation, f.comments())
+                ) {
+                    let line_ending = comments.iter().rposition(Comment::followed_by_newline);
+                    &comments[..line_ending.map_or(0, |index| index + 1)]
                 } else {
                     comments
                 };

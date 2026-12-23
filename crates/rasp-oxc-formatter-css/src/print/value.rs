@@ -3182,6 +3182,7 @@ fn write_parenthesized<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let content = format_with(move |f| {
+        flush_value_comments(value.span().start, f);
         write_component_value(value, ctx, f);
         flush_trailing_value_comments(close, f);
     });
