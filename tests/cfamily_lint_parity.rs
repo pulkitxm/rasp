@@ -707,6 +707,64 @@ fn flags_that_c_does_not_allow_make_every_header_cpp() {
 }
 
 #[test]
+fn flags_that_c_does_not_allow_count_beside_other_findings() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        "ExtraArgs: ['-std=c++20']\nChecks: 'clang-diagnostic-*,bugprone-*'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("api.h"),
+        "#pragma once\n#ifdef __cplusplus\n#include <cstddef>\nextern \"C\" {\n#endif\nint f(int v);\n#ifdef __cplusplus\n}\n#endif\nnamespace demo {}\n",
+    )
+    .unwrap();
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(value["summary"]["complete"], true, "{value}");
+    assert_eq!(found_lines(&value), BTreeSet::new(), "{value}");
+}
+
+#[test]
+fn flags_that_cpp_does_not_allow_keep_the_c_reading() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        "ExtraArgs: ['-std=c11']\nChecks: '-*,bugprone-*'\n",
+    )
+    .unwrap();
+    for (rel, text) in [
+        (
+            "vec.h",
+            "#pragma once\n#include <vector>\nnamespace demo {\nint f(std::vector<int> v);\n}\n",
+        ),
+        ("space.h", "#pragma once\nnamespace demo {}\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(value["summary"]["complete"], true, "{value}");
+    let paths: BTreeSet<&str> = value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["space.h", "vec.h"].into(), "{value}");
+    assert!(
+        found_lines(&value).contains(&("vec.h", 2, "clang-tidy/clang-diagnostic-error")),
+        "{value}"
+    );
+}
+
+#[test]
 fn a_header_read_twice_notices_what_appears_and_changes_around_it() {
     let Some(tidy) = official() else {
         return;

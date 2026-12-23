@@ -252,7 +252,7 @@ fn keeps_cpp(c: &Run, cpp: &Run) -> bool {
     if cpp.failure.is_some() {
         return false;
     }
-    c.failure.is_some()
+    c.refused
         || c.missing.iter().any(|name| !cpp.missing.contains(name))
         || (cpp.compile_errors < c.compile_errors && cpp.errors.is_subset(&c.errors))
 }
@@ -267,11 +267,7 @@ fn tidy_in_its_language(
     let rel = crate::engine::relative(root, file);
     let tail = file_tail(file, tail);
     let mut run = tidy(root, &rel, base, &tail, extra)?;
-    let refused = run
-        .failure
-        .as_ref()
-        .is_some_and(|reason| reason.ends_with("not allowed with 'C'"));
-    let retry = if refused {
+    let retry = if run.refused {
         file.extension().is_some_and(|ext| ext == "h")
     } else {
         run.compile_errors > 0 && may_be_cpp(file)
@@ -282,6 +278,9 @@ fn tidy_in_its_language(
     let mut as_cpp = tail;
     as_cpp.extend(["-x".to_owned(), "c++-header".to_owned()]);
     let mut cpp = tidy(root, &rel, base, &as_cpp, extra)?;
+    if cpp.refused {
+        return Ok(run);
+    }
     if keeps_cpp(&run, &cpp) {
         cpp.stderr.push_str(&run.stderr);
         cpp.missing.append(&mut run.missing);
@@ -617,6 +616,7 @@ struct Run {
     found: Vec<Found>,
     stderr: String,
     failure: Option<String>,
+    refused: bool,
     missing: Vec<String>,
     errors: HashSet<(String, usize, usize, String)>,
     compile_errors: usize,
@@ -649,6 +649,7 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
                 found: Vec::new(),
                 stderr: String::new(),
                 failure: Some(stopped.to_string()),
+                refused: false,
                 missing: Vec::new(),
                 errors: HashSet::new(),
                 compile_errors: 0,
@@ -716,6 +717,9 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
                 },
             )
     });
+    let refused = stdout.lines().chain(stderr.lines()).any(|line| {
+        line.starts_with("error: invalid argument") && line.contains(" not allowed with 'C")
+    });
     let compile_errors = || found.iter().filter(|item| item.rule == COMPILE_ERROR);
     let missing = compile_errors()
         .filter_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
@@ -726,6 +730,7 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
         found,
         stderr,
         failure,
+        refused,
         missing,
         errors,
         compile_errors,
