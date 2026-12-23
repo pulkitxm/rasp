@@ -5,6 +5,7 @@ use std::process::Output;
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde::Deserialize;
 
+use super::build_options::{self, Level};
 use super::checkstyle_compat::{self, LeftOut};
 use super::checkstyle_config::{self, Prepared};
 use super::lint_cache::Linted;
@@ -664,6 +665,39 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     if super::kotlin::java().is_none() {
         return Ok(Linted::default());
     }
+    if options.config.is_some() {
+        let files: Vec<&PathBuf> = files.iter().collect();
+        return lint_alike(root, &files, options, &build_options::Options::default());
+    }
+    let build = build_options::declared(root, options.engine);
+    let mut groups: Vec<(build_options::Options, Vec<&PathBuf>)> = Vec::new();
+    for (set, files) in build_options::by_module(root, files, options.engine) {
+        let own = build.below(set.as_ref());
+        match groups.iter_mut().find(|(known, _)| *known == own) {
+            Some((_, known)) => known.extend(files),
+            None => groups.push((own, files)),
+        }
+    }
+    let mut linted = Linted::default();
+    for (build, files) in &groups {
+        let own = lint_alike(root, files, options, build)?;
+        linted.found.extend(own.found);
+        linted.failed.extend(own.failed);
+    }
+    let mut seen = std::collections::HashSet::new();
+    linted.found.retain(|found| {
+        !matches!(found.rule.as_str(), PMD_CONFIG | "checkstyle/config")
+            || seen.insert(found.message.clone())
+    });
+    Ok(linted)
+}
+
+fn lint_alike(
+    root: &Path,
+    files: &[&PathBuf],
+    options: &JavaLint,
+    build: &build_options::Options,
+) -> Result<Linted> {
     let declared = (options.engine == Engine::Pmd && options.config.is_none())
         .then(|| super::pmd_config::declared(root))
         .flatten();
@@ -673,6 +707,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
         }
         _ => rules(root, options)?,
     };
+    let files: Vec<&PathBuf> = files
+        .iter()
+        .copied()
+        .filter(|file| !build.leaves_out(root, file))
+        .collect();
     let lowest = declared.and_then(|declared| declared.lowest_priority);
     let chunks: Vec<Vec<String>> = files
         .chunks(256)
@@ -684,16 +723,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
         })
         .collect();
     match options.engine {
-        Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
+        Engine::Checkstyle => {
+            checkstyle_all(root, &chunks, rules.with(build)).map(|linted| Linted {
+                found: build.without_ignored(linted.found),
+                ..linted
+            })
+        }
         Engine::Pmd => run_chunks(&chunks, |sources| {
             pmd(root, sources, &rules.config, lowest).map(Linted::from)
-        })
-        .map(|mut linted| {
-            let mut seen = std::collections::HashSet::new();
-            linted
-                .found
-                .retain(|found| found.rule != PMD_CONFIG || seen.insert(found.message.clone()));
-            linted
         }),
     }
 }
@@ -819,7 +856,12 @@ fn run_checkstyle(
     rules: &Prepared,
 ) -> Result<Output> {
     let mut args = rules.properties.clone();
-    if let Some(folder) = rules.source.parent().filter(|_| rules.source.is_file()) {
+    let is_set = args.iter().any(|arg| arg.starts_with("-Dconfig_loc="));
+    if let Some(folder) = rules
+        .source
+        .parent()
+        .filter(|_| !is_set && rules.source.is_file())
+    {
         args.push(format!("-Dconfig_loc={}", folder.display()));
     }
     args.extend([
@@ -860,10 +902,11 @@ fn checkstyle_until_stopped(
         let file = root.join(caps.get(2).map_or("", |m| m.as_str()));
         found.push(Found {
             rule: format!("checkstyle/{}", caps.get(6).map_or("", |m| m.as_str())),
-            severity: if caps.get(1).is_some_and(|m| m.as_str() == "ERROR") {
-                Severity::Error
-            } else {
-                Severity::Warn
+            severity: match caps.get(1).map_or("", |m| m.as_str()) {
+                "ERROR" => Severity::Error,
+                "WARN" if rules.fails_on.is_some() => Severity::Error,
+                "INFO" if rules.fails_on == Some(Level::Info) => Severity::Error,
+                _ => Severity::Warn,
             },
             path: crate::engine::relative(root, &file),
             line,

@@ -53,18 +53,102 @@ fn found_in(dir: &Path, setups: &[Setup]) -> Option<(PathBuf, &'static str)> {
         .find(|(path, _)| path.is_file())
 }
 
-fn requires_pint(dir: &Path) -> Option<(PathBuf, &'static str)> {
-    let path = dir.join("composer.json");
+const COMPOSER_FORMATTERS: &[Setup] = &[
+    ("laravel/pint", "Laravel Pint"),
+    ("friendsofphp/php-cs-fixer", "PHP CS Fixer"),
+    ("php-cs-fixer/shim", "PHP CS Fixer"),
+];
+
+const COMPOSER_LINTERS: &[Setup] = &[
+    ("squizlabs/php_codesniffer", "PHP_CodeSniffer"),
+    ("doctrine/coding-standard", "PHP_CodeSniffer"),
+    ("drupal/coder", "PHP_CodeSniffer"),
+    ("slevomat/coding-standard", "PHP_CodeSniffer"),
+    ("wp-coding-standards/wpcs", "PHP_CodeSniffer"),
+];
+
+const COMPOSER_TOOLS: [&str; 2] = ["tools", "vendor-bin"];
+
+const JVM_BUILDS: [&str; 3] = ["build.gradle.kts", "build.gradle", "pom.xml"];
+
+fn required(dir: &Path, packages: &[Setup]) -> Option<(PathBuf, &'static str)> {
+    required_in(dir.join("composer.json"), packages).or_else(|| {
+        let folders = COMPOSER_TOOLS.iter().map(|name| dir.join(name));
+        let mut tools: Vec<PathBuf> = folders
+            .filter_map(|folder| std::fs::read_dir(folder).ok())
+            .flat_map(Iterator::flatten)
+            .map(|entry| entry.path().join("composer.json"))
+            .filter(|path| path.is_file())
+            .collect();
+        tools.sort_unstable();
+        tools
+            .into_iter()
+            .filter(|path| !holds_code(path))
+            .find_map(|path| required_in(path, packages))
+    })
+}
+
+fn holds_code(composer: &Path) -> bool {
+    let text = std::fs::read_to_string(composer).unwrap_or_default();
+    crate::lenient_json::parse(&text).is_some_and(|all| all.get("autoload").is_some())
+}
+
+fn required_in(path: PathBuf, packages: &[Setup]) -> Option<(PathBuf, &'static str)> {
     let text = std::fs::read_to_string(&path).ok()?;
-    let package: serde_json::Value = serde_json::from_str(&text).ok()?;
-    ["require-dev", "require"]
-        .iter()
-        .any(|key| {
-            package
-                .get(key)
-                .is_some_and(|all| all.get("laravel/pint").is_some())
-        })
-        .then_some((path, "Laravel Pint"))
+    let composer = crate::lenient_json::parse(&text)?;
+    let is_required = |name: &str| {
+        ["require-dev", "require"]
+            .iter()
+            .any(|key| composer.get(key).is_some_and(|all| all.get(name).is_some()))
+    };
+    let (_, tool) = packages.iter().find(|(name, _)| is_required(name))?;
+    Some((path, *tool))
+}
+
+fn sets_up_detekt(build: &Path) -> bool {
+    static APPLIED: LazyLock<regex::Regex> = LazyLock::new(|| {
+        let name = r#"["'][\w.:\-]*\bdetekt\b[^"']*["']"#;
+        compile(&format!(
+            r"\bid\s*\(?\s*{name}|\balias\s*\(?\s*[\w.]*\bdetekt\b|\bplugin\s*[:=(]\s*{name}|\bapply\s*\(\s*{name}|^\s*detekt\s*\{{"
+        ))
+    });
+    static NOT_APPLIED: LazyLock<regex::Regex> =
+        LazyLock::new(|| compile(r"\bapply\s*\(?\s*false\b"));
+    static POM_COMMENT: LazyLock<regex::Regex> = LazyLock::new(|| compile("(?s)<!--.*?-->"));
+    let is_a_setting = |name: &str| name.starts_with("settings.");
+    let name = build.file_name().and_then(|name| name.to_str());
+    if name.is_none_or(is_a_setting) {
+        return false;
+    }
+    std::fs::read_to_string(build).is_ok_and(|text| {
+        if !text.contains("detekt") {
+            return false;
+        }
+        if build.extension().is_some_and(|ext| ext == "xml") {
+            return POM_COMMENT
+                .replace_all(&text, "")
+                .contains("<artifactId>detekt-maven-plugin");
+        }
+        super::build_blocks::without_comments(&text)
+            .lines()
+            .any(|line| APPLIED.is_match(line) && !NOT_APPLIED.is_match(line))
+    })
+}
+
+#[expect(clippy::expect_used, reason = "the patterns are literals")]
+fn compile(pattern: &str) -> regex::Regex {
+    regex::Regex::new(pattern).expect("the pattern is valid")
+}
+
+fn set_up_in_a_build(linter: Linter, dir: &Path) -> Option<PathBuf> {
+    match linter {
+        Linter::Mago => required(dir, COMPOSER_LINTERS).map(|(path, _)| path),
+        Linter::Ktlint => {
+            let mut builds = JVM_BUILDS.iter().map(|name| dir.join(name));
+            builds.find(|build| sets_up_detekt(build))
+        }
+        _ => None,
+    }
 }
 
 fn other_php_formatter(known: &mut HashMap<PathBuf, Found>, folder: &Path) -> Found {
@@ -88,7 +172,7 @@ fn other_php_formatter(known: &mut HashMap<PathBuf, Found>, folder: &Path) -> Fo
             Some((_, MAGO)) => other,
             _ if has_mago => Some((dir.to_path_buf(), MAGO)),
             _ => found_in(dir, PHP_FORMATTERS)
-                .or_else(|| requires_pint(dir))
+                .or_else(|| required(dir, COMPOSER_FORMATTERS))
                 .or(other),
         };
         drop(known.insert(dir.to_path_buf(), other.clone()));
@@ -153,6 +237,29 @@ pub(super) fn unread_by_lint(root: &Path, files: &[PathBuf], java: &JavaLint) ->
     let mut unused = java_dirs
         .and_then(|_| super::pmd_config::declared(root))
         .map_or_default(|declared| declared.warnings);
+    unused.extend(
+        folders
+            .get(&Linter::Java)
+            .filter(|_| java.config.is_none())
+            .map_or_default(|dirs| super::build_options::warnings(root, dirs, java.engine)),
+    );
+    if let Some(dirs) = folders.get(&Linter::Ktlint) {
+        unused.extend(super::project_formatter::unread_by_ktlint(root, dirs));
+    }
+    let is_checkstyle = java.engine == Engine::Checkstyle && java.config.is_none();
+    unused.extend(
+        folders
+            .get(&Linter::Java)
+            .filter(|_| is_checkstyle)
+            .and_then(|_| super::checkstyle_config::missing(root))
+            .map(|name| {
+                let used = found_in(root, CHECKSTYLE).map_or_else(
+                    || "the Google rules".to_owned(),
+                    |(config, _)| crate::engine::relative(root, &config),
+                );
+                format!("the build names the Checkstyle rules {name}, which rasp cannot find; Java files are checked with {used}")
+            }),
+    );
     let modules: BTreeSet<String> = java_dirs
         .into_iter()
         .flatten()
@@ -169,13 +276,23 @@ pub(super) fn unread_by_lint(root: &Path, files: &[PathBuf], java: &JavaLint) ->
     }
     folders
         .into_iter()
-        .filter_map(|(linter, dirs)| Some((unread(linter, java)?, dirs)))
-        .filter_map(|((setups, instead), dirs)| {
-            let configs: BTreeSet<String> = dirs
-                .into_iter()
+        .filter_map(|(linter, dirs)| {
+            let (setups, instead) = unread(linter, java)?;
+            let named = |config: PathBuf| crate::engine::relative(root, &config);
+            let mut configs: BTreeSet<String> = dirs
+                .iter()
                 .filter_map(|dir| found_in(dir, setups))
-                .map(|(config, _)| crate::engine::relative(root, &config))
+                .map(|(config, _)| named(config))
                 .collect();
+            if configs.is_empty() {
+                let builds = dirs.iter().filter_map(|dir| set_up_in_a_build(linter, dir));
+                configs.extend(builds.map(named));
+            }
+            if configs.is_empty() && matches!(linter, Linter::Ktlint) {
+                let mut scripts = super::checkstyle_config::gradle_files(root).into_iter();
+                let build = scripts.find(|build| sets_up_detekt(build));
+                configs.extend(build.map(named));
+            }
             let (_, tool) = setups.first().filter(|_| !configs.is_empty())?;
             let configs = and_more(&configs);
             Some(format!(
@@ -234,17 +351,30 @@ fn has_oxlint_config(dir: &Path) -> bool {
     OXLINT.iter().any(|name| dir.join(name).is_file())
 }
 
-fn eslint_configs_below(dir: &Path) -> Vec<PathBuf> {
+fn is_named(path: &Path, names: &[&str]) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| names.contains(&name))
+}
+
+fn is_a_script_config(path: &Path) -> bool {
+    is_named(path, crate::hooks::ESLINT_CONFIGS)
+        || is_named(path, crate::fmt::BIOME_FILES)
+        || is_named(path, &["package.json"])
+            && std::fs::read_to_string(path).is_ok_and(|text| {
+                text.contains("\"eslintConfig\"")
+                    && crate::lenient_json::parse(&text)
+                        .is_some_and(|package| package.get("eslintConfig").is_some())
+            })
+}
+
+fn script_configs_below(dir: &Path) -> Vec<PathBuf> {
     super::paths(&[dir.to_path_buf()], |walk| {
         _ = walk.hidden(false).max_depth(Some(5)).filter_entry(|entry| {
             !matches!(entry.file_name().to_str(), Some(".git" | "node_modules"))
         });
     })
-    .filter(|path| {
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| crate::hooks::ESLINT_CONFIGS.contains(&name))
-    })
+    .filter(|path| is_a_script_config(path))
     .collect()
 }
 
@@ -269,35 +399,82 @@ pub(crate) fn stylelint_left_unread(root: &Path, targets: &[PathBuf]) -> Option<
     ))
 }
 
-pub(crate) fn eslint_left_unread(root: &Path, targets: &[PathBuf]) -> Option<String> {
-    let configs: BTreeSet<String> = targets
+fn biome_config(dir: &Path) -> Option<PathBuf> {
+    let mut names = crate::fmt::BIOME_FILES.iter().map(|name| dir.join(name));
+    names.find(|path| path.is_file())
+}
+
+fn script_configs(root: &Path, targets: &[PathBuf]) -> BTreeSet<PathBuf> {
+    let is_covered = |config: &Path| {
+        let mut dirs = config.ancestors().take_while(|dir| dir.starts_with(root));
+        dirs.any(has_oxlint_config)
+    };
+    if targets.iter().any(|target| has_oxlint_config(target)) {
+        return BTreeSet::new();
+    }
+    targets
         .iter()
         .filter_map(|target| std::path::absolute(target).ok())
+        .filter(|target| !is_covered(target))
         .flat_map(|target| {
-            let above = target
-                .ancestors()
-                .take_while(|dir| dir.starts_with(root))
-                .find_map(eslint_config);
-            match above {
-                Some(config) => vec![config],
-                None if target.is_dir() => eslint_configs_below(&target),
-                None => Vec::new(),
+            let mut above = target.ancestors().take_while(|dir| dir.starts_with(root));
+            let eslint = above.clone().find_map(eslint_config);
+            let biome = above
+                .find_map(biome_config)
+                .filter(|config| sets_lint_rules(config));
+            let mut configs = Vec::new();
+            if target.is_dir() && (eslint.is_none() || biome.is_none()) {
+                configs = script_configs_below(&target);
+                configs.retain(|config| {
+                    if is_named(config, crate::fmt::BIOME_FILES) {
+                        biome.is_none() && sets_lint_rules(config)
+                    } else {
+                        eslint.is_none()
+                    }
+                });
             }
+            configs.extend(eslint.into_iter().chain(biome));
+            configs
         })
-        .filter(|config| {
-            !config
-                .ancestors()
-                .skip(1)
-                .take_while(|dir| dir.starts_with(root))
-                .chain(targets.iter().map(PathBuf::as_path))
-                .any(has_oxlint_config)
+        .filter(|config| !is_covered(config))
+        .collect()
+}
+
+fn sets_lint_rules(config: &Path) -> bool {
+    let Some(settings) = crate::fmt::biome_settings(config) else {
+        return std::fs::read_to_string(config).is_ok_and(|text| text.contains("\"rules\""));
+    };
+    let sets_rules = |all: &serde_json::Value| {
+        let linter = all.get("linter").and_then(serde_json::Value::as_object);
+        linter.is_some_and(|linter| {
+            linter.get("enabled").and_then(serde_json::Value::as_bool) != Some(false)
+                && linter.keys().any(|key| key != "enabled")
         })
-        .map(|config| crate::engine::relative(root, &config))
-        .collect();
-    (!configs.is_empty()).then(|| {
+    };
+    let overrides = settings.get("overrides").and_then(|all| all.as_array());
+    sets_rules(&settings) || overrides.into_iter().flatten().any(sets_rules)
+}
+
+pub(crate) fn script_setups_left_unread(root: &Path, targets: &[PathBuf]) -> Vec<String> {
+    let named = |configs: BTreeSet<PathBuf>| {
+        let configs: BTreeSet<String> = configs
+            .iter()
+            .map(|config| crate::engine::relative(root, config))
+            .collect();
+        (!configs.is_empty()).then(|| and_more(&configs))
+    };
+    let (biome, eslint): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) = script_configs(root, targets)
+        .into_iter()
+        .partition(|config| is_named(config, crate::fmt::BIOME_FILES));
+    let eslint = named(eslint).map(|configs| {
         format!(
-            "{} sets up ESLint and is not read; JavaScript and TypeScript files are checked with oxlint. Run `rasp config migrate` to import its rules",
-            and_more(&configs)
+            "{configs} sets up ESLint and is not read; JavaScript and TypeScript files are checked with oxlint. Run `rasp config migrate` to import its rules"
         )
-    })
+    });
+    let biome = named(biome).map(|configs| {
+        format!(
+            "did not read the lint rules that {configs} sets for Biome; JavaScript and TypeScript files are checked with oxlint"
+        )
+    });
+    eslint.into_iter().chain(biome).collect()
 }

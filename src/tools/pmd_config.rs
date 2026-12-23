@@ -105,11 +105,13 @@ impl Declared {
         (!seen.is_empty() || lowest_priority.is_some()).then(|| Self {
             rule_sets: known.join(","),
             lowest_priority,
-            warnings: missing
-                .iter()
-                .map(|name| {
-                    format!("the build names the PMD rule set {name}, which rasp cannot use")
+            warnings: (!missing.is_empty())
+                .then(|| {
+                    let sets = if missing.len() == 1 { "set" } else { "sets" };
+                    let names = missing.join(", ");
+                    format!("the build names the PMD rule {sets} {names}, which rasp cannot use")
                 })
+                .into_iter()
                 .collect(),
         })
     }

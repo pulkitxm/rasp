@@ -303,6 +303,108 @@ fn files_that_a_bundler_may_bring_in_are_kept() {
 }
 
 #[test]
+fn a_path_that_a_helper_of_the_build_gives_is_used() {
+    let tool = |name: &str| format!(r#"{{"private":true,"devDependencies":{{"{name}":"*"}}}}"#);
+    for helper in [
+        "const src = (p) => path.join(__dirname, 'src', p);",
+        "const src = (p) => { return path.resolve(__dirname, 'src', p); };",
+        "const src = (p) => `src/${p}`;",
+        "const src = (...p) => path.join('src', ...p);",
+        "function src(p) { return 'src/' + p; }",
+        "const src = function (p) { return path.join(__dirname, './src', p); };",
+    ] {
+        let gulp = format!(
+            "const gulp = require('gulp');\n{helper}\nexports.js = () => gulp.src(src('index.js')).pipe(gulp.dest('d'));\n"
+        );
+        let rollup = format!("{helper}\nexport default {{ input: src('index.js') }};\n");
+        let webpack =
+            format!("{helper}\nmodule.exports = {{ entry: {{ a: src('index.js') }} }};\n");
+        for (name, config, text) in [
+            ("gulp", "gulpfile.js", gulp),
+            ("rollup", "rollup.config.js", rollup),
+            ("webpack", "webpack.config.js", webpack),
+        ] {
+            let unused = unused_sources(&[("package.json", &tool(name)), (config, &text)]);
+            assert_eq!(unused, ["src/legacy.js", "src/old.js"], "{text}");
+        }
+    }
+    let package = r#"{"private":true,"scripts":{"build":"webpack --config build/webpack.prod.js"},"devDependencies":{"webpack":"*"}}"#;
+    let text = "function resolve(dir) { return path.join(__dirname, '..', dir); }\nmodule.exports = { entry: { a: resolve('src/index.js') } };\n";
+    let unused = unused_sources(&[("package.json", package), ("build/webpack.prod.js", text)]);
+    assert_eq!(unused, ["src/legacy.js", "src/old.js"]);
+}
+
+#[test]
+fn settings_that_a_build_reads_from_json_name_files() {
+    let package = r#"{"private":true,"devDependencies":{"gulp":"*"}}"#;
+    let text = "const gulp = require('gulp');\nconst paths = require('./paths.json');\nexports.js = () => gulp.src(paths.js.main).pipe(gulp.dest('d'));\n";
+    let unused = unused_sources(&[
+        ("package.json", package),
+        ("gulpfile.js", text),
+        (
+            "paths.json",
+            r#"{"js":{"main":["src/*.js","!src/old.js"]}}"#,
+        ),
+    ]);
+    assert_eq!(unused, ["src/old.js"]);
+    for (text, name, settings, expected) in [
+        (
+            "const gulp = require('gulp');\nconst eslint = require('gulp-eslint');\nconst rules = require('./.eslintrc.json');\nexports.js = () => gulp.src('src/index.js').pipe(eslint(rules)).pipe(gulp.dest('d'));\n",
+            ".eslintrc.json",
+            r#"{"overrides":[{"files":["src/**/*.js"]}]}"#,
+            vec!["src/legacy.js", "src/old.js"],
+        ),
+        (
+            "const gulp = require('gulp');\nconst jsdoc = require('gulp-jsdoc3');\nconst config = require('./jsdoc.json');\nexports.doc = cb => gulp.src('src/index.js').pipe(jsdoc(config, cb));\n",
+            "jsdoc.json",
+            r#"{"source":{"include":["src/**/*.js"]}}"#,
+            vec!["src/legacy.js", "src/old.js"],
+        ),
+        (
+            "import gulp from 'gulp';\nimport paths from './paths.json' with { type: 'json' };\nexport const js = () => gulp.src(paths.js).pipe(gulp.dest('d'));\n",
+            "paths.json",
+            r#"{"js":["src/index.js","src/legacy.js"],"ignore":["src/old.js"]}"#,
+            vec!["src/old.js"],
+        ),
+    ] {
+        let unused = unused_sources(&[
+            ("package.json", package),
+            ("gulpfile.js", text),
+            (name, settings),
+        ]);
+        assert_eq!(unused, expected, "{name}");
+    }
+}
+
+#[test]
+fn a_helper_that_is_defined_twice_does_not_replace_another_function() {
+    let package = r#"{"private":true,"devDependencies":{"gulp":"*"}}"#;
+    for (first, call, inner) in [
+        (
+            "const { resolve } = require('path');",
+            "resolve('src', 'legacy.js')",
+            "function resolve(id) { return '/virtual/' + id; }",
+        ),
+        (
+            "const { join } = require('path');",
+            "join('src', 'legacy.js')",
+            "const join = id => '/virtual/' + id;",
+        ),
+        (
+            "let join = id => '/virtual/' + id;\njoin = require('path').join;",
+            "join('src', 'legacy.js')",
+            "",
+        ),
+    ] {
+        let text = format!(
+            "const gulp = require('gulp');\n{first}\nexports.a = () => gulp.src(['src/index.js', {call}]).pipe(gulp.dest('d'));\nfunction plugin() {{\n  {inner}\n  return 1;\n}}\n"
+        );
+        let unused = unused_sources(&[("package.json", package), ("gulpfile.js", &text)]);
+        assert_eq!(unused, ["src/old.js"], "{text}");
+    }
+}
+
+#[test]
 fn an_entry_put_together_from_parts_is_used() {
     let package = r#"{"private":true,"devDependencies":{"webpack":"^5.0.0"}}"#;
     for config in [
@@ -556,4 +658,15 @@ fn only_the_coverage_package_that_vitest_uses_is_used() {
     let open = "export default { test: { coverage: { provider: pick() } } };\n";
     assert_eq!(unused("vitest --coverage", open), [false, false]);
     assert_eq!(unused("vitest", ISTANBUL), [false, true]);
+}
+
+#[test]
+fn a_helper_that_repeats_its_path_ends() {
+    let package = r#"{"private":true,"devDependencies":{"webpack":"^5.0.0"}}"#;
+    let calls = (0..26).fold("x".to_owned(), |inner, _| format!("f({inner})"));
+    let text = format!(
+        "const path = require('path');\nconst f = p => `${{p}}${{p}}${{p}}`;\nconst x = 'src';\nmodule.exports = {{ entry: {{ a: './src/index.js', b: path.join({calls}, 'main.js') }} }};\n"
+    );
+    let unused = unused_sources(&[("package.json", package), ("webpack.config.js", &text)]);
+    assert_eq!(unused, ["src/legacy.js", "src/old.js"]);
 }

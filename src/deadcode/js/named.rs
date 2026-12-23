@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{LazyCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
@@ -6,9 +6,11 @@ use std::sync::LazyLock;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{Argument, AssignmentTarget, CallExpression, Declaration, Expression};
+use oxc_ast::ast::{ArrowFunctionBody, FormalParameters, FunctionBody, Statement};
 use oxc_ast::ast::{ObjectExpression, ObjectProperty, ObjectPropertyKind, VariableDeclarator};
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
+use oxc_semantic::ScopeFlags;
 use regex::Regex;
 
 use super::parse::{source_type, text};
@@ -79,6 +81,8 @@ pub(super) struct Named {
     next: Values,
     looked_up: RefCell<HashSet<String>>,
     packages: HashMap<String, String>,
+    helpers: HashMap<String, String>,
+    defined: HashMap<String, usize>,
     tasks: Option<String>,
     package: serde_json::Value,
     place: Place,
@@ -158,6 +162,8 @@ const LONGEST_PATH: usize = 4096;
 
 const TASKS: &str = "<%";
 
+const GIVEN: char = '\0';
+
 const KEYS_OF_A_TARGET: &[&str] = &["cwd", "dest", "files", "options", "src"];
 
 const RUNS: &[&str] = &["configFile", "helpers", "specs"];
@@ -192,7 +198,12 @@ pub(super) fn read(path: &Path, source: String) -> Named {
     });
     for _ in 0..MOST_PASSES {
         constants.0.imports.clear();
+        constants.0.defined.clear();
         constants.visit_program(&parsed.program);
+        let Named {
+            helpers, defined, ..
+        } = &mut constants.0;
+        helpers.retain(|name, _| defined.get(name) == Some(&1));
         let next = std::mem::take(&mut constants.0.next);
         let is_same = same(&next, &constants.0.values);
         constants.0.values = next;
@@ -245,17 +256,75 @@ fn same(left: &Values, right: &Values) -> bool {
 
 struct Constants(Named);
 
+impl Constants {
+    fn define(&mut self, name: &str) {
+        *self.0.defined.entry(name.to_owned()).or_default() += 1;
+    }
+
+    fn helper(&mut self, name: &str, params: &FormalParameters<'_>, body: &Expression<'_>) {
+        let rest = params.rest.as_ref().map(|rest| &rest.rest.argument);
+        let names = params.items.iter().map(|param| &param.pattern).chain(rest);
+        let before = self.0.values.clone();
+        for (at, name) in names.enumerate() {
+            if let Some(name) = name.get_identifier_name() {
+                let more = if at < params.items.len() { "" } else { "+" };
+                let value = Value {
+                    text: Some(format!("{GIVEN}{more}{at}{GIVEN}")),
+                    ..Value::default()
+                };
+                let value = Rc::new(RefCell::new(value));
+                drop(self.0.values.insert(name.to_string(), value));
+            }
+        }
+        let path = self.0.static_path(body);
+        self.0.values = before;
+        if let Some(path) = path.filter(|path| path.contains(GIVEN)) {
+            drop(self.0.helpers.insert(name.to_owned(), path));
+        }
+    }
+}
+
+fn returned<'b, 'a>(body: &'b FunctionBody<'a>) -> Option<&'b Expression<'a>> {
+    match body.statements.as_slice() {
+        [Statement::ReturnStatement(back)] => back.argument.as_ref(),
+        _ => None,
+    }
+}
+
 impl<'a> Visit<'a> for Constants {
+    fn visit_function(&mut self, it: &oxc_ast::ast::Function<'a>, flags: ScopeFlags) {
+        if let Some(name) = &it.id {
+            self.define(&name.name);
+        }
+        if let Some(name) = &it.id
+            && let Some(body) = it.body.as_deref().and_then(returned)
+        {
+            self.helper(&name.name, &it.params, body);
+        }
+        walk::walk_function(self, it, flags);
+    }
+
     fn visit_import_declaration(&mut self, it: &oxc_ast::ast::ImportDeclaration<'a>) {
         let package = text(it.source.value);
         self.0.imports.push(package.clone());
         let names = it.specifiers.iter().flatten();
+        for name in names.clone() {
+            self.define(&name.name());
+        }
         self.0
             .packages
             .extend(names.map(|name| (name.name().to_string(), package.clone())));
     }
 
     fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'a>) {
+        for name in it.id.get_binding_identifiers() {
+            self.define(&name.name);
+        }
+        if let Some(name) = it.id.get_identifier_name()
+            && let Some((params, body)) = it.init.as_ref().and_then(function)
+        {
+            self.helper(&name, params, body);
+        }
         if let Some((name, value)) = constant(it) {
             self.0.remember(name, value, 0);
         } else if let Some(name) = it.id.get_identifier_name()
@@ -313,10 +382,31 @@ impl<'a> Visit<'a> for Constants {
     }
 
     fn visit_assignment_expression(&mut self, it: &oxc_ast::ast::AssignmentExpression<'a>) {
+        if let Some(name) = it.left.get_identifier_name() {
+            self.define(name);
+        }
         if let Some(name) = self.0.assigned(&it.left) {
             self.0.remember(&name, &it.right, 0);
         }
         walk::walk_assignment_expression(self, it);
+    }
+}
+
+fn function<'b, 'a>(
+    value: &'b Expression<'a>,
+) -> Option<(&'b FormalParameters<'a>, &'b Expression<'a>)> {
+    match value.get_inner_expression() {
+        Expression::ArrowFunctionExpression(function) => {
+            let body = match &function.body {
+                ArrowFunctionBody::FunctionBody(body) => returned(body),
+                body => body.as_expression(),
+            };
+            Some((&function.params, body?))
+        }
+        Expression::FunctionExpression(function) => {
+            Some((&function.params, returned(function.body.as_deref()?)?))
+        }
+        _ => None,
     }
 }
 
@@ -598,6 +688,14 @@ impl Named {
                     None => self.static_path(&either.right),
                 }
             }
+            Expression::CallExpression(call)
+                if let Some(path) = call
+                    .callee
+                    .get_identifier_reference()
+                    .and_then(|name| self.helpers.get(name.name.as_str())) =>
+            {
+                self.with_given(path, &call.arguments, is_loose)
+            }
             Expression::CallExpression(call) => match callee_name(&call.callee)? {
                 "cwd" if call.arguments.is_empty() => Some(String::new()),
                 "dirname" => {
@@ -609,9 +707,11 @@ impl Named {
                     let parts: Vec<String> = call
                         .arguments
                         .iter()
-                        .map(|part| {
-                            part.as_expression()
-                                .and_then(|part| self.part(part, is_loose))
+                        .map(|part| match part {
+                            Argument::SpreadElement(rest) => self
+                                .part(&rest.argument, is_loose)
+                                .filter(|rest| rest.starts_with(GIVEN)),
+                            part => self.part(part.as_expression()?, is_loose),
                         })
                         .collect::<Option<_>>()?;
                     let parts: Vec<&str> = parts
@@ -628,6 +728,32 @@ impl Named {
             }
             _ => None,
         }
+    }
+
+    fn with_given(&self, path: &str, given: &[Argument<'_>], is_loose: bool) -> Option<String> {
+        let known: Vec<LazyCell<Option<String>, _>> = given
+            .iter()
+            .map(|argument| LazyCell::new(move || self.part(argument.as_expression()?, is_loose)))
+            .collect();
+        let mut pieces = path.split(GIVEN);
+        let mut full = pieces.next()?.to_owned();
+        while let (Some(at), Some(after)) = (pieces.next(), pieces.next()) {
+            let first = at.trim_start_matches('+').parse::<usize>().ok()?;
+            let mut given = known.get(first..)?;
+            if !at.starts_with('+') {
+                given = given.get(..1)?;
+            }
+            let given: Vec<&str> = given
+                .iter()
+                .map(|part| part.as_deref())
+                .collect::<Option<_>>()?;
+            full.push_str(&given.join("/"));
+            full.push_str(after);
+            if full.len() > LONGEST_PATH {
+                return None;
+            }
+        }
+        Some(full)
     }
 
     fn is_source_folder(&self, source: &CallExpression<'_>, folder: &str) -> bool {

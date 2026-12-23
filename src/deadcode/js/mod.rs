@@ -5,6 +5,7 @@
 
 mod alias;
 mod binaries;
+mod build_settings;
 mod builds;
 pub(crate) mod config;
 mod coverage;

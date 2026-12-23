@@ -114,7 +114,7 @@ fn groups(pattern: &Regex, text: &str) -> Vec<String> {
         .collect()
 }
 
-fn call(name: &str) -> Regex {
+pub(super) fn call(name: &str) -> Regex {
     let glob = r#"(?:"[^"$\n]*"|'[^'\n]*')"#;
     compile(&format!(
         r"\b{name}(?:\s*\(\s*|[ \t]+)({glob}(?:\s*,\s*{glob})*)(?:\s*,\s*\)|[ \t]*([^\n]?))"
@@ -160,6 +160,10 @@ fn matcher(globs: &[String]) -> GlobSet {
     set.build().unwrap_or_default()
 }
 
+pub(super) fn literals(text: &str) -> Vec<String> {
+    groups(&LITERAL, text)
+}
+
 pub(super) fn matches_below(globs: &[String], folder: &Path, path: &Path) -> bool {
     path.strip_prefix(folder)
         .is_ok_and(|path| matches(globs, path))
@@ -190,7 +194,7 @@ fn named(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn named_in_tags(xml: &str) -> BTreeSet<String> {
+pub(super) fn named_in_tags(xml: &str) -> BTreeSet<String> {
     TAG.captures_iter(xml)
         .filter_map(|tag| Some(tag.get(1)?.as_str().trim_end_matches('/')))
         .filter(|name| NAMED.contains(name))

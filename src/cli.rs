@@ -1736,6 +1736,7 @@ impl External {
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
+                    || tools::is_refused_fix(error)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
@@ -1865,19 +1866,30 @@ fn finish_lint(
     };
     let targets = lint_targets(&setup);
     let is_quiet = std::env::var_os(LINT_JSON).is_some() || asked(&["-q", "--quiet", "--silent"]);
-    let eslint = script
+    let names_scripts = script
         .as_ref()
-        .filter(|scripts| !is_quiet && !scripts.standalone() && !asked(&["-c", "--config"]))
-        .and_then(|_| tools::other_setups::eslint_left_unread(&root, &targets))
-        .filter(|_| languages(&targets).1);
+        .is_some_and(|scripts| !is_quiet && !scripts.standalone())
+        && !asked(&["-c", "--config"]);
+    let script_setups = || {
+        let unread =
+            names_scripts.then(|| tools::other_setups::script_setups_left_unread(&root, &targets));
+        unread
+            .filter(|unread| unread.is_empty() || languages(&targets).1)
+            .unwrap_or_default()
+    };
     let reads_files = ruff
         .as_ref()
         .is_none_or(|python| !python.stdin && !python.standalone);
     let stylelint = (!is_quiet && reads_files)
         .then(|| tools::other_setups::stylelint_left_unread(&root, &targets))
         .flatten();
-    let code = lint_with(setup, ruff, script, to_file)?;
-    for unread in eslint.into_iter().chain(stylelint) {
+    let (code, script_setups) = std::thread::scope(|scope| {
+        let script_setups = scope.spawn(script_setups);
+        let code = lint_with(setup, ruff, script, to_file);
+        (code, script_setups.join().unwrap_or_default())
+    });
+    let code = code?;
+    for unread in script_setups.into_iter().chain(stylelint) {
         writeln!(std::io::stderr().lock(), "warning: {unread}")?;
     }
     if unreadable.is_empty() {
@@ -2709,8 +2721,8 @@ fn format_stdin(
     };
     let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
-    let ignored =
-        resolver.ignored(&absolute) || tools::in_scope(root, vec![absolute.clone()])?.is_empty();
+    let ignored = resolver.ignored(&absolute)
+        || tools::in_scope(root, vec![absolute.clone()], Some(&text))?.is_empty();
     let formatted = if ignored {
         None
     } else {
@@ -2728,6 +2740,18 @@ fn format_stdin(
             }
         }
     };
+    if flags.dry()
+        && let Some(reason) = resolver.unchecked()
+    {
+        if level >= LogLevel::Error {
+            writeln!(
+                std::io::stderr().lock(),
+                "error: {}: {reason}",
+                path.display()
+            )?;
+        }
+        return Ok(2);
+    }
     let formatted = formatted.unwrap_or_else(|| text.clone());
     if level >= LogLevel::Warn {
         let mut err = std::io::stderr().lock();

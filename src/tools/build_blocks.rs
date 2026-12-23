@@ -189,6 +189,62 @@ pub(super) struct Block {
     pub(super) text: String,
 }
 
+const LONGEST_CHAIN: usize = 20;
+
+fn whole_header(before: &str) -> String {
+    let mut lines = before.trim_end().lines().rev().take(LONGEST_CHAIN);
+    let mut whole = header(before).to_owned();
+    if whole.trim_start().starts_with('.') {
+        lines
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .clone_into(&mut whole);
+        while whole.starts_with('.')
+            && let Some(line) = lines.next()
+        {
+            whole = format!("{}{whole}", line.trim());
+        }
+    } else {
+        _ = lines.next();
+    }
+    let above = lines.map(str::trim).find(|line| !line.is_empty());
+    let above = above.unwrap_or_default();
+    let is_condition = (above.starts_with("if") && above.ends_with(')')) || above.ends_with("else");
+    if is_condition {
+        whole = format!("{above} {whole}");
+    }
+    whole
+}
+
+pub(super) fn parts(text: &str) -> Vec<(Vec<String>, String)> {
+    let mut read = String::with_capacity(text.len());
+    let mut done = Vec::new();
+    let mut open: Vec<(String, String)> = Vec::new();
+    let mut top = String::new();
+    for token in tokens(text) {
+        match token {
+            "{" => open.push((whole_header(&read), String::new())),
+            "}" => {
+                if let Some((header, text)) = open.pop() {
+                    let around = open.iter().map(|(header, _)| header.clone());
+                    done.push((around.chain([header]).collect(), text));
+                }
+                open.last_mut()
+                    .map_or(&mut top, |(_, text)| text)
+                    .push_str("{}\n");
+            }
+            token => open
+                .last_mut()
+                .map_or(&mut top, |(_, text)| text)
+                .push_str(token),
+        }
+        read.push_str(token);
+    }
+    done.push((Vec::new(), top));
+    done
+}
+
 pub(super) fn blocks_where(text: &str, is_wanted: impl Fn(&str) -> bool) -> (Vec<Block>, String) {
     let mut blocks: Vec<Block> = Vec::new();
     let mut outside = String::with_capacity(text.len());

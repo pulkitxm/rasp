@@ -116,7 +116,7 @@ pub(super) fn named_by_script(script: &Path, root: &Path) -> Vec<PathBuf> {
     let Some(source) = source.filter(|source| names_one(source)) else {
         return Vec::new();
     };
-    let first = named::read(script, source);
+    let first = named::read(script, super::build_settings::inlined(script, source));
     let bundles = first.imports.iter().any(|import| {
         package_name(import).is_some_and(|name| packages().any(|package| **package == name))
     });
@@ -136,7 +136,8 @@ pub(super) struct Configs {
 }
 
 fn read(path: &Path) -> Named {
-    named::read(path, crate::engine::read_text(path).unwrap_or_default())
+    let source = crate::engine::read_text(path).unwrap_or_default();
+    named::read(path, super::build_settings::inlined(path, source))
 }
 
 pub(super) fn configs_from(config: &Path) -> Configs {

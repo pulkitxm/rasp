@@ -56,6 +56,7 @@ struct Build {
     project: Option<PathBuf>,
     projects: Arc<Projects>,
     ktfmt: Option<PathBuf>,
+    ktlint: BTreeMap<PathBuf, BTreeSet<String>>,
 }
 
 #[derive(Debug, Default)]
@@ -444,6 +445,7 @@ fn changes_in(path: &Path, text: &str) -> Vec<Change> {
 struct Scripts {
     changes: Vec<Change>,
     ktfmt: Option<PathBuf>,
+    ktlint: BTreeMap<PathBuf, BTreeSet<String>>,
 }
 
 impl Change {
@@ -480,6 +482,7 @@ fn read_scripts(scripts: Vec<PathBuf>) -> Scripts {
             .max()
     };
     let mut ktfmt = None;
+    let mut ktlint = BTreeMap::new();
     let mut found: Vec<Vec<Change>> = Vec::new();
     let mut chosen = 0;
     for path in scripts {
@@ -489,6 +492,11 @@ fn read_scripts(scripts: Vec<PathBuf>) -> Scripts {
         let text = without_comments(&path, &text);
         if ktfmt.is_none() && text.contains("ktfmt") && KTFMT.is_match(&text) {
             ktfmt = Some(path.clone());
+        }
+        let is_pom = path.extension().is_some_and(|ext| ext == "xml");
+        let unread = super::ktlint_options::unread(&text, is_pom);
+        if !unread.is_empty() {
+            drop(ktlint.insert(path.clone(), unread));
         }
         if !SIGNS.iter().any(|sign| text.contains(sign)) {
             continue;
@@ -517,7 +525,11 @@ fn read_scripts(scripts: Vec<PathBuf>) -> Scripts {
         .filter_map(|change| change.passed_over(&changes))
         .collect();
     changes.extend(others);
-    Scripts { changes, ktfmt }
+    Scripts {
+        changes,
+        ktfmt,
+        ktlint,
+    }
 }
 
 fn is_applied_by(dir: &Path, script: &Path) -> bool {
@@ -630,6 +642,7 @@ fn build_below(known: &mut Build, dir: &Path) {
     let mut has_modules = false;
     for scripts in all {
         known.ktfmt = scripts.ktfmt.or_else(|| known.ktfmt.take());
+        known.ktlint.extend(scripts.ktlint);
         for change in scripts.changes {
             has_modules |= change.scope == Scope::Modules;
             apply(known, dir, &change);
@@ -834,6 +847,39 @@ impl JavaSetup {
     }
 }
 
+pub(super) struct Modules {
+    pub(super) folders: HashSet<PathBuf>,
+    pub(super) are_all_known: bool,
+}
+
+pub(super) fn modules(root: &Path) -> Modules {
+    static UNKNOWN: LazyLock<Regex> = LazyLock::new(|| {
+        compile(
+            r"\binclude(?:Flat)?(?:\s*\(|[ \t]+[\w\s\x22'$\[:]|[\x22'])|[&:]include\b|\binclude(?:Module|Project|Subproject)s?\s*\(\s*[^)\s,]+\s*\)|\bapply\b[^\n]*\bfrom\b|\beachDir\w*|\bfileTree\b",
+        )
+    });
+    let is_unclear = |name: &&str| {
+        std::fs::read_to_string(root.join(name)).is_ok_and(|text| {
+            let text = super::build_blocks::without_comments(&text);
+            let rest = INCLUDED_PROJECTS.replace_all(&text, |found: &Captures<'_>| {
+                let names = found.get(0).map_or("", |names| names.as_str());
+                if names.contains('$') {
+                    names.to_owned()
+                } else {
+                    String::new()
+                }
+            });
+            UNKNOWN.is_match(&rest)
+        })
+    };
+    Modules {
+        folders: included_projects(root).folders.into_iter().collect(),
+        are_all_known: !["settings.gradle", "settings.gradle.kts"]
+            .iter()
+            .any(is_unclear),
+    }
+}
+
 fn included_projects(root: &Path) -> Projects {
     let mut projects = Projects::default();
     for name in ["settings.gradle", "settings.gradle.kts"] {
@@ -873,6 +919,28 @@ pub(super) fn java_excludes(path: &Path) -> Option<String> {
     ))
 }
 
+fn ktlint_line(build: &str, names: &BTreeSet<String>) -> String {
+    format!(
+        "did not follow {} that {build} sets for ktlint, which reads .editorconfig only",
+        listed(names)
+    )
+}
+
+pub(super) fn unread_by_ktlint(root: &Path, dirs: &BTreeSet<&Path>) -> Vec<String> {
+    let mut lines: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (build, names) in dirs.iter().flat_map(|dir| build_of(dir).ktlint) {
+        let build = crate::engine::relative(root, &build);
+        _ = lines
+            .entry(ktlint_line(BUILD, &names))
+            .or_default()
+            .insert(build);
+    }
+    lines
+        .into_iter()
+        .map(|(line, builds)| line.replace(BUILD, &and_more(&builds)))
+        .collect()
+}
+
 fn sets_up_ktlint(dir: &Path) -> bool {
     dir.ancestors().any(|dir| {
         std::fs::read_to_string(dir.join(".editorconfig")).is_ok_and(|text| {
@@ -886,7 +954,11 @@ pub(crate) fn formats_kotlin(path: &Path) -> bool {
     let Some(dir) = folder(path) else {
         return true;
     };
-    let Some(build) = build_of(&dir).ktfmt else {
+    let build = build_of(&dir);
+    for (build, names) in &build.ktlint {
+        note(build, |build| ktlint_line(build, names));
+    }
+    let Some(build) = build.ktfmt else {
         return true;
     };
     if sets_up_ktlint(&dir) {
