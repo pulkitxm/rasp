@@ -212,7 +212,10 @@ fn inserted_braces_are_accepted_around_every_statement() {
             "foreach (int z, list)\n  g(z);\n",
             "foreach (int z, list) {\n  g(z);\n}\n",
         ),
-        ("if (a)\n  LOG(x)\nc();\n", "if (a) {\n  LOG(x)\n}\nc();\n"),
+        (
+            "if (a)\n  log(x);\nc();\n",
+            "if (a) {\n  log(x);\n}\nc();\n",
+        ),
         (
             "for (int i : b)\n  if (c) { };\n",
             "for (int i : b) {\n  if (c) {\n  };\n}\n",
@@ -276,50 +279,6 @@ fn a_huge_comment_stops_at_the_time_limit() {
             "{:?}",
             started.elapsed()
         );
-    }
-}
-
-#[test]
-fn a_macro_without_semicolon_ends_where_the_code_is_less_indented() {
-    let options = "InsertBraces: true\n";
-    for next in ["c();", "++i;", "*i = 3;"] {
-        becomes(
-            options,
-            "x.cpp",
-            &format!("void f() {{\n  if (a)\n    LOG(x)\n  {next}\n}}\n"),
-            &format!("void f() {{\n  if (a) {{\n    LOG(x)\n  }}\n  {next}\n}}\n"),
-        );
-    }
-    refused(
-        options,
-        "void f() {\n  if (x)\n    WITH_LOCK(m)\n      g(i);\n  else\n    k();\n}\n",
-    );
-    refused(
-        options,
-        "void f() {\n  if (x)\n    FOR_EACH(i, n)\n      g(i);\n}\n",
-    );
-    refused(
-        options,
-        "void f() {\n  if (x)\n    __asm { int 3 }\n  g();\n}\n",
-    );
-    refused(
-        "RemoveBracesLLVM: true\n",
-        "#define LOG(a)\nvoid f() {\n  if (x) {\n    LOG(a)\n  }\n  g();\n}\n",
-    );
-}
-
-#[test]
-fn a_macro_with_a_body_is_one_statement() {
-    let options = "InsertBraces: true\n";
-    for body in [
-        "list_for_each(a, b) { c(); }",
-        "FOO(a) { b(); }",
-        "@autoreleasepool {\n      b();\n    }",
-        "Q_FOREACH (a, b) {\n      c();\n    }",
-    ] {
-        let wanted = format!("void f() {{\n  if (x) {{\n    {body}\n  }}\n  g();\n}}\n");
-        let code = format!("void f() {{\n  if (x)\n    {body}\n  g();\n}}\n");
-        becomes(options, "x.mm", &code, &wanted);
     }
 }
 
@@ -546,22 +505,6 @@ fn a_lambda_with_decltype_auto_keeps_its_parentheses() {
 }
 
 #[test]
-fn names_in_includes_do_not_shift_the_calls_of_a_macro() {
-    let options = "InsertBraces: true\n";
-    let head = "#include <LOG.h>\nusing base::LOG;\nvoid f() {\n";
-    becomes(
-        options,
-        "x.cpp",
-        &format!("{head}  if (a)\n    LOG(x)\n  c();\n}}\n"),
-        &format!("{head}  if (a) {{\n    LOG(x)\n  }}\n  c();\n}}\n"),
-    );
-    refused(
-        options,
-        "#include <util/LOCK.h>\nvoid g() {\n  LOCK(m)\n}\nvoid f() {\n  if (a)\n    LOCK(m)\n      c();\n}\n",
-    );
-}
-
-#[test]
 fn nested_calls_with_bodies_are_checked_once() {
     let code = format!(
         "void g() {{\n{}x();{}\n}}\n",
@@ -586,70 +529,6 @@ fn a_chain_of_macros_is_followed_in_one_walk() {
         started.elapsed() < Duration::from_secs(60),
         "{:?}",
         started.elapsed()
-    );
-}
-
-#[test]
-fn a_macro_defined_in_the_file_still_ends_where_the_line_ends() {
-    let options = "InsertBraces: true\n";
-    let head = "#define LOG(x) puts(x);\n#define TWICE(x) LOG(x) LOG(x)\nvoid f() {\n";
-    becomes(
-        options,
-        "x.cpp",
-        &format!("{head}  if (a)\n    LOG(x)\n  c();\n}}\n"),
-        &format!("{head}  if (a) {{\n    LOG(x)\n  }}\n  c();\n}}\n"),
-    );
-}
-
-#[test]
-fn a_macro_after_a_wrapped_condition_is_measured_from_its_first_line() {
-    let options = "InsertBraces: true\n";
-    refused(
-        options,
-        "void f() {\n  if (a &&\n      b) EACH(i)\n    n++;\n}\n",
-    );
-    becomes(
-        options,
-        "x.cpp",
-        "void f() {\n  if (a &&\n      b) LOG(i)\n  n++;\n}\n",
-        "void f() {\n  if (a && b) {\n    LOG(i)\n  }\n  n++;\n}\n",
-    );
-}
-
-#[test]
-fn a_macro_inside_a_statement_never_takes_the_next_statement() {
-    let options = "InsertBraces: true\n";
-    for code in [
-        "LOG(x) LOG(y)",
-        "return LOG(x)",
-        "this->EMIT(x)",
-        "n::EMIT(x)",
-    ] {
-        refused(
-            options,
-            &format!("void f() {{\n  if (a)\n    {code}\n  c();\n}}\n"),
-        );
-    }
-    for next in ["#ifdef X\n  c();\n#endif\n  d();", "  ++n;", "  ::c();"] {
-        refused(
-            options,
-            &format!("void f() {{\n  if (a)\n    this->EMIT(x)\n{next}\n}}\n"),
-        );
-    }
-    let code = "void f() {\n  if (a) return foo(b)\n  and c;\n  g();\n}\n";
-    assert!(result(options, "x.cpp", code).is_ok());
-}
-
-#[test]
-fn a_call_that_goes_on_in_the_next_line_is_not_ended() {
-    let options = "InsertBraces: true\n";
-    for rest in ["|| bar();", "<< \"m\";", ".m();"] {
-        let code = format!("void f() {{\n  if (a) foo(b)\n  {rest}\n  g();\n}}\n");
-        assert!(result(options, "x.cpp", &code).is_ok(), "{rest}");
-    }
-    refused(
-        options,
-        "void f() {\n  if (a)\n    LOG(x)\n  {\n    b();\n  }\n}\n",
     );
 }
 

@@ -14,6 +14,7 @@ use crate::budget::is_spent;
 use crate::comma_list::starts_next_parameter;
 use crate::kinds::{Kind, LangOpts, TT};
 use crate::line::{Line, LineType, ScopeType};
+use crate::macros::Gap;
 use crate::style::{
     ArrayInitializerAlignmentStyle, BinPackArgumentsStyle, BinPackParametersStyle,
     BraceWrappingAfterControlStatementStyle, BracedListStyle, BreakBeforeReturnTypeStyle,
@@ -392,6 +393,18 @@ impl<'s> TokenAnnotator<'s> {
             && current.ends_sequence((TT::AttributeMacro, TT::PointerOrReference))
         {
             current.can_break_before.set(false);
+        }
+
+        match current.kept_gap.get() {
+            Some(Gap::Touching) => {
+                current.spaces_required_before.set(0);
+                current.must_break_before.set(false);
+                current.can_break_before.set(false);
+            }
+            Some(Gap::Spaced) if current.spaces_required_before.get() == 0 => {
+                current.spaces_required_before.set(1);
+            }
+            _ => {}
         }
 
         self.calculate_total_length(current, prev);

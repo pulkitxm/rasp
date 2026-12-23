@@ -921,6 +921,13 @@ pub struct IncludeStyle {
 }
 
 impl FormatStyle {
+    pub fn loop_macros(&self) -> impl Iterator<Item = &str> {
+        self.for_each_macros
+            .iter()
+            .chain(&self.if_macros)
+            .map(String::as_str)
+    }
+
     #[must_use]
     pub fn language_style(&self, language: LanguageKind) -> Option<Self> {
         let set = self.style_set.as_ref()?;

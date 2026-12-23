@@ -17,6 +17,7 @@ pub mod line_formatter;
 pub mod literal_fixers;
 pub mod macro_expander;
 pub mod macro_reconstructor;
+pub mod macros;
 pub mod match_path;
 pub mod namespace_comments;
 pub mod objc_property;

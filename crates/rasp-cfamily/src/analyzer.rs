@@ -5,8 +5,10 @@ Translated to Rust and changed for rasp. */
 
 use crate::annotator::TokenAnnotator;
 use crate::budget::{self, is_spent};
+use crate::kinds::{Kind, LangOpts};
 use crate::lexer::FormatTokenLexer;
 use crate::line::Line;
+use crate::macros::{Gap, LITERAL, Piece, Source, Statements, may_quote};
 use crate::parser::UnwrappedLineParser;
 use crate::replacements::Replacements;
 use crate::style::FormatStyle;
@@ -61,6 +63,54 @@ pub fn process(
     result
 }
 
+fn pieces<'t, 'a>(tokens: &'t [Tok<'a>]) -> impl Iterator<Item = Piece<'a>> + 't {
+    let mut is_directive = false;
+    tokens.iter().enumerate().map(move |(index, tok)| {
+        if index == 0 || tok.has_unescaped_newline.get() {
+            is_directive = tok.is(Kind::Hash);
+        }
+        if tok.is(Kind::Comment) {
+            Piece::Comment
+        } else if is_directive || tok.is(Kind::Eof) {
+            Piece::Directive
+        } else if tok.is_string_literal() {
+            Piece::Code(LITERAL)
+        } else {
+            Piece::Code(tok.text.get())
+        }
+    })
+}
+
+fn keep_quoted_text(code: &str, lang: LangOpts, tokens: &[Tok<'_>]) {
+    let spelled = Source::read(code, lang).spelled();
+    let mut spelled = spelled.iter().peekable();
+    let mut follows_comment = false;
+    for tok in tokens {
+        let at = tok.loc.get() as usize;
+        while spelled.next_if(|word| word.end <= at).is_some() {}
+        let is_comment = tok.is(Kind::Comment);
+        let was_comment = std::mem::replace(&mut follows_comment, is_comment);
+        let Some(word) = spelled.peek().filter(|word| word.start <= at) else {
+            continue;
+        };
+        if is_comment {
+            continue;
+        }
+        let gap = if word.start == at {
+            word.gap
+        } else {
+            Gap::Touching
+        };
+        tok.is_quoted.set(true);
+        if word.holds_statements && gap != Gap::Free {
+            tok.finalized.set(true);
+        }
+        if !was_comment {
+            tok.kept_gap.set(Some(gap));
+        }
+    }
+}
+
 fn process_in<'a>(
     arenas: &'a Arenas<'a>,
     env: &Env<'a>,
@@ -70,8 +120,17 @@ fn process_in<'a>(
 ) -> (Replacements, u32) {
     let mut style = style.clone();
     let tokens = FormatTokenLexer::new(arenas, env.code, env.first_start_column, &style).lex();
-    let runs =
-        UnwrappedLineParser::new(arenas, &style, env.first_start_column, tokens.clone()).parse();
+    if !skip_annotation && may_quote(env.code) {
+        keep_quoted_text(env.code, LangOpts::new(&style), &tokens);
+    }
+    let mut parser =
+        UnwrappedLineParser::new(arenas, &style, env.first_start_column, tokens.clone());
+    if style.insert_braces || style.remove_braces_llvm {
+        let source = Source::read(env.code, LangOpts::new(&style));
+        let loops = style.loop_macros().collect();
+        parser = parser.with_statements(Statements::read(pieces(&tokens), &source.names(), &loops));
+    }
+    let runs = parser.parse();
     let mut result = Replacements::default();
     let mut penalty = 0_u32;
     let context = Context {

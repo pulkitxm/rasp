@@ -2493,6 +2493,7 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
                 || line.is(LineType::PreprocessorDirective)
                 || current.is_unterminated_literal.get()
                 || state.top().is_inside_objc_array_literal
+                || current.is_quoted.get()
                 || is_pragma_argument(current)
             {
                 return None;
