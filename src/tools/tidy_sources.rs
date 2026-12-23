@@ -146,26 +146,44 @@ impl Includers {
 
 fn index(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
     static INCLUDE: LazyLock<Regex> =
-        LazyLock::new(|| compile(r#"(?m)^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)""#));
+        LazyLock::new(|| compile(r#"(?m)^[ \t]*#[ \t]*include[ \t]*["<]([^">\n]+)[">]"#));
+    let sources: Vec<PathBuf> = super::walk(&[root.to_path_buf()])
+        .filter(|source| super::cfamily::is_c_family(&source.to_string_lossy()))
+        .collect();
+    let parts: Vec<&PathBuf> = sources
+        .iter()
+        .filter(|source| unknown_to_clang(&source.to_string_lossy()).is_some())
+        .collect();
     let mut index: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for source in super::walk(&[root.to_path_buf()]) {
-        if !super::cfamily::is_c_family(&source.to_string_lossy()) {
-            continue;
-        }
-        let (Ok(bytes), Some(folder)) = (std::fs::read(&source), source.parent()) else {
+    for source in &sources {
+        let (Ok(bytes), Some(folder)) = (std::fs::read(source), source.parent()) else {
             continue;
         };
         let text = String::from_utf8_lossy(&bytes);
         for include in INCLUDE.captures_iter(&text) {
-            let Some(name) = include.get(1).map(|name| name.as_str()) else {
+            let Some(name) = include
+                .get(1)
+                .map(|name| name.as_str())
+                .filter(|name| unknown_to_clang(name).is_some())
+            else {
                 continue;
             };
-            if unknown_to_clang(name).is_some() {
-                let part = crate::engine::relative(root, &cleaned(&folder.join(name)));
+            let near = cleaned(&folder.join(name));
+            let ending = cleaned(Path::new(name));
+            let named: Vec<&PathBuf> = if near.is_file() {
+                vec![&near]
+            } else {
+                parts
+                    .iter()
+                    .copied()
+                    .filter(|part| part.ends_with(&ending))
+                    .collect()
+            };
+            for part in named {
                 _ = index
-                    .entry(part)
+                    .entry(crate::engine::relative(root, part))
                     .or_default()
-                    .insert(crate::engine::relative(root, &source));
+                    .insert(crate::engine::relative(root, source));
             }
         }
     }

@@ -172,6 +172,10 @@ fn a_part_that_compiles_nowhere_is_named_and_brings_no_false_errors() {
             Some(left_out.replace("return part(1)", "return 1")),
             "or in src/whole.c (it is left out there)",
         ),
+        (
+            Some("#include <parts/middle.inl>\n".to_owned()),
+            "or in src/whole.c (src/whole.c:1: 'parts/middle.inl' file not found)",
+        ),
     ] {
         let (_dir, root) = project(&[
             ("parts/part.inl", PART.as_bytes()),
