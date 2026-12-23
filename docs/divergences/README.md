@@ -48,6 +48,7 @@ Places where `rasp fmt` deliberately prints something other than the formatter i
 - [The blocks inside a definition stay there](markdown-definitions.md)
 - [The section name of an Internet-Draft stays on its line](markdown-draft-sections.md)
 - [Front matter ends only at a line of its own](markdown-front-matter-end.md)
+- [A heading keeps the `#` in its text](markdown-heading-hashes.md)
 - [Code between highlight tags stays as written](markdown-highlight-tags.md)
 - [An HTML block below a list stays outside of it](markdown-html-block-below-list.md)
 - [A code block with an include line stays as written](markdown-include-lines.md)
