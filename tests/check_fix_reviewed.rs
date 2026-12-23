@@ -544,6 +544,10 @@ fn values_that_a_third_round_of_attacks_found_are_kept() {
             "def a(b); (b) / 2; end\n# and/or don't\ny = 'a  \nb'\n",
         ),
         (
+            "a_test.go",
+            "package a\n\nfunc ExampleA() {\n\tA()\n\t// OUTPUT:\n\t// b @ c\n}\n",
+        ),
+        (
             "a.go",
             "package a\n\n/*\n#define X x @ y\n*/\nimport \"C\" // cgo\n",
         ),

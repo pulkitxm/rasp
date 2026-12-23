@@ -372,6 +372,12 @@ static READ_BY_TOOLS: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static IMPORTS_C: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*(?:import\b[\s(]*)?"C"\s*(?:$|[;)]|//|/\*)"#).ok());
 
+static OUTPUT: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("(?i)output:").ok());
+
+fn shows_an_output(text: &str) -> bool {
+    OUTPUT.as_ref().is_none_or(|regex| regex.is_match(text))
+}
+
 static READS_MAKEFILE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"MAKEFILE_LIST|\b(?:grep|sed|awk)\b[^\n]*\b[Mm]akefile\b").ok());
 
@@ -416,7 +422,7 @@ fn reads(ctx: &FileCtx<'_>, comment: &Comment) -> bool {
                 IMPORTS_C
                     .as_ref()
                     .is_none_or(|regex| regex.is_match(ctx.text))
-                    || (ctx.path.ends_with("_test.go") && ctx.text.contains("utput:"))
+                    || (ctx.path.ends_with("_test.go") && shows_an_output(ctx.text))
             }
             Lang::Shell => crate::quoting::may_read_its_comments(ctx.text),
             Lang::Makefile => READS_MAKEFILE
