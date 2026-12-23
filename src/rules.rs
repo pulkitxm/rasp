@@ -628,17 +628,27 @@ pub(crate) fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
     if spans.is_empty() {
         return std::borrow::Cow::Borrowed(line);
     }
-    let hidden = |at: usize| {
-        spans.iter().any(|&(start, end)| {
-            (start..end).contains(&at)
-                && line
-                    .get(start..at)
-                    .is_some_and(|shown| shown.chars().count() >= SECRET_SHOWN_CHARS)
+    let mut hidden: Vec<(usize, usize)> = spans
+        .into_iter()
+        .filter_map(|(start, end)| {
+            let (shown, _) = line
+                .get(start..end)?
+                .char_indices()
+                .nth(SECRET_SHOWN_CHARS)?;
+            Some((start + shown, end))
         })
-    };
+        .collect();
+    hidden.sort_unstable();
+    let mut hidden = hidden.into_iter().peekable();
+    let mut until = 0;
     std::borrow::Cow::Owned(
         line.char_indices()
-            .map(|(at, c)| if hidden(at) { '*' } else { c })
+            .map(|(at, c)| {
+                while let Some((_, end)) = hidden.next_if(|(from, _)| *from <= at) {
+                    until = until.max(end);
+                }
+                if at < until { '*' } else { c }
+            })
             .collect(),
     )
 }

@@ -150,3 +150,128 @@ fn a_manifest_that_cargo_cannot_load_is_named_and_fails_the_run() {
         );
     }
 }
+
+fn program(root: &std::path::Path, name: &str, script: &str) {
+    let path = root.join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn rasp(root: &std::path::Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
+        .args(args)
+        .current_dir(root)
+        .env("RASP_CACHE_DIR", root.join(".rasp-cache"))
+        .env_remove("GITHUB_ACTIONS");
+    command
+}
+
+fn everything(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[test]
+fn a_formatter_error_is_redacted_in_every_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    program(
+        root,
+        "bin/node",
+        &format!(
+            "#!/bin/sh\necho 'Error: cannot reach https://oauth2:{SECRET}@host.example/x' >&2\nexit 1\n"
+        ),
+    );
+    std::fs::write(root.join("a.js"), "const a  =  1;\n").unwrap();
+    std::fs::write(root.join("prettier.config.js"), "throw 1;\n").unwrap();
+    let path = format!(
+        "{}:{}",
+        root.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+    for args in [
+        &["fmt", "--check"][..],
+        &["fmt", "--check", "--output-format", "json"],
+        &["fmt", "--check", "--output-format", "sarif"],
+        &["fmt", "--check", "--output-format", "junit"],
+        &["fmt", "--stdin-filepath", "a.js"],
+    ] {
+        let source = std::fs::File::open(root.join("a.js")).unwrap();
+        let output = rasp(root, args)
+            .env("PATH", &path)
+            .stdin(source)
+            .output()
+            .unwrap();
+        let shown = everything(&output);
+        assert!(shown.contains("host.example"), "{args:?}: {shown}");
+        assert!(!shown.contains(SECRET), "{args:?}: {shown}");
+    }
+}
+
+#[test]
+fn a_file_that_a_linter_names_as_unchecked_is_redacted() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    program(
+        root,
+        "cargo",
+        &format!(
+            "#!/bin/sh\necho 'error: fetch https://oauth2:{SECRET}@host.example/x' >&2\nexit 101\n"
+        ),
+    );
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+    std::fs::write(root.join("src/lib.rs"), "pub const ONE: u8 = 1;\n").unwrap();
+    for args in [&["lint"][..], &["lint", "--format", "json"]] {
+        let output = rasp(root, args)
+            .env("RASP_CARGO", root.join("cargo"))
+            .output()
+            .unwrap();
+        let shown = everything(&output);
+        assert!(
+            shown.contains(
+                "warning: clippy could not lint Cargo.toml: error: fetch https://***@host.example/x"
+            ),
+            "{args:?}: {shown}"
+        );
+        assert!(!shown.contains(SECRET), "{args:?}: {shown}");
+    }
+}
+
+#[test]
+fn a_manifest_that_cannot_load_is_named_even_when_another_workspace_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    program(
+        root,
+        "cargo",
+        "#!/bin/sh\nif [ \"$1\" = locate-project ]; then case \"$*\" in */a/Cargo.toml) echo 'error: a is broken' >&2; exit 101;; esac; echo \"$PWD/b/Cargo.toml\"; exit; fi\necho 'error: b does not build' >&2\nexit 101\n",
+    );
+    for package in ["a", "b"] {
+        std::fs::create_dir_all(root.join(package).join("src")).unwrap();
+        std::fs::write(root.join(package).join("Cargo.toml"), "[package]\n").unwrap();
+        std::fs::write(
+            root.join(package).join("src/lib.rs"),
+            "pub const A: u8 = 1;\n",
+        )
+        .unwrap();
+    }
+    let output = rasp(root, &["lint"])
+        .env("RASP_CARGO", root.join("cargo"))
+        .output()
+        .unwrap();
+    let shown = everything(&output);
+    assert!(
+        shown.contains("clippy could not lint a/Cargo.toml: error: a is broken"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("clippy could not lint b/Cargo.toml"),
+        "{shown}"
+    );
+}

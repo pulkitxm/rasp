@@ -310,6 +310,7 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
             json!({ "content": [{ "type": "text", "text": text }], "structuredContent": structured, "isError": false })
         }
         Err(ToolError(message)) => {
+            let message = crate::redact::redact(&message);
             json!({ "content": [{ "type": "text", "text": message }], "isError": true })
         }
     })

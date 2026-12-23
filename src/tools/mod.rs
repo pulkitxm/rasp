@@ -127,7 +127,9 @@ impl std::fmt::Display for FileFailure {
         write!(
             f,
             "{} could not lint {}: {}",
-            self.tool, self.path, self.reason
+            self.tool,
+            self.path,
+            crate::redact::redact(&self.reason)
         )
     }
 }
@@ -142,7 +144,8 @@ pub(crate) struct FixFailure {
 
 impl std::fmt::Display for FixFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} could not fix its files: {}", self.tool, self.reason)
+        let reason = crate::redact::redact(&self.reason);
+        write!(f, "{} could not fix its files: {reason}", self.tool)
     }
 }
 

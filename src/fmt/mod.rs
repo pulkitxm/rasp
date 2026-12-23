@@ -552,7 +552,7 @@ impl Failed {
     fn external(path: &str, error: &anyhow::Error) -> Self {
         Self {
             path: path.to_owned(),
-            message: format!("{error:#}"),
+            message: crate::redact::said(error),
             missing: error
                 .downcast_ref::<crate::tools::managed::NotInstalled>()
                 .map(|missing| missing.tool),
@@ -846,7 +846,7 @@ pub(crate) fn run(
                 if broken.insert(config.path.clone()) {
                     report.failed.push(Failed {
                         path: engine::relative(request.root, &config.path),
-                        message: config.reason,
+                        message: crate::redact::redact(&config.reason).into_owned(),
                         missing: None,
                     });
                 }
@@ -878,7 +878,7 @@ fn uncached(
                 Ok(config) => FileOutcome::Config(config),
                 Err(error) => FileOutcome::Failed(Failed {
                     path: rel.to_owned(),
-                    message: format!("{error:#}"),
+                    message: crate::redact::said(&error),
                     missing: None,
                 }),
             };
@@ -928,7 +928,7 @@ fn cached(
                 Ok(config) => FileOutcome::Config(config),
                 Err(error) => FileOutcome::Failed(Failed {
                     path: rel.to_owned(),
-                    message: format!("{error:#}"),
+                    message: crate::redact::said(&error),
                     missing: None,
                 }),
             };
@@ -1000,7 +1000,7 @@ fn native(
         Ok(settled) => finish(path, rel, text, &settled, mode),
         Err(error) => FileOutcome::Failed(Failed {
             path: rel.to_owned(),
-            message: format!("{error:#}"),
+            message: crate::redact::said(&error),
             missing: None,
         }),
     }
@@ -1228,7 +1228,7 @@ fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> 
     {
         return FileOutcome::Failed(Failed {
             path: rel.to_owned(),
-            message: error.to_string(),
+            message: crate::redact::redact(&error.to_string()).into_owned(),
             missing: None,
         });
     }

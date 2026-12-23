@@ -521,7 +521,7 @@ impl Resolver {
                             .map(ToString::to_string)
                             .collect::<Vec<_>>()
                             .join(": "),
-                        message: format!("{error:#}"),
+                        message: crate::redact::said(&error),
                     });
                     break;
                 }

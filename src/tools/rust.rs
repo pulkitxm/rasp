@@ -709,23 +709,29 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
         .collect();
     let mut found = Vec::new();
     let workspaces = workspaces(&cargo, files);
-    for workspace in workspaces.roots {
-        found.extend(
-            clippy(&cargo, root, &workspace, online, &mut Fixes::default())?
-                .into_iter()
-                .filter(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path)),
-        );
-    }
-    let mut linted = Linted::from(found);
-    linted.failed = workspaces
+    let failure = |manifest: &Path, reason: String| FileFailure {
+        tool: "clippy",
+        path: crate::engine::relative(root, manifest),
+        reason,
+    };
+    let mut failed: Vec<FileFailure> = workspaces
         .unloaded
         .into_iter()
-        .map(|(manifest, reason)| FileFailure {
-            tool: "clippy",
-            path: crate::engine::relative(root, &manifest),
-            reason,
-        })
+        .map(|(manifest, reason)| failure(&manifest, reason))
         .collect();
+    for workspace in workspaces.roots {
+        match clippy(&cargo, root, &workspace, online, &mut Fixes::default()) {
+            Ok(items) => found.extend(
+                items
+                    .into_iter()
+                    .filter(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path)),
+            ),
+            Err(error) if failed.is_empty() => return Err(error),
+            Err(error) => failed.push(failure(&workspace.join("Cargo.toml"), format!("{error:#}"))),
+        }
+    }
+    let mut linted = Linted::from(found);
+    linted.failed = failed;
     Ok(linted)
 }
 

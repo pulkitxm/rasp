@@ -1751,7 +1751,7 @@ impl External {
             });
         let mut err = std::io::stderr().lock();
         for warning in &self.warnings {
-            writeln!(err, "warning: {warning}")?;
+            writeln!(err, "warning: {}", crate::redact::redact(warning))?;
         }
         for (linter, failure) in &skipped {
             if let Some(file) = failure.downcast_ref::<tools::FileFailure>() {
@@ -2368,7 +2368,11 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
                 Err(error) => {
                     codes.push(2);
                     if flags.level() >= LogLevel::Error {
-                        writeln!(std::io::stderr().lock(), "error: {error:#}")?;
+                        writeln!(
+                            std::io::stderr().lock(),
+                            "error: {}",
+                            crate::redact::said(&error)
+                        )?;
                     }
                     ruff = summarized.then_some(Ruff {
                         captured: None,
@@ -2395,7 +2399,7 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
     if level >= LogLevel::Warn {
         let mut err = std::io::stderr().lock();
         for note in &report.notes {
-            writeln!(err, "warning: {note}")?;
+            writeln!(err, "warning: {}", crate::redact::redact(note))?;
         }
     }
     Ok(())
@@ -2713,8 +2717,9 @@ fn format_stdin(
                 if level >= LogLevel::Error {
                     writeln!(
                         std::io::stderr().lock(),
-                        "error: {}: {error:#}",
-                        path.display()
+                        "error: {}: {}",
+                        path.display(),
+                        crate::redact::said(&error)
                     )?;
                 }
                 return Ok(2);

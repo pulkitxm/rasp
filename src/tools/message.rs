@@ -20,21 +20,29 @@ fn verbose() -> bool {
 }
 
 fn summary(text: &str) -> String {
-    let lines: Vec<&str> = text
+    let all: Vec<&str> = text
         .lines()
         .filter(|line| !line.trim().is_empty())
         .collect();
-    let error = lines.iter().position(|line| is_error(line)).unwrap_or(0);
-    if let Some((message, causes)) = traceback(&lines) {
-        return shortened(&message, &causes);
-    }
+    let (mut raised, lines) = traceback(&all);
+    let found = lines.iter().position(|line| is_error(line));
+    let error = found.unwrap_or(0);
     let mut told = lines
         .iter()
         .skip(error)
         .filter(|line| !is_noise(line))
         .copied();
-    let Some(first) = told.next().or_else(|| lines.first().copied()) else {
-        return String::new();
+    let first = if found.is_none() && !raised.is_empty() {
+        None
+    } else {
+        told.next().or_else(|| lines.first().copied())
+    };
+    let Some(first) = first else {
+        let Some(message) = raised.pop() else {
+            return String::new();
+        };
+        raised.extend(causes(&lines));
+        return shortened(&message, &raised);
     };
     let mut message = first.trim().to_owned();
     while message.ends_with(':') || message.ends_with(" imports") {
@@ -49,16 +57,27 @@ fn summary(text: &str) -> String {
         message.push_str(&place);
     }
     let mut causes = causes(lines.get(error..).unwrap_or_default());
+    causes.append(&mut raised);
     causes.retain(|cause| !message.ends_with(cause.as_str()));
     shortened(&message, &causes)
 }
 
+const MOST_CAUSES: usize = 16;
+const FIRST_CAUSES: usize = 8;
+
 fn shortened(message: &str, causes: &[String]) -> String {
-    let parts: Vec<&str> = std::iter::once(message)
+    let left_out;
+    let mut parts: Vec<&str> = std::iter::once(message)
         .chain(causes.iter().map(String::as_str))
         .collect();
+    let extra = causes.len().saturating_sub(MOST_CAUSES);
+    if extra > 0 {
+        left_out = format!("({extra} more causes, see --verbose)");
+        let from = 1 + FIRST_CAUSES;
+        drop(parts.splice(from..from + extra, [left_out.as_str()]));
+    }
     let lengths: Vec<usize> = parts.iter().map(|part| part.chars().count()).collect();
-    let separators = 2 * causes.len();
+    let separators = 2 * parts.len().saturating_sub(1);
     if lengths.iter().sum::<usize>() + separators <= LONGEST {
         return parts.join(": ");
     }
@@ -94,35 +113,45 @@ pub(crate) fn cut(text: &str, longest: usize) -> String {
         .map_or_else(|| text.to_owned(), |start| format!("{start}..."))
 }
 
-fn traceback(lines: &[&str]) -> Option<(String, Vec<String>)> {
-    let lines: Vec<&str> = lines
+fn traceback<'a>(lines: &[&'a str]) -> (Vec<String>, Vec<&'a str>) {
+    fn inside(line: &str) -> &str {
+        line.trim_start().strip_prefix("| ").unwrap_or(line)
+    }
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let mut raised: Vec<String> = Vec::new();
+    let mut rest = Vec::new();
+    let mut frames: Option<(usize, &str, &str)> = None;
+    let mut left = lines.iter();
+    while let Some(line) = left.next() {
+        let inner = inside(line);
+        if let Some((file, number)) = frame(inner) {
+            frames = Some((indent(inner), file, number));
+            continue;
+        }
+        if [
+            "Traceback (most recent call last)",
+            "During handling of the above exception",
+            "The above exception was the direct cause",
+        ]
         .iter()
-        .map(|line| {
-            let inner = line.trim_start();
-            inner.strip_prefix("| ").unwrap_or(line)
-        })
-        .collect();
-    let first_frame = lines.iter().position(|line| frame(line).is_some())?;
-    let mut raised = Vec::new();
-    let mut place = None;
-    let mut rest = lines.iter().skip(first_frame);
-    while let Some(line) = rest.next() {
-        if let Some(found) = frame(line) {
-            place = Some(found);
+        .any(|start| inner.trim_start().starts_with(start))
+        {
             continue;
         }
-        if line.starts_with(char::is_whitespace) || starts_with(line, "Traceback ") {
-            continue;
-        }
-        let Some((file, number)) = place.take() else {
+        let Some((depth, file, number)) = frames else {
+            rest.push(*line);
             continue;
         };
-        let mut told = line.trim().to_owned();
+        if indent(inner) >= depth {
+            continue;
+        }
+        frames = None;
+        let mut told = inner.trim().to_owned();
         if told.ends_with(':')
-            && let Some(next) = rest.next()
+            && let Some(next) = left.next()
         {
             told.push(' ');
-            told.push_str(next.trim());
+            told.push_str(inside(next).trim());
         }
         if ["SyntaxError", "IndentationError", "TabError"]
             .iter()
@@ -130,22 +159,10 @@ fn traceback(lines: &[&str]) -> Option<(String, Vec<String>)> {
         {
             told = format!("{told} at {file}:{number}");
         }
+        raised.retain(|earlier| *earlier != told);
         raised.push(told);
     }
-    raised.reverse();
-    raised.dedup();
-    let before = lines
-        .iter()
-        .take(first_frame)
-        .find(|line| is_error(line))
-        .map(|line| line.trim().to_owned());
-    let mut raised = raised.into_iter();
-    let message = match before {
-        Some(error) => error,
-        None => raised.next()?,
-    };
-    let causes: Vec<String> = raised.collect();
-    Some((message, causes))
+    (raised, rest)
 }
 
 fn frame(line: &str) -> Option<(&str, &str)> {
@@ -383,6 +400,37 @@ mod tests {
                 assert!(shown.chars().count() <= 400, "{told}");
             }
         }
+    }
+
+    #[test]
+    fn a_traceback_joins_the_error_and_its_causes_instead_of_replacing_them() {
+        let trace = "Traceback (most recent call last):\n  File \"a.py\", line 1, in f\n    x\nKeyError: 'x'\n";
+        assert_eq!(
+            summary(&format!(
+                "{trace}error: could not compile `demo`\n\nCaused by:\n  disk full\n"
+            )),
+            "error: could not compile `demo`: disk full: KeyError: 'x'"
+        );
+        let indented = format!("  {}\n", trace.trim_end().replace('\n', "\n  "));
+        assert_eq!(
+            summary(&format!(
+                "error: failed to run custom build command for `pyb v0.1.0`\n\nCaused by:\n  process didn't exit successfully (exit status: 1)\n  --- stderr\n{indented}"
+            )),
+            "error: failed to run custom build command for `pyb v0.1.0`: process didn't exit successfully (exit status: 1): KeyError: 'x'"
+        );
+    }
+
+    #[test]
+    fn a_long_list_of_causes_says_how_many_are_left_out() {
+        let causes: Vec<String> = (0..3000).map(|n| format!("cause {n}")).collect();
+        let causes = format!("\nCaused by:\n  {}\n", causes.join("\n\nCaused by:\n  "));
+        let told = summary(&format!("error: a\n{causes}"));
+        assert!(
+            told.contains("cause 0: ") && told.ends_with("cause 2999"),
+            "{told}"
+        );
+        assert!(told.contains("(2984 more causes, see --verbose)"), "{told}");
+        assert!(told.len() < 1000, "{}", told.len());
     }
 
     #[test]
