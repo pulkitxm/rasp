@@ -22,6 +22,7 @@ export const pageTitles: Record<string, string> = {
   "/docs/performance/":
     "Performance: the parallel walk, result cache and task cache",
   "/docs/roadmap/": "rasp roadmap: shipped and coming next",
+  "/docs/licenses/": "Licenses and acknowledgements of rasp",
   "/docs/commands/": "All rasp commands",
   "/docs/rules/": "All rasp rules and their levels",
 };
