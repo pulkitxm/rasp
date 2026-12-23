@@ -136,7 +136,7 @@ impl SourceTextExt for SourceText<'_> {
         let mut discount_next_newline = false;
         let mut chars = text[end as usize..slice_end].chars().peekable();
         while let Some(char) = chars.next() {
-            if matches!(char, ';' | ')') && limit.is_some() {
+            if char == ')' && limit.is_some() {
                 discount_next_newline = count > 0;
                 continue;
             }

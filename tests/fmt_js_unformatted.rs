@@ -4,6 +4,19 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+const COMMENTS_BEFORE_A_LONE_SEMICOLON: &str = "a()
+/* one */;
+/** two */;
+/** three */ b;
+c
+/* four */;
+
+d;
+class A { e = f
+/* five */;
+g }
+";
+
 const COMMENTS_BEHIND_A_COMMA_OPERATOR: &str = "(this.a = [], // one
 this.b = null);
 x = (a = {}, // two
@@ -1285,6 +1298,11 @@ fn a_number_in_quotes_is_a_number_only_when_the_key_stays_the_same() {
         assert_same(&options, "numbers.js", NUMBERS_IN_QUOTES);
         assert_same(&options, "numbers.ts", NUMBERS_IN_QUOTES);
     }
+}
+
+#[test]
+fn a_comment_before_a_lone_semicolon_looks_at_the_text_behind_it() {
+    assert_matches_prettier("lone.js", COMMENTS_BEFORE_A_LONE_SEMICOLON);
 }
 
 #[test]
