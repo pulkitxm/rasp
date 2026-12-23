@@ -12,6 +12,9 @@ on:
       minutes:
         type: number
         default: 40
+      online:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -66,7 +69,8 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
           MANIFEST: ${{ inputs.manifest }}
-        run: python3 eval/gate.py --manifest "$MANIFEST" run --baseline "$RUNNER_TEMP/baseline/rasp" --shard "$SHARD/$SHARDS" --out "$RUNNER_TEMP/results"
+          ONLINE: ${{ inputs.online && '--online' || '' }}
+        run: python3 eval/gate.py --manifest "$MANIFEST" run --baseline "$RUNNER_TEMP/baseline/rasp" --shard "$SHARD/$SHARDS" --out "$RUNNER_TEMP/results" ${ONLINE:+"$ONLINE"}
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

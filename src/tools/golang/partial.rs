@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Error, Result};
 use serde::Deserialize;
 
-use super::{Vetted, go_command, is_test, package_dirs, vet_with, vet_without_go};
+use super::{Module, Vetted, is_test, package_dirs, vet_with, vet_without_go};
 
 const ARGUMENTS: usize = 24_000;
 const FIELDS: &str = "-json=ImportPath,Dir,Error,Incomplete,ForTest,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,EmbedFiles";
@@ -38,12 +38,9 @@ struct Split {
     without_test_types: BTreeSet<PathBuf>,
 }
 
-fn loaded(go: &Path, module: &Path, online: bool) -> BTreeMap<PathBuf, Loaded> {
+fn loaded(module: &Module<'_>) -> BTreeMap<PathBuf, Loaded> {
     let mut dirs: BTreeMap<PathBuf, Loaded> = BTreeMap::new();
-    let Ok(output) = go_command(go, module, online)
-        .args(["list", "-e", "-test", FIELDS, "./..."])
-        .output()
-    else {
+    let Ok(output) = module.output(&["list", "-e", "-test", FIELDS, "./..."]) else {
         return dirs;
     };
     let packages = serde_json::Deserializer::from_slice(&output.stdout).into_iter::<Package>();
@@ -120,7 +117,7 @@ fn chunks(typed: &[String]) -> Vec<Vec<&str>> {
     chunks
 }
 
-fn vet_typed(go: &Path, root: &Path, module: &Path, online: bool, split: &Split) -> Result<Vetted> {
+fn vet_typed(module: &Module<'_>, split: &Split) -> Result<Vetted> {
     let overlay = tempfile::NamedTempFile::new()?;
     let hidden: BTreeMap<&Path, &str> = split
         .hidden
@@ -136,7 +133,7 @@ fn vet_typed(go: &Path, root: &Path, module: &Path, online: bool, split: &Split)
             args.extend(["-overlay", &overlay]);
         }
         args.extend(chunk);
-        let part = vet_with(go, root, module, online, &args)?;
+        let part = vet_with(module, &args)?;
         vetted.found.extend(part.found);
         vetted.broken = vetted.broken.or(part.broken);
     }
@@ -189,25 +186,21 @@ fn named(root: &Path, module: &Path, split: &Split, all: &BTreeSet<&Path>) -> St
     code.into_iter().chain(tests).collect::<Vec<_>>().join(", ")
 }
 
-pub(super) fn vet(
-    go: &Path,
-    root: &Path,
-    module: &Path,
-    online: bool,
-    files: &[PathBuf],
-    error: Error,
-) -> Vetted {
+pub(super) fn vet(target: &Module<'_>, files: &[PathBuf], error: &Error) -> Vetted {
+    let Module {
+        root, dir: module, ..
+    } = *target;
     let all: BTreeSet<&Path> = package_dirs(files)
         .into_iter()
         .filter(|(home, _)| *home == module)
         .map(|(_, dir)| dir)
         .collect();
-    let mut packages = split(module, &all, &loaded(go, module, online));
+    let mut packages = split(module, &all, &loaded(target));
     let mut vetted = Vetted::default();
     if !packages.typed.is_empty()
         && !(packages.hidden.is_empty() && packages.without_types.is_empty())
     {
-        match vet_typed(go, root, module, online, &packages) {
+        match vet_typed(target, &packages) {
             Ok(typed) => vetted = typed,
             Err(_) => packages.typed.clear(),
         }
@@ -230,14 +223,12 @@ pub(super) fn vet(
         .into_iter()
         .filter(|found| is_test(&found.path)),
     );
-    vetted.broken = Some(if all.is_empty() {
-        error
+    let names = named(root, module, &packages, &all);
+    vetted.broken = Some(Error::msg(if names.is_empty() {
+        format!("{error:#}")
     } else {
-        Error::msg(format!(
-            "{error:#}; only checked without types: {}",
-            named(root, module, &packages, &all)
-        ))
-    });
+        format!("{error:#}; only checked without types: {names}")
+    }));
     vetted
 }
 

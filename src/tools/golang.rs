@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
@@ -83,13 +83,33 @@ fn position(root: &Path, module: &Path, posn: &str) -> Option<(String, usize, us
     Some((crate::engine::relative(root, &file), line, column))
 }
 
-fn go_command(go: &Path, module: &Path, online: bool) -> Command {
-    let mut command = Command::new(go);
-    _ = command.current_dir(module);
-    if !online {
-        _ = command.env("GOPROXY", "off").env("GONOPROXY", "none");
+struct Module<'a> {
+    go: &'a Path,
+    root: &'a Path,
+    dir: &'a Path,
+    online: bool,
+    outside_work: bool,
+}
+
+impl Module<'_> {
+    fn command(&self) -> Command {
+        let mut command = Command::new(self.go);
+        _ = command.current_dir(self.dir);
+        if !self.online {
+            _ = command.env("GOPROXY", "off").env("GONOPROXY", "none");
+        }
+        if self.outside_work {
+            _ = command.env("GOWORK", "off");
+        }
+        command
     }
-    command
+
+    fn output(&self, args: &[&str]) -> Result<Output> {
+        self.command()
+            .args(args)
+            .output()
+            .with_context(|| format!("cannot run {}", self.go.display()))
+    }
 }
 
 const COMPILE: &str = "govet/compile";
@@ -210,12 +230,14 @@ struct Vetted {
     broken: Option<anyhow::Error>,
 }
 
-fn vet_with(go: &Path, root: &Path, module: &Path, online: bool, args: &[&str]) -> Result<Vetted> {
-    let output = go_command(go, module, online)
-        .args(["vet", "-json"])
-        .args(args)
-        .output()
-        .with_context(|| format!("cannot run {}", go.display()))?;
+fn vet_with(target: &Module<'_>, args: &[&str]) -> Result<Vetted> {
+    let Module {
+        root,
+        dir: module,
+        online,
+        ..
+    } = *target;
+    let output = target.output(&[&["vet", "-json"], args].concat())?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let VetOutput {
@@ -279,11 +301,14 @@ fn vet_with(go: &Path, root: &Path, module: &Path, online: bool, args: &[&str]) 
     Ok(Vetted { found, broken })
 }
 
-fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Found>> {
-    let output = go_command(go, module, online)
-        .args(["mod", "tidy", "-diff"])
-        .output()
-        .with_context(|| format!("cannot run {}", go.display()))?;
+fn tidy(target: &Module<'_>) -> Result<Option<Found>> {
+    let Module {
+        root,
+        dir: module,
+        online,
+        ..
+    } = *target;
+    let output = target.output(&["mod", "tidy", "-diff"])?;
     if output.status.success() {
         return Ok(None);
     }
@@ -318,6 +343,12 @@ fn offline_hint(online: bool, message: &str) -> &'static str {
     } else {
         ""
     }
+}
+
+fn is_outside_work(error: &anyhow::Error) -> bool {
+    let error = error.to_string();
+    error.contains("listed in go.work")
+        || error.contains("module is not one of the workspace modules")
 }
 
 fn is_vetted(module: &Path, dir: &Path) -> bool {
@@ -396,22 +427,34 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     };
     let mut found = Vec::new();
     let mut failures = Vec::new();
-    for module in module_roots(files) {
-        let checked = match vet_with(&go, root, &module, online, &["./..."]) {
+    for dir in module_roots(files) {
+        let mut module = Module {
+            go: &go,
+            root,
+            dir: &dir,
+            online,
+            outside_work: false,
+        };
+        let mut vetted = vet_with(&module, &["./..."]);
+        if vetted.as_ref().is_err_and(is_outside_work) {
+            module.outside_work = true;
+            vetted = vet_with(&module, &["./..."]);
+        }
+        let checked = match vetted {
             Ok(vetted) => {
                 found.extend(vetted.found);
-                failures.extend(vetted.broken.map(|error| (module.clone(), error)));
-                tidy(&go, root, &module, online)
+                failures.extend(vetted.broken.map(|error| (dir.clone(), error)));
+                tidy(&module)
             }
             Err(error) => {
-                let vetted = partial::vet(&go, root, &module, online, files, error);
+                let vetted = partial::vet(&module, files, &error);
                 found.extend(vetted.found);
                 vetted.broken.map_or(Ok(None), Err)
             }
         };
         match checked {
             Ok(untidy) => found.extend(untidy),
-            Err(error) => failures.push((module, error)),
+            Err(error) => failures.push((dir, error)),
         }
     }
     let mut seen = HashSet::new();

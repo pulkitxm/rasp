@@ -101,7 +101,33 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("| b/b: panic | `fmt` | #8 |", text)
 
 
+    def test_a_known_failure_can_give_a_reason_in_place_of_an_issue(self):
+        known = [{"repo": "a/a", **PANIC, "reason": "a repo | of its own"}]
+        verdict = gate.judge([result("a/a", PANIC)], known, ["a/a", "b/b"])
+        self.assertIn(
+            "| a/a: panic | `fmt` | a repo \\| of its own |", gate.markdown(verdict)
+        )
+        verdict = gate.judge([result("a/a")], known, ["a/a"])
+        self.assertIn(
+            "- a/a: panic in `fmt`, a repo | of its own", gate.markdown(verdict)
+        )
+
+
 class ManifestTest(unittest.TestCase):
+    def test_the_known_list_of_the_wide_manifest_is_in_its_own_file(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as folder:
+            manifest = Path(folder) / "repos.toml"
+            manifest.write_text('[[repo]]\nname = "a/a"\n')
+            (Path(folder) / "wide.toml").write_text(
+                '[[known]]\nrepo = "a/a"\nclass = "panic"\nreason = "r"\n'
+            )
+            repos, known = gate.load(manifest)
+        self.assertEqual([repo["name"] for repo in repos], ["a/a"])
+        self.assertEqual([entry["reason"] for entry in known], ["r"])
+
     def test_shards_cover_every_repo_once(self):
         repos, _ = gate.load()
         names = [repo["name"] for n in range(1, 5) for repo in gate.shard(repos, n, 4)]
@@ -137,14 +163,15 @@ class RunTest(unittest.TestCase):
             {"name": "b/fine", "url": "u", "commit": "2"},
         ]
 
-        def check(repo, baseline):
+        def check(repo, baseline, downloads):
+            self.assertTrue(downloads)
             if repo["name"] == "a/broken":
                 raise subprocess.TimeoutExpired(["rasp", "lint"], 600)
             return []
 
         with tempfile.TemporaryDirectory() as out:
             args = SimpleNamespace(
-                manifest="any.toml", shard="1/1", only=None, out=out, baseline="old"
+                manifest="any.toml", shard="1/1", only=None, out=out, baseline="old", online=True
             )
             with (
                 mock.patch.object(gate, "load", return_value=(repos, [])) as load,
@@ -169,6 +196,9 @@ class RunTest(unittest.TestCase):
 
         repos, known = gate.load(Path(gate.__file__).with_name("repos.toml"))
         self.assertGreater(len(repos), 500)
-        self.assertEqual(known, [])
+        names = {repo["name"] for repo in repos}
+        for entry in known:
+            self.assertIn(entry.get("repo"), {None, *names})
+            self.assertTrue(entry.get("reason") or entry.get("issue"))
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))

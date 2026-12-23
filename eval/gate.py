@@ -11,20 +11,26 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import online
 import run
 import sweep
 
 GATE = Path(__file__).with_name("gate.toml")
+KNOWN = {"repos.toml": "wide.toml"}
 COMPARED = {
     "check": ["check", "--format", "json"],
     "lint": ["lint", "--output-format", "json"],
     "spell": ["spell", "--format", "json"],
 }
 EXAMPLES = 5
+WHY = ("issue", "reason")
 
 
 def load(path=GATE):
     data = tomllib.loads(path.read_text())
+    known = path.with_name(KNOWN.get(path.name, path.name))
+    if known != path:
+        return data["repo"], tomllib.loads(known.read_text()).get("known", [])
     return data["repo"], data.get("known", [])
 
 
@@ -121,7 +127,10 @@ def judge(results, known, planned):
                 new.append(row)
             else:
                 used.add(index)
-                expected.append({**row, "issue": known[index]["issue"]})
+                entry = known[index]
+                expected.append(
+                    {**row, **{key: entry[key] for key in WHY if key in entry}}
+                )
     gone = [entry for index, entry in enumerate(known) if index not in used]
     return {
         "repos": len(planned),
@@ -129,6 +138,10 @@ def judge(results, known, planned):
         "known": expected,
         "gone": [entry for entry in gone if entry.get("repo") in (None, *planned)],
     }
+
+
+def why(entry):
+    return f"#{entry['issue']}" if "issue" in entry else entry["reason"]
 
 
 def cell(text):
@@ -150,16 +163,16 @@ def markdown(verdict):
                 f"| {row['repo']} | {row['class']} | `{row['command']}` | {cell(detail)} |"
             )
     if verdict["known"]:
-        lines += ["", "| Known failure | Command | Issue |", "| --- | --- | --- |"]
+        lines += ["", "| Known failure | Command | Why |", "| --- | --- | --- |"]
         for row in verdict["known"]:
             lines.append(
-                f"| {row['repo']}: {row['class']} | `{row['command']}` | #{row['issue']} |"
+                f"| {row['repo']}: {row['class']} | `{row['command']}` | {cell(why(row))} |"
             )
     if verdict["gone"]:
         lines += ["", "Known failures that no longer happen, to remove from the list:"]
         for entry in verdict["gone"]:
             lines.append(
-                f"- {entry.get('repo', 'every repo')}: {entry['class']} in `{entry['command']}`, #{entry['issue']}"
+                f"- {entry.get('repo', 'every repo')}: {entry['class']} in `{entry['command']}`, {why(entry)}"
             )
     return "\n".join(lines) + "\n"
 
@@ -180,8 +193,11 @@ def detail(result, failure):
     return command.get("stderr_tail", "")[-300:]
 
 
-def check(repo, baseline):
+def check(repo, baseline, downloads=False):
     path = run.clone(repo)
+    if downloads:
+        for note in online.prepare(path):
+            print(f"{repo['name']}: {note}", flush=True)
     try:
         result = sweep.sweep_repo(repo["name"], path, {"commit": repo["commit"]})
         failures = [
@@ -191,6 +207,7 @@ def check(repo, baseline):
         return failures + compare(path, baseline, run.rasp_binary())
     finally:
         shutil.rmtree(path, ignore_errors=True)
+        online.clean(path)
 
 
 def cmd_run(args):
@@ -202,7 +219,7 @@ def cmd_run(args):
         if args.only and repo["name"] not in args.only:
             continue
         try:
-            failures = check(repo, args.baseline)
+            failures = check(repo, args.baseline, args.online)
         except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
             failures = [
                 {
@@ -240,6 +257,11 @@ def main():
     each.add_argument("--baseline", required=True, help="the last release's binary")
     each.add_argument("--shard", default="1/1", help="which part to run, such as 2/4")
     each.add_argument("--only", nargs="+", help="run only these repos of the shard")
+    each.add_argument(
+        "--online",
+        action="store_true",
+        help="download each repo's Go modules, crates and RuboCop plugins first",
+    )
     each.add_argument("--out", required=True)
     report = sub.add_parser(
         "report", help="exit 1 on a failure that is not in the known list"

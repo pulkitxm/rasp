@@ -4,7 +4,7 @@ use std::process::Output;
 use anyhow::Result;
 use serde::Deserialize;
 
-use super::{asks_for_a_server, bundle_hint, run};
+use super::{CONFIG, asks_for_a_server, bundle_hint, run};
 
 const SHIM: &str = include_str!("../rubocop_partial.rb");
 const SYNTAX: &str = "Lint/Syntax";
@@ -17,6 +17,7 @@ pub(super) struct Partial {
 #[derive(Deserialize)]
 pub(super) struct Missing {
     missing: Vec<String>,
+    unlisted: Vec<String>,
     skipped: Vec<String>,
     syntax_only: bool,
 }
@@ -27,6 +28,8 @@ pub(super) fn lacks_a_gem(output: &Output) -> bool {
         "cannot load such file -- ",
         "Unable to find gem ",
         "Failed to load plugin ",
+        "unrecognized cop or department ",
+        " been extracted to the ",
     ]
     .iter()
     .any(|reason| stderr.contains(reason))
@@ -75,20 +78,26 @@ impl Missing {
     }
 
     pub(super) fn reason(&self, root: &Path) -> String {
-        let (files, gems): (Vec<String>, Vec<String>) = self
-            .missing
-            .iter()
-            .cloned()
-            .partition(|name| name.starts_with('.'));
         let mut reason = format!("{} did not load, so ", listed(&self.missing));
         reason.push_str(&if self.syntax_only {
             "only the syntax of Ruby files was checked".to_owned()
         } else {
             format!("neither its cops nor {} ran", self.skipped.join(", "))
         });
-        if files.is_empty() || !gems.is_empty() {
-            let gems: Vec<String> = gems.iter().map(|gem| gem.replace('/', "-")).collect();
+        let gems: Vec<String> = self
+            .missing
+            .iter()
+            .filter(|name| !name.starts_with('.') && !self.unlisted.contains(name))
+            .map(|name| name.replace('/', "-"))
+            .collect();
+        if !gems.is_empty() {
             reason.push_str(&format!("; run `gem install {}`", gems.join(" ")));
+        }
+        if !self.unlisted.is_empty() {
+            reason.push_str(&format!(
+                "; list {} under `plugins` in {CONFIG}",
+                listed(&self.unlisted)
+            ));
         }
         if let Some(hint) = bundle_hint(root) {
             reason.push_str(&format!(" ({hint})"));

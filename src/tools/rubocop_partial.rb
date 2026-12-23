@@ -32,6 +32,24 @@ module Partial
     'rubocop-sorbet' => ['Layout/LeadingCommentSpace', 'Lint/SelfAssignment'],
     'rubocop-thread_safety' => []
   }.freeze
+  DEPARTMENTS = {
+    'Capybara' => 'rubocop-capybara',
+    'FactoryBot' => 'rubocop-factory_bot',
+    'GraphQL' => 'rubocop-graphql',
+    'I18n' => 'rubocop-i18n',
+    'Markdown' => 'rubocop-md',
+    'Minitest' => 'rubocop-minitest',
+    'Packaging' => 'rubocop-packaging',
+    'Performance' => 'rubocop-performance',
+    'RSpec' => 'rubocop-rspec',
+    'RSpecRails' => 'rubocop-rspec_rails',
+    'Rails' => 'rubocop-rails',
+    'Rake' => 'rubocop-rake',
+    'Require' => 'rubocop-require_tools',
+    'Sequel' => 'rubocop-sequel',
+    'Sorbet' => 'rubocop-sorbet',
+    'ThreadSafety' => 'rubocop-thread_safety'
+  }.freeze
   RAILS_EXCLUDES = [
     '**/app/assets/**/*', 'bin/*', 'db/*schema.rb', 'log/**/*', 'public/**/*', 'storage/**/*'
   ].freeze
@@ -39,6 +57,17 @@ module Partial
   class << self
     def missing
       @missing ||= []
+    end
+
+    def unlisted
+      @unlisted ||= []
+    end
+
+    def note_unlisted(name)
+      return if missing.include?(name)
+
+      unlisted << name
+      note(name)
     end
 
     def note(name)
@@ -74,6 +103,7 @@ module Partial
       own = missing.map { |name| name.start_with?('.') ? [] : own_cops(name) }
       {
         'missing' => missing,
+        'unlisted' => unlisted,
         'skipped' => DIRECTIVES + own.compact.flatten,
         'syntax_only' => own.any?(&:nil?)
       }
@@ -121,13 +151,22 @@ module Partial
     private
 
     def alert_about_unrecognized_cops(names)
-      super if Partial.missing.empty?
+      return unless Partial.missing.empty?
+
+      loaded = RuboCop::Cop::Registry.global.departments.map(&:to_s)
+      absent = Partial::DEPARTMENTS.except(*loaded)
+      of_plugins, others = names.partition { |name| absent.key?(name.split('/').first) }
+      of_plugins.each { |name| Partial.note_unlisted(absent[name.split('/').first]) }
+      super(others)
     end
   end
 
   module Extracted
     def violated?
-      Partial.missing.empty? && super
+      return false unless super
+
+      Partial.note_unlisted(gem)
+      false
     end
   end
 end
