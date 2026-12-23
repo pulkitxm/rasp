@@ -409,8 +409,33 @@ fn backtick_runs(line: &[u8]) -> HashMap<usize, VecDeque<usize>> {
 }
 
 #[derive(Default)]
+struct Search {
+    from: usize,
+    end: Option<Option<usize>>,
+}
+
+impl Search {
+    fn end(&mut self, line: &[u8], start: usize, needle: &[u8]) -> Option<usize> {
+        if let Some(end) = self.end
+            && self.from <= start
+            && end.is_none_or(|end| end >= start + needle.len())
+        {
+            return end;
+        }
+        let end = length_until(line, start, needle);
+        self.from = start;
+        self.end = Some(end);
+        end
+    }
+}
+
+#[derive(Default)]
 struct Ahead {
     runs: Option<HashMap<usize, VecDeque<usize>>>,
+    tag: Search,
+    comment: Search,
+    instruction: Search,
+    bracket: Search,
 }
 
 impl Ahead {
@@ -425,6 +450,38 @@ impl Ahead {
             _ = starts.pop_front();
         }
         starts.front().map_or(ticks, |&start| start + ticks - at)
+    }
+
+    fn angle(&mut self, line: &[u8], at: usize) -> Angle {
+        let text = line.get(at..).unwrap_or_default();
+        let length = |end: Option<usize>| end.map(|end| end - at);
+        if text.starts_with(b"<!-->") || text.starts_with(b"<!--->") {
+            return Angle::Skip(length_until(text, 4, b">").unwrap_or(1));
+        }
+        if text.starts_with(b"<!--") {
+            let end = self.comment.end(line, at + 4, b"-->");
+            return Angle::Skip(length(end).unwrap_or(1));
+        }
+        if text.starts_with(b"<?") {
+            let end = self.instruction.end(line, at + 2, b"?>");
+            return Angle::Skip(length(end).unwrap_or(1));
+        }
+        let start = 1 + usize::from(text.get(1) == Some(&b'/'));
+        if !text.get(start).is_some_and(u8::is_ascii_alphabetic) {
+            return Angle::Skip(1);
+        }
+        let Some(length) = length(self.tag.end(line, at + start, b">")) else {
+            return Angle::Skip(1);
+        };
+        angle(text, start, length)
+    }
+
+    fn reference(&mut self, line: &[u8], at: usize) -> Option<usize> {
+        if at > 0 && line.get(at - 1) == Some(&b']') {
+            return None;
+        }
+        let end = self.bracket.end(line, at + 1, b"]")?;
+        (!matches!(line.get(end), Some(b'[' | b'('))).then_some(end)
     }
 }
 
@@ -451,23 +508,7 @@ enum Angle {
     Tag(usize),
 }
 
-fn angle(text: &[u8]) -> Angle {
-    if text.starts_with(b"<!-->") || text.starts_with(b"<!--->") {
-        return Angle::Skip(length_until(text, 4, b">").unwrap_or(1));
-    }
-    if text.starts_with(b"<!--") {
-        return Angle::Skip(length_until(text, 4, b"-->").unwrap_or(1));
-    }
-    if text.starts_with(b"<?") {
-        return Angle::Skip(length_until(text, 2, b"?>").unwrap_or(1));
-    }
-    let start = 1 + usize::from(text.get(1) == Some(&b'/'));
-    if !text.get(start).is_some_and(u8::is_ascii_alphabetic) {
-        return Angle::Skip(1);
-    }
-    let Some(length) = length_until(text, start, b">") else {
-        return Angle::Skip(1);
-    };
+fn angle(text: &[u8], start: usize, length: usize) -> Angle {
     if let Some(length) = is_autolink(text) {
         return Angle::Skip(length);
     }
@@ -486,14 +527,6 @@ fn angle(text: &[u8]) -> Angle {
     }
 }
 
-fn reference(text: &[u8], at: usize) -> Option<usize> {
-    if at > 0 && text[at - 1] == b']' {
-        return None;
-    }
-    let end = length_until(text, at + 1, b"]")?;
-    (!matches!(text.get(end), Some(b'[' | b'('))).then_some(end)
-}
-
 pub(super) fn references(source: &str, doc: &Doc) -> Vec<(u32, u32)> {
     let bytes = source.as_bytes();
     let mut found = Vec::new();
@@ -505,7 +538,7 @@ pub(super) fn references(source: &str, doc: &Doc) -> Vec<(u32, u32)> {
             at = match text[at] {
                 b'\\' => at + 2,
                 b'`' => at + ahead.code_span(text, at),
-                b'[' => match reference(text, at) {
+                b'[' => match ahead.reference(text, at) {
                     Some(end) => {
                         let start = line.offset + at + 1;
                         let end_of_name = text[at..end]
@@ -535,8 +568,8 @@ pub(super) fn html_tags(source: &str, doc: &Doc) -> Vec<(u32, u32)> {
             at = match text[at] {
                 b'\\' => at + 2,
                 b'`' => at + ahead.code_span(text, at),
-                b'[' => reference(text, at).unwrap_or(at + 1),
-                b'<' => match angle(&text[at..]) {
+                b'[' => ahead.reference(text, at).unwrap_or(at + 1),
+                b'<' => match ahead.angle(text, at) {
                     Angle::Skip(length) => at + length,
                     Angle::Tag(length) => {
                         found.push((line.offset + at, line.offset + at + length));
@@ -565,7 +598,7 @@ pub(super) fn references_to(source: &str, doc: &Doc, name: &str) -> Vec<Range<u3
                 b'\\' => at + 2,
                 b'`' => at + ahead.code_span(text, at),
                 b'[' => {
-                    let end = reference(text, at);
+                    let end = ahead.reference(text, at);
                     let inner = end.map_or(&[][..], |end| &text[at + 1..end - 1]);
                     let blank = inner.len() - inner.trim_ascii_start().len();
                     let inner = inner[blank..].trim_ascii_end();
@@ -588,7 +621,11 @@ mod tests {
     use super::*;
     use crate::token::CommentKind;
 
-    fn tags_within(seconds: u64, line: &str) -> Vec<String> {
+    fn within<T: Send + 'static>(
+        seconds: u64,
+        line: &str,
+        search: impl FnOnce(&str, &Doc) -> T + Send + 'static,
+    ) -> T {
         let source = format!("/// {line}");
         let comment = Comment {
             kind: CommentKind::SingleLine,
@@ -601,15 +638,34 @@ mod tests {
                 comments: vec![comment],
                 is_block: false,
             };
-            let tags = html_tags(&source, &doc)
-                .into_iter()
-                .map(|(start, end)| source[start as usize..end as usize].to_owned())
-                .collect();
-            send.send(tags)
+            send.send(search(&source, &doc))
         });
         receive
             .recv_timeout(std::time::Duration::from_secs(seconds))
             .unwrap()
+    }
+
+    fn tags_within(seconds: u64, line: &str) -> Vec<String> {
+        within(seconds, line, |source, doc| {
+            html_tags(source, doc)
+                .into_iter()
+                .map(|(start, end)| source[start as usize..end as usize].to_owned())
+                .collect()
+        })
+    }
+
+    #[test]
+    fn references_take_linear_time() {
+        let runs: String = (1..=4_000).map(|n| "`".repeat(n) + "x").collect();
+        for line in [runs + " [a]", "[".repeat(200_000) + "a]"] {
+            let found = within(30, &line, |source, doc| {
+                (
+                    references(source, doc).len(),
+                    references_to(source, doc, "a").len(),
+                )
+            });
+            assert_eq!(found.0, 1);
+        }
     }
 
     #[test]
@@ -627,6 +683,29 @@ mod tests {
             ("`` <a1> ` <a2>", &["<a1>", "<a2>"]),
             ("\\``<a1>` <a2>", &["<a2>"]),
             ("`x` ``<a1>`` `<a2>` <a3> ``` <a4>", &["<a3>", "<a4>"]),
+        ] {
+            assert_eq!(tags_within(30, line), tags, "{line}");
+        }
+    }
+
+    #[test]
+    fn openings_that_are_never_closed_take_linear_time() {
+        for opening in ["<a", "<!--", "<?", "["] {
+            let line = opening.repeat(200_000);
+            assert!(tags_within(30, &line).is_empty(), "{opening}");
+        }
+        let linked = "[".repeat(200_000) + "](<a1>";
+        assert_eq!(tags_within(30, &linked), ["<a1>"]);
+    }
+
+    #[test]
+    fn angle_brackets_that_are_not_tags_are_passed_over() {
+        for (line, tags) in [
+            ("<!--> <a1> <!---> <a2>", &["<a1>", "<a2>"][..]),
+            ("<!-- <a1> --> <a2> <!-- <a3>", &["<a2>", "<a3>"]),
+            ("<? <a1> ?> <a2> <? <a3>", &["<a2>", "<a3>"]),
+            ("[<a1>] <a2> [x](<a3>) [<a4>", &["<a2>", "<a3>", "<a4>"]),
+            ("<a1> <b> <http://x.y> <c d> <e1", &["<a1>", "<c d>"]),
         ] {
             assert_eq!(tags_within(30, line), tags, "{line}");
         }
