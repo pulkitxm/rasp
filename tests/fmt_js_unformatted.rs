@@ -68,6 +68,12 @@ type A<T> = { [K in keyof T]: B<{ t: N }>
 };
 ";
 
+const COMMENTS_BEHIND_A_COMPUTED_CALLEE: &str = "x = a[c](/* d */).e(f);
+a.b.c[\"d\"](/* d */).e(f).g(h);
+a.b.c[0](/* d */).e(f).g(h);
+a.b.c[d](/* d */ e).e(f).g(h);
+";
+
 const COMMENTS_AROUND_AN_EMPTY_LAST_ARGUMENT: &str = "x.reduce((a, b) => { c; d }, /* one */ {});
 x.reduce((a, b) => { c; d }, /* two */ []);
 x.reduce((a, b) => { c; d }, {} /* three */);
@@ -1682,6 +1688,11 @@ fn a_mapped_type_collapses_like_an_object() {
         "a.ts",
         MAPPED_TYPES,
     );
+}
+
+#[test]
+fn a_comment_in_the_parentheses_behind_a_computed_callee_stays_there() {
+    assert_matches_prettier("a.js", COMMENTS_BEHIND_A_COMPUTED_CALLEE);
 }
 
 fn assert_keeps(name: &str, source: &str) {

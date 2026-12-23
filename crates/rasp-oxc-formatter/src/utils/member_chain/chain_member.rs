@@ -128,7 +128,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ChainMember<'a, '_> {
             Self::ComputedMember(member) => {
                 member.format_leading_comments(f);
                 FormatComputedMemberExpressionWithoutObject(member).fmt(f);
-                member.format_trailing_comments(f);
+                write_comments_behind_member(
+                    member.parent(),
+                    member.span(),
+                    member.following_span_start(),
+                    f,
+                );
             }
             Self::Node(node) => write!(f, node),
         }
@@ -154,18 +159,27 @@ fn write_member_lookup<'b, 'a, P: GetSpan>(
 
     // The member expression itself
     let member = property.parent();
+    write_comments_behind_member(
+        member.parent(),
+        member.span(),
+        property.following_span_start(),
+        f,
+    );
+}
+
+fn write_comments_behind_member<'a>(
+    parent: &AstNodes<'_, 'a>,
+    member: Span,
+    following_span_start: u32,
+    f: &mut JsFormatter<'_, 'a>,
+) {
     // The callee of `A.b(c)` / `A.b<T>(c)`: its comments keep their side of the opener
-    if let AstNodes::CallExpression(call) = member.parent()
+    if let AstNodes::CallExpression(call) = parent
         && !call.optional
     {
         write_comments_kept_by_callee(call, f);
     } else {
-        format_trailing_comments(
-            member.parent().span(),
-            member.span(),
-            property.following_span_start(),
-        )
-        .fmt(f);
+        format_trailing_comments(parent.span(), member, following_span_start).fmt(f);
     }
 }
 
