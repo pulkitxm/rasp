@@ -506,3 +506,95 @@ fn a_comment_before_an_item_on_one_line_stays_with_it() {
         "val a =\n    foo(\n        bar,\n        // first =\n        false, // second =\n        true,\n    )\n"
     );
 }
+
+#[test]
+fn a_comment_on_a_super_type_stays_with_it() {
+    let body = "{\n    val a = 1\n}\n";
+    for (list, kept) in [
+        ("\n    B,\n    /* c */ C()", "B,\n    // c\n    C() {"),
+        ("B, /* c */ C()", "B,\n    // c\n    C() {"),
+        ("/* b */ B, C()", ": // b\n    B,\n    C() {"),
+        ("B /* b */, C()", "B /* b */,\n    C() {"),
+        ("B, C() /* c */", "B,\n    C() /* c */ {"),
+    ] {
+        let source = format!("class A : {list} {body}");
+        let text = formatted_by_default(&source);
+        assert!(text.contains(kept), "{text}");
+        let findings = lint(&source, "A.kt", &Config::default()).0;
+        let order = findings
+            .iter()
+            .find(|finding| finding.message == "Super type call must be first super type")
+            .unwrap();
+        assert!(!order.fixable, "{source}");
+    }
+    let source = format!("class A : B, C() {body}");
+    assert!(formatted_by_default(&source).contains("C(),\n    B {"));
+}
+
+#[test]
+fn a_comment_between_annotations_or_modifiers_stays() {
+    for source in [
+        "@A\n// b\n@B\nclass C\n",
+        "@A // a\n// b\n@B\nclass C\n",
+        "final /* f */ public class C\n",
+    ] {
+        assert_ne!(
+            format_once(source, "A.kt", &Config::default()).unwrap(),
+            source
+        );
+        assert_eq!(formatted_by_default(source), source);
+        let findings = lint(source, "A.kt", &Config::default()).0;
+        assert!(findings.iter().any(|finding| !finding.fixable), "{source}");
+    }
+    assert_eq!(
+        formatted_by_default("@A\n// c\nclass C\n"),
+        "// c\n@A\nclass C\n"
+    );
+}
+
+#[test]
+fn the_reason_behind_a_directive_on_its_own_line_does_not_join_an_annotation() {
+    let text =
+        formatted_by_default("@A\n/* ktlint-disable op-spacing */ // reason\ninternal class C\n");
+    assert!(text.contains("// reason\n"), "{text}");
+    assert!(text.contains("@A\ninternal class C\n"), "{text}");
+}
+
+#[test]
+fn a_comment_before_an_import_stays_with_it() {
+    assert_eq!(
+        formatted("import a.b; /* why c */ import a.c\nval x = b + c\n"),
+        "import a.b\n// why c\nimport a.c\n\nval x = b + c\n"
+    );
+    let script = "#!/usr/bin/kotlin\nimport a.b\nimport a.c\nval x = 1\n";
+    let text = format(script, "a.kts", &config()).unwrap();
+    assert_eq!(text, "#!/usr/bin/kotlin\nval x = 1\n");
+    let text = formatted("package a; /* i */ import b.c; /* d */ import b.d\n\nval x = c + d\n");
+    assert!(
+        text.contains("// i\nimport b.c\n// d\nimport b.d\n"),
+        "{text}"
+    );
+    for source in [
+        "// why c\nimport a.c\nimport a.b\n\nval x = b + c\n",
+        "// why b\nimport a.b\nimport a.c\n\nval x = c\n",
+    ] {
+        assert_ne!(format_once(source, "A.kt", &config()).unwrap(), source);
+        assert_eq!(formatted(source), source);
+    }
+    assert_eq!(
+        formatted("package a\nimport a.b // why b\n\nval x = b\n"),
+        "package a\n\nimport a.b // why b\n\nval x = b\n"
+    );
+    assert_eq!(
+        formatted("// license\n\nimport a.c\nimport a.b\n\nval x = b + c\n"),
+        "// license\n\nimport a.b\nimport a.c\n\nval x = b + c\n"
+    );
+}
+
+#[test]
+fn a_comment_that_gets_its_own_line_gets_the_indent_of_that_line() {
+    assert_eq!(
+        formatted("fun f() {\n    foo(\n        a, /* x\n        y */ b,\n    )\n}\n"),
+        "fun f() {\n    foo(\n        a,\n        /* x\n        y */\n        b,\n    )\n}\n"
+    );
+}

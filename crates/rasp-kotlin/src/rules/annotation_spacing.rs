@@ -1,14 +1,22 @@
+use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
-use crate::kind::{ANNOTATION_ENTRY, KindSet, MODIFIER_LIST};
+use crate::kind::{ANNOTATION, ANNOTATION_ENTRY, KDOC, KindSet, MODIFIER_LIST};
+use crate::rules::ktlint_suppression::remove_space_before_comment;
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
-pub struct AnnotationSpacingRule;
+pub struct AnnotationSpacingRule {
+    careful: bool,
+}
 
 impl Rule for AnnotationSpacingRule {
     fn kinds(&self) -> KindSet {
         KindSet::new(&[MODIFIER_LIST])
+    }
+
+    fn before_first_node(&mut self, config: &Config) {
+        self.careful = config.careful;
     }
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
@@ -23,7 +31,7 @@ impl Rule for AnnotationSpacingRule {
             return Ok(());
         };
         remove_blank_lines(tree, node, &annotations, last, emitter);
-        move_comments(tree, node, emitter)
+        move_comments(tree, node, self.careful, emitter)
     }
 }
 
@@ -92,7 +100,15 @@ fn is_comment_on_own_line(tree: &Tree, node: Node) -> bool {
             .any(|leaf| tree.has_line_break(leaf))
 }
 
-fn move_comments(tree: &mut Tree, modifiers: Node, emitter: &mut Emitter) -> Flow {
+fn is_before_annotation(tree: &Tree, modifiers: Node, comment: Node) -> bool {
+    tree.kind(comment) != KDOC
+        && tree.parent(comment) == Some(modifiers)
+        && tree
+            .siblings(comment)
+            .any(|next| matches!(tree.kind(next), ANNOTATION | ANNOTATION_ENTRY))
+}
+
+fn move_comments(tree: &mut Tree, modifiers: Node, careful: bool, emitter: &mut Emitter) -> Flow {
     let following = tree
         .siblings(modifiers)
         .take_while(|sibling| !tree.is_code(*sibling));
@@ -102,15 +118,20 @@ fn move_comments(tree: &mut Tree, modifiers: Node, emitter: &mut Emitter) -> Flo
         .filter(|node| is_comment_on_own_line(tree, *node))
         .collect();
     for comment in comments {
-        if emitter.emit(
+        emitter.hold(careful && is_before_annotation(tree, modifiers, comment));
+        let fix = emitter.emit(
             tree.start(comment),
             "No comment(s) expected between annotation and the annotated construct",
-        ) {
-            let space = tree
-                .siblings_before(comment)
-                .find(|sibling| tree.is_white_space(*sibling));
-            if let Some(space) = space {
-                tree.remove(space);
+        );
+        emitter.hold(false);
+        if fix {
+            if !(careful && remove_space_before_comment(tree, comment)) {
+                let space = tree
+                    .siblings_before(comment)
+                    .find(|sibling| tree.is_white_space(*sibling));
+                if let Some(space) = space {
+                    tree.remove(space);
+                }
             }
             tree.remove(comment);
             let parent = tree.parent(modifiers).or_crash()?;

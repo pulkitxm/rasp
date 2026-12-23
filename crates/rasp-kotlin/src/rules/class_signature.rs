@@ -2,6 +2,7 @@ use super::function_signature::{
     Edit, Layout, ParameterList, child_indent, has_annotated_parameter, has_multiline_parameter,
     indent_length, leaves_between, minimum_count, parameters, total_length,
 };
+use crate::attachment::is_around_comment;
 use crate::config::{CodeStyle, Config, IndentConfig, MAX_LINE_LENGTH_OFF};
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
@@ -22,6 +23,7 @@ pub struct ClassSignatureRule {
 }
 
 struct Settings {
+    careful: bool,
     official: bool,
     indent: IndentConfig,
     max_line_length: usize,
@@ -125,6 +127,7 @@ fn move_super_type_call_first(
     tree: &mut Tree,
     list: Node,
     first: Node,
+    careful: bool,
     emitter: &mut Emitter,
 ) -> Flow {
     let Some(call) = tree
@@ -133,7 +136,10 @@ fn move_super_type_call_first(
     else {
         return Ok(());
     };
-    if !emitter.emit(tree.start(call), "Super type call must be first super type") {
+    emitter.hold(careful && is_around_comment(tree, list));
+    let fix = emitter.emit(tree.start(call), "Super type call must be first super type");
+    emitter.hold(false);
+    if !fix {
         return Ok(());
     }
     let comma = tree
@@ -177,6 +183,7 @@ fn join_super_type(tree: &mut Tree, super_type: Node, emitter: &mut Emitter) {
 impl Settings {
     fn new(config: &Config) -> Option<Self> {
         Some(Self {
+            careful: config.careful,
             official: config.code_style == CodeStyle::KtlintOfficial,
             indent: config.indent_config(),
             max_line_length: config.max_line_length(),
@@ -271,7 +278,7 @@ impl Settings {
             return Ok(());
         };
         if entries.len() > 1 {
-            move_super_type_call_first(tree, list, first, emitter)?;
+            move_super_type_call_first(tree, list, first, self.careful, emitter)?;
             return self.fix_multiple_super_types(tree, class, list, emitter);
         }
         fix_space_in_super_type_call(tree, list, emitter);

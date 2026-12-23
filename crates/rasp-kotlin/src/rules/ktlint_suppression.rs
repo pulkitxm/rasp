@@ -33,6 +33,7 @@ const LIST_ELEMENTS: &[Kind] = &[
 
 #[derive(Default)]
 pub struct KtlintSuppressionRule {
+    careful: bool,
     only: Option<Vec<String>>,
 }
 
@@ -198,6 +199,21 @@ fn remove_preceding_white_space(tree: &mut Tree, node: Node) {
     {
         tree.remove(previous);
     }
+}
+
+pub fn remove_space_before_comment(tree: &mut Tree, node: Node) -> bool {
+    let space = tree.next_leaf(node).filter(|next| {
+        tree.is_white_space_with_newline(tree.prev_leaf(node))
+            && tree.is_white_space(*next)
+            && !tree.is_white_space_with_newline(*next)
+            && tree
+                .next_leaf(*next)
+                .is_some_and(|leaf| tree.is_part_of_comment(leaf))
+    });
+    if let Some(space) = space {
+        tree.remove(space);
+    }
+    space.is_some()
 }
 
 fn inspect_parent(tree: &Tree, node: Node, force_file: bool) -> bool {
@@ -542,7 +558,7 @@ impl KtlintSuppressionRule {
                 .filter(|leaf| tree.is_white_space_with_newline(*leaf))
         {
             tree.remove(next);
-        } else {
+        } else if !(self.careful && remove_space_before_comment(tree, node)) {
             remove_preceding_white_space(tree, node);
         }
         tree.remove(node);
@@ -556,6 +572,7 @@ impl Rule for KtlintSuppressionRule {
     }
 
     fn before_first_node(&mut self, config: &Config) {
+        self.careful = config.careful;
         self.only.clone_from(&config.only);
     }
 
@@ -579,7 +596,9 @@ impl Rule for KtlintSuppressionRule {
             Action::Disable => return self.visit_disable(tree, &found, emitter),
         };
         if emitter.emit(found.offset, message) {
-            remove_preceding_white_space(tree, node);
+            if !(self.careful && remove_space_before_comment(tree, node)) {
+                remove_preceding_white_space(tree, node);
+            }
             tree.remove(node);
         }
         Ok(())

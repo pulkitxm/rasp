@@ -2,19 +2,21 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use crate::attachment::{Side, Sides, find_sides};
+use crate::attachment::{
+    Place, Places, comment_content, find_places, is_around_comment, is_blank_line,
+};
 use crate::budget::{Budget, Limit};
 use crate::kind::{
-    ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, ANNOTATION_TARGET, BLOCK, BLOCK_COMMENT,
-    BY_KEYWORD, CALL_EXPRESSION, CATCH, CLASS, CLASS_BODY, CLASS_INITIALIZER, CLOSING_QUOTE, COLON,
-    COMMA, COMMENTS, CONSTRUCTOR_CALLEE, DOT, DOT_QUALIFIED_EXPRESSION, EOL_COMMENT, EQ,
-    EXPECT_KEYWORD, FILE, FILE_ANNOTATION_LIST, FINALLY, FOR_KEYWORD, FUN, FUNCTION_LITERAL,
-    IDENTIFIER, IMPORT_ALIAS, IMPORT_DIRECTIVE, IMPORT_LIST, KDOC, LABEL, LABEL_QUALIFIER,
-    LABELED_EXPRESSION, LAMBDA_ARGUMENT, LBRACE, LITERAL_STRING_TEMPLATE_ENTRY,
-    LONG_STRING_TEMPLATE_ENTRY, LONG_TEMPLATE_ENTRY_END, LONG_TEMPLATE_ENTRY_START, LPAR,
-    MODIFIER_LIST, MUL, OBJECT_DECLARATION, OPEN_QUOTE, OPERATION_REFERENCE, PACKAGE_DIRECTIVE,
-    PERCEQ, PRIMARY_CONSTRUCTOR, PROPERTY, PROPERTY_ACCESSOR, RBRACE, REFERENCE_EXPRESSION, RETURN,
-    RETURN_KEYWORD, RPAR, SAFE_ACCESS, SCRIPT, SECONDARY_CONSTRUCTOR, SEMICOLON,
+    ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, ANNOTATION_TARGET, BLOCK, BY_KEYWORD,
+    CALL_EXPRESSION, CATCH, CLASS, CLASS_BODY, CLASS_INITIALIZER, CLOSING_QUOTE, COLON, COMMA,
+    COMMENTS, CONSTRUCTOR_CALLEE, DOT, DOT_QUALIFIED_EXPRESSION, EOL_COMMENT, EQ, EXPECT_KEYWORD,
+    FILE, FILE_ANNOTATION_LIST, FINALLY, FOR_KEYWORD, FUN, FUNCTION_LITERAL, IDENTIFIER,
+    IMPORT_ALIAS, IMPORT_DIRECTIVE, IMPORT_LIST, KDOC, LABEL, LABEL_QUALIFIER, LABELED_EXPRESSION,
+    LAMBDA_ARGUMENT, LBRACE, LITERAL_STRING_TEMPLATE_ENTRY, LONG_STRING_TEMPLATE_ENTRY,
+    LONG_TEMPLATE_ENTRY_END, LONG_TEMPLATE_ENTRY_START, LPAR, MODIFIER_LIST, MUL,
+    OBJECT_DECLARATION, OPEN_QUOTE, OPERATION_REFERENCE, PACKAGE_DIRECTIVE, PERCEQ,
+    PRIMARY_CONSTRUCTOR, PROPERTY, PROPERTY_ACCESSOR, RBRACE, REFERENCE_EXPRESSION, RETURN,
+    RETURN_KEYWORD, RPAR, SAFE_ACCESS, SCRIPT, SECONDARY_CONSTRUCTOR, SEMICOLON, SHEBANG_COMMENT,
     SHORT_STRING_TEMPLATE_ENTRY, SHORT_TEMPLATE_ENTRY_START, STRING_TEMPLATE,
     SUPER_TYPE_CALL_ENTRY, SUPER_TYPE_LIST, THROW, TRY, TYPE_REFERENCE, VALUE_ARGUMENT,
     VALUE_ARGUMENT_LIST, WHEN, WHITE_SPACE,
@@ -24,6 +26,7 @@ use crate::rules::ktlint_suppression::is_plain_directive;
 use crate::rules::string_template::is_never_null;
 use crate::tree::{Node, Tree};
 
+const MOST_IMPORT_DEPTH: usize = 6;
 const MOST_TRIM_CALL: usize = 1024;
 
 #[derive(Clone, Copy)]
@@ -31,7 +34,7 @@ struct Comment {
     before: usize,
     anchor: u64,
     text: u64,
-    side: Option<Side>,
+    place: Place,
     at: usize,
 }
 
@@ -52,11 +55,7 @@ impl From<&'static str> for Change {
 
 impl Comment {
     fn is_kept(self, other: Self) -> bool {
-        let is_beside_its_item = match (self.side, other.side) {
-            (Some(side), Some(other)) => side == other,
-            _ => true,
-        };
-        is_beside_its_item
+        self.place.is_kept(other.place)
             && (self.before, self.anchor, self.text) == (other.before, other.anchor, other.text)
     }
 }
@@ -68,26 +67,35 @@ struct Meaning {
     line: usize,
     imports: Vec<String>,
     comments: Vec<Comment>,
-    sides: Sides,
+    places: Places,
+    modifiers: Modifiers,
     suppressions: Vec<Suppression>,
     owners: Vec<(Node, usize)>,
-    modifiers: Modifiers,
     disabled: HashMap<String, Vec<usize>>,
     repeated: Vec<(usize, usize)>,
     budget: Budget,
 }
 
 struct Part {
+    child: Node,
     rank: (u8, u64),
     code: u64,
-    comments: Vec<Comment>,
 }
 
 #[derive(Default)]
 struct Modifiers {
     first: usize,
     end: usize,
-    last_on_line: Option<u64>,
+    last: u64,
+}
+
+fn annotation_beside(tree: &Tree, list: Node, comment: Node, places: &Places) -> Option<Node> {
+    let place = places.get(&comment)?;
+    let mut node = place.neighbour?;
+    while tree.parent(node)? != list {
+        node = tree.parent(node)?;
+    }
+    (!place.is_on_own_line() || !tree.is_leaf_element(node)).then_some(node)
 }
 
 fn hash(value: impl Hash) -> u64 {
@@ -137,17 +145,6 @@ fn is_suppress(tree: &Tree, entry: Node) -> bool {
         annotation_name(tree, entry).as_deref(),
         Some("Suppress" | "SuppressWarnings" | "kotlin.Suppress")
     )
-}
-
-fn comment_content(text: &str) -> &str {
-    text.strip_prefix("//").unwrap_or_else(|| {
-        let text = text.strip_prefix("/*").unwrap_or(text);
-        text.strip_suffix("*/").unwrap_or(text)
-    })
-}
-
-fn is_block_directive(tree: &Tree, node: Node) -> bool {
-    tree.kind(node) == BLOCK_COMMENT && is_plain_directive(comment_content(&tree.text(node)))
 }
 
 fn hash_words(text: &str) -> u64 {
@@ -386,22 +383,26 @@ impl Meaning {
 
     fn sorted(&mut self, tree: &Tree, node: Node) {
         let first = self.leaves;
-        let mut parts: Vec<Part> = Vec::new();
         self.modifiers = Modifiers {
             first,
             end: first,
-            last_on_line: None,
+            last: 0,
         };
+        let mut parts: Vec<Part> = Vec::new();
+        let mut between: Vec<(usize, Option<Node>)> = Vec::new();
         for child in tree.children(node) {
             let (code, comment, leaves) = (self.code.len(), self.comments.len(), self.leaves);
             self.visit(tree, child);
             let code = self.code.split_off(code);
             if code.is_empty() {
+                let neighbour = annotation_beside(tree, node, child, &self.places);
+                between.extend((comment..self.comments.len()).map(|index| (index, neighbour)));
                 continue;
             }
             let code = hash(code);
-            let mut comments = self.comments.split_off(comment);
-            for comment in &mut comments {
+            self.modifiers.end = self.leaves;
+            self.modifiers.last = code;
+            for comment in self.comments.iter_mut().skip(comment) {
                 let inside = comment.before.wrapping_sub(leaves);
                 comment.anchor = hash((code, comment.anchor, inside));
                 comment.before = first;
@@ -412,22 +413,17 @@ impl Meaning {
                 _ if tree.is_leaf_element(child) => (2, code),
                 _ => (1, 0),
             };
-            parts.push(Part {
-                rank,
-                code,
-                comments,
-            });
-            self.modifiers = Modifiers {
-                first,
-                end: self.leaves,
-                last_on_line: Some(code),
-            };
+            parts.push(Part { child, rank, code });
+        }
+        for (index, neighbour) in between {
+            let part = parts.iter().find(|part| Some(part.child) == neighbour);
+            if let Some(comment) = self.comments.get_mut(index) {
+                comment.before = first;
+                comment.anchor = part.map_or(0, |part| part.code);
+            }
         }
         parts.sort_by_key(|part| part.rank);
-        for part in parts {
-            self.code.push(part.code);
-            self.comments.extend(part.comments);
-        }
+        self.code.extend(parts.iter().map(|part| part.code));
     }
 
     fn property(&mut self, tree: &Tree, node: Node) {
@@ -649,64 +645,55 @@ impl Meaning {
 
     fn super_types(&mut self, tree: &Tree, node: Node) {
         self.code.push(hash("SUPER_TYPE_LIST"));
-        let mut calls = Vec::new();
-        let mut others = Vec::new();
-        let mut is_after_call = false;
-        let mut has_other = false;
-        let mut is_in_order = true;
-        for child in tree.children(node) {
-            if is_code(tree, child) && tree.kind(child) != COMMA {
-                is_after_call = tree.kind(child) == SUPER_TYPE_CALL_ENTRY;
-                is_in_order &= !(is_after_call && has_other);
-                has_other |= !is_after_call;
+        let (calls, others): (Vec<Node>, Vec<Node>) = tree
+            .children(node)
+            .partition(|child| tree.kind(*child) == SUPER_TYPE_CALL_ENTRY);
+        if is_around_comment(tree, node) {
+            self.children(tree, node);
+        } else {
+            for child in calls.into_iter().chain(others) {
+                self.visit(tree, child);
             }
-            if is_after_call {
-                calls.push(child);
-            } else {
-                others.push(child);
-            }
-        }
-        for child in calls.into_iter().chain(others) {
-            self.visit(tree, child);
         }
         self.code.push(0);
-        self.modifiers = Modifiers {
-            first: self.leaves,
-            end: self.leaves,
-            last_on_line: (!is_in_order).then_some(1),
-        };
     }
 
-    fn side(&mut self, tree: &Tree, comment: Node) -> Option<Side> {
-        if tree.kind(comment) == KDOC {
-            return None;
+    fn place(&mut self, tree: &Tree, comment: Node) -> Place {
+        if matches!(tree.kind(comment), KDOC | SHEBANG_COMMENT) {
+            return Place::default();
         }
-        if !self.sides.contains_key(&comment) {
-            find_sides(tree, comment, &mut self.sides, &mut self.budget);
+        if !self.places.contains_key(&comment) {
+            find_places(tree, comment, &mut self.places, &mut self.budget);
         }
-        self.sides.get(&comment).copied().flatten()
+        self.places.get(&comment).copied().unwrap_or_default()
     }
 
     fn comment(&mut self, tree: &Tree, node: Node) {
         let text = tree.text(node);
         let content = comment_content(&text);
         if tree.kind(node) == KDOC || !is_plain_directive(content) {
-            let side = self.side(tree, node);
-            let modifiers = &self.modifiers;
-            let is_beside = modifiers.end == self.leaves;
+            let place = self.place(tree, node);
+            let import = place
+                .neighbour
+                .filter(|_| !(place.is_on_own_line() && is_before_blank_line(tree, node)))
+                .and_then(|leaf| import_of(tree, leaf));
+            let mut anchor = import.map_or(0, |import| hash(import_text(tree, import)));
+            let mut before = self.leaves;
+            if before > 0 && before == self.modifiers.end {
+                before = self.modifiers.first;
+                if tree.kind(node) != KDOC && !place.is_on_own_line() {
+                    anchor = self.modifiers.last;
+                }
+            }
             self.comments.push(Comment {
-                before: if is_beside {
-                    modifiers.first
-                } else {
-                    self.leaves
-                },
-                anchor: modifiers.last_on_line.filter(|_| is_beside).unwrap_or(0),
+                before,
+                anchor,
                 text: if tree.kind(node) == KDOC {
                     hash_documentation(content)
                 } else {
                     hash_words(content)
                 },
-                side,
+                place,
                 at: tree.start(node),
             });
         } else {
@@ -770,7 +757,7 @@ impl Meaning {
     fn memory(&self) -> usize {
         self.code.capacity() * size_of::<u64>()
             + self.comments.capacity() * size_of::<Comment>()
-            + self.sides.capacity() * size_of::<(Node, Option<Side>)>()
+            + self.places.capacity() * size_of::<(Node, Place)>()
             + self.suppressions.capacity() * size_of::<Suppression>()
     }
 
@@ -798,17 +785,10 @@ impl Meaning {
             WHITE_SPACE => {
                 if tree.has_line_break(node) {
                     self.line = self.leaves;
-                    if !tree
-                        .next_leaf(node)
-                        .is_some_and(|next| is_block_directive(tree, next))
-                    {
-                        self.modifiers.last_on_line = None;
-                    }
                 }
             }
             RBRACE => self.leaves += usize::from(ends_scope(tree, node)),
-            LBRACE => self.modifiers.last_on_line = None,
-            COMMA | SEMICOLON => {}
+            COMMA | LBRACE | SEMICOLON => {}
             COLON | DOT | EQ | OPERATION_REFERENCE | SAFE_ACCESS => {
                 let leaves = self.leaves;
                 self.code(tree, node);
@@ -851,15 +831,11 @@ impl Meaning {
 
     fn import(&mut self, tree: &Tree, node: Node) {
         let text = import_text(tree, node);
-        let first = self.comments.len();
         for comment in tree
             .descendants(node)
             .filter(|child| COMMENTS.contains(tree.kind(*child)))
         {
             self.comment(tree, comment);
-        }
-        for comment in self.comments.iter_mut().skip(first) {
-            comment.anchor = hash(&text);
         }
         self.imports.push(text);
     }
@@ -870,7 +846,7 @@ impl Meaning {
             ..Self::default()
         };
         meaning.visit(tree, tree.root());
-        meaning.sides = Sides::new();
+        meaning.places = Places::new();
         meaning.imports.sort_unstable();
         meaning.imports.dedup();
         meaning
@@ -880,6 +856,18 @@ impl Meaning {
         budget.check(meaning.memory())?;
         Ok(meaning)
     }
+}
+
+fn is_before_blank_line(tree: &Tree, comment: Node) -> bool {
+    tree.leaves(comment)
+        .take_while(|leaf| tree.is_white_space(*leaf) || tree.is_part_of_comment(*leaf))
+        .any(|leaf| is_blank_line(tree, leaf))
+}
+
+fn import_of(tree: &Tree, leaf: Node) -> Option<Node> {
+    tree.parents(leaf)
+        .take(MOST_IMPORT_DEPTH)
+        .find(|parent| tree.kind(*parent) == IMPORT_DIRECTIVE)
 }
 
 fn import_text(tree: &Tree, node: Node) -> String {
@@ -1028,9 +1016,7 @@ fn parted_from_next_item(before: &[Comment], after: &[Comment]) -> Vec<usize> {
     before
         .iter()
         .zip(after)
-        .filter(|(before, after)| {
-            before.side == Some(Side::ItemAfter) && after.side == Some(Side::ItemBefore)
-        })
+        .filter(|(before, after)| before.place.is_parted(after.place))
         .map(|(before, _)| before.at)
         .collect()
 }

@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use crate::attachment::is_import_near_comment;
 use crate::config::{CodeStyle, Config};
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
@@ -284,6 +285,7 @@ fn best_index(patterns: &[PatternEntry], import: &ImportPath) -> Option<usize> {
 
 #[derive(Default)]
 pub struct ImportOrderingRule {
+    careful: bool,
     layout: Vec<PatternEntry>,
 }
 
@@ -403,6 +405,7 @@ impl Rule for ImportOrderingRule {
     }
 
     fn before_first_node(&mut self, config: &Config) {
+        self.careful = config.careful;
         let property = config.property("ij_kotlin_imports_layout");
         let layout = match property {
             None if config.code_style == CodeStyle::AndroidStudio => ASCII_LAYOUT,
@@ -430,7 +433,13 @@ impl Rule for ImportOrderingRule {
         }
         let imports = unique_imports(tree, &children, emitter);
         let sorted = self.sorted(tree, &imports)?;
-        if !is_sorted(tree, &imports, &sorted) && emitter.emit(tree.start(node), message) {
+        if is_sorted(tree, &imports, &sorted) {
+            return Ok(());
+        }
+        emitter.hold(self.careful && is_import_near_comment(tree, node));
+        let fix = emitter.emit(tree.start(node), message);
+        emitter.hold(false);
+        if fix {
             rebuild(tree, node, &sorted);
         }
         Ok(())

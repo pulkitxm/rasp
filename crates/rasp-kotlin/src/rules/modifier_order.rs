@@ -1,3 +1,5 @@
+use crate::attachment::is_beside_comment;
+use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
@@ -41,7 +43,9 @@ const ORDER: &[Kind] = &[
 ];
 
 #[derive(Default)]
-pub struct ModifierOrderRule;
+pub struct ModifierOrderRule {
+    careful: bool,
+}
 
 fn position(kind: Kind) -> Option<usize> {
     ORDER.iter().position(|other| *other == kind)
@@ -64,6 +68,10 @@ impl Rule for ModifierOrderRule {
         KindSet::new(&[MODIFIER_LIST])
     }
 
+    fn before_first_node(&mut self, config: &Config) {
+        self.careful = config.careful;
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != MODIFIER_LIST {
             return Ok(());
@@ -81,7 +89,10 @@ impl Rule for ModifierOrderRule {
             "Incorrect modifier order (should be '{}')",
             description(tree, &sorted)
         );
-        if emitter.emit(tree.start(node), message) {
+        emitter.hold(self.careful && is_beside_comment(tree, node));
+        let fix = emitter.emit(tree.start(node), message);
+        emitter.hold(false);
+        if fix {
             for ((_, old), (_, new)) in modifiers.into_iter().zip(sorted) {
                 let new = tree.copy(new);
                 tree.replace(old, new);

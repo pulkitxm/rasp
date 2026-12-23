@@ -808,12 +808,14 @@ fn settle(source: &str, path: &str, config: &Config) -> Result<String, Failure> 
 }
 
 fn on_own_lines(source: &str, comments: &BTreeSet<usize>) -> String {
-    let line_break = if source.contains("\r\n") {
-        "\r\n "
+    let line_end = if source.contains("\r\n") {
+        "\r\n"
     } else {
-        "\n "
+        "\n"
     };
-    let mut text = String::with_capacity(source.len() + comments.len() * line_break.len());
+    let mut text = String::with_capacity(source.len() + comments.len() * 16);
+    let mut indent = String::new();
+    let mut is_indent = true;
     let mut at = 0;
     let mut characters = source.chars().peekable();
     while let Some(character) = characters.next() {
@@ -823,7 +825,16 @@ fn on_own_lines(source: &str, comments: &BTreeSet<usize>) -> String {
             _ => true,
         };
         if is_counted && comments.contains(&at) {
-            text.push_str(line_break);
+            text.push_str(line_end);
+            text.push_str(if indent.is_empty() { "    " } else { &indent });
+        }
+        if matches!(character, '\n' | '\r') {
+            indent.clear();
+            is_indent = true;
+        } else if is_indent && matches!(character, ' ' | '\t') {
+            indent.push(character);
+        } else if character != '\u{feff}' {
+            is_indent = false;
         }
         text.push(character);
         if is_counted {
