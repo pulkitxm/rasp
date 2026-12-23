@@ -208,4 +208,185 @@ fn a_name_that_is_not_unicode_does_not_stand_for_the_whole_project() {
         let now = std::fs::read_to_string(root.join(format!("{other}.php"))).unwrap();
         assert_eq!(now, text, "{other}: {shown}");
     }
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    assert!(
+        shown.contains("\u{fffd}.php was not linted, because its name is not Unicode"),
+        "{shown}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_is_not_unicode_is_never_reported_as_clean() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let name = |bytes: &'static [u8]| std::ffi::OsStr::from_bytes(bytes);
+    let (_dir, root) = project("txt", "a\n");
+    std::fs::create_dir_all(root.join(name(b"d\xff"))).unwrap();
+    std::fs::create_dir_all(root.join(name(b"p\xff"))).unwrap();
+    std::fs::write(root.join(name(b"\xff.js")), "debugger;\n").unwrap();
+    std::fs::write(root.join(name(b"d\xff/a.js")), "debugger;\n").unwrap();
+    std::fs::write(root.join(name(b"p\xff/a.py")), "import os\n").unwrap();
+    for (target, code, message) in [
+        (name(b"\xff.js"), 2, "\u{fffd}.js was not linted"),
+        (name(b"d\xff"), 2, "d\u{fffd}/a.js was not linted"),
+        (name(b"p\xff"), 1, "F401"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("lint")
+            .arg(target)
+            .current_dir(&root)
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.status.code(), Some(code), "{shown}");
+        assert!(shown.contains(message), "{shown}");
+    }
+}
+
+fn tree(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (name, text) in files {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    (dir, root)
+}
+
+const UNUSED: &str = "import os\n";
+const WIDE: &str = "x=1\n";
+
+#[test]
+fn a_name_after_two_dashes_is_never_an_option() {
+    let files = [
+        ("--fix", "a\n"),
+        ("-a.py", UNUSED),
+        ("-d/b.py", UNUSED),
+        ("other.py", UNUSED),
+    ];
+    for (args, code, fixed, shown) in [
+        (&["lint", "--", "-a.py"][..], 1, &[][..], &["-a.py"][..]),
+        (&["lint", "--", "--fix", "-a.py"], 1, &[], &["-a.py"]),
+        (&["lint", "--select", "F", "--", "-d"], 1, &[], &["-d/b.py"]),
+        (&["lint", "--fix", "--", "-a.py"], 0, &["-a.py"], &[]),
+        (
+            &["lint", "--fix", "--", "--fix", "-a.py"],
+            0,
+            &["-a.py"],
+            &[],
+        ),
+        (&["lint", "--fix", "--", "-d"], 0, &["-d/b.py"], &[]),
+        (
+            &["lint", "--fix", "other.py", "--", "-d"],
+            0,
+            &["-d/b.py", "other.py"],
+            &[],
+        ),
+        (
+            &["lint", "--fix", "--", "-none.py"],
+            2,
+            &[],
+            &["no such path"],
+        ),
+    ] {
+        let (_dir, root) = tree(&files);
+        let (exit, stdout, stderr) = rasp(&root, args);
+        let output = format!("{stdout}{stderr}");
+        assert_eq!(exit, Some(code), "{args:?}: {output}");
+        for (name, text) in &files {
+            let changed = std::fs::read_to_string(root.join(name)).unwrap() != *text;
+            assert_eq!(changed, fixed.contains(name), "{args:?} {name}: {output}");
+        }
+        assert!(
+            shown.iter().all(|text| output.contains(text)),
+            "{args:?}: {output}"
+        );
+        assert!(!output.contains("other.py"), "{args:?}: {output}");
+    }
+}
+
+#[test]
+fn only_the_files_named_after_two_dashes_are_formatted() {
+    let files = [
+        ("-a.py", WIDE),
+        ("-m.md", "```py\nx=1\n```\n"),
+        ("-c.yaml", "a:   1\n"),
+        ("clean.py", "x = 1\n"),
+        ("other.py", WIDE),
+        ("notes/f.md", "```py\nfoo = 1,\n```\n"),
+    ];
+    let named = ["-a.py", "-m.md", "-c.yaml"];
+    for (args, code, changed) in [
+        (
+            &["fmt", "--", "-a.py", "-m.md", "-c.yaml"][..],
+            0,
+            &named[..],
+        ),
+        (&["fmt", "-q", "--", "-a.py", "-m.md", "-c.yaml"], 0, &named),
+        (&["fmt", "--check", "--", "-a.py"], 1, &[]),
+        (&["fmt", "--check", "--", "clean.py"], 0, &[]),
+        (&["fmt", "-q", "--", "notes"], 0, &[]),
+        (&["fmt", "--", "--check"], 2, &[]),
+    ] {
+        let (_dir, root) = tree(&files);
+        let (exit, stdout, stderr) = rasp(&root, args);
+        assert_eq!(exit, Some(code), "{args:?}: {stdout}{stderr}");
+        for (name, text) in &files {
+            let now = std::fs::read_to_string(root.join(name)).unwrap();
+            assert_eq!(
+                now != *text,
+                changed.contains(name),
+                "{args:?} {name}: {stdout}{stderr}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_name_that_does_not_exist_does_not_stand_for_the_whole_project() {
+    if official("RASP_PARITY_MAGO").is_none() {
+        return;
+    }
+    let files = [("a.php", "<?php\n\n$a = array(1);\n"), ("b.py", UNUSED)];
+    for args in [
+        &["lint", "--fix", "none.js"][..],
+        &["lint", "--fix", "--", "-none.js"],
+        &["lint", "--fix", "none.php"],
+        &[
+            "lint",
+            "--fix",
+            "--no-error-on-unmatched-pattern",
+            "none.js",
+        ],
+    ] {
+        let (_dir, root) = tree(&files);
+        let (exit, stdout, stderr) = rasp(&root, args);
+        let forgiven = args.contains(&"--no-error-on-unmatched-pattern");
+        assert_eq!(exit == Some(0), forgiven, "{args:?}: {stdout}{stderr}");
+        for (name, text) in &files {
+            let now = std::fs::read_to_string(root.join(name)).unwrap();
+            assert_eq!(now, *text, "{args:?}: {stdout}{stderr}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_nothing_does_not_stand_for_the_whole_project() {
+    if official("RASP_PARITY_MAGO").is_none() {
+        return;
+    }
+    let text = "<?php\n\n$a = array(1);\n";
+    let (_dir, root) = tree(&[("a.php", text)]);
+    std::os::unix::fs::symlink("nowhere", root.join("link.php")).unwrap();
+    let (exit, stdout, stderr) = rasp(&root, &["lint", "--fix", "link.php"]);
+    assert_eq!(exit, Some(2), "{stdout}{stderr}");
+    let now = std::fs::read_to_string(root.join("a.php")).unwrap();
+    assert_eq!(now, text, "{stdout}{stderr}");
 }

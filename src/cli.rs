@@ -264,8 +264,32 @@ pub(crate) struct CheckArgs {
     quiet: bool,
 }
 
+fn names_first(mut args: Vec<OsString>) -> Vec<OsString> {
+    let starts = |arg: &OsString, text: &str| arg.as_encoded_bytes().starts_with(text.as_bytes());
+    let command = args.iter().skip(1).position(|arg| !starts(arg, "-"));
+    let Some(first) = command
+        .filter(|at| args[at + 1] == "fmt" || args[at + 1] == "lint")
+        .map(|at| at + 2)
+    else {
+        return args;
+    };
+    let Some(end) = args.iter().skip(first).position(|arg| arg == "--") else {
+        return args;
+    };
+    let mut names = args.split_off(first + end);
+    for name in &mut names {
+        if starts(name, "-") && name != "-" {
+            let mut path = OsString::from("./");
+            path.push(&name);
+            *name = path;
+        }
+    }
+    drop(args.splice(first..first, names.into_iter().skip(1)));
+    args
+}
+
 pub(crate) fn run() -> Result<ExitCode> {
-    let cli = Cli::parse();
+    let cli = Cli::parse_from(names_first(std::env::args_os().collect()));
     match cli.command {
         None => diagnose(&cli.check, "checking files", Gone::Check, engine::run),
         Some(Command::Check(args)) => diagnose(&args, "checking files", Gone::Check, engine::run),
@@ -817,11 +841,6 @@ fn extras(raw: Vec<OsString>) -> Extras {
     let mut args = raw.into_iter().peekable();
     while let Some(arg) = args.next() {
         match arg.to_str() {
-            Some("--") => {
-                out.rest.push(arg);
-                out.rest.extend(args);
-                break;
-            }
             Some("--staged") => out.staged = true,
             Some("--online") => out.online = true,
             Some("--changed") => out.changed = Some(optional_ref(&mut args)),
@@ -1103,6 +1122,13 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     {
         bail!("no such path {}", path.display());
     }
+    let unnamed = without_unicode(&setup);
+    if let Some(path) = unnamed.first() {
+        bail!(
+            "{} was not linted, because its name is not Unicode",
+            path.display()
+        );
+    }
     let ruff_parsed = ruff.is_some();
     let ruff = ruff
         .and_then(|python| python_only(python, &ruff_rest, python::Mode::Check, &setup.overrides));
@@ -1144,6 +1170,26 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     finish_lint(setup, ruff, script, to_file)
 }
 
+fn without_unicode(setup: &Setup) -> Vec<PathBuf> {
+    let hidden = |path: &Path| {
+        let path = path.strip_prefix(&setup.cwd).unwrap_or(path);
+        path.to_str().is_none().then(|| path.to_path_buf())
+    };
+    let mut targets = lint_targets(setup);
+    targets.retain(|target| hidden(target).is_some());
+    if targets.is_empty() {
+        return targets;
+    }
+    tools::walk_lintable(&targets, setup.config.files.vendored)
+        .filter(|path| path.is_file() && !python::is_python(path))
+        .filter_map(|path| hidden(&path))
+        .filter(|path| {
+            let shown = PathBuf::from(&*path.to_string_lossy());
+            tools::linter(&shown).is_some() || oxlint::is_lintable(&shown)
+        })
+        .collect()
+}
+
 fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
     targets(&setup.extras.rest, &setup.cwd)
 }
@@ -1151,30 +1197,18 @@ fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
 fn targets(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = named(rest, cwd);
     targets.retain(|path| path.exists());
-    if targets.is_empty() {
-        targets.push(cwd.to_path_buf());
-    }
     targets
 }
 
 fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = Vec::new();
     let mut skip_value = false;
-    let mut only_paths = false;
     for arg in rest {
         if skip_value {
             skip_value = false;
             continue;
         }
         let text = &*arg.to_string_lossy();
-        if only_paths {
-            targets.push(cwd.join(arg));
-            continue;
-        }
-        if text == "--" {
-            only_paths = true;
-            continue;
-        }
         if text.starts_with('-') {
             skip_value = !text.contains('=')
                 && (FORMAT_FLAGS.contains(&text)
@@ -1295,11 +1329,6 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
             oxlint.push(arg.clone());
             continue;
         };
-        if text == "--" {
-            ruff.extend(std::iter::once(arg).chain(args.clone()).cloned());
-            oxlint.extend(std::iter::once(arg).chain(args).cloned());
-            break;
-        }
         let (name, inline) = text
             .split_once('=')
             .map_or((text, None), |(name, value)| (name, Some(value)));
@@ -2070,11 +2099,6 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             rest.push(arg);
             continue;
         };
-        if text == "--" {
-            rest.push(arg);
-            rest.extend(args.by_ref());
-            break;
-        }
         let (name, inline) = match text.split_once('=') {
             Some((name, value)) if name.starts_with("--") => {
                 (name.to_owned(), Some(value.to_owned()))
