@@ -137,6 +137,26 @@ Proof: 18,600 generated scripts and 1,399 scripts of the projects, with all opti
 
 A script that does not parse after the fixes stays as it was, with a message.
 
+## Scripts in other files
+
+rasp also checks scripts in Makefiles, `package.json`, GitLab CI and CircleCI files, `action.yml` and Markdown. The official tool does not read these files, so a separate program took the scripts out of them and gave them to it. The findings were then compared by code and place.
+
+| Files                                          | Scripts | Same | Missing | Extra | Reason for the differences                                                     |
+| ---------------------------------------------- | ------: | ---: | ------: | ----: | ------------------------------------------------------------------------------ |
+| 271 GitLab CI and CircleCI files               |   1,201 |  817 |      94 |     2 | Windows shells, text kept for a later step in `$BASH_ENV`, and an escaped `<<` |
+| 500 Makefiles, chosen at random from 3,076     |   4,703 |  595 |       1 |     1 | One finding that the comparison counted under two spellings of its line        |
+| 605 `package.json`                             |     540 |   13 |       0 |     0 |                                                                                |
+| 62 Markdown files with `#!`, chosen from 1,405 |      32 |   28 |       0 |     0 |                                                                                |
+
+What rasp leaves out in these files:
+
+- SC1090, SC1091, SC1128, SC2153 and SC2154, because variables and files come from the outside, and SC2034 in GitLab CI files, where another job can use the variable.
+- Findings that touch text from a template, and checks that need to know that text.
+- A script that cannot be read because of text from a template.
+- Markdown blocks without a shebang. In 2,500 such blocks marked as shell, 829 show a prompt and 152 cannot be read. Many of the findings in the rest point at placeholders, tables or the output of a program.
+- Nix and Helm files. Their templates can put in any code, so a script is only known after the template has run.
+- Dockerfiles. hadolint already reports these codes for `RUN`.
+
 ## Speed
 
 1,000 scripts chosen at random from the 29,053 that the official linter can finish: 143,696 lines, 4.2 MB. Release build with thin LTO, no cache, a machine with 4 cores. Seconds, the median of 11 runs, and one run for ShellCheck:
