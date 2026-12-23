@@ -1825,16 +1825,18 @@ Cases where the layout of prettier-plugin-astro adds or removes a space that vis
 
 - In a component, Astro 7 drops the space of `<Card>{first} {last}</Card>`. When the line is too long, Prettier writes `{" "}` there and the space appears. rasp breaks the line without it. A `{" "}` in the source stays.
 - A space between two elements with a `slot` attribute is no content. As `{" "}` it would be, and the component would no longer show the fallback of its default slot. rasp writes no `{" "}` there.
-- A `{" "}` stays an expression where Astro would drop a plain space: after an expression in a component, and where only comments are between it and a tag, as in `<p>{first}{" "}<!-- note --></p>`.
+- A `{" "}` stays an expression where Astro would drop a plain space: in a component after an expression or before one at the start, and in other elements where only comments are between it and a tag, as in `<p>{first}{" "}<!-- note --></p>`.
+- Astro takes a `<style>` out of the page and puts a bundled `<script>` elsewhere. When only these are before or after a space, Astro drops the space, and rasp writes no `{" "}` there. In an expression a `<style>` stays where it is, and so does the space beside it.
+- A no-break space between two tags of a component counts as white space, so a line break beside it would remove it. rasp leaves such a component as written.
 - The last text of a page keeps a line break before it, and the line break shows as a space. rasp keeps `<Card />` and the text after it on one line when they are on one line in the page, and apart when they are apart.
 
 ## Astro: a `style` attribute beside `define:vars` stays on one line
 
 When a page has `<style define:vars={{ color }}>`, the compiler of Astro 6 and older copies every `style` attribute into a JavaScript string. Prettier breaks a long `style` over several lines, and the build stops with `Unterminated string literal`. In a project that uses `html` or `none`, rasp leaves the `style` attributes of such a page as written.
 
-## Astro: an end tag holds a name and nothing else
+## Astro: an end tag holds a name and comments, nothing else
 
-In `<b>Price</b⏎<Icon name="right" />` the end tag has no `>`, so everything up to the next `>` belongs to it. Astro 7 stops the build with an error. Prettier refuses such a page too. rasp does the same for a project with Astro 7. Astro 6 and older ignore what stands in an end tag and build the page, so there rasp formats the page and keeps the end tag as written.
+In `<b>Price</b⏎<Icon name="right" />` the end tag has no `>`, so everything up to the next `>` belongs to it. Astro 7 stops the build with an error. Prettier refuses such a page too. rasp does the same for a project with Astro 7. It also refuses a comment that holds a `>`, as in `</p /* a > b */>`, because its parser ends the tag there. Astro 6 and older ignore what stands in an end tag and build the page, so there rasp formats the page and keeps the end tag as written.
 
 ## Astro: an export an older compiler misreads
 
@@ -1853,7 +1855,7 @@ Checked with `@astrojs/compiler` 2.10.3, 2.13.1, 3.0.1 and 4.0.0, which Astro 4,
 
 ## Astro: the end of a fragment an older compiler misses
 
-In the text of a fragment, the compiler of Astro 6 and older reads a quote or a slash as the start of a string that ends with the line. Tags and expressions on the rest of that line become text. In `<>it's</>` it misses the `</>` and puts the rest of the page into the fragment. In a project that uses `html` or `none`, rasp prints the `</>` of such a fragment on a line of its own when there is a space or a line break before it, where Prettier pulls it up. When a tag or an expression comes after the quote, rasp leaves the content of the fragment as written, because other line breaks would turn markup into text or text into markup. The text of a page before its first tag has the same problem when the page has no frontmatter, and rasp leaves such a page as written. A word in quotes, such as `"late"`, does no harm.
+In the text of a fragment, the compiler of Astro 6 and older reads a quote or a slash as the start of a string that ends with the line. Tags and expressions on the rest of that line become text. In `<>it's</>` it misses the `</>` and puts the rest of the page into the fragment. In a project that uses `html` or `none`, rasp prints the `</>` of such a fragment on a line of its own when there is a space or a line break before it, where Prettier pulls it up. When a tag or an expression comes after the quote, rasp leaves the content of the fragment as written, because other line breaks would turn markup into text or text into markup. The text of a page before its first tag has the same problem when the page has no frontmatter, and rasp leaves such a page as written. A `</>` on the line of such a text there shows as text, and rasp leaves the page as written too. A single word in quotes, such as `"late"`, does no harm.
 
 ```text
 {
@@ -1956,9 +1958,9 @@ type Id =
   Brand<string>;
 ```
 
-## Astro: a comment before the name of a tag stays
+## Astro: a comment beside the name of a tag stays
 
-Astro 7 reads `</* note */ p>` as a paragraph with a comment in its tag. rasp leaves such an element as written. Prettier formats it and moves the name behind the comment, to `< /* note */ p>`.
+Astro 7 reads `</* note */ p>` as a paragraph with a comment in its tag. The same goes for `</ /* note */ p>` and `</p /* note */>`. rasp leaves such an element as written. Prettier formats it and moves the name behind the comment, to `< /* note */ p>`.
 
 ## JSX: a comment at the end of a nested closing tag stays in the tag
 

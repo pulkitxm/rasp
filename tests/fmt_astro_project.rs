@@ -670,10 +670,7 @@ fn a_run_of_comments_between_two_texts_gets_no_space() {
 #[test]
 fn a_no_break_space_in_a_component_stays() {
     for (page, expected) in [
-        (
-            "<Card>{a}\u{a0}{b}</Card>\n",
-            "<Card>\n  {a}\u{a0}{b}\n</Card>\n",
-        ),
+        ("<Card>{a}\u{a0}{b}</Card>\n", "<Card>{a}\u{a0}{b}</Card>\n"),
         ("<Card>\u{a0}</Card>\n", "<Card>\u{a0}</Card>\n"),
         (
             "<Card>{a}{\" \"}\u{a0}</Card>\n",
@@ -741,5 +738,102 @@ fn a_comment_beside_the_name_of_a_tag_stays() {
         "<img /* c */ />\n",
     ] {
         assert_eq!(formatted_page(page, &[NEW]), page);
+    }
+}
+
+#[test]
+fn a_style_in_an_expression_keeps_its_spaces() {
+    assert_eq!(
+        formatted_page(
+            "<p>x{t && <b><style>a{b:c}</style> <i>u</i></b>}</p>\n",
+            &[NEW]
+        ),
+        "<p>\n  x\n  {t && (\n    <b>\n      <style>\n        a {\n          b: c;\n        }\n      </style>{\" \"}\n      <i>u</i>\n    </b>\n  )}\n</p>\n"
+    );
+}
+
+#[test]
+fn a_space_beside_a_script_or_style_the_compiler_moves_is_dropped() {
+    for (page, expected) in [
+        (
+            "<p>x<b> <script>f()</script></b>y</p>\n",
+            "<p>\n  x\n  <b>\n    <script>\n      f();\n    </script>\n  </b>\n  y\n</p>\n",
+        ),
+        (
+            "<Card><b>x</b> <script>f()</script></Card>\n",
+            "<Card>\n  <b>x</b>\n  <script>\n    f();\n  </script>\n</Card>\n",
+        ),
+        (
+            "<Card><style>a{b:c}</style> </Card>\n",
+            "<Card>\n  <style>\n    a {\n      b: c;\n    }\n  </style>\n</Card>\n",
+        ),
+        (
+            "<Card><b>x</b> <script is:inline>f()</script></Card>\n",
+            "<Card>\n  <b>x</b>{\" \"}\n  <script is:inline>\n    f();\n  </script>\n</Card>\n",
+        ),
+    ] {
+        assert_eq!(formatted_page(page, &[NEW]), expected);
+    }
+}
+
+#[test]
+fn a_slotted_element_as_written_makes_no_default_slot() {
+    for (page, expected) in [
+        (
+            "<Card></* c */b slot=\"x\">a</b> </Card>\n",
+            "<Card>\n  </* c */b slot=\"x\">a</b>\n</Card>\n",
+        ),
+        (
+            "<Card><pre slot=\"x\">a</pre> </Card>\n",
+            "<Card>\n  <pre slot=\"x\">a</pre>\n</Card>\n",
+        ),
+    ] {
+        assert_eq!(formatted_page(page, &[NEW]), expected);
+    }
+}
+
+#[test]
+fn a_line_comment_between_attributes_keeps_its_line() {
+    for page in [
+        "<Card\n  // c\n  a={b}\n/>\n",
+        "<p\n  class=\"a\"\n  // c\n>\n  x\n</p>\n",
+    ] {
+        assert_eq!(formatted_page(page, &[NEW]), page);
+    }
+}
+
+#[test]
+fn a_bracket_in_a_comment_of_an_end_tag_is_refused() {
+    let page = "<p>x</p // a>b\n>\n";
+    let project = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    write(project.path(), NEW.0, NEW.1);
+    write(project.path(), "a.astro", page);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "a.astro"])
+        .current_dir(project.path())
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert!(!output.status.success());
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert!(shown.contains("after the name of an end tag"), "{shown}");
+    let kept = std::fs::read_to_string(project.path().join("a.astro"));
+    assert_eq!(kept.unwrap_or_else(|error| panic!("{error}")), page);
+}
+
+#[test]
+fn deep_fragments_and_long_words_take_no_time() {
+    let deep = format!("{}y{}\n", "{a && <>x ".repeat(60), "</>}".repeat(60));
+    let wide = format!("<>{}</>\n", "\"\"".repeat(60_000));
+    for page in [deep, wide] {
+        let started = std::time::Instant::now();
+        assert!(formatted_page(&page, &[OLD]).len() >= page.len() / 2);
+        assert!(started.elapsed().as_secs() < 30);
+    }
+}
+
+#[test]
+fn a_line_whose_end_tag_shows_as_text_keeps_its_page() {
+    for page in ["<>it's</>\n<>{a}</>\n", "<>it's</>\n{a}\n"] {
+        assert_eq!(formatted_page(page, &[OLD]), page);
     }
 }

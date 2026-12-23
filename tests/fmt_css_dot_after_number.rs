@@ -40,6 +40,8 @@ fn sass_and_less_keep_the_dot_in_a_custom_property() {
             formatted(name, "a {\n  --x: 8.pt;\n  b: 8.pt;\n}\n"),
             "a {\n  --x: 8.pt;\n  b: 8pt;\n}\n"
         );
+        let divided = "a {\n  --x: a / 8.pt / b;\n  --y: 16./9;\n}\n";
+        assert_eq!(formatted(name, divided), divided);
     }
 }
 
