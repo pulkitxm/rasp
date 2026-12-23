@@ -3,6 +3,7 @@ use crate::style::FormatStyle;
 use crate::tool::{Outcome, format_with_style, resolve};
 use crate::verify::{first_difference, touches_only_comment_space};
 use std::fmt;
+use std::panic::resume_unwind;
 use std::path::Path;
 use std::thread;
 
@@ -25,7 +26,7 @@ impl fmt::Display for Failure {
 }
 
 pub fn format(path: &Path, code: &str, limits: Limits) -> Result<Outcome, Failure> {
-    contained(limits.stack.unwrap_or(budget::STACK), || {
+    on_a_large_stack(limits.stack.unwrap_or(budget::STACK), || {
         budget::start(limits);
         let result = settle(path, code);
         budget::spent().map_or_else(
@@ -35,7 +36,7 @@ pub fn format(path: &Path, code: &str, limits: Limits) -> Result<Outcome, Failur
     })
 }
 
-fn contained<T: Send>(
+fn on_a_large_stack<T: Send>(
     stack: usize,
     work: impl FnOnce() -> Result<T, Failure> + Send,
 ) -> Result<T, Failure> {
@@ -45,11 +46,7 @@ fn contained<T: Send>(
             .spawn_scoped(scope, work)
             .map_err(|error| Failure::Refused(error.to_string()))?
             .join()
-            .map_err(|_| {
-                Failure::Refused(
-                    "the formatter stopped on this file, it is left as it is".to_owned(),
-                )
-            })?
+            .unwrap_or_else(|crash| resume_unwind(crash))
     })
 }
 
@@ -120,16 +117,13 @@ fn fixpoint(style: &FormatStyle, code: &str, name: &str) -> Result<String, Strin
 
 #[cfg(test)]
 mod tests {
-    use super::{Failure, contained};
+    use super::on_a_large_stack;
 
     #[test]
-    fn a_crash_is_a_failure_of_one_file() {
-        let empty: Vec<u8> = Vec::new();
-        assert_eq!(
-            contained(1 << 20, || Ok(empty[1])),
-            Err(Failure::Refused(
-                "the formatter stopped on this file, it is left as it is".to_owned()
-            ))
-        );
+    #[should_panic(expected = "a mistake in the formatter")]
+    fn a_crash_is_not_hidden() {
+        drop(on_a_large_stack::<()>(1 << 20, || {
+            panic!("a mistake in the formatter")
+        }));
     }
 }

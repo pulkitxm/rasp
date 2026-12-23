@@ -179,7 +179,7 @@ fn problem(path: &Path, text: &str) -> Option<String> {
     let once = match format(path, text, limits) {
         Ok(Outcome::Formatted(once)) => once,
         Ok(Outcome::Ignored) => return None,
-        Err(Failure::Refused(reason)) if !reason.contains("stopped on this file") => return None,
+        Err(Failure::Refused(_)) => return None,
         Err(failure) => return Some(failure.to_string()),
     };
     match format(path, &once, limits) {

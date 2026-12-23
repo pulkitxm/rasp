@@ -312,7 +312,7 @@ verbose_file_reads = "deny"
 codegen-units = 1
 lto = "fat"
 opt-level = 3
-panic = "unwind"
+panic = "abort"
 strip = "symbols"
 
 [profile.dev]
