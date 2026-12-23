@@ -205,9 +205,12 @@ impl<'a, 'b> MemberChain<'a, 'b> {
         let comments = f.comments();
         if let ChainMember::ComputedMember(member) = member {
             let object_end = member.object.span().end;
-            return comments
-                .all_comments_in_range(object_end, member.expression.span().start)
-                .any(|c| c.span.start < comments.position_after_character(object_end, b'['));
+            return comments.all_comments_in_range(object_end, member.expression.span().start).any(
+                |comment| {
+                    comment.span.start < comments.position_after_character(object_end, b'[')
+                        || trails_in_front_of_bracket(object_end, comment, f)
+                },
+            );
         }
         member.as_non_computed_member().is_some_and(|(object, property_span, _)| {
             let object_end = object.span().end;
@@ -360,6 +363,7 @@ fn compute_remaining_groups<'a, 'b>(
         let has_trailing_comment =
             f.comments().comments_after(span.end).first().is_some_and(|comment| {
                 f.source_text().bytes_range(span.end, comment.span.start).trim_ascii().is_empty()
+                    || trails_in_front_of_bracket(span.end, comment, f)
             }) && members.peek().is_none_or(|next| match next {
                 ChainMember::CallExpression { expression, .. } => {
                     !comments_kept_by_callee(expression, f).is_empty()
@@ -408,6 +412,16 @@ fn compute_remaining_groups<'a, 'b>(
     }
 
     groups_builder.finish()
+}
+
+/// `a[ // c⏎ b]` prints as `a // c⏎ [b]`
+fn trails_in_front_of_bracket(object_end: u32, comment: &Comment, f: &JsFormatter<'_, '_>) -> bool {
+    comment.followed_by_newline()
+        && !comment.preceded_by_newline()
+        && matches!(
+            f.source_text().bytes_range(object_end, comment.span.start).trim_ascii(),
+            b"[" | b"?.["
+        )
 }
 
 fn is_computed_array_member_access(member: &ChainMember<'_, '_>) -> bool {

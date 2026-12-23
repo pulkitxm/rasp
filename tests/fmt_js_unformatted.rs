@@ -37,6 +37,20 @@ u = [v
 y, y()];
 ";
 
+const LINE_COMMENTS_BEHIND_A_BRACKET: &str = "x = a.b(c, d).e[ // f
+0].g();
+x = a.b(c, d).e[ // f
+h].g();
+o.p[q].r(s)[ // t
+0].u();
+a[ // b
+0].c();
+a?.[ // b
+0].c();
+x = a.e[ // c
+0];
+";
+
 const SUPPRESSED_CATCH_PARAMETERS: &str =
     "try { a(); } catch (/* prettier-ignore */ { b  , c }) { d(b); }
 try { a(); } catch (/* prettier-ignore */ e) { d(e); }
@@ -1246,6 +1260,11 @@ fn assert_matches_prettier(name: &str, text: &str) {
 #[test]
 fn an_empty_line_around_a_separator_is_the_one_of_its_list() {
     assert_matches_prettier("a.js", COMMENTS_AROUND_SEPARATORS_BEHIND_A_BRACKET);
+}
+
+#[test]
+fn a_chain_breaks_at_a_line_comment_behind_a_bracket() {
+    assert_matches_prettier("a.js", LINE_COMMENTS_BEHIND_A_BRACKET);
 }
 
 #[test]
