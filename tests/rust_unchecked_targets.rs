@@ -67,6 +67,8 @@ fn command(root: &Path, args: &[&str]) -> Command {
         .current_dir(root)
         .env("CARGO_BUILD_JOBS", "2")
         .env_remove("CARGO_TARGET_DIR")
+        .env_remove("RUSTC_WRAPPER")
+        .env_remove("RUSTC_WORKSPACE_WRAPPER")
         .env_remove("GITHUB_ACTIONS");
     command
 }

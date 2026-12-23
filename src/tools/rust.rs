@@ -328,8 +328,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if drops_a_comment(text, &formatted) {
         bail!("rustfmt drops a comment from this file, so it was left as it was");
     }
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
     if formatted != text
-        && formatted == text.replace("\r\n", "\n")
+        && formatted == body.replace("\r\n", "\n")
         && keeps_line_endings(&rustfmt, path)
     {
         return Ok(text.to_owned());
@@ -614,10 +615,11 @@ impl Run {
 
     fn coverage(&self, workspace: &Workspace) -> Coverage {
         let mut coverage = Coverage::default();
+        let folder = canonical(&workspace.root);
         for ((root, test), artifacts) in &self.built {
             coverage.add(root.clone(), *test);
             for source in artifacts.iter().flat_map(|artifact| sources(artifact)) {
-                let path = workspace.root.join(&source);
+                let path = folder.join(&source);
                 let climbs = source.components().any(|part| part == Component::ParentDir);
                 coverage.add(if climbs { canonical(&path) } else { path }, *test);
             }
