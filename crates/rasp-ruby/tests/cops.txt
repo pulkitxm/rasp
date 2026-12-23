@@ -9780,3 +9780,31 @@ a
 a
 b + 1
 
+@@ Style/RedundantParentheses
+q { r; (1..) }
+q { r; (1..); s }
+
+== offenses
+1:7 Don't use parentheses around block body.
+== corrected
+q { r; 1.. }
+q { r; (1..); s }
+
+@@ Style/RedundantParentheses
+q
+(1..)
+
+== offenses
+2:0 Don't use parentheses around block body.
+== corrected
+q
+1..
+
+@@ Style/RedundantParentheses
+def m; q; <<~H; end
+	h #{(a)}
+  \tb
+H
+
+== offenses
+

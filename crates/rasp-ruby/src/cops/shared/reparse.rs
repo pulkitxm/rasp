@@ -245,8 +245,11 @@ impl<'a> Reparse<'a> {
         }
         let corrected = around.source(cx, &corrected);
         let corrected = parse(&corrected, cx.ruby);
-        let statements = around.statements(&corrected);
-        Some(statements.is_some_and(|statements| self.sequence(&statements) == *original))
+        if !corrected.is_valid() {
+            return Some(false);
+        }
+        let statements = around.statements(&corrected)?;
+        Some(self.sequence(&statements) == *original)
     }
 
     fn sequence<'t>(&self, statements: &[Node<'t>]) -> Tree<'t> {

@@ -102,6 +102,7 @@ impl<T: Copy> Spans<T> {
 pub(crate) struct Outline<'a> {
     statements: Spans<Statement<'a>>,
     scopes: Spans<Node<'a>>,
+    root_scope: Option<Node<'a>>,
     locals: HashMap<(Option<u32>, &'a str), usize>,
     order: usize,
 }
@@ -159,6 +160,7 @@ impl<'a> Outline<'a> {
         let mut outline = Self {
             statements: Spans::new(),
             scopes: Spans::new(),
+            root_scope: root.filter(|root| root.is_any(SCOPES)),
             locals: HashMap::new(),
             order: 0,
         };
@@ -251,6 +253,7 @@ impl<'a> Outline<'a> {
         let inner = (range.begin_pos(), range.end_pos());
         self.scopes
             .innermost(inner.0, |begin, end| encloses((begin, end), inner))
+            .or(self.root_scope)
     }
 
     pub(crate) fn is_visible(&self, name: &str, statement: Statement<'a>) -> bool {
