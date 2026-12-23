@@ -744,7 +744,8 @@ impl<'a> Lexer<'a> {
             b'%' if free && next == b'(' => {
                 let close = self.closed_after(at, ")")?;
                 let has_name = self.word_end(at + 2) + 1 == close;
-                Some(self.word_end(close)).filter(|end| has_name && *end > close)
+                let kind = b"sdifbt".contains(&self.byte(close));
+                (has_name && kind && self.word_end(close) == close + 1).then_some(close + 1)
             }
             b'%' if free && matches!(next, b's' | b'd') && self.word_end(at + 1) == at + 2 => {
                 Some(at + 2)

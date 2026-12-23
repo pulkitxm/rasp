@@ -306,6 +306,7 @@ impl Rule for Guarded {
                     result.fixes.clear();
                 }
             }
+            "LT09" => keep_one_line_break(&mut results, context),
             "CV06" | "ST12" => keep_client_commands(&mut results, context),
             _ => {}
         }
@@ -346,6 +347,35 @@ impl Rule for Guarded {
         }
         record(self.code(), context.dialect.name(), &results);
         results
+    }
+}
+
+fn keep_one_line_break(results: &mut [LintResult], context: &RuleContext<'_>) {
+    let clause = &context.segment;
+    let Some(parent) = context.parent_stack.last() else {
+        return;
+    };
+    let after = parent
+        .segments()
+        .iter()
+        .skip_while(|part| part.id() != clause.id())
+        .skip(1)
+        .find(|part| !part.is_meta() && !part.is_type(SyntaxKind::Whitespace));
+    let Some(line_break) = after.filter(|part| part.is_type(SyntaxKind::Newline)) else {
+        return;
+    };
+    for result in results {
+        let is_removed = |fix: &LintFix| matches!(fix, LintFix::Delete { anchor } if anchor.id() == line_break.id());
+        if result.fixes.iter().any(is_removed) {
+            continue;
+        }
+        result.fixes.retain(|fix| match fix {
+            LintFix::CreateAfter { anchor, edit, .. } if anchor.id() == clause.id() => {
+                edit.iter().any(ErasedSegment::is_code)
+            }
+            LintFix::Delete { anchor } => !anchor.is_meta(),
+            _ => true,
+        });
     }
 }
 
@@ -619,7 +649,12 @@ pub(super) fn has_a_place(segment: &ErasedSegment) -> bool {
 fn without_blanks_in_brackets(clause: &ErasedSegment) -> ErasedSegment {
     let parts = clause.segments();
     if clause.is_type(SyntaxKind::Bracketed) {
-        let is_blank = |part: &&ErasedSegment| part.is_whitespace() || part.is_meta();
+        let has_comment = parts.iter().any(ErasedSegment::is_comment);
+        let is_blank = |part: &&ErasedSegment| {
+            part.is_meta()
+                || part.is_type(SyntaxKind::Whitespace)
+                || (part.is_type(SyntaxKind::Newline) && !has_comment)
+        };
         let inner = parts.iter().skip(1);
         let start = 1 + inner.clone().take_while(is_blank).count();
         let end = inner.rev().skip(1).take_while(is_blank).count();

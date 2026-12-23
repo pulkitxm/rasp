@@ -239,7 +239,7 @@ const fn word(key: &'static str) -> Expected {
 }
 
 fn are_patterns(value: &Value) -> bool {
-    is_list(value)
+    (is_list(value) || is_switch(value))
         && value.as_array().unwrap_or_default().iter().all(|pattern| {
             pattern
                 .as_string()
@@ -247,8 +247,18 @@ fn are_patterns(value: &Value) -> bool {
         })
 }
 
+const fn word_or_none(key: &'static str) -> Expected {
+    option(key, "a word or None", |value| {
+        matches!(value, Value::None | Value::String(_))
+    })
+}
+
+const OPTIONS_OF_ALL_RULES: &[Expected] =
+    &[switch("allow_scalar"), word("single_table_references")];
+
+const OPTIONS_OF_SPECIAL_CHARS: &[Expected] = &[word("quoted_identifiers_policy")];
+
 const OPTIONS_OF_RULES: &[Expected] = &[
-    switch("allow_scalar"),
     switch("allow_space_in_identifier"),
     switch("case_sensitive"),
     switch("force_enable"),
@@ -263,13 +273,15 @@ const OPTIONS_OF_RULES: &[Expected] = &[
     word("alias_case_check"),
     word("capitalisation_policy"),
     word("extended_capitalisation_policy"),
-    word("quoted_identifiers_policy"),
+    word_or_none("quoted_identifiers_policy"),
     word("select_clause_trailing_comma"),
-    word("single_table_references"),
+    word_or_none("single_table_references"),
     word("single_target_policy"),
     word("unquoted_identifiers_policy"),
     word("wildcard_policy"),
-    option("ignore_words", "a list of words", is_list),
+    option("ignore_words", "a list of words", |value| {
+        is_list(value) || is_switch(value)
+    }),
     option(
         "ignore_words_regex",
         "a list of regular expressions",
@@ -375,12 +387,27 @@ pub(super) fn check(settings: &Settings) -> Result<()> {
         }
     }
     if let Some(rules) = section(settings, "rules")? {
-        check_keys("rules", rules, OPTIONS_OF_RULES)?;
+        check_keys("rules", rules, OPTIONS_OF_ALL_RULES)?;
         for (rule, options) in rules {
-            if let Some(options) = options.as_map() {
-                check_keys(rule, options, OPTIONS_OF_RULES)?;
+            let Some(options) = options.as_map().filter(|_| rule.contains('.')) else {
+                continue;
+            };
+            check_keys(rule, options, OPTIONS_OF_RULES)?;
+            if rule == "references.special_chars" {
+                check_keys(rule, options, OPTIONS_OF_SPECIAL_CHARS)?;
             }
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use sqruff_lib::core::config::FluffConfig;
+
+    #[test]
+    fn the_defaults_of_sqruff_are_accepted() {
+        let defaults = FluffConfig::from_kwargs(None, None, None);
+        super::check(&defaults.raw).unwrap();
+    }
 }

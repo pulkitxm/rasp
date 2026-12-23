@@ -800,10 +800,12 @@ fn a_cast_of_a_cast_is_fixed() {
 #[test]
 fn a_remainder_of_brackets_is_no_placeholder() {
     for dialect in ["postgres", "mysql", "bigquery"] {
-        assert_eq!(
-            formatted(dialect, "", "SELECT 5 %(a) FROM t;\n"),
-            formatted(dialect, "", "SELECT 5 % (a) FROM t;\n"),
-        );
+        for end in [" FROM t;\n", "and b FROM t;\n"] {
+            assert_eq!(
+                formatted(dialect, "", &format!("SELECT 5 %(a){end}")),
+                formatted(dialect, "", &format!("SELECT 5 % (a){end}")),
+            );
+        }
     }
 }
 
@@ -879,8 +881,74 @@ fn a_second_fix_changes_nothing() {
             "postgres",
             "SELECT hasnt_schema('partman_test', 'Ensure partman_test schema has been dropped');\n",
         ),
+        (
+            "sparksql",
+            "SELECT a FROM (SELECT\n    'some text that is about as long as a line of the file can be'\nFROM t) AS q\n",
+        ),
     ] {
         let once = fixed(dialect, "all", text);
         assert_eq!(fixed(dialect, "all", &once), once);
+        assert!(!once.contains("\n\n"), "{once}");
+    }
+}
+
+#[test]
+fn a_single_column_gets_no_empty_line_behind_it() {
+    for dialect in ["sparksql", "databricks", "postgres"] {
+        for text in formatted(dialect, "all", "SELECT\n    a\nFROM t;\n") {
+            assert_eq!(text, "SELECT a\nFROM t;\n", "{dialect}");
+        }
+    }
+}
+
+#[test]
+fn a_comment_in_the_brackets_of_distinct_keeps_its_line() {
+    assert_eq!(
+        fixed("postgres", "", "SELECT DISTINCT (\n    a -- c\n) FROM t;\n"),
+        "SELECT DISTINCT\n    a -- c\nFROM t;\n"
+    );
+    assert_eq!(
+        fixed("postgres", "", "SELECT DISTINCT(\n-- c\na) FROM t;\n"),
+        "SELECT DISTINCT\n-- c\n    a\nFROM t;\n"
+    );
+}
+
+#[test]
+fn a_function_with_a_comment_before_its_brackets_is_fixed() {
+    assert_eq!(
+        fixed("mariadb", "CP03", "SELECT sum(a), NVL -- c\n(1) FROM t;\n"),
+        "SELECT sum(a), nvl -- c\n(1) FROM t;\n"
+    );
+}
+
+#[test]
+fn brackets_are_only_removed_in_pairs() {
+    let config = config("postgres", "all\ntemplater = placeholder");
+    let config = format!("{config}\n[sqruff:templater:placeholder]\nparam_style = colon\n");
+    let text = "SELECT DISTINCT (a), :x FROM t;\n";
+    let dir = project(&[(".sqruff", &config), ("a.sql", text)]);
+    drop(rasp(dir.path(), &["lint", "--fix"]));
+    let after = read(dir.path(), "a.sql");
+    assert_eq!(
+        after.matches('(').count(),
+        after.matches(')').count(),
+        "{after}"
+    );
+}
+
+#[test]
+fn values_that_sqruff_reads_are_accepted() {
+    for (section, setting) in [
+        ("references.keywords", "quoted_identifiers_policy = none"),
+        ("references.consistent", "single_table_references = None"),
+        ("capitalisation.keywords", "ignore_words = true"),
+        ("L014", "extended_capitalisation_policy = 1"),
+    ] {
+        let config = config("postgres", "all");
+        let config = format!("{config}\n[sqruff:rules:{section}]\n{setting}\n");
+        let dir = project(&[(".sqruff", &config), ("a.sql", "SELECT  1;\n")]);
+        let output = rasp(dir.path(), &["fmt", "."]);
+        assert!(output.status.success(), "{}", shown(&output));
+        assert_eq!(read(dir.path(), "a.sql"), "SELECT 1;\n");
     }
 }

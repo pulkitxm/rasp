@@ -266,10 +266,7 @@ impl<'a> Side<'a> {
                 },
                 after_string: self.string && quoted && token.text.starts_with('\''),
                 boundary: self.lexer.between_statements(),
-                called: self
-                    .text
-                    .get(self.end..)
-                    .is_some_and(|rest| rest.trim_start().starts_with('(')),
+                called: self.text.get(self.end..).is_some_and(is_before_a_bracket),
             };
             self.string = quoted && token.text.ends_with('\'');
             return Some(step);
@@ -292,6 +289,23 @@ impl<'a> Side<'a> {
 
     fn comments_so_far(&self) -> usize {
         self.ahead.front().map_or(self.seen, |(_, seen)| *seen)
+    }
+}
+
+fn is_before_a_bracket(rest: &str) -> bool {
+    let mut rest = rest.trim_start();
+    loop {
+        let after = if let Some(line) = rest.strip_prefix("--") {
+            line.split_once('\n')
+        } else if let Some(block) = rest.strip_prefix("/*") {
+            block.split_once("*/")
+        } else {
+            return rest.starts_with('(');
+        };
+        let Some((_, after)) = after else {
+            return false;
+        };
+        rest = after.trim_start();
     }
 }
 
@@ -499,6 +513,14 @@ fn keeps_its_place(left: &Step<'_>, right: &Step<'_>, before: Before) -> bool {
     !joins_strings && !moves_bracket
 }
 
+fn depth(token: &str) -> i32 {
+    match token {
+        "(" | "[" => 1,
+        ")" | "]" => -1,
+        _ => 0,
+    }
+}
+
 fn compare_reading(
     before: &str,
     after: &str,
@@ -510,6 +532,8 @@ fn compare_reading(
     let mut new = Side::new(after, syntax);
     let mut edits = Edits::new(&allowed.changes);
     let mut place = Before::Other;
+    let mut brackets = 0_i32;
+    let mut unbalanced = None;
     loop {
         let (left, right) = (old.peek(0), new.peek(0));
         let same = match (&left, &right) {
@@ -539,11 +563,18 @@ fn compare_reading(
                 if !edits.remove(&step.token) {
                     return Err(failed());
                 }
+                brackets -= depth(step.token.text);
             }
             for (step, _) in new.ahead.drain(..come) {
                 if !edits.add(&step.token) {
                     return Err(failed());
                 }
+                brackets += depth(step.token.text);
+            }
+            if brackets == 0 {
+                unbalanced = None;
+            } else if unbalanced.is_none() {
+                unbalanced = Some(failed());
             }
             place = Before::Other;
             continue;
@@ -559,11 +590,10 @@ fn compare_reading(
     }
     let (old_seen, new_seen) = (old.seen, new.seen);
     same_comments(before, &mut old, old_seen, &mut new, new_seen)?;
-    if edits.keeps_strings() {
-        Ok(())
-    } else {
-        Err(difference(before, None, None))
+    if !edits.keeps_strings() {
+        return Err(difference(before, None, None));
     }
+    unbalanced.map_or(Ok(()), Err)
 }
 
 pub(super) const TYPES: &[&str] = &[
