@@ -18,7 +18,7 @@ use rasp_ruby::source::Source;
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
-use super::ruby_follow::{CommandLine, RubySettings};
+use super::ruby_follow::{CommandLine, RubySettings, skipped_links};
 use super::{FileFailure, Fixed, Found, rubocop};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
@@ -94,7 +94,7 @@ fn runs_ruby(start: &[u8]) -> bool {
         String::from_utf8_lossy(command)
             .split_whitespace()
             .map(|word| word.rsplit('/').next().unwrap_or(word))
-            .any(|word| INTERPRETERS.iter().any(|name| word.starts_with(name)))
+            .any(|word| INTERPRETERS.iter().any(|name| word.contains(name)))
     })
 }
 
@@ -263,8 +263,8 @@ impl Configs {
             config => config?,
         };
         let locked = self.other_locked_version(path, is_standard);
-        let has_gaps = !gaps(&config).is_empty()
-            || (!is_standard && self.command_line.changes_results());
+        let has_gaps =
+            !gaps(&config).is_empty() || (!is_standard && self.command_line.changes_results());
         if !is_standard && can_run {
             let is_locked_one = locked
                 .as_deref()
@@ -281,7 +281,8 @@ impl Configs {
 
     fn other_locked_version(&self, path: &Path, is_standard: bool) -> Option<String> {
         let dir = path.parent().filter(|_| !is_standard)?;
-        self.locked_version(dir).filter(|version| version != VERSION)
+        self.locked_version(dir)
+            .filter(|version| version != VERSION)
     }
 
     fn shortfall(&self, path: &Path, config: &Config) -> Option<ConfigError> {
@@ -413,6 +414,21 @@ fn with_failure(shortfall: &ConfigError, error: &anyhow::Error) -> ConfigError {
     )
 }
 
+pub(crate) fn note_skipped_links(root: &Path, targets: &[PathBuf], checked: &HashSet<&Path>) {
+    let named_ruby = |file: &Path| {
+        file.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(is_ruby)
+    };
+    let is_ruby_project = root.join(".rubocop.yml").is_file() || root.join("Gemfile").is_file();
+    if is_ruby_project || checked.iter().any(|file| named_ruby(file)) {
+        let is_checked = |file: &Path| named_ruby(file) || is_script(file);
+        for skipped in skipped_links(root, targets, checked, is_checked) {
+            note(skipped);
+        }
+    }
+}
+
 pub(crate) fn needs_rubocop(files: &[PathBuf], settings: RubySettings) -> bool {
     let configs = Configs::new(Path::new("."), true, settings);
     rubocop::available()
@@ -424,7 +440,16 @@ pub(crate) fn needs_rubocop(files: &[PathBuf], settings: RubySettings) -> bool {
 
 fn is_skipped(config: &Config, path: &Path, is_script: impl Fn() -> bool) -> bool {
     let is_visible_script = || is_script() && !config.is_in_hidden_folder(path);
-    config.file_excluded(path) || !(config.file_to_include(path) || is_visible_script())
+    let is_linked_from_outside = || {
+        config.path_relative_to_config(path).starts_with("../")
+            && !config.is_in_hidden_folder(path)
+            && path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_ruby)
+    };
+    config.file_excluded(path)
+        || !(config.file_to_include(path) || is_linked_from_outside() || is_visible_script())
 }
 
 fn is_file_skipped(config: &Config, path: &Path) -> bool {

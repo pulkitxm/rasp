@@ -1,4 +1,5 @@
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -161,4 +162,56 @@ mod tests {
         assert_eq!(writing.writes, ["-A", "--autocorrect"]);
         assert!(!writing.changes_results());
     }
+}
+
+const LINKED_ENTRIES_LOOKED_AT: usize = 20_000;
+
+pub(super) fn skipped_links(
+    root: &Path,
+    targets: &[PathBuf],
+    checked: &HashSet<&Path>,
+    is_ruby: impl Fn(&Path) -> bool,
+) -> Vec<String> {
+    let targets: Vec<PathBuf> = if targets.is_empty() {
+        vec![root.to_path_buf()]
+    } else {
+        targets.iter().map(|target| root.join(target)).collect()
+    };
+    let walked: Vec<PathBuf> = targets
+        .iter()
+        .filter(|target| target.is_dir())
+        .filter_map(|target| target.canonicalize().ok())
+        .collect();
+    let mut skipped = Vec::new();
+    for target in targets.iter().filter(|target| target.is_dir()) {
+        for entry in ignore::WalkBuilder::new(target).build().flatten() {
+            if !entry.path_is_symlink() || entry.depth() == 0 {
+                continue;
+            }
+            let Ok(linked) = entry.path().canonicalize() else {
+                continue;
+            };
+            if walked.iter().any(|dir| linked.starts_with(dir))
+                || checked.contains(linked.as_path())
+            {
+                continue;
+            }
+            let holds_ruby = if linked.is_dir() {
+                ignore::WalkBuilder::new(&linked)
+                    .build()
+                    .flatten()
+                    .take(LINKED_ENTRIES_LOOKED_AT)
+                    .any(|inside| inside.path().is_file() && is_ruby(inside.path()))
+            } else {
+                is_ruby(entry.path())
+            };
+            if holds_ruby {
+                skipped.push(format!(
+                    "skipped: {} (a link to Ruby code outside what rasp checks here, which RuboCop would follow)",
+                    crate::engine::relative(root, entry.path())
+                ));
+            }
+        }
+    }
+    skipped
 }

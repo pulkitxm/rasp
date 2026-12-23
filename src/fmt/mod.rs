@@ -763,6 +763,10 @@ pub(crate) fn run(
                 .map(|kind| (path, rel, kind))
         })
         .collect();
+    if request.only.is_none() {
+        let checked = files.iter().map(|(path, _, _)| path.as_path()).collect();
+        crate::tools::ruby::note_skipped_links(request.root, &request.paths, &checked);
+    }
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);

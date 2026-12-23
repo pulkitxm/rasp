@@ -1710,7 +1710,16 @@ struct External {
 }
 
 fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
+    let whole_tree =
+        !setup.extras.staged && setup.extras.changed.is_none() && setup.extras.affected.is_none();
+    if whole_tree {
+        let checked = files.iter().map(PathBuf::as_path).collect();
+        tools::ruby::note_skipped_links(&setup.root, &lint_targets(setup), &checked);
+    }
     if files.is_empty() {
+        for warning in tools::ruby::take_notes() {
+            writeln!(std::io::stderr().lock(), "warning: {warning}")?;
+        }
         return Ok(None);
     }
     let options = tools::LintOptions {

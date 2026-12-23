@@ -127,10 +127,7 @@ fn options_that_change_results_are_never_ignored() {
 fn options_that_only_change_what_is_shown_are_ignored_quietly() {
     let project = Project::new(&[
         (".rubocop.yml", PLAIN),
-        (
-            ".rubocop",
-            "--format progress -D --extra-details --color\n",
-        ),
+        (".rubocop", "--format progress -D --extra-details --color\n"),
         ("a.rb", SINGLE_QUOTED),
     ]);
     let output = project
@@ -157,7 +154,10 @@ fn the_setting_accepts_what_rasp_cannot_follow() {
         let output = project.rasp(args);
         let text = shown(&output);
         assert_ne!(output.status.code(), Some(2), "{args:?} {text}");
-        assert!(text.contains("allow_unfollowed_settings accepts"), "{args:?} {text}");
+        assert!(
+            text.contains("allow_unfollowed_settings accepts"),
+            "{args:?} {text}"
+        );
         assert!(text.contains("./cop.rb"), "{args:?} {text}");
         assert!(text.contains("--only in .rubocop"), "{args:?} {text}");
     }
@@ -246,4 +246,60 @@ fn a_layout_fix_that_changes_the_program_is_left_out_alone() {
             assert!(text.contains("Layout/RedundantLineBreak"), "{text}");
         }
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn ruby_behind_a_link_that_is_not_checked_is_named() {
+    use std::os::unix::fs::symlink;
+
+    let project = Project::new(&[
+        (".rubocop.yml", PLAIN),
+        ("lib/real.rb", UGLY),
+        ("docs/readme.txt", "text\n"),
+    ]);
+    let outside = project.root.parent().unwrap().join("outside");
+    std::fs::create_dir_all(outside.join("shared")).unwrap();
+    std::fs::create_dir_all(outside.join("pages")).unwrap();
+    std::fs::write(outside.join("linked.rb"), UGLY).unwrap();
+    std::fs::write(outside.join("shared/deep.rb"), UGLY).unwrap();
+    std::fs::write(outside.join("pages/index.html"), "<p></p>\n").unwrap();
+    symlink(
+        outside.join("linked.rb"),
+        project.root.join("lib/linked.rb"),
+    )
+    .unwrap();
+    symlink(outside.join("shared"), project.root.join("lib/shared")).unwrap();
+    symlink(outside.join("pages"), project.root.join("lib/pages")).unwrap();
+    symlink("real.rb", project.root.join("lib/inner.rb")).unwrap();
+
+    let fmt = shown(&project.rasp(&["fmt", "--check", "."]));
+    assert!(fmt.contains("skipped: lib/linked.rb (a link"), "{fmt}");
+    assert!(fmt.contains("skipped: lib/shared (a link"), "{fmt}");
+    assert!(!fmt.contains("lib/inner.rb"), "{fmt}");
+    assert!(!fmt.contains("lib/pages"), "{fmt}");
+
+    let lint = shown(&project.rasp(&["lint", "."]));
+    assert!(lint.contains("skipped: lib/shared (a link"), "{lint}");
+    assert!(!lint.contains("skipped: lib/linked.rb"), "{lint}");
+    assert!(lint.contains("linked.rb\n"), "{lint}");
+    assert!(!lint.contains("lib/inner.rb"), "{lint}");
+    assert!(!lint.contains("lib/pages"), "{lint}");
+
+    let narrowed = shown(&project.rasp(&["lint", "docs"]));
+    assert!(!narrowed.contains("skipped:"), "{narrowed}");
+}
+
+#[test]
+fn any_interpreter_that_rubocop_takes_for_ruby_is_checked() {
+    let project = Project::new(&[
+        (".rubocop.yml", PLAIN),
+        ("bin/truffle", "#!/usr/bin/truffleruby\nx  =  1\n"),
+        ("bin/mac", "#!/usr/local/bin/macruby -w\nx  =  1\n"),
+        ("bin/shell", "#!/bin/sh\nx  =  1\n"),
+    ]);
+    let out = shown(&project.rasp(&["fmt", "--check", "."]));
+    assert!(out.contains("bin/truffle"), "{out}");
+    assert!(out.contains("bin/mac"), "{out}");
+    assert!(!out.contains("bin/shell"), "{out}");
 }
