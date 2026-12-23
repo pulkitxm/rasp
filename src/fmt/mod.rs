@@ -726,7 +726,7 @@ fn settle_external(
     }
 }
 
-fn not_text_note(root: &Path, path: &str) -> Option<String> {
+pub(crate) fn not_text_note(root: &Path, path: &str) -> Option<String> {
     let bytes = std::fs::read(root.join(path)).ok()?;
     let reason = if std::str::from_utf8(&bytes).is_err() {
         "could not be read as UTF-8 text"
@@ -752,23 +752,15 @@ pub(crate) fn run(
             !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
-    let mut unavailable = Vec::new();
-    let mut unread = Vec::new();
-    let files: Vec<_> = crate::tools::in_scope(request.root, selected, None)?
+    let scope = crate::tools::in_scope(request.root, selected, None)?;
+    let missing = crate::tools::toolchain::Missing::find(request.root, &scope);
+    let files: Vec<_> = scope
         .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
-            let Some(kind) = Kind::detect(&rel) else {
-                if let Some(missing) = crate::tools::toolchain::unavailable(&path, &rel) {
-                    if engine::read_source(&path, &rel).is_some() {
-                        unavailable.push(missing);
-                    } else {
-                        unread.extend(not_text_note(request.root, &rel));
-                    }
-                }
-                return None;
-            };
-            kind.native().then_some((path, rel, kind))
+            Kind::detect(&rel)
+                .filter(|kind| kind.native())
+                .map(|kind| (path, rel, kind))
         })
         .collect();
     let total = files.len();
@@ -866,8 +858,7 @@ pub(crate) fn run(
         }
         report.files += 1;
     }
-    report.notes.extend(unread);
-    crate::tools::toolchain::report(unavailable, mode.write, &mut report);
+    missing.report(mode.write, &mut report);
     report.changed.sort_by(|a, b| a.path.cmp(&b.path));
     report.failed.sort_by(|a, b| a.path.cmp(&b.path));
     report.sources.sort();

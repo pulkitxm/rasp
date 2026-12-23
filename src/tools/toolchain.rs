@@ -36,7 +36,8 @@ impl Unavailable {
 
 fn by_name(name: &str) -> Option<(&'static Requirement, &'static str)> {
     if ruby::is_ruby(name) {
-        let document = name.ends_with(".ru") && name.starts_with(char::is_uppercase);
+        let document = Path::new(name).extension().is_some_and(|ext| ext == "ru")
+            && name.starts_with(char::is_uppercase);
         (!document).then_some((&RUBOCOP, "Ruby"))
     } else if rust::is_rust(name) {
         Some((&RUSTFMT, "Rust"))
@@ -145,11 +146,7 @@ fn excludes(
         .is_some_and(|keys| strings(keys).iter().any(|key| key == "Exclude"));
     let mut found: Option<Vec<(PathBuf, String)>> = None;
     if own.is_none() || merged {
-        for inherited in settings
-            .get("inherit_from")
-            .map(strings)
-            .unwrap_or_default()
-        {
+        for inherited in settings.get("inherit_from").map_or_default(strings) {
             if let Some(more) = excludes(&folder.join(inherited), project, seen) {
                 match &mut found {
                     Some(found) if merged => found.extend(more),
@@ -179,28 +176,54 @@ pub(crate) fn unavailable(path: &Path, rel: &str) -> Option<Unavailable> {
     })
 }
 
-pub(crate) fn report(found: Vec<Unavailable>, write: bool, report: &mut crate::fmt::Report) {
-    if !write {
-        for file in found {
-            report.files += 1;
-            report.failed.push(crate::fmt::Failed {
-                message: file.reason(),
-                path: file.rel,
-                missing: None,
-            });
+#[derive(Default)]
+pub(crate) struct Missing {
+    unchecked: Vec<Unavailable>,
+    unread: Vec<String>,
+}
+
+impl Missing {
+    pub(crate) fn find(root: &Path, files: &[PathBuf]) -> Self {
+        let mut found = Self::default();
+        for path in files {
+            let rel = crate::engine::relative(root, path);
+            let Some(file) = unavailable(path, &rel) else {
+                continue;
+            };
+            if crate::engine::read_source(path, &rel).is_some() {
+                found.unchecked.push(file);
+            } else {
+                found.unread.extend(crate::fmt::not_text_note(root, &rel));
+            }
         }
-        return;
+        found
     }
-    let skipped: BTreeMap<&str, (&Requirement, &str)> = found
-        .iter()
-        .map(|file| (file.needed.name, (file.needed, file.language)))
-        .collect();
-    report
-        .notes
-        .extend(skipped.into_values().map(|(needed, language)| {
-            format!(
-                "{} is not installed, so {language} files were not formatted; {}",
-                needed.name, needed.install
-            )
-        }));
+
+    pub(crate) fn report(self, write: bool, report: &mut crate::fmt::Report) {
+        report.notes.extend(self.unread);
+        if !write {
+            for file in self.unchecked {
+                report.files += 1;
+                report.failed.push(crate::fmt::Failed {
+                    message: file.reason(),
+                    path: file.rel,
+                    missing: None,
+                });
+            }
+            return;
+        }
+        let skipped: BTreeMap<&str, (&Requirement, &str)> = self
+            .unchecked
+            .iter()
+            .map(|file| (file.needed.name, (file.needed, file.language)))
+            .collect();
+        report
+            .notes
+            .extend(skipped.into_values().map(|(needed, language)| {
+                format!(
+                    "{} is not installed, so {language} files were not formatted; {}",
+                    needed.name, needed.install
+                )
+            }));
+    }
 }
