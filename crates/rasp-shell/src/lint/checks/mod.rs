@@ -3,7 +3,7 @@ mod arith;
 mod calls;
 mod cases;
 mod checked;
-mod commands;
+pub(super) mod commands;
 mod cond;
 mod expand;
 mod expr;

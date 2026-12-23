@@ -55,12 +55,13 @@ fn stays_one_variable(variable: &str, after: &str) -> bool {
     let joins = |c: char| c.is_alphanumeric() || c == '_';
     variable.is_ascii()
         && !variable.contains('\\')
-        && !after.starts_with(['{', ',', '}', '['])
-        && !after.starts_with("\\\n")
-        && !after.starts_with("\\\r")
+        && !after.starts_with(joins)
+        && !after.starts_with(['{', ',', '}', '[', '(', '\\'])
+        && !after.starts_with("$'")
+        && !after.starts_with("$\"")
         && !after
             .strip_prefix(['"', ':'])
-            .is_some_and(|after| after.starts_with(joins))
+            .is_some_and(|after| after.starts_with(joins) || after.starts_with(['"', '\\', '$']))
 }
 
 fn reads_another_file(line: &str) -> bool {

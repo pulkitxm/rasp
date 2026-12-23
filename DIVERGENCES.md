@@ -1216,12 +1216,13 @@ rm -f "$files"
 `lint --fix` applies two fixes, and only where they keep the meaning:
 
 - `` `date` `` becomes `$(date)` (SC2006) for a plain command on one line. It holds no backslash, no `#`, no parenthesis other than in `$(`, no `|&`, `<<`, `[[`, `! !` or `LINENO`, no `^`, `,` or `~` inside `${ }`, no lone `{` outside single quotes, no file name of digits before another redirection, no keyword such as `case`, `if` or `time`, and its braces and brackets match. The script is not for ksh or mksh, and nothing in it looks like an alias or like reading another file: the text `alias`, the word `source`, or a `.` with a word after it, as in `cp a . b`. `find .` is fine. A shell reads the text in `$(...)` with the script and the text between backticks when the line runs, so these can differ.
-- `$name` becomes `${name}` (SC2250) when the project turns that rule on. It stays when a brace, a bracket, a comma, a continued line, a letter outside ASCII, or a double quote or colon and a letter, digit or underscore follow, because bash reads `$x{a,b}` as `$xa $xb`.
+- `$name` becomes `${name}` (SC2250) when the project turns that rule on. It stays when a brace, a bracket, a comma, a backslash, another quoted text, a letter outside ASCII, or a double quote or colon and a letter, digit or underscore follow, because bash reads `$x{a,b}` as `$xa $xb`.
 
 Nothing is changed in these places:
 
 - right after a dollar sign: in `"$` + a continued line + `` `date`" `` the result would start with `$$`, the process number
 - in a script with a translated string such as `$"Starting $name"`, because its text is the key of the translation
+- in a script that reads its own file: `$0` or `$BASH_SOURCE` is the whole value of a variable, the file of a `<`, an item of a `for`, or an argument of a program other than a shell and commands such as `echo`, `dirname` and `test`
 - after the command that always ends the script, because a script can keep data there: `exit`, `exec` with a command, a function that always exits, or an `if`, a `case` or `a && exit 0 || exit 1` that exits on every path
 
 Four differences are left:
@@ -1229,7 +1230,7 @@ Four differences are left:
 - A script that prints its own source sees the new text, for example with `declare -f`, `$BASH_COMMAND` or an error message of the shell that quotes the line. Offsets into `$0` in bytes move too.
 - dash names line 1 in an error message for a command between backticks, and the right line for `$(...)`.
 - A file with functions that another script reads before it defines an alias of the same name as a command between backticks. The file alone does not show this.
-- Data that a script keeps behind a command that ends it in another way, such as `kill $$`, `eval exit` or a loop without an end.
+- Data behind the last command of a script that ends in another way, such as `kill $$` or `[ "$done" ] && exit`, when another program reads that data, or the script does so by its plain name.
 
 ## Markdown: the label of a link stays as written
 

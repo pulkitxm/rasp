@@ -94,6 +94,7 @@ impl ConfigFile {
             {
                 return Ok(None);
             }
+            Err(_) if path.is_dir() => return Ok(None),
             Err(error) => return Err(format!("{}: {error}", path.display())),
         };
         let mut file = Self::parse(&String::from_utf8_lossy(&bytes));

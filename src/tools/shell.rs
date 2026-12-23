@@ -167,20 +167,24 @@ struct Configs {
 }
 
 impl Configs {
-    fn of(&mut self, script: &Path) -> Option<(PathBuf, Arc<Config>)> {
+    fn of(&mut self, script: &Path) -> Result<Option<(PathBuf, Arc<Config>)>, String> {
         let home = std::env::home_dir();
         let settings = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
         let settings = settings.or_else(|| Some(home.as_ref()?.join(".config")));
-        let path = Config::candidates(script, home.as_deref(), settings.as_deref())
+        let Some(path) = Config::candidates(script, home.as_deref(), settings.as_deref())
             .into_iter()
-            .find(|path| path.is_file())?;
+            .find(|path| path.is_file())
+        else {
+            return Ok(None);
+        };
         if let Some(config) = self.known.get(&path) {
-            return Some((path, Arc::clone(config)));
+            return Ok(Some((path, Arc::clone(config))));
         }
-        let bytes = std::fs::read(&path).ok()?;
+        let bytes = std::fs::read(&path)
+            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
         let config = Arc::new(Config::read(&rasp_shell::decode(&bytes)));
         drop(self.known.insert(path.clone(), Arc::clone(&config)));
-        Some((path, config))
+        Ok(Some((path, config)))
     }
 }
 
@@ -259,12 +263,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         if std::fs::metadata(file).is_ok_and(|meta| crate::skipped::too_large(file, meta.len())) {
             continue;
         }
-        match std::fs::read(file) {
-            Ok(bytes) => scripts.push((Script { rel, bytes }, configs.of(file))),
-            Err(error) => linted.failed.push(FileFailure {
+        let read = std::fs::read(file).map_err(|error| error.to_string());
+        match read.and_then(|bytes| Ok((bytes, configs.of(file)?))) {
+            Ok((bytes, config)) => scripts.push((Script { rel, bytes }, config)),
+            Err(reason) => linted.failed.push(FileFailure {
                 tool: LINTER,
                 path: rel,
-                reason: error.to_string(),
+                reason,
             }),
         }
     }

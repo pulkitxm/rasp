@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::flow::{Flow, bare, func_names, is_anything, plain};
+use super::own_file;
 use super::tree::Tree;
 use crate::ast::{CaseClause, Command, File, IfClause, Stmt, Word, WordPart};
 use crate::token::Token;
@@ -14,7 +15,11 @@ struct Endings {
 pub(super) fn editable(tree: &Tree<'_>, flow: &Flow<'_>, file: &File, length: usize) -> usize {
     let mut end = length;
     for id in 0..tree.len() {
-        match tree.node(id) {
+        let node = tree.node(id);
+        if own_file::reads(node) {
+            return 0;
+        }
+        match node {
             Node::Part(WordPart::Double(quoted)) if quoted.dollar => return 0,
             Node::Stmt(_) if flow.is_dead(id) => end = end.min(tree.span(id).0),
             _ => {}

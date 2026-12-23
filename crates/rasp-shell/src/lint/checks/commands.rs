@@ -232,7 +232,7 @@ pub(super) fn simple_name(param: &ParamExp) -> Option<&str> {
         .flatten()
 }
 
-pub(super) fn only_param(word: &Word) -> Option<&ParamExp> {
+pub(in crate::lint) fn only_param(word: &Word) -> Option<&ParamExp> {
     let part = match word.parts.as_slice() {
         [WordPart::Double(double)] => match double.parts.as_slice() {
             [part] => part,

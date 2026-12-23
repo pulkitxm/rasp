@@ -141,6 +141,15 @@ fn lint_fix_leaves_what_could_change_a_script() {
         "#!/bin/bash\nx=`echo \"it's\" | xargs -I { } echo c`\necho \"$x\"\n",
         "#!/bin/bash\necho '\"'x$\"Hello `date`\"\n",
         "#!/bin/bash\necho \"a\nb\"x$\"Hello `date`\"\n",
+        "#!/bin/sh\nsed 1,2d \"$0\" && exit\nuse `make install` to\ninstall\n",
+        "#!/bin/sh\nfor f in \"$0\"; do\n\ttail -n 2 \"$f\"\n\texit\ndone\nuse `make install` to\ninstall\n",
+        "#!/bin/sh\nset -e\ntail -n 3 <\"$0\"\nfalse\nuse `make install` to\ninstall\n",
+        "#!/bin/sh\nme=$0\ntail -n 2 \"$me\" && exit\nuse `make install` to\ninstall\n",
+        "#!/bin/bash\nif true; then\n\tcommand sed 1,4d \"${BASH_SOURCE[0]}\"\n\texit\nfi\nuse `make install` to\ninstall\n",
+        "#!/bin/bash\n# shellcheck enable=require-variable-braces\nname=Bob\necho \"${1:-\"$name\\nBye\"}\"\n",
+        "#!/bin/bash\n# shellcheck enable=require-variable-braces\nname=Bob\necho \"${1:-$name\"\"x}\"\n",
+        "#!/bin/bash\n# shellcheck enable=require-variable-braces\nname=Bob\necho \"${1:-$name$'x'}\"\n",
+        "#!/bin/bash\n# shellcheck enable=require-variable-braces\nname=Bob\necho \"${1:-$name\"\\b\"}\"\n",
     ] {
         let dir = project(&[("a b.sh", script)]);
         let output = command(dir.path(), &["lint", "--fix"]).output().unwrap();
@@ -462,6 +471,9 @@ fn a_script_that_may_go_on_is_still_fixed() {
         "exit 1 &",
         "grep 'a$' \"$1\" | grep \"b$\"",
         "awk '{ print $1 }' \"$1\"",
+        "echo \"usage: $0\" \"$(basename \"$0\")\"",
+        "[ \"$1\" ] || exec sh \"$0\" again",
+        "case $0 in */*) ;; esac",
     ] {
         let script = format!("#!/bin/sh\n{before}\nx=`date`\necho \"$x\"\n");
         let dir = project(&[("a.sh", &script)]);
@@ -481,4 +493,46 @@ fn a_section_for_all_shells_can_leave_scripts_alone() {
     ]);
     let output = command(dir.path(), &["fmt", "--check"]).output().unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[test]
+fn settings_that_cannot_be_read_stop_the_check_of_their_scripts() {
+    let script = "#!/bin/sh\nx=`date`\necho \"$x\"\n";
+    let dir = project(&[
+        ("a/x.sh", script),
+        ("b/x.sh", script),
+        ("a/.shellcheckrc", "disable=SC2006\n"),
+    ]);
+    let settings = dir.path().join("a/.shellcheckrc");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&settings, std::fs::Permissions::from_mode(0)).unwrap();
+    }
+    if std::fs::read(&settings).is_ok() {
+        return;
+    }
+    let output = command(dir.path(), &["lint", "--fix", "a/x.sh", "b/x.sh"])
+        .output()
+        .unwrap();
+    let after = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+    assert_eq!(after("a/x.sh"), script);
+    assert_eq!(after("b/x.sh"), script.replace("`date`", "$(date)"));
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let shown = [
+        errors(&output),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+    ]
+    .concat();
+    assert!(shown.contains(".shellcheckrc"), "{shown}");
+}
+
+#[test]
+fn a_folder_named_like_the_settings_file_is_passed_over() {
+    let dir = project(&[("a.sh", "echo   a\n")]);
+    std::fs::create_dir(dir.path().join(".editorconfig")).unwrap();
+    let output = command(dir.path(), &["fmt"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let after = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
+    assert_eq!(after, "echo a\n");
 }
