@@ -1,3 +1,5 @@
+#![cfg(all(feature = "markup", feature = "js"))]
+
 use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -71,6 +73,7 @@ fn skipped(root: &Path) -> Vec<(String, String)> {
     let output = command(root, &["--check", "--output-format", "json"])
         .output()
         .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     let whole: Value = serde_json::from_slice(&output.stdout).unwrap();
     whole["skipped"]
         .as_array()
@@ -155,6 +158,15 @@ fn a_svelte_file_with_code_that_stays_as_written_is_formatted_and_counted() {
         let page = std::fs::read_to_string(root.join("Page.svelte")).unwrap();
         assert_eq!(page, "<p>{a +}</p>\n<b>x</b>\n", "{args:?}");
     }
+    let quiet = command(root, &["--strict", "--log-level", "error"])
+        .output()
+        .unwrap();
+    let said = text(&quiet);
+    assert_eq!(quiet.status.code(), Some(2), "{said}");
+    assert!(
+        said.contains(&format!("1 file was not checked: 1 {UNPARSED}")),
+        "{said}"
+    );
     assert_eq!(
         skipped(root),
         [("Page.svelte".to_owned(), UNPARSED.to_owned())]
@@ -164,8 +176,16 @@ fn a_svelte_file_with_code_that_stays_as_written_is_formatted_and_counted() {
 #[test]
 fn standard_input_left_as_written_fails_a_strict_run() {
     let dir = project(&[]);
-    let partly: (&str, &[u8], &str) = ("Page.svelte", b"<p>{a +}</p>\n", UNPARSED);
-    for (name, bytes, reason) in LEFT.into_iter().chain([partly]) {
+    let more: [(&str, &[u8], &str); 3] = [
+        ("Page.svelte", b"<p>{a +}</p>\n", UNPARSED),
+        ("zero.yml", b"a: 1\0", "contains a NUL byte"),
+        (
+            "euc.rb",
+            b"# encoding: euc-jp\nputs  '\xc3\xa9'\n",
+            "names another encoding than UTF-8",
+        ),
+    ];
+    for (name, bytes, reason) in LEFT.into_iter().chain(more) {
         let lenient = piped(dir.path(), &[], name, bytes);
         let said = text(&lenient);
         assert_eq!(lenient.status.code(), Some(0), "{name} {said}");
@@ -179,5 +199,15 @@ fn standard_input_left_as_written_fails_a_strict_run() {
             said.contains("strict mode: 1 file was not checked"),
             "{name} {said}"
         );
+    }
+}
+
+#[test]
+fn standard_input_that_is_no_text_and_left_out_on_purpose_passes_a_strict_run() {
+    let dir = project(&[(".prettierignore", b"zero.yml\n")]);
+    for name in ["zero.yml", "package-lock.json"] {
+        let output = piped(dir.path(), &["--strict"], name, b"a: 1\0\xe9");
+        assert_eq!(output.status.code(), Some(0), "{name} {}", text(&output));
+        assert_eq!(output.stdout, b"a: 1\0\xe9", "{name}");
     }
 }

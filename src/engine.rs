@@ -801,7 +801,7 @@ pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
         .ok()
 }
 
-fn is_binary(bytes: &[u8]) -> bool {
+pub(crate) fn is_binary(bytes: &[u8]) -> bool {
     let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(bytes);
     memchr::memchr(0, probe).is_some()
 }

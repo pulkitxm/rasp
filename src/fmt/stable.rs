@@ -115,10 +115,6 @@ pub(crate) fn first(
     }
 }
 
-pub(crate) fn left(rel: &str, reason: &str) -> String {
-    format!("{rel} {reason}, so it was left unformatted")
-}
-
 pub(crate) fn unchecked(reason: &str) -> String {
     format!("the file {reason}, so it was not checked")
 }

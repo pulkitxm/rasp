@@ -462,8 +462,12 @@ impl Resolver {
     pub(crate) fn leave(&self, rel: &str, reason: &str) {
         *self.left.lock().unwrap_or_else(PoisonError::into_inner) =
             Some(super::stable::unchecked(reason));
+        self.skip(rel, reason);
+    }
+
+    pub(crate) fn skip(&self, rel: &str, reason: &str) {
         self.keep(reason);
-        self.warn(super::stable::left(rel, reason));
+        self.warn(super::left_unformatted(rel, reason));
     }
 
     pub(crate) fn keep(&self, reason: &str) {

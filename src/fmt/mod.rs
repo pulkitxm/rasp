@@ -362,6 +362,10 @@ enum Kept {
 const TEMPLATE: &str = "holds template code that a new layout could break";
 const UNPARSED: &str = "holds code that does not parse";
 
+pub(crate) fn is_partly_formatted(file: &Skipped) -> bool {
+    file.reason == UNPARSED
+}
+
 fn partly_formatted(path: &str) -> String {
     format!("{path} {UNPARSED}, so that code stays as written")
 }
@@ -713,13 +717,9 @@ enum FileOutcome {
 impl FileOutcome {
     fn partly(self, rel: &str) -> Self {
         match self {
-            Self::Clean | Self::Changed(_) => Self::Partly(
-                Box::new(self),
-                Skipped {
-                    said: true,
-                    ..Skipped::new(rel, UNPARSED)
-                },
-            ),
+            Self::Clean | Self::Changed(_) => {
+                Self::Partly(Box::new(self), Skipped::new(rel, UNPARSED))
+            }
             outcome => outcome,
         }
     }
@@ -738,13 +738,7 @@ impl FileOutcome {
         match std::fs::read(path) {
             Ok(bytes) => Self::Skipped(Skipped::new(
                 rel,
-                if std::str::from_utf8(&bytes).is_err() {
-                    "could not be read as UTF-8 text"
-                } else if bytes.contains(&0) {
-                    "contains a NUL byte"
-                } else {
-                    "names another encoding than UTF-8"
-                },
+                not_text(rel, &bytes).unwrap_or("changed while rasp was running"),
             )),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::Skipped(
                 Skipped::by_design(rel, "was removed while rasp was running"),
@@ -755,6 +749,17 @@ impl FileOutcome {
             }
         }
     }
+}
+
+pub(crate) fn not_text(rel: &str, bytes: &[u8]) -> Option<&'static str> {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Some("could not be read as UTF-8 text");
+    };
+    if engine::is_binary(bytes) {
+        return Some("contains a NUL byte");
+    }
+    matches!(Kind::detect(rel), Some(Kind::External(tool)) if crate::tools::is_encoded(tool, text))
+        .then_some("names another encoding than UTF-8")
 }
 
 pub(crate) fn line_changes(before: &str, after: &str) -> (usize, usize) {
@@ -799,9 +804,7 @@ pub(crate) fn format_file(
     let kind = match kind.with_parser(settings.options.parser) {
         Ok(kind) => kind,
         Err(parser) => {
-            let reason = unsupported(parser);
-            resolver.keep(&reason);
-            resolver.warn(left_unformatted(rel, &reason));
+            resolver.skip(rel, &unsupported(parser));
             return Ok(None);
         }
     };
@@ -820,8 +823,7 @@ pub(crate) fn format_file(
             resolver.warn(partly_formatted(rel));
         }
         Kept::Page if matches!(settled, Settled::Clean) => {
-            resolver.keep(TEMPLATE);
-            resolver.warn(left_unformatted(rel, TEMPLATE));
+            resolver.skip(rel, TEMPLATE);
         }
         Kept::Page | Kept::Nothing => {}
     }
@@ -868,8 +870,7 @@ fn settled_text(
             text.to_owned()
         }
         Settled::LeftAlone(reason) => {
-            resolver.keep(&reason);
-            resolver.warn(left_unformatted(rel, &reason));
+            resolver.skip(rel, &reason);
             text.to_owned()
         }
         Settled::Left(reason) => {

@@ -2505,7 +2505,11 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
             writeln!(err, "warning: {note}")?;
         }
         let mut by_reason: BTreeMap<&str, Vec<&Skipped>> = BTreeMap::new();
-        for file in report.skipped.iter().filter(|file| !file.said) {
+        for file in report
+            .skipped
+            .iter()
+            .filter(|file| !file.said && !fmt::is_partly_formatted(file))
+        {
             let kind = file
                 .reason
                 .split_once(" (")
@@ -2867,28 +2871,28 @@ fn format_stdin(
     let quiet = level < LogLevel::Error;
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
-    let text = match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(error) => {
-            if level >= LogLevel::Warn {
-                writeln!(
-                    std::io::stderr().lock(),
-                    "warning: {} could not be read as UTF-8 text, so it was left unformatted",
-                    path.display()
-                )?;
-            }
-            if !flags.dry() {
-                std::io::stdout().lock().write_all(error.as_bytes())?;
-            }
-            let skipped = Skipped::new(&path.display().to_string(), "is not UTF-8 text");
-            let fails = strict::conclude(&[skipped], strict, quiet)?;
-            return Ok(if fails { 2 } else { 0 });
-        }
-    };
     let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
-    let ignored = resolver.ignored(&absolute)
-        || tools::in_scope(root, vec![absolute.clone()], Some(&text))?.is_empty();
+    let listed = resolver.ignored(&absolute);
+    if let Some(reason) = fmt::not_text(&rel, &bytes) {
+        if !flags.dry() {
+            std::io::stdout().lock().write_all(&bytes)?;
+        }
+        if listed || engine::skip_by_name(&rel) {
+            return Ok(0);
+        }
+        if level >= LogLevel::Warn {
+            writeln!(
+                std::io::stderr().lock(),
+                "warning: {}",
+                fmt::left_unformatted(&path.display().to_string(), reason)
+            )?;
+        }
+        let fails = strict::conclude(&[Skipped::new(&rel, reason)], strict, quiet)?;
+        return Ok(if fails { 2 } else { 0 });
+    }
+    let text = String::from_utf8(bytes)?;
+    let ignored = listed || tools::in_scope(root, vec![absolute.clone()], Some(&text))?.is_empty();
     let mut skipped = crate::skipped::reported(root);
     let formatted = if ignored {
         None
