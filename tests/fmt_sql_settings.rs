@@ -75,7 +75,11 @@ fn every_folder_keeps_its_own_sqruff_settings() {
     for (folder, (policy, expected)) in &folders {
         for file in ["a.sql", "b.sql"] {
             let text = read(&root, &format!("{folder}/{file}"));
-            assert_eq!(text, *expected, "{folder}/{file} with {policy}");
+            assert_eq!(
+                text,
+                expected.replace('\n', "\r\n"),
+                "{folder}/{file} with {policy}"
+            );
         }
     }
     let (code, text) = rasp(&root, &["fmt", "--check"]);
