@@ -93,7 +93,7 @@ fn an_engine_that_cannot_run_on_a_file_named_on_the_command_line_fails_the_run()
 
 const VET: &str = r#"case "$1" in
 vet)
-  echo "$GOPROXY $GOTOOLCHAIN" > "$(dirname "$0")/go-env.txt"
+  echo "$GOPROXY $GONOPROXY$GOTOOLCHAIN" > "$(dirname "$0")/go-env.txt"
   echo 'go: downloading example.com/dep v1.0.0' >&2
   echo '# example.com/app' >&2
   printf '{\n\t"example.com/app": {\n\t\t"printf": [\n\t\t\t{\n\t\t\t\t"posn": "%s/main.go:3:2",\n\t\t\t\t"message": "fmt.Printf call needs 1 arg but has 0 args"\n\t\t\t}\n\t\t]\n\t}\n}\n' "$PWD" >&2
@@ -312,7 +312,7 @@ fn go_runs_offline_unless_online_is_passed() {
     let seen = root.join("go-env.txt");
     let (first, _, _) = lint(&root, &["."], &[("RASP_GO", &go)]);
     assert_eq!(first, Some(1));
-    assert_eq!(std::fs::read_to_string(&seen).unwrap().trim(), "off local");
+    assert_eq!(std::fs::read_to_string(&seen).unwrap().trim(), "off none");
     let (online, _, _) = lint(&root, &["--online", "."], &[("RASP_GO", &go)]);
     assert_eq!(online, Some(1));
     assert_eq!(std::fs::read_to_string(&seen).unwrap().trim(), "");
@@ -327,11 +327,9 @@ fn go_that_needs_a_download_says_how_to_fix_it() {
         "echo 'go: example.com/dep@v1.0.0: module lookup disabled by GOPROXY=off' >&2\nexit 1\n",
     );
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
-    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(
-        stderr.contains(
-            "warning: go vet could not run, so its files were not linted: go vet failed in"
-        ),
+        stderr.contains("warning: go vet could not lint go.mod: go vet failed in"),
         "{stderr}"
     );
     assert!(stderr.contains("module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online"), "{stderr}");

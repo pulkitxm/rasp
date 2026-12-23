@@ -94,11 +94,22 @@ fn split(module: &Path, dirs: &BTreeSet<&Path>, loaded: &BTreeMap<PathBuf, Loade
                 _ = split.without_test_types.insert(dir.to_path_buf());
             }
             Some(package) if package.code => {}
-            None if !loaded.is_empty() => {}
+            None if !loaded.is_empty() && is_importable(dir.strip_prefix(module)) => {}
             _ => _ = split.without_types.insert(dir.to_path_buf()),
         }
     }
     split
+}
+
+fn is_importable(rel: Result<&Path, std::path::StripPrefixError>) -> bool {
+    rel.is_ok_and(|rel| {
+        rel.components().all(|part| {
+            part.as_os_str()
+                .to_string_lossy()
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-._~+".contains(c))
+        })
+    })
 }
 
 fn chunks(typed: &[String]) -> Vec<Vec<&str>> {
