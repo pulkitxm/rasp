@@ -325,7 +325,8 @@ fn step(
             let is_user = |item: &&Element| item.property && item.value.contains(&placeholder);
             let user = faulty.or_else(|| all.iter().find(is_user))?;
             let owner = parent(&all, user)?;
-            if matches!(user.name.as_str(), "basedir" | "cacheFile") {
+            let is_checker = simple(&owner.name) == "Checker";
+            if is_checker && matches!(user.name.as_str(), "basedir" | "cacheFile") {
                 return Some((blanked(text, user.start, user.end)?, None));
             }
             let is_group = owner.parent.is_none() || simple(&owner.name) == "TreeWalker";
@@ -633,7 +634,15 @@ mod tests {
         let (_, notes) = repaired(r#"<property name="severity" value="${sev}"/>"#);
         let expected = "rasp left out the property `severity`: `${sev}` is not set";
         assert_eq!(notes, [expected]);
-        let (_, notes) = repaired(r#"<property name="cacheFile" value="${cache}"/>"#);
-        assert!(notes.is_empty(), "{notes:?}");
+        for name in ["basedir", "cacheFile"] {
+            let property = format!(r#"<property name="{name}" value="${{root}}"/>"#);
+            let (_, notes) = repaired(&property);
+            assert!(notes.is_empty(), "{notes:?}");
+            let rule = format!(
+                r#"<module name="TreeWalker"><module name="TypeName">{property}</module></module>"#
+            );
+            let (_, notes) = repaired(&rule);
+            assert_eq!(notes.len(), 1, "{notes:?}");
+        }
     }
 }

@@ -688,9 +688,15 @@ impl<'s> Scanner<'s> {
                 return Err(self.at);
             }
         }
-        if self.at > start && self.peek() == Some('<') {
+        while self.at > start && self.peek() == Some('<') {
             self.generics()?;
             self.take(is_word);
+            if self
+                .peek()
+                .is_some_and(|c| !is_blank(c) && !matches!(c, '#' | '}' | '<'))
+            {
+                return Err(self.at);
+            }
             open = true;
         }
         let mut simple = !self.source[start..self.at].contains('.');
@@ -778,26 +784,49 @@ impl<'s> Scanner<'s> {
     fn generics(&mut self) -> Scan {
         let mut depth = 0_u32;
         while let Some(c) = self.peek() {
-            if self.blank(Event::NameNewline) {
-                continue;
-            }
             match c {
-                '<' => depth += 1,
+                '<' | ',' => {
+                    depth += u32::from(c == '<');
+                    self.at += 1;
+                    self.type_argument()?;
+                }
                 '>' => {
-                    depth = depth.saturating_sub(1);
+                    depth -= 1;
+                    self.at += 1;
                     if depth == 0 {
-                        self.at += 1;
                         return Ok(());
                     }
+                    self.word()?;
                 }
-                '(' | '/' | '}' => return Err(self.at),
-                '?' | ',' | '&' | '[' | ']' => {}
-                c if is_word(c) => {}
-                _ => self.dropped = Some(self.at),
+                _ => {
+                    self.gap()?;
+                    return Err(self.at);
+                }
             }
-            self.at += c.len_utf8();
         }
         Err(self.end)
+    }
+
+    fn type_argument(&mut self) -> Scan {
+        self.gap()?;
+        if self.peek() == Some('?') {
+            self.at += 1;
+            self.gap()?;
+            if matches!(self.peek(), Some('>' | ',')) {
+                return Ok(());
+            }
+            let bound = self.take(is_word);
+            if !matches!(&self.source[bound..self.at], "extends" | "super") {
+                return Err(bound);
+            }
+            self.gap()?;
+        }
+        let name = self.at;
+        self.word()?;
+        if name == self.at || is_reserved(&self.source[name..self.at]) {
+            return Err(name);
+        }
+        Ok(())
     }
 
     fn parameters(&mut self) -> Scan {

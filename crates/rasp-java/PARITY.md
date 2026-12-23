@@ -235,6 +235,10 @@ None of these is in a real file of the comparison. They come from generated and 
   random places.
 - Checkstyle Javadoc modules: 43 of about 165,000 findings differ in broken Javadoc such as `**<p>`.
   UnusedImports differs for broken references such as `{@link X<>}`.
+- Checkstyle names another line for the syntax error of a doc comment when a `*` or a `"` is glued to a
+  type argument, as in `{@link A<B>*}`, and reads `java.base/` and `Foo#bar(])` in a link differently.
+- Checkstyle JavadocTagContinuationIndentation: a table cell that the end of the table closes, as in
+  `<tr><td>a</table>`, on a line without a blank after the `*`.
 - Checkstyle UnusedImports names another column when a comment stands inside the name of the import.
 - Checkstyle JavadocMethod `validateThrows`, with a comment or an annotation inside `throw new X()` or
   inside a name of the `throws` clause.
