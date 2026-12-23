@@ -14,11 +14,30 @@ use crate::tools::WrongSetting;
 static DEFAULTS: LazyLock<FluffConfig> = LazyLock::new(FluffConfig::default);
 
 const WIDEST_TAB: i32 = 1000;
-const SHARED: [(&str, &str); 3] = [
-    ("capitalisation.identifiers", "unquoted_identifiers_policy"),
-    ("references.consistent", "single_table_references"),
-    ("aliasing.expression", "allow_scalar"),
+const SHARED: [Shared; 3] = [
+    Shared {
+        rule: "capitalisation.identifiers",
+        option: "unquoted_identifiers_policy",
+        own_wins: true,
+    },
+    Shared {
+        rule: "references.consistent",
+        option: "single_table_references",
+        own_wins: true,
+    },
+    Shared {
+        rule: "aliasing.expression",
+        option: "allow_scalar",
+        own_wins: false,
+    },
 ];
+
+struct Shared {
+    rule: &'static str,
+    option: &'static str,
+    own_wins: bool,
+}
+
 const SPACINGS: [&str; 5] = ["touch", "touch:inline", "single", "single:inline", "any"];
 
 pub(super) type Raw = HashMap<String, Value>;
@@ -222,12 +241,11 @@ pub(super) fn check_rules(config: &FluffConfig) -> Result<()> {
                 wanted_by_rule(name, option, value),
             )?;
         }
-        for option in SHARED
-            .iter()
-            .filter(|(rule, _)| *rule == name)
-            .map(|(_, option)| *option)
-        {
-            if let Some(value) = rules.get(option) {
+        for shared in SHARED.iter().filter(|shared| shared.rule == name) {
+            let option = shared.option;
+            let wins = |section: &Raw| shared.own_wins && section.contains_key(option);
+            let own = rules.get(name).and_then(Value::as_map).is_some_and(wins);
+            if let Some(value) = rules.get(option).filter(|_| !own) {
                 refuse_unless(
                     &["rules", option],
                     value,
@@ -543,6 +561,28 @@ mod tests {
         let names = ["rules", "capitalisation.keywords", "ignore_words"].map(str::to_owned);
         assert_eq!(judged(&names, "1", "LT01"), None);
         assert_eq!(judged(&names, "1", "CP01"), None);
+    }
+
+    #[test]
+    fn a_shared_setting_matters_only_where_a_rule_has_none_of_its_own() {
+        for (Shared { rule, option, .. }, fine) in
+            SHARED.into_iter().zip(["all", "consistent", "true"])
+        {
+            for own in [true, false] {
+                let section = format!("[sqruff:rules:{rule}]\n{option} = {fine}\n");
+                let folder = tempfile::tempdir().unwrap();
+                let settings = format!(
+                    "[sqruff]\nrules = {rule}\n[sqruff:rules]\n{option} = 7,8\n{}",
+                    if own { &section } else { "" }
+                );
+                std::fs::write(folder.path().join(".sqruff"), settings).unwrap();
+                let path = folder.path().join("a.sql");
+                let config = FluffConfig::from_path(&path, None, false, None).unwrap();
+                let crashed = crashes(|| lints(&config));
+                let refused = check_rules(&config).is_err();
+                assert_eq!(refused, crashed, "{rule} {option}, own {own}");
+            }
+        }
     }
 
     #[test]
