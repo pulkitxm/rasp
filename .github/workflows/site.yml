@@ -19,6 +19,7 @@ on:
       - "scripts/sign-arch.sh"
       - "scripts/sign-packages.sh"
       - "scripts/test-repos.sh"
+      - "scripts/third-party-notices.py"
   workflow_run:
     workflows: [Release]
     types: [completed]
