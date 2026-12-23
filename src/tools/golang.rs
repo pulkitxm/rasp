@@ -397,10 +397,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
         }
     }
     if !vetted && !failures.is_empty() {
-        let stopped = failures
-            .iter()
-            .position(|(_, error)| super::hit_a_limit(error));
-        return Err(failures.swap_remove(stopped.unwrap_or(0)).1);
+        return Err(failures.swap_remove(0).1);
     }
     let mut seen = HashSet::new();
     found.retain(|found| {
@@ -418,7 +415,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
         .map(|(module, error)| FileFailure {
             tool: Linter::Govet.tool(),
             path: crate::engine::relative(root, &module.join("go.mod")),
-            stopped: super::hit_a_limit(&error),
+            stopped: false,
             reason: format!("{error:#}"),
         })
         .collect();

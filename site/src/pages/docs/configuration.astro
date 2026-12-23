@@ -445,7 +445,9 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     interrupted or terminated, it stops these processes and their children
     first. The Kotlin rules run inside of rasp and keep to <code>timeout</code>{" "}
     and <code>memory</code> for each file in the same way. SQL files are
-    formatted and linted inside of rasp without these limits.
+    formatted and linted inside of rasp without these limits, and{" "}
+    <code>cargo clippy</code>, <code>go vet</code> and <code>go mod tidy</code>{" "}
+    build the project, so they run without them too.
   </p>
   <dl>
     <dt>
