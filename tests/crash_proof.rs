@@ -882,6 +882,7 @@ fn a_signal_during_a_restart_ends_the_run() {
         .map(|(name, text)| (name.as_str(), *text))
         .collect();
     let mut sent = 0;
+    let mut ended = 0;
     for round in 0..40 {
         let project = Project::new(&files);
         let mut child = project
@@ -912,12 +913,24 @@ fn a_signal_during_a_restart_ends_the_run() {
         sent += 1;
         let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
         nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
-        assert_eq!(child.wait().unwrap().signal(), Some(15), "round {round}");
+        let status = child.wait().unwrap();
+        if status.signal() == Some(15) {
+            ended += 1;
+        } else {
+            assert_eq!(status.code(), Some(2), "round {round}");
+            for (name, _) in files.iter().filter(|(name, _)| *name != "a7.css") {
+                assert_ne!(project.read(name), "a{b:c;}", "round {round}");
+            }
+        }
         let whole =
             |name: &str| matches!(project.read(name).as_str(), "a{b:c;}" | "a {\n  b: c;\n}\n");
         assert!(files.iter().all(|(name, _)| whole(name)));
     }
     assert!(sent > 20, "only {sent} signals were sent in time");
+    assert!(
+        ended * 10 >= sent * 8,
+        "only {ended} of {sent} signals ended a run"
+    );
 }
 
 #[cfg(unix)]

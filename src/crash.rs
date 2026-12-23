@@ -12,6 +12,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use crate::engine::{Problem, ToolFailure};
 
 const STATE: &str = "RASP_CRASH_STATE";
+const STATE_FILE: &str = "state.json";
 const RESTARTED: &str = "RASP_CRASH_RESTARTED";
 const DETAILS: &str = "RASP_CRASH_DETAILS";
 const ISSUES: &str = "https://github.com/pulkitxm/rasp/issues";
@@ -37,10 +38,16 @@ fn process() -> String {
     std::process::id().to_string()
 }
 
-fn earlier(path: &Path) -> Option<Earlier> {
-    let text = std::fs::read_to_string(path).ok()?;
-    drop(std::fs::remove_file(path));
-    serde_json::from_str(&text).ok()
+fn earlier(folder: &Path) -> Option<Earlier> {
+    crate::child::end_by_noted_signal(folder);
+    let text = std::fs::read(folder.join(STATE_FILE)).ok()?;
+    remove_state(folder);
+    serde_json::from_slice(&text).ok()
+}
+
+pub(crate) fn remove_state(folder: &Path) {
+    drop(std::fs::remove_file(folder.join(STATE_FILE)));
+    drop(std::fs::remove_dir(folder));
 }
 
 pub(crate) fn folder() -> std::io::Result<tempfile::TempDir> {
@@ -182,34 +189,36 @@ fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
             crashes.push(crash);
         }
     }
-    let path = save(&serde_json::to_vec(&Earlier {
+    let state = serde_json::to_vec(&Earlier {
         crashes,
         kept: rasp_crash::all_kept(),
-    })?)?;
+    })?;
+    let folder = save(&state)?;
     let mut command = Command::new(this_program()?);
     _ = command
         .args(std::env::args_os().skip(1))
-        .env(STATE, &path)
+        .env(STATE, folder.path())
         .env(RESTARTED, process());
-    if !crate::child::signals_end_rasp_at_once() {
-        drop(std::fs::remove_file(&path));
+    if crate::child::interrupted() {
+        drop(folder);
         drop(written);
         stay_here();
     }
-    let error = replace_with(&mut command);
-    drop(std::fs::remove_file(&path));
-    Err(error.into())
+    Err(replace_with(&mut command).into())
 }
 
-fn save(state: &[u8]) -> std::io::Result<PathBuf> {
-    let save_in = |folder: &Path| {
-        let mut file = tempfile::Builder::new()
+fn save(state: &[u8]) -> std::io::Result<tempfile::TempDir> {
+    let save_in = |place: &Path| {
+        let folder = tempfile::Builder::new()
             .prefix("rasp-crash-")
-            .tempfile_in(folder)?;
-        file.write_all(state)?;
-        Ok(file.into_temp_path().keep()?)
+            .tempdir_in(place)?;
+        if !crate::child::note_signals_in(folder.path()) {
+            return Err(std::io::Error::other("rasp cannot watch for signals"));
+        }
+        std::fs::write(folder.path().join(STATE_FILE), state)?;
+        Ok(folder)
     };
-    save_in(&std::env::temp_dir()).or_else(|error: std::io::Error| {
+    save_in(&std::env::temp_dir()).or_else(|error| {
         ["/tmp", "/var/tmp", "/dev/shm"]
             .iter()
             .find_map(|folder| save_in(Path::new(folder)).ok())
