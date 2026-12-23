@@ -203,7 +203,8 @@ fn a_word_between_two_operands_keeps_apart_from_a_number() {
             ("($a)and($b)", "($a) and($b)"),
         ],
     );
-    let sheet = "@if $a and 0.5 {\n  a {\n    b: c;\n  }\n}\n@if ($a) or $b {\n  a {\n    b: c;\n  }\n}\n";
+    let sheet =
+        "@if $a and 0.5 {\n  a {\n    b: c;\n  }\n}\n@if ($a) or $b {\n  a {\n    b: c;\n  }\n}\n";
     let glued = "@if $a and.5 {a {b: c}}\n@if ($a)or $b {a {b: c}}\n";
     assert_eq!(formatted("input.scss", glued), sheet);
     assert_eq!(formatted("input.scss", sheet), sheet);

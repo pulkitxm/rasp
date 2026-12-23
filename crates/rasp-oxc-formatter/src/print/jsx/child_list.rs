@@ -143,9 +143,8 @@ impl FormatJsxChildList {
                             | JsxChild::Whitespace
                             | JsxChild::DroppedWhitespace
                             | JsxChild::EmptyLine,
-                        ) => None,
-
-                        None => None,
+                        )
+                        | None => None,
                     };
 
                     child_breaks = separator.is_some_and(ChildSeparator::will_break);
@@ -310,9 +309,9 @@ impl FormatJsxChildList {
                             | JsxChild::Whitespace
                             | JsxChild::DroppedWhitespace
                             | JsxChild::EmptyLine,
-                        ) => None,
+                        )
                         // Don't insert trailing line breaks
-                        None => None,
+                        | None => None,
                     };
 
                     child_breaks = separator.is_some_and(ChildSeparator::will_break);
