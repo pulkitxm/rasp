@@ -307,7 +307,7 @@ fn header(text: &str) -> &str {
     }
 }
 
-fn has_flow_pragma(text: &str) -> bool {
+pub(super) fn has_flow_pragma(text: &str) -> bool {
     let header = header(text);
     header.match_indices('@').any(|(at, _)| {
         let after = header.get(at + 1..).unwrap_or_default();
@@ -425,11 +425,22 @@ fn js_ir<'a>(
         && is_block(request, Language::Js(source_type));
     format(source_type).or_else(|error| {
         if casts_types {
-            format(SourceType::ts()).map_err(|_| error)
+            format(SourceType::ts()).map_err(|plain| further(error, plain))
         } else {
             Err(error)
         }
     })
+}
+
+fn further(one: EmbeddedError, other: EmbeddedError) -> EmbeddedError {
+    let place = |error: &EmbeddedError| match error {
+        EmbeddedError::Syntax(error) | EmbeddedError::Unformattable(error) => offset(error),
+    };
+    if place(&other) > place(&one) {
+        other
+    } else {
+        one
+    }
 }
 
 fn dispatch<'a>(

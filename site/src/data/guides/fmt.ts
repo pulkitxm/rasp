@@ -305,7 +305,7 @@ const guide: CommandGuide = {
             rows: [
               [
                 "`0`",
-                "Every file rasp could format is formatted, or was formatted. Files left out on purpose are counted as `skipped`.",
+                "Every file rasp could format is formatted, or was formatted. Files left out on purpose are counted as `skipped`. When ruff formatted the Python in a folder that rasp leaves out, the summary says so, as in `coverage (all but its Python files)`.",
               ],
               [
                 "`1`",

@@ -453,3 +453,134 @@ fn a_java_that_hangs_is_not_called_missing() {
     assert!(said.contains("timed out"), "{said}");
     assert!(!said.contains("not installed"), "{said}");
 }
+
+#[test]
+fn a_broken_block_is_found_whatever_it_says() {
+    let project = Project::new(&[
+        (
+            "a.vue",
+            "<script>\n// see <script setup> docs\nconst a = ;\n</script>\n",
+        ),
+        (
+            "b.vue",
+            "<script>\n/* author: foo@flowers.com */\nconst a = ;\n</script>\n",
+        ),
+        ("c.astro", "\u{feff}---\nconst a = ;\n---\n\n<p>a</p>\n"),
+        ("d.astro", "---\nconst a = ;---\n<p>a</p>\n"),
+        (
+            "e.astro",
+            "---\nconst y = <A>c;\nlet a = ;\n---\n\n<p>a</p>\n",
+        ),
+        (
+            "f.svelte",
+            "<script lang=\"ts\" generics=\"T extends Record<string, U>, U\">\n  const a = ;\n</script>\n",
+        ),
+        (
+            "good.vue",
+            "<style\n\tscoped\n\tlang=\"postcss\"\n>\na {\n  width: calc($(w) + 1px);\n}\n</style>\n",
+        ),
+    ]);
+    let ran = project.rasp(&["fmt", "--check"]);
+    let said = format!("{}{}", ran.out, ran.err);
+    assert_eq!(ran.code, Some(2), "{said}");
+    for (name, place) in [
+        ("a.vue", "3:11"),
+        ("b.vue", "2:1"),
+        ("c.astro", "2:11"),
+        ("d.astro", "2:11"),
+        ("e.astro", "3:9"),
+        ("f.svelte", "2:13"),
+    ] {
+        let line = said
+            .lines()
+            .find(|line| line.contains(&format!("failed {name}")))
+            .unwrap_or_else(|| panic!("{name}: {said}"));
+        assert!(line.contains(place), "{line}");
+    }
+    assert!(!said.contains("failed good.vue"), "{said}");
+}
+
+#[test]
+fn lint_names_the_folder_that_the_config_leaves_out() {
+    if !cfg!(feature = "python") {
+        return;
+    }
+    let project = Project::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"gen\"]\n"),
+        ("gen/a.py", "import os\n"),
+        ("src/b.py", "x = 1\n"),
+        ("vendor/x/a.js", "a=1\n"),
+    ]);
+    let ran = project.rasp(&["lint", "gen", "src"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(
+        ran.out
+            .contains("Skipped 1 folder: 1 left out by `files.exclude`"),
+        "{}{}",
+        ran.out,
+        ran.err
+    );
+    let ran = project.rasp_in("vendor", &["fmt", "--check", "x"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+}
+
+#[test]
+fn fmt_is_never_silent_about_a_project_that_it_left_out() {
+    let project = Project::new(&[("vendor/x/a.js", "a=1\n")]);
+    let ran = project.rasp(&["fmt", "--check"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(
+        ran.out.contains("Left out 1 folder by default: vendor;"),
+        "{}{}",
+        ran.out,
+        ran.err
+    );
+}
+
+#[test]
+fn a_pattern_for_a_folder_keeps_the_files_beside_it() {
+    let project = Project::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"test*/\", \"*/\"]\n"),
+        ("tests.json", "{\"a\":1}\n"),
+        ("tests/a.json", "{\"a\":1}\n"),
+    ]);
+    for args in [&["fmt", "--check"][..], &["fmt", "--check", "."]] {
+        let ran = project.rasp(args);
+        let said = format!("{}{}", ran.out, ran.err);
+        assert_eq!(ran.code, Some(1), "{args:?}: {said}");
+        assert!(said.contains("1 file needs formatting"), "{args:?}: {said}");
+        assert!(!said.contains("folder left out"), "{args:?}: {said}");
+    }
+}
+
+#[test]
+fn quiet_flags_and_formats_without_a_summary_count_every_python_file() {
+    if !cfg!(feature = "python") {
+        return;
+    }
+    let project = Project::new(&[
+        ("a.py", "x=1\n"),
+        ("b.py", "x = 1\n"),
+        ("c.json", "{ \"a\": 1 }\n"),
+    ]);
+    for quiet in ["--silent", "--quiet"] {
+        let ran = project.rasp(&["fmt", "--check", quiet, "--output-format", "github"]);
+        assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+        assert!(!ran.out.contains("no problems"), "{}{}", ran.out, ran.err);
+        assert!(ran.out.contains("file=a.py"), "{}{}", ran.out, ran.err);
+        let items = project.json(&["fmt", "--check", quiet, "--output-format", "json"]);
+        assert_eq!(items.as_array().unwrap().len(), 1, "{items}");
+    }
+    std::fs::write(project.root.join("d.py"), "x = (\n").unwrap();
+    for format in ["pylint", "azure", "concise", "full"] {
+        let ran = project.rasp(&["fmt", "--check", "--output-format", format]);
+        assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
+        assert!(
+            ran.out
+                .contains("1 file needs formatting, 1 file could not be formatted"),
+            "{format}: {}{}",
+            ran.out,
+            ran.err
+        );
+    }
+}

@@ -415,10 +415,9 @@ todo-comments = "error"`}</code></pre>
 exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code></pre>
   <Alert>
     <p>
-      A bare name such as <code>"legacy"</code> matches files named{" "}
-      <code>legacy</code>, not the contents of a folder with that name. Write{" "}
-      <code>"**/legacy/**"</code> or a <code>.raspignore</code> line{" "}
-      <code>legacy/</code> to skip a folder.
+      A slash at the end means a folder: <code>"legacy/"</code> skips
+      everything in the folders with that name, and leaves a file named{" "}
+      <code>legacy</code> alone. <code>"legacy"</code> skips both.
     </p>
   </Alert>
   <p>

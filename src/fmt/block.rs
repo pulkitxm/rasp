@@ -2,59 +2,137 @@ use std::ops::Range;
 
 const TAGS: [&str; 2] = ["script", "style"];
 
-fn bodies(text: &str, tag: &str) -> Vec<Range<usize>> {
-    let opens = format!("<{tag}");
-    text.match_indices(&format!("</{tag}"))
-        .filter_map(|(end, _)| {
-            let tag = text.get(..end)?.rfind(&opens)?;
-            let start = tag + text.get(tag..end)?.find('>')? + 1;
-            Some(start..end)
+pub(super) struct Block {
+    tag: &'static str,
+    open: Range<usize>,
+    body: Range<usize>,
+}
+
+fn starts_with(text: &str, word: &str) -> bool {
+    text.get(..word.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(word))
+}
+
+fn tag_at(rest: &str) -> Option<&'static str> {
+    let name = rest.strip_prefix('<')?;
+    TAGS.into_iter().find(|tag| {
+        starts_with(name, tag)
+            && name
+                .get(tag.len()..)
+                .is_some_and(|after| after.starts_with(['>', '/', ' ', '\t', '\r', '\n']))
+    })
+}
+
+fn end_of_open(text: &str) -> Option<usize> {
+    let mut quote = None;
+    let mut braces = 0_usize;
+    for (at, c) in text.char_indices() {
+        match (quote, c) {
+            (Some(open), _) if open == c => quote = None,
+            (None, '"' | '\'' | '`') => quote = Some(c),
+            (None, '{') => braces += 1,
+            (None, '}') => braces = braces.saturating_sub(1),
+            (None, '>') if braces == 0 => return Some(at + 1),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn end_of_body(text: &str, from: usize, tag: &str) -> Option<usize> {
+    let body = text.get(from..)?;
+    body.match_indices("</")
+        .find(|(at, _)| {
+            body.get(at + 2..)
+                .is_some_and(|name| starts_with(name, tag))
         })
-        .collect()
+        .map(|(at, _)| from + at)
+}
+
+fn blocks(text: &str) -> Vec<Block> {
+    let mut found = Vec::new();
+    let mut at = front_matter(text).map_or(0, |code| code.end);
+    while let Some(rest) = text.get(at..) {
+        let Some(next) = rest.find('<') else {
+            break;
+        };
+        let is_quoted = rest
+            .get(..next)
+            .is_some_and(|before| before.ends_with(['"', '\'', '`']));
+        at += next;
+        let rest = rest.get(next..).unwrap_or_default();
+        if rest.starts_with("<!--") {
+            at = rest.find("-->").map_or(text.len(), |end| at + end + 3);
+            continue;
+        }
+        let block = tag_at(rest)
+            .filter(|_| !is_quoted)
+            .and_then(|tag| Some((tag, at + end_of_open(rest)?)));
+        let Some((tag, start)) = block else {
+            at += 1;
+            continue;
+        };
+        if text.get(..start).is_some_and(|open| open.ends_with("/>")) {
+            at = start;
+            continue;
+        }
+        let Some(end) = end_of_body(text, start, tag) else {
+            break;
+        };
+        found.push(Block {
+            tag,
+            open: at..start,
+            body: start..end,
+        });
+        at = end + 2;
+    }
+    found
 }
 
 fn front_matter(text: &str) -> Option<Range<usize>> {
-    let start = text.find("---")? + 3;
-    let end = start + text.get(start..)?.find("\n---")?;
-    text.get(..start - 3)?
-        .trim()
-        .is_empty()
-        .then_some(start..end)
+    let blank = |c: char| c.is_whitespace() || c == '\u{feff}';
+    let start = text.len() - text.trim_start_matches(blank).len() + 3;
+    let code = text.trim_start_matches(blank).strip_prefix("---")?;
+    let end = code.find("\n---").or_else(|| code.find("---"))?;
+    Some(start..start + end)
 }
 
-fn header(code: &str) -> &str {
-    let mut rest = code.trim_start();
+fn attribute<'a>(tag: &'a str, wanted: &str) -> Option<&'a str> {
+    let mut rest = tag.split_once(char::is_whitespace)?.1;
     loop {
-        let comment = if rest.starts_with("//") {
-            rest.find('\n').unwrap_or(rest.len())
-        } else if rest.starts_with("/*") {
-            rest.find("*/").map_or(rest.len(), |end| end + 2)
-        } else {
-            return code.get(..code.len() - rest.len()).unwrap_or_default();
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
+        let end = rest.find(|c: char| c.is_whitespace() || matches!(c, '=' | '>' | '/'))?;
+        let (name, after) = rest.split_at_checked(end)?;
+        let Some(value) = after.trim_start().strip_prefix('=') else {
+            rest = after;
+            if end == 0 {
+                return None;
+            }
+            continue;
         };
-        rest = rest.get(comment..).unwrap_or_default().trim_start();
+        let value = value.trim_start();
+        let (value, after) = match value.chars().next()? {
+            quote @ ('"' | '\'') => value.get(1..)?.split_once(quote)?,
+            '{' => value.split_at_checked(value.find('}')? + 1)?,
+            _ => value.split_at_checked(value.find(|c: char| c.is_whitespace() || c == '>')?)?,
+        };
+        if name.eq_ignore_ascii_case(wanted) {
+            return Some(value);
+        }
+        rest = after;
     }
 }
 
-fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    let (_, value) = tag.split_once(&format!(" {name}="))?;
-    let value = value.trim_start_matches(['"', '\'']);
-    value.split(['"', '\'', ' ', '>', '\n']).next()
-}
-
-pub(super) fn is_foreign(text: &str, body: &Range<usize>) -> bool {
-    let before = text.get(..body.start).unwrap_or_default();
-    let tag = before
-        .rfind('<')
-        .and_then(|start| before.get(start..))
-        .unwrap_or_default();
-    let tag = tag.replace(" =", "=").replace("= ", "=");
-    let tag = tag.as_str();
-    let is_flow = header(text.get(body.clone()).unwrap_or_default()).contains("@flow");
-    let is_postcss = matches!(attribute(tag, "lang"), Some("postcss" | "pcss"));
-    let is_other_style = tag.starts_with("<style")
-        && attribute(tag, "type").is_some_and(|kind| !matches!(kind, "" | "text/css"));
-    is_flow || is_postcss || is_other_style
+impl Block {
+    fn is_foreign(&self, text: &str) -> bool {
+        let part = |range: &Range<usize>| text.get(range.clone()).unwrap_or_default();
+        let open = part(&self.open);
+        let is_postcss = matches!(attribute(open, "lang"), Some("postcss" | "pcss"));
+        let is_other_style = self.tag == "style"
+            && attribute(open, "type").is_some_and(|kind| !matches!(kind, "" | "text/css"));
+        let is_flow = self.tag == "script" && super::oxc::has_flow_pragma(part(&self.body));
+        is_flow || is_postcss || is_other_style
+    }
 }
 
 pub(super) fn tag_of(ext: &str) -> &'static str {
@@ -66,9 +144,10 @@ pub(super) fn tag_of(ext: &str) -> &'static str {
 }
 
 pub(super) fn of(text: &str, tag: &str) -> Vec<Range<usize>> {
-    bodies(text, tag)
+    blocks(text)
         .into_iter()
-        .filter(|body| !is_foreign(text, body))
+        .filter(|block| block.tag == tag && !block.is_foreign(text))
+        .map(|block| block.body)
         .collect()
 }
 
@@ -88,15 +167,15 @@ pub(super) enum Place {
 }
 
 pub(super) fn place(text: &str, code: &str) -> Place {
-    let blocks: Vec<Range<usize>> = TAGS
-        .iter()
-        .flat_map(|tag| bodies(text, tag))
-        .chain(front_matter(text))
-        .collect();
+    let blocks = blocks(text);
+    let front = front_matter(text);
     let mut found = Place::Unknown;
     for (at, _) in text.match_indices(code) {
-        let block = blocks.iter().find(|body| body.contains(&at));
-        if block.is_some_and(|body| !is_foreign(text, body)) {
+        let is_own = front.as_ref().is_some_and(|code| code.contains(&at))
+            || blocks
+                .iter()
+                .any(|block| block.body.contains(&at) && !block.is_foreign(text));
+        if is_own {
             return Place::At(at);
         }
         found = Place::Elsewhere;
@@ -136,6 +215,8 @@ mod tests {
         let doc = "<script>\n/**\n  Text\n  @flow\n*/\ntype = 1\n</script>\n";
         let code = "\n/**\n  Text\n  @flow\n*/\ntype = 1\n";
         assert!(matches!(place(doc, code), Place::Elsewhere));
+        let tabs = "<style\n\tscoped\n\tLANG=\"postcss\"\n>\na {\n</style>\n";
+        assert!(matches!(place(tabs, "\na {\n"), Place::Elsewhere));
         let flow = "<script>\n// @flow\ntype = 1\n</script>\n";
         assert!(matches!(
             place(flow, "\n// @flow\ntype = 1\n"),
@@ -143,5 +224,37 @@ mod tests {
         ));
         let astro = "---\nconst b = ;\n---\n<p>a</p>\n";
         assert!(matches!(place(astro, "const b = ;"), Place::At(4)));
+    }
+
+    #[test]
+    fn a_block_that_mentions_its_own_tag_is_found() {
+        for body in [
+            "\n// see <script setup> docs\nconst a = ;\n",
+            "\nlet s = \"<script>\", b = ;\n",
+            "\n/* author: foo@flowers.com */\nconst a = ;\n",
+        ] {
+            for open in [
+                "<script>",
+                "<script lang=\"ts\" generics=\"T extends Record<string, U>, U\">",
+            ] {
+                let text = format!("<!-- <script>{body}</script> -->\n{open}{body}</script>\n");
+                let start = text.rfind(body).unwrap();
+                assert!(
+                    matches!(place(&text, body), Place::At(at) if at == start),
+                    "{text}"
+                );
+                assert!(is_whole(&text, "script", body), "{text}");
+            }
+        }
+        let style = "\na { content: \"<style>\"; b: }\n";
+        let text = format!("<style>{style}</style>\n");
+        assert!(matches!(place(&text, style), Place::At(7)));
+        for front in ["\u{feff}---\nconst a = ;\n---\n", "---\nconst a = ;---\n"] {
+            let text = format!("{front}<p>a</p>\n");
+            assert!(
+                matches!(place(&text, "const a = ;"), Place::At(_)),
+                "{text}"
+            );
+        }
     }
 }

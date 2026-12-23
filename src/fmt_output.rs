@@ -40,7 +40,8 @@ pub(crate) fn style(args: &[OsString]) -> Option<Style> {
             value = Some(given);
         }
     }
-    match value? {
+    let from_env = std::env::var("RUFF_OUTPUT_FORMAT").ok();
+    match value.or(from_env.as_deref())? {
         "json" => Some(Style::Array),
         "json-lines" => Some(Style::Lines),
         "rdjson" => Some(Style::Reviewdog),
@@ -52,7 +53,24 @@ pub(crate) fn style(args: &[OsString]) -> Option<Style> {
     }
 }
 
-pub(crate) fn as_json(args: &[OsString]) -> Vec<OsString> {
+const QUIET: [&str; 4] = ["-q", "--quiet", "-s", "--silent"];
+
+pub(crate) fn for_ruff(args: &[OsString]) -> Option<Vec<OsString>> {
+    let style = style(args)?;
+    let is_quiet = |arg: &OsString| QUIET.iter().any(|flag| arg == flag);
+    if style.is_ruff_json() && !args.iter().any(is_quiet) {
+        return None;
+    }
+    let mut args = if style.is_ruff_json() {
+        args.to_vec()
+    } else {
+        as_json(args)
+    };
+    args.retain(|arg| !is_quiet(arg));
+    Some(args)
+}
+
+fn as_json(args: &[OsString]) -> Vec<OsString> {
     let mut replaced: Vec<OsString> = Vec::with_capacity(args.len());
     for arg in args {
         let follows = replaced.last().is_some_and(|last| last == FLAG);
@@ -61,6 +79,13 @@ pub(crate) fn as_json(args: &[OsString]) -> Vec<OsString> {
             Some(text) if text.starts_with("--output-format=") => "--output-format=json".into(),
             _ => arg.clone(),
         });
+    }
+    if !replaced
+        .iter()
+        .filter_map(|arg| arg.to_str())
+        .any(|arg| arg.starts_with(FLAG))
+    {
+        replaced.insert(0, "--output-format=json".into());
     }
     replaced
 }

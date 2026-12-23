@@ -72,6 +72,14 @@ pub(crate) fn was_read(file: &Path) -> bool {
         .contains(file)
 }
 
+pub(crate) fn holds_read(folder: &Path) -> bool {
+    READ.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .range(folder.to_path_buf()..)
+        .next()
+        .is_some_and(|next| next.starts_with(folder))
+}
+
 pub(crate) fn linted_by_ruff() {
     let places = crate::python::places_read();
     READ.lock().unwrap_or_else(PoisonError::into_inner).extend(
@@ -142,12 +150,6 @@ fn parts(root: &Path) -> BTreeMap<String, Part> {
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
     let found = of_lint.unwrap_or_else(|| copy(&FOLDERS));
-    let read = copy(&READ);
-    let holds_read = |folder: &Path| {
-        read.range(folder.to_path_buf()..)
-            .next()
-            .is_some_and(|next| next.starts_with(folder))
-    };
     let native = found.iter().filter_map(|folder| {
         if !holds_read(folder) {
             return Some((folder, Part::Whole));

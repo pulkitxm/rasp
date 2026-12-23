@@ -536,7 +536,11 @@ pub(crate) fn globset(patterns: &[String]) -> Result<GlobSet> {
 }
 
 pub(crate) fn covers_folder(globs: &GlobSet, folder: &str) -> bool {
-    globs.is_match(format!("{folder}/{}", "\u{1}".repeat(64)))
+    let probe = "\u{1}".repeat(64);
+    if matches!(folder, "" | ".") {
+        return globs.is_match(probe);
+    }
+    globs.is_match(format!("{folder}/{probe}"))
 }
 
 fn anchored(pattern: &str) -> Option<&str> {
@@ -556,16 +560,16 @@ pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
     if matches!(folder, "" | ".") {
         return Vec::new();
     }
-    if anchored.is_none() && folder == "*" && pattern != folder {
-        return vec!["*/**".to_owned()];
-    }
     let whole = if anchored.is_some() || folder.contains('/') || folder.starts_with("**") {
         folder.to_owned()
     } else {
         format!("**/{folder}")
     };
-    if whole.ends_with("**") || (anchored.is_none() && whole.ends_with('*')) {
+    let is_folder = pattern.ends_with('/');
+    if whole.ends_with("**") || (anchored.is_none() && !is_folder && whole.ends_with('*')) {
         vec![whole]
+    } else if is_folder {
+        vec![format!("{whole}/**")]
     } else {
         let below = format!("{whole}/**");
         vec![whole, below]
@@ -628,6 +632,16 @@ mod tests {
             ("./data", "lib/data/a.txt", false),
             ("./a.js", "a.js", true),
             ("./a.js", "lib/a.js", false),
+            ("test*/", "tests.txt", false),
+            ("test*/", "tests/a.txt", true),
+            ("test*/", "b/tests/a.txt", true),
+            ("src/*/", "src/a.txt", false),
+            ("src/*/", "src/a/b.txt", true),
+            ("*.txt/", "a.txt", false),
+            ("/*/", "a.txt", false),
+            ("./*/", "a.txt", false),
+            ("/*/", "a/b.txt", true),
+            ("data/", "data", false),
             ("/*.js", "a.js", true),
             ("/*.js", "lib/a.js", false),
             ("./*.js", "lib/a.js", false),

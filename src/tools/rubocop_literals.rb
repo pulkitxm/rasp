@@ -55,12 +55,17 @@ module SourceOnly
     private
 
     def maybe_print_corrected_source
-      before = $stdout
-      $stdout = SourceOnly.target
-      super
-    ensure
-      $stdout = before
+      return unless @options[:stdin]
+
+      $stderr.puts '', '=' * 20
+      SourceOnly.target.print @options[:stdin]
     end
+  end
+
+  module OneProcess
+    private
+
+    def warm_cache(*); end
   end
 end
 
@@ -68,6 +73,7 @@ SourceOnly.target = $stdout
 $stdout = $stderr
 RuboCop::CLI.prepend(SourceOnly::Run)
 RuboCop::CLI::Command::ExecuteRunner.prepend(SourceOnly::Print)
+RuboCop::Runner.prepend(SourceOnly::OneProcess)
 RuboCop::Cop::Layout::TrailingWhitespace.prepend(KeepLiteralText::TrailingWhitespace)
 RuboCop::Cop::Layout::HeredocIndentation.prepend(KeepLiteralText::HeredocIndentation)
 
@@ -131,7 +137,7 @@ module SyntaxErrors
                    else
                      [place.line, place.column + 1, " #{message}"].join(':')
                    end
-      warn "#{MARK}#{first}"
+      $stderr.puts "#{MARK}#{first}"
     end
 
     private

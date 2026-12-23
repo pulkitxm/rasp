@@ -273,3 +273,36 @@ fn a_file_with_a_syntax_error_fails_and_names_the_place() {
     assert_eq!(read(&root, "fine.rb"), NEAT);
     assert_eq!(read(&root, "middle.rb"), "x  =  1\ndef {{{\ny = 2\n");
 }
+
+#[test]
+fn options_of_the_project_do_not_change_what_is_formatted() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let layout = "def a\n    1\nend\n";
+    let broken = "def a(\n";
+    for options in ["--parallel\n", "--format json\n", ""] {
+        let (_dir, root) = project(&[("a.rb", layout), ("b.rb", broken), (".rubocop", options)]);
+        let text = rasp(&root, &rubocop, &["fmt", "--check"]);
+        assert!(
+            text.contains("1 file needs formatting, 1 file could not be formatted"),
+            "{options:?}: {text}"
+        );
+        for (name, wanted) in [("a.rb", Some("def a\n  1\nend\n")), ("b.rb", None)] {
+            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["fmt", "--stdin-filepath", name])
+                .current_dir(&root)
+                .env("RASP_RUBOCOP", &rubocop)
+                .env("RUBYOPT", "-W0")
+                .stdin(std::fs::File::open(root.join(name)).unwrap())
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&output.stderr);
+            let text = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
+            match wanted {
+                Some(wanted) => assert_eq!(text, wanted, "{options:?}: {said}"),
+                None => assert_eq!(output.status.code(), Some(2), "{options:?}: {text}{said}"),
+            }
+        }
+    }
+}

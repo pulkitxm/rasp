@@ -1196,6 +1196,15 @@ fn note_python_read(setup: &Setup, paths: &[PathBuf], only: Option<&HashSet<Path
         if expected && !crate::left_out::was_read(&path) {
             crate::skipped::asked(&path, crate::skipped::passed_over_by_ruff(&path));
         }
+        if path.is_dir()
+            && path != setup.root
+            && crate::skipped::is_excluded(&path)
+            && !crate::left_out::holds_read(&path)
+            && tools::paths(std::slice::from_ref(&path), |_| {})
+                .any(|file| python::is_python(&file))
+        {
+            crate::skipped::asked(&path, crate::skipped::EXCLUDED_FOLDER);
+        }
     }
 }
 
@@ -1280,7 +1289,7 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
                         .unwrap_or(false));
             continue;
         }
-        targets.push(cwd.join(text));
+        targets.push(cwd.join(text).components().collect());
     }
     if targets.is_empty() {
         targets.push(cwd.to_path_buf());
@@ -2462,7 +2471,7 @@ fn python_tally(
     };
     let tally = match captured.tally {
         Some(tally) => tally,
-        None if captured.code >= 2 => ruff_capture::Tally::default(),
+        None if captured.code >= 2 => captured.counted(files.formattable),
         None => return None,
     };
     let accounted = tally.changed + tally.unchanged;
@@ -2643,10 +2652,7 @@ fn format_python(
     let own_format = invocation
         .as_ref()
         .filter(|_| summarized && flags.dry())
-        .filter(|invocation| {
-            fmt_output::style(&invocation.user_args).is_some_and(|style| !style.is_ruff_json())
-        })
-        .map(|invocation| fmt_output::as_json(&invocation.user_args));
+        .and_then(|invocation| fmt_output::for_ruff(&invocation.user_args));
     let invocation = match (invocation, own_format) {
         (Some(invocation), Some(own)) => Some(invocation.with_args(&own)?),
         (invocation, _) => invocation,
@@ -2777,7 +2783,7 @@ fn format_web(
             dry,
             Style::stdout(),
         )?;
-    } else if captured.is_some() && !flags.diff {
+    } else if !flags.diff {
         output::left_out(&mut out, &prepared.root.to_string_lossy(), Style::stdout())?;
     }
     Ok(if report.failed.is_empty() {
