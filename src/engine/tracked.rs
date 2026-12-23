@@ -9,6 +9,8 @@ type Paths = Arc<HashSet<Vec<u8>>>;
 type Known = (PathBuf, (SystemTime, u64), Paths);
 
 const TIMES_AND_OWNER: usize = 40;
+const MODE: usize = 24;
+const SUBMODULE: u32 = 0o160_000;
 
 pub(super) fn is_tracked(dir: &Path) -> bool {
     known(dir).is_some_and(|(paths, rel)| paths.contains(rel.as_bytes()))
@@ -105,7 +107,11 @@ fn paths_with(index: &[u8], flags: usize) -> Option<HashSet<Vec<u8>>> {
         } else {
             start + (at + end - start + 1).next_multiple_of(8)
         };
+        let is_submodule = number(start + MODE)? == SUBMODULE;
         add_paths(&name, &mut paths);
+        if is_submodule {
+            add_submodule(&name, &mut paths);
+        }
     }
     Some(paths)
 }
@@ -142,6 +148,13 @@ fn add_paths(name: &[u8], paths: &mut HashSet<Vec<u8>>) {
             .is_some_and(|parent| parent.is_empty() || parent.ends_with(b"/"))
     });
     if is_loose && is_source(name) {
+        _ = paths.insert(name.to_vec());
+    }
+}
+
+fn add_submodule(name: &[u8], paths: &mut HashSet<Vec<u8>>) {
+    let last = name.rsplit(|byte| *byte == b'/').next().unwrap_or_default();
+    if OUTPUT_DIRS.iter().any(|output| output.as_bytes() == last) {
         _ = paths.insert(name.to_vec());
     }
 }

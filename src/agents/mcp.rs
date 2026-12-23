@@ -285,6 +285,7 @@ fn tools() -> Value {
 }
 
 fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
+    engine::forget_folders();
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return Err("tools/call needs `name`; call tools/list to see the tools".to_owned());
     };

@@ -489,3 +489,157 @@ fn a_staged_file_in_a_skipped_tracked_folder_is_named() {
     assert!(!complete, "{stderr}");
     assert!(stderr.contains("skipped dist: "), "{stderr}");
 }
+
+#[test]
+fn a_manifest_above_or_beside_a_folder_can_call_it_output() {
+    for (manifest, text, output) in [
+        (
+            "setup/action.yml",
+            "runs:\n  using: node24\n  main: '../dist/setup/main.js'\n",
+            "dist/setup/main.js",
+        ),
+        (
+            "package.json",
+            "{\"files\": [\"js/{src,dist}/**/*.js\"]}",
+            "js/dist/alert.js",
+        ),
+        (
+            "package.json",
+            "{\"main\": \"js/dist/index.js\"}",
+            "js/dist/index.js",
+        ),
+        (
+            "package.json",
+            "{\"scripts\": {\"compile\": \"webpack --mode production\"}}",
+            "dist/main.js",
+        ),
+        (
+            "tools/package.json",
+            "{\"scripts\": {\"compile\": \"esbuild a.ts --outfile=../dist/a.js\"}}",
+            "dist/a.js",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        tree(root, &["index.js", output]);
+        write(root, manifest, text);
+        git_add(root, &["."]);
+        assert_only(root, &[], &["index.js"]);
+        let (complete, stderr) = completeness(root, &[]);
+        assert!(!complete, "{text}");
+        assert!(stderr.contains("says it is build output"), "{stderr}");
+    }
+}
+
+#[test]
+fn compiled_files_make_a_tracked_folder_output() {
+    for (files, text) in [
+        (&["dist/a.js", "dist/a.js.map"][..], "a();\n"),
+        (
+            &["dist/deep/er/a.js"][..],
+            "a();\n//# sourceMappingURL=a.js.map\n",
+        ),
+        (
+            &["build/a.js"][..],
+            "\"use strict\";\nObject.defineProperty(exports, \"__esModule\", { value: true });\n",
+        ),
+        (
+            &["dist/a.js"][..],
+            "(() => {\n/******/ \tvar m = {};\n})();\n",
+        ),
+        (&["dist/a.js", "dist/a.min.js"][..], "a();\n"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        tree(root, &["index.js"]);
+        for file in files {
+            write(root, file, text);
+        }
+        git_add(root, &["."]);
+        let (complete, stderr) = completeness(root, &[]);
+        assert!(!complete, "{files:?}");
+        assert!(stderr.contains("compiled output"), "{stderr}");
+    }
+}
+
+#[test]
+fn hand_written_build_folders_stay_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let sources = [
+        "build/css-minify.js",
+        "build/fixtures/bundle.js",
+        "build/vendor.min.js",
+        "pkgs/build/src/index.js",
+        "pkgs/build/dist.js",
+    ];
+    tree(root, &sources);
+    write(
+        root,
+        "build/css-minify.js",
+        &format!("write(`/*# sourceMappingURL=${{map}} */`);\n{MARKED}"),
+    );
+    write(
+        root,
+        "build/fixtures/bundle.js",
+        &format!("{MARKED}//# sourceMappingURL=a.map\n"),
+    );
+    write(root, "pkgs/build/package.json", "{}");
+    write(
+        root,
+        "package.json",
+        "{\"exports\": {\"./build\": \"./pkgs/build/dist.js\"}}",
+    );
+    git_add(root, &["."]);
+    assert_only(
+        root,
+        &[],
+        &[
+            "build/css-minify.js",
+            "build/fixtures/bundle.js",
+            "pkgs/build/src/index.js",
+            "pkgs/build/dist.js",
+        ],
+    );
+    let (complete, stderr) = completeness(root, &[]);
+    assert!(complete, "{stderr}");
+}
+
+#[test]
+fn a_crate_that_a_manifest_points_at_is_source_before_git_knows_it() {
+    for manifest in [
+        "[package]\nname = \"a\"\n[dependencies]\nh = { path = \"build/helper\" }\n",
+        "[package]\nname = \"a\"\nbuild = \"build/helper/main.rs\"\n",
+        "[workspace]\n[workspace.dependencies]\nh = { path = \"./build/helper\" }\n",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        tree(root, &["build/helper/main.rs"]);
+        write(root, "Cargo.toml", manifest);
+        write(root, "build/helper/Cargo.toml", "[package]\nname = \"h\"\n");
+        git_add(root, &["Cargo.toml"]);
+        assert_only(root, &[], &["build/helper/main.rs"]);
+    }
+}
+
+#[test]
+fn a_submodule_named_like_output_is_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    tree(root, &["index.js", "build/tool.js"]);
+    let identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
+    for args in [
+        &["init", "-q"][..],
+        &["add", "."][..],
+        &["commit", "-qm", "x"][..],
+    ] {
+        let status = Command::new("git")
+            .args(identity)
+            .args(args)
+            .current_dir(root.join("build"))
+            .status();
+        assert!(status.unwrap().success());
+    }
+    git_add(root, &["index.js", "build"]);
+    assert_only(root, &[], &["index.js", "build/tool.js"]);
+}

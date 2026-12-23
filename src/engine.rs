@@ -23,7 +23,9 @@ use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 use walk::Walk;
 
-pub(crate) use output_dirs::{named_a_skip_under, skipped_tracked_output};
+pub(crate) use output_dirs::{
+    forget as forget_folders, named_a_skip_under, skipped_tracked_output,
+};
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
     "node_modules",
