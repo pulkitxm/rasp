@@ -209,6 +209,23 @@ impl<'a, 'b> Deref for FormatComputedMemberExpressionWithoutObject<'a, 'b> {
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatComputedMemberExpressionWithoutObject<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let comments = f.context().comments().comments_before_character(self.span.start, b'[');
+        if !matches!(self.expression, Expression::NumericLiteral(_) | Expression::Identifier(_))
+            && comments.first().is_some_and(Comment::preceded_by_newline)
+        {
+            write!(
+                f,
+                group(&format_args!(
+                    self.optional().then_some("?."),
+                    "[",
+                    soft_block_indent(&format_args!(
+                        FormatLeadingComments::Comments(comments),
+                        self.expression()
+                    )),
+                    "]"
+                ))
+            );
+            return;
+        }
         if !comments.is_empty() {
             write!(f, [soft_line_break(), FormatLeadingComments::Comments(comments)]);
         }

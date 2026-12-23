@@ -1309,6 +1309,19 @@ export // prettier-ignore
 import a = b.c /* c */;
 ";
 
+const OWN_LINE_COMMENTS_IN_FRONT_OF_BRACKETS: &str = "a = _b
+/* c */
+[\"d\"];
+a = _b
+/* c */ [\"d\"];
+_b.d()
+/* c */
+[\"e\"].f();
+_b
+// c
+[\"d\"] = 1;
+";
+
 const COMMENTS_BEHIND_NO_BREAK_SPACES: &str = "throw a // b
  /* c */;
 d // e
@@ -2097,6 +2110,11 @@ fn an_operand_in_its_own_parentheses_is_no_type_cast() {
 #[test]
 fn a_suppressed_exported_signature_prints_its_comment_once() {
     assert_matches_prettier("a.ts", SUPPRESSED_SIGNATURES);
+}
+
+#[test]
+fn a_comment_on_its_own_line_in_front_of_brackets_goes_into_them() {
+    assert_matches_prettier("a.js", OWN_LINE_COMMENTS_IN_FRONT_OF_BRACKETS);
 }
 
 #[test]
