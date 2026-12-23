@@ -803,7 +803,7 @@ fn lint_says_when_a_build_script_stops_clippy() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stdout.contains("\"complete\": false")
-            && stderr.contains("clippy could not lint Cargo.toml"),
+            && stderr.contains("clippy could not lint alpha/Cargo.toml"),
         "a crate clippy never checked is not reported as clean: {stdout}{stderr}"
     );
     assert!(
@@ -855,4 +855,99 @@ fn lint_asks_cargo_about_a_workspace_once() {
         "{calls}{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn lint_names_the_crate_a_build_script_stops_beside_an_error_in_another() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with("beside", SPLIT_FILES);
+    std::fs::write(
+        root.join("alpha/build.rs"),
+        "fn main() { panic!(\"no\") }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("beta/src/lib.rs"),
+        "pub fn two(x: i32) -> bool {\n    x == x\n}\npub fn three() -> i32 {\n    return 1;\n}\n",
+    )
+    .unwrap();
+    let output = rasp(&root, &["lint", "--output-format", "json", "."]);
+    let printed = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(
+        printed.contains("clippy/eq_op")
+            && printed.contains("\"complete\": false")
+            && printed.contains("clippy could not lint alpha/Cargo.toml")
+            && !printed.contains("clippy could not lint beta/Cargo.toml"),
+        "{printed}"
+    );
+    _ = rasp(&root, &["lint", "--fix", "."]);
+    let fixed = std::fs::read_to_string(root.join("beta/src/lib.rs")).unwrap();
+    assert!(!fixed.contains("return 1;"), "{fixed}");
+}
+
+#[test]
+fn lint_says_when_a_crate_waits_for_one_that_does_not_compile() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with("waits", SPLIT_FILES);
+    let manifest = std::fs::read_to_string(root.join("beta/Cargo.toml")).unwrap();
+    std::fs::write(
+        root.join("beta/Cargo.toml"),
+        manifest + "\n[dependencies]\nalpha = { path = \"../alpha\" }\n",
+    )
+    .unwrap();
+    let alpha = "pub mod other;\npub fn one() -> i32 {\n    \"no\"\n}\n";
+    std::fs::write(root.join("alpha/src/lib.rs"), alpha).unwrap();
+    std::fs::write(root.join("alpha/src/other.rs"), "").unwrap();
+    for (file, named) in [
+        ("beta/src/lib.rs", "clippy could not lint beta/Cargo.toml"),
+        (
+            "alpha/src/other.rs",
+            "clippy could not lint alpha/Cargo.toml",
+        ),
+    ] {
+        let output = rasp(&root, &["lint", file]);
+        let printed = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        assert!(
+            printed.contains("incomplete") && printed.contains(named),
+            "{printed}"
+        );
+    }
+    let output = rasp(&root, &["lint", "alpha/src/lib.rs"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("could not lint"), "{stderr}");
+}
+
+#[test]
+fn lint_follows_the_cargo_config_of_a_nested_workspace() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with(
+        "nested",
+        &[
+            (
+                "svc/Cargo.toml",
+                "[package]\nname = \"svc\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            (
+                "svc/src/lib.rs",
+                "pub fn one() -> i32 {\n    return 1;\n}\n",
+            ),
+            (
+                "svc/.cargo/config.toml",
+                "[build]\ntarget-dir = \"../build\"\n",
+            ),
+            ("build/.gitignore", "*\n"),
+        ],
+    );
+    let output = rasp(&root, &["lint", "."]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("needless_return"), "{stdout}");
+    assert!(root.join("build/debug").is_dir(), "{stdout}");
 }
