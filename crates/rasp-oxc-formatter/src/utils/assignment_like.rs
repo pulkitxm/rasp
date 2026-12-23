@@ -1258,13 +1258,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                             }
                             write!(
                                 f,
-                                [indent(&format_args!(
-                                    hard_line_break(),
+                                [group(&indent(&format_args!(
+                                    soft_line_break_or_space(),
                                     format_with(|f| {
                                         self.write_comments_in_front_of_right(right_leading_run, f);
                                     }),
                                     right
-                                ))]
+                                )))]
                             );
                         } else if flushes_past_right
                             && self

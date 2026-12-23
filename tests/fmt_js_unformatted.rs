@@ -3140,6 +3140,107 @@ f(a
  d) => {});
 ";
 
+const BLOCK_COMMENTS_BEHIND_AN_EQUALS_SIGN: &str = "a = /* s */
+b;
+a = /* s */
+b();
+a = /* s */
+b + c;
+a = /* s */
+function () {};
+a = /* s */
+{b: 1};
+a = { b: /* s */
+{c: 1} };
+a = { b: /* s */
+[1] };
+a = { b: /* s */
+c };
+a = { b: /* s */
+c() };
+a += /* s */
+{c: 1};
+a = /* s */
+`b`;
+a = /* s */
+b`c`;
+a = /* s */ /* t */
+{b: 1};
+a = /* s */ // t
+{b: 1};
+a = /** s */
+{b: 1};
+a = /** s */
+b;
+a = /** s */
+{ b: 1,
+c: function () { d; } };
+a = /* s */
+
+{b: 1};
+a = // s
+b;
+a = // s
+[1];
+let a = // s
+{ b: 1 };
+let a = /* s */
+() => {};
+let a /* s */ =
+{ b: 1 };
+let a = /** @type {T} */
+{ b: 1 };
+let a = /** @type {T} */
+({ b: 1 });
+let a = /* s */
+class {};
+type A = /* s */
+{b: 1};
+type A = /* s */
+{b: 1} & C;
+type A = /* s */
+C;
+type A = /* s */
+[C];
+type A = /* s
+*/
+{b: 1};
+a =
+/* s */
+{b: 1};
+a = /* s */
+/* t */
+{b: 1};
+a = /* s */ /* t
+*/
+{b: 1};
+a /* s */
+= {b: 1};
+a /* s */ = /* t */
+{b: 1};
+a = /* s */
+{
+b: 1};
+a = b = /* s */
+{b: 1};
+let a: { b: 1 } = /* s */
+{b: 1};
+a.b = /* s */
+[
+1, 2];
+module.exports = /* s */
+{ a, b: function () { c; } };
+const a = /* html */
+`<a>
+</a>`;
+const aaaaaaaaaaaaaaaaaaaaaaaaaaaa = /* sssssssssssssssssssss */
+{bbbbbbbbbbbbbbbbbbbbbbbb: 1, c: 2};
+const aaaaaaaaaaaaaaaaaaaaaaaaaaaa = /* sssssssssssssssssssss */
+`bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`;
+const aaaaaaaaaaaaaaaaaaaaaaaaaaaa = /* sssssssssssssssssssss */
+{bbbbbbbbbbbbbbbbbbbbbbbb: 1, cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc: 2};
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4204,6 +4305,11 @@ fn a_line_comment_and_a_comment_above_a_member_stay_apart_in_a_default_value() {
 #[test]
 fn a_comment_in_front_of_a_separator_leads_what_follows_the_one_behind_it() {
     assert_matches_prettier("a.js", COMMENTS_IN_FRONT_OF_A_SEPARATOR);
+}
+
+#[test]
+fn a_block_comment_behind_an_equals_sign_stays_on_its_line_if_the_value_fits() {
+    assert_matches_prettier("a.ts", BLOCK_COMMENTS_BEHIND_AN_EQUALS_SIGN);
 }
 
 fn assert_keeps(name: &str, source: &str) {
