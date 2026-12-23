@@ -549,7 +549,9 @@ impl Failed {
     fn external(path: &str, error: &anyhow::Error) -> Self {
         Self {
             path: path.to_owned(),
-            message: format!("{error:#}"),
+            message: error
+                .downcast_ref::<crate::child::Stopped>()
+                .map_or_else(|| format!("{error:#}"), ToString::to_string),
             missing: error
                 .downcast_ref::<crate::tools::managed::NotInstalled>()
                 .map(|missing| missing.tool),
@@ -585,7 +587,6 @@ enum FileOutcome {
     NotText(String),
     Unparsed(String, Parser),
     Unsettled(String),
-    Stopped(String, String),
 }
 
 impl FileOutcome {
@@ -593,10 +594,7 @@ impl FileOutcome {
         if let Some(config) = error.downcast_ref::<ConfigError>() {
             return Self::Config(config.clone());
         }
-        error.downcast_ref::<crate::child::Stopped>().map_or_else(
-            || Self::Failed(Failed::external(rel, error)),
-            |stopped| Self::Stopped(rel.to_owned(), stopped.to_string()),
-        )
+        Self::Failed(Failed::external(rel, error))
     }
 }
 
@@ -790,10 +788,6 @@ pub(crate) fn run(
             FileOutcome::Skipped => continue,
             FileOutcome::NotText(path) => {
                 report.notes.extend(not_text_note(request.root, &path));
-                continue;
-            }
-            FileOutcome::Stopped(path, reason) => {
-                report.notes.push(format!("skipped: {path} ({reason})"));
                 continue;
             }
             FileOutcome::Unparsed(path, parser) => {

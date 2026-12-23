@@ -118,6 +118,7 @@ pub(crate) struct FileFailure {
     pub(crate) tool: &'static str,
     pub(crate) path: String,
     pub(crate) reason: String,
+    pub(crate) stopped: bool,
 }
 
 impl std::fmt::Display for FileFailure {
@@ -136,6 +137,7 @@ impl std::error::Error for FileFailure {}
 pub(crate) struct FixFailure {
     tool: &'static str,
     reason: String,
+    stopped: bool,
 }
 
 impl std::fmt::Display for FixFailure {
@@ -145,6 +147,21 @@ impl std::fmt::Display for FixFailure {
 }
 
 impl std::error::Error for FixFailure {}
+
+pub(crate) struct Unfixed {
+    note: String,
+    stopped: bool,
+}
+
+pub(crate) fn hit_a_limit(error: &anyhow::Error) -> bool {
+    error.is::<crate::child::Stopped>()
+        || error
+            .downcast_ref::<FileFailure>()
+            .is_some_and(|failure| failure.stopped)
+        || error
+            .downcast_ref::<FixFailure>()
+            .is_some_and(|failure| failure.stopped)
+}
 
 #[derive(Debug)]
 struct Crashed(String);
@@ -646,14 +663,15 @@ fn lint_batches(
     check: impl Fn(&[String]) -> Result<Vec<Found>> + Sync,
 ) -> Result<lint_cache::Linted> {
     let failure = |rel: &String, error: anyhow::Error| -> Result<FileFailure> {
-        let reason = match error.downcast::<Crashed>() {
-            Ok(crashed) => crashed.0,
-            Err(error) => error.downcast::<crate::child::Stopped>()?.to_string(),
+        let (reason, stopped) = match error.downcast::<Crashed>() {
+            Ok(crashed) => (crashed.0, false),
+            Err(error) => (error.downcast::<crate::child::Stopped>()?.to_string(), true),
         };
         Ok(FileFailure {
             tool,
             path: rel.clone(),
             reason,
+            stopped,
         })
     };
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
@@ -869,7 +887,7 @@ fn run_fixers(
     files: &[PathBuf],
     online: bool,
     unfixed: &mut Vec<EngineFailure>,
-) -> (usize, Vec<String>) {
+) -> (usize, Vec<Unfixed>) {
     let sources = |fixer: Linter| -> Vec<PathBuf> {
         files
             .iter()
@@ -941,8 +959,18 @@ pub(crate) fn lint(
             found = collect(root, config, files, options, jobs, &mut failures);
         }
     }
+    let (stopped, refused): (Vec<Unfixed>, Vec<Unfixed>) =
+        refused.into_iter().partition(|file| file.stopped);
+    failures.extend(stopped.into_iter().map(|file| {
+        let failure = FixFailure {
+            tool: Linter::Ktlint.tool(),
+            reason: file.note,
+            stopped: true,
+        };
+        (Linter::Ktlint, anyhow::Error::new(failure))
+    }));
     for (linter, error) in unfixed {
-        if failures.iter().any(|(failed, _)| *failed == linter) {
+        if !hit_a_limit(&error) && failures.iter().any(|(failed, _)| *failed == linter) {
             continue;
         }
         let error = if error.is::<managed::NotInstalled>() {
@@ -951,6 +979,7 @@ pub(crate) fn lint(
             anyhow::Error::new(FixFailure {
                 tool: linter.tool(),
                 reason: format!("{error:#}"),
+                stopped: hit_a_limit(&error),
             })
         };
         failures.push((linter, error));
@@ -998,7 +1027,7 @@ pub(crate) fn lint(
     let mut warnings = missing_runtimes(files);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
-    warnings.extend(refused);
+    warnings.extend(refused.into_iter().map(|file| file.note));
     Ok((outcome, failures, warnings))
 }
 

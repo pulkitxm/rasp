@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::{Duration, Instant};
 
 const MESSY: &str = "fun  main( ){println(\"a\")}\n";
 const TIDY: &str = "fun main() {\n    println(\"a\")\n}\n";
@@ -69,17 +70,47 @@ fn a_file_over_the_memory_limit_is_named_and_the_others_are_done() {
     ];
     let reason = "ktlint used more than 1 MiB of memory";
     let project = Project::new(files);
-    let (_, text) = project.rasp(&["fmt", "."]);
-    assert!(text.contains("skipped: Large.kt"), "{text}");
-    assert!(text.contains(reason), "{text}");
+    let (code, text) = project.rasp(&["fmt", "--check", "."]);
+    assert_eq!(code, Some(2), "{text}");
+    let (code, text) = project.rasp(&["fmt", "."]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains(&format!("Large.kt  {reason}")), "{text}");
     assert_eq!(project.read("Main.kt"), TIDY.as_bytes(), "{text}");
     assert_eq!(project.read("Large.kt"), large.as_bytes());
     let project = Project::new(files);
     for args in [["lint", "."].as_slice(), &["lint", "--fix", "."]] {
-        let (_, text) = project.rasp(args);
+        let (code, text) = project.rasp(args);
+        assert_eq!(code, Some(2), "{text}");
         assert!(text.contains("✗ incomplete"), "{text}");
         assert!(text.contains("Large.kt"), "{text}");
         assert!(text.contains(reason), "{text}");
+    }
+    assert_eq!(project.read("Main.kt"), TIDY.as_bytes());
+    assert_eq!(project.read("Large.kt"), large.as_bytes());
+}
+
+#[test]
+fn a_file_over_the_time_limit_is_named_and_the_others_are_done() {
+    let large = "fun  main( ){println(\"a\")}\n".repeat(150_000);
+    let files: &[(&str, &[u8])] = &[
+        ("rasp.toml", b"[limits]\ntimeout = 1\n"),
+        ("Large.kt", large.as_bytes()),
+        ("Main.kt", MESSY.as_bytes()),
+    ];
+    let reason = "ktlint timed out after 1s";
+    let project = Project::new(files);
+    for args in [
+        ["fmt", "--check", "."].as_slice(),
+        &["lint", "."],
+        &["lint", "--fix", "."],
+        &["fmt", "."],
+    ] {
+        let started = Instant::now();
+        let (code, text) = project.rasp(args);
+        assert_eq!(code, Some(2), "{args:?}: {text}");
+        assert!(text.contains("Large.kt"), "{args:?}: {text}");
+        assert!(text.contains(reason), "{args:?}: {text}");
+        assert!(started.elapsed() < Duration::from_secs(30), "{args:?}");
     }
     assert_eq!(project.read("Main.kt"), TIDY.as_bytes());
     assert_eq!(project.read("Large.kt"), large.as_bytes());
@@ -128,6 +159,7 @@ fn a_fix_over_the_limit_is_named_although_the_lint_is_not() {
         let is_fixed = project.read("Main.kt") != source.as_bytes();
         let is_named = text.contains("Kotlin fixes left Main.kt as it was: ktlint used more than");
         assert!(is_fixed != is_named, "{memory} {code:?}: {text}");
+        assert_eq!(code == Some(2), is_named, "{memory} {code:?}: {text}");
         if is_fixed {
             break;
         }

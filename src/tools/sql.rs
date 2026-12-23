@@ -195,6 +195,7 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 tool: "sqruff",
                 path,
                 reason: format!("{error:#}"),
+                stopped: false,
             }),
         }
     }

@@ -89,6 +89,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                     tool: ACTIONLINT.name,
                     path: rel.clone(),
                     reason: stopped.to_string(),
+                    stopped: true,
                 });
             }
         }

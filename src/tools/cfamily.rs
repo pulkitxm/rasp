@@ -10,7 +10,7 @@ use twox_hash::XxHash3_128;
 
 use super::managed::{Archive, Asset, Tool};
 use super::tool_key::Key;
-use super::{Found, run_bounded, run_tool};
+use super::{FileFailure, Found, run_bounded, run_tool};
 use crate::cache::{Lookup, ResultCache};
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -273,19 +273,11 @@ pub(crate) fn lint(
             let rel = crate::engine::relative(root, file);
             let run = tidy(root, &rel, &base, &tail, &[])?;
             merged.add(at, run.found);
-            Ok(run.failure.map(|reason| (rel, reason)))
+            Ok(run.failure)
         })?
     };
     let mut linted = super::lint_cache::Linted::from(merged.into_found());
-    linted.failed = failures
-        .into_iter()
-        .flatten()
-        .map(|(path, reason)| super::FileFailure {
-            tool: CLANG_TIDY.name,
-            path,
-            reason,
-        })
-        .collect();
+    linted.failed = failures.into_iter().flatten().collect();
     Ok(linted)
 }
 
@@ -330,7 +322,7 @@ fn lint_cached(
     tail: &[String],
     results: &ResultCache,
     merged: &Merged,
-) -> Result<Vec<Option<(String, String)>>> {
+) -> Result<Vec<Option<FileFailure>>> {
     let stamps = Stamps::default();
     let mut misses = Vec::new();
     for (at, file) in files.iter().enumerate() {
@@ -352,9 +344,9 @@ fn lint_cached(
     let extra = ["--extra-arg=-H".to_owned(), "--extra-arg=-v".to_owned()];
     let failures = bounded(misses, |(at, rel, pending)| {
         let run = tidy(root, &rel, base, tail, &extra)?;
-        if let Some(reason) = run.failure {
+        if run.failure.is_some() {
             merged.add(at, run.found);
-            return Ok(Some((rel, reason)));
+            return Ok(run.failure);
         }
         let found = match (pending, watched(&run.stderr, &root.join(&rel))) {
             (Some(pending), Some((deps, bases))) => {
@@ -490,7 +482,7 @@ impl Stamps {
 struct Run {
     found: Vec<Found>,
     stderr: String,
-    failure: Option<String>,
+    failure: Option<FileFailure>,
 }
 
 fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[String]) -> Result<Run> {
@@ -506,6 +498,12 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
     args.extend_from_slice(extra);
     args.push(rel.to_owned());
     args.extend_from_slice(tail);
+    let failure = |reason: String, stopped: bool| FileFailure {
+        tool: CLANG_TIDY.name,
+        path: rel.to_owned(),
+        reason,
+        stopped,
+    };
     let output = match run_tool(
         &CLANG_TIDY,
         &args,
@@ -519,7 +517,7 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
             return Ok(Run {
                 found: Vec::new(),
                 stderr: String::new(),
-                failure: Some(stopped.to_string()),
+                failure: Some(failure(stopped.to_string(), true)),
             });
         }
     };
@@ -563,7 +561,7 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
             fixes: Vec::new(),
         });
     }
-    let failure = (found.is_empty() && !output.status.success()).then(|| {
+    let reason = (found.is_empty() && !output.status.success()).then(|| {
         stdout
             .lines()
             .chain(stderr.lines())
@@ -580,7 +578,7 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
     Ok(Run {
         found,
         stderr,
-        failure,
+        failure: reason.map(|reason| failure(reason, false)),
     })
 }
 

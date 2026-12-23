@@ -6,7 +6,7 @@ use rasp_kotlin::{Config, ConfigFailure, Failure, Limit, Loader};
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
-use super::{FileFailure, Found};
+use super::{FileFailure, Found, Unfixed};
 use crate::child::Limits;
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
@@ -51,19 +51,25 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     })
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> (usize, Vec<String>) {
-    let results: Vec<Result<bool, String>> = files.par_iter().map(|path| fix_file(path)).collect();
-    let fixed = results.iter().filter(|result| **result == Ok(true)).count();
-    let refused = files.iter().zip(results).filter_map(|(path, result)| {
-        result.err().map(|reason| {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> (usize, Vec<Unfixed>) {
+    let results: Vec<Result<bool>> = files.par_iter().map(|path| fix_file(path)).collect();
+    let fixed = results
+        .iter()
+        .filter(|result| matches!(result, Ok(true)))
+        .count();
+    let unfixed = files.iter().zip(results).filter_map(|(path, result)| {
+        result.err().map(|error| {
             let path = crate::engine::relative(root, path);
-            format!("Kotlin fixes left {path} as it was: {reason}")
+            Unfixed {
+                stopped: super::hit_a_limit(&error),
+                note: format!("Kotlin fixes left {path} as it was: {error}"),
+            }
         })
     });
-    (fixed, refused.collect())
+    (fixed, unfixed.collect())
 }
 
-fn fix_file(path: &Path) -> Result<bool, String> {
+fn fix_file(path: &Path) -> Result<bool> {
     if !super::project_formatter::formats_kotlin(path) {
         return Ok(false);
     }
@@ -72,12 +78,12 @@ fn fix_file(path: &Path) -> Result<bool, String> {
     };
     match rasp_kotlin::format(&text, &path.to_string_lossy(), &config) {
         Ok(updated) if updated == text => Ok(false),
-        Ok(updated) => match crate::write::replace(path, updated.as_bytes()) {
-            Ok(()) => Ok(true),
-            Err(error) => Err(error.to_string()),
-        },
+        Ok(updated) => {
+            crate::write::replace(path, updated.as_bytes())?;
+            Ok(true)
+        }
         Err(failure) if failure.is_syntax_error() => Ok(false),
-        Err(failure) => Err(reason(failure).to_string()),
+        Err(failure) => Err(reason(failure)),
     }
 }
 
@@ -135,6 +141,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
         linted.failed.extend(failure.map(|error| FileFailure {
             tool: "ktlint",
             path: crate::engine::relative(root, path),
+            stopped: super::hit_a_limit(&error),
             reason: error.to_string(),
         }));
     }

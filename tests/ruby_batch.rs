@@ -189,7 +189,7 @@ fn a_file_that_never_ends_costs_one_time_limit() {
     let text = rasp(&root, &rubocop, &["fmt"]);
     let took = started.elapsed();
     assert!(
-        text.contains("lib/m/m.rb (rubocop") && text.contains("timed out after 8s)"),
+        text.contains("lib/m/m.rb  rubocop") && text.contains("timed out after 8s"),
         "{text}"
     );
     assert!(took >= Duration::from_secs(8), "{took:?}\n{text}");
