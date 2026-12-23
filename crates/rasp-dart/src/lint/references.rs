@@ -3,6 +3,7 @@ use super::libraries::{Answer, CORE_TYPES, OBJECT_MEMBERS, PRINT, Source};
 use super::names::is_just_underscores;
 use super::rules::directives;
 use super::scope::{self, Declaration};
+use super::types::{Formal, Type};
 use crate::Result;
 use crate::ast::{Node, NodeId, NodeList, VariableDeclarationList};
 use crate::options::Version;
@@ -23,17 +24,17 @@ enum Membership {
     OfCoreType(&'static str),
 }
 
-struct Field {
-    name: TokenId,
-    list: NodeId,
-    initializer: Option<NodeId>,
+pub(super) struct Field {
+    pub(super) name: TokenId,
+    pub(super) list: NodeId,
+    pub(super) initializer: Option<NodeId>,
     is_static: bool,
 }
 
 pub(super) struct Parameter {
     pub(super) name: TokenId,
-    ty: Option<NodeId>,
-    is_function: bool,
+    pub(super) ty: Option<NodeId>,
+    pub(super) is_function: bool,
     is_named: bool,
 }
 
@@ -64,7 +65,9 @@ impl Linter<'_> {
             Node::VariableDeclarationList(list) => self.function_variables(node, list),
             Node::ClassDeclaration(class) => {
                 if let Node::BlockClassBody(body) = ast.node(class.body) {
-                    self.equality(body.members);
+                    if !scope::is_primary_field(ast, class.name_part, "hashCode") {
+                        self.equality(body.members);
+                    }
                     self.wrapped_fields(body.members);
                 }
             }
@@ -208,7 +211,7 @@ impl Linter<'_> {
         }
     }
 
-    fn primary_body(&self, primary: NodeId) -> Option<NodeId> {
+    pub(super) fn primary_body(&self, primary: NodeId) -> Option<NodeId> {
         let ast = self.ast;
         let members = match ast.node(ast.parent(primary)?) {
             Node::ClassDeclaration(class) => match ast.node(class.body) {
@@ -310,13 +313,30 @@ impl Linter<'_> {
         Ok(imported == Answer::No)
     }
 
-    fn core_prefix(&self, node: NodeId) -> bool {
+    fn is_print_of_core(&mut self, target: NodeId) -> bool {
         let ast = self.ast;
-        directives(ast).any(|directive| {
-            matches!(ast.node(directive), Node::ImportDirective(import)
-                if ast.string_value(import.uri).as_deref() == Some("dart:core")
-                    && import.prefix.is_some_and(|prefix| ast.text(prefix) == ast.text(node)))
-        })
+        let is_prefix = matches!(ast.node(target), Node::SimpleIdentifier(_))
+            && matches!(self.resolve_reference(target), Some(Declaration::Prefix));
+        if !is_prefix {
+            return false;
+        }
+        let mut is_core = false;
+        let mut is_shared = false;
+        for directive in directives(ast) {
+            if let Node::ImportDirective(import) = ast.node(directive)
+                && import
+                    .prefix
+                    .is_some_and(|prefix| ast.text(prefix) == ast.text(target))
+            {
+                let is_this = ast.string_value(import.uri).as_deref() == Some("dart:core");
+                is_core |= is_this;
+                is_shared |= !is_this;
+            }
+        }
+        if is_core && is_shared {
+            self.is_uncertain(AVOID_PRINT, target);
+        }
+        is_core && !is_shared
     }
 
     fn imports_flutter(&self) -> bool {
@@ -359,7 +379,7 @@ impl Linter<'_> {
         let is_core = match call.target {
             _ if self.is_debug_only(node) => false,
             None => call.operator.is_none() && self.is_core_print(call.method_name)?,
-            Some(target) => ast.text(call.method_name) == "print" && self.core_prefix(target),
+            Some(target) => ast.text(call.method_name) == "print" && self.is_print_of_core(target),
         };
         if is_core {
             self.report_node(AVOID_PRINT, call.method_name, MESSAGE);
@@ -643,6 +663,14 @@ impl Linter<'_> {
             Node::BlockEnumBody(body) => scope::member(ast, body.members, name),
             _ => None,
         };
+        let name_part = match ast.node(declaration) {
+            Node::ClassDeclaration(class) => class.name_part,
+            Node::EnumDeclaration(declaration) => declaration.name_part,
+            _ => return Membership::Unknown,
+        };
+        if scope::is_primary_field(ast, name_part, name) {
+            return Membership::Known(true);
+        }
         let is_member = member.is_some_and(|member| match ast.node(member) {
             Node::FieldDeclaration(field) => field.static_keyword.is_none(),
             Node::MethodDeclaration(method) => method.modifier_keyword.is_none(),
@@ -928,159 +956,7 @@ impl Linter<'_> {
         }
     }
 
-    pub(super) fn formal_type(&self, node: NodeId) -> Option<NodeId> {
-        let ty = self.declared_type(node)?;
-        let is_inherited = matches!(self.ast.node(node), Node::SuperFormalParameter(_));
-        (!is_inherited || !self.has_type_parameter(ty)).then_some(ty)
-    }
-
-    pub(super) fn declared_type(&self, node: NodeId) -> Option<NodeId> {
-        let ast = self.ast;
-        let list = ast.parent(node)?;
-        let constructor = ast.parent(list)?;
-        match ast.node(node) {
-            Node::FieldFormalParameter(formal) => {
-                if let Some(ty) = self.represented_type(constructor, formal.name) {
-                    return Some(ty);
-                }
-                let field = self.field(constructor, formal.name)?;
-                match ast.node(field.list) {
-                    Node::VariableDeclarationList(list) => list.ty,
-                    _ => None,
-                }
-            }
-            Node::SuperFormalParameter(formal) => {
-                let target = self.super_parameter(constructor, list, node, formal.name)?;
-                match ast.node(target) {
-                    Node::RegularFormalParameter(target) => {
-                        target.ty.filter(|_| target.function_typed_suffix.is_none())
-                    }
-                    Node::FieldFormalParameter(formal) if formal.ty.is_some() => formal.ty,
-                    Node::SuperFormalParameter(formal) if formal.ty.is_some() => formal.ty,
-                    _ => self.declared_type(target),
-                }
-            }
-            _ => None,
-        }
-    }
-
-    fn has_type_parameter(&self, ty: NodeId) -> bool {
-        let ast = self.ast;
-        let mut token = ast.begin(ty);
-        let end = ast.end(ty);
-        loop {
-            let resolved = self.resolve(ty, ast.lexeme(token));
-            if matches!(resolved, Some(Declaration::TypeParameter(_))) {
-                return true;
-            }
-            if token == end {
-                return false;
-            }
-            token = ast.next(token);
-        }
-    }
-
-    fn represented_type(&self, constructor: NodeId, name: TokenId) -> Option<NodeId> {
-        let ast = self.ast;
-        let owner = ast.node(ast.parent(ast.parent(constructor)?)?);
-        let Node::ExtensionTypeDeclaration(declaration) = owner else {
-            return None;
-        };
-        let Node::PrimaryConstructorDeclaration(primary) = ast.node(declaration.name_part) else {
-            return None;
-        };
-        self.parameters(Some(primary.formal_parameters))
-            .iter()
-            .find(|field| ast.lexeme(field.name) == ast.lexeme(name) && !field.is_function)?
-            .ty
-    }
-
-    fn field(&self, constructor: NodeId, name: TokenId) -> Option<Field> {
-        let ast = self.ast;
-        let members = match ast.node(ast.parent(constructor)?) {
-            Node::BlockClassBody(body) => body.members,
-            Node::BlockEnumBody(body) => body.members,
-            _ => return None,
-        };
-        self.fields(members)
-            .into_iter()
-            .find(|field| ast.lexeme(field.name) == ast.lexeme(name))
-    }
-
-    fn super_parameter(
-        &self,
-        constructor: NodeId,
-        list: NodeId,
-        node: NodeId,
-        name: TokenId,
-    ) -> Option<NodeId> {
-        let ast = self.ast;
-        let Node::ClassDeclaration(class) = ast.node(ast.parent(ast.parent(constructor)?)?) else {
-            return None;
-        };
-        let Node::ExtendsClause(clause) = ast.node(class.extends_clause?) else {
-            return None;
-        };
-        let Node::NamedType(superclass) = ast.node(clause.superclass) else {
-            return None;
-        };
-        if superclass.import_prefix.is_some() {
-            return None;
-        }
-        let superclass = scope::top_level(ast, ast.lexeme(superclass.name))?;
-        let Node::ClassDeclaration(superclass) = ast.node(superclass) else {
-            return None;
-        };
-        let Node::BlockClassBody(body) = ast.node(superclass.body) else {
-            return None;
-        };
-        let Node::ConstructorDeclaration(constructor) = ast.node(constructor) else {
-            return None;
-        };
-        let target = ast
-            .list(constructor.initializers)
-            .iter()
-            .find_map(|&initializer| match ast.node(initializer) {
-                Node::SuperConstructorInvocation(call) => call.constructor_name,
-                _ => None,
-            })
-            .map(|name| ast.text(name));
-        let parameters = ast.list(body.members).iter().find_map(|&member| {
-            let Node::ConstructorDeclaration(constructor) = ast.node(member) else {
-                return None;
-            };
-            (constructor.name.map(|name| ast.lexeme(name)) == target)
-                .then_some(constructor.parameters)
-        })?;
-        let (Node::FormalParameterList(from), Node::FormalParameterList(to)) =
-            (ast.node(list), ast.node(parameters))
-        else {
-            return None;
-        };
-        if self.is_named_parameter(node) {
-            return ast.list(to.parameters).iter().copied().find(|&parameter| {
-                self.is_named_parameter(parameter)
-                    && self
-                        .parameter_name(parameter)
-                        .is_some_and(|found| ast.lexeme(found) == ast.lexeme(name))
-            });
-        }
-        let index = ast
-            .list(from.parameters)
-            .iter()
-            .filter(|&&parameter| {
-                matches!(ast.node(parameter), Node::SuperFormalParameter(_))
-                    && !self.is_named_parameter(parameter)
-            })
-            .position(|&parameter| parameter == node)?;
-        ast.list(to.parameters)
-            .iter()
-            .copied()
-            .filter(|&parameter| !self.is_named_parameter(parameter))
-            .nth(index)
-    }
-
-    fn is_named_parameter(&self, node: NodeId) -> bool {
+    pub(super) fn is_named_parameter(&self, node: NodeId) -> bool {
         match self.ast.node(node) {
             Node::RegularFormalParameter(parameter) => parameter.kind.is_named(),
             Node::FieldFormalParameter(parameter) => parameter.kind.is_named(),
@@ -1089,7 +965,7 @@ impl Linter<'_> {
         }
     }
 
-    fn parameter_name(&self, node: NodeId) -> Option<TokenId> {
+    pub(super) fn parameter_name(&self, node: NodeId) -> Option<TokenId> {
         match self.ast.node(node) {
             Node::RegularFormalParameter(parameter) => parameter.name,
             Node::FieldFormalParameter(parameter) => Some(parameter.name),
@@ -1099,39 +975,31 @@ impl Linter<'_> {
     }
 
     fn typed_formal(&mut self, node: NodeId) {
-        let ast = self.ast;
-        let field = match ast.node(node) {
-            Node::FieldFormalParameter(formal) if formal.function_typed_suffix.is_none() => {
-                formal.ty.map(|ty| (ty, Some(formal.name)))
-            }
-            Node::SuperFormalParameter(formal) if formal.function_typed_suffix.is_none() => {
-                formal.ty.map(|ty| (ty, None))
-            }
+        const RULE: &str = "type_init_formals";
+        let (ty, suffix) = match self.ast.node(node) {
+            Node::FieldFormalParameter(formal) => (formal.ty, formal.function_typed_suffix),
+            Node::SuperFormalParameter(formal) => (formal.ty, formal.function_typed_suffix),
             _ => return,
         };
-        let Some((ty, field)) = field else {
+        let Some(ty) = ty.filter(|_| suffix.is_none()) else {
             return;
         };
-        let declared = match self.formal_type(node) {
-            Some(declared) => Some(self.type_text(declared)),
-            None => field.and_then(|name| {
-                let constructor = ast.parent(ast.parent(node)?)?;
-                self.field_type(&self.field(constructor, name)?)
-            }),
+        let is_same = match self.formal(node) {
+            Formal::Known(declared) => self.same_type(declared, Type::Written(ty)),
+            Formal::Public | Formal::Elsewhere | Formal::Unknown => None,
         };
-        if declared.is_none() {
-            self.is_uncertain("type_init_formals", node);
-        }
-        if declared == Some(self.type_text(ty)) {
-            self.report_node(
-                "type_init_formals",
+        match is_same {
+            Some(true) => self.report_node(
+                RULE,
                 ty,
                 "Don't needlessly type annotate initializing formals.",
-            );
+            ),
+            Some(false) => {}
+            None => self.is_uncertain(RULE, node),
         }
     }
 
-    fn fields(&self, members: NodeList) -> Vec<Field> {
+    pub(super) fn fields(&self, members: NodeList) -> Vec<Field> {
         let ast = self.ast;
         let mut fields = Vec::new();
         for &member in ast.list(members) {
@@ -1153,64 +1021,6 @@ impl Linter<'_> {
             }
         }
         fields
-    }
-
-    fn field_type(&self, field: &Field) -> Option<String> {
-        let ast = self.ast;
-        let Node::VariableDeclarationList(list) = ast.node(field.list) else {
-            return None;
-        };
-        if let Some(ty) = list.ty {
-            return Some(self.type_text(ty));
-        }
-        if self.has_supertypes(field) {
-            return None;
-        }
-        let Some(value) = field.initializer else {
-            return Some("dynamic".to_owned());
-        };
-        let ty = match ast.node(value) {
-            Node::IntegerLiteral(_) => "int",
-            Node::DoubleLiteral(_) => "double",
-            Node::BooleanLiteral(_) => "bool",
-            Node::NullLiteral(_) => "dynamic",
-            _ if ast.is_string_literal(value) => "String",
-            _ => return None,
-        };
-        Some(ty.to_owned())
-    }
-
-    fn has_supertypes(&self, field: &Field) -> bool {
-        let ast = self.ast;
-        let owner = ast.parent(field.list);
-        let owner = owner.and_then(|field| ast.parent(ast.parent(field)?));
-        match owner.map(|owner| ast.node(owner)) {
-            Some(Node::ClassDeclaration(class)) => {
-                class.extends_clause.is_some()
-                    || class.with_clause.is_some()
-                    || class.implements_clause.is_some()
-            }
-            Some(Node::MixinDeclaration(mixin)) => {
-                mixin.on_clause.is_some() || mixin.implements_clause.is_some()
-            }
-            Some(Node::EnumDeclaration(declaration)) => {
-                declaration.with_clause.is_some() || declaration.implements_clause.is_some()
-            }
-            _ => false,
-        }
-    }
-
-    fn type_text(&self, ty: NodeId) -> String {
-        let ast = self.ast;
-        let mut token = ast.begin(ty);
-        let end = ast.end(ty);
-        let mut text = ast.lexeme(token).to_owned();
-        while token != end {
-            token = ast.next(token);
-            text.push(' ');
-            text.push_str(ast.lexeme(token));
-        }
-        text
     }
 
     fn wrapped_fields(&mut self, members: NodeList) {
@@ -1263,12 +1073,14 @@ impl Linter<'_> {
                 let Some(field) = find(target).filter(|_| is_plain) else {
                     return Some(false);
                 };
-                let ty = match parameter.ty {
-                    Some(ty) => self.type_text(ty),
-                    None if self.has_supertypes(field) => return None,
-                    None => "dynamic".to_owned(),
-                };
-                Some(self.field_type(field)? == ty)
+                if parameter.is_function || parameter.ty.is_none() && self.has_supertypes(field) {
+                    return None;
+                }
+                let ty = parameter.ty.map_or(Type::DYNAMIC, Type::Written);
+                match self.field_type(field) {
+                    Formal::Known(declared) => self.same_type(declared, ty),
+                    Formal::Public | Formal::Elsewhere | Formal::Unknown => None,
+                }
             };
             let setters = ast.list(members).iter().copied().map(is_simple_setter);
             let setters: Vec<Option<bool>> = setters.collect();
@@ -1487,12 +1299,20 @@ impl Linter<'_> {
     }
 
     fn fits(&self, parameter: &Parameter, field: &Field) -> Option<bool> {
-        let is_dynamic =
-            !parameter.is_function && parameter.ty.is_none_or(|ty| self.ast.text(ty) == "dynamic");
-        if !is_dynamic {
-            return Some(true);
+        let declared = match self.field_type(field) {
+            Formal::Known(ty) => Some(ty),
+            Formal::Public | Formal::Elsewhere | Formal::Unknown => None,
+        };
+        let ty = parameter.ty.map(Type::Written);
+        let is_dynamic = if parameter.is_function {
+            Some(false)
+        } else {
+            self.is_dynamic(ty)
+        };
+        match is_dynamic {
+            Some(false) => Some(true),
+            Some(true) => self.takes_everything(declared?),
+            None => self.same_type(declared?, ty?).filter(|is_same| *is_same),
         }
-        let ty = self.field_type(field)?;
-        Some(matches!(ty.as_str(), "dynamic" | "Object ?"))
     }
 }

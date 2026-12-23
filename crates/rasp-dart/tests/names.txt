@@ -325,3 +325,291 @@ extension E on Foo {
   // ignore: unnecessary_this
   int get bar => this.foo;
 }
+=== avoid_print | a variable with the name of the prefix of dart:core
+--- lib/a.dart
+import 'dart:core' as core;
+import 'dart:core';
+
+class Logger {
+  void print(Object? o) {}
+}
+
+void f(Logger core) {
+  core.print('x');
+}
+
+void g() {
+  core.print('x');
+}
+>>> lib/a.dart:13:8
+=== avoid_print | dart:core shares its prefix with another library
+--- lib/b.dart
+void print(Object? o) {}
+--- lib/a.dart
+import 'dart:core' as c;
+import 'b.dart' as c;
+
+void f() {
+  c.print('x');
+}
+???
+=== avoid_print | an asynchronous getter with the name
+--- lib/b.dart
+Stream get print async* {}
+--- lib/a.dart
+import 'b.dart';
+
+void g(Object? o) {}
+
+void f() {
+  g(print);
+}
+=== unnecessary_this | a field of a primary constructor
+--- lib/a.dart
+class P(final int x, int y);
+
+extension E on P {
+  int get x => 1;
+  int get y => 1;
+  int get z => this.x + this.y;
+}
+
+enum N(final int v) {
+  a(1);
+}
+
+extension F on N {
+  int get v => 1;
+  int get w => this.v;
+}
+>>> lib/a.dart:6:25
+=== hash_and_equals | a field of a primary constructor
+--- lib/a.dart
+class A(final int hashCode) {
+  @override
+  bool operator ==(Object other) => true;
+}
+
+class B(int hashCode) {
+  @override
+  bool operator ==(Object other) => true;
+}
+>>> lib/a.dart:8:17
+=== prefer_initializing_formals | an alias of a type that takes everything
+--- lib/a.dart
+typedef Any = dynamic;
+typedef Maybe = Object?;
+typedef Number = int;
+
+class A {
+  int x;
+  Maybe y;
+  int z;
+  A(Any x, y, Number z) : x = x, y = y, z = z;
+}
+
+class B {
+  Object x;
+  Object? y;
+  B(x, y) : x = x, y = y;
+}
+>>> lib/a.dart:9:34
+>>> lib/a.dart:9:41
+>>> lib/a.dart:15:20
+=== type_init_formals | types that are written in two ways
+--- lib/a.dart
+typedef Number = int;
+typedef Maybe = int?;
+
+class A {
+  final Number a;
+  final List<dynamic> b;
+  final void Function(int a, {String? b}) c;
+  final (int a, int b, {int c}) d;
+  final Maybe e;
+  final Map<String, List<Number>> f;
+  A(
+    int this.a,
+    List this.b,
+    void Function(int, {String? b}) this.c,
+    (int, int, {int c}) this.d,
+    int? this.e,
+    Map<String, List<int>> this.f,
+  );
+}
+
+class B {
+  final num a;
+  final List<dynamic> b;
+  final void Function(int a) c;
+  final (int, {int c}) d;
+  final int? e;
+  final void Function([int]) f;
+  B(
+    int this.a,
+    List<int> this.b,
+    void Function(num) this.c,
+    (int, {int d}) this.d,
+    int this.e,
+    void Function(int) this.f,
+  );
+}
+>>> lib/a.dart:12:5
+>>> lib/a.dart:13:5
+>>> lib/a.dart:14:5
+>>> lib/a.dart:15:5
+>>> lib/a.dart:16:5
+>>> lib/a.dart:17:5
+=== type_init_formals | a type of another file
+--- lib/b.dart
+typedef Number = int;
+typedef Maybe = int?;
+--- lib/a.dart
+import 'b.dart';
+
+class A {
+  final Number a;
+  final Number b;
+  A(Number this.a, int this.b);
+}
+>>> lib/a.dart:6:5
+???
+=== type_init_formals | an alias with type arguments
+--- lib/a.dart
+typedef Same<T> = T;
+typedef Any<T> = int;
+
+class A {
+  final Any<int> a;
+  final Same<int> b;
+  final Same<int> c;
+  A(Any<String> this.a, int this.b, Same<int> this.c);
+}
+>>> lib/a.dart:8:37
+???
+=== type_init_formals | generic functions
+--- lib/a.dart
+class A {
+  final void Function<T>(T) a;
+  final void Function<T>(T) b;
+  A(void Function<T>(T) this.a, void Function<S>(S) this.b);
+}
+>>> lib/a.dart:4:5
+???
+=== type_init_formals | primary constructors
+--- lib/a.dart
+class A(int a);
+
+class B extends A {
+  B(int super.a);
+}
+
+class C(int super.a) extends A;
+
+class D.named(int a);
+
+class E extends D {
+  E(int super.a) : super.named();
+}
+>>> lib/a.dart:4:5
+>>> lib/a.dart:7:9
+>>> lib/a.dart:12:5
+=== unnecessary_getters_setters | types that are written in two ways
+--- lib/a.dart
+typedef Number = int;
+
+class A {
+  List _a = [];
+  List get a => _a;
+  set a(List<dynamic> v) => _a = v;
+
+  Number _b = 0;
+  int get b => _b;
+  set b(int v) => _b = v;
+
+  int _c = 0;
+  num get c => _c;
+  set c(num v) => _c = v as int;
+}
+>>> lib/a.dart:5:12
+>>> lib/a.dart:9:11
+=== library_private_types_in_public_api | constructors that take their type from elsewhere
+--- lib/a.dart
+class _P {}
+
+class A(_P a);
+
+class B extends A {
+  B(super.a);
+}
+
+class C(super.a) extends A;
+
+class D {
+  D.new(_P a);
+}
+
+class E extends D {
+  E(super.a) : super.new();
+}
+
+class F {
+  var a = 1;
+  var b = [_P()];
+  final c;
+  F(this.a, this.b, this.c, d);
+}
+>>> lib/a.dart:3:9
+>>> lib/a.dart:6:11
+>>> lib/a.dart:9:15
+>>> lib/a.dart:12:9
+>>> lib/a.dart:16:11
+=== library_private_types_in_public_api | an alias of a superclass
+--- lib/a.dart
+class _P {}
+
+class A {
+  A(_P a);
+}
+
+mixin M {}
+
+class B = A with M;
+
+typedef C = A;
+
+class D extends B {
+  D(super.a);
+}
+
+class E extends C {
+  E(super.a);
+}
+>>> lib/a.dart:4:5
+???
+=== library_private_types_in_public_api | a field that takes its type from a value
+--- lib/a.dart
+class _P {}
+
+class A {
+  var y = _P();
+  A(this.y);
+}
+???
+=== library_private_types_in_public_api | an alias with a private type parameter
+--- lib/a.dart
+class _T {}
+
+typedef _Same<_T> = _T;
+
+class A {
+  A(_Same<int> a, _T? b);
+}
+
+class B extends A {
+  B(super.a, super.b);
+}
+>>> lib/a.dart:6:5
+>>> lib/a.dart:6:19
+>>> lib/a.dart:10:20
+???

@@ -1,0 +1,588 @@
+use super::Linter;
+use super::libraries::CORE_TYPES;
+use super::references::Field;
+use super::scope::{self, Declaration};
+use crate::ast::{FormalParameterList, GenericFunctionType, Node, NodeId, RecordTypeAnnotation};
+use crate::token::TokenId;
+
+const MOST_ALIASES: usize = 100;
+const DYNAMIC: &str = "dynamic";
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Type {
+    Written(NodeId),
+    Core(&'static str),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Formal {
+    Known(Type),
+    Public,
+    Elsewhere,
+    Unknown,
+}
+
+fn all(answers: impl IntoIterator<Item = Option<bool>>) -> Option<bool> {
+    let mut all = Some(true);
+    for answer in answers {
+        match answer {
+            Some(true) => {}
+            Some(false) => return Some(false),
+            None => all = None,
+        }
+    }
+    all
+}
+
+impl Type {
+    pub(super) const DYNAMIC: Self = Self::Core(DYNAMIC);
+}
+
+impl Linter<'_> {
+    fn is_class(&self, ty: NodeId) -> bool {
+        let ast = self.ast;
+        let Node::NamedType(named) = ast.node(ty) else {
+            return true;
+        };
+        if named.import_prefix.is_some() {
+            return false;
+        }
+        let name = ast.lexeme(named.name);
+        match self.resolve(ty, name) {
+            Some(Declaration::TypeParameter(_)) => true,
+            Some(Declaration::TopLevel(declaration, _)) => !matches!(
+                ast.node(declaration),
+                Node::GenericTypeAlias(_) | Node::FunctionTypeAlias(_)
+            ),
+            None => CORE_TYPES.contains_key(name) || matches!(name, DYNAMIC | "void" | "Never"),
+            _ => false,
+        }
+    }
+
+    fn expanded(&self, mut ty: NodeId) -> (NodeId, bool) {
+        let ast = self.ast;
+        let mut is_nullable = false;
+        for _ in 0..MOST_ALIASES {
+            let named = match ast.node(ty) {
+                Node::NamedType(named) => named,
+                Node::GenericFunctionType(function) => {
+                    return (ty, is_nullable || function.question.is_some());
+                }
+                Node::RecordTypeAnnotation(record) => {
+                    return (ty, is_nullable || record.question.is_some());
+                }
+                _ => break,
+            };
+            is_nullable |= named.question.is_some();
+            if named.import_prefix.is_some() || named.type_arguments.is_some() {
+                break;
+            }
+            let Some(Declaration::TopLevel(declaration, _)) =
+                self.resolve(ty, ast.lexeme(named.name))
+            else {
+                break;
+            };
+            match ast.node(declaration) {
+                Node::GenericTypeAlias(alias) if alias.type_parameters.is_none() => ty = alias.ty,
+                _ => break,
+            }
+        }
+        (ty, is_nullable)
+    }
+
+    fn is_plain(&self, ty: NodeId, name: &str) -> bool {
+        matches!(self.ast.node(ty), Node::NamedType(named)
+            if named.import_prefix.is_none()
+                && named.type_arguments.is_none()
+                && self.ast.lexeme(named.name) == name)
+            && self.is_class(ty)
+    }
+
+    pub(super) fn is_dynamic(&self, ty: Option<Type>) -> Option<bool> {
+        match ty {
+            None => Some(true),
+            Some(Type::Core(name)) => Some(name == DYNAMIC),
+            Some(Type::Written(ty)) => {
+                let (ty, _) = self.expanded(ty);
+                let is_dynamic = self.is_plain(ty, DYNAMIC);
+                (is_dynamic || self.is_class(ty)).then_some(is_dynamic)
+            }
+        }
+    }
+
+    pub(super) fn takes_everything(&self, ty: Type) -> Option<bool> {
+        if self.is_dynamic(Some(ty))? {
+            return Some(true);
+        }
+        let Type::Written(ty) = ty else {
+            return Some(false);
+        };
+        let (ty, is_nullable) = self.expanded(ty);
+        Some(is_nullable && self.is_plain(ty, "Object"))
+    }
+
+    pub(super) fn same_type(&self, left: Type, right: Type) -> Option<bool> {
+        match (left, right) {
+            (Type::Core(left), Type::Core(right)) => Some(left == right),
+            (Type::Written(left), Type::Written(right)) => self.same_written(left, right),
+            (Type::Core(name), Type::Written(ty)) | (Type::Written(ty), Type::Core(name)) => {
+                let (ty, is_nullable) = self.expanded(ty);
+                let is_same = self.is_plain(ty, name) && (!is_nullable || name == DYNAMIC);
+                (is_same || self.is_class(ty)).then_some(is_same)
+            }
+        }
+    }
+
+    fn same_written(&self, left: NodeId, right: NodeId) -> Option<bool> {
+        let ast = self.ast;
+        let (left, is_left_nullable) = self.expanded(left);
+        let (right, is_right_nullable) = self.expanded(right);
+        let are_classes = self.is_class(left) && self.is_class(right);
+        if is_left_nullable != is_right_nullable {
+            let can_be_null = |ty| self.is_plain(ty, DYNAMIC) || self.is_plain(ty, "Null");
+            return (are_classes && !can_be_null(left) && !can_be_null(right)).then_some(false);
+        }
+        let is_same = match (ast.node(left), ast.node(right)) {
+            (Node::NamedType(one), Node::NamedType(other)) => {
+                let prefix = |prefix: Option<NodeId>| prefix.map(|prefix| ast.text(prefix));
+                if ast.lexeme(one.name) == ast.lexeme(other.name)
+                    && prefix(one.import_prefix) == prefix(other.import_prefix)
+                {
+                    self.same_arguments(left, one.type_arguments, other.type_arguments)
+                } else {
+                    Some(false)
+                }
+            }
+            (Node::GenericFunctionType(one), Node::GenericFunctionType(other)) => {
+                return self.same_function(one, other);
+            }
+            (Node::RecordTypeAnnotation(one), Node::RecordTypeAnnotation(other)) => {
+                return self.same_record(one, other);
+            }
+            _ => Some(false),
+        };
+        is_same.filter(|is_same| *is_same || are_classes)
+    }
+
+    fn types_in(&self, arguments: NodeId) -> &[NodeId] {
+        match self.ast.node(arguments) {
+            Node::TypeArgumentList(list) => self.ast.list(list.arguments),
+            _ => &[],
+        }
+    }
+
+    fn same_arguments(
+        &self,
+        class: NodeId,
+        left: Option<NodeId>,
+        right: Option<NodeId>,
+    ) -> Option<bool> {
+        let (left, right) = match (left, right) {
+            (None, None) => return Some(true),
+            (Some(left), Some(right)) => (self.types_in(left), self.types_in(right)),
+            (Some(only), None) | (None, Some(only)) => {
+                let Node::NamedType(named) = self.ast.node(class) else {
+                    return None;
+                };
+                let is_core = self.resolve(class, self.ast.lexeme(named.name)).is_none();
+                let types = self.types_in(only).iter();
+                let are_dynamic = all(types.map(|&ty| self.is_dynamic(Some(Type::Written(ty)))));
+                return are_dynamic.filter(|_| is_core && self.is_class(class));
+            }
+        };
+        if left.len() != right.len() {
+            return Some(false);
+        }
+        all(left
+            .iter()
+            .zip(right)
+            .map(|(&left, &right)| self.same_written(left, right)))
+    }
+
+    fn same_optional(&self, left: Option<NodeId>, right: Option<NodeId>) -> Option<bool> {
+        let written = |ty: Option<NodeId>| ty.map_or(Type::DYNAMIC, Type::Written);
+        self.same_type(written(left), written(right))
+    }
+
+    fn same_function(
+        &self,
+        left: &GenericFunctionType,
+        right: &GenericFunctionType,
+    ) -> Option<bool> {
+        let ast = self.ast;
+        if left.type_parameters.is_some() || right.type_parameters.is_some() {
+            let text = |function: &GenericFunctionType| {
+                let list = function.type_parameters.map(|list| self.type_text(list));
+                let returned = function.return_type.map(|ty| self.type_text(ty));
+                (list, returned, self.type_text(function.parameters))
+            };
+            return (text(left) == text(right)).then_some(true);
+        }
+        let (Node::FormalParameterList(from), Node::FormalParameterList(to)) =
+            (ast.node(left.parameters), ast.node(right.parameters))
+        else {
+            return None;
+        };
+        all([
+            self.same_optional(left.return_type, right.return_type),
+            self.same_parameters(from, to),
+        ])
+    }
+
+    fn same_parameters(
+        &self,
+        left: &FormalParameterList,
+        right: &FormalParameterList,
+    ) -> Option<bool> {
+        let ast = self.ast;
+        let read = |list: &FormalParameterList| {
+            let mut found = Vec::new();
+            for &parameter in ast.list(list.parameters) {
+                let Node::RegularFormalParameter(parameter) = ast.node(parameter) else {
+                    return None;
+                };
+                if parameter.function_typed_suffix.is_some() {
+                    return None;
+                }
+                let name = parameter.name.filter(|_| parameter.kind.is_named());
+                let name = name.map(|name| ast.lexeme(name));
+                found.push((name, parameter.kind, parameter.ty));
+            }
+            found.sort_by_key(|(name, _, _)| *name);
+            Some(found)
+        };
+        let (left, right) = (read(left)?, read(right)?);
+        if left.len() != right.len() {
+            return Some(false);
+        }
+        all(left.iter().zip(&right).map(|(left, right)| {
+            if (left.0, left.1) == (right.0, right.1) {
+                self.same_optional(left.2, right.2)
+            } else {
+                Some(false)
+            }
+        }))
+    }
+
+    fn same_record(
+        &self,
+        left: &RecordTypeAnnotation,
+        right: &RecordTypeAnnotation,
+    ) -> Option<bool> {
+        let ast = self.ast;
+        let read = |record: &RecordTypeAnnotation| {
+            let mut found = Vec::new();
+            for &field in ast.list(record.positional_fields) {
+                if let Node::RecordTypeAnnotationPositionalField(field) = ast.node(field) {
+                    found.push((None, field.ty));
+                }
+            }
+            if let Some(Node::RecordTypeAnnotationNamedFields(fields)) =
+                record.named_fields.map(|fields| ast.node(fields))
+            {
+                for &field in ast.list(fields.fields) {
+                    if let Node::RecordTypeAnnotationNamedField(field) = ast.node(field) {
+                        found.push((Some(ast.lexeme(field.name)), field.ty));
+                    }
+                }
+            }
+            found.sort_by_key(|(name, _)| *name);
+            found
+        };
+        let (left, right) = (read(left), read(right));
+        if left.len() != right.len() {
+            return Some(false);
+        }
+        all(left.iter().zip(&right).map(|(left, right)| {
+            if left.0 == right.0 {
+                self.same_written(left.1, right.1)
+            } else {
+                Some(false)
+            }
+        }))
+    }
+
+    pub(super) fn type_text(&self, ty: NodeId) -> String {
+        let ast = self.ast;
+        let mut token = ast.begin(ty);
+        let end = ast.end(ty);
+        let mut text = ast.lexeme(token).to_owned();
+        while token != end {
+            token = ast.next(token);
+            text.push(' ');
+            text.push_str(ast.lexeme(token));
+        }
+        text
+    }
+
+    pub(super) fn field_type(&self, field: &Field) -> Formal {
+        let ast = self.ast;
+        let Node::VariableDeclarationList(list) = ast.node(field.list) else {
+            return Formal::Unknown;
+        };
+        if let Some(ty) = list.ty {
+            return Formal::Known(Type::Written(ty));
+        }
+        if self.has_supertypes(field) {
+            return Formal::Unknown;
+        }
+        let Some(value) = field.initializer else {
+            return Formal::Known(Type::DYNAMIC);
+        };
+        let ty = match ast.node(value) {
+            Node::IntegerLiteral(_) => "int",
+            Node::DoubleLiteral(_) => "double",
+            Node::BooleanLiteral(_) => "bool",
+            Node::NullLiteral(_) => DYNAMIC,
+            Node::ListLiteral(_) | Node::SetOrMapLiteral(_) | Node::FunctionExpression(_) => {
+                return Formal::Public;
+            }
+            _ if ast.is_string_literal(value) => "String",
+            _ => return Formal::Unknown,
+        };
+        Formal::Known(Type::Core(ty))
+    }
+
+    pub(super) fn has_supertypes(&self, field: &Field) -> bool {
+        let ast = self.ast;
+        let owner = ast.parent(field.list);
+        let owner = owner.and_then(|field| ast.parent(ast.parent(field)?));
+        match owner.map(|owner| ast.node(owner)) {
+            Some(Node::ClassDeclaration(class)) => {
+                class.extends_clause.is_some()
+                    || class.with_clause.is_some()
+                    || class.implements_clause.is_some()
+            }
+            Some(Node::MixinDeclaration(mixin)) => {
+                mixin.on_clause.is_some() || mixin.implements_clause.is_some()
+            }
+            Some(Node::EnumDeclaration(declaration)) => {
+                declaration.with_clause.is_some() || declaration.implements_clause.is_some()
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn formal(&self, node: NodeId) -> Formal {
+        let formal = self.declared(node);
+        match (self.ast.node(node), formal) {
+            (Node::SuperFormalParameter(_), Formal::Known(Type::Written(ty)))
+                if self.has_type_parameter(ty) =>
+            {
+                Formal::Unknown
+            }
+            _ => formal,
+        }
+    }
+
+    fn declared(&self, node: NodeId) -> Formal {
+        let ast = self.ast;
+        let written = |ty: Option<NodeId>| Formal::Known(ty.map_or(Type::DYNAMIC, Type::Written));
+        let Some((list, constructor)) = ast
+            .parent(node)
+            .and_then(|list| Some((list, ast.parent(list)?)))
+        else {
+            return Formal::Unknown;
+        };
+        match ast.node(node) {
+            Node::RegularFormalParameter(formal) => written(formal.ty),
+            Node::FieldFormalParameter(formal) => {
+                if let Some(ty) = self.represented_type(constructor, formal.name) {
+                    return written(Some(ty));
+                }
+                self.field(constructor, formal.name)
+                    .map_or(Formal::Unknown, |field| self.field_type(&field))
+            }
+            Node::SuperFormalParameter(formal) => {
+                if self.is_superclass_elsewhere(constructor) {
+                    return Formal::Elsewhere;
+                }
+                let Some(target) = self.super_parameter(constructor, list, node, formal.name)
+                else {
+                    return Formal::Unknown;
+                };
+                let (ty, suffix) = match ast.node(target) {
+                    Node::RegularFormalParameter(target) => {
+                        (target.ty, target.function_typed_suffix)
+                    }
+                    Node::FieldFormalParameter(target) => (target.ty, target.function_typed_suffix),
+                    Node::SuperFormalParameter(target) => (target.ty, target.function_typed_suffix),
+                    _ => return Formal::Unknown,
+                };
+                if suffix.is_some() {
+                    Formal::Public
+                } else if ty.is_some()
+                    || matches!(ast.node(target), Node::RegularFormalParameter(_))
+                {
+                    written(ty)
+                } else {
+                    self.declared(target)
+                }
+            }
+            _ => Formal::Unknown,
+        }
+    }
+
+    fn has_type_parameter(&self, ty: NodeId) -> bool {
+        let ast = self.ast;
+        let mut token = ast.begin(ty);
+        let end = ast.end(ty);
+        loop {
+            let resolved = self.resolve(ty, ast.lexeme(token));
+            if matches!(resolved, Some(Declaration::TypeParameter(_))) {
+                return true;
+            }
+            if token == end {
+                return false;
+            }
+            token = ast.next(token);
+        }
+    }
+
+    fn represented_type(&self, constructor: NodeId, name: TokenId) -> Option<NodeId> {
+        let ast = self.ast;
+        let owner = ast.node(ast.parent(ast.parent(constructor)?)?);
+        let Node::ExtensionTypeDeclaration(declaration) = owner else {
+            return None;
+        };
+        let Node::PrimaryConstructorDeclaration(primary) = ast.node(declaration.name_part) else {
+            return None;
+        };
+        self.parameters(Some(primary.formal_parameters))
+            .iter()
+            .find(|field| ast.lexeme(field.name) == ast.lexeme(name) && !field.is_function)?
+            .ty
+    }
+
+    fn field(&self, constructor: NodeId, name: TokenId) -> Option<Field> {
+        let ast = self.ast;
+        let body = match ast.node(constructor) {
+            Node::PrimaryConstructorDeclaration(_) => match ast.node(ast.parent(constructor)?) {
+                Node::ClassDeclaration(class) => class.body,
+                Node::EnumDeclaration(declaration) => declaration.body,
+                _ => return None,
+            },
+            _ => ast.parent(constructor)?,
+        };
+        let members = match ast.node(body) {
+            Node::BlockClassBody(body) => body.members,
+            Node::BlockEnumBody(body) => body.members,
+            _ => return None,
+        };
+        self.fields(members)
+            .into_iter()
+            .find(|field| ast.lexeme(field.name) == ast.lexeme(name))
+    }
+
+    fn superclass(&self, constructor: NodeId) -> Option<NodeId> {
+        let ast = self.ast;
+        let class = match ast.node(constructor) {
+            Node::PrimaryConstructorDeclaration(_) => ast.parent(constructor)?,
+            _ => ast.parent(ast.parent(constructor)?)?,
+        };
+        let Node::ClassDeclaration(class) = ast.node(class) else {
+            return None;
+        };
+        match ast.node(class.extends_clause?) {
+            Node::ExtendsClause(clause) => Some(clause.superclass),
+            _ => None,
+        }
+    }
+
+    fn is_superclass_elsewhere(&self, constructor: NodeId) -> bool {
+        let ast = self.ast;
+        let superclass = self.superclass(constructor).map(|class| ast.node(class));
+        let Some(Node::NamedType(superclass)) = superclass else {
+            return false;
+        };
+        superclass.import_prefix.is_some()
+            || scope::top_level(ast, ast.lexeme(superclass.name)).is_none() && !self.has_parts()
+    }
+
+    fn super_parameter(
+        &self,
+        constructor: NodeId,
+        list: NodeId,
+        node: NodeId,
+        name: TokenId,
+    ) -> Option<NodeId> {
+        let ast = self.ast;
+        let Node::NamedType(superclass) = ast.node(self.superclass(constructor)?) else {
+            return None;
+        };
+        let superclass = scope::top_level(ast, ast.lexeme(superclass.name))?;
+        let Node::ClassDeclaration(superclass) = ast.node(superclass) else {
+            return None;
+        };
+        let initializers = match ast.node(constructor) {
+            Node::ConstructorDeclaration(constructor) => ast.list(constructor.initializers),
+            _ => match self.primary_body(constructor).map(|body| ast.node(body)) {
+                Some(Node::PrimaryConstructorBody(body)) => ast.list(body.initializers),
+                _ => &[],
+            },
+        };
+        let called = initializers
+            .iter()
+            .find_map(|&initializer| match ast.node(initializer) {
+                Node::SuperConstructorInvocation(call) => call.constructor_name,
+                _ => None,
+            });
+        let called = called
+            .map(|name| ast.text(name))
+            .filter(|name| *name != "new");
+        let is_called = |name: Option<TokenId>| {
+            name.map(|name| ast.lexeme(name))
+                .filter(|name| *name != "new")
+                == called
+        };
+        let members = match ast.node(superclass.body) {
+            Node::BlockClassBody(body) => ast.list(body.members),
+            _ => &[],
+        };
+        let primary = match ast.node(superclass.name_part) {
+            Node::PrimaryConstructorDeclaration(primary) => {
+                let name = primary.constructor_name.map(|name| ast.node(name));
+                let name = match name {
+                    Some(Node::PrimaryConstructorName(name)) => Some(name.name),
+                    _ => None,
+                };
+                is_called(name).then_some(primary.formal_parameters)
+            }
+            _ => None,
+        };
+        let parameters = primary.or_else(|| {
+            members.iter().find_map(|&member| match ast.node(member) {
+                Node::ConstructorDeclaration(constructor) if is_called(constructor.name) => {
+                    Some(constructor.parameters)
+                }
+                _ => None,
+            })
+        })?;
+        let (Node::FormalParameterList(from), Node::FormalParameterList(to)) =
+            (ast.node(list), ast.node(parameters))
+        else {
+            return None;
+        };
+        if self.is_named_parameter(node) {
+            return ast.list(to.parameters).iter().copied().find(|&parameter| {
+                self.is_named_parameter(parameter)
+                    && self
+                        .parameter_name(parameter)
+                        .is_some_and(|found| ast.lexeme(found) == ast.lexeme(name))
+            });
+        }
+        let index = ast
+            .list(from.parameters)
+            .iter()
+            .filter(|&&parameter| {
+                matches!(ast.node(parameter), Node::SuperFormalParameter(_))
+                    && !self.is_named_parameter(parameter)
+            })
+            .position(|&parameter| parameter == node)?;
+        ast.list(to.parameters)
+            .iter()
+            .copied()
+            .filter(|&parameter| !self.is_named_parameter(parameter))
+            .nth(index)
+    }
+}

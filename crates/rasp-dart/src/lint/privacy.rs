@@ -3,6 +3,7 @@ use super::libraries::PrivateType;
 use super::references::is_private;
 use super::rules::directives;
 use super::scope::{self, Declaration};
+use super::types::{Formal, Type};
 use crate::ast::{Node, NodeId, NodeList};
 use crate::token::TokenId;
 
@@ -26,7 +27,7 @@ impl Linter<'_> {
         is_private(self.ast.lexeme(token))
     }
 
-    fn has_parts(&self) -> bool {
+    pub(super) fn has_parts(&self) -> bool {
         directives(self.ast).any(|directive| {
             matches!(
                 self.ast.node(directive),
@@ -300,13 +301,10 @@ impl Linter<'_> {
         }
         if let Some(name) = name.filter(|_| ty.is_none()) {
             const RULE: &str = "library_private_types_in_public_api";
-            let is_private = match self.formal_type(node) {
-                Some(ty) => self.is_private_class(ty),
-                None => {
-                    let is_super = matches!(ast.node(node), Node::SuperFormalParameter(_));
-                    let is_generic = self.declared_type(node).is_some();
-                    (!is_super || !is_generic && !self.has_parts()).then_some(false)
-                }
+            let is_private = match self.formal(node) {
+                Formal::Known(Type::Written(ty)) => self.is_private_class(ty),
+                Formal::Known(Type::Core(_)) | Formal::Public | Formal::Elsewhere => Some(false),
+                Formal::Unknown => None,
             };
             match is_private {
                 Some(true) => {

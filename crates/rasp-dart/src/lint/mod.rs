@@ -11,6 +11,7 @@ pub(crate) mod sets;
 pub(crate) mod settings;
 mod strings;
 mod structure;
+mod types;
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;

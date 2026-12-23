@@ -244,6 +244,8 @@ impl Reader<'_> {
                 | Kind::KwImplements
                 | Kind::KwWith
                 | Kind::KwOn
+                | Kind::KwAsync
+                | Kind::KwSync
         );
         let previous = match self.at.checked_sub(1) {
             Some(previous) => self.kind(previous),

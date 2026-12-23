@@ -326,6 +326,10 @@ impl Search<'_> {
             Node::EnumDeclaration(node) => self.name_part(node.name_part, from),
             Node::ExtensionTypeDeclaration(node) => self.name_part(node.name_part, from),
             Node::MixinDeclaration(node) => self.type_parameter(node.type_parameters),
+            Node::ClassTypeAlias(node) => self.type_parameter(node.type_parameters),
+            Node::GenericTypeAlias(node) => self.type_parameter(node.type_parameters),
+            Node::FunctionTypeAlias(node) => self.type_parameter(node.type_parameters),
+            Node::GenericFunctionType(node) => self.type_parameter(node.type_parameters),
             Node::ExtensionDeclaration(node) => self.type_parameter(node.type_parameters),
             Node::FieldDeclaration(field) if field.static_keyword.is_none() => {
                 let is_late = matches!(self.ast.node(field.fields),
@@ -419,6 +423,16 @@ pub(super) fn primary_constructor(ast: &Ast, member: NodeId) -> Option<NodeId> {
         Node::PrimaryConstructorDeclaration(primary) => Some(primary.formal_parameters),
         _ => None,
     }
+}
+
+pub(super) fn is_primary_field(ast: &Ast, name_part: NodeId, name: &str) -> bool {
+    let search = Search {
+        ast,
+        name,
+        skips_locals: false,
+    };
+    matches!(ast.node(name_part), Node::PrimaryConstructorDeclaration(primary)
+        if search.declaring(primary.formal_parameters, false).is_some())
 }
 
 pub(super) fn member(ast: &Ast, members: NodeList, name: &str) -> Option<NodeId> {
