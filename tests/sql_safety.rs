@@ -875,6 +875,10 @@ fn a_second_fix_changes_nothing() {
             "materialize",
             "Select V in(select 1 from s\n/*\n*/a where\tb),case when\"Q\"then(L)when(n)then m(/**/)end\n",
         ),
+        (
+            "postgres",
+            "SELECT hasnt_schema('partman_test', 'Ensure partman_test schema has been dropped');\n",
+        ),
     ] {
         let once = fixed(dialect, "all", text);
         assert_eq!(fixed(dialect, "all", &once), once);

@@ -191,22 +191,24 @@ fn fix_file(file: &Path, text: &str) -> Result<Fixed> {
         return Ok(Fixed::Text(text.to_owned()));
     }
     let setup = Setup::of(settings, text, Use::Fix)?;
-    let mut fixed = setup.fix(file, text)?;
-    let mut before = text.to_owned();
-    for _ in 1..MOST_RUNS {
-        let Fixed::Text(after) = &fixed else {
-            break;
+    let mut versions = vec![text.to_owned()];
+    while let Some(version) = versions.last() {
+        let next = match setup.fix(file, version)? {
+            Fixed::Text(next) => next,
+            other if versions.len() == 1 => return Ok(other),
+            _ => break,
         };
-        if *after == before {
+        if let Some(start) = versions.iter().position(|version| *version == next) {
+            let repeated = versions.split_off(start).into_iter();
+            let shortest = repeated.min_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
+            return Ok(Fixed::Text(shortest.unwrap_or(next)));
+        }
+        versions.push(next);
+        if versions.len() > MOST_RUNS {
             break;
         }
-        let Fixed::Text(again) = setup.fix(file, after)? else {
-            break;
-        };
-        before.clone_from(after);
-        fixed = Fixed::Text(again);
     }
-    Ok(fixed)
+    Ok(Fixed::Text(versions.pop().unwrap_or_default()))
 }
 
 const MOST_RUNS: usize = 5;
