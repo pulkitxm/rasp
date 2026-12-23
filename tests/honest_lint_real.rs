@@ -91,7 +91,12 @@ fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
 }
 
 fn has_go() -> bool {
-    Command::new("go").arg("version").output().is_ok()
+    let found = Command::new("go").arg("version").output().is_ok();
+    assert!(
+        found || std::env::var_os("CI").is_none(),
+        "these tests need Go"
+    );
+    found
 }
 
 const PACKAGE: &str = "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
@@ -269,12 +274,7 @@ fn a_go_import_that_no_download_brings_is_a_finding() {
         "{}",
         ran.text
     );
-    assert_eq!(
-        ran.skipped,
-        pairs(&[("b/b.go", "in a module that go vet could not load")]),
-        "{}",
-        ran.text
-    );
+    assert_eq!(ran.skipped, pairs(&[]), "{}", ran.text);
     assert_eq!(ran.code, Some(1), "{}", ran.text);
 }
 
@@ -310,4 +310,259 @@ fn correct_go_projects_stay_free_of_failures() {
         ran.text
     );
     assert_eq!(ran.code, Some(0), "{}", ran.text);
+}
+
+fn has_c_compiler() -> bool {
+    cfg!(target_os = "linux") && Command::new("gcc").arg("--version").output().is_ok()
+}
+
+const RETURNS: &str = "pub fn f(x: i32) -> i32 {\n    return x;\n}\n";
+
+fn two_crates(first: &str) -> Project {
+    Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n",
+        ),
+        ("a/Cargo.toml", PACKAGE),
+        ("a/src/lib.rs", first),
+        (
+            "b/Cargo.toml",
+            &format!(
+                "{}[dependencies]\na = {{ path = \"../a\" }}\n",
+                PACKAGE.replace("\"a\"", "\"b\"")
+            ),
+        ),
+        ("b/src/lib.rs", RETURNS),
+    ])
+}
+
+#[test]
+fn a_crate_behind_an_error_is_never_all_well() {
+    for first in [
+        "#![deny(clippy::needless_return)]\npub fn g(x: i32) -> i32 {\n    return x;\n}\n",
+        "pub fn g() -> i32 {\n    \"\"\n}\n",
+    ] {
+        let project = two_crates(first);
+        for _ in 0..2 {
+            let ran = project.lint(&["b"]);
+            assert_eq!(ran.code, Some(2), "{}", ran.text);
+            assert!(ran.failed[0].contains("a/src/lib.rs"), "{}", ran.text);
+            let ran = project.lint(&[]);
+            assert_eq!(ran.code, Some(1), "{}", ran.text);
+            assert_eq!(
+                ran.skipped,
+                pairs(&[(
+                    "b/src/lib.rs",
+                    "not reached, because clippy stopped at an error before"
+                )]),
+                "{}",
+                ran.text
+            );
+        }
+    }
+}
+
+#[test]
+fn an_error_in_another_crate_does_not_fail_a_file_that_was_linted() {
+    let project = two_crates("");
+    std::fs::create_dir_all(project.root.join("b/tests")).unwrap();
+    std::fs::write(project.root.join("b/tests/t.rs"), "const A: u8 = \"\";\n").unwrap();
+    let ran = project.lint(&["a"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
+    assert_eq!(ran.skipped, [], "{}", ran.text);
+}
+
+#[test]
+fn a_failing_build_script_is_a_failure_whatever_it_prints() {
+    for said in [
+        "unclosed {{ in page.hbs",
+        "run npm ci --offline first",
+        "needs the cargo-clippy wrapper",
+        "plain",
+    ] {
+        let project = Project::new(&[
+            ("Cargo.toml", PACKAGE),
+            (
+                "build.rs",
+                &format!(
+                    "fn main() {{\n    eprintln!(\"{{}}\", {said:?});\n    std::process::exit(1);\n}}\n"
+                ),
+            ),
+            ("src/lib.rs", ""),
+        ]);
+        let ran = project.lint(&["src/lib.rs"]);
+        assert_eq!(ran.code, Some(2), "{}", ran.text);
+        assert!(
+            ran.failed[0].contains("custom build command"),
+            "{}",
+            ran.text
+        );
+    }
+}
+
+#[test]
+fn a_path_dependency_that_is_not_there_is_not_waited_for() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            &format!("{PACKAGE}[dependencies]\nb = {{ path = \"b\" }}\n"),
+        ),
+        ("src/lib.rs", ""),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
+}
+
+#[test]
+fn a_warning_of_the_c_compiler_changes_nothing() {
+    if !has_go() || !has_c_compiler() {
+        return;
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let project = Project::new(&[
+        ("go.mod", MODULE),
+        (
+            "main.go",
+            "package main\n\nimport \"example.com/m/dep\"\n\nfunc main() { _ = dep.F() }\n",
+        ),
+        (
+            "dep/dep.go",
+            &format!(
+                "package dep\n\n/*\n#warning old header {stamp}\nstatic int call(int a) {{ return a; }}\n*/\nimport \"C\"\n\nfunc F() int {{ return int(C.call(1)) }}\n"
+            ),
+        ),
+    ]);
+    for _ in 0..2 {
+        let ran = project.lint(&[]);
+        assert_eq!(ran.rules, [], "{}", ran.text);
+        assert_eq!(ran.code, Some(0), "{}", ran.text);
+    }
+}
+
+#[test]
+fn a_go_package_that_cannot_load_does_not_hide_the_others() {
+    if !has_go() {
+        return;
+    }
+    let wrong = "import \"fmt\"\n\nfunc F() {\n\tfmt.Printf(\"%d\", \"a\")\n}\n";
+    let project = Project::new(&[
+        ("go.mod", MODULE),
+        ("ok/a.go", &format!("package ok\n\n{wrong}")),
+        (
+            "line/a.go",
+            &format!(
+                "package line\n\n{}",
+                wrong.replace("func", "//line expr.y:13\nfunc")
+            ),
+        ),
+        ("broken/x.go", "package broken\n\nvar X = nope\n"),
+        (
+            "behind/b.go",
+            "package behind\n\nimport \"example.com/m/broken\"\n\nvar B = broken.X\n",
+        ),
+        (
+            "web/w.go",
+            "package web\n\nimport _ \"embed\"\n\n//go:embed dist/x.txt\nvar X string\n",
+        ),
+        ("two/x.go", "package x\n"),
+        ("two/y.go", "package y\n"),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(
+        ran.rules,
+        pairs(&[
+            ("broken/x.go", "govet/compile"),
+            ("line/expr.y", "govet/printf"),
+            ("ok/a.go", "govet/printf"),
+        ]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(
+        ran.skipped,
+        pairs(&[
+            (
+                "behind/b.go",
+                "not reached, because a package it imports does not compile"
+            ),
+            ("two/x.go", "in a package that go could not load"),
+            ("two/y.go", "in a package that go could not load"),
+            ("web/w.go", "waiting for the files that go:embed names"),
+        ]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(ran.failed.len(), 1, "{}", ran.text);
+    assert!(ran.failed[0].contains("found packages x"), "{}", ran.text);
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
+}
+
+#[test]
+fn templates_and_test_data_are_counted_and_not_judged() {
+    let project = Project::new(&[
+        ("{{name}}/main.go", "package {{name}}\n"),
+        ("testdata/bad.go", "package a\n\nfunc F( {\n"),
+        ("tpl/go.mod", "module {{module}}\n"),
+        ("tpl/a.go", "package a\n"),
+        ("crate/Cargo.toml", "[package]\nname = \"{{name}}\"\n"),
+        ("crate/src/lib.rs", ""),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(
+        ran.skipped,
+        pairs(&[
+            ("crate/src/lib.rs", "in the template of a package"),
+            ("testdata/bad.go", "in a folder that go vet leaves out"),
+            ("tpl/a.go", "in the template of a module"),
+            ("{{name}}/main.go", "in the template of a module"),
+        ]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(ran.rules, [], "{}", ran.text);
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
+}
+
+#[test]
+fn a_pipeline_remembers_a_clean_run_and_none_that_waits_in_any_format() {
+    let waiting = format!("{PACKAGE}[dependencies]\nb = {{ git = \"https://example.com/b\" }}\n");
+    for (manifest, remembered) in [(waiting.as_str(), false), (PACKAGE, true)] {
+        let project = Project::new(&[
+            (
+                "rasp.toml",
+                "[tasks.lint]\nstep = \"lint\"\nargs = [\"--output-format\", \"concise\"]\n",
+            ),
+            ("Cargo.toml", manifest),
+            ("src/lib.rs", "// waiting for v2\n"),
+        ]);
+        drop(project.rasp(&["run", "lint"]));
+        let output = project.rasp(&["run", "lint"]);
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(text.contains("(1 cached)"), remembered, "{text}");
+    }
+}
+
+#[test]
+fn broken_sql_is_a_finding_and_another_dialect_is_counted() {
+    let project = Project::new(&[
+        ("open.sql", "SELECT ARRAY[1, 2 FROM b;\n"),
+        ("tag.sql", "SELECT (a FROM b; -- {{ note }}\n"),
+        ("other.sql", "CREATE TABLE a (b int) FROBNICATE zz;\n"),
+    ]);
+    for _ in 0..2 {
+        let ran = project.lint(&[]);
+        assert_eq!(
+            ran.rules,
+            pairs(&[("open.sql", "sqruff/PRS"), ("tag.sql", "sqruff/PRS")]),
+            "{}",
+            ran.text
+        );
+        assert_eq!(ran.skipped.len(), 1, "{}", ran.text);
+        assert_eq!(ran.skipped[0].0, "other.sql", "{}", ran.text);
+        assert_eq!(ran.code, Some(1), "{}", ran.text);
+    }
 }

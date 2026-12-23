@@ -523,6 +523,7 @@ fn collect(
     let mut collected = Collected::default();
     let by_linter = selected(root, files, &mut collected.skipped);
     let mut prepared = BTreeMap::new();
+    let mut left_out: BTreeMap<Linter, Vec<Skipped>> = BTreeMap::new();
     let mut work = Vec::new();
     for (linter, files) in by_linter {
         let online = linter == Linter::Lychee && (options.online || config.lint.links.online());
@@ -532,9 +533,13 @@ fn collect(
             lint_cache::prepare(root, linter, files, &lint_settings(linter, config))
         };
         collected.found.append(&mut ready.hits);
-        let misses = std::mem::take(&mut ready.misses);
-        if !misses.is_empty() {
+        let mut misses = std::mem::take(&mut ready.misses);
+        let unusable = take_unusable(root, linter, &mut misses);
+        if misses.is_empty() {
+            collected.skipped.extend(unusable);
+        } else {
             work.push((linter, misses, ready.caching()));
+            drop(left_out.insert(linter, unusable));
         }
         drop(prepared.insert(linter, ready));
     }
@@ -544,7 +549,10 @@ fn collect(
     });
     for (linter, result) in engines.into_iter().zip(results) {
         match result {
-            Ok(Ok(linted)) => {
+            Ok(Ok(mut linted)) => {
+                linted
+                    .skipped
+                    .extend(left_out.remove(&linter).into_iter().flatten());
                 if let Some(ready) = prepared.remove(&linter) {
                     ready.finish(&linted);
                 }
@@ -568,6 +576,8 @@ fn collect(
             )),
         }
     }
+    collected.skipped.extend(left_out.into_values().flatten());
+    collected.skipped.retain(|file| file.reason != UNREAD);
     collected
 }
 
@@ -622,21 +632,19 @@ fn selected(
             }));
             return false;
         }
-        let left_out: Vec<Option<Skipped>> = files
-            .par_iter()
-            .map(|file| unusable(root, *linter, file))
-            .collect();
-        let mut usable = left_out.iter().map(Option::is_none);
-        files.retain(|_| usable.next().unwrap_or(true));
-        skipped.extend(
-            left_out
-                .into_iter()
-                .flatten()
-                .filter(|file| file.reason != UNREAD),
-        );
-        !files.is_empty()
+        true
     });
     by_linter
+}
+
+fn take_unusable(root: &Path, linter: Linter, files: &mut Vec<PathBuf>) -> Vec<Skipped> {
+    let left_out: Vec<Option<Skipped>> = files
+        .par_iter()
+        .map(|file| unusable(root, linter, file))
+        .collect();
+    let mut usable = left_out.iter().map(Option::is_none);
+    files.retain(|_| usable.next().unwrap_or(true));
+    left_out.into_iter().flatten().collect()
 }
 
 static LINT_NOTES: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
@@ -1110,6 +1118,9 @@ pub(crate) fn lint(
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     let mut warnings = missing_runtimes(files);
+    if !warnings.is_empty() || outcome.skipped.iter().any(Skipped::waits) {
+        crate::skipped::tell_that_it_waits();
+    }
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
     warnings.extend(take_lint_notes());

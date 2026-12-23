@@ -40,9 +40,10 @@ struct Captured {
     output: String,
 }
 
-fn capture(mut command: Command) -> Result<Captured> {
+fn capture(mut command: Command, waits_file: &Path) -> Result<Captured> {
     let (mut reader, writer) = std::io::pipe().context("cannot create a pipe")?;
     _ = command
+        .env(crate::skipped::WAITS_FILE, waits_file)
         .stdin(std::process::Stdio::null())
         .stdout(writer.try_clone()?)
         .stderr(writer);
@@ -64,8 +65,9 @@ struct Split {
     stderr: String,
 }
 
-fn split(mut command: Command) -> Result<Split> {
+fn split(mut command: Command, waits_file: &Path) -> Result<Split> {
     let output = command
+        .env(crate::skipped::WAITS_FILE, waits_file)
         .stdin(std::process::Stdio::null())
         .output()
         .context("cannot start rasp")?;
@@ -106,15 +108,16 @@ fn rasp(node: &Node, ctx: &Context<'_>) -> Result<Command> {
 
 pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
     let started = Instant::now();
+    let waits_file = tempfile::NamedTempFile::new()?;
     let step = match (&node.spec.run, node.spec.step) {
         (Some(script), _) => {
             let mut command = Command::new(crate::hooks::run::shell());
             _ = command.arg("-c").arg(script);
             base_env(&mut command, node, ctx);
-            let captured = capture(command)?;
+            let captured = capture(command, waits_file.path())?;
             StepResult::plain(captured.code, captured.output)
         }
-        (None, Some(step)) => builtin(step, node, ctx)?,
+        (None, Some(step)) => builtin(step, node, ctx, waits_file.path())?,
         (None, None) => StepResult::plain(Some(0), String::new()),
     };
     let errors = step
@@ -127,7 +130,7 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         log: step.log,
         diagnostics: step.diagnostics,
         failed: step.failed,
-        waits: step.waits,
+        waits: waits_file.as_file().metadata()?.len() > 0,
         duration: started.elapsed(),
     })
 }
@@ -144,7 +147,6 @@ struct StepResult {
     log: String,
     diagnostics: Vec<Diagnostic>,
     failed: Vec<ToolFailure>,
-    waits: bool,
 }
 
 impl StepResult {
@@ -154,12 +156,11 @@ impl StepResult {
             log,
             diagnostics: Vec::new(),
             failed: Vec::new(),
-            waits: false,
         }
     }
 }
 
-fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
+fn builtin(step: Step, node: &Node, ctx: &Context<'_>, waits_file: &Path) -> Result<StepResult> {
     let affected = affected_arg(step, node, ctx);
     match step {
         Step::Check | Step::Spell | Step::Env | Step::Schema => {
@@ -173,7 +174,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
                 .args(["--format", "json"])
                 .args(affected.iter())
                 .args(&node.spec.args);
-            let out = split(command)?;
+            let out = split(command, waits_file)?;
             let value: Option<Value> = serde_json::from_str(out.stdout.trim()).ok();
             let diagnostics = value
                 .as_ref()
@@ -188,7 +189,6 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
                 log,
                 diagnostics: diagnostics.unwrap_or_default(),
                 failed: value.as_ref().map_or_else(Vec::new, failures),
-                waits: false,
             })
         }
         Step::Fmt => {
@@ -197,7 +197,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
                 .args(["fmt", "--check"])
                 .args(affected.iter())
                 .args(&node.spec.args);
-            let captured = capture(command)?;
+            let captured = capture(command, waits_file)?;
             let diagnostics = parse_fmt(&captured.output, ctx.root, &node.dir);
             Ok(StepResult {
                 diagnostics,
@@ -210,7 +210,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
                 .env(crate::cli::LINT_JSON, "1")
                 .arg("lint")
                 .args(affected.iter());
-            let out = split(command)?;
+            let out = split(command, waits_file)?;
             let mut log = String::new();
             let (diagnostics, failed) = parse_lint(&out.stdout, ctx.root, &node.dir)
                 .unwrap_or_else(|| {
@@ -225,9 +225,6 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
                 log,
                 diagnostics,
                 failed,
-                waits: skipped
-                    .iter()
-                    .any(|file| crate::skipped::waits(&file.reason)),
             })
         }
         Step::Audit => {
@@ -235,7 +232,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
             _ = command
                 .args(["audit", "web", "--format", "pretty"])
                 .args(&node.spec.args);
-            let captured = capture(command)?;
+            let captured = capture(command, waits_file)?;
             Ok(StepResult::plain(captured.code, captured.output))
         }
         Step::Lint | Step::Loc => {
@@ -245,11 +242,8 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
                 _ = command.args(affected.iter());
             }
             _ = command.args(&node.spec.args);
-            let captured = capture(command)?;
-            Ok(StepResult {
-                waits: step == Step::Lint && crate::skipped::waits(&captured.output),
-                ..StepResult::plain(captured.code, captured.output)
-            })
+            let captured = capture(command, waits_file)?;
+            Ok(StepResult::plain(captured.code, captured.output))
         }
     }
 }

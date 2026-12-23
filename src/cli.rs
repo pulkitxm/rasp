@@ -1743,16 +1743,17 @@ fn external_into(
     format: Format,
     out: &mut dyn Write,
 ) -> Result<(u8, Option<String>)> {
-    let Some(external) = run_external(setup, files)? else {
+    let Some(mut external) = run_external(setup, files)? else {
         return Ok((0, None));
     };
+    let unread = add_unread(&mut external.outcome.failed, 0)?;
     let outcome = &external.outcome;
     output::render(out, format, outcome, &setup.root.to_string_lossy())?;
     let incomplete = (!outcome.failed.is_empty()
         && matches!(format, Format::Pretty | Format::Compact | Format::Github))
     .then(|| engine::describe(&outcome.failed));
     let code = external.settle(setup)?;
-    Ok((code, incomplete))
+    Ok((code.max(unread), incomplete))
 }
 
 struct External {

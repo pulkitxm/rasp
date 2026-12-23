@@ -85,7 +85,7 @@ fn fix_text(
         return Ok(Err(first_error(&file).unwrap_or_else(|| Unparsed {
             line: 1,
             column: 1,
-            reason: "Unparsable section".to_owned(),
+            reason: UNPARSABLE.to_owned(),
         })));
     }
     if !file.has_fixes() {
@@ -95,6 +95,16 @@ fn fix_text(
     Ok(Ok(format!("{bom}{}", file.fix_string())))
 }
 
+const UNPARSABLE: &str = "Unparsable section";
+
+fn is_mistake(config: &FluffConfig, code: &str, message: &str) -> bool {
+    match code {
+        "????" => message.trim_end_matches('.') != UNPARSABLE,
+        "LXR" => !config.get("dialect", "core").is_none(),
+        _ => false,
+    }
+}
+
 fn unparsed(config: &FluffConfig, text: &str, error: &Unparsed) -> anyhow::Error {
     let place = format!("{}:{}", error.line, error.column);
     let reason = &error.reason;
@@ -102,7 +112,7 @@ fn unparsed(config: &FluffConfig, text: &str, error: &Unparsed) -> anyhow::Error
     let tagged = ["{{", "{%", "{#"].iter().any(|tag| text.contains(tag));
     if tagged && !chosen {
         return crate::fmt::LeftAlone::new(
-            "holds template tags; set `templater = jinja` and a `dialect` under [sqruff] in .sqruff",
+            "holds template tags, which sqruff cannot read; list it in .sqruffignore to leave it out",
         )
         .into();
     }
@@ -255,27 +265,12 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut linted = Linted::default();
     for file in files {
         let path = crate::engine::relative(root, file);
-        match lint_file(&linter, file, &path) {
+        match lint_file(&linter, &config, file, &path) {
             Ok((found, None)) => linted.found.extend(found),
             Ok((found, Some((text, error)))) => {
                 linted.found.extend(found);
-                let (line, column, message) = (error.line, error.column, error.reason.clone());
-                let error = unparsed(&config, &text, &error);
-                if error.is::<crate::fmt::LeftAlone>() {
-                    linted.skipped.push(Skipped::new(&path, error.to_string()));
-                } else {
-                    linted.found.push(Found {
-                        rule: "sqruff/PRS".to_owned(),
-                        severity: Severity::Error,
-                        path,
-                        line,
-                        column,
-                        end_line: line,
-                        end_column: column,
-                        message,
-                        fixes: Vec::new(),
-                    });
-                }
+                let why = unparsed(&config, &text, &error).to_string();
+                linted.skipped.push(Skipped::new(&path, why));
             }
             Err(error) => linted.failed.push(FileFailure {
                 tool: "sqruff",
@@ -297,7 +292,7 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 
 type Parsed = (Vec<Found>, Option<(String, Unparsed)>);
 
-fn lint_file(linter: &Linter, file: &Path, rel: &str) -> Result<Parsed> {
+fn lint_file(linter: &Linter, config: &FluffConfig, file: &Path, rel: &str) -> Result<Parsed> {
     let text = std::fs::read_to_string(file)?;
     let linted = linter
         .lint_string(
@@ -306,13 +301,23 @@ fn lint_file(linter: &Linter, file: &Path, rel: &str) -> Result<Parsed> {
             false,
         )
         .map_err(|error| anyhow!("{}", error.value))?;
-    let error = first_error(&linted);
+    let is_wrong = linted
+        .violations()
+        .iter()
+        .any(|violation| is_mistake(config, violation.rule_code(), &violation.description));
+    let error = first_error(&linted).filter(|_| !is_wrong);
     let found = linted
         .violations()
         .iter()
-        .filter(|violation| !UNPARSED.contains(&violation.rule_code()))
+        .filter(|violation| {
+            let code = violation.rule_code();
+            !UNPARSED.contains(&code) || is_mistake(config, code, &violation.description)
+        })
         .map(|violation| Found {
-            rule: format!("sqruff/{}", violation.rule_code()),
+            rule: match violation.rule_code() {
+                "????" => "sqruff/PRS".to_owned(),
+                code => format!("sqruff/{code}"),
+            },
             severity: if violation.warning {
                 Severity::Warn
             } else {

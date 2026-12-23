@@ -387,7 +387,7 @@ fn lint_reports(
     let text = std::fs::read_to_string(&report).unwrap_or_default();
     if text.trim().is_empty() {
         if output.status.success() {
-            return Ok(Vec::new());
+            bail!("ktlint failed: it printed no report");
         }
         bail!("ktlint failed: {}", failure(&output));
     }

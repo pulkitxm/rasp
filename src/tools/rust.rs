@@ -12,9 +12,11 @@ use super::tool_key::Key;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
-use compiled::Compiled;
+use compiled::{Compiled, NOT_REACHED};
+use trouble::Trouble;
 
 mod compiled;
+mod trouble;
 
 pub(crate) fn is_rust(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "rs")
@@ -328,11 +330,36 @@ fn drops_a_comment(before: &str, after: &str) -> bool {
     comments(after) < comments(before) && letters(after) < letters(before)
 }
 
+fn keep_going(cargo: &Path, command: &Command) -> Result<Output> {
+    let run = |keep_going: bool| {
+        let mut again = Command::new(command.get_program());
+        _ = again.args(command.get_args()).envs(
+            command
+                .get_envs()
+                .filter_map(|(key, value)| Some((key, value?))),
+        );
+        if let Some(dir) = command.get_current_dir() {
+            _ = again.current_dir(dir);
+        }
+        if keep_going {
+            _ = again.arg("--keep-going");
+        }
+        again
+            .output()
+            .with_context(|| format!("cannot run {}", cargo.display()))
+    };
+    let output = run(true)?;
+    let is_too_old = !output.status.success()
+        && String::from_utf8_lossy(&output.stderr).contains("`--keep-going` flag is unstable");
+    if is_too_old { run(false) } else { Ok(output) }
+}
+
 fn workspace_of(cargo: &Path, manifest: &Path) -> Result<PathBuf> {
     let output = Command::new(cargo)
         .args(["locate-project", "--workspace", "--message-format=plain"])
         .arg("--manifest-path")
         .arg(manifest)
+        .env("CARGO_TERM_COLOR", "never")
         .output()
         .with_context(|| format!("cannot run {}", cargo.display()))?;
     let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
@@ -382,37 +409,7 @@ struct Fixes {
     broken: BTreeSet<(String, String)>,
     trouble: Option<Trouble>,
     compiled: Compiled,
-    refused: bool,
 }
-
-enum Trouble {
-    NotDownloaded,
-    NoClippy,
-    NoBuild(&'static str),
-    Failed(String),
-}
-
-const NO_BUILD: [(&str, &str); 3] = [
-    (
-        "believes it's in a workspace when it's not",
-        "in a package that its workspace does not list",
-    ),
-    (
-        "no targets specified in the manifest",
-        "in a package without a target",
-    ),
-    ("{{", "in the template of a package"),
-];
-
-fn no_build(reason: &str) -> Option<&'static str> {
-    NO_BUILD
-        .iter()
-        .find(|(said, _)| reason.contains(said))
-        .map(|(_, why)| *why)
-}
-
-const OFFLINE: [&str; 2] = ["--offline", "offline mode"];
-const NO_CLIPPY: [&str; 2] = ["cargo-clippy", "no such command: `clippy`"];
 
 #[derive(Deserialize)]
 struct Message {
@@ -535,12 +532,8 @@ fn clippy(
     let mut command = Command::new(cargo);
     _ = command
         .arg("clippy")
-        .args([
-            "--workspace",
-            "--all-targets",
-            "--keep-going",
-            "--message-format=json",
-        ])
+        .args(["--workspace", "--all-targets", "--message-format=json"])
+        .env("CARGO_TERM_COLOR", "never")
         .current_dir(workspace);
     if locked {
         _ = command.arg("--locked");
@@ -551,9 +544,7 @@ fn clippy(
     if let Some(target) = private_target(cargo, root, workspace) {
         _ = command.arg("--target-dir").arg(target);
     }
-    let output = command
-        .output()
-        .with_context(|| format!("cannot run {}", cargo.display()))?;
+    let output = keep_going(cargo, &command)?;
     if !had_lock && lock.is_file() && !ignored(root, &lock) {
         drop(std::fs::remove_file(&lock));
     }
@@ -592,8 +583,12 @@ fn clippy(
             .code
             .as_ref()
             .map_or("rustc", |code| code.code.as_str());
-        if message.level == "error" && (code == "rustc" || compile_error(code)) {
-            _ = fixes.broken.insert((package_id.clone(), path.clone()));
+        if message.level == "error" {
+            let is_broken = code == "rustc" || compile_error(code);
+            fixes.compiled.stop_at(line, !is_broken);
+            if is_broken {
+                _ = fixes.broken.insert((package_id.clone(), path.clone()));
+            }
         }
         if let Ok(Suggested { message }) = serde_json::from_str(line)
             && let Some(suggestion) = rustfix::collect_suggestions(
@@ -623,28 +618,12 @@ fn clippy(
             fixes: Vec::new(),
         });
     }
-    fixes.trouble = trouble(&output, &found, online);
-    fixes.refused = !output.status.success();
+    let has_error = found.iter().any(|item| item.severity == Severity::Error);
+    fixes.trouble = trouble::of(&output, has_error, online);
+    if !output.status.success() {
+        fixes.compiled.refuse();
+    }
     Ok(found)
-}
-
-fn trouble(output: &Output, found: &[Found], online: bool) -> Option<Trouble> {
-    if output.status.success() {
-        return (!String::from_utf8_lossy(&output.stdout).contains("\"build-finished\""))
-            .then(|| Trouble::Failed("it printed no report".to_owned()));
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let unexplained = !found.iter().any(|item| item.severity == Severity::Error);
-    if !unexplained && !stderr.contains("failed to run custom build command") {
-        return None;
-    }
-    if !online && OFFLINE.iter().any(|sign| stderr.contains(sign)) {
-        return Some(Trouble::NotDownloaded);
-    }
-    if NO_CLIPPY.iter().any(|sign| stderr.contains(sign)) {
-        return Some(Trouble::NoClippy);
-    }
-    Some(no_build(&stderr).map_or_else(|| Trouble::Failed(super::reason(output)), Trouble::NoBuild))
 }
 
 pub(crate) fn available() -> bool {
@@ -756,39 +735,65 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
         return Ok(linted);
     };
-    linted.skipped.extend(
-        files
-            .iter()
-            .filter(|file| manifest_of(file).is_none())
-            .map(|file| {
-                Skipped::new(
-                    &crate::engine::relative(root, file),
-                    "outside a cargo package, so not linted",
-                )
-            }),
-    );
-    let (workspaces, unknown) = workspaces(&cargo, root, files);
-    for unknown in unknown {
-        let Some(why) = no_build(&unknown.reason) else {
-            linted.failed.push(unknown);
+    let mut packages: HashMap<PathBuf, Vec<&PathBuf>> = HashMap::new();
+    let mut known: HashMap<&Path, Option<PathBuf>> = HashMap::new();
+    for file in files {
+        let Some(folder) = file.parent() else {
             continue;
         };
-        let named = root.join(&unknown.path);
-        linted.skipped.extend(
-            files
-                .iter()
-                .filter(|file| manifest_of(file).is_some_and(|manifest| manifest == named))
-                .map(|file| Skipped::new(&crate::engine::relative(root, file), why)),
-        );
+        match known.entry(folder).or_insert_with(|| manifest_of(file)) {
+            Some(manifest) => packages.entry(manifest.clone()).or_default().push(file),
+            None => linted.skipped.push(Skipped::new(
+                &crate::engine::relative(root, file),
+                "outside a cargo package, so not linted",
+            )),
+        }
+    }
+    let of = |manifests: &mut dyn Iterator<Item = &PathBuf>| -> Vec<&PathBuf> {
+        manifests
+            .filter_map(|manifest| packages.get(manifest))
+            .flatten()
+            .copied()
+            .collect()
+    };
+    let (workspaces, unknown) = workspaces(&cargo, root, files);
+    for unknown in unknown {
+        let trouble = trouble::of_manifest(&unknown.reason);
+        let manifest = root.join(&unknown.path);
+        let sources = of(&mut std::iter::once(&manifest));
+        settle(root, trouble, &unknown.path, &sources, &mut linted);
     }
     for (workspace, manifests) in workspaces {
-        let sources: Vec<&PathBuf> = files
-            .iter()
-            .filter(|file| manifest_of(file).is_some_and(|manifest| manifests.contains(&manifest)))
-            .collect();
+        let sources = of(&mut manifests.iter());
         lint_workspace(&cargo, root, &workspace, &sources, online, &mut linted)?;
     }
     Ok(linted)
+}
+
+fn settle(
+    root: &Path,
+    trouble: Trouble,
+    manifest: &str,
+    sources: &[&PathBuf],
+    linted: &mut Linted,
+) {
+    if let Some(note) = trouble.note(manifest) {
+        super::note(note);
+    }
+    if let Some(why) = trouble.waiting_for() {
+        linted.skipped.extend(
+            sources
+                .iter()
+                .map(|file| Skipped::new(&crate::engine::relative(root, file), why)),
+        );
+    }
+    if let Trouble::Failed(reason) = trouble {
+        linted.failed.push(FileFailure {
+            tool: "clippy",
+            path: manifest.to_owned(),
+            reason,
+        });
+    }
 }
 
 fn lint_workspace(
@@ -800,17 +805,44 @@ fn lint_workspace(
     linted: &mut Linted,
 ) -> Result<()> {
     let mut run = Fixes::default();
-    let found = clippy(cargo, root, workspace, online, &mut run)?;
+    let mut found = clippy(cargo, root, workspace, online, &mut run)?;
     let manifest = crate::engine::relative(root, &workspace.join("Cargo.toml"));
     let wanted: BTreeSet<String> = sources
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let skip = |file: &String, reason: &str| Skipped::new(file, reason);
-    let is_broken = |path: &String| run.broken.iter().any(|(_, broken)| broken == path);
-    if !wanted.iter().any(is_broken)
-        && let Some(error) = found.iter().find(|item| is_broken(&item.path))
-    {
+    for item in &mut found {
+        if !wanted.contains(&item.path)
+            && let Ok(target) = dunce::canonicalize(root.join(&item.path))
+        {
+            let target = crate::engine::relative(root, &target);
+            if wanted.contains(&target) {
+                item.path = target;
+            }
+        }
+    }
+    let is_stale = found.iter().any(|item| item.rule == "cargo/lockfile");
+    let is_told = |item: &&Found| item.severity == Severity::Error && wanted.contains(&item.path);
+    let mut left: Vec<Skipped> = Vec::new();
+    for file in sources {
+        let path = crate::engine::relative(root, file);
+        let why = if is_stale {
+            Some(NOT_REACHED)
+        } else {
+            run.compiled.why_not(file)
+        };
+        if let Some(why) = why
+            && !found.iter().any(|item| item.path == path)
+        {
+            left.push(Skipped::new(&path, why));
+        }
+    }
+    let stopper = found
+        .iter()
+        .find(|item| item.severity == Severity::Error && !wanted.contains(&item.path))
+        .filter(|_| !is_stale && !found.iter().any(|item| is_told(&item)))
+        .filter(|_| left.iter().any(|file| file.reason != compiled::NO_TARGET));
+    if let Some(error) = stopper {
         linted.failed.push(FileFailure {
             tool: "clippy",
             path: manifest.clone(),
@@ -820,65 +852,20 @@ fn lint_workspace(
             ),
         });
     }
-    let is_stale = found.iter().any(|item| item.rule == "cargo/lockfile");
-    if run.broken.is_empty() && run.trouble.is_none() && !is_stale {
-        let stopped: BTreeSet<PathBuf> = found
-            .iter()
-            .filter(|item| item.severity == Severity::Error)
-            .filter_map(|item| manifest_of(&root.join(&item.path)))
-            .collect();
-        let why = if run.refused {
-            "not reached, because clippy stopped at an error in another package"
-        } else {
-            "not compiled by any target of its package here"
-        };
-        linted.skipped.extend(
-            sources
-                .iter()
-                .filter(|file| run.compiled.leaves_out(file))
-                .filter(|file| {
-                    !manifest_of(file).is_some_and(|manifest| stopped.contains(&manifest))
-                })
-                .map(|file| skip(&crate::engine::relative(root, file), why)),
-        );
-    }
     linted.found.extend(
         found
             .into_iter()
             .filter(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path)),
     );
-    match run.trouble {
-        None => {}
-        Some(Trouble::NotDownloaded) => {
-            super::note(format!(
-                "cargo clippy could not load the crates that {manifest} needs, so its Rust files were not fully linted; rasp lint runs cargo offline, so run `cargo fetch` first or pass --online"
-            ));
-            linted.skipped.extend(
-                wanted
-                    .iter()
-                    .map(|file| skip(file, "waiting for `cargo fetch`")),
-            );
-        }
-        Some(Trouble::NoClippy) => {
-            super::note(format!(
-                "cargo has no clippy, so rasp did not lint the Rust files of {manifest}; run `rustup component add clippy`"
-            ));
-            linted.skipped.extend(
-                wanted
-                    .iter()
-                    .map(|file| skip(file, "waiting for `rustup component add clippy`")),
-            );
-        }
-        Some(Trouble::NoBuild(why)) => {
-            linted
-                .skipped
-                .extend(wanted.iter().map(|file| skip(file, why)));
-        }
-        Some(Trouble::Failed(reason)) => linted.failed.push(FileFailure {
-            tool: "clippy",
-            path: manifest,
-            reason,
-        }),
+    let is_waiting = run
+        .trouble
+        .as_ref()
+        .is_some_and(|trouble| trouble.waiting_for().is_some());
+    if !is_waiting {
+        linted.skipped.extend(left);
+    }
+    if let Some(trouble) = run.trouble {
+        settle(root, trouble, &manifest, sources, linted);
     }
     Ok(())
 }

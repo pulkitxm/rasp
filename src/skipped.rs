@@ -165,11 +165,19 @@ pub(crate) fn advice(path: &Path) -> &'static str {
     }
 }
 
-const WAITING: &str = "waiting for ";
 pub(crate) const WITHOUT_RUNTIME: &str = "not linted without its runtime";
+pub(crate) const WAITS_FILE: &str = "RASP_WAITS_FILE";
 
-pub(crate) fn waits(said: &str) -> bool {
-    said.contains(WAITING) || said.contains(WITHOUT_RUNTIME)
+impl Skipped {
+    pub(crate) fn waits(&self) -> bool {
+        self.reason.starts_with("waiting for ") || self.reason == WITHOUT_RUNTIME
+    }
+}
+
+pub(crate) fn tell_that_it_waits() {
+    if let Some(file) = std::env::var_os(WAITS_FILE) {
+        drop(std::fs::write(file, "waits"));
+    }
 }
 
 pub(crate) fn line(skipped: &[Skipped]) -> String {

@@ -117,6 +117,7 @@ mod)
   case "$PWD" in
   */docs) echo 'diff current/go.mod tidy/go.mod'; exit 1;;
   esac;;
+list) printf '{\n\t"Dir": "%s",\n\t"GoFiles": [\n\t\t"main.go"\n\t]\n}\n' "$PWD";;
 vet)
   case "$PWD" in
   */fence) echo 'go: error reading go.mod: missing module declaration. To specify the module path:' >&2; exit 1;;
@@ -313,7 +314,9 @@ fn a_format_in_the_hadolint_config_does_not_hide_its_findings() {
 
 type Files = &'static [(&'static str, &'static str)];
 
-const LINTERS: [(&str, &str, Files); 14] = [
+const LINTERS: [(&str, &str, Files); 16] = [
+    ("JAVA", "ktlint", &[("a.kt", "val a = 1\n")]),
+    ("JAVA", "checkstyle", &[("A.java", "class A {}\n")]),
     (
         "HADOLINT",
         "hadolint",

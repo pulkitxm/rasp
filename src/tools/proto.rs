@@ -376,6 +376,12 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
         };
         for (file, cause) in unread {
             let needed = crate::engine::relative(root, &dir.join(&cause));
+            if wanted.contains(&needed) {
+                linted.skipped.push(Skipped::new(
+                    &crate::engine::relative(root, &dir.join(&file)),
+                    format!("not reached, because it imports a file with an error ({needed})"),
+                ));
+            }
             let error = annotations.iter().find(|found| found.path == cause);
             if let Some(error) = error.filter(|_| !wanted.contains(&needed)) {
                 linted.failed.push(failure(
