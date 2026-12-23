@@ -3861,6 +3861,13 @@ x = <P b={(<a /> // 1
 ) /* 2 */} c />;
 ";
 
+const TYPES_IN_THE_HEAD_OF_A_LOOP: &str = "for (const a /** @type {T} */ of b) {}
+for (const a /** @type {T} */ in b) {}
+for (const a of // 2
+ /** @type {T} */ (b)) {}
+for (const a /* x */ /** @type {T} */ of b) {}
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5054,6 +5061,11 @@ fn a_comment_behind_a_check_for_a_private_name_stays_in_front_of_the_operator() 
 #[test]
 fn comments_behind_parenthesised_jsx_in_an_attribute_stay_in_order() {
     assert_matches_prettier("a.jsx", COMMENTS_BEHIND_PARENTHESISED_JSX_IN_AN_ATTRIBUTE);
+}
+
+#[test]
+fn a_type_in_the_head_of_a_loop_stays_behind_the_keyword() {
+    assert_matches_prettier("a.js", TYPES_IN_THE_HEAD_OF_A_LOOP);
 }
 
 fn assert_keeps(name: &str, source: &str) {

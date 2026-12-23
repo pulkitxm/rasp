@@ -1143,11 +1143,12 @@ fn write_for_head_left<'a>(
     f: &mut JsFormatter<'_, 'a>,
 ) {
     let comments = f.context().comments().split_at_token_before(expression_start).1;
-    let stay = comments.iter().any(Comment::followed_by_newline)
-        && !comments.iter().any(|comment| {
-            f.comments().is_suppression_comment(comment)
-                || f.comments().is_type_cast_comment(comment)
-        });
+    // The expression prints its type cast itself
+    let is_type_cast = |comment: &Comment| f.comments().is_type_cast_comment(comment);
+    let before_type_cast =
+        comments.iter().position(is_type_cast).map_or(comments, |index| &comments[..index]);
+    let stay = before_type_cast.iter().any(Comment::followed_by_newline)
+        && !comments.iter().any(|comment| f.comments().is_suppression_comment(comment));
     if stay {
         format_content_without_comments_after(left, comments[0].span.start, f);
     } else {
@@ -1156,6 +1157,12 @@ fn write_for_head_left<'a>(
     let left_end = left.span().end;
     let in_front =
         f.context().comments().comments_before_character(left_end, keyword.as_bytes()[0]);
+    let moved_len = in_front
+        .iter()
+        .rev()
+        .take_while(|comment| f.comments().is_type_cast_comment(comment))
+        .count();
+    let in_front = &in_front[..in_front.len() - moved_len];
     for comment in in_front {
         match f.lines_before_comment(comment) {
             0 => write!(f, [space()]),
@@ -1168,13 +1175,13 @@ fn write_for_head_left<'a>(
     if in_front.last().is_some_and(Comment::preceded_by_newline)
         || f.comments().printed_line_comment_after(left_end).is_some()
     {
-        write!(f, [indent(&hard_line_break())]);
+        write!(f, [hard_line_break(), token("  ")]);
     } else {
         write!(f, [space()]);
     }
     write!(f, [keyword, space()]);
     if stay {
-        write!(f, [FormatLeadingComments::Comments(comments)]);
+        write!(f, [FormatLeadingComments::Comments(before_type_cast)]);
     }
 }
 
