@@ -92,26 +92,22 @@ The official binary ran on all 29,190 files with `--norc`. It gave no answer on 
 
 | Result                            |   Count |
 | --------------------------------- | ------: |
-| Same findings                     | 511,922 |
-| Only the official tool reports it |      81 |
-| Only rasp reports it              |      72 |
-| Files with a difference           |      20 |
+| Same findings                     | 511,954 |
+| Only the official tool reports it |      49 |
+| Only rasp reports it              |       4 |
+| Files with a difference           |      15 |
 
-These differences are open:
+rasp differs on purpose in all 15 files, because the official tool is wrong there. `tests/cases/lint_ours.txt` has a small script for each reason:
 
-| Project and file                                                                                      | Codes                          |
-| ----------------------------------------------------------------------------------------------------- | ------------------------------ |
-| rpm `tests/rpmtests`                                                                                  | SC2030, 53 at another position |
-| neovim `scripts/update_terminfo.sh`                                                                   | SC2154, 15 missing             |
-| casper, drbd-utils (two files), pacemaker, percona-toolkit `pt-summary`, resource-agents              | SC2086, 13 extra               |
-| openjdk `update_copyright_year.sh`, ubiquity `zsys-setup`, zfs-linux `zpool_create_draid_001_pos.ksh` | SC2086, 4 missing              |
-| apt `test-bug-818628-unreadable-source`                                                               | SC3057, 2 missing              |
-| bind9 `catz/tests.sh`                                                                                 | SC2235, 2 extra                |
-| docker.io `containerd.installer` and `.variables`, smartmontools `cppcheck.sh`                        | SC2089 and SC2090              |
-| laptop-mode-tools `lm-profiler`                                                                       | SC2021, 1                      |
-| mariadb `mysql-multi.server.sh`                                                                       | SC1079, 1 at another position  |
-| pacman `util.sh.in`                                                                                   | SC2034, 1                      |
-| zfs-linux `zfs_list_001_pos.ksh`                                                                      | SC2164, 1                      |
+| Finding                    | Project and file                                                                                                                                                             | Reason                                                                                                                                                                                                      |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SC2086, 27 left out        | ceph `ceph-helpers.sh`, cgit and git `git-subtree.sh`, dkms `dkms.in`, linux `fcnal-test.sh` and `fib_tests.sh`, percona-toolkit `test-env`, resource-agents `VirtualDomain` | The variable is global in one call of a function and local to the caller in another. The official tool then takes its value as unknown. rasp joins the values of all calls, and all of them are safe words. |
+| SC2086, 3 more             | casper `scripts/casper`                                                                                                                                                      | The value comes from the kernel command line and reaches the function through two calls. The official tool misses it when the call between them was already read with another value.                        |
+| SC2154, 15 left out        | neovim `update_terminfo.sh`                                                                                                                                                  | The names are the keys of an array made with `readonly -A`, not variables.                                                                                                                                  |
+| SC2089, SC2090, 4 left out | docker.io `containerd.installer` and `.variables`                                                                                                                            | The finding stands on the name in `export E=...`, which sets the variable and does not read it. The official tool leaves it out in most scripts with such an export, but not in these two.                  |
+| SC3057, 2 left out         | apt `test-bug-818628-unreadable-source`                                                                                                                                      | The colon is part of the default text on the second line of `${2-...}`, not a substring.                                                                                                                    |
+| SC2034, 1 left out         | pacman `util.sh.in`                                                                                                                                                          | `${!v@a}` uses the variable `v`.                                                                                                                                                                            |
+| SC2164, 1 more             | zfs-linux `zfs_list_001_pos.ksh`                                                                                                                                             | `set -A d "-Hr -o name $T"` is not `set -e`, so a failed `cd` does not end the script.                                                                                                                      |
 
 2,000 of the scripts of up to 30,000 bytes, chosen at random, were also compared with Windows line ends. One differs, in SC2086.
 
