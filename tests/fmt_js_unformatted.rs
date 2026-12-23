@@ -5810,6 +5810,23 @@ type C = {
     );
 }
 
+#[test]
+fn a_comment_behind_the_colon_of_an_ignored_type_prints_once() {
+    assert_formats_to(
+        "a.ts",
+        "interface A { a: // c1
+ B // prettier-ignore
+; b }
+",
+        "interface A {
+  a: // c1
+ B; // prettier-ignore
+  b;
+}
+",
+    );
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));

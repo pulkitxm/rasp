@@ -2159,11 +2159,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSPropertySignature<'a>> {
                 type_annotation.type_annotation,
                 TSType::TSUnionType(_) | TSType::TSIntersectionType(_)
             );
+            // An ignored type prints what is behind its colon as it is
+            let is_suppressed =
+                f.comments().has_trailing_suppression_comment(type_annotation.span.end);
             let count = comments
                 .iter()
                 .take_while(|comment| {
                     !(is_compound && comment.followed_by_newline()
-                        || comment.is_block() && comment.span.start > type_annotation.span.start)
+                        || (is_suppressed || comment.is_block())
+                            && comment.span.start > type_annotation.span.start)
                 })
                 .count();
             write!(f, FormatTrailingComments::Comments(&comments[..count]));
