@@ -107,7 +107,20 @@ impl Linter<'_> {
     }
 
     pub(super) fn resolve(&self, node: NodeId, name: &str) -> Option<Declaration> {
-        scope::resolve(self.ast, node, name, self.language_version >= WILDCARDS)
+        let has_wildcards = self.language_version >= WILDCARDS;
+        scope::resolve(self.ast, node, name, has_wildcards)
+            .or_else(|| self.shared_names().get(name).copied())
+    }
+
+    fn shared_names(&self) -> &scope::Names<'_> {
+        self.names.get_or_init(|| scope::shared_names(self.ast))
+    }
+
+    pub(super) fn top_level(&self, name: &str) -> Option<NodeId> {
+        match self.shared_names().get(name)? {
+            Declaration::TopLevel(node, _) => Some(*node),
+            _ => None,
+        }
     }
 
     fn resolve_reference(&self, identifier: NodeId) -> Option<Declaration> {
@@ -636,7 +649,7 @@ impl Linter<'_> {
 
     fn has_member(&self, class: &str, name: &str) -> Membership {
         let ast = self.ast;
-        let Some(declaration) = scope::top_level(ast, class) else {
+        let Some(declaration) = self.top_level(class) else {
             return CORE_TYPES
                 .get_key_value(class)
                 .map_or(Membership::Unknown, |(class, _)| {

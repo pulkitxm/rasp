@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::ast::{Ast, Node, NodeId, NodeList};
 use crate::token::TokenId;
 
@@ -11,6 +13,8 @@ pub(super) enum Declaration {
     TopLevel(NodeId, TokenId),
     Prefix,
 }
+
+pub(super) type Names<'a> = HashMap<&'a str, Declaration>;
 
 pub(super) fn is_reference(ast: &Ast, identifier: NodeId) -> bool {
     let Some(parent) = ast.parent(identifier) else {
@@ -238,41 +242,6 @@ impl Search<'_> {
         })
     }
 
-    fn top_level(&self, declarations: NodeList) -> Option<Declaration> {
-        self.ast.list(declarations).iter().find_map(|&node| {
-            let name = match self.ast.node(node) {
-                Node::TopLevelVariableDeclaration(node) => {
-                    return self.variable(node.variables).map(|name| {
-                        Declaration::TopLevel(node_of(self.ast, name, node.variables), name)
-                    });
-                }
-                Node::FunctionDeclaration(node) => Some(node.name),
-                Node::ClassDeclaration(node) => name_of(self.ast, node.name_part),
-                Node::EnumDeclaration(node) => name_of(self.ast, node.name_part),
-                Node::ExtensionTypeDeclaration(node) => name_of(self.ast, node.name_part),
-                Node::ClassTypeAlias(node) => Some(node.name),
-                Node::MixinDeclaration(node) => Some(node.name),
-                Node::ExtensionDeclaration(node) => node.name,
-                Node::FunctionTypeAlias(node) => Some(node.name),
-                Node::GenericTypeAlias(node) => Some(node.name),
-                _ => None,
-            };
-            self.token(name)
-                .map(|name| Declaration::TopLevel(node, name))
-        })
-    }
-
-    fn prefix(&self, directives: NodeList) -> Option<Declaration> {
-        self.ast
-            .list(directives)
-            .iter()
-            .any(|&directive| {
-                matches!(self.ast.node(directive), Node::ImportDirective(import)
-                    if import.prefix.is_some_and(|prefix| self.ast.text(prefix) == self.name))
-            })
-            .then_some(Declaration::Prefix)
-    }
-
     fn primary_parameters(&self, member: NodeId, with_fields: bool) -> Option<Declaration> {
         let list = primary_constructor(self.ast, member)?;
         let found = self.parameters(Some(list), with_fields)?;
@@ -339,23 +308,9 @@ impl Search<'_> {
             Node::PrimaryConstructorBody(primary) => {
                 self.primary_parameters(scope, primary.body != from)
             }
-            Node::CompilationUnit(unit) => self
-                .top_level(unit.declarations)
-                .or_else(|| self.prefix(unit.directives)),
             _ => None,
         }
     }
-}
-
-fn node_of(ast: &Ast, name: TokenId, list: NodeId) -> NodeId {
-    let Node::VariableDeclarationList(variables) = ast.node(list) else {
-        return list;
-    };
-    ast.list(variables.variables)
-        .iter()
-        .copied()
-        .find(|&variable| ast.begin(variable) == name)
-        .unwrap_or(list)
 }
 
 pub(super) fn name_of(ast: &Ast, part: NodeId) -> Option<TokenId> {
@@ -398,19 +353,50 @@ pub(super) fn resolve(
     None
 }
 
-pub(super) fn top_level(ast: &Ast, name: &str) -> Option<NodeId> {
+pub(super) fn shared_names(ast: &Ast) -> Names<'_> {
+    let mut names = Names::new();
     let Node::CompilationUnit(unit) = ast.node(ast.root) else {
-        return None;
+        return names;
     };
-    let search = Search {
-        ast,
-        name,
-        skips_locals: false,
-    };
-    match search.top_level(unit.declarations)? {
-        Declaration::TopLevel(node, _) => Some(node),
-        _ => None,
+    for &node in ast.list(unit.declarations) {
+        let name = match ast.node(node) {
+            Node::TopLevelVariableDeclaration(variables) => {
+                if let Node::VariableDeclarationList(list) = ast.node(variables.variables) {
+                    for &variable in ast.list(list.variables) {
+                        if let Node::VariableDeclaration(declaration) = ast.node(variable) {
+                            let name = declaration.name;
+                            let found = Declaration::TopLevel(variable, name);
+                            _ = names.entry(ast.lexeme(name)).or_insert(found);
+                        }
+                    }
+                }
+                None
+            }
+            Node::FunctionDeclaration(node) => Some(node.name),
+            Node::ClassDeclaration(node) => name_of(ast, node.name_part),
+            Node::EnumDeclaration(node) => name_of(ast, node.name_part),
+            Node::ExtensionTypeDeclaration(node) => name_of(ast, node.name_part),
+            Node::ClassTypeAlias(node) => Some(node.name),
+            Node::MixinDeclaration(node) => Some(node.name),
+            Node::ExtensionDeclaration(node) => node.name,
+            Node::FunctionTypeAlias(node) => Some(node.name),
+            Node::GenericTypeAlias(node) => Some(node.name),
+            _ => None,
+        };
+        if let Some(name) = name {
+            let found = Declaration::TopLevel(node, name);
+            _ = names.entry(ast.lexeme(name)).or_insert(found);
+        }
     }
+    for &directive in ast.list(unit.directives) {
+        if let Node::ImportDirective(import) = ast.node(directive)
+            && let Some(prefix) = import.prefix
+        {
+            let name = ast.text(prefix);
+            _ = names.entry(name).or_insert(Declaration::Prefix);
+        }
+    }
+    names
 }
 
 pub(super) fn primary_constructor(ast: &Ast, member: NodeId) -> Option<NodeId> {

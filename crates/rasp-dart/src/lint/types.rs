@@ -1,7 +1,7 @@
 use super::Linter;
 use super::libraries::CORE_TYPES;
 use super::references::Field;
-use super::scope::{self, Declaration};
+use super::scope::Declaration;
 use crate::ast::{FormalParameterList, GenericFunctionType, Node, NodeId, RecordTypeAnnotation};
 use crate::token::TokenId;
 
@@ -115,6 +115,23 @@ impl Linter<'_> {
     }
 
     pub(super) fn takes_everything(&self, ty: Type) -> Option<bool> {
+        self.is_kind(ty, |ty, is_nullable| {
+            self.is_plain(ty, DYNAMIC)
+                || self.is_plain(ty, "void")
+                || is_nullable && self.is_plain(ty, "Object")
+        })
+    }
+
+    pub(super) fn takes_null(&self, ty: Type) -> Option<bool> {
+        self.is_kind(ty, |ty, is_nullable| {
+            is_nullable
+                || self.is_plain(ty, DYNAMIC)
+                || self.is_plain(ty, "void")
+                || self.is_plain(ty, "Null")
+        })
+    }
+
+    fn is_kind(&self, ty: Type, is_this: impl Fn(NodeId, bool) -> bool) -> Option<bool> {
         let mut ty = match ty {
             Type::Written(ty) => ty,
             Type::Core(name) => return Some(name == DYNAMIC),
@@ -123,10 +140,7 @@ impl Linter<'_> {
         for _ in 0..MOST_ALIASES {
             let (known, is_optional) = self.expanded(ty);
             is_nullable |= is_optional;
-            if self.is_plain(known, DYNAMIC)
-                || self.is_plain(known, "void")
-                || is_nullable && self.is_plain(known, "Object")
-            {
+            if is_this(known, is_nullable) {
                 return Some(true);
             }
             let Node::NamedType(named) = self.ast.node(known) else {
@@ -551,7 +565,7 @@ impl Linter<'_> {
             return false;
         };
         superclass.import_prefix.is_some()
-            || scope::top_level(ast, ast.lexeme(superclass.name)).is_none() && !self.has_parts()
+            || self.top_level(ast.lexeme(superclass.name)).is_none() && !self.has_parts()
     }
 
     fn super_parameter(
@@ -565,7 +579,7 @@ impl Linter<'_> {
         let Node::NamedType(superclass) = ast.node(self.superclass(constructor)?) else {
             return None;
         };
-        let superclass = scope::top_level(ast, ast.lexeme(superclass.name))?;
+        let superclass = self.top_level(ast.lexeme(superclass.name))?;
         let Node::ClassDeclaration(superclass) = ast.node(superclass) else {
             return None;
         };

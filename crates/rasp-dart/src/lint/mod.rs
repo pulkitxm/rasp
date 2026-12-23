@@ -13,7 +13,7 @@ mod strings;
 mod structure;
 mod types;
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
@@ -55,6 +55,7 @@ struct Linter<'a> {
     uncertain: BTreeSet<(&'static str, usize)>,
     imported: HashMap<&'static str, libraries::Answer>,
     type_steps: Cell<u32>,
+    names: OnceCell<scope::Names<'a>>,
 }
 
 impl<'a> Linter<'a> {
@@ -116,6 +117,7 @@ pub fn lint(
             uncertain: BTreeSet::new(),
             imported: HashMap::new(),
             type_steps: Cell::new(0),
+            names: OnceCell::new(),
         };
         linter.run()?;
         let ignored = ignore::Ignored::new(&ast);

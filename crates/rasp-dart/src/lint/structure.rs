@@ -1,3 +1,4 @@
+use super::types::{Formal, Type};
 use super::{Linter, comments};
 use crate::ast::{Node, NodeId, VariableDeclarationList};
 use crate::options::Version;
@@ -108,18 +109,17 @@ impl Linter<'_> {
         }
     }
 
-    fn is_nullable(&self, ty: Option<NodeId>) -> bool {
-        let Some(ty) = ty else {
-            return true;
+    fn null_initializer(&mut self, formal: Formal, node: NodeId) {
+        const RULE: &str = "avoid_init_to_null";
+        let takes_null = match formal {
+            Formal::Known(ty) => self.takes_null(ty),
+            Formal::Public => Some(false),
+            Formal::Elsewhere | Formal::Unknown => None,
         };
-        match self.ast.node(ty) {
-            Node::NamedType(named) => {
-                named.question.is_some()
-                    || matches!(self.ast.lexeme(named.name), "dynamic" | "Null" | "void")
-            }
-            Node::GenericFunctionType(function) => function.question.is_some(),
-            Node::RecordTypeAnnotation(record) => record.question.is_some(),
-            _ => false,
+        match takes_null {
+            Some(true) => self.report_node(RULE, node, "Redundant initialization to 'null'."),
+            Some(false) => {}
+            None => self.is_uncertain(RULE, node),
         }
     }
 
@@ -157,43 +157,11 @@ impl Linter<'_> {
                 continue;
             };
             let is_mutable = !matches!(keyword, Some(TokenKind::KwConst | TokenKind::KwFinal));
-            if is_mutable && self.is_null(initializer) && self.is_nullable(list.ty) {
-                self.report_node(
-                    "avoid_init_to_null",
-                    variable,
-                    "Redundant initialization to 'null'.",
-                );
+            if is_mutable && self.is_null(initializer) {
+                let ty = list.ty.map_or(Type::DYNAMIC, Type::Written);
+                self.null_initializer(Formal::Known(ty), variable);
             }
         }
-    }
-
-    fn is_nullable_field(&self, parameter: NodeId, name: &str) -> bool {
-        let ast = self.ast;
-        let mut next = ast.parent(parameter);
-        while let Some(ancestor) = next {
-            let members = match ast.node(ancestor) {
-                Node::BlockClassBody(body) => body.members,
-                Node::BlockEnumBody(body) => body.members,
-                _ => {
-                    next = ast.parent(ancestor);
-                    continue;
-                }
-            };
-            return ast.list(members).iter().any(|&member| {
-                let Node::FieldDeclaration(field) = ast.node(member) else {
-                    return false;
-                };
-                let Node::VariableDeclarationList(fields) = ast.node(field.fields) else {
-                    return false;
-                };
-                ast.list(fields.variables).iter().any(|&variable| {
-                    matches!(ast.node(variable), Node::VariableDeclaration(node)
-                        if ast.lexeme(node.name) == name
-                            && (fields.ty.is_some() || node.initializer.is_none()))
-                }) && self.is_nullable(fields.ty)
-            });
-        }
-        false
     }
 
     fn parameter(&mut self, parameter: NodeId) {
@@ -212,7 +180,8 @@ impl Linter<'_> {
                 node.ty,
             ),
             Node::SuperFormalParameter(node) => {
-                (Some(node.name), node.function_typed_suffix, None, None)
+                let suffix = node.function_typed_suffix;
+                (Some(node.name), suffix, node.default_clause, None)
             }
             _ => return,
         };
@@ -228,27 +197,27 @@ impl Linter<'_> {
                 ),
             );
         }
-        let is_nullable = match (ast.node(parameter), ty, name) {
-            (Node::FieldFormalParameter(_), None, Some(name)) => {
-                self.is_nullable_field(parameter, ast.lexeme(name))
-            }
-            _ => self.is_nullable(ty),
+        let Some(Node::FormalParameterDefaultClause(default)) = default.map(|id| ast.node(id))
+        else {
+            return;
         };
-        let is_nullable = match suffix.map(|suffix| ast.node(suffix)) {
-            Some(Node::FunctionTypedFormalParameterSuffix(suffix)) => suffix.question.is_some(),
-            _ => is_nullable,
-        };
-        if let Some(default) = default
-            && let Node::FormalParameterDefaultClause(default) = ast.node(default)
-            && is_nullable
-            && self.is_null(default.value)
-        {
-            self.report_node(
-                "avoid_init_to_null",
-                parameter,
-                "Redundant initialization to 'null'.",
-            );
+        if !self.is_null(default.value) {
+            return;
         }
+        let suffix = suffix.map(|suffix| ast.node(suffix));
+        let formal = match (ast.node(parameter), suffix, ty) {
+            (Node::SuperFormalParameter(_), _, _) => Formal::Unknown,
+            (_, Some(Node::FunctionTypedFormalParameterSuffix(suffix)), _) => {
+                if suffix.question.is_some() {
+                    Formal::Known(Type::DYNAMIC)
+                } else {
+                    Formal::Public
+                }
+            }
+            (Node::FieldFormalParameter(_), _, None) => self.formal(parameter),
+            _ => Formal::Known(ty.map_or(Type::DYNAMIC, Type::Written)),
+        };
+        self.null_initializer(formal, parameter);
     }
 
     fn type_parameters(&self, node: NodeId) -> Option<NodeId> {

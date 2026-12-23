@@ -2,23 +2,26 @@ use super::Linter;
 use super::libraries::PrivateType;
 use super::references::is_private;
 use super::rules::directives;
-use super::scope::{self, Declaration};
+use super::scope::Declaration;
 use super::types::{Formal, MOST_ALIASES, Type};
+use crate::Result;
 use crate::ast::{Node, NodeId, NodeList};
 use crate::token::TokenId;
 
 impl Linter<'_> {
-    pub(super) fn private_types(&mut self) {
+    pub(super) fn private_types(&mut self) -> Result<()> {
         if !self.is_enabled("library_private_types_in_public_api") {
-            return;
+            return Ok(());
         }
         let ast = self.ast;
         let Node::CompilationUnit(unit) = ast.node(ast.root) else {
-            return;
+            return Ok(());
         };
         for &declaration in ast.list(unit.declarations) {
+            self.check_time()?;
             self.public_declaration(declaration);
         }
+        Ok(())
     }
 
     fn is_private_token(&self, token: TokenId) -> bool {
@@ -35,7 +38,7 @@ impl Linter<'_> {
     }
 
     fn is_in_library(&self, name: &str) -> bool {
-        self.has_parts() || scope::top_level(self.ast, name).is_some()
+        self.has_parts() || self.top_level(name).is_some()
     }
 
     fn is_type_parameter(&self, node: NodeId, name: &str) -> bool {
@@ -63,8 +66,7 @@ impl Linter<'_> {
                 match ast.node(annotation.name) {
                     Node::PrefixedIdentifier(name) => ast.text(name.identifier) == INTERNAL,
                     _ => {
-                        ast.text(annotation.name) == INTERNAL
-                            && scope::top_level(ast, INTERNAL).is_none()
+                        ast.text(annotation.name) == INTERNAL && self.top_level(INTERNAL).is_none()
                     }
                 }
             })
@@ -343,7 +345,7 @@ impl Linter<'_> {
 
     fn private_type(&self, name: &str) -> Option<PrivateType> {
         let ast = self.ast;
-        let Some(declaration) = scope::top_level(ast, name) else {
+        let Some(declaration) = self.top_level(name) else {
             return self.libraries.private_type(self.path, name, self.settings);
         };
         Some(match ast.node(declaration) {

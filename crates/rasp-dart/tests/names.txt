@@ -752,3 +752,51 @@ class B {
   set hashCode(v) => _h = v;
 }
 ???
+=== avoid_init_to_null | types that take null
+--- lib/a.dart
+import 'dart:async';
+
+typedef M = int?;
+typedef L = List<int>?;
+
+M a = null;
+L b = null;
+FutureOr<int?> c = null;
+FutureOr<void> d = null;
+FutureOr e = null;
+
+class A<T> {
+  M a;
+  L b;
+  T? c;
+  var d = null;
+  A({this.a = null, L this.b = null, this.c = null, this.d = null});
+  void f([M a = null, FutureOr b = null, void c()? = null, T? d = null]) {}
+}
+
+class B extends A {
+  B({super.a = null});
+}
+>>> lib/a.dart:6:3
+>>> lib/a.dart:7:3
+>>> lib/a.dart:8:16
+>>> lib/a.dart:9:16
+>>> lib/a.dart:10:10
+>>> lib/a.dart:16:7
+>>> lib/a.dart:17:6
+>>> lib/a.dart:17:21
+>>> lib/a.dart:17:38
+>>> lib/a.dart:17:53
+>>> lib/a.dart:18:11
+>>> lib/a.dart:18:23
+>>> lib/a.dart:18:42
+>>> lib/a.dart:18:60
+???
+=== avoid_init_to_null | a type from another file
+--- lib/b.dart
+typedef N = int?;
+--- lib/a.dart
+import 'b.dart';
+
+N a = null;
+???

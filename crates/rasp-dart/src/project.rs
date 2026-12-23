@@ -12,7 +12,7 @@ use crate::lint::sets;
 use crate::lint::settings::pattern;
 use crate::options::Version;
 
-const MOST_GLOB_FOLDERS: usize = 10_000;
+const MOST_GLOB_FOLDERS: usize = 100_000;
 const DEFAULT_HOSTS: [&str; 3] = ["pub.dev", "pub.dartlang.org", "pub.flutter-io.cn"];
 
 type Folder = Option<Arc<Path>>;
@@ -67,12 +67,16 @@ pub(crate) struct Local {
     overrides: Constraints,
     damaged: BTreeSet<PathBuf>,
     lock: Arc<Lock>,
-    stale: HashSet<Arc<str>>,
     is_current: bool,
 }
 
 impl Local {
-    fn require(&mut self, section: &Section, open: &mut Vec<Arc<Path>>) {
+    fn require(
+        &mut self,
+        section: &Section,
+        open: &mut Vec<Arc<Path>>,
+        stale: &mut HashSet<Arc<str>>,
+    ) {
         for (name, constraint) in &section.constraints {
             if self.overrides.contains_key(name) {
                 continue;
@@ -84,7 +88,7 @@ impl Local {
                 }
             }
             if !self.lock.allows(name, constraint.as_ref()) {
-                _ = self.stale.insert(Arc::clone(name));
+                _ = stale.insert(Arc::clone(name));
             }
             if let Some(folder) = section.folders.get(name) {
                 self.place(name, folder, open);
@@ -116,7 +120,7 @@ impl Local {
     }
 
     pub(crate) fn is_complete(&self) -> bool {
-        self.damaged.is_empty()
+        self.damaged.is_empty() && !self.lock.is_damaged
     }
 
     pub(crate) fn lint_sets(&self) -> impl Iterator<Item = &str> {
@@ -161,7 +165,7 @@ impl Local {
             Some(Some(locked)) if self.is_current => {
                 Pinned::Fixed(Constraint::exactly(locked.clone()))
             }
-            _ if !self.is_complete() && !self.lock.is_damaged => Pinned::Unknown,
+            _ if !self.damaged.is_empty() => Pinned::Unknown,
             _ if overridden.is_some() => Pinned::Fixed(wanted.pop().unwrap_or_default()),
             _ => Pinned::To(wanted),
         }
@@ -359,16 +363,14 @@ pub(crate) fn yaml(content: &[u8]) -> serde_yaml_ng::Result<Value> {
 }
 
 fn members_like(directory: &Path, glob: &str) -> Option<Vec<PathBuf>> {
-    let mut parts = glob.split('/').filter(|part| !matches!(*part, "" | "."));
-    let is_plain = |part: &&str| !part.contains(['*', '?', '[', '{']);
-    let mut parts_before = parts.clone().take_while(is_plain).count();
+    let mut parts = glob.split('/').peekable();
     let mut folder = directory.to_path_buf();
-    while parts_before > 0 {
-        folder.push(parts.next()?);
-        parts_before -= 1;
+    while let Some(part) = parts.next_if(|part| !part.contains(['*', '?', '[', '{'])) {
+        folder.push(part);
     }
     let folder = normal(&folder);
-    let glob = parts.collect::<Vec<_>>().join("/");
+    let parts: Vec<&str> = parts.filter(|part| !matches!(*part, "" | ".")).collect();
+    let glob = parts.join("/");
     if glob.is_empty() {
         return Some(vec![folder]);
     }
@@ -396,9 +398,6 @@ fn members_like(directory: &Path, glob: &str) -> Option<Vec<PathBuf>> {
         }
         for name in names {
             let path = format!("{prefix}{}", name.to_string_lossy());
-            if path.starts_with('.') || path.contains("/.") {
-                continue;
-            }
             if regex.is_match(&path) {
                 found.push(folder.join(&name));
             }
@@ -483,7 +482,13 @@ impl Projects {
             }
             members.push(pubspec);
         }
+        if self.pubspec(root)?.is_member {
+            for directory in root.ancestors().skip(1) {
+                local.note_damage(directory, &*self.pubspec(directory)?);
+            }
+        }
         let mut open = Vec::new();
+        let mut stale = HashSet::new();
         for pubspec in &members {
             for (name, constraint) in &pubspec.overrides.constraints {
                 if !local.overrides.contains_key(name) {
@@ -492,7 +497,7 @@ impl Projects {
                         local.place(name, folder, &mut open);
                     }
                     if !local.lock.allows(name, constraint.as_ref()) {
-                        _ = local.stale.insert(Arc::clone(name));
+                        _ = stale.insert(Arc::clone(name));
                     }
                 }
             }
@@ -500,7 +505,7 @@ impl Projects {
         for pubspec in &members {
             for section in [&pubspec.dependencies, &pubspec.dev_dependencies] {
                 local.listed.extend(section.constraints.keys().cloned());
-                local.require(section, &mut open);
+                local.require(section, &mut open, &mut stale);
             }
         }
         while let Some(directory) = open.pop() {
@@ -509,18 +514,14 @@ impl Projects {
                 if pubspec.is_damaged {
                     _ = local.damaged.insert(directory.join("pubspec.yaml"));
                 }
-                local.require(&pubspec.dependencies, &mut open);
+                local.require(&pubspec.dependencies, &mut open, &mut stale);
             }
-        }
-        if local.lock.is_damaged {
-            _ = local.damaged.insert(root.join("pubspec.lock"));
         }
         let folders = &local.folders;
         let is_listed =
             |name: &Arc<str>| local.listed.contains(name) || local.overrides.contains_key(name);
-        local.is_current = local.stale.iter().all(|name| folders.contains_key(name))
+        local.is_current = stale.iter().all(|name| folders.contains_key(name))
             && local.lock.direct.iter().all(is_listed);
-        local.stale = HashSet::new();
         Ok(local)
     }
 
@@ -535,17 +536,11 @@ impl Projects {
     }
 
     pub(crate) fn damaged(&self, directory: &Path) -> Result<BTreeSet<PathBuf>, String> {
-        let mut damaged = Local::default();
-        for directory in directory.ancestors() {
-            let pubspec = self.pubspec(directory)?;
-            damaged.note_damage(directory, &pubspec);
-            if pubspec.exists {
-                break;
-            }
+        let local = self.local(directory)?;
+        let mut damaged = local.damaged.clone();
+        if let Some(root) = local.scope.as_ref().filter(|_| local.lock.is_damaged) {
+            _ = damaged.insert(root.join("pubspec.lock"));
         }
-        damaged
-            .damaged
-            .extend(self.local(directory)?.damaged.iter().cloned());
-        Ok(damaged.damaged)
+        Ok(damaged)
     }
 }

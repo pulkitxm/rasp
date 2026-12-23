@@ -83,18 +83,13 @@ impl Linter<'_> {
     pub(super) fn run(&mut self) -> Result<()> {
         let root = self.ast.root;
         self.unit(root);
-        self.private_types();
+        self.private_types()?;
         let mut stack = vec![root];
         let mut visited = 0_u32;
         while let Some(node) = stack.pop() {
             visited += 1;
-            if visited.is_multiple_of(NODES_PER_CHECK)
-                && self
-                    .options
-                    .deadline
-                    .is_some_and(|deadline| Instant::now() >= deadline)
-            {
-                return Err(Error::TimedOut);
+            if visited.is_multiple_of(NODES_PER_CHECK) {
+                self.check_time()?;
             }
             self.ast
                 .for_each_child(node, &mut |child| stack.push(child));
@@ -106,6 +101,13 @@ impl Linter<'_> {
             self.references(node)?;
         }
         Ok(())
+    }
+
+    pub(super) fn check_time(&self) -> Result<()> {
+        match self.options.deadline {
+            Some(deadline) if Instant::now() >= deadline => Err(Error::TimedOut),
+            _ => Ok(()),
+        }
     }
 
     pub(super) fn is_null(&self, node: NodeId) -> bool {

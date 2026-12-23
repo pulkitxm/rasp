@@ -370,7 +370,13 @@ impl ConfigCache {
         if let Some(folder) = settings.file.parent().filter(|&folder| folder != directory) {
             match self.settings_of(folder) {
                 Ok(outer) if outer.scope() != settings.scope() => settings.weigh(&outer),
-                _ => {}
+                Ok(_) => {}
+                Err(_) => {
+                    if let Resolved::Damaged(file) = &*self.packages(folder)? {
+                        let note = Note::DamagedPackages { file: file.clone() };
+                        _ = settings.lint_notes.insert(note);
+                    }
+                }
             }
         }
         Ok(settings)
@@ -1589,7 +1595,7 @@ mod tests {
                     ("app/pubspec.yaml", member),
                     ("app/analysis_options.yaml", SET),
                     (
-                        "packages/other/pubspec.yaml",
+                        "packages/.other/pubspec.yaml",
                         "dependencies: {lints: ^4.0.0}\n",
                     ),
                 ],
@@ -1679,28 +1685,43 @@ mod tests {
             ("app/pubspec.yaml", "name: app\n"),
         ];
         let settings = rules_of(&files, "app/lib/a.dart");
+        assert!(matches!(
+            settings.lint_notes.first(),
+            Some(Note::DamagedPackages { .. })
+        ));
         assert_eq!(settings.options.language_version, Version::new(3, 5));
         assert!(settings.rules.is_enabled("empty_statements"));
     }
 
     #[test]
-    fn a_damaged_member_of_a_workspace_is_named() {
-        let files = [
-            ("pubspec.yaml", "workspace: [a, b]\n"),
-            (
-                "a/pubspec.yaml",
-                "resolution: workspace\ndev_dependencies: {lints: any}\n",
-            ),
-            (
-                "a/analysis_options.yaml",
-                "include: package:lints/recommended.yaml\n",
-            ),
-            ("b/pubspec.yaml", "<<<<<<< HEAD\n"),
-        ];
-        let settings = rules_of(&files, "a/lib/a.dart");
-        assert!(settings.notes.iter().any(|note| {
-            matches!(note, Note::DamagedProject { file } if file.ends_with("b/pubspec.yaml"))
-        }));
+    fn a_damaged_file_of_a_workspace_is_named_and_makes_versions_unknown() {
+        const MARKER: &str = "<<<<<<< HEAD\n";
+        let lints = "include: package:lints/recommended.yaml\n";
+        let member = "resolution: workspace\ndev_dependencies: {lints: ^5.0.0}\n";
+        let root = "workspace: [a, b]\n";
+        for (root, other, lock, damaged) in [
+            (root, MARKER, "", &["b/pubspec.yaml"][..]),
+            (root, MARKER, MARKER, &["b/pubspec.yaml", "pubspec.lock"]),
+            (MARKER, "", "", &["pubspec.yaml"]),
+        ] {
+            let files = [
+                ("pubspec.yaml", root),
+                ("pubspec.lock", lock),
+                ("a/pubspec.yaml", member),
+                ("a/analysis_options.yaml", lints),
+                ("b/pubspec.yaml", other),
+            ];
+            let settings = rules_of(&files, "a/lib/a.dart");
+            for file in damaged {
+                let is_named = settings.notes.iter().any(|note| {
+                    matches!(note, Note::DamagedProject { file: named } if named.ends_with(file))
+                });
+                assert!(is_named, "{file}");
+            }
+            assert_eq!(settings.notes.len(), damaged.len());
+            let rule = "unnecessary_library_name";
+            assert!(settings.uncertain_rules.contains(rule), "{damaged:?}");
+        }
     }
 
     #[test]
