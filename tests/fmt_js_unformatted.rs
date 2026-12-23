@@ -6970,6 +6970,319 @@ async a =>  b;
 [a  ].b;
 ";
 
+const BLOCK_COMMENTS_THAT_LEAD_THE_RIGHT_SIDE: &str = "let x /* prettier-ignore */
+ = b  .c;
+let x /* c */
+ = b  .c;
+let x /* c */ /* d */
+ = b  .c;
+let x // c
+ = b  .c;
+x /* c */
+ = b  .c;
+x /* prettier-ignore */
+ = b  .c;
+x = /* c */
+ b  .c;
+x = /* prettier-ignore */
+ b  .c;
+let x /* c
+*/
+ = b  .c;
+let x = /* c */
+ b  .c;
+class A { a /* prettier-ignore */
+= b  .c }
+class A { a = // prettier-ignore
+b  .c }
+class A { a = /* c */
+b  .c }
+class A { a = /* prettier-ignore */ b  .c }
+let x /* c */
+
+ = b  .c;
+let x /* c */
+ = { b:  c };
+let x /* c */
+ = b  .c, d /* e */
+ = f;
+a.b.c /* c */
+ = b  .c + d;
+a = b /* c */
+ = b  .c + d;
+({ a /* c */
+ = b  .c } = d);
+x += /* c */
+ b  .c;
+x /* c */
++= b  .c;
+type A<T extends () => D> // prettier-ignore
+= B  <C>;
+type A<T extends \"=\"> // prettier-ignore
+ = B  <T>;
+type A<T = D> // prettier-ignore
+ = B  <T>;
+type A /* c */ /* d */
+= B  <C>;
+type A /* c */
+
+= B  <C>;
+type A<T extends () => D> /* prettier-ignore */ = B  <C>;
+x = a  .b as
+/* prettier-ignore */ B  .C;
+let x: A /* c */
+ = b  .c;
+type A /* c */
+
+= B  | C;
+type A // c
+
+= B  | C;
+type A /* c */
+
+= { a: b };
+type A
+
+/* c */
+= B  <C>;
+type A
+
+/* c */
+
+= B  <C>;
+type A
+// c
+
+= B  <C>;
+";
+
+const COMMENTS_AT_THE_END_OF_THE_LINE_OF_AS: &str = "x = a  .b as // c
+ | B  | C;
+x = a  .b as /* c */
+ B  .C[];
+x = a  .b as /* c */ // d
+ B  .C;
+x = a  .b as /* c */ // d
+ // e
+ B  .C;
+x = a  .b as
+ // e
+ B  .C;
+x = a  .b as /* c
+ */
+ B  .C;
+x = a  .b as /* c */ B  .C;
+x = (a  .b // c
+ ) as B  .C;
+f(a  .b as // c
+ B  .C, d);
+x = a as // c
+ const;
+x = a satisfies // c
+ { a: b };
+x = a as /* c */
+ { a: b };
+x = a /* c */ as // d
+ B;
+const x = { a: b } as // c
+ const;
+x = a  .b as // prettier-ignore
+ // c
+ B  .C;
+x = <T>a  .b as // prettier-ignore
+ B  .C;
+return_((a as // c
+ B)!);
+(a as // c
+ B) = c;
+x = a  .b as /* prettier-ignore */
+ B  .C;
+x = a  .b as /* c */
+ B  .C;
+x = a  .b as // prettier-ignore
+ B  .C;
+x = a  .b as /* prettier-ignore */ B  .C;
+x = a  .b as // c
+ B  .C;
+x = a  .b /* c */ as B  .C;
+";
+
+const COMMENTS_IN_FRONT_OF_JSX_IN_A_CHAIN: &str =
+    "x = (b) => (c) /* prettier-ignore */ => <b  ><c  /></b>;
+((b) => (c) /* prettier-ignore */ => <b  />)(d);
+f((b) => (c) =>
+ /* prettier-ignore */ <b  />);
+f((b) => (c) => /* prettier-ignore */
+ <b  />);
+f((b) => (c) => /* prettier-ignore */ <b  />);
+f((c) =>
+ /* prettier-ignore */ <b  />);
+f((c) => /* prettier-ignore */
+ <b  />);
+x = (b) => (c) => /* prettier-ignore */ <b  ><c  /></b>;
+x = (b) => (c) =>
+ // prettier-ignore
+ <b  ><c  /></b>;
+f((b) => (c) =>
+ // prettier-ignore
+ <b  />);
+f((b) => (c) => // prettier-ignore
+ <b  />);
+x = (c) /* prettier-ignore */ => <b  ><c  /></b>;
+f((c) /* prettier-ignore */ => <b  ><c  /></b>);
+f(a, (b) => (c) => /* c */
+ <b  />);
+f((a) => (
+ // prettier-ignore
+ <b  c />));
+f((a) => (
+ // prettier-ignore
+ <b  c
+ d />), e);
+f((a) => (b) => (
+ // prettier-ignore
+ <b  c
+ d />));
+f(function () { return (
+ // prettier-ignore
+ <b  c
+ d />) });
+f((a) => (/* prettier-ignore */ <b  c
+ d />));
+f((a) => ( // prettier-ignore
+ <b  c
+ d />));
+x = { a: (b) => (
+ // prettier-ignore
+ <b  c
+ d />), c };
+x = a ? (b) => (
+ // prettier-ignore
+ <b  c
+ d />) : c;
+x = a && b && (
+ // prettier-ignore
+ <b  c
+ d />) || e;
+";
+
+const IGNORED_LINKS_OF_THE_LAST_ARGUMENT: &str = "f({
+  a: 1 }, (a) => (b) /* prettier-ignore */ => { c  });
+f(`a
+b`, (a) => (b) /* prettier-ignore */ => { c  });
+f(// c
+ a, (a) => (b) /* prettier-ignore */ => { c  });
+f((a) => /* prettier-ignore */ (c) => { c  });
+f((a) => // prettier-ignore
+ (c) => { c  });
+f(a, (a) => /* prettier-ignore */ (c) => { c  });
+f((a) => /* prettier-ignore */ (c) => c  .d);
+f((a) => /* prettier-ignore */ (c) => (d) => { c  });
+f((a) => (c) => /* prettier-ignore */ (d) => { c  });
+f({
+  a: 1 }, (a) => /* prettier-ignore */ (b) => { c  });
+x = (a) => /* prettier-ignore */ (c) => { c  };
+f((a) => /* c */ (c) => { c  });
+f((a) =>
+ // prettier-ignore
+ (c) => { c  });
+";
+
+const LINE_COMMENTS_IN_FRONT_OF_TEMPLATES: &str = "class A {
+  private url: string = // the API
+    `https://${host}/api`;
+}
+class A {
+  url // the API
+    = `https://${host}/api`;
+}
+function f(a = // c
+ `a${ b  }`) {}
+const { a = // c
+ `a${ b  }` } = d;
+enum A { a = // c
+ `a${ b  }` }
+x = { a: // c
+ `a${ b  }` };
+class A { a = // prettier-ignore
+ `a${ b  }` }
+function f(a = /* c */ `a${ b  }`) {}
+function f(a = // c
+ `a`) {}
+function f(a = // c
+ g(`a${ b  }`)) {}
+let a = // c
+ `a${ b  }`;
+";
+
+const BLOCK_COMMENTS_BEHIND_THE_EQUALS_SIGN_OF_A_FIELD: &str = "class A { x = /* c */
+ b  .c }
+class A { x =
+/* c */ b  .c }
+class A { x = /* c */ b  .c }
+class A { x = /* prettier-ignore */ b  .c }
+class A { x = /* prettier-ignore */ /* c */
+ b  .c }
+class A { x: B  <C> = /* prettier-ignore */
+ b  .c }
+class A { static x = /* c */
+ { b: c } }
+class A { accessor x = /* c */
+ { b: c } }
+class A { x: B  <C> /* prettier-ignore */ = b  .c }
+";
+
+const IGNORED_DEFAULT_VALUES: &str = "const { a =
+/* c */ b  .c } = x;
+const { a = /* c */
+ b  .c } = x;
+const { a = /* prettier-ignore */
+ b  .c } = x;
+const { a = /* prettier-ignore */ b  .c } = x;
+const { a
+/* c */ = b  .c } = x;
+const { a // c
+ = b  .c } = x;
+const { a /* c */ = b  .c } = x;
+const { a = // prettier-ignore
+ b  .c } = x;
+function f(a =
+/* c */ b  .c) {}
+function f(a =
+/* prettier-ignore */ b  .c) {}
+function f(a = /* prettier-ignore */ b  .c) {}
+function f(a = /* prettier-ignore */
+ b  .c) {}
+function f(a = // prettier-ignore
+ b  .c) {}
+function f(a /* prettier-ignore */ = b  .c) {}
+function f(a: B =
+// c
+ b  .c) {}
+({ a =
+/* prettier-ignore */ b  .c } = x);
+({ a: d =
+/* prettier-ignore */ b  .c } = x);
+[a =
+/* prettier-ignore */ b  .c] = x;
+class A { constructor(private a: B  <C> =
+// prettier-ignore
+ b  .c, d  ) {} }
+class A { constructor(private a =
+/* prettier-ignore */ b  .c) {} }
+function f({ a =
+// prettier-ignore
+ b  .c, d }, [e
+/* prettier-ignore */
+ = f  .g]) {}
+function f(a: B  <C> =
+// prettier-ignore
+ b  .c, d: E  <F>) {}
+for (const [a =
+// prettier-ignore
+ b  .c] of d) {}
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8873,18 +9186,10 @@ fn a_comment_around_an_equals_sign_belongs_to_the_side_prettier_gives_it_to() {
 
 #[test]
 fn an_ignore_comment_at_the_end_of_the_line_of_as_ignores_the_left_side() {
-    for (text, expected) in [
-        (
-            "x = (a  || b // prettier-ignore\n) as C;\n",
-            "x = (a  || b) as // prettier-ignore\n  C;\n",
-        ),
-        (
-            "x = a  .b satisfies // prettier-ignore\n C  .D;\n",
-            "x = a  .b satisfies // prettier-ignore\n  C.D;\n",
-        ),
-    ] {
-        assert_formats_to("a.ts", text, expected);
-    }
+    assert_matches_prettier(
+        "a.ts",
+        "x = (a  || b // prettier-ignore\n) as C;\nx = a  .b satisfies // prettier-ignore\n C  .D;\n",
+    );
 }
 
 #[test]
@@ -8944,6 +9249,57 @@ fn a_comment_in_front_of_a_non_null_mark_does_not_break_the_line() {
 #[test]
 fn without_semicolons_an_ignored_arrow_function_needs_none_in_front_of_it() {
     assert_matches_prettier("a.js", IGNORED_ARROW_FUNCTIONS_WITHOUT_SEMICOLONS);
+}
+
+#[test]
+fn an_arrow_ignored_in_its_head_keeps_the_semicolon_in_front_of_its_parenthesis() {
+    let options = r#"{"semi":false,"arrowParens":"avoid"}"#;
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let expected =
+        "a\n;(b  ) /* prettier-ignore */ => c  .d\ne\nb  /* prettier-ignore */ => c  .d\n";
+    let source =
+        "a;\n(b  ) /* prettier-ignore */ => c  .d;\ne;\nb  /* prettier-ignore */ => c  .d;\n";
+    for text in [source, expected] {
+        assert_eq!(
+            format_stdin(rasp, &["fmt"], options, "a.js", text),
+            expected
+        );
+    }
+}
+
+#[test]
+fn a_block_comment_that_ends_its_line_leads_the_right_side() {
+    assert_matches_prettier("a.ts", BLOCK_COMMENTS_THAT_LEAD_THE_RIGHT_SIDE);
+}
+
+#[test]
+fn a_comment_at_the_end_of_the_line_of_as_stays_at_the_expression() {
+    assert_matches_prettier("a.ts", COMMENTS_AT_THE_END_OF_THE_LINE_OF_AS);
+}
+
+#[test]
+fn a_comment_in_front_of_jsx_in_a_chain_of_arrows_breaks_like_prettier() {
+    assert_matches_prettier("a.jsx", COMMENTS_IN_FRONT_OF_JSX_IN_A_CHAIN);
+}
+
+#[test]
+fn an_ignored_link_in_the_last_argument_stays_as_it_is_where_it_is_hugged() {
+    assert_matches_prettier("a.js", IGNORED_LINKS_OF_THE_LAST_ARGUMENT);
+}
+
+#[test]
+fn a_line_comment_stays_in_front_of_a_template() {
+    assert_matches_prettier("a.ts", LINE_COMMENTS_IN_FRONT_OF_TEMPLATES);
+}
+
+#[test]
+fn an_ignore_comment_that_ends_the_line_of_a_field_does_not_ignore_its_value() {
+    assert_matches_prettier("a.ts", BLOCK_COMMENTS_BEHIND_THE_EQUALS_SIGN_OF_A_FIELD);
+}
+
+#[test]
+fn an_ignore_comment_on_its_own_line_ignores_the_whole_default_value() {
+    assert_matches_prettier("a.ts", IGNORED_DEFAULT_VALUES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

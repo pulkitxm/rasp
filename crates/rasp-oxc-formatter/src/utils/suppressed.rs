@@ -135,6 +135,16 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatSuppressedNode {
     }
 }
 
+/// Whether a comment on a line of its own around the `=` ignores `left = right`:
+/// that comment goes in front of the whole default value.
+pub fn is_default_ignored(left: Span, right: Span, f: &JsFormatter<'_, '_>) -> bool {
+    let comments = f.comments();
+    comments.has_suppressions()
+        && comments.all_comments_in_range(left.end, right.start).any(|comment| {
+            comment.preceded_by_newline() && comments.is_suppression_comment(comment)
+        })
+}
+
 /// Whether a comment in front of the `=>` ignores the whole function: `(a) /* prettier-ignore */ => b`
 pub fn is_arrow_ignored_in_head(
     arrow: &ArrowFunctionExpression<'_>,
@@ -154,6 +164,11 @@ pub fn is_arrow_ignored_in_head(
                 .slice_range(comments.start_of_code_behind(comment.span.end), arrow.span.end)
                 .starts_with("=>")
     })
+}
+
+/// Whether a comment in front of `arrow` or in its head ignores it.
+pub fn is_arrow_ignored(arrow: &ArrowFunctionExpression<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    f.comments().has_suppression_in_front(arrow.span.start) || is_arrow_ignored_in_head(arrow, f)
 }
 
 /// Whether the comments of `expression` put it on a line of its own behind an operator, Prettier's `hasLeadingOwnLineComment`:

@@ -703,19 +703,18 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         let start = self.left_end();
         let comments = f.context().comments();
         let in_front = comments.comments_before_character(start, b'=');
-        let last = if matches!(self, Self::TSTypeAliasDeclaration(_)) {
-            in_front.iter().take_while(|comment| !comment.followed_by_newline()).last()
-        } else {
-            comments
-                .runs(in_front)
-                .take_while(|run| !run.last().is_some_and(Comment::followed_by_newline))
-                .last()
-                .and_then(<[Comment]>::last)
-        };
+        let last = comments
+            .runs(in_front)
+            .take_while(|run| {
+                !run.last().is_some_and(Comment::followed_by_newline)
+                    && !run.iter().any(|comment| self.is_behind_the_first_equals_sign(comment, f))
+            })
+            .last()
+            .and_then(<[Comment]>::last);
         last.map_or(start, |comment| comment.span.end)
     }
 
-    /// An empty line in front of the `=` does not move behind it with the comment,
+    /// An empty line in front of the `=` does not move behind it with a line comment that ends the line of the name,
     /// except in front of an object type.
     fn write_comments_in_front_of_right(
         &self,
@@ -725,17 +724,13 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         if let Self::TSTypeAliasDeclaration(decl) = self
             && !matches!(decl.type_annotation, TSType::TSTypeLiteral(_))
             && let Some((last, rest)) = comments.split_last()
+            && last.is_line()
+            && !last.preceded_by_newline()
             && f.source_text().next_non_whitespace_byte_is(last.span.end, b'=')
         {
             write!(f, [FormatLeadingComments::Comments(rest), format_comment_text(last)]);
             f.context_mut().comments_mut().increment_printed_count(last);
-            if last.is_line() || last.preceded_by_newline() && last.followed_by_newline() {
-                write!(f, [hard_line_break()]);
-            } else if last.followed_by_newline() {
-                write!(f, [soft_line_break_or_space()]);
-            } else {
-                write!(f, [space()]);
-            }
+            write!(f, [hard_line_break()]);
         } else {
             write!(f, [FormatLeadingComments::Comments(comments)]);
         }
@@ -756,7 +751,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                 && match self {
                     Self::PropertyDefinition(_) | Self::AccessorProperty(_) => false,
                     Self::VariableDeclarator(_) | Self::AssignmentExpression(_) => {
-                        comment.is_block() || self.right_is_complex_for_comments()
+                        comment.is_block() || self.right_takes_line_comments()
                     }
                     // On a line of its own it ignores the first member of a union only
                     Self::TSTypeAliasDeclaration(_) if comment.preceded_by_newline() => {
@@ -765,20 +760,22 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                     Self::TSTypeAliasDeclaration(alias) => {
                         comment.is_block()
                             || matches!(alias.type_annotation, TSType::TSTypeLiteral(_))
-                            // It is behind the first `=` then
-                            || alias.type_parameters.as_ref().is_some_and(|parameters| {
-                                parameters.params.iter().any(|parameter| parameter.default.is_some())
-                            })
-                            || f.comments()
-                                .position_after_character(self.left_end(), b'=')
-                                <= comment.span.start
+                            || self.is_behind_the_first_equals_sign(comment, f)
                     }
                     _ => true,
                 }
         })
     }
 
-    fn right_is_complex_for_comments(&self) -> bool {
+    /// Prettier looks for the first `=` behind the name of a type alias, whatever it is a part of:
+    /// `type A<B = C> // c⏎ = D`
+    fn is_behind_the_first_equals_sign(&self, comment: &Comment, f: &JsFormatter<'_, 'a>) -> bool {
+        let Self::TSTypeAliasDeclaration(alias) = self else { return false };
+        f.source_text().bytes_range(alias.id.span.end, comment.span.start).contains(&b'=')
+    }
+
+    /// A line comment behind the left side goes to these.
+    fn right_takes_line_comments(&self) -> bool {
         if matches!(self, AssignmentLike::TSTypeAliasDeclaration(_)) {
             return true;
         }
@@ -1277,10 +1274,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 && self.right_start().is_some_and(|right_start| {
                     let comments =
                         f.context().comments().comments_in_range(self.left_end(), right_start);
-                    self.right_is_complex_for_comments()
-                        && comments
-                            .iter()
-                            .any(|comment| comment.is_line() || comment.followed_by_newline())
+                    let equals = f.comments().position_after_character(self.left_end(), b'=');
+                    let takes = |comment: &Comment| {
+                        comment.is_block() && comment.followed_by_newline()
+                            || comment.is_line() && self.right_takes_line_comments()
+                            || comment.span.end < equals
+                                && self.is_behind_the_first_equals_sign(comment, f)
+                    };
+                    comments.iter().any(takes)
                         && !comments.iter().any(|comment| {
                             f.comments().is_type_cast_comment_followed_by_paren(comment)
                         })
@@ -1308,10 +1309,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 && !comments.all_comments_in_range(self.left_end(), operator_end).any(|comment| {
                     comment.preceded_by_newline() || comment.is_line()
                 })
-                && !run.iter().any(|comment| {
-                    comments.is_suppression_comment(comment)
-                        || comments.is_type_cast_comment(comment)
-                })
+                && !run.iter().any(|comment| comments.is_type_cast_comment(comment))
             {
                 formatted_left.write(f, |f| write!(f, FormatTrailingComments::Comments(run)));
             }

@@ -20,7 +20,7 @@ use crate::{
     },
     utils::{
         experimental_conditional::has_comment_that_breaks,
-        expression::as_call_expression_without_chain_wrappers,
+        expression::as_call_expression_without_chain_wrappers, suppressed::FormatSuppressedNode,
         tailwindcss::tailwind_context_for_jsx_attribute,
     },
     write,
@@ -186,11 +186,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSXExpressionContainer<'a>> {
         });
         // Expression child
         if matches!(self.parent(), AstNodes::JSXElement(_) | AstNodes::JSXFragment(_)) {
-            if matches!(self.expression, JSXExpression::EmptyExpression(_))
-                && f.comments().has_suppression_in(f.comments().comments_before(self.span.end))
-            {
-                write!(f, crate::utils::suppressed::FormatSuppressedNode(self.span));
-            } else if let JSXExpression::EmptyExpression(_) = self.expression {
+            if let JSXExpression::EmptyExpression(_) = self.expression {
+                if f.comments().has_suppression_in(f.comments().comments_before(self.span.end)) {
+                    write!(f, FormatSuppressedNode(self.span));
+                    return;
+                }
                 let format_comments = format_with(|f| write_empty_container(self.span, f));
                 write!(f, [group(&format_args!("{", format_comments, "}"))]);
             } else {

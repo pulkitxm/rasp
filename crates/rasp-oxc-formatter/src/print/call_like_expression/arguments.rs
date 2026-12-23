@@ -29,9 +29,12 @@ use crate::{
     source_text::SourceTextExt as _,
     utils::{
         call_expression::is_test_call_expression,
-        expression::as_call_expression_without_chain_wrappers, is_long_curried_call,
-        member_chain::simple_argument::SimpleArgument, suppressed::is_arrow_ignored_in_head,
-        tailwindcss::tailwind_context_for_callee, typecast::is_cast_target,
+        expression::as_call_expression_without_chain_wrappers,
+        is_long_curried_call,
+        member_chain::simple_argument::SimpleArgument,
+        suppressed::{is_arrow_ignored, is_arrow_ignored_in_head},
+        tailwindcss::tailwind_context_for_callee,
+        typecast::is_cast_target,
     },
     write,
 };
@@ -621,7 +624,7 @@ fn is_relatively_short_argument(argument: &Expression<'_>) -> bool {
     }
 }
 
-/// Whether an arrow in the body of `arrow` is ignored in its head.
+/// Whether an arrow in the body of `arrow` is ignored.
 fn has_ignored_link(arrow: &ArrowFunctionExpression<'_>, f: &JsFormatter<'_, '_>) -> bool {
     f.comments().has_suppressions()
         && std::iter::successors(Some(arrow), |arrow| match arrow.get_expression() {
@@ -629,7 +632,7 @@ fn has_ignored_link(arrow: &ArrowFunctionExpression<'_>, f: &JsFormatter<'_, '_>
             _ => None,
         })
         .skip(1)
-        .any(|arrow| is_arrow_ignored_in_head(arrow, f))
+        .any(|arrow| is_arrow_ignored(arrow, f))
 }
 
 /// Checks if `argument` benefits from grouping in call arguments.
@@ -775,14 +778,14 @@ fn write_grouped_arguments<'a>(
         })
         .collect::<Vec<_>>();
 
+    if let (Some(expanded), Some(last)) = (expanded_last, elements.last_mut()) {
+        *last = Some(expanded);
+    }
+
     // If any of the not grouped elements break, then fall back to the variant where
     // all arguments are printed in expanded mode.
     if non_grouped_breaks {
         return format_all_elements_broken_out(node, elements.into_iter(), true, f);
-    }
-
-    if let (Some(expanded), Some(last)) = (expanded_last, elements.last_mut()) {
-        *last = Some(expanded);
     }
 
     // First write the most expanded variant because it needs `arguments`.

@@ -14,10 +14,7 @@ use crate::{
     utils::{
         assignment_like::AssignmentLikeLayout,
         expression::ExpressionLeftSide,
-        suppressed::{
-            has_comment_that_breaks_behind_operator, is_arrow_ignored_in_head,
-            write_suppressed_expression,
-        },
+        suppressed::{is_arrow_ignored, write_suppressed_expression},
         tailwindcss::tailwind_collapses_template_line_breaks,
         typecast::{format_leading_comments_and_open_paren, is_cast_target},
     },
@@ -272,7 +269,7 @@ impl<'a, 'b> ArrowFunctionLayout<'a, 'b> {
                 && let AstNodeKind::ArrowFunctionExpression(next) = current.body().as_kind()
                 // A type cast keeps its parens: `(a) => /** @type {T} */ ((b) => c)`
                 && !is_cast_target(next.span(), f)
-                && !(is_grouped_argument && is_arrow_ignored_in_head(&next, f))
+                && !(is_grouped_argument && is_arrow_ignored(&next, f))
             {
                 should_break = should_break || Self::should_break_chain(current);
 
@@ -670,6 +667,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                 // which appends the trailing comma and puts the closing `)` on its own line.
                 // Emulate that outcome on the chain.
                 if should_expand_grouped_tail {
+                    // `f((a) => (b) => /* prettier-ignore */ <c />)` fits on one line
+                    let has_line_break = !tail.get_expression().is_some_and(Expression::is_jsx)
+                        || f.comments()
+                            .all_comments_in_range(self.head.span().start, tail_body.span().start)
+                            .any(|comment| comment.is_line());
                     write!(
                         f,
                         [group(&format_args!(
@@ -677,7 +679,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                             FormatTrailingCommas::All,
                             soft_line_break()
                         ))
-                        .should_expand(true)]
+                        .should_expand(has_line_break)]
                     );
                 } else {
                     write!(f, [group(&format_tail_body)]);
@@ -702,9 +704,9 @@ fn has_comment_that_breaks_body<'a>(
 ) -> bool {
     match arrow.get_expression() {
         Some(body) if body.is_jsx() => {
-            has_comment_that_breaks_behind_operator(body, f)
-                // The comments of a grouped argument may have printed
-                || f.comments().has_suppression_in_front(body.span().start)
+            // Not one in front of the `=>`
+            f.comments().has_suppression_in_front(body.span().start)
+                || f.comments().has_suppression_comment_behind(body.span())
         }
         _ => has_own_line_comment_before_body(arrow, f),
     }
