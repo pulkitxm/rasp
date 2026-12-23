@@ -1397,17 +1397,18 @@ fn few_jobs_stay_few_when_everything_is_measured_in_quiet() {
 
 #[test]
 fn a_live_site_is_never_audited_by_more_workers_than_half_the_cores() {
-    let site = Site::new("", &[]);
+    let site = busy_site("runs = 1\n", &[]);
     let pages = 4 * cores() + 4;
     let urls: Vec<String> = (0..pages)
         .map(|n| format!("http://127.0.0.1:9/watched-{n}/\n"))
         .collect();
     site.write("urls.txt", &urls.concat());
     let jobs = pages.to_string();
-    let args = ["--urls-from", "urls.txt", "--jobs", &jobs, "--runs", "1"];
+    let args = ["--urls-from", "urls.txt", "--jobs", &jobs];
     let (code, report) = site.report(&args);
     assert_eq!(code, Some(0), "{report}");
-    assert_eq!(report["results"].as_array().unwrap().len(), 2 * pages);
+    let local = 2 * cores() + 1;
+    assert_eq!(targets(&report).len(), pages + local);
     let most = usize::try_from(most_at_once(&site)).unwrap();
     assert!(most <= cores().div_euclid(2).max(1), "{most} at once");
 }
@@ -1427,7 +1428,8 @@ fn a_whole_that_got_worse_only_under_load_is_not_a_regression() {
     let alike = ["/blog/inflated-a/", "/blog/inflated-b/"];
     let levels = "runs = 1\n[audit.web.regression]\nlevels = [\"group\", \"site\"]\n";
     let site = busy_site(levels, &alike);
-    let output = site.audit(&["--update-baseline"]);
+    drop(site.audit(&[]));
+    let output = site.audit(&["--update-baseline", "--no-cache"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     std::fs::remove_file(site.root().join("log")).unwrap();
     let (code, report) = site.report(&["--no-cache"]);
