@@ -997,7 +997,7 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
 }
 
-pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
+pub(crate) fn final_newline(ctx: &FileCtx<'_>, converts_to_lf: bool, out: &mut Vec<Finding>) {
     let text = ctx.text;
     if text.is_empty() {
         return;
@@ -1005,10 +1005,7 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let is_batch = has_extension(ctx.path, BATCH_FILES);
     if !text.ends_with('\n') {
         let finding = Finding::new(text.len(), text.len(), "missing final newline");
-        let returns = is_batch
-            || text
-                .rsplit_once('\n')
-                .is_some_and(|(before, _)| before.ends_with('\r'));
+        let returns = is_batch || (!converts_to_lf && mostly_ends_in_crlf(text));
         out.push(if keeps_missing_newline(ctx) {
             finding
         } else {
@@ -1033,6 +1030,11 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             finding.with_fix(newline)
         });
     }
+}
+
+fn mostly_ends_in_crlf(text: &str) -> bool {
+    let lines = memchr::memchr_iter(b'\n', text.as_bytes()).count();
+    memchr::memmem::find_iter(text.as_bytes(), b"\r\n").count() * 2 > lines
 }
 
 pub(crate) fn no_crlf(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
@@ -1211,8 +1213,16 @@ mod tests {
             1,
             "trailing"
         );
-        assert_eq!(run("a.ts", "a", final_newline).len(), 1, "newline");
-        assert_eq!(run("a.ts", "a\n\n\n", final_newline).len(), 1, "extra");
+        assert_eq!(
+            run("a.ts", "a", |ctx, o| final_newline(ctx, false, o)).len(),
+            1,
+            "newline"
+        );
+        assert_eq!(
+            run("a.ts", "a\n\n\n", |ctx, o| final_newline(ctx, false, o)).len(),
+            1,
+            "extra"
+        );
         let options = Options::from_config(&Config::default());
         assert_eq!(
             run("a.ts", "console.log(1)\n", |c, o| debug_leftovers(

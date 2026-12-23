@@ -323,3 +323,92 @@ fn shell_powershell_nix_make_ruby_and_hole_traps_keep_the_value() {
     let found = changed_or_unreported(&cases, false);
     assert!(found.is_empty(), "{}", found.join(""));
 }
+
+#[test]
+fn a_comment_opener_in_a_script_or_a_string_hides_no_preformatted_text() {
+    let cases = [
+        (
+            "a.html",
+            "<script>var a = \"<!--\";</script>\n<pre>\n  x  \n</pre>\n",
+        ),
+        ("b.html", "<a title=\"<!--\">t</a>\n<pre>\n  x  \n</pre>\n"),
+        ("a.php", "<?php echo \"<!--\"; ?>\n<pre>\n  x  \n</pre>\n"),
+        ("b.sh", "cat << EOF\nfoo  \n"),
+        ("a.mk", "\tdefine A\ny  \nendef\n"),
+    ];
+    let found = changed_or_unreported(&cases, false);
+    assert!(found.is_empty(), "{}", found.join(""));
+}
+
+#[test]
+fn common_files_that_look_odd_are_still_fixed() {
+    for (name, text, expected) in [
+        (
+            "a.sql",
+            "select '[[:digit:]]', '[[1,2]]';  \n",
+            "select '[[:digit:]]', '[[1,2]]';\n",
+        ),
+        (
+            "b.sql",
+            "create table t (\n  host varchar(9) default '',  \n  a int\n);\n",
+            "create table t (\n  host varchar(9) default '',\n  a int\n);\n",
+        ),
+        (
+            "a.ps1",
+            "<# Gets the user's name #>\n$a = 1  \n",
+            "<# Gets the user's name #>\n$a = 1\n",
+        ),
+        (
+            "a.html",
+            "<p>whitespace-preserving</p>  \n",
+            "<p>whitespace-preserving</p>\n",
+        ),
+        (
+            "b.py",
+            "a = 1\r\nb = 2\r\nc = 3\nd = 4",
+            "a = 1\r\nb = 2\r\nc = 3\nd = 4\r\n",
+        ),
+    ] {
+        let (after, run) = fixed(name, text, false);
+        assert_eq!(after, expected, "{name}: {}", run.out);
+    }
+}
+
+#[test]
+fn a_third_round_of_traps_keeps_the_value() {
+    let cases = [
+        ("a.ps1", "$a = '=#'; $x =#it's\n$z = 'x  \ny'\n$x =#it's\n"),
+        (
+            "b.ps1",
+            "<# a =# ' #> $x =#it's\n$z = 'x  \ny'\n$x =#it's\n",
+        ),
+        ("a.mk", "ifdef HOME\n\tFOO =bar  \nendif\n"),
+        ("b.mk", "define A\nfoo \\\nendef\ny  \nendef\n"),
+        (
+            "a.sh",
+            "echo $$'a\\' >/dev/null\nz='p  \nq'\necho $$'a\\' >/dev/null\n",
+        ),
+    ];
+    let found = changed_or_unreported(&cases, false);
+    assert!(found.is_empty(), "{}", found.join(""));
+}
+
+#[test]
+fn shifts_literals_and_notes_that_only_look_odd_are_still_fixed() {
+    for (name, text) in [
+        (
+            "a.rb",
+            "class Foo\n  class <<self\n  end\n  def chain\n    self\n  end\nend\ny = 1  \n",
+        ),
+        ("b.rb", "list<<item\n  item\ny = 1  \n"),
+        ("c.rb", "KEY = ?\\C-x\ny = 1  \n"),
+        ("a.sql", "-- rows are read from stdin\nselect 1;  \n"),
+        (
+            "a.vue",
+            "<template>\n<p class=\"whitespace-pre-line\">a</p>  \n</template>\n",
+        ),
+    ] {
+        let (after, run) = fixed(name, text, false);
+        assert_eq!(after, text.replace("  \n", "\n"), "{name}: {}", run.out);
+    }
+}

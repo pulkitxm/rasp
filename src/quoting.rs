@@ -46,15 +46,29 @@ const fn doubtful(mut found: Lexed) -> Lexed {
 }
 
 static UNSURE_POWERSHELL: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"--%|\$\{[^}\n]*['"]|[=+*/<>!\[\].-]#[^\n]*['"]"#).ok());
+    LazyLock::new(|| Regex::new(r"--%|\$\{|[=+*/>!\[\].-]#").ok());
+
+fn may_hide_a_quote_from_powershell(text: &str, start: usize, opener: &str) -> bool {
+    if opener == "--%" {
+        return true;
+    }
+    let rest = text.get(start + opener.len()..).unwrap_or("");
+    let end = if opener == "${" { '}' } else { '\n' };
+    let rest = rest.split([end, '\n']).next().unwrap_or("");
+    rest.contains(['\'', '"'])
+}
 
 fn powershell(text: &str) -> Lexed {
     let found = scan(text, 0, &POWERSHELL);
     let is_curly = |c: char| matches!(c, '\u{2018}'..='\u{201E}');
     let mut quotes = text.match_indices(is_curly);
-    let is_verbatim = UNSURE_POWERSHELL
-        .as_ref()
-        .is_none_or(|regex| regex.is_match(text));
+    let is_verbatim = UNSURE_POWERSHELL.as_ref().is_none_or(|regex| {
+        regex.find_iter(text).any(|unsure| {
+            may_hide_a_quote_from_powershell(text, unsure.start(), unsure.as_str())
+                && found.comment_at(unsure.start()).is_none()
+                && !found.in_string(unsure.start())
+        })
+    });
     if is_verbatim || quotes.any(|(at, _)| found.comment_at(at).is_none()) {
         return doubtful(found);
     }
@@ -154,15 +168,56 @@ fn yaml(text: &str) -> Lexed {
 }
 
 static UNSURE_SQL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r#"(?m)(?:^|[^\w'])[nN]?[qQ]'[^\w\s]|"""|/\*!(?s:[^*]|\*[^/])*\n"#).ok()
+});
+
+static FROM_STDIN: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?i)\bfrom\s+p?stdin\b").ok());
+
+static CLIENT_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r#"(?im)\bfrom\s+p?stdin\b|(?:^|[^\w'])n?q'[^\w\s]|"""|^\s*(?:rem|remark|prompt|spool|host|accept|ttitle|btitle)\b.*['"]|^[ \t]*(?:\\[a-z!?]|\.[a-z]|//)[^\n]*['"]|\]\][\w$#@]*['"]|/\*!(?s:[^*]|\*[^/])*\n"#,
+        r"(?im)^[ \t]*(?:(?:rem|remark|prompt|spool|host|accept|ttitle|btitle)\b|\\[a-z!?]|\.[a-z]|//)[^\n]*",
     )
     .ok()
 });
 
+static DOUBLED_BRACKET: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"\]\][\w$#@]*['"]"#).ok());
+
+fn has_an_odd_quote(line: &str) -> bool {
+    b"'\""
+        .iter()
+        .any(|&quote| memchr::memchr_iter(quote, line.as_bytes()).count() % 2 == 1)
+}
+
+fn is_in_quotes(text: &str, found: &Lexed, at: usize) -> bool {
+    found.strings.iter().any(|&(start, end)| {
+        start < at && at < end && matches!(text.as_bytes().get(start), Some(b'\'' | b'"' | b'$'))
+    })
+}
+
+fn misleads_a_sql_reader(text: &str, found: &Lexed) -> bool {
+    UNSURE_SQL.as_ref().is_none_or(|regex| regex.is_match(text))
+        || FROM_STDIN.as_ref().is_none_or(|regex| {
+            regex
+                .find_iter(text)
+                .any(|copy| found.comment_at(copy.start()).is_none())
+        })
+        || CLIENT_LINE.as_ref().is_none_or(|regex| {
+            regex
+                .find_iter(text)
+                .any(|line| has_an_odd_quote(line.as_str()))
+        })
+        || DOUBLED_BRACKET.as_ref().is_none_or(|regex| {
+            regex
+                .find_iter(text)
+                .any(|bracket| !is_in_quotes(text, found, bracket.start()))
+        })
+}
+
 fn sql(text: &str) -> Lexed {
     let mut found = sql_of_any_dialect(text);
-    found.is_doubtful |= UNSURE_SQL.as_ref().is_none_or(|regex| regex.is_match(text));
+    found.is_doubtful |= misleads_a_sql_reader(text, &found);
     found
 }
 
@@ -365,8 +420,15 @@ struct Scanner<'a> {
 struct Tag<'a> {
     name: &'a str,
     indented: bool,
-    certain: bool,
+    closer: Closer,
     returns: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Closer {
+    Required,
+    Likely,
+    Optional,
 }
 
 static DOLLAR: LazyLock<Option<Regex>> =
@@ -568,6 +630,7 @@ impl<'a> Scanner<'a> {
 
     fn special(&mut self, at: usize) -> Option<usize> {
         match self.grammar.dialect? {
+            Dialect::Shell if self.starts(at, "$$") => Some(at + 2),
             Dialect::Shell => self
                 .arithmetic(at)
                 .or_else(|| self.starts(at, "${").then(|| self.expansion(at, true))),
@@ -728,8 +791,13 @@ impl<'a> Scanner<'a> {
             b'`' if self.names_a_method(at) => Some(at + 1),
             b'?' if self.is_operand(at) => {
                 let next = next.filter(|byte| !byte.is_ascii_whitespace())?;
-                self.found.is_doubtful |=
+                let is_modified =
                     next == b'\\' && matches!(self.bytes.get(at + 2), Some(b'M' | b'C' | b'c'));
+                self.found.is_doubtful |= is_modified
+                    && self
+                        .bytes
+                        .get(at + 3..(at + 9).min(self.bytes.len()))
+                        .is_some_and(|rest| rest.iter().any(|byte| b"\"'`#".contains(byte)));
                 self.found.is_doubtful |=
                     matches!(next, b'"' | b'\'' | b'`' | b'#') && self.follows_a_name(at);
                 let width = if next == b'\\' { 3 } else { 2 };
@@ -1194,7 +1262,11 @@ impl<'a> Scanner<'a> {
         self.heredocs.push(Tag {
             name: found.get(4).map_or("", |name| name.as_str()),
             indented: !part(1).is_empty() || matches!(kind, Dialect::Php | Dialect::Terraform),
-            certain: !part(3).is_empty() || !is_spaced,
+            closer: if !part(3).is_empty() || !is_spaced {
+                Closer::Required
+            } else {
+                Closer::Optional
+            },
             returns: false,
         });
         Some(at + found.get(0).map_or(2, |all| all.len()))
@@ -1205,7 +1277,7 @@ impl<'a> Scanner<'a> {
         self.heredocs.push(Tag {
             name: (2..=5).find_map(|group| found.get(group))?.as_str(),
             indented: found.get(1).is_some_and(|mark| !mark.is_empty()),
-            certain: false,
+            closer: Closer::Optional,
             returns: false,
         });
         Some(at + found.get(0)?.len())
@@ -1226,17 +1298,19 @@ impl<'a> Scanner<'a> {
         let quoted = found.get(3).or_else(|| found.get(4));
         let name = quoted.or_else(|| found.get(5))?.as_str();
         let is_spaced = found.get(2).is_some_and(|spaces| !spaces.is_empty());
-        let is_number = name.starts_with(|c: char| c.is_ascii_digit());
+        let may_be_a_shift = name.starts_with(|c: char| c.is_ascii_digit())
+            || name.contains([']', '}'])
+            || self.is_in_brackets(at);
         let end = at + found.get(0)?.len();
         self.heredocs.push(Tag {
             name,
             returns: self.bytes.get(end) == Some(&b'\r'),
             indented: found.get(1).is_some_and(|dash| !dash.is_empty()),
-            certain: quoted.is_some()
-                || !(is_spaced
-                    || is_number
-                    || name.contains([']', '}'])
-                    || self.is_in_brackets(at)),
+            closer: match (quoted, may_be_a_shift, is_spaced) {
+                (Some(_), ..) | (None, false, false) => Closer::Required,
+                (None, false, true) => Closer::Likely,
+                (None, true, _) => Closer::Optional,
+            },
         });
         Some(end)
     }
@@ -1261,13 +1335,14 @@ impl<'a> Scanner<'a> {
                         };
                     start = end + line.len();
                 }
-                None if tag.certain => {
+                None if tag.closer == Closer::Required => {
                     self.found.strings.push((start, self.bytes.len()));
                     return self.lose();
                 }
                 None => {
-                    self.found.is_doubtful |= self.has_a_near_end(&tag, start);
-                    _ = self.absent.insert((tag.name, tag.indented));
+                    let is_new = self.absent.insert((tag.name, tag.indented));
+                    self.found.is_doubtful |= tag.closer == Closer::Likely
+                        || (is_new && self.has_a_near_end(&tag, start));
                 }
             }
         }
@@ -1278,13 +1353,22 @@ impl<'a> Scanner<'a> {
         self.lines
             .as_ref()
             .and_then(|lines| lines.get(tag.name.trim()))
-            .and_then(|places| places.last())
-            .is_some_and(|&at| at >= start)
+            .is_some_and(|places| {
+                places.iter().any(|&at| {
+                    let line = line_at(self.text, at);
+                    let line = if tag.indented {
+                        line.trim_start()
+                    } else {
+                        line
+                    };
+                    at >= start && line.trim_end() == tag.name
+                })
+            })
     }
 
     fn heredoc_end(&mut self, tag: &Tag<'a>, start: usize) -> Option<usize> {
         let (kind, text) = (self.grammar.dialect, self.text);
-        if tag.certain {
+        if tag.closer == Closer::Required {
             let mut at = start;
             for line in text.get(start..)?.split_inclusive('\n') {
                 if closes(line, tag, kind) {

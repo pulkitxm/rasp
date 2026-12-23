@@ -222,7 +222,10 @@ impl<'a> Places<'a> {
         let mut attributes = crate::markup::scan(text, true).attributes;
         crate::quoting::join(&mut attributes);
         lexed.strings.extend(&attributes);
-        lexed.strings.extend(elements_outside(text, &attributes));
+        lexed.strings.extend(elements(text));
+        lexed
+            .strings
+            .extend(elements_outside(text, attributes.clone()));
         if lang != Lang::Html {
             let is_on_page = |at: &usize| !is_within(&scripts, *at) && !is_within(&attributes, *at);
             let ticks = || memchr::memchr_iter(b'`', text.as_bytes());
@@ -384,8 +387,9 @@ static ELEMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
-static KEEPS_WHITE_SPACE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?i)white-?space(?:\s*:\s*|-)(?:pre|break-spaces)").ok());
+static KEEPS_WHITE_SPACE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?i)white-?space(?:\s*:\s*|-)(?:pre-wrap|break-spaces|pre(?:$|[^-\w]))").ok()
+});
 
 static PREFORMATTED_TAG: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?i)<(?:pre|textarea|listing|xmp|plaintext)\b|<!\[CDATA\[").ok());
@@ -397,25 +401,23 @@ fn keeps_white_space(text: &str) -> bool {
 }
 
 fn prints_preformatted_tags(text: &str) -> bool {
-    if !text.contains("?>") {
-        return keeps_white_space(text);
-    }
-    let page = crate::markup::scan(text, true);
     let prints_a_tag = || {
-        PREFORMATTED_TAG.as_ref().is_none_or(|regex| {
-            regex
-                .find_iter(text)
-                .any(|found| is_within(&page.instructions, found.start()))
-        })
+        let Some(regex) = PREFORMATTED_TAG.as_ref() else {
+            return true;
+        };
+        let mut tags = regex.find_iter(text).peekable();
+        tags.peek().is_some() && {
+            let page = crate::markup::scan(text, true);
+            tags.any(|tag| is_within(&page.instructions, tag.start()))
+        }
     };
-    keeps_white_space(text) || prints_a_tag()
+    keeps_white_space(text) || (text.contains("?>") && prints_a_tag())
 }
 
-fn elements_outside(text: &str, hidden: &[(usize, usize)]) -> Vec<(usize, usize)> {
+fn elements_outside(text: &str, mut hidden: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
     if ELEMENT.as_ref().is_none_or(|regex| !regex.is_match(text)) {
         return Vec::new();
     }
-    let mut hidden = hidden.to_vec();
     hidden.extend(
         comments::lex(text, Lang::Html)
             .comments
@@ -427,7 +429,7 @@ fn elements_outside(text: &str, hidden: &[(usize, usize)]) -> Vec<(usize, usize)
 }
 
 static ASSIGNMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"^(?: *(?:export|override|private|unexport) +)*[^\t#=][^#=]*=|^\t\s*(?:(?:export|override|private) +)*[^\s:#=]+\s*(?:[:?+!]*=\s|:=)").ok()
+    Regex::new(r"^(?: *(?:export|override|private|unexport) +)*[^\t#=][^#=]*=|^\t\s*(?:(?:export|override|private) +)*[^\s:#=]+\s*[:?+!]*=").ok()
 });
 
 fn page_around_php(text: &str) -> Lexed {
@@ -455,10 +457,10 @@ fn page_around_php(text: &str) -> Lexed {
             (blank > 0 && is_whole).then_some((end, end + blank + 1))
         }),
     );
+    found.extend(elements(text).filter(|&(start, _)| !is_php(start)));
     let mut hidden = page.instructions.clone();
     hidden.extend(attributes);
-    crate::quoting::join(&mut hidden);
-    found.extend(elements_outside(text, &hidden));
+    found.extend(elements_outside(text, hidden));
     let closed = page.instructions.last().map(|&(_, end)| end);
     found.extend(
         closed
@@ -491,7 +493,7 @@ fn without<'a>(text: &'a str, spans: &[(usize, usize)]) -> Cow<'a, str> {
 fn makefile_values(text: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut offset = 0;
-    let (mut defines, mut continues) = (0_usize, false);
+    let (mut defines, mut continues, mut is_joined) = (0_usize, false, false);
     for line in text.split_inclusive('\n') {
         let start = offset;
         offset += line.len();
@@ -503,7 +505,10 @@ fn makefile_values(text: &str) -> Vec<(usize, usize)> {
             found.push((start, offset));
             continues = content.ends_with('\\');
         }
-        if line.starts_with('\t') {
+        let ending = line.trim_end_matches(['\n', '\r']);
+        let escapes = ending.len() - ending.trim_end_matches('\\').len();
+        let was_joined = std::mem::replace(&mut is_joined, escapes % 2 == 1);
+        if was_joined || (defines > 0 && line.starts_with('\t')) {
             continue;
         }
         let mut words = content.split_whitespace();

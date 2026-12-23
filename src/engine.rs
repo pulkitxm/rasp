@@ -1182,7 +1182,10 @@ impl FilePlan<'_> {
         run("trailing-whitespace", &|o| {
             rules::trailing_whitespace(&ctx, o);
         });
-        run("final-newline", &|o| rules::final_newline(&ctx, o));
+        let converts_to_lf = self.level("no-crlf") != Severity::Off;
+        run("final-newline", &|o| {
+            rules::final_newline(&ctx, converts_to_lf, o);
+        });
         run("no-crlf", &|o| rules::no_crlf(&ctx, o));
         run("todo-comments", &|o| rules::todo_comments(&ctx, o));
         if lang == Lang::Json {
@@ -1235,18 +1238,20 @@ impl FilePlan<'_> {
     }
 }
 
-pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String, String)> {
+pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Result<Option<(String, String)>> {
     if skip_by_name(rel) {
-        return None;
+        return Ok(None);
     }
-    let text = decode(read_bytes(path)?)?;
+    let Some(text) = read_bytes(path).and_then(decode) else {
+        return Ok(None);
+    };
     let plan = plan.for_file(rel);
     if plan.oversized(rel, text.len() as u64).is_some() {
-        return None;
+        return Ok(None);
     }
     let found = plan.analyze(rel, &text);
-    let fixed = plan.fixed(rel, &text, &found).ok()??;
-    Some((text, fixed.text))
+    let fixed = plan.fixed(rel, &text, &found)?;
+    Ok(fixed.map(|fixed| (text, fixed.text)))
 }
 
 pub(crate) fn apply_fixes(text: &str, edits: Vec<Fix>) -> Option<String> {
