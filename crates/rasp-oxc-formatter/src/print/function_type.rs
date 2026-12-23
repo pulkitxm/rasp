@@ -156,7 +156,13 @@ pub fn format_grouped_parameters_with_return_type<'a>(
     f: &mut JsFormatter<'_, 'a>,
 ) {
     group(&format_with(|f| {
-        let format_type_parameters = type_parameters.memoized();
+        let format_type_parameters = format_with(|f| {
+            if type_parameters.is_some() {
+                write!(f, type_parameters);
+                write_comments_in_front_of_signature_parameters(params, this_param, f);
+            }
+        })
+        .memoized();
         let format_parameters = params.memoized();
         let format_return_type = format_with(|f| {
             if is_function_or_constructor_type {

@@ -1317,6 +1317,17 @@ try {} catch {}
 try {} catch {} finally {}
 ";
 
+const LINE_COMMENTS_BEHIND_TYPE_PARAMETERS: &str = "interface A {
+<B>( // c
+d: e): void; new <B>( // c
+d): void; <B>(this: a, // c
+d): void }
+type A = <B>( // c
+d) => void;
+type C = new <B>( // c
+d) => void;
+";
+
 const OWN_LINE_COMMENTS_IN_FRONT_OF_BRACKETS: &str = "a = _b
 /* c */
 [\"d\"];
@@ -2123,6 +2134,11 @@ fn a_suppressed_exported_signature_prints_its_comment_once() {
 #[test]
 fn an_empty_block_in_a_function_takes_two_lines() {
     assert_matches_prettier("a.js", NESTED_EMPTY_BLOCKS);
+}
+
+#[test]
+fn a_line_comment_behind_the_type_parameters_of_a_signature_stays() {
+    assert_matches_prettier("a.ts", LINE_COMMENTS_BEHIND_TYPE_PARAMETERS);
 }
 
 #[test]
