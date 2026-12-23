@@ -527,6 +527,10 @@ fn a_comment_on_a_super_type_stays_with_it() {
             .unwrap();
         assert!(!order.fixable, "{source}");
     }
+    let text = formatted_by_default(&format!(
+        "class A<T> : B, C()\n    // about C\n    where T : X {body}"
+    ));
+    assert!(text.contains("B,\n    C()\n    // about C\n"), "{text}");
     let source = format!("class A : B, C() {body}");
     assert!(formatted_by_default(&source).contains("C(),\n    B {"));
 }

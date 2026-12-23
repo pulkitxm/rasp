@@ -663,8 +663,11 @@ impl Meaning {
         for (index, child) in children {
             let first = self.code.len();
             self.visit(tree, child);
-            if let Some(code) = self.code.get(first..).filter(|code| !code.is_empty()) {
-                order.push((index, hash(code)));
+            let code = self.code.split_off(first);
+            if !code.is_empty() {
+                let code = hash(code);
+                self.code.push(code);
+                order.push((index, code));
             }
         }
         order.sort_unstable();
