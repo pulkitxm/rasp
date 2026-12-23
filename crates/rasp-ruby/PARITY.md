@@ -180,24 +180,32 @@ too, 6 of them are templates.
 
 ## Known gaps
 
-For the first four, rasp runs an installed RuboCop when there is one that fits. Without one it follows the
-rest of the configuration and names what it left out. These gaps are the ones that remain then:
+For the cops of plugins, the project index, ERB, remote configurations, another locked version and
+options that change results, rasp runs an installed RuboCop when there is one that fits. Without one
+it follows the rest of the configuration, names what it did not follow, does not rewrite the files
+and exits 2, unless `allow_unfollowed_settings = true` under `[ruby]` in `rasp.toml` accepts that.
 
 - Cops of plugins such as rubocop-rails or standard-rails, except rubocop-performance and standard-custom. The settings that these plugins change for RuboCop's own cops are followed.
 - A plugin with `enabled: false` in a `.standard.yml` is switched off, also standard-base, standard-custom and standard-performance, with which standard 1.57.0 stops with an error.
 - `fix`, `format` and `parallel` in a `.standard.yml`, which are options of the command `standardrb`.
 - The project index (`AllCops/UseProjectIndex`, off by default).
 - ERB in a `.rubocop.yml` that does more than read settings, and a remote configuration that is not in the cache.
-- `AllCops: RubyInterpreters`. A file without an extension is a Ruby script when a command in its first line starts with `ruby`, `jruby` or `rake`. RuboCop looks for these names anywhere in the line, and so takes `#!/opt/ruby/bin/python3` for Ruby.
 - A `Gemfile.lock` with another version of RuboCop or of rubocop-performance.
-- The options file `.rubocop` and the variable `RUBOCOP_OPTS`. rasp names the options that had no effect.
+- The options of the file `.rubocop` and of the variable `RUBOCOP_OPTS` that change results, such as
+  `--only` or `--config`. Options that only change what RuboCop prints are ignored.
+- `AllCops: RubyInterpreters`. A file without an extension is a Ruby script when the name of a command
+  in its first line contains `ruby` or `rake`. RuboCop looks for these names anywhere in the line, and
+  so takes `#!/opt/ruby/bin/python3` for Ruby.
+- A linked folder, and in `rasp fmt` a linked file, that leads out of the folders rasp checks. RuboCop
+  follows the link. rasp names it in a warning.
 - A file with syntax errors whose target version is Ruby 3.3 or later: RuboCop uses another parser there.
   The first error is the same in 158 of 174 files, the later ones mostly differ. The file is reported and
   left alone in the same way.
 - Code that is nested more than 12000 levels deep is left as it is, with a message.
 - Regular expressions that Ruby rejects and rasp-ruby accepts: a look-behind of variable length, a
   group that calls itself without end, and an escape that starts a range backwards (`[b-\u{41}]`).
-- `rasp fmt` and `rasp lint` leave the files alone whose configuration inherits from a gem that is not installed.
+- `rasp fmt` and `rasp lint` do not check the files whose configuration inherits from a gem that is not
+  installed, and exit 2.
 - Source files with non-ASCII characters in a rare encoding such as CP437 or ISO-2022-JP: RuboCop
   converts them, rasp-ruby reports an unsupported encoding.
 
