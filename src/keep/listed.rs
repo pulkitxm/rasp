@@ -78,7 +78,10 @@ static DIGEST: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 pub(super) fn is_list(name: &str) -> bool {
-    LIST_NAME.as_ref().is_some_and(|re| re.is_match(name)) && !has_code_extension(name)
+    let lower = name.to_ascii_lowercase();
+    (lower.contains("sum") || lower.contains("manifest"))
+        && LIST_NAME.as_ref().is_some_and(|re| re.is_match(name))
+        && !has_code_extension(name)
 }
 
 fn has_code_extension(name: &str) -> bool {

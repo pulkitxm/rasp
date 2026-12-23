@@ -25,6 +25,12 @@ struct Scanner<'a> {
 }
 
 pub(super) fn scan(text: &str, grammar: Grammar) -> (Vec<Range<usize>>, bool) {
+    let is_plain = matches!(grammar.dialect, Dialect::Plain | Dialect::Terraform);
+    let may_hold = |mark: &str| memchr::memmem::find(text.as_bytes(), mark.as_bytes()).is_some();
+    let has_long = || grammar.long.iter().any(|quote| may_hold(quote.open));
+    if is_plain && !has_long() && !(grammar.heredocs && may_hold("<<")) {
+        return (Vec::new(), false);
+    }
     let mut scanner = Scanner {
         text,
         bytes: text.as_bytes(),
