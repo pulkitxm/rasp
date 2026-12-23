@@ -1,4 +1,4 @@
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 const ERB_VALUE: &str =
     "one:\n  fields:   <%= { indexed_by: :all, sorted_by: :newest }.to_json %>\n";
@@ -18,20 +18,92 @@ fn rasp(source: &str, args: &[&str]) -> (Output, String) {
     (output, std::fs::read_to_string(&path).unwrap())
 }
 
+fn assert_left(source: &str) {
+    let (output, text) = rasp(source, &[]);
+    assert!(output.status.success(), "{source:?} {output:?}");
+    assert_eq!(text, source);
+    let printed = printed(&output);
+    assert!(
+        printed.contains("database.yml is completed by ERB, so it was left unformatted"),
+        "{source:?} {printed}"
+    );
+    let (output, text) = rasp(source, &["--check"]);
+    assert_eq!(output.status.code(), Some(2), "{source:?} {output:?}");
+    assert_eq!(text, source);
+    let printed = self::printed(&output);
+    assert!(
+        printed.contains("the file is completed by ERB, so it was not checked"),
+        "{source:?} {printed}"
+    );
+}
+
+fn printed(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned() + &String::from_utf8_lossy(&output.stdout)
+}
+
 #[test]
 fn yaml_that_erb_completes_stays_as_written() {
     for source in [ERB, ERB_VALUE] {
-        for args in [[].as_slice(), &["--check"]] {
-            let (output, text) = rasp(source, args);
-            assert!(output.status.success(), "{args:?} {output:?}");
-            assert_eq!(text, source, "{args:?}");
-            let printed = String::from_utf8_lossy(&output.stderr).into_owned()
-                + &String::from_utf8_lossy(&output.stdout);
-            assert!(
-                printed.contains("database.yml is completed by ERB, so it was left unformatted"),
-                "{printed}"
-            );
+        assert_left(source);
+    }
+}
+
+#[test]
+fn ruby_inside_a_tag_is_never_rewritten() {
+    for source in [
+        "a: [<%= \"x,y\" %>]\n",
+        "key: <%= foo(\"a\n      b\") %>\nb:    1\n",
+    ] {
+        assert_left(source);
+    }
+}
+
+#[test]
+fn a_file_skipped_for_its_missing_pragma_is_not_called_a_template() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join(".prettierrc"), "requirePragma: true\n").unwrap();
+    std::fs::write(project.path().join("database.yml"), ERB_VALUE).unwrap();
+    for args in [
+        ["fmt", "--no-cache"].as_slice(),
+        &["fmt", "--no-cache", "--check"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .arg("database.yml")
+            .current_dir(project.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?} {output:?}");
+        assert!(!printed(&output).contains("ERB"), "{args:?} {output:?}");
+    }
+}
+
+#[test]
+fn yaml_that_erb_completes_is_echoed_from_stdin_and_not_passed_by_check() {
+    use std::io::Write as _;
+    for (args, code) in [([].as_slice(), 0), (&["--check"], 2)] {
+        let project = tempfile::tempdir().unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--no-cache", "--stdin-filepath", "database.yml"])
+            .args(args)
+            .current_dir(project.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(ERB.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(code), "{args:?} {output:?}");
+        if args.is_empty() {
+            assert_eq!(String::from_utf8_lossy(&output.stdout), ERB);
         }
+        assert!(printed(&output).contains("ERB"), "{args:?} {output:?}");
     }
 }
 
@@ -61,11 +133,7 @@ fn templates_with_generated_entries_stay_as_written() {
         "list:\n  <%= items.map { |i|\n    i\n  }.join %>\n",
         "key:\n  <% 1 -%>\n  - 1\n",
     ] {
-        for args in [[].as_slice(), &["--check"]] {
-            let (output, text) = rasp(source, args);
-            assert!(output.status.success(), "{source:?} {args:?} {output:?}");
-            assert_eq!(text, source, "{args:?}");
-        }
+        assert_left(source);
     }
 }
 

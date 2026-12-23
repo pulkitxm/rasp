@@ -653,6 +653,7 @@ pub(crate) fn format_file(
             format_text(path, kind, text, &settings.options)
         })
     })??;
+    let settled = left_for_template(kind, text, &settings.options, settled);
     Ok(Some(settled_text(
         resolver, path, rel, text, settled, range,
     )))
@@ -999,10 +1000,10 @@ fn native(
     match stable::settle(text, |text| {
         format_with_blocks(path, kind, text, options, mode)
     }) {
-        Ok(Settled::Clean) if leaves_template(kind, text, options) => {
-            FileOutcome::Kept(stable::left(rel, "is completed by ERB"))
+        Ok(settled) => {
+            let settled = left_for_template(kind, text, options, settled);
+            finish(path, rel, text, &settled, mode)
         }
-        Ok(settled) => finish(path, rel, text, &settled, mode),
         Err(error) => FileOutcome::Failed(Failed {
             path: rel.to_owned(),
             message: format!("{error:#}"),
@@ -1011,10 +1012,18 @@ fn native(
     }
 }
 
+fn left_for_template(kind: Kind, text: &str, options: &Options, settled: Settled) -> Settled {
+    if matches!(settled, Settled::Clean) && leaves_template(kind, text, options) {
+        return Settled::Left("is completed by ERB".to_owned());
+    }
+    settled
+}
+
 #[cfg(feature = "js")]
 fn leaves_template(kind: Kind, text: &str, options: &Options) -> bool {
     let yaml = oxc::Language::Yaml;
     matches!(kind, Kind::Oxc(oxc::Language::Yaml))
+        && (options.require_pragma != Some(true) || has_pragma(text))
         && erb::leaves_as_written(text, |text| oxc::format(options, yaml, text))
 }
 

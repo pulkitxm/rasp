@@ -6,7 +6,7 @@ pub(super) fn format_yaml<E>(
     format: impl Fn(&str) -> Result<String, E>,
 ) -> Result<String, E> {
     match format(text) {
-        Ok(formatted) if moves_tag_lines(text, &formatted) => Ok(text.to_owned()),
+        Ok(formatted) if rewrites_tags(text, &formatted) => Ok(text.to_owned()),
         Err(_) if without_tags(text).is_some_and(|plain| format(&plain).is_ok()) => {
             Ok(text.to_owned())
         }
@@ -15,11 +15,19 @@ pub(super) fn format_yaml<E>(
 }
 
 pub(super) fn leaves_as_written<E>(text: &str, format: impl Fn(&str) -> Result<String, E>) -> bool {
-    text.contains("<%") && format(text).map_or(true, |formatted| moves_tag_lines(text, &formatted))
+    text.contains("<%") && format(text).map_or(true, |formatted| rewrites_tags(text, &formatted))
 }
 
-fn moves_tag_lines(text: &str, formatted: &str) -> bool {
-    text.contains("<%") && tag_lines(text).ne(tag_lines(formatted))
+fn rewrites_tags(text: &str, formatted: &str) -> bool {
+    text.contains("<%")
+        && (tag_lines(text).ne(tag_lines(formatted)) || tags(text).ne(tags(formatted)))
+}
+
+fn tags(text: &str) -> impl Iterator<Item = String> {
+    text.split("<%")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("%>"))
+        .map(|(tag, _)| tag.replace('\r', ""))
 }
 
 fn tag_lines(text: &str) -> impl Iterator<Item = &str> {
