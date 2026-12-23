@@ -251,7 +251,7 @@ impl Inside<'_> {
             Ok(names) => names,
             Err(_) if is_virtualenv() => return None,
             Err(error) => {
-                crate::skipped::report(dir, &error);
+                crate::skipped::unlisted(dir, &error);
                 Vec::new()
             }
         };
@@ -294,7 +294,7 @@ impl Inside<'_> {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
-                    crate::skipped::report(dir, &error);
+                    crate::skipped::unlisted(dir, &error);
                     continue;
                 }
             };

@@ -2481,7 +2481,7 @@ fn format_web(
                 writeln!(err, "error: {}: {}", failed.path, failed.message)?;
             }
         }
-    } else if report.files > 0 {
+    } else if report.files > 0 || !report.failed.is_empty() {
         if flags.diff {
             for changed in &report.changed {
                 if let Some(diff) = &changed.diff {
@@ -2674,6 +2674,17 @@ fn format_stdin(
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let text = match String::from_utf8(bytes) {
         Ok(text) => text,
+        Err(_) if flags.dry() => {
+            if level >= LogLevel::Error {
+                writeln!(
+                    std::io::stderr().lock(),
+                    "error: {}: {}",
+                    path.display(),
+                    fmt::unchecked("could not be read as UTF-8 text")
+                )?;
+            }
+            return Ok(2);
+        }
         Err(error) => {
             if level >= LogLevel::Warn {
                 writeln!(
@@ -2682,9 +2693,7 @@ fn format_stdin(
                     path.display()
                 )?;
             }
-            if !flags.dry() {
-                std::io::stdout().lock().write_all(error.as_bytes())?;
-            }
+            std::io::stdout().lock().write_all(error.as_bytes())?;
             return Ok(0);
         }
     };

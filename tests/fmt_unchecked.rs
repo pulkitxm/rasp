@@ -116,6 +116,98 @@ fn a_large_video_segment_named_ts_does_not_fail_the_check() {
 }
 
 #[test]
+fn a_video_segment_of_a_camera_does_not_fail_the_check() {
+    let dir = project();
+    let mut packet = [0_u8; 192];
+    packet[4] = 0x47;
+    write(dir.path(), "clip.mts", &packet.repeat(8));
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+    assert_eq!(code, Some(0), "{text}");
+}
+
+#[test]
+fn a_large_python_file_is_left_to_ruff() {
+    let dir = project();
+    write(dir.path(), "big.py", &b"needle = 1\n".repeat(1_100_000));
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+    assert_eq!(code, Some(0), "{text}");
+}
+
+fn piped(root: &Path, name: &str, input: &[u8]) -> (Option<i32>, String) {
+    use std::io::Write as _;
+    let mut child = command(root, &["fmt", "--check", "--stdin-filepath", name])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    let output = child.wait_with_output().unwrap();
+    (output.status.code(), printed(&output))
+}
+
+#[test]
+fn check_of_piped_text_fails_when_it_was_not_checked() {
+    let dir = project();
+    let config = br#"{"overrides": [{"files": "*.html", "options": {"parser": "glimmer"}}]}
+"#;
+    write(dir.path(), ".prettierrc", config);
+    let (code, text) = piped(dir.path(), "latin.js", b"const a = '\xe9';\n");
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("latin.js: the file could not be read as UTF-8 text"),
+        "{text}"
+    );
+    let (code, text) = piped(dir.path(), "page.html", b"<p>  a  </p>\n");
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("parser, which rasp does not support"),
+        "{text}"
+    );
+    let (code, text) = piped(dir.path(), "fine.js", b"const b = 1;\n");
+    assert_eq!(code, Some(0), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn check_of_piped_text_fails_when_its_formatter_never_settles() {
+    let dir = project();
+    let tools = tempfile::tempdir().unwrap();
+    let shfmt = tool(tools.path(), "cat; echo 'echo more'");
+    let mut run = command(dir.path(), &["fmt", "--check", "--stdin-filepath", "a.sh"]);
+    _ = run
+        .env("RASP_SHFMT", shfmt)
+        .stdin(std::process::Stdio::null());
+    let (code, text) = code_and_text(run);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("still changed by its own formatter"),
+        "{text}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_its_own_formatter_leaves_out_does_not_fail_the_check() {
+    let body = "case \"$*\" in *-version*) exit 0 ;; *skipped*) cat ;; *) tr -s ' ' ;; esac";
+    let dir = project();
+    let tools = tempfile::tempdir().unwrap();
+    write(dir.path(), "skipped.sh", b"echo  '\xe9'\n");
+    let mut run = command(dir.path(), &["fmt", "--check"]);
+    _ = run.env("RASP_SHFMT", tool(tools.path(), body));
+    let (code, text) = code_and_text(run);
+    assert_eq!(code, Some(0), "{text}");
+
+    write(dir.path(), "checked.sh", b"echo  '\xe9'\n");
+    let mut run = command(dir.path(), &["fmt", "--check"]);
+    _ = run.env("RASP_SHFMT", tool(tools.path(), body));
+    let (code, text) = code_and_text(run);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("failed checked.sh  "), "{text}");
+    assert!(!text.contains("skipped.sh"), "{text}");
+}
+
+#[test]
 fn a_large_file_that_the_config_leaves_out_does_not_fail_the_check() {
     let dir = project();
     write(
@@ -213,9 +305,9 @@ fn a_formatter_that_spins_is_stopped_at_its_processor_time() {
 #[test]
 fn a_formatter_that_needs_long_because_it_waits_is_not_stopped() {
     let body = "round=0\n\
-        while [ $round -lt 12 ]; do\n\
-        i=0; while [ $i -lt 30000 ]; do i=$((i+1)); done\n\
-        sleep 0.3; round=$((round+1))\n\
+        while [ $round -lt 8 ]; do\n\
+        i=0; while [ $i -lt 10000 ]; do i=$((i+1)); done\n\
+        sleep 0.5; round=$((round+1))\n\
         done\n\
         cat";
     let started = std::time::Instant::now();

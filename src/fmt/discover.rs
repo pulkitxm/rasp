@@ -459,6 +459,12 @@ impl Resolver {
         self.warn(super::stable::left(rel, reason));
     }
 
+    pub(crate) fn unsettled(&self, rel: &str) {
+        *self.left.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(super::stable::unchecked(&super::stable::never_settles()));
+        self.warn(super::stable::unsettled(rel));
+    }
+
     pub(crate) fn unchecked(&self) -> Option<String> {
         self.left
             .lock()

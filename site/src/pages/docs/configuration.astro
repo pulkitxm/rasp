@@ -433,9 +433,12 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     rasp runs official tools such as clang-format, shfmt, ktlint and clang-tidy
     as child processes. A pathological input can make one of them run for hours
     or grow without bound, so each one is watched and stopped when it passes a
-    limit. The file is then reported as{" "}
-    <code>skipped: path (clang-format timed out after 120s)</code> and the run
-    goes on; a skip does not fail <code>--check</code>. In{" "}
+    limit. <code>rasp fmt</code> then reports the file as{" "}
+    <code>
+      skipped: path (clang-format used more than 120s of processor time)
+    </code>{" "}
+    and leaves it as it is, and <code>rasp fmt --check</code> names it and fails
+    with exit code 2. In{" "}
     <code>rasp lint</code>, the file is listed under <code>failed</code>, so the
     run is incomplete, and a linter that checks a batch reruns the batch's other
     files one at a time. A Dockerfile that crashes hadolint is listed the same
@@ -447,9 +450,13 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
       <code>timeout</code>
     </dt>
     <dd>
-      Seconds a tool may run per file. A tool that checks a batch of files gets
-      that many seconds for each file in the batch. Default <code>120</code>;{" "}
-      <code>0</code> turns the limit off.
+      Seconds of processor time a tool may use on a file. rasp counts the time
+      of the tool and of the processes it starts, not the time on the clock, so
+      a busy machine does not change the result. A tool that only waits is
+      stopped too: when it has used less than a hundredth of the limit over that
+      many seconds, and in any case after thirty times the limit. A tool that
+      checks a batch of files gets more time for each file in the batch. Default{" "}
+      <code>120</code>; <code>0</code> turns the limit off.
     </dd>
     <dt>
       <code>memory</code>

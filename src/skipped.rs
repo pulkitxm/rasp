@@ -18,16 +18,14 @@ pub(crate) fn unwalked() -> BTreeSet<PathBuf> {
         .clone()
 }
 
-fn remember_unwalked(path: &Path, error: &ignore::Error) {
-    let denied = error
-        .io_error()
-        .is_some_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied);
-    if denied && path.is_dir() {
+pub(crate) fn unlisted(path: &Path, error: &std::io::Error) {
+    if error.kind() != std::io::ErrorKind::NotFound {
         _ = UNWALKED
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(path.to_path_buf());
     }
+    report(path, error);
 }
 
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
@@ -46,10 +44,10 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
 
 pub(crate) fn walk_error(error: &ignore::Error) {
     match error {
-        ignore::Error::WithPath { path, err } => {
-            remember_unwalked(path, err);
-            report(path, &reason(err));
-        }
+        ignore::Error::WithPath { path, err } => match err.io_error() {
+            Some(error) if path.is_dir() => unlisted(path, error),
+            _ => report(path, &reason(err)),
+        },
         ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
             walk_error(err);
         }

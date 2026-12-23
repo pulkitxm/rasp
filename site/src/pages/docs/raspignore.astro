@@ -164,7 +164,8 @@ openapi.json`}</code></pre>
     leave out files over 10 MiB, such as a generated bundle. A file or folder
     rasp cannot read, for example one without read permission, is skipped too.
     In both cases rasp carries on with the rest of the project and prints one
-    line per path:
+    line per path, and <code>rasp fmt --check</code> also fails for a file it
+    would have formatted:
   </p>
   <pre data-lang="text"><code>warning: skipped assets/bundle.js: 212 MiB is over the 10 MiB limit
 warning: skipped secrets: Permission denied (os error 13)</code></pre>

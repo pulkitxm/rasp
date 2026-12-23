@@ -417,6 +417,7 @@ fn supervise(
     let watched = limits.memory.is_some() || budget().is_some();
     let mut measured = started;
     let mut clock = limits.time.map(Clock::new);
+    let mut spent = Spent::default();
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Ok(status));
@@ -426,15 +427,16 @@ fn supervise(
         {
             child.kill();
         }
-        if let Some(reason) = clock
-            .as_mut()
-            .and_then(|clock| clock.ran_out(started.elapsed(), || group_time(child.id())))
-        {
-            return Ok(Err(End::Stopped(reason)));
-        }
-        if watched && measured.elapsed() >= MEMORY_EVERY {
+        if (watched || clock.is_some()) && measured.elapsed() >= MEMORY_EVERY {
             measured = Instant::now();
-            let rss = group_memory(child.id());
+            let (rss, times) = group_usage(child.id());
+            let busy = spent.add(times);
+            if let Some(reason) = clock
+                .as_mut()
+                .and_then(|clock| clock.ran_out(started.elapsed(), busy))
+            {
+                return Ok(Err(End::Stopped(reason)));
+            }
             record(slot, tool, rss);
             if let Some(limit) = limits
                 .memory
@@ -452,9 +454,26 @@ fn supervise(
 
 const BUSY_PART: u32 = 100;
 
+const HUNG_AFTER: u32 = 30;
+
+#[derive(Default)]
+struct Spent {
+    seen: BTreeMap<u32, Duration>,
+    total: Duration,
+}
+
+impl Spent {
+    fn add(&mut self, running: Vec<(u32, Duration)>) -> Duration {
+        for (pid, time) in running {
+            let before = self.seen.insert(pid, time).unwrap_or_default();
+            self.total = self.total.saturating_add(time.saturating_sub(before));
+        }
+        self.total
+    }
+}
+
 struct Clock {
     limit: Duration,
-    looked: Option<Duration>,
     mark: (Duration, Duration),
 }
 
@@ -462,26 +481,23 @@ impl Clock {
     const fn new(limit: Duration) -> Self {
         Self {
             limit,
-            looked: None,
             mark: (Duration::ZERO, Duration::ZERO),
         }
     }
 
-    fn ran_out(&mut self, wall: Duration, busy: impl FnOnce() -> Duration) -> Option<Reason> {
-        if wall < self.limit
-            || self
-                .looked
-                .is_some_and(|looked| wall.saturating_sub(looked) < MEMORY_EVERY)
-        {
-            return None;
-        }
-        self.looked = Some(wall);
-        let busy = busy();
+    fn ran_out(&mut self, wall: Duration, busy: Duration) -> Option<Reason> {
         if busy >= self.limit {
             return Some(Reason::Cpu(self.limit));
         }
+        if wall < self.limit {
+            return None;
+        }
+        let longest = self.limit.saturating_mul(HUNG_AFTER);
+        if wall >= longest {
+            return Some(Reason::Time(longest));
+        }
         let (since, before) = self.mark;
-        if busy < before || busy.saturating_sub(before) >= self.limit / BUSY_PART {
+        if busy.saturating_sub(before) >= self.limit / BUSY_PART {
             self.mark = (wall, busy);
             return None;
         }
@@ -489,14 +505,11 @@ impl Clock {
     }
 }
 
-fn memory_only() -> sysinfo::ProcessRefreshKind {
+fn memory_and_time() -> sysinfo::ProcessRefreshKind {
     sysinfo::ProcessRefreshKind::nothing()
         .without_tasks()
         .with_memory()
-}
-
-fn memory_and_time() -> sysinfo::ProcessRefreshKind {
-    memory_only().with_cpu()
+        .with_cpu()
 }
 
 #[cfg(target_os = "linux")]
@@ -512,17 +525,7 @@ fn process_ids() -> Vec<u32> {
 }
 
 #[cfg(target_os = "linux")]
-fn group_memory(leader: u32) -> u64 {
-    group_usage(leader, memory_only()).0
-}
-
-#[cfg(target_os = "linux")]
-fn group_time(leader: u32) -> Duration {
-    group_usage(leader, memory_and_time()).1
-}
-
-#[cfg(target_os = "linux")]
-fn group_usage(leader: u32, kind: sysinfo::ProcessRefreshKind) -> (u64, Duration) {
+fn group_usage(leader: u32) -> (u64, Vec<(u32, Duration)>) {
     static LISTED: Mutex<Option<(Instant, Vec<u32>)>> = Mutex::new(None);
     let mut listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
     let fresh = listed
@@ -538,31 +541,26 @@ fn group_usage(leader: u32, kind: sysinfo::ProcessRefreshKind) -> (u64, Duration
     *listed = Some(fresh);
     drop(listed);
     let mut system = sysinfo::System::new();
-    _ = system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&members), true, kind);
+    _ = system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&members),
+        true,
+        memory_and_time(),
+    );
     total(members.iter().filter_map(|pid| system.process(*pid)))
 }
 
-fn total<'a>(processes: impl Iterator<Item = &'a sysinfo::Process>) -> (u64, Duration) {
-    processes.fold((0, Duration::ZERO), |(memory, time), process| {
-        (
-            memory.saturating_add(process.memory()),
-            time.saturating_add(Duration::from_millis(process.accumulated_cpu_time())),
-        )
+fn total<'a>(processes: impl Iterator<Item = &'a sysinfo::Process>) -> (u64, Vec<(u32, Duration)>) {
+    processes.fold((0, Vec::new()), |(memory, mut times), process| {
+        times.push((
+            process.pid().as_u32(),
+            Duration::from_millis(process.accumulated_cpu_time()),
+        ));
+        (memory.saturating_add(process.memory()), times)
     })
 }
 
 #[cfg(not(target_os = "linux"))]
-fn group_memory(leader: u32) -> u64 {
-    group_usage(leader).0
-}
-
-#[cfg(not(target_os = "linux"))]
-fn group_time(leader: u32) -> Duration {
-    group_usage(leader).1
-}
-
-#[cfg(not(target_os = "linux"))]
-fn group_usage(leader: u32) -> (u64, Duration) {
+fn group_usage(leader: u32) -> (u64, Vec<(u32, Duration)>) {
     struct Sample {
         system: sysinfo::System,
         stale_at: Instant,
@@ -598,7 +596,7 @@ fn in_group(pid: u32, leader: u32) -> bool {
 }
 
 #[cfg(all(unix, not(target_os = "linux")))]
-fn group_total(system: &sysinfo::System, leader: u32) -> (u64, Duration) {
+fn group_total(system: &sysinfo::System, leader: u32) -> (u64, Vec<(u32, Duration)>) {
     total(
         system
             .processes()
@@ -609,7 +607,7 @@ fn group_total(system: &sysinfo::System, leader: u32) -> (u64, Duration) {
 }
 
 #[cfg(windows)]
-fn group_total(system: &sysinfo::System, leader: u32) -> (u64, Duration) {
+fn group_total(system: &sysinfo::System, leader: u32) -> (u64, Vec<(u32, Duration)>) {
     let mut family = std::collections::BTreeSet::from([sysinfo::Pid::from_u32(leader)]);
     loop {
         let known = family.len();
@@ -939,15 +937,14 @@ mod tests {
     use std::collections::BTreeMap;
     use std::time::Duration;
 
-    use super::{Clock, LEAST_JAVA, MIB, Reason, fits, half_available, pause};
+    use super::{Clock, LEAST_JAVA, MIB, Reason, Spent, fits, half_available, pause};
 
     fn stopped(looks: &[(u64, u64)]) -> Vec<&'static str> {
         let mut clock = Clock::new(Duration::from_secs(100));
         looks
             .iter()
             .map(|&(wall, busy)| {
-                let busy = Duration::from_secs(busy);
-                match clock.ran_out(Duration::from_secs(wall), || busy) {
+                match clock.ran_out(Duration::from_secs(wall), Duration::from_secs(busy)) {
                     None => "runs",
                     Some(Reason::Cpu(_)) => "used its processor time",
                     Some(Reason::Time(_)) => "stands still",
@@ -961,7 +958,7 @@ mod tests {
     fn a_child_that_waits_for_a_busy_machine_is_not_stopped() {
         assert_eq!(
             stopped(&[
-                (99, 100),
+                (99, 20),
                 (100, 30),
                 (200, 40),
                 (900, 50),
@@ -977,6 +974,35 @@ mod tests {
                 "used its processor time"
             ]
         );
+    }
+
+    #[test]
+    fn a_child_on_several_cores_is_stopped_at_the_same_processor_time() {
+        assert_eq!(
+            stopped(&[(30, 99), (31, 100)]),
+            ["runs", "used its processor time"]
+        );
+    }
+
+    #[test]
+    fn a_child_that_only_ticks_is_stopped_in_the_end() {
+        assert_eq!(
+            stopped(&[(100, 1), (200, 2), (2999, 30), (3000, 31)]),
+            ["runs", "runs", "runs", "stands still"]
+        );
+    }
+
+    #[test]
+    fn the_time_of_processes_that_ended_still_counts() {
+        let mut spent = Spent::default();
+        let seconds = Duration::from_secs;
+        assert_eq!(spent.add(vec![(1, seconds(3))]), seconds(3));
+        assert_eq!(
+            spent.add(vec![(1, seconds(3)), (2, seconds(4))]),
+            seconds(7)
+        );
+        assert_eq!(spent.add(vec![(3, seconds(5))]), seconds(12));
+        assert_eq!(spent.add(Vec::new()), seconds(12));
     }
 
     #[test]

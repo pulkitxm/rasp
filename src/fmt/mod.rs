@@ -41,7 +41,7 @@ pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config}
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
-pub(crate) use self::stable::Left;
+pub(crate) use self::stable::{Left, unchecked};
 use self::stable::{Passes, Settled};
 use crate::engine::{self, Request};
 
@@ -553,7 +553,7 @@ impl Failed {
     fn unchecked(path: &str, reason: &str) -> Self {
         Self {
             path: path.to_owned(),
-            message: stable::unchecked(reason),
+            message: unchecked(reason),
             missing: None,
         }
     }
@@ -651,8 +651,12 @@ pub(crate) fn format_file(
     if settings.skip {
         return Ok(None);
     }
-    let Ok(kind) = kind.with_parser(settings.options.parser) else {
-        return Ok(None);
+    let kind = match kind.with_parser(settings.options.parser) {
+        Ok(kind) => kind,
+        Err(parser) => {
+            resolver.leave(rel, &unsupported(parser));
+            return Ok(None);
+        }
     };
     let settled = on_large_stack(|| {
         stable::settle(text, |text| {
@@ -698,7 +702,7 @@ fn settled_text(
             None => formatted,
         },
         Settled::Never => {
-            resolver.warn(stable::unsettled(rel));
+            resolver.unsettled(rel);
             text.to_owned()
         }
         Settled::Left(reason) => {
@@ -747,7 +751,9 @@ fn not_text_reason(root: &Path, path: &str) -> Option<&'static str> {
 }
 
 fn is_video(rel: &str, bytes: &[u8]) -> bool {
-    extension(rel) == "ts" && [0, 188, 376].iter().all(|&at| bytes.get(at) == Some(&0x47))
+    let synced = |starts: [usize; 3]| starts.iter().all(|&at| bytes.get(at) == Some(&0x47));
+    matches!(extension(rel).as_str(), "ts" | "mts")
+        && (synced([0, 188, 376]) || synced([4, 196, 388]))
 }
 
 fn unsupported(parser: Parser) -> String {
@@ -757,7 +763,11 @@ fn unsupported(parser: Parser) -> String {
     )
 }
 
-fn unchecked_failure(root: &Path, outcome: FileOutcome) -> FileOutcome {
+fn unchecked_failure(
+    root: &Path,
+    outcome: FileOutcome,
+    config: &crate::config::FmtConfig,
+) -> FileOutcome {
     let failed = match outcome {
         FileOutcome::Stopped(path, reason) => Failed {
             path,
@@ -765,6 +775,9 @@ fn unchecked_failure(root: &Path, outcome: FileOutcome) -> FileOutcome {
             missing: None,
         },
         FileOutcome::Unparsed(path, parser) => Failed::unchecked(&path, &unsupported(parser)),
+        FileOutcome::NotText(path) if left_out(root, &path, config) => {
+            return FileOutcome::Skipped;
+        }
         FileOutcome::NotText(path) => match not_text_reason(root, &path) {
             Some(reason) => Failed::unchecked(&path, reason),
             None if std::fs::File::open(root.join(&path)).is_ok() => return FileOutcome::Skipped,
@@ -775,20 +788,50 @@ fn unchecked_failure(root: &Path, outcome: FileOutcome) -> FileOutcome {
     FileOutcome::Failed(failed)
 }
 
+fn probe(tool: crate::tools::Formatter) -> &'static str {
+    use crate::tools::Formatter;
+    match tool {
+        Formatter::Shfmt => "echo    probe\n",
+        Formatter::Gofmt => "package    probe\n",
+        Formatter::SwiftFormat | Formatter::Ktlint => "val    probe    =    1\n",
+        Formatter::Dart | Formatter::GoogleJavaFormat => "class    Probe    {}\n",
+        Formatter::Terraform => "probe    =    1\n",
+        Formatter::Rustfmt => "fn    probe()    {}\n",
+        Formatter::ClangFormat => "int    probe    ;\n",
+        Formatter::Buf => "syntax    =    \"proto3\"    ;\n",
+        Formatter::Mago => "<?php\n$probe    =    1    ;\n",
+        Formatter::Rubocop => "probe    =    1\nputs    probe\n",
+        #[cfg(feature = "sql")]
+        Formatter::Sqruff => "SELECT    probe    FROM    probe\n",
+    }
+}
+
+fn left_out(root: &Path, rel: &str, config: &crate::config::FmtConfig) -> bool {
+    let Some(Kind::External(tool)) = Kind::detect(rel) else {
+        return false;
+    };
+    let probe = probe(tool);
+    crate::tools::format(tool, &root.join(rel), probe, config)
+        .is_ok_and(|formatted| formatted == probe)
+}
+
 fn oversized(root: &Path, resolver: &Resolver, large: Vec<PathBuf>) -> Result<Outcomes> {
     Ok(crate::tools::in_scope(root, large, None)?
         .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(root, &path);
-            let kind = Kind::detect(&rel)?;
+            let kind = Kind::detect(&rel).filter(|kind| kind.native())?;
             if engine::skip_by_name(&rel) {
                 return None;
             }
-            if kind.native()
-                && resolver
+            let skipped = if matches!(kind, Kind::External(_)) {
+                left_out(root, &rel, resolver.external())
+            } else {
+                resolver
                     .resolve(&path, kind.group())
                     .is_ok_and(|settings| settings.skip)
-            {
+            };
+            if skipped {
                 return None;
             }
             let mut head = Vec::new();
@@ -911,7 +954,7 @@ fn tally(
         let outcome = if mode.write {
             outcome
         } else {
-            unchecked_failure(root, outcome)
+            unchecked_failure(root, outcome, resolver.external())
         };
         match outcome {
             FileOutcome::Skipped => continue,
@@ -949,14 +992,17 @@ fn tally(
         report.files += 1;
     }
     if !mode.write {
-        report
-            .failed
-            .extend(crate::skipped::unwalked().iter().map(|path| {
-                Failed::unchecked(
-                    &engine::relative(root, path),
-                    "is a folder that could not be read",
-                )
-            }));
+        report.failed.extend(
+            crate::skipped::unwalked()
+                .iter()
+                .filter(|path| !resolver.ignored(path))
+                .map(|path| {
+                    Failed::unchecked(
+                        &engine::relative(root, path),
+                        "is a folder that could not be read",
+                    )
+                }),
+        );
     }
     report
 }
@@ -1275,7 +1321,7 @@ fn kept(rel: &str, reason: &str, mode: &Mode) -> FileOutcome {
     }
     FileOutcome::Failed(Failed {
         path: rel.to_owned(),
-        message: stable::unchecked(reason),
+        message: unchecked(reason),
         missing: None,
     })
 }
