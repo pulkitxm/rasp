@@ -7,7 +7,7 @@ use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter::{
     CssInJsTemplate, ExpressionLayout, ExpressionRoot, HtmlInJsTemplate, JsEmbeddedIn,
     JsFormatOptions, JsRoot, JsxMarkup, MarkdownInJsTemplate, ProgramLayout, ProgramSemicolons,
-    Source, SourceType,
+    Source, SourceType, StatementCheck,
 };
 use oxc_formatter_core::{
     DispatchRequest, DispatchResponse, EmbeddedError, EmbeddedIr, FormatContext, FormatDispatcher,
@@ -185,7 +185,12 @@ fn format_with(
             let source = Source::from_str(text, source_type, &allocator);
             oxc_formatter::format_with_session(&session, source, settings.js.clone())
                 .result
-                .and_then(|formatted| print_from(formatted, column))
+                .and_then(|formatted| {
+                    let statements = StatementCheck::new(&formatted, text, source_type);
+                    let printed = print_from(formatted, column)?;
+                    statements.check(&printed)?;
+                    Ok(printed)
+                })
         }
         Language::Json(variant) => {
             oxc_formatter_json::format(&allocator, text, settings.json_options(variant))
