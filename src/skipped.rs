@@ -77,8 +77,11 @@ pub(crate) const EXCLUDED_FOLDER: &str = "is a folder left out by `files.exclude
 pub(crate) const EXCLUDED_PYTHON: &str =
     "is a folder whose Python files are left out by `files.exclude`";
 
-pub(crate) fn of_linted(skipped: &[Skipped]) -> usize {
-    skipped.iter().filter(|file| !file.was_named).count()
+pub(crate) fn of_linted(skipped: &[Skipped], is_selected: impl Fn(&str) -> bool) -> usize {
+    skipped
+        .iter()
+        .filter(|file| !file.was_named && is_selected(&file.path))
+        .count()
 }
 
 pub(crate) fn is_broken_link(path: &Path) -> bool {

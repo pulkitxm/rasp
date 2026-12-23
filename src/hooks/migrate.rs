@@ -352,6 +352,9 @@ fn husky(top: &Path, migration: &mut Migration) -> Result<()> {
     }
     let mut found = false;
     for name in GIT_HOOKS {
+        if crate::skipped::is_broken_link(&dir.join(name)) {
+            bail!("cannot read .husky/{name}: it is a broken link; fix or remove it");
+        }
         let Some(text) = read(&dir.join(name))? else {
             continue;
         };
@@ -387,7 +390,7 @@ fn husky(top: &Path, migration: &mut Migration) -> Result<()> {
     }
     if found {
         migration.imported.push(".husky".to_owned());
-        migration.sources.push(Source::Path(dir));
+        husky_files(dir, migration)?;
         if git::config(top, "core.hooksPath")
             .is_some_and(|p| p.trim_start_matches("./").starts_with(".husky"))
         {
@@ -404,6 +407,34 @@ fn husky(top: &Path, migration: &mut Migration) -> Result<()> {
             migration.sources.push(Source::PrepareScript);
         }
     }
+    Ok(())
+}
+
+fn husky_files(dir: PathBuf, migration: &mut Migration) -> Result<()> {
+    let mut hooks = Vec::new();
+    let mut others = Vec::new();
+    for entry in std::fs::read_dir(&dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if GIT_HOOKS.contains(&name.as_str()) || name == "husky.sh" {
+            hooks.push(entry.path());
+        } else if name != "_" && name != ".gitignore" {
+            others.push(name);
+        }
+    }
+    if others.is_empty() {
+        migration.sources.push(Source::Path(dir));
+        return Ok(());
+    }
+    others.sort();
+    hooks.sort();
+    migration.notes.push(format!(
+        "kept in .husky, because a hook may use it: {}",
+        others.join(", ")
+    ));
+    migration
+        .sources
+        .extend(hooks.into_iter().map(Source::Path));
     Ok(())
 }
 

@@ -215,10 +215,15 @@ pub(crate) fn script_blocks(source: &str) -> Vec<(usize, usize)> {
     let mut from = 0;
     while let Some(open) = lower.get(from..).and_then(|s| s.find("<script")) {
         let open = from + open;
-        let Some(tag_end) = lower.get(open..).and_then(|s| s.find('>')) else {
+        let tag = lower.get(open..).unwrap_or_default();
+        let length = match opening_length(tag) {
+            1 => tag.find('>').map(|end| end + 1),
+            length => Some(length),
+        };
+        let Some(length) = length else {
             break;
         };
-        let body = open + tag_end + 1;
+        let body = open + length;
         let Some(close) = lower.get(body..).and_then(|s| s.find("</script")) else {
             break;
         };
@@ -337,6 +342,51 @@ fn holds_code(before: &str) -> bool {
                 || kind.as_str().to_ascii_lowercase().ends_with("/typescript")
                 || kind.as_str().to_ascii_lowercase().ends_with("/babel")
         })
+}
+
+fn has_unknown_language(before: &str) -> bool {
+    static LANGUAGE: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r#"(?i)\slang\s*=\s*["']?[^"'\s>]"#).ok());
+    let tag = before
+        .to_ascii_lowercase()
+        .rfind("<script")
+        .and_then(|at| before.get(at..))
+        .unwrap_or_default();
+    LANGUAGE
+        .as_ref()
+        .is_some_and(|language| language.is_match(tag))
+        && !holds_code(before)
+}
+
+fn markup_imports(raw: &str, code: &str) -> Vec<ImportGlob> {
+    static USED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r#"\bimport\(\s*["'`](\.{1,2}/[^"'`$*{}]+)["'`]\s*\)"#,
+            r#"|<script\b[^>]*?\ssrc\s*=\s*["'](\.{1,2}/[^"'*{}]+)["']"#,
+        ))
+        .ok()
+    });
+    USED.as_ref()
+        .into_iter()
+        .flat_map(|used| used.captures_iter(raw))
+        .filter_map(|found| found.get(1).or_else(|| found.get(2)))
+        .filter(|name| code.get(name.range()) != Some(name.as_str()))
+        .map(|name| {
+            let name = name.as_str();
+            let stem = name.rsplit_once(".js").filter(|(_, rest)| rest.is_empty());
+            let stem = stem.map_or(name, |(stem, _)| stem);
+            let any = "js,mjs,cjs,jsx,ts,mts,cts,tsx,vue,svelte,astro,mdx";
+            ImportGlob {
+                folder: None,
+                patterns: vec![
+                    name.to_owned(),
+                    format!("{stem}.{{{any}}}"),
+                    format!("{stem}/index.{{{any}}}"),
+                ],
+                filter: None,
+            }
+        })
+        .collect()
 }
 
 fn is_whole(code: &str) -> bool {
@@ -518,13 +568,25 @@ fn without_templates(source: &str) -> String {
 }
 
 fn script_source(path: &Path, source: &str) -> (String, Option<usize>) {
+    let unknown = || {
+        script_blocks(source)
+            .into_iter()
+            .find(|(start, end)| {
+                let code = source.get(*start..*end).unwrap_or_default();
+                ["import", "require"].iter().any(|word| code.contains(word))
+                    && has_unknown_language(source.get(..*start).unwrap_or_default())
+            })
+            .map(|(start, _)| start)
+    };
     let code = match path.extension().and_then(|e| e.to_str()) {
-        Some("vue" | "svelte") => blank(source, &own_scripts(source, 0)),
+        Some("vue" | "svelte") => {
+            return (blank(source, &own_scripts(source, 0)), unknown());
+        }
         Some("astro") => {
             let matter = frontmatter(source);
             let mut keep = own_scripts(source, matter.map_or(0, |(_, end)| end));
             keep.extend(matter);
-            blank(source, &keep)
+            return (blank(source, &keep), unknown());
         }
         Some("mdx") => {
             let found = mdx_statements(source);
@@ -843,9 +905,11 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
         module.broken = Some(first_error(&ret.diagnostics, &module));
     } else if let Some(start) = unread {
         let (line, column) = module.line_col(u32::try_from(start).unwrap_or(u32::MAX));
-        module.broken = Some(format!(
-            "the import or export at {line}:{column} does not parse"
-        ));
+        module.broken = Some(if path.extension().is_some_and(|ext| ext == "mdx") {
+            format!("the import or export at {line}:{column} does not parse")
+        } else {
+            format!("rasp cannot read the language of the script at {line}:{column}")
+        });
     }
     let program = &ret.program;
     let mut collector = Collector {
@@ -869,6 +933,9 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     declarations(program, &source, &mut module, &collector.uses);
     module.imports.extend(collector.imports);
     module.globs = collector.globs;
+    if is_component(path) {
+        module.globs.extend(markup_imports(raw, &source));
+    }
     for import in module.imports.extract_if(.., |i| {
         i.specifier.starts_with('.') && i.specifier.contains('*')
     }) {

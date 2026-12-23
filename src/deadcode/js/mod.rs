@@ -15,6 +15,8 @@ pub(crate) mod plugins;
 mod scripts;
 mod tsconfig;
 
+pub(crate) use self::tsconfig::missing_base;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -2887,6 +2889,12 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                         path: node.path.clone(),
                         kind,
                         range,
+                        together: node
+                            .module
+                            .exports
+                            .iter()
+                            .filter(|other| other.fix == export.fix)
+                            .count(),
                     });
                 }
                 issues.push(Issue {

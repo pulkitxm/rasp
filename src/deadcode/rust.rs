@@ -215,6 +215,44 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
     text
 }
 
+fn imported_crates(code: &str) -> BTreeSet<&str> {
+    static USE: std::sync::LazyLock<Option<Regex>> =
+        std::sync::LazyLock::new(|| Regex::new(r"\buse\s+([^;]+);").ok());
+    let mut found = BTreeSet::new();
+    let statements = USE.as_ref().into_iter().flat_map(|regex| {
+        let captures = regex.captures_iter(code);
+        captures.filter_map(|capture| capture.get(1).map(|tree| tree.as_str()))
+    });
+    for tree in statements {
+        add_first_names(tree, &mut found);
+    }
+    found
+}
+
+fn add_first_names<'c>(tree: &'c str, found: &mut BTreeSet<&'c str>) {
+    let tree = tree.trim_start().trim_start_matches("::").trim_start();
+    let Some(group) = tree.strip_prefix('{') else {
+        let end = tree
+            .find(|char: char| !(char.is_alphanumeric() || char == '_'))
+            .unwrap_or(tree.len());
+        _ = found.insert(tree.get(..end).unwrap_or_default());
+        return;
+    };
+    let mut depth = 0_usize;
+    let mut start = 0;
+    for (at, char) in group.char_indices() {
+        match char {
+            '{' => depth += 1,
+            '}' if depth > 0 => depth -= 1,
+            ',' | '}' if depth == 0 => {
+                add_first_names(group.get(start..at).unwrap_or_default(), found);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+}
+
 pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
     let Some(root) = manifest_root(start) else {
         return Ok(Vec::new());
@@ -244,9 +282,9 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             .collect::<Vec<_>>()
             .join("|");
         let path_use = Regex::new(&format!(r"(?:^|[^A-Za-z0-9_:$])({alternation})\s*::"))?;
-        let item_use = Regex::new(&format!(r"\b(?:use|crate)\s+::?\s*({alternation})\b"))?;
-        let mut used: BTreeSet<&str> = BTreeSet::new();
-        for regex in [&path_use, &item_use] {
+        let extern_use = Regex::new(&format!(r"\bextern\s+crate\s+({alternation})\b"))?;
+        let mut used: BTreeSet<&str> = imported_crates(&code);
+        for regex in [&path_use, &extern_use] {
             for capture in regex.captures_iter(&code) {
                 if let Some(m) = capture.get(1) {
                     _ = used.insert(m.as_str());

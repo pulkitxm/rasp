@@ -9,12 +9,14 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result};
 
 use super::super::report::{Issue, Kind};
+use crate::skipped::is_excluded;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Removal {
     pub(crate) path: PathBuf,
     pub(crate) kind: Kind,
     pub(crate) range: (u32, u32),
+    pub(crate) together: usize,
 }
 
 #[derive(Debug, Default)]
@@ -32,6 +34,25 @@ pub(crate) struct Applied {
     pub(crate) files: usize,
     pub(crate) kept: usize,
     pub(crate) undecoded: Vec<PathBuf>,
+}
+
+fn tidied(source: &str, at: usize, pattern: &regex::Regex, to: &str) -> Option<String> {
+    let found = pattern
+        .find_iter(source)
+        .find(|found| (found.start()..=found.end()).contains(&at))?;
+    let new = pattern.replace(found.as_str(), to);
+    let head = source.get(..found.start())?;
+    Some(format!("{head}{new}{}", source.get(found.end()..)?))
+}
+
+fn without_empty_exports(mut out: String, specifiers: &[usize]) -> Result<String> {
+    let empty = regex::Regex::new(r"(?m)^\s*export\s+(type\s+)?\{\s*,?\s*\};?[ \t]*\n?")?;
+    let dangling = regex::Regex::new(r"(export\s+(?:type\s+)?\{[^}]*?),(\s*)\}")?;
+    for at in specifiers {
+        out = tidied(&out, *at, &empty, "").unwrap_or(out);
+        out = tidied(&out, *at, &dangling, "$1$2}").unwrap_or(out);
+    }
+    Ok(out)
 }
 
 impl Plan {
@@ -56,8 +77,8 @@ impl Plan {
             ..Applied::default()
         };
         if wants("exports") || wants("types") {
-            let mut by_file: BTreeMap<&PathBuf, Vec<(u32, u32)>> = BTreeMap::new();
-            for removal in &self.exports {
+            let mut by_file: BTreeMap<&PathBuf, BTreeMap<(u32, u32), Vec<usize>>> = BTreeMap::new();
+            for removal in self.exports.iter().filter(|one| !is_excluded(&one.path)) {
                 let key = match removal.kind {
                     Kind::Types | Kind::NsTypes => "types",
                     _ => "exports",
@@ -66,12 +87,12 @@ impl Plan {
                     by_file
                         .entry(&removal.path)
                         .or_default()
-                        .push(removal.range);
+                        .entry(removal.range)
+                        .or_default()
+                        .push(removal.together);
                 }
             }
-            let empty = regex::Regex::new(r"(?m)^\s*export\s+(type\s+)?\{\s*,?\s*\};?[ \t]*\n?")?;
-            let dangling = regex::Regex::new(r"(export\s+(?:type\s+)?\{[^}]*?),(\s*)\}")?;
-            for (path, mut ranges) in by_file {
+            for (path, ranges) in by_file {
                 let source = match std::fs::read_to_string(path) {
                     Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
                         applied.undecoded.push(path.clone());
@@ -79,10 +100,13 @@ impl Plan {
                     }
                     source => source.with_context(|| format!("cannot read {}", path.display()))?,
                 };
-                ranges.sort_unstable();
-                ranges.dedup();
+                let whole = ranges
+                    .into_iter()
+                    .filter(|(_, names)| names.iter().all(|together| *together == names.len()))
+                    .map(|(range, _)| range);
                 let mut out = source.clone();
-                for (start, end) in ranges.into_iter().rev() {
+                let mut specifiers = Vec::new();
+                for (start, end) in whole.rev() {
                     let (start, mut end) = (start as usize, end as usize);
                     let tail = out.get(end..).unwrap_or("");
                     let is_specifier = out
@@ -99,10 +123,15 @@ impl Plan {
                     if let (Some(head), Some(rest)) = (out.get(..start), out.get(end..)) {
                         out = format!("{head}{rest}");
                         applied.exports += 1;
+                        for later in &mut specifiers {
+                            *later -= end - start;
+                        }
+                        if is_specifier {
+                            specifiers.push(start);
+                        }
                     }
                 }
-                let out = empty.replace_all(&out, "").into_owned();
-                let out = dangling.replace_all(&out, "$1$2}").into_owned();
+                let out = without_empty_exports(out, &specifiers)?;
                 if out != source {
                     crate::write::replace(path, out)
                         .with_context(|| format!("cannot write {}", path.display()))?;
@@ -117,7 +146,7 @@ impl Plan {
                     by_file.entry(path).or_default().push((section, name));
                 }
             }
-            for (path, removals) in by_file {
+            for (path, removals) in by_file.into_iter().filter(|(path, _)| !is_excluded(path)) {
                 let source = crate::engine::read_text(path)
                     .with_context(|| format!("cannot read {}", path.display()))?;
                 let mut value: serde_json::Value = serde_json::from_str(&source)?;
@@ -152,7 +181,7 @@ impl Plan {
             }
         }
         if remove_files && wants("files") {
-            for file in &self.files {
+            for file in self.files.iter().filter(|file| !is_excluded(file)) {
                 if std::fs::remove_file(file).is_ok() {
                     applied.files += 1;
                 }

@@ -592,3 +592,185 @@ fn a_requirements_file_behind_a_broken_link_is_named() {
     assert_eq!(code, Some(2), "{out}{err}");
     assert!(err.contains("requirements.txt"), "{out}{err}");
 }
+
+#[test]
+fn a_script_in_an_unknown_language_blocks_every_removal() {
+    let page = "<template><p>a</p></template>\n<script lang=\"coffee\">\nimport X from \"./used.js\"\n</script>\n";
+    let project = Project::new(&[
+        PACKAGE,
+        ("src/a.js", b"import \"./p.vue\";\n"),
+        ("src/p.vue", page.as_bytes()),
+        USED,
+    ]);
+    let (code, out, err) = project.deadcode(FIX);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(
+        err.contains("rasp cannot read the language of the script at 2:"),
+        "{err}"
+    );
+    assert!(project.has("src/used.js"), "{out}{err}");
+    let data = "<script type=\"application/ld+json\">{ \"a\": 1 }</script>\n<p>a</p>\n";
+    let project = Project::new(&[
+        PACKAGE,
+        ("src/a.js", b"import \"./p.svelte\";\n"),
+        ("src/p.svelte", data.as_bytes()),
+    ]);
+    let (code, out, err) = project.deadcode(&[]);
+    assert_eq!(
+        (code, err.contains("skipped")),
+        (Some(0), false),
+        "{out}{err}"
+    );
+}
+
+#[test]
+fn what_the_markup_of_a_component_imports_is_in_use() {
+    for (name, text) in [
+        (
+            "p.vue",
+            "<script setup lang=\"ts\" generic=\"T extends Record<string, unknown>\">\nimport \"./used.js\";\n</script>\n",
+        ),
+        ("p.vue", "<script src=\"./used.js\"></script>\n"),
+        (
+            "p.vue",
+            "<template><a @click=\"() => import('./used.js')\">a</a></template>\n",
+        ),
+        (
+            "p.svelte",
+            "{#await import(\"./used.js\")}<p>a</p>{/await}\n",
+        ),
+        (
+            "p.svelte",
+            "<button onclick={async () => await import(\"./used\")}>a</button>\n",
+        ),
+        (
+            "p.astro",
+            "---\nconst a = 1;\n---\n<script src=\"./used.js\"></script>\n",
+        ),
+        (
+            "p.astro",
+            "<p>{(await import(\"./used.js\")).default}</p>\n",
+        ),
+        ("p.mdx", "# Title\n\n{import(\"./used.js\")}\n"),
+    ] {
+        let main = format!("import \"./{name}\";\n");
+        let project = Project::new(&[
+            PACKAGE,
+            ("src/a.js", main.as_bytes()),
+            (&format!("src/{name}"), text.as_bytes()),
+            USED,
+        ]);
+        let (code, out, err) = project.deadcode(FIX);
+        assert_eq!(code, Some(0), "{text}: {out}{err}");
+        assert!(project.has("src/used.js"), "{text}: {out}{err}");
+        assert!(!err.contains("skipped"), "{text}: {err}");
+    }
+}
+
+#[test]
+fn removing_an_export_leaves_the_others_and_every_string() {
+    let source = "export const a = () => 1, b = 2;\nexport const c = 1, d = 2;\nconst e = 1, f = 2;\nconst text = `export {};\nexport {a,}`;\nexport { e, f };\nexport { text, };\n";
+    let project = Project::new(&[
+        PACKAGE,
+        ("src/a.js", b"import { a, e } from \"./b.js\";\n\na(e);\n"),
+        ("src/b.js", source.as_bytes()),
+    ]);
+    let (code, out, err) = project.deadcode(FIX);
+    assert_eq!(code, Some(0), "{out}{err}");
+    let left = std::fs::read_to_string(project.0.path().join("src/b.js")).unwrap();
+    assert_eq!(
+        left,
+        "export const a = () => 1, b = 2;\nconst c = 1, d = 2;\nconst e = 1, f = 2;\nconst text = `export {};\nexport {a,}`;\nexport { e  };\n"
+    );
+}
+
+#[test]
+fn a_base_config_that_is_not_there_blocks_every_removal() {
+    for base in ["@acme/tsconfig/base.json", "./gone.json"] {
+        let config = format!("{{ \"extends\": \"{base}\" }}\n");
+        let project = Project::new(&[
+            PACKAGE,
+            ("src/a.js", b"import \"~/used.js\";\n"),
+            ("tsconfig.json", config.as_bytes()),
+            USED,
+        ]);
+        let (_, out, err) = project.deadcode(FIX);
+        assert!(
+            err.contains(&format!("tsconfig.json extends {base}, which is not there")),
+            "{out}{err}"
+        );
+        assert!(project.has("src/used.js"), "{out}{err}");
+    }
+}
+
+#[test]
+fn a_template_of_a_tsconfig_is_no_config() {
+    for name in [
+        "tsconfig.template.json",
+        "tsconfig-template.json",
+        "tsconfig.sample.json",
+    ] {
+        let project = Project::new(&[
+            PACKAGE,
+            ("src/a.js", b"\n"),
+            (name, b"{ \"extends\": \"{{base}}\", {{options}} }\n"),
+        ]);
+        let (code, out, err) = project.deadcode(&[]);
+        assert_eq!(code, Some(0), "{name}: {out}{err}");
+    }
+}
+
+#[test]
+fn files_the_user_excludes_are_never_changed() {
+    let manifest = b"{\n  \"name\": \"v\",\n  \"dependencies\": { \"left-pad\": \"1\" }\n}\n";
+    let project = Project::new(&[
+        (
+            "package.json",
+            b"{ \"name\": \"a\", \"main\": \"src/a.js\", \"workspaces\": [\"vendor/v\"] }\n",
+        ),
+        ("rasp.toml", b"[files]\nexclude = [\"vendor/**\"]\n"),
+        ("src/a.js", b"import \"../vendor/x.js\";\n"),
+        ("vendor/x.js", b"export const x = 1;\n"),
+        ("vendor/v/package.json", manifest),
+        ("vendor/v/dead.js", b"export {};\n"),
+    ]);
+    let (_, out, err) = project.deadcode(FIX);
+    assert!(project.has("vendor/v/dead.js"), "{out}{err}");
+    let read = |name: &str| std::fs::read(project.0.path().join(name)).unwrap();
+    assert_eq!(read("vendor/v/package.json"), manifest);
+    assert_eq!(read("vendor/x.js"), b"export const x = 1;\n");
+}
+
+#[test]
+fn every_way_to_import_a_crate_counts() {
+    for code in [
+        "#[macro_use]\nextern crate log;\n",
+        "use log;\n",
+        "use log as l;\n",
+        "pub use ::log;\n",
+        "use {std::fmt, log as l};\n",
+        "use {\n    std::{fmt, io},\n    log::{self, info},\n};\n",
+        "pub(crate) use ::{std::fmt, log};\n",
+    ] {
+        let project = Project::new(&[
+            WORKSPACE,
+            ("b/Cargo.toml", MEMBER),
+            ("b/src/lib.rs", code.as_bytes()),
+        ]);
+        let (exit, out, err) = project.deadcode(&[]);
+        assert_eq!(exit, Some(0), "{code}: {out}{err}");
+    }
+    for code in [
+        "use crate::log;\n",
+        "use crate::{log, a::Level};\n",
+        "use a::{b, log};\n",
+    ] {
+        let project = Project::new(&[
+            WORKSPACE,
+            ("b/Cargo.toml", MEMBER),
+            ("b/src/lib.rs", code.as_bytes()),
+        ]);
+        let (exit, out, err) = project.deadcode(&[]);
+        assert_eq!(exit, Some(1), "{code}: {out}{err}");
+    }
+}

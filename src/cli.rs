@@ -1340,16 +1340,19 @@ fn external_files(setup: &Setup) -> Result<Vec<PathBuf>> {
 }
 
 struct Scan {
+    root: PathBuf,
     external: Vec<PathBuf>,
-    beside_python: usize,
+    beside_python: HashSet<PathBuf>,
 }
 
 impl Scan {
     fn checked(&self, found: &engine::Outcome) -> usize {
-        let not_read = crate::skipped::of_linted(&found.skipped)
-            + found.files_failed
+        let not_read = crate::skipped::of_linted(&found.skipped, |path| {
+            let path = self.root.join(path);
+            python::is_python(&path) || self.beside_python.contains(&path)
+        }) + found.files_failed
             + crate::skipped::unread_files();
-        (self.beside_python + python::linted_files()).saturating_sub(not_read)
+        (self.beside_python.len() + python::linted_files()).saturating_sub(not_read)
     }
 }
 
@@ -1430,7 +1433,8 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     external.dedup();
     Ok(Scan {
         external,
-        beside_python: checked.len(),
+        root: setup.root.clone(),
+        beside_python: checked,
     })
 }
 
@@ -2202,7 +2206,7 @@ fn lint_with(
         ))
     .then(|| {
         let (_, scripts) = languages(&lint_targets(&setup));
-        scan(&setup, scripts).map(|scan| scan.beside_python)
+        scan(&setup, scripts).map(|scan| scan.beside_python.len())
     })
     .transpose()?;
     let mut codes = vec![external];

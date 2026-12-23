@@ -136,7 +136,11 @@ fn discover(root: &Path, config: &EnvConfig, tells: bool) -> Result<Vec<PathBuf>
                     || name == "target"))
         })
         .build()
-        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            entry
+                .map_err(|error| crate::skipped::walk_error(&error))
+                .ok()
+        })
         .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
         .map(ignore::DirEntry::into_path)
         .filter(|path| {
@@ -151,6 +155,12 @@ fn discover(root: &Path, config: &EnvConfig, tells: bool) -> Result<Vec<PathBuf>
             })
         })
         .collect();
+    let named = patterns
+        .iter()
+        .filter(|pattern| names_one_file(pattern))
+        .map(|pattern| root.join(pattern.trim_start_matches("./")))
+        .filter(|path| path.is_file());
+    found.extend(named);
     if tells {
         for pattern in patterns.iter().filter(|p| !names_one_file(p)) {
             let glob = Glob::new(pattern.trim_start_matches("./"))?.compile_matcher();
@@ -166,6 +176,7 @@ fn discover(root: &Path, config: &EnvConfig, tells: bool) -> Result<Vec<PathBuf>
         }
     }
     found.sort();
+    found.dedup();
     Ok(found)
 }
 

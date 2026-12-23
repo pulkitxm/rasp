@@ -1091,3 +1091,76 @@ fn a_config_to_migrate_behind_a_broken_link_is_named() {
         );
     }
 }
+
+#[test]
+fn a_linked_file_that_was_not_read_does_not_hide_the_checked_one() {
+    let project = with(&[
+        ("a.md", "# A [x](b.md#nope)\n"),
+        ("c.md", "[x](d.html#nope)\n"),
+    ]);
+    write(&project.root.join("b.md"), b"# B\xe9\n");
+    write(&project.root.join("d.html"), b"<p>\xe9</p>\n");
+    let (_, said) = project.rasp(&["lint", "a.md"]);
+    assert!(said.contains("inted 1 file"), "{said}");
+    assert!(!said.contains("no file was checked"), "{said}");
+    let (_, said) = project.rasp(&["lint", "c.md"]);
+    assert!(
+        said.contains("d.html: links to its headings were not checked"),
+        "{said}"
+    );
+    let project = with(&[("a.md", "[x](b.md#first)\n")]);
+    write(&project.root.join("b.md"), b"\xef\xbb\xbf# First\n");
+    let (code, said) = project.rasp(&["lint", "a.md"]);
+    assert_eq!(code, Some(0), "{said}");
+    let project = with(&[
+        ("a.md", "[x](docs/#first)\n"),
+        ("docs/README.md", "# First\n"),
+    ]);
+    let (code, said) = project.rasp(&["lint", "a.md"]);
+    assert_eq!(code, Some(0), "{said}");
+    write(&project.root.join("docs/README.md"), b"# Second\n");
+    let (code, said) = project.rasp(&["lint", "a.md"]);
+    assert_eq!(code, Some(1), "{said}");
+}
+
+#[test]
+fn env_checks_every_file_it_is_given_or_names_it() {
+    let schema = "[env]\nfiles = [\"target/.env\"]\n[env.vars.A]\ntype = \"int\"\n";
+    let project = with(&[("rasp.toml", schema), ("target/.env", "A=x\n")]);
+    let (code, said) = project.rasp(&["env", "check"]);
+    assert_eq!(code, Some(1), "{said}");
+    let schema = "[env]\nfiles = [\"apps/*/.env\"]\n[env.vars.A]\n";
+    let project = with(&[
+        ("rasp.toml", schema),
+        ("apps/a/.env", "A=1\n"),
+        ("apps/b/.env", "B=1\n"),
+    ]);
+    if harmed(&project.root.join("apps/b"), Unreadable) {
+        let (code, said) = project.rasp(&["env", "check"]);
+        assert_eq!(code, Some(2), "{said}");
+        assert!(said.contains("cannot read apps/b"), "{said}");
+    }
+}
+
+#[test]
+fn hooks_migrate_keeps_what_the_hooks_call() {
+    let project = with(&[
+        (".husky/pre-commit", "sh .husky/check.sh\n"),
+        (".husky/check.sh", "true\n"),
+    ]);
+    git(&project.root, &["init", "-q"]);
+    let (code, said) = project.rasp(&["hooks", "migrate", "--remove-sources"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(project.root.join(".husky/check.sh").is_file(), "{said}");
+    assert!(!project.root.join(".husky/pre-commit").exists(), "{said}");
+    assert!(said.contains("check.sh"), "{said}");
+}
+
+#[test]
+fn a_commit_msg_hook_without_a_message_is_an_error() {
+    let project = with(&[("rasp.toml", "[hooks.commit-msg]\nconventional = true\n")]);
+    git(&project.root, &["init", "-q"]);
+    let (code, said) = project.rasp(&["hooks", "run", "commit-msg"]);
+    assert_eq!(code, Some(2), "{said}");
+    assert!(said.contains("needs the file with the message"), "{said}");
+}

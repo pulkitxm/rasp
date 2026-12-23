@@ -751,6 +751,9 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
         );
     }
     let problems = match options.args.first() {
+        None if options.hook == "commit-msg" && hook.conventional.is_some() => {
+            bail!("`rasp hooks run commit-msg` needs the file with the message, as git passes it");
+        }
         Some(file) if options.hook == "commit-msg" => {
             commit_msg::check(&top, &loaded.config, hook, &top.join(file), style)?
         }

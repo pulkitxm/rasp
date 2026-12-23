@@ -179,7 +179,7 @@ static NAMED_IN_COMMENT: LazyLock<Option<Regex>> =
 static MARKUP: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\([^)]*\)|<[^>]*>|\{[^}]*\}").ok());
 
-fn heading_ids(text: &str, mdx: bool) -> HashSet<String> {
+fn heading_ids(text: &str, every: bool) -> HashSet<String> {
     let mut ids = HashSet::new();
     let mut slugs = HashMap::new();
     let mut fence: Option<&str> = None;
@@ -206,7 +206,7 @@ fn heading_ids(text: &str, mdx: bool) -> HashSet<String> {
             .and_then(|found| found.get(1))
         {
             _ = ids.insert(named.as_str().to_lowercase());
-        } else if mdx && let Some(markup) = MARKUP.as_ref() {
+        } else if every && let Some(markup) = MARKUP.as_ref() {
             let slug: String = markup
                 .replace_all(title, "$1")
                 .trim()
@@ -244,10 +244,23 @@ fn is_heading(url: &str, known: &mut HashMap<PathBuf, HashSet<String>>) -> bool 
     known
         .entry(path)
         .or_insert_with_key(|path| {
-            let mdx = path.extension().is_some_and(|ext| ext == "mdx");
-            std::fs::read_to_string(path).map_or_default(|text| heading_ids(&text, mdx))
+            let readme = path.join("README.md");
+            let file = if path.is_dir() { &readme } else { path };
+            let text = std::fs::read_to_string(file).unwrap_or_default();
+            let marked = text.strip_prefix('\u{feff}');
+            let is_ours = path.is_dir()
+                || marked.is_some()
+                || path.extension().is_some_and(|ext| ext == "mdx");
+            heading_ids(marked.unwrap_or(&text), is_ours)
         })
         .contains(&fragment)
+}
+
+fn has_headings(path: &Path) -> bool {
+    is_markdown(&path.to_string_lossy())
+        || path
+            .extension()
+            .is_some_and(|ext| ext == "html" || ext == "htm")
 }
 
 fn closed_targets(
@@ -259,7 +272,7 @@ fn closed_targets(
     let unread: BTreeMap<&Path, String> = targets
         .values()
         .flatten()
-        .filter(|(path, has_fragment)| *has_fragment && is_markdown(&path.to_string_lossy()))
+        .filter(|(path, has_fragment)| *has_fragment && has_headings(path))
         .map(|(path, _)| path.as_path())
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -375,7 +388,13 @@ pub(crate) fn lint(
             checked.extend(entries.iter().filter_map(|entry| {
                 let url = url::Url::parse(&entry.url).ok()?;
                 let path = url.to_file_path().ok()?;
-                Some((path, url.fragment().is_some()))
+                let has_fragment = url.fragment().is_some();
+                let page = if has_fragment && path.is_dir() {
+                    path.join("README.md")
+                } else {
+                    path
+                };
+                Some((page, has_fragment))
             }));
         }
         for (input, entries) in report.error_map.into_iter().chain(report.timeout_map) {

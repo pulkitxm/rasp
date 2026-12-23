@@ -1,5 +1,6 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::Value as Json;
 
@@ -14,11 +15,25 @@ struct Options {
     source: Option<String>,
 }
 
+static MISSING_BASES: Mutex<BTreeSet<(PathBuf, String)>> = Mutex::new(BTreeSet::new());
+
+pub(crate) fn missing_base() -> Option<(PathBuf, String)> {
+    let missing = MISSING_BASES.lock().unwrap_or_else(PoisonError::into_inner);
+    missing.first().cloned()
+}
+
+fn is_template(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    ["template", "sample", "example"]
+        .iter()
+        .any(|word| name.contains(word))
+}
+
 pub(super) fn read(path: &Path) -> Option<Json> {
     let is_installed = path
         .components()
         .any(|part| part.as_os_str() == "node_modules");
-    if is_installed {
+    if is_installed || is_template(path) {
         return json5::from_str(&crate::engine::read_text(path).ok()?).ok();
     }
     let text = crate::deadcode::read_settings(path)?;
@@ -68,6 +83,11 @@ fn load(path: &Path, seen: &mut HashSet<PathBuf>) -> Options {
             options.files = inherited.files.or(options.files);
             options.out = inherited.out.or(options.out);
             options.source = inherited.source.or(options.source);
+        } else {
+            _ = MISSING_BASES
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert((path.clone(), parent.to_owned()));
         }
     }
     let list = |key: &str| {

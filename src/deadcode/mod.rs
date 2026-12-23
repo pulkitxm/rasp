@@ -224,6 +224,19 @@ pub(crate) fn read_toml(path: &Path) -> Option<(String, toml::Table)> {
     }
 }
 
+#[cfg(feature = "js")]
+fn has_bases(err: &mut dyn std::io::Write, label: &str) -> Result<bool> {
+    let Some((config, base)) = js::missing_base() else {
+        return Ok(true);
+    };
+    writeln!(
+        err,
+        "rasp deadcode: removed nothing from {label}, because {} extends {base}, which is not there; install it or fix the name first",
+        crate::skipped::shown(&config)
+    )?;
+    Ok(false)
+}
+
 fn read_everything(err: &mut dyn std::io::Write, label: &str) -> Result<bool> {
     let unread = crate::skipped::all_unread();
     let Some(first) = unread.first() else {
@@ -384,7 +397,10 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                             issue.file = rel.to_string_lossy().replace('\\', "/");
                         }
                     }
-                    if args.fix && read_everything(&mut err, &label)? {
+                    if args.fix
+                        && has_bases(&mut err, &label)?
+                        && read_everything(&mut err, &label)?
+                    {
                         let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
                         let applied = analysis.fixes.apply(&types, args.allow_remove_files)?;
                         writeln!(
