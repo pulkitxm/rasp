@@ -58,15 +58,26 @@ pub(crate) struct Outcome {
     pub(crate) failed: Vec<Failure>,
     pub(crate) problems: Gathered,
     pub(crate) reused: usize,
-    pub(crate) kept: BTreeMap<usize, Done>,
+    pub(crate) kept: BTreeMap<usize, Kept>,
     pub(crate) resumed: usize,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) enum Done {
-    Measured(Box<Record>, Vec<String>, bool),
+    Measured {
+        record: Box<Record>,
+        retried: Vec<String>,
+        is_calm: bool,
+        is_saved: bool,
+    },
     Reused(Box<Record>),
     Failed(String),
+}
+
+#[derive(Debug)]
+pub(crate) enum Kept {
+    Here(Done),
+    OnDisk { was_reused: bool },
 }
 
 pub(crate) fn progress(text: &str) {
@@ -249,18 +260,25 @@ fn perform(
     match measure(job, settings, worker, machine, retried) {
         Ok(ControlFlow::Break(retried)) => Ok(ControlFlow::Break(retried)),
         Ok(ControlFlow::Continue((record, retried, is_calm))) => {
-            if let Some(store) = store_for(job, settings)
+            let mut is_saved = record.files.as_ref().is_some_and(|files| !files.is_empty());
+            let store = store_for(job, settings);
+            is_saved &= store.is_some();
+            if let Some(store) = store
                 && let Err(error) = store.save(&job.key(store), record.clone())
             {
+                is_saved = false;
                 progress(&format!(
                     "rasp audit: cannot keep the result of {}: {error:#}",
                     job.target
                 ));
             }
             let record = Box::new(record.without_files());
-            Ok(ControlFlow::Continue(Done::Measured(
-                record, retried, is_calm,
-            )))
+            Ok(ControlFlow::Continue(Done::Measured {
+                record,
+                retried,
+                is_calm,
+                is_saved,
+            }))
         }
         Err(error) if error.downcast_ref::<std::io::Error>().is_some() => Err(error),
         Err(error) => Ok(ControlFlow::Continue(Done::Failed(format!("{error:#}")))),
@@ -306,7 +324,9 @@ fn tell(job: &Job, done: &Done, finished: usize, total: usize, headers: &Headers
     let page = format!("{} [{}]", job.target, job.form_factor.name());
     let head = format!("rasp audit: {finished}/{total} {page}");
     match done {
-        Done::Measured(record, retried, _) => {
+        Done::Measured {
+            record, retried, ..
+        } => {
             for reason in retried {
                 progress(&format!(
                     "rasp audit: {page} needed a second try: {}",
@@ -386,8 +406,11 @@ impl Ledger {
                 settings.lighthouse.headers,
             );
         }
-        if settings.keep_quiet && !done.is_busy() {
-            drop(self.outcome.kept.insert(index, done.clone()));
+        if settings.keep_quiet
+            && !done.is_busy()
+            && let Some(job) = jobs.get(index)
+        {
+            drop(self.outcome.kept.insert(index, Kept::of(job, &done)));
         }
         self.place(jobs, index, done, settings);
     }
@@ -408,10 +431,36 @@ impl Ledger {
     }
 }
 
+impl Kept {
+    fn of(job: &Job, done: &Done) -> Self {
+        match done {
+            Done::Reused(_) if job.folder.is_some() => Self::OnDisk { was_reused: true },
+            Done::Measured { is_saved: true, .. } => Self::OnDisk { was_reused: false },
+            done => Self::Here(done.clone()),
+        }
+    }
+
+    fn take(self, job: &Job, settings: &Settings<'_>) -> Option<Done> {
+        match self {
+            Self::Here(done) => Some(done),
+            Self::OnDisk { was_reused: true } => saved(job, settings),
+            Self::OnDisk { was_reused: false } => match saved(job, settings)? {
+                Done::Reused(record) => Some(Done::Measured {
+                    record,
+                    retried: Vec::new(),
+                    is_calm: true,
+                    is_saved: true,
+                }),
+                done => Some(done),
+            },
+        }
+    }
+}
+
 impl Done {
     fn is_busy(&self) -> bool {
         match self {
-            Self::Measured(record, ..) | Self::Reused(record) => record.result.busy,
+            Self::Measured { record, .. } | Self::Reused(record) => record.result.busy,
             Self::Failed(_) => false,
         }
     }
@@ -420,7 +469,7 @@ impl Done {
 impl Outcome {
     fn settle(&mut self, job: &Job, done: Done, allowed: &PathGlobs) {
         let record = match done {
-            Done::Measured(record, ..) => record,
+            Done::Measured { record, .. } => record,
             Done::Reused(record) => {
                 if job.folder.is_some() {
                     self.reused += 1;
@@ -533,7 +582,7 @@ impl<'a> Known<'a> {
 pub(crate) fn run(
     jobs: &[Job],
     settings: &Settings<'_>,
-    mut before: BTreeMap<usize, Done>,
+    before: BTreeMap<usize, Kept>,
 ) -> Result<Outcome> {
     let ledger = Mutex::new(Ledger::default());
     let enter = |index, done| lock(&ledger).enter(jobs, index, done, settings);
@@ -545,20 +594,17 @@ pub(crate) fn run(
         settings.workers.max(1)
     };
     let mut workers: Vec<Option<Worker>> = std::iter::repeat_with(|| None).take(most).collect();
-    let mut numbered: Vec<(usize, &Job)> = jobs.iter().enumerate().collect();
-    numbered.retain(|(index, _)| {
-        let done = before.remove(index);
-        let is_new = done.is_none();
-        if let Some(done) = done {
-            lock(&ledger).enter_again(jobs, *index, done, settings);
-        }
-        is_new
-    });
+    let numbered: Vec<(usize, &Job)> = jobs.iter().enumerate().collect();
+    let before = Mutex::new(before);
     for batch in numbered.chunks(most * BATCH_PER_WORKER) {
         let unsaved = Mutex::new(Vec::new());
         spread(&mut workers, batch.to_vec(), |(index, job), _| {
-            match saved(job, settings) {
-                Some(done) => enter(index, done),
+            let kept = lock(&before).remove(&index);
+            let is_new = kept.is_none();
+            let done = kept.map_or_else(|| saved(job, settings), |kept| kept.take(job, settings));
+            match done {
+                Some(done) if is_new => enter(index, done),
+                Some(done) => lock(&ledger).enter_again(jobs, index, done, settings),
                 None => lock(&unsaved).push((index, job)),
             }
             Ok(())
@@ -573,7 +619,7 @@ pub(crate) fn run(
             let few = workers.get_mut(..quiet).unwrap_or_default();
             spread(few, samples, |(index, job), worker| {
                 let done = in_quiet(job, settings, worker, Vec::new())?;
-                if let Done::Measured(_, _, is_calm) = &done {
+                if let Done::Measured { is_calm, .. } = &done {
                     lock(&known).learn(job, *is_calm);
                 }
                 enter(index, done);
@@ -626,16 +672,29 @@ pub(crate) fn run(
         .outcome)
 }
 
-pub(crate) fn tidy(jobs: &[Job], store: &Store) {
-    jobs.iter()
-        .filter(|job| job.folder.is_none())
-        .for_each(|job| store.forget(&job.key(store)));
-    store.tidy();
+pub(crate) struct Leftovers {
+    store: Store,
+    live: Vec<String>,
+}
+
+impl Leftovers {
+    pub(crate) fn new(store: Store, jobs: &[Job]) -> Self {
+        let live = jobs.iter().filter(|job| job.folder.is_none());
+        Self {
+            live: live.map(|job| job.key(&store)).collect(),
+            store,
+        }
+    }
+
+    pub(crate) fn tidy(&self) {
+        self.live.iter().for_each(|key| self.store.forget(key));
+        self.store.tidy();
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Folder, FormFactor, Job, Known};
+    use super::{Done, Folder, FormFactor, Job, Kept, Known, Record};
 
     fn page(group: &str) -> Job {
         Job {
@@ -681,5 +740,31 @@ mod tests {
         assert!(!known.is_calm(&other));
         let samples = known.take_samples(&mut vec![(6, &calm), (7, &other)], 2);
         assert!(samples.is_empty(), "both groups are known");
+    }
+
+    #[test]
+    fn a_result_that_is_on_disk_is_not_held_in_memory_too() {
+        let folder = page("/docs/*");
+        let live = Job {
+            folder: None,
+            ..page("/docs/*")
+        };
+        let measured = |is_saved| Done::Measured {
+            record: Box::default(),
+            retried: Vec::new(),
+            is_calm: true,
+            is_saved,
+        };
+        let reused = Done::Reused(Box::<Record>::default());
+        let kept = |job, done: &Done| match Kept::of(job, done) {
+            Kept::Here(_) => "here",
+            Kept::OnDisk { was_reused: true } => "reused",
+            Kept::OnDisk { was_reused: false } => "measured",
+        };
+        assert_eq!(kept(&folder, &reused), "reused");
+        assert_eq!(kept(&folder, &measured(true)), "measured");
+        assert_eq!(kept(&folder, &measured(false)), "here");
+        assert_eq!(kept(&folder, &Done::Failed(String::new())), "here");
+        assert_eq!(kept(&live, &reused), "here", "a live page is asked once");
     }
 }

@@ -665,6 +665,13 @@ fn an_interrupted_live_run_continues_and_a_finished_one_starts_again() {
     );
     drop(run());
     assert_eq!(site.log().len(), 4, "a live site may have changed");
+    let args = ["--sitemap", "--report-dir", "rasp.toml/reports", &base];
+    let output = site.audit(&args);
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
+    assert_eq!(saved_results(&site), 2, "no report has them yet");
+    drop(run());
+    assert_eq!(site.log().len(), 6);
+    assert_eq!(saved_results(&site), 0);
 }
 
 #[test]

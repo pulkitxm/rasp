@@ -46,7 +46,7 @@ use self::lighthouse::Options;
 use self::live::Headers;
 use self::locate::Home;
 use self::pages::{PathGlobs, Shard};
-use self::run::{Job, Settings, progress};
+use self::run::{Job, Leftovers, Settings, progress};
 use self::runtime::Runtime;
 use self::serve::StaticServer;
 use self::store::Store;
@@ -498,7 +498,7 @@ fn lighthouse_pass(
     headers: &Headers,
     root: &Path,
     judge: &Judge<'_>,
-) -> Result<()> {
+) -> Result<Option<Leftovers>> {
     let web = judge.web;
     let runtime = Runtime::prepare(&web.chrome, root)?;
     let mut servers = Vec::new();
@@ -556,9 +556,6 @@ fn lighthouse_pass(
         settings.keep_quiet = false;
         outcome = run::run(&jobs, &settings, outcome.kept)?;
     }
-    if let Some(store) = &store {
-        run::tidy(&jobs, store);
-    }
     if !sharded {
         outcome
             .results
@@ -590,7 +587,7 @@ fn lighthouse_pass(
     report.reused = outcome.reused;
     report.lighthouse = Some(runtime.lighthouse_label);
     report.chrome = Some(runtime.chrome_label);
-    Ok(())
+    Ok(store.map(|store| Leftovers::new(store, &jobs)))
 }
 
 fn cores() -> usize {
@@ -768,10 +765,11 @@ fn web(args: &WebArgs) -> Result<ExitCode> {
         static_pass(&mut report, &found, &root, &web, &headers)?;
     }
     report.left_out = std::mem::take(&mut found.left_out);
+    let mut leftovers = None;
     if let Some(place) = &place {
         let baseline = Baseline::load(&place.path)?;
         let judge = Judge::new(&found.pages, &web, baseline.as_ref())?;
-        lighthouse_pass(&mut report, &found, args, &headers, &root, &judge)?;
+        leftovers = lighthouse_pass(&mut report, &found, args, &headers, &root, &judge)?;
         for result in &report.results {
             report
                 .findings
@@ -785,13 +783,17 @@ fn web(args: &WebArgs) -> Result<ExitCode> {
     if !headers.is_empty() {
         report.redact(&|text| headers.redact(text));
     }
-    conclude(
+    let code = conclude(
         report,
         &args.output,
         &web,
         &root,
         place.as_ref().map(|place| place.path.as_path()),
-    )
+    )?;
+    if let Some(leftovers) = leftovers {
+        leftovers.tidy();
+    }
+    Ok(code)
 }
 
 fn merged(args: &MergeArgs) -> Result<ExitCode> {
