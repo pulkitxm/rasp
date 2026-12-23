@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::defaults::{DEFAULTS, PLUGINS};
+use super::defaults::{DEFAULTS, plugin};
 use super::environment::Environment;
 use super::erb::{self, Scope};
 use super::gems::{GemDirs, Lockfile, parse_lockfile};
@@ -315,7 +315,7 @@ impl<'a> Loader<'a> {
     }
 
     fn plugin(&self, name: &str) -> Option<Map> {
-        if let Some(known) = PLUGINS.get(name) {
+        if let Some(known) = plugin(name) {
             return known.as_map().cloned();
         }
         let file = join(&self.gem_dir(name).ok()?, "config/default.yml");

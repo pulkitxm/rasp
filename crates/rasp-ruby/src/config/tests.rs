@@ -401,6 +401,19 @@ fn new_and_default_switches() {
 }
 
 #[test]
+fn a_cop_without_default_settings_can_be_configured() {
+    let cop = "Sorbet/ValidGemVersionAnnotations";
+    let settings = format!("{cop}: {{Enabled: false}}\n");
+    let with_plugin = format!("plugins: rubocop-sorbet\n{settings}");
+    let config = single("no-defaults-1", &with_plugin).config();
+    assert_eq!(
+        config.for_badge(cop).get("Enabled"),
+        Some(&Value::Bool(false))
+    );
+    assert!(single("no-defaults-2", &settings).load().is_err());
+}
+
+#[test]
 fn unknown_cops_fail_unless_a_plugin_may_define_them() {
     let project = single("unknown-1", "Style/Alais:\n  Enabled: true\n");
     let error = project.load().unwrap_err();
