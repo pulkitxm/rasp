@@ -766,9 +766,15 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let places = LazyCell::new(|| Places::new(ctx));
     let mut chars = ctx.text.char_indices().peekable();
     let mut last = None;
+    let mut visible = None;
+    let mut next = (0, None);
     while let Some((at, c)) = chars.next() {
         let before = last.replace(c);
-        if !is_invisible(c) || (at == 0 && c == '\u{FEFF}') {
+        if !is_invisible(c) {
+            visible = Some(c);
+            continue;
+        }
+        if at == 0 && c == '\u{FEFF}' {
             continue;
         }
         if shapes_text(c, before, chars.peek().map(|&(_, after)| after)) {
@@ -779,10 +785,15 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             at + c.len_utf8(),
             format!("invisible character U+{:04X}", u32::from(c)),
         );
+        if at >= next.0 {
+            let rest = ctx.text.get(at..).unwrap_or("");
+            let visible = rest.char_indices().find(|(_, c)| !is_invisible(*c));
+            next = visible.map_or((usize::MAX, None), |(after, c)| (at + after, Some(c)));
+        }
         let place = places.at(at);
         out.push(if is_page || place == Place::Value {
             finding.without_fix(keep::VALUE)
-        } else if holds_apart(ctx.text, at, place) {
+        } else if holds_apart(c, place, visible, next.1) {
             finding.without_fix("not fixed: it keeps two characters apart")
         } else {
             finding.with_fix("")
@@ -790,17 +801,19 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
 }
 
-fn holds_apart(text: &str, at: usize, place: Place) -> bool {
-    let (before, after) = text.split_at(at);
-    let may_be_code = after.starts_with(['\u{FEFF}', '\u{200C}', '\u{200D}']);
-    let before = before.chars().rev().find(|c| !is_invisible(*c));
-    let after = after.chars().find(|c| !is_invisible(*c));
+fn holds_apart(c: char, place: Place, before: Option<char>, after: Option<char>) -> bool {
     let is_mark = |c: char| c.is_ascii_punctuation();
+    let is_operator = |c: char| is_mark(c) && !"()[]{},;".contains(c);
     let is_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
-    before.zip(after).is_some_and(|(before, after)| {
-        is_mark(before) && is_mark(after)
-            || may_be_code && place == Place::Code && is_word(before) && is_word(after)
-    })
+    let both = |is: &dyn Fn(char) -> bool| before.is_some_and(is) && after.is_some_and(is);
+    if place == Place::Code {
+        matches!(c, '\u{FEFF}' | '\u{200C}' | '\u{200D}') && (both(&is_word) || both(&is_operator))
+    } else {
+        let is_space = |c: Option<char>| c.is_none_or(char::is_whitespace);
+        !is_space(before)
+            && !is_space(after)
+            && (before.is_some_and(is_mark) || after.is_some_and(is_mark))
+    }
 }
 
 pub(crate) fn no_smart_quotes(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
@@ -881,7 +894,7 @@ fn has_extension(ctx: &FileCtx<'_>, extensions: &[&str]) -> bool {
 }
 
 const PATCHES: &[&str] = &["patch", "diff"];
-const TABLES: &[&str] = &["csv", "tsv", "tab"];
+const TABLES: &[&str] = &["csv", "tsv", "tab", "psv"];
 
 pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if ctx.lang == Lang::Markdown || has_extension(ctx, PATCHES) || has_extension(ctx, TABLES) {

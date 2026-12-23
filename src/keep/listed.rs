@@ -11,6 +11,7 @@ use super::Keep;
 const LARGEST_LIST: u64 = 256 << 20;
 const DEPTH_WITHOUT_GIT: usize = 4;
 const SIGNATURES: &[&str] = &["asc", "sig", "sign", "minisig", "p7s", "sigstore", "gpg"];
+const SIGSTORE: &[&str] = &[".sigstore.json", ".SIGSTORE.JSON"];
 pub(super) const DIGESTS: &[&str] = &[
     "md5",
     "md5sum",
@@ -94,7 +95,11 @@ fn known() -> MutexGuard<'static, Known> {
 }
 
 pub(crate) fn walked(folders: Walked) {
-    known().fresh.push(folders);
+    let start = |walk: &Walked| walk.first().map(|(dir, _)| dir.clone());
+    let new = start(&folders);
+    let fresh = &mut known().fresh;
+    fresh.retain(|walk| start(walk) != new);
+    fresh.push(folders);
 }
 
 pub(super) fn forget() {
@@ -113,7 +118,7 @@ impl Folder {
             _ = self.summed.insert(stem.to_owned());
         } else if SIGNATURES.iter().any(is_one) {
             _ = self.signed.insert(stem.to_owned());
-        } else if let Some(stem) = name.strip_suffix(".sigstore.json") {
+        } else if let Some(stem) = SIGSTORE.iter().find_map(|end| name.strip_suffix(end)) {
             _ = self.signed.insert(stem.to_owned());
         }
     }
@@ -163,7 +168,9 @@ pub(crate) fn is_notable(name: &str) -> bool {
     let known = match ext {
         [] => matches!(name, "PKGBUILD" | "APKBUILD" | "Manifest" | "RECORD"),
         b"git" => name == ".git",
-        b"json" => name == ".cargo-checksum.json" || name.ends_with(".sigstore.json"),
+        b"json" | b"JSON" => {
+            name == ".cargo-checksum.json" || SIGSTORE.iter().any(|end| name.ends_with(end))
+        }
         b"dist-info" => true,
         _ => SIGNATURES.iter().any(is_ext) || DIGESTS.iter().any(is_ext),
     };

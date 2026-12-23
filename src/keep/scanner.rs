@@ -680,13 +680,20 @@ impl Scanner<'_> {
     }
 
     fn character(&self, at: usize) -> usize {
-        let end = if self.bytes.get(at + 1) == Some(&b'\\') {
+        const LONGEST_ESCAPE: usize = 10;
+        let escaped = self.bytes.get(at + 1) == Some(&b'\\');
+        let from = if escaped {
             at + 3
         } else {
-            at + 2
+            let first = self.text.get(at + 1..).and_then(|rest| rest.chars().next());
+            at + 1 + first.map_or(0, char::len_utf8)
         };
-        if self.bytes.get(end) == Some(&b'\'') {
-            end + 1
+        let most = if escaped { LONGEST_ESCAPE } else { 1 };
+        let rest = self.bytes.get(from..).unwrap_or(&[]);
+        let is_inside = |byte: &&u8| byte.is_ascii_alphanumeric() || matches!(byte, b'{' | b'}');
+        let length = rest.iter().take(most - 1).take_while(is_inside).count();
+        if rest.get(length) == Some(&b'\'') {
+            from + length + 1
         } else {
             at + 1
         }

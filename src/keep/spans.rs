@@ -274,6 +274,9 @@ fn may_be_random(bytes: &[u8], start: usize, end: usize) -> bool {
     let Some(first) = inside.iter().position(|byte| is_encoded(*byte)) else {
         return false;
     };
+    if inside.iter().skip(first).any(|byte| !is_encoded(*byte)) {
+        return true;
+    }
     let (before, after) = bytes.split_at(start + first);
     let run = |bytes: &mut dyn Iterator<Item = &u8>, most: usize| {
         bytes

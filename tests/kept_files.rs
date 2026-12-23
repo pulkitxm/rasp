@@ -192,9 +192,10 @@ fn a_new_line_at_the_end_is_like_the_others() {
 #[test]
 fn a_blank_line_in_a_table_is_a_record() {
     let blank = "name\none\n\n";
-    let dir = project(&[("a.csv", blank), ("b.csv", "name\none")]);
+    let dir = project(&[("a.csv", blank), ("a.psv", blank), ("b.csv", "name\none")]);
     drop(rasp(dir.path(), &["check", "--fix"]));
     assert_eq!(read(dir.path(), "a.csv"), blank);
+    assert_eq!(read(dir.path(), "a.psv"), blank);
     assert_eq!(read(dir.path(), "b.csv"), "name\none\n");
 }
 
@@ -483,12 +484,15 @@ fn invisible_characters_in_a_page_are_reported_and_kept() {
 
 #[test]
 fn an_invisible_character_that_keeps_two_others_apart_stays() {
-    let kept = "/* a/* b *\u{200b}/ c *\u{200b}\u{2060}/ d */\nreturn\u{feff}a;\nb\u{200d}c;\n";
-    let fixed = "/* a\u{200b}b */\nlet c\u{200b} = 1;\n";
+    let kept = "a +\u{feff}+ b;\n/* a/* b *\u{200b}/ c *\u{200b}\u{2060}/ d */\n//\u{200b}go:x\n// eslint\u{200b}-disable\nreturn\u{feff}a;\nb\u{200d}c;\n";
+    let fixed = "/* a\u{200b}b */\nlet c\u{200b} = 1;\nif (c) {\u{202e}}\nf(\u{200b});\n";
     let dir = project(&[("a.js", kept), ("b.js", fixed)]);
     let output = rasp(dir.path(), &["check", "--fix"]);
     assert_eq!(read(dir.path(), "a.js"), kept);
-    assert_eq!(read(dir.path(), "b.js"), "/* ab */\nlet c = 1;\n");
+    assert_eq!(
+        read(dir.path(), "b.js"),
+        "/* ab */\nlet c = 1;\nif (c) {}\nf();\n"
+    );
     assert!(
         text(&output).contains("U+200B (not fixed: it keeps two characters apart)"),
         "{}",

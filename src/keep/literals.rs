@@ -883,8 +883,13 @@ fn kept_elements(text: &str) -> Vec<Range<usize>> {
             if open.ends_with(|c: char| c.is_ascii_alphabetic()) && rest.starts_with(is_word) {
                 continue;
             }
-            let end = rest.find(close).map(|at| from + at + close.len());
-            from = end.unwrap_or(text.len());
+            let is_whole = |end: &usize| {
+                let after = lower.get(*end..).unwrap_or("");
+                !close.starts_with('<') || after.trim_ascii_start().starts_with('>')
+            };
+            let ends = rest.match_indices(close);
+            let mut ends = ends.map(|(at, _)| from + at + close.len());
+            from = ends.find(is_whole).unwrap_or(text.len());
             found.push(start..from);
         }
     }
