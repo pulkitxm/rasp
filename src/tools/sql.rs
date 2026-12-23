@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
@@ -13,6 +14,7 @@ use self::limits::Limits;
 use self::threads::side_by_side;
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Fixed, Found};
+use crate::child::SQRUFF;
 use crate::diagnostic::Severity;
 use crate::fmt::Left;
 
@@ -329,6 +331,15 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(lint_files(replies))
 }
 
+static CRASHED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn lost_a_file(error: &anyhow::Error) -> bool {
+    CRASHED.load(Ordering::Acquire)
+        && error
+            .downcast_ref::<FileFailure>()
+            .is_some_and(|file| file.tool == SQRUFF)
+}
+
 const LARGE_FILE: &str = "sqruff/large_file_skip_fail";
 
 fn lint_files(replies: Vec<(String, Reply)>) -> Linted {
@@ -339,11 +350,15 @@ fn lint_files(replies: Vec<(String, Reply)>) -> Linted {
                 linted.found.extend(found);
                 unparsed
             }
-            Reply::Failed(reason) | Reply::Crashed(reason) => Some(reason),
+            Reply::Failed(reason) => Some(reason),
+            Reply::Crashed(reason) => {
+                CRASHED.store(true, Ordering::Release);
+                Some(reason)
+            }
             _ => Some(NO_ANSWER.to_owned()),
         };
         linted.failed.extend(reason.map(|reason| FileFailure {
-            tool: "sqruff",
+            tool: SQRUFF,
             path,
             reason,
         }));

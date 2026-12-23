@@ -1737,6 +1737,7 @@ impl External {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
                     || tools::is_refused_fix(error)
+                    || tools::is_lost_file(error)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()

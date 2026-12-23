@@ -1,15 +1,16 @@
-use std::io::{BufRead as _, BufReader, Error, Write as _};
+use std::io::{BufRead as _, Error, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, ExitCode, Stdio};
-use std::sync::mpsc;
-use std::sync::{Mutex, PoisonError};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError, mpsc};
 
 use serde::{Deserialize, Serialize};
 
+use crate::child::{Limits, SQRUFF, Served, Stopped};
 use crate::tools::Found;
 
 pub(crate) const HELPER: &str = "--sql-helper";
-const READY: &str = "ready\n";
+const READY: &str = concat!("rasp ", env!("CARGO_PKG_VERSION"), " reads SQL\n");
 
 #[cfg(unix)]
 mod native {
@@ -102,131 +103,157 @@ pub(super) enum Reply {
     Crashed(String),
 }
 
-struct Helper {
-    process: Child,
-    requests: ChildStdin,
-    replies: BufReader<ChildStdout>,
+#[derive(Serialize, Deserialize)]
+struct Asked<T> {
+    id: u64,
+    request: T,
 }
 
-static IDLE: Mutex<Vec<Helper>> = Mutex::new(Vec::new());
-static STARTING: Mutex<()> = Mutex::new(());
+#[derive(Serialize, Deserialize)]
+struct Answered {
+    id: u64,
+    reply: Result<Reply, String>,
+}
 
-fn idle() -> std::sync::MutexGuard<'static, Vec<Helper>> {
+static IDLE: Mutex<Vec<Served>> = Mutex::new(Vec::new());
+static STARTING: Mutex<()> = Mutex::new(());
+static ANSWERING: AtomicU64 = AtomicU64::new(0);
+
+fn idle() -> std::sync::MutexGuard<'static, Vec<Served>> {
     IDLE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-impl Helper {
-    fn start() -> Option<Self> {
-        let one_at_a_time = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut process = crate::child::rasp_for_all_threads()
-            .ok()?
-            .arg(HELPER)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-        drop(one_at_a_time);
-        let requests = process.stdin.take()?;
-        let replies = BufReader::new(process.stdout.take()?);
-        let mut helper = Self {
-            process,
-            requests,
-            replies,
-        };
+fn start() -> Option<Served> {
+    let one_at_a_time = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut command = crate::child::rasp_for_all_threads().ok()?;
+    let mut helper = Served::start(command.arg(HELPER), SQRUFF).ok()?;
+    drop(one_at_a_time);
+    let greeted = helper.ask(Limits::per_file(1), |_, replies| {
         let mut greeting = String::new();
-        let greeted = helper.replies.read_line(&mut greeting).is_ok();
-        if greeted && greeting == READY {
-            return Some(helper);
-        }
-        drop(helper.end());
-        None
+        _ = replies.read_line(&mut greeting)?;
+        Ok(greeting == READY)
+    });
+    if matches!(greeted, Ok(Ok(true))) {
+        return Some(helper);
     }
+    drop(helper.end());
+    None
+}
 
-    fn ask(&mut self, request: &str) -> Result<Result<Reply, String>, Error> {
-        self.requests.write_all(request.as_bytes())?;
-        self.requests.write_all(b"\n")?;
-        self.requests.flush()?;
+fn new_id() -> u64 {
+    use std::hash::{BuildHasher as _, Hasher as _};
+    std::hash::RandomState::new().build_hasher().finish()
+}
+
+fn read_answer(line: &str, id: u64) -> Option<Result<Reply, String>> {
+    let answered: Answered = serde_json::from_str(line).ok()?;
+    (line.ends_with('\n') && answered.id == id).then_some(answered.reply)
+}
+
+enum Outcome {
+    Answered(Reply),
+    Panicked(String),
+    Stopped(Stopped),
+    Ended,
+}
+
+fn ask(helper: &mut Served, request: &Request, limits: Limits) -> Outcome {
+    let asked = Asked {
+        id: new_id(),
+        request,
+    };
+    let talked = helper.ask(limits, |requests, replies| {
+        let mut line = serde_json::to_vec(&asked)?;
+        line.push(b'\n');
+        requests.write_all(&line)?;
+        requests.flush()?;
+        drop(line);
         let mut line = String::new();
-        _ = self.replies.read_line(&mut line)?;
-        Ok(serde_json::from_str(&line)?)
-    }
-
-    fn end(mut self) -> String {
-        drop(self.requests);
-        drop(self.process.kill());
-        self.process.wait().map_or_else(
-            |error| error.to_string(),
-            |status| format!("it ended with {status}"),
-        )
+        _ = replies.read_line(&mut line)?;
+        Ok(read_answer(&line, asked.id))
+    });
+    match talked {
+        Err(stopped) => Outcome::Stopped(stopped),
+        Ok(Ok(Some(Ok(reply)))) => Outcome::Answered(reply),
+        Ok(Ok(Some(Err(panic)))) => Outcome::Panicked(panic),
+        Ok(_) => Outcome::Ended,
     }
 }
 
 pub(crate) fn end_helpers() {
-    let helpers = std::mem::take(&mut *idle());
+    let mut helpers = std::mem::take(&mut *idle());
+    helpers.iter_mut().for_each(Served::dismiss);
     for helper in helpers {
         drop(helper.end());
     }
 }
 
 pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
+    let limits = Limits::per_file(match &work {
+        Work::Scope { files, .. } => files.0.len(),
+        _ => 1,
+    });
     let request = Request {
         work,
         path: native::units(path),
         text: text.to_owned(),
     };
-    let line = if cfg!(test) {
-        None
-    } else {
-        serde_json::to_string(&request).ok()
-    };
-    let Some(line) = line else {
+    if cfg!(test) {
         return super::answer(&request);
-    };
+    }
     let used = idle().pop();
     if let Some(mut helper) = used {
-        if let Ok(reply) = helper.ask(&line) {
-            return finish(helper, reply);
+        match ask(&mut helper, &request, limits) {
+            Outcome::Stopped(stopped) if !stopped.ran_out_of_time() => drop(helper.end()),
+            Outcome::Ended => drop(helper.end()),
+            outcome => return finish(helper, outcome),
         }
-        drop(helper.end());
     }
-    let Some(mut helper) = Helper::start() else {
+    let Some(mut helper) = start() else {
         return super::answer(&request);
     };
-    match helper.ask(&line) {
-        Ok(reply) => finish(helper, reply),
-        Err(_) => crashed(&helper.end()),
-    }
+    let outcome = ask(&mut helper, &request, limits);
+    finish(helper, outcome)
 }
 
-fn finish(helper: Helper, reply: Result<Reply, String>) -> Reply {
-    match reply {
-        Ok(reply) => {
+fn finish(helper: Served, outcome: Outcome) -> Reply {
+    let reason = match outcome {
+        Outcome::Answered(reply) => {
             idle().push(helper);
-            reply
+            return reply;
         }
-        Err(panic) => {
+        Outcome::Stopped(stopped) => {
             drop(helper.end());
-            crashed(&panic)
+            return Reply::Crashed(stopped.to_string());
         }
-    }
-}
-
-fn crashed(reason: &str) -> Reply {
+        Outcome::Panicked(panic) => {
+            drop(helper.end());
+            panic
+        }
+        Outcome::Ended => helper.end().map_or_else(
+            |error| error.to_string(),
+            |status| format!("it ended with {status}"),
+        ),
+    };
     Reply::Crashed(format!("sqruff crashed: {}", reason.trim_end_matches('.')))
 }
 
-fn send(reply: &Result<Reply, String>) -> Result<(), Error> {
+fn send(reply: Result<Reply, String>) -> Result<(), Error> {
+    let answered = Answered {
+        id: ANSWERING.load(Ordering::Acquire),
+        reply,
+    };
+    let mut line = serde_json::to_vec(&answered)?;
+    line.push(b'\n');
     let mut out = std::io::stdout().lock();
-    serde_json::to_writer(&mut out, reply)?;
-    out.write_all(b"\n")?;
+    out.write_all(&line)?;
     out.flush()
 }
 
 pub(crate) fn serve() -> ExitCode {
     std::panic::set_hook(Box::new(|panic| {
         let reason = panic.payload_as_str().unwrap_or("no reason given");
-        drop(send(&Err(reason.to_owned())));
+        drop(send(Err(reason.to_owned())));
     }));
     let (over, ended) = mpsc::channel();
     let (requests, received) = mpsc::channel();
@@ -272,7 +299,28 @@ fn work(requests: mpsc::Receiver<String>) -> Result<(), Error> {
     out.write_all(READY.as_bytes())?;
     out.flush()?;
     for line in requests {
-        send(&Ok(super::answer(&serde_json::from_str(&line)?)))?;
+        let asked: Asked<Request> = serde_json::from_str(&line)?;
+        ANSWERING.store(asked.id, Ordering::Release);
+        send(Ok(super::answer(&asked.request)))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Reply, read_answer};
+
+    #[test]
+    fn only_a_whole_answer_to_this_question_counts() {
+        let answer = "{\"id\":7,\"reply\":{\"Ok\":{\"Text\":\"SELECT 1;\\n\"}}}\n";
+        assert!(matches!(
+            read_answer(answer, 7),
+            Some(Ok(Reply::Text(text))) if text == "SELECT 1;\n"
+        ));
+        assert!(read_answer(answer, 8).is_none());
+        assert!(read_answer(answer.trim_end(), 7).is_none());
+        assert!(read_answer(&format!("printed{answer}"), 7).is_none());
+        assert!(read_answer(&format!("{answer}{answer}"), 7).is_none());
+        assert!(read_answer("", 7).is_none());
+    }
 }

@@ -13,6 +13,11 @@ use crate::process_tree::ProcessTree;
 #[cfg(unix)]
 use crate::process_tree::{ask_to_end, kill_group};
 
+#[cfg(feature = "sql")]
+mod served;
+#[cfg(feature = "sql")]
+pub(crate) use served::Served;
+
 const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
 pub(crate) fn rasp() -> std::io::Result<Command> {
@@ -144,6 +149,8 @@ const MIB: u64 = 1024 * 1024;
 const LEAST: u64 = 600 * MIB;
 
 const LEAST_JAVA: u64 = 2300 * MIB;
+
+pub(crate) const SQRUFF: &str = "sqruff";
 
 const GRACE: Duration = Duration::from_secs(2);
 
@@ -649,7 +656,11 @@ fn fits(
         return true;
     }
     let estimate = |tool: &str| {
-        let least = if tool == "java" { LEAST_JAVA } else { LEAST };
+        let least = match tool {
+            "java" => LEAST_JAVA,
+            SQRUFF => 0,
+            _ => LEAST,
+        };
         peaks.get(tool).copied().unwrap_or(0).max(least)
     };
     let reserved = live

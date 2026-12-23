@@ -205,6 +205,7 @@ portable-pty = "0.9"
 
 [lints.rust]
 unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
 deprecated_in_future = "deny"
 elided_lifetimes_in_paths = "deny"
 explicit_outlives_requirements = "deny"

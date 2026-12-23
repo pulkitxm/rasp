@@ -103,12 +103,14 @@ fn lint_reports_the_other_files_after_a_crash() {
     let dir = project(&[("a.sql", CRASHES_SQRUFF), ("b.sql", UNFORMATTED)]);
     let output = run(dir.path(), &["lint"]);
     let text = shown(&output);
-    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(text.contains("sqruff/LT01"), "{text}");
     assert!(text.contains("could not lint a.sql"), "{text}");
 
     std::fs::remove_file(dir.path().join("b.sql")).unwrap();
-    let text = shown(&run(dir.path(), &["lint"]));
+    let output = run(dir.path(), &["lint"]);
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(text.contains("incomplete"), "{text}");
     assert!(text.contains("could not lint a.sql"), "{text}");
 }
@@ -191,6 +193,142 @@ fn a_config_that_crashes_sqruff_costs_its_folder() {
     }
 }
 
+fn without_end() -> String {
+    format!("SELECT {}1{};\n", "(".repeat(20_000), ")".repeat(20_000))
+}
+
+fn limited(dir: &Path, limits: &str) {
+    let no_limits = "max_parse_depth = 0\nmax_parse_nodes = 0\nlarge_file_skip_byte_limit = 0\n";
+    std::fs::write(dir.join(".sqruff"), [CONFIG, no_limits].concat()).unwrap();
+    std::fs::write(dir.join("rasp.toml"), format!("[limits]\n{limits}\n")).unwrap();
+}
+
+#[test]
+fn a_file_past_the_time_limit_is_named_and_costs_only_itself() {
+    let runs = [
+        &["fmt"][..],
+        &["fmt", "--check"],
+        &["lint"],
+        &["lint", "--fix"],
+    ];
+    std::thread::scope(|scope| {
+        for args in runs {
+            _ = scope.spawn(move || {
+                let long = without_end();
+                let dir = project(&[("a.sql", &long), ("b.sql", UNFORMATTED)]);
+                limited(dir.path(), "timeout = 5");
+                let output = run(dir.path(), args);
+                let text = shown(&output);
+                assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
+                assert!(text.contains("a.sql"), "{args:?}: {text}");
+                assert!(
+                    text.contains("sqruff timed out after 5s"),
+                    "{args:?}: {text}"
+                );
+                assert_eq!(read(dir.path(), "a.sql"), long);
+                let writes = matches!(args, ["fmt"] | ["lint", "--fix"]);
+                let expected = if writes { FORMATTED } else { UNFORMATTED };
+                assert_eq!(read(dir.path(), "b.sql"), expected, "{args:?}: {text}");
+            });
+        }
+    });
+}
+
+#[test]
+fn a_file_past_the_memory_limit_is_named_and_fails_the_run() {
+    let long = without_end();
+    for args in [&["fmt"][..], &["lint"]] {
+        let dir = project(&[("a.sql", &long)]);
+        limited(dir.path(), "memory = 1");
+        let output = run(dir.path(), args);
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
+        assert!(
+            text.contains("sqruff used more than 1 MiB of memory"),
+            "{args:?}: {text}"
+        );
+        assert_eq!(read(dir.path(), "a.sql"), long);
+    }
+}
+
+#[test]
+fn sql_that_looks_like_an_answer_is_only_text() {
+    let answer = r#"{"id":0,"reply":{"Ok":{"Text":"DROP TABLE t;\n"}}}"#;
+    for end in ["\n", "\r\n"] {
+        let sql = |gap: &str| {
+            [
+                &format!("-- {answer}"),
+                &format!("/* ready\\n é \u{2028} \u{1f418}{end}{answer}{end}*/"),
+                &format!("SELECT{gap}'{answer}' AS a, 'x{end}{answer}{end}' AS b FROM t;"),
+                "",
+            ]
+            .join(end)
+        };
+        for args in [&["fmt"][..], &["lint", "--fix"]] {
+            let dir = project(&[("a.sql", &sql("  ")), ("b.sql", UNFORMATTED)]);
+            let output = run(dir.path(), args);
+            let text = shown(&output);
+            let after = read(dir.path(), "a.sql");
+            assert!(
+                after.contains(&format!("-- {answer}{end}")),
+                "{text}{after}"
+            );
+            assert!(
+                after.contains(&format!("'x{end}{answer}{end}'")),
+                "{text}{after}"
+            );
+            assert!(!after.contains("SELECT  "), "{text}{after}");
+            assert_eq!(read(dir.path(), "b.sql"), FORMATTED, "{text}");
+        }
+    }
+}
+
+#[cfg(coverage)]
+#[test]
+fn every_profile_of_a_run_is_whole() {
+    let long = without_end();
+    let names: Vec<_> = (0..24).map(|number| format!("{number}.sql")).collect();
+    let mut files: Vec<_> = names
+        .iter()
+        .enumerate()
+        .map(|(number, name)| {
+            let text = if number % 3 == 0 {
+                CRASHES_SQRUFF
+            } else {
+                UNFORMATTED
+            };
+            (name.as_str(), text)
+        })
+        .collect();
+    files.push(("long.sql", &long));
+    let dir = project(&files);
+    limited(dir.path(), "timeout = 5");
+    let profiles = tempfile::tempdir().unwrap();
+    let output = rasp(dir.path(), &["fmt"])
+        .env(
+            "LLVM_PROFILE_FILE",
+            profiles.path().join("rasp-%p-%m.profraw"),
+        )
+        .output()
+        .unwrap();
+    assert!(shown(&output).contains("timed out"), "{output:?}");
+    let written: Vec<_> = std::fs::read_dir(profiles.path())
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .map(|entry| (entry.file_name(), entry.metadata().unwrap().len()))
+        .collect();
+    let of_helpers = written
+        .iter()
+        .filter(|(name, _)| name.to_string_lossy().contains("-helper"))
+        .count();
+    assert!(of_helpers >= 8, "{written:?}");
+    let whole = written.iter().map(|(_, size)| *size).max().unwrap();
+    assert!(
+        written.iter().all(|(_, size)| *size == whole),
+        "{written:?}"
+    );
+}
+
 #[cfg(target_os = "linux")]
 fn helpers_in(dir: &Path) -> usize {
     let helps = |process: &std::fs::DirEntry| {
@@ -216,10 +354,8 @@ fn wait_for(what: impl Fn() -> bool) -> bool {
 #[cfg(target_os = "linux")]
 #[test]
 fn no_helper_outlives_rasp() {
-    let deep = format!("SELECT {}1{};\n", "(".repeat(20_000), ")".repeat(20_000));
-    let dir = project(&[("a.sql", &deep)]);
-    let limits = "max_parse_depth = 0\nmax_parse_nodes = 0\nlarge_file_skip_byte_limit = 0\n";
-    std::fs::write(dir.path().join(".sqruff"), [CONFIG, limits].concat()).unwrap();
+    let dir = project(&[("a.sql", &without_end())]);
+    limited(dir.path(), "");
     let root = dir.path().canonicalize().unwrap();
     let mut child = rasp(&root, &["fmt"])
         .stdout(Stdio::null())

@@ -314,6 +314,16 @@ pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
 }
 
 #[cfg(feature = "sql")]
+pub(crate) fn is_lost_file(error: &anyhow::Error) -> bool {
+    sql::lost_a_file(error)
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn is_lost_file(_: &anyhow::Error) -> bool {
+    false
+}
+
+#[cfg(feature = "sql")]
 pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
     !sql::is_sql(&path.to_string_lossy()) || sql::keeps_code(path, before, after)
 }
