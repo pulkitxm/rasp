@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
-use self::partial::{Missing, Partial};
+use self::partial::{Missing, Partial, Why};
 use super::lint_cache::Linted;
 use super::tool_key::Key;
 use super::{Corrected, FileFailure, Fixed, Found, Linter};
@@ -198,11 +198,86 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         "--stdin".to_owned(),
         name,
     ];
-    let output = run_correction(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
+    let limits = crate::child::Limits::per_file(1);
+    let output = run_correction(&args, Some(text), dir, None, limits)?;
     if output.status.code().is_none_or(|code| code > 1) {
-        bail!("{}", super::reason(&output));
+        let reason = super::reason(&output);
+        if partial::lacks_a_gem(&String::from_utf8_lossy(&output.stderr))
+            && let Some(config) = governing(path)
+            && let Some(result) = format_without_gems(&config, &[(path, text)], &reason).pop()
+        {
+            return result;
+        }
+        bail!("{reason}");
     }
     Ok(undo_text_mode(String::from_utf8(output.stdout)?))
+}
+
+fn governing(path: &Path) -> Option<PathBuf> {
+    path.ancestors()
+        .skip(1)
+        .map(|dir| dir.join(CONFIG))
+        .find(|config| config.is_file())
+}
+
+fn format_without_gems(config: &Path, files: &[Source<'_>], reason: &str) -> Vec<Result<String>> {
+    let (answers, missing) = Partial::new().map_or_default(|partial| {
+        let answers = together(files, Some(&partial));
+        (answers, partial.missing())
+    });
+    let exact = missing.as_ref().is_some_and(Missing::keeps_layout);
+    let reason = missing
+        .and_then(|missing| missing.unformatted())
+        .unwrap_or_else(|| reason.to_owned());
+    let mut answers = answers.into_iter().filter(|_| exact);
+    files
+        .iter()
+        .map(|_| match answers.next() {
+            Some(Answer::Text(Some(printed))) => Ok(undo_text_mode(printed)),
+            Some(Answer::TimedOut(_)) => Err(timed_out()),
+            _ => Err(refusal(config.to_path_buf(), reason.clone()).into()),
+        })
+        .collect()
+}
+
+fn retry_without_gems(files: &[Source<'_>], results: &mut [Result<String>]) {
+    let mut refused: BTreeMap<(PathBuf, &Path), (String, Vec<usize>)> = BTreeMap::new();
+    for (index, (result, (path, _))) in results.iter().zip(files).enumerate() {
+        if let Err(error) = result
+            && let Some(error) = error.downcast_ref::<ConfigError>()
+            && partial::lacks_a_gem(&error.reason)
+        {
+            let (_, indexes) = refused
+                .entry((error.path.clone(), run_folder(path).0))
+                .or_insert_with(|| (error.reason.clone(), Vec::new()));
+            indexes.push(index);
+        }
+    }
+    let chunks: Vec<(&Path, &str, &[usize])> = refused
+        .iter()
+        .flat_map(|((config, _), (reason, indexes))| {
+            let share = indexes.len().div_ceil(rayon::current_num_threads());
+            indexes
+                .chunks(share.clamp(1, BATCH))
+                .map(move |chunk| (config.as_path(), reason.as_str(), chunk))
+        })
+        .collect();
+    let formatted: Vec<_> = chunks
+        .into_par_iter()
+        .flat_map_iter(|(config, reason, chunk)| {
+            let sources: Vec<Source<'_>> = chunk
+                .iter()
+                .filter_map(|index| files.get(*index).copied())
+                .collect();
+            let results = format_without_gems(config, &sources, reason);
+            chunk.iter().copied().zip(results)
+        })
+        .collect();
+    for (index, result) in formatted {
+        if let Some(slot) = results.get_mut(index) {
+            *slot = result;
+        }
+    }
 }
 
 fn undo_text_mode(piped: String) -> String {
@@ -375,15 +450,12 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
             *slot = result;
         }
     }
+    retry_without_gems(files, &mut results);
     results
 }
 
 fn governs(config: &Path, path: &Path) -> bool {
-    path.ancestors()
-        .skip(1)
-        .map(|dir| dir.join(".rubocop.yml"))
-        .find(|found| found.is_file())
-        .is_some_and(|found| found == config)
+    governing(path).is_some_and(|found| found == config)
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
@@ -397,7 +469,7 @@ enum Answer {
 fn format_chunk(files: &[Source<'_>]) -> Vec<Result<String>> {
     let mut results = Vec::with_capacity(files.len());
     while let Some(rest) = files.get(results.len()..).filter(|rest| !rest.is_empty()) {
-        let answers = together(rest);
+        let answers = together(rest, None);
         if answers.is_empty() {
             results.par_extend(rest.par_iter().map(|(path, text)| format(path, text)));
             break;
@@ -478,10 +550,10 @@ fn failure(root: &Path, output: &Output) -> String {
     format!("failed{hint}: {reason}")
 }
 
-fn together(files: &[Source<'_>]) -> Vec<Answer> {
+fn together(files: &[Source<'_>], partial: Option<&Partial>) -> Vec<Answer> {
     let answers = || {
         let dir = tempfile::tempdir().ok()?;
-        ask(files, dir.path())?;
+        ask(files, dir.path(), partial)?;
         std::fs::read_to_string(dir.path().join("answers")).ok()
     };
     answers()
@@ -491,7 +563,7 @@ fn together(files: &[Source<'_>]) -> Vec<Answer> {
         .collect()
 }
 
-fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
+fn ask(files: &[Source<'_>], dir: &Path, partial: Option<&Partial>) -> Option<()> {
     let (first, _) = files.first()?;
     let sources: Vec<(&str, &str, &str, String)> = files
         .iter()
@@ -514,6 +586,7 @@ fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
         &args,
         Some(&request),
         run_folder(first).0,
+        partial,
         limits,
     ));
     Some(())
@@ -525,12 +598,14 @@ fn run_correction(
     args: &[String],
     stdin: Option<&str>,
     dir: &Path,
+    partial: Option<&Partial>,
     limits: crate::child::Limits,
 ) -> Result<Output> {
     let own = tempfile::tempdir()?;
     let script = own.path().join("literals.rb");
     std::fs::write(&script, KEEP_LITERALS)?;
     let mut guarded = vec!["--require".to_owned(), script.display().to_string()];
+    guarded.extend(partial.into_iter().flat_map(Partial::arguments));
     if asks_for_a_server(dir) {
         guarded.push("--no-server".to_owned());
     }
@@ -659,7 +734,13 @@ impl std::error::Error for WroteItself {}
 
 const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
 
-fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
+fn autocorrect(
+    root: &Path,
+    folder: &Path,
+    files: &[&PathBuf],
+    partial: Option<&Partial>,
+    fixed: &mut Fixed,
+) -> Result<Corrections> {
     let dir = tempfile::tempdir()?;
     let script = dir.path().join("corrections.rb");
     let reports = dir.path().join("corrected");
@@ -678,13 +759,20 @@ fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed)
         .iter()
         .filter_map(|file| {
             let text = std::fs::read(file).ok()?;
-            Some((std::fs::canonicalize(file).ok()?, (file.clone(), text)))
+            Some((
+                std::fs::canonicalize(file).ok()?,
+                (file.to_path_buf(), text),
+            ))
         })
         .collect();
-    let output = run_correction(&args, None, folder, limits)?;
+    let output = run_correction(&args, None, folder, partial, limits)?;
+    let failed = output.status.code().is_none_or(|code| code > 1);
+    let lacks_a_gem = failed
+        && partial.is_none()
+        && partial::lacks_a_gem(&String::from_utf8_lossy(&output.stderr));
     for report in std::fs::read_dir(&reports)? {
         let report = report?.path();
-        if report.extension().is_none() {
+        if report.extension().is_none() && !lacks_a_gem {
             match corrected(&report, &mut texts) {
                 Ok(correction) => match other_encoding(&correction.before) {
                     Some(encoding) => fixed.note(format!(
@@ -703,8 +791,30 @@ fn autocorrect(root: &Path, folder: &Path, files: &[PathBuf], fixed: &mut Fixed)
             fixed.fail(anyhow::Error::new(WroteItself { path }));
         }
     }
-    if output.status.code().is_none_or(|code| code > 1) {
+    if lacks_a_gem {
+        return Ok(Corrections::LackAGem);
+    }
+    if failed {
         bail!("rubocop --autocorrect {}", failure(folder, &output));
+    }
+    Ok(Corrections::Done)
+}
+
+enum Corrections {
+    Done,
+    LackAGem,
+}
+
+fn fix_chunk(root: &Path, dir: &Path, chunk: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
+    let all: Vec<_> = chunk.iter().collect();
+    if let Corrections::Done = autocorrect(root, dir, &all, None, fixed)? {
+        return Ok(());
+    }
+    for group in configured(root, dir, chunk).into_values() {
+        let partial = Partial::new()?;
+        if let Err(error) = autocorrect(root, dir, &group, Some(&partial), fixed) {
+            fixed.fail(error);
+        }
     }
     Ok(())
 }
@@ -714,7 +824,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     if available() {
         for (dir, files) in by_project(root, files) {
             for chunk in files.chunks(256) {
-                if let Err(error) = autocorrect(root, dir, chunk, &mut fixed) {
+                if let Err(error) = fix_chunk(root, dir, chunk, &mut fixed) {
                     fixed.fail(error);
                 }
             }
@@ -759,6 +869,7 @@ struct Inspected {
     found: Vec<Found>,
     whole: bool,
     none: bool,
+    target: Option<usize>,
     stopped: Option<String>,
     output: Output,
 }
@@ -798,6 +909,7 @@ fn inspect(
     let none = answer
         .as_ref()
         .is_some_and(|Report { summary, .. }| summary.target == 0);
+    let target = answer.as_ref().map(|Report { summary, .. }| summary.target);
     let stopped = answer.as_ref().map(|Report { summary, .. }| {
         let Summary { target, inspected } = summary;
         format!("RuboCop stopped after {inspected} of {target} files")
@@ -818,6 +930,7 @@ fn inspect(
         found,
         whole,
         none,
+        target,
         stopped,
         output,
     })
@@ -830,7 +943,7 @@ fn inspect_group(
     plain: Option<Inspected>,
 ) -> Result<(Inspected, Option<Missing>)> {
     if let Some(plain) = plain
-        && (plain.whole || !partial::lacks_a_gem(&plain.output))
+        && (plain.whole || !partial::lacks_a_gem(&String::from_utf8_lossy(&plain.output.stderr)))
     {
         return Ok((plain, None));
     }
@@ -840,7 +953,12 @@ fn inspect_group(
     Ok((inspected, missing))
 }
 
-type Reasons = BTreeMap<Option<String>, String>;
+type Left = BTreeMap<Option<String>, (Why, usize)>;
+
+fn leave(left: &mut Left, config: Option<String>, (why, files): (Why, usize)) {
+    let (_, all) = left.entry(config).or_insert((why, 0));
+    *all += files;
+}
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut linted = Linted::default();
@@ -852,44 +970,48 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .iter()
         .flat_map(|(dir, files)| files.chunks(256).map(|chunk| (*dir, chunk)))
         .collect();
-    let parts: Vec<(Vec<Found>, Reasons)> = chunks
+    let parts: Vec<(Vec<Found>, Left)> = chunks
         .par_iter()
         .map(|(dir, chunk)| lint_chunk(root, dir, chunk))
         .collect::<Result<_>>()?;
-    let mut reasons = Reasons::new();
+    let mut all = Left::new();
     for (found, left) in parts {
         linted.found.extend(found);
         for (config, reason) in left {
-            _ = reasons.entry(config).or_insert(reason);
+            leave(&mut all, config, reason);
         }
     }
-    if let (1, Some(reason)) = (reasons.len(), reasons.get(&None))
+    if let (1, Some((why, files))) = (all.len(), all.get(&None))
         && linted.found.is_empty()
     {
-        bail!("rubocop {reason}");
+        bail!("rubocop {}", why.told(*files));
     }
-    let mut configs: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (config, reason) in reasons {
+    let mut configs: BTreeMap<Why, (Vec<String>, usize)> = BTreeMap::new();
+    for (config, (why, files)) in all {
         let config = config.unwrap_or_else(|| "your RuboCop config".to_owned());
-        configs.entry(reason).or_default().push(config);
+        let (names, all) = configs.entry(why).or_default();
+        names.push(config);
+        *all += files;
     }
-    linted
-        .failed
-        .extend(configs.into_iter().map(|(reason, configs)| FileFailure {
-            tool: Linter::Rubocop.tool(),
-            path: configs.join(", "),
-            reason,
-        }));
+    linted.failed.extend(
+        configs
+            .into_iter()
+            .map(|(why, (configs, files))| FileFailure {
+                tool: Linter::Rubocop.tool(),
+                path: configs.join(", "),
+                reason: why.told(files),
+            }),
+    );
     Ok(linted)
 }
 
-fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<(Vec<Found>, Reasons)> {
+fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<(Vec<Found>, Left)> {
     let all: Vec<_> = chunk.iter().collect();
     let plain = inspect(root, dir, &all, None)?;
     if plain.whole {
-        return Ok((plain.found, Reasons::new()));
+        return Ok((plain.found, Left::new()));
     }
-    let gem = partial::lacks_a_gem(&plain.output);
+    let gem = partial::lacks_a_gem(&String::from_utf8_lossy(&plain.output.stderr));
     let groups = configured(root, dir, chunk);
     let parts: Vec<_> = if groups.len() == 1 {
         vec![inspect_group(root, dir, &all, Some(plain))]
@@ -905,18 +1027,21 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<(Vec<Found>,
             .collect()
     };
     let mut found = Vec::new();
-    let mut reasons = Reasons::new();
-    for (config, part) in groups.into_keys().zip(parts) {
+    let mut left = Left::new();
+    for ((config, group), part) in groups.into_iter().zip(parts) {
         let (inspected, missing) = part?;
-        let reason = if inspected.whole {
-            missing.map(|missing| missing.reason(dir))
+        let why = if inspected.whole {
+            missing.map(|missing| missing.why(dir))
         } else {
-            Some(inspected.failure(dir))
+            Some(Why::Failed(inspected.failure(dir)))
         };
         found.extend(inspected.found);
-        reasons.extend(reason.map(|reason| (config, reason)));
+        if let Some(why) = why {
+            let files = inspected.target.unwrap_or(group.len());
+            leave(&mut left, config, (why, files));
+        }
     }
-    Ok((found, reasons))
+    Ok((found, left))
 }
 
 impl Offense {
@@ -1059,8 +1184,8 @@ mod tests {
         let lines = |index: usize| batched[index].as_ref().unwrap().replace("\r\n", "\n");
         assert_eq!(lines(0), "def f\n  x = 1\n  x\nend\n");
         assert_eq!(lines(3), "def f\n      x = 1\n      x\nend\n");
-        assert_eq!(together(&files[..3]).len(), 3);
-        let broken = together(&files[5..7]);
+        assert_eq!(together(&files[..3], None).len(), 3);
+        let broken = together(&files[5..7], None);
         assert_eq!(broken.len(), 2);
         let expected = root.join("bad/.rubocop.yml").canonicalize().unwrap();
         for answer in broken {

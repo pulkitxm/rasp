@@ -30,7 +30,7 @@ mod template;
 mod yaml_quotes;
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -564,6 +564,7 @@ pub(crate) struct Failed {
     pub(crate) path: String,
     pub(crate) message: String,
     pub(crate) missing: Option<&'static str>,
+    pub(crate) files: usize,
 }
 
 impl Failed {
@@ -574,6 +575,7 @@ impl Failed {
             missing: error
                 .downcast_ref::<crate::tools::managed::NotInstalled>()
                 .map(|missing| missing.tool),
+            files: 1,
         }
     }
 }
@@ -848,7 +850,7 @@ pub(crate) fn run(
         ..Report::default()
     };
     report.notes.extend(crate::tools::take_notes());
-    let mut broken = BTreeSet::new();
+    let mut broken: BTreeMap<PathBuf, Failed> = BTreeMap::new();
     for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
         report.sources.extend(trace);
         match outcome {
@@ -865,18 +867,19 @@ pub(crate) fn run(
             FileOutcome::Changed(changed) => report.changed.push(changed),
             FileOutcome::Failed(failed) => report.failed.push(failed),
             FileOutcome::Config(config) => {
-                if broken.insert(config.path.clone()) {
-                    report.failed.push(Failed {
-                        path: engine::relative(request.root, &config.path),
-                        message: config.reason,
-                        missing: None,
-                    });
-                }
+                let failed = broken.entry(config.path).or_insert_with_key(|path| Failed {
+                    path: engine::relative(request.root, path),
+                    message: config.reason,
+                    missing: None,
+                    files: 0,
+                });
+                failed.files += 1;
             }
         }
         report.files += 1;
     }
     report.changed.sort_by(|a, b| a.path.cmp(&b.path));
+    report.failed.extend(broken.into_values());
     report.failed.sort_by(|a, b| a.path.cmp(&b.path));
     report.sources.sort();
     report.duration = started.elapsed();
@@ -902,6 +905,7 @@ fn uncached(
                     path: rel.to_owned(),
                     message: format!("{error:#}"),
                     missing: None,
+                    files: 1,
                 }),
             };
             return Some((outcome, None));
@@ -955,6 +959,7 @@ fn cached(
                     path: rel.to_owned(),
                     message: format!("{error:#}"),
                     missing: None,
+                    files: 1,
                 }),
             };
             return Some((outcome, None));
@@ -1041,6 +1046,7 @@ fn native(
                 path: rel.to_owned(),
                 message: format!("{error:#}"),
                 missing: None,
+                files: 1,
             };
             (FileOutcome::Failed(failed), None)
         }
@@ -1261,6 +1267,7 @@ fn kept(rel: &str, reason: &str, mode: &Mode) -> FileOutcome {
         path: rel.to_owned(),
         message: stable::unchecked(reason),
         missing: None,
+        files: 1,
     })
 }
 
@@ -1294,6 +1301,7 @@ fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> 
             path: rel.to_owned(),
             message: error.to_string(),
             missing: None,
+            files: 1,
         });
     }
     FileOutcome::Changed(Changed {

@@ -103,6 +103,11 @@ module Partial
       nil
     end
 
+    def checks?(cop)
+      own = missing.map { |name| own_cops(name) }
+      missing.empty? || !(own.any?(&:nil?) || (DIRECTIVES + own.flatten).include?(cop))
+    end
+
     def own_cops(name)
       OWN_COPS_ONLY[name.to_s.tr('/', '-')]
     end
@@ -194,6 +199,15 @@ module Partial
   end
 end
 
+module Partial
+  module Correction
+    def autocorrect_enabled?
+      super && Partial.checks?(cop_name)
+    end
+  end
+end
+
+RuboCop::Cop::Base.prepend(Partial::Correction)
 RuboCop::ConfigLoaderResolver.prepend(Partial::Resolver)
 RuboCop::ConfigValidator.prepend(Partial::Validator)
 if defined?(RuboCop::ConfigObsoletion::ExtractedCop)

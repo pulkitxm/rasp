@@ -643,7 +643,7 @@ pub(crate) fn fmt_report(
         )?;
     }
     let changed = report.changed.len() + others.changed;
-    let failed = report.failed.len() + others.failed;
+    let failed = report.failed.iter().map(|f| f.files).sum::<usize>() + others.failed;
     let mark = if failed > 0 || (check && changed > 0) {
         style.red("✗")
     } else {
