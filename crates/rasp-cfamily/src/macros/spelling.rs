@@ -291,6 +291,10 @@ impl<'a> Source<'a> {
             .flatten()
             .filter_map(|&at| uses.owners.get(at).copied())
             .collect();
+        for name in self.macros_around(&quoting.pasting, &uses) {
+            quoting.calls.insert(name);
+            pasting.extend(uses.owners.get(name));
+        }
         let mut changed: Vec<&str> = quoting.macros.keys().copied().collect();
         let mut is_passed_on = false;
         while !changed.is_empty() && !is_late() {
@@ -349,6 +353,23 @@ impl<'a> Source<'a> {
             }
         }
         quoting
+    }
+
+    fn macros_around(&self, names: &FxHashSet<&'a str>, uses: &Uses<'a>) -> FxHashSet<usize> {
+        let mut around = FxHashSet::default();
+        let places = names.iter().filter_map(|name| uses.places.get(name));
+        for &at in places.flatten() {
+            let mut opener = uses.openers.get(at).copied().unwrap_or(usize::MAX);
+            while let Some(name) = opener.checked_sub(1)
+                && opener != usize::MAX
+            {
+                if self.by_name.contains_key(self.code(name)) && !around.insert(name) {
+                    break;
+                }
+                opener = uses.openers.get(opener).copied().unwrap_or(usize::MAX);
+            }
+        }
+        around
     }
 
     fn calls_of_parameters(&self, calls: &mut FxHashSet<usize>) -> Vec<usize> {

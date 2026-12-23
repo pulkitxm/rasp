@@ -258,6 +258,18 @@ fn a_macro_that_quotes_is_seen_when_its_name_is_put_together() {
             "#define Foo_name(x) #x\n#define ID(x) x\n#define NAME(x) ID(x##_name)\n#define N2 NAME(Foo)\nauto a = N2(c+d);\n",
             "N2(c+d)",
         ),
+        (
+            "#define F_n(x) #x\n#define CAT(a, b) a##b\n#define ID(f) f\n#define K(x) ID(CAT(F_, n))(x)\nauto a = K(c+d);\n",
+            "K(c+d)",
+        ),
+        (
+            "#define F_n(x) #x\n#define CAT(a, b) a##b\n#define ID(f) f\nauto a = ID(ID(CAT(F_, n)))(c+d);\n",
+            "(c+d)",
+        ),
+        (
+            "#define F_n(x) #x\n#define CAT(a, b) a##b\n#define CALL(f, x) f(x)\nauto a = CALL(CAT(F_, n), c+d);\n",
+            "c+d)",
+        ),
     ] {
         keeps("", code, text);
     }
