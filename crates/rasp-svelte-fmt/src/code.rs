@@ -115,6 +115,11 @@ fn is_code(element: &FormatElement<'_>) -> bool {
     ) && !is_comment(element)
 }
 
+pub(crate) fn starts_with_paren(elements: &[FormatElement<'_>]) -> bool {
+    let first = elements.iter().find(|element| is_code(element));
+    first.is_some_and(|element| is_text(element, "("))
+}
+
 pub(crate) fn strip_parens(elements: &mut Vec<FormatElement<'_>>) {
     let first = elements.iter().position(is_code);
     let last = elements.iter().rposition(is_code);

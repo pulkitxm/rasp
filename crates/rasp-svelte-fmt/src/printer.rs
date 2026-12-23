@@ -838,10 +838,14 @@ impl<'a> Printer<'a, '_> {
             single_line: true,
             ..Js::default()
         };
-        let expression = if each.context.is_none() && each.expression.contains("//") {
-            as_written(each.expression)
-        } else {
-            self.js(each.expression, js)
+        let expression = match self.js(each.expression, js) {
+            _ if each.context.is_none() && each.expression.contains("//") => {
+                as_written(each.expression)
+            }
+            Doc::Code(code) if each.context.is_none() && code::starts_with_paren(&code) => {
+                as_written(each.expression)
+            }
+            expression => expression,
         };
         let mut docs = vec![Doc::Text("{#each "), expression];
         if each.context.is_some() {
@@ -1407,14 +1411,12 @@ impl<'a> Printer<'a, '_> {
             }
             Value::Chunks(chunks) => chunks,
         };
-        let quote = if chunks
-            .iter()
-            .any(|chunk| matches!(chunk, Chunk::Text(text) if text.contains('"')))
-        {
-            "'"
-        } else {
-            "\""
+        let holds = |quote| {
+            let mut chunks = chunks.iter();
+            chunks.any(|chunk| matches!(chunk, Chunk::Text(text) if text.contains(quote)))
         };
+        let quote = if holds('"') { "'" } else { "\"" };
+        let has_css_string = holds('"') || holds('\'');
         let mut docs = vec![Doc::Text(name), Doc::Text("="), Doc::Text(quote)];
         let last = chunks.len().saturating_sub(1);
         for (index, chunk) in chunks.iter().enumerate() {
@@ -1426,11 +1428,13 @@ impl<'a> Printer<'a, '_> {
                     };
                     docs.extend([Doc::Text("{"), self.js(code, js), Doc::Text("}")]);
                 }
-                Chunk::Text(text) if name.starts_with("style:") => docs.push(if is_blank(text) {
-                    whitespace(text)
-                } else {
-                    Doc::Fill(words(text))
-                }),
+                Chunk::Text(text) if name.starts_with("style:") && !has_css_string => {
+                    docs.push(if is_blank(text) {
+                        whitespace(text)
+                    } else {
+                        Doc::Fill(words(text))
+                    });
+                }
                 Chunk::Text(text) if name == "class" && regular => {
                     let text = self.text(&class_text(text, index == last));
                     docs.extend(block_breaks(text));
@@ -1611,7 +1615,12 @@ fn merge_text<'a>(allocator: &'a Allocator, nodes: &mut Vec<Node<'a>>) {
                     ..
                 }),
             ) => {
-                let text = format!("{}{next}", current.trim_end_matches(is_space));
+                let current = if next.is_empty() || next.starts_with(is_space) {
+                    current.trim_end_matches(is_space)
+                } else {
+                    current
+                };
+                let text = format!("{current}{next}");
                 let text: &'a str = allocator.alloc_str(&text);
                 Some((text, *end))
             }

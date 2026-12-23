@@ -307,3 +307,49 @@ fn an_unquoted_value_of_a_top_level_tag_ends_at_its_bracket() {
         "<style lang=\"ts/\">\n  p {\n    color: red;\n  }\n</style>\n",
     );
 }
+
+#[test]
+fn a_space_around_a_moved_script_still_parts_the_words() {
+    check(
+        "{}",
+        "one\n<script>let a</script>two\n",
+        "<script>\n  let a;\n</script>\n\none two\n",
+    );
+    check(
+        "{}",
+        "one<script>let a</script>two\n",
+        "<script>\n  let a;\n</script>\n\nonetwo\n",
+    );
+    check(
+        "{}",
+        "{#if a}b{/if}\n\n<script>let a</script>-\n",
+        "<script>\n  let a;\n</script>\n\n{#if a}b{/if}\n\n-\n",
+    );
+}
+
+#[test]
+fn a_string_in_a_style_directive_keeps_its_spaces() {
+    for page in [
+        "<p style:content=\"'x   y'\">a</p>\n",
+        "<p style:content=\"'x   y{a}'\">a</p>\n",
+        "<p style:content='\"x   y\"'>a</p>\n",
+    ] {
+        check("{}", page, page);
+    }
+}
+
+#[test]
+fn an_assignment_in_an_each_without_a_name_gets_no_parentheses() {
+    for page in [
+        "{#each a = b, i}x{/each}\n",
+        "{#each a = b}x{/each}\n",
+        "{#each () => 1, i}x{/each}\n",
+    ] {
+        check("{}", page, page);
+    }
+    check(
+        "{}",
+        "{#each a  ||b, i}x{/each}\n",
+        "{#each a || b, i}x{/each}\n",
+    );
+}
