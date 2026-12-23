@@ -42,6 +42,7 @@ struct Lock {
 #[derive(Debug, Default)]
 struct Workspace {
     folders: Arc<Folders>,
+    reached: Arc<Folders>,
     overridden: Arc<Folders>,
     constraints: HashMap<String, Vec<Option<Constraint>>>,
     overrides: Constraints,
@@ -239,7 +240,11 @@ impl Lock {
 }
 
 fn parsed(content: &[u8]) -> Option<Value> {
-    serde_yaml_ng::from_slice(content).ok()
+    yaml(content).ok()
+}
+
+pub(crate) fn yaml(content: &[u8]) -> serde_yaml_ng::Result<Value> {
+    serde_yaml_ng::from_slice(content.strip_prefix(b"\xef\xbb\xbf").unwrap_or(content))
 }
 
 fn folders_like(directory: &Path, glob: &str) -> Vec<PathBuf> {
@@ -373,6 +378,23 @@ impl Projects {
                     }
                 }
             }
+            let mut reached = Folders::new();
+            let mut open: Vec<PathBuf> = visited.iter().cloned().collect();
+            open.sort();
+            while let Some(directory) = open.pop() {
+                for (name, folder) in &self.pubspec(&directory)?.folders {
+                    if reached.contains_key(name) {
+                        continue;
+                    }
+                    _ = reached.insert(name.clone(), folder.clone());
+                    if let Some(folder) = folder
+                        && visited.insert(folder.clone())
+                    {
+                        open.push(folder.clone());
+                    }
+                }
+            }
+            workspace.reached = Arc::new(reached);
             workspace.folders = Arc::new(folders);
             workspace.overridden = Arc::new(overridden);
             Ok(Arc::new(workspace))
@@ -394,6 +416,7 @@ impl Projects {
                 local.folders.push(Arc::clone(&workspace.folders));
                 let lock = self.lock(&root)?;
                 local.folders.push(Arc::clone(&lock.folders));
+                local.folders.push(Arc::clone(&workspace.reached));
                 local.is_complete &=
                     !pubspec.is_damaged && !pubspec.are_overrides_damaged && !lock.is_damaged;
             }

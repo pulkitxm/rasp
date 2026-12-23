@@ -12,12 +12,13 @@ pub(crate) mod settings;
 mod strings;
 mod structure;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use crate::ast::{Ast, NodeId};
 use crate::config::Settings;
 use crate::options::{Options, Version};
+use crate::project::normal;
 use crate::token::TokenId;
 use crate::{Result, parse};
 
@@ -49,8 +50,8 @@ struct Linter<'a> {
     libraries: &'a Libraries,
     language_version: Version,
     findings: Vec<Finding>,
-    uncertain: BTreeSet<&'static str>,
-    imported_print: Option<libraries::Answer>,
+    uncertain: BTreeSet<(&'static str, usize)>,
+    imported: HashMap<&'static str, libraries::Answer>,
 }
 
 impl<'a> Linter<'a> {
@@ -94,7 +95,7 @@ pub fn lint(
     settings: &Settings,
     libraries: &Libraries,
 ) -> Result<Linted> {
-    let path = &std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = &normal(&std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
     crate::on_large_stack(|| {
         let ast = parse(source, options)?;
         let mut linter = Linter {
@@ -110,7 +111,7 @@ pub fn lint(
                 }),
             findings: Vec::new(),
             uncertain: BTreeSet::new(),
-            imported_print: None,
+            imported: HashMap::new(),
         };
         linter.run()?;
         let ignored = ignore::Ignored::new(&ast);
@@ -120,7 +121,12 @@ pub fn lint(
         findings.dedup();
         Ok(Linted {
             findings,
-            uncertain: linter.uncertain,
+            uncertain: linter
+                .uncertain
+                .into_iter()
+                .filter(|(rule, line)| !ignored.contains(rule, *line))
+                .map(|(rule, _)| rule)
+                .collect(),
         })
     })
 }

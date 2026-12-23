@@ -1,18 +1,44 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Instant;
 
 use crate::ast::Scanned;
 use crate::config::{Cached, Place, Scope, Settings, cached};
 use crate::ext::string_value;
 use crate::options::{Features, Version};
-use crate::project::normal;
 use crate::scanner;
 use crate::token::{TokenId, TokenKind};
 use crate::{Error, Result};
 
-const PRINT: &str = "print";
+pub(super) const PRINT: &str = "print";
+pub(super) const OBJECT_MEMBERS: [&str; 4] =
+    ["hashCode", "noSuchMethod", "runtimeType", "toString"];
+
+pub(super) static CORE_TYPES: LazyLock<HashMap<&str, HashSet<&str>>> = LazyLock::new(|| {
+    include_str!("core_members.txt")
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split(' ');
+            Some((words.next()?, words.collect()))
+        })
+        .collect()
+});
+
+fn tracked_value(name: &str) -> Option<&'static str> {
+    [PRINT]
+        .into_iter()
+        .chain(OBJECT_MEMBERS)
+        .find(|known| *known == name)
+}
+
+fn tracked_type(name: &str) -> Option<&'static str> {
+    CORE_TYPES.get_key_value(name).map(|(name, _)| *name)
+}
+
+fn tracked(name: &str) -> Option<&'static str> {
+    tracked_value(name).or_else(|| tracked_type(name))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Answer {
@@ -24,8 +50,15 @@ pub(super) enum Answer {
 #[derive(Debug)]
 struct Link {
     uri: String,
-    shows_print: bool,
+    shown: Option<HashSet<&'static str>>,
+    hidden: HashSet<&'static str>,
     has_prefix: bool,
+}
+
+impl Link {
+    fn shows(&self, name: &str) -> bool {
+        self.shown.as_ref().is_none_or(|shown| shown.contains(name)) && !self.hidden.contains(name)
+    }
 }
 
 #[derive(Debug)]
@@ -36,7 +69,7 @@ pub(super) enum Owner {
 
 #[derive(Debug, Default)]
 pub(super) struct Unit {
-    declares_print: bool,
+    declares: HashSet<&'static str>,
     imports: Vec<Link>,
     exports: Vec<Link>,
     parts: Vec<String>,
@@ -48,12 +81,34 @@ pub(super) struct Unit {
 pub(super) enum PrivateType {
     Class,
     Alias(Option<String>),
+    Argument,
 }
 
 #[derive(Debug, Default)]
-struct PrivateTypes {
-    known: HashMap<String, PrivateType>,
-    are_all_known: bool,
+struct Library {
+    files: HashSet<PathBuf>,
+    declares: HashSet<&'static str>,
+    private_types: HashMap<String, PrivateType>,
+    are_parts_there: bool,
+    are_parts_read: bool,
+}
+
+impl Library {
+    fn declares(&self, name: &str) -> Answer {
+        if self.declares.contains(name) {
+            Answer::Yes
+        } else if self.are_parts_read {
+            Answer::No
+        } else {
+            Answer::Unknown
+        }
+    }
+}
+
+pub(super) struct Source<'a> {
+    pub(super) path: &'a Path,
+    pub(super) settings: &'a Settings,
+    pub(super) deadline: Option<Instant>,
 }
 
 type Owners = HashMap<PathBuf, PathBuf>;
@@ -62,10 +117,19 @@ type Owners = HashMap<PathBuf, PathBuf>;
 pub struct Libraries {
     units: Cached<Option<Arc<Unit>>>,
     owners: Cached<Arc<Owners>, (Scope, PathBuf)>,
-    private_types: Cached<Arc<PrivateTypes>, (Scope, PathBuf)>,
-    exporting: Mutex<HashMap<Scope, HashMap<PathBuf, Answer>>>,
+    libraries: Cached<Arc<Library>, (Scope, PathBuf)>,
+    exporting: Mutex<HashMap<(Scope, &'static str), HashMap<PathBuf, Answer>>>,
     #[cfg(test)]
     reads: std::sync::atomic::AtomicUsize,
+}
+
+impl Unit {
+    fn declare(&mut self, name: &str, ty: PrivateType) {
+        self.declares.extend(tracked(name));
+        if name.starts_with('_') {
+            _ = self.private_types.insert(name.to_owned(), ty);
+        }
+    }
 }
 
 struct Reader<'a> {
@@ -115,38 +179,42 @@ impl Reader<'_> {
         self.at += 1;
         let mut link = Link {
             uri: self.string(),
-            shows_print: true,
+            shown: None,
+            hidden: HashSet::new(),
             has_prefix: false,
         };
         let mut combinator = None;
-        let mut names_print = false;
+        let mut names = HashSet::new();
         loop {
             let kind = self.kind(self.at);
             let is_combinator = matches!(kind, TokenKind::KwShow | TokenKind::KwHide);
             let ends = matches!(kind, TokenKind::Semicolon | TokenKind::Eof);
             if is_combinator || ends {
-                link.shows_print &= match combinator {
-                    Some(TokenKind::KwShow) => names_print,
-                    Some(_) => !names_print,
-                    None => true,
-                };
+                let names = std::mem::take(&mut names);
+                match combinator {
+                    Some(TokenKind::KwShow) => {
+                        link.shown = Some(match &link.shown {
+                            Some(shown) => shown.intersection(&names).copied().collect(),
+                            None => names,
+                        });
+                    }
+                    Some(_) => link.hidden.extend(names),
+                    None => {}
+                }
                 combinator = Some(kind);
-                names_print = false;
             }
             if ends {
                 return link;
             }
             link.has_prefix |= kind == TokenKind::KwAs;
-            names_print |= self.text(self.at) == PRINT;
+            names.extend(tracked(self.text(self.at)));
             self.next();
         }
     }
 
-    fn declares_print(&self) -> bool {
+    fn value(&self) -> Option<&'static str> {
         use TokenKind as Kind;
-        if self.text(self.at) != PRINT {
-            return false;
-        }
+        let name = tracked_value(self.text(self.at))?;
         let ends_name = matches!(
             self.kind(self.at + 1),
             Kind::OpenParen
@@ -192,7 +260,7 @@ impl Reader<'_> {
                 | Kind::KwExternal
                 | Kind::KwFunction
         );
-        ends_name && starts_name
+        (ends_name && starts_name).then_some(name)
     }
 
     fn alias(&mut self) -> Option<(String, PrivateType)> {
@@ -211,31 +279,32 @@ impl Reader<'_> {
             self.next();
         }
         let named = equals.map_or(name, |_| Some(start))?;
-        let named = self.text(named).to_owned();
-        if !named.starts_with('_') {
-            return None;
-        }
         let last = match self.kind(self.at - 1) {
             Kind::Question => self.at - 2,
             _ => self.at - 1,
         };
         let is_type = matches!(self.kind(last), Kind::Identifier | Kind::Gt);
         let aliased = name.filter(|_| equals.is_some() && is_type);
-        let aliased = aliased.map(|name| self.text(name).to_owned());
-        Some((named, PrivateType::Alias(aliased)))
+        let aliased = aliased.map(|name| self.text(name));
+        let mut parameters = (start + 1)..equals.unwrap_or(start);
+        let ty = if parameters.any(|at| Some(self.text(at)) == aliased) {
+            PrivateType::Argument
+        } else {
+            PrivateType::Alias(aliased.map(str::to_owned))
+        };
+        Some((self.text(named).to_owned(), ty))
     }
 
-    fn class(&self) -> Option<(String, PrivateType)> {
-        let name = match self.kind(self.at) {
-            TokenKind::KwClass | TokenKind::KwEnum | TokenKind::KwMixin => self.at + 1,
+    fn class(&self) -> Option<&str> {
+        let is_const = |at| usize::from(self.kind(at) == TokenKind::KwConst);
+        Some(match self.kind(self.at) {
+            TokenKind::KwClass | TokenKind::KwEnum | TokenKind::KwMixin => self.text(self.at + 1),
             TokenKind::KwExtension if self.text(self.at + 1) == "type" => {
-                self.at + 2 + usize::from(self.kind(self.at + 2) == TokenKind::KwConst)
+                self.text(self.at + 2 + is_const(self.at + 2))
             }
+            TokenKind::KwExtension => self.text(self.at + 1),
             _ => return None,
-        };
-        let name = self.text(name);
-        name.starts_with('_')
-            .then(|| (name.to_owned(), PrivateType::Class))
+        })
     }
 
     fn unit(mut self) -> Unit {
@@ -259,12 +328,18 @@ impl Reader<'_> {
                         Owner::Name
                     });
                 }
-                TokenKind::KwTypedef if self.text(self.at + 1) != PRINT => {
-                    unit.private_types.extend(self.alias());
+                TokenKind::KwTypedef => {
+                    if let Some((name, ty)) = self.alias() {
+                        unit.declare(&name, ty);
+                    }
                 }
                 kind => {
-                    unit.private_types.extend(self.class());
-                    unit.declares_print |= !in_value && self.declares_print();
+                    if let Some(name) = self.class() {
+                        unit.declare(name, PrivateType::Class);
+                    }
+                    if !in_value {
+                        unit.declares.extend(self.value());
+                    }
                     in_value = match kind {
                         TokenKind::Eq | TokenKind::Arrow => true,
                         TokenKind::Semicolon | TokenKind::Comma => false,
@@ -305,10 +380,21 @@ impl Libraries {
         settings: &Settings,
     ) -> Option<PathBuf> {
         if let Owner::Uri(uri) = owner {
-            return match settings.place(uri, path) {
-                Place::File(library) => Some(library),
-                Place::Nowhere | Place::Unknown => None,
+            let Place::File(library) = settings.place(uri, path) else {
+                return None;
             };
+            let files = &self.library(&library, settings).files;
+            let is_whole = files.contains(path)
+                || path.canonicalize().is_ok_and(|path| {
+                    files
+                        .iter()
+                        .any(|file| file.canonicalize().is_ok_and(|file| file == path))
+                });
+            return Some(if is_whole {
+                library
+            } else {
+                path.to_path_buf()
+            });
         }
         let path = path.canonicalize().ok()?;
         for folder in path.ancestors().skip(1) {
@@ -326,12 +412,42 @@ impl Libraries {
         None
     }
 
-    pub(super) fn private_type(
-        &self,
-        path: &Path,
-        name: &str,
-        settings: &Settings,
-    ) -> Option<PrivateType> {
+    fn library(&self, path: &Path, settings: &Settings) -> Arc<Library> {
+        let key = (settings.scope().clone(), path.to_path_buf());
+        cached(&self.libraries, &key, || {
+            Arc::new(self.read_library(path, settings))
+        })
+    }
+
+    fn read_library(&self, path: &Path, settings: &Settings) -> Library {
+        let mut library = Library {
+            are_parts_there: true,
+            are_parts_read: true,
+            ..Library::default()
+        };
+        let mut open = vec![path.to_path_buf()];
+        while let Some(path) = open.pop() {
+            if !library.files.insert(path.clone()) {
+                continue;
+            }
+            let Some(unit) = self.unit(&path) else {
+                library.are_parts_read = false;
+                continue;
+            };
+            library.declares.extend(&unit.declares);
+            library.private_types.extend(unit.private_types.clone());
+            for part in &unit.parts {
+                match settings.place(part, &path) {
+                    Place::File(part) => open.push(part),
+                    Place::Nowhere => library.are_parts_there = false,
+                    Place::Unknown => library.are_parts_read = false,
+                }
+            }
+        }
+        library
+    }
+
+    fn root_of(&self, path: &Path, settings: &Settings) -> Option<PathBuf> {
         let mut library = path.to_path_buf();
         let mut visited = HashSet::new();
         while visited.insert(library.clone())
@@ -339,40 +455,20 @@ impl Libraries {
         {
             library = self.library_of(&library, owner, settings)?;
         }
-        let key = (settings.scope().clone(), library);
-        let types = cached(&self.private_types, &key, || {
-            Arc::new(self.private_types_of(&key.1, settings))
-        });
-        match types.known.get(name) {
-            None if types.are_all_known => Some(PrivateType::Class),
-            known => known.cloned(),
-        }
+        Some(library)
     }
 
-    fn private_types_of(&self, library: &Path, settings: &Settings) -> PrivateTypes {
-        let mut types = PrivateTypes {
-            known: HashMap::new(),
-            are_all_known: true,
-        };
-        let mut visited = HashSet::new();
-        let mut open = vec![library.to_path_buf()];
-        while let Some(path) = open.pop() {
-            if !visited.insert(path.clone()) {
-                continue;
-            }
-            let Some(unit) = self.unit(&path) else {
-                types.are_all_known = false;
-                continue;
-            };
-            types.known.extend(unit.private_types.clone());
-            for part in &unit.parts {
-                match settings.place(part, &path) {
-                    Place::File(part) => open.push(part),
-                    Place::Nowhere | Place::Unknown => types.are_all_known = false,
-                }
-            }
+    pub(super) fn private_type(
+        &self,
+        path: &Path,
+        name: &str,
+        settings: &Settings,
+    ) -> Option<PrivateType> {
+        let library = self.library(&self.root_of(path, settings)?, settings);
+        match library.private_types.get(name) {
+            None if library.are_parts_there && library.are_parts_read => Some(PrivateType::Class),
+            known => known.cloned(),
         }
-        types
     }
 
     fn owners_in(&self, folder: &Path, settings: &Settings) -> Owners {
@@ -401,92 +497,60 @@ impl Libraries {
         owners
     }
 
-    fn declares_print(&self, path: &Path, unit: &Unit, settings: &Settings) -> Answer {
-        if unit.declares_print {
-            return Answer::Yes;
-        }
-        unit.parts
-            .iter()
-            .map(|part| match settings.place(part, path) {
-                Place::Nowhere => Answer::No,
-                Place::Unknown => Answer::Unknown,
-                Place::File(part) => match self.unit(&part) {
-                    Some(part) if part.declares_print => Answer::Yes,
-                    Some(_) => Answer::No,
-                    None => Answer::Unknown,
-                },
-            })
-            .max()
-            .unwrap_or(Answer::No)
-    }
-
-    pub(super) fn imports_print(
-        &self,
-        path: &Path,
-        settings: &Settings,
-        deadline: Option<Instant>,
-    ) -> Result<Answer> {
-        let path =
-            &std::path::absolute(path).map_or_else(|_| path.to_path_buf(), |path| normal(&path));
-        let Some(unit) = self.unit(path) else {
+    pub(super) fn imports(&self, name: &'static str, source: &Source<'_>) -> Result<Answer> {
+        let Some(root) = self.root_of(source.path, source.settings) else {
             return Ok(Answer::Unknown);
         };
-        let mut units = vec![(path.clone(), unit.clone())];
-        let mut answer;
-        if let Some(owner) = &unit.owner {
-            let library = self.library_of(path, owner, settings);
-            let Some((library, unit)) =
-                library.and_then(|path| self.unit(&path).map(|unit| (path, unit)))
-            else {
-                return Ok(Answer::Unknown);
-            };
-            answer = self.declares_print(&library, &unit, settings);
-            units.push((library, unit));
-        } else {
-            answer = self.declares_print(path, &unit, settings);
-        }
+        let mut answer = self.library(&root, source.settings).declares(name);
         if answer == Answer::Yes {
             return Ok(answer);
         }
-        for (path, unit) in &units {
-            for import in unit.imports.iter().filter(|import| !import.has_prefix) {
-                match self.answer(import, path, settings, deadline)? {
-                    Answer::Yes => return Ok(Answer::Yes),
-                    Answer::Unknown => answer = Answer::Unknown,
-                    Answer::No => {}
+        let mut hides_core = false;
+        let mut shows_core = false;
+        for path in HashSet::from([source.path, &root]) {
+            let Some(unit) = self.unit(path) else {
+                return Ok(Answer::Unknown);
+            };
+            for import in &unit.imports {
+                let is_shown = !import.has_prefix && import.shows(name);
+                if import.uri == "dart:core" {
+                    shows_core |= is_shown;
+                    hides_core |= !is_shown;
+                }
+                if !is_shown {
+                    continue;
+                }
+                answer = answer.max(match source.settings.place(&import.uri, path) {
+                    Place::Nowhere => Answer::No,
+                    Place::Unknown => Answer::Unknown,
+                    Place::File(path) => self.exports(name, path, source)?,
+                });
+                if answer == Answer::Yes {
+                    return Ok(answer);
                 }
             }
+        }
+        if hides_core && !shows_core {
+            return Ok(Answer::Yes);
         }
         Ok(answer)
     }
 
-    fn answer(
+    fn own_answer(
         &self,
-        link: &Link,
-        from: &Path,
+        name: &'static str,
+        path: &Path,
         settings: &Settings,
-        deadline: Option<Instant>,
-    ) -> Result<Answer> {
-        if !link.shows_print {
-            return Ok(Answer::No);
-        }
-        match settings.place(&link.uri, from) {
-            Place::Nowhere => Ok(Answer::No),
-            Place::Unknown => Ok(Answer::Unknown),
-            Place::File(path) => self.exports_print(path, settings, deadline),
-        }
-    }
-
-    fn own_answer(&self, path: &Path, settings: &Settings) -> (Answer, Vec<PathBuf>) {
+    ) -> (Answer, Vec<PathBuf>) {
         let Some(unit) = self.unit(path) else {
             return (Answer::Unknown, Vec::new());
         };
-        let mut answer = self.declares_print(path, &unit, settings);
+        let mut answer = self.library(path, settings).declares(name);
         if answer == Answer::Yes {
             return (answer, Vec::new());
         }
         let mut exported = Vec::new();
-        for export in unit.exports.iter().filter(|export| export.shows_print) {
+        for export in unit.exports.iter().filter(|export| export.shows(name)) {
             match settings.place(&export.uri, path) {
                 Place::Nowhere => {}
                 Place::Unknown => answer = Answer::Unknown,
@@ -496,28 +560,27 @@ impl Libraries {
         (answer, exported)
     }
 
-    fn exports_print(
-        &self,
-        path: PathBuf,
-        settings: &Settings,
-        deadline: Option<Instant>,
-    ) -> Result<Answer> {
-        if let Some(known) = self.known(settings, &path) {
+    fn exports(&self, name: &'static str, path: PathBuf, source: &Source<'_>) -> Result<Answer> {
+        let cache = (source.settings.scope().clone(), name);
+        if let Some(known) = self.known(&cache, &path) {
             return Ok(known);
         }
         let mut importers: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
         let mut answers: HashMap<PathBuf, Answer> = HashMap::new();
         let mut open = vec![path.clone()];
         while let Some(path) = open.pop() {
-            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            if source
+                .deadline
+                .is_some_and(|deadline| Instant::now() >= deadline)
+            {
                 return Err(Error::TimedOut);
             }
             if answers.contains_key(&path) {
                 continue;
             }
-            let (answer, exported) = match self.known(settings, &path) {
+            let (answer, exported) = match self.known(&cache, &path) {
                 Some(known) => (known, Vec::new()),
-                None => self.own_answer(&path, settings),
+                None => self.own_answer(name, &path, source.settings),
             };
             for exported in exported {
                 let known = importers.entry(exported.clone()).or_default();
@@ -544,31 +607,34 @@ impl Libraries {
             }
         }
         let answer = answers.get(&path).copied().unwrap_or(Answer::Unknown);
-        self.remember(settings, answers);
+        self.remember(cache, answers);
         Ok(answer)
     }
 
-    fn known(&self, settings: &Settings, path: &Path) -> Option<Answer> {
+    fn known(&self, cache: &(Scope, &'static str), path: &Path) -> Option<Answer> {
         self.exporting
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(settings.scope())?
+            .get(cache)?
             .get(path)
             .copied()
     }
 
-    fn remember(&self, settings: &Settings, answers: HashMap<PathBuf, Answer>) {
+    fn remember(&self, cache: (Scope, &'static str), answers: HashMap<PathBuf, Answer>) {
         self.exporting
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .entry(settings.scope().clone())
+            .entry(cache)
             .or_default()
             .extend(answers);
     }
 
-    pub fn exports_that_may_hold_print(&self, path: &Path) -> Option<Vec<String>> {
-        let unit = self.unit(path).filter(|unit| !unit.declares_print)?;
-        let exports = unit.exports.iter().filter(|export| export.shows_print);
+    pub fn exports_without_core_names(&self, path: &Path) -> Option<Vec<String>> {
+        let unit = self.unit(path).filter(|unit| unit.declares.is_empty())?;
+        let exports = unit
+            .exports
+            .iter()
+            .filter(|export| export.shown.as_ref().is_none_or(|shown| !shown.is_empty()));
         Some(exports.map(|export| export.uri.clone()).collect())
     }
 }
@@ -853,7 +919,7 @@ mod tests {
         ] {
             std::fs::write(&path, text).unwrap();
             let unit = super::read(&path).unwrap();
-            assert_eq!(unit.declares_print, declares, "{text}");
+            assert_eq!(unit.declares.contains("print"), declares, "{text}");
         }
     }
 

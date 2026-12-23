@@ -24,7 +24,7 @@ impl Linter<'_> {
                 "use_string_in_part_of_directives",
                 comments::of(ast, node)
                     .and_then(|doc| Some(doc.comments.first()?.offset))
-                    .unwrap_or_else(|| ast.offset(node)),
+                    .map_or(ast.offset(node), |doc| doc.min(ast.offset(node))),
                 ast.end_offset(node),
                 "The part-of directive uses a library name.",
             ),

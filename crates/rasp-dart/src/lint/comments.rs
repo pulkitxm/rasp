@@ -8,7 +8,7 @@ pub(super) struct Doc {
 }
 
 pub(super) fn is_block(text: &str) -> bool {
-    text.starts_with("/**") && text != "/**/"
+    text.starts_with("/**")
 }
 
 pub(super) fn find(ast: &Ast, token: TokenId) -> Option<Doc> {

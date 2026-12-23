@@ -1,6 +1,7 @@
+use super::Linter;
 use super::libraries::PrivateType;
 use super::references::is_private;
-use super::{Linter, scope};
+use super::scope::{self, Declaration};
 use crate::ast::{Node, NodeId, NodeList};
 use crate::token::TokenId;
 
@@ -28,6 +29,13 @@ impl Linter<'_> {
             matches!(ast.node(directive), Node::PartDirective(_) | Node::PartOfDirective(_))
         }));
         has_parts || scope::top_level(ast, name).is_some()
+    }
+
+    fn is_type_parameter(&self, node: NodeId, name: &str) -> bool {
+        matches!(
+            self.resolve(node, name),
+            Some(Declaration::TypeParameter(_))
+        )
     }
 
     fn is_in_internal_type(&self, member: NodeId) -> bool {
@@ -199,7 +207,10 @@ impl Linter<'_> {
         };
         match ast.node(ty) {
             Node::NamedType(named) => {
-                if self.is_private_token(named.name) && self.is_in_library(ast.lexeme(named.name)) {
+                let name = ast.lexeme(named.name);
+                let is_private = is_private(name)
+                    && (self.is_in_library(name) || self.is_type_parameter(ty, name));
+                if is_private {
                     self.report_token(
                         "library_private_types_in_public_api",
                         named.name,
@@ -288,16 +299,19 @@ impl Linter<'_> {
                     self.report_token(RULE, name, "Invalid use of a private type in a public API.")
                 }
                 Some(false) => {}
-                None => self.is_uncertain(RULE),
+                None => self.is_uncertain(RULE, node),
             }
         }
     }
 
     fn is_private_class(&self, ty: NodeId) -> Option<bool> {
-        let Node::NamedType(ty) = self.ast.node(ty) else {
+        let Node::NamedType(named) = self.ast.node(ty) else {
             return Some(false);
         };
-        let mut name = self.ast.lexeme(ty.name).to_owned();
+        let mut name = self.ast.lexeme(named.name).to_owned();
+        if self.is_type_parameter(ty, &name) {
+            return Some(false);
+        }
         for _ in 0..MOST_ALIASES {
             if !is_private(&name) {
                 return Some(false);
@@ -306,6 +320,7 @@ impl Linter<'_> {
                 PrivateType::Alias(Some(aliased)) => aliased,
                 PrivateType::Alias(None) => return Some(false),
                 PrivateType::Class => return Some(true),
+                PrivateType::Argument => return None,
             };
         }
         Some(false)
@@ -317,10 +332,17 @@ impl Linter<'_> {
             return self.libraries.private_type(self.path, name, self.settings);
         };
         Some(match ast.node(declaration) {
-            Node::GenericTypeAlias(alias) => PrivateType::Alias(match ast.node(alias.ty) {
-                Node::NamedType(aliased) => Some(ast.lexeme(aliased.name).to_owned()),
-                _ => None,
-            }),
+            Node::GenericTypeAlias(alias) => match ast.node(alias.ty) {
+                Node::NamedType(aliased) => {
+                    let aliased = ast.lexeme(aliased.name);
+                    if self.is_type_parameter(alias.ty, aliased) {
+                        PrivateType::Argument
+                    } else {
+                        PrivateType::Alias(Some(aliased.to_owned()))
+                    }
+                }
+                _ => PrivateType::Alias(None),
+            },
             Node::FunctionTypeAlias(_) => PrivateType::Alias(None),
             _ => PrivateType::Class,
         })

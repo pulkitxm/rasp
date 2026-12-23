@@ -12,7 +12,7 @@ use crate::lint::RULES;
 use crate::lint::sets::{self, LintSet, Release};
 use crate::lint::settings::{Excluded, Rules};
 use crate::options::{Options, TrailingCommas, Version};
-use crate::project::{Local, Pinned, Projects, below, is_from_default_host, normal};
+use crate::project::{Local, Pinned, Projects, below, is_from_default_host, normal, yaml};
 
 const MAX_INCLUDE_DEPTH: usize = 64;
 const MOST_CHOICES: usize = 256;
@@ -312,6 +312,7 @@ impl ConfigCache {
             decisions: Vec::new(),
             made: 0,
             is_impossible: false,
+            open: Vec::new(),
             merged: HashMap::new(),
         };
         let language_version = language_version.unwrap_or(Version::LATEST);
@@ -343,8 +344,7 @@ impl ConfigCache {
             let Some(content) = read(file)? else {
                 return Ok(None);
             };
-            let value: Value = serde_yaml_ng::from_slice(&content)
-                .map_err(|error| format!("{}: {error}", file.display()))?;
+            let value = yaml(&content).map_err(|error| format!("{}: {error}", file.display()))?;
             Ok(Some(Arc::new(match value {
                 Value::Mapping(options) => options,
                 _ => Mapping::new(),
@@ -487,6 +487,7 @@ struct Search<'a> {
     decisions: Vec<Decision>,
     made: usize,
     is_impossible: bool,
+    open: Vec<PathBuf>,
     merged: HashMap<PathBuf, Mapping>,
 }
 
@@ -690,7 +691,13 @@ impl Search<'_> {
 
     fn read(&mut self, file: &Path, depth: usize) -> Result<Option<Mapping>, String> {
         if depth > MAX_INCLUDE_DEPTH {
-            return Err(format!("{} includes itself", file.display()));
+            return Err(format!(
+                "{} is included through more than {MAX_INCLUDE_DEPTH} files",
+                file.display()
+            ));
+        }
+        if self.open.iter().any(|open| open == file) {
+            return Ok(Some(Mapping::new()));
         }
         if let Some(known) = self.merged.get(file) {
             return Ok(Some(known.clone()));
@@ -698,9 +705,11 @@ impl Search<'_> {
         let Some(options) = self.cache.options(file)? else {
             return Ok(None);
         };
+        self.open.push(file.to_path_buf());
         let outer = std::mem::replace(&mut self.file, file.to_path_buf());
         let merged = self.merged((*options).clone(), Origin::File(file), depth);
         self.file = outer;
+        _ = self.open.pop();
         let merged = merged?;
         _ = self.merged.insert(file.to_path_buf(), merged.clone());
         Ok(Some(merged))
@@ -732,6 +741,15 @@ impl Search<'_> {
         Ok(merged)
     }
 
+    fn package_file(&self, uri: &Url) -> Option<PathBuf> {
+        if let Some(packages) = self.resolved.packages() {
+            return packages.resolve(uri);
+        }
+        let (name, rest) = uri.path().split_once('/')?;
+        let local = self.cache.projects.local(self.directory).ok()?;
+        below(&local.get(name)?.as_ref()?.join("lib"), rest)
+    }
+
     fn included(
         &mut self,
         include: &str,
@@ -742,12 +760,17 @@ impl Search<'_> {
             .ok()
             .filter(|uri| uri.scheme() == "package");
         let path = match (&uri, origin) {
-            (Some(uri), _) => self
-                .resolved
-                .packages()
-                .and_then(|packages| packages.resolve(uri)),
+            (Some(uri), _) => self.package_file(uri),
+            (None, Origin::File(file)) if include.starts_with("file:") => {
+                below(file.parent().unwrap_or(file), include)
+            }
             (None, Origin::File(file)) => {
-                Some(normal(&file.parent().unwrap_or(file).join(include)))
+                let folder = file.parent().unwrap_or(file);
+                let plain = normal(&folder.join(include));
+                match below(folder, include) {
+                    Some(decoded) if !plain.is_file() => Some(decoded),
+                    _ => Some(plain),
+                }
             }
             (None, Origin::Set(_)) => None,
         };
@@ -759,6 +782,14 @@ impl Search<'_> {
         let Some((package, file)) = uri.as_ref().and_then(|uri| uri.path().split_once('/')) else {
             return Ok(None);
         };
+        let is_left_out = self
+            .resolved
+            .packages()
+            .is_some_and(|packages| packages.library(package).is_none());
+        if is_left_out {
+            return Ok(None);
+        }
+        let file = &plain_uri(file);
         if depth > MAX_INCLUDE_DEPTH {
             return Ok(None);
         }
@@ -787,6 +818,31 @@ impl Search<'_> {
         self.merged(set.options(), Origin::Set(set), depth)
             .map(Some)
     }
+}
+
+fn plain_uri(path: &str) -> String {
+    let root = Url::parse("file:///").and_then(|root| root.join(path));
+    let path = root.map(|uri| uri.path().trim_start_matches('/').to_owned());
+    let path = path.unwrap_or_default();
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut rest = path.as_bytes();
+    while let [first, after @ ..] = rest {
+        let code = after
+            .get(..2)
+            .and_then(|code| std::str::from_utf8(code).ok());
+        let code = code.and_then(|code| u8::from_str_radix(code, 16).ok());
+        match code.filter(|_| *first == b'%') {
+            Some(byte) => {
+                bytes.push(byte);
+                rest = &after[2..];
+            }
+            None => {
+                bytes.push(*first);
+                rest = after;
+            }
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 fn merge_mapping(defaults: &mut Mapping, overrides: Mapping) {
@@ -1339,6 +1395,58 @@ mod tests {
             let place = settings.place("package:logger/logger.dart", Path::new("/a.dart"));
             assert_eq!(place, expected, "{source} {lock}");
         }
+    }
+
+    #[test]
+    fn includes_are_found_the_way_dart_finds_them() {
+        let enabled = |include: &str, with_packages: bool| {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = Url::from_directory_path(dir.path()).unwrap();
+            let include = include.replace("ROOT/", folder.as_str());
+            let options = format!("include: {include}\n");
+            let config = r#"{"configVersion":2,"packages":[{"name":"app","rootUri":"../"}]}"#;
+            write(
+                dir.path(),
+                &[
+                    (
+                        "pubspec.yaml",
+                        "name: app\ndev_dependencies: {lints: 6.0.0, own: {path: own}}\n",
+                    ),
+                    (OPTIONS, &options),
+                    (
+                        "my opts.yaml",
+                        "\u{feff}include: b.yaml\nlinter: {rules: [avoid_print]}\n",
+                    ),
+                    ("b.yaml", "include: my%20opts.yaml\n"),
+                    ("lib/o.yaml", "linter: {rules: [avoid_print]}\n"),
+                    ("own/pubspec.yaml", "name: own\n"),
+                    ("own/lib/o.yaml", "linter: {rules: [avoid_print]}\n"),
+                ],
+            );
+            if with_packages {
+                write(dir.path(), &[(PACKAGE_CONFIG, config)]);
+            }
+            let settings = ConfigCache::default().settings(&dir.path().join("a.dart"));
+            let settings = settings.unwrap();
+            let count = RULES
+                .iter()
+                .filter(|rule| settings.rules.is_enabled(rule))
+                .count();
+            (count > 0, settings.notes.len())
+        };
+        for include in [
+            "my opts.yaml",
+            "my%20opts.yaml",
+            "ROOT/my%20opts.yaml",
+            "package:app/o.yaml",
+            "package:own/o.yaml",
+            "package:lints/recommended.yaml",
+            "package:lints/./recommended.yaml",
+            "package:lints/recom%6dended.yaml",
+        ] {
+            assert_eq!(enabled(include, false), (true, 0), "{include}");
+        }
+        assert_eq!(enabled("package:lints/recommended.yaml", true), (false, 1));
     }
 
     #[test]

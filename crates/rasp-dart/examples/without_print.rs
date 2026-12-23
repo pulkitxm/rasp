@@ -29,7 +29,7 @@ fn exported(folder: &Path, known: &Libraries) -> Option<BTreeSet<String>> {
     libraries(&folder.join("lib"), &mut files);
     let mut packages = BTreeSet::new();
     for file in files {
-        for uri in known.exports_that_may_hold_print(&file)? {
+        for uri in known.exports_without_core_names(&file)? {
             if let Some(path) = uri.strip_prefix("package:") {
                 packages.insert(path.split('/').next().unwrap_or(path).to_owned());
             }
