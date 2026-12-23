@@ -11,7 +11,9 @@ use crate::{
     options::Semicolons,
     utils::{
         format_node_without_trailing_comments::format_content_without_comments_after,
-        statement_span, suppressed::write_suppressed_content, typecast::cast_target_end,
+        statement_span,
+        suppressed::write_suppressed_content,
+        typecast::{cast_target_end, is_cast_target},
     },
     write,
 };
@@ -135,6 +137,8 @@ pub fn assignment_chain_leaf_end(expr: &Expression<'_>, f: &JsFormatter<'_, '_>)
     let mut leaf = expr;
     loop {
         match leaf {
+            // The parentheses of a cast survive, and the comment in them
+            leaf if is_cast_target(leaf.span(), f) => break,
             Expression::AssignmentExpression(assignment) => leaf = &assignment.right,
             Expression::ArrowFunctionExpression(arrow) => match arrow.get_expression() {
                 Some(body) if !arrow_body_keeps_trailing_comment_inside_parens(body) => {

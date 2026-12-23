@@ -673,15 +673,39 @@ fn a_comment_for_bundlers_stays_with_its_value() {
 
 #[test]
 fn a_comment_of_several_lines_does_not_end_a_type() {
+    for (name, text) in [
+        (
+            "index.ts",
+            "type A = B[\"c\"][/** d\n */ /** @type {E} */ \"f\"];\n",
+        ),
+        (
+            "union.ts",
+            "type A = (B | C)[/* d\n */ /* é */ /** @type {E} */ \"f\"];\n",
+        ),
+        (
+            "before.ts",
+            "type A = B /* c */[/** d\n */ /** @type {E} */ \"f\"];\n",
+        ),
+        ("line.ts", "type A = B[/* d\n */\nc];\n"),
+        (
+            "is.ts",
+            "function a(b): b is /** c */ /** d\n */ /** @type {E} */ F {}\n",
+        ),
+        (
+            "extends.ts",
+            "type A = B extends /** c\n */ /** @type {D} */ E\n  ? F\n  : G;\n",
+        ),
+    ] {
+        assert_formats_to(name, text, text);
+    }
+}
+
+#[test]
+fn a_comment_in_a_suppressed_type_cast_prints_once() {
     assert_formats_to(
-        "index.ts",
-        "type A = B[\"c\"][/** d\n */ /** @type {E} */ \"f\"];\n",
-        "type A = B[\"c\"][/** d\n */ /** @type {E} */ \"f\"];\n",
-    );
-    assert_formats_to(
-        "extends.ts",
-        "type A = B extends /** c\n */ /** @type {D} */ E ? F : G;\n",
-        "type A = B extends /** c\n */ /** @type {D} */ E\n  ? F\n  : G;\n",
+        "suppressed.js",
+        "a = /** @type {B} */ (// prettier-ignore\nc   = d // é\n);\n",
+        "a = /** @type {B} */ (// prettier-ignore\nc   = d // é\n);\n",
     );
 }
 

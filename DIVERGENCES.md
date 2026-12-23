@@ -341,7 +341,7 @@ type A = number /* one
 two */[];
 ```
 
-rasp leaves the comment where it is. The same goes for such a comment in front of a `/** @type {T} */` comment behind `[`, `is` or `extends`.
+rasp leaves the comment where it is. The same goes for such a comment behind the `[` of `A[B]` or `a[b]`, the `is` of a type predicate and the `extends` of a conditional type.
 
 ## JavaScript: a `#__PURE__` comment stays with its value
 
