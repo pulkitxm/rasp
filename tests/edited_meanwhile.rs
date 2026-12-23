@@ -2,8 +2,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Output;
+
+use pause::said;
+
+#[path = "support/pause.rs"]
+mod pause;
 
 const EDIT: &str = "an edit of the user \u{e4}\r\nwithout a last newline";
 
@@ -70,7 +74,6 @@ impl Project {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("project");
         fs::create_dir_all(root.join(".git")).unwrap();
-        fs::create_dir_all(dir.path().join("pause")).unwrap();
         fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
         fs::write(
             root.join(".oxlintrc.json"),
@@ -87,39 +90,12 @@ impl Project {
     }
 
     fn run(&self, case: &Case, during: Option<&dyn Fn(&Path)>) -> Output {
-        let pause = self.dir.path().join("pause");
-        if during.is_some() {
-            fs::write(pause.join("checked"), "").unwrap();
+        let file = self.file(case);
+        let root = self.dir.path().join("project");
+        match during {
+            Some(during) => pause::rasp(&root, case.args, Some(&|| during(&file))),
+            None => pause::rasp(&root, case.args, None),
         }
-        let mut run = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(case.args)
-            .current_dir(self.dir.path().join("project"))
-            .env("RASP_CACHE_DIR", self.dir.path().join("cache"))
-            .env("RASP_PAUSE_SAVES", &pause)
-            .env("NO_COLOR", "1")
-            .env_remove("GITHUB_ACTIONS")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        if let Some(during) = during {
-            let reached = pause.join("checked.reached");
-            let started = Instant::now();
-            while !reached.exists() {
-                assert!(started.elapsed() < Duration::from_mins(1), "no pause");
-                assert!(
-                    run.try_wait().unwrap().is_none(),
-                    "{:?} {} saved nothing: {}",
-                    case.args,
-                    case.name,
-                    said(&run.wait_with_output().unwrap())
-                );
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            during(&self.file(case));
-            fs::remove_file(reached).unwrap();
-        }
-        run.wait_with_output().unwrap()
     }
 
     fn names(&self) -> Vec<String> {
@@ -130,14 +106,6 @@ impl Project {
         names.sort();
         names
     }
-}
-
-fn said(output: &Output) -> String {
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
 }
 
 fn save_in_place(path: &Path) {
