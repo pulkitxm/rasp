@@ -586,7 +586,7 @@ impl Parser<'_> {
         match r {
             '\'' => self.take(Token::SglQuote),
             '"' => self.take(Token::DblQuote),
-            '`' => Token::BckQuote,
+            '`' => Token::Backquote,
             '&' => self.and_token(),
             '|' => match self.rune() {
                 '|' => self.take(Token::OrOr),
@@ -713,7 +713,7 @@ impl Parser<'_> {
     fn dq_token(&mut self, r: char) -> Token {
         match r {
             '"' => self.take(Token::DblQuote),
-            '`' => Token::BckQuote,
+            '`' => Token::Backquote,
             _ => {
                 _ = self.rune();
                 self.dollar_expansion()

@@ -66,7 +66,7 @@ impl Parser<'_> {
                 }
             }
             Token::RightParen => return Ok(self.quote == quote::SUB_CMD),
-            Token::BckQuote => return Ok(self.backquote_end()),
+            Token::Backquote => return Ok(self.backquote_end()),
             Token::DblSemicolon | Token::SemiAnd | Token::DblSemiAnd | Token::SemiOr => {
                 if self.quote == quote::SWITCH_CASE {
                     return Ok(true);
@@ -325,8 +325,8 @@ impl Parser<'_> {
                 }
                 self.reserved_or_call(stmt)
             }
-            Token::BckQuote if self.backquote_end() => Ok(()),
-            tok if starts_word(tok) || matches!(tok, Token::BckQuote | Token::Lit) => {
+            Token::Backquote if self.backquote_end() => Ok(()),
+            tok if starts_word(tok) || matches!(tok, Token::Backquote | Token::Lit) => {
                 if self.got_block(stmt)? {
                     return Ok(());
                 }
@@ -518,7 +518,7 @@ impl Parser<'_> {
                     return Err(self.cur_err("`((` can only be used to open an arithmetic cmd"));
                 }
                 tok if starts_word(tok)
-                    || matches!(tok, Token::Lit | Token::BckQuote)
+                    || matches!(tok, Token::Lit | Token::Backquote)
                     || (tok == Token::LeftParen && self.is_zsh() && self.r != ')') =>
                 {
                     let parts = self.word_parts()?;

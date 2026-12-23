@@ -93,7 +93,7 @@ impl Parser<'_> {
                 }
                 self.dbl_quoted().map(Some)
             }
-            Token::BckQuote => {
+            Token::Backquote => {
                 if self.backquote_end() {
                     return Ok(None);
                 }
@@ -237,9 +237,9 @@ impl Parser<'_> {
         _ = self.rune();
         self.next()?;
         let (stmts, last) = self.stmt_list(&[])?;
-        if self.tok == Token::BckQuote && self.last_bquote_esc + 1 < self.open_bquotes {
+        if self.tok == Token::Backquote && self.last_bquote_esc + 1 < self.open_bquotes {
             self.tok = Token::Eof;
-            return Err(self.quote_err(left, Token::BckQuote));
+            return Err(self.quote_err(left, Token::Backquote));
         }
         self.drop_nested_hdocs()?;
         self.post_nested(old);
@@ -248,7 +248,7 @@ impl Parser<'_> {
             self.open_bquote_dbls -= 1;
         }
         _ = self.rune();
-        let right = self.closed_quote(left, Token::BckQuote)?;
+        let right = self.closed_quote(left, Token::Backquote)?;
         Ok(WordPart::Cmd(Box::new(CmdSubst {
             left,
             right,

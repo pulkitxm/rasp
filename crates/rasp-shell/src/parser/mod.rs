@@ -533,7 +533,7 @@ impl<'s> Parser<'s> {
             | Token::DblSemiAnd
             | Token::SemiOr
             | Token::RightParen => true,
-            Token::BckQuote => self.backquote_end(),
+            Token::Backquote => self.backquote_end(),
             Token::LitWord => self.lang == Lang::Zsh && self.val == "}",
             _ => false,
         }

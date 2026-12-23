@@ -59,7 +59,7 @@ impl<'a, V: Visitor<'a>> Walker<'_, V> {
             }
             Node::Command(cmd) => self.command(cmd),
             Node::Assign(assign) => {
-                self.lits(&assign.name);
+                self.literals(&assign.name);
                 self.arithms(&assign.index);
                 self.words(&assign.value);
                 if let Some(array) = &assign.array {
@@ -78,7 +78,7 @@ impl<'a, V: Visitor<'a>> Walker<'_, V> {
                 self.words(&elem.value);
             }
             Node::Redirect(redir) => {
-                self.lits(&redir.fd);
+                self.literals(&redir.fd);
                 self.node(Node::Word(&redir.word));
                 if redir.is_hdoc() {
                     self.node(Node::Heredoc(redir));
@@ -120,8 +120,8 @@ impl<'a, V: Visitor<'a>> Walker<'_, V> {
         }
     }
 
-    fn lits(&mut self, lits: impl IntoIterator<Item = &'a Lit>) {
-        for lit in lits {
+    fn literals(&mut self, literals: impl IntoIterator<Item = &'a Lit>) {
+        for lit in literals {
             self.node(Node::Lit(lit));
         }
     }
@@ -185,7 +185,7 @@ impl<'a, V: Visitor<'a>> Walker<'_, V> {
             Command::For(cmd) => {
                 match &cmd.header {
                     Loop::Words(iter) => {
-                        self.lits(&iter.names);
+                        self.literals(&iter.names);
                         self.list("in", |walker| walker.words(&iter.items));
                     }
                     Loop::CStyle(header) => {
@@ -218,7 +218,7 @@ impl<'a, V: Visitor<'a>> Walker<'_, V> {
                 self.node(Node::Stmt(&cmd.y));
             }
             Command::Func(cmd) => {
-                self.lits(&cmd.names);
+                self.literals(&cmd.names);
                 self.node(Node::Stmt(&cmd.body));
                 self.words(&cmd.args);
             }
@@ -273,14 +273,14 @@ impl<'a, V: Visitor<'a>> Walker<'_, V> {
     }
 
     fn param(&mut self, param: &'a ParamExp) {
-        self.lits(&param.flags);
-        self.lits(&param.param);
+        self.literals(&param.flags);
+        self.literals(&param.param);
         if let Some(nested) = &param.nested {
             self.node(Node::Part(nested));
         }
         self.arithms(&param.index);
         self.arithms(&param.subscripts);
-        self.lits(&param.modifiers);
+        self.literals(&param.modifiers);
         if let Some(slice) = &param.slice {
             self.list("offset", |walker| walker.arithms(&slice.offset));
             self.list("length", |walker| walker.arithms(&slice.length));

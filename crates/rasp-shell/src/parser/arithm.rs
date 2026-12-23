@@ -232,7 +232,7 @@ impl Parser<'_> {
                     })
                 }
             }
-            Token::BckQuote if self.quote == quote::ARITHM_EXPR_LET && self.open_bquotes > 0 => {
+            Token::Backquote if self.quote == quote::ARITHM_EXPR_LET && self.open_bquotes > 0 => {
                 return Ok(None);
             }
             _ => match self.get_word()? {

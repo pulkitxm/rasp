@@ -451,11 +451,11 @@ fn shows<'a>(name: &str, words: impl Iterator<Item = &'a Word>) -> bool {
 }
 
 pub(super) fn bare(word: &Word) -> Option<String> {
-    let lits = word
+    let literals = word
         .parts
         .iter()
         .all(|part| matches!(part, WordPart::Lit(_)));
-    literal(word).filter(|_| lits)
+    literal(word).filter(|_| literals)
 }
 
 pub(super) fn flag_word(arg: &Assign) -> Option<&Word> {

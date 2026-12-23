@@ -145,11 +145,11 @@ impl Parser<'_> {
         if " \t\r\n;&|<>".contains(self.r) || self.r == EOF || self.r == ESC_NEWL {
             return Ok(());
         }
-        let mut lits = Vec::new();
+        let mut literals = Vec::new();
         let mut end = item.lparen;
         for word in &item.patterns {
             match word.lit() {
-                Some(lit) if !lit.is_empty() && word.pos() == end.add_col(1) => lits.push(lit),
+                Some(lit) if !lit.is_empty() && word.pos() == end.add_col(1) => literals.push(lit),
                 _ => return Ok(()),
             }
             end = word.end();
@@ -160,7 +160,7 @@ impl Parser<'_> {
         let group = Lit {
             pos: item.lparen,
             end: end.add_col(1),
-            value: format!("({})", lits.join("|")),
+            value: format!("({})", literals.join("|")),
         };
         item.lparen = Pos::NONE;
         let word_cont = std::mem::replace(&mut self.word_cont, true);
