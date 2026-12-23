@@ -35,6 +35,7 @@ use rayon::prelude::*;
 
 use self::discover::ConfigError;
 pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
+use self::external_cache::Found;
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
@@ -672,6 +673,9 @@ fn settle_external(
     if first == text {
         return Ok(Settled::Clean);
     }
+    if tool == crate::tools::Formatter::Gofmt {
+        return stable::resume(text, first, format);
+    }
     let caches = external_cache::Caches::open(root, vec![(tool, path.to_path_buf())], config);
     match caches.lookup_text(tool, rel, text) {
         external_cache::Cached::Known(settled) => Ok(settled),
@@ -1026,8 +1030,8 @@ fn external_caches(
     external_cache::Caches::open(root, external, resolver.external())
 }
 
-fn source(tool: crate::tools::Formatter, path: &Path, rel: &str) -> Option<String> {
-    engine::read_source(path, rel).filter(|text| !crate::tools::is_encoded(tool, text))
+fn source(tool: crate::tools::Formatter, bytes: Option<Vec<u8>>) -> Option<String> {
+    engine::decode(bytes?).filter(|text| !crate::tools::is_encoded(tool, text))
 }
 
 fn external(
@@ -1038,19 +1042,20 @@ fn external(
     config: &crate::config::FmtConfig,
     mode: &Mode,
 ) -> Option<FileOutcome> {
-    let pending = match caches.lookup(tool, path, rel) {
-        external_cache::Cached::Known(Settled::Clean) => return Some(FileOutcome::Clean),
-        external_cache::Cached::Known(settled) => {
-            if let Some(text) = source(tool, path, rel) {
-                return Some(finish(path, rel, &text, &settled, mode));
-            }
-            None
-        }
-        external_cache::Cached::Miss(pending) => pending,
+    if engine::skip_by_name(rel) {
+        return None;
+    }
+    let (settled, pending, bytes) = match caches.lookup(tool, path, rel) {
+        Found::Clean => return Some(FileOutcome::Clean),
+        Found::Known(settled, bytes) => (Some(settled), None, Some(bytes)),
+        Found::New(pending, bytes) => (None, pending, bytes),
     };
-    let Some(text) = source(tool, path, rel) else {
-        return (!engine::skip_by_name(rel)).then(|| FileOutcome::NotText(rel.to_owned()));
+    let Some(text) = source(tool, bytes) else {
+        return Some(FileOutcome::NotText(rel.to_owned()));
     };
+    if let Some(settled) = settled {
+        return Some(finish(path, rel, &text, &settled, mode));
+    }
     let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config));
     Some(match settled {
         Ok(settled) => {
@@ -1088,26 +1093,23 @@ fn format_batch(
     let mut outcomes = Vec::new();
     let mut active = Vec::with_capacity(files.len());
     for (path, rel, _) in files {
-        let pending = match caches.lookup(tool, path, rel) {
-            external_cache::Cached::Known(Settled::Clean) => {
+        if engine::skip_by_name(rel) {
+            continue;
+        }
+        let (settled, pending, bytes) = match caches.lookup(tool, path, rel) {
+            Found::Clean => {
                 outcomes.push((FileOutcome::Clean, None));
                 continue;
             }
-            external_cache::Cached::Known(settled) => {
-                if let Some(text) = source(tool, path, rel) {
-                    outcomes.push((finish(path, rel, &text, &settled, mode), None));
-                    continue;
-                }
-                None
-            }
-            external_cache::Cached::Miss(pending) => pending,
+            Found::Known(settled, bytes) => (Some(settled), None, Some(bytes)),
+            Found::New(pending, bytes) => (None, pending, bytes),
         };
-        match source(tool, path, rel) {
-            Some(text) => active.push((path, rel, Passes::new(&text), pending)),
-            None if !engine::skip_by_name(rel) => {
-                outcomes.push((FileOutcome::NotText(rel.clone()), None));
+        match (source(tool, bytes), settled) {
+            (None, _) => outcomes.push((FileOutcome::NotText(rel.clone()), None)),
+            (Some(text), Some(settled)) => {
+                outcomes.push((finish(path, rel, &text, &settled, mode), None));
             }
-            None => {}
+            (Some(text), None) => active.push((path, rel, Passes::new(&text), pending)),
         }
     }
     while !active.is_empty() {

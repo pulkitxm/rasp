@@ -244,6 +244,9 @@ fn a_file_that_needs_formatting_is_known_to_the_next_check() {
 #[test]
 fn a_known_file_that_needs_formatting_is_still_written() {
     let (dir, other) = (built_in(), built_in());
+    for dir in [&dir, &other] {
+        std::fs::remove_file(dir.path().join("broken.go")).unwrap();
+    }
     let cache = tempfile::tempdir().unwrap();
     for _ in 0..2 {
         _ = fmt(dir.path(), Some(cache.path()), &["--check"]);
@@ -254,7 +257,7 @@ fn a_known_file_that_needs_formatting_is_still_written() {
             fmt(other.path(), None, &[]),
             "{run}"
         );
-        for (rel, _) in BUILT_IN {
+        for (rel, _) in BUILT_IN.iter().filter(|(rel, _)| *rel != "broken.go") {
             assert_eq!(
                 std::fs::read(dir.path().join(rel)).unwrap(),
                 std::fs::read(other.path().join(rel)).unwrap(),

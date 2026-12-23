@@ -558,13 +558,13 @@ impl Resolver {
         {
             return Arc::clone(found);
         }
-        let own = EditorConfig::read(&dir.join(".editorconfig"));
+        let own = self.own_editorconfig(dir);
         let above = dir
             .parent()
             .filter(|_| !own.as_ref().is_some_and(|own| own.root))
             .map_or_default(|parent| self.editorconfigs(parent));
         let found = match own {
-            Some(own) => above.iter().cloned().chain([Arc::new(own)]).collect(),
+            Some(own) => above.iter().cloned().chain([own]).collect(),
             None => above,
         };
         drop(

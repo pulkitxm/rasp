@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use super::stable::Settled;
 use crate::cache::{Lookup, Pending, ResultCache};
 use crate::config::FmtConfig;
+use crate::engine::read_bytes;
 use crate::tools::tool_key::Key;
 use crate::tools::{self, Formatter, project_formatter};
 
@@ -13,6 +14,12 @@ pub(super) struct Caches {
 pub(super) enum Cached {
     Known(Settled),
     Miss(Option<Pending>),
+}
+
+pub(super) enum Found {
+    Clean,
+    Known(Settled, Vec<u8>),
+    New(Option<Pending>, Option<Vec<u8>>),
 }
 
 impl Caches {
@@ -49,16 +56,29 @@ impl Caches {
             .map(|(_, results)| results)
     }
 
-    pub(super) fn lookup(&self, tool: Formatter, path: &Path, rel: &str) -> Cached {
-        let Some(results) = self.get(tool) else {
-            return Cached::Miss(None);
-        };
-        cached(results.lookup_covering(path, rel, &Settled::covers))
+    pub(super) fn lookup(&self, tool: Formatter, path: &Path, rel: &str) -> Found {
+        let found = self.get(tool).map_or(Lookup::Miss(None), |results| {
+            results.lookup_covering(path, rel, &Settled::covers)
+        });
+        match found {
+            Lookup::Hit((settled, content)) => match settled.known_for(content) {
+                Settled::Clean => Found::Clean,
+                settled => known(settled, content, read_bytes(path)),
+            },
+            Lookup::Miss(Some(mut pending)) => {
+                let bytes = pending.take_bytes();
+                Found::New(Some(pending), Some(bytes))
+            }
+            Lookup::Miss(None) => Found::New(None, read_bytes(path)),
+        }
     }
 
     pub(super) fn lookup_text(&self, tool: Formatter, rel: &str, text: &str) -> Cached {
         self.get(tool).map_or(Cached::Miss(None), |results| {
-            cached(results.lookup_text(rel, text, &Settled::covers))
+            match results.lookup_text(rel, text, &Settled::covers) {
+                Lookup::Hit((settled, content)) => Cached::Known(settled.known_for(content)),
+                Lookup::Miss(pending) => Cached::Miss(pending),
+            }
         })
     }
 
@@ -69,13 +89,10 @@ impl Caches {
     }
 }
 
-fn cached(found: Lookup<(Settled, u128)>) -> Cached {
-    match found {
-        Lookup::Hit((settled, content)) => Cached::Known(settled.known_for(content)),
-        Lookup::Miss(pending) => Cached::Miss(pending.map(|mut pending| {
-            pending.release_bytes();
-            pending
-        })),
+fn known(settled: Settled, content: u128, bytes: Option<Vec<u8>>) -> Found {
+    match bytes {
+        Some(bytes) if crate::cache::content(&bytes) == content => Found::Known(settled, bytes),
+        bytes => Found::New(None, bytes),
     }
 }
 
@@ -209,4 +226,23 @@ fn namespace(
         Formatter::Sqruff => return None,
     }
     key.finish(&name(formatter), |_, _| false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Found, Settled, known};
+
+    #[test]
+    fn a_file_saved_after_its_lookup_is_formatted_as_it_is_now() {
+        let settled = |seen: &[u8]| {
+            let becomes = Settled::Becomes {
+                text: "new".to_owned(),
+                seen: vec![crate::cache::content(seen)],
+            };
+            let bytes = Some(b"old".to_vec());
+            known(becomes, crate::cache::content(seen), bytes)
+        };
+        assert!(matches!(settled(b"old"), Found::Known(_, bytes) if bytes == b"old"));
+        assert!(matches!(settled(b"other"), Found::New(None, Some(bytes)) if bytes == b"old"));
+    }
 }

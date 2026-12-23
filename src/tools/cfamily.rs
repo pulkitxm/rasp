@@ -373,7 +373,7 @@ fn lint_cached(
                     missing,
                     digest,
                 };
-                results.store(pending, &cached);
+                results.store_unchanged(&root.join(&rel), pending, &cached);
                 cached.found
             }
             _ => run.found,

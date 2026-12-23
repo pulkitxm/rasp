@@ -423,6 +423,10 @@ impl Pending {
     pub(crate) fn release_bytes(&mut self) {
         self.bytes = Vec::new();
     }
+
+    pub(crate) fn take_bytes(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.bytes)
+    }
 }
 
 pub(crate) struct Computed<T> {
@@ -674,6 +678,12 @@ impl ResultCache {
         }))
     }
 
+    pub(crate) fn store_unchanged<T: Serialize>(&self, path: &Path, pending: Pending, value: &T) {
+        if std::fs::read(path).is_ok_and(|bytes| content(&bytes) == pending.content) {
+            self.store(pending, value);
+        }
+    }
+
     pub(crate) fn store<T: Serialize>(&self, pending: Pending, value: &T) {
         let Ok(payload) = serde_json::to_vec(value) else {
             return;
@@ -739,7 +749,7 @@ impl ResultCache {
                 compute(crate::engine::read_bytes(path)).map(|computed| computed.value)
             }
             Lookup::Miss(Some(mut pending)) => {
-                let computed = compute(Some(std::mem::take(&mut pending.bytes)))?;
+                let computed = compute(Some(pending.take_bytes()))?;
                 if computed.cacheable {
                     self.store(pending, &computed.value);
                 }

@@ -142,7 +142,7 @@ struct CachedRef<'a> {
 pub(crate) struct Prepared {
     pub(crate) hits: Vec<Found>,
     pub(crate) misses: Vec<PathBuf>,
-    pending: Vec<(String, Pending)>,
+    pending: Vec<(String, PathBuf, Pending)>,
     known: BTreeSet<String>,
     results: Option<ResultCache>,
 }
@@ -169,7 +169,7 @@ impl Prepared {
         let mut by_path: BTreeMap<String, Vec<&Found>> = self
             .pending
             .iter()
-            .map(|(rel, _)| (rel.clone(), Vec::new()))
+            .map(|(rel, ..)| (rel.clone(), Vec::new()))
             .collect();
         for item in &fresh.found {
             if !self.known.contains(&item.path) {
@@ -179,13 +179,13 @@ impl Prepared {
                 slot.push(item);
             }
         }
-        for (rel, pending) in self.pending {
+        for (rel, file, pending) in self.pending {
             if fresh.failed.iter().any(|failure| failure.path == rel) {
                 continue;
             }
             let found = by_path.remove(&rel).unwrap_or_default();
             let deps = fresh.deps.get(&rel).map_or(&[][..], Vec::as_slice);
-            results.store(pending, &CachedRef { found, deps });
+            results.store_unchanged(&file, pending, &CachedRef { found, deps });
         }
         drop(results.save());
     }
@@ -223,7 +223,7 @@ pub(crate) fn prepare(
             Lookup::Hit(cached) => hits.extend(cached.found),
             Lookup::Miss(Some(mut miss)) => {
                 miss.release_bytes();
-                pending.push((rel, miss));
+                pending.push((rel, file.clone(), miss));
                 misses.push(file.clone());
             }
             Lookup::Miss(None) => misses.push(file.clone()),
