@@ -1726,3 +1726,63 @@ fn a_library_built_for_a_macro_and_a_program_is_not_called_tested() {
         ran.text
     );
 }
+
+#[test]
+fn settings_of_the_cargo_terminal_change_no_answer() {
+    let project = Project::new(&[
+        ("Cargo.toml", &package("one")),
+        (
+            ".cargo/config.toml",
+            "[term]\nverbose = true\nprogress = { when = \"always\", width = 80 }\n",
+        ),
+        (
+            "src/lib.rs",
+            "#![deny(clippy::approx_constant)]\npub mod a;\npub mod b;\n",
+        ),
+        (
+            "src/a.rs",
+            "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        let x: f64 = 3.14;\n        assert!(x > 1.0);\n    }\n}\n",
+        ),
+        ("src/b.rs", TESTED),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(ran.failed, [""; 0], "{}", ran.text);
+    assert_eq!(ran.skipped, [], "{}", ran.text);
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
+    let ran = project.lint(&["src/b.rs"]);
+    assert_eq!(ran.skipped, [], "{}", ran.text);
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
+}
+
+#[test]
+fn an_error_in_the_same_package_is_named_and_its_own_file_counts_as_checked() {
+    let broken = "pub fn two() -> u32 {\n    2\n}\n#[cfg(test)]\nmod tests {\n    use super::two;\n    #[test]\n    fn a() {\n        assert_eq!(two(), \"a\");\n    }\n}\n";
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"app\", \"kit\"]\nresolver = \"2\"\n",
+        ),
+        ("app/Cargo.toml", &package("app")),
+        ("app/src/lib.rs", &format!("pub mod util;\n{broken}")),
+        ("app/src/util.rs", TESTED),
+        ("kit/Cargo.toml", &package("kit")),
+        ("kit/src/lib.rs", DENIED_KIT),
+    ]);
+    let ran = project.lint(&["app"]);
+    assert_eq!(
+        ran.skipped,
+        pairs(&[("app/src/util.rs", NO_TESTS)]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
+    for _ in 0..2 {
+        let ran = project.lint(&["app/src/util.rs"]);
+        assert_eq!(ran.code, Some(2), "{}", ran.text);
+        assert!(
+            ran.text.contains("app/src/lib.rs:10:27 has an error"),
+            "{}",
+            ran.text
+        );
+    }
+}

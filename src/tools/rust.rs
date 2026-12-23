@@ -739,6 +739,8 @@ fn clippy(
             .args(selection)
             .arg("--message-format=json")
             .env("CARGO_TERM_COLOR", "never")
+            .env("CARGO_TERM_PROGRESS_WHEN", "never")
+            .env("CARGO_TERM_VERBOSE", "false")
             .current_dir(workspace);
         if locked {
             _ = command.arg("--locked");
@@ -1062,7 +1064,11 @@ fn not_reached(
     sources
         .iter()
         .filter_map(|file| Some((crate::engine::relative(root, file), why_not(file)?)))
-        .filter(|(path, why)| *why == NO_TESTS || !found.iter().any(|item| item.path == *path))
+        .filter(|(path, why)| {
+            !found.iter().any(|item| {
+                item.path == *path && (item.severity == Severity::Error || *why != NO_TESTS)
+            })
+        })
         .map(|(path, why)| Skipped::new(&path, why))
         .collect()
 }
@@ -1119,9 +1125,14 @@ fn lint_workspace(
         && left
             .iter()
             .any(|file| ![NO_TARGET, NO_HARNESS, AS_TEXT].contains(&&*file.reason));
+    let packages: Vec<Option<PathBuf>> = left
+        .iter()
+        .map(|file| package_of(&root.join(&file.path)))
+        .collect();
     let stopper = found
         .iter()
-        .find(|item| item.severity == Severity::Error && !wanted.contains(&item.path))
+        .filter(|item| item.severity == Severity::Error && !wanted.contains(&item.path))
+        .min_by_key(|item| !packages.contains(&package_of(&root.join(&item.path))))
         .filter(|_| is_unexplained);
     let failure = |reason| FileFailure {
         tool: "clippy",
