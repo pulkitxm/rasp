@@ -55,6 +55,18 @@ fn tagged_list_end(
     runs: &mut Vec<TaggedRun>,
     ctx: &MarkdownFormatContext<'_>,
 ) -> Option<usize> {
+    let end = kept_tagged_list_end(siblings, index, runs, ctx);
+    #[cfg(test)]
+    before::compare_tagged_list_end(siblings, index, ctx, end);
+    end
+}
+
+fn kept_tagged_list_end(
+    siblings: &[Block<'_>],
+    index: usize,
+    runs: &mut Vec<TaggedRun>,
+    ctx: &MarkdownFormatContext<'_>,
+) -> Option<usize> {
     let source = ctx.source_text().as_str();
     let indent = |block: &Block<'_>| {
         let start = block.span().start;
@@ -137,6 +149,8 @@ pub fn write_blocks<'a>(
         } else {
             None
         };
+        #[cfg(test)]
+        before::compare_ignored_range(blocks, index, parent, f, ignored);
         if let Some(end) = ignored {
             let source = f.context().source_text();
             let start_comment = block.span();
@@ -684,4 +698,76 @@ fn write_liquid_block<'a>(liquid: &'a Liquid<'a>, f: &mut MarkdownFormatter<'_, 
 /// Prettier's comment test for HTML values: `<!--` ... `-->` as the whole value.
 pub fn is_html_comment(value: &str) -> bool {
     value.starts_with("<!--") && value.ends_with("-->")
+}
+
+#[cfg(test)]
+mod before {
+    use super::*;
+    use crate::generate::seen;
+
+    pub fn compare_tagged_list_end(
+        siblings: &[Block<'_>],
+        index: usize,
+        ctx: &MarkdownFormatContext<'_>,
+        end: Option<usize>,
+    ) {
+        let source = ctx.source_text().as_str();
+        assert_eq!(end, old_tagged_list_end(siblings, index, ctx), "block {index} of {source:?}");
+        if end.is_some() {
+            seen("tagged list");
+        }
+    }
+
+    pub fn compare_ignored_range(
+        blocks: &[Block<'_>],
+        index: usize,
+        parent: Parent,
+        f: &MarkdownFormatter<'_, '_>,
+        ignored: Option<usize>,
+    ) {
+        let old = if parent.is_top_level() { old_ignore_range_end(blocks, index, f) } else { None };
+        let source = f.context().source_text().as_str();
+        assert_eq!(ignored, old, "block {index} of {source:?}");
+        if ignored.is_some() {
+            seen("ignored range");
+        }
+    }
+
+    fn old_tagged_list_end(
+        siblings: &[Block<'_>],
+        index: usize,
+        ctx: &MarkdownFormatContext<'_>,
+    ) -> Option<usize> {
+        let source = ctx.source_text().as_str();
+        let indent = |block: &Block<'_>| {
+            let start = block.span().start;
+            let text = &source[start as usize..];
+            column_of(source, start) + text.len() - text.trim_start_matches(' ').len()
+        };
+        let list = indent(siblings.get(index).filter(|block| matches!(block, Block::List(_)))?);
+        let inside = |block: &Block<'_>| indent(block) > list + 1;
+        let pairs = siblings[index..]
+            .windows(2)
+            .take_while(|pair| {
+                matches!(pair[1], Block::List(_) | Block::Liquid(_))
+                    || inside(&pair[1])
+                    || !ctx.has_blank_between(pair[0].span().end, pair[1].span().start)
+            })
+            .count();
+        siblings[index..=index + pairs]
+            .windows(2)
+            .any(|pair| matches!(pair[0], Block::Liquid(_)) && inside(&pair[1]))
+            .then_some(index + pairs)
+    }
+
+    fn old_ignore_range_end(
+        blocks: &[Block<'_>],
+        index: usize,
+        f: &MarkdownFormatter<'_, '_>,
+    ) -> Option<usize> {
+        if ignore_kind(&blocks[index], f) != Some(IgnoreKind::Start) {
+            return None;
+        }
+        (index + 1..blocks.len()).find(|&i| ignore_kind(&blocks[i], f) == Some(IgnoreKind::End))
+    }
 }

@@ -16,6 +16,8 @@
 
 mod context;
 mod format;
+#[cfg(test)]
+mod generate;
 mod options;
 mod parser;
 mod print;

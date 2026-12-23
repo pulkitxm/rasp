@@ -40,3 +40,25 @@ pub fn skip_ws(bytes: &[u8], mut p: usize, max_newlines: usize) -> usize {
     }
     p
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_next_only_ascii_punctuation() {
+        assert!(escapes_next(br"\*", 0));
+        assert!(!escapes_next(br"\a", 0));
+        assert!(!escapes_next(b"\\\n", 0));
+        assert!(!escapes_next(br"\", 0), "nothing to escape at the end");
+    }
+
+    #[test]
+    fn skip_ws_caps_newlines() {
+        assert_eq!(skip_ws(b"  \t x", 0, 0), 4);
+        assert_eq!(skip_ws(b" \n x", 0, 0), 1);
+        assert_eq!(skip_ws(b" \n x", 0, 1), 3);
+        assert_eq!(skip_ws(b"\n\n x", 0, 1), 1);
+        assert_eq!(skip_ws(b"x", 0, 1), 0);
+    }
+}

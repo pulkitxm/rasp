@@ -74,3 +74,43 @@ fn attribute(bytes: &[u8], mut i: usize, newlines: bool) -> Option<usize> {
         (i > start).then_some(i)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Inputs start just past the tag name.
+    fn open(bytes: &[u8]) -> Option<usize> {
+        tag_end(bytes, 0, false, true)
+    }
+
+    #[test]
+    fn open_tags() {
+        assert_eq!(open(b">"), Some(1));
+        assert_eq!(open(b"/>"), Some(2));
+        assert_eq!(open(b" a b=1 c='x' d=\"y\" />"), Some(21));
+        assert_eq!(open(b" a = 1>"), Some(7));
+        assert_eq!(open(b" _a:b.c-d>"), Some(10));
+        assert_eq!(open(b"a>"), None, "attributes need preceding whitespace");
+        assert_eq!(open(b" 1a>"), None);
+        assert_eq!(open(b" a=>"), None, "unquoted values are non-empty");
+        assert_eq!(open(b" a=x`y>"), None);
+        assert_eq!(open(b" a='x>"), None, "unterminated quote");
+        assert_eq!(open(b" / >"), None);
+    }
+
+    #[test]
+    fn closing_tags_take_only_whitespace() {
+        assert_eq!(tag_end(b">", 0, true, true), Some(1));
+        assert_eq!(tag_end(b" \t>", 0, true, true), Some(3));
+        assert_eq!(tag_end(b" a>", 0, true, true), None);
+    }
+
+    #[test]
+    fn newlines_gate() {
+        assert_eq!(tag_end(b"\na>", 0, false, true), Some(3));
+        assert_eq!(tag_end(b"\na>", 0, false, false), None);
+        assert_eq!(tag_end(b"\n>", 0, true, true), Some(2));
+        assert_eq!(tag_end(b"\n>", 0, true, false), None);
+    }
+}

@@ -37,3 +37,23 @@ fn trim_range(s: &str, range: Range<usize>) -> Range<usize> {
     // An all-whitespace range trims to empty (end would land before start)
     start..end.max(start)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blank_lines() {
+        assert!(is_blank("") && is_blank(" \t "));
+        assert!(!is_blank(" x") && !is_blank("\u{A0}"));
+    }
+
+    #[test]
+    fn trim_range_shrinks_to_content() {
+        let s = "  a b \t";
+        assert_eq!(trim_range(s, 0..s.len()), 2..5);
+        assert_eq!(trim_range(s, 1..3), 2..3);
+        // All-whitespace collapses to empty at its trimmed start
+        assert_eq!(trim_range(s, 5..7), 7..7);
+    }
+}

@@ -145,3 +145,58 @@ impl<'t> Input<'t> {
         Segment::new(Span::new(source, source + (end - start - padding) as u32), padding as u8)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seg(start: u32, end: u32, padding: u8) -> IrSeg {
+        IrSeg { seg: Segment::new(Span::new(start, end), padding), lazy: false }
+    }
+
+    /// `> ab\n>\tcd\n`: the `>\t` prefix leaves 2 virtual spaces of padding before `cd`.
+    fn sample(buf: &mut Buffers) -> Input<'_> {
+        Input::new("> ab\n>\tcd\n", &[seg(2, 4, 0), seg(7, 9, 2)], buf)
+    }
+
+    /// Joined positions map back through container prefixes and virtual padding
+    /// to original-source offsets.
+    #[test]
+    fn maps_back_to_source() {
+        let mut buf = Buffers::default();
+        let input = sample(&mut buf);
+        assert_eq!(input.text, "ab\n  cd");
+
+        assert_eq!(input.span(0..2), Span::new(2, 4));
+        assert_eq!(input.span(5..7), Span::new(7, 9));
+        // The separator and padding bytes point at the next line's start
+        assert_eq!(input.offset(2), 7);
+        assert_eq!(input.offset(3), 7);
+        assert_eq!(input.span(1..1), Span::empty(3));
+        assert_eq!(input.lines_before(0), 0);
+        assert_eq!(input.lines_before(3), 1);
+    }
+
+    #[test]
+    fn pieces_split_on_separators_and_keep_padding() {
+        let mut buf = Buffers::default();
+        let input = sample(&mut buf);
+        assert_eq!(
+            input.pieces(0..7),
+            vec![Segment::new(Span::new(2, 4), 0), Segment::new(Span::new(7, 9), 2)]
+        );
+        // A range starting inside the padding keeps only the remaining padding
+        assert_eq!(input.pieces(4..7), vec![Segment::new(Span::new(7, 9), 1)]);
+        assert_eq!(input.pieces(1..2), vec![Segment::new(Span::new(3, 4), 0)]);
+        // A range ending right after the separator has an empty piece on the next line;
+        // one starting at the separator, an empty piece before it (`[\nfoo\n]` labels)
+        assert_eq!(
+            input.pieces(0..3),
+            vec![Segment::new(Span::new(2, 4), 0), Segment::new(Span::empty(7), 0)]
+        );
+        assert_eq!(
+            input.pieces(2..7),
+            vec![Segment::new(Span::empty(7), 0), Segment::new(Span::new(7, 9), 2)]
+        );
+    }
+}

@@ -8,6 +8,8 @@
 pub mod ast;
 mod block;
 mod diagnostic;
+#[cfg(test)]
+mod differential;
 mod inline;
 mod options;
 mod parse;
@@ -24,3 +26,18 @@ pub use options::Constructs;
 pub use parse::Parser;
 pub use pos::{Segment, Span};
 pub use syntax::{decode, escapes_next, unicode};
+
+#[cfg(all(test, target_pointer_width = "64"))]
+mod size_asserts {
+    use crate::parser::ast;
+
+    #[test]
+    fn sizes() {
+        // Both content enums:
+        // tag + arena Box (or an inline Copy payload of at most the same footprint).
+        assert_eq!(size_of::<ast::Block>(), 16);
+        assert_eq!(size_of::<ast::Inline>(), 16);
+        // The hottest inline node stays inline in the enum.
+        assert_eq!(size_of::<ast::Text>(), 12);
+    }
+}

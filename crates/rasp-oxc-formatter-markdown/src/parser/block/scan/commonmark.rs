@@ -155,3 +155,71 @@ pub fn list_marker(tail: &str) -> Option<ListMarkerScan> {
         Some(_) => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thematic_breaks() {
+        assert!(thematic_break("***"));
+        assert!(thematic_break("- - -"));
+        assert!(thematic_break("__\t_ "));
+        assert!(!thematic_break("--"));
+        assert!(!thematic_break("-*-"));
+        assert!(!thematic_break("--- a"));
+    }
+
+    #[test]
+    fn atx_headings() {
+        assert_eq!(atx_heading("# h"), Some((1, 2..3)));
+        assert_eq!(atx_heading("###"), Some((3, 3..3)));
+        assert_eq!(atx_heading("#\tx  "), Some((1, 2..3)));
+        // Closing run is stripped only when preceded by whitespace (or alone)
+        assert_eq!(atx_heading("## h ##"), Some((2, 3..4)));
+        assert_eq!(atx_heading("## ##"), Some((2, 3..3)));
+        assert_eq!(atx_heading("# h#"), Some((1, 2..4)));
+        assert_eq!(atx_heading("#hashtag"), None);
+        assert_eq!(atx_heading("####### seven"), None);
+    }
+
+    #[test]
+    fn setext_underlines() {
+        assert_eq!(setext_underline("==="), Some(1));
+        assert_eq!(setext_underline("-  "), Some(2));
+        assert_eq!(setext_underline("= ="), None);
+        assert_eq!(setext_underline("~~~"), None);
+    }
+
+    #[test]
+    fn fences() {
+        assert_eq!(fence_open("```rust "), Some((b'`', 3, 3..7)));
+        assert_eq!(fence_open("~~~~"), Some((b'~', 4, 4..4)));
+        assert_eq!(fence_open("``"), None);
+        // Backtick info strings cannot contain backticks; tilde ones can
+        assert_eq!(fence_open("``` a`b"), None);
+        assert_eq!(fence_open("~~~ a`b"), Some((b'~', 3, 4..7)));
+
+        assert!(fence_close("````  ", b'`', 3));
+        assert!(!fence_close("``", b'`', 3));
+        assert!(!fence_close("``` x", b'`', 3));
+        assert!(!fence_close("~~~", b'`', 3));
+    }
+
+    #[test]
+    fn list_markers() {
+        let m = list_marker("- a").unwrap();
+        assert_eq!((m.marker, m.ordered, m.len), (b'-', false, 1));
+        assert!(list_marker("+").is_some(), "marker at end of line");
+
+        let m = list_marker("1. a").unwrap();
+        assert_eq!((m.marker, m.ordered, m.len, m.starts_at_one), (b'.', true, 2, true));
+        let m = list_marker("001)\tx").unwrap();
+        assert_eq!((m.marker, m.len, m.starts_at_one), (b')', 4, true));
+        assert!(!list_marker("2.").unwrap().starts_at_one);
+
+        assert!(list_marker("-a").is_none());
+        assert!(list_marker("1234567890. ten digits").is_none());
+        assert!(list_marker("1: x").is_none());
+    }
+}

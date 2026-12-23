@@ -133,3 +133,40 @@ pub fn probe(constructs: &Constructs, tail: &str, para_open: bool) -> Option<Sta
 pub(super) fn item_interrupts(m: &scan::ListMarkerScan, empty: bool) -> bool {
     !empty && (!m.ordered || m.starts_at_one)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toggles_gate_their_rows() {
+        let on = Constructs::markdown();
+        let off = Constructs {
+            html_flow: false,
+            math_flow: false,
+            liquid: false,
+            container_directive: false,
+            gfm_footnote: false,
+            gfm_table: false,
+            ..on
+        };
+        for (tail, para_open) in [
+            ("<div>", false),
+            ("$$", false),
+            ("{% t %}", false),
+            (":::a", false),
+            ("[^1]: n", false),
+            ("| - |", true),
+        ] {
+            assert!(probe(&on, tail, para_open).is_some(), "{tail}");
+            assert!(probe(&off, tail, para_open).is_none(), "{tail}");
+        }
+        assert!(matches!(probe(&off, "> q", false), Some(Start::Quote)), "core stays on");
+    }
+
+    /// A delimiter row exists only relative to an open paragraph.
+    #[test]
+    fn table_delimiter_needs_a_paragraph() {
+        assert!(probe(&Constructs::markdown(), "| - |", false).is_none());
+    }
+}

@@ -219,6 +219,18 @@ fn uses_alternate_marker(
     index: usize,
     f: &MarkdownFormatter<'_, '_>,
 ) -> bool {
+    let alternate = chosen_marker(list, siblings, index, f);
+    #[cfg(test)]
+    before::compare(list, siblings, index, f, alternate);
+    alternate
+}
+
+fn chosen_marker(
+    list: &List<'_>,
+    siblings: &[Block<'_>],
+    index: usize,
+    f: &MarkdownFormatter<'_, '_>,
+) -> bool {
     let ordered = is_ordered(list);
     let same_kind = |block: &Block<'_>| matches!(block, Block::List(other) if matches!(other.marker, ListMarker::Ordered { .. }) == ordered);
     if index > 0
@@ -380,5 +392,52 @@ fn pad_to_min_indent(prefix: &mut String, min_indent: usize) {
     let leading = min_indent.saturating_sub(prefix.len()).min(3);
     if leading > 0 {
         prefix.insert_str(0, &" ".repeat(leading));
+    }
+}
+
+#[cfg(test)]
+mod before {
+    use super::*;
+    use crate::generate::seen;
+
+    pub fn compare(
+        list: &List<'_>,
+        siblings: &[Block<'_>],
+        index: usize,
+        f: &MarkdownFormatter<'_, '_>,
+        alternate: bool,
+    ) {
+        let source = f.context().source_text().as_str();
+        let old = old_uses_alternate_marker(list, siblings, index, f);
+        assert_eq!(alternate, old, "block {index} of {source:?}");
+        if index > 0 && matches!(siblings[index - 1], Block::List(_)) {
+            seen("list after a list");
+        }
+    }
+
+    fn old_uses_alternate_marker(
+        list: &List<'_>,
+        siblings: &[Block<'_>],
+        index: usize,
+        f: &MarkdownFormatter<'_, '_>,
+    ) -> bool {
+        let ordered = is_ordered(list);
+        let same_kind = |block: &Block<'_>| matches!(block, Block::List(other) if matches!(other.marker, ListMarker::Ordered { .. }) == ordered);
+        let mut start = index;
+        while start > 0 && same_kind(&siblings[start - 1]) {
+            start -= 1;
+        }
+        let first_alternate = match &siblings[start] {
+            Block::List(first) if block::is_ignored(siblings, start, f) => match first.marker {
+                ListMarker::Bullet { marker } => marker == b'*',
+                ListMarker::Ordered { delimiter } => delimiter == b')',
+            },
+            _ => {
+                !ordered
+                    && run_makes_rule(&siblings[start..], *b"-*", f)
+                    && !run_makes_rule(&siblings[start..], *b"*-", f)
+            }
+        };
+        first_alternate ^ ((index - start) % 2 == 1)
     }
 }

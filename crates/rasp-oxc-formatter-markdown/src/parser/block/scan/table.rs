@@ -68,3 +68,31 @@ pub fn table_delimiter_row(tail: &str) -> Option<Vec<TableAlign>> {
     }
     Some(align)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn row_cells() {
+        assert_eq!(table_row_cells("| a | b |"), vec![2..3, 6..7]);
+        assert_eq!(table_row_cells("a|b"), vec![0..1, 2..3]);
+        // Escaped pipes stay in the cell; empty cells are kept between pipes
+        assert_eq!(table_row_cells(r"| a\|b | |"), vec![2..6, 9..9]);
+        // Trailing content without a closing pipe is a cell only when non-empty
+        assert_eq!(table_row_cells("| a |  "), vec![2..3]);
+        assert_eq!(table_row_cells("| a | b"), vec![2..3, 6..7]);
+    }
+
+    #[test]
+    fn delimiter_rows() {
+        assert_eq!(
+            table_delimiter_row("| --- | :-- | --: | :-: |"),
+            Some(vec![TableAlign::None, TableAlign::Left, TableAlign::Right, TableAlign::Center])
+        );
+        assert_eq!(table_delimiter_row("-|-"), Some(vec![TableAlign::None, TableAlign::None]));
+        assert_eq!(table_delimiter_row("| : |"), None, "a colon alone is not a column");
+        assert_eq!(table_delimiter_row("| a |"), None);
+        assert_eq!(table_delimiter_row("|"), None);
+    }
+}

@@ -51,3 +51,24 @@ impl RefMap {
         self.footnotes.is_empty()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_and_footnotes_are_separate() {
+        let mut map = RefMap::default();
+        assert!(map.is_empty() && map.footnotes_is_empty());
+        map.push("b".into());
+        map.push("a".into());
+        map.push("a".into());
+        map.push_footnote("1".into());
+        map.finish();
+        assert!(map.contains("a"));
+        assert!(!map.contains("1"));
+        assert!(map.contains_footnote("1"));
+        assert!(!map.contains_footnote("a"));
+        assert_eq!(map.labels, ["a", "b"], "storage stays sorted and deduplicated");
+    }
+}

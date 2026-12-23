@@ -152,3 +152,55 @@ impl<'s> Cursor<'s> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Tabs expand to 4-column stops from the physical line start.
+    #[test]
+    fn tab_columns() {
+        let cur = Cursor::new("\tx", 0);
+        assert_eq!(cur.indent_cols(), 4);
+        let cur = Cursor::new("  \tx", 0);
+        assert_eq!(cur.indent_cols(), 4);
+        let cur = Cursor::new("    \tx", 0);
+        assert_eq!(cur.indent_cols(), 8);
+    }
+
+    /// Stopping inside a tab leaves the remaining columns as `partial`,
+    /// and later consumption drains `partial` before touching bytes.
+    #[test]
+    fn partial_tab() {
+        let mut cur = Cursor::new("\tx", 0);
+        cur.advance_cols(1);
+        assert_eq!((cur.pos, cur.col, cur.partial), (1, 1, 3));
+        assert_eq!(cur.indent_cols(), 3);
+        assert_eq!(cur.segment(2), Segment::new(Span::new(1, 2), 3));
+
+        cur.advance_cols(3);
+        assert_eq!((cur.pos, cur.col, cur.partial), (1, 4, 0));
+        assert_eq!(cur.tail(), "x");
+    }
+
+    /// Up to 3 columns is a flow position; 4 or more (tabs included) is indented code.
+    #[test]
+    fn flow_start() {
+        assert_eq!(Cursor::new("   x", 0).flow_start().map(|c| c.pos), Some(3));
+        assert!(Cursor::new("    x", 0).flow_start().is_none());
+        assert!(Cursor::new("\tx", 0).flow_start().is_none());
+    }
+
+    #[test]
+    fn spans_and_offsets() {
+        let mut cur = Cursor::new("  # h  ", 100);
+        cur.skip_indent_up_to(3);
+        assert_eq!(cur.offset(), 102);
+        assert_eq!(cur.trimmed_span(), Span::new(102, 105));
+        cur.eat_one_space();
+        assert_eq!(cur.pos, 2, "eat_one_space only eats whitespace");
+        cur.bump(1);
+        cur.eat_one_space();
+        assert_eq!(cur.tail(), "h  ");
+    }
+}
