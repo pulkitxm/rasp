@@ -346,9 +346,53 @@ struct Ended {
     code: Option<i32>,
     stderr: String,
     late: bool,
+    large: bool,
+}
+
+const MIB: u64 = 1024 * 1024;
+
+fn most_memory() -> u64 {
+    number("RASP_FUZZ_MEMORY", 2048) * MIB
+}
+
+struct Memory {
+    system: sysinfo::System,
+    process: sysinfo::Pid,
+    measured: Instant,
+}
+
+impl Memory {
+    fn of(child: &std::process::Child) -> Self {
+        Self {
+            system: sysinfo::System::new(),
+            process: sysinfo::Pid::from_u32(child.id()),
+            measured: Instant::now(),
+        }
+    }
+
+    fn is_over(&mut self, limit: u64) -> bool {
+        if self.measured.elapsed() < Duration::from_millis(20) {
+            return false;
+        }
+        self.measured = Instant::now();
+        _ = self.system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::Some(&[self.process]),
+            true,
+            sysinfo::ProcessRefreshKind::nothing()
+                .without_tasks()
+                .with_memory(),
+        );
+        self.system
+            .process(self.process)
+            .is_some_and(|process| process.memory() > limit)
+    }
 }
 
 fn rasp(folder: &Path, arguments: &[&str], planned: &str) -> Ended {
+    rasp_within(folder, arguments, planned, most_memory())
+}
+
+fn rasp_within(folder: &Path, arguments: &[&str], planned: &str, memory: u64) -> Ended {
     let binary = std::env::var_os("RASP_CRASH_BINARY")
         .map_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_rasp")), PathBuf::from);
     let errors = tempfile::NamedTempFile::new().unwrap();
@@ -369,12 +413,15 @@ fn rasp(folder: &Path, arguments: &[&str], planned: &str) -> Ended {
         .unwrap();
     let started = Instant::now();
     let mut late = false;
+    let mut large = false;
+    let mut used = Memory::of(&child);
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
             break status;
         }
-        if started.elapsed() > LONGEST_RUN {
-            late = true;
+        late = started.elapsed() > LONGEST_RUN;
+        large = used.is_over(memory);
+        if late || large {
             child.kill().unwrap();
             break child.wait().unwrap();
         }
@@ -384,12 +431,13 @@ fn rasp(folder: &Path, arguments: &[&str], planned: &str) -> Ended {
         code: status.code(),
         stderr: String::from_utf8_lossy(&std::fs::read(errors.path()).unwrap()).into_owned(),
         late,
+        large,
     }
 }
 
 impl Ended {
     fn died(&self) -> bool {
-        self.late || !matches!(self.code, Some(0..=2))
+        self.late || self.large || !matches!(self.code, Some(0..=2))
     }
 }
 
@@ -526,6 +574,8 @@ impl Report {
         if ended.died() {
             let how = if ended.late {
                 "runs without end"
+            } else if ended.large {
+                "uses too much memory"
             } else {
                 "dies"
             };
@@ -668,4 +718,13 @@ fn a_crash_of_every_command_is_seen() {
         assert!(found[0].reason.contains("a planned crash"), "{found:?}");
         assert!(!ended.died());
     }
+}
+
+#[test]
+fn a_run_that_uses_too_much_memory_is_seen() {
+    let folder = tempfile::tempdir().unwrap();
+    let line = "a{b:c;}\n".repeat(400_000);
+    place(folder.path(), &[("a.css".to_owned(), line)]);
+    let ended = rasp_within(folder.path(), &["fmt", "--check", "."], "", 8 * MIB);
+    assert!(ended.large && ended.died(), "{}", ended.stderr);
 }
