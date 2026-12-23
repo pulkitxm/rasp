@@ -17,6 +17,24 @@ type A = P extends (infer T)[] ? T : never;
 type A = P extends [(infer T) | B] ? T : never;
 ";
 
+const COMMENTS_IN_A_TYPE_CAST: &str = "const a = /** @type {A} */ (
+  /**
+   * @param {b} c
+   */
+  (...args) => {
+    d;
+  }
+);
+x = /** @type {A} */ (
+  /** b
+   */
+  { a: b }
+);
+x = /** b
+   */
+  { a: b };
+";
+
 const COMMENTS_AROUND_AN_EMPTY_LAST_ARGUMENT: &str = "x.reduce((a, b) => { c; d }, /* one */ {});
 x.reduce((a, b) => { c; d }, /* two */ []);
 x.reduce((a, b) => { c; d }, {} /* three */);
@@ -1606,6 +1624,11 @@ fn a_comment_on_a_new_line_in_front_of_a_body_joins_the_head() {
 #[test]
 fn an_inferred_type_takes_parentheses_only_with_a_constraint() {
     assert_matches_prettier("a.ts", INFERRED_TYPES);
+}
+
+#[test]
+fn a_comment_inside_a_type_cast_does_not_move_the_cast() {
+    assert_matches_prettier("a.js", COMMENTS_IN_A_TYPE_CAST);
 }
 
 fn assert_keeps(name: &str, source: &str) {

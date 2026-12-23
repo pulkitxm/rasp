@@ -515,6 +515,8 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         self.right_start().is_some_and(|right_start| {
             f.comments()
                 .comments_before_iter(right_start)
+                // Those behind a cast comment sit inside its parentheses
+                .take_while(|comment| !f.comments().is_type_cast_comment_followed_by_paren(comment))
                 .any(|comment| is_alignable_block_comment(comment, f.source_text()))
         })
     }
