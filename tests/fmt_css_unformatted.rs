@@ -1882,3 +1882,24 @@ fn a_filter_in_a_variable_stays_as_it_is() {
 ",
     );
 }
+
+#[test]
+fn a_comment_behind_a_bare_content_rule_closes_no_block() {
+    check_prints(
+        "a.scss",
+        "@mixin foo {
+  @content // c
+}
+@mixin bar { &:hover { @content /* c */ } }
+",
+        "@mixin foo {
+  @content; // c
+}
+@mixin bar {
+  &:hover {
+    @content; /* c */
+  }
+}
+",
+    );
+}

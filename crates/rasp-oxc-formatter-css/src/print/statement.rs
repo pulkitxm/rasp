@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use cow_utils::CowUtils;
 use oxc_css_parser::ast::{
-    ComponentValue, Declaration, InterpolableIdent, QualifiedRule, SimpleBlock, Statement,
+    AtRule, ComponentValue, Declaration, InterpolableIdent, QualifiedRule, SimpleBlock, Statement,
     UnknownQualifiedRule,
 };
 
@@ -35,7 +35,23 @@ use crate::{
 /// (oxc-css-parser's spans exclude it; postcss's `locEnd` includes it,
 /// and blank-line detection counts from after the `;`).
 pub(super) fn stmt_end(stmt: &Statement<'_>, f: &CssFormatter<'_, '_>) -> u32 {
-    end_with_semicolon(stmt.span().end, f)
+    end_with_semicolon(end_of(stmt), f)
+}
+
+fn end_of(stmt: &Statement<'_>) -> u32 {
+    match stmt {
+        Statement::AtRule(at_rule) => at_rule_end(at_rule),
+        _ => stmt.span().end,
+    }
+}
+
+/// The parser counts the token behind a bare `@content` as part of the rule.
+pub(super) fn at_rule_end(at_rule: &AtRule<'_>) -> u32 {
+    if at_rule.prelude.is_none() && at_rule.block.is_none() {
+        at_rule.name.span().end
+    } else {
+        at_rule.span().end
+    }
 }
 
 /// Extends `end` over any whitespace, comments and a final `;` in the source.
@@ -158,7 +174,7 @@ pub(super) fn write_statement_sequence_bounded<'a>(
         let end = stmt_end(stmt, f);
         // `stmt_end` already consumes a trailing `;`,
         // so a source `;` is present exactly when it advanced past the raw statement span.
-        let has_source_semicolon = end > stmt.span().end;
+        let has_source_semicolon = end > end_of(stmt);
         if is_suppressed {
             write!(f, text(source.slice_range(start, end)));
         } else if swallowed && let Statement::Declaration(decl) = stmt {
@@ -201,7 +217,7 @@ fn trailing_comments_start(stmt: &Statement<'_>, f: &CssFormatter<'_, '_>) -> u3
     if f.options().variant != CssVariant::Less {
         return end;
     }
-    let is_open = end == stmt.span().end
+    let is_open = end == end_of(stmt)
         && matches!(stmt, Statement::Declaration(decl)
             if !matches!(decl.value.last(), Some(ComponentValue::SassNestingDeclaration(_))));
     if !is_open {

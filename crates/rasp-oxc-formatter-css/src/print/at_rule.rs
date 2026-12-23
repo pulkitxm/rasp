@@ -82,7 +82,8 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
 
     // Comments inside the params: the structured printers place them,
     // a commented String-params prelude prints them as written (below).
-    let region_end = statement::params_region_end(at_rule.block.as_ref(), at_rule.span().end, f);
+    let region_end =
+        statement::params_region_end(at_rule.block.as_ref(), statement::at_rule_end(at_rule), f);
     let has_params_comments = f
         .context()
         .comments()
