@@ -5778,6 +5778,38 @@ fn a_type_cast_in_a_jsx_conditional_keeps_its_parentheses() {
     assert_matches_prettier("a.jsx", TYPE_CASTS_IN_JSX_CONDITIONALS);
 }
 
+#[test]
+fn a_comment_in_front_of_an_array_type_does_not_hide_the_one_behind_it() {
+    assert_formats_to(
+        "a.ts",
+        "type A = (// c1
+B /*
+ */)[];
+type C = {
+  items: ({
+    // the id
+    id: string;
+  } /*
+   * all of them
+   */)[];
+};
+",
+        "type A =
+  // c1
+  B[/*
+   */];
+type C = {
+  items: {
+    // the id
+    id: string;
+  }[/*
+   * all of them
+   */];
+};
+",
+    );
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));

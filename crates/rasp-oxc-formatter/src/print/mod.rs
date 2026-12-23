@@ -1750,7 +1750,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
                 .any(Comment::is_multiline_block)
         };
         let splits_type = comments.iter().any(Comment::is_multiline_block) && {
-            let (in_front, behind) = f.comments().split_at_token_before(self.span.end - 1);
+            let behind_len = f.comments().split_at_token_before(self.span.end - 1).1.len();
+            let (in_front, behind) = comments.split_at(comments.len().saturating_sub(behind_len));
             has_line_break(in_front) || has_line_break(behind)
         };
         if !splits_type {
