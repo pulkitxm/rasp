@@ -1,0 +1,82 @@
+@@ Style/MethodCallWithArgsParentheses
+def a(b)
+  c
+  foo(b:)
+end
+
+== offenses
+3:5 Omit parentheses for method calls with arguments.
+== corrected
+def a(b)
+  c
+  foo b:
+end
+
+@@ Style/MethodCallWithArgsParentheses
+foo(b:)
+c
+
+== offenses
+
+@@ Style/MethodCallWithArgsParentheses
+a do
+  foo(1, b:)
+  # c
+end
+
+== offenses
+2:5 Omit parentheses for method calls with arguments.
+== corrected
+a do
+  foo 1, b:
+  # c
+end
+
+@@ Style/MethodCallWithArgsParentheses
+a
+foo(1..)
+b
+
+== offenses
+
+@@ Style/MethodCallWithArgsParentheses
+def m(a)
+  q
+  a(:b)
+  c(:b)
+end
+
+== offenses
+4:3 Omit parentheses for method calls with arguments.
+== corrected
+def m(a)
+  q
+  a(:b)
+  c :b
+end
+
+@@ Style/MethodCallWithArgsParentheses
+a = 1
+a([1])
+a(<<~X)
+  b
+X
+c([1])
+
+== offenses
+6:1 Omit parentheses for method calls with arguments.
+== corrected
+a = 1
+a([1])
+a(<<~X)
+  b
+X
+c [1]
+
+@@ Style/MethodCallWithArgsParentheses
+q
+foo(:a).tap { |foo| foo }
+foo(:a) { |b| b }
+
+== offenses
+

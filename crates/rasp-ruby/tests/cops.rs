@@ -13,20 +13,20 @@ fn file_name(cop: &str) -> &'static str {
     }
 }
 
-#[test]
-fn offenses_and_corrections_of_each_cop_match_rubocop() {
+fn failures(config: &str, cases: &str) -> Vec<String> {
     let options = ConfigOptions {
-        config: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cops.yml")),
+        config: Some(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests")
+                .join(config),
+        ),
         ..ConfigOptions::default()
     };
     let config = ConfigStore::new(Path::new("."), options, Environment::from_process())
         .for_pwd()
         .unwrap();
     let mut failures = Vec::new();
-    let mut count = 0;
-    let cases = include_str!("cops.txt").strip_suffix('\n').unwrap();
-    for case in cases.split("\n@@ ") {
-        count += 1;
+    for case in cases.strip_suffix('\n').unwrap().split("\n@@ ") {
         let (cop, case) = case.trim_start_matches("@@ ").split_once('\n').unwrap();
         let (source, expected) = case.split_once("\n== offenses\n").unwrap();
         let (offenses, corrected) = expected
@@ -54,6 +54,17 @@ fn offenses_and_corrections_of_each_cop_match_rubocop() {
             failures.push(format!("{cop}\n{source}\n{found}{:?}\n", outcome.output));
         }
     }
-    assert!(count > 800);
+    failures
+}
+
+#[test]
+fn offenses_and_corrections_of_each_cop_match_rubocop() {
+    let cases = include_str!("cops.txt");
+    assert!(cases.matches("\n@@ ").count() > 800);
+    let mut failures = failures("cops.yml", cases);
+    failures.extend(self::failures(
+        "omit_parentheses.yml",
+        include_str!("omit_parentheses.txt"),
+    ));
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
