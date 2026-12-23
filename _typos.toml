@@ -15,3 +15,4 @@ writeable = "writeable"
 [default.extend-identifiers]
 02511caf3486 = "02511caf3486"
 CPY001 = "CPY001"
+Vertica = "Vertica"
