@@ -32,6 +32,45 @@ pub enum Language {
 
 type SvelteEachTail<'s> = (Option<&'s str>, Option<(&'s str, usize)>);
 
+struct JsCode {
+    start: usize,
+    comment: (usize, usize),
+}
+
+impl JsCode {
+    const fn new(start: usize) -> Self {
+        Self {
+            start,
+            comment: (start, start),
+        }
+    }
+
+    fn follows_comment(&self, source: &str, at: usize) -> bool {
+        self.comment.1 > self.start
+            && source
+                .get(self.comment.1..at)
+                .is_some_and(|gap| gap.trim().is_empty())
+    }
+
+    fn before<'s>(&self, source: &'s str, at: usize) -> &'s str {
+        let end = if self.follows_comment(source, at) {
+            self.comment.0
+        } else {
+            at
+        };
+        source.get(self.start..end).unwrap_or_default()
+    }
+
+    fn skip_comment(&mut self, source: &str, at: usize, len: usize) {
+        let from = if self.follows_comment(source, at) {
+            self.comment.0
+        } else {
+            at
+        };
+        self.comment = (from, at + len);
+    }
+}
+
 pub struct Parser<'s> {
     source: &'s str,
     language: Language,
@@ -1856,8 +1895,9 @@ impl<'s> Parser<'s> {
             let start = self.peek_pos();
             let mut end = start;
             let mut braces_stack = 0u8;
+            let mut code = JsCode::new(start);
             loop {
-                if self.skip_js_literal_or_comment() {
+                if self.skip_js_literal_or_comment(&mut code) {
                     end = self.peek_pos();
                     continue;
                 }
@@ -2093,8 +2133,9 @@ impl<'s> Parser<'s> {
         let mut end = start;
         let mut pair_stack = vec![];
         let mut binding = None;
+        let mut code = JsCode::new(start);
         loop {
-            if self.skip_js_literal_or_comment() {
+            if self.skip_js_literal_or_comment(&mut code) {
                 continue;
             }
             match self.chars.peek() {
@@ -2276,9 +2317,10 @@ impl<'s> Parser<'s> {
     /// This will consume `}`.
     fn parse_svelte_or_astro_expr(&mut self) -> PResult<(&'s str, usize)> {
         let start = self.peek_pos();
+        let mut code = JsCode::new(start);
         let mut depth = 0usize;
         loop {
-            if self.skip_js_literal_or_comment() {
+            if self.skip_js_literal_or_comment(&mut code) {
                 continue;
             }
             match self.chars.next() {
@@ -2293,11 +2335,16 @@ impl<'s> Parser<'s> {
         }
     }
 
-    fn skip_js_literal_or_comment(&mut self) -> bool {
+    fn skip_js_literal_or_comment(&mut self, code: &mut JsCode) -> bool {
         let Some(&(start, c)) = self.chars.peek() else {
             return false;
         };
         match c {
+            '\\' => {
+                self.chars.next();
+                self.chars.next();
+                true
+            }
             '\'' | '"' => {
                 self.chars.next();
                 while let Some((_, next)) = self.chars.next() {
@@ -2325,13 +2372,14 @@ impl<'s> Parser<'s> {
             '/' => {
                 let rest = self.rest();
                 let len = if rest.starts_with("//") {
-                    rest.find('\n').unwrap_or(rest.len())
+                    let len = rest.find('\n').unwrap_or(rest.len());
+                    code.skip_comment(self.source, start, len);
+                    len
                 } else if rest.starts_with("/*") {
-                    rest.find("*/").map_or(rest.len(), |end| end + 2)
-                } else if self
-                    .source
-                    .get(..start)
-                    .is_some_and(|before| helpers::allows_regex(before, " "))
+                    let len = rest.find("*/").map_or(rest.len(), |end| end + 2);
+                    code.skip_comment(self.source, start, len);
+                    len
+                } else if helpers::allows_regex(code.before(self.source, start), " ")
                     && let Some(len) = rest.lines().next().and_then(helpers::regex_len)
                 {
                     len

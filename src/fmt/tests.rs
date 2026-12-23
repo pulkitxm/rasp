@@ -853,6 +853,16 @@ fn svelte_expressions_hold_quotes_and_braces_in_regexes_and_comments() {
         "{#each text.split(/ as '/) as part}\n  <p>{part}</p>\n{/each}\n",
         "{#each items.filter((item) => item !== \"}\") as item}\n  <p>{item}</p>\n{/each}\n",
         "{#await load(\"} then {\") then text}\n  <p>{text}</p>\n{/await}\n",
+        "{#if /^https?:\\/\\//.test(href)}<a {href}>x</a>{/if}\n",
+        "{#if /[/*]/.test(x)}<p>x</p>{/if}\n",
+        "{#if /^['\"]/.test(name)}<p>x</p>{/if}\n",
+        "{#if a}<p>x</p>{:else if /\\/\\//.test(x)}<p>y</p>{/if}\n",
+        "{#key /['\"]/.source}<p>x</p>{/key}\n",
+        "{@html /\\/\\//.source}\n",
+        "{#if /\\\"/.test(x)}<p>x</p>{/if}\n",
+        "<p>{s.replace(/* slashes */ /\\//g, \"\")}</p>\n",
+        "<p>\n  {s.replace(\n    // strip\n    /\\//g,\n    \"\",\n  )}\n</p>\n",
+        "<p>\n  {s.split(\n    // strip\n    /}/,\n  )}\n</p>\n",
     ] {
         let once = format_default("a.svelte", text);
         for part in [
