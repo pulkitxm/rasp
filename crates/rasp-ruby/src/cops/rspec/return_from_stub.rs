@@ -93,6 +93,7 @@ fn check_block<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         |fix| {
             let keeps_result = body.is_none_or(|body| is_immutable(cx, body))
                 && is_plain_stub(call)
+                && node.arguments().is_empty()
                 && !is_never_called(node);
             if is_one_value && ends_with_stub(call) && (keeps_result || !cx.keeps_code()) {
                 fix.replace(node, format!("{}.and_return({value})", call.source()));

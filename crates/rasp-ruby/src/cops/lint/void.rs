@@ -15,6 +15,7 @@ pub static COP: CopDef = CopDef {
         Kind::Block,
     ],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(Void),
     ..CopDef::new("Lint/Void")
 };

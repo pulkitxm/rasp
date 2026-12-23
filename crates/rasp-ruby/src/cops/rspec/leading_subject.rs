@@ -21,7 +21,7 @@ struct LeadingSubject<'a> {
 
 struct Group<'a> {
     statements: Vec<Node<'a>>,
-    first_offender: usize,
+    first_offender: Option<usize>,
 }
 
 fn is_offending(language: &Language, node: Node<'_>) -> bool {
@@ -74,7 +74,7 @@ impl<'a> Group<'a> {
             .position(|statement| is_offending(language, *statement));
         Self {
             statements,
-            first_offender: first_offender.unwrap_or(usize::MAX),
+            first_offender,
         }
     }
 
@@ -102,7 +102,7 @@ impl<'a> LeadingSubject<'a> {
         let before = &group.statements[..position.unwrap_or(group.statements.len())];
         let message = format!(
             "Declare `subject` above any other `{}` declarations.",
-            before.get(group.first_offender)?.method_name()
+            before.get(group.first_offender?)?.method_name()
         );
         cx.add(node, message, |fix| {
             let crossed = crossed(language, before);

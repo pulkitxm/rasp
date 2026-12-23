@@ -1,8 +1,7 @@
-use super::preference::{
-    Preference, are_swappable, is_bare_hash, is_movable, message_argument, receiver_source,
-};
+use super::preference::{Preference, is_bare_hash, is_movable, message_argument, receiver_source};
 use crate::ast::Node;
 use crate::cop::{Cop, Cx};
+use crate::cops::shared::plain_value::is_plain_value;
 use crate::kind::Kind;
 
 pub(super) struct TargetRule {
@@ -14,9 +13,7 @@ pub(super) struct TargetRule {
 impl TargetRule {
     fn is_same(&self, call: Node<'_>, argument: Node<'_>) -> bool {
         if self.is_inverse {
-            return call
-                .receiver()
-                .is_none_or(|receiver| are_swappable(receiver, argument));
+            return is_plain_value(argument) && call.receiver().is_none_or(is_plain_value);
         }
         call.receiver().is_some()
     }

@@ -43,7 +43,7 @@ const PREDICATES: &[&str] = &[
     "zero?",
 ];
 
-fn is_method_of_ruby(call: Node<'_>) -> bool {
+fn has_known_name(call: Node<'_>) -> bool {
     call.receiver().is_some() && call.is_method_in(PREDICATES)
 }
 
@@ -60,7 +60,7 @@ impl PredicateRule {
             message: message_argument(node),
             is_equivalent: call.is(Kind::Send)
                 && !call.is_method("block_given?")
-                && (is_method_of_ruby(call) || !cx.keeps_code()),
+                && (has_known_name(call) || !cx.keeps_code()),
         }
         .report(node, cx)
     }

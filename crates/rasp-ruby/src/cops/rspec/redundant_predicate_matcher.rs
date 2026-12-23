@@ -18,24 +18,12 @@ pub static COP: CopDef = CopDef {
         "be_start_with",
     ],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(RedundantPredicateMatcher),
     ..CopDef::new("RSpec/RedundantPredicateMatcher")
 };
 
 struct RedundantPredicateMatcher;
-
-fn is_equivalent(matcher: &str, node: Node<'_>) -> bool {
-    let arguments = node.arguments();
-    let [argument] = arguments[..] else {
-        return false;
-    };
-    match matcher {
-        "start_with" | "end_with" => argument.is(Kind::Str),
-        "include" => argument.is_basic_literal(),
-        "match" => false,
-        _ => !argument.is_any(&[Kind::Splat, Kind::BlockPass]),
-    }
-}
 
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let argument = node.first_argument()?;
@@ -55,7 +43,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         node,
         format!("Use `{preferred}` instead of `{current}`."),
         |fix| {
-            if current != "be_all" && (is_equivalent(preferred, node) || !cx.keeps_code()) {
+            if current != "be_all" {
                 fix.replace(selector, preferred);
             }
         },

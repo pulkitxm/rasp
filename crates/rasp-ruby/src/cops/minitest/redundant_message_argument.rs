@@ -74,13 +74,13 @@ impl<'a> Cop<'a> for RedundantMessageArgument {
         if node.receiver().is_some() || others.len() != position || !message.is(Kind::Nil) {
             return;
         }
-        let is_nil = |argument: &Node<'_>| argument.is(Kind::Nil);
+        let is_nil_or_splat = |argument: &Node<'_>| argument.is_any(&[Kind::Nil, Kind::Splat]);
         cx.add(*message, "Remove the redundant message argument.", |fix| {
             let removed = others.last().map_or_else(
                 || message.range(),
                 |last| message.range().with_begin(last.end_pos()),
             );
-            let is_only_message = !others.iter().any(is_nil)
+            let is_only_message = !others.iter().any(is_nil_or_splat)
                 && !loses_comment(cx, removed, None)
                 && !(others.is_empty() && has_trailing_comma(*message));
             if is_only_message {

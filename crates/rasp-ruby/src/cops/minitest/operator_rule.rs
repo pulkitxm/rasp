@@ -33,7 +33,8 @@ impl OperatorRule {
                 && call.child_count() == 3
                 && is_movable(right, arguments.get(1).copied())
                 && arguments.len() <= 2
-                && !(MATCHES.contains(&operator) && self.last_match.is_read_after(node, cx)),
+                && !(MATCHES.contains(&operator)
+                    && (cx.keeps_code() || self.last_match.is_read_after(node, cx))),
         }
         .report(node, cx)
     }

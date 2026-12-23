@@ -24,16 +24,17 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) {
     let Some(last) = subjects.pop() else {
         return;
     };
-    let is_replaced = |subject: Node<'_>| {
-        let body = subject.parent();
-        body == node.body()
-            && body == last.parent()
-            && body.is_some_and(|body| body.is(Kind::Begin))
+    let body = node.body().filter(|body| body.is(Kind::Begin));
+    let is_statement = |subject: Node<'_>| {
+        let outer = subject.parent();
+        outer
+            .zip(body)
+            .is_some_and(|(outer, body)| outer.same(body))
     };
     for subject in subjects {
         let message = "Do not set more than one subject per example group";
         cx.add(subject, message, |fix| {
-            if cx.keeps_code() && !is_replaced(subject) {
+            if cx.keeps_code() && !(is_statement(subject) && is_statement(last)) {
                 return;
             }
             let Some(call) = subject.send_node().filter(|call| call.is_method("subject")) else {

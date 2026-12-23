@@ -1,5 +1,6 @@
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::rspec::language::Language;
 use crate::cops::rspec::place::is_statement;
 use crate::kind::Kind;
 
@@ -31,7 +32,14 @@ fn only_runs(node: Node<'_>) -> bool {
         })
 }
 
-fn runs_example(node: Node<'_>) -> bool {
+fn runs_example(cx: &Cx<'_>, node: Node<'_>) -> bool {
+    let call = node.send_node().unwrap_or(node);
+    let block = node.ancestors().find(|outer| outer.is_any_block());
+    let is_hook = call.receiver().is_none()
+        && block.is_some_and(|block| Language::of(cx).is_example_group(block));
+    if !is_hook {
+        return false;
+    }
     let Some(runner) = node.body().and_then(Node::receiver) else {
         return node.is(Kind::Send);
     };
@@ -49,7 +57,7 @@ fn runs_example(node: Node<'_>) -> bool {
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) {
     if only_runs(node) {
         cx.add(node, "Remove redundant `around` hook.", |fix| {
-            if is_statement(node) && (runs_example(node) || !cx.keeps_code()) {
+            if is_statement(node) && (runs_example(cx, node) || !cx.keeps_code()) {
                 fix.remove(node);
             }
         });

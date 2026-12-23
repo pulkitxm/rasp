@@ -20,8 +20,21 @@ struct ImplicitSubject {
 }
 
 fn has_variable(root: Option<Node<'_>>) -> bool {
+    let kinds = [
+        Kind::Lvar,
+        Kind::Lvasgn,
+        Kind::MatchVar,
+        Kind::Arg,
+        Kind::Optarg,
+        Kind::Restarg,
+        Kind::Kwarg,
+        Kind::Kwoptarg,
+        Kind::Kwrestarg,
+        Kind::Blockarg,
+        Kind::Shadowarg,
+    ];
     let mut nodes = root.into_iter().flat_map(Node::each_node);
-    nodes.any(|node| node.is(Kind::Lvar) && node.sym(0) == Some("subject"))
+    nodes.any(|node| node.is_any(&kinds) && node.sym(0) == Some("subject"))
 }
 
 fn is_offending(cx: &Cx<'_>, node: Node<'_>) -> bool {

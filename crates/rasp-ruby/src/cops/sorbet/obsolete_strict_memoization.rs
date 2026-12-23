@@ -10,6 +10,7 @@ use crate::util::{signed, spaces};
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Begin],
     autocorrect: true,
+    may_change_code: true,
     make: |cx| {
         Box::new(ObsoleteStrictMemoization {
             is_relevant: is_sorbet_at_least(cx, "0.5.10210"),

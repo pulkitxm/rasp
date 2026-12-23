@@ -8,6 +8,7 @@ pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send],
     methods: RUNNERS,
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(ExpectActual),
     ..CopDef::new("RSpec/ExpectActual")
 };

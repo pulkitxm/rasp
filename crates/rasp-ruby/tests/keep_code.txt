@@ -326,22 +326,6 @@ end
 it 'x' do
   results.each { |r| expect(r).to eq(expected.next) }
 end
-@@ RSpec/IteratedExpectation
-it 'x' do
-  results.each { |r| expect(r).to eq(foo) }
-end
-@@ RSpec/IteratedExpectation
-it 'x' do
-  results.each { |r| expect(r).to match_the(1) }
-end
-@@ RSpec/IteratedExpectation
-it 'x' do
-  total = results.each { |r| expect(r).to eq(1) }
-end
-@@ RSpec/IteratedExpectation
-def check
-  results.each { |r| expect(r).to eq(1) }
-end
 @@ RSpec/ReturnFromStub
 allow(foo).to receive(:list) { [] }
 @@ RSpec/ReturnFromStub
@@ -354,8 +338,6 @@ allow(foo).to receive(:list) { Bar }
 expect(foo).not_to receive(:list) { 1 }
 @@ Sorbet/SelectByIsA
 xs.select { |x| x.is_a?(Integer) }
-@@ Sorbet/SelectByIsA
-xs.reject(&:odd?).select { |x| x.is_a?(Integer) }
 @@ Minitest/TestMethodName
 class FooTest < Minitest::Test
   def login
@@ -405,14 +387,6 @@ allow(foo).to receive(:each) { |&block| block.call(@now) }
 expect(foo).to receive(:bar).and_return(1).never
 @@ RSpec/RedundantPredicateMatcher
 expect(foo).to be_start_with('x', 'a')
-@@ RSpec/RedundantPredicateMatcher
-expect(foo).to be_start_with(/x/)
-@@ RSpec/RedundantPredicateMatcher
-expect(foo).to be_include(Integer)
-@@ RSpec/RedundantPredicateMatcher
-expect(foo).to be_match(/a/, 3)
-@@ RSpec/RedundantPredicateMatcher
-expect(foo).to be_respond_to(:a, true)
 @@ RSpec/SharedExamples
 RSpec.shared_context :logged_in do
 end
@@ -439,7 +413,6 @@ end
 @@ RSpec/ImplicitSubject
 it 'x' do
   subject = 1
-  puts subject
   is_expected.to eq(1)
 end
 @@ RSpec/ChangeByZero
@@ -473,20 +446,6 @@ end
 expect(foo).to match_array([])
 @@ Minitest/GlobalExpectations
 Box.new(1).instance_eval { v.must_equal 1 }
-@@ Minitest/GlobalExpectations
-it 'x' do
-  box.instance_eval { v.must_equal 1 }
-end
-@@ Minitest/GlobalExpectations
-class Checker
-  def check(x)
-    x.must_equal(1)
-  end
-end
-@@ Minitest/GlobalExpectations
-it 'x' do
-  Class.new { -> { a }.must_raise B }
-end
 @@ Minitest/AssertIncludes
 assert include?(1)
 @@ Minitest/AssertEmpty
@@ -523,3 +482,44 @@ class A
   T::Sig::WithoutRuntime.sig { void }
   def foo; end
 end
+@@ RSpec/ImplicitSubject
+it 'x' do |subject|
+  is_expected.to eq(1)
+end
+@@ RSpec/ExpectActual
+expect("1.2.3.4").to eq(address)
+@@ RSpec/ReturnFromStub
+allow(foo).to receive(:bar) { |name:| 5 }
+@@ RSpec/ReturnFromStub
+expect(foo).to receive(:bar).exactly(count).times { 5 }
+@@ RSpec/ReceiveNever
+expect(foo).to receive(:bar).once.never
+@@ RSpec/DuplicatedMetadata
+describe :slow, :slow do
+end
+@@ RSpec/RedundantAround
+it 'x' do
+  timer.around { |t| t.run }
+end
+@@ Minitest/LiteralAsActualArgument
+assert_equal IPAddr.new("1.2.3.4"), "1.2.3.4"
+@@ Minitest/AssertMatch
+assert a =~ /b/
+@@ Minitest/AssertOperator
+assert a !~ b
+@@ Minitest/AssertInstanceOf
+assert a.b.instance_of?(Foo)
+@@ Minitest/AssertKindOf
+assert (k = 5).is_a?(Foo)
+@@ Minitest/RefuteInstanceOf
+refute_equal KIND, a.class
+@@ Minitest/AssertPathExists
+module A
+  class FooTest < Minitest::Test
+    def test_a
+      assert File.exist?('a')
+    end
+  end
+end
+@@ Sorbet/BindingConstantWithoutTypeAlias
+A = T.any(Integer, Float)

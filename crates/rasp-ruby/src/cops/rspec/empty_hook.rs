@@ -8,7 +8,6 @@ use crate::util::{Space, with_surrounding_space};
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Block],
     autocorrect: true,
-    may_change_code: true,
     make: |_| Box::new(EmptyHook),
     ..CopDef::new("RSpec/EmptyHook")
 };
@@ -20,7 +19,11 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         return None;
     }
     cx.add(node.send_node()?, "Empty hook detected.", |fix| {
-        if is_statement(node) && (has_own_lines(node) || !node.range().begins_its_line()) {
+        let is_around = node.is_method("around");
+        if (!is_around || !cx.keeps_code())
+            && is_statement(node)
+            && (has_own_lines(node) || !node.range().begins_its_line())
+        {
             fix.remove(with_surrounding_space(node, Space::LEFT));
         }
     });

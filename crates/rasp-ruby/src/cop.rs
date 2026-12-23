@@ -159,16 +159,6 @@ pub struct Options {
     pub keep_code: bool,
 }
 
-const CHANGES_CODE: [&str; 7] = [
-    "Lint/RedundantSplatExpansion",
-    "Lint/UselessAccessModifier",
-    "Lint/UselessAssignment",
-    "Lint/Void",
-    "Style/EvalWithLocation",
-    "Style/FormatString",
-    "Style/ParallelAssignment",
-];
-
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Failure {
     pub cop: &'static str,
@@ -356,9 +346,7 @@ impl<'a> Cx<'a> {
             Status::Disabled
         };
         if enabled && let Some((corrector, fix)) = fix {
-            if !(self.def.may_change_code && self.keeps_code()) {
-                fix(corrector);
-            }
+            fix(corrector);
             if corrector.error().is_some() || self.aborted.get() {
                 self.abort();
                 return false;
@@ -479,8 +467,7 @@ pub fn is_correcting(def: &CopDef, config: &CopConfig, options: Options) -> bool
     let safe = config.bool("Safe") != Some(false) && config.bool("SafeAutoCorrect") != Some(false);
     let is_layout = def.department() == "Layout";
     let keeps_code = is_layout
-        || !(CHANGES_CODE.contains(&def.name)
-            || autocorrect_setting(config) == Autocorrect::Contextual);
+        || !(def.may_change_code || autocorrect_setting(config) == Autocorrect::Contextual);
     options.autocorrect
         && def.autocorrect
         && (keeps_code || !options.keep_code)

@@ -20,8 +20,14 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) {
         seen.extend(metadata.owner.first_argument());
         for symbol in metadata.symbols {
             if !seen.insert(symbol) {
+                let is_tag = metadata
+                    .owner
+                    .first_argument()
+                    .is_none_or(|description| description != symbol);
                 cx.add(symbol, "Avoid duplicated metadata.", |fix| {
-                    remove_with_preceding_comma(fix, symbol);
+                    if is_tag || !cx.keeps_code() {
+                        remove_with_preceding_comma(fix, symbol);
+                    }
                 });
             }
         }

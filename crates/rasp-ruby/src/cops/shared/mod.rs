@@ -55,6 +55,7 @@ pub mod pattern_matching_help;
 pub mod percent_array;
 pub mod percent_element;
 pub mod percent_literal;
+pub mod plain_value;
 pub mod preceding_following_alignment;
 pub mod preferred_delimiters;
 pub mod punctuation;

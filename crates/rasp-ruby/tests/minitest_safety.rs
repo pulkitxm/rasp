@@ -32,6 +32,7 @@ fn assert_reported_only(cases: &[(&str, &str)]) {
 fn corrections_that_drop_an_argument_or_a_comment_are_not_applied() {
     assert_reported_only(&[
         ("AssertRespondTo", "assert(a.respond_to?(:b, true))\n"),
+        ("RedundantMessageArgument", "assert_nil(*a, nil)\n"),
         ("AssertOperator", "assert(a[:b] = 1)\n"),
         ("AssertOperator", "assert(a > b, c, d)\n"),
         ("AssertEmpty", "assert(a.empty? { b })\n"),

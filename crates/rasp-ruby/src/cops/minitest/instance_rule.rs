@@ -1,6 +1,7 @@
 use super::preference::{Preference, first_two_arguments};
 use crate::ast::Node;
 use crate::cop::{Cop, Cx};
+use crate::cops::shared::plain_value::is_plain_value;
 
 crate::patterns! {
     INSTANCE = r"(send nil? {:assert :refute} (send $_ :instance_of? $const) _?)";
@@ -22,12 +23,17 @@ impl InstanceRule {
             let range = first_two_arguments(node)?;
             (found[0].node()?, found[1].node()?, range, arguments.get(2))
         };
+        let is_same = if INSTANCE.matches(node) {
+            is_plain_value(class) && is_plain_value(object)
+        } else {
+            node.is_method("assert_equal")
+        };
         Preference {
             method: self.preferred,
             replaced,
             arguments: format!("{}, {}", class.source(), object.source()),
             message: message.copied(),
-            is_equivalent: true,
+            is_equivalent: is_same || !cx.keeps_code(),
         }
         .report(node, cx)
     }

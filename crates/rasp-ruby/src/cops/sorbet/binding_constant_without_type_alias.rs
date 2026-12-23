@@ -5,6 +5,7 @@ use crate::kind::Kind;
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Casgn],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(BindingConstantWithoutTypeAlias),
     ..CopDef::new("Sorbet/BindingConstantWithoutTypeAlias")
 };
