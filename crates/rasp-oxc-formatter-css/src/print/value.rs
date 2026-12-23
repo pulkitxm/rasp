@@ -45,7 +45,7 @@ use crate::{
     format::to_span,
     print::{
         CssFormatter, block_comment_end, format_with, has_comments_between, is_glued, less, scss,
-        statement,
+        signed_division::sign_needs_its_space, statement,
     },
 };
 
@@ -87,7 +87,7 @@ pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
     write!(f, text(arena_cow_str(&printed, f)));
     let is_dot_division = matches!(f.options().variant, CssVariant::Less)
         && raw.ends_with('.')
-        && source.bytes_contain(number.span.end, number.span.end + 1, b'/');
+        && source.as_str().as_bytes().get(number.span.end as usize) == Some(&b'/');
     if is_dot_division {
         write!(f, ".");
     }
@@ -415,6 +415,16 @@ pub(super) fn adjust_numbers_and_strings<'a>(
                     continue;
                 }
                 let number = &raw[i..number_end];
+                let is_dot_division = matches!(options.variant, CssVariant::Less)
+                    && number.ends_with('.')
+                    && bytes.get(number_end) == Some(&b'/');
+                if is_dot_division {
+                    out.push_str(&print_css_number(number));
+                    out.push('.');
+                    changed = true;
+                    i = number_end;
+                    continue;
+                }
                 let unit = &raw[number_end..unit_end];
                 let lowered_unit = unit.cow_to_ascii_lowercase();
                 let canonical = canonical_unit(&lowered_unit);
@@ -746,10 +756,33 @@ pub(super) fn ends_word(value: &ComponentValue<'_>) -> bool {
 fn is_word_glued_number(values: &[ComponentValue<'_>], i: usize) -> bool {
     i > 0
         && is_number_or_token(&values[i])
-        && (is_word_like(&values[i - 1])
-            || is_number_or_token(&values[i - 1])
-            || matches!(raw_token(&values[i - 1]), Some(Token::Ident(_))))
+        && ends_in_word(&values[i - 1])
         && is_glued(values[i - 1].span(), values[i].span())
+}
+
+/// The last operand of `value` is a word or a number (`$a + 2px-1`, which a glued `.5px` continues).
+fn ends_in_word(value: &ComponentValue<'_>) -> bool {
+    let last = rightmost_operand(value);
+    is_word_like(last)
+        || is_number_or_token(last)
+        || matches!(last, ComponentValue::HexColor(_))
+        || matches!(raw_token(last), Some(Token::Ident(_)))
+}
+
+/// A paren glued to a name that a number starts (`1-fn(2)`, `1-var(--x)`) or to a variable is its call's.
+fn is_glued_call(
+    prev: &ComponentValue<'_>,
+    curr: &ComponentValue<'_>,
+    source: SourceText<'_>,
+) -> bool {
+    source.text_for(&to_span(curr.span())).starts_with('(')
+        && match rightmost_operand(prev) {
+            ComponentValue::Dimension(dimension) => {
+                source.text_for(&to_span(dimension.unit.span)).contains('-')
+            }
+            ComponentValue::SassVariable(_) | ComponentValue::HexColor(_) => true,
+            _ => false,
+        }
 }
 
 /// A number followed by a glued number: the head of a word run (`1.20` of `1.20.3`).
@@ -832,6 +865,7 @@ pub(super) struct ValueContext<'a> {
     /// so the value fill starts on the colon line and never breaks right after the colon.
     pub no_leading_softline: bool,
     pub sole_interpolation: bool,
+    pub is_less: bool,
     pub in_list: bool,
 }
 
@@ -1702,6 +1736,8 @@ fn write_led_comma_group<'a>(
 ) {
     let source = f.context().source_text();
     let scss = matches!(f.options().variant, CssVariant::Scss);
+    let is_less = matches!(f.options().variant, CssVariant::Less);
+    let ctx = ValueContext { is_less, ..ctx };
     let upper_bound = values[values.len() - 1].span().end;
     // Grid values that break across source lines start on their own line
     // (Prettier's `didBreak` + `parts.unshift(hardline)`),
@@ -2065,6 +2101,12 @@ pub(super) fn is_sign_glued_after_comment(
         && matches!(source.text_for(&op), "+" | "-")
 }
 
+/// Whether the `+` / `-` at `op` follows a comment glued to the operand ending at `operand_end` (`$a/* c */ -$b`).
+/// dart-sass subtracts there, and rejects `$a /* c */ -$b`.
+fn is_sign_after_glued_comment(operand_end: u32, op: Span, source: SourceText<'_>) -> bool {
+    source.as_bytes()[operand_end as usize] == b'/' && matches!(source.text_for(&op), "+" | "-")
+}
+
 /// A raw opener token, which hugs what follows it (`(a`, `(/* c */ a`).
 fn is_raw_opener(value: &ComponentValue<'_>) -> bool {
     matches!(raw_token(value), Some(Token::LBrace(_) | Token::LParen(_) | Token::LBracket(_)))
@@ -2249,10 +2291,21 @@ fn base_separator(
         return Separator::Word;
     }
 
-    if gap_empty && ends_with_minus(prev, source) {
+    if gap_empty && is_glued_call(prev, curr, source) {
+        return Separator::Tight;
+    }
+    let is_variable_apart = matches!(curr, ComponentValue::LessVariable(_))
+        && !(i > 1 && computes(&values[i - 2]) && values[i - 2].span().end == prev.span().start)
+        && !(matches!(prev, ComponentValue::HexColor(_))
+            && source.text_for(&to_span(prev.span())).ends_with("--"));
+    if gap_empty
+        && ends_with(prev, '-', source)
+        && !is_variable_apart
+        && !matches!(curr, ComponentValue::InterpolableStr(_))
+    {
         return Separator::Word;
     }
-    if gap_empty && starts_with_glued_sign(curr, source) {
+    if gap_empty && starts_with_glued_sign(prev, curr, ctx, source) {
         return Separator::Tight;
     }
 
@@ -2331,8 +2384,19 @@ fn continues_word(prev: &ComponentValue<'_>, curr: &ComponentValue<'_>) -> bool 
             ))
 }
 
-fn starts_with_glued_sign(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
-    source.text_for(&to_span(value.span())).starts_with(['-', '+'])
+/// Less reads a glued `--` as an operation (`(@a)--1px`), SCSS reads it alike with a space before it.
+fn starts_with_glued_sign(
+    prev: &ComponentValue<'_>,
+    value: &ComponentValue<'_>,
+    ctx: ValueContext<'_>,
+    source: SourceText<'_>,
+) -> bool {
+    let text = source.text_for(&to_span(value.span()));
+    text.starts_with(['-', '+']) && (ctx.is_less && computes(prev) || !text.starts_with("--"))
+}
+
+fn computes(value: &ComponentValue<'_>) -> bool {
+    !matches!(rightmost_operand(value), ComponentValue::InterpolableStr(_) | ComponentValue::Url(_))
 }
 
 fn is_wildcard(value: &ComponentValue<'_>, asterisk_end: u32, source: SourceText<'_>) -> bool {
@@ -2341,11 +2405,11 @@ fn is_wildcard(value: &ComponentValue<'_>, asterisk_end: u32, source: SourceText
         .is_none_or(|b| b.is_ascii_whitespace() || matches!(b, b',' | b')' | b'/' | b';'));
     let is_name = matches!(raw_token(value), Some(Token::Ident(_)))
         || matches!(value, ComponentValue::InterpolableIdent(_));
-    ends_word && is_name && ends_with_minus(value, source)
+    ends_word && is_name && ends_with(value, '-', source)
 }
 
-fn ends_with_minus(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
-    source.text_for(&to_span(value.span())).ends_with('-')
+fn ends_with(value: &ComponentValue<'_>, end: char, source: SourceText<'_>) -> bool {
+    source.text_for(&to_span(value.span())).ends_with(end)
 }
 
 /// Dispatch a single component value.
@@ -2544,7 +2608,7 @@ pub(super) fn write_component_value<'a>(
             let expr_start = unary.expr.span().start;
             let gap = f.context().source_text().slice_range(unary.op.span.end, expr_start);
             if !keyword_not
-                && is_func_like(&unary.expr)
+                && (is_func_like(&unary.expr) || sign_needs_its_space(unary, f.context()))
                 && !gap.is_empty()
                 && gap.trim_ascii().is_empty()
             {
@@ -2746,7 +2810,9 @@ fn fill_sass_binary<'a>(
             let next_start = next.span().start;
             // A `+` / `-` glued after a comment, an operator, ends the run: the fill's separator
             // is the space after it (`1 /* c */ - 2`, never the sign `1 /* c */ -2`)
-            if is_sign_glued_after_comment(operand.span().end, op_span, source) {
+            if is_sign_glued_after_comment(operand.span().end, op_span, source)
+                || is_sign_after_glued_comment(operand.span().end, op_span, source)
+            {
                 break;
             }
             if matches!(op.kind, SassBinaryOperatorKind::Minus)
@@ -2895,6 +2961,17 @@ fn minus_hugs_call(
         && matches!(leftmost_operand(next), ComponentValue::Function(_))
 }
 
+fn rightmost_operand<'b, 'a>(value: &'b ComponentValue<'a>) -> &'b ComponentValue<'a> {
+    match value {
+        ComponentValue::Calc(calc) => rightmost_operand(&calc.right),
+        ComponentValue::SassBinaryExpression(binary) => rightmost_operand(&binary.right),
+        ComponentValue::LessBinaryOperation(operation) => rightmost_operand(&operation.right),
+        ComponentValue::SassKeywordArgument(argument) => rightmost_operand(&argument.value),
+        ComponentValue::SassUnaryExpression(unary) => rightmost_operand(&unary.expr),
+        _ => value,
+    }
+}
+
 fn leftmost_operand<'b, 'a>(value: &'b ComponentValue<'a>) -> &'b ComponentValue<'a> {
     match value {
         ComponentValue::Calc(calc) => leftmost_operand(&calc.left),
@@ -3036,48 +3113,52 @@ fn write_calc<'a>(calc: &Calc<'a>, ctx: ValueContext<'a>, f: &mut CssFormatter<'
     fn flatten<'b, 'a>(
         calc: &'b Calc<'a>,
         source: SourceText<'_>,
-        scss: bool,
+        variant: CssVariant,
         out: &mut OpChunks<'b, 'a>,
     ) {
-        push_operand(&calc.left, source, scss, out);
+        push_operand(&calc.left, source, variant, out);
         if matches!(calc.op.kind, CalcOperatorKind::Minus)
-            && minus_hugs_call(calc.op.span, &calc.right, scss)
+            && minus_hugs_call(calc.op.span, &calc.right, matches!(variant, CssVariant::Scss))
         {
             out.push_hugging_op(calc.op.span, !is_glued(calc.left.span(), calc.op.span));
-            push_operand(&calc.right, source, scss, out);
+            push_operand(&calc.right, source, variant, out);
             return;
         }
         // `*` and `/` are always spaced (DIVERGENCES.md#math-function-operator-spacing);
         // `+`/`-` (and a Sass `%`) keep the source: `+`/`-` require whitespace, a glued one is invalid
         // (less.js prints the glue: `calc(1px+@a)` -> `calc(1px+3)`), so one glued after a comment stays glued to it
-        let spaced =
-            matches!(calc.op.kind, CalcOperatorKind::Multiply | CalcOperatorKind::Division);
+        let is_dot_division = matches!(variant, CssVariant::Less)
+            && matches!(calc.op.kind, CalcOperatorKind::Division)
+            && is_glued(calc.left.span(), calc.op.span)
+            && ends_with(&calc.left, '.', source);
+        let spaced = !is_dot_division
+            && matches!(calc.op.kind, CalcOperatorKind::Multiply | CalcOperatorKind::Division);
         out.push_op(
             calc.op.span,
             spaced || !is_glued(calc.left.span(), calc.op.span),
             is_sign_glued_after_comment(calc.left.span().end, to_span(calc.op.span), source),
             spaced || !is_glued(calc.op.span, calc.right.span()),
         );
-        push_operand(&calc.right, source, scss, out);
+        push_operand(&calc.right, source, variant, out);
     }
 
     // A parenthesized sub-expression (`CalcParenthesized`) is one operand: its parens come from the AST
     fn push_operand<'b, 'a>(
         operand: &'b ComponentValue<'a>,
         source: SourceText<'_>,
-        scss: bool,
+        variant: CssVariant,
         out: &mut OpChunks<'b, 'a>,
     ) {
         if let ComponentValue::Calc(inner) = operand {
-            flatten(inner, source, scss, out);
+            flatten(inner, source, variant, out);
         } else {
             out.push_operand(operand);
         }
     }
 
     let mut out = OpChunks::default();
-    let scss = matches!(f.options().variant, CssVariant::Scss);
-    flatten(calc, f.context().source_text(), scss, &mut out);
+    let variant = f.options().variant;
+    flatten(calc, f.context().source_text(), variant, &mut out);
     out.write(ctx, f);
 }
 
@@ -3126,9 +3207,15 @@ fn write_less_binary_operation<'a>(
                 source_before || !left_operand.is_some_and(is_less_atword)
             }
             LessOperationOperatorKind::Division => {
-                is_slash_spaced(op.left.span(), op.op.span, op.right.span())
-                    || is_less_atword_run(&op.left)
-                    || splits_glued_slash(left_operand.unwrap_or(&op.left), &op.right, ctx, source)
+                !ends_with(&op.left, '.', source)
+                    && (is_slash_spaced(op.left.span(), op.op.span, op.right.span())
+                        || is_less_atword_run(&op.left)
+                        || splits_glued_slash(
+                            left_operand.unwrap_or(&op.left),
+                            &op.right,
+                            ctx,
+                            source,
+                        ))
             }
             LessOperationOperatorKind::DotDivision | LessOperationOperatorKind::Minus => false,
             LessOperationOperatorKind::Plus => left_operand.is_some_and(is_func_like),
