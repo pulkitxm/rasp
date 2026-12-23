@@ -493,6 +493,13 @@ result.should
   - `Performance/ReverseEach` where the result of `each` is used, for example as the last line of a method, or where the list has another name that can change it. `reverse.each` after a call such as `map` or `keys` is corrected.
   - `flatten!` of `Performance/FlatMap` and `gsub!` of `Performance/Squeeze` where the result is used, and `map` with `break` in its block.
   - `Performance/DoubleStartEndWith` for a receiver that is a call, such as `io.gets`, and `Performance/RedundantMatch` for `value.match(/a/)`, which raises an error without a value, and for a pattern with named groups, which would assign local variables.
+- Corrections of rubocop-rspec 3.11.0, rubocop-minitest 0.41.0 and rubocop-sorbet 0.17.2 can change what a test checks or what a program does. rasp reports these findings and keeps the code:
+  - `RSpec/LeadingSubject` moves `subject!`, which runs its block at once, above the hooks and `let!` before it, and moves a `subject` above a statement that it may need, such as `value = 1` or `include_context`. rasp moves a lazy `subject` above `let`, hooks, examples and groups only.
+  - `RSpec/IteratedExpectation` evaluates the matcher once for all elements. rasp applies it when the arguments of a matcher of RSpec are fixed values and the result of `each` is not used.
+  - `RSpec/ReturnFromStub` gives every call the same object. rasp applies it to numbers, symbols, `nil`, `true`, `false` and frozen texts, but not to an array, a hash, a constant or a stub below `not_to`.
+  - `Minitest/AssertInDelta` and `Minitest/RefuteInDelta` compare with a tolerance of 0.001, so `assert_equal 0.0005, rate` would also pass for 0. `Minitest/TestMethodName` renames a method that another file may call. rasp never applies these.
+  - `Sorbet/SelectByIsA` turns `select` into `grep`, which finds nothing in a hash. rasp applies it to an array and to the result of a method that returns one, such as `map`.
+  - `crates/rasp-ruby/PARITY.md` lists the corrections of these plugins that delete code or give code with another meaning whatever the values are.
 - A correction of a plugin cop that would delete a comment is left out as well.
 - `Standard/BlockSingleLineBraces` writes a block with `do` and `end` on one line with braces. A block with its own `rescue` or `ensure` cannot have braces, so the result of standard-custom 1.0.2 does not parse. rasp reports such a block and leaves it.
 - A comment such as `# encoding: iso-8859-1` that becomes active because an empty line above it would go away leaves the file as it is. The line ends after `__END__` stay as they are, since the program can read them.

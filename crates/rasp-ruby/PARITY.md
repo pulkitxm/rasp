@@ -56,6 +56,9 @@ Other checks:
   corrections, 2706 of them for `Sorbet/EnforceSignatures`, see below.
 - 8 cops with the options of rubocop-rails-omakase 1.1.0 that differ from the defaults, on every fourth
   of these files: 180925 lines, all identical.
+- The configuration of rubocop-shopify 3.1.0 with its 2 cops, on every sixth file of 264 projects, 7124 files:
+  161733 offenses. 225 are missing and 10 extra: 179 of these 235 are syntax errors in files with more than
+  one, 54 are in a `vendor` folder, which rasp skips, and 2 are one message with a shorter path.
 - The settings of all cops that a `.standard.yml` leads to, in 28 made-up projects with the options of
   standard 1.57.0, against the code of the gem on RuboCop 1.93.0: all identical.
 - The finished `rasp lint`, `rasp fmt` and `rasp lint --fix`, run on copies of the 39 projects, give the
@@ -291,7 +294,7 @@ such comments in the compared files, 18 are in a file that has `extend T::Sig`.
 For the first four, rasp runs an installed RuboCop when there is one that fits. Without one it follows the
 rest of the configuration and names what it left out. These gaps are the ones that remain then:
 
-- Cops of plugins such as rubocop-rails or standard-rails, except rubocop-minitest, rubocop-performance, rubocop-rake, rubocop-rspec, rubocop-sorbet and standard-custom. The settings that these plugins change for RuboCop's own cops are followed.
+- Cops of plugins such as rubocop-rails or standard-rails, except rubocop-minitest, rubocop-performance, rubocop-rake, rubocop-rspec, rubocop-shopify, rubocop-sorbet and standard-custom. The settings that these plugins change for RuboCop's own cops are followed.
 - A plugin with `enabled: false` in a `.standard.yml` is switched off, also standard-base, standard-custom and standard-performance, with which standard 1.57.0 stops with an error.
 - `fix`, `format` and `parallel` in a `.standard.yml`, which are options of the command `standardrb`.
 - The project index (`AllCops/UseProjectIndex`, off by default).
@@ -342,4 +345,4 @@ Still slower than linear: 10000 unused variables in one method (1.4 s), and thou
 
 ## Next
 
-Cops of other plugins than rubocop-minitest, rubocop-performance, rubocop-rake, rubocop-rspec and rubocop-sorbet.
+Cops of other plugins than rubocop-minitest, rubocop-performance, rubocop-rake, rubocop-rspec, rubocop-shopify and rubocop-sorbet.
