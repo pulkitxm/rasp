@@ -63,8 +63,8 @@ pub(crate) mod timing;
 mod tsgolint;
 mod utils;
 
-/// The stack of a lint thread: rules, the parser and the semantic analysis recurse into nested code.
-pub const STACK_SIZE: usize = 64 << 20;
+/// The stacks of the lint threads: rules, the parser and the semantic analysis recurse into nested code.
+pub use rasp_write::stack;
 
 pub mod loader;
 pub mod rules;

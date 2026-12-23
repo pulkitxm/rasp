@@ -31,17 +31,13 @@ fn resolver(conditions: &[&str]) -> Resolver {
 }
 
 pub(super) fn evaluate(path: &Path) -> Result<Value> {
-    load(path)
-}
-
-fn load(path: &Path) -> Result<Value> {
     super::on_large_stack(|| Modules::default().load(path, &Want::Default))?
         .map(|value| value.unwrap_or(Value::Null))
 }
 
 pub(super) fn evaluate_external(config: &Path, spec: &str) -> Result<Value> {
     let target = resolve(config, spec, &REQUIRE).or_else(|_| resolve(config, spec, &IMPORT))?;
-    load(&target)
+    evaluate(&target)
 }
 
 fn resolve(from: &Path, spec: &str, resolver: &Resolver) -> Result<PathBuf> {

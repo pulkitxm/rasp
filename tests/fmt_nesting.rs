@@ -372,23 +372,6 @@ fn lint_reports_scripts_that_are_nested_too_deep_and_lints_the_rest() {
         ("classes.ts", wrap("class A{b(){", "", "}}")),
         ("templates.js", wrap("`${", "a", "}`")),
         ("unclosed.js", "`${".repeat(DEPTH)),
-        ("powers.js", format!("x = {}b;\n", "a ** ".repeat(DEPTH))),
-        (
-            "pattern.js",
-            format!("x = /{}/;\n", wrap("(?:", "a", ")+").trim_end()),
-        ),
-        (
-            "made.js",
-            format!("RegExp('{}');\n", wrap("(?:", "a", ")+").trim_end()),
-        ),
-        (
-            "extends.js",
-            format!(
-                "x = {}A{};\n",
-                "class extends ".repeat(DEPTH),
-                "{}".repeat(DEPTH)
-            ),
-        ),
         (
             "page.vue",
             format!("<script>\n{}</script>\n", wrap("[", "1", "]")),
@@ -396,6 +379,7 @@ fn lint_reports_scripts_that_are_nested_too_deep_and_lints_the_rest() {
     ];
     let mut files = deep.to_vec();
     files.push(("flat.js", "debugger;\n".to_owned()));
+    files.extend(chains(DEPTH));
     let (_dir, root) = project(&files);
     let output = rasp(&root, &["lint", "--output-format", "json"]);
     let text = printed(&output);
@@ -591,49 +575,74 @@ fn long_lists_of_comparisons_and_shifts_are_formatted() {
     assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
 }
 
-fn operators(depth: usize) -> Vec<(&'static str, String)> {
+fn chains(length: usize) -> Vec<(&'static str, String)> {
     let wrap = |open: &str, inner: &str, close: &str| {
-        format!("{}{inner}{}", open.repeat(depth), close.repeat(depth))
+        format!("{}{inner}{};\n", open.repeat(length), close.repeat(length))
     };
     vec![
-        ("powers.js", format!("x = {}b;\n", "a ** ".repeat(depth))),
+        ("powers.js", format!("x = {}", wrap("a ** ", "b", ""))),
+        ("sums.js", format!("x = {}", wrap("a + ", "b", ""))),
+        ("loops_do.js", wrap("do ", "a", "")),
         (
-            "keys.ts",
-            format!("type A = {}B;\n", "keyof ".repeat(depth)),
-        ),
-        ("casts.ts", format!("x = a{};\n", " as B".repeat(depth))),
-        (
-            "casts_before.ts",
-            format!("x = {}a;\n", "<B>".repeat(depth)),
+            "extends.js",
+            format!("x = {}", wrap("class extends ", "A", "{}")),
         ),
         (
-            "lists.ts",
-            format!("type A = {};\n", wrap("B<C, ", "D", ">")),
+            "pattern.js",
+            format!("x = /{}", wrap("(?:", "a", ")+").replace(';', "/;")),
         ),
+        ("keys.ts", format!("type A = {}", wrap("keyof ", "B", ""))),
+        ("casts.ts", format!("x = {}", wrap("", "a", " as B"))),
+        ("casts_before.ts", format!("x = {}", wrap("<B>", "a", ""))),
+        ("lists.ts", format!("type A = {}", wrap("B<C, ", "D", ">"))),
         (
-            "unions.ts",
-            format!("type A = {};\n", wrap("B<C | ", "D", ">")),
+            "literals.ts",
+            format!("type A = {}", wrap("B<{}, ", "D", ">")),
         ),
+        ("not_null.ts", wrap("", "a", "()!")),
     ]
 }
 
 #[test]
-fn deep_chains_of_operators_and_types_are_formatted_or_refused() {
-    let mut files = operators(900);
-    files.retain(|(file, _)| *file != "casts_before.ts");
-    files.extend(
-        operators(450)
-            .into_iter()
-            .filter(|(file, _)| *file == "casts_before.ts"),
-    );
+fn deep_chains_of_operators_and_types_never_stop_the_others() {
+    let mut files = chains(60_000);
+    files.push(("flat.js", "a ( )\n".to_owned()));
     let (_dir, root) = project(&files);
     let output = rasp(&root, &["fmt", "."]);
-    assert!(output.status.success(), "{}", printed(&output));
-    let again = rasp(&root, &["fmt", "--check", "."]);
-    assert!(again.status.success(), "{}", printed(&again));
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("flat.js")).unwrap(),
+        "a();\n"
+    );
+    for file in ["lists.ts", "literals.ts", "extends.js"] {
+        assert!(text.contains(&format!("failed {file} ")), "{text}");
+    }
+}
 
-    let files = operators(1001);
-    let (_dir, root) = project(&files);
+#[test]
+fn long_lists_of_comparisons_and_shifts_are_formatted() {
+    let list = |item: &str| item.repeat(3000);
+    let (_dir, root) = project(&[
+        ("a.js", format!("x = [{}];\n", list("a < b,"))),
+        (
+            "a.ts",
+            format!("const x = {{ y: [{}] }};\n", list("a < b,")),
+        ),
+        ("b.ts", format!("x = [a < b, {}];\n", list("(b): c => d,"))),
+        ("c.ts", format!("enum A {{ {} }}\n", list("B = 1 << 2,"))),
+        (
+            "d.ts",
+            format!("if (a! < 3) c();\nx = {{ {} }};\n", list("a: (b) => b,")),
+        ),
+        (
+            "e.ts",
+            format!("switch (a) {{ case 1: f({}); }}\n", list("a < b,")),
+        ),
+        ("f.ts", format!("x = {}b;\n", list("a + "))),
+    ]);
+    let output = rasp(&root, &["fmt", "."]);
+    assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
     let output = rasp(&root, &["fmt", "--check", "."]);
-    assert_reported_and_untouched(&root, &files, &printed(&output));
+    assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
 }

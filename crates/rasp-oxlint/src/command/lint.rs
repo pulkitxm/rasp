@@ -157,7 +157,7 @@ impl LintCommand {
             .get_or_init(|| {
                 rayon::ThreadPoolBuilder::new()
                     .num_threads(thread_count)
-                    .stack_size(oxc_linter::STACK_SIZE)
+                    .spawn_handler(|thread| oxc_linter::stack::spawn(|| thread.run()))
                     .build_global()
                     // A pool that is already there has no source error, and is used as it is.
                     .or_else(|error| {

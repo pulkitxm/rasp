@@ -40,7 +40,7 @@ fn a_switch_too_large_to_lint_is_an_error_and_the_rest_is_linted() {
         .map(|one| {
             let message = one["message"].as_str().unwrap();
             let large =
-                message.contains("switch statements with more than 10000 cases, too large to lint");
+                message.contains("too many cases in `switch` statements, too large to lint");
             (one["path"].as_str().unwrap(), one["line"].as_u64(), large)
         })
         .filter(|(path, _, large)| *large || *path != "fine.js")

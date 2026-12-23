@@ -598,7 +598,7 @@ const guide: CommandGuide = {
           defs: [
             [
               "The run stops because a file is too deep to analyze",
-              "A script nested more than 20,000 levels deep, or a Python file nested more than 10,000 levels deep, stops the run with exit code `2`, because the uses inside it are unknown and a report without them could be wrong. Nothing in its project is removed. Split the file: ignoring it does not help when another file imports it.",
+              "A script nested more than 20,000 levels deep, or a Python file nested more than 10,000 levels deep, stops the run with exit code `2`, because the uses inside it are unknown and a report without them could be wrong. `--fix` removes nothing in its project, though projects before it may already be done. Split the file: ignoring it does not help when another file imports it.",
             ],
             [
               "Every binary in a script is reported as unlisted",

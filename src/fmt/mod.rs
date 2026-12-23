@@ -253,7 +253,6 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
     })
 }
 
-const STACK_SIZE: usize = 64 << 20;
 const MAX_THREADS: usize = 64;
 
 fn worker_threads() -> usize {
@@ -270,7 +269,7 @@ fn worker_threads() -> usize {
 static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
     rayon::ThreadPoolBuilder::new()
         .num_threads(worker_threads())
-        .stack_size(STACK_SIZE)
+        .spawn_handler(|thread| rasp_write::stack::spawn(|| thread.run()))
         .build()
         .map_err(|error| error.to_string())
 });
@@ -285,24 +284,16 @@ pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Resul
 pub(crate) fn no_large_stacks(error: &str) -> anyhow::Error {
     anyhow::anyhow!(
         "cannot start threads with {} MiB stacks: {error}",
-        STACK_SIZE >> 20
+        rasp_write::stack::SMALLEST >> 20
     )
 }
 
 pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
-    std::thread::scope(|scope| {
-        let thread = std::thread::Builder::new()
-            .stack_size(STACK_SIZE)
-            .spawn_scoped(scope, work)
-            .with_context(|| {
-                format!(
-                    "cannot start a formatter thread with a {} MiB stack",
-                    STACK_SIZE >> 20
-                )
-            })?;
-        Ok(thread
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+    rasp_write::stack::run(work).with_context(|| {
+        format!(
+            "cannot start a formatter thread with a {} MiB stack",
+            rasp_write::stack::SMALLEST >> 20
+        )
     })
 }
 

@@ -402,12 +402,10 @@ impl<'alloc_pool> ModuleToLint<'alloc_pool> {
     }
 }
 
-/// Gives the reason why a script, which may contain JSX, must not be parsed.
 pub type RefuseScript = fn(&[u8], bool) -> Option<String>;
 
 static REFUSE_SCRIPT: OnceLock<RefuseScript> = OnceLock::new();
 
-/// Report the scripts that `refuse` gives a reason for, instead of parsing them.
 pub fn refuse_scripts_with(refuse: RefuseScript) {
     _ = REFUSE_SCRIPT.set(refuse);
 }
@@ -474,7 +472,9 @@ impl Runtime {
         // `build_global` will return `Err` in that case, but we can ignore it.
         // That just means the config (and so number of threads) is already locked.
         // https://docs.rs/rayon/1.11.0/rayon/struct.ThreadPoolBuilder.html#method.build_global
-        let _ = rayon::ThreadPoolBuilder::new().stack_size(crate::STACK_SIZE).build_global();
+        let _ = rayon::ThreadPoolBuilder::new()
+            .spawn_handler(|thread| crate::stack::spawn(|| thread.run()))
+            .build_global();
 
         let thread_count = rayon::current_num_threads();
 

@@ -33,23 +33,6 @@ fn deep_scripts_are_found_wherever_the_depth_starts() {
             true,
         ),
         ("`${".repeat(MAX_NESTING), true),
-        (format!("x = {}b", "a ** ".repeat(60_000)), true),
-        (
-            format!("x = /{};\n{filler}", groups(2 * MAX_NESTING, "/")),
-            true,
-        ),
-        (
-            format!("x = /{};\n{filler}", groups(HARMLESS_NESTING, "/")),
-            false,
-        ),
-        (
-            format!("RegExp('{};\n{filler}", groups(2 * MAX_NESTING, "')")),
-            true,
-        ),
-        (
-            format!("RegExp(`{};\n{filler}", groups(2 * MAX_NESTING, "`)")),
-            true,
-        ),
     ] {
         let start: String = text.chars().take(40).collect();
         assert_eq!(

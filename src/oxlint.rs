@@ -115,6 +115,7 @@ pub(crate) fn is_lintable(path: &Path) -> bool {
 pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     let command = invocation.command;
     init_tracing();
+    guard();
     if command.lsp {
         tokio::runtime::Runtime::new()?.block_on(oxlint::lsp::run_lsp(None));
         return Ok(Finished::Linted(0));
@@ -176,9 +177,13 @@ fn too_deep(script: &[u8], jsx: bool) -> Option<String> {
     crate::nesting::script_too_deep(script, jsx).map(|reason| format!("{reason}, too deep to lint"))
 }
 
-fn runner(command: LintCommand) -> CliRunner {
+fn guard() {
     skip_files_with(crate::skipped::too_large);
     oxc_linter::refuse_scripts_with(too_deep);
+}
+
+fn runner(command: LintCommand) -> CliRunner {
+    guard();
     CliRunner::new(command, None)
 }
 
