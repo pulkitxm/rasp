@@ -871,7 +871,7 @@ fn add_loaded(
     if !is_code || is_checker {
         return;
     }
-    let is_builder = is_builder(path);
+    let is_builder = is_builder(path) || name.contains(".config.");
     let is_config = is_config(index.top, path);
     let is_known = |name: &str| {
         let last = name
