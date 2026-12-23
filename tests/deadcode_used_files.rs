@@ -568,6 +568,64 @@ fn files_of_karma_node_flags_and_npx_are_used() {
 }
 
 #[test]
+fn test_runners_follow_folders_and_exclusions() {
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"r\",\"workspaces\":[\"packages/*\"],\"scripts\":{\"a\":\"cd web && bun test ./one\",\"b\":\"cd web; mocha 'spec/*.js' '!spec/skip*.js'\",\"c\":\"node --watch web/serve.js\",\"d\":\"npx -c 'node web/call.js'\"},\"devDependencies\":{\"mocha\":\"10.0.0\"},\"mocha\":{\"recursive\":true,\"spec\":[\"checks\"]}}",
+        ),
+        ("web/one/a.test.ts", EMPTY),
+        ("web/two/a.test.ts", EMPTY),
+        ("web/spec/a.js", EMPTY),
+        ("web/spec/skip.js", EMPTY),
+        ("web/serve.js", EMPTY),
+        ("web/call.js", EMPTY),
+        ("checks/deep/b.js", EMPTY),
+    ];
+    assert_eq!(
+        unused(&files),
+        ["files web/spec/skip.js", "files web/two/a.test.ts"]
+    );
+    for (script, want) in [
+        ("bun test", vec![]),
+        ("bun run test", vec!["files packages/p/src/a.test.ts"]),
+    ] {
+        let manifest = format!(
+            "{{\"name\":\"r\",\"workspaces\":[\"packages/*\"],\"scripts\":{{\"check\":\"{script}\"}}}}"
+        );
+        let files = [
+            ("package.json", manifest.as_str()),
+            ("packages/p/package.json", "{\"name\":\"p\"}"),
+            ("packages/p/src/a.test.ts", EMPTY),
+        ];
+        assert_eq!(unused(&files), want, "{script}");
+    }
+}
+
+#[test]
+fn settings_that_load_nothing_keep_no_file() {
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"s\",\"scripts\":{\"a\":\"deno run -P tools/go.ts\",\"b\":\"vite build\"},\"devDependencies\":{\"vite\":\"6.0.0\",\"ava\":\"6.0.0\"},\"ava\":{\"files\":[\"checks/*.js\"],\"watchMode\":{\"ignoreChanges\":[\"src/quiet.js\"]}}}",
+        ),
+        (
+            "vite.config.js",
+            "import { routes } from './src/routes.js';\nexport default { define: routes };\n",
+        ),
+        (
+            "src/routes.js",
+            "export const routes = { input: './dead.js' };\n",
+        ),
+        ("src/dead.js", EMPTY),
+        ("src/quiet.js", EMPTY),
+        ("checks/a.js", EMPTY),
+        ("tools/go.ts", EMPTY),
+    ];
+    assert_eq!(unused(&files), ["files src/dead.js", "files src/quiet.js"]);
+}
+
+#[test]
 fn a_project_flag_names_no_script() {
     let files = [
         (
@@ -674,7 +732,14 @@ fn long_comments_pages_and_configs_take_little_time() {
         ("vite.config.js", &config),
     ]);
     let moves = "cd a && node b.js; ".repeat(20_000);
-    let manifest = format!("{{\"name\":\"t\",\"scripts\":{{\"x\":\"{moves}\"}}}}");
+    let words = (0..20_000)
+        .map(|n| format!(" w{n}"))
+        .collect::<Vec<_>>()
+        .concat();
+    let tests = "bun test; ".repeat(40_000);
+    let manifest = format!(
+        "{{\"name\":\"t\",\"scripts\":{{\"x\":\"{moves}\",\"y\":\"{tests}\",\"z\":\"bun test{words}\"}}}}"
+    );
     ends_soon(&[("package.json", &manifest)]);
 }
 
