@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
-use std::hash::BuildHasherDefault;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
@@ -38,14 +38,21 @@ pub(super) const DIGESTS: &[&str] = &[
 static SOURCES: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*source\w*\+?=(?:\([^)]*\)|"[^"]*"|'[^']*'|\S+)"#).ok());
 
-static KNOWN_EXTENSIONS: LazyLock<HashSet<&[u8]>> = LazyLock::new(|| {
-    let all = SIGNATURES.iter().chain(DIGESTS);
-    all.map(|ext| ext.as_bytes()).collect()
-});
-const LONGEST_EXTENSION: usize = 9;
+#[derive(Debug, Default)]
+struct Quick(u64);
+
+impl Hasher for Quick {
+    fn write(&mut self, bytes: &[u8]) {
+        self.0 = self.0.rotate_left(5) ^ twox_hash::XxHash3_64::oneshot(bytes);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
 
 type Walked = Vec<(PathBuf, Vec<String>)>;
-type ByFolder<T> = HashMap<OsString, T, BuildHasherDefault<twox_hash::XxHash3_64>>;
+type ByFolder<T> = HashMap<OsString, T, BuildHasherDefault<Quick>>;
 
 #[derive(Debug, Default)]
 struct Folder {
@@ -131,35 +138,36 @@ pub(super) fn is_list(name: &str) -> bool {
 
 fn may_be_a_list(name: &str) -> bool {
     let bytes = name.as_bytes();
+    let starts = |word: &str| {
+        let start = bytes.get(..word.len());
+        start.is_some_and(|start| start.eq_ignore_ascii_case(word.as_bytes()))
+    };
     let is_sum = |at: usize| {
         let around = at.checked_sub(1).and_then(|from| bytes.get(from..from + 3));
         around.is_some_and(|word| word.eq_ignore_ascii_case(b"sum"))
     };
-    memchr::memchr2_iter(b'u', b'U', bytes).any(is_sum)
-        || ["manifest", "tagmanifest"].iter().any(|word| {
-            bytes
-                .get(..word.len())
-                .is_some_and(|start| start.eq_ignore_ascii_case(word.as_bytes()))
-        })
+    match bytes.first() {
+        Some(b'm' | b'M') if starts("manifest") => return true,
+        Some(b't' | b'T') if starts("tagmanifest") => return true,
+        _ => {}
+    }
+    (bytes.iter().enumerate()).any(|(at, byte)| matches!(byte, b'u' | b'U') && is_sum(at))
 }
 
 pub(crate) fn is_notable(name: &str) -> bool {
-    let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
-    let mut lower = [0; LONGEST_EXTENSION];
-    let known = lower.get_mut(..ext.len()).is_some_and(|lower| {
-        lower.copy_from_slice(ext.as_bytes());
-        lower.make_ascii_lowercase();
-        KNOWN_EXTENSIONS.contains(&&*lower)
-    });
-    known
-        || matches!(
-            name,
-            ".git" | "PKGBUILD" | "APKBUILD" | "Manifest" | "RECORD"
-        )
-        || ext == "dist-info"
-        || name == ".cargo-checksum.json"
-        || name.ends_with(".sigstore.json")
-        || is_list(name)
+    let bytes = name.as_bytes();
+    let dot = memchr::memrchr(b'.', bytes);
+    let ext = dot.and_then(|dot| bytes.get(dot + 1..)).unwrap_or(&[]);
+    let is_ext =
+        |known: &&str| known.len() == ext.len() && known.as_bytes().eq_ignore_ascii_case(ext);
+    let known = match ext {
+        [] => matches!(name, "PKGBUILD" | "APKBUILD" | "Manifest" | "RECORD"),
+        b"git" => name == ".git",
+        b"json" => name == ".cargo-checksum.json" || name.ends_with(".sigstore.json"),
+        b"dist-info" => true,
+        _ => SIGNATURES.iter().any(is_ext) || DIGESTS.iter().any(is_ext),
+    };
+    known || is_list(name)
 }
 
 fn has_code_extension(name: &str) -> bool {

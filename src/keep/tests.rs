@@ -49,7 +49,7 @@ fn every_name_that_is_read_from_a_folder_is_notable() {
 #[test]
 fn a_long_run_of_hex_digits_is_found_anywhere() {
     for before in 0..70 {
-        let text = |length: usize| format!("{}{}x", "-".repeat(before), "a0".repeat(length / 2));
+        let text = |length: usize| format!("{}{}x", "-".repeat(before), "a".repeat(length));
         assert!(super::holds_long_hex(&text(32)), "{before}");
         assert!(!super::holds_long_hex(&text(30)), "{before}");
     }
