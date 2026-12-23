@@ -34,10 +34,11 @@ case "$path" in
 esac
 score=0.95
 lcp=1200
+network=network-requests
 case "$path" in *slow*) score="${FAKE_SLOW:-0.6}" ;; esac
 case "$path" in
   *one-off*) score=0.94; [ "$tries" -gt "${FAKE_BAD:-1}" ] && score=1 ;;
-  *no-value*) [ "$tries" = 1 ] && lcp=9000 || lcp=null ;;
+  *no-value*) [ "$tries" = 1 ] && lcp=9000 || { lcp=null; network=no-network; } ;;
   *then-dies*) score=0.94; [ "$tries" -gt 1 ] && { echo "Chrome went away" >&2; exit 1; } ;;
 esac
 alt=1
@@ -52,7 +53,7 @@ cat <<JSON
 "details":{"type":"table","items":[{"node":{"type":"node","selector":"body > img","snippet":"<img src=\"/logo.png\" class=\"site-logo\">"}}]}},
 "other":{"id":"other","title":"Other","description":"","score":1},
 "largest-contentful-paint":{"numericValue":$lcp},
-"network-requests":{"details":{"items":[{"url":"$url","resourceType":"Document","transferSize":2048},{"url":"${url%"$path"}/logo.png","resourceType":"Image","transferSize":10}]}}}}
+"$network":{"details":{"items":[{"url":"$url","resourceType":"Document","transferSize":2048},{"url":"${url%"$path"}/logo.png","resourceType":"Image","transferSize":10}]}}}}
 JSON
 "#;
 
@@ -1035,24 +1036,29 @@ fn a_shard_tells_the_merged_report_what_was_measured_again() {
 
 #[test]
 fn a_failure_is_only_cleared_by_a_value() {
-    let site = Site::new(
-        &format!("{ONE}[audit.web.budgets]\nlcp = 2500\n"),
-        &["/no-value/"],
-    );
-    for tries in [2, 4] {
-        let output = site.audit(&["--format", "json"]);
-        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(output.status.code(), Some(1), "{report}");
-        assert_eq!(
-            report["findings"][0]["message"],
-            "LCP 9000 ms is over the budget 2500 ms"
+    for (budget, message) in [
+        ("lcp = 2500", "LCP 9000 ms is over the budget 2500 ms"),
+        (
+            "resources = { image = { size = \"5 B\" } }",
+            "image transfer size 10 B is over the budget 5 B",
+        ),
+    ] {
+        let site = Site::new(
+            &format!("{ONE}[audit.web.budgets]\n{budget}\n"),
+            &["/no-value/"],
         );
-        assert!(
-            text(&output.stderr).contains("got no value for what failed before"),
-            "{}",
-            text(&output.stderr)
-        );
-        assert!(site.log().len() <= tries, "{:?}", site.log());
+        for calls in [2, 3] {
+            let output = site.audit(&["--format", "json"]);
+            let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(output.status.code(), Some(1), "{report}");
+            assert_eq!(report["findings"][0]["message"], message);
+            assert!(
+                text(&output.stderr).contains("got no value for what failed before"),
+                "{}",
+                text(&output.stderr)
+            );
+            assert_eq!(site.log().len(), calls);
+        }
     }
 }
 

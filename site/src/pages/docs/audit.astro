@@ -317,10 +317,11 @@ const S = {
   <pre><code>{S.again}</code></pre>
   <p>
     A saved result that fails is never reused, so running a failed job again
-    measures its failed pages again and keeps the others. The first result only
-    counts when the second measurement crashes or has no value for what failed.
-    A page with a real problem is measured twice in every run until you fix it.
-    With <code>--update-baseline</code> a result that is only worse than the old
+    measures its failed pages again and keeps the others. When the second
+    measurement crashes or has no value for what failed, the first result
+    counts, and only the progress output says why. A page with a real problem is
+    measured twice in every run until you fix it. With{" "}
+    <code>--update-baseline</code> a result that is only worse than the old
     baseline is not measured again, because you accept it.
   </p>
   <p>

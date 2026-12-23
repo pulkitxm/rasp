@@ -97,7 +97,7 @@ impl TargetResult {
     pub(crate) fn measured(&self, key: &str) -> bool {
         self.median.scores.contains_key(key)
             || self.median.metrics.contains_key(key)
-            || key.contains('.')
+            || (key.contains('.') && !self.median.resources.is_empty())
     }
 
     pub(crate) fn shown(&self, key: &str) -> String {
