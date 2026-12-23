@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use super::shell::Shell;
 
 #[derive(Debug, Clone, Copy)]
@@ -62,5 +64,42 @@ impl Directives {
         self.disabled
             .iter()
             .any(|off| (off.from..=off.to).contains(&code) && (off.start..off.stop).contains(&at))
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Silenced(BTreeMap<(u16, u16), Vec<(usize, usize)>>);
+
+impl Silenced {
+    pub(super) fn new(directives: &Directives) -> Self {
+        let mut places: BTreeMap<_, Vec<(usize, usize)>> = BTreeMap::new();
+        for off in &directives.disabled {
+            places
+                .entry((off.from, off.to))
+                .or_default()
+                .push((off.start, off.stop));
+        }
+        for spans in places.values_mut() {
+            spans.sort_unstable();
+            spans.dedup_by(|next, last| {
+                let joined = next.0 <= last.1;
+                if joined {
+                    last.1 = last.1.max(next.1);
+                }
+                joined
+            });
+        }
+        Self(places)
+    }
+
+    pub(super) fn covers(&self, code: u16, at: usize) -> bool {
+        self.0.iter().any(|((from, to), spans)| {
+            let before = spans.partition_point(|span| span.0 <= at);
+            (*from..=*to).contains(&code)
+                && spans
+                    .get(..before)
+                    .and_then(<[_]>::last)
+                    .is_some_and(|span| at < span.1)
+        })
     }
 }

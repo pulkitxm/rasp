@@ -27,7 +27,7 @@ use crate::ast::File;
 use crate::error::ParseError;
 use crate::parser::{self, Lang};
 use depth::Depths;
-use directive::{Analysis, Directives};
+use directive::{Analysis, Directives, Silenced};
 use fix::Edit;
 use flow::Flow;
 use reader::{End, Reading};
@@ -282,7 +282,8 @@ fn script(
         if found.iter().all(|raw| raw.code != 1072) {
             found.extend(header.found);
         }
-        found.retain(|raw| !reading.directives.disables(raw.code, raw.start));
+        let silenced = Silenced::new(&reading.directives);
+        found.retain(|raw| !silenced.covers(raw.code, raw.start));
         return Ok(places(&tree, found, 0));
     }
     let lang = if path
@@ -359,10 +360,11 @@ fn script(
         found = lint.found;
     }
     let extended = analysis != Analysis::Off;
+    let silenced = Silenced::new(&reading.directives);
     found.retain(|raw| {
         raw.start <= text.len()
             && (extended || !EXTENDED.contains(&raw.code))
-            && !reading.directives.disables(raw.code, raw.start)
+            && !silenced.covers(raw.code, raw.start)
     });
     Ok(places(&tree, found, editable))
 }
