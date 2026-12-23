@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
 use serde_yaml_ng::{Mapping, Value};
 use url::Url;
@@ -25,7 +25,12 @@ pub const FLUTTER: [&str; 6] = [
     "flutter_web_plugins",
     "integration_test",
 ];
-const WITHOUT_PRINT: &str = include_str!("lint/without_print.txt");
+static WITHOUT_PRINT: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
+    include_str!("lint/without_print.txt")
+        .lines()
+        .map(|line| line.split_once(' ').unwrap_or((line, "")))
+        .collect()
+});
 const OPTIONS: &str = "analysis_options.yaml";
 const OWN_FILES: [&str; 3] = [OPTIONS, "pubspec.yaml", ".dart_tool"];
 
@@ -115,7 +120,7 @@ pub enum Exclusion {
     Unknown(Note),
 }
 
-pub(crate) type Scope = (Option<PathBuf>, Option<PathBuf>);
+pub(crate) type Scope = (Option<PathBuf>, Vec<PathBuf>);
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Place {
@@ -128,12 +133,12 @@ pub(crate) enum Place {
 impl Settings {
     pub(crate) fn scope(&self) -> &Scope {
         self.scope.get_or_init(|| {
-            let nearest = self.projects.nearest(&self.directory);
+            let roots = self.local().map(|local| local.roots.clone());
             (
                 self.packages
                     .packages()
                     .map(|packages| packages.file.clone()),
-                nearest.unwrap_or_else(|_| Some(self.directory.clone())),
+                roots.unwrap_or_else(|| vec![self.directory.clone()]),
             )
         })
     }
@@ -197,11 +202,8 @@ impl Settings {
             }
         }
         WITHOUT_PRINT
-            .lines()
-            .find(|line| line.split(' ').next() == Some(name))
-            .map_or(Place::Unknown, |line| {
-                Place::Listed(line.get(name.len()..).unwrap_or_default())
-            })
+            .get(name)
+            .map_or(Place::Unknown, |names| Place::Listed(names))
     }
 
     pub fn exclusion(&self, file: &Path) -> Exclusion {
@@ -595,7 +597,7 @@ impl Search<'_> {
             Pinned::To(constraints) => constraints
                 .iter()
                 .all(|constraint| release.is_allowed(constraint)),
-            Pinned::Unknown | Pinned::Elsewhere => true,
+            Pinned::Unlisted | Pinned::Unknown | Pinned::Elsewhere => true,
         };
         let is_needed = |release: Release| {
             made.clone()
@@ -637,6 +639,13 @@ impl Search<'_> {
             }
         }
         Some(release)
+    }
+
+    fn is_needed(&self, package: &str) -> bool {
+        self.decisions.iter().take(self.made).any(|decision| {
+            let release = decision.releases.first();
+            release.is_some_and(|release| release.needs(package).is_some())
+        })
     }
 
     fn is_fixed(&self, package: &str) -> bool {
@@ -805,7 +814,12 @@ impl Search<'_> {
                     .cache
                     .projects
                     .pinned(self.directory, package, damaged)?;
-                if pinned == Pinned::Elsewhere || !sets::is_known(package) {
+                let is_elsewhere = match pinned {
+                    Pinned::Elsewhere => true,
+                    Pinned::Unlisted => !self.is_needed(package),
+                    _ => false,
+                };
+                if is_elsewhere || !sets::is_known(package) {
                     return Ok(None);
                 }
                 let release = self.choose(package, &pinned);
@@ -1474,13 +1488,22 @@ mod tests {
                     "linter: {rules: [avoid_print]}\n",
                 ),
                 ("path/lib/path.dart", ""),
+                (
+                    "crypto/pubspec.yaml",
+                    "name: crypto\ndependencies: {deep: {path: ../deep}}\n",
+                ),
                 ("crypto/lib/crypto.dart", ""),
+                (
+                    "deep/pubspec.yaml",
+                    "name: deep\ndependencies: {crypto: {path: ../crypto}}\n",
+                ),
+                ("deep/lib/deep.dart", ""),
             ],
         );
         let file = dir.path().join("app/lib/main.dart");
         let settings = ConfigCache::default().settings(&file).unwrap();
         let place = |uri| settings.place(uri, &file);
-        for name in ["path", "crypto"] {
+        for name in ["path", "crypto", "deep"] {
             let library = dir.path().join(format!("{name}/lib/{name}.dart"));
             let uri = format!("package:{name}/{name}.dart");
             assert_eq!(settings.place(&uri, &file), Place::File(library));

@@ -44,6 +44,7 @@ struct Lock {
 struct Workspace {
     folders: Arc<Folders>,
     reached: Arc<Folders>,
+    is_damaged: bool,
     overridden: Arc<Folders>,
     constraints: HashMap<String, Vec<Option<Constraint>>>,
     overrides: Constraints,
@@ -53,6 +54,7 @@ struct Workspace {
 pub(crate) struct Local {
     folders: Vec<Arc<Folders>>,
     pub(crate) is_complete: bool,
+    pub(crate) roots: Vec<PathBuf>,
 }
 
 impl Local {
@@ -70,6 +72,7 @@ pub(crate) struct Projects {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Pinned {
+    Unlisted,
     Unknown,
     Elsewhere,
     To(Vec<Constraint>),
@@ -335,15 +338,6 @@ impl Projects {
         Ok(directory.to_path_buf())
     }
 
-    pub(crate) fn nearest(&self, directory: &Path) -> Result<Option<PathBuf>, String> {
-        for directory in directory.ancestors() {
-            if self.pubspec(directory)?.exists {
-                return Ok(Some(directory.to_path_buf()));
-            }
-        }
-        Ok(None)
-    }
-
     fn workspace(&self, root: &Path) -> Result<Arc<Workspace>, String> {
         cached(&self.workspaces, root, || {
             let mut folders = Folders::new();
@@ -356,6 +350,7 @@ impl Projects {
                     continue;
                 }
                 let pubspec = self.pubspec(&directory)?;
+                workspace.is_damaged |= pubspec.is_damaged || pubspec.are_overrides_damaged;
                 if let Some(name) = &pubspec.name {
                     _ = folders.insert(name.clone(), Some(directory.clone()));
                 }
@@ -407,21 +402,28 @@ impl Projects {
         let mut local = Local {
             folders: Vec::new(),
             is_complete: true,
+            roots: Vec::new(),
         };
         for directory in directory.ancestors() {
-            let pubspec = self.pubspec(directory)?;
-            if pubspec.exists {
-                let root = self.workspace_of(directory)?;
-                let workspace = self.workspace(&root)?;
-                local.folders.push(Arc::clone(&workspace.overridden));
-                local.folders.push(Arc::new(pubspec.folders.clone()));
-                local.folders.push(Arc::clone(&workspace.folders));
-                let lock = self.lock(&root)?;
-                local.folders.push(Arc::clone(&lock.folders));
-                local.folders.push(Arc::clone(&workspace.reached));
-                local.is_complete &=
-                    !pubspec.is_damaged && !pubspec.are_overrides_damaged && !lock.is_damaged;
+            if !self.pubspec(directory)?.exists {
+                continue;
             }
+            let root = self.workspace_of(directory)?;
+            if local.roots.contains(&root) {
+                continue;
+            }
+            let workspace = self.workspace(&root)?;
+            let lock = self.lock(&root)?;
+            for folders in [
+                &workspace.overridden,
+                &workspace.folders,
+                &workspace.reached,
+                &lock.folders,
+            ] {
+                local.folders.push(Arc::clone(folders));
+            }
+            local.is_complete &= !workspace.is_damaged && !lock.is_damaged;
+            local.roots.push(root);
         }
         Ok(local)
     }
@@ -469,7 +471,7 @@ impl Projects {
             };
             if wanted.is_empty() && locked.is_none() {
                 if lock.is_complete {
-                    otherwise = Pinned::Elsewhere;
+                    otherwise = Pinned::Unlisted;
                 }
                 continue;
             }

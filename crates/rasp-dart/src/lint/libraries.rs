@@ -127,12 +127,14 @@ pub(super) struct Source<'a> {
 
 type Owners = HashMap<PathBuf, PathBuf>;
 
+type Answers = HashMap<PathBuf, Answer>;
+
 #[derive(Debug, Default)]
 pub struct Libraries {
     units: Cached<Option<Arc<Unit>>>,
     owners: Cached<Arc<Owners>, (Scope, PathBuf)>,
     libraries: Cached<Arc<Library>, (Scope, PathBuf)>,
-    exporting: Mutex<HashMap<(Scope, &'static str), HashMap<PathBuf, Answer>>>,
+    exporting: Mutex<HashMap<(Scope, &'static str), Answers>>,
     #[cfg(test)]
     reads: std::sync::atomic::AtomicUsize,
 }
@@ -582,7 +584,7 @@ impl Libraries {
             return Ok(known);
         }
         let mut importers: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
-        let mut answers: HashMap<PathBuf, Answer> = HashMap::new();
+        let mut answers = Answers::new();
         let mut open = vec![path.clone()];
         while let Some(path) = open.pop() {
             if source
@@ -636,7 +638,7 @@ impl Libraries {
             .copied()
     }
 
-    fn remember(&self, cache: (Scope, &'static str), answers: HashMap<PathBuf, Answer>) {
+    fn remember(&self, cache: (Scope, &'static str), answers: Answers) {
         self.exporting
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
