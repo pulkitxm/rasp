@@ -170,14 +170,14 @@ struct Module {
 
 const BUILD_FILES: [&str; 4] = ["pom.xml", "build.gradle", "build.gradle.kts", "build.sbt"];
 
-fn module(root: &Path, file: &Path) -> Module {
+fn module(root: &Path, roots: &Roots, file: &Path) -> Module {
     let configured = file
         .ancestors()
         .skip(1)
         .take_while(|dir| dir.starts_with(root))
         .find(|dir| dir.join("buf.yaml").is_file() || dir.join("buf.work.yaml").is_file());
     Module {
-        dir: configured.map_or_else(|| source_folder(root, file), Path::to_path_buf),
+        dir: configured.map_or_else(|| source_folder(root, roots, file), Path::to_path_buf),
         configured: configured.is_some(),
         build_adds_imports: configured.is_none() && has_build_file(root, file),
     }
@@ -190,7 +190,7 @@ fn has_build_file(root: &Path, file: &Path) -> bool {
         .any(|dir| BUILD_FILES.iter().any(|name| dir.join(name).is_file()))
 }
 
-fn source_folder(root: &Path, file: &Path) -> PathBuf {
+fn source_folder(root: &Path, roots: &Roots, file: &Path) -> PathBuf {
     static PACKAGE: LazyLock<Regex> = LazyLock::new(|| compile(r"(?m)^\s*package\s+([\w.]+)\s*;"));
     let text = std::fs::read_to_string(file).unwrap_or_default();
     let first = |pattern: &Regex| Some(pattern.captures(&text)?.get(1)?.as_str().to_owned());
@@ -206,18 +206,24 @@ fn source_folder(root: &Path, file: &Path) -> PathBuf {
             .is_some_and(|sources| sources.ends_with("src"))
     });
     let imports: Vec<&str> = imports(&text).collect();
-    [Some(dir), Some(root), below_source_set, below_package]
+    let resolved = |folder: &Path| {
+        imports
+            .iter()
+            .filter(|import| folder.join(import).is_file())
+            .count()
+    };
+    let best = [Some(dir), Some(root), below_source_set, below_package]
         .into_iter()
         .flatten()
-        .filter(|dir| dir.starts_with(root))
-        .max_by_key(|dir| {
-            imports
-                .iter()
-                .filter(|import| dir.join(import).is_file())
-                .count()
-        })
-        .unwrap_or(root)
-        .to_path_buf()
+        .filter(|folder| folder.starts_with(root))
+        .max_by_key(|folder| resolved(folder))
+        .unwrap_or(root);
+    if resolved(best) > 0 {
+        return best.to_path_buf();
+    }
+    roots
+        .imported_from(file)
+        .unwrap_or_else(|| best.to_path_buf())
 }
 
 fn compile(pattern: &str) -> Regex {
@@ -241,16 +247,16 @@ const NO_TARGET: &str = "no .proto files were targeted";
 const NO_IMPORT: &str = "imported file does not exist";
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let roots = Roots::new(root);
     let mut modules: BTreeMap<Module, Vec<String>> = BTreeMap::new();
     for file in files {
         modules
-            .entry(module(root, file))
+            .entry(module(root, &roots, file))
             .or_default()
             .push(crate::engine::relative(root, file));
     }
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let mut linted = Linted::default();
-    let roots = Roots::new(root);
     for run in super::run_bounded(modules.into_iter().collect(), cores, |(module, wanted)| {
         lint_module(root, &roots, &module, wanted)
     }) {
@@ -343,39 +349,51 @@ fn broken_import(
     found
 }
 
+enum Unread {
+    Files(Vec<(String, String)>),
+    Failed(String),
+}
+
 fn annotate_rest(
     dir: &Path,
     files: &[String],
     annotations: &mut Vec<Annotation>,
-) -> Result<Outcome<Vec<(String, String)>>> {
-    loop {
+) -> Result<Unread> {
+    let mut unread = Vec::new();
+    let mut runs = vec![files.to_vec()];
+    while let Some(run) = runs.pop() {
         let broken = broken_files(annotations);
         let mut known = HashMap::new();
         let mut rest = Vec::new();
-        let mut unread = Vec::new();
-        for file in files.iter().filter(|file| !broken.contains(*file)) {
-            match broken_import(dir, &dir.join(file), &broken, &mut known) {
-                Some(cause) => unread.push((file.clone(), cause)),
-                None => rest.push(file.clone()),
+        for file in run.into_iter().filter(|file| !broken.contains(file)) {
+            match broken_import(dir, &dir.join(&file), &broken, &mut known) {
+                Some(cause) => unread.push((file, cause)),
+                None => rest.push(file),
             }
         }
         if rest.is_empty() {
-            return Ok(Ok(unread));
+            continue;
         }
         let found = match annotate(dir, &rest, rest.len())? {
             Ok(found) => found,
-            Err(reason) => return Ok(Err(reason)),
+            Err(reason) => return Ok(Unread::Failed(reason)),
         };
         let failed = broken_files(&found);
         if let Some(cause) = failed.first().filter(|_| failed.is_subset(&broken)) {
-            unread.extend(rest.into_iter().map(|file| (file, cause.clone())));
-            return Ok(Ok(unread));
+            if let [file] = rest.as_slice() {
+                unread.push((file.clone(), cause.clone()));
+            } else {
+                runs.push(rest.split_off(rest.len() / 2));
+                runs.push(rest);
+            }
+            continue;
         }
         annotations.extend(found);
-        if failed.is_empty() {
-            return Ok(Ok(unread));
+        if !failed.is_empty() {
+            runs.push(rest);
         }
     }
+    Ok(Unread::Files(unread))
 }
 
 const MESSAGE_SET: &str = "is a MessageSet";
@@ -432,6 +450,26 @@ impl Checked<'_> {
         });
     }
 
+    fn message_sets(
+        &mut self,
+        dir: &Path,
+        files: &[String],
+        real: impl Fn(&str) -> String,
+    ) -> Vec<String> {
+        let mut rest = files.to_vec();
+        for (file, cause) in message_sets(dir, files) {
+            rest.retain(|kept| *kept != file);
+            let reason = "uses message_set_wire_format, which buf cannot read";
+            let reason = if cause == file {
+                format!("it {reason}")
+            } else {
+                format!("it needs {}, which {reason}", real(&cause))
+            };
+            self.failed(real(&file), reason);
+        }
+        rest
+    }
+
     fn needs(&mut self, path: String, needed: &str, error: &Annotation) {
         self.failed(
             path,
@@ -455,6 +493,13 @@ impl Checked<'_> {
         let annotations = match outcome {
             Ok(annotations) if targets.len() == 1 || broken_files(&annotations).is_empty() => {
                 annotations
+            }
+            Err(reason) if targets.len() == 1 && reason.contains(MESSAGE_SET) => {
+                let rest = self.message_sets(stage.path(), &targets, real);
+                for target in &rest {
+                    self.failed(real(target), reason.clone());
+                }
+                return Ok(());
             }
             Err(reason) if targets.len() == 1 => {
                 for target in &targets {
@@ -547,20 +592,8 @@ fn lint_module(
     let mut outcome = annotate(dir, &[], wanted.len())?;
     if matches!(&outcome, Err(reason) if reason.contains(MESSAGE_SET)) {
         let files: Vec<String> = wanted.iter().map(in_module).collect();
-        for (file, cause) in message_sets(dir, &files) {
-            let path = in_project(&file);
-            let cause = in_project(&cause);
-            wanted.retain(|kept| *kept != path);
-            let reason = "uses message_set_wire_format, which buf cannot read";
-            checked.failed(
-                path.clone(),
-                if cause == path {
-                    format!("it {reason}")
-                } else {
-                    format!("it needs {cause}, which {reason}")
-                },
-            );
-        }
+        let rest = checked.message_sets(dir, &files, in_project);
+        wanted = rest.iter().map(|file| in_project(file)).collect();
         if wanted.is_empty() {
             return Ok(checked.linted);
         }
@@ -583,9 +616,14 @@ fn lint_module(
     }
     if !broken_files(&annotations).is_empty() && !wanted.is_empty() {
         let files: Vec<String> = wanted.iter().map(in_module).collect();
-        let unread = match annotate_rest(dir, &files, &mut annotations)? {
-            Ok(unread) => unread,
-            Err(reason) => {
+        let mut unread = annotate_rest(dir, &files, &mut annotations)?;
+        if matches!(&unread, Unread::Failed(reason) if reason.contains(MESSAGE_SET)) {
+            let rest = checked.message_sets(dir, &files, in_project);
+            unread = annotate_rest(dir, &rest, &mut annotations)?;
+        }
+        let unread = match unread {
+            Unread::Files(unread) => unread,
+            Unread::Failed(reason) => {
                 checked.failed(folder, reason);
                 Vec::new()
             }

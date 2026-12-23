@@ -310,7 +310,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         let found = match check(root, std::slice::from_ref(&failure.path), Flow::Ignored) {
             Ok(found) => found,
             Err(error) => {
-                _ = error.downcast::<crate::child::Stopped>()?;
+                drop(error.downcast::<crate::child::Stopped>()?);
                 continue;
             }
         };

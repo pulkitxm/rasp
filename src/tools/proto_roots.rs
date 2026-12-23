@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::Result;
+use rayon::prelude::*;
 
 use super::proto::{imports, is_proto};
 
@@ -106,6 +107,21 @@ pub(super) fn grouped(targets: Vec<(String, Needs)>) -> Vec<Group> {
 pub(super) struct Roots {
     root: PathBuf,
     files: OnceLock<HashMap<String, Vec<PathBuf>>>,
+    sources: OnceLock<Sources>,
+}
+
+#[derive(Default)]
+struct Sources {
+    of_file: HashMap<PathBuf, PathBuf>,
+    of_folder: HashMap<PathBuf, PathBuf>,
+}
+
+fn most_named<T: Ord>(counts: BTreeMap<T, usize>) -> Option<T> {
+    counts
+        .into_iter()
+        .rev()
+        .max_by_key(|(_, count)| *count)
+        .map(|(name, _)| name)
 }
 
 impl Roots {
@@ -113,11 +129,12 @@ impl Roots {
         Self {
             root: root.to_path_buf(),
             files: OnceLock::new(),
+            sources: OnceLock::new(),
         }
     }
 
-    fn named(&self, import: &str) -> impl Iterator<Item = &PathBuf> {
-        let files = self.files.get_or_init(|| {
+    fn files(&self) -> &HashMap<String, Vec<PathBuf>> {
+        self.files.get_or_init(|| {
             let mut files: HashMap<String, Vec<PathBuf>> = HashMap::new();
             for file in super::walk(std::slice::from_ref(&self.root)) {
                 let name = file.file_name().map(|name| name.to_string_lossy());
@@ -129,9 +146,69 @@ impl Roots {
                 found.sort();
             }
             files
-        });
+        })
+    }
+
+    pub(super) fn imported_from(&self, file: &Path) -> Option<PathBuf> {
+        let sources = self.sources.get_or_init(|| self.sources());
+        sources
+            .of_file
+            .get(file)
+            .or_else(|| sources.of_folder.get(file.parent()?))
+            .cloned()
+    }
+
+    fn sources(&self) -> Sources {
+        let files: Vec<&PathBuf> = self.files().values().flatten().collect();
+        let imported: Vec<Vec<String>> = files
+            .par_iter()
+            .map(|file| {
+                let text = std::fs::read(file).unwrap_or_default();
+                imports(&String::from_utf8_lossy(&text))
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .collect();
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for import in imported.into_iter().flatten() {
+            *counts.entry(import).or_default() += 1;
+        }
+        let mut of_file: HashMap<PathBuf, BTreeMap<PathBuf, usize>> = HashMap::new();
+        for (import, count) in counts {
+            for file in self.named(&import) {
+                let source = source_root(file, &import);
+                if source.starts_with(&self.root) {
+                    *of_file
+                        .entry(file.clone())
+                        .or_default()
+                        .entry(source)
+                        .or_default() += count;
+                }
+            }
+        }
+        let mut sources = Sources::default();
+        let mut of_folder: HashMap<PathBuf, BTreeMap<PathBuf, usize>> = HashMap::new();
+        for (file, counts) in of_file {
+            let Some((folder, source)) = file.parent().zip(most_named(counts)) else {
+                continue;
+            };
+            *of_folder
+                .entry(folder.to_path_buf())
+                .or_default()
+                .entry(source.clone())
+                .or_default() += 1;
+            drop(sources.of_file.insert(file, source));
+        }
+        sources.of_folder = of_folder
+            .into_iter()
+            .filter_map(|(folder, counts)| Some((folder, most_named(counts)?)))
+            .collect();
+        sources
+    }
+
+    fn named(&self, import: &str) -> impl Iterator<Item = &PathBuf> {
         let name = import.rsplit('/').next().unwrap_or(import);
-        files
+        self.files()
             .get(name)
             .into_iter()
             .flatten()

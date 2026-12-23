@@ -186,13 +186,48 @@ fn a_message_set_leaves_only_the_files_that_need_it_unchecked() {
             "syntax = \"proto3\";\npackage new;\nmessage Fine { int32 Bad = 1; }\n",
         ),
     ]);
-    let (_, found, failed) = lint(&root, &["."]);
-    assert_eq!(named(&found, NAME), ["new/fine.proto:3"], "{found:?}");
-    assert_eq!(
-        failed,
-        [
-            "buf could not lint old/set.proto: it uses message_set_wire_format, which buf cannot read",
-            "buf could not lint old/uses.proto: it needs old/set.proto, which uses message_set_wire_format, which buf cannot read",
-        ]
-    );
+    for broken in [false, true] {
+        if broken {
+            std::fs::write(root.join("new/broken.proto"), "message {\n").unwrap();
+        }
+        let (_, found, failed) = lint(&root, &["."]);
+        assert_eq!(named(&found, NAME), ["new/fine.proto:3"], "{found:?}");
+        assert_eq!(!named(&found, "COMPILE").is_empty(), broken, "{found:?}");
+        assert_eq!(
+            failed,
+            [
+                "buf could not lint old/set.proto: it uses message_set_wire_format, which buf cannot read",
+                "buf could not lint old/uses.proto: it needs old/set.proto, which uses message_set_wire_format, which buf cannot read",
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_file_without_imports_belongs_to_the_folder_others_import_it_from() {
+    let plain = |name: &str| format!("syntax = \"proto3\";\npackage shop;\nmessage {name} {{}}\n");
+    let (_dir, root) = project(&[
+        ("src/shop/api/item.proto", &plain("Item")),
+        ("src/shop/api/alone.proto", &plain("Alone")),
+        (
+            "src/shop/cart.proto",
+            "syntax = \"proto3\";\npackage shop;\nimport \"shop/api/item.proto\";\nmessage Cart { Item item = 1; }\n",
+        ),
+    ]);
+    for args in [&["."][..], &["src/shop/api/alone.proto"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "concise"])
+            .args(args)
+            .current_dir(&root)
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        let line = text
+            .lines()
+            .find(|line| line.contains("alone.proto") && line.contains("PACKAGE_DIRECTORY_MATCH"))
+            .unwrap_or_else(|| panic!("{text}"));
+        assert!(line.contains(r#""shop/api""#), "{line}");
+    }
 }
