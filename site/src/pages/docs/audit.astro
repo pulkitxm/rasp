@@ -21,7 +21,7 @@ const S = {
     "rasp audit web --runs 1 --no-cache\nrasp audit: / [mobile] is measured again, because its first result failed: performance score 81 is below the budget 95\nrasp audit: 1/1 / [mobile] performance 89.5, accessibility 100, best practices 96, SEO 100\n...\n✗ / [mobile] performance score 89.5 is below the budget 95\nnote: / [mobile] was measured again: performance 81, then 98, so 89.5 counts\n✗ 1 page, 1 budget or regression failure(s), 0 static error(s), 0 static warning(s)\nAudited 1 page in 26.57s",
   baseline: "rasp audit web --update-baseline",
   regress:
-    "rasp audit web\n...\n✗ / [mobile] image transfer size grew from 120.2 KB to 302.6 KB\n✗ / [mobile] total transfer size grew from 120.8 KB to 303.2 KB\n✗ / [desktop] LCP regressed from 341 ms to 501 ms\n✗ / [desktop] image transfer size grew from 120.2 KB to 302.6 KB\n✗ / [desktop] total transfer size grew from 120.8 KB to 303.2 KB\n✗ all pages [mobile] image transfer size grew from 60.1 KB to 151.3 KB\n✗ all pages [mobile] total transfer size grew from 60.6 KB to 151.8 KB\n✗ all pages [desktop] LCP regressed from 252 ms to 332 ms\n✗ all pages [desktop] image transfer size grew from 60.1 KB to 151.3 KB\n✗ all pages [desktop] total transfer size grew from 60.6 KB to 151.8 KB\ndist/hero.png:1 warn  large-asset image dist/hero.png is 302.4 KB, over the 250.0 KB limit\nnote: / [desktop] was measured again: LCP 501 ms, then 501 ms, so 501 ms counts\n✗ 2 pages, 10 budget or regression failure(s), 0 static error(s), 1 static warning(s), 2 unchanged since the last run\nAudited 2 pages in 28.60s",
+    "rasp audit web\n...\n✗ / [mobile] image transfer size grew from 120.2 KB to 302.6 KB\n✗ / [mobile] total transfer size grew from 120.8 KB to 303.2 KB\n✗ / [desktop] LCP regressed from 341 ms to 501 ms\n✗ / [desktop] image transfer size grew from 120.2 KB to 302.6 KB\n✗ / [desktop] total transfer size grew from 120.8 KB to 303.2 KB\n✗ all pages [mobile] image transfer size grew from 60.1 KB to 151.3 KB\n✗ all pages [mobile] total transfer size grew from 60.6 KB to 151.8 KB\n✗ all pages [desktop] LCP regressed from 252 ms to 332 ms\n✗ all pages [desktop] image transfer size grew from 60.1 KB to 151.3 KB\n✗ all pages [desktop] total transfer size grew from 60.6 KB to 151.8 KB\ndist/hero.png:1 warn  large-asset image dist/hero.png is 302.4 KB, over the 250.0 KB limit\nnote: / [desktop] was measured again: LCP 501 ms both times\n✗ 2 pages, 10 budget or regression failure(s), 0 static error(s), 1 static warning(s), 2 unchanged since the last run\nAudited 2 pages in 28.60s",
   reports:
     "rasp audit web dist --report-dir audit-report\nls audit-report\nreport.html\nreport.json\nreport.md",
   annot:
@@ -363,9 +363,9 @@ const S = {
   </p>
   <pre><code>{S.again}</code></pre>
   <p>
-    The second measurement does not replace the first one, so a fast second try
-    alone does not make a slow page pass. <code>--update-baseline</code> stores
-    the same median.
+    The second measurement does not replace the first one: a page that was far
+    below its budget needs more than one fast try to pass.{" "}
+    <code>--update-baseline</code> stores the same median.
   </p>
   <p>
     Accessibility, best practices, SEO and the size and number of files do not
@@ -382,9 +382,9 @@ const S = {
     one.
   </p>
   <p>
-    When the second measurement crashes, ends on another page or has no value
-    for what failed, the failure stays, the progress output says why, and the
-    next run tries again. The same goes for a page whose files change while it
+    When the second measurement crashes, ends on another page or lacks a value
+    that failed in the first one, the failure stays, the progress output says
+    why, and the next run tries again. The same goes for a page whose files change while it
     is measured, because one result cannot stand for two builds. Budgets and
     baselines of a group or of the whole site are checked after all pages and do
     not measure a page again.

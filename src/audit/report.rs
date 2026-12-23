@@ -174,13 +174,14 @@ pub(crate) fn measured_again(report: &Report, caps: Caps) -> Vec<String> {
                 .because
                 .iter()
                 .map(|key| {
-                    format!(
-                        "{} {}, then {}, so {} counts",
-                        metric_label(key),
-                        format_value(first, key),
-                        format_value(second, key),
-                        format_value(&result.median, key)
-                    )
+                    let label = metric_label(key);
+                    let [first, second, both] =
+                        [first, second, &result.median].map(|one| format_value(one, key));
+                    if first == both && second == both {
+                        format!("{label} {both} both times")
+                    } else {
+                        format!("{label} {first}, then {second}, so {both} counts")
+                    }
                 })
                 .collect();
             Some(format!(

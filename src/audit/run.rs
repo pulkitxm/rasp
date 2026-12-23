@@ -115,11 +115,13 @@ fn measure(
     }
     let mut warnings: Vec<String> = Vec::new();
     let mut requested: BTreeSet<String> = BTreeSet::new();
+    let mut served: BTreeSet<String> = BTreeSet::new();
     let mut elsewhere: BTreeSet<String> = BTreeSet::new();
     let moved = runs.iter().find_map(|run| run.moved.clone());
     for run in &mut runs {
         add_new(&mut warnings, std::mem::take(&mut run.warnings));
         requested.append(&mut run.requested);
+        served.append(&mut run.served);
         elsewhere.append(&mut run.elsewhere);
     }
     let samples: Vec<Measurement> = runs.iter().map(|run| run.measurement.clone()).collect();
@@ -145,7 +147,8 @@ fn measure(
         requested.extend(url::Url::parse(&job.url).map(|url| url.path().to_owned()));
         touched |= requested
             .iter()
-            .any(|address| changed_since(folder, address, started));
+            .any(|address| changed_since(folder, address, started))
+            || served.iter().any(|address| folder.file(address).is_none());
         requested
             .iter()
             .map(|address| (address.clone(), file_print(folder, address)))
@@ -191,19 +194,12 @@ fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
             .into_iter()
             .filter(|(key, _)| key == "performance"),
     );
-    let distance =
-        |result: &TargetResult| (performance(&result.median) - performance(&median)).abs();
     let (mut one, two) = (first.result, second.result);
     let measured_again = MeasuredAgain {
         because,
         measurements: [one.median.clone(), two.median.clone()],
     };
-    if distance(&two) < distance(&one) {
-        one.problems = two.problems;
-    }
     add_new(&mut one.warnings, two.warnings);
-    let mut audits = first.audits;
-    audits.extend(second.audits);
     Record {
         saved: 0,
         touched: false,
@@ -215,7 +211,7 @@ fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
             .elsewhere
             .zip(second.elsewhere)
             .map(|(a, b)| a.into_iter().chain(b).collect()),
-        audits,
+        audits: first.audits,
         result: TargetResult {
             runs: samples.len(),
             median,
@@ -772,7 +768,10 @@ mod tests {
         let kept = both.result.measured_again.unwrap();
         assert_eq!(kept.measurements, [scored(0.6), scored(0.8)]);
         assert_eq!(both.files.unwrap().len(), 2, "every file either one loaded");
-        assert_eq!(both.result.problems[0].audit, "[0.7, 0.8, 1.0]", "nearest");
+        assert_eq!(
+            both.result.problems[0].audit, "[0.5, 0.6, 0.9]",
+            "of the first"
+        );
         assert_eq!(
             both.result.warnings,
             ["same", "[0.5, 0.6, 0.9]", "[0.7, 0.8, 1.0]"]

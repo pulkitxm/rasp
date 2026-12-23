@@ -27,6 +27,7 @@ case "$value" in
   pause) sleep 0.1 ;;
   login) final="${url%"$path"}/login/" ;;
   redraw) echo new >> "$here/dist/logo.png" ;;
+  remove) rm "$here/dist/logo.png" ;;
   swap) echo new > "$here/new.png"; touch -t 202001010000 "$here/new.png"; mv "$here/new.png" "$here/dist/logo.png" ;;
   rebuild) echo '<p>new</p>' >> "$here/dist${path}index.html" ;;
   *) eval "$value" ;;
@@ -37,7 +38,7 @@ tr -d '\n' <<JSON
 "categories":{"performance":{"score":$performance,"auditRefs":[]},"accessibility":{"score":$accessibility,"auditRefs":[]},
 "best-practices":{"score":$practices,"auditRefs":[]},"seo":{"score":$seo,"auditRefs":[]}},
 "audits":{"largest-contentful-paint":{"numericValue":$lcp},
-"$network":{"details":{"items":[{"url":"$url","resourceType":"Document","transferSize":2048},{"url":"${url%"$path"}/logo.png","resourceType":"Image","transferSize":$size}$extra]}}}}}
+"$network":{"details":{"items":[{"url":"$url","statusCode":200,"resourceType":"Document","transferSize":2048},{"url":"${url%"$path"}/logo.png","statusCode":200,"resourceType":"Image","transferSize":$size}$extra]}}}}}
 JSON
 echo
 done
@@ -539,6 +540,8 @@ fn a_page_that_never_gets_a_score_is_measured_twice_and_then_known() {
             ["Lighthouse reported no performance score"]
         );
     }
+    let shown = text(&site.audit(&[]).stdout);
+    assert!(shown.contains("performance no value both times"), "{shown}");
 }
 
 #[test]
@@ -547,6 +550,7 @@ fn a_page_that_changes_while_it_is_measured_keeps_its_failure() {
     for (steps, runs, more) in [
         (["performance=0.94 rebuild pause", "performance=1"], 1, ""),
         (["performance=0.94 redraw pause", "performance=1"], 1, ""),
+        (["performance=0.94 remove pause", "performance=1"], 1, ""),
         (["performance=0.94", "performance=1 rebuild"], 2, ""),
         (["performance=0.94", "performance=1 rebuild"], 2, external),
         (["performance=0.94", "performance=1 redraw"], 2, ""),
@@ -568,6 +572,7 @@ fn a_page_that_changes_while_it_is_measured_keeps_its_failure() {
             "{steps:?} {step:?}"
         );
         assert!(site.read(".rasp/audit/baseline.json").contains("0.94"));
+        site.write("dist/logo.png", "png");
         site.script("/a/", &["performance=1"]);
         let next = site.step(&[]);
         assert_eq!((next.code, next.runs), (Some(0), 1), "{steps:?} {next:?}");
