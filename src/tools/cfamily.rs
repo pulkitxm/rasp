@@ -581,11 +581,12 @@ impl Stamps {
             write_stamp(&mut hasher, real.as_ref().and_then(|real| seen.stamp(real)));
             real_bases.extend(real);
         }
-        let included = bases
+        let searched: HashSet<&Path> = bases.iter().map(PathBuf::as_path).collect();
+        let included = deps
             .iter()
-            .flat_map(|base| {
-                deps.iter()
-                    .filter_map(move |dep| dep.strip_prefix(base).ok())
+            .flat_map(|dep| {
+                let above = dep.ancestors().filter(|above| searched.contains(above));
+                above.filter_map(|above| dep.strip_prefix(above).ok())
             })
             .chain(missing.iter().map(Path::new));
         let mut found = BTreeSet::new();
