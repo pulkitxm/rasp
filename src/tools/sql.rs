@@ -84,17 +84,15 @@ fn check_own_settings(config: &FluffConfig, text: &str) -> Result<()> {
     drop(own.raw.insert("rules".to_owned(), known.clone()));
     let used = with_rules(&own, false)?;
     let used = used.rules().map_err(|error| anyhow!("{}", error.value))?;
-    match used
-        .iter()
+    used.iter()
         .find(|rule| broken.iter().any(|section| *section == rule.config_ref()))
-    {
-        Some(rule) => Err(WrongSetting(format!(
-            "a setting in the file names no option of {rule}: write `-- sqlfluff:rules:{rule}:OPTION:VALUE`",
-            rule = rule.config_ref()
-        ))
-        .into()),
-        None => Ok(()),
-    }
+        .map_or(Ok(()), |rule| {
+            Err(WrongSetting(format!(
+                "a setting in the file names no option of {rule}: write `-- sqlfluff:rules:{rule}:OPTION:VALUE`",
+                rule = rule.config_ref()
+            ))
+            .into())
+        })
 }
 
 fn with_rules(config: &FluffConfig, parse_errors: bool) -> Result<Linter> {

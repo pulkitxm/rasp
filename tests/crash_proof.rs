@@ -1211,7 +1211,7 @@ fn a_file_that_overflows_the_stack_or_aborts_is_left_out_alone() {
                     .count()
             });
             assert!(
-                matches!(told, [0, 1] | [1, 0] | [1, 1]),
+                matches!(told, [0 | 1, 1] | [1, 0]),
                 "{told:?} {}",
                 text(&output)
             );
