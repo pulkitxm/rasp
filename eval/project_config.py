@@ -14,7 +14,7 @@ TAKEN_OVER = {
         r"lint-staged|nano-staged",
     ),
     "simple-git-hooks": ([".simple-git-hooks.*"], r"simple-git-hooks"),
-    "lefthook": (["lefthook.y*ml", ".lefthook.y*ml"], r"lefthook"),
+    "Lefthook": (["lefthook.y*ml", ".lefthook.y*ml"], r"lefthook"),
     "pre-commit": ([".pre-commit-config.y*ml"], r"pre-commit"),
     "Flake8": ([".flake8"], r"flake8(?:-.+)?"),
     "isort": ([".isort.cfg"], r"isort"),
@@ -23,25 +23,11 @@ TAKEN_OVER = {
     "cspell": (["cspell.*", ".cspell.*"], r"cspell|@cspell/.+"),
     "codespell": ([".codespellrc"], r"codespell"),
 }
-KEPT = {
-    "Prettier": [".prettierrc*", "prettier.config.*", ".prettierignore"],
-    "ruff": ["ruff.toml", ".ruff.toml"],
-    "ShellCheck": [".shellcheckrc"],
-    "hadolint": [".hadolint.y*ml"],
-    "clang": [".clang-format", ".clang-tidy"],
-    "RuboCop": [".rubocop.yml"],
-    "SwiftLint": [".swiftlint.yml"],
-    "TFLint": [".tflint.hcl"],
-    "EditorConfig": [".editorconfig"],
-    "oxlint": [".oxlintrc.json"],
-    "typos": ["typos.toml", "_typos.toml", ".typos.toml"],
-    "rasp": ["rasp.toml"],
-}
 
 
-def group_files(names, groups):
+def config_files(names):
     out = {}
-    for tool, patterns in groups.items():
+    for tool, (patterns, _) in TAKEN_OVER.items():
         found = [
             name
             for name in names
@@ -55,11 +41,6 @@ def group_files(names, groups):
         if found:
             out[tool] = sorted(found)
     return out
-
-
-def config_files(names):
-    taken = group_files(names, {tool: pair[0] for tool, pair in TAKEN_OVER.items()})
-    return taken, group_files(names, KEPT)
 
 
 def tool_of_package(name):
@@ -120,18 +101,20 @@ def reachable(packages, removed):
     return seen
 
 
+def only_for(packages, removed):
+    return reachable(packages, set()) - reachable(packages, set(removed))
+
+
 def lock_change(lock, removed):
     packages = lock.get("packages")
     if not packages:
         return None
-    gone = reachable(packages, set()) - reachable(packages, set(removed))
+    gone = only_for(packages, removed)
 
     def size(value):
         return len(json.dumps(value, indent=2).splitlines())
 
     return {
-        "packages": len(packages),
-        "packages_gone": len(gone),
         "lines": size(lock),
         "lines_gone": sum(size(packages[key]) for key in gone),
     }

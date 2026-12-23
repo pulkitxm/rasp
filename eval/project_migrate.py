@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import ci_times
 import project_config
 import project_survey as survey
 
@@ -23,6 +24,7 @@ TOOLS = {
     "Flake8": r"(?:^|/)\.flake8$|\[flake8\]",
     "Husky": r"^\.husky/",
     "lint-staged": r"(?:^|/)(?:\.lintstagedrc[^/]*|lint-staged\.config\.\w+)$|\"lint-staged\": \{",
+    "simple-git-hooks": r"(?:^|/)\.simple-git-hooks\.\w+$|\"simple-git-hooks\": \{",
     "Lefthook": r"^\.?lefthook\.ya?ml$",
     "pre-commit": r"^\.pre-commit-config\.ya?ml$",
 }
@@ -54,11 +56,11 @@ def snapshot(folder):
     return out
 
 
-def tools_in(files):
+def tools_in(files, nested=False):
     out = []
     for tool, pattern in TOOLS.items():
         for name, text in files.items():
-            if "/" in name and not name.startswith(".husky/"):
+            if not nested and "/" in name and not name.startswith(".husky/"):
                 continue
             place = f"{name}\n{text}" if SHARED.search(name) else name
             if re.search(pattern, place):
@@ -108,23 +110,29 @@ def migrate(source, rasp):
         shutil.copytree(source, folder, symlinks=True)
         before = snapshot(folder)
         said = []
+        failed = None
         for arguments in COMMANDS:
             done = run(rasp, arguments, folder, box)
             if done.returncode < 0:
                 raise ValueError(f"rasp {arguments[0]} crashed on {source.name}")
+            if done.returncode > 0:
+                last = done.stderr.strip().splitlines()[-1:]
+                failed = " ".join(last).replace(f"{folder}/", "") or "no message"
             said.append(done.stdout + done.stderr)
         after = snapshot(folder)
-        again = [run(rasp, arguments, folder, box) for arguments in COMMANDS]
+        for arguments in COMMANDS:
+            run(rasp, arguments, folder, box)
         settled = snapshot(folder) == after
         listed = run(rasp, ["hooks", "list"], folder, box)
     text = "\n".join(said)
     return {
         "tools": tools_in(before),
-        "left": tools_in(after),
+        "left": tools_in(after, nested=True),
+        "failed": failed,
         **difference(before, after),
         "notes": {kind: rule.findall(text) for kind, rule in NOTES.items()},
         "said": text.splitlines(),
-        "settled": settled and all(done.returncode >= 0 for done in again),
+        "settled": settled,
         "hooks": listed.returncode,
         "before": before,
         "after": after,
@@ -179,13 +187,12 @@ def shown(found):
     kept = [
         name
         for name in after
-        if tools_in({name: after[name]}) and name not in found["changed"]
+        if tools_in({name: after[name]}, nested=True) and name not in found["changed"]
     ]
     return {
         "before": side(before, after),
         "after": side(after, before),
         "kept": kept,
-        "said": [line for line in found["said"] if line.strip()],
     }
 
 
@@ -250,6 +257,7 @@ def collected(rows, migrations, files):
                 "gone": gone,
                 "left": found["left"],
                 "waiting": waiting(found),
+                "failed": found["failed"],
                 "files": len(found["added"]) - len(found["removed"]),
                 "lines": found["lines"],
                 "packages": len(packages),
@@ -265,11 +273,10 @@ def main():
         epilog="reads what project_survey.py fetched; runs without node, so it runs no code of a project",
     )
     parser.add_argument("rasp", type=Path)
-    parser.add_argument("--date", required=True)
     args = parser.parse_args()
     rasp = args.rasp.resolve()
     version = run(rasp, ["--version"], survey.HOME, survey.HOME).stdout.split()[1]
-    rows = json.loads((survey.HOME / "report.json").read_text())
+    rows = survey.load()["repos"]
     files = survey.HOME / "files"
     found = {}
     for row in rows:
@@ -279,7 +286,7 @@ def main():
     (survey.HOME / "migrations.json").write_text(json.dumps(found, indent=1))
     data = {
         "rasp": version,
-        "date": args.date,
+        "date": ci_times.today(),
         "survey": len(rows),
         "weight": weight(rows),
         "repos": collected(rows, found, files),

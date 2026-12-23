@@ -4,6 +4,7 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -72,11 +73,21 @@ def wanted(names):
     return [name for name in names if WANTED.match(name) and not SKIPPED.search(name)]
 
 
+def fetched(folder):
+    path = folder / ".git/FETCH_HEAD"
+    return path.read_text().split()[0] if path.exists() else None
+
+
+def load():
+    return json.loads((HOME / "report.json").read_text())
+
+
 def fetch(entry):
     folder = HOME / "files" / slug(entry["repo"])
     listing = folder / ".names"
-    if listing.exists():
+    if listing.exists() and fetched(folder) == entry["commit"]:
         return None
+    shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True, exist_ok=True)
     try:
         git(folder, "init", "-q")
@@ -148,7 +159,7 @@ def examine(folder):
             continue
         for name, job in ci_steps.workflow_report(workflow, scripts, hooks).items():
             jobs[f"{path.name}#{name}"] = job
-    taken, kept = project_config.config_files(names)
+    taken = project_config.config_files(names)
     packages = {}
     for manifest in manifests.values():
         packages.update(project_config.dependencies(manifest))
@@ -162,7 +173,6 @@ def examine(folder):
         "jobs": jobs,
         "unread": unread,
         "taken": taken,
-        "kept": kept,
         "packages": packages,
         "scripts": calls,
         "lock": project_config.lock_change(lock, packages) if lock else None,
@@ -171,11 +181,14 @@ def examine(folder):
 
 def report(entries):
     out = []
+    missing = []
     for entry in entries:
         folder = HOME / "files" / slug(entry["repo"])
-        if (folder / ".names").exists():
+        if (folder / ".names").exists() and fetched(folder) == entry["commit"]:
             out.append({**entry, **examine(folder)})
-    return out
+        else:
+            missing.append(entry["repo"])
+    return {"repos": out, "missing": missing}
 
 
 def main():
@@ -198,7 +211,7 @@ def main():
     if args.step == "report":
         found = report(json.loads(listed.read_text()))
         (HOME / "report.json").write_text(json.dumps(found, indent=1))
-        print(len(found), "repositories")
+        print(len(found["repos"]), "repositories, missing:", *found["missing"])
         return
     with ThreadPoolExecutor(args.jobs) as pool:
         for failed in pool.map(fetch, json.loads(listed.read_text())):

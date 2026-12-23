@@ -48,8 +48,8 @@ const stepColumns = [
   ["Job", "text"],
   ["Tool", "text"],
   ["Install", "text"],
-  ["Tool", "number"],
-  ["rasp", "number"],
+  ["Tool, all", "number"],
+  ["rasp, all", "number"],
   ["Tool, run", "number"],
   ["rasp, run", "number"],
   ["Reported", "number"],
@@ -417,7 +417,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
     />
     <h3 id="ci-steps">
       Real steps replaced by rasp: {ci.faster(ci.steps).length} of{" "}
-      {ci.steps.length} got faster
+      {ci.steps.length} got faster, {ci.fasterAndPasses.length} of these pass
     </h3>
     <p>
       The jobs above replace several tools at once. Many real jobs run only one.
@@ -428,8 +428,8 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
     <ul>
       <li>
         <strong>rasp has a command for something</strong> in {ci.known} jobs. In{" "}
-        {ci.survey.kinds.part} of them other steps stay, in{" "}
-        {ci.survey.kinds.whole} every step that does work runs such a tool.
+        {ci.survey.kinds.whole} of them every step that does work runs such a
+        tool, in {ci.survey.kinds.part} other steps stay.
       </li>
       <li>
         <strong>rasp replaces nothing the script can see</strong> in{" "}
@@ -446,10 +446,10 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
     </ul>
     <p>
       {ci.steps.length} jobs of {ci.repositories} repositories ran here on{" "}
-      {ci.date}: first the tool in the version and with the arguments of the
-      workflow, then rasp {ci.rasp} on the same task, after{" "}
-      <code>rasp config migrate</code>. Every run starts without a cache. The
-      jobs were chosen by hand and are no random sample: ESLint and Clippy,
+      {ci.date}: first the tool with the arguments of the workflow, in the
+      version it pins or the newest one, then rasp {ci.rasp} on the same task,
+      after <code>rasp config migrate</code>. Every run starts without a cache.
+      The jobs were chosen by hand and are no random sample: ESLint and Clippy,
       which are common and slow, are missing.
     </p>
     <ul>
@@ -483,15 +483,19 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       }))}
     />
     <p>
-      The main reason is the install of rasp: {seconds(ci.install)}, of which{" "}
-      {seconds(ci.unpack)} unpack its archive. The run alone is faster with rasp
-      in {ci.fasterRuns.length} of {ci.steps.length} jobs. The best case is{" "}
-      {ci.toolsOf(ci.best)} on {ci.best.repo}, {seconds(ci.best.tool_s)} against{" "}
-      {seconds(ci.best.rasp_s)}. The worst is {ci.toolsOf(ci.worst)} on{" "}
-      {ci.worst.repo}, {seconds(ci.worst.tool_s)} against{" "}
-      {seconds(ci.worst.rasp_s)}; without the installs it is{" "}
-      {seconds(ci.worst.tool_run_s)} against {seconds(ci.worst.rasp_run_s)}. A
-      swap of one small tool costs time. It pays for a slow tool on many files.
+      Every rasp step pays for the install of rasp: {seconds(ci.install)}, of
+      which {seconds(ci.unpack)} unpack its archive. The run alone is faster
+      with rasp in {ci.fasterRuns.length} of {ci.steps.length} jobs, and{" "}
+      {ci.fasterRuns.filter((step) => !step.rasp_fails).length} of these pass.
+      The largest gain is {ci.toolsOf(ci.best)} on {ci.best.repo},{" "}
+      {seconds(ci.best.tool_s)} against {seconds(ci.best.rasp_s)}, but there the
+      rasp step {ci.outcome(ci.best)}. The largest gain that passes is{" "}
+      {ci.toolsOf(ci.bestPassing)} on {ci.bestPassing.repo},{" "}
+      {seconds(ci.bestPassing.tool_s)} against {seconds(ci.bestPassing.rasp_s)}.
+      The largest loss is {ci.toolsOf(ci.worst)} on {ci.worst.repo},{" "}
+      {seconds(ci.worst.tool_s)} against {seconds(ci.worst.rasp_s)}; without the
+      installs it is {seconds(ci.worst.tool_run_s)} against{" "}
+      {seconds(ci.worst.rasp_run_s)}.
     </p>
     <p>
       The install counted for a tool is the least it needs: the tool and its
@@ -505,7 +509,9 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       A faster step is no use if it fails. The rasp steps pass in{" "}
       {ci.passes.length} of the {ci.steps.length} jobs, in {ci.warned.length} of
       these with warnings. In {ci.failing.length} jobs the tool of the project
-      reports errors on this commit as well. The others need work first:
+      reports errors on this commit as well, and the workflow lets that pass.
+      The others need work first. What we found by reading the results of rasp{" "}
+      {ci.readIn}:
     </p>
     <ul>
       <li>
@@ -521,6 +527,10 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       <li>
         Options on the command line of the old step, such as the lowest severity
         ShellCheck reports, have to move to a config file.
+      </li>
+      <li>
+        rasp has its own versions of ruff, Biome and others, so a project that
+        pins an older one can get other results.
       </li>
       <li>
         <code>cargo fmt</code> checks the files a crate declares; rasp checks
@@ -544,7 +554,8 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       </label>
       <p>
         Seconds with the installs, then for the run alone. "Reported" adds up
-        the findings and the unformatted or unreadable files of rasp.
+        the findings and the unformatted or unreadable files of rasp. "Allowed"
+        means that the tool fails as well and the workflow lets that pass.
       </p>
       <table data-sortable data-kind="data">
         <thead>
@@ -585,9 +596,10 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
     <p>
       Not measured: ESLint, Clippy, <code>go vet</code>, RuboCop, Knip and
       pre-commit, because they run code or packages of the project; SwiftLint,
-      which needs macOS; and link checks, which measure the network. Four more
-      jobs were measured and left out: in three the tool had another version
-      than in the workflow, and in one it ran two commands against one of rasp.
+      which needs macOS; and link checks, which measure the network.{" "}
+      {ci.leftOut.length} more jobs were measured and left out, because the
+      comparison was not fair:{" "}
+      {ci.leftOut.map((row) => `${row.repo} (${row.reason})`).join(", ")}.
     </p>
     <h3 id="ci-inventory">
       What CI runs in {sweep.swept} popular repositories
@@ -775,9 +787,9 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
     </p>
     <ul>
       <li>
-        <strong>Config files</strong> of tools whose settings rasp keeps in its
-        own config: {moved.weight.files} in {moved.weight.file_repos}{" "}
-        repositories.
+        <strong>Config files</strong> of tools that rasp takes the place of, and
+        whose config it does not read: {moved.weight.files} in{" "}
+        {moved.weight.file_repos} repositories.
       </li>
       <li>
         <strong>Packages</strong> of these tools in <code>package.json</code>:{" "}
@@ -790,9 +802,10 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       </li>
       <li>
         <strong>Lock file lines.</strong> {moved.weight.lock_repos} of these
-        repositories have a <code>package-lock.json</code>. Without the packages
-        it gets shorter by a median of {count(moved.weight.lock_median)} lines
-        and by up to {count(moved.weight.lock_most.gone)} of{" "}
+        repositories have a <code>package-lock.json</code> at the root, in the
+        format npm writes today. Without the packages it gets shorter by a
+        median of {count(moved.weight.lock_median)} lines and by up to{" "}
+        {count(moved.weight.lock_most.gone)} of{" "}
         {count(moved.weight.lock_most.lines)}, in {moved.weight.lock_most.repo}.
         Other lock files were not counted.
       </li>
@@ -803,7 +816,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       </li>
     </ul>
     <h3 id="config-migrate">
-      The import removed every old config in {moved.all.length} of{" "}
+      The import left no old config in {moved.all.length} of{" "}
       {moved.repos.length} repositories
     </h3>
     <p>
@@ -811,8 +824,9 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       the old configs, and <code>--remove-sources</code> deletes what they
       imported. With rasp {moved.rasp} both ran on {moved.date} on every one of{" "}
       {moved.survey} surveyed repositories that has such a config at its root:{" "}
-      {moved.repos.length} of them. A second import changed nothing in any of
-      them.
+      {moved.repos.length} of them. It works on one folder, so a config in a
+      folder below counts here as left. A second import changed nothing in any
+      of them.
     </p>
     <ul>
       <li>
@@ -826,6 +840,12 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         <strong>None went</strong> in {moved.none.length}.{" "}
         {moved.onlyEslint.length} of these have only an ESLint config.
       </li>
+      {moved.failed.length > 0 && (
+        <li>
+          <strong>The import stopped with an error</strong> in{" "}
+          {moved.failed.map((row) => `${row.repo} (${row.failed})`).join(", ")}.
+        </li>
+      )}
     </ul>
     <BarList
       label="Old configs, by tool: repositories where they went and where they stayed"
@@ -838,14 +858,15 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       }))}
     />
     <p>
-      <strong>ESLint</strong> stays everywhere here. Most of these configs are
+      <strong>ESLint</strong> stays in most of them. Most of these configs are
       JavaScript or extend a package, and reading them needs Node and the
       packages of the project, which this measurement does not install. So it
       says nothing about a project that has them.
     </p>
     <p>
-      <strong>pre-commit</strong> stays when one hook has no counterpart in
-      rasp: <code>rasp.toml</code> then calls pre-commit for that hook. The most
+      <strong>pre-commit</strong> stays when the import does not know one of the
+      hooks, even where rasp has the tool, as for <code>terraform_fmt</code>:{" "}
+      <code>rasp.toml</code> then calls pre-commit for that hook. The most
       frequent ones are{" "}
       {moved.waiting.map((row, index) => (
         <>
@@ -860,11 +881,15 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       shorter in {moved.shorter} repositories, kept its length in {moved.same}{" "}
       and got longer in {moved.longer}, because a hook takes three or four lines
       in <code>rasp.toml</code> and one in pre-commit, and because an old file
-      that stays counts as well. The most lines went in {moved.best.repo} (
-      {signed(moved.best.lines)}), the most came in {moved.worst.repo} (
-      {signed(moved.worst.lines)}). {moved.packages} entries in{" "}
-      <code>package.json</code> have no use any more, in{" "}
-      {moved.withPackages.length} repositories.
+      that stays counts as well. The range goes from {signed(moved.best.lines)}{" "}
+      lines in {moved.best.repo} to {signed(moved.worst.lines)} in{" "}
+      {moved.worst.repo}. A part of the shorter ones lost comments and commands,
+      see below.
+    </p>
+    <p>
+      <strong>Packages.</strong> {moved.packages} entries in{" "}
+      <code>package.json</code> belong to the tools whose config went, in{" "}
+      {moved.withPackages.length} repositories. The import does not remove them.
       {moved.lock && (
         <>
           {" "}
@@ -873,33 +898,62 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         </>
       )}
     </p>
+    <h3 id="config-faults">What the import gets wrong</h3>
     <p>
       Read the change before you commit it, or run with <code>--dry-run</code>{" "}
-      first. Reading these results showed faults that are still in rasp{" "}
-      {moved.rasp}:
+      first. We read the results of rasp {moved.readIn} and found these faults:
     </p>
     <ul>
       <li>
-        A group of commands in <code>lefthook.yml</code> is not imported, only
-        named in a note, and the file is deleted all the same. Two commands of
-        heygen-com/hyperframes are lost this way.
+        <strong>Commands are lost without a word.</strong> A group in{" "}
+        <code>lefthook.yml</code> that is not a git hook is dropped and the file
+        deleted: opf/openproject loses its whole <code>fix</code> group. The
+        keys <code>rc</code> and <code>files</code> are dropped too, as in
+        block/buzz. A group inside a hook is dropped as well, but named in a
+        note, as in heygen-com/hyperframes.
       </li>
       <li>
-        Options of the old command are dropped:{" "}
+        <strong>Some imported commands do not work.</strong> When an option is
+        dropped, its value can stay behind as a path:{" "}
+        <code>{"--max-warnings 0"}</code> of responsively-org/responsively-app
+        becomes <code>{"rasp lint --fix 0"}</code>, which fails. A{" "}
+        <code>cd</code> does not hold for the next command, as in less/less.js.
+        A <code>commit-msg</code> hook of pre-commit that always runs does not
+        get the message file, as in alibaba/MNN.
+      </li>
+      <li>
+        <strong>Options are dropped.</strong>{" "}
         <code>oxlint --deny-warnings</code> becomes <code>rasp lint</code>,
         which lets warnings pass.
       </li>
       <li>
-        A <code>prepare</code> script that starts Husky is removed as a whole,
-        also when it does more, as in cube-js/cube-ui-kit.
+        <strong>Import sorting can go.</strong> isort is removed, but the rules
+        taken from Flake8 do not include the sorting, as in yadm-dev/yadm.
       </li>
       <li>
-        The line length of Flake8 becomes the line length of the formatter too.
-        In PDFMathTranslate, which uses Black with its own default, more files
-        change than without the import.
+        <strong>The line length of Flake8</strong> becomes the line length of
+        the formatter too, also where Black uses its own default, as in
+        PDFMathTranslate.
       </li>
       <li>
-        Some keys of <code>package.json</code> change their place.
+        <strong>
+          The <code>prepare</code> script.
+        </strong>{" "}
+        When it only starts Husky and something else, it is removed as a whole,
+        as in cube-js/cube-ui-kit. In other forms it stays and still starts
+        Husky, as in brocoders/nestjs-boilerplate.
+      </li>
+      <li>
+        <strong>Comments and layout.</strong> Comments of the old files are
+        gone, and <code>package.json</code> can get another indent and another
+        order of its keys.
+      </li>
+      <li>
+        <strong>
+          An empty <code>lefthook.yml</code>
+        </strong>
+        , one with comments only, stops the import of all hooks, as in
+        openreplay/openreplay.
       </li>
     </ul>
     <p>
@@ -919,7 +973,9 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
             ["After", row.after],
           ].map(([label, files]) => (
             <div>
-              <h4>{label}</h4>
+              <h4>
+                {label as string}: {row.repo.split("/")[1]}
+              </h4>
               {(files as moved.File[]).map((file) => (
                 <>
                   <p>
@@ -936,6 +992,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
                   <code>{row.kept.join(", ")}</code> stays as it was.
                 </p>
               )}
+              {label === "After" && row.remark && <p>{row.remark}</p>}
             </div>
           ))}
         </div>
@@ -966,9 +1023,10 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
                   {tools.join(", ") || "none"}
                 </td>
               ))}
-              {[row.files, row.lines, row.packages].map((value) => (
+              {[row.files, row.lines].map((value) => (
                 <td data-value={value}>{signed(value)}</td>
               ))}
+              <td data-value={row.packages}>{row.packages}</td>
             </tr>
           ))}
         </tbody>
@@ -1152,14 +1210,15 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         <a href={`${repo}/blob/main/eval/ci-steps.toml`}>ci-steps.toml</a> holds
         the jobs that were read by hand and measured, and{" "}
         <code>eval/ci_times.py</code> installs and runs them, as medians of up
-        to five runs, on a machine with {ci.machine.cores} cores (
-        {ci.machine.cpu}). A tool that the workflow does not pin runs in its
-        newest version. rasp gets the tracked files of the same kind in the same
-        folders. Its own time includes the download of ShellCheck and actionlint
-        where the job uses them. For ShellCheck on the runner the version is an
-        assumption. The survey takes up to forty repositories of each sweep, in
-        the order of a hash of their names, and leaves out what could not be
-        fetched and {ci.survey.unread} workflow files that are not valid YAML.
+        to five runs (three above one second, one above ten), on a machine with{" "}
+        {ci.machine.cores} cores ({ci.machine.cpu}). A tool that the workflow
+        does not pin runs in its newest version. rasp gets the tracked files of
+        the same kind in the same folders. Its own time includes the download of
+        ShellCheck where the job uses it. For ShellCheck on the runner the
+        version is an assumption. The survey takes up to forty repositories of
+        each sweep, in the order of a hash of their names, and leaves out{" "}
+        {ci.survey.missing} that could not be fetched and {ci.survey.unread}{" "}
+        workflow files that are not valid YAML.
       </li>
       <li>
         <strong>Imported configs.</strong> <code>eval/project_survey.py</code>{" "}

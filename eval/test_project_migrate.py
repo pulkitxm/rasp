@@ -1,6 +1,9 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
+import project_config
 import project_migrate as migrate
 
 
@@ -17,6 +20,11 @@ class Files(unittest.TestCase):
             migrate.tools_in(files), ["Black", "isort", "Husky", "lint-staged"]
         )
 
+    def test_a_config_in_a_folder_below_is_left(self):
+        files = {".flake8": "", "docs/.flake8": "", "web/.eslintrc.json": ""}
+        self.assertEqual(migrate.tools_in(files), ["Flake8"])
+        self.assertEqual(migrate.tools_in(files, nested=True), ["ESLint", "Flake8"])
+
     def test_counts_what_came_and_what_went(self):
         before = {"a": "1\n2\n", "b": "1\n", "c": "same\n"}
         after = {"b": "1\n2\n3\n", "c": "same\n", "d": "1\n"}
@@ -24,6 +32,31 @@ class Files(unittest.TestCase):
             migrate.difference(before, after),
             {"removed": ["a"], "added": ["d"], "changed": ["b"], "lines": 1},
         )
+
+
+class Runs(unittest.TestCase):
+    def import_with(self, script):
+        with tempfile.TemporaryDirectory() as box:
+            rasp = Path(box) / "rasp"
+            rasp.write_text(f"#!/bin/sh\n{script}\n")
+            rasp.chmod(0o755)
+            source = Path(box) / "source"
+            source.mkdir()
+            (source / ".flake8").write_text("[flake8]\n")
+            return migrate.migrate(source, rasp)
+
+    def test_an_import_that_stops_is_a_failure_and_not_an_empty_result(self):
+        found = self.import_with('echo "rasp: $PWD/a.yml is broken" >&2; exit 2')
+        self.assertEqual(found["failed"], "rasp: a.yml is broken")
+        self.assertIsNone(self.import_with("exit 0")["failed"])
+
+    def test_an_import_that_changes_more_the_second_time_is_not_settled(self):
+        self.assertFalse(self.import_with("echo x >> rasp.toml")["settled"])
+        self.assertTrue(self.import_with("echo x > rasp.toml")["settled"])
+
+    def test_a_crash_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "crashed"):
+            self.import_with("kill -11 $$")
 
 
 class Shown(unittest.TestCase):
@@ -52,6 +85,11 @@ class Rows(unittest.TestCase):
         found = {"settled": False, "hooks": 0}
         with self.assertRaisesRegex(ValueError, "a/b is not settled"):
             migrate.collected([row], {"a/b": found}, None)
+
+    def test_both_scripts_name_the_tools_alike(self):
+        names = {name.lower(): name for name in migrate.TOOLS}
+        for tool in project_config.TAKEN_OVER:
+            self.assertEqual(names.get(tool.lower(), tool), tool)
 
     def test_names_the_hooks_that_keep_pre_commit(self):
         note = ".pre-commit-config.yaml for the hooks: `check-yaml`, `mypy`"

@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import project_survey as survey
 
@@ -40,6 +41,29 @@ class Files(unittest.TestCase):
             ".husky/_/husky.sh",
         ]
         self.assertEqual(survey.wanted(names + others), names)
+
+
+class Pins(unittest.TestCase):
+    def test_files_of_another_commit_are_not_reported(self):
+        with (
+            tempfile.TemporaryDirectory() as box,
+            mock.patch.object(survey, "HOME", Path(box)),
+        ):
+            folder = Path(box) / "files/a__b"
+            (folder / ".git").mkdir(parents=True)
+            (folder / ".names").write_text("[]")
+            (folder / ".git/FETCH_HEAD").write_text("old\t\tfrom somewhere\n")
+            with mock.patch.object(survey, "examine", return_value={"jobs": {}}):
+                found = survey.report([{"repo": "a/b", "commit": "new"}])
+                self.assertEqual(found, {"repos": [], "missing": ["a/b"]})
+                found = survey.report([{"repo": "a/b", "commit": "old"}])
+                self.assertEqual((len(found["repos"]), found["missing"]), (1, []))
+            with mock.patch.object(survey, "git") as git:
+                git.return_value.stdout = b"x\0"
+                self.assertIsNone(survey.fetch({"repo": "a/b", "commit": "old"}))
+                git.assert_not_called()
+                survey.fetch({"repo": "a/b", "commit": "new"})
+                git.assert_called()
 
 
 @unittest.skipUnless(importlib.util.find_spec("yaml"), "needs PyYAML")

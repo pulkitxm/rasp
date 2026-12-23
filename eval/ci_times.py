@@ -21,18 +21,11 @@ SITE = times.ROOT / "site/src/data/ci-steps.json"
 RELEASES = {
     "typos": "https://github.com/crate-ci/typos/releases/download/v{0}/typos-v{0}-x86_64-unknown-linux-musl.tar.gz",
     "shellcheck": "https://github.com/koalaman/shellcheck/releases/download/v{0}/shellcheck-v{0}.linux.x86_64.tar.xz",
-    "actionlint": "https://github.com/rhysd/actionlint/releases/download/v{0}/actionlint_{0}_linux_amd64.tar.gz",
 }
 RASP = "https://github.com/pulkitxm/rasp/releases/download/v{0}"
 ASSET = "rasp-x86_64-unknown-linux-musl.tar.xz"
 PYTHON = {"black", "codespell", "flake8", "ruff"}
-FETCHED_BY_RASP = {
-    "shellcheck": ("probe.sh", "#!/bin/sh\necho hello\n"),
-    "actionlint": (
-        ".github/workflows/probe.yml",
-        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hello\n",
-    ),
-}
+FETCHED_BY_RASP = {"shellcheck": ("probe.sh", "#!/bin/sh\necho hello\n")}
 FOUND = [
     re.compile(r"([\d,]+) files? (?:needs?|would be) (?:formatting|reformatted)"),
     re.compile(r"([\d,]+) errors? and ([\d,]+) warnings?"),
@@ -43,8 +36,8 @@ KINDS = ("goes", "ready", "stays")
 INPUTS = ("commit", "dir", "tools", "typos", "runs", "rasp")
 
 
-def load(path=STEPS):
-    return tomllib.loads(path.read_text())["step"]
+def load(kind="step"):
+    return tomllib.loads(STEPS.read_text())[kind]
 
 
 def name_of(tool):
@@ -119,10 +112,10 @@ def install(tools, version, env, out):
     box = folder_of(f"rasp@{version}")
     name = f"rasp@{version} unpacked"
     if name not in out:
-        out[name] = {
-            **times.measure(["tar", "-xJf", ASSET], box, env),
-            "date": today(),
-        }
+        out[name] = times.measure(["tar", "-xJf", ASSET], box, env)
+        if out[name].get("exit") != 0:
+            raise ValueError(f"rasp was not unpacked: {out[name]}")
+        out[name]["date"] = today()
     rasp = next(box.rglob("rasp"))
     for tool in sorted({name_of(tool) for tool in tools} & set(FETCHED_BY_RASP)):
         name = f"rasp@{version} for {tool}"
@@ -298,12 +291,14 @@ def total(step, side, installs, version):
     return round(step[side]["s"] + sum(installs[name]["s"] for name in extra), 3)
 
 
-def survey_counts(rows):
+def survey_counts(report):
+    rows = report["repos"]
     jobs = [job for row in rows for job in row["jobs"].values()]
     kinds = Counter(job["verdict"] for job in jobs)
     return {
         "repos": len(rows),
         "with_workflows": sum(bool(row["jobs"]) for row in rows),
+        "missing": len(report["missing"]),
         "unread": sum(len(row["unread"]) for row in rows),
         "jobs": len(jobs),
         "kinds": {kind: kinds[kind] for kind in ci_steps.VERDICTS},
@@ -333,6 +328,7 @@ def collected(steps, results, installs, version):
                 "install": step["install"],
                 "tool_run_s": found["tool"]["s"],
                 "rasp_run_s": found["rasp"]["s"],
+                "rasp_runs": found["rasp"]["runs"],
                 "tool_s": total(joined, "tool", installs, version),
                 "rasp_s": total(joined, "rasp", installs, version),
                 "tool_fails": any(found["exits"]),
@@ -357,6 +353,8 @@ def main():
     parser.add_argument("--only", help="part of a repository name")
     parser.add_argument("--survey", type=Path, help="report of project_survey.py")
     args = parser.parse_args()
+    if args.task == "collect" and not args.survey:
+        parser.error("collect needs --survey")
     steps = [step for step in load() if (args.only or "") in step["repo"]]
     clones = times.HOME / "ci-clones"
     results = times.HOME / "ci-results"
@@ -389,6 +387,7 @@ def main():
             found = {
                 "inputs": inputs(step, args.version),
                 "date": today(),
+                "machine": times.machine(),
                 **bench(step, root(step), rasp, times.environment()),
             }
             path.write_text(json.dumps(found, indent=1))
@@ -401,14 +400,18 @@ def main():
             found[key] = measured(result(step), step, args.version)
             if not found[key]:
                 raise ValueError(f"{key} was not measured with these inputs")
+        machines = [row["machine"] for row in found.values()]
+        if any(machine != machines[0] for machine in machines):
+            raise ValueError("the steps ran on different machines")
         dates = {row["date"] for row in [*found.values(), *installs.values()]}
         data = {
             "rasp": args.version,
             "dates": sorted({min(dates), max(dates)}),
-            "machine": times.machine(),
+            "machine": machines[0],
             "survey": survey_counts(json.loads(args.survey.read_text())),
             "install_s": installs[f"rasp@{args.version}"]["s"],
             "unpack_s": installs[f"rasp@{args.version} unpacked"]["s"],
+            "left_out": load("left_out"),
             "steps": collected(steps, found, installs, args.version),
         }
         SITE.write_text(json.dumps(data, indent=1) + "\n")

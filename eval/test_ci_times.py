@@ -37,6 +37,12 @@ class Plan(unittest.TestCase):
             if len(step["runs"]) > len(step["rasp"]):
                 self.assertTrue(step.get("merged"), step["job"])
 
+    def test_a_job_left_out_has_a_reason_and_is_not_measured(self):
+        measured = {(step["repo"], step["job"]) for step in self.steps}
+        for row in ci_times.load("left_out"):
+            self.assertTrue(row["reason"])
+            self.assertNotIn((row["repo"], row["job"]), measured)
+
     def test_covers_at_least_thirty_repositories(self):
         self.assertGreaterEqual(len({step["repo"] for step in self.steps}), 30)
 
@@ -70,8 +76,8 @@ class Commands(unittest.TestCase):
         box = Path("/box")
         self.assertIn("black==24.8.0", ci_times.install_script("black@24.8.0", box))
         self.assertIn(
-            "/v1.7.7/actionlint_1.7.7_",
-            ci_times.install_script("actionlint@1.7.7", box),
+            "/v0.11.0/shellcheck-v0.11.0.",
+            ci_times.install_script("shellcheck@0.11.0", box),
         )
         biome = ci_times.install_script("@biomejs/biome@2.5.1", box)
         self.assertIn("--ignore-scripts", biome)
@@ -138,7 +144,7 @@ class Results(unittest.TestCase):
     def test_a_run_that_did_not_finish_is_no_result(self):
         step = {"repo": "a/b", "commit": "0" * 40, "job": "c.yml#d"}
         step |= {"tools": ["rustfmt"], "install": "stays"}
-        good = {"s": 1, "exit": 0}
+        good = {"s": 1, "exit": 0, "runs": 5}
         for side in ("tool", "rasp"):
             found = {"tool": good, "rasp": good, "exits": [0], "reports": []}
             found |= {"migrated": [], side: {"over_s": 60}}
@@ -184,7 +190,7 @@ class Results(unittest.TestCase):
         step |= {"tools": ["codespell@1"], "install": "goes"}
         found = {
             "tool": {"s": 1, "exit": 65},
-            "rasp": {"s": 1, "exit": 1},
+            "rasp": {"s": 1, "exit": 1, "runs": 5},
             "exits": [65],
             "reports": [{"exit": 1, "found": 7}],
             "migrated": [],
@@ -199,7 +205,7 @@ class Results(unittest.TestCase):
         )
 
     def test_counts_jobs_by_what_rasp_can_replace(self):
-        rows = [
+        repos = [
             {
                 "jobs": {"a": {"verdict": "whole"}, "b": {"verdict": "unclear"}},
                 "unread": ["x.yml"],
@@ -207,7 +213,8 @@ class Results(unittest.TestCase):
             {"jobs": {"a": {"verdict": "setup"}}, "unread": []},
             {"jobs": {}, "unread": []},
         ]
-        found = ci_times.survey_counts(rows)
+        found = ci_times.survey_counts({"repos": repos, "missing": ["a/b"]})
+        self.assertEqual(found["missing"], 1)
         self.assertEqual(
             (found["repos"], found["with_workflows"], found["unread"]), (3, 2, 1)
         )

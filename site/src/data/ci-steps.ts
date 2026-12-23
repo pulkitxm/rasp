@@ -9,6 +9,7 @@ type Step = {
   install: string;
   tool_run_s: number;
   rasp_run_s: number;
+  rasp_runs: number;
   tool_s: number;
   rasp_s: number;
   tool_fails: boolean;
@@ -23,6 +24,8 @@ export const { survey, rasp, machine } = data;
 export const date = data.dates.join(" to ");
 export const install = data.install_s;
 export const unpack = data.unpack_s;
+export const leftOut = data.left_out;
+export const readIn = "0.1.6";
 export const known = survey.kinds.part + survey.kinds.whole;
 export const repositories = new Set(steps.map((step) => step.repo)).size;
 
@@ -40,13 +43,10 @@ export const warned = passes.filter((step) => step.rasp_found > 0);
 export const failing = steps.filter((step) => step.tool_fails);
 export const faster = (own: Step[]) =>
   own.filter((step) => step.rasp_s < step.tool_s);
-export const fasterRuns = steps.filter(
-  (step) => step.rasp_run_s < step.tool_run_s,
-);
 
 export const outcome = (step: Step) => {
   if (!step.rasp_fails) return "passes";
-  return step.tool_fails ? "fails, tool too" : "fails";
+  return step.tool_fails ? "fails, allowed" : "fails";
 };
 
 const words: Record<string, string> = {
@@ -85,3 +85,9 @@ const gain = (step: Step) => step.tool_s - step.rasp_s;
 const ordered = steps.toSorted((a, b) => gain(b) - gain(a));
 export const best = ordered[0];
 export const worst = ordered.at(-1)!;
+
+export const fasterAndPasses = faster(passes);
+export const fasterRuns = steps.filter(
+  (step) => step.rasp_run_s < step.tool_run_s,
+);
+export const bestPassing = ordered.find((step) => !step.rasp_fails)!;

@@ -88,6 +88,15 @@ class Jobs(unittest.TestCase):
         called = ci.job_report({"uses": "a/b/.github/workflows/c.yml@v1"}, {}, [])
         self.assertEqual(called["verdict"], "unclear")
 
+    def test_an_action_that_sets_something_up_is_no_work(self):
+        for uses in (
+            "./.github/actions/setup-node",
+            "actions-rust-lang/setup-rust-toolchain@v1",
+            "$/.github/actions/environment",
+        ):
+            found = self.report([{"uses": uses}, {"run": "cargo fmt --check"}])
+            self.assertEqual(found["verdict"], "whole", uses)
+
     def test_a_script_is_read_from_the_folder_of_the_step(self):
         scripts = {".": {"lint": "tsc"}, "web": {"lint": "eslint ."}}
         for job in (

@@ -10,11 +10,10 @@ def package(**fields):
 class Files(unittest.TestCase):
     def test_files_rasp_still_reads_are_not_counted_as_gone(self):
         names = [".prettierrc", "a/.eslintrc.json", ".husky/pre-commit", "a/ruff.toml"]
-        taken, kept = config.config_files(names)
+        taken = config.config_files(names)
         self.assertEqual(
             taken, {"ESLint": ["a/.eslintrc.json"], "Husky": [".husky/pre-commit"]}
         )
-        self.assertEqual(kept, {"Prettier": [".prettierrc"], "ruff": ["a/ruff.toml"]})
 
     def test_only_packages_of_the_replaced_tools_count(self):
         manifest = {
@@ -62,20 +61,28 @@ class Lock(unittest.TestCase):
 
     def test_only_packages_nothing_else_needs_are_gone(self):
         found = config.lock_change(self.lock(), ["eslint"])
-        self.assertEqual(found["packages_gone"], 3)
+        self.assertEqual(
+            config.only_for(self.lock()["packages"], ["eslint"]),
+            {
+                "node_modules/eslint",
+                "node_modules/deep",
+                "node_modules/deep/node_modules/shared",
+            },
+        )
         self.assertGreater(found["lines_gone"], 0)
         self.assertLess(found["lines_gone"], found["lines"])
 
     def test_nothing_removed_changes_nothing(self):
         found = config.lock_change(self.lock(), [])
-        self.assertEqual((found["packages_gone"], found["lines_gone"]), (0, 0))
+        self.assertEqual(found["lines_gone"], 0)
 
     def test_a_workspace_keeps_its_own_packages(self):
         lock = self.lock()
         lock["packages"]["packages/a"] = {"dependencies": {"deep": "1"}}
         lock["packages"]["node_modules/a"] = {"resolved": "packages/a", "link": True}
-        found = config.lock_change(lock, ["eslint"])
-        self.assertEqual(found["packages_gone"], 1)
+        self.assertEqual(
+            config.only_for(lock["packages"], ["eslint"]), {"node_modules/eslint"}
+        )
 
     def test_an_old_lock_file_gives_no_number(self):
         self.assertIsNone(config.lock_change({"lockfileVersion": 1}, ["eslint"]))

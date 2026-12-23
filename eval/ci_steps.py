@@ -3,45 +3,43 @@ import re
 
 VERDICTS = ("whole", "part", "keep", "unclear", "setup")
 
-SAME = {
-    "prettier": "fmt",
-    "ruff format": "fmt",
-    "ruff check": "lint",
-    "oxlint": "lint",
-    "shellcheck": "lint",
-    "shfmt": "fmt",
-    "hadolint": "lint",
-    "actionlint": "lint",
-    "lychee": "lint",
-    "clang-format": "fmt",
-    "clang-tidy": "lint",
-    "google-java-format": "fmt",
-    "checkstyle": "lint",
-    "ktlint": "lint",
-    "buf": "lint",
-    "terraform fmt": "fmt",
-    "tflint": "lint",
-    "rubocop": "lint",
-    "gofmt": "fmt",
-    "go vet": "lint",
-    "rustfmt": "fmt",
-    "clippy": "lint",
-    "swiftlint": "lint",
-    "typos": "spell",
-    "sqruff": "lint",
-    "mago": "lint",
-    "dart format": "fmt",
-}
-OTHER = {
-    "eslint": "lint",
-    "biome": "lint",
-    "black": "fmt",
-    "isort": "fmt",
-    "flake8": "lint",
-    "codespell": "spell",
-    "cspell": "spell",
-    "knip": "deadcode",
-    "vulture": "deadcode",
+TOOLS = {
+    "actionlint",
+    "biome",
+    "black",
+    "buf",
+    "checkstyle",
+    "clang-format",
+    "clang-tidy",
+    "clippy",
+    "codespell",
+    "cspell",
+    "dart format",
+    "eslint",
+    "flake8",
+    "go vet",
+    "gofmt",
+    "google-java-format",
+    "hadolint",
+    "isort",
+    "knip",
+    "ktlint",
+    "lychee",
+    "mago",
+    "oxlint",
+    "prettier",
+    "rubocop",
+    "ruff check",
+    "ruff format",
+    "rustfmt",
+    "shellcheck",
+    "shfmt",
+    "sqruff",
+    "swiftlint",
+    "terraform fmt",
+    "tflint",
+    "typos",
+    "vulture",
 }
 COMMANDS = [
     (r"cargo (?:\+\S+ )?fmt\b", "rustfmt"),
@@ -51,6 +49,7 @@ COMMANDS = [
     (r"terraform fmt\b", "terraform fmt"),
     (r"dart format\b", "dart format"),
     (r"go vet\b", "go vet"),
+    (r"git clang-format\b", "clang-format"),
     (r"(?:rake|rails) rubocop\b", "rubocop"),
     (r"(?:mvn|\./mvnw)\b.* checkstyle:check\b", "checkstyle"),
     (
@@ -74,7 +73,6 @@ ACTIONS = {
     "hadolint/hadolint-action": "hadolint",
     "rhysd/actionlint": "actionlint",
     "raven-actions/actionlint": "actionlint",
-    "biomejs/setup-biome": None,
     "jidicula/clang-format-action": "clang-format",
     "actions-rs/clippy-check": "clippy",
     "actionsx/prettier": "prettier",
@@ -104,6 +102,7 @@ SETUP_ACTION = re.compile(
     r"|astral-sh/setup-uv|ruby/setup-ruby|shivammathur/setup-php|dtolnay/rust-toolchain"
     r"|actions-rs/toolchain|swatinem/rust-cache|hashicorp/setup-\S+"
     r"|bufbuild/buf-setup-action|biomejs/setup-biome|step-security/harden-runner"
+    r"|(?:\S*/)?(?:[\w-]*(?:setup|install)[\w-]*|environment)"
     r"|subosito/flutter-action|dart-lang/setup-dart|gradle/\S+|denoland/setup-deno)(?:@|$)",
     re.IGNORECASE,
 )
@@ -112,7 +111,7 @@ SETUP_COMMAND = re.compile(
     r"|bun install\b|corepack\b|(?:python3? -m )?pip3? install\b|uv (?:sync|pip|venv)\b"
     r"|poetry install\b|pipx install\b|bundle install\b|gem install\b|composer install\b"
     r"|apt(?:-get)? \b|brew install\b|rustup\b|go install\b|cargo install\b"
-    r"|curl\b|wget\b|chmod\b|echo\b|cd\b|set\b|mkdir\b|export\b|git config\b|source\b|:$)"
+    r"|curl\b|wget\b|chmod\b|echo\b|printf\b|exit\b|cd\b|set\b|mkdir\b|export\b|git config\b|source\b|:$)"
 )
 RUNNER = re.compile(
     r"^(?:[A-Z_][A-Z0-9_]*=\S* )*(?:sudo |time )?"
@@ -122,7 +121,7 @@ RUNNER = re.compile(
     r"|bundle exec |python3? -m |[\w.$/{}-]*bin/|(?:\./)?node_modules/\.bin/)?"
 )
 HIDING = re.compile(
-    r"^(?:\S+=\S* )*(?:sudo |time |xvfb-run (?:-\S+ )*)?(?:make|gmake|ninja|just|task|tox|nox|rake|hatch"
+    r"^(?:\S+=\S* )*(?:sudo |time |xvfb-run (?:-\S+ )*)?(?:make|gmake|ninja|just|task|tox|nox|(?:bundle exec )?(?:bin/)?rake|gulp|hatch"
     r"|gradle|(?:\./)?gradlew|mvn|(?:\./)?mvnw|composer|cargo (?:make|xtask)|docker (?:run|compose|build)"
     r"|(?:npx |pnpm |yarn |bunx )?(?:nx|turbo|lerna|moon|lage)|(?:pnpm|yarn|npm|bun) .*"
     r"|(?:bash|sh|zsh|python3?|node|ruby|perl|php|deno run|tsx|bun)\b.*\.\w+|\S+\.(?:sh|py|js|mjs|ts|rb|pl|php))"
@@ -216,7 +215,7 @@ def hook_tools(config):
         for hook in repo.get("hooks") or []:
             name = str(hook.get("id", "")).removesuffix("-py").removesuffix("-docker")
             name = names.get(name, name)
-            out.append(name if name in SAME or name in OTHER else "keep")
+            out.append(name if name in TOOLS else "keep")
     return out
 
 
@@ -228,9 +227,9 @@ def step_tools(step, scripts, hooks, folder="."):
             return hooks or ["unclear"]
         if ACTIONS.get(name):
             return [ACTIONS[name]]
-        if name.startswith("./"):
-            return ["unclear"]
-        return ["setup"] if SETUP_ACTION.match(uses) else ["keep"]
+        if SETUP_ACTION.match(uses):
+            return ["setup"]
+        return ["unclear"] if name.startswith("./") else ["keep"]
     out = []
     folder = posixpath.normpath(step.get("working-directory") or folder)
     for command, place in placed(str(step.get("run") or ""), folder):

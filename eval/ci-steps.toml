@@ -429,3 +429,23 @@ install = "stays"
 dir = "src-tauri"
 runs = ["cargo fmt --all -- --color=always --check"]
 rasp = ["fmt --check -- *.rs"]
+
+[[left_out]]
+repo = "taosdata/TDengine"
+job = "new-tdgpt-test.yml#unit-test"
+reason = "flake8 ran two checks and rasp only one of them"
+
+[[left_out]]
+repo = "lapce/lapce"
+job = "ci.yml#fmt"
+reason = "typos ran in another version than in the workflow"
+
+[[left_out]]
+repo = "apache/apisix"
+job = "code-lint.yml#sc-lint"
+reason = "ShellCheck ran in another version than in the workflow"
+
+[[left_out]]
+repo = "activeadmin/activeadmin"
+job = "github-actions-lint.yml#github_actions_lint"
+reason = "actionlint ran in another version than in the workflow"

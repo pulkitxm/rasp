@@ -2,13 +2,17 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
   best,
+  bestPassing,
   byTool,
   failing,
   known,
   outcome,
   passes,
+  rasp,
+  readIn,
   warned,
   faster,
+  fasterAndPasses,
   install,
   kinds,
   steps,
@@ -84,20 +88,27 @@ describe("steps of real workflows", () => {
   });
 
   test("a step passes by its exit code, not by its findings", () => {
-    for (const step of passes) expect(step.rasp_fails).toBe(false);
-    for (const step of warned) {
-      expect(step.rasp_fails).toBe(false);
-      expect(step.rasp_found).toBeGreaterThan(0);
-    }
+    const raw = JSON.parse(read("../src/data/ci-steps.json")).steps;
+    expect(passes.length).toBe(raw.filter((step) => !step.rasp_fails).length);
+    expect(warned.length).toBeGreaterThan(0);
+    expect(fasterAndPasses.length).toBe(
+      raw.filter((step) => step.rasp_s < step.tool_s && !step.rasp_fails)
+        .length,
+    );
+    expect(outcome(bestPassing)).toBe("passes");
     expect(outcome({ rasp_fails: false, tool_fails: true })).toBe("passes");
     expect(outcome({ rasp_fails: true, tool_fails: false })).toBe("fails");
     expect(outcome({ rasp_fails: true, tool_fails: true })).toBe(
-      "fails, tool too",
+      "fails, allowed",
     );
     const allowed = plan.filter((step) => step.may_fail);
     expect(failing.map((step) => step.job).sort()).toEqual(
       allowed.map((step) => step.job).sort(),
     );
+  });
+
+  test("what was read by hand belongs to the measured version", () => {
+    expect(rasp).toBe(readIn);
   });
 
   test("every step has a time on both sides", () => {

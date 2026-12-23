@@ -11,22 +11,18 @@ type Repo = {
   lines: number;
   packages: number;
   lock_lines: number | null;
+  failed: string | null;
 };
 
 export const { rasp, date, survey, weight } = data;
-const languages: Record<string, string> = {
-  json: "json",
-  toml: "toml",
-  yaml: "yaml",
-  flake8: "ini",
-};
+const languages = ["json", "toml", "yaml"];
 export const language = (file: File) =>
-  file.text.startsWith("#!")
-    ? "bash"
-    : (languages[file.name.split(".").at(-1)!] ?? "text");
+  languages.find((ending) => file.name.endsWith(`.${ending}`)) ?? "text";
 export const repos = data.repos as Repo[];
 export const all = repos.filter((row) => row.left.length === 0);
-export const none = repos.filter((row) => row.gone.length === 0);
+export const failed = repos.filter((row) => row.failed);
+export const none = repos.filter((row) => row.gone.length === 0 && !row.failed);
+export const readIn = "0.1.6";
 export const some = repos.filter(
   (row) => row.gone.length > 0 && row.left.length > 0,
 );
@@ -67,7 +63,14 @@ export const lock = repos
   .filter((row) => row.lock_lines)
   .toSorted((a, b) => b.lock_lines! - a.lock_lines!)[0];
 
+const remarks: Record<string, string> = {
+  "yadm-dev/yadm":
+    "Import sorting is lost here: isort is gone, and the new list of rules has no I, which is the group that sorts imports.",
+  "matplotlib/viscm":
+    "The option --exit-non-zero-on-fix is lost here, which a comment in the old file calls important for CI.",
+};
 export const shown = data.shown.map((row) => ({
+  remark: remarks[row.repo],
   ...repos.find((found) => found.repo === row.repo)!,
   before: row.before as File[],
   after: row.after as File[],
