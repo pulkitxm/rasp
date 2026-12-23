@@ -67,3 +67,9 @@ fn a_line_of_dashes_before_the_section_name_ends_the_front_matter() {
         "---\na: b\n--- note_One\n\nText.\n"
     );
 }
+
+#[test]
+fn a_page_that_opens_with_a_rule_is_no_draft() {
+    let page = "---\n\nSome prose.\n\n--- back\n";
+    assert_eq!(format(page), "***\n\nSome prose.\n\n--- back\n");
+}

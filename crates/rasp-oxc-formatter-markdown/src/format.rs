@@ -268,9 +268,12 @@ fn draft_front_matter(source: &str) -> Option<FrontMatter<'_>> {
             return None;
         }
         if is_draft_section(line_end) {
-            return Some(FrontMatter {
+            let value = &source[start..end.saturating_sub(1).max(start)];
+            let first =
+                value.lines().find(|line| !line.trim().is_empty() && !line.starts_with('#'));
+            return first.is_none_or(starts_with_key).then_some(FrontMatter {
                 raw: &source[..end + line_end.len()],
-                value: &source[start..end.saturating_sub(1).max(start)],
+                value,
                 start_delimiter: "---",
                 end_delimiter: line_end,
                 explicit_language: None,
