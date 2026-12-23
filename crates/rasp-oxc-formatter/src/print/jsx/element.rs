@@ -119,6 +119,10 @@ impl<'a> AnyJsxTagWithChildren<'a, '_> {
                 FormatTrailingComments::Comments(all).fmt(f);
             } else {
                 FormatTrailingComments::Comments(comments).fmt(f);
+                if ends_line {
+                    // The next ones lead what follows
+                    return;
+                }
             }
             return self.format_default_trailing_comments(f);
         } else {
