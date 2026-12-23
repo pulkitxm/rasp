@@ -1460,6 +1460,8 @@ RUN dnf install -y --color never bash-5.2.37 && dnf clean all
 
 hadolint 2.16.1 does not know that these options take a value, so it takes `100` and `never` for packages without a version and reports DL3013 and DL3041. rasp knows every option of `pip install` and `dnf install` that takes a value, from the help texts of pip 9.0.3 to 26.3.1 and dnf 4.14.0, and reports nothing. For pip this changes `--all-releases`, `--build-constraint`, `--cache-dir`, `--cert`, `--client-cert`, `--config-settings`, `--download`, `--exists-action`, `--global-option`, `--group`, `--install-option`, `--keyring-provider`, `--log`, `--only-final`, `--refresh-package`, `--report`, `--requirements-from-script`, `--resume-retries`, `--retries`, `--timeout`, `--uploaded-prior-to`, `--use-deprecated`, `--use-feature`, `-C` and `-d`. For dnf it changes `--advisory`, `--bz`, `--color`, `--cve`, `--disableexcludes`, `--excludepkgs`, `--rpmverbosity`, `--sec-severity` and their other spellings.
 
+When a value is joined to its letter, as in `dnf install -y -d1 bash` or `apt-get install -y -tstable curl`, hadolint takes the package behind it for the value and reports nothing. rasp reports the package without a version.
+
 ## Dockerfile: `npm install github:user/repo#v1` is pinned
 
 npm takes the part behind `#` as the commit, tag or branch. hadolint 2.16.1 reports DL3016 for `github:user/repo#v1` and accepts `git+https://github.com/user/repo#v1`. rasp accepts both.

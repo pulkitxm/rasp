@@ -48,3 +48,18 @@ fn a_plugin_to_enable_is_no_package() {
     assert!(!reports("DL3041", &format!("{run} bar-1.0")));
     assert!(reports("DL3041", &format!("{run} bar")));
 }
+
+#[test]
+fn a_value_joined_to_its_letter_leaves_the_package_alone() {
+    for (rule, run, pinned) in [
+        ("DL3041", "RUN dnf install -y -d1 -e0", "-1.0"),
+        ("DL3041", "RUN dnf install -yxfoo", "-1.0"),
+        ("DL3013", "RUN pip install --no-cache-dir -tdir", "==1"),
+        ("DL3013", "RUN pip install --no-cache-dir -Ut dir", "==1"),
+        ("DL3008", "RUN apt-get install -y -tstable", "=1"),
+        ("DL3008", "RUN apt-get install -yt stable", "=1"),
+    ] {
+        assert!(reports(rule, &format!("{run} a")), "{run}");
+        assert!(!reports(rule, &format!("{run} a{pinned}")), "{run}");
+    }
+}

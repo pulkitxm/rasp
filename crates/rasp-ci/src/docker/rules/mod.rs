@@ -184,11 +184,7 @@ impl Command {
         while let Some(word) = words.next() {
             if !is_flag(word) {
                 plain.push(word.as_str());
-            } else if !word.contains('=')
-                && flag_names(word)
-                    .iter()
-                    .any(|name| valued.contains(&name.as_str()))
-            {
+            } else if awaits_value(word, valued) {
                 let _ = words.next();
             }
         }
@@ -198,6 +194,18 @@ impl Command {
 
 fn is_flag(word: &str) -> bool {
     word.starts_with('-') && word != "-" && word != "--"
+}
+
+fn awaits_value(word: &str, valued: &[&str]) -> bool {
+    if word.contains('=') {
+        return false;
+    }
+    if let Some(name) = word.strip_prefix("--") {
+        return name.len() > 1 && valued.contains(&name);
+    }
+    let mut letters = flag_names(word).into_iter();
+    let found = letters.any(|name| valued.contains(&name.as_str()));
+    found && letters.next().is_none()
 }
 
 fn flag_names(word: &str) -> Vec<String> {
