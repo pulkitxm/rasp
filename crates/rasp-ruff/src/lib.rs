@@ -498,6 +498,8 @@ https://github.com/astral-sh/ruff/issues/new?title=%5BLinter%20panic%5D
             if !diagnostics.fixed.is_empty() || diagnostics::has_refused() {
                 return Ok(ExitStatus::Failure);
             }
+        } else if fix_only && diagnostics::has_refused() {
+            return Ok(ExitStatus::Failure);
         } else if fix_only {
             // If we're only fixing, we want to exit zero (since we've fixed all fixable
             // violations), unless we're explicitly asked to exit non-zero on fix.

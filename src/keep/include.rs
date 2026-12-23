@@ -13,6 +13,7 @@ pub(crate) enum Category {
     Fixtures,
     Generated,
     Licences,
+    Minified,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -43,6 +44,7 @@ pub(super) fn is_refused(keep: Keep) -> bool {
         Keep::TestData => Category::Fixtures,
         Keep::Generated => Category::Generated,
         Keep::Licence => Category::Licences,
+        Keep::Minified | Keep::Mapped => Category::Minified,
         _ => return true,
     };
     INCLUDED.load(Ordering::Relaxed) & bit(category) == 0

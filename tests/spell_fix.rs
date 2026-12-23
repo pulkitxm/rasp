@@ -5,8 +5,14 @@ fn the() -> String {
     ["te", "h"].concat()
 }
 
-fn fixed(files: &[(&str, String)]) -> (Vec<String>, String) {
+fn project() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    dir
+}
+
+fn fixed(files: &[(&str, String)]) -> (Vec<String>, String) {
+    let dir = project();
     for (name, text) in files {
         let path = dir.path().join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -416,7 +422,7 @@ fn deeply_nested_markdown_is_left_alone() {
 fn the_reason_does_not_change_the_fingerprint_of_a_finding() {
     let line = sentence();
     let fingerprint = |text: &str| {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = project();
         std::fs::write(dir.path().join("a.rs"), text).unwrap();
         let output = spell(dir.path(), &["--format", "gitlab"]);
         let issues: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();

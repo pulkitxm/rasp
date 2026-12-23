@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 const MIB: u64 = 1024 * 1024;
@@ -8,6 +10,20 @@ const MAX_MIB: u64 = 10;
 pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 
 static REPORTED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static HAS_UNCHECKED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
+    HAS_UNCHECKED.store(true, Ordering::Relaxed);
+    report(path, reason);
+}
+
+pub(crate) fn settle(code: ExitCode) -> ExitCode {
+    if HAS_UNCHECKED.load(Ordering::Relaxed) {
+        ExitCode::from(2)
+    } else {
+        code
+    }
+}
 
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
     let first = REPORTED
@@ -23,8 +39,17 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
     }
 }
 
+pub(crate) fn walk_failed(path: &Path, error: &std::io::Error) {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        report(path, error);
+    } else {
+        unchecked(path, error);
+    }
+}
+
 pub(crate) fn walk_error(error: &ignore::Error) {
     match error {
+        ignore::Error::WithPath { path, err } if is_io(err) => unchecked(path, &reason(err)),
         ignore::Error::WithPath { path, err } => report(path, &reason(err)),
         ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
             walk_error(err);
@@ -37,19 +62,29 @@ pub(crate) fn walk_error(error: &ignore::Error) {
 
 pub(crate) fn read_error(path: &Path, error: &std::io::Error) {
     if error.kind() != std::io::ErrorKind::NotFound {
-        report(path, error);
+        unchecked(path, error);
     }
 }
 
 pub(crate) fn too_large(path: &Path, len: u64) -> bool {
     let large = len > MAX_BYTES;
     if large {
-        report(
+        unchecked(
             path,
             &format!("{} MiB is over the {MAX_MIB} MiB limit", len.div_ceil(MIB)),
         );
     }
     large
+}
+
+fn is_io(error: &ignore::Error) -> bool {
+    match error {
+        ignore::Error::Io(error) => error.kind() != std::io::ErrorKind::NotFound,
+        ignore::Error::WithDepth { err, .. }
+        | ignore::Error::WithLineNumber { err, .. }
+        | ignore::Error::WithPath { err, .. } => is_io(err),
+        _ => false,
+    }
 }
 
 fn reason(error: &ignore::Error) -> String {

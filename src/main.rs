@@ -90,16 +90,18 @@ fn main() -> ExitCode {
     }
     match cli::run() {
         Ok(code) => {
-            keep::say_what_was_left(&mut std::io::stderr().lock());
+            let code = keep::settle(&mut std::io::stderr().lock(), code);
             footer::finish();
             code
         }
-        Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,
+        Err(error) if closed_stdout(&error) => {
+            keep::settle(&mut std::io::stderr().lock(), ExitCode::SUCCESS)
+        }
         Err(error) => {
             let mut err = std::io::stderr().lock();
-            keep::say_what_was_left(&mut err);
+            let code = keep::settle(&mut err, ExitCode::from(2));
             drop(writeln!(err, "rasp: {error:#}"));
-            ExitCode::from(2)
+            code
         }
     }
 }

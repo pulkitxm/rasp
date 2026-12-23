@@ -16,7 +16,8 @@ done
 
 struct Run {
     texts: Vec<String>,
-    stderr: String,
+    text: String,
+    code: Option<i32>,
     log: String,
     took: Duration,
 }
@@ -51,13 +52,14 @@ fn fmt(files: &[(&str, &str)]) -> Run {
             .iter()
             .map(|(rel, _)| std::fs::read_to_string(dir.path().join(rel)).unwrap())
             .collect(),
-        stderr: String::from_utf8(output.stderr).unwrap(),
+        text: String::from_utf8([output.stdout, output.stderr].concat()).unwrap(),
+        code: output.status.code(),
         log: std::fs::read_to_string(log).unwrap(),
     }
 }
 
 #[test]
-fn a_file_that_the_formatter_never_finishes_is_skipped_alone() {
+fn a_file_that_the_formatter_never_finishes_fails_alone() {
     for ext in ["kt", "java"] {
         let names: Vec<String> = ["A", "B", "Slow", "Y", "Z"]
             .iter()
@@ -75,13 +77,17 @@ fn a_file_that_the_formatter_never_finishes_is_skipped_alone() {
                 "formatted\n"
             ],
             "{ext}: {}",
-            run.stderr
+            run.text
         );
         assert!(
-            run.stderr.contains(&format!("skipped: Slow.{ext} (")),
+            run.text.contains(&format!("Slow.{ext}  "))
+                && run
+                    .text
+                    .contains("timed out after 2s, so it was left unformatted"),
             "{ext}: {}",
-            run.stderr
+            run.text
         );
+        assert_eq!(run.code, Some(2), "{ext}: {}", run.text);
         assert!(run.took < Duration::from_secs(20), "{ext}: {:?}", run.took);
     }
 }
@@ -92,7 +98,7 @@ fn a_large_file_is_formatted_in_a_run_of_its_own() {
         let (small, large) = (format!("A.{ext}"), format!("Large.{ext}"));
         let text = "x\n".repeat(100_000);
         let run = fmt(&[(&small, "x\n"), (&large, &text)]);
-        assert_eq!(run.texts, ["formatted\n", "formatted\n"], "{}", run.stderr);
+        assert_eq!(run.texts, ["formatted\n", "formatted\n"], "{}", run.text);
         let alone = |line: &str| line.ends_with(&large) && !line.contains(&format!(" {small} "));
         assert!(run.log.lines().any(alone), "{}", run.log);
     }

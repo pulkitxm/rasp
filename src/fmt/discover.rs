@@ -451,13 +451,6 @@ impl Resolver {
             );
     }
 
-    pub(crate) fn warn(&self, note: String) {
-        self.notes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend([note]);
-    }
-
     pub(crate) fn ignored(&self, path: &Path) -> bool {
         self.ignores.iter().any(|ignore| ignores(ignore, path)) || in_helm_templates(path)
     }

@@ -120,7 +120,7 @@ fn a_refused_file_is_named_in_every_output_of_a_format_check() {
 }
 
 #[test]
-fn a_format_run_that_writes_names_the_file_even_when_quiet() {
+fn a_format_run_that_writes_fails_and_names_the_file_even_when_quiet() {
     for (how, says) in [
         (&["fmt"][..], true),
         (&["fmt", "-q"], true),
@@ -129,7 +129,7 @@ fn a_format_run_that_writes_names_the_file_even_when_quiet() {
     ] {
         let dir = listed();
         let output = rasp(dir.path(), how);
-        assert_eq!(output.status.code(), Some(0), "{how:?}");
+        assert_eq!(output.status.code(), Some(1), "{how:?}");
         assert_eq!(err(&output).contains("a.js, b.py"), says, "{how:?}");
         assert_eq!(read(dir.path(), "a.js"), SCRIPT);
         assert_eq!(read(dir.path(), "b.py"), PYTHON);
@@ -148,7 +148,8 @@ fn text_from_an_editor_is_judged_like_the_file() {
         assert_eq!(checked.status.code(), Some(1), "{}", err(&checked));
         assert!(err(&checked).contains("listed in a checksum file"));
         let written = piped(dir.path(), &["fmt", "--stdin-filepath", name], text);
-        assert_eq!(written.status.code(), Some(0), "{}", err(&written));
+        assert_eq!(written.status.code(), Some(1), "{}", err(&written));
+        assert!(err(&written).contains("listed in a checksum file"));
         assert_eq!(out(&written), text);
     }
     let unused = "import os\n";

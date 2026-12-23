@@ -754,15 +754,15 @@ impl FromIterator<List> for Lists {
 
 impl Lists {
     fn has(&self, file: &Path) -> bool {
-        if self.lists.is_empty() {
-            return false;
-        }
+        !self.lists.is_empty() && self.that_may_name(file).any(|list| list.has(file))
+    }
+
+    fn that_may_name(&self, file: &Path) -> impl Iterator<Item = &List> {
         let hash = twox_hash::XxHash3_64::oneshot(slashed(file).as_bytes());
         let start = self.by_path.partition_point(|(known, _)| *known < hash);
         let same = self.by_path.iter().skip(start);
-        same.take_while(|(known, _)| *known == hash)
+        same.take_while(move |(known, _)| *known == hash)
             .filter_map(|(_, at)| self.lists.get(*at))
-            .any(|list| list.has(file))
     }
 }
 
@@ -859,6 +859,9 @@ pub(crate) fn beside(path: &Path) -> Option<Keep> {
             is_listed.then_some(Keep::Listed)
         })
 }
+
+#[cfg(test)]
+mod tests;
 
 #[cfg(test)]
 pub(super) fn patterns_compile() -> bool {

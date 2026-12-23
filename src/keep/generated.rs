@@ -1,0 +1,314 @@
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use crate::lang::Lang;
+
+const REACH: usize = 16 * 1024;
+const GO_START: &str = "// Code generated ";
+const GO_END: &str = " DO NOT EDIT.";
+
+const BLOCKS: &[(&str, &str)] = &[
+    ("/*", "*/"),
+    ("<!--", "-->"),
+    ("<%--", "--%>"),
+    ("<%#", "%>"),
+    ("{{!--", "--}}"),
+    ("{{!", "}}"),
+    ("{#", "#}"),
+    ("{-", "-}"),
+    ("(*", "*)"),
+    ("@*", "*@"),
+    ("<#", "#>"),
+    ("--[[", "]]"),
+    ("\n=begin", "\n=end"),
+];
+const PYTHON_BLOCKS: &[(&str, &str)] = &[("\"\"\"", "\"\"\""), ("'''", "'''")];
+const LINES: &[&str] = &[
+    "//", "#", "--", ";", "%", "::", "REM ", "rem ", "Rem ", "@REM ", "@rem ", ".. ",
+];
+const BEFORE_A_HEADER: &[&str] = &[
+    "#!",
+    "#[",
+    "<?",
+    "?>",
+    "<!DOCTYPE",
+    "<!doctype",
+    "\"use ",
+    "'use ",
+    "@charset",
+    "---",
+    "%YAML",
+    "%TAG",
+    "package ",
+    "@echo off",
+];
+const TEMPLATES: &[&str] = &[
+    "mustache",
+    "handlebars",
+    "hbs",
+    "inja",
+    "stencil",
+    "tmpl",
+    "tpl",
+    "gotmpl",
+    "template",
+    "liquid",
+    "jinja",
+    "jinja2",
+    "j2",
+    "njk",
+    "erb",
+    "ejs",
+    "tera",
+    "tt",
+    "ftl",
+    "vm",
+    "stg",
+];
+const DIRECTIVES: &[&str] = &[
+    "if",
+    "ifdef",
+    "ifndef",
+    "elif",
+    "else",
+    "endif",
+    "define",
+    "undef",
+    "pragma",
+    "include",
+    "include_next",
+    "import",
+    "nullable",
+    "error",
+    "warning",
+    "line",
+    "region",
+];
+
+pub(super) fn says_so(rel: &str, text: &str) -> bool {
+    let lang = Lang::detect(rel);
+    let ext = rel.rsplit('.').next().unwrap_or("");
+    if TEMPLATES.contains(&ext) {
+        return false;
+    }
+    if lang == Lang::Go && follows_the_go_convention(text) {
+        return true;
+    }
+    let mut end = text.len().min(REACH);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let text = text.get(..end).unwrap_or(text);
+    may_name_a_generator(text) && is_a_header(&leading_comments(rel, text, lang))
+}
+
+fn follows_the_go_convention(text: &str) -> bool {
+    let mut in_block = false;
+    for line in text.lines() {
+        if line
+            .strip_prefix(GO_START)
+            .is_some_and(|rest| rest.ends_with(GO_END))
+        {
+            return true;
+        }
+        let mut rest = line.trim_start_matches(['\u{feff}', ' ', '\t']);
+        loop {
+            if in_block {
+                let Some((_, after)) = rest.split_once("*/") else {
+                    break;
+                };
+                in_block = false;
+                rest = after;
+            }
+            rest = rest.trim_start();
+            if let Some(inside) = rest.strip_prefix("/*") {
+                in_block = true;
+                rest = inside;
+            } else if rest.is_empty() || rest.starts_with("//") {
+                break;
+            } else {
+                return false;
+            }
+        }
+    }
+    false
+}
+
+fn may_name_a_generator(text: &str) -> bool {
+    static WORDS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"(?i)generated|not (?:be )?(?:edit|modif|chang|touch)|created by|made by gnu")
+            .ok()
+    });
+    WORDS.as_ref().is_some_and(|words| words.is_match(text))
+}
+
+fn leading_comments(rel: &str, text: &str, lang: Lang) -> String {
+    let is_page = matches!(lang, Lang::Markdown) || super::is_readme(rel);
+    let mut header = String::new();
+    let mut rest = text.trim_start_matches('\u{feff}');
+    loop {
+        let start = rest.trim_start();
+        let begins_a_line = rest.len() != start.len() || header.is_empty();
+        rest = start;
+        if rest.is_empty() {
+            break;
+        }
+        if let Some((inside, after)) = block(rest, lang, begins_a_line) {
+            add(&mut header, inside);
+            rest = after;
+            continue;
+        }
+        let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
+        if let Some(tag) = ["<?php", "<?hh"]
+            .iter()
+            .find_map(|tag| line.strip_prefix(tag))
+        {
+            rest = rest.get(line.len() - tag.len()..).unwrap_or("");
+            continue;
+        }
+        if !is_before_a_header(line, lang) {
+            let Some(inside) = line_comment(rel, line, lang).filter(|_| !is_page) else {
+                break;
+            };
+            add(&mut header, inside);
+        }
+        rest = after;
+    }
+    header
+}
+
+fn block(rest: &str, lang: Lang, begins_a_line: bool) -> Option<(&str, &str)> {
+    let python = if lang == Lang::Python {
+        PYTHON_BLOCKS
+    } else {
+        &[]
+    };
+    BLOCKS.iter().chain(python).find_map(|(open, close)| {
+        let inside = match open.strip_prefix('\n') {
+            Some(open) if begins_a_line => rest.strip_prefix(open),
+            Some(_) => None,
+            None => rest.strip_prefix(open),
+        }?;
+        Some(inside.split_once(close).unwrap_or((inside, "")))
+    })
+}
+
+fn is_before_a_header(line: &str, lang: Lang) -> bool {
+    let has_directives = matches!(lang, Lang::C | Lang::Cpp | Lang::CSharp | Lang::Swift);
+    let is_directive = || {
+        let name = line.strip_prefix('#')?.trim_start();
+        let word = name
+            .split(|c: char| !c.is_ascii_alphabetic() && c != '_')
+            .next()?;
+        Some(DIRECTIVES.contains(&word))
+    };
+    BEFORE_A_HEADER.iter().any(|start| line.starts_with(start))
+        && !(lang == Lang::Go && line.starts_with("package "))
+        || has_directives && is_directive() == Some(true)
+}
+
+fn line_comment<'a>(rel: &str, line: &'a str, lang: Lang) -> Option<&'a str> {
+    let ext = rel.rsplit('.').next().unwrap_or("");
+    let own = match ext.to_ascii_lowercase().as_str() {
+        "vb" | "vbs" | "bas" | "frm" => "'",
+        "vim" => "\"",
+        "f" | "f90" | "f95" | "f03" | "f08" | "properties" => "!",
+        _ => "//",
+    };
+    if lang == Lang::Css {
+        return None;
+    }
+    LINES
+        .iter()
+        .chain([&own])
+        .find_map(|mark| line.strip_prefix(mark))
+}
+
+fn add(header: &mut String, comment: &str) {
+    for line in comment.lines() {
+        let line = line.trim_matches(|c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '*' | '!' | '#' | '/' | ';' | '%' | '-' | '=' | '~' | '_' | '|' | '+'
+                )
+        });
+        for word in line.split_whitespace() {
+            if !header.is_empty() && !header.ends_with('\n') {
+                header.push(' ');
+            }
+            header.push_str(&word.to_lowercase());
+        }
+        header.push('\n');
+    }
+}
+
+const PROHIBITION: &str = r"(?:do not|don't|don\x{2019}t|never)\s+(?:manually\s+)?(?:edit|modify|change|touch|alter)|not\s+(?:to\s+)?(?:be\s+)?(?:manually\s+)?(?:edited|modified|changed)|(?:editing|modifying|changing) (?:it|this file)[^\n]*not advised|any local change|changes (?:made )?(?:in|to|here|will)|will be (?:lost|overwritten|regenerated)";
+
+static SENTENCES: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let auto = r"(?:(?:auto(?:matically)?|machine|computer|programmatically)[\s-]*)";
+    let by = r"(?:by|from|with|using|via|based on|through)\b";
+    let whole = r"(?:source |header |go |java |python |typescript |javascript )?(?:file|dockerfile|makefile|workflow|script)";
+    let part = r"(?:source )?(?:file|code|source|class|module|package|header|schema|configuration)";
+    let was = r"(?:is|was|has been|gets|is being)";
+    let alone = r"\s*(?:[.!,;:()\x{2013}\x{2014}-]|$)";
+    let end = r"\s*(?:[.!\x{2013}\x{2014}-]|$)";
+    let edit = r"(?:edit|modify|change|touch|alter)";
+    let not = r"(?:please\s+)?(?:do not|don't|don\x{2019}t|never)";
+    let note =
+        r"(?:(?:note|warning|attention|caution|important|notice|danger)\b[\s:!,-]*(?:that\s+)?)*";
+    let start = r"(?:^|[.;:!|)] ?|\s[\x{2013}\x{2014}-]+\s)\s*";
+    Regex::new(&format!(
+        r"(?mx)
+        (?-x:{start}{note}(?:this is )?code generated\b[^\n]*\b{not} {edit}\b)
+        |(?-x:{start}(?:@[\w-]+\s+)*(?:[\w-]+\.\w+ )?(?:this file {was} )?(?:automatically )?@generated(?:\s+(?:by|from|signedsource)\b|{alone}))
+        |(?-x:^<auto-?generated\s*/?>(?:$|.*</auto-?generated>))
+        |(?-x:{start}{note}this {whole} {was} (?:an? )?{auto}?generated(?:{alone}|\s+(?:{by}|and\b|file\b|code\b|{not}\b)))
+        |(?-x:{start}{note}this {part} {was} (?:{auto}?generated {by}|{auto}generated{alone}))
+        |(?-x:{start}{note}(?:this file is )?{auto}generated(?: (?:source|header|{whole}|{part}))?(?:{alone}|\s+{by}|\s+{not}\b))
+        |(?-x:{start}{note}(?:this is (?:an? )?)?(?:cmake |{auto})?generated (?:source |header )?(?:file|code|source|class|script)\s*[.!,;:()\x{{2013}}\x{{2014}}-]*\s*{not}(?: {edit}|$))
+        |(?-x:{start}{note}(?:this (?:\w+ )?{part} {was} |data )?{auto}?generated {by} (?:the )?[`'\x22]?[\w./$-]*\w\.(?:py|php|m?js|ts|pl|rb|sh|ps1|awk|lua|exe|jar|cmake)\b)
+        |(?-x:{start}{note}this is an? {auto}?generated (?:source |header )?file{alone})
+        |(?-x:{start}(?:this )?file {auto}?generated(?:{alone}|\s+{by}))
+        |(?-x:{start}{note}{not} {edit}\s+(?:the contents? of )?this (?:\w+ )?file(?: (?:directly|manually|by hand|by yourself|yourself))*\s*(?:[.!;:(\x{{2013}}\x{{2014}}-]|$))
+        |(?-x:{start}{note}this file (?:should|must|is) not (?:to )?be (?:manually )?(?:edited|modified|changed))
+        |(?-x:{start}{not} {edit} (?:it )?(?:manually|by hand){end})
+        |(?-x:^created by cgo -godefs)
+        |(?-x:^(?:\W*(?:form|widget) (?:implementation )?generated from reading ui file|meta object code from reading c\+\+ file|created by: (?:the resource compiler for (?:qt|py)|the qt meta object compiler|(?:py)?qt\d? (?:ui code generator|user interface compiler)))\b)
+        |(?-x:^a bison parser, made (?:by|from) )
+        |(?-x:^(?:ansi-c|c\+\+|kr-c|c) code produced by gperf\b)
+        |(?-x:^(?:a lexical scanner generated by flex|parser generated by jison|(?:makefile|config\.h)\.in generated by auto|config\.h\.in\. generated from configure|(?:\w+ )?mocks generated by mockito))
+        ",
+    ))
+    .ok()
+});
+
+static BY_A_TOOL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"(?m)^(?:\S+\. |(?:this )?code )?(?:is |was )?generated (?:code )?(?:automatically )?(?:by|using|with|from)\b[:\s]*(?:the\s+)?(?:(?:swift generator plugin for the )?protocol buffer|grpc\b|cython\b|nanopb|upb\b|swiftgen|sourcery|r\.swift|dagger|gnu autoconf|automake|swig\b|bison\b|flex \d|re2c|ragel|jflex|javacc|coffeescript|livescript|haxe|rescript|bucklescript|purs\b|peg\.js|peggy|nearley|delombok|open[ -]?api|openapi|swagger|https?://(?:openapi-generator\.tech|github\.com/swagger-api)|nswag|orval\b|sqlc\b|thrift|flatbuffers|flatc\b|rust-bindgen|cbindgen|gpb_compile|wayland-scanner|protoc\b|wsdl2|wsimport|xjc|graphql[ -]code|prisma\b|hasura|graphviz|\S+\.g4? by antlr|\S+ by antlr|antlr|\S+\.in by configure|dts-bundle-generator)|^generated\b[^\n]*(?:\n[^\n]*){{0,6}}(?:{PROHIBITION})"
+    ))
+    .ok()
+});
+
+static BY_A_PERSON: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"generated by hand|generated by [^\n]{0,30}\binit\b|feel free to|you (?:can|may) (?:\w+ )?(?:edit|modify|change) (?:it|this|the file)\b|safe to (?:edit|modify|change)|please (?:edit|modify|adapt|change) (?:it |this file )?(?:to|as)\b|(?:then|now|later|since|subsequently|afterwards)\s+(?:\w+\s+){0,2}(?:edited|modified|maintained|changed)\s+(?:by hand|manually)|`(?:rspec --init|rails generate|rails g)\b",
+    )
+    .ok()
+});
+
+static WHILE_RUNNING: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"generated(?:\s+\S+){0,8}?\s+(?:at (?:run-?\s?time|startup|start-up)|on (?:demand|the fly|request)|is (?:checked|parsed|read)|and cached)\b")
+        .ok()
+});
+
+fn is_a_header(header: &str) -> bool {
+    let has = |regex: &LazyLock<Option<Regex>>| {
+        regex.as_ref().is_some_and(|regex| regex.is_match(header))
+    };
+    !has(&BY_A_PERSON) && (has(&SENTENCES) || has(&BY_A_TOOL)) && !has(&WHILE_RUNNING)
+}
+
+#[cfg(test)]
+mod tests;

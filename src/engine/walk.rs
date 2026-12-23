@@ -61,9 +61,9 @@ pub(super) struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    fn report(&self, path: &Path, reason: &dyn std::fmt::Display) {
+    fn report(&self, path: &Path, error: &std::io::Error) {
         if !self.is_quiet {
-            crate::skipped::report(path, reason);
+            crate::skipped::walk_failed(path, error);
         }
     }
 

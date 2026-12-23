@@ -380,23 +380,23 @@ fn a_refused_file_with_nothing_added_is_not_a_success() {
 }
 
 #[test]
-fn many_lists_and_many_files_end_in_time() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
-    let hex = digest::<sha2::Sha256>("x");
+fn every_file_of_many_lists_is_found() {
+    let hex = digest::<sha2::Sha256>(TEXT);
+    let dir = repository(&[("src/free.json", TEXT.as_bytes())]);
     let mut all = String::new();
-    for at in 0..3000 {
-        write(dir.path(), &format!("src/f{at}.ts"), b"let a = 1;  \n");
+    for at in 0..300 {
+        write(dir.path(), &format!("src/f{at}.json"), TEXT.as_bytes());
+        let list = format!("checksums/z{at}.tar.sha256");
         let one = format!("{hex}  z{at}.tar\n");
-        write(
-            dir.path(),
-            &format!("checksums/z{at}.tar.sha256"),
-            one.as_bytes(),
-        );
-        writeln!(all, "{hex}  src/f{at}.ts").unwrap();
+        write(dir.path(), &list, one.as_bytes());
+        writeln!(all, "{hex}  src/f{at}.json").unwrap();
     }
     write(dir.path(), "checksums/SHA256SUMS", all.as_bytes());
-    let started = std::time::Instant::now();
-    drop(rasp(dir.path(), &["check", "-q"]));
-    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+    let output = rasp(dir.path(), &["fmt"]);
+    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+    let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+    for at in 0..300 {
+        assert_eq!(read(&format!("src/f{at}.json")), TEXT, "{at}");
+    }
+    assert_ne!(read("src/free.json"), TEXT);
 }

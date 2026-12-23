@@ -42,6 +42,7 @@ pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 use self::oxc::verbatim_lines;
 use self::stable::{Passes, Settled};
 use crate::engine::{self, Request};
+use crate::keep::Keep;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -549,6 +550,14 @@ pub(crate) struct Failed {
 }
 
 impl Failed {
+    fn left(path: String, reason: &str) -> Self {
+        Self {
+            path,
+            message: left_unformatted(reason),
+            missing: None,
+        }
+    }
+
     fn external(path: &str, error: &anyhow::Error) -> Self {
         Self {
             path: path.to_owned(),
@@ -583,6 +592,7 @@ enum FileOutcome {
     Clean,
     Kept,
     Skipped,
+    Built(String, Keep),
     Changed(Changed),
     Failed(Failed),
     Config(ConfigError),
@@ -602,6 +612,19 @@ impl FileOutcome {
             |stopped| Self::Stopped(rel.to_owned(), stopped.to_string()),
         )
     }
+}
+
+pub(crate) const NOT_UTF8: &str = "could not be read as UTF-8 text";
+
+pub(crate) fn left_unformatted(reason: &str) -> String {
+    format!("{reason}, so it was left unformatted")
+}
+
+fn unsupported(parser: Parser) -> String {
+    format!(
+        "is set to prettier's `{}` parser, which rasp does not support",
+        parser.name()
+    )
 }
 
 pub(crate) fn line_changes(before: &str, after: &str) -> (usize, usize) {
@@ -635,31 +658,25 @@ pub(crate) fn format_file(
     };
     if let Kind::External(formatter) = kind {
         let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
-        return Ok(Some(settled_text(resolver, rel, text, settled, range)));
+        return settled_text(text, settled, range).map(Some);
     }
     let settings = resolver.resolve(path, kind.group())?;
-    if settings.skip {
+    if settings.skip || Keep::skips_layout(rel, text).is_some() {
         return Ok(None);
     }
-    let Ok(kind) = kind.with_parser(settings.options.parser) else {
-        return Ok(None);
-    };
+    let kind = kind
+        .with_parser(settings.options.parser)
+        .map_err(|parser| anyhow::anyhow!(left_unformatted(&unsupported(parser))))?;
     let settled = on_large_stack(|| {
         stable::settle(text, |text| {
             format_text(path, kind, text, &settings.options)
         })
     })??;
-    Ok(Some(settled_text(resolver, rel, text, settled, range)))
+    settled_text(text, settled, range).map(Some)
 }
 
-fn settled_text(
-    resolver: &Resolver,
-    rel: &str,
-    text: &str,
-    settled: Settled,
-    range: Option<Span>,
-) -> String {
-    match settled {
+fn settled_text(text: &str, settled: Settled, range: Option<Span>) -> Result<String> {
+    Ok(match settled {
         Settled::Clean => text.to_owned(),
         Settled::Becomes {
             text: formatted, ..
@@ -667,11 +684,8 @@ fn settled_text(
             Some(span) => splice_range(text, &formatted, span),
             None => formatted,
         },
-        Settled::Never => {
-            resolver.warn(stable::unsettled(rel));
-            text.to_owned()
-        }
-    }
+        Settled::Never => bail!(left_unformatted(&stable::unsettled())),
+    })
 }
 
 fn settle_external(
@@ -698,16 +712,29 @@ fn settle_external(
     }
 }
 
-fn not_text_note(root: &Path, path: &str) -> Option<String> {
+fn is_video(bytes: &[u8]) -> bool {
+    const PACKET: usize = 188;
+    const SYNC: u8 = b'G';
+    bytes.len() >= 2 * PACKET
+        && bytes
+            .chunks_exact(PACKET)
+            .take(5)
+            .all(|packet| packet.starts_with(&[SYNC]))
+}
+
+fn why_not_text(root: &Path, path: &str) -> Option<&'static str> {
     let bytes = std::fs::read(root.join(path)).ok()?;
+    if is_video(&bytes) {
+        return None;
+    }
     let reason = if std::str::from_utf8(&bytes).is_err() {
-        "could not be read as UTF-8 text"
+        NOT_UTF8
     } else if bytes.contains(&0) {
         "contains a NUL byte"
     } else {
         "names another encoding than UTF-8"
     };
-    Some(format!("{path} {reason}, so it was left unformatted"))
+    Some(reason)
 }
 
 pub(crate) fn run(
@@ -790,28 +817,29 @@ pub(crate) fn run(
     };
     report.notes.extend(crate::tools::take_notes());
     let mut broken = BTreeSet::new();
+    let mut built = Vec::new();
     for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
         report.sources.extend(trace);
         match outcome {
             FileOutcome::Skipped => continue,
-            FileOutcome::NotText(path) => {
-                report.notes.extend(not_text_note(request.root, &path));
+            FileOutcome::Built(path, keep) => {
+                built.push((keep, path));
                 continue;
+            }
+            FileOutcome::NotText(path) => {
+                let Some(reason) = why_not_text(request.root, &path) else {
+                    continue;
+                };
+                report.failed.push(Failed::left(path, reason));
             }
             FileOutcome::Stopped(path, reason) => {
-                report.notes.push(format!("skipped: {path} ({reason})"));
-                continue;
+                report.failed.push(Failed::left(path, &reason));
             }
             FileOutcome::Unparsed(path, parser) => {
-                report.notes.push(format!(
-                    "{path} is set to prettier's `{}` parser, which rasp does not support, so it was left unformatted",
-                    parser.name()
-                ));
-                continue;
+                report.failed.push(Failed::left(path, &unsupported(parser)));
             }
             FileOutcome::Unsettled(path) => {
-                report.notes.push(stable::unsettled(&path));
-                continue;
+                report.failed.push(Failed::left(path, &stable::unsettled()));
             }
             FileOutcome::Clean | FileOutcome::Kept => {}
             FileOutcome::Changed(changed) => report.changed.push(changed),
@@ -831,6 +859,8 @@ pub(crate) fn run(
     report.changed.sort_by(|a, b| a.path.cmp(&b.path));
     report.failed.sort_by(|a, b| a.path.cmp(&b.path));
     report.sources.sort();
+    built.sort();
+    report.notes.extend(crate::keep::summary("skipped", &built));
     report.duration = started.elapsed();
     Ok(report)
 }
@@ -968,6 +998,9 @@ fn native(
     options: &Options,
     mode: &Mode,
 ) -> FileOutcome {
+    if let Some(keep) = Keep::skips_layout(rel, text) {
+        return FileOutcome::Built(rel.to_owned(), keep);
+    }
     match stable::settle(text, |text| {
         format_with_blocks(path, kind, text, options, mode)
     }) {
@@ -1184,7 +1217,7 @@ fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> 
         added,
         removed,
         diff: (mode.diff && kept.is_none()).then(|| unified_diff(rel, text, formatted)),
-        kept: kept.map(crate::keep::Keep::note),
+        kept: kept.map(Keep::note),
     })
 }
 

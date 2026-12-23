@@ -647,7 +647,7 @@ pub(crate) fn walk_by(
                 continue;
             }
             Err(error) => {
-                crate::skipped::report(start, &error);
+                crate::skipped::unchecked(start, &error);
                 continue;
             }
         }

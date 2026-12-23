@@ -565,7 +565,7 @@ fn a_signed_text_inside_another_file_survives_every_fix() {
     }
     let written = rasp(dir.path(), &["fmt"]);
     let checked = rasp(dir.path(), &["fmt", "--check"]);
-    assert_eq!(written.status.code(), Some(0), "{}", text(&written));
+    assert_eq!(written.status.code(), Some(1), "{}", text(&written));
     assert_eq!(checked.status.code(), Some(1), "{}", text(&checked));
     assert!(
         text(&checked).contains("they are signed: a.md, a.py"),

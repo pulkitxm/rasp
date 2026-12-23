@@ -1,0 +1,133 @@
+use super::*;
+
+const LICENCE: &str = "/*!\n * A library v1.0.0\n * (c) 2024 A. Uthor\n * MIT\n */\n";
+const SCRIPT: &str = r#"!function(t,e){"object"==typeof exports&&"undefined"!=typeof module?module.exports=e():"function"==typeof define&&define.amd?define(e):(t=t||self).a=e()}(this,function(){"use strict";var t=function(t){return t&&t.b?t.b:t};function e(n){this.c=n;for(var r=0;r<n.length;r++)t(n[r])}return e.prototype.d=function(){return this.c},e});"#;
+const SHEET: &str = ".a,.b{margin:0;padding:0}.a:hover{color:#fff;background:#000}.c>.d{display:flex;align-items:center;justify-content:space-between}@media (min-width:640px){.a{width:50%}.b{width:25%;float:left}}.e::before{content:\"\\201c\";font-size:4rem}.f{transform:translate(-50%,-50%)}";
+const MAP: &str = r#"{"version":3,"file":"a.js","sources":["a.ts"],"names":[],"mappings":"AAAA"}"#;
+
+#[test]
+fn minified_code_is_known_by_its_content() {
+    let crlf = |text: &str| text.replace('\n', "\r\n");
+    for text in [
+        SCRIPT.to_owned(),
+        format!("{SCRIPT}\n"),
+        format!("\u{feff}{SCRIPT}\n"),
+        format!("{LICENCE}{SCRIPT}\n"),
+        crlf(&format!("{LICENCE}{SCRIPT}\n")),
+        format!("// a\n// b\n{SCRIPT}\n//# sourceMappingURL=a.js.map\n"),
+        format!("#!/usr/bin/env node\n{SCRIPT}\n"),
+        format!("{SCRIPT}\n{LICENCE}{SCRIPT}\n"),
+        format!("{SCRIPT}{SCRIPT}\n").repeat(200),
+        SCRIPT.replace("t.b?", "/[/\"]'/.test(t)?"),
+        SCRIPT.replace("t.b?", "t.b==\"\u{65e5}\u{672c}\"?"),
+    ] {
+        assert_eq!(by_content("a.js", &text), Some(Keep::Minified), "{text}");
+        assert_eq!(by_content("b/a.mjs", &text), Some(Keep::Minified), "{text}");
+    }
+    for text in [
+        SHEET.to_owned(),
+        format!("@charset \"UTF-8\";{SHEET}\n"),
+        format!("{LICENCE}{SHEET}\n/*# sourceMappingURL=a.css.map */\n"),
+    ] {
+        assert_eq!(by_content("a.css", &text), Some(Keep::Minified), "{text}");
+    }
+}
+
+#[test]
+fn source_maps_and_the_files_tied_to_them_are_known() {
+    let built = "var a = 1;\n";
+    let long = "A".repeat(5000);
+    for (rel, text) in [
+        ("a.json", MAP.to_owned()),
+        ("a.json", format!("{MAP}\n")),
+        ("a.json", format!("\u{feff}{MAP}\n")),
+        ("a.json", format!(")]}}'\n{MAP}")),
+        ("a.js", format!("{built}//# sourceMappingURL=a.js.map")),
+        (
+            "a.js",
+            format!("{built}//# sourceMappingURL=a.js.map\r\n\r\n"),
+        ),
+        ("a.js", format!("{built}//@ sourceMappingURL=a.js.map\n")),
+        (
+            "a.js",
+            format!("{built}//# sourceMappingURL=data:application/json;base64,{long}\n"),
+        ),
+        (
+            "a.css",
+            "a {\n  b: c;\n}\n/*# sourceMappingURL=a.css.map */\n".to_owned(),
+        ),
+    ] {
+        assert_eq!(by_content(rel, &text), Some(Keep::Mapped), "{rel} {text}");
+    }
+}
+
+#[test]
+fn code_that_a_person_wrote_is_not_minified() {
+    let long = "x".repeat(3000);
+    let spaced = "const a = [b(1), b(2), b(3), b(4)]; ".repeat(40);
+    let icons = "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z ".repeat(60);
+    let lines = "const a = (b) => { return c(b); };\n".repeat(400);
+    for (rel, text) in [
+        ("a.js", String::new()),
+        ("a.js", "a()".to_owned()),
+        ("a.js", "\u{feff}".to_owned()),
+        ("a.js", "/*".to_owned()),
+        ("a.js", format!("// {long}")),
+        ("a.js", format!("export const a = \"{long}\";\n")),
+        (
+            "a.js",
+            format!("export const a = \"{long}\\\";;;;;;;;;;((((((((((\";\n"),
+        ),
+        ("a.js", format!("export const home = '{icons}';\n")),
+        (
+            "a.js",
+            format!("export const a = '{icons}';\nexport const b = '{icons}';\n"),
+        ),
+        (
+            "a.js",
+            format!("exports.a = \"{}\";\n", SCRIPT.replace('"', "'").repeat(5)),
+        ),
+        ("a.js", spaced.clone()),
+        ("a.js", format!("{lines}const a = '{long}';\n")),
+        ("a.js", format!("{lines}{SCRIPT}\n")),
+        ("a.js", lines.clone()),
+        ("a.js", "a();b();c();d();e();f();g();h();i();\n".repeat(50)),
+        (
+            "a.js",
+            format!("export default [{}];\n", "1024,".repeat(900)),
+        ),
+        (
+            "a.js",
+            format!("export default /{}/u;\n", "[a-z]|".repeat(900)),
+        ),
+        ("a.ts", format!("{SCRIPT}\n")),
+        ("a.py", format!("{SCRIPT}\n")),
+        ("a.md", format!("{SCRIPT}\n")),
+        ("a.scss", format!("{SHEET}\n")),
+        (
+            "a.css",
+            format!("a {{ background: url(data:image/png;base64,{long}); }}\n"),
+        ),
+        (
+            "a.css",
+            "a { color: red; margin: 0; padding: 0; } ".repeat(40),
+        ),
+        ("a.json", format!("{{\"a\":\"{long}\"}}")),
+        (
+            "a.json",
+            "{\"version\":3,\"mappings\":{\"a\":1},\"sources\":[]}".to_owned(),
+        ),
+        ("a.json", "{\"mappings\":\"\",\"sources\":[]}".to_owned()),
+        ("a.json", MAP.replace(":3", ":2")),
+        ("a.json", MAP.replace('}', "")),
+        ("a.js", "const url = '//# sourceMappingURL=a';\n".to_owned()),
+        ("a.js", "//# sourceMappingURL=\n".to_owned()),
+        (
+            "a.js",
+            "//# sourceMappingURL=a.map\nlet a = 1;\n".to_owned(),
+        ),
+    ] {
+        let shown = text.get(..60).unwrap_or(&text);
+        assert_eq!(by_content(rel, &text), None, "{rel} {shown}");
+    }
+}

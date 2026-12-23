@@ -159,19 +159,22 @@ fn every_pass_is_cached() {
     assert_eq!(project.runs(), runs);
 }
 
+const REASON: &str =
+    "its formatter still changes its own output after 16 runs, so it was left unformatted";
+
 #[test]
-fn a_file_that_never_settles_is_left_alone_with_a_warning() {
+fn a_file_that_never_settles_is_left_alone_and_fails() {
     for cached in [false, true] {
         let project = Project::new(GROWING, cached);
         project.write("x\n");
         for args in [&["--check", "."][..], &["."], &["."]] {
             let (code, text) = project.fmt(args);
-            assert_eq!(code, Some(0), "{args:?}: {text}");
-            assert!(text.contains("a.sh was left as it was"), "{args:?}: {text}");
+            assert_eq!(code, Some(2), "{args:?}: {text}");
+            assert!(text.contains("a.sh") && text.contains(REASON), "{text}");
             assert_eq!(project.read(), "x\n");
         }
         let (out, err) = project.stdin("x\n");
-        assert_eq!(out, "x\n");
-        assert!(err.contains("a.sh was left as it was"), "{err}");
+        assert_eq!(out, "");
+        assert!(err.contains("a.sh") && err.contains(REASON), "{err}");
     }
 }

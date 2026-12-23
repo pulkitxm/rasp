@@ -267,13 +267,18 @@ pub(crate) struct CheckArgs {
 pub(crate) fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
     match cli.command {
-        None => diagnose(&cli.check, "checking files", Gone::Check, engine::run),
-        Some(Command::Check(args)) => diagnose(&args, "checking files", Gone::Check, engine::run),
-        Some(Command::Lint { args }) => {
-            crate::slash::relay("lint", &args)?.map_or_else(|| lint_files(args), Ok)
+        None => diagnose(&cli.check, "checking files", Gone::Check, engine::run)
+            .map(crate::skipped::settle),
+        Some(Command::Check(args)) => {
+            diagnose(&args, "checking files", Gone::Check, engine::run).map(crate::skipped::settle)
         }
-        Some(Command::Spell(args)) => diagnose(&args, "spell checking", Gone::Spell, spell::run),
-        Some(Command::Fmt { args }) => format_files(args),
+        Some(Command::Lint { args }) => crate::slash::relay("lint", &args)?
+            .map_or_else(|| lint_files(args), Ok)
+            .map(crate::skipped::settle),
+        Some(Command::Spell(args)) => {
+            diagnose(&args, "spell checking", Gone::Spell, spell::run).map(crate::skipped::settle)
+        }
+        Some(Command::Fmt { args }) => format_files(args).map(crate::skipped::settle),
         Some(Command::Rules { json }) => list_rules(json),
         Some(Command::Explain { rule }) => explain(&rule),
         Some(Command::Mcp) => agents::mcp_server::serve(),
@@ -772,11 +777,11 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         writeln!(err, "rasp: {}", failure.message)?;
     }
     drop(err);
+    if args.fix {
+        crate::keep::note_findings(&scope.root, &outcome.diagnostics, !args.quiet);
+    }
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     if args.quiet {
-        if args.fix {
-            crate::keep::note_findings(&scope.root, &outcome.diagnostics);
-        }
         output::render_quiet(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
     } else {
         output::render(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
@@ -1057,6 +1062,9 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         None => (None, raw),
     };
     let setup = setup(raw, Gone::Lint)?;
+    if setup.flag("--exit-zero") || setup.flag("-e") {
+        crate::keep::forgive();
+    }
     let (ruff_args, script_args) = engine_args(&setup.extras.rest);
     let ruff_rest = json_for(&ruff_args, "--output-format");
     let script_rest = json_for(&script_args, "--format");
@@ -2728,23 +2736,27 @@ fn format_stdin(
 ) -> Result<u8> {
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
+    let absolute = std::env::current_dir()?.join(path);
     let text = match String::from_utf8(bytes) {
         Ok(text) => text,
         Err(error) => {
-            if level >= LogLevel::Warn {
-                writeln!(
-                    std::io::stderr().lock(),
-                    "warning: {} could not be read as UTF-8 text, so it was left unformatted",
-                    path.display()
-                )?;
-            }
             if !flags.dry() {
                 std::io::stdout().lock().write_all(error.as_bytes())?;
             }
-            return Ok(0);
+            if resolver.ignored(&absolute) {
+                return Ok(0);
+            }
+            if level >= LogLevel::Error {
+                writeln!(
+                    std::io::stderr().lock(),
+                    "error: {}: {}",
+                    path.display(),
+                    fmt::left_unformatted(fmt::NOT_UTF8)
+                )?;
+            }
+            return Ok(2);
         }
     };
-    let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
     let ignored =
         resolver.ignored(&absolute) || tools::in_scope(root, vec![absolute.clone()])?.is_empty();
@@ -2797,7 +2809,7 @@ fn format_stdin(
     } else {
         out.write_all(formatted.as_bytes())?;
     }
-    Ok(u8::from(flags.dry() && differs))
+    Ok(u8::from(kept.is_some() || flags.dry() && differs))
 }
 
 fn list_rules(json: bool) -> Result<ExitCode> {
