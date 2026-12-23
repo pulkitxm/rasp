@@ -539,19 +539,19 @@ fn results_are_kept_when_their_tool_is_installed_during_the_run() {
     let mut calls = 0;
     for run in 1..=2 {
         let cache = open();
-        _ = compute(&cache, &file, &mut calls);
+        drop(compute(&cache, &file, &mut calls));
         cache.save().unwrap();
         assert_eq!(calls, run, "nothing is kept while the tool is missing");
     }
     let first = open();
     std::fs::write(&tool, "version 1").unwrap();
-    _ = compute(&first, &file, &mut calls);
+    drop(compute(&first, &file, &mut calls));
     first.save().unwrap();
     assert_eq!(calls, 3);
     let second = open();
-    _ = compute(&second, &file, &mut calls);
+    drop(compute(&second, &file, &mut calls));
     assert_eq!(calls, 3, "the run that installed the tool is remembered");
     std::fs::write(&tool, "version two").unwrap();
-    _ = compute(&open(), &file, &mut calls);
+    drop(compute(&open(), &file, &mut calls));
     assert_eq!(calls, 4, "another tool gives other results");
 }
