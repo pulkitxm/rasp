@@ -1486,9 +1486,27 @@ fn engine_reports(
         ruff_setup.extras.rest = with_flags(&engine_args(&setup.extras.rest).0);
         let mut prepared = prepare_parsed(python::Mode::Check, ruff_setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
-            codes.push(python::run(invocation)?);
-            if let Ok(mut found) = std::fs::File::open(&file) {
-                _ = std::io::copy(&mut found, &mut json)?;
+            match python::run(invocation) {
+                Ok(code) => {
+                    codes.push(code);
+                    if let Ok(mut found) = std::fs::File::open(&file) {
+                        _ = std::io::copy(&mut found, &mut json)?;
+                    }
+                }
+                Err(error) => {
+                    codes.push(2);
+                    writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
+                    let outcome = engine::Outcome {
+                        failed: vec![engine::ToolFailure::new("ruff", &error)],
+                        ..engine::Outcome::default()
+                    };
+                    output::render(
+                        &mut json,
+                        Format::Json,
+                        &outcome,
+                        &setup.root.to_string_lossy(),
+                    )?;
+                }
             }
         }
     }
@@ -1841,7 +1859,27 @@ fn finish_lint(
     unreadable
         .retain(|config| config.holds_python && ruff.as_ref().is_some_and(|python| !python.stdin));
     let root = setup.root.clone();
+    let asked = |names: &[&str]| {
+        let mut args = setup.extras.rest.iter().filter_map(|arg| arg.to_str());
+        args.any(|arg| names.contains(&arg.split('=').next().unwrap_or(arg)))
+    };
+    let targets = lint_targets(&setup);
+    let is_quiet = std::env::var_os(LINT_JSON).is_some() || asked(&["-q", "--quiet", "--silent"]);
+    let eslint = script
+        .as_ref()
+        .filter(|scripts| !is_quiet && !scripts.standalone() && !asked(&["-c", "--config"]))
+        .and_then(|_| tools::other_setups::eslint_left_unread(&root, &targets))
+        .filter(|_| languages(&targets).1);
+    let reads_files = ruff
+        .as_ref()
+        .is_none_or(|python| !python.stdin && !python.standalone);
+    let stylelint = (!is_quiet && reads_files)
+        .then(|| tools::other_setups::stylelint_left_unread(&root, &targets))
+        .flatten();
     let code = lint_with(setup, ruff, script, to_file)?;
+    for unread in eslint.into_iter().chain(stylelint) {
+        writeln!(std::io::stderr().lock(), "warning: {unread}")?;
+    }
     if unreadable.is_empty() {
         return Ok(code);
     }
@@ -2329,31 +2367,26 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             codes.push(python::run(invocation)?);
         } else {
             let summarized = native && !flags.diff;
-            let terse = flags.list_different || flags.level() < LogLevel::Log;
-            let (invocation, code, files) =
-                without_too_deep(invocation, &prepared, flags.level(), others)?;
-            let invocation = invocation.map(|invocation| {
-                python::without_markdown(invocation, &prepared.overrides)
-                    .unwrap_or_else(|error| error.exit())
-            });
-            codes.push(code);
-            let captured = match invocation {
-                Some(invocation) if summarized => {
-                    let captured = ruff_capture::run_captured(&invocation, terse)?;
-                    codes.push(captured.code);
-                    Some(captured)
+            match format_python(invocation, &prepared, others, &flags, summarized) {
+                Ok((code, python)) => {
+                    codes.push(code);
+                    ruff = python;
                 }
-                Some(invocation) => {
-                    codes.push(python::run(invocation)?);
-                    None
+                Err(error) => {
+                    codes.push(2);
+                    if flags.level() >= LogLevel::Error {
+                        writeln!(std::io::stderr().lock(), "error: {error:#}")?;
+                    }
+                    ruff = summarized.then_some(Ruff {
+                        captured: None,
+                        others: Some(output::Others {
+                            changed: 0,
+                            failed: 1,
+                            files: 1,
+                            duration: std::time::Duration::ZERO,
+                        }),
+                    });
                 }
-                None => None,
-            };
-            if summarized {
-                ruff = Some(Ruff {
-                    others: python_tally(files, captured.as_ref()),
-                    captured,
-                });
             }
         }
     }
@@ -2373,6 +2406,39 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn format_python(
+    invocation: python::Invocation,
+    prepared: &Prepared,
+    others: Option<python::Others>,
+    flags: &WebFlags,
+    summarized: bool,
+) -> Result<(u8, Option<Ruff>)> {
+    let terse = flags.list_different || flags.level() < LogLevel::Log;
+    let (invocation, code, files) = without_too_deep(invocation, prepared, flags.level(), others)?;
+    let invocation = invocation.map(|invocation| {
+        python::without_markdown(invocation, &prepared.overrides)
+            .unwrap_or_else(|error| error.exit())
+    });
+    let mut codes = vec![code];
+    let captured = match invocation {
+        Some(invocation) if summarized => {
+            let captured = ruff_capture::run_captured(&invocation, terse)?;
+            codes.push(captured.code);
+            Some(captured)
+        }
+        Some(invocation) => {
+            codes.push(python::run(invocation)?);
+            None
+        }
+        None => None,
+    };
+    let ruff = summarized.then(|| Ruff {
+        others: python_tally(files, captured.as_ref()),
+        captured,
+    });
+    Ok((codes.into_iter().max().unwrap_or(0), ruff))
 }
 
 fn format_web(

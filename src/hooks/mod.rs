@@ -8,6 +8,7 @@ mod unstaged;
 
 pub(crate) use git::toplevel;
 
+pub(crate) use migrate::ESLINT_CONFIGS;
 use std::process::ExitCode;
 
 use anyhow::Result;

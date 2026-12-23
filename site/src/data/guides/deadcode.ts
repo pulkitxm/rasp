@@ -116,6 +116,8 @@ const guide: CommandGuide = {
           },
         },
         "Files that a used file loads with `import.meta.glob(...)`, `require.context(...)` or an import such as `./*_controller.js` are used.",
+        "Path aliases come from `tsconfig.json`, from the `alias` setting of a bundler config, from `moduleNameMapper` in a Jest config, and from `paths` in the knip config. rasp also reads them from the files those configs import.",
+        "rasp needs no `node_modules`. Without it, the lockfile and a built-in list say which package a command comes from. `--fix` then keeps a dependency that the lockfile does not describe, and says so.",
         "Exports of entry files are not reported by default, since other packages or tools use them. `--include-entry-exports` reports them too.",
         'A script file that the config of a build tool names is an entry file, for example `laravel({ input: ["resources/js/app.js"] })` in `vite.config.js` or `mix.js(...)` in the `webpack.mix.js` of Laravel Mix. The same goes for a `gulpfile.js`, a `Gruntfile.js` and a script that `package.json` starts with node and that imports a bundler, such as esbuild. A file that such a config only leaves out, renames, watches or checks is not an entry file: names under `exclude`, `external`, `alias`, `output`, `watch` or `jshint`, for example, and a gulp pipeline that only runs linters and writes nothing, or writes back to the folder it read. With `@inertiajs/vite` the files in `resources/js/pages` are entry files.',
         { h3: "Python" },

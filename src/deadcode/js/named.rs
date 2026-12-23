@@ -55,6 +55,7 @@ struct Place {
     is_piped: bool,
     keeps_patterns: bool,
     keeps_guesses: bool,
+    names_outputs: bool,
 }
 
 #[derive(Debug, Default)]
@@ -84,28 +85,20 @@ pub(super) struct Named {
 }
 
 const LEFT_OUT: &[&str] = &[
-    "alias",
     "banner",
     "clean",
     "coverage",
-    "define",
     "del",
     "dest",
     "exclude",
     "excluded",
     "excludes",
     "external",
-    "externals",
-    "file",
-    "filter",
     "footer",
     "gulpFilter",
     "ignore",
     "ignored",
     "ignores",
-    "include",
-    "manualChunks",
-    "match",
     "minimatch",
     "outfile",
     "output",
@@ -133,7 +126,7 @@ const CHECKS: &[&str] = &[
     "xo",
 ];
 
-const NAMES_NOTHING: &[&str] = &["error", "info", "log", "rename", "warn"];
+const NAMES_NOTHING: &[&str] = &["error", "filter", "info", "log", "match", "rename", "warn"];
 
 const REMOVES: &[&str] = &[
     "clean",
@@ -953,7 +946,11 @@ impl Named {
     }
 
     fn visit_task(&mut self, name: &str, value: &Expression<'_>) {
-        self.leaving_out(is_left_out(name), |named| {
+        let change = |place: &mut Place| {
+            place.is_left_out |= is_left_out(name);
+            place.names_outputs = true;
+        };
+        self.placed(change, |named| {
             let Expression::ObjectExpression(targets) = value.get_inner_expression() else {
                 named.visit_expression(value);
                 return;
@@ -1131,6 +1128,9 @@ impl<'a> Visit<'a> for Named {
     fn visit_object_property(&mut self, it: &ObjectProperty<'a>) {
         let key = key_of(it);
         let key = key.as_str();
+        if !self.place.names_outputs && key.contains('/') && ends_like_a_script(key) {
+            self.name(vec![key.to_owned()]);
+        }
         if FOLDERS.contains(&key) {
             self.folders.extend(self.static_path(&it.value));
         }
@@ -1150,6 +1150,7 @@ impl<'a> Visit<'a> for Named {
             |place| {
                 place.is_left_out |= leaves;
                 place.keeps_guesses |= SOURCES.contains(&key);
+                place.names_outputs |= key == "files";
             },
             |named| named.visit_expression(&it.value),
         );

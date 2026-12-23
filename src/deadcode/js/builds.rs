@@ -48,6 +48,8 @@ const BUNDLERS: &[Bundler] = &[
     bundler("webpack", &["@symfony/webpack-encore", "webpack"], false),
 ];
 
+const NAMES_SOURCES: &str = "esbuild";
+
 const TASK_RUNNERS: &[&str] = &["grunt", "gulp"];
 
 const MOST_CONFIGS: usize = 50;
@@ -66,14 +68,24 @@ pub(super) fn is_bundler(binary: &str) -> bool {
     BUNDLERS.iter().any(|tool| tool.name == binary)
 }
 
-pub(super) fn named_by_plugin(plugin: &str, config: &Path, root: &Path) -> Vec<PathBuf> {
-    if TASK_RUNNERS.contains(&plugin) {
-        return named_in(configs_from(config), root, true, true);
+pub(super) fn named_by_plugin(
+    plugin: &str,
+    config: &Path,
+    root: &Path,
+) -> Option<(Vec<PathBuf>, bool)> {
+    let runs_tasks = TASK_RUNNERS.contains(&plugin);
+    let bundler = BUNDLERS.iter().find(|tool| tool.name == plugin);
+    if !runs_tasks && bundler.is_none() {
+        return None;
     }
-    BUNDLERS
-        .iter()
-        .find(|tool| tool.name == plugin)
-        .map_or_default(|tool| named_in(configs_from(config), root, tool.reads_patterns, false))
+    let patterns = runs_tasks || bundler.is_some_and(|tool| tool.reads_patterns);
+    let configs = configs_from(config);
+    let is_config = config
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with(plugin));
+    let is_source = plugin == NAMES_SOURCES && !is_config;
+    let is_complete = is_source || (runs_tasks && configs.is_complete);
+    Some((named_in(configs, root, patterns, runs_tasks), is_complete))
 }
 
 pub(super) fn named_by_config(config: &Path, root: &Path) -> Vec<PathBuf> {
@@ -182,7 +194,6 @@ fn configs_after(config: &Path, first: Named) -> Configs {
             }
             let found: Vec<PathBuf> = source_candidates(dir, &import)
                 .into_iter()
-                .map(|found| below(dir, &rel_to(dir, &found)))
                 .filter(|found| is_script(found) && is_short(found))
                 .collect();
             configs.is_complete &= !found.is_empty();
@@ -206,13 +217,6 @@ fn configs_after(config: &Path, first: Named) -> Configs {
 fn is_short(path: &Path) -> bool {
     path.metadata()
         .is_ok_and(|file| file.is_file() && file.len() <= LONGEST_CONFIG)
-}
-
-fn rel_to(dir: &Path, path: &Path) -> String {
-    path.strip_prefix(dir)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .into_owned()
 }
 
 fn named_in(configs: Configs, root: &Path, patterns: bool, runs_tasks: bool) -> Vec<PathBuf> {

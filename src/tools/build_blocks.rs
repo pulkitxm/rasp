@@ -107,6 +107,26 @@ fn string(rest: &str) -> Option<usize> {
     quoted(rest)
 }
 
+pub(super) fn without_strings(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(next) = rest.chars().next() {
+        let length = string(rest).or_else(|| pattern(&plain, rest));
+        let (token, after) = rest.split_at(length.unwrap_or_else(|| next.len_utf8()));
+        rest = after;
+        if length.is_none() {
+            plain.push_str(token);
+            continue;
+        }
+        plain.extend(token.bytes().enumerate().map(|(at, byte)| match byte {
+            b'\n' => '\n',
+            _ if at == 0 || at + 1 == token.len() => '"',
+            _ => ' ',
+        }));
+    }
+    plain
+}
+
 enum Part {
     Text(char),
     Code,
@@ -135,11 +155,9 @@ fn quoted(rest: &str) -> Option<usize> {
     Some(rest.len())
 }
 
-pub(super) fn java_part_of_script(text: &str) -> String {
-    let mut kept = String::with_capacity(text.len());
+fn tokens(text: &str) -> Vec<&str> {
+    let mut tokens = Vec::new();
     let mut read = String::with_capacity(text.len());
-    let mut open = 0_usize;
-    let mut skipped_from = None;
     let mut rest = text;
     while let Some(next) = rest.chars().next() {
         let length = comment(rest)
@@ -147,14 +165,73 @@ pub(super) fn java_part_of_script(text: &str) -> String {
             .or_else(|| pattern(&read, rest));
         let (token, after) = rest.split_at(length.unwrap_or_else(|| next.len_utf8()));
         rest = after;
-        if token.starts_with("//") || token.starts_with("/*") {
-            continue;
+        if !token.starts_with("//") && !token.starts_with("/*") {
+            read.push_str(token);
+            tokens.push(token);
+        }
+    }
+    tokens
+}
+
+pub(super) fn without_comments(text: &str) -> String {
+    tokens(text).concat()
+}
+
+fn header(before: &str) -> &str {
+    let line = before.trim_end().lines().last().unwrap_or_default();
+    line.rsplit(['{', '}', ';']).next().unwrap_or_default()
+}
+
+#[derive(Debug, Default, Clone)]
+pub(super) struct Block {
+    pub(super) header: String,
+    pub(super) around: Vec<String>,
+    pub(super) text: String,
+}
+
+pub(super) fn blocks_where(text: &str, is_wanted: impl Fn(&str) -> bool) -> (Vec<Block>, String) {
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut outside = String::with_capacity(text.len());
+    let mut read = String::with_capacity(text.len());
+    let mut open: Vec<String> = Vec::new();
+    let mut inside = None;
+    for token in tokens(text) {
+        if token == "}" {
+            drop(open.pop());
+            if inside == Some(open.len()) {
+                inside = None;
+            }
+        }
+        if inside.is_none() {
+            outside.push_str(token);
+        } else if let Some(block) = blocks.last_mut() {
+            block.text.push_str(token);
+        }
+        if token == "{" {
+            let header = header(&read).to_owned();
+            if inside.is_none() && is_wanted(&header) {
+                inside = Some(open.len());
+                blocks.push(Block {
+                    header: header.clone(),
+                    around: open.clone(),
+                    text: String::new(),
+                });
+            }
+            open.push(header);
         }
         read.push_str(token);
+    }
+    (blocks, outside)
+}
+
+pub(super) fn java_part_of_script(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut open = 0_usize;
+    let mut skipped_from = None;
+    for token in tokens(text) {
         match token {
             "{" => {
-                let header = kept.trim_end().lines().last().unwrap_or_default();
-                let header = header.rsplit(['{', '}', ';']).next().unwrap_or_default();
+                let header = header(&kept);
                 let is_java = header.contains("JavaExtension");
                 if skipped_from.is_none() && !is_java && OTHER_BLOCK.is_match(header) {
                     skipped_from = Some(open);

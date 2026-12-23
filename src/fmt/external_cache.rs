@@ -128,6 +128,7 @@ fn namespace(
             key.tool(&tools::php::MAGO)?;
             key.ancestors(files, &tools::php::CONFIG_NAMES)?;
             key.ancestors(files, &["composer.json"])?;
+            key.part(Some(tools::php::format_identity(files)))?;
             key.file(root.join("mago.toml"));
             key.file(root.join("composer.json"));
             key.env(&["MAGO_"]);

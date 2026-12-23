@@ -57,7 +57,7 @@ pub(super) enum Imports {
     Own,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each bool is one google-java-format switch"
@@ -70,6 +70,7 @@ pub(super) struct Steps {
     pub(super) format_javadoc: bool,
     pub(super) cleanup: bool,
     pub(super) line_length: Option<u32>,
+    pub(super) fences: Vec<super::spotless::Fence>,
 }
 
 impl Default for Steps {
@@ -82,6 +83,7 @@ impl Default for Steps {
             format_javadoc: true,
             cleanup: true,
             line_length: None,
+            fences: Vec::new(),
         }
     }
 }
@@ -104,6 +106,7 @@ impl JavaFormat {
             format_javadoc: self.format_javadoc.unwrap_or(build.format_javadoc),
             cleanup: build.cleanup,
             line_length: build.line_length,
+            fences: build.fences,
         }
     }
 }
@@ -112,8 +115,8 @@ impl JavaFormat {
 #[serde(deny_unknown_fields)]
 pub(crate) struct JavaLint {
     #[serde(default)]
-    engine: Engine,
-    config: Option<String>,
+    pub(super) engine: Engine,
+    pub(super) config: Option<String>,
 }
 use crate::diagnostic::Severity;
 
@@ -333,7 +336,7 @@ pub(crate) fn is_java(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "java")
 }
 
-fn format_flags(steps: Steps) -> Vec<String> {
+fn format_flags(steps: &Steps) -> Vec<String> {
     let flags = [
         (steps.style == Style::Aosp, "--aosp"),
         (steps.imports != Imports::Style, "--skip-sorting-imports"),
@@ -363,7 +366,7 @@ fn format_on_jvm_runtime(options: &JavaFormat) -> bool {
     )
 }
 
-fn passes(steps: Steps) -> Vec<Vec<String>> {
+fn passes(steps: &Steps) -> Vec<Vec<String>> {
     let mut passes = vec![format_flags(steps)];
     if steps.imports == Imports::Google {
         let mut imports = vec!["--fix-imports-only".to_owned()];
@@ -381,7 +384,8 @@ pub(crate) fn format_identity(
     options: &JavaFormat,
 ) -> Option<()> {
     key.part(Some(super::project_formatter::identity(files, |path| {
-        format!("{:?}", steps(path, options))
+        let excludes = super::project_formatter::java_excludes(path);
+        format!("{:?} {excludes:?}", steps(path, options))
     })))?;
     if format_on_jvm_runtime(options) {
         key.tool(&GOOGLE_JAVA_FORMAT_JAR)?;
@@ -419,16 +423,17 @@ fn steps(path: &Path, options: &JavaFormat) -> Option<Steps> {
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
     steps(path, options).map_or_else(
         || Ok(text.to_owned()),
-        |steps| format_one(path, text, options, steps),
+        |steps| format_one(path, text, options, &steps),
     )
 }
 
-fn format_one(path: &Path, text: &str, options: &JavaFormat, steps: Steps) -> Result<String> {
-    passes(steps)
+fn format_one(path: &Path, text: &str, options: &JavaFormat, steps: &Steps) -> Result<String> {
+    let formatted = passes(steps)
         .into_iter()
         .try_fold(text.to_owned(), |text, pass| {
             format_pass(path, &text, options, pass)
-        })
+        })?;
+    super::spotless::keep_fenced(&steps.fences, text, formatted)
 }
 
 fn format_pass(
@@ -466,14 +471,14 @@ pub(crate) fn format_all(
     super::format_groups(
         files,
         |path| steps(path, options),
-        |files, steps| format_group(files, options, steps),
+        |files, steps| format_group(files, options, &steps),
     )
 }
 
 fn format_group(
     files: &[(&Path, &str)],
     options: &JavaFormat,
-    steps: Steps,
+    steps: &Steps,
 ) -> Result<Vec<Result<String>>> {
     let mirror = Mirror::new(files)?;
     let chunks = mirror
@@ -486,7 +491,7 @@ fn format_group(
 
 fn format_range(
     options: &JavaFormat,
-    steps: Steps,
+    steps: &Steps,
     mirror: &Mirror,
     files: &[(&Path, &str)],
     range: std::ops::Range<usize>,
@@ -511,11 +516,13 @@ fn format_range(
     };
     Ok(targets
         .iter()
+        .zip(files)
         .enumerate()
-        .map(|(at, target)| {
-            errors
-                .remove(&at)
-                .map_or_else(|| mirror.read(target), |message| Err(anyhow!("{message}")))
+        .map(|(at, (target, (_, text)))| {
+            if let Some(message) = errors.remove(&at) {
+                bail!("{message}");
+            }
+            super::spotless::keep_fenced(&steps.fences, text, mirror.read(target)?)
         })
         .collect())
 }
@@ -610,6 +617,8 @@ struct PmdError {
 
 #[derive(Deserialize)]
 struct PmdConfigError {
+    #[serde(default)]
+    rule: String,
     message: String,
 }
 
@@ -629,10 +638,7 @@ fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
             &["checkstyle.xml", "config/checkstyle/checkstyle.xml"],
             "/google_checks.xml",
         ),
-        Engine::Pmd => (
-            &["pmd.xml", "pmd-ruleset.xml", "config/pmd/pmd.xml"],
-            "rulesets/java/quickstart.xml",
-        ),
+        Engine::Pmd => (super::pmd_config::CONFIGS, "rulesets/java/quickstart.xml"),
     };
     if let Some(path) = &options.config {
         let config = root.join(path).to_string_lossy().into_owned();
@@ -658,7 +664,16 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     if super::kotlin::java().is_none() {
         return Ok(Linted::default());
     }
-    let rules = rules(root, options)?;
+    let declared = (options.engine == Engine::Pmd && options.config.is_none())
+        .then(|| super::pmd_config::declared(root))
+        .flatten();
+    let rules = match &declared {
+        Some(declared) if !declared.rule_sets.is_empty() => {
+            Prepared::plain(declared.rule_sets.clone())
+        }
+        _ => rules(root, options)?,
+    };
+    let lowest = declared.and_then(|declared| declared.lowest_priority);
     let chunks: Vec<Vec<String>> = files
         .chunks(256)
         .map(|chunk| {
@@ -671,7 +686,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     match options.engine {
         Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
         Engine::Pmd => run_chunks(&chunks, |sources| {
-            pmd(root, sources, &rules.config).map(Linted::from)
+            pmd(root, sources, &rules.config, lowest).map(Linted::from)
+        })
+        .map(|mut linted| {
+            let mut seen = std::collections::HashSet::new();
+            linted
+                .found
+                .retain(|found| found.rule != PMD_CONFIG || seen.insert(found.message.clone()));
+            linted
         }),
     }
 }
@@ -861,7 +883,11 @@ fn checkstyle_until_stopped(
     Ok((found, stopped))
 }
 
-fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
+const PMD_CONFIG: &str = "pmd/config";
+
+const RULE_WITHOUT_EFFECT: &str = "LoosePackageCoupling";
+
+fn pmd(root: &Path, sources: &[String], ruleset: &str, lowest: Option<u8>) -> Result<Vec<Found>> {
     let lib = PMD
         .binary()?
         .parent()
@@ -880,8 +906,9 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         "json".to_owned(),
         "-R".to_owned(),
         ruleset.to_owned(),
-        "--".to_owned(),
     ];
+    args.extend(lowest.map(|priority| format!("--minimum-priority={priority}")));
+    args.push("--".to_owned());
     args.extend(sources.iter().cloned());
     let output = run_java(
         &args,
@@ -893,8 +920,30 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         bail!("pmd failed: {}", super::reason(&output));
     };
     let mut found = Vec::new();
-    if let Some(error) = report.configuration_errors.first() {
-        bail!("pmd configuration error: {}", error.message);
+    let builds = ["pom.xml", "build.gradle", "build.gradle.kts"];
+    let config = ruleset
+        .split(',')
+        .chain(builds)
+        .map(|name| root.join(name))
+        .find(|path| path.is_file());
+    for error in report.configuration_errors {
+        if error.rule == RULE_WITHOUT_EFFECT {
+            continue;
+        }
+        let Some(config) = &config else {
+            bail!("pmd configuration error: {}", error.message);
+        };
+        found.push(Found {
+            rule: PMD_CONFIG.to_owned(),
+            severity: Severity::Warn,
+            path: crate::engine::relative(root, config),
+            line: 1,
+            column: 1,
+            end_line: 1,
+            end_column: 1,
+            message: format!("PMD left out the rule {}: {}", error.rule, error.message),
+            fixes: Vec::new(),
+        });
     }
     for file in report.files {
         let path = crate::engine::relative(root, &root.join(&file.filename));
@@ -939,7 +988,7 @@ mod tests {
 
     #[test]
     fn defaults_keep_every_google_java_format_pass_on() {
-        let flags = |options: &JavaFormat| format_flags(options.over(Steps::default()));
+        let flags = |options: &JavaFormat| format_flags(&options.over(Steps::default()));
         let empty: JavaFormat = toml::from_str("").unwrap();
         assert_eq!(flags(&empty), Vec::<String>::new());
         let config = crate::config::Config::parse("", Path::new("rasp.toml")).unwrap();

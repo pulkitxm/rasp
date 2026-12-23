@@ -514,3 +514,81 @@ fn a_lint_after_a_fix_reads_the_files_again() {
     let alone = String::from_utf8_lossy(&alone.stdout);
     assert_eq!(findings(&after), findings(&alone));
 }
+
+#[test]
+fn a_project_that_rubocop_cannot_read_hides_no_other_one() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let (_dir, root) = project(&[
+        ("good/.rubocop.yml", "AllCops:\n  NewCops: disable\n"),
+        ("good/Gemfile", "\n"),
+        ("good/a.rb", UGLY),
+        ("bad/.rubocop.yml", "Layout: [\n"),
+        ("bad/Gemfile", "\n"),
+        ("bad/b.rb", UGLY),
+        ("bad/c.rb", UGLY),
+    ]);
+    let lint = |args: &[&str]| {
+        let args = [&["lint"], args].concat();
+        let output = rasp(&root, &rubocop, &args, "2");
+        let error = String::from_utf8_lossy(&output.stderr).into_owned();
+        (
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            error.matches("rubocop could not lint bad").count(),
+        )
+    };
+    for _ in 0..2 {
+        let (shown, failures) = lint(&["."]);
+        assert!(shown.contains("good/a.rb"), "{shown}");
+        assert_eq!(failures, 1, "{shown}");
+    }
+    write(&root, "bad/.rubocop.yml", "AllCops:\n  NewCops: disable\n");
+    let (shown, failures) = lint(&["."]);
+    assert!(
+        shown.contains("bad/b.rb") && shown.contains("bad/c.rb"),
+        "{shown}"
+    );
+    assert_eq!(failures, 0);
+}
+
+#[test]
+fn a_config_that_rubocop_cannot_read_hides_only_the_files_below_it() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let good = "AllCops:\n  NewCops: disable\n";
+    let (_dir, root) = project(&[
+        ("Gemfile", "\n"),
+        (".rubocop.yml", good),
+        ("a.rb", UGLY),
+        ("sub/.rubocop.yml", "Layout: [\n"),
+        ("sub/b.rb", UGLY),
+    ]);
+    let output = rasp(&root, &rubocop, &["lint", "."], "2");
+    let shown = String::from_utf8_lossy(&output.stdout);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(shown.contains("a.rb"), "{shown}{error}");
+    assert!(error.contains("rubocop could not lint sub:"), "{error}");
+}
+
+#[test]
+fn every_project_that_rubocop_cannot_read_is_named() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let (_dir, root) = project(&[
+        ("one/Gemfile", "\n"),
+        ("one/.rubocop.yml", "Layout: [\n"),
+        ("one/a.rb", UGLY),
+        ("two/Gemfile", "\n"),
+        ("two/.rubocop.yml", "require: not_there_at_all\n"),
+        ("two/b.rb", UGLY),
+    ]);
+    let output = rasp(&root, &rubocop, &["lint", "."], "2");
+    let error = String::from_utf8_lossy(&output.stderr);
+    for name in ["one", "two"] {
+        let line = format!("rubocop could not lint {name}:");
+        assert!(error.contains(&line), "{error}");
+    }
+}

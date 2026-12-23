@@ -7,8 +7,9 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
-use super::Found;
+use super::lint_cache::Linted;
 use super::tool_key::Key;
+use super::{Corrected, FileFailure, Fixed, Found};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
 
@@ -173,6 +174,9 @@ fn chunks<'a>(root: &'a Path, files: &'a [PathBuf]) -> Vec<(&'a Path, Vec<&'a Pa
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    if other_encoding(text.as_bytes()).is_some() {
+        return Ok(text.to_owned());
+    }
     let dir = folder(path);
     let args = [
         "--fix-layout".to_owned(),
@@ -533,6 +537,8 @@ fn ask(dir: &Path, files: &[Source<'_>], scratch: &Path) -> Option<()> {
 
 const KEEP_LITERALS: &str = include_str!("rubocop_literals.rb");
 
+const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
+
 const RUN: &str = include_str!("rubocop_run.rb");
 
 const OWN_COMMAND: &str = include_str!("rubocop_options.rb");
@@ -554,7 +560,9 @@ impl Mode {
         match self {
             Self::Batch => format!("COMMAND = :format\n{OWN_COMMAND}{KEEP_LITERALS}"),
             Self::Format => format!("COMMAND = :format\n{OWN_COMMAND}{KEEP_LITERALS}\n{RUN}"),
-            Self::Fix => format!("COMMAND = :fix\n{OWN_COMMAND}{KEEP_LITERALS}\n{RUN}"),
+            Self::Fix => {
+                format!("COMMAND = :fix\n{OWN_COMMAND}{KEEP_LITERALS}\n{CORRECTIONS}\n{RUN}")
+            }
             Self::Lint => format!("COMMAND = :lint\n{OWN_COMMAND}\n{RUN}"),
         }
     }
@@ -567,9 +575,20 @@ fn run(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
+    run_in(tempfile::tempdir()?.path(), mode, args, stdin, dir, limits)
+}
+
+fn run_in(
+    scratch: &Path,
+    mode: Mode,
+    args: &[String],
+    stdin: Option<&str>,
+    dir: &Path,
+    limits: crate::child::Limits,
+) -> Result<Output> {
     let rubocop = rubocop().context("RuboCop is not installed; run `gem install rubocop`")?;
-    let script = tempfile::Builder::new().suffix(".rb").tempfile()?;
-    std::fs::write(script.path(), mode.script())?;
+    let script = scratch.join("run.rb");
+    std::fs::write(&script, mode.script())?;
     let mut command = Command::new(rubocop);
     if asks_for_a_server(dir) {
         _ = command.arg("--no-server");
@@ -578,9 +597,9 @@ fn run(
         _ = command.env(OWN_CACHE_ROOT, cache);
     }
     _ = command
-        .env(CACHE_ROOT, script.path().with_extension("servers"))
+        .env(CACHE_ROOT, scratch.join("servers"))
         .arg("--require")
-        .arg(script.path())
+        .arg(&script)
         .args(args)
         .current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
@@ -626,68 +645,197 @@ struct Location {
     last_column: usize,
 }
 
-fn restore_line_endings(file: &Path, before: Option<&[u8]>) -> Result<()> {
-    let crlf = |bytes: &[u8]| bytes.windows(2).any(|pair| pair == b"\r\n");
-    let Some(before) = before else {
-        return Ok(());
-    };
-    let after = std::fs::read(file)?;
-    if crlf(before) || !crlf(&after) {
-        return Ok(());
+fn argument(root: &Path, file: &Path) -> String {
+    let path = name_in(root, file);
+    if !path.contains('*') {
+        return path;
     }
-    if let Ok(text) = String::from_utf8(after) {
-        crate::write::replace(file, undo_text_mode(text))?;
+    let special = |c: &char| r"*?[]{}\".contains(*c);
+    path.chars()
+        .flat_map(|c| special(&c).then_some('\\').into_iter().chain([c]))
+        .collect()
+}
+
+pub(crate) fn other_encoding(text: &[u8]) -> Option<String> {
+    if text.is_ascii() {
+        return None;
+    }
+    text.split(|byte| *byte == b'\n').take(2).find_map(|line| {
+        let line = String::from_utf8_lossy(line).to_ascii_lowercase();
+        let comment = line.trim_start_matches('\u{feff}').trim_start();
+        let named = comment.strip_prefix('#')?.split("coding").skip(1);
+        named
+            .filter_map(|named| named.trim_start().strip_prefix([':', '=']))
+            .map(|named| {
+                let end = |c: char| !(c.is_ascii_alphanumeric() || "-_.".contains(c));
+                named.trim_start().split(end).next().unwrap_or_default()
+            })
+            .find(|name| {
+                !(name.is_empty() || name.starts_with("utf-8") || name.starts_with("utf8"))
+            })
+            .map(str::to_owned)
+    })
+}
+
+fn like_before(before: &[u8], after: &[u8]) -> Vec<u8> {
+    let crlf = |bytes: &[u8]| bytes.windows(2).any(|pair| pair == b"\r\n");
+    match std::str::from_utf8(after) {
+        Ok(text) if cfg!(windows) && !crlf(before) => undo_text_mode(text.to_owned()).into_bytes(),
+        _ => after.to_vec(),
+    }
+}
+
+type Texts = HashMap<PathBuf, (PathBuf, Vec<u8>)>;
+
+fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
+    let report = std::fs::read(report)?;
+    let (path, text) = memchr::memchr(b'\n', &report)
+        .and_then(|end| report.split_at_checked(end))
+        .context("RuboCop kept a correction without its path")?;
+    let path: PathBuf = serde_json::from_slice(path)?;
+    let (path, before) = std::fs::canonicalize(&path)
+        .ok()
+        .and_then(|found| texts.remove(&found))
+        .with_context(|| format!("RuboCop corrected another file: {}", path.display()))?;
+    let after = like_before(&before, text.get(1..).unwrap_or_default());
+    Ok(Corrected {
+        path,
+        before,
+        after,
+    })
+}
+
+fn fix_chunk(root: &Path, dir: &Path, files: &[&PathBuf], fixed: &mut Fixed) -> Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let reports = scratch.path().join("corrected");
+    std::fs::create_dir_all(&reports)?;
+    let mut args = vec![
+        "--autocorrect".to_owned(),
+        "--force-exclusion".to_owned(),
+        "--format=quiet".to_owned(),
+    ];
+    args.extend(files.iter().map(|path| argument(dir, path)));
+    let limits = crate::child::Limits::per_file(files.len());
+    let mut texts: Texts = files
+        .iter()
+        .filter_map(|file| {
+            let text = std::fs::read(file).ok()?;
+            Some((std::fs::canonicalize(file).ok()?, ((*file).clone(), text)))
+        })
+        .collect();
+    let output = run_in(scratch.path(), Mode::Fix, &args, None, dir, limits)?;
+    for report in std::fs::read_dir(&reports)? {
+        let report = report?.path();
+        if report.extension().is_none() {
+            match corrected(&report, &mut texts) {
+                Ok(correction) => match other_encoding(&correction.before) {
+                    Some(encoding) => fixed.note(format!(
+                        "{} was not fixed, because it is written in {encoding} and RuboCop would save it as UTF-8",
+                        crate::engine::relative(root, &correction.path)
+                    )),
+                    None => fixed.save([correction]),
+                },
+                Err(error) => fixed.fail(error),
+            }
+        }
+    }
+    for (path, before) in texts.into_values() {
+        if std::fs::read(&path).is_ok_and(|now| now != before) {
+            fixed.fail(anyhow::anyhow!(
+                "RuboCop wrote {} itself instead of handing its fix to rasp, so it was not saved in one step; update RuboCop",
+                crate::engine::relative(root, &path)
+            ));
+        }
+    }
+    if !finished(&output) {
+        bail!("rubocop --autocorrect {}", failure(dir, &output));
     }
     Ok(())
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     if !available() {
-        return Ok(0);
+        return Fixed::default();
     }
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
     chunks(root, files)
         .into_par_iter()
-        .try_for_each(|(dir, chunk)| {
-            let mut args = vec![
-                "--autocorrect".to_owned(),
-                "--force-exclusion".to_owned(),
-                "--format=quiet".to_owned(),
-            ];
-            args.extend(chunk.iter().map(|path| name_in(dir, path)));
-            let output = run(
-                Mode::Fix,
-                &args,
-                None,
-                dir,
-                crate::child::Limits::per_file(chunk.len()),
-            )?;
-            if !finished(&output) {
-                bail!("rubocop --autocorrect {}", failure(dir, &output));
+        .map(|(dir, chunk)| {
+            let mut fixed = Fixed::default();
+            if let Err(error) = fix_chunk(root, dir, &chunk, &mut fixed) {
+                fixed.fail(error);
             }
-            Ok(())
-        })?;
-    if cfg!(windows) {
-        for (file, old) in files.iter().zip(&before) {
-            restore_line_endings(file, old.as_deref())?;
-        }
-    }
-    Ok(files
-        .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+            fixed
+        })
+        .reduce(Fixed::default, Fixed::and)
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let mut linted = Linted::from(Vec::new());
     if !available() {
-        return Ok(Vec::new());
+        return Ok(linted);
     }
-    let found: Vec<Vec<Found>> = chunks(root, files)
+    let checked: Vec<Checked<'_>> = chunks(root, files)
         .into_par_iter()
-        .map(|(dir, chunk)| lint_chunk(root, dir, &chunk))
-        .collect::<Result<_>>()?;
-    Ok(found.into_iter().flatten().collect())
+        .flat_map(|(dir, chunk)| lint_apart(root, dir, &chunk))
+        .collect();
+    let mut failed: BTreeMap<String, anyhow::Error> = BTreeMap::new();
+    let mut is_any_read = false;
+    for (dir, found) in checked {
+        match found {
+            Ok(found) => {
+                is_any_read = true;
+                linted.found.extend(found);
+            }
+            Err(error) => {
+                let inside = dir.strip_prefix(root).ok();
+                let path = inside
+                    .filter(|inside| !inside.as_os_str().is_empty())
+                    .map_or_else(|| ".".to_owned(), |_| crate::engine::relative(root, dir));
+                _ = failed.entry(path).or_insert(error);
+            }
+        }
+    }
+    let reasons: BTreeSet<String> = failed.values().map(|error| format!("{error:#}")).collect();
+    if !is_any_read
+        && reasons.len() == 1
+        && let Some((_, error)) = failed.pop_first()
+    {
+        return Err(error);
+    }
+    linted.failed = failed
+        .into_iter()
+        .map(|(path, error)| FileFailure {
+            tool: "rubocop",
+            path,
+            reason: format!("{error:#}"),
+        })
+        .collect();
+    Ok(linted)
+}
+
+type Checked<'a> = (&'a Path, Result<Vec<Found>>);
+
+fn lint_apart<'a>(root: &Path, dir: &'a Path, files: &[&'a PathBuf]) -> Vec<Checked<'a>> {
+    let found = lint_chunk(root, dir, files);
+    if found.is_ok() {
+        return vec![(dir, found)];
+    }
+    let mut configs: BTreeMap<&Path, Vec<&PathBuf>> = BTreeMap::new();
+    for file in files {
+        let config = file
+            .ancestors()
+            .skip(1)
+            .take_while(|above| above.starts_with(dir))
+            .find(|above| above.join(CONFIG).is_file());
+        configs.entry(config.unwrap_or(dir)).or_default().push(file);
+    }
+    if configs.len() == 1 {
+        return vec![(dir, found)];
+    }
+    configs
+        .into_par_iter()
+        .map(|(config, files)| (config, lint_chunk(root, dir, &files)))
+        .collect()
 }
 
 fn lint_chunk(root: &Path, dir: &Path, files: &[&PathBuf]) -> Result<Vec<Found>> {
@@ -697,7 +845,7 @@ fn lint_chunk(root: &Path, dir: &Path, files: &[&PathBuf]) -> Result<Vec<Found>>
         format!("--out={}", report.display()),
         "--force-exclusion".to_owned(),
     ];
-    args.extend(files.iter().map(|path| name_in(dir, path)));
+    args.extend(files.iter().map(|path| argument(dir, path)));
     let output = run(
         Mode::Lint,
         &args,
@@ -739,7 +887,7 @@ mod tests {
 
     use rayon::prelude::*;
 
-    use super::{Answer, available, format, format_all, together};
+    use super::{Answer, argument, available, format, format_all, other_encoding, together};
 
     const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
 
@@ -747,6 +895,50 @@ mod tests {
         let path = root.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn a_comment_can_name_another_encoding() {
+        for (text, wanted) in [
+            (
+                &b"# encoding: iso-8859-1\nputs '\xe9'\n"[..],
+                Some("iso-8859-1"),
+            ),
+            (
+                b"#!/usr/bin/ruby\n# -*- coding: EUC-JP -*-\n'\xe9'",
+                Some("euc-jp"),
+            ),
+            (b"\xef\xbb\xbf# coding=sjis\r\n'\xe9'", Some("sjis")),
+            (b"# encoding: iso-8859-1\nputs 'e'\n", None),
+            (b"# -*- coding: utf-8 -*-\n'\xc3\xa9'", None),
+            (b"# Encoding: UTF-8-MAC\n'\xc3\xa9'", None),
+            (
+                b"# encoding: iso-8859-1 (M\xfcller)\n'\xe9'",
+                Some("iso-8859-1"),
+            ),
+            (
+                b"# file coding here, coding: iso-8859-1\n'\xe9'",
+                Some("iso-8859-1"),
+            ),
+            (b"a\nb\n# coding: sjis\n'\xe9'", None),
+            (b"'\xe9'", None),
+        ] {
+            assert_eq!(other_encoding(text).as_deref(), wanted, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_name_is_passed_so_that_rubocop_does_not_read_it_as_an_option_or_a_pattern() {
+        let root = Path::new("/project");
+        for (name, wanted) in [
+            ("lib/a.rb", "./lib/a.rb"),
+            ("-dash.rb", "./-dash.rb"),
+            ("lib/-dash.rb", "./lib/-dash.rb"),
+            ("[id].rb", "./[id].rb"),
+            ("[g]lob*.rb", r"./\[g\]lob\*.rb"),
+        ] {
+            assert_eq!(argument(root, &root.join(name)), wanted);
+        }
     }
 
     #[test]

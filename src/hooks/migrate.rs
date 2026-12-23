@@ -50,11 +50,13 @@ enum Mapped {
     Unknown,
 }
 
-const ESLINT_CONFIGS: &[&str] = &[
+pub(crate) const ESLINT_CONFIGS: &[&str] = &[
     "eslint.config.js",
     "eslint.config.mjs",
     "eslint.config.cjs",
     "eslint.config.ts",
+    "eslint.config.mts",
+    "eslint.config.cts",
     ".eslintrc.js",
     ".eslintrc.cjs",
     ".eslintrc.json",

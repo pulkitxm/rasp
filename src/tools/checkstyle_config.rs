@@ -238,6 +238,11 @@ fn record(
     }
 }
 
+pub(super) fn maven_value(root: &Path, pom: &str, value: &str) -> String {
+    let properties = read_pom(pom).unwrap_or_default().properties;
+    expand(value, root, &properties)
+}
+
 fn expand(value: &str, root: &Path, properties: &HashMap<String, String>) -> String {
     #[expect(
         clippy::expect_used,
@@ -270,7 +275,7 @@ fn expand(value: &str, root: &Path, properties: &HashMap<String, String>) -> Str
     value
 }
 
-fn existing(root: &Path, value: &str) -> Option<PathBuf> {
+pub(super) fn existing(root: &Path, value: &str) -> Option<PathBuf> {
     let value = value.strip_prefix("file:").unwrap_or(value);
     [
         root.join(value.trim_start_matches('/')),
@@ -313,7 +318,7 @@ fn gradle(root: &Path) -> Option<Declared> {
     })
 }
 
-fn gradle_files(root: &Path) -> Vec<PathBuf> {
+pub(super) fn gradle_files(root: &Path) -> Vec<PathBuf> {
     let is_script = |path: &Path| {
         let name = path
             .file_name()

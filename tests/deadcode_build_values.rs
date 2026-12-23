@@ -404,3 +404,22 @@ fn a_large_bundle_that_a_script_works_on_is_not_a_build_script() {
     assert_eq!(unused(script, &[("lib/bundle.js", &bundle)]), [OLD]);
     assert!(started.elapsed().as_secs() < 30);
 }
+
+#[test]
+fn a_task_reads_its_settings_from_a_folder_above() {
+    let files = [
+        (
+            "gulpfile.js",
+            "const requireDir = require('require-dir');\nrequireDir('./gulp/tasks');\n",
+        ),
+        (
+            "gulp/tasks/scripts.js",
+            "const gulp = require('gulp');\nconst CONFIG = require('../config.js');\ngulp.task('js', () => gulp.src(CONFIG.JS).pipe(gulp.dest('dist')));\n",
+        ),
+        (
+            "gulp/config.js",
+            "module.exports = { JS: ['src/js/app.js', 'src/js/o*.js'] };\n",
+        ),
+    ];
+    assert_eq!(unused(&package("gulp"), &files), Vec::<String>::new());
+}

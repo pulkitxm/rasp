@@ -191,7 +191,6 @@ fn files_a_build_only_checks_watches_or_renames_stay_unused() {
     let gulp = r#"{"private":true,"devDependencies":{"gulp":"^5.0.0"}}"#;
     let grunt = r#"{"private":true,"devDependencies":{"grunt":"^1.6.0"}}"#;
     let vite = r#"{"private":true,"devDependencies":{"vite":"^7.0.0"}}"#;
-    let webpack = r#"{"private":true,"devDependencies":{"webpack":"^5.0.0"}}"#;
     for (package, config, text) in [
         (
             gulp,
@@ -216,12 +215,12 @@ fn files_a_build_only_checks_watches_or_renames_stay_unused() {
         (
             vite,
             "vite.config.js",
-            "export default { resolve: { alias: { x: './src/old.js' } }, define: { X: 'src/legacy.js' }, build: { rollupOptions: { input: 'src/index.js', output: { manualChunks: { v: ['src/old.js'] } } } } };\n",
+            "export default { build: { rollupOptions: { input: 'src/index.js', external: ['src/legacy.js', 'src/old.js'] } } };\n",
         ),
         (
-            webpack,
-            "webpack.config.js",
-            "module.exports = { entry: './src/index.js', module: { rules: [{ include: ['./src/old.js'] }] } };\n",
+            grunt,
+            "Gruntfile.js",
+            "module.exports = (grunt) => grunt.initConfig({ uglify: { a: { files: { 'src/old.js': ['src/index.js'] } }, b: { 'src/legacy.js': 'src/index.js' } } });\n",
         ),
     ] {
         let unused = unused_sources(&[("package.json", package), (config, text)]);
@@ -230,6 +229,77 @@ fn files_a_build_only_checks_watches_or_renames_stay_unused() {
     let mended = "const g = require('gulp');\ng.src('src/*.js').pipe(eslint()).pipe(concat('a.js')).pipe(g.dest('out'));\n";
     let unused = unused_sources(&[("package.json", gulp), ("gulpfile.js", mended)]);
     assert!(unused.is_empty(), "{unused:?}");
+}
+
+#[test]
+fn files_that_a_bundler_may_bring_in_are_kept() {
+    let tool = |name: &str| format!(r#"{{"private":true,"devDependencies":{{"{name}":"*"}}}}"#);
+    let vite = r#"{"private":true,"devDependencies":{"vite":"*","vitest":"*"}}"#.to_owned();
+    for (package, config, text) in [
+        (
+            vite.clone(),
+            "vite.config.js",
+            "export default { test: { include: ['src/{index,old}*.js'], setupFiles: ['./src/legacy.js'] } };\n",
+        ),
+        (
+            vite.clone(),
+            "vite.config.js",
+            "export default { test: { include: ['src/i*.js', 'src/o*.js'], alias: { a: './src/legacy.js' } } };\n",
+        ),
+        (
+            vite,
+            "vite.config.js",
+            "export default { resolve: { alias: { jquery: './src/old.js' } }, build: { rollupOptions: { input: 'src/index.js', output: { manualChunks: { v: ['src/legacy.js'] } } } } };\n",
+        ),
+        (
+            tool("rollup"),
+            "rollup.config.js",
+            "export default { input: 'src/index.js', plugins: [alias({ entries: [{ find: 'env', replacement: './src/old.js' }] }), alias({ entries: { x: './src/legacy.js' } })] };\n",
+        ),
+        (
+            tool("rollup"),
+            "rollup.config.js",
+            "const files = { 'src/index.js': 'd/a.js', 'src/old.js': 'd/b.js', 'src/legacy.js': 'd/c.js' };\nexport default Object.entries(files).map(([input, file]) => ({ input, output: { file } }));\n",
+        ),
+        (
+            tool("rollup"),
+            "rollup.config.js",
+            "const bundles = [{ file: 'src/index.js' }, { file: 'src/old.js' }, { file: 'src/legacy.js' }];\nexport default bundles.map(({ file }) => ({ input: file, output: { dir: 'd' } }));\n",
+        ),
+        (
+            tool("webpack"),
+            "webpack.config.js",
+            "const files = { './src/index.js': 'a', './src/old.js': 'b' };\nmodule.exports = Object.keys(files).map((f) => ({ entry: f, resolve: { alias: { jquery$: path.resolve(__dirname, 'src/legacy.js') } } }));\n",
+        ),
+        (
+            tool("gulp"),
+            "gulpfile.js",
+            "const gulp = require('gulp');\nexports.js = () => gulp.src('src/index.js').pipe(webpack({ resolve: { alias: { jquery: path.resolve(__dirname, 'src/old.js') } }, module: { rules: [{ include: ['src/legacy.js'] }] } })).pipe(gulp.dest('d'));\n",
+        ),
+        (
+            tool("gulp"),
+            "gulpfile.js",
+            "const gulp = require('gulp');\nconst bundles = [{ file: 'src/index.js' }, { file: 'src/old.js' }, { file: 'src/legacy.js' }];\nexports.js = () => bundles.map(({ file }) => gulp.src(file).pipe(gulp.dest('d')));\n",
+        ),
+        (
+            tool("grunt"),
+            "Gruntfile.js",
+            "module.exports = (grunt) => grunt.initConfig({ webpack: { a: { entry: './src/index.js', resolve: { alias: { jquery: './src/old.js' } } } }, replace: { b: { options: { file: 'src/legacy.js' } } } });\n",
+        ),
+        (
+            tool("webpack"),
+            "webpack.config.js",
+            "module.exports = { entry: './src/index.js', externals: { config: './src/old.js' }, plugins: [new Html({ externals: [{ module: 'm', entry: './src/legacy.js' }] })] };\n",
+        ),
+        (
+            tool("gulp"),
+            "gulpfile.js",
+            "const gulp = require('gulp');\nconst files = { 'src/index.js': 'a', 'src/old.js': 'b', 'src/legacy.js': 'c' };\nexports.js = () => Object.keys(files).map((f) => gulp.src(f).pipe(gulp.dest('d')));\n",
+        ),
+    ] {
+        let unused = unused_sources(&[("package.json", &package), (config, text)]);
+        assert!(unused.is_empty(), "{unused:?} {text}");
+    }
 }
 
 #[test]
