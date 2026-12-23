@@ -189,13 +189,43 @@ pub(crate) fn take_notes() -> Vec<String> {
     notes
 }
 
-fn limited(options: &Options) -> (Options, Option<Duration>) {
-    let limit = crate::child::Limits::per_file(1).time_limit();
-    let options = Options {
-        deadline: limit.and_then(|limit| Instant::now().checked_add(limit)),
+const SEARCH_SHARE: u64 = 256 << 20;
+const FORMATTING: u64 = 1;
+const LINTING: u64 = 2;
+const SCAN_PER_SOURCE_BYTE: u64 = 50;
+
+struct Admitted {
+    options: Options,
+    time: Option<Duration>,
+    _memory: crate::child::Held<'static>,
+}
+
+fn admitted(text: &str, options: &Options, share: u64) -> Result<Admitted, Error> {
+    let limits = crate::child::Limits::per_file(1);
+    let mut options = Options {
+        memory_limit: limits
+            .memory_bytes()
+            .map(|limit| limit.saturating_mul(share)),
         ..options.clone()
     };
-    (options, limit)
+    let needed = {
+        let _scan = crate::child::hold_memory(text.len() as u64 * SCAN_PER_SOURCE_BYTE);
+        rasp_dart::estimated_memory(text, &options).map_err(|error| match error {
+            Error::OverMemory { needed, limit } => Error::OverMemory {
+                needed: needed.div_ceil(share),
+                limit: limit / share,
+            },
+            error => error,
+        })?
+    };
+    let memory = crate::child::hold_memory((needed / share).saturating_add(SEARCH_SHARE));
+    let time = limits.time_limit();
+    options.deadline = time.and_then(|time| Instant::now().checked_add(time));
+    Ok(Admitted {
+        options,
+        time,
+        _memory: memory,
+    })
 }
 
 pub(crate) fn format_identity(path: &Path) -> Option<u128> {
@@ -206,17 +236,24 @@ pub(crate) fn format_identity(path: &Path) -> Option<u128> {
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let settings = settings(path, true).map_err(anyhow::Error::msg)?;
-    let (options, limit) = limited(&settings.options);
-    rasp_dart::format(text, &options).map_err(|error| match (error, limit) {
-        (Error::TimedOut, Some(limit)) => {
-            crate::child::Stopped::after("the Dart formatter", limit).into()
-        }
+    let admitted = admitted(text, &settings.options, FORMATTING)
+        .map_err(|error| described(text, error, None))?;
+    rasp_dart::format(text, &admitted.options)
+        .map_err(|error| described(text, error, admitted.time))
+}
+
+fn described(text: &str, error: Error, time: Option<Duration>) -> anyhow::Error {
+    match (error, time) {
+        (Error::TimedOut, Some(time)) => anyhow::anyhow!(
+            "{}",
+            crate::child::Stopped::after("the Dart formatter", time)
+        ),
         (Error::Syntax { offset, message } | Error::Unsupported { offset, message }, _) => {
             let (line, column) = position(text, offset);
             anyhow::anyhow!("line {line}, column {column}: {message}")
         }
         (error, _) => error.into(),
-    })
+    }
 }
 
 const FILES_PER_RUN: usize = 2000;
@@ -388,10 +425,14 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
         }
     }
     let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
-    let (options, limit) = limited(&settings.options);
-    let linted = match rasp_dart::lint::lint(&text, file, &options, &settings, &LIBRARIES) {
+    let linted = match admitted(&text, &settings.options, LINTING)
+        .map_err(|error| (error, None))
+        .and_then(|admitted| {
+            rasp_dart::lint::lint(&text, file, &admitted.options, &settings, &LIBRARIES)
+                .map_err(|error| (error, admitted.time))
+        }) {
         Ok(linted) => linted,
-        Err(Error::Syntax { offset, message }) => {
+        Err((Error::Syntax { offset, message }, _)) => {
             let (line, column) = position(&text, offset);
             return Ok(vec![Found {
                 rule: "dart/syntax_error".to_owned(),
@@ -405,14 +446,10 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
                 fixes: Vec::new(),
             }]);
         }
-        Err(error) => {
-            return Err(match (error, limit) {
-                (Error::TimedOut, Some(limit)) => {
-                    crate::child::Stopped::after("the Dart rules", limit).to_string()
-                }
-                (error, _) => error.to_string(),
-            });
+        Err((Error::TimedOut, Some(time))) => {
+            return Err(crate::child::Stopped::after("the Dart rules", time).to_string());
         }
+        Err((error, _)) => return Err(error.to_string()),
     };
     {
         let mut unchecked = UNCHECKED.lock().unwrap_or_else(PoisonError::into_inner);

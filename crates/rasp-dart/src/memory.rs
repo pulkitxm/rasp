@@ -1,0 +1,106 @@
+use crate::token::TokenKind;
+use crate::{BYTE_ORDER_MARK, Error, Options, Result, scanner};
+
+const PER_SOURCE_BYTE: u64 = 50;
+const PER_TOKEN: u64 = 450;
+const PER_OUTPUT_BYTE: u64 = 6;
+const INDENT: u64 = 2;
+const MOST_PER_SOURCE_BYTE: u64 = 2500;
+const NEGLIGIBLE: u64 = 64 << 20;
+
+pub(crate) const MIB: u64 = 1 << 20;
+
+pub fn estimated_memory(source: &str, options: &Options) -> Result<u64> {
+    let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
+    let bytes = text.len() as u64;
+    let limit = options.memory_limit.unwrap_or(u64::MAX);
+    let most = bytes.saturating_mul(MOST_PER_SOURCE_BYTE);
+    if most <= NEGLIGIBLE.min(limit) {
+        return Ok(most);
+    }
+    let by_size = bytes.saturating_mul(PER_SOURCE_BYTE);
+    if by_size > limit {
+        return Err(over(by_size, limit));
+    }
+    let scanned = scanner::scan(text, &options.features())
+        .map_err(|error| error.moved(source.len() - text.len()))?;
+    let mut depth = 0_u64;
+    let mut output = bytes;
+    for token in &scanned.tokens {
+        let breaks_line = match token.kind {
+            TokenKind::OpenBrace
+            | TokenKind::OpenBracket
+            | TokenKind::OpenParen
+            | TokenKind::InterpolationExpression => {
+                depth += 1;
+                token.kind != TokenKind::OpenParen
+            }
+            TokenKind::CloseBrace | TokenKind::CloseBracket | TokenKind::CloseParen => {
+                depth = depth.saturating_sub(1);
+                token.kind != TokenKind::CloseParen
+            }
+            TokenKind::Semicolon | TokenKind::Comma => true,
+            _ => false,
+        };
+        let lines = u64::from(breaks_line) + u64::from(token.comment_count);
+        output = output.saturating_add(depth.saturating_mul(INDENT).saturating_mul(lines));
+    }
+    let needed = by_size
+        .saturating_add(PER_TOKEN.saturating_mul(scanned.tokens.len() as u64))
+        .saturating_add(PER_OUTPUT_BYTE.saturating_mul(output));
+    if needed > limit {
+        return Err(over(needed, limit));
+    }
+    Ok(needed)
+}
+
+fn over(needed: u64, limit: u64) -> Error {
+    Error::OverMemory {
+        needed: needed.div_ceil(MIB),
+        limit: limit / MIB,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MIB, estimated_memory};
+    use crate::{Error, Options, format};
+
+    fn limited(limit: u64) -> Options {
+        Options {
+            memory_limit: Some(limit * MIB),
+            ..Options::default()
+        }
+    }
+
+    #[test]
+    fn refuses_a_file_that_needs_more_than_the_limit_before_parsing_it() {
+        let large = "var v = f( 1 , [ 2 ] );\n".repeat(20_000);
+        let found = format(&large, &limited(16));
+        assert!(
+            matches!(found, Err(Error::OverMemory { needed, limit: 16 }) if needed > 16),
+            "{found:?}"
+        );
+        assert!(estimated_memory(&large, &limited(512)).is_ok_and(|needed| needed > 16 * MIB));
+        let broken = "(".repeat(10_000_000);
+        assert!(matches!(
+            estimated_memory(&broken, &limited(16)),
+            Err(Error::OverMemory { .. })
+        ));
+    }
+
+    #[test]
+    fn counts_the_output_that_deep_nesting_adds() {
+        let flat = "a();\n".repeat(20_000);
+        let deep = format!(
+            "void f() {{{}{}{}}}\n",
+            "{".repeat(100),
+            "a();\n".repeat(20_000),
+            "}".repeat(100)
+        );
+        let options = Options::default();
+        let flat = estimated_memory(&flat, &options).unwrap_or_default();
+        let deep = estimated_memory(&deep, &options).unwrap_or_default();
+        assert!(deep > flat + 20 * MIB, "{flat} {deep}");
+    }
+}

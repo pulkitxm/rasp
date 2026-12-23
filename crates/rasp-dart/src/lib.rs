@@ -4,6 +4,7 @@ pub mod config;
 mod constraint;
 mod ext;
 pub mod lint;
+mod memory;
 pub mod options;
 mod parser;
 mod project;
@@ -15,6 +16,7 @@ pub mod token;
 use std::fmt;
 
 use ast::{Ast, Node, NodeId};
+pub use memory::estimated_memory;
 pub use options::{Options, TrailingCommas, Version};
 use token::TokenKind;
 
@@ -25,6 +27,7 @@ pub enum Error {
     Unexpected(String),
     TimedOut,
     TooLarge,
+    OverMemory { needed: u64, limit: u64 },
 }
 
 impl Error {
@@ -65,6 +68,10 @@ impl fmt::Display for Error {
             | Self::Unexpected(message) => f.write_str(message),
             Self::TimedOut => f.write_str("the file takes too long"),
             Self::TooLarge => f.write_str("formatting the file takes too much memory"),
+            Self::OverMemory { needed, limit } => write!(
+                f,
+                "it needs about {needed} MiB of memory, more than the {limit} MiB limit (`[limits] memory`)"
+            ),
         }
     }
 }
@@ -78,6 +85,7 @@ const MOST_MEMORY: usize = 256 << 20;
 #[cfg(test)]
 const MOST_MEMORY: usize = 1 << 20;
 const MAX_EXTRA_PASSES: usize = 6;
+const LEAST_SEARCH_MEMORY: u64 = 32 << 20;
 const STACK_SIZE: usize = 256 << 20;
 const STATEMENT_PREFIX: &str = "void foo() { ";
 
@@ -102,11 +110,30 @@ fn on_large_stack<T: Send>(work: impl FnOnce() -> Result<T> + Send) -> Result<T>
 }
 
 pub fn format(source: &str, options: &Options) -> Result<String> {
+    let options = &within_memory_limit(source, options)?;
     on_large_stack(|| settle(source, options))
 }
 
 pub fn format_once(source: &str, options: &Options) -> Result<String> {
+    let options = &within_memory_limit(source, options)?;
     on_large_stack(|| pass(source, options))
+}
+
+fn within_memory_limit(source: &str, options: &Options) -> Result<Options> {
+    let mut options = options.clone();
+    if let Some(limit) = options.memory_limit {
+        let left = limit.saturating_sub(estimated_memory(source, &options)?);
+        options.memory_limit = Some(left.max(LEAST_SEARCH_MEMORY));
+    }
+    Ok(options)
+}
+
+impl Options {
+    pub(crate) fn search_memory(&self) -> usize {
+        self.memory_limit
+            .and_then(|limit| usize::try_from(limit).ok())
+            .map_or(MOST_MEMORY, |limit| limit.min(MOST_MEMORY))
+    }
 }
 
 fn settle(source: &str, options: &Options) -> Result<String> {

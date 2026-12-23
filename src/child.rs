@@ -5,7 +5,7 @@ use std::process::{
     Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -127,6 +127,73 @@ static PEAKS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
 static SLOTS: AtomicU64 = AtomicU64::new(0);
 
+static IN_PROCESS: Gate = Gate::new();
+
+struct Gate {
+    held: Mutex<u64>,
+    released: Condvar,
+}
+
+impl Gate {
+    const fn new() -> Self {
+        Self {
+            held: Mutex::new(0),
+            released: Condvar::new(),
+        }
+    }
+
+    fn held(&self) -> u64 {
+        *self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn hold(&self, bytes: u64, budget: Option<u64>, others: impl Fn() -> u64) -> Held<'_> {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        while *held > 0
+            && budget
+                .is_some_and(|budget| held.saturating_add(bytes).saturating_add(others()) > budget)
+        {
+            held = self
+                .released
+                .wait_timeout(held, ADMIT_EVERY)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        *held = held.saturating_add(bytes);
+        Held { gate: self, bytes }
+    }
+}
+
+pub(crate) struct Held<'a> {
+    gate: &'a Gate,
+    bytes: u64,
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let mut held = self
+            .gate
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *held = held.saturating_sub(self.bytes);
+        drop(held);
+        self.gate.released.notify_all();
+    }
+}
+
+pub(crate) fn hold_memory(bytes: u64) -> Held<'static> {
+    IN_PROCESS.hold(bytes, budget(), children_memory)
+}
+
+fn children_memory() -> u64 {
+    RUNNING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .values()
+        .map(|running| running.rss)
+        .fold(0, u64::saturating_add)
+}
+
 const MIB: u64 = 1024 * 1024;
 
 const LEAST: u64 = 600 * MIB;
@@ -209,6 +276,10 @@ impl Limits {
 
     pub(crate) const fn time_limit(self) -> Option<Duration> {
         self.time
+    }
+
+    pub(crate) fn memory_bytes(self) -> Option<u64> {
+        self.memory.map(|mib| mib.saturating_mul(MIB))
     }
 
     pub(crate) fn per_batch(files: usize) -> Self {
@@ -610,6 +681,7 @@ fn admit(tool: &str, filter: bool, needed: u64) -> u64 {
 }
 
 fn try_admit(slot: u64, tool: &str, filter: bool, needed: u64) -> bool {
+    let held = IN_PROCESS.held();
     let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
     let fitting = {
         let peaks = PEAKS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -617,7 +689,8 @@ fn try_admit(slot: u64, tool: &str, filter: bool, needed: u64) -> bool {
             .values()
             .map(|running| (running.tool.as_str(), running.rss))
             .collect();
-        fits(&live, &peaks, tool, needed, budget())
+        let left = budget().map(|budget| budget.saturating_sub(held));
+        fits(&live, &peaks, tool, needed, left)
     };
     if fitting {
         drop(running.insert(
@@ -974,5 +1047,41 @@ mod tests {
         assert!(fits(&running[..2], &peaks, "java", 0, budget));
         assert!(!fits(&running, &peaks, "java", 0, budget));
         assert!(fits(&[], &peaks, "java", 0, Some(MIB)));
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    use super::Gate;
+
+    #[test]
+    fn a_second_large_file_waits_until_the_budget_has_room() {
+        let gate = Gate::new();
+        let entered = AtomicBool::new(false);
+        let first = gate.hold(60, Some(100), || 0);
+        std::thread::scope(|scope| {
+            let second = scope.spawn(|| {
+                let _held = gate.hold(60, Some(100), || 0);
+                entered.store(true, Ordering::SeqCst);
+            });
+            std::thread::sleep(Duration::from_millis(100));
+            assert!(!entered.load(Ordering::SeqCst));
+            drop(first);
+            assert!(second.join().is_ok());
+        });
+        assert!(entered.load(Ordering::SeqCst));
+        assert_eq!(gate.held(), 0);
+    }
+
+    #[test]
+    fn a_file_larger_than_the_budget_runs_alone() {
+        let gate = Gate::new();
+        let held = gate.hold(500, Some(100), || 90);
+        assert_eq!(gate.held(), 500);
+        drop(held);
+        assert_eq!(gate.held(), 0);
     }
 }

@@ -1738,6 +1738,9 @@ impl External {
         let (fatal, skipped): (Vec<_>, Vec<_>) =
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
+                    || error
+                        .downcast_ref::<tools::FileFailure>()
+                        .is_some_and(|file| file.tool == "rasp")
                     || error.is::<engine::Unsaved>()
                     || tools::is_refused_fix(error)
                     || error

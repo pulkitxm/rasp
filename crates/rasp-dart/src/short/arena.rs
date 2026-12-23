@@ -3,7 +3,7 @@ use std::time::Instant;
 use super::rule::{Rule, RuleKind};
 use super::splitter::Splitter;
 use super::writer::Layout;
-use crate::{Error, MOST_MEMORY, Options, Result};
+use crate::{Error, Options, Result};
 
 pub(super) const NONE: u32 = u32::MAX;
 
@@ -121,6 +121,7 @@ pub(super) struct SpanLink {
 pub(super) struct Arena<'a> {
     pub(super) page_width: usize,
     deadline: Option<Instant>,
+    most_held: usize,
     pub(super) chunks: Vec<Chunk>,
     pub(super) pieces: Vec<Piece<'a>>,
     pub(super) blocks: Vec<Block>,
@@ -152,6 +153,7 @@ impl<'a> Arena<'a> {
         Self {
             page_width: options.page_width,
             deadline: options.deadline,
+            most_held: options.search_memory(),
             chunks,
             pieces: Vec::with_capacity(tokens + tokens / 2),
             blocks: Vec::new(),
@@ -175,7 +177,7 @@ impl<'a> Arena<'a> {
 
     pub(super) fn hold(&mut self, bytes: usize) -> Result<()> {
         self.held += bytes;
-        if self.held > MOST_MEMORY {
+        if self.held > self.most_held {
             return Err(Error::TooLarge);
         }
         Ok(())

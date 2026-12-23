@@ -6,7 +6,7 @@ use super::output::{Measure, Output};
 use super::piece::{PieceId, Pieces};
 use super::state::{State, UNSPLIT};
 use super::style::Style;
-use crate::{Error, MOST_MEMORY};
+use crate::Error;
 
 const MAX_ATTEMPTS: usize = 10000;
 
@@ -167,13 +167,19 @@ pub(super) struct Solver<'a> {
     cache: Vec<Option<usize>>,
     entries: Vec<CacheEntry>,
     deadline: Option<Instant>,
+    most_held: usize,
     held: usize,
     kept: usize,
     pub stopped: Option<Error>,
 }
 
 impl<'a> Solver<'a> {
-    pub fn new(pieces: &'a Pieces, style: Style, deadline: Option<Instant>) -> Self {
+    pub fn new(
+        pieces: &'a Pieces,
+        style: Style,
+        deadline: Option<Instant>,
+        most_held: usize,
+    ) -> Self {
         Self {
             pieces,
             style,
@@ -182,6 +188,7 @@ impl<'a> Solver<'a> {
             cache: vec![None; pieces.len()],
             entries: Vec::new(),
             deadline,
+            most_held,
             held: 0,
             kept: 0,
             stopped: None,
@@ -334,7 +341,7 @@ impl<'a> Solver<'a> {
 
     fn hold(&mut self, bytes: usize) {
         self.held += bytes;
-        if self.held + self.kept > MOST_MEMORY && self.stopped.is_none() {
+        if self.held + self.kept > self.most_held && self.stopped.is_none() {
             self.stopped = Some(Error::TooLarge);
         }
     }

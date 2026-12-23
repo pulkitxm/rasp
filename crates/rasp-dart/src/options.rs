@@ -30,6 +30,7 @@ pub struct Options {
     pub trailing_commas: TrailingCommas,
     pub experiments: Vec<String>,
     pub deadline: Option<Instant>,
+    pub memory_limit: Option<u64>,
 }
 
 impl Default for Options {
@@ -41,6 +42,7 @@ impl Default for Options {
             trailing_commas: TrailingCommas::Automate,
             experiments: Vec::new(),
             deadline: None,
+            memory_limit: None,
         }
     }
 }
