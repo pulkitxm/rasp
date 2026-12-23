@@ -67,13 +67,19 @@ pub(crate) fn taken_out(before: &[u8], after: &[u8], now: &[u8]) -> Option<Vec<u
     let [before, after, now] = [before, after, now].map(split);
     let (mut undone, saved) = (hunks(&after, &before), hunks(&after, &now));
     undone.retain(|change| !saved.contains(change));
-    let meet = |a: &Range<usize>, b: &Range<usize>| {
-        a.start == b.start || a.start.max(b.start) < a.end.min(b.end)
+    let count = |text: &[&[u8]], line: &[u8]| {
+        let same = |other: &&&[u8]| other.trim_ascii() == line.trim_ascii();
+        text.iter().filter(same).count()
     };
-    if undone
-        .iter()
-        .any(|(ours, _)| saved.iter().any(|(theirs, _)| meet(ours, theirs)))
-    {
+    let is_doubtful = undone.iter().any(|(range, lines)| {
+        saved
+            .iter()
+            .any(|(other, _)| range.start <= other.end && other.start <= range.end)
+            || lines
+                .iter()
+                .any(|line| count(&now, line) > count(&after, line))
+    });
+    if is_doubtful {
         return None;
     }
     let mut changes: Vec<_> = undone.into_iter().chain(saved).collect();
@@ -122,30 +128,73 @@ mod tests {
 
     #[test]
     fn an_edit_is_taken_out_of_a_text_that_was_saved_since() {
-        let (before, after) = ("a\nuse b;\nc\nreturn d;\ne", "a\nc\nd\ne");
+        let (before, after) = ("a\nuse b;\nc\nreturn d;\ne\nf\n", "a\nc\nd\ne\nf\n");
         for (now, wanted) in [
             (after, Some(before)),
-            (
-                "a\nc\nd\ne\nmine\n",
-                Some("a\nuse b;\nc\nreturn d;\ne\nmine\n"),
-            ),
-            ("mine\na\nc\nd\ne", Some("mine\na\nuse b;\nc\nreturn d;\ne")),
-            ("a\nc\nd + 1\ne", None),
-            ("a\nmine\nc\nd\ne", None),
-            ("a\nmine\nuse b;\nc\nreturn d;\ne", None),
-            ("a\nuse b;\nc\nd\ne", Some(before)),
             (before, Some(before)),
+            (
+                "a\nc\nd\ne\nf\nmine\n",
+                Some("a\nuse b;\nc\nreturn d;\ne\nf\nmine\n"),
+            ),
+            (
+                "mine\na\nc\nd\ne\nf\n",
+                Some("mine\na\nuse b;\nc\nreturn d;\ne\nf\n"),
+            ),
+            (
+                "a\nuse b;\nc\nreturn d;\ne\nf\nmine\n",
+                Some("a\nuse b;\nc\nreturn d;\ne\nf\nmine\n"),
+            ),
+            ("a\nc\nd + 1\ne\nf\n", None),
+            ("a\nmine\nc\nd\ne\nf\n", None),
+            ("a // mine\nuse b;\nc\nd\ne\nf\n", None),
+            ("a\nc\nd\ne\nuse b;\n", None),
             ("", None),
         ] {
             let found = taken_out(before.as_bytes(), after.as_bytes(), now.as_bytes());
             assert_eq!(found.as_deref(), wanted.map(str::as_bytes), "{now:?}");
         }
         assert_eq!(taken_out(b"a\nb\n", b"a\n", b"a"), None);
-        let saved = b"use b;\nc\nreturn d;\ne\nmine\n";
         assert_eq!(
-            taken_out(b"use b;\nc\nreturn d;\ne\n", b"c\nd\ne\n", saved).as_deref(),
-            Some(saved.as_slice())
+            taken_out(
+                b"mod a;\nmod b;\nuse c;\n\nfn d() {}\n",
+                b"mod a;\nmod b;\n\nfn d() {}\n",
+                b"mod a;\nmod b; // mine\nuse c;\n\nfn d() {}\n",
+            ),
+            None
         );
+    }
+
+    #[test]
+    fn a_save_of_the_text_before_the_edit_is_never_changed() {
+        let mut state = 7_u32;
+        let mut random = |limit: u32| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            ((state >> 16) % limit) as usize
+        };
+        let words = ["use a;", "use b;", "}", "", "return c;", "fn d() {"];
+        let text = |lines: &[&str]| lines.concat().into_bytes();
+        let mut merged = 0;
+        for _ in 0..20_000 {
+            let line = |word: usize| [words[word], "\n"];
+            let before: Vec<[&str; 2]> = (0..8).map(|_| line(random(6))).collect();
+            let (mut after, mut buffer) = (before.clone(), before.clone());
+            for _ in 0..=random(2) {
+                _ = after.remove(random(6));
+            }
+            buffer[random(8)] = ["// mine", "\n"];
+            let mut appended = after.clone();
+            appended.push(["// mine", "\n"]);
+            let [before, after, buffer, appended] =
+                [before, after, buffer, appended].map(|lines| text(&lines.concat()));
+            if let Some(found) = taken_out(&before, &after, &buffer) {
+                assert_eq!(found, buffer, "{before:?} {after:?}");
+            }
+            if let Some(found) = taken_out(&before, &after, &appended) {
+                merged += 1;
+                assert_eq!(found, [before.as_slice(), b"// mine\n"].concat());
+            }
+        }
+        assert!(merged > 5_000, "{merged}");
     }
 
     #[test]

@@ -21,6 +21,7 @@ use super::lint_cache::Linted;
 use super::tool_key::Key;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
+use crate::engine::Unsaved;
 
 pub(crate) fn is_rust(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "rs")
@@ -1334,26 +1335,24 @@ impl Source {
         if self.is_verified() {
             return Ok(());
         }
-        let now = std::fs::read(file).unwrap_or_default();
-        let is_ours = now == self.written.as_bytes();
-        if now != self.verified.as_bytes() {
-            crate::unverified::taken_out(self.verified.as_bytes(), self.written.as_bytes(), &now)
-                .context("it was saved while rasp tried a fix in the same place")
-                .and_then(|text| Ok(crate::engine::overwrite(file, &now, text)?))
-                .with_context(|| {
-                    format!(
-                        "cannot take back a fix of clippy that may not compile from {}",
-                        file.display()
-                    )
-                })?;
+        let unsaved = |reason| Unsaved::new(file, reason);
+        let now = std::fs::read(file).map_err(unsaved)?;
+        let (verified, written) = (self.verified.as_bytes(), self.written.as_bytes());
+        let is_ours = now == written || now == verified;
+        let text = crate::unverified::taken_out(verified, written, &now);
+        let is_taken_out = text.is_some();
+        if let Some(text) = text.filter(|text| *text != now) {
+            crate::engine::overwrite(file, &now, text).map_err(unsaved)?;
         }
         self.written.clone_from(&self.verified);
         crate::unverified::settle(file);
         if !is_ours {
-            bail!(
-                "{} was saved while rasp tried a fix in it, so rasp took that fix back and stopped; run rasp again",
-                file.display()
-            );
+            let reason = if is_taken_out {
+                "it was saved while rasp tried a fix in it, so rasp took that fix back; run rasp again"
+            } else {
+                "it was saved while rasp tried a fix in it, so rasp left it alone; check that it still compiles"
+            };
+            return Err(unsaved(std::io::Error::other(reason)).into());
         }
         Ok(())
     }
@@ -1367,7 +1366,7 @@ impl Source {
             crate::unverified::add(file, &self.verified, &text);
             if let Err(error) = crate::engine::overwrite(file, &self.verified, &text) {
                 crate::unverified::settle(file);
-                return Err(crate::engine::Unsaved::new(file, error).into());
+                return Err(Unsaved::new(file, error).into());
             }
             self.written = text;
         }
@@ -1530,7 +1529,7 @@ fn fix_workspace(
                 return true;
             };
             if locked.insert(path.clone()) {
-                outcome.fail(crate::engine::Unsaved::new(&file, error));
+                outcome.fail(Unsaved::new(&file, error));
             }
             false
         });
