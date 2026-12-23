@@ -575,11 +575,13 @@ fn finding(rule: String, path: String, span: &Span, message: &Message) -> Found 
     }
 }
 
+type Place = (String, String, usize, usize, String);
+
 #[derive(Default)]
-struct Shared(BTreeMap<(String, String, usize, usize, String), usize>);
+struct Shared(BTreeMap<Place, (usize, bool)>);
 
 impl Shared {
-    fn repeats(&mut self, new: &Found, found: &mut [Found]) -> bool {
+    fn repeats(&mut self, new: &Found, is_renamed: bool, found: &mut [Found]) -> bool {
         let at = (
             new.rule.clone(),
             new.path.clone(),
@@ -587,8 +589,8 @@ impl Shared {
             new.column,
             new.message.clone(),
         );
-        let first = *self.0.entry(at).or_insert(found.len());
-        let Some(first) = found.get_mut(first) else {
+        let (first, was_renamed) = *self.0.entry(at).or_insert((found.len(), is_renamed));
+        let Some(first) = found.get_mut(first).filter(|_| is_renamed || was_renamed) else {
             return false;
         };
         if matches!(new.severity, Severity::Error) {
@@ -714,7 +716,7 @@ fn clippy(
             .map_or_else(|| format!("rustc/{code}"), |lint| format!("clippy/{lint}"));
         let is_renamed = path != crate::engine::relative(root, &workspace.join(&span.file_name));
         let new = finding(rule, path, span, &message);
-        if !is_renamed || !shared.repeats(&new, &mut found) {
+        if !shared.repeats(&new, is_renamed, &mut found) {
             found.push(new);
         }
     }

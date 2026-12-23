@@ -28,6 +28,13 @@ impl Package {
     const fn is_broken(&self) -> bool {
         self.incomplete || self.error.is_some()
     }
+
+    fn is_rebuilt_for_others(&self) -> bool {
+        let own = self.import_path.split(' ').next().unwrap_or_default();
+        let own = own.strip_suffix(".test").unwrap_or(own);
+        let of = &*self.for_test;
+        !of.is_empty() && own != of && own.strip_suffix("_test") != Some(of)
+    }
 }
 
 #[derive(Default)]
@@ -83,6 +90,7 @@ fn unbuilt(module: &Module<'_>, overlay: &[&str]) -> BTreeSet<PathBuf> {
             broken.contains(&*package.import_path)
                 || package.deps.iter().any(|dep| broken.contains(&**dep))
         })
+        .filter(|package| !package.is_rebuilt_for_others())
         .filter_map(|package| dunce::canonicalize(&package.dir).ok())
         .collect()
 }

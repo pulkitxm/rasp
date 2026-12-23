@@ -19,6 +19,7 @@ struct Project {
 }
 
 struct Report {
+    findings: usize,
     code: Option<i32>,
     rules: Vec<String>,
     failed: Vec<String>,
@@ -77,9 +78,11 @@ impl Project {
             .iter()
             .map(|d| format!("{}:{} {}", text(&d["path"]), d["line"], text(&d["rule"])))
             .collect();
+        let findings = rules.len();
         rules.sort();
         rules.dedup();
         Report {
+            findings,
             code: output.status.code(),
             rules,
             failed: report["failed"]
@@ -598,6 +601,16 @@ fn a_package_that_imports_one_with_a_type_error_is_named_and_partly_checked() {
             "package r\n\nimport \"example.com/m/p\"\n\ntype T struct {\n\tA int `json:\"a`\n}\n\nvar R = p.P\n".to_owned(),
         ),
         ("s/s.go", "package s\n".to_owned()),
+        ("u/u.go", "package u\n".to_owned()),
+        ("u/u_test.go", "package u\n\nvar U int = \"\"\n".to_owned()),
+        (
+            "u/x_test.go",
+            "package u_test\n\nimport \"example.com/m/v\"\n\nvar V = v.V\n".to_owned(),
+        ),
+        (
+            "v/v.go",
+            "package v\n\nimport _ \"example.com/m/u\"\n\nvar V int\n".to_owned(),
+        ),
         ("t/t.go", "package t\n\nfunc F(x int) {\n\tx = x\n}\n".to_owned()),
         (
             "t/t_test.go",
@@ -618,7 +631,7 @@ fn a_package_that_imports_one_with_a_type_error_is_named_and_partly_checked() {
     }
     assert!(
         report.failed[0]
-            .contains("only checked without types, because their tests or a package they import do not compile: r, t"),
+            .contains("only checked without types, because their tests or a package they import do not compile: r, t, u"),
         "{:?}",
         report.failed
     );
@@ -662,15 +675,18 @@ fn a_build_script_beside_a_crate_does_not_hide_that_nothing_was_compiled() {
 
 #[test]
 fn files_that_rubocop_never_got_to_are_told() {
-    let Some(report) = ruby_with(&[(".rubocop", "--fail-fast\n"), (".rubocop.yml", QUIET)]) else {
-        return;
-    };
-    assert!(
-        report.failed[0].contains("RuboCop stopped after "),
-        "{:?}",
-        report.failed
-    );
-    assert_eq!(report.code, Some(1));
+    for config in [QUIET, "AllCops:\n  SuggestExtensions: false\n"] {
+        let configs = [(".rubocop", "--fail-fast\n"), (".rubocop.yml", config)];
+        let Some(report) = ruby_with(&configs) else {
+            return;
+        };
+        assert!(
+            report.failed[0].contains("RuboCop stopped after "),
+            "{:?}",
+            report.failed
+        );
+        assert_eq!(report.code, Some(1));
+    }
 }
 
 #[test]
@@ -704,7 +720,7 @@ fn a_file_that_no_finished_target_read_is_never_called_clean() {
     ]);
     for (path, crates) in [
         ("fine/shared/s.rs", "bad, early, user"),
-        ("early/src/b.rs", "bad, early, user"),
+        ("early/src/b.rs", "early"),
     ] {
         let report = project.lint_paths(&[path], &[]);
         assert!(
@@ -751,6 +767,25 @@ fn a_shared_file_keeps_the_error_that_one_of_its_crates_asks_for() {
     let report = project.lint(&[]);
     assert_eq!(report.rules, ["shared/s.rs:3 clippy/len_zero"]);
     assert_eq!(report.code, Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_two_crates_share_through_a_link_is_reported_once() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n",
+        ),
+        ("a/Cargo.toml", &package("a", "")),
+        ("a/src/lib.rs", "pub mod s;\n"),
+        ("a/src/s.rs", EQUAL),
+        ("b/Cargo.toml", &package("b", "")),
+        ("b/src/lib.rs", "pub mod s;\n"),
+    ]);
+    std::os::unix::fs::symlink("../../a/src/s.rs", project.root().join("b/src/s.rs")).unwrap();
+    let alone = Project::new(&[("Cargo.toml", &package("a", "")), ("src/lib.rs", EQUAL)]);
+    assert_eq!(project.lint(&[]).findings, alone.lint(&[]).findings);
 }
 
 #[cfg(unix)]

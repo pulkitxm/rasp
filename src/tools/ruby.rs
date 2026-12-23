@@ -399,14 +399,20 @@ fn bundle_hint(dir: &Path) -> Option<String> {
     ))
 }
 
+fn after_new_cops(stderr: &str) -> &str {
+    let after = stderr.split_once("rubocop/versioning.html");
+    after.map_or(stderr, |(_, after)| after).trim()
+}
+
 fn failure(root: &Path, output: &Output) -> String {
     let hint = bundle_hint(root).map_or_default(|hint| format!(" ({hint})"));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let after_new_cops = stderr
-        .split_once("rubocop/versioning.html")
-        .map(|(_, after)| super::message::message(after))
-        .filter(|message| !message.is_empty());
-    let reason = after_new_cops.unwrap_or_else(|| super::reason(output));
+    let reason = match after_new_cops(&stderr) {
+        told if !told.is_empty() && told.len() < stderr.trim().len() => {
+            super::message::message(told)
+        }
+        _ => super::reason(output),
+    };
     format!("failed{hint}: {reason}")
 }
 
@@ -659,8 +665,9 @@ struct Inspected {
 
 impl Inspected {
     fn failure(&self, root: &Path) -> String {
+        let stderr = String::from_utf8_lossy(&self.output.stderr);
         match &self.stopped {
-            Some(stopped) if self.output.stderr.trim_ascii().is_empty() => stopped.clone(),
+            Some(stopped) if after_new_cops(&stderr).is_empty() => stopped.clone(),
             _ => failure(root, &self.output),
         }
     }

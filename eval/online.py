@@ -9,6 +9,15 @@ LIMIT_S = int(os.environ.get("RASP_DOWNLOAD_TIMEOUT", "600"))
 BUDGET_S = int(os.environ.get("RASP_DOWNLOAD_BUDGET", "3600"))
 REPO_S = BUDGET_S / 4
 SKIPPED = re.compile(r"(^|/)(vendor|node_modules|third_party|testdata)/")
+OUT_OF_TIME = "the time to download is used up, so this repo was not checked"
+VARIABLES = (
+    "CARGO_TARGET_DIR",
+    "CARGO_HOME",
+    "GOMODCACHE",
+    "GOFLAGS",
+    "GEM_HOME",
+    "GEM_PATH",
+)
 PLUGINS = {
     "lint_roller",
     "rubocop-ast",
@@ -66,6 +75,7 @@ def plugins(text):
 _spent = 0
 _deadline = float("inf")
 _toolchains = None
+_before = {}
 
 
 class OutOfTime(ValueError):
@@ -79,7 +89,7 @@ def target(path):
 def attempt(command, cwd):
     left = _deadline - time.monotonic()
     if left <= 0:
-        raise OutOfTime("the time to download is used up, so this repo was not checked")
+        raise OutOfTime(OUT_OF_TIME)
     try:
         done = subprocess.run(
             command,
@@ -91,6 +101,8 @@ def attempt(command, cwd):
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
+        if isinstance(error, subprocess.TimeoutExpired) and left < LIMIT_S:
+            raise OutOfTime(OUT_OF_TIME) from None
         return None, f"{' '.join(command)}: {type(error).__name__}"
     if done.returncode == 0:
         return done.stdout, None
@@ -143,7 +155,8 @@ def ruby(path):
 
 
 def prepare(path):
-    global _deadline, _spent, _toolchains
+    global _before, _deadline, _spent, _toolchains
+    _before = {name: os.environ.get(name) for name in VARIABLES}
     _deadline = float("inf")
     _toolchains = toolchains()
     system, _ = attempt(["gem", "env", "gempath"], path.parent)
@@ -171,6 +184,9 @@ def clean(path):
     if _toolchains is not None:
         for added in sorted((toolchains() or set()) - _toolchains):
             attempt(["rustup", "toolchain", "uninstall", added], Path.home())
-    for name in ("GEM_HOME", "GEM_PATH"):
-        os.environ.pop(name, None)
+    for name, value in _before.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
     shutil.rmtree(target(path), ignore_errors=True)

@@ -189,3 +189,51 @@ repo = "golang/go"
 class = "tool failure"
 command = "lint (second run)"
 reason = "its modules need the Go version under development, which cannot be downloaded"
+
+[[known]]
+repo = "MHSanaei/3x-ui"
+class = "tool failure"
+command = "lint"
+reason = "its Go code embeds internal/web/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
+
+[[known]]
+repo = "MHSanaei/3x-ui"
+class = "tool failure"
+command = "lint (second run)"
+reason = "its Go code embeds internal/web/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
+
+[[known]]
+repo = "QuantumNous/new-api"
+class = "tool failure"
+command = "lint"
+reason = "its Go code embeds web/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
+
+[[known]]
+repo = "QuantumNous/new-api"
+class = "tool failure"
+command = "lint (second run)"
+reason = "its Go code embeds web/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
+
+[[known]]
+repo = "tiny-craft/tiny-rdm"
+class = "tool failure"
+command = "lint"
+reason = "its Go code embeds frontend/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
+
+[[known]]
+repo = "tiny-craft/tiny-rdm"
+class = "tool failure"
+command = "lint (second run)"
+reason = "its Go code embeds frontend/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
+
+[[known]]
+repo = "tw93/Mole"
+class = "tool failure"
+command = "lint"
+reason = "the tests of cmd/analyze only compile on macOS, so go vet cannot check that package on Linux; rasp names it"
+
+[[known]]
+repo = "tw93/Mole"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the tests of cmd/analyze only compile on macOS, so go vet cannot check that package on Linux; rasp names it"

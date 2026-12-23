@@ -13,7 +13,7 @@ pub(super) struct Built {
     whole: BTreeSet<Compiled>,
     broken: BTreeSet<Compiled>,
     refused: BTreeSet<String>,
-    written: Vec<(String, PathBuf)>,
+    written: Vec<(Compiled, PathBuf)>,
 }
 
 #[derive(Deserialize)]
@@ -111,11 +111,10 @@ impl Built {
             filenames,
         }) = serde_json::from_str(line)
         {
-            let written = filenames.into_iter().map(|file| (package_id.clone(), file));
+            let target = compiled(package_id, &target, profile.test);
+            let written = filenames.into_iter().map(|file| (target.clone(), file));
             self.written.extend(written);
-            _ = self
-                .whole
-                .insert(compiled(package_id, &target, profile.test));
+            _ = self.whole.insert(target);
         }
     }
 
@@ -144,12 +143,19 @@ impl Built {
                 .contains(&compiled(package.id.clone(), target, false))
     }
 
-    fn read(&self, workspace: &Path, metadata: &Metadata) -> BTreeSet<PathBuf> {
-        let members: BTreeSet<&str> = metadata.packages.iter().map(|of| &*of.id).collect();
+    fn read(&self, workspace: &Path, packages: &[Package]) -> BTreeSet<PathBuf> {
+        let mut finished = BTreeSet::new();
+        for package in packages {
+            let targets = package.targets.iter();
+            for target in targets.filter(|target| self.finished(package, target)) {
+                _ = finished.insert(compiled(package.id.clone(), target, false));
+                _ = finished.insert(compiled(package.id.clone(), target, true));
+            }
+        }
         self.written
             .iter()
-            .filter(|(package, _)| members.contains(&**package))
-            .flat_map(|(_, file)| dep_infos(file))
+            .filter(|(target, _)| finished.contains(target))
+            .flat_map(|((_, _, kind, _), file)| dep_infos(file, kind))
             .filter_map(|file| std::fs::read_to_string(file).ok())
             .flat_map(|text| {
                 let sources = text.lines().filter_map(|line| line.strip_suffix(':'));
@@ -159,19 +165,20 @@ impl Built {
             .collect()
     }
 
-    fn covers(&self, package: &Package, needs: impl Fn(&Target) -> bool) -> bool {
+    fn finished(&self, package: &Package, target: &Target) -> bool {
+        let plain = self.holds(package, target, false);
+        let tests = self.holds(package, target, true);
+        if target.is_built_twice() {
+            plain && tests
+        } else {
+            plain || tests
+        }
+    }
+
+    fn covers(&self, package: &Package) -> bool {
         package
             .built_targets()
-            .filter(|target| needs(target))
-            .all(|target| {
-                let plain = self.holds(package, target, false);
-                let tests = self.holds(package, target, true);
-                if target.is_built_twice() {
-                    plain && tests
-                } else {
-                    plain || tests
-                }
-            })
+            .all(|target| self.finished(package, target))
     }
 }
 
@@ -180,18 +187,17 @@ fn compiled(package: String, target: &Target, test: bool) -> Compiled {
     (package, target.name.clone(), kind, test)
 }
 
-fn dep_infos(written: &Path) -> Vec<PathBuf> {
-    let Some(folder) = written.parent() else {
-        return Vec::new();
-    };
-    if folder.ends_with("deps") {
-        let stem = written.file_stem().unwrap_or_default().to_string_lossy();
-        let name = stem.strip_prefix("lib").unwrap_or(&stem);
-        return vec![folder.join(format!("{name}.d"))];
+fn dep_infos(written: &Path, kind: &str) -> Vec<PathBuf> {
+    let stem = written.file_stem().unwrap_or_default().to_string_lossy();
+    let name = stem.strip_prefix("lib").unwrap_or(&stem);
+    let exact = written.with_file_name(format!("{name}.d"));
+    if exact.is_file() || kind != "custom-build" {
+        return vec![exact];
     }
-    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    let paths = entries.map(|entry| entry.path());
+    let entries = written.parent().and_then(|dir| std::fs::read_dir(dir).ok());
+    let paths = entries.into_iter().flatten().flatten();
     paths
+        .map(|entry| entry.path())
         .filter(|path| path.extension().is_some_and(|ext| ext == "d"))
         .collect()
 }
@@ -201,38 +207,8 @@ pub(super) struct Left {
     pub(super) others: bool,
 }
 
-#[derive(Default)]
-struct Asked {
-    loose: bool,
-    files: BTreeSet<PathBuf>,
-    by_home: BTreeMap<PathBuf, Vec<PathBuf>>,
-}
-
 fn real(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
-}
-
-fn needs(dir: &Path, package: &Package, asked: &Asked) -> Vec<bool> {
-    let homely = asked.by_home.get(dir).map_or(&[][..], Vec::as_slice);
-    let mut held = vec![false; homely.len()];
-    let mut needed = Vec::with_capacity(package.targets.len());
-    for target in &package.targets {
-        let source = real(&target.src_path);
-        let folder = source.parent().unwrap_or(&source);
-        let mut is_needed = asked.loose || asked.files.contains(&source);
-        for (file, held) in homely.iter().zip(&mut held) {
-            let is_module = target.kind() != "custom-build" && file.starts_with(folder);
-            if is_module || *file == source {
-                is_needed = true;
-                *held = true;
-            }
-        }
-        needed.push(is_needed);
-    }
-    if held.contains(&false) {
-        needed.fill(true);
-    }
-    needed
 }
 
 fn metadata(cargo: &Path, workspace: &Path, online: bool) -> Option<Metadata> {
@@ -267,47 +243,53 @@ pub(super) fn crates(
             (real(dir), package)
         })
         .collect();
-    let sources = metadata.packages.iter().flat_map(Package::built_targets);
-    let mut known: BTreeSet<PathBuf> = sources.map(|target| real(&target.src_path)).collect();
-    known.extend(built.read(workspace, &metadata));
-    let mut wanted = Asked::default();
+    let read = built.read(workspace, &metadata.packages);
+    let left: BTreeSet<&Path> = packages
+        .iter()
+        .filter(|(_, package)| !built.covers(package))
+        .map(|(dir, _)| &**dir)
+        .collect();
+    let mut asked: BTreeSet<&Path> = BTreeSet::new();
     for file in files {
         let file = real(&file);
         let home = super::manifest(&file).and_then(|manifest| Some(manifest.parent()?.to_owned()));
-        let member = home.as_ref().and_then(|home| packages.get(home));
-        let is_member = member.is_some();
-        let is_told = member.is_some_and(|package| {
-            built.refused.contains(&package.id) && built.covers(package, |_| true)
+        let member = home.as_ref().and_then(|home| packages.get_key_value(home));
+        let is_told = member.is_some_and(|(dir, package)| {
+            built.refused.contains(&package.id) && !left.contains(&**dir)
         });
-        let is_ours = is_member || home.as_ref().is_none_or(|home| *home == base);
-        wanted.loose |= is_ours && !is_told && !known.contains(&file);
-        if let Some(home) = home.filter(|_| is_member) {
-            wanted.by_home.entry(home).or_default().push(file.clone());
-        }
-        _ = wanted.files.insert(file);
-    }
-    let mut asked = Vec::new();
-    let mut others = false;
-    for (dir, package) in &packages {
-        let needed = needs(dir, package, &wanted);
-        let is_needed = |target: &Target| {
-            let mut targets = package.targets.iter().zip(&needed);
-            targets.any(|(known, needed)| *needed && std::ptr::eq(known, target))
-        };
-        if built.covers(package, is_needed) {
-            others |= !built.covers(package, |_| true);
+        let is_foreign = member.is_none() && home.is_some_and(|home| home != base);
+        if is_told || is_foreign || read.contains(&file) {
             continue;
         }
-        asked.push(match dir.strip_prefix(&base) {
+        let is_root = |package: &Package| {
+            let mut targets = package.targets.iter();
+            targets.any(|target| real(&target.src_path) == file)
+        };
+        let owner = packages
+            .iter()
+            .find(|(dir, package)| left.contains(&***dir) && is_root(package));
+        match owner.or(member).filter(|(dir, _)| left.contains(&***dir)) {
+            Some((dir, _)) => _ = asked.insert(dir),
+            None => asked.extend(&left),
+        }
+    }
+    let others = asked.len() < left.len();
+    let mut names: Vec<String> = packages
+        .iter()
+        .filter(|(dir, _)| asked.contains(&***dir))
+        .map(|(dir, package)| match dir.strip_prefix(&base) {
             Ok(rel) if !rel.as_os_str().is_empty() && !rel.ends_with(&package.name) => {
                 let rel = rel.to_string_lossy().replace('\\', "/");
                 format!("{} ({rel})", package.name)
             }
             _ => package.name.clone(),
-        });
-    }
-    asked.sort_unstable();
-    Some(Left { asked, others })
+        })
+        .collect();
+    names.sort_unstable();
+    Some(Left {
+        asked: names,
+        others,
+    })
 }
 
 pub(super) fn cargo_offline(command: &mut Command) {
@@ -331,4 +313,39 @@ pub(super) fn hint(online: bool, stderr: &str) -> String {
         },
         |line| format!("; run `rustup {line}"),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_target_is_asked_for_its_own_dependency_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let place = |rel: &str| {
+            let path = dir.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+            path
+        };
+        let good = place("examples/good-1.d");
+        drop(place("examples/bad-2.d"));
+        assert_eq!(
+            dep_infos(&dir.path().join("examples/libgood-1.rmeta"), "example"),
+            [good]
+        );
+        let script = place("build/app-3/build_script_build-3.d");
+        assert_eq!(
+            dep_infos(
+                &dir.path().join("build/app-3/build-script-build"),
+                "custom-build"
+            ),
+            [script]
+        );
+        let missing = dir.path().join("examples/libgone-4.rmeta");
+        assert_eq!(
+            dep_infos(&missing, "example"),
+            [dir.path().join("examples/gone-4.d")]
+        );
+    }
 }

@@ -133,13 +133,15 @@ class PrepareTest(unittest.TestCase):
             tempfile.TemporaryDirectory() as folder,
             mock.patch.object(online, "attempt", side_effect=attempt),
             mock.patch.object(online, "_toolchains", {"stable"}),
-            mock.patch.dict(online.os.environ, {"GEM_HOME": "x"}),
+            mock.patch.object(online, "_before", {"GEM_HOME": "mine", "GOFLAGS": None}),
+            mock.patch.dict(online.os.environ, {"GEM_HOME": "x", "GOFLAGS": "y"}),
         ):
             path = Path(folder) / "repo"
             (online.target(path) / "go").mkdir(parents=True)
             online.clean(path)
             self.assertFalse(online.target(path).exists())
-            self.assertNotIn("GEM_HOME", online.os.environ)
+            self.assertEqual(online.os.environ["GEM_HOME"], "mine")
+            self.assertNotIn("GOFLAGS", online.os.environ)
         self.assertEqual(
             ran[1:], [["rustup", "toolchain", "uninstall", "nightly-2026-01-01"]]
         )
@@ -184,6 +186,16 @@ class PrepareTest(unittest.TestCase):
                 online.prepare(path)
             online.clean(path)
         self.assertNotIn(["rustup", "toolchain", "uninstall"], ran)
+
+    def test_a_download_that_the_time_cut_short_stops_the_repo(self):
+        slow = subprocess.TimeoutExpired(["go"], 1)
+        with mock.patch.object(online.subprocess, "run", side_effect=slow):
+            self.assertIn("TimeoutExpired", online.attempt(["go"], Path())[1])
+            with (
+                mock.patch.object(online, "_deadline", online.time.monotonic() + 5),
+                self.assertRaises(online.OutOfTime),
+            ):
+                online.attempt(["go"], Path())
 
     def test_a_config_that_links_nowhere_is_passed_over(self):
         with tempfile.TemporaryDirectory() as folder:
