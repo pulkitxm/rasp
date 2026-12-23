@@ -4657,6 +4657,11 @@ let a: B = // c1
  [];
 ";
 
+const TEMPLATES_IN_JEST_CELLS: &str = "test.each`a
+${`x
+${() => { b }}`}`(\"f\", () => {});
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -6247,6 +6252,11 @@ fn nestled_comments_in_front_of_a_function_body_stay_together() {
 #[test]
 fn a_type_comment_behind_a_typed_variable_breaks_behind_the_equals_sign() {
     assert_matches_prettier("a.ts", TYPE_COMMENTS_BEHIND_TYPED_VARIABLES);
+}
+
+#[test]
+fn templates_in_the_cells_of_a_jest_table_are_indented() {
+    assert_matches_prettier("a.js", TEMPLATES_IN_JEST_CELLS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

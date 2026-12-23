@@ -276,8 +276,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for TemplateLike<'a, '_> {
                     );
                 }
                 // When Tailwind collapses newlines, treat as if there's no newline
-                let after_new_line = !tailwind_collapses_newlines && quasi_text.ends_with('\n');
-                let options = FormatTemplateExpressionOptions { indention, after_new_line };
+                let ends_with_new_line = !tailwind_collapses_newlines && quasi_text.ends_with('\n');
+                let options =
+                    FormatTemplateExpressionOptions::new(indention, ends_with_new_line, f);
 
                 // If in Tailwind context, push template expression context with quasi whitespace info
                 if let Some(ctx) = tailwind_ctx {
@@ -316,6 +317,23 @@ pub struct FormatTemplateExpressionOptions {
 
     /// Does the last template chunk (text element) end with a new line?
     pub(crate) after_new_line: bool,
+}
+
+impl FormatTemplateExpressionOptions {
+    /// In a Jest table, everything is indented by one level at least, also in the templates of its cells
+    fn new(
+        indention: TemplateElementIndention,
+        ends_with_new_line: bool,
+        f: &JsFormatter<'_, '_>,
+    ) -> Self {
+        if f.context().is_in_each_table() {
+            let one_level = u32::from(f.options().indent_width.value());
+            let indention = TemplateElementIndention(indention.0.max(one_level));
+            Self { indention, after_new_line: false }
+        } else {
+            Self { indention, after_new_line: ends_with_new_line }
+        }
+    }
 }
 
 pub enum TemplateExpression<'a, 'b> {
@@ -711,12 +729,11 @@ impl<'a> EachTemplateTable<'a> {
             TemplateElementIndention::default(),
         );
 
+        let mut ends_with_new_line = header_text.ends_with('\n');
+
         f.context_mut().set_in_each_table(true);
         for expr in &quasi.expressions() {
-            let options = FormatTemplateExpressionOptions {
-                after_new_line: false,
-                indention: TemplateElementIndention(indention.0.max(indent_width)),
-            };
+            let options = FormatTemplateExpressionOptions::new(indention, ends_with_new_line, f);
 
             let elements = f.format_to_vec(|f| {
                 write!(
@@ -754,6 +771,7 @@ impl<'a> EachTemplateTable<'a> {
                     indent_width,
                     indention,
                 );
+                ends_with_new_line = quasi_text.ends_with('\n');
 
                 // go to the next line if the current element contains a line break
                 if quasi_text.contains('\n') {
