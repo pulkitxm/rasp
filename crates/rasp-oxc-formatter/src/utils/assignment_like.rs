@@ -20,6 +20,7 @@ use crate::{
         type_alias_left_end,
     },
     utils::{
+        call_expression::comments_kept_by_callee,
         experimental_conditional::{
             breaks_after_operator, has_nested_conditional, write_comment_after_operator,
         },
@@ -1364,10 +1365,6 @@ fn is_poorly_breakable_member_or_call_chain<'a>(
         return true;
     };
 
-    if f.comments().has_comment_in_span(first_call.span) {
-        return false;
-    }
-
     // The nodes of the calls, as the checks below need the parents:
     // the walk of `get_innermost_expression` and the loop above, with the links in the arena
     let allocator = f.allocator();
@@ -1413,6 +1410,7 @@ fn is_poorly_breakable_member_or_call_chain<'a>(
             0 => false,
             1 => match args.iter().next() {
                 // An embedded template is formatted, so its source length says nothing
+                Some(_) if has_comment_beside_arguments(call_expression, f) => true,
                 Some(first_argument) => first_argument.as_expression().is_none_or(|e| {
                     embed_hug(e, Some(call_expression), f).is_some()
                         || !is_short_argument(e, threshold, &call_expression.callee, f)
@@ -1436,6 +1434,12 @@ fn is_poorly_breakable_member_or_call_chain<'a>(
     }
 
     call_expressions.first().is_some_and(|call| !is_member_call_chain(call, f))
+}
+
+fn has_comment_beside_arguments(call: &CallExpression<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    let start = call.callee.span().end;
+    f.comments().all_comments_in_range(start, call.span.end).count()
+        > comments_kept_by_callee(call, f).len()
 }
 
 /// This function checks if [`Argument`] is short

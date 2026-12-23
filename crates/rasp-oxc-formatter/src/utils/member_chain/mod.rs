@@ -83,7 +83,10 @@ impl<'a, 'b> MemberChain<'a, 'b> {
         };
 
         let has_comment = first_group.members().first().is_some_and(|member| {
-            Self::has_comment_in_member(member, first_group.members().get(1), f)
+            // One in front of `[` belongs to the object, which only counts when it is alone
+            let belongs_to_head = member.is_computed_expression() && self.head.members().len() > 1;
+            Self::has_comment_before_call(member, first_group.members().get(1), f)
+                || !belongs_to_head && Self::has_comment_in_member(member, f)
         });
 
         if has_comment {
@@ -185,19 +188,24 @@ impl<'a, 'b> MemberChain<'a, 'b> {
         self.head.members().iter().chain(self.tail.members())
     }
 
-    /// Check if a member has comments between object and property or end-of-line comments after it.
-    /// One between the dot and the property on their line belongs to the property: `a./* c */ b`
-    fn has_comment_in_member(
+    fn has_comment_before_call(
         member: &ChainMember<'a, '_>,
         next: Option<&ChainMember<'a, '_>>,
         f: &JsFormatter<'_, 'a>,
     ) -> bool {
+        matches!(next, Some(ChainMember::CallExpression { expression, .. })
+            if !member.is_call_expression() && !comments_kept_by_callee(expression, f).is_empty())
+    }
+
+    /// Check if a member has comments between object and property or end-of-line comments after it.
+    /// One between the dot and the property on their line belongs to the property: `a./* c */ b`
+    fn has_comment_in_member(member: &ChainMember<'a, '_>, f: &JsFormatter<'_, 'a>) -> bool {
         let comments = f.comments();
-        if let Some(ChainMember::CallExpression { expression, .. }) = next
-            && !member.is_call_expression()
-            && !comments_kept_by_callee(expression, f).is_empty()
-        {
-            return true;
+        if let ChainMember::ComputedMember(member) = member {
+            let object_end = member.object.span().end;
+            return comments
+                .all_comments_in_range(object_end, member.expression.span().start)
+                .any(|c| c.span.start < comments.position_after_character(object_end, b'['));
         }
         member.as_non_computed_member().is_some_and(|(object, property_span, _)| {
             let object_end = object.span().end;
@@ -212,7 +220,9 @@ impl<'a, 'b> MemberChain<'a, 'b> {
     fn has_comment(&self, f: &JsFormatter<'_, 'a>) -> bool {
         let mut members = self.members().peekable();
         while let Some(member) = members.next() {
-            if Self::has_comment_in_member(member, members.peek().copied(), f) {
+            if Self::has_comment_in_member(member, f)
+                || Self::has_comment_before_call(member, members.peek().copied(), f)
+            {
                 return true;
             }
         }
@@ -422,7 +432,8 @@ pub fn is_member_call_chain<'a>(
     expression: &AstNode<'_, 'a, CallExpression<'a>>,
     f: &JsFormatter<'_, 'a>,
 ) -> bool {
-    MemberChain::from_call_expression(expression, f).tail.is_member_call_chain()
+    let chain = MemberChain::from_call_expression(expression, f);
+    chain.tail.is_member_call_chain() || !chain.tail.is_empty() && chain.has_comment(f)
 }
 
 fn has_short_name(name: &str, tab_width: u8) -> bool {

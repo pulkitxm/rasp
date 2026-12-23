@@ -126,7 +126,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ChainMember<'a, '_> {
                 }
             },
             Self::ComputedMember(member) => {
-                write!(f, line_suffix_boundary());
                 member.format_leading_comments(f);
                 FormatComputedMemberExpressionWithoutObject(member).fmt(f);
                 member.format_trailing_comments(f);

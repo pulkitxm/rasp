@@ -149,6 +149,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatCallee<'_, 'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
         write_comments_kept_by_callee(self.0, f);
+        write_boundary_behind_line_comment(f);
     }
 }
 
@@ -158,6 +159,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatConstructor<'_, 'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
         write_comments_before_arguments(comments_kept_by_constructor(self.0, f), f);
+        write_boundary_behind_line_comment(f);
     }
 }
 
@@ -169,9 +171,16 @@ pub fn write_comments_kept_by_callee(call: &CallExpression<'_>, f: &mut JsFormat
 fn write_comments_before_arguments<'a>(comments: &'a [Comment], f: &mut JsFormatter<'_, 'a>) {
     if comments.iter().any(Comment::preceded_by_newline) {
         write_comments_between_blocks(comments, f);
-    } else {
+    } else if !comments.is_empty() {
         FormatTrailingComments::Comments(comments).fmt(f);
-        // Nothing in front of a line comment fits on the line of what follows it
+        write_boundary_behind_line_comment(f);
+    }
+}
+
+/// Behind an object or a callee, a pending line comment ends its line:
+/// nothing in front of it fits on the line of what follows.
+pub fn write_boundary_behind_line_comment(f: &mut JsFormatter<'_, '_>) {
+    if f.comments().printed_comments().last().is_some_and(Comment::is_line) {
         write!(f, line_suffix_boundary());
     }
 }

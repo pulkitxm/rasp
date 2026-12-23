@@ -515,7 +515,8 @@ b * // e
 g;
 ";
 
-const COMMENTS_IN_MEMBER_CHAINS: &str = "é./* c */ strictEqual(a.toString('ucs2'), b.toString('ucs2'));
+const COMMENTS_IN_MEMBER_CHAINS: &str =
+    "é./* c */ strictEqual(a.toString('ucs2'), b.toString('ucs2'));
 a /* c */ .strictEqual(b);
 a. // c
  strictEqual(b);
@@ -556,6 +557,43 @@ const {
 ('d');
 function a() { return (0, b.c) // c
 (d.e, f); }
+";
+
+const COMMENTS_BEHIND_ASSIGNMENT_OPERATORS: &str = "const a = this.b, c = // é
+   d.e;
+const c = // f
+   d.e.g();
+const c = // f
+   d.e().g().h();
+c = // f
+   d.e;
+c.g = // f
+   d.e;
+c.g = // f
+   d.e(h);
+const c = // f
+   a[b]();
+const c = // f
+   !a.b();
+var obj = makeObject(
+  // f
+);
+x = { y: error(
+        /* f
+         * g */
+      ) };
+";
+
+const COMMENTS_IN_FRONT_OF_COMPUTED_MEMBERS: &str = "a // é
+[b]();
+a.b // c
+[c]();
+a.b() // c
+[c]();
+x = a // c
+[0].b();
+x = a // c
+[b].b(d);
 ";
 
 const COMMENTS_AROUND_PARAMETERS: &str = "function f() /* c */ {}
@@ -842,6 +880,16 @@ fn a_comment_before_an_operator_at_the_start_of_a_line_keeps_its_two_spaces() {
 #[test]
 fn a_comment_in_a_member_chain_stays_on_its_side_of_the_dot() {
     assert_matches_prettier("chains.js", COMMENTS_IN_MEMBER_CHAINS);
+}
+
+#[test]
+fn a_line_comment_behind_an_assignment_operator_stays_with_a_member() {
+    assert_matches_prettier("operators.js", COMMENTS_BEHIND_ASSIGNMENT_OPERATORS);
+}
+
+#[test]
+fn a_comment_in_front_of_a_computed_member_breaks_the_chain() {
+    assert_matches_prettier("computed.js", COMMENTS_IN_FRONT_OF_COMPUTED_MEMBERS);
 }
 
 #[test]

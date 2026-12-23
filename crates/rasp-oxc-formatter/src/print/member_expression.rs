@@ -10,7 +10,7 @@ use crate::{
     utils::{
         expression::as_call_expression_without_chain_wrappers,
         member_chain::chain_member::FormatComputedMemberExpressionWithoutObject,
-        typecast::is_cast_target,
+        statement_body::write_boundary_behind_line_comment, typecast::is_cast_target,
     },
     write,
 };
@@ -21,7 +21,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ComputedMemberExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let object = self.object();
         write!(f, object);
-        write_boundary_after_object(object.span(), f);
+        write_boundary_behind_line_comment(f);
         FormatComputedMemberExpressionWithoutObject(self).fmt(f);
     }
 }
@@ -36,17 +36,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, StaticMemberExpression<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, PrivateFieldExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         write_non_computed_member(self.object(), self.optional(), self.field(), true, f);
-    }
-}
-
-/// A line comment behind the object ends its line, the property follows on the next one.
-fn write_boundary_after_object(object: Span, f: &mut JsFormatter<'_, '_>) {
-    if f.comments()
-        .printed_comments()
-        .last()
-        .is_some_and(|comment| comment.is_line() && comment.span.end > object.start)
-    {
-        write!(f, line_suffix_boundary());
     }
 }
 
@@ -67,7 +56,7 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
         write!(f, [object]);
         f.elements()[start..].has_label(LabelId::of(JsLabels::MemberChain))
     };
-    write_boundary_after_object(object.span(), f);
+    write_boundary_behind_line_comment(f);
     let property_start = property.span().start;
     // The member expression itself
     let member = property.parent();
