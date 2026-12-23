@@ -319,9 +319,9 @@ const S = {
       each page loaded, also those from other servers, which it asks for again
       once per run. When none of them changed, and the settings, Lighthouse and
       Chrome are the same, it uses the last result, for up to 30 days. After a
-      change of one page, a run over 1,000 pages for one form factor took 5
-      seconds instead of 7 minutes. <code>--no-cache</code> audits everything
-      again. Live URLs are always audited again.
+      change of one page, a run over 1,000 pages for one form factor took less
+      than 5 seconds instead of 6 minutes. <code>--no-cache</code> audits
+      everything again. Live URLs are always audited again.
     </li>
     <li>
       <strong>Samples.</strong> <code>sample = 2</code> audits two pages of each
