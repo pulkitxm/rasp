@@ -43,6 +43,17 @@ fn write_statement_tail<'a>(tail: &StatementTail<'a>, f: &mut JsFormatter<'_, 'a
     }
 }
 
+fn has_space_after_escaped_escape(source: &str) -> bool {
+    source.match_indices(r"\\").any(|(at, _)| {
+        let digits = &source[at + 2..];
+        let name = digits.trim_start_matches(|c: char| c.is_ascii_hexdigit());
+        let after = name.trim_ascii_start();
+        name.len() < digits.len()
+            && name.len() - after.len() > 1
+            && !after.starts_with([';', ',', '{', '}', ')'])
+    })
+}
+
 /// Format a CSS-in-JS template literal via the Doc→IR path with placeholder replacement.
 ///
 /// Joins quasis with special placeholder markers, formats as SCSS,
@@ -63,6 +74,9 @@ pub(super) fn format_css_doc<'a>(
         if raw.trim_ascii().is_empty() {
             write!(f, ["``"]);
             return true;
+        }
+        if has_space_after_escaped_escape(raw) {
+            return false;
         }
 
         let Some(ir) = dispatch_fragment_ir(f, "css", raw, Some(&CssInJsTemplate)) else {
@@ -100,6 +114,10 @@ pub(super) fn format_css_doc<'a>(
         }
         sb.into_str()
     };
+
+    if has_space_after_escaped_escape(joined) {
+        return false;
+    }
 
     // Phase 2: Format via the dispatcher (IR path)
     let Some(ir) = dispatch_fragment_ir(f, "css", joined, Some(&CssInJsTemplate)) else {

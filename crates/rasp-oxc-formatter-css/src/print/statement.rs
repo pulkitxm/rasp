@@ -362,6 +362,11 @@ pub(super) fn write_declaration<'a>(decl: &Declaration<'a>, f: &mut CssFormatter
     write_declaration_until(decl, None, f);
 }
 
+fn is_selector_with_call(after_colon: &str) -> bool {
+    !after_colon.starts_with(|c: char| c.is_ascii_whitespace())
+        && ["}(", "`("].iter().any(|call| after_colon.contains(call))
+}
+
 /// [`write_declaration`] whose trailing comments wrap up to `tail_end` instead of its `;`
 /// (a `@supports` declaration's `)`).
 pub(super) fn write_declaration_until<'a>(
@@ -370,6 +375,12 @@ pub(super) fn write_declaration_until<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let source = f.context().source_text();
+    if let Some(ComponentValue::SassNestingDeclaration(nesting)) = decl.value.last()
+        && is_selector_with_call(source.slice_range(decl.colon_span.end, nesting.block.span.start))
+    {
+        write_verbatim_prelude_rule(decl.span.start, &nesting.block, false, f);
+        return;
+    }
     let name_span = to_span(decl.name.span());
     let prop = source.text_for(&name_span);
     let is_custom_property = decl.name.is_custom_property();

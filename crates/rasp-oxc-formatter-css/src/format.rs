@@ -122,14 +122,21 @@ pub fn parse_for_format<'a>(
     // A document root owns front matter;
     // the session's dispatcher decides whether its body actually formats (`write_front_matter`).
     let PreparedSource { source, parse_source, front_matter } = prepare_source(allocator, stripped);
-    let masked = mask_interpolated_percentages(parse_source, options.variant == CssVariant::Scss);
-    let parse_source = masked.map_or(parse_source, |masked| allocator.alloc_str(&masked));
+    let unmasked = parse_source;
+    let masked = mask_interpolated_percentages(unmasked, options.variant == CssVariant::Scss);
+    let parse_source = masked.map_or(unmasked, |masked| allocator.alloc_str(&masked));
     let (stylesheet, comments) = parse_stylesheet(allocator, parse_source, options, root)
         .or_else(|err| {
             let masked =
                 mask_unread_words(parse_source, options.variant).ok_or_else(|| err.clone())?;
             parse_stylesheet(allocator, allocator.alloc_str(&masked), options, root)
                 .map_err(|_| err)
+        })
+        .or_else(|err| {
+            if parse_source == unmasked {
+                return Err(err);
+            }
+            parse_stylesheet(allocator, unmasked, options, root).map_err(|_| err)
         })
         .map_err(|mut err| {
             oxc_formatter_core::restore_crlf_labels(&mut err.labels, stripped);
@@ -178,7 +185,7 @@ fn ends_value(source: &str, percent: usize) -> bool {
     if is_at_end && (before.ends_with('}') || ends_name(before)) {
         return true;
     }
-    let is_word_end = is_at_end || after.starts_with([' ', '\t', '\n', '/']);
+    let is_word_end = is_at_end || after.starts_with([' ', '\t', '\n', '/', '*', '=']);
     is_word_end
         && before
             .strip_suffix('}')
@@ -186,7 +193,7 @@ fn ends_value(source: &str, percent: usize) -> bool {
             .is_some_and(|open| source[..open].ends_with('#'))
 }
 
-fn statement_start(source: &str) -> usize {
+pub fn statement_start(source: &str) -> usize {
     let mut end = source.len();
     while let Some(at) = source[..end].rfind(['{', '}', ';']) {
         let interpolation = source[at..]

@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::options::CssVariant;
+use crate::{format::statement_start, options::CssVariant};
 
 const LONGEST_LIST: usize = 2_000;
 const MATH_FUNCTIONS: [&str; 22] = [
@@ -28,13 +28,18 @@ const MATH_FUNCTIONS: [&str; 22] = [
     "calc-size",
 ];
 
-pub fn mask_unread_words(source: &str, variant: CssVariant) -> Option<String> {
+pub fn mask_unread_words(original: &str, variant: CssVariant) -> Option<String> {
+    if variant == CssVariant::Css {
+        return None;
+    }
+    let code = CodeText::new(original);
+    let source = code.text.as_str();
     let words: Vec<Range<usize>> = match variant {
         CssVariant::Scss => source
             .match_indices(['(', '%', '$'])
             .filter_map(|(at, found)| match found {
                 "(" => interpolated_call(source, at),
-                "%" => listed_step(source, at),
+                "%" => listed_step(&code, at),
                 _ => signed_variable(source, at),
             })
             .collect(),
@@ -51,7 +56,7 @@ pub fn mask_unread_words(source: &str, variant: CssVariant) -> Option<String> {
     if words.is_empty() {
         return None;
     }
-    let mut masked = source.to_owned();
+    let mut masked = original.to_owned();
     for word in words {
         let name = "_".repeat(word.len());
         let is_escaped_string = source[word.start..].starts_with('~');
@@ -64,7 +69,7 @@ pub fn mask_unread_words(source: &str, variant: CssVariant) -> Option<String> {
 }
 
 fn interpolated_call(source: &str, open: usize) -> Option<Range<usize>> {
-    if !source[..open].ends_with('}') {
+    if !source[..open].ends_with('}') || is_in_directive(&source[..open]) {
         return None;
     }
     let mut depth = 0_usize;
@@ -73,9 +78,8 @@ fn interpolated_call(source: &str, open: usize) -> Option<Range<usize>> {
         match byte {
             b'(' => depth += 1,
             b')' => {
-                let outer = depth.checked_sub(1)?;
-                depth = outer;
-                if outer == 0 && close.is_none() {
+                depth = depth.saturating_sub(1);
+                if depth == 0 && close.is_none() {
                     close = Some(open + offset + 1);
                 }
             }
@@ -88,6 +92,13 @@ fn interpolated_call(source: &str, open: usize) -> Option<Range<usize>> {
         }
     }
     close.map(|close| open..close)
+}
+
+fn is_in_directive(before: &str) -> bool {
+    before[statement_start(before)..]
+        .trim_ascii_start()
+        .strip_prefix('@')
+        .is_some_and(|rule| !["at-root", "nest"].iter().any(|name| rule.starts_with(name)))
 }
 
 fn signed_variable(source: &str, dollar: usize) -> Option<Range<usize>> {
@@ -124,12 +135,16 @@ fn is_in_interpolation(before: &str) -> bool {
     before.rfind("#{").is_some_and(|open| !before[open..].contains('}'))
 }
 
-fn listed_step(source: &str, percent: usize) -> Option<Range<usize>> {
+fn listed_step(code: &CodeText, percent: usize) -> Option<Range<usize>> {
+    let source = code.text.as_str();
     if source[..percent].ends_with('`') {
         let after = &source[percent + 1..];
         return after
             .starts_with(|c: char| c.is_ascii_whitespace() || ",){;}/!".contains(c))
             .then_some(percent..percent + 1);
+    }
+    if code.keyframes.iter().any(|block| block.contains(&percent)) {
+        return None;
     }
     let number = number_start(source, percent);
     let start = source[..number].trim_ascii_end();
@@ -176,4 +191,95 @@ fn number_start(source: &str, end: usize) -> usize {
 
 fn ends_step(source: &str, percent: usize) -> bool {
     source[percent + 1..].trim_ascii_start().starts_with([',', '{'])
+}
+
+struct CodeText {
+    text: String,
+    keyframes: Vec<Range<usize>>,
+}
+
+enum Scope {
+    String(u8),
+    Braces { start: usize, is_keyframes: bool },
+}
+
+impl CodeText {
+    fn new(source: &str) -> Self {
+        let bytes = source.as_bytes();
+        let mut text = bytes.to_vec();
+        let mut keyframes = Vec::new();
+        let mut scopes = Vec::new();
+        let mut statement = 0;
+        let mut at = 0;
+        while let Some(&byte) = bytes.get(at) {
+            let rest = &bytes[at..];
+            if let Some(Scope::String(quote)) = scopes.last() {
+                if byte == *quote || byte == b'\n' {
+                    scopes.pop();
+                } else if rest.starts_with(b"#{") {
+                    scopes.push(Scope::Braces { start: at, is_keyframes: false });
+                    at += 1;
+                } else {
+                    let len = if byte == b'\\' { rest.len().min(2) } else { 1 };
+                    text[at..at + len].fill(b'_');
+                    at += len - 1;
+                }
+                at += 1;
+                continue;
+            }
+            let mut len = 1;
+            match byte {
+                b'"' | b'\'' => scopes.push(Scope::String(byte)),
+                b'\\' => len = 2,
+                b'/' if rest.starts_with(b"/*") => {
+                    len = find(&rest[2..], b"*/").map_or(rest.len(), |end| end + 4);
+                    text[at..at + len].fill(b' ');
+                }
+                b'/' if rest.starts_with(b"//") => {
+                    len = find(rest, b"\n").unwrap_or(rest.len());
+                    text[at..at + len].fill(b' ');
+                }
+                b'(' if opens_plain_url(bytes, at) => {
+                    len = find(rest, b")").unwrap_or(1);
+                }
+                b'{' => {
+                    let is_interpolation =
+                        bytes[..at].ends_with(b"#") || bytes[..at].ends_with(b"@");
+                    let is_keyframes =
+                        !is_interpolation && is_keyframes_rule(&bytes[statement..at]);
+                    scopes.push(Scope::Braces { start: at, is_keyframes });
+                    if !is_interpolation {
+                        statement = at + 1;
+                    }
+                }
+                b'}' => {
+                    if let Some(Scope::Braces { start, is_keyframes: true }) = scopes.pop() {
+                        keyframes.push(start..at);
+                    }
+                }
+                b';' => statement = at + 1,
+                _ => {}
+            }
+            at += len;
+        }
+        Self { text: String::from_utf8(text).unwrap_or_default(), keyframes }
+    }
+}
+
+fn is_keyframes_rule(prelude: &[u8]) -> bool {
+    let rule = &prelude[prelude.iter().rposition(|&byte| byte == b'}').map_or(0, |end| end + 1)..];
+    let rule = rule.trim_ascii_start();
+    let name = rule.split(u8::is_ascii_whitespace).next().unwrap_or_default();
+    name.starts_with(b"@") && name.to_ascii_lowercase().ends_with(b"keyframes")
+}
+
+fn opens_plain_url(bytes: &[u8], open: usize) -> bool {
+    let argument = bytes[open + 1..].trim_ascii_start();
+    open.checked_sub(3).is_some_and(|start| bytes[start..open].eq_ignore_ascii_case(b"url"))
+        && !argument.starts_with(b"\"")
+        && !argument.starts_with(b"'")
+}
+
+fn find(bytes: &[u8], needle: &[u8]) -> Option<usize> {
+    bytes.windows(needle.len()).position(|window| window == needle)
 }
