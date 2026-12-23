@@ -564,8 +564,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
 fn should_group<'a>(class: &AstNode<'_, 'a, Class<'a>>, f: &JsFormatter<'_, 'a>) -> bool {
     let heritage = class.heritage.as_ref();
 
-    if usize::from(heritage.is_some()) + class.implements.len() > 1 {
-        return true;
+    let clauses = usize::from(heritage.is_some()) + class.implements.len();
+    if clauses != 1 {
+        return clauses > 1;
     }
 
     if heritage.is_some_and(|heritage| {
