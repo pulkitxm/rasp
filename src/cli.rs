@@ -1755,9 +1755,11 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
             warnings,
         }));
     }
+    let targets = lint_targets(setup);
     let options = tools::LintOptions {
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
         online: setup.extras.online,
+        targets: &targets,
     };
     let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.config, files, options)?;
     Ok(Some(External {

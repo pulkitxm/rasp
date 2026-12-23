@@ -217,6 +217,8 @@ class Case:
             step = "[*]"
         if self.maybe(0.15):
             step = pick(["", "[0]", ".0"])
+        if not repeat and self.maybe(0.1):
+            return f'module.{call}["{pick(outs or ["id"])}"]'
         return pick(
             [
                 "var.flag",
@@ -245,6 +247,8 @@ class Case:
                 "terraform_data.each.id",
                 'terraform_data.each["a"].id',
                 "terraform_data.here[0].id",
+                'terraform_data.here["id"]',
+                "terraform_data.here[local.key]",
                 "terraform_data.here.0",
                 "terraform_data.here[*].id",
                 "data.terraform_remote_state.state.outputs.whatever",
@@ -304,7 +308,7 @@ class Case:
             'variable "flag" {\n  type = bool\n}\n\nvariable "loose" {\n  type = any\n}\n\n'
             'variable "shape" {\n  type = object({\n    a = string\n    b = object({ c = number })\n'
             "    items = list(object({ x = string }))\n  })\n}\n\n"
-            'locals {\n  fixed = 1\n  tree = { leaf = "x", deep = { end = var.flag } }\n}\n\n'
+            'locals {\n  fixed = 1\n  key = "id"\n  tree = { leaf = "x", deep = { end = var.flag } }\n}\n\n'
             'resource "terraform_data" "here" {\n}\n\n'
             'resource "terraform_data" "many" {\n  count = 2\n  input = "x"\n}\n\n'
             'resource "terraform_data" "each" {\n  for_each = toset(["a"])\n}\n\n'

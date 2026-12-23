@@ -524,9 +524,10 @@ fn reported_rule(config: &Config, rule: String) -> String {
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct LintOptions {
+pub(crate) struct LintOptions<'t> {
     pub(crate) fix: bool,
     pub(crate) online: bool,
+    pub(crate) targets: &'t [PathBuf],
 }
 
 #[cfg(feature = "sql")]
@@ -554,7 +555,7 @@ fn collect(
     root: &Path,
     config: &Config,
     files: &[PathBuf],
-    options: LintOptions,
+    options: LintOptions<'_>,
     jobs: usize,
     failures: &mut Vec<(Linter, anyhow::Error)>,
 ) -> Vec<Found> {
@@ -782,7 +783,7 @@ fn run_linter(
     root: &Path,
     config: &Config,
     files: &[PathBuf],
-    options: LintOptions,
+    options: LintOptions<'_>,
     track: bool,
 ) -> Result<lint_cache::Linted> {
     if linter == Linter::Lychee {
@@ -797,7 +798,9 @@ fn run_linter(
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
-        Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
+        Linter::Buf => {
+            return proto::lint(root, files, &config.lint.protobuf, options.targets);
+        }
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
@@ -1006,7 +1009,7 @@ pub(crate) fn lint(
     root: &Path,
     config: &Config,
     files: &[PathBuf],
-    options: LintOptions,
+    options: LintOptions<'_>,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();

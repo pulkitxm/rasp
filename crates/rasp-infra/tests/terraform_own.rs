@@ -873,9 +873,13 @@ resource "x_y" "twice" {}
 resource "x_y" "twice" {
   count = 2
 }
+variable "k" {}
+locals {
+  k = "id"
+}
 output "good" {
   depends_on = [x_y.many, data.x_y.each, module.many]
-  value = [x_y.many[0].id, x_y.many.0.id, x_y.many[*].id, x_y.many.*.id, x_y.many, x_y.one[*].id, x_y.one.id, data.x_y.each["a"].id, module.each.a.id, module.many, try(module.many.id, 1), x_y.twice.id, x_y.twice[0].id]
+  value = [x_y.many[0].id, x_y.many.0.id, x_y.many[*].id, x_y.many.*.id, x_y.many, x_y.one[*].id, x_y.one.id, data.x_y.each["a"].id, module.each.a.id, module.many, try(module.many.id, 1), x_y.twice.id, x_y.twice[0].id, module.one["id"], module.one[var.k], x_y.one[var.k], x_y.one["${var.k}"], x_y.one[local.k]]
 }
 output "bad" {
   value = [
@@ -886,6 +890,7 @@ output "bad" {
     x_y.one.0,
     data.x_y.each.id,
     try(x_y.many.id, 1),
+    x_y.one["id"],
   ]
 }
 "#;
@@ -896,13 +901,14 @@ output "bad" {
     assert_eq!(
         check("indexes", &[("main.tf", main), ("m/main.tf", child)])?,
         [
-            "main.tf:29:16 unknown-attribute: `module.many` has `count`, so `id` needs an index before it, such as `module.many[0].id`".to_owned(),
-            "main.tf:30:15 unknown-attribute: `module.one` has no `count` or `for_each`, so it takes no index".to_owned(),
-            format!("main.tf:31:5 unknown-attribute: {count}"),
-            format!("main.tf:32:5 unknown-attribute: {once}"),
-            format!("main.tf:33:5 unknown-attribute: {once}"),
-            "main.tf:34:5 unknown-attribute: `data.x_y.each` has `for_each`, so `id` needs a key before it, such as `data.x_y.each[\"key\"].id`".to_owned(),
-            format!("main.tf:35:9 unknown-attribute: {count}"),
+            "main.tf:33:16 unknown-attribute: `module.many` has `count`, so `id` needs an index before it, such as `module.many[0].id`".to_owned(),
+            "main.tf:34:15 unknown-attribute: `module.one` has no `count` or `for_each`, so it takes no index".to_owned(),
+            format!("main.tf:35:5 unknown-attribute: {count}"),
+            format!("main.tf:36:5 unknown-attribute: {once}"),
+            format!("main.tf:37:5 unknown-attribute: {once}"),
+            "main.tf:38:5 unknown-attribute: `data.x_y.each` has `for_each`, so `id` needs a key before it, such as `data.x_y.each[\"key\"].id`".to_owned(),
+            format!("main.tf:39:9 unknown-attribute: {count}"),
+            format!("main.tf:40:5 unknown-attribute: {once}"),
         ]
     );
     Ok(())

@@ -280,7 +280,7 @@ impl Base {
     fn compare(&mut self, root: &Path, top: &Path) -> Result<()> {
         let absent = self.protos.iter();
         self.absent = absent
-            .filter(|path| !is_here(&root.join(path)))
+            .filter(|path| !is_here(&root.join(path)) && self.can_read(path))
             .cloned()
             .collect();
         self.note_linked(root);
@@ -314,9 +314,12 @@ impl Base {
         Ok(())
     }
 
+    fn can_read(&self, path: &str) -> bool {
+        !matches!(self.files.read(path), Ok(None))
+    }
+
     fn note_unread(&self, reference: &str) {
-        let is_unread = |path: &&String| matches!(self.files.read(path), Ok(None));
-        for path in self.protos.iter().filter(is_unread) {
+        for path in self.protos.iter().filter(|path| !self.can_read(path)) {
             note(format!(
                 "{path} was a link at `{reference}` and led to no .proto file of the repository, so changes in it are not reported"
             ));
@@ -396,7 +399,8 @@ fn tree(mut git: Command, commit: &str, prefix: &str) -> Result<Vec<u8>> {
 
 fn is_here(path: &Path) -> bool {
     match path.symlink_metadata() {
-        Ok(found) if found.is_symlink() => true,
+        Ok(found) if found.is_symlink() => path.is_file(),
+        Ok(found) if found.is_dir() => false,
         Ok(_) => path.canonicalize().map_or(true, |real| {
             let name = |path: &Path| {
                 path.file_name()

@@ -33,7 +33,6 @@ const TERRAFORM: Official = Official {
 const NOT_INSTALLED: &str = "Did you run \"tflint --init\"?";
 
 pub(crate) const OPTIONAL: &[&str] = &[tflint::UNUSED_OUTPUT, tflint::UNUSED_MODULE];
-const MAX_ROUNDS: usize = 1000;
 
 const LINTED: &[&str] = &[".tf", ".tf.json", ".auto.tfvars"];
 const FORMATTED: &[&str] = &[
@@ -74,9 +73,14 @@ fn own_config(dir: &Path) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn in_hidden_dir(file: &str) -> bool {
-    file.rsplit_once('/')
-        .is_some_and(|(dir, _)| dir.split('/').any(|part| part.starts_with('.')))
+fn in_hidden_dir(root: &Path, file: &str) -> bool {
+    let is_outside = Path::new(file).is_absolute();
+    let root = crate::slash::path(root);
+    let mut around = root.split('/').filter(|_| is_outside);
+    folder_of(file)
+        .split('/')
+        .skip_while(|part| around.next() == Some(part))
+        .any(|part| part.starts_with('.'))
 }
 
 fn is_downloaded(file: &str) -> bool {
@@ -140,7 +144,7 @@ fn open<'a>(
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .partition(|file| {
-            in_hidden_dir(file) && (is_downloaded(file) || !has_config(folder_of(file)))
+            in_hidden_dir(root, file) && (is_downloaded(file) || !has_config(folder_of(file)))
         });
     for file in hidden {
         note(format!(
@@ -201,7 +205,7 @@ pub(crate) fn fix(
     let mut fixed = BTreeSet::new();
     let mut result = Fixed::default();
     let mut files = files.to_vec();
-    for _ in 0..MAX_ROUNDS {
+    loop {
         let before = super::digests(&files);
         let (project, folders) = open(root, &files, options);
         let runs = super::run_bounded(folders, cores(), |folder| project.folder(&folder));

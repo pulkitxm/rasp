@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,7 @@ use crate::tflint::Report as LintReport;
 use crate::tflint::module::{Module, Store, normal};
 use crate::tflint::pool::Pool;
 
-const PIPELINES: &[&str] = &[".buildkite", ".circleci", ".github", ".gitlab"];
+const SKIPPED: &[&str] = &[".git", ".terraform", ".terragrunt-cache", "node_modules"];
 const MAX_LINE: usize = 4096;
 const MAX_FILE: u64 = 1 << 22;
 
@@ -17,31 +18,12 @@ type Names = HashSet<String>;
 
 #[derive(Debug, Default)]
 pub(super) struct Facts {
+    root: PathBuf,
     called: HashSet<PathBuf>,
     linked: HashSet<PathBuf>,
-    locals: Names,
+    locals: HashMap<String, HashSet<PathBuf>>,
+    named: Names,
     unsure: bool,
-}
-
-#[derive(Debug, Default)]
-struct Folder {
-    dir: PathBuf,
-    texts: Vec<String>,
-}
-
-impl Folder {
-    fn end(&mut self, dir: &Path, found: &mut Names) {
-        let texts = std::mem::take(&mut self.texts);
-        self.dir = dir.to_path_buf();
-        let used = texts.iter().flat_map(|text| locals_in(text));
-        let mut used: HashSet<&str> = used.collect();
-        if !used.is_empty() {
-            for name in texts.iter().flat_map(|text| assigned(text)) {
-                _ = used.remove(name);
-            }
-        }
-        found.extend(used.into_iter().map(str::to_owned));
-    }
 }
 
 #[derive(Debug)]
@@ -64,19 +46,62 @@ fn is_test(name: &str) -> bool {
     ends(name, &[".tftest.hcl", ".tftest.json"])
 }
 
+fn is_template(name: &str) -> bool {
+    ends(name, &[".tftpl", ".tpl", ".tmpl"])
+}
+
 fn is_beside(name: &str) -> bool {
     let is_generated = name.contains(".tf.") && !name.ends_with(".tf.json");
-    is_generated || is_test(name) || ends(name, &[".tofu", ".tofu.json", ".hcl"])
+    is_generated
+        || is_test(name)
+        || is_template(name)
+        || ends(name, &[".tofu", ".tofu.json", ".hcl"])
+}
+
+fn read_whole(path: &Path) -> Option<String> {
+    let Ok(data) = path.metadata() else {
+        return path.is_symlink().then(String::new);
+    };
+    if !data.is_file() {
+        return Some(String::new());
+    }
+    if data.len() > MAX_FILE {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 pub(super) fn read(path: &Path) -> String {
-    let is_small = path
-        .metadata()
-        .is_ok_and(|data| data.is_file() && data.len() <= MAX_FILE);
-    if !is_small {
-        return String::new();
+    read_whole(path).unwrap_or_default()
+}
+
+fn unescape(text: &str) -> Cow<'_, str> {
+    if !text.contains('\\') {
+        return Cow::Borrowed(text);
     }
-    std::fs::read(path).map_or_default(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    let mut output = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('\\') {
+        output.push_str(before);
+        let coded = || {
+            let digits = after.strip_prefix('u')?.get(..4)?;
+            char::from_u32(u32::from_str_radix(digits, 16).ok()?)
+        };
+        let Some(next) = after.chars().next() else {
+            break;
+        };
+        let (found, length) = match next {
+            'n' | 'r' => ('\n', 1),
+            't' | 'b' | 'f' => (' ', 1),
+            'u' => coded().map_or((char::REPLACEMENT_CHARACTER, 1), |found| (found, 5)),
+            other => (other, other.len_utf8()),
+        };
+        output.push(found);
+        rest = after.get(length..).unwrap_or_default();
+    }
+    output.push_str(rest);
+    Cow::Owned(output)
 }
 
 pub(super) fn walk(root: &Path, meet: impl FnMut(&Path, &str, bool)) -> bool {
@@ -105,9 +130,7 @@ fn walk_all(root: &Path, mut meet: impl FnMut(&Path, &str, bool)) -> bool {
             let name = name.to_string_lossy();
             if !kind.is_dir() {
                 meet(&dir, &name, kind.is_symlink());
-            } else if (!name.starts_with('.') || PIPELINES.contains(&&*name))
-                && name != "node_modules"
-            {
+            } else if !SKIPPED.contains(&&*name) {
                 waiting.push(dir.join(&*name));
             }
         }
@@ -126,14 +149,14 @@ fn is_commented(before: &[u8]) -> bool {
     line.starts_with(b"#") || line.starts_with(b"//")
 }
 
-pub(super) fn sources(text: &str) -> impl Iterator<Item = &str> {
+pub(super) fn sources(text: &str) -> impl Iterator<Item = Cow<'_, str>> {
     text.match_indices("source").filter_map(|(at, word)| {
         _ = limit::step();
         let rest = text.get(at + word.len()..)?;
-        let rest = rest.strip_prefix('"').unwrap_or(rest).trim_start();
-        let rest = rest.strip_prefix(['=', ':'])?.trim_start();
+        let rest = after_space(rest.strip_prefix('"').unwrap_or(rest));
+        let rest = after_space(rest.strip_prefix(['=', ':'])?);
         let (source, _) = rest.strip_prefix('"')?.split_once('"')?;
-        (!is_commented(text.as_bytes().get(..at)?)).then_some(source)
+        (!is_commented(text.as_bytes().get(..at)?)).then(|| unescape(source))
     })
 }
 
@@ -203,14 +226,6 @@ fn locals_in(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-fn assigned(text: &str) -> impl Iterator<Item = &str> {
-    text.lines().filter_map(|line| {
-        _ = limit::step();
-        let (name, _) = line.split_once(['=', ':'])?;
-        Some(name.trim_matches(|c: char| c.is_whitespace() || c == '"'))
-    })
-}
-
 fn real(root: &Path, dir: &Path) -> PathBuf {
     let path = root.join(dir);
     path.canonicalize().unwrap_or(path)
@@ -218,8 +233,10 @@ fn real(root: &Path, dir: &Path) -> PathBuf {
 
 fn scan(root: &Path) -> Option<Facts> {
     let mut called = HashSet::new();
-    let mut facts = Facts::default();
-    let mut folder = Folder::default();
+    let mut facts = Facts {
+        root: root.to_path_buf(),
+        ..Facts::default()
+    };
     let is_done = walk(root, |dir, name, is_link| {
         let is_module = is_module_file(name);
         if !is_module && !is_beside(name) {
@@ -232,30 +249,40 @@ fn scan(root: &Path) -> Option<Facts> {
         {
             _ = facts.linked.insert(folder.to_path_buf());
         }
-        let text = read(&path);
+        let Some(text) = read_whole(&path) else {
+            facts.unsure = true;
+            return;
+        };
         let base = match dir.parent() {
             Some(parent) if is_test(name) && dir.ends_with("tests") => parent,
             _ => dir,
         };
         if is_module || is_test(name) {
             called.extend(
-                sources(&text).filter_map(|source| match target(base, source)? {
+                sources(&text).filter_map(|source| match target(base, &source)? {
                     Target::Here(dir) => Some(dir),
                     Target::There(_) => None,
                 }),
             );
         }
-        if !is_module {
-            facts.locals.extend(locals_in(&text).map(str::to_owned));
-            facts.unsure |= ends(name, &[".json"]) && text.contains("\\u");
-            return;
+        let text = if ends(name, &[".json"]) {
+            unescape(&text)
+        } else {
+            Cow::Borrowed(&*text)
+        };
+        for name in locals_in(&text) {
+            if !is_module {
+                _ = facts.named.insert(name.to_owned());
+            } else if let Some(folders) = facts.locals.get_mut(name) {
+                if !folders.contains(dir) {
+                    _ = folders.insert(dir.to_path_buf());
+                }
+            } else {
+                let folders = HashSet::from([dir.to_path_buf()]);
+                _ = facts.locals.insert(name.to_owned(), folders);
+            }
         }
-        if folder.dir != dir {
-            folder.end(dir, &mut facts.locals);
-        }
-        folder.texts.push(text);
     });
-    folder.end(Path::new(""), &mut facts.locals);
     facts.called = called.iter().map(|dir| real(root, dir)).collect();
     is_done.then_some(facts)
 }
@@ -276,7 +303,7 @@ pub fn called_outside(root: &Path, folders: &BTreeSet<PathBuf>) -> BTreeSet<Path
                 _ = outside.insert(entry.path());
             }
             for source in sources(&read(&entry.path())) {
-                if let Some(Target::Here(called)) = target(&dir, source) {
+                if let Some(Target::Here(called)) = target(&dir, &source) {
                     let called = real(&root, &called);
                     if seen.insert(called.clone()) {
                         waiting.push(called);
@@ -361,15 +388,24 @@ impl Project {
     }
 
     pub(super) fn is_shared(&self, dir: &Path, path: &str) -> bool {
+        let dir = self.real(dir);
         self.root.join(path).is_symlink()
+            || !dir.starts_with(self.real(Path::new("")))
             || self
                 .around()
-                .is_none_or(|facts| facts.linked.contains(&self.real(dir)))
+                .is_none_or(|facts| facts.linked.contains(&dir))
     }
 
     pub(super) fn names_local(&self, name: &str) -> bool {
-        self.around()
-            .is_none_or(|facts| facts.unsure || facts.locals.contains(name))
+        self.around().is_none_or(|facts| {
+            let uses_another = |dir: &PathBuf| {
+                self.declares(&facts.root, dir, &format!("local.{name}")) != Some(true)
+            };
+            let folders = facts.locals.get(name);
+            facts.unsure
+                || facts.named.contains(name)
+                || folders.is_some_and(|folders| folders.iter().any(uses_another))
+        })
     }
 
     pub(super) fn is_declared_above(&self, dir: &Path, name: &str) -> bool {
@@ -381,40 +417,41 @@ impl Project {
         dir.ancestors()
             .skip(1)
             .filter(inside)
-            .any(|above| self.declares(above, name))
+            .any(|above| self.declares(&self.root, above, name) != Some(false))
     }
 
-    fn declares(&self, dir: &Path, name: &str) -> bool {
+    fn declares(&self, root: &Path, dir: &Path, name: &str) -> Option<bool> {
+        let place = root.join(dir);
         let known = self
             .declared
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(dir)
+            .get(&place)
             .cloned();
         let known = known.unwrap_or_else(|| {
-            let found = self.declared_in(dir).map(Arc::new);
+            let found = declared_in(root, dir).map(Arc::new);
             if !limit::look() {
                 _ = self
                     .declared
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
-                    .insert(dir.to_path_buf(), found.clone());
+                    .insert(place, found.clone());
             }
             found
         });
-        known.is_none_or(|known| known.contains(name))
+        Some(known?.contains(name))
     }
+}
 
-    fn declared_in(&self, dir: &Path) -> Option<Names> {
-        let (sources, files, modules) = (Pool::default(), Pool::default(), Pool::default());
-        let store = Store {
-            sources: &sources,
-            files: &files,
-            modules: &modules,
-        };
-        let module = store.load(&self.root, dir).ok()?;
-        Some(super::references::declared(module))
-    }
+fn declared_in(root: &Path, dir: &Path) -> Option<Names> {
+    let (sources, files, modules) = (Pool::default(), Pool::default(), Pool::default());
+    let store = Store {
+        sources: &sources,
+        files: &files,
+        modules: &modules,
+    };
+    let module = store.load(root, dir).ok()?;
+    Some(super::references::declared(module))
 }
 
 pub(super) fn is_run(module: &Module<'_, '_>) -> bool {

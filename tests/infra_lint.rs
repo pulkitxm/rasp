@@ -61,6 +61,17 @@ fn lint(root: &Path, args: &[&str], settings: &[(&str, &Path)]) -> Run {
     }
 }
 
+fn tasks(root: &Path, names: &[&str]) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("run")
+        .args(names)
+        .env_remove("GITHUB_ACTIONS")
+        .current_dir(root)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
 #[test]
 fn rules_of_a_plugin_that_cannot_run_fail_the_run() {
     let project = project(&[(".tflint.hcl", AWS), ("main.tf", VERSIONS)]);
@@ -1252,15 +1263,7 @@ fn a_task_with_a_script_runs_again_when_the_branch_moves() {
     let config = "[tasks.ci]\nrun = \"true\"\ncache = true\n";
     std::fs::write(root.join("rasp.toml"), against("other") + config).unwrap();
     git(root, &["branch", "-q", "other", "main"]);
-    let run = || {
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["run", "ci"])
-            .env_remove("GITHUB_ACTIONS")
-            .current_dir(root)
-            .output()
-            .unwrap();
-        String::from_utf8_lossy(&output.stdout).into_owned()
-    };
+    let run = || tasks(root, &["ci"]);
     assert!(run().contains("0 cached"));
     assert!(run().contains("1 cached"));
     git(root, &["branch", "-q", "-f", "other", "feature"]);
@@ -1279,6 +1282,156 @@ fn a_long_chain_of_unused_locals_is_removed_at_once() {
     assert!(run.found.is_empty(), "{:?}", run.found);
     let text = std::fs::read_to_string(project.path().join("main.tf")).unwrap();
     assert_eq!(text, format!("{VERSIONS}locals {{\n}}\n"));
+}
+
+#[test]
+fn a_local_that_another_file_may_use_stays() {
+    let common = format!("{VERSIONS}locals {{\n  used = 1\n}}\n");
+    let big = format!("value = local.other\n{}", "#\n".repeat(1 << 21));
+    let uses = [
+        (
+            "env/main.tf",
+            "module \"m\" {\n  source = \"x/y/z\"\n  used = local.used\n}\n",
+        ),
+        (
+            "env/main.tf",
+            "locals {\n  a = {\n    used = local.used\n  }\n}\noutput \"x\" {\n  value = local.a\n}\n",
+        ),
+        ("env/broken.tf", "locals {\n  used = local.used\n"),
+        (
+            ".common/main.tf",
+            "output \"x\" {\n  value = local.used\n}\n",
+        ),
+        ("env/main.tf.tpl", "x = local.used\n"),
+        ("env/main.tftpl", "x = local.used\n"),
+        (
+            "env/main.tf.json",
+            r#"{"output": {"x": {"value": "${\u006cocal.used}"}}}"#,
+        ),
+        (
+            "tests/a.tftest.json",
+            r#"{"run": {"x": {"a": "${local\n.used}"}}}"#,
+        ),
+        (
+            "tests/a.tftest.json",
+            r#"{"run": {"x": {"a": "${local.\tused}"}}}"#,
+        ),
+        ("tests/a.tftest.hcl", &big),
+    ];
+    for (path, text) in uses {
+        let project = project(&[("main.tf", &common), (path, text)]);
+        _ = lint(project.path(), &["--fix", "."], &[]).found.len();
+        let left = std::fs::read_to_string(project.path().join("main.tf")).unwrap();
+        assert_eq!(left, common, "{path}: {}", text.get(..99).unwrap_or(text));
+    }
+    let own = "locals {\n  used = 2\n}\noutput \"x\" {\n  value = local.used\n}\n";
+    let project = project(&[("main.tf", &common), ("env/main.tf", own)]);
+    _ = lint(project.path(), &["--fix", "."], &[]).found.len();
+    let left = std::fs::read_to_string(project.path().join("main.tf")).unwrap();
+    assert_eq!(left, common.replace("  used = 1\n", ""));
+}
+
+#[test]
+fn folders_outside_of_the_current_one_are_projects_of_their_own() {
+    let message = |package: &str| {
+        format!("syntax = \"proto3\";\npackage {package};\nmessage M {{\n  string a = 1;\n}}\n")
+    };
+    let project = project(&[
+        ("here/rasp.toml", "[lint.protobuf]\nagainst = \"HEAD\"\n"),
+        ("x/a/v1/a.proto", &message("a.v1")),
+        ("x/a/v1/b.proto", &message("a.v1").replace('M', "N")),
+        ("y/a/v1/a.proto", &message("a.v1")),
+    ]);
+    let here = project.path().join("here");
+    let missing = compare(&here, &["../x", "../y"]);
+    assert_eq!(missing.failed.len(), 2, "{:?}", missing.failed);
+    for name in ["x", "y"] {
+        let root = project.path().join(name);
+        git(&root, &["init", "-q", "-b", "main", "."]);
+        commit(&root);
+    }
+    let run = compare(&here, &["../x", "../y"]);
+    assert_eq!((run.found, run.failed), (Vec::new(), Vec::new()));
+    std::fs::remove_file(project.path().join("x/a/v1/b.proto")).unwrap();
+    let run = compare(&here, &["../x", "../y"]);
+    assert_eq!(run.found.len(), 1, "{:?}", run.found);
+    assert!(run.found[0].ends_with("x/a/v1/b.proto:1 buf/FILE_NO_DELETE"));
+    std::fs::remove_file(project.path().join("x/a/v1/a.proto")).unwrap();
+    let run = compare(&here, &["../x"]);
+    assert_eq!(run.found.len(), 2, "{:?}", run.found);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_file_is_linted_where_its_link_is() {
+    let text = "syntax = \"proto3\";\npackage other;\nmessage m {}\n";
+    let project = project(&[
+        ("here/rasp.toml", ""),
+        (
+            "here/buf.yaml",
+            "version: v2\nlint:\n  use: [MESSAGE_PASCAL_CASE]\n",
+        ),
+        ("there/m.proto", text),
+    ]);
+    let here = project.path().join("here");
+    std::os::unix::fs::symlink("../there/m.proto", here.join("m.proto")).unwrap();
+    let run = lint(&here, &["."], &[]);
+    assert_eq!(run.found, ["m.proto:3 buf/MESSAGE_PASCAL_CASE"]);
+}
+
+#[test]
+fn a_file_whose_name_is_a_folder_now_is_deleted() {
+    let text = "syntax = \"proto3\";\npackage a.v1;\nmessage M {}\n";
+    let project = committed(&[
+        ("rasp.toml", "[lint.protobuf]\nagainst = \"HEAD\"\n"),
+        ("a/v1/a.proto", text),
+        ("a/v1/b.proto", &text.replace('M', "N")),
+    ]);
+    let file = project.path().join("a/v1/b.proto");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let run = compare(project.path(), &["."]);
+    assert_eq!(run.found, ["a/v1/b.proto:1 buf/FILE_NO_DELETE"]);
+}
+
+#[test]
+fn a_cached_lint_step_sees_the_whole_project() {
+    let config = "[tasks.check]\nstep = \"lint\"\ncwd = \"pk/a\"\n[tasks.script]\nrun = \"echo rasp\"\ncache = true\ncwd = \"pk/a\"\n[tasks.other]\nrun = \"true\"\ncache = true\ncwd = \"pk/a\"\n";
+    let a = "syntax = \"proto3\";\npackage pk.a;\nmessage A {}\n";
+    let project = committed(&[
+        ("rasp.toml", config),
+        (".gitignore", "gen.proto\n"),
+        ("pk/a/a.proto", a),
+        ("pk/b/b.proto", &a.replace("pk.a", "pk.b")),
+        ("pk/b/gen.proto", &a.replace("pk.a", "pk.c")),
+        (
+            "buf.yaml",
+            "version: v2\nlint:\n  use: [MINIMAL]\n  except: [PACKAGE_DIRECTORY_MATCH]\n",
+        ),
+    ]);
+    let plan = || {
+        ["check", "script", "other"].map(|name| tasks(project.path(), &[name]).contains("1 cached"))
+    };
+    _ = plan();
+    assert_eq!(plan(), [true; 3]);
+    for file in ["pk/b/b.proto", "pk/b/gen.proto", "buf.yaml"] {
+        let path = project.path().join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("{text}\n")).unwrap();
+        assert_eq!(plan(), [false, false, true], "{file}");
+        assert_eq!(plan(), [true; 3], "{file}");
+    }
+}
+
+#[test]
+fn nothing_outside_of_the_project_is_cut() {
+    let common = format!("{VERSIONS}locals {{\n  used = 1\n}}\n");
+    let project = project(&[("here/rasp.toml", ""), ("there/main.tf", &common)]);
+    let run = lint(&project.path().join("here"), &["--fix", "../there"], &[]);
+    let unused = "../there/main.tf:10 tflint/terraform_unused_declarations";
+    assert_eq!(run.found.len(), 1, "{unused}: {:?}", run.found);
+    let left = std::fs::read_to_string(project.path().join("there/main.tf")).unwrap();
+    assert_eq!(left, common);
 }
 
 #[cfg(unix)]

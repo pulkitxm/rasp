@@ -211,6 +211,35 @@ pub(crate) fn is_gone(file: &Path) -> bool {
         && !file.is_file()
 }
 
+fn is_outside(root: &Path, file: &Path) -> bool {
+    Path::new(&crate::engine::relative(root, file)).is_absolute()
+}
+
+fn home(target: &Path) -> Option<PathBuf> {
+    let has = |dir: &&Path, names: &[&str]| names.iter().any(|name| dir.join(name).exists());
+    let folders = || target.ancestors().filter(|dir| dir.is_dir());
+    let configured = || folders().filter(|dir| has(dir, &["buf.work.yaml", "buf.yaml"]));
+    let found = folders().find(|dir| has(dir, &[".git"]));
+    found.or_else(|| configured().last()).map(Path::to_path_buf)
+}
+
+fn top_of(target: &Path, files: &[PathBuf]) -> PathBuf {
+    let start = if target.is_dir() {
+        target
+    } else {
+        target.parent().unwrap_or(target)
+    };
+    let disk = start.ancestors().last().unwrap_or(start);
+    let sources = files.iter().map(|file| {
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        source_folder(disk, file, &text, &Path::is_file)
+    });
+    sources
+        .filter(|dir| dir != disk && start.starts_with(dir))
+        .min_by_key(|dir| dir.components().count())
+        .unwrap_or_else(|| start.to_path_buf())
+}
+
 pub(crate) fn gone(
     root: &Path,
     options: &ProtobufLint,
@@ -220,24 +249,33 @@ pub(crate) fn gone(
     let Some(reference) = options.against() else {
         return Vec::new();
     };
+    let mut homes: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
     let folders = targets.iter().filter(|target| target.is_dir());
-    let folders: Vec<PathBuf> = folders
-        .filter_map(|folder| folder.canonicalize().ok())
-        .collect();
-    if folders.is_empty() {
-        return Vec::new();
+    for folder in folders.filter_map(|folder| folder.canonicalize().ok()) {
+        let home = if is_outside(root, &folder) {
+            home(&folder).unwrap_or_else(|| folder.clone())
+        } else {
+            root.to_path_buf()
+        };
+        homes.entry(home).or_default().push(folder);
     }
-    let Ok(base) = &*proto_base::base(root, reference) else {
-        return vec![root.join(NO_FILE)];
-    };
-    let is_chosen = |file: &PathBuf| {
-        folders.iter().any(|folder| {
-            let mut between = file.ancestors().skip(1).take_while(|dir| *dir != folder);
-            file.starts_with(folder) && (vendored || !between.any(crate::engine::is_vendored))
-        })
-    };
-    let gone = base.gone.iter().map(|path| root.join(path));
-    gone.filter(is_chosen).collect()
+    let mut output = Vec::new();
+    for (home, folders) in homes {
+        let Ok(base) = &*proto_base::base(&home, reference) else {
+            let folder = folders.first().filter(|_| home != root);
+            output.push(folder.unwrap_or(&home).join(NO_FILE));
+            continue;
+        };
+        let is_chosen = |file: &PathBuf| {
+            folders.iter().any(|folder| {
+                let mut between = file.ancestors().skip(1).take_while(|dir| *dir != folder);
+                file.starts_with(folder) && (vendored || !between.any(crate::engine::is_vendored))
+            })
+        };
+        let gone = base.gone.iter().map(|path| home.join(path));
+        output.extend(gone.filter(is_chosen));
+    }
+    output
 }
 
 pub(crate) fn compared_commit(dir: &Path) -> Option<Result<String>> {
@@ -251,53 +289,88 @@ struct Task<'t> {
     chosen: &'t Chosen,
     base: Option<(&'t str, &'t Base)>,
     owners: &'t HashMap<&'t str, &'t Module>,
+    root: &'t Path,
+    from: &'t Path,
 }
 
-fn root_of(files: &[&PathBuf]) -> Option<PathBuf> {
-    let first = files.first()?.parent()?;
-    let has = |dir: &&Path, names: &[&str]| names.iter().any(|name| dir.join(name).exists());
-    let configs = ["buf.work.yaml", "buf.yaml"];
-    let shared = first
-        .ancestors()
-        .find(|dir| files.iter().all(|file| file.starts_with(dir)))?;
-    let found = shared
-        .ancestors()
-        .find(|dir| has(dir, &[".git"]))
-        .or_else(|| shared.ancestors().filter(|dir| has(dir, &configs)).last());
-    Some(found.unwrap_or(shared).to_path_buf())
+impl Task<'_> {
+    fn shown(&self, path: &str) -> String {
+        crate::engine::relative(self.from, &self.root.join(path))
+    }
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Result<Linted> {
-    let is_outside =
-        |file: &&PathBuf| Path::new(&crate::engine::relative(root, file)).is_absolute();
-    let outside: Vec<&PathBuf> = files.iter().filter(is_outside).collect();
-    let Some(other) = root_of(&outside) else {
-        return lint_in(root, files, options);
+fn links_to(files: &HashSet<PathBuf>, targets: &[PathBuf]) -> Vec<PathBuf> {
+    let is_link = |path: &PathBuf| {
+        let name = path.file_name().and_then(|name| name.to_str());
+        let real = || path.canonicalize();
+        name.is_some_and(is_proto) && real().is_ok_and(|real| files.contains(&real))
     };
-    let inside: Vec<PathBuf> = files
+    super::walk(targets).filter(is_link).collect()
+}
+
+pub(crate) fn lint(
+    root: &Path,
+    files: &[PathBuf],
+    options: &ProtobufLint,
+    targets: &[PathBuf],
+) -> Result<Linted> {
+    let (outside, mut inside): (Vec<PathBuf>, Vec<PathBuf>) = files
         .iter()
-        .filter(|file| !is_outside(file))
         .cloned()
-        .collect();
-    let outside: Vec<PathBuf> = outside.into_iter().cloned().collect();
-    let mut linted = lint_in(&other, &outside, options)?;
-    let found = linted.found.iter_mut().map(|found| &mut found.path);
-    let failed = linted.failed.iter_mut().chain(&mut linted.lost);
-    for path in found.chain(failed.map(|failure| &mut failure.path)) {
-        if path != WHOLE {
-            *path = crate::engine::relative(root, &other.join(&*path));
+        .partition(|file| is_outside(root, file));
+    if outside.is_empty() {
+        return lint_in(root, files, options, root);
+    }
+    let targets = targets
+        .iter()
+        .filter_map(|target| target.canonicalize().ok());
+    let (others, own): (Vec<PathBuf>, Vec<PathBuf>) =
+        targets.partition(|target| is_outside(root, target));
+    let mut chosen: BTreeMap<&PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    let mut linked = HashSet::new();
+    for file in outside {
+        let around = others.iter().filter(|target| file.starts_with(target));
+        match around.max_by_key(|target| target.components().count()) {
+            Some(target) => chosen.entry(target).or_default().push(file),
+            None => _ = linked.insert(file),
         }
     }
+    if !linked.is_empty() {
+        let links = links_to(&linked, &own);
+        inside.extend(if links.is_empty() {
+            linked.into_iter().collect()
+        } else {
+            links
+        });
+    }
+    let mut homes: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    for (target, files) in chosen {
+        let home = home(target).unwrap_or_else(|| top_of(target, &files));
+        homes.entry(home).or_default().extend(files);
+    }
+    let mut linted = Linted::default();
+    for (home, files) in homes {
+        let mut more = lint_in(&home, &files, options, root)?;
+        let found = more.found.iter_mut().map(|found| &mut found.path);
+        let failed = more.failed.iter_mut().chain(&mut more.lost);
+        for path in found.chain(failed.map(|failure| &mut failure.path)) {
+            *path = crate::engine::relative(
+                root,
+                &home.join(match &**path {
+                    WHOLE => "",
+                    path => path,
+                }),
+            );
+        }
+        linted.add(more);
+    }
     if !inside.is_empty() {
-        let more = lint_in(root, &inside, options)?;
-        linted.found.extend(more.found);
-        linted.failed.extend(more.failed);
-        linted.lost.extend(more.lost);
+        linted.add(lint_in(root, &inside, options, root)?);
     }
     Ok(linted)
 }
 
-fn lint_in(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Result<Linted> {
+fn lint_in(root: &Path, files: &[PathBuf], options: &ProtobufLint, from: &Path) -> Result<Linted> {
     let mut linted = Linted::default();
     let read = options
         .against()
@@ -350,6 +423,8 @@ fn lint_in(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Result<Lin
             chosen,
             base: base.filter(|(_, base)| base.has_protos()),
             owners: &owners,
+            root,
+            from,
         })
         .collect();
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
@@ -358,9 +433,7 @@ fn lint_in(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Result<Lin
         lint_module(root, &task, &shown, options)
     }) {
         let run = run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))?;
-        linted.found.extend(run.linted.found);
-        linted.failed.extend(run.linted.failed);
-        linted.lost.extend(run.linted.lost);
+        linted.add(run.linted);
         plugins |= run.plugins;
     }
     if !plugins {
@@ -402,15 +475,16 @@ struct Run {
     plugins: bool,
 }
 
-fn note_outside(wanted: &BTreeSet<String>, checked: &BTreeSet<String>, folder: &str) {
-    let outside: Vec<&String> = wanted.difference(checked).collect();
+fn note_outside(task: &Task<'_>, checked: &BTreeSet<String>, folder: &str) {
+    let outside: Vec<&String> = task.chosen.here.difference(checked).collect();
     if let [first, others @ ..] = &outside[..] {
         let more = match others.len() {
             0 => String::new(),
             count => format!(" and {count} more"),
         };
         note(format!(
-            "buf does not lint {first}{more}: no module of {folder} holds them"
+            "buf does not lint {}{more}: no module of {folder} holds them",
+            task.shown(first)
         ));
     }
 }
@@ -441,7 +515,7 @@ fn found(rule: String, finding: buf::Finding, path: String) -> Found {
     }
 }
 
-fn note_changes(elsewhere: &[Found], name: &str) {
+fn note_changes(task: &Task<'_>, elsewhere: &[Found], name: &str) {
     if let [first, ..] = elsewhere {
         let (changes, are) = match elsewhere.len() {
             1 => ("1 change".to_owned(), "is"),
@@ -449,7 +523,9 @@ fn note_changes(elsewhere: &[Found], name: &str) {
         };
         note(format!(
             "{changes} since `{name}` that break others {are} in files that were not chosen, the first in {}:{} ({})",
-            first.path, first.line, first.rule
+            task.shown(&first.path),
+            first.line,
+            first.rule
         ));
     }
 }
@@ -474,7 +550,7 @@ fn changes(task: &Task<'_>, name: &str, report: buf::Report) -> Vec<Found> {
             elsewhere.push(found(rule, finding, path));
         }
     }
-    note_changes(&elsewhere, name);
+    note_changes(task, &elsewhere, name);
     output
 }
 
@@ -592,7 +668,7 @@ fn lint_module(
     for notice in &report.notices {
         note(format!("{}: {}", notice.path, notice.message));
     }
-    note_outside(wanted, &report.checked, folder);
+    note_outside(task, &report.checked, folder);
     let mut unresolved: BTreeMap<String, usize> = BTreeMap::new();
     for finding in &report.findings {
         if module.build_adds_imports && finding.message == buf::MISSING_IMPORT {

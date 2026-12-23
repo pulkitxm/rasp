@@ -64,6 +64,51 @@ impl Patterns {
     }
 }
 
+const TERRAFORM: &[&str] = &[".tf", ".tf.json", ".tfvars", ".hcl", ".tflint.json"];
+const PROTOBUF: &[&str] = &[".proto", "buf.yaml", "buf.work.yaml"];
+const DOWNLOADED: &[&str] = &[
+    ".git",
+    ".rasp",
+    ".terraform",
+    ".terragrunt-cache",
+    "node_modules",
+];
+
+pub(crate) fn infra_digest(dir: &Path, files: &[PathBuf]) -> Result<Option<String>> {
+    let ends = |path: &Path, all: &[&str]| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        all.iter().any(|end| name.ends_with(end))
+    };
+    let kinds: Vec<&[&str]> = [TERRAFORM, PROTOBUF]
+        .into_iter()
+        .filter(|kind| files.iter().any(|file| ends(file, &kind[..1])))
+        .collect();
+    if kinds.is_empty() {
+        return Ok(None);
+    }
+    let root = crate::config::load(dir, None)?.root;
+    let is_kept = |entry: &ignore::DirEntry| {
+        let is_dir = entry.file_type().is_some_and(|kind| kind.is_dir());
+        !is_dir || !DOWNLOADED.iter().any(|name| entry.file_name() == *name)
+    };
+    let mut found: Vec<PathBuf> = ignore::WalkBuilder::new(&root)
+        .standard_filters(false)
+        .filter_entry(is_kept)
+        .build()
+        .filter_map(Result::ok)
+        .map(ignore::DirEntry::into_path)
+        .filter(|path| kinds.iter().any(|kind| ends(path, kind)) && path.is_file())
+        .collect();
+    found.sort();
+    let mut hasher = Sha256::new();
+    for path in found {
+        hasher.update(crate::engine::relative(&root, &path));
+        hasher.update([0]);
+        hasher.update(Sha256::digest(std::fs::read(&path).unwrap_or_default()));
+    }
+    Ok(Some(hex(&hasher.finalize())))
+}
+
 fn walk(dir: &Path, honor_ignore: bool) -> Vec<(String, PathBuf)> {
     let mut files: Vec<(String, PathBuf)> = ignore::WalkBuilder::new(dir)
         .hidden(false)

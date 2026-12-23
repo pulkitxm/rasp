@@ -5,7 +5,7 @@ use super::calls::{Calls, Repeat};
 use super::names::{MAX_KNOWN, Names};
 use super::project::{Project, is_document, is_run};
 use super::{Report, UNKNOWN_ATTRIBUTE, UNKNOWN_REFERENCE, places};
-use crate::hcl::ast::{Block, ExprKind, Link, Step};
+use crate::hcl::ast::{Block, ExprKind, Link, Part, Step};
 use crate::text::Span;
 use crate::tflint::eval::{Evaluator, Scope};
 use crate::tflint::expression::Reference;
@@ -105,6 +105,24 @@ fn address(mode: &str, kind: &str, name: &str) -> String {
         "data source" => format!("data.{kind}.{name}"),
         "ephemeral resource" => format!("ephemeral.{kind}.{name}"),
         _ => format!("{kind}.{name}"),
+    }
+}
+
+fn is_extra(step: &Step<'_>, is_module: bool) -> bool {
+    match step {
+        Step::LegacyIndex(_) => true,
+        Step::Index(key) => match &key.kind {
+            ExprKind::Number(_) => true,
+            ExprKind::Template(text) => {
+                !is_module
+                    && text
+                        .parts
+                        .iter()
+                        .all(|part| matches!(part, Part::Literal(_)))
+            }
+            _ => false,
+        },
+        Step::Attribute(_) | Step::AttributeSplat | Step::FullSplat => false,
     }
 }
 
@@ -295,7 +313,7 @@ impl<'a> Check<'_, '_, '_, '_, 'a> {
                 "`{address}` has `for_each`, so `{0}` needs a key before it, such as `{address}[\"key\"].{0}`",
                 name.text
             ),
-            (Step::Index(_) | Step::LegacyIndex(_), Some(Repeat::Once)) => {
+            (step, Some(Repeat::Once)) if is_extra(step, address.starts_with("module.")) => {
                 format!("`{address}` has no `count` or `for_each`, so it takes no index")
             }
             _ => return false,

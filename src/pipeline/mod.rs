@@ -222,6 +222,10 @@ fn node_key(
         if may_lint {
             extra.extend(crate::tools::terraform::outside_digest(&node.dir, &files));
         }
+        let run = node.spec.run.as_deref();
+        if may_lint && run.is_none_or(|run| run.contains("rasp")) {
+            extra.extend(cache::infra_digest(&node.dir, &files)?);
+        }
         hash
     };
     Ok(Some(cache::key(&KeyParts {

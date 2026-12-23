@@ -296,7 +296,7 @@ fn whole_uses(dir: &Path, text: &str) -> impl Iterator<Item = (Target, Use)> {
                 is_whole: true,
                 names: HashSet::new(),
             };
-            Some((target(base, source)?, found))
+            Some((target(base, &source)?, found))
         })
     })
 }
