@@ -4,7 +4,7 @@ use std::process::Command;
 const BAD: &str = "fun bad() {\n    if (a)\n        //\n    else {\n        b()\n    }\n}\n";
 
 #[test]
-fn a_fix_that_is_not_valid_kotlin_is_not_written() {
+fn a_fix_that_would_change_the_code_is_not_written() {
     let dir = tempfile::tempdir().unwrap();
     let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();

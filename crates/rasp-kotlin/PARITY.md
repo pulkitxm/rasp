@@ -4,7 +4,7 @@ Date: 2026-12-23
 
 ## State
 
-Every compared file is identical, so the crate is wired into rasp: `rasp fmt`, `rasp lint` and `rasp fix` handle Kotlin themselves, and the download of ktlint and the need for Java are gone.
+Every compared file is identical, but for the differences listed below, which are bugs of the official tool. The crate is wired into rasp: `rasp fmt`, `rasp lint` and `rasp fix` handle Kotlin themselves, and the download of ktlint and the need for Java are gone.
 
 | Part                                                                                     | State                                                                                                                                                                                                                                                                                                                                                                                       |
 | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -18,7 +18,7 @@ Every compared file is identical, so the crate is wired into rasp: `rasp fmt`, `
 
 | Measure                               | Value                                                                |
 | ------------------------------------- | -------------------------------------------------------------------- |
-| Files compared with the official tool | 33,590                                                               |
+| Files of the first two sets           | 33,590                                                               |
 | Identical (lint and format)           | 33,590                                                               |
 | Different                             | 0                                                                    |
 | Lint, 3,000 files, 384,213 lines      | `rasp lint` 3.3 s, ktlint 33.5 s: 10 times as fast                   |
@@ -129,7 +129,7 @@ Date: 2026-12-23. `ktlint --reporter=json` and `ktlint --format` of the official
 - 10 files are formatted differently, all because of difference 3 below: ktlint leaves a `;` before an accessor on its own line.
 - 4 files cannot be compared: ktlint crashes on 3 of them (`multiline-if-else` and `wrapping`) and one is not valid Kotlin. rasp reports the same.
 
-The full formatter of `rasp fmt` ran twice on 12,665 files of the corpus: 12,656 are formatted, the second run changes none of them, and 9 are not valid Kotlin.
+The full formatter of `rasp fmt` ran twice on 12,665 files of the corpus: 12,656 are formatted, the second run changes none of them, and 9 are not valid Kotlin. None of these files crashes the official tool.
 
 | Repository                                              | Commit       | Files | Own `.editorconfig` |
 | ------------------------------------------------------- | ------------ | ----: | ------------------- |
@@ -265,11 +265,11 @@ These are bugs of the official tool. The numbers above compare one run of both t
 10. Files that need more than one official run to settle. The built-in formatter gives the settled text at once.
 11. An `indent_size` that is not a whole number above 0 crashes the official tool for every file, and so does an invalid count in one of the four options that end in `_greater_or_equal_than`. The built-in one names the option and the value in its message.
 12. `string-template-indent` reports the same finding many times. `rasp lint` gives each finding once.
-13. The internal rule that turns `ktlint-disable` comments into annotations can write `@Suppress("ktlint:...")` twice on one expression, or before the first operand of a longer expression. The first does not compile. Found in 4 files. rasp leaves the comments of such a file alone.
+13. The internal rule that turns `ktlint-disable` comments into annotations can write `@Suppress("ktlint:...")` twice on one expression, or before the first operand of a longer expression. The first does not compile. Found in 4 files. rasp then leaves all `ktlint-disable` comments of the file alone, and the code next to them is formatted like all other code.
 14. `string-template-indent` turns the tabs inside a string before `.trimIndent()` into spaces, so the string has another value. Found in 3 of 6,333 files.
 15. `annotation` moves a value to the line below its `return`: `return (@Suppress("A") (a as B))`. The function then returns nothing. Found in 1 file.
 16. An `else` with an annotated block, `else @Suppress("A") { f() }`, gets braces around the annotation and the block, and the block is now a lambda that is never called. Found in 1 file.
-17. `no-unused-imports` removes the imports of `next`, `hasNext` and `remAssign` that a `for` loop or `%=` needs, and the import of an extension that has the name of a static call.
+17. `no-unused-imports` removes an import together with the comment behind it, where rasp keeps both. It also removes the imports of `next`, `hasNext` and `remAssign` that a `for` loop or `%=` needs, and the import of an extension that has the name of a static call.
 18. `lambda-return` removes a `return@run` in a lambda inside of the lambda it leaves.
 19. The words after a `ktlint-disable` comment that are not rules, such as the reason, are deleted together with the comment. rasp leaves such a comment alone, adds no annotation and still reports it. The code next to it is formatted like all other code.
 20. `function-expression-body` turns `{ return x }` into `= x` in a function that returns `Unit` and drops the type, so `open fun a(): Unit { return TODO() }` returns `Nothing` and does not compile.
@@ -304,7 +304,3 @@ The Java tests ran with the official google-java-format 2.0.0 jar, because the l
 ## Next
 
 Nothing is open for ktlint 2.0.0. Custom rule sets, given to ktlint as jar files, are not supported.
-
-## To check by a maintainer
-
-The copyright lines for ktlint in LICENSE and NOTICE were written from memory of the upstream file, because the published ktlint artifacts carry only the name of the license. Compare them with the LICENSE file in the ktlint repository.

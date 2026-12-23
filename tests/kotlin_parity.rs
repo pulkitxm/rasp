@@ -521,7 +521,7 @@ fn formats_without_a_rule(
         let args = ["--format", "--log-level=error"];
         let paths = copies.iter().map(String::as_str);
         drop(ktlint_on(java, jar, &root, &args, paths));
-        for (at, copy) in copies.iter().enumerate() {
+        for (at, copy) in copies.iter().enumerate().filter(|_| round > 0) {
             _ = found[at % files.len()].insert(std::fs::read(root.join(copy)).unwrap());
         }
     }
@@ -551,9 +551,14 @@ fn every_sample_has_the_findings_of_ktlint() {
             break;
         }
         for (file, _, _, rule) in &crashes {
-            assert!(printed.contains(file.as_str()), "{file} is not named");
+            let rule = rule.strip_prefix(CRASH).unwrap();
+            let named = printed.lines().any(|line| {
+                line.contains(&format!("could not lint {file}: Internal Error"))
+                    && line.contains(&format!("(rule '{rule}')"))
+            });
+            assert!(named, "the crash of {rule} in {file} is not named");
             let rules = off.entry(file.clone()).or_default();
-            rules.push(rule.strip_prefix(CRASH).unwrap().to_owned());
+            rules.push(rule.to_owned());
             assert!(rules.len() < 5, "{file} {rules:?}");
             let rules: Vec<&str> = rules.iter().map(String::as_str).collect();
             turn_off(&without.join(file), &rules);
@@ -615,10 +620,15 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
     let mut kept_bars = 0;
     let mut joined = 0;
     let mut kept_strings = 0;
+    let string = regex::Regex::new(r#"(?s)"{3}[^"]*\$.*?"{3}\.trimIndent\(\)"#).unwrap();
+    let margin = regex::Regex::new(r"\n\s*").unwrap();
     let unindented = |text: &[u8]| {
-        let text = String::from_utf8_lossy(text);
-        let lines: Vec<String> = text.lines().map(|line| line.trim().to_owned()).collect();
-        (lines, text.contains("trimIndent()") && text.contains('$'))
+        let text = String::from_utf8_lossy(text).into_owned();
+        string
+            .replace_all(&text, |found: &regex::Captures| {
+                margin.replace_all(&found[0], "\n").into_owned()
+            })
+            .into_owned()
     };
     let unended = |text: &[u8]| String::from_utf8_lossy(text).replace(";\n", "\n");
     let bars = |text: &[u8]| String::from_utf8_lossy(text).matches('|').count();
@@ -637,8 +647,7 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
             settled += 1;
         } else if unended(&got[index]) == unended(&first[index]) {
             joined += 1;
-        } else if unindented(&got[index]).1 && unindented(&got[index]) == unindented(&first[index])
-        {
+        } else if unindented(&got[index]) == unindented(&first[index]) {
             kept_strings += 1;
         } else {
             wrong.push(index);

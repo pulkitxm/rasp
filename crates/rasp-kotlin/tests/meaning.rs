@@ -243,6 +243,9 @@ fn branches_that_a_semicolon_separates_are_formatted_at_once() {
     let crash = "fun f(x: Int) { when (x) { 1 -> c(); 4 -> b() /* v */; /* w */ 5 -> {} } }\n";
     let failure = format(crash, "A.kt", &config()).unwrap_err();
     assert_eq!(failure.rule, Some("standard:when-entry-bracing"));
+    let with_bar = crash.to_owned() + "\nval a = b || c\n";
+    let failure = format(&with_bar, "A.kt", &config()).unwrap_err();
+    assert_eq!(failure.rule, Some("standard:when-entry-bracing"));
 }
 
 #[test]
@@ -261,4 +264,38 @@ fn a_brace_below_a_comment_does_not_stop_the_other_rules() {
     assert_eq!(text, "fun f() =\n    // x\n    1\n");
     let text = formatted("class L { ; }\nval  b = 1 /* * x */\n");
     assert!(text.contains("val b = 1") && text.contains("* x"), "{text}");
+}
+
+#[test]
+fn a_directive_that_stays_does_not_stop_the_other_repairs() {
+    for other in ["val z = - -y\n", "fun e(): Unit {\n    return TODO()\n}\n"] {
+        let source = format!(
+            "fun a() {{\n    b(\n        c, // ktlint-disable max-line-length\n    )\n    val  d = 1\n}}\n\n{other}"
+        );
+        let text = formatted(&source);
+        assert!(text.contains("c, // ktlint-disable"), "{text}");
+        assert!(text.contains("val d = 1"), "{text}");
+        assert!(
+            text.contains("- -y") || text.contains("e(): Unit"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn the_comment_of_an_unused_import_is_kept() {
+    let source = "import b.q // needed by the plugin\n\nval  a = 1\n";
+    assert_eq!(formatted(source), source.replace("val  a", "val a"));
+    assert_eq!(formatted("import b.q\n\nval a = 1\n"), "val a = 1\n");
+}
+
+#[test]
+fn a_result_that_is_not_valid_kotlin_is_refused() {
+    let source = "fun f() {\n    if (a) b else;\n    if (a) { b\n    } else;\n}\n";
+    let failure = format(source, "A.kt", &config()).unwrap_err();
+    assert!(
+        failure.message.ends_with("code that is not valid Kotlin"),
+        "{}",
+        failure.message
+    );
 }

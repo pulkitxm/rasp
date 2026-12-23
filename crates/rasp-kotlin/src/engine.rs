@@ -9,7 +9,7 @@ use crate::budget::{Budget, Limit};
 use crate::config::{CodeStyle, Config, EndOfLine};
 use crate::ext::Flow;
 use crate::kind::{COMMENTS, ERROR_ELEMENT, FILE, PROPERTY_ACCESSOR, SEMICOLON};
-use crate::meaning::{SUPPRESSES, difference};
+use crate::meaning::difference;
 use crate::parser::{TOO_COMPLEX, parse};
 use crate::rules::{self, Definition};
 use crate::suppression::Suppressions;
@@ -679,7 +679,7 @@ fn format_with_bars(source: &str, path: &str, config: &Config) -> Result<String,
     let formatted = format_stable(source, path, config);
     let is_kept = match &formatted {
         Ok(text) => keeps_bars(source, text),
-        Err(failure) => failure.limit.is_some() || failure.line > 0 || !source.contains('|'),
+        Err(failure) => is_final(failure) || !source.contains('|'),
     };
     if is_kept {
         return formatted;
@@ -691,6 +691,10 @@ fn format_with_bars(source: &str, path: &str, config: &Config) -> Result<String,
     Ok(unless_limited(format_stable(&unbraced, path, config))?
         .filter(|braced| keeps_bars(source, braced))
         .unwrap_or(unbraced))
+}
+
+const fn is_final(failure: &Failure) -> bool {
+    failure.limit.is_some() || failure.line > 0 || failure.rule.is_some()
 }
 
 fn unless_limited(result: Result<String, Failure>) -> Result<Option<String>, Failure> {
@@ -716,31 +720,32 @@ fn without_crashed(config: &Config, rule: &str) -> Config {
     config.without_rule(&format!("ktlint_{}", rule.replace(':', "_")))
 }
 
+fn attempts(config: &Config) -> impl Iterator<Item = Config> {
+    let without_all = RISKY
+        .iter()
+        .fold(config.clone(), |config, rule| config.without_rule(rule));
+    std::iter::once(config.clone())
+        .chain(RISKY.iter().map(|rule| config.without_rule(rule)))
+        .chain(std::iter::once(without_all))
+}
+
 fn format_safely(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
-    let mut config = Cow::Borrowed(config);
-    let mut formatted = format_with_bars(source, path, &config);
-    let suppresses = |failure: &Failure| failure.message.ends_with(SUPPRESSES);
-    if formatted.as_ref().is_err_and(suppresses) {
-        config.to_mut().keeps_directives = true;
-        formatted = format_with_bars(source, path, &config);
-    }
-    let config = &*config;
-    let Err(failure) = &formatted else {
-        return formatted;
-    };
-    if failure.limit.is_some() || failure.line > 0 || failure.rule.is_some() {
+    let formatted = format_with_bars(source, path, config);
+    if formatted.as_ref().err().is_none_or(is_final) {
         return formatted;
     }
-    for rule in RISKY {
-        let next = format_with_bars(source, path, &config.without_rule(rule));
-        if let Some(text) = unless_limited(next)? {
+    let mut keeps_directives = config.clone();
+    keeps_directives.keeps_directives = true;
+    let has_directives = ["ktlint-disable", "ktlint-enable"]
+        .iter()
+        .any(|directive| source.contains(directive));
+    let with_directives = attempts(&keeps_directives).filter(|_| has_directives);
+    for config in attempts(config).skip(1).chain(with_directives) {
+        if let Some(text) = unless_limited(format_with_bars(source, path, &config))? {
             return Ok(text);
         }
     }
-    let config = RISKY
-        .iter()
-        .fold(config.clone(), |config, rule| config.without_rule(rule));
-    unless_limited(format_with_bars(source, path, &config))?.map_or(formatted, Ok)
+    formatted
 }
 
 fn format_until_stable(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
@@ -785,7 +790,13 @@ fn lint_safely(source: &str, path: &str, mut config: Config) -> (Vec<Finding>, O
             return (findings, failure.or(crash));
         };
         config = without_crashed(&config, rule);
-        crash = crash.or(failure);
+        crash = match (crash, failure) {
+            (Some(first), Some(next)) => Some(Failure {
+                message: format!("{}, {}", first.message, next.message),
+                ..first
+            }),
+            (first, next) => first.or(next),
+        };
     }
     (Vec::new(), crash)
 }

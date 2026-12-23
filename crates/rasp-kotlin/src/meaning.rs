@@ -17,8 +17,6 @@ use crate::kind::{
 use crate::rules::ktlint_suppression::is_plain_directive;
 use crate::tree::{Node, Tree};
 
-pub const SUPPRESSES: &str = "change what this file suppresses";
-
 #[derive(Default)]
 struct Meaning {
     code: Vec<u64>,
@@ -425,6 +423,12 @@ impl Meaning {
 
     fn import(&mut self, tree: &Tree, node: Node) {
         self.imports.push(import_text(tree, node));
+        for comment in tree
+            .descendants(node)
+            .filter(|child| COMMENTS.contains(tree.kind(*child)))
+        {
+            self.comment(tree, comment);
+        }
     }
 
     fn of(tree: &Tree) -> Self {
@@ -574,7 +578,7 @@ pub fn difference(before_tree: &Tree, after: &Tree) -> Option<&'static str> {
     } else if before.suppressions != after.suppressions
         || !before.ktlint_rules.is_subset(&after.ktlint_rules)
     {
-        Some(SUPPRESSES)
+        Some("change what this file suppresses")
     } else if before.imports != after.imports
         && (adds_import() || drops_used_import(before_tree, &after.imports))
     {
