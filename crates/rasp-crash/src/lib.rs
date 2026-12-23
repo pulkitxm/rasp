@@ -153,8 +153,41 @@ static CRASHING: AtomicBool = AtomicBool::new(false);
 static TOLD: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
 static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
 
+struct Works {
+    all: Vec<Work>,
+    under_way: usize,
+}
+
 thread_local! {
-    static WORK: RefCell<Vec<Work>> = const { RefCell::new(Vec::new()) };
+    static WORK: RefCell<Works> = const {
+        RefCell::new(Works {
+            all: Vec::new(),
+            under_way: 0,
+        })
+    };
+}
+
+impl Works {
+    fn start(&mut self, engine: &'static str, path: &Path, optional: bool) {
+        if let Some(place) = self.all.get_mut(self.under_way) {
+            place.engine = engine;
+            place.optional = optional;
+            let name = place.path.as_mut_os_string();
+            name.clear();
+            name.push(path);
+        } else {
+            self.all.push(Work {
+                engine,
+                path: path.to_path_buf(),
+                optional,
+            });
+        }
+        self.under_way += 1;
+    }
+
+    fn current(&self) -> Option<&Work> {
+        self.all.get(self.under_way.checked_sub(1)?)
+    }
 }
 
 #[derive(Debug)]
@@ -165,7 +198,7 @@ impl Drop for Working {
     fn drop(&mut self) {
         _ = WORK.try_with(|work| {
             if let Ok(mut work) = work.try_borrow_mut() {
-                drop(work.pop());
+                work.under_way = work.under_way.saturating_sub(1);
             }
         });
     }
@@ -185,11 +218,7 @@ fn start(engine: &'static str, path: &Path, optional: bool) -> Working {
     wait_if_stopped();
     _ = WORK.try_with(|work| {
         if let Ok(mut work) = work.try_borrow_mut() {
-            work.push(Work {
-                engine,
-                path: path.to_path_buf(),
-                optional,
-            });
+            work.start(engine, path, optional);
         }
     });
     rehearse(engine, path);
@@ -207,9 +236,12 @@ pub fn rehearse(engine: &str, path: &Path) {
 }
 
 pub fn working(engine: &'static str, path: &Path) -> Option<Working> {
-    left_out(engine, path)
-        .is_none()
-        .then(|| start(engine, path, true))
+    may_work(engine, path).then(|| start(engine, path, true))
+}
+
+#[inline]
+fn may_work(engine: &str, path: &Path) -> bool {
+    KNOWN.get().is_none() || left_out(engine, path).is_none()
 }
 
 pub fn reading(engine: &'static str, path: &Path) -> Working {
@@ -218,7 +250,7 @@ pub fn reading(engine: &'static str, path: &Path) -> Working {
 
 #[must_use]
 pub fn current() -> Option<Work> {
-    WORK.try_with(|work| work.try_borrow().ok()?.last().cloned())
+    WORK.try_with(|work| work.try_borrow().ok()?.current().cloned())
         .ok()
         .flatten()
 }
@@ -340,6 +372,9 @@ pub fn crashed(path: &Path) -> bool {
 
 #[must_use]
 pub fn looked_at(engine: &str, files: &[PathBuf]) -> usize {
+    if KNOWN.get().is_none() {
+        return files.len();
+    }
     files
         .iter()
         .filter(|file| left_out(engine, file).is_none())
@@ -458,6 +493,11 @@ mod tests {
             assert_eq!((work.engine, work.optional), ("ruff", false));
         }
         assert_eq!(current().unwrap().path, Path::new("a.md"));
+        for name in ["a longer name.py", "c", ""] {
+            let _inner = reading("oxlint", Path::new(name));
+            assert_eq!(current().unwrap().path, Path::new(name));
+        }
+        assert_eq!(current().unwrap().engine, "fmt");
         drop(outer);
         assert_eq!(current(), None);
     }
