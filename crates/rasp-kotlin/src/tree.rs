@@ -715,6 +715,26 @@ mod tests {
     }
 
     #[test]
+    fn a_copied_moved_or_imported_part_keeps_its_line_breaks() {
+        let mut tree = parse("fun f() {\n  g()\n}\nval a = 1\n", false);
+        let root = tree.root();
+        let function = tree.first(root).and_then(|first| tree.next(first));
+        let function = std::iter::successors(function, |node| tree.next(*node))
+            .find(|node| tree.has_line_break(*node) && tree.first(*node).is_some())
+            .unwrap();
+        let copy = tree.copy(function);
+        tree.append(root, copy);
+        check(&tree);
+        tree.add_child(root, function, None);
+        check(&tree);
+        let other = parse("class A {\n  val b = 1\n}\n", false);
+        let imported = tree.import(&other, other.root());
+        tree.append(root, imported);
+        check(&tree);
+        assert_eq!(tree.text(root).matches('\n').count(), 9);
+    }
+
+    #[test]
     fn a_node_knows_its_line_breaks_after_every_edit() {
         let mut tree = parse("fun f(\n  a: B,\n  \u{1f600}: C) {\n\n  g()\n}\n", false);
         check(&tree);

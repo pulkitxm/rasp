@@ -269,12 +269,18 @@ impl Run<'_> {
         self.live[phase as usize] &= !(1 << rule);
     }
 
-    fn visit_node(&mut self, node: Node, live: Mask, phase: Phase) -> Result<bool, Broken> {
+    fn is_gone(&self, node: Node, attached: u64) -> bool {
+        self.tree.version() != attached && self.replaced(node)
+    }
+
+    fn visit_node(
+        &mut self,
+        node: Node,
+        attached: u64,
+        live: Mask,
+        phase: Phase,
+    ) -> Result<bool, Broken> {
         let mut waiting = live & self.interests.of(self.tree.kind(node), phase);
-        if waiting == 0 {
-            return Ok(true);
-        }
-        let started = self.tree.version();
         while waiting != 0 {
             let index = waiting.trailing_zeros() as usize;
             waiting &= waiting - 1;
@@ -305,7 +311,7 @@ impl Run<'_> {
                 self.emitter.idle = false;
                 self.retire(phase, index);
             }
-            if self.tree.version() != started && self.replaced(node) {
+            if self.is_gone(node, attached) {
                 return Ok(false);
             }
         }
@@ -318,23 +324,23 @@ impl Run<'_> {
             .spend(self.tree, self.emitter.memory())
             .map_err(Broken::Limit)?;
         let [before, after] = self.live;
-        if !self.visit_node(node, before, Phase::Before)? {
+        let attached = self.tree.version();
+        if !self.visit_node(node, attached, before, Phase::Before)? {
             return Ok(false);
         }
         let mut complete = true;
-        let started = self.tree.version();
+        let listed = self.tree.version();
         let start = self.waiting.len();
         self.waiting.extend(self.tree.children(node));
         for index in start..self.waiting.len() {
             let child = self.waiting[index];
-            let is_gone = self.tree.version() != started && self.replaced(child);
-            complete &= !is_gone && self.visit(child)?;
+            complete &= !self.is_gone(child, listed) && self.visit(child)?;
         }
         self.waiting.truncate(start);
         if !complete {
             return Ok(false);
         }
-        self.visit_node(node, after, Phase::After)
+        self.visit_node(node, attached, after, Phase::After)
     }
 
     fn execute(&mut self, config: &Config) -> Result<(), Broken> {
