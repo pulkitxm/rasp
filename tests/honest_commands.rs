@@ -1241,3 +1241,169 @@ fn hooks_that_rasp_cannot_express_stay_as_they_are() {
         assert!(said.contains(expected), "{expected}: {said}");
     }
 }
+
+fn migrated(files: &[(&str, &str)], args: &[&str]) -> (Project, String) {
+    let project = with(files);
+    git(&project.root, &["init", "-q"]);
+    let all: Vec<&str> = ["hooks", "migrate"].iter().chain(args).copied().collect();
+    let (code, said) = project.rasp(&all);
+    assert_eq!(code, Some(0), "{said}");
+    (project, said)
+}
+
+fn pre_commit(hooks: &str) -> String {
+    format!("repos:\n- repo: https://example.com/a\n  hooks:\n{hooks}")
+}
+
+#[test]
+fn common_hooks_keep_what_they_do() {
+    let config = ".pre-commit-config.yaml";
+    let husky = ".husky/pre-commit";
+    for (name, text, expected) in [
+        (
+            config,
+            pre_commit("  - id: codespell\n    args: [--ignore-words-list, \"nd, te\"]\n"),
+            vec!["\"rasp spell {files}\"", "`--ignore-words-list nd, te`"],
+        ),
+        (
+            config,
+            pre_commit("  - id: flake8\n    args: [\"--extend-ignore=E203, W503\"]\n"),
+            vec!["\"rasp lint {files}\"", "`--extend-ignore=E203, W503`"],
+        ),
+        (
+            config,
+            pre_commit("  - id: gitlint\n"),
+            vec!["[hooks.commit-msg", "pre-commit run gitlint --hook-stage commit-msg --commit-msg-filename {1}"],
+        ),
+        (
+            config,
+            pre_commit("  - id: commitizen\n"),
+            vec!["[hooks.commit-msg]\nconventional = true"],
+        ),
+        (
+            config,
+            pre_commit("  - id: conventional-pre-commit\n    args: [--strict, --force-scope, feat, ticket]\n"),
+            vec!["types = [\"feat\", \"fix\", \"ticket\"]", "require_scope = true", "`--strict`"],
+        ),
+        (
+            config,
+            pre_commit("  - id: black\n    entry: black --check --diff\n"),
+            vec!["pre-commit run black"],
+        ),
+        (
+            config,
+            "exclude: ^docs/\nrepos:\n- repo: local\n  hooks:\n  - id: t\n    entry: pytest -q\n    language: system\n    \
+             always_run: true\n    pass_filenames: false\n  - id: m\n    entry: ./m.sh\n    language: script\n    stages: [commit-msg]\n"
+                .to_owned(),
+            vec!["name = \"t\"\nrun = \"pytest -q\"\n", "\"./m.sh {1}\""],
+        ),
+        (
+            husky,
+            "npx eslint \"src/**/*.{js,ts}\"\nprettier --check \"**/*.md\"\n".to_owned(),
+            vec!["npx eslint \"src/**/*.{js,ts}\"", "prettier --check \"**/*.md\""],
+        ),
+        (
+            husky,
+            "npm run lint; npm test\n".to_owned(),
+            vec!["set -e\nnpm run lint; npm test"],
+        ),
+        (
+            husky,
+            "node \"$(dirname \"$0\")/check.js\" \"$1\"\n".to_owned(),
+            vec!["$(dirname \".husky/pre-commit\")/check.js"],
+        ),
+        (
+            husky,
+            "grep -qE \"^[A-Z]{3}-[0-9]{1,4}: \" \"$1\"\ngrep -E 'a{2}' x\n".to_owned(),
+            vec!["[A-Z]{\"\"3}-[0-9]{1,4}: ", "'a{''2}'"],
+        ),
+        (husky, "npm run eslint\n".to_owned(), vec!["\"npm run eslint\""]),
+        (
+            ".husky/pre-push",
+            "npx commitlint --from origin/main --to HEAD\n".to_owned(),
+            vec!["\"npx commitlint --from origin/main --to HEAD\""],
+        ),
+        (
+            "package.json",
+            "{ \"husky\": { \"hooks\": { \"pre-push\": \"npm test\", \"commit-msg\": \"commitlint -E HUSKY_GIT_PARAMS\" } } }\n"
+                .to_owned(),
+            vec!["[[hooks.pre-push.commands]]\nrun = \"npm test\"", "[hooks.commit-msg]\nconventional = true"],
+        ),
+        (
+            "package.json",
+            "{ \"lint-staged\": { \"*.ts?(x)\": \"stylelint --fix\", \"*.@(a|b)\": \"x\" } }\n".to_owned(),
+            vec!["\"*.tsx\"", "\"*.ts\"", "\"*.a\"", "\"*.b\""],
+        ),
+        (
+            "lefthook.yml",
+            "pre-commit:\n  commands:\n    10_c:\n      run: c\n    2_b:\n      run: b\n      exclude: \"*.snap\"\n      \
+             fail_text: no\n  scripts:\n    a.py: {}\n"
+                .to_owned(),
+            vec![
+                "stage_fixed = false",
+                "exclude = [\"*.snap\"]",
+                "run = \"./.lefthook/pre-commit/a.py {0}\"",
+                "is not executable; run `chmod +x",
+                "`fail_text` of lefthook",
+            ],
+        ),
+    ] {
+        let (_, said) = migrated(&[(name, &text)], &["--dry-run"]);
+        for part in expected {
+            let plain = said.replace("\\\"", "\"").replace("\\n", "\n");
+            if cfg!(windows) && part.contains("chmod") {
+                continue;
+            }
+            assert!(said.contains(part) || plain.contains(part), "{part}: {said}");
+        }
+    }
+}
+
+#[test]
+fn a_config_that_was_not_imported_stays() {
+    let (project, said) = migrated(
+        &[
+            (".husky/pre-commit", "npx lint-staged\n"),
+            ("lint-staged.config.mjs", "export default {};\n"),
+            (
+                "package.json",
+                "{ \"scripts\": { \"prepare\": \"husky install && npm run build\" } }\n",
+            ),
+        ],
+        &["--remove-sources"],
+    );
+    let config = std::fs::read_to_string(project.root.join("rasp.toml")).unwrap();
+    assert!(
+        config.contains("run = \"npx lint-staged\""),
+        "{config}{said}"
+    );
+    assert!(!said.contains("no lint-staged config"), "{said}");
+    assert!(
+        project.root.join("lint-staged.config.mjs").is_file(),
+        "{said}"
+    );
+    let package = std::fs::read_to_string(project.root.join("package.json")).unwrap();
+    assert!(
+        package.contains("\"prepare\": \"npm run build\""),
+        "{package}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_finds_the_tools_of_the_project() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let project = with(&[
+        (
+            "rasp.toml",
+            "[[hooks.pre-push.commands]]\nrun = \"own-tool\"\n",
+        ),
+        ("node_modules/.bin/own-tool", "#!/bin/sh\necho found it\n"),
+    ]);
+    git(&project.root, &["init", "-q"]);
+    let tool = project.root.join("node_modules/.bin/own-tool");
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (code, said) = project.rasp(&["hooks", "run", "pre-push"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("found it"), "{said}");
+}

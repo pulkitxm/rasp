@@ -28,10 +28,8 @@ fn options(tool: &str) -> Option<Options> {
                 "--apply",
                 "--staged",
                 "--no-errors-on-unmatched",
-                "--files-ignore-unknown",
-                "--colors",
             ],
-            quiet_valued: &[],
+            quiet_valued: &["--colors", "--files-ignore-unknown"],
             told: &[
                 "--unsafe",
                 "--apply-unsafe",
@@ -412,6 +410,9 @@ pub(super) fn split<'a>(tool: &str, args: &[&'a str]) -> Option<Arguments<'a>> {
         if arg == "--" {
             found.paths.extend(rest);
             break;
+        }
+        if matches!(arg, "true" | "false") {
+            return None;
         }
         if !arg.starts_with('-') || arg == "-" {
             found.paths.push(arg);

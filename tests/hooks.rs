@@ -1149,7 +1149,7 @@ fn migrates_simple_git_hooks_and_standalone_lint_staged() {
 fn migrate_names_a_found_source_that_has_nothing_to_import() {
     let dir = tempfile::tempdir().unwrap();
     init(dir.path());
-    write(dir.path(), ".husky/pre-commit", "npx lint-staged\n");
+    write(dir.path(), ".husky/pre-commit", "# nothing yet\n");
     let (out, err) = migrate(dir.path(), &[]);
     let (said, took) = out.split_once('\n').unwrap();
     assert_eq!(
@@ -1157,10 +1157,7 @@ fn migrate_names_a_found_source_that_has_nothing_to_import() {
         "nothing to migrate: .husky has no command rasp can import"
     );
     assert!(took.starts_with("Found nothing to migrate in "), "{out}");
-    assert!(
-        err.contains("note: lint-staged is called but no lint-staged config was found"),
-        "{err}"
-    );
+    assert!(!err.contains("note:"), "{err}");
     assert!(!dir.path().join("rasp.toml").exists(), "nothing written");
 }
 
@@ -1328,4 +1325,17 @@ fn hooks_list_prints_an_unnamed_command_once() {
     assert!(listed.contains("\n  echo one\n"), "{listed}");
     assert!(!listed.contains("echo one: echo one"), "{listed}");
     assert!(listed.contains("\n  two: echo 2\n"), "{listed}");
+}
+
+#[test]
+fn lint_staged_without_a_config_keeps_running() {
+    let dir = tempfile::tempdir().unwrap();
+    init(dir.path());
+    write(dir.path(), ".husky/pre-commit", "npx lint-staged\n");
+    let (out, err) = migrate(dir.path(), &["--dry-run"]);
+    assert!(out.contains("run = \"npx lint-staged\""), "{out}{err}");
+    assert!(
+        err.contains("lint-staged has no config in the top folder"),
+        "{out}{err}"
+    );
 }

@@ -464,15 +464,25 @@ pub(crate) fn shell() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("sh"))
 }
 
-fn path_with_rasp() -> Option<std::ffi::OsString> {
+fn path_with_tools(top: &Path, folder: &Path) -> Option<std::ffi::OsString> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?.to_path_buf();
     let inherited = std::env::var_os("PATH").unwrap_or_default();
-    let mut entries: Vec<PathBuf> = std::env::split_paths(&inherited).collect();
+    let mut entries: Vec<PathBuf> = [folder, top]
+        .iter()
+        .map(|place| place.join("node_modules").join(".bin"))
+        .filter(|tools| tools.is_dir())
+        .collect();
+    entries.dedup();
+    let has_tools = !entries.is_empty();
+    entries.extend(std::env::split_paths(&inherited));
     if entries.contains(&dir) {
-        return None;
+        if !has_tools {
+            return None;
+        }
+    } else {
+        entries.push(dir);
     }
-    entries.push(dir);
     std::env::join_paths(entries).ok()
 }
 
@@ -485,7 +495,7 @@ fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<Proces
         .args(ctx.args)
         .current_dir(&prepared.dir)
         .env("RASP_HOOK", ctx.hook);
-    if let Some(path) = path_with_rasp() {
+    if let Some(path) = path_with_tools(ctx.top, &prepared.dir) {
         _ = command.env("PATH", path);
     }
     _ = command.envs(prepared.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));

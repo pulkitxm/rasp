@@ -314,9 +314,9 @@ const sections: Section[] = [
         title: "lefthook.yml",
         code: 'pre-commit:\n  parallel: true\n  commands:\n    lint:\n      glob: "*.{js,ts}"\n      run: npx eslint --fix {staged_files}\n      stage_fixed: true\n    types:\n      root: "packages/api/"\n      run: npx tsc --noEmit\n      skip:\n        - merge\n        - rebase\npre-push:\n  commands:\n    test:\n      run: npm test',
       },
-      "After. lefthook keeps going after a failure, so rasp sets `fail_fast = false` to match:",
+      "After. lefthook keeps going after a failure and leaves fixed files unstaged unless told otherwise, so rasp sets `fail_fast` and `stage_fixed` to match:",
       {
-        code: '[hooks.pre-commit]\nparallel = true\nfail_fast = false\n\n[[hooks.pre-commit.commands]]\nname = "lint"\nrun = "rasp lint --fix {staged_files}"\nglob = ["*.{js,ts}"]\nstage_fixed = true\n\n[[hooks.pre-commit.commands]]\nname = "types"\nrun = "npx tsc --noEmit"\nroot = "packages/api/"\nskip = ["merge", "rebase"]\n\n[hooks.pre-push]\nfail_fast = false\n\n[[hooks.pre-push.commands]]\nname = "test"\nrun = "npm test"',
+        code: '[hooks.pre-commit]\nparallel = true\nfail_fast = false\nstage_fixed = false\n\n[[hooks.pre-commit.commands]]\nname = "lint"\nrun = "rasp lint --fix {staged_files}"\nglob = ["*.{js,ts}"]\nstage_fixed = true\n\n[[hooks.pre-commit.commands]]\nname = "types"\nrun = "npx tsc --noEmit"\nroot = "packages/api/"\nskip = ["merge", "rebase"]\n\n[hooks.pre-push]\nfail_fast = false\n\n[[hooks.pre-push.commands]]\nname = "test"\nrun = "npm test"',
       },
       { h3: "pre-commit" },
       "Before, `.pre-commit-config.yaml`:",
@@ -324,9 +324,9 @@ const sections: Section[] = [
         title: ".pre-commit-config.yaml",
         code: "repos:\n  - repo: https://github.com/pre-commit/pre-commit-hooks\n    rev: v5.0.0\n    hooks:\n      - id: trailing-whitespace\n      - id: end-of-file-fixer\n      - id: check-merge-conflict\n      - id: detect-private-key\n  - repo: https://github.com/astral-sh/ruff-pre-commit\n    rev: v0.8.0\n    hooks:\n      - id: ruff\n        args: [--fix]\n      - id: ruff-format\n  - repo: https://github.com/compilerla/conventional-pre-commit\n    rev: v3.6.0\n    hooks:\n      - id: conventional-pre-commit\n        stages: [commit-msg]\n  - repo: https://github.com/example/custom\n    rev: v1.0.0\n    hooks:\n      - id: sort-imports\n  - repo: local\n    hooks:\n      - id: pytest\n        name: pytest\n        entry: pytest -q\n        language: system\n        types: [python]\n        stages: [pre-push]",
       },
-      "After. Known hooks become rasp commands, the local hook keeps its entry, and the unknown remote hook still runs through pre-commit, so `--remove-sources` keeps `.pre-commit-config.yaml` and says so in a `note:` line:",
+      "After. pre-commit runs every hook even when one fails, so rasp sets `fail_fast = false`. Known hooks become rasp commands, the local hook keeps its entry, and the unknown remote hook still runs through pre-commit, so `--remove-sources` keeps `.pre-commit-config.yaml` and says so in a `note:` line:",
       {
-        code: '[hooks.commit-msg]\nconventional = true\n\n[[hooks.pre-commit.commands]]\nname = "trailing-whitespace"\nrun = "rasp check --fix --rule trailing-whitespace {files}"\n\n[[hooks.pre-commit.commands]]\nname = "end-of-file-fixer"\nrun = "rasp check --fix --rule final-newline {files}"\n\n[[hooks.pre-commit.commands]]\nname = "check-merge-conflict"\nrun = "rasp check --rule conflict-markers {files}"\n\n[[hooks.pre-commit.commands]]\nname = "detect-private-key"\nrun = "rasp check --rule secrets {files}"\n\n[[hooks.pre-commit.commands]]\nname = "ruff"\nrun = "rasp lint --fix {files}"\n\n[[hooks.pre-commit.commands]]\nname = "ruff-format"\nrun = "rasp fmt {files}"\n\n[[hooks.pre-commit.commands]]\nname = "sort-imports"\nrun = "pre-commit run sort-imports --hook-stage pre-commit --files {files}"\n\n[[hooks.pre-push.commands]]\nname = "pytest"\nrun = "pytest -q {files}"\nglob = ["*.py", "*.pyi"]',
+        code: '[hooks.commit-msg]\nconventional = true\n\n[hooks.pre-commit]\nfail_fast = false\n\n[[hooks.pre-commit.commands]]\nname = "trailing-whitespace"\nrun = "rasp check --fix --rule trailing-whitespace {files}"\n\n[[hooks.pre-commit.commands]]\nname = "end-of-file-fixer"\nrun = "rasp check --fix --rule final-newline {files}"\n\n[[hooks.pre-commit.commands]]\nname = "check-merge-conflict"\nrun = "rasp check --rule conflict-markers {files}"\n\n[[hooks.pre-commit.commands]]\nname = "detect-private-key"\nrun = "rasp check --rule secrets {files}"\n\n[[hooks.pre-commit.commands]]\nname = "ruff"\nrun = "rasp lint --fix {files}"\nglob = ["*.py", "*.pyi", "*.ipynb"]\n\n[[hooks.pre-commit.commands]]\nname = "ruff-format"\nrun = "rasp fmt {files}"\nglob = ["*.py", "*.pyi", "*.ipynb"]\n\n[[hooks.pre-commit.commands]]\nname = "sort-imports"\nrun = "pre-commit run sort-imports --hook-stage pre-commit --files {files}"\n\n[[hooks.pre-push.commands]]\nname = "pytest"\nrun = "pytest -q {files}"\nglob = ["*.py", "*.pyi"]',
       },
       { h3: "What is imported" },
       {
@@ -335,15 +335,15 @@ const sections: Section[] = [
           rows: [
             [
               "`.husky/`",
-              "Each hook file. Simple lines become one command each, and `&&` chains are split. A script with `if`, loops, functions, heredocs or line continuations is kept whole as one command named `husky <hook>`.",
+              "Each hook file. Simple lines become one command each, and `&&` chains are split. A script whose lines depend on each other, for example through `cd`, `export`, `if`, functions or `;`, is kept whole as one command named `husky <hook>`. The `husky.hooks` key in package.json and `.huskyrc` of husky 4 are read too.",
             ],
             [
               "`lefthook.yml`",
-              "`commands`, `jobs` and `scripts` per hook, with `parallel`, `piped`, `priority`, `glob`, `exclude`, `root`, `env`, `stage_fixed` and `skip`.",
+              "`commands`, `jobs` and `scripts` per hook, with `parallel`, `piped`, `priority`, `glob`, `exclude`, `root`, `env`, `stage_fixed` and `skip`. Other keys are named in a `note:` line.",
             ],
             [
               "`.pre-commit-config.yaml`",
-              "Every hook for each of its `stages`, with `files`, `exclude`, `types`, `types_or`, `args`, `pass_filenames` and `always_run`. Meta hooks are reported and dropped.",
+              "Every hook for each of its `stages`, with `files`, `exclude`, `types`, `types_or`, `args`, `pass_filenames` and `always_run`. Meta hooks are reported and dropped. A hook with a filter, a language, an `entry` or arguments that rasp cannot express keeps running through pre-commit.",
             ],
             [
               "simple-git-hooks",
@@ -351,7 +351,7 @@ const sections: Section[] = [
             ],
             [
               "lint-staged",
-              "The `lint-staged` key in package.json, or `.lintstagedrc`, `.lintstagedrc.json`, `.lintstagedrc.yaml` or `.lintstagedrc.yml`: one command per task, with the task's glob. JavaScript configs and extglob patterns are reported, since they cannot be converted.",
+              "The `lint-staged` key in package.json, or `.lintstagedrc`, `.lintstagedrc.json`, `.lintstagedrc.yaml` or `.lintstagedrc.yml`: one command per task, with the task's glob. With a JavaScript config, or a glob or task that rasp cannot express, the hook still runs lint-staged, and rasp says so.",
             ],
           ],
         },
@@ -381,7 +381,7 @@ const sections: Section[] = [
             ["typos, codespell, cspell", "`rasp spell`"],
             [
               "commitlint, commitizen, conventional-pre-commit",
-              "`conventional = true` on commit-msg",
+              "`conventional = true` on commit-msg, with the types and scopes that conventional-pre-commit was given. The `rules` of a commitlint config are not imported, and rasp says so",
             ],
             [
               "pre-commit-hooks `trailing-whitespace`, `end-of-file-fixer`, `mixed-line-ending`",
@@ -394,7 +394,7 @@ const sections: Section[] = [
           ],
         },
       },
-      "Anything else is kept as the original command. An option that rasp does not know also keeps the whole command, and an option it knows but cannot carry over is named in a `note:` line. A husky script whose lines depend on each other, for example through `cd` or `export`, stays one script. A pre-commit hook with a filter or a language that rasp cannot express keeps running through pre-commit. Run `rasp hooks run pre-commit` after migrating to make sure each one still works.",
+      "Anything else is kept as the original command. An option that rasp does not know also keeps the whole command, and an option it knows but cannot carry over is named in a `note:` line. A command with a glob in its arguments also stays, because rasp takes files and folders. Two things differ from the old tools: rasp adds the files that a pre-commit hook fixed to the commit unless `stage_fixed = false` is set, and it finds tools in `node_modules/.bin` like husky and lint-staged do. Run `rasp hooks run pre-commit` after migrating to make sure each one still works.",
     ],
   },
   {

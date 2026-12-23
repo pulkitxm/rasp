@@ -95,20 +95,35 @@ fn names_one_file(pattern: &str) -> bool {
     !pattern.contains(['*', '?', '[', '{'])
 }
 
+fn without_braces(pattern: &str) -> Vec<String> {
+    let Some(end) = pattern.find('}') else {
+        return vec![pattern.to_owned()];
+    };
+    let Some(start) = pattern.get(..end).and_then(|text| text.rfind('{')) else {
+        return vec![pattern.to_owned()];
+    };
+    let part = |from: usize, to: usize| pattern.get(from..to).unwrap_or_default();
+    part(start + 1, end)
+        .split(',')
+        .flat_map(|name| {
+            let one = format!("{}{name}{}", part(0, start), part(end + 1, pattern.len()));
+            without_braces(&one)
+        })
+        .collect()
+}
+
 fn may_match_below(pattern: &str, folder: &str) -> bool {
-    let mut steps = pattern.trim_start_matches("./").split('/').peekable();
-    for part in folder.split('/') {
-        let Some(step) = steps.next() else {
-            return false;
-        };
-        if step.contains(['*', '{']) {
-            return true;
-        }
-        if !Glob::new(step).is_ok_and(|glob| glob.compile_matcher().is_match(part)) {
-            return false;
-        }
-    }
-    steps.peek().is_some()
+    let folder = format!("{folder}/");
+    let matches = |start: &str| {
+        Glob::new(start).is_ok_and(|glob| glob.compile_matcher().is_match(folder.as_str()))
+    };
+    without_braces(pattern.trim_start_matches("./"))
+        .iter()
+        .any(|pattern| {
+            pattern
+                .match_indices(['*', '/'])
+                .any(|(at, _)| matches(pattern.get(..=at).unwrap_or_default()))
+        })
 }
 
 fn note_unread(root: &Path, patterns: &[String], error: &ignore::Error) {
@@ -118,7 +133,20 @@ fn note_unread(root: &Path, patterns: &[String], error: &ignore::Error) {
             .iter()
             .any(|pattern| may_match_below(pattern, &folder))
     });
-    if matters {
+    if !matters {
+        return;
+    }
+    if let Some((path, reason)) = crate::skipped::place(error)
+        && !matches!(error, ignore::Error::Loop { .. })
+    {
+        let name = crate::skipped::shown(path);
+        crate::skipped::wrong(
+            path,
+            &format!(
+                "cannot read {name}: {reason}; make the folder readable, or name the files in [env].files without a pattern that reaches it"
+            ),
+        );
+    } else {
         crate::skipped::walk_error(error);
     }
 }
@@ -607,4 +635,33 @@ pub(crate) fn finish(
     } else {
         ExitCode::SUCCESS
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::may_match_below;
+
+    #[test]
+    fn only_folders_that_a_pattern_reaches_matter() {
+        for (pattern, folder) in [
+            ("config/*.env", "config/a"),
+            ("*.env", "data"),
+            ("**/.env", "a/b"),
+            ("./apps/*/.env", "apps/api"),
+            ("{apps/web,lib}/.env", "lib"),
+            ("apps/{web,api}/.env", "apps"),
+        ] {
+            assert!(may_match_below(pattern, folder), "{pattern} {folder}");
+        }
+        for (pattern, folder) in [
+            (".env.*", "data"),
+            (".env*", "data"),
+            ("apps/web*/.env", "apps/api"),
+            ("{apps/web1,lib}/.env", "data"),
+            ("{apps/web1,lib}/.env", "apps/api"),
+            ("apps/.env", "apps/api"),
+        ] {
+            assert!(!may_match_below(pattern, folder), "{pattern} {folder}");
+        }
+    }
 }
