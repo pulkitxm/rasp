@@ -248,6 +248,9 @@ fn is_empty_line_between(
     f: &JsFormatter<'_, '_>,
 ) -> bool {
     let span = argument.span();
+    if let Some(end) = f.comments().moved_comments_end(span.end) {
+        return f.source_text().lines_after(end) > 1;
+    }
     // The kept parentheses of a type cast end behind the argument
     let end = if is_cast_target(span, f) {
         f.comments().end_including_source_parens(span.end, next.span().start)

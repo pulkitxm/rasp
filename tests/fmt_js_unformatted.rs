@@ -4,6 +4,39 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+const COMMENTS_AROUND_SEPARATORS_BEHIND_A_BRACKET: &str = "[a];
+b()
+// c
+; // d
+
+e;
+[f](g
+// h
+, // i
+
+j);
+[k](l
+
+// m
+, // n
+o);
+p(q
+
+// r
+, // s
+t);
+u = [v
+
+// w
+, // x
+y, y()];
+u = [v
+// w
+, // x
+
+y, y()];
+";
+
 const SUPPRESSED_CATCH_PARAMETERS: &str =
     "try { a(); } catch (/* prettier-ignore */ { b  , c }) { d(b); }
 try { a(); } catch (/* prettier-ignore */ e) { d(e); }
@@ -1208,6 +1241,11 @@ fn assert_matches_prettier(name: &str, text: &str) {
         assert_same(options, name, &text.replace('\n', "\r\n"));
         assert_same(options, name, &format!("\u{feff}{}", text.trim_end()));
     }
+}
+
+#[test]
+fn an_empty_line_around_a_separator_is_the_one_of_its_list() {
+    assert_matches_prettier("a.js", COMMENTS_AROUND_SEPARATORS_BEHIND_A_BRACKET);
 }
 
 #[test]

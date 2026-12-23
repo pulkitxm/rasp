@@ -262,7 +262,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
         fn format_trailing_comments_impl<'a>(
             comments: impl IntoIterator<Item = &'a Comment>,
             is_out_of_order: bool,
-            follows_empty_line: bool,
+            lines_before_first: Option<usize>,
             f: &mut JsFormatter<'_, 'a>,
         ) {
             let mut total_lines_before = 0;
@@ -278,11 +278,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                     f.context_mut().comments_mut().increment_printed_count(comment);
                 }
 
-                let lines_before = if follows_empty_line && previous_comment.is_none() {
-                    2
-                } else {
-                    f.lines_before_comment(comment)
-                };
+                let lines_before = lines_before_first
+                    .filter(|_| previous_comment.is_none())
+                    .unwrap_or_else(|| f.lines_before_comment(comment));
                 total_lines_before += lines_before;
 
                 let should_nestle = previous_comment.is_some_and(|previous_comment| {
@@ -352,7 +350,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                 );
 
                 if !comments.is_empty() {
-                    return format_trailing_comments_impl(comments, false, false, f);
+                    return format_trailing_comments_impl(comments, false, None, f);
                 }
 
                 if let Some((own_line, end_of_line)) = f
@@ -360,17 +358,24 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                     .comments()
                     .comments_around_separator(*enclosing_span, *following_span_start)
                 {
-                    format_trailing_comments_impl(end_of_line, true, false, f);
+                    format_trailing_comments_impl(end_of_line, true, None, f);
                     let source_text = f.source_text();
-                    let end = if source_text.as_bytes().get(enclosing_span.start as usize)
-                        == Some(&b'[')
-                    {
+                    let is_in_array = source_text.text_for(enclosing_span).starts_with('[')
+                        && source_text.text_for(enclosing_span).ends_with(']')
+                        && own_line.last().is_some_and(|last| {
+                            source_text.next_non_whitespace_byte_is(last.span.end, b',')
+                        });
+                    let end = if is_in_array {
                         source_text.next_comma(preceding_span.end)
                     } else {
                         preceding_span.end
                     };
-                    let follows_empty_line = source_text.is_next_line_empty(end);
-                    format_trailing_comments_impl(own_line, false, follows_empty_line, f);
+                    let lines_before = if source_text.is_next_line_empty(end) {
+                        Some(2)
+                    } else {
+                        is_in_array.then_some(1)
+                    };
+                    format_trailing_comments_impl(own_line, false, lines_before, f);
                     let comments = f.context_mut().comments_mut();
                     for comment in end_of_line {
                         comments.increment_printed_count(comment);
@@ -385,7 +390,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                     return;
                 }
 
-                format_trailing_comments_impl(*comments, false, false, f);
+                format_trailing_comments_impl(*comments, false, None, f);
             }
         }
     }
