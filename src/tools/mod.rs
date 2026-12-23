@@ -1393,17 +1393,20 @@ pub(crate) fn walk_lintable(
     .filter(|path| actions::is_workflow(path));
     paths(roots, move |builder| {
         _ = builder.hidden(false).filter_entry(move |entry| {
-            let is_vendored = !vendored
-                && entry.depth() > 0
+            let is_left_out = entry.depth() > 0
                 && entry.file_type().is_some_and(|kind| kind.is_dir())
-                && engine::is_vendored(entry.path());
-            if is_vendored {
+                && if vendored {
+                    engine::is_installed(entry.path())
+                } else {
+                    engine::is_not_linted(entry.path())
+                };
+            if is_left_out {
                 _ = left_out
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .insert(entry.path().to_path_buf());
             }
-            entry.file_name() != ".git" && !is_vendored
+            entry.file_name() != ".git" && !is_left_out
         });
     })
     .chain(workflows)

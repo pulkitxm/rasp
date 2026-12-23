@@ -222,7 +222,7 @@ fn a_language_without_its_runtime_is_named_and_counted() {
 fn many_files_skipped_for_the_same_kind_of_reason_share_one_warning() {
     let project = Project::new(&[]);
     for n in 0..12 {
-        let pad = " ".repeat(n);
+        let pad = "\n".repeat(n);
         project.write(
             &format!("m{n}.sql"),
             format!("SELECT 1;\n{pad}CREATE FUNCTION f() RETURNS trigger AS $$ BEGIN RETURN NEW; END; $$ LANGUAGE plpgsql;\n").as_bytes(),

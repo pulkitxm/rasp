@@ -1,6 +1,8 @@
+use std::collections::HashMap;
 use std::ops::Range;
 
 const TAGS: [&str; 2] = ["script", "style"];
+const TRIED_ENDS: usize = 4;
 
 struct Block {
     tag: &'static str,
@@ -13,6 +15,8 @@ pub(super) struct Own<'a> {
     text: &'a str,
     front: Option<usize>,
     blocks: Vec<Block>,
+    by_code: HashMap<(&'static str, String), Vec<usize>>,
+    unclear: Vec<(&'static str, usize)>,
 }
 
 fn starts_with(text: &str, word: &str) -> bool {
@@ -42,10 +46,15 @@ fn end_of_open(text: &str) -> Option<usize> {
         }
         match (quote, c) {
             (None, '/') if braces > 0 => {
-                let comment = text.get(at..).and_then(|rest| rest.strip_prefix("/*"));
-                if let Some(length) = comment.and_then(|comment| comment.find("*/")) {
-                    comment_end = at + length + 4;
-                }
+                let rest = text.get(at..).unwrap_or_default();
+                let length = if rest.starts_with("//") {
+                    rest.find('\n')
+                } else if let Some(comment) = rest.strip_prefix("/*") {
+                    comment.find("*/").map(|length| length + 4)
+                } else {
+                    None
+                };
+                comment_end = length.map_or(0, |length| at + length);
             }
             (Some(open), _) if open == c => quote = None,
             (None, '"' | '\'' | '`') => quote = Some(c),
@@ -80,7 +89,7 @@ fn comments(text: &str) -> Vec<Range<usize>> {
     found
 }
 
-fn blocks(text: &str) -> Vec<Block> {
+fn blocks(text: &str) -> (Vec<Block>, Vec<(&'static str, usize)>) {
     let comments = comments(text);
     let is_in_comment = |at: usize| {
         let after = comments.partition_point(|comment| comment.start <= at);
@@ -90,24 +99,39 @@ fn blocks(text: &str) -> Vec<Block> {
             .is_some_and(|comment| comment.contains(&at))
     };
     let ends = TAGS.map(|tag| (tag, ends(text, tag)));
-    text.match_indices('<')
-        .filter_map(|(at, _)| {
-            let tag = tag_at(text.get(at..)?)?;
-            let (_, ends) = ends.iter().find(|(name, _)| *name == tag)?;
-            let end = *ends.get(ends.partition_point(|end| *end < at))?;
-            let start = at + end_of_open(text.get(at..end)?)?;
-            let open = at..start;
-            if text.get(open.clone())?.ends_with("/>") {
-                return None;
-            }
-            Some(Block {
+    let mut blocks = Vec::new();
+    let mut unclear = Vec::new();
+    for (at, _) in text.match_indices('<') {
+        let Some(tag) = text.get(at..).and_then(tag_at) else {
+            continue;
+        };
+        let mut after = ends
+            .iter()
+            .filter(|(name, _)| *name == tag)
+            .flat_map(|(_, ends)| ends.iter().skip(ends.partition_point(|end| *end < at)))
+            .take(TRIED_ENDS)
+            .peekable();
+        if after.peek().is_none() {
+            continue;
+        }
+        let found = after.find_map(|end| {
+            let start = at + end_of_open(text.get(at..*end)?)?;
+            Some((start, *end))
+        });
+        let Some((start, end)) = found else {
+            unclear.push((tag, at));
+            continue;
+        };
+        if !text.get(at..start).unwrap_or_default().ends_with("/>") {
+            blocks.push(Block {
                 tag,
                 in_comment: is_in_comment(at),
-                open,
+                open: at..start,
                 body: start..end,
-            })
-        })
-        .collect()
+            });
+        }
+    }
+    (blocks, unclear)
 }
 
 pub(super) const fn blank(c: char) -> bool {
@@ -131,6 +155,21 @@ pub(super) fn front_start(text: &str) -> Option<usize> {
     rest.starts_with("---").then(|| text.len() - rest.len())
 }
 
+pub(super) fn above_front(text: &str) -> Option<(&str, &str)> {
+    let (above, rest) = text.split_at_checked(front_start(text)?)?;
+    (!above.trim_matches(blank).is_empty()).then_some((above, rest))
+}
+
+fn may_follow_a_name(name: &str, after: &str) -> bool {
+    let is_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let is_keyword = matches!(
+        name,
+        "async" | "await" | "class" | "function" | "new" | "typeof" | "void"
+    );
+    !after.starts_with([':', '"', '\'']) && !after.starts_with(is_word)
+        || (is_keyword && !after.starts_with(':'))
+}
+
 fn is_expression(code: &str) -> bool {
     let Some(inside) = code.trim_start().strip_prefix('{') else {
         return false;
@@ -141,9 +180,9 @@ fn is_expression(code: &str) -> bool {
     let inside = inside.trim_start();
     let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
     let after = inside.trim_start_matches(is_name);
-    let is_key = after.trim_start().starts_with(':');
+    let name = inside.strip_suffix(after).unwrap_or_default();
     inside.starts_with(|c: char| is_name(c) || matches!(c, '(' | '[' | '`'))
-        && !is_key
+        && may_follow_a_name(name, after.trim_start())
         && code.trim_end().ends_with('}')
 }
 
@@ -209,29 +248,54 @@ fn rest_after<'a>(text: &'a str, start: &str) -> Option<&'a str> {
     Some(rest)
 }
 
+fn without_blanks(code: &str) -> String {
+    code.chars().filter(|c| !blank(*c)).collect()
+}
+
 impl<'a> Own<'a> {
     pub(super) fn of(text: &'a str) -> Self {
+        let (blocks, unclear) = blocks(text);
+        let mut by_code: HashMap<_, Vec<usize>> = HashMap::new();
+        for (at, block) in blocks.iter().enumerate() {
+            let body = text.get(block.body.clone()).unwrap_or_default();
+            by_code
+                .entry((block.tag, without_blanks(body)))
+                .or_default()
+                .push(at);
+        }
         Self {
             text,
             front: front_start(text).map(|at| at + 3),
-            blocks: blocks(text),
+            blocks,
+            by_code,
+            unclear,
         }
     }
 
-    fn holding(&self, tag: &str, code: &str) -> impl Iterator<Item = (&Block, bool)> {
-        self.blocks
-            .iter()
-            .filter(move |block| block.tag == tag)
-            .filter(move |block| {
-                self.text
-                    .get(block.body.clone())
-                    .and_then(|body| rest_after(body, code))
-                    .is_some_and(str::is_empty)
-            })
+    fn holding(&self, tag: &'static str, code: &str) -> impl Iterator<Item = (&Block, bool)> {
+        self.by_code
+            .get(&(tag, without_blanks(code)))
+            .into_iter()
+            .flatten()
+            .filter_map(|at| self.blocks.get(*at))
             .map(|block| (block, block.is_foreign(self.text)))
     }
 
-    pub(super) fn body(&self, tag: &str, code: &str) -> Option<Range<usize>> {
+    pub(super) fn may_hold(&self, code: &str) -> bool {
+        TAGS.into_iter().any(|tag| {
+            let first = self.unclear.iter().find(|(name, _)| *name == tag);
+            let text = first.and_then(|(_, at)| self.text.get(*at..));
+            text.is_some_and(|text| {
+                text.match_indices(code).any(|(at, _)| {
+                    text.get(at + code.len()..)
+                        .and_then(|after| after.trim_start_matches(blank).strip_prefix("</"))
+                        .is_some_and(|name| is_named(name, tag))
+                })
+            })
+        })
+    }
+
+    pub(super) fn body(&self, tag: &'static str, code: &str) -> Option<Range<usize>> {
         let mut own = self
             .holding(tag, code)
             .filter(|(_, is_foreign)| !is_foreign)
@@ -254,7 +318,7 @@ impl<'a> Own<'a> {
         });
         let body = || TAGS.into_iter().find_map(|tag| self.body(tag, code));
         let Some(start) = front.or_else(|| Some(body()?.start)) else {
-            return if self.text.contains(code) {
+            return if self.text.contains(code) && !self.may_hold(code) {
                 Place::Elsewhere
             } else {
                 Place::Unknown
@@ -275,7 +339,7 @@ mod tests {
         Own::of(text).place(code)
     }
 
-    fn is_whole(text: &str, tag: &str, code: &str) -> bool {
+    fn is_whole(text: &str, tag: &'static str, code: &str) -> bool {
         Own::of(text).body(tag, code).is_some()
     }
 
@@ -331,6 +395,8 @@ mod tests {
                 "<script>",
                 "<script lang=\"ts\" generics=\"T extends Record<string, U>, U\">",
                 "<script define:vars={{ a: 1 /* it's > */, b: \"/*\" }}>",
+                "<script define:vars={{ a: 1, // it's\n b: 2 }}>",
+                "<script define:vars={{ a: '</script>' }}>",
             ] {
                 let text = format!("<!-- <script>{body}</script> -->\n{open}{body}</script>\n");
                 let start = text.rfind(body).unwrap();
@@ -380,12 +446,21 @@ mod tests {
             let text = format!("<script type=\"application/ld+json\">{code}</script>\n");
             is_whole(&text, "script", code)
         };
-        for expression in ["{JSON.stringify(x)}", "{{ data | json }}", "{% data %}"] {
+        for expression in [
+            "{JSON.stringify(x)}",
+            "{{ data | json }}",
+            "{% data %}",
+            "{data}",
+            "{await load()}",
+            "{a ? b : c}",
+        ] {
             assert!(!block(expression), "{expression}");
         }
         for broken in [
             "{ \"a\": }",
             "{ name: }",
+            "{ name \"a\" }",
+            "{ name a }",
             "{ 'a': }",
             "{ // a\n}",
             "{ a",
@@ -408,12 +483,26 @@ mod tests {
     }
 
     #[test]
-    fn many_blocks_are_read_in_one_pass() {
-        let text =
-            "<style lang=\"postcss\">\n}\n</style>\n".repeat(20_000) + "<script>\n;\n</script>\n";
+    fn a_block_with_an_unclear_opening_tag_is_not_called_elsewhere() {
+        let open = "<script define:vars={{ a: /[/*']/, b: 2 }}>";
+        let text = format!("{open}\nconst a = ;\n</script>\n<docs>\nlet b = ;\n</docs>\n");
+        assert!(matches!(place(&text, "\nconst a = ;\n"), Place::Unknown));
+        assert!(matches!(place(&text, "\nlet b = ;\n"), Place::Elsewhere));
+    }
+
+    #[test]
+    fn many_different_blocks_are_told_apart_quickly() {
+        let code = |n: usize| format!("\na{n} {{\n");
+        let blocks: Vec<String> = (0..4_000)
+            .map(|n| format!("<style lang=\"postcss\">{}</style>\n", code(n)))
+            .collect();
+        let text = blocks.concat();
+        let own = Own::of(&text);
         let started = std::time::Instant::now();
-        assert!(matches!(place(&text, "\n;\n"), Place::At(_)));
-        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        for n in 0..4_000 {
+            assert!(own.body("style", &code(n)).is_none());
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]

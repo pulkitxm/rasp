@@ -166,9 +166,7 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Fixed {
                 before: text.into_bytes(),
                 after: after.into_bytes(),
             }]),
-            Ok(Rewritten::Unparsed(reason)) => {
-                crate::skipped::report(file, &format!("it {reason}"));
-            }
+            Ok(Rewritten::Unparsed(_)) => {}
             Ok(Rewritten::Refused(difference)) => fixed.fail(RefusedFix {
                 path: crate::skipped::shown(file),
                 difference: difference.to_string(),

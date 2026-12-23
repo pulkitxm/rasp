@@ -744,13 +744,20 @@ fn short_flags_mean_the_same_together_and_apart() {
 }
 
 #[test]
-fn installed_packages_do_not_make_a_python_project_a_script_project() {
-    let project = Project::new(&[
-        ("a.py", "x = 1\n"),
-        (".venv/lib/python3.11/site-packages/c/c.js", "debugger\n"),
-    ]);
-    let ran = project.rasp(&["lint"]);
-    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
-    let ran = project.rasp(&["lint", ".venv/lib/python3.11/site-packages/c"]);
-    assert!(ran.out.contains("no-debugger"), "{}{}", ran.out, ran.err);
+fn installed_packages_are_left_out_of_lint_and_named() {
+    let code = "debugger\n";
+    let own = [("a.py", "x = 1\n"), ("site-packages/c/c.js", code)];
+    let with_scripts = [own.as_slice(), &[("b.js", "export const b = 1;\n")]].concat();
+    for files in [own.as_slice(), &with_scripts] {
+        let project = Project::new(files);
+        let ran = project.rasp(&["lint"]);
+        assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+        assert!(ran.out.contains("site-packages"), "{}{}", ran.out, ran.err);
+        assert!(!ran.out.contains("no-debugger"), "{}", ran.out);
+        let ran = project.rasp(&["lint", "--output-format", "json"]);
+        let json: Value = serde_json::from_str(&ran.out).unwrap();
+        assert_eq!(json["leftOut"][0], "site-packages", "{json}");
+        let ran = project.rasp(&["lint", "site-packages/c"]);
+        assert!(ran.out.contains("no-debugger"), "{}{}", ran.out, ran.err);
+    }
 }

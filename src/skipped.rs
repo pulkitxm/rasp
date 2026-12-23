@@ -253,6 +253,14 @@ pub(crate) fn count(skipped: &[Skipped]) -> String {
     said.join(" and ")
 }
 
+pub(crate) fn kind(reason: &str) -> &str {
+    let end = [" (", " at line "]
+        .iter()
+        .filter_map(|sign| reason.find(sign))
+        .min();
+    end.and_then(|end| reason.get(..end)).unwrap_or(reason)
+}
+
 pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for file in skipped {
@@ -265,11 +273,7 @@ pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
                 (EXCLUDED_PYTHON, _) => "with Python files left out by `files.exclude`",
                 (whole, reason) => reason.unwrap_or(whole),
             };
-            let end = [" (", "; "]
-                .iter()
-                .filter_map(|sign| reason.find(sign))
-                .min();
-            end.and_then(|end| reason.get(..end)).unwrap_or(reason)
+            kind(reason).split("; ").next().unwrap_or(reason)
         };
         *counts.entry(reason).or_default() += 1;
     }

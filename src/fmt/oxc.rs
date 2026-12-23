@@ -172,9 +172,7 @@ fn format_with(
         return Ok(String::new());
     }
     if matches!(language, Language::Html(HtmlishVariant::Astro))
-        && let Some((above, rest)) =
-            super::block::front_start(text).and_then(|at| text.split_at_checked(at))
-        && !above.trim_matches(super::block::blank).is_empty()
+        && let Some((above, rest)) = super::block::above_front(text)
     {
         let alone = super::block::blanked(above) + rest;
         let formatted = format_with(settings, language, &alone, column)?;
@@ -483,7 +481,7 @@ fn dispatch<'a>(
     let Some(language) = Language::embedded(request.language).filter(|language| match language {
         Language::Html(variant) => {
             let has_text_above = matches!(variant, HtmlishVariant::Astro)
-                && super::block::front_start(request.text).is_some_and(|at| at > 0);
+                && super::block::above_front(request.text).is_some();
             !has_text_above && !super::server_tags::has(request.text)
         }
         _ => true,
