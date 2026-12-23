@@ -1328,6 +1328,14 @@ type C = new <B>( // c
 d) => void;
 ";
 
+const COMMENTS_BEHIND_DEFAULT: &str = "switch (a) { default
+: // c
+b }
+switch (a) { default: // c
+// d
+b }
+";
+
 const OWN_LINE_COMMENTS_IN_FRONT_OF_BRACKETS: &str = "a = _b
 /* c */
 [\"d\"];
@@ -2139,6 +2147,11 @@ fn an_empty_block_in_a_function_takes_two_lines() {
 #[test]
 fn a_line_comment_behind_the_type_parameters_of_a_signature_stays() {
     assert_matches_prettier("a.ts", LINE_COMMENTS_BEHIND_TYPE_PARAMETERS);
+}
+
+#[test]
+fn a_line_comment_behind_default_stays_on_its_line() {
+    assert_matches_prettier("a.js", COMMENTS_BEHIND_DEFAULT);
 }
 
 #[test]

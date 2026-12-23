@@ -130,11 +130,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchCase<'a>> {
         if is_default {
             // No test node to carry a trailing comment,
             // so synthesize the head's end from the keyword (escapes are illegal in keywords).
-            // NOTE: relies on `:` being in `end_of_line_comments_after`'s trivia allowlist.
             #[expect(clippy::cast_possible_truncation)]
             const DEFAULT_LEN: u32 = "default".len() as u32;
-            let comments =
-                f.context().comments().end_of_line_comments_after(self.span.start + DEFAULT_LEN);
+            let keyword_end = self.span.start + DEFAULT_LEN;
+            let comments = f.context().comments();
+            let head_end = if comments.comments_before_character(keyword_end, b':').is_empty() {
+                comments.position_after_character(keyword_end, b':')
+            } else {
+                keyword_end
+            };
+            let comments = comments.end_of_line_comments_after(head_end);
             if !comments.is_empty() {
                 write!(
                     f,
