@@ -122,6 +122,15 @@ fn main() {
         }
         if unchecked.contains(&(key.0.clone(), key.1.clone())) {
             entry[3] += 1;
+            if args.get(1) == Some(&key.0) {
+                println!(
+                    "unchecked {} {}:{}:{}",
+                    key.0,
+                    key.1.display(),
+                    key.2,
+                    key.3
+                );
+            }
         } else {
             entry[1] += 1;
             if args.get(1).is_none_or(|rule| *rule == key.0) {

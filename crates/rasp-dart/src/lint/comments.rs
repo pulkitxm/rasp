@@ -1,4 +1,5 @@
 use crate::ast::{Ast, Node, NodeId};
+use crate::scanner::position;
 use crate::token::{Comment, TokenId};
 
 #[derive(Debug)]
@@ -210,8 +211,14 @@ fn fence(content: &[u8]) -> usize {
         .count()
 }
 
-fn text_lines(source: &[u8], doc: &Doc) -> Vec<Line> {
-    let mut text = Vec::new();
+#[derive(Debug, Default)]
+struct Parts {
+    text: Vec<Line>,
+    unnamed_fences: Vec<Line>,
+}
+
+fn text_lines(source: &[u8], doc: &Doc) -> Parts {
+    let mut parts = Parts::default();
     let mut after_blank = true;
     let mut fenced = None;
     let mut indented = false;
@@ -238,12 +245,44 @@ fn text_lines(source: &[u8], doc: &Doc) -> Vec<Line> {
         let ticks = fence(content);
         if ticks >= 3 {
             fenced = Some(ticks);
+            if content[indentation(content) + ticks..]
+                .trim_ascii()
+                .is_empty()
+            {
+                parts.unnamed_fences.push(line);
+            }
             continue;
         }
         after_blank = content.is_empty() || (doc.is_block && content == b"/**");
-        text.push(line);
+        parts.text.push(line);
     }
-    text
+    parts
+}
+
+pub(super) fn unnamed_fences(source: &str, doc: &Doc) -> Vec<(u32, u32)> {
+    text_lines(source.as_bytes(), doc)
+        .unnamed_fences
+        .into_iter()
+        .map(|line| (position(line.start), position(line.end)))
+        .collect()
+}
+
+pub(super) fn doc_imports(source: &str, doc: &Doc) -> Vec<(u32, u32, String)> {
+    const START: &str = "@docImport ";
+    const KEYWORD: &str = "import ";
+    text_lines(source.as_bytes(), doc)
+        .text
+        .into_iter()
+        .filter_map(|line| {
+            let content = &source[line.start..line.end];
+            let import = content.trim_start().strip_prefix(START)?.trim_start();
+            let quoted = import.strip_prefix('r').unwrap_or(import);
+            let quote = quoted.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+            let uri = quoted[1..].split(quote).next()?;
+            let offset = line.end - import.len() - KEYWORD.len();
+            Some((position(offset), position(line.end), uri.to_owned()))
+        })
+        .collect()
 }
 
 const TAGS: &[&str] = &[
@@ -433,10 +472,39 @@ fn reference(text: &[u8], at: usize) -> Option<usize> {
     (!matches!(text.get(end), Some(b'[' | b'('))).then_some(end)
 }
 
+pub(super) fn references(source: &str, doc: &Doc) -> Vec<(u32, u32)> {
+    let bytes = source.as_bytes();
+    let mut found = Vec::new();
+    for line in text_lines(bytes, doc).text {
+        let text = &bytes[line.offset..line.end];
+        let mut at = 0;
+        while at < text.len() {
+            at = match text[at] {
+                b'\\' => at + 2,
+                b'`' => at + code_span(&text[at..]),
+                b'[' => match reference(text, at) {
+                    Some(end) => {
+                        let start = line.offset + at + 1;
+                        let end_of_name = text[at..end]
+                            .iter()
+                            .position(|&c| c == b']')
+                            .map_or(end, |length| at + length);
+                        found.push((position(start), position(line.offset + end_of_name)));
+                        end
+                    }
+                    None => at + 1,
+                },
+                _ => at + 1,
+            };
+        }
+    }
+    found
+}
+
 pub(super) fn html_tags(source: &str, doc: &Doc) -> Vec<(u32, u32)> {
     let bytes = source.as_bytes();
     let mut found = Vec::new();
-    for line in text_lines(bytes, doc) {
+    for line in text_lines(bytes, doc).text {
         let text = &bytes[line.offset..line.end];
         let mut at = 0;
         while at < text.len() {
@@ -455,9 +523,8 @@ pub(super) fn html_tags(source: &str, doc: &Doc) -> Vec<(u32, u32)> {
             };
         }
     }
-    let narrow = |value| u32::try_from(value).unwrap_or(u32::MAX);
     found
         .into_iter()
-        .map(|(start, end)| (narrow(start), narrow(end)))
+        .map(|(start, end)| (position(start), position(end)))
         .collect()
 }

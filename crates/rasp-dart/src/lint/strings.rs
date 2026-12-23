@@ -23,7 +23,7 @@ fn quote(lexeme: &str) -> Option<Quote> {
     })
 }
 
-fn after_blank_first_line(contents: &str) -> usize {
+pub(super) fn after_blank_first_line(contents: &str) -> usize {
     let bytes = contents.as_bytes();
     let mut at = 0;
     loop {

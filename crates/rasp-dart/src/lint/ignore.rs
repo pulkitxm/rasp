@@ -24,47 +24,91 @@ fn take_word<'a>(text: &mut &'a str) -> &'a str {
 }
 
 fn ends_word(text: &str) -> bool {
-    text.is_empty() || text.starts_with([' ', ','])
+    text.is_empty() || text.starts_with([' ', '\t', ','])
 }
 
-fn names(mut text: &str) -> Vec<String> {
-    let mut found = Vec::new();
+fn skip_whitespace(text: &str) -> &str {
+    text.trim_start_matches([' ', '\t', '\r', '\n'])
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Listed {
+    pub(super) names: Vec<String>,
+    pub(super) has_elements: bool,
+    pub(super) has_text: bool,
+}
+
+fn listed(mut text: &str) -> Listed {
+    let mut found = Listed::default();
     loop {
-        text = text.trim_start();
+        text = skip_whitespace(text);
         let word = take_word(&mut text).to_ascii_lowercase();
         if word.is_empty() {
-            return found;
+            break;
         }
         if word == "type" {
-            let Some(rest) = text.trim_start().strip_prefix('=') else {
+            let Some(rest) = skip_whitespace(text).strip_prefix('=') else {
                 return found;
             };
-            text = rest.trim_start();
+            text = skip_whitespace(rest);
             let kind = take_word(&mut text).to_ascii_lowercase();
             if kind.is_empty() || !ends_word(text) {
+                found.has_text = found.has_elements && !(kind.is_empty() && text.is_empty());
                 return found;
             }
-            found.push(format!("type={kind}"));
+            found.names.push(format!("type={kind}"));
         } else {
             let is_plugin = text.starts_with('/');
             if let Some(rest) = text.strip_prefix('/') {
                 text = rest;
-                if take_word(&mut text).is_empty() {
+                if text.is_empty() {
                     return found;
+                }
+                if take_word(&mut text).is_empty() {
+                    break;
                 }
             }
             if !ends_word(text) {
+                found.has_text = found.has_elements;
                 return found;
             }
             if !is_plugin {
-                found.push(word);
+                found.names.push(word);
             }
         }
-        let Some(rest) = text.trim_start().strip_prefix(',') else {
+        found.has_elements = true;
+        text = skip_whitespace(text);
+        if text.is_empty() {
             return found;
+        }
+        let Some(rest) = text.strip_prefix(',') else {
+            break;
         };
         text = rest;
     }
+    found.has_text = found.has_elements && !text.is_empty();
+    found
+}
+
+fn names(text: &str) -> Vec<String> {
+    listed(text).names
+}
+
+fn on_line(text: &str) -> Option<&str> {
+    text.strip_prefix("//")?
+        .trim_start_matches('/')
+        .trim_start_matches(' ')
+        .strip_prefix("ignore:")
+}
+
+fn in_file(text: &str) -> Option<&str> {
+    text.strip_prefix("//")?
+        .trim_start_matches(' ')
+        .strip_prefix("ignore_for_file:")
+}
+
+pub(super) fn ignoring(text: &str) -> Option<Listed> {
+    on_line(text).or_else(|| in_file(text)).map(listed)
 }
 
 impl Ignored {
@@ -72,14 +116,7 @@ impl Ignored {
         let mut ignored = Self::default();
         for comment in &ast.comments {
             let text = ast.comment_text(comment);
-            let Some(rest) = text.strip_prefix("//") else {
-                continue;
-            };
-            if let Some(list) = rest
-                .trim_start_matches('/')
-                .trim_start_matches(' ')
-                .strip_prefix("ignore:")
-            {
+            if let Some(list) = on_line(text) {
                 let line = ast.line(comment.offset);
                 let start = ast.line_starts[line - 1] as usize;
                 let is_alone = ast.source[start..comment.offset as usize].trim().is_empty();
@@ -88,10 +125,7 @@ impl Ignored {
                     .entry(line + usize::from(is_alone))
                     .or_default()
                     .extend(names(list));
-            } else if let Some(list) = rest
-                .trim_start_matches(' ')
-                .strip_prefix("ignore_for_file:")
-            {
+            } else if let Some(list) = in_file(text) {
                 ignored.in_file.extend(names(list));
             }
         }

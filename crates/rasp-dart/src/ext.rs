@@ -44,7 +44,14 @@ pub(crate) fn string_value(lexeme: &str) -> String {
             text = &text[first..];
         }
     }
-    if is_raw || !text.contains('\\') {
+    if is_raw {
+        return text.to_owned();
+    }
+    unescape(text)
+}
+
+pub(crate) fn unescape(text: &str) -> String {
+    if !text.contains('\\') {
         return text.to_owned();
     }
     let mut value = String::new();

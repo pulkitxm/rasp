@@ -1,10 +1,20 @@
+use super::references::WILDCARDS;
+use super::rules::directives;
 use super::types::{Formal, Type};
 use super::{Linter, comments};
-use crate::ast::{Node, NodeId, VariableDeclarationList};
+use crate::ast::{Node, NodeId, NodeList, VariableDeclarationList};
 use crate::options::Version;
-use crate::token::TokenKind;
+use crate::token::{TokenId, TokenKind};
 
 const UNNAMED_LIBRARIES: Version = Version::new(2, 19);
+
+fn is_library_name(name: &str) -> bool {
+    let is_part = |c: u8| c == b'_' || c.is_ascii_lowercase() || c.is_ascii_digit();
+    name.split('.').enumerate().all(|(index, part)| {
+        part.bytes().all(is_part)
+            && (index == 0 || part.starts_with(|c: char| c.is_ascii_lowercase()))
+    })
+}
 
 impl Linter<'_> {
     pub(super) fn declarations(&mut self, node: NodeId) {
@@ -20,7 +30,10 @@ impl Linter<'_> {
                         "Library names are not necessary.",
                     );
                 }
+                self.library_directive(node, library.name);
             }
+            Node::ShowCombinator(combinator) => self.combinator(node, combinator.names),
+            Node::HideCombinator(combinator) => self.combinator(node, combinator.names),
             Node::PartOfDirective(part) if part.library_name.is_some() => self.report(
                 "use_string_in_part_of_directives",
                 comments::of(ast, node)
@@ -61,6 +74,17 @@ impl Linter<'_> {
                     self.empty_constructor(constructor.body);
                 }
             }
+            Node::PrimaryConstructorDeclaration(primary) => {
+                if let Some(name) = primary.constructor_name.map(|name| ast.end(name))
+                    && ast.lexeme(name) == "new"
+                {
+                    self.report_token(
+                        "unnecessary_constructor_name",
+                        name,
+                        "Unnecessary '.new' constructor name.",
+                    );
+                }
+            }
             Node::PrimaryConstructorBody(constructor) => self.empty_constructor(constructor.body),
             Node::FunctionDeclaration(function) => {
                 self.setter(function.property_keyword, function.return_type);
@@ -70,7 +94,12 @@ impl Linter<'_> {
             }
             Node::TypeParameterList(_) => self.shadowing(node),
             Node::Annotation(annotation)
-                if annotation.arguments.is_none() && ast.text(annotation.name) == "deprecated" =>
+                if annotation.arguments.is_none()
+                    && self.mark(node).is_some_and(|mark| {
+                        mark.name == "deprecated"
+                            && mark.constructor.is_none()
+                            && self.is_of_core(&mark)
+                    }) =>
             {
                 self.report_node(
                     "provide_deprecation_message",
@@ -97,7 +126,7 @@ impl Linter<'_> {
         }
     }
 
-    fn setter(&mut self, keyword: Option<crate::token::TokenId>, return_type: Option<NodeId>) {
+    fn setter(&mut self, keyword: Option<TokenId>, return_type: Option<NodeId>) {
         if let (Some(keyword), Some(return_type)) = (keyword, return_type)
             && self.ast.kind(keyword) == TokenKind::KwSet
         {
@@ -119,7 +148,7 @@ impl Linter<'_> {
         match takes_null {
             Some(true) => self.report_node(RULE, node, "Redundant initialization to 'null'."),
             Some(false) => {}
-            None => self.is_uncertain(RULE, node),
+            None => self.mark_uncertain(RULE, node),
         }
     }
 
@@ -134,6 +163,15 @@ impl Linter<'_> {
             _ => false,
         };
         let variables = ast.list(list.variables);
+        if let Some(&second) = variables.get(1)
+            && !matches!(parent, Some(Node::ForPartsWithDeclarations(_)))
+        {
+            self.report_token(
+                "avoid_multiple_declarations_per_line",
+                ast.begin(second),
+                "Multiple variables declared on a single line.",
+            );
+        }
         let is_initialized = |&variable: &NodeId| matches!(ast.node(variable), Node::VariableDeclaration(node) if node.initializer.is_some());
         if is_static
             && let Some(late) = list.late_keyword
@@ -294,7 +332,10 @@ impl Linter<'_> {
         let found: Vec<_> = self
             .type_parameter_names(Some(inner))
             .into_iter()
-            .filter(|(_, name)| outer.iter().any(|(_, other)| other == name))
+            .filter(|(_, name)| {
+                let is_wildcard = *name == "_" && self.language_version >= WILDCARDS;
+                !is_wildcard && outer.iter().any(|(_, other)| other == name)
+            })
             .map(|(parameter, name)| {
                 let message = format!(
                     "The type parameter '{name}' shadows a type parameter from the enclosing {kind}."
@@ -304,6 +345,48 @@ impl Linter<'_> {
             .collect();
         for (parameter, message) in found {
             self.report_node("avoid_shadowing_type_parameters", parameter, message);
+        }
+    }
+
+    fn combinator(&mut self, node: NodeId, names: NodeList) {
+        let ast = self.ast;
+        let names = ast.list(names);
+        if !names.is_sorted_by_key(|&name| ast.text(name)) {
+            self.report_node(
+                "combinators_ordering",
+                node,
+                "Sort combinator names alphabetically.",
+            );
+        }
+    }
+
+    fn library_directive(&mut self, node: NodeId, name: Option<NodeId>) {
+        let ast = self.ast;
+        if let Some(name) = name {
+            let mut text = String::new();
+            let mut token: TokenId = ast.begin(name);
+            loop {
+                text.push_str(ast.lexeme(token));
+                if token == ast.end(name) {
+                    break;
+                }
+                token = ast.next(token);
+            }
+            if !is_library_name(&text) {
+                let message = format!(
+                    "The library name '{text}' isn't a lower_case_with_underscores identifier."
+                );
+                self.report_node("library_names", name, message);
+            }
+        }
+        let has_parts =
+            directives(ast).any(|directive| matches!(ast.node(directive), Node::PartDirective(_)));
+        if !has_parts && ast.metadata(node).is_empty() && comments::of(ast, node).is_none() {
+            self.report_node(
+                "unnecessary_library_directive",
+                node,
+                "Library directives without comments or annotations should be avoided.",
+            );
         }
     }
 }

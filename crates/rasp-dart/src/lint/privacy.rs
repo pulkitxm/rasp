@@ -5,7 +5,7 @@ use super::rules::directives;
 use super::scope::Declaration;
 use super::types::{Formal, MOST_ALIASES, Type};
 use crate::Result;
-use crate::ast::{Node, NodeId, NodeList};
+use crate::ast::{Node, NodeId};
 use crate::token::TokenId;
 
 impl Linter<'_> {
@@ -19,7 +19,7 @@ impl Linter<'_> {
         };
         for &declaration in ast.list(unit.declarations) {
             self.check_time()?;
-            self.public_declaration(declaration);
+            self.public_declaration(declaration)?;
         }
         Ok(())
     }
@@ -49,53 +49,27 @@ impl Linter<'_> {
     }
 
     fn is_in_enum(&self, member: NodeId) -> bool {
-        let ast = self.ast;
-        let owner = ast.parent(member).and_then(|body| ast.parent(body));
-        owner.is_some_and(|owner| matches!(ast.node(owner), Node::EnumDeclaration(_)))
+        self.owner(member)
+            .is_some_and(|owner| matches!(self.ast.node(owner), Node::EnumDeclaration(_)))
     }
 
     fn is_in_closed_class(&self, member: NodeId) -> bool {
-        let ast = self.ast;
-        let owner = ast.parent(member).and_then(|body| ast.parent(body));
-        owner.is_some_and(|owner| {
-            matches!(ast.node(owner), Node::ClassDeclaration(class)
-                if class.sealed_keyword.is_some()
-                    || class.abstract_keyword.is_some()
-                        && (class.final_keyword.is_some() || class.interface_keyword.is_some()))
-        })
+        self.owner(member)
+            .is_some_and(|owner| self.is_abstract_api(owner))
     }
 
-    fn is_in_internal_type(&self, member: NodeId) -> bool {
-        const INTERNAL: &str = "internal";
-        let ast = self.ast;
-        let owner = ast.parent(member).and_then(|body| ast.parent(body));
-        owner.is_some_and(|owner| {
-            ast.list(ast.metadata(owner)).iter().any(|&annotation| {
-                let Node::Annotation(annotation) = ast.node(annotation) else {
-                    return false;
-                };
-                match ast.node(annotation.name) {
-                    Node::PrefixedIdentifier(name) => ast.text(name.identifier) == INTERNAL,
-                    _ => {
-                        ast.text(annotation.name) == INTERNAL && self.top_level(INTERNAL).is_none()
-                    }
-                }
-            })
-        })
-    }
-
-    fn public_members(&mut self, members: NodeList) {
-        for &member in self.ast.list(members) {
-            self.public_declaration(member);
+    fn is_in_internal_type(&mut self, member: NodeId) -> Result<bool> {
+        match self.owner(member) {
+            Some(owner) => self.is_internal(owner),
+            None => Ok(false),
         }
     }
 
-    fn public_body(&mut self, body: NodeId) {
-        match self.ast.node(body) {
-            Node::BlockClassBody(body) => self.public_members(body.members),
-            Node::BlockEnumBody(body) => self.public_members(body.members),
-            _ => {}
+    fn public_members(&mut self, declaration: NodeId) -> Result<()> {
+        for &member in self.ast.list(self.members_of(declaration)) {
+            self.public_declaration(member)?;
         }
+        Ok(())
     }
 
     fn public_name_part(&mut self, node: NodeId) -> bool {
@@ -131,22 +105,22 @@ impl Linter<'_> {
         true
     }
 
-    fn public_declaration(&mut self, node: NodeId) {
+    fn public_declaration(&mut self, node: NodeId) -> Result<()> {
         let ast = self.ast;
         match ast.node(node) {
             Node::ClassDeclaration(class) => {
                 if self.public_name_part(class.name_part) {
-                    self.public_body(class.body);
+                    self.public_members(node)?;
                 }
             }
             Node::EnumDeclaration(declaration) => {
                 if self.public_name_part(declaration.name_part) {
-                    self.public_body(declaration.body);
+                    self.public_members(node)?;
                 }
             }
             Node::ExtensionTypeDeclaration(declaration) => {
                 if self.public_name_part(declaration.name_part) {
-                    self.public_body(declaration.body);
+                    self.public_members(node)?;
                 }
             }
             Node::ClassTypeAlias(alias) if !self.is_private_token(alias.name) => {
@@ -159,7 +133,7 @@ impl Linter<'_> {
                         self.public_type(Some(constraint));
                     }
                 }
-                self.public_body(mixin.body);
+                self.public_members(node)?;
             }
             Node::ExtensionDeclaration(extension)
                 if extension
@@ -172,7 +146,7 @@ impl Linter<'_> {
                 {
                     self.public_type(Some(clause.extended_type));
                 }
-                self.public_body(extension.body);
+                self.public_members(node)?;
             }
             Node::FunctionDeclaration(function) if !self.is_private_token(function.name) => {
                 self.public_type(function.return_type);
@@ -202,19 +176,21 @@ impl Linter<'_> {
                 self.public_type_parameters(method.type_parameters);
                 self.public_parameters(method.parameters);
             }
-            Node::ConstructorDeclaration(_)
-                if self.is_in_enum(node)
-                    || self.is_in_closed_class(node)
-                    || self.is_in_internal_type(node) => {}
-            Node::ConstructorDeclaration(constructor)
-                if !constructor
+            Node::ConstructorDeclaration(constructor) => {
+                let is_private = constructor
                     .name
-                    .is_some_and(|name| self.is_private_token(name)) =>
-            {
-                self.public_parameters(Some(constructor.parameters));
+                    .is_some_and(|name| self.is_private_token(name));
+                if !is_private
+                    && !self.is_in_enum(node)
+                    && !self.is_in_closed_class(node)
+                    && !self.is_in_internal_type(node)?
+                {
+                    self.public_parameters(Some(constructor.parameters));
+                }
             }
             _ => {}
         }
+        Ok(())
     }
 
     fn public_variables(&mut self, list: NodeId) {
@@ -329,7 +305,7 @@ impl Linter<'_> {
                     self.report_token(RULE, name, "Invalid use of a private type in a public API.")
                 }
                 Some(false) => {}
-                None => self.is_uncertain(RULE, node),
+                None => self.mark_uncertain(RULE, node),
             }
         }
     }

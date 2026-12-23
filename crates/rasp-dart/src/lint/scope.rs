@@ -1,6 +1,6 @@
-use std::cell::RefCell;
 use std::collections::HashMap;
 
+use super::index::Index;
 use crate::ast::{Ast, Node, NodeId, NodeList};
 use crate::token::TokenId;
 
@@ -16,8 +16,6 @@ pub(super) enum Declaration {
 }
 
 pub(super) type Names<'a> = HashMap<&'a str, Declaration>;
-type MemberNames<'a> = HashMap<&'a str, (NodeId, TokenId)>;
-pub(super) type Members<'a> = RefCell<HashMap<NodeId, MemberNames<'a>>>;
 
 pub(super) fn is_reference(ast: &Ast, identifier: NodeId) -> bool {
     let Some(parent) = ast.parent(identifier) else {
@@ -65,6 +63,8 @@ struct Search<'a> {
     ast: &'a Ast,
     name: &'a str,
     skips_locals: bool,
+    skips_open_cases: bool,
+    index: &'a Index<'a>,
 }
 
 impl Search<'_> {
@@ -77,6 +77,9 @@ impl Search<'_> {
     }
 
     fn variable(&self, list: NodeId) -> Option<TokenId> {
+        if let Some(names) = self.index.large_declarations.get(&list) {
+            return names.get(self.name).copied();
+        }
         let Node::VariableDeclarationList(list) = self.ast.node(list) else {
             return None;
         };
@@ -90,6 +93,9 @@ impl Search<'_> {
     }
 
     fn pattern(&self, pattern: NodeId) -> Option<TokenId> {
+        if let Some(names) = self.index.large_declarations.get(&pattern) {
+            return names.get(self.name).copied();
+        }
         let mut found = None;
         walk(self.ast, pattern, &mut |node| {
             if let Node::DeclaredVariablePattern(variable) = self.ast.node(node)
@@ -102,54 +108,27 @@ impl Search<'_> {
         found
     }
 
-    fn statements(&self, statements: NodeList) -> Option<Declaration> {
-        self.ast.list(statements).iter().find_map(|&statement| {
-            let mut statement = statement;
-            while let Node::LabeledStatement(labeled) = self.ast.node(statement) {
-                statement = labeled.statement;
+    fn among(&self, declarations: NodeList) -> Option<Declaration> {
+        let mut found = None;
+        for &declaration in self.ast.list(declarations) {
+            each_name(self.ast, declaration, &mut |name, declared| {
+                if found.is_none() && self.matches(name) {
+                    found = Some(declared);
+                }
+            });
+            if found.is_some() {
+                break;
             }
-            match self.ast.node(statement) {
-                Node::VariableDeclarationStatement(statement) => {
-                    self.variable(statement.variables).map(Declaration::Local)
-                }
-                Node::PatternVariableDeclarationStatement(statement) => {
-                    match self.ast.node(statement.declaration) {
-                        Node::PatternVariableDeclaration(declaration) => {
-                            self.pattern(declaration.pattern).map(Declaration::Local)
-                        }
-                        _ => None,
-                    }
-                }
-                Node::FunctionDeclarationStatement(statement) => {
-                    match self.ast.node(statement.function_declaration) {
-                        Node::FunctionDeclaration(function) => {
-                            self.token(Some(function.name)).map(Declaration::Function)
-                        }
-                        _ => None,
-                    }
-                }
-                _ => None,
-            }
-        })
+        }
+        found
     }
 
     fn parameters(&self, list: Option<NodeId>, with_fields: bool) -> Option<Declaration> {
-        let Node::FormalParameterList(list) = self.ast.node(list?) else {
-            return None;
-        };
-        self.ast
-            .list(list.parameters)
-            .iter()
-            .find_map(|&parameter| match self.ast.node(parameter) {
-                Node::RegularFormalParameter(parameter) => self.token(parameter.name),
-                Node::FieldFormalParameter(parameter) if with_fields => {
-                    self.token(Some(parameter.name))
-                }
-                Node::SuperFormalParameter(parameter) if with_fields => {
-                    self.token(Some(parameter.name))
-                }
-                _ => None,
-            })
+        let parameter = self.index.parameter(self.ast, list?, self.name)?;
+        let is_shown =
+            with_fields || matches!(self.ast.node(parameter), Node::RegularFormalParameter(_));
+        parameter_name(self.ast, parameter)
+            .filter(|_| is_shown)
             .map(Declaration::Parameter)
     }
 
@@ -165,6 +144,18 @@ impl Search<'_> {
                 _ => None,
             })
             .map(Declaration::TypeParameter)
+    }
+
+    fn loop_variable(&self, parts: NodeId, from: NodeId) -> Option<Declaration> {
+        let is_outside = parts == from && self.is_loop_over_values(parts);
+        (!is_outside).then(|| self.loop_parts(parts)).flatten()
+    }
+
+    fn is_loop_over_values(&self, parts: NodeId) -> bool {
+        matches!(
+            self.ast.node(parts),
+            Node::ForEachPartsWithDeclaration(_) | Node::ForEachPartsWithPattern(_)
+        )
     }
 
     fn loop_parts(&self, parts: NodeId) -> Option<Declaration> {
@@ -195,6 +186,56 @@ impl Search<'_> {
         self.pattern(guarded.pattern).map(Declaration::Local)
     }
 
+    fn above(&self, node: NodeId) -> Option<Declaration> {
+        let mut is_closed = !self.skips_open_cases;
+        let mut from = node;
+        let mut next = self.ast.parent(node);
+        while let Some(scope) = next {
+            let next_scope = self.ast.parent(scope);
+            let is_open_case = !is_closed
+                && match self.ast.node(scope) {
+                    Node::IfStatement(statement) => statement.then_statement == from,
+                    Node::IfElement(element) => element.then_element == from,
+                    _ => false,
+                };
+            let found = if is_open_case {
+                None
+            } else if !is_closed {
+                self.whole_scope(scope, from)
+            } else {
+                self.scope(scope, from)
+            };
+            if let Some(found) = found
+                && !(self.skips_locals
+                    && matches!(
+                        found,
+                        Declaration::Local(_)
+                            | Declaration::Function(_)
+                            | Declaration::Parameter(_)
+                            | Declaration::TypeParameter(_)
+                    ))
+            {
+                return Some(found);
+            }
+            is_closed |= matches!(
+                self.ast.node(scope),
+                Node::Block(_)
+                    | Node::CatchClause(_)
+                    | Node::ForElement(_)
+                    | Node::ForStatement(_)
+                    | Node::FunctionExpression(_)
+                    | Node::GuardedPattern(_)
+                    | Node::SwitchCase(_)
+                    | Node::SwitchDefault(_)
+                    | Node::SwitchExpressionCase(_)
+                    | Node::SwitchPatternCase(_)
+            ) && !next_scope.is_some_and(|above| self.is_guard(above, scope));
+            from = scope;
+            next = next_scope;
+        }
+        None
+    }
+
     fn name_part(&self, part: NodeId, from: NodeId) -> Option<Declaration> {
         match self.ast.node(part) {
             Node::NameWithTypeParameters(part) => self.type_parameter(part.type_parameters),
@@ -214,17 +255,15 @@ impl Search<'_> {
     }
 
     fn declaring(&self, list: NodeId, all: bool) -> Option<Declaration> {
-        let Node::FormalParameterList(list) = self.ast.node(list) else {
+        let node = self.index.parameter(self.ast, list, self.name)?;
+        let Node::RegularFormalParameter(parameter) = self.ast.node(node) else {
             return None;
         };
-        self.ast.list(list.parameters).iter().find_map(|&node| {
-            let Node::RegularFormalParameter(parameter) = self.ast.node(node) else {
-                return None;
-            };
-            let is_field = all || parameter.const_final_or_var_keyword.is_some();
-            self.token(parameter.name.filter(|_| is_field))
-                .map(|name| Declaration::Member(node, name))
-        })
+        let is_field = all || parameter.const_final_or_var_keyword.is_some();
+        parameter
+            .name
+            .filter(|_| is_field)
+            .map(|name| Declaration::Member(node, name))
     }
 
     fn primary_parameters(&self, member: NodeId, with_fields: bool) -> Option<Declaration> {
@@ -234,13 +273,28 @@ impl Search<'_> {
         (with_fields || !is_field).then_some(found)
     }
 
+    fn is_guard(&self, scope: NodeId, from: NodeId) -> bool {
+        matches!(self.ast.node(scope), Node::SwitchPatternCase(member)
+            if member.guarded_pattern == from)
+    }
+
     fn scope(&self, scope: NodeId, from: NodeId) -> Option<Declaration> {
+        if self.is_guard(scope, from) {
+            return self.case(Some(from));
+        }
+        self.whole_scope(scope, from)
+    }
+
+    fn whole_scope(&self, scope: NodeId, from: NodeId) -> Option<Declaration> {
+        if let Some(names) = self.index.large_scopes.get(&scope) {
+            return names.get(self.name).copied();
+        }
         match self.ast.node(scope) {
-            Node::Block(block) => self.statements(block.statements),
-            Node::SwitchCase(member) => self.statements(member.statements),
-            Node::SwitchDefault(member) => self.statements(member.statements),
+            Node::Block(block) => self.among(block.statements),
+            Node::SwitchCase(member) => self.among(member.statements),
+            Node::SwitchDefault(member) => self.among(member.statements),
             Node::SwitchPatternCase(member) => self
-                .statements(member.statements)
+                .among(member.statements)
                 .or_else(|| self.case(Some(member.guarded_pattern))),
             Node::SwitchExpressionCase(member) => self.case(Some(member.guarded_pattern)),
             Node::IfStatement(node)
@@ -251,8 +305,8 @@ impl Search<'_> {
             Node::IfElement(node) if from != node.expression && node.else_element != Some(from) => {
                 self.case(node.case_clause)
             }
-            Node::ForStatement(node) => self.loop_parts(node.for_loop_parts),
-            Node::ForElement(node) => self.loop_parts(node.for_loop_parts),
+            Node::ForStatement(node) => self.loop_variable(node.for_loop_parts, from),
+            Node::ForElement(node) => self.loop_variable(node.for_loop_parts, from),
             Node::CatchClause(clause) if clause.body == from => {
                 [clause.exception_parameter, clause.stack_trace_parameter]
                     .into_iter()
@@ -272,6 +326,10 @@ impl Search<'_> {
             Node::ConstructorDeclaration(constructor) if constructor.parameters != from => {
                 self.parameters(Some(constructor.parameters), constructor.body != from)
             }
+            Node::BlockClassBody(body) => self.among(body.members),
+            Node::BlockEnumBody(body) => self
+                .among(body.constants)
+                .or_else(|| self.among(body.members)),
             Node::ClassDeclaration(class) => self.name_part(class.name_part, from),
             Node::EnumDeclaration(node) => self.name_part(node.name_part, from),
             Node::ExtensionTypeDeclaration(node) => self.name_part(node.name_part, from),
@@ -294,6 +352,15 @@ impl Search<'_> {
     }
 }
 
+pub(super) fn parameter_name(ast: &Ast, node: NodeId) -> Option<TokenId> {
+    match ast.node(node) {
+        Node::RegularFormalParameter(parameter) => parameter.name,
+        Node::FieldFormalParameter(parameter) => Some(parameter.name),
+        Node::SuperFormalParameter(parameter) => Some(parameter.name),
+        _ => None,
+    }
+}
+
 pub(super) fn name_of(ast: &Ast, part: NodeId) -> Option<TokenId> {
     match ast.node(part) {
         Node::NameWithTypeParameters(part) => Some(part.type_name),
@@ -302,84 +369,135 @@ pub(super) fn name_of(ast: &Ast, part: NodeId) -> Option<TokenId> {
     }
 }
 
-fn member_names<'a>(ast: &'a Ast, lists: &[NodeList]) -> MemberNames<'a> {
-    let mut names = MemberNames::new();
-    for &member in lists.iter().flat_map(|&list| ast.list(list)) {
-        let mut add = |name: TokenId| {
-            _ = names.entry(ast.lexeme(name)).or_insert((member, name));
-        };
-        match ast.node(member) {
-            Node::FieldDeclaration(field) => {
-                if let Node::VariableDeclarationList(list) = ast.node(field.fields) {
-                    for &variable in ast.list(list.variables) {
-                        if let Node::VariableDeclaration(variable) = ast.node(variable) {
-                            add(variable.name);
-                        }
-                    }
-                }
-            }
-            Node::MethodDeclaration(method) if method.operator_keyword.is_none() => {
-                add(method.name);
-            }
-            Node::EnumConstantDeclaration(constant) => add(constant.name),
-            _ => {}
-        }
-    }
-    names
+pub(super) fn variables(ast: &Ast, list: NodeId) -> impl Iterator<Item = TokenId> + '_ {
+    let variables = match ast.node(list) {
+        Node::VariableDeclarationList(list) => ast.list(list.variables),
+        _ => &[],
+    };
+    variables
+        .iter()
+        .filter_map(|&variable| match ast.node(variable) {
+            Node::VariableDeclaration(variable) => Some(variable.name),
+            _ => None,
+        })
 }
 
-pub(super) fn member_of<'a>(
-    ast: &'a Ast,
-    members: &Members<'a>,
-    body: NodeId,
-    name: &str,
-) -> Option<(NodeId, TokenId)> {
-    let lists: &[NodeList] = match ast.node(body) {
-        Node::BlockClassBody(body) => &[body.members],
-        Node::BlockEnumBody(body) => &[body.constants, body.members],
-        _ => return None,
-    };
-    let mut members = members.borrow_mut();
-    let names = members
-        .entry(body)
-        .or_insert_with(|| member_names(ast, lists));
-    names.get(name).copied()
+pub(super) fn most_names(ast: &Ast, declaration: NodeId) -> usize {
+    match ast.node(declaration) {
+        Node::VariableDeclarationStatement(statement) => {
+            variables(ast, statement.variables).count()
+        }
+        Node::FieldDeclaration(field) => variables(ast, field.fields).count(),
+        _ => 1,
+    }
+}
+
+pub(super) fn declared_names<'a>(ast: &'a Ast, declaration: NodeId, names: &mut Names<'a>) {
+    each_name(ast, declaration, &mut |name, declared| {
+        _ = names.entry(ast.lexeme(name)).or_insert(declared);
+    });
+}
+
+pub(super) fn each_name(
+    ast: &Ast,
+    declaration: NodeId,
+    add: &mut impl FnMut(TokenId, Declaration),
+) {
+    let mut declaration = declaration;
+    while let Node::LabeledStatement(labeled) = ast.node(declaration) {
+        declaration = labeled.statement;
+    }
+    match ast.node(declaration) {
+        Node::VariableDeclarationStatement(statement) => {
+            variables(ast, statement.variables)
+                .for_each(|name| add(name, Declaration::Local(name)));
+        }
+        Node::PatternVariableDeclarationStatement(statement) => {
+            if let Node::PatternVariableDeclaration(pattern) = ast.node(statement.declaration) {
+                walk(ast, pattern.pattern, &mut |node| {
+                    if let Node::DeclaredVariablePattern(variable) = ast.node(node) {
+                        add(variable.name, Declaration::Local(variable.name));
+                    }
+                });
+            }
+        }
+        Node::FunctionDeclarationStatement(statement) => {
+            if let Node::FunctionDeclaration(function) = ast.node(statement.function_declaration) {
+                add(function.name, Declaration::Function(function.name));
+            }
+        }
+        Node::FieldDeclaration(field) => {
+            variables(ast, field.fields)
+                .for_each(|name| add(name, Declaration::Member(declaration, name)));
+        }
+        Node::MethodDeclaration(method) if method.operator_keyword.is_none() => {
+            add(method.name, Declaration::Member(declaration, method.name));
+        }
+        Node::EnumConstantDeclaration(constant) => {
+            add(
+                constant.name,
+                Declaration::Member(declaration, constant.name),
+            );
+        }
+        _ => {}
+    }
 }
 
 pub(super) fn resolve<'a>(
     ast: &'a Ast,
-    members: &Members<'a>,
     node: NodeId,
-    name: &str,
+    name: &'a str,
     has_wildcards: bool,
+    index: &'a Index<'a>,
 ) -> Option<Declaration> {
     let search = Search {
         ast,
         name,
         skips_locals: has_wildcards && name == "_",
+        skips_open_cases: false,
+        index,
     };
-    let mut from = node;
-    let mut next = ast.parent(node);
-    while let Some(scope) = next {
-        let found = member_of(ast, members, scope, name)
-            .map(|(member, name)| Declaration::Member(member, name))
-            .or_else(|| search.scope(scope, from));
-        if let Some(found) = found
-            && !(search.skips_locals
-                && matches!(
-                    found,
-                    Declaration::Local(_)
-                        | Declaration::Function(_)
-                        | Declaration::Parameter(_)
-                        | Declaration::TypeParameter(_)
-                ))
-        {
-            return Some(found);
+    search.above(node)
+}
+
+pub(super) fn resolve_this<'a>(
+    ast: &'a Ast,
+    this: NodeId,
+    name: &'a str,
+    skips_locals: bool,
+    index: &'a Index<'a>,
+) -> Option<Declaration> {
+    let search = Search {
+        ast,
+        name,
+        skips_locals,
+        skips_open_cases: true,
+        index,
+    };
+    search.above(this)
+}
+
+pub(super) fn is_in_values_of_own_loop<'a>(
+    ast: &'a Ast,
+    node: NodeId,
+    name: &'a str,
+    index: &'a Index<'a>,
+) -> bool {
+    let search = Search {
+        ast,
+        name,
+        skips_locals: false,
+        skips_open_cases: false,
+        index,
+    };
+    let mut next = Some(node);
+    while let Some(node) = next {
+        if search.is_loop_over_values(node) && search.loop_parts(node).is_some() {
+            return true;
         }
-        from = scope;
-        next = ast.parent(scope);
+        next = ast.parent(node);
     }
-    None
+    false
 }
 
 pub(super) fn shared_names(ast: &Ast) -> Names<'_> {
@@ -438,14 +556,4 @@ pub(super) fn primary_constructor(ast: &Ast, member: NodeId) -> Option<NodeId> {
         Node::PrimaryConstructorDeclaration(primary) => Some(primary.formal_parameters),
         _ => None,
     }
-}
-
-pub(super) fn is_primary_field(ast: &Ast, name_part: NodeId, name: &str) -> bool {
-    let search = Search {
-        ast,
-        name,
-        skips_locals: false,
-    };
-    matches!(ast.node(name_part), Node::PrimaryConstructorDeclaration(primary)
-        if search.declaring(primary.formal_parameters, false).is_some())
 }

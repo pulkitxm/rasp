@@ -1,23 +1,51 @@
+mod annotated_types;
+mod annotations;
+mod api_docs;
+mod bindings;
+mod bool_parameters;
 mod code;
+mod commas;
 mod comments;
+mod constructors;
+mod creations;
+mod declarations;
+mod deprecations;
+mod hierarchy;
 mod ignore;
+mod imports;
+mod index;
+mod inheritance;
+mod initializers;
+mod layout;
 mod libraries;
+mod locals;
+mod members;
+mod methods;
 mod names;
+mod null_types;
+mod overrides;
+mod parentheses;
 mod privacy;
+mod quotes;
 mod references;
+mod regexps;
 mod rules;
 mod scope;
 pub(crate) mod sets;
 pub(crate) mod settings;
 mod strings;
 mod structure;
+mod style;
+mod text;
 mod types;
+mod uris;
+mod values;
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
-use crate::ast::{Ast, NodeId};
+use crate::ast::{Ast, Node, NodeId};
 use crate::config::Settings;
 use crate::options::{Options, Version};
 use crate::project::normal;
@@ -53,10 +81,20 @@ struct Linter<'a> {
     language_version: Version,
     findings: Vec<Finding>,
     uncertain: BTreeSet<(&'static str, usize)>,
-    imported: HashMap<&'static str, libraries::Answer>,
+    imported: RefCell<HashMap<(&'static str, Option<&'a str>), libraries::Answer>>,
+    prefixes: OnceCell<libraries::Prefixes>,
+    own_prefixes: OnceCell<libraries::Prefixes>,
     type_steps: Cell<u32>,
     names: OnceCell<scope::Names<'a>>,
-    members: scope::Members<'a>,
+    bindings: OnceCell<bindings::Bindings>,
+    index: OnceCell<index::Index<'a>>,
+    inheritance: inheritance::Inheritance<'a>,
+    hierarchy: OnceCell<hierarchy::Hierarchy>,
+    aliases: RefCell<HashMap<NodeId, (NodeId, bool)>>,
+    promoted: RefCell<HashMap<TokenId, bool>>,
+    constructors: RefCell<HashMap<NodeId, (usize, bool)>>,
+    changed_patterns: RefCell<HashMap<NodeId, bool>>,
+    promotions: OnceCell<HashMap<(NodeId, &'a str), u32>>,
 }
 
 impl<'a> Linter<'a> {
@@ -83,13 +121,25 @@ impl<'a> Linter<'a> {
         self.report(rule, token.offset, token.end, message);
     }
 
-    fn report_node(&mut self, rule: &'static str, node: NodeId, message: impl Into<String>) {
-        self.report(
-            rule,
-            self.ast.offset(node),
-            self.ast.end_offset(node),
-            message,
+    fn start(&self, node: NodeId) -> u32 {
+        let start = self.ast.offset(node);
+        let is_parameter = matches!(
+            self.ast.node(node),
+            Node::RegularFormalParameter(_)
+                | Node::FieldFormalParameter(_)
+                | Node::SuperFormalParameter(_)
         );
+        if !is_parameter {
+            return start;
+        }
+        comments::find(self.ast, self.ast.begin(node))
+            .and_then(|doc| doc.comments.first().map(|comment| comment.offset))
+            .unwrap_or(start)
+    }
+
+    fn report_node(&mut self, rule: &'static str, node: NodeId, message: impl Into<String>) {
+        let start = self.start(node);
+        self.report(rule, start, self.ast.end_offset(node), message);
     }
 }
 
@@ -116,12 +166,23 @@ pub fn lint(
                 }),
             findings: Vec::new(),
             uncertain: BTreeSet::new(),
-            imported: HashMap::new(),
+            imported: RefCell::new(HashMap::new()),
+            prefixes: OnceCell::new(),
+            own_prefixes: OnceCell::new(),
             type_steps: Cell::new(0),
             names: OnceCell::new(),
-            members: scope::Members::default(),
+            bindings: OnceCell::new(),
+            index: OnceCell::new(),
+            inheritance: inheritance::Inheritance::default(),
+            hierarchy: OnceCell::new(),
+            aliases: RefCell::new(HashMap::new()),
+            promoted: RefCell::new(HashMap::new()),
+            constructors: RefCell::new(HashMap::new()),
+            changed_patterns: RefCell::new(HashMap::new()),
+            promotions: OnceCell::new(),
         };
         linter.run()?;
+        linter.check_time()?;
         let ignored = ignore::Ignored::new(&ast);
         let mut findings = linter.findings;
         findings.retain(|finding| !ignored.contains(finding.rule, finding.line));

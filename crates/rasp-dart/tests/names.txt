@@ -505,8 +505,9 @@ class A {
   final Same<int> c;
   A(Any<String> this.a, int this.b, Same<int> this.c);
 }
+>>> lib/a.dart:8:5
+>>> lib/a.dart:8:25
 >>> lib/a.dart:8:37
-???
 === type_init_formals | generic functions
 --- lib/a.dart
 class A {
@@ -965,3 +966,3994 @@ class A {
 }
 >>> lib/a.dart:4:11
 >>> lib/a.dart:5:11
+=== depend_on_referenced_packages | the pubspec lists some packages
+--- pubspec.yaml
+name: demo
+environment:
+  sdk: ^3.13.0
+dependencies:
+  one: any
+dev_dependencies:
+  two: any
+--- lib/a.dart
+import 'package:one/one.dart';
+import 'package:two/two.dart';
+export 'package:three/three.dart';
+import 'package:demo/b.dart';
+import 'package:flutter_gen/a.dart';
+import 'package:four';
+import 'dart:io';
+import 'b.dart';
+--- lib/b.dart
+var b = 1;
+--- test/a.dart
+import 'package:one/one.dart';
+import 'package:two/two.dart';
+import 'package:three/three.dart';
+--- hook/build.dart
+import 'package:two/two.dart';
+--- hook/other.dart
+import 'package:two/two.dart';
+>>> lib/a.dart:2:8
+>>> lib/a.dart:3:8
+>>> test/a.dart:3:8
+>>> hook/build.dart:1:8
+=== implementation_imports | files below src of other packages
+--- pubspec.yaml
+name: demo
+environment:
+  sdk: ^3.13.0
+dependencies:
+  other: any
+--- .dart_tool/package_config.json
+{"configVersion":2,"packages":[
+  {"name":"demo","rootUri":"../","packageUri":"lib/","languageVersion":"3.13"},
+  {"name":"other","rootUri":"../other/","packageUri":"lib/","languageVersion":"3.13"}
+]}
+--- lib/a.dart
+import 'package:other/src/a.dart';
+import 'package:other/a.dart';
+import 'package:demo/src/a.dart';
+import 'package:absent/src/a.dart';
+export 'package:other/src/a.dart';
+part 'b.dart';
+--- lib/b.dart
+part of 'a.dart';
+--- lib/src/a.dart
+var a = 1;
+--- test/a.dart
+import 'package:other/src/a.dart';
+>>> lib/a.dart:1:8
+=== implementation_imports | the packages are not known
+--- pubspec.yaml
+name: demo
+environment:
+  sdk: ^3.13.0
+--- .dart_tool/package_config.json
+{"configVersion":2,"packages":[
+--- lib/a.dart
+import 'package:other/src/a.dart';
+???
+=== conditional_uri_does_not_exist | files of packages
+--- pubspec.yaml
+name: demo
+environment:
+  sdk: ^3.13.0
+--- .dart_tool/package_config.json
+{"configVersion":2,"packages":[
+  {"name":"demo","rootUri":"../","packageUri":"lib/","languageVersion":"3.13"},
+  {"name":"other","rootUri":"../other/","packageUri":"lib/","languageVersion":"3.13"}
+]}
+--- other/lib/a.dart
+var a = 1;
+--- lib/a.dart
+import 'b.dart'
+    if (dart.library.io) 'package:other/a.dart'
+    if (dart.library.io) 'package:other/b.dart'
+    if (dart.library.io) 'package:absent/a.dart'
+    if (dart.library.io) 'package:demo/b.dart'
+    if (dart.library.io) 'c.dart'
+    if (dart.library.io) 'b.dart'
+    if (dart.library.io) 'dart:js_interop'
+    if (dart.library.io) 'dart:nothing';
+--- lib/b.dart
+var b = 1;
+>>> lib/a.dart:3:26
+>>> lib/a.dart:4:26
+>>> lib/a.dart:6:26
+>>> lib/a.dart:9:26
+=== always_use_package_imports | parts and files outside of lib
+--- lib/a.dart
+import 'b.dart';
+import 'package:demo/b.dart';
+import '';
+export 'b.dart';
+--- lib/b.dart
+var b = 1;
+--- bin/a.dart
+import 'b.dart';
+import '../lib/b.dart';
+--- bin/b.dart
+var b = 1;
+>>> lib/a.dart:1:8
+>>> lib/a.dart:3:8
+=== simple_directive_paths | parts and folders
+--- lib/a.dart
+part 'src/b.dart';
+part './src/c.dart';
+--- lib/src/b.dart
+part of '../a.dart';
+--- lib/src/c.dart
+part of './../a.dart';
+--- test/a.dart
+import '../lib/a.dart';
+import '../test/b.dart';
+import 'b.dart' if (dart.library.io) './b.dart';
+--- test/b.dart
+var b = 1;
+>>> lib/a.dart:2:6
+>>> lib/src/c.dart:1:9
+>>> test/a.dart:2:8
+>>> test/a.dart:3:38
+=== simple_directive_paths | a path that names a host
+--- lib/a.dart
+import '//localhost/a.dart';
+???
+=== public_member_api_docs | only files of lib are public
+--- test/a.dart
+class A {}
+--- lib/a.dart
+class A {}
+>>> lib/a.dart:1:7
+=== public_member_api_docs | a superclass of another file
+--- lib/a.dart
+import 'b.dart';
+
+/// Documented.
+class A extends B {
+  @override
+  int get a => 1;
+  static int s = 1;
+}
+--- lib/b.dart
+/// Documented.
+class B {
+  /// Documented.
+  int get a => 1;
+}
+>>> lib/a.dart:7:14
+=== public_member_api_docs | a member that can override one of another file
+--- lib/a.dart
+import 'b.dart';
+
+/// Documented.
+class A extends B {
+  int get a => 1;
+  int get b => 1;
+}
+--- lib/b.dart
+/// Documented.
+class B {
+  /// Documented.
+  int get a => 1;
+}
+???
+=== library_annotations | an annotation of another file
+--- lib/a.dart
+@own
+import 'b.dart';
+--- lib/b.dart
+const own = 1;
+???
+=== valid_regexps | flags of a group
+--- lib/a.dart
+var a = RegExp('(?i:a');
+???
+=== valid_regexps | a class with the name of the one of dart:core
+--- lib/a.dart
+import 'b.dart';
+
+var a = RegExp('(');
+--- lib/b.dart
+class RegExp {
+  RegExp(String source);
+}
+???
+=== unnecessary_parenthesis | an extension on a type that can be null
+--- lib/a.dart
+extension E on int? {
+  int get size => 1;
+}
+
+int f(int? a) => (a).size;
+int g(List<int>? a) => (a?.length).size;
+???
+=== prefer_interpolation_to_compose_strings | a value of another file
+--- lib/a.dart
+import 'b.dart';
+
+var a = b + 'a';
+var c = d + 'a';
+--- lib/b.dart
+class B {
+  int operator +(String other) => 1;
+}
+
+var b = B();
+var d = 'd';
+???
+=== always_put_required_named_parameters_first | the order of the superclass in another file
+--- lib/b.dart
+class B {
+  B({this.a, this.b});
+  final int? a;
+  final int? b;
+}
+--- lib/a.dart
+import 'b.dart';
+
+class A extends B {
+  A({super.b, super.a, required this.c});
+  final int c;
+}
+???
+=== avoid_bool_literals_in_conditional_expressions | a condition with a getter from another file
+--- lib/b.dart
+dynamic get value => true;
+--- lib/a.dart
+import 'b.dart';
+
+bool f(bool a) => a ? value : false;
+dynamic g(bool a) => a ? true : a;
+>>> lib/a.dart:4:22
+???
+=== avoid_catches_without_on_clauses | a function from another file can throw
+--- lib/b.dart
+Never fail(Object error) => throw StateError('$error');
+void log(Object error) {}
+--- lib/a.dart
+import 'b.dart';
+
+void f() {
+  try {
+    print(1);
+  } catch (e) {
+    fail(e);
+  }
+  try {
+    print(1);
+  } catch (e) {
+    print(2);
+  }
+}
+>>> lib/a.dart:11:5
+???
+=== avoid_catching_errors | the superclass is in another file
+--- lib/b.dart
+class B extends Error {}
+class C implements Exception {}
+--- lib/a.dart
+import 'b.dart';
+
+class D extends B {}
+
+void f() {
+  try {
+    print(1);
+  } on B {
+    print(2);
+  } on C {
+    print(3);
+  } on D {
+    print(4);
+  } on Error {
+    print(5);
+  }
+}
+>>> lib/a.dart:14:5
+???
+=== avoid_positional_boolean_parameters | a superclass in another file can have the method
+--- lib/b.dart
+class B {
+  void f(bool a, bool b) {}
+}
+--- lib/a.dart
+import 'b.dart';
+
+class A extends B {
+  void f(bool a, bool b) {}
+  void _g(bool a, bool b) {}
+  static void h(bool a, bool b) {}
+}
+>>> lib/a.dart:6:25
+>>> lib/b.dart:2:18
+???
+=== avoid_positional_boolean_parameters | a type from another file whose name says bool
+--- lib/b.dart
+typedef GLboolean = bool;
+--- lib/a.dart
+import 'b.dart';
+
+void f(GLboolean a, GLboolean b) {}
+???
+=== avoid_returning_this | a superclass in another file can have the method
+--- lib/b.dart
+class B {
+  B f() => this;
+}
+--- lib/a.dart
+import 'b.dart';
+
+class A extends B {
+  A f() => this;
+  A g() => this;
+}
+>>> lib/b.dart:2:5
+???
+=== avoid_setters_without_getters | a superclass in another file can have the getter
+--- lib/b.dart
+class B {
+  int get a => 1;
+}
+--- lib/a.dart
+import 'b.dart';
+
+class A extends B {
+  set a(int value) {}
+  static set c(int value) {}
+}
+>>> lib/a.dart:5:14
+???
+=== avoid_types_as_parameter_names | a type from another file
+--- lib/b.dart
+class T {}
+
+class Value {}
+--- lib/a.dart
+import 'b.dart';
+
+void f(Value) {}
+void g<T>() {}
+void h<S>() {}
+???
+=== avoid_types_as_parameter_names | no file has a type with the name of the type parameter
+--- lib/b.dart
+class Value<T> {}
+--- lib/a.dart
+import 'b.dart';
+
+void g<T>(Value<T> value) {}
+void h(int) {}
+>>> lib/a.dart:4:8
+=== avoid_void_async | the superclass is in another file
+--- lib/b.dart
+class B {
+  void f() {}
+}
+--- lib/a.dart
+import 'b.dart';
+
+class A extends B {
+  f() async {}
+  void g() async {}
+}
+>>> lib/a.dart:5:8
+???
+=== join_return_with_assignment | the setter is in another file
+--- lib/b.dart
+class B {
+  int a = 1;
+  int get b => 1;
+  set b(int value) {}
+}
+--- lib/a.dart
+import 'b.dart';
+
+class A extends B {
+  @override
+  int get b => 2;
+
+  int f() {
+    a = 1;
+    return a;
+  }
+
+  int g() {
+    b = 1;
+    return b;
+  }
+}
+
+int h(B b) {
+  b.a = 1;
+  return b.a;
+}
+???
+=== no_literal_bool_comparisons | the type of a value from another file
+--- lib/b.dart
+bool a = true;
+bool? b;
+--- lib/a.dart
+import 'b.dart';
+
+bool f(bool c, bool? d) => a == true || b == true || c == true || d == true;
+>>> lib/a.dart:3:59
+???
+=== prefer_asserts_in_initializer_lists | the member is in another file
+--- lib/b.dart
+class B {
+  int a = 1;
+}
+
+int b = 1;
+--- lib/a.dart
+import 'b.dart';
+
+class A extends B {
+  A() {
+    assert(a > 0);
+    assert(b > 0);
+    assert(1 > 0);
+  }
+}
+>>> lib/a.dart:7:5
+???
+=== prefer_const_declarations | a value from another file
+--- lib/b.dart
+const a = 1;
+final b = 1;
+--- lib/a.dart
+import 'b.dart';
+
+final c = a;
+final d = b;
+final e = 1;
+>>> lib/b.dart:2:1
+>>> lib/a.dart:5:1
+???
+=== prefer_constructors_over_static_methods | a function from another file with the name of a type
+--- lib/b.dart
+int Value(Object a) => 1;
+--- lib/a.dart
+import 'b.dart';
+
+class A {
+  A(this.a);
+  final int a;
+  static A one() => A(1);
+  static A two() {
+    final a = A(2);
+    print(Value(a));
+    return a;
+  }
+}
+>>> lib/a.dart:6:12
+???
+=== prefer_void_to_null | the superclass is in another file
+--- lib/b.dart
+class B {
+  void f() {}
+  int? g() => 1;
+}
+--- lib/a.dart
+import 'b.dart';
+
+class A extends B {
+  Null f() => null;
+  Null g() => null;
+  Null h = null;
+}
+>>> lib/a.dart:6:3
+???
+=== type_annotate_public_apis | the type of a value from another file
+--- lib/b.dart
+dynamic a = 1;
+int b = 1;
+--- lib/a.dart
+import 'b.dart';
+
+final c = a;
+final d = b;
+var e = b;
+>>> lib/a.dart:5:5
+???
+=== unnecessary_overrides | the superclass is in another file
+--- lib/b.dart
+class B {
+  int f() => 1;
+  num g() => 1;
+}
+--- lib/a.dart
+import 'b.dart';
+
+class A extends B {
+  @override
+  int f() => super.f();
+  @override
+  int g() => super.g() as int;
+}
+???
+=== use_is_even_rather_than_modulo | the type of a value from another file
+--- lib/b.dart
+int a = 1;
+double b = 1;
+--- lib/a.dart
+import 'b.dart';
+
+bool f(int c) => a % 2 == 0 || b % 2 == 0 || c % 2 == 0;
+>>> lib/a.dart:3:46
+???
+=== use_setters_to_change_properties | the field is in another file
+--- lib/b.dart
+class B {
+  int a = 1;
+  void setB(int value) {}
+}
+--- lib/a.dart
+import 'b.dart';
+
+class A extends B {
+  int b = 1;
+  void setA(int value) => a = value;
+  void setB(int value) => b = value;
+}
+???
+=== use_string_buffers | the type of a value from another file
+--- lib/b.dart
+String a = '';
+int b = 1;
+--- lib/a.dart
+import 'b.dart';
+
+void f(List<String> values) {
+  var c = '';
+  for (final value in values) {
+    a += value;
+    c += value;
+  }
+}
+>>> lib/a.dart:7:5
+???
+=== use_to_and_as_if_applicable | a superclass in another file can have the method
+--- lib/b.dart
+class B {
+  Object f() => 1;
+}
+--- lib/a.dart
+import 'b.dart';
+
+class A extends B {
+  A([this.a]);
+  final Object? a;
+  A f() => A(this);
+  A g() => A(this);
+}
+
+class C {
+  C([this.a]);
+  final Object? a;
+  C f() => C(this);
+}
+>>> lib/a.dart:13:5
+???
+=== use_string_buffers | the variable can have a wider type
+--- lib/b.dart
+final List<Object> values = [];
+--- lib/a.dart
+import 'b.dart';
+
+void f(List<String> texts) {
+  for (var value in values) {
+    value = '${value}1';
+  }
+  for (var text in texts) {
+    text = '${text}1';
+  }
+}
+???
+=== avoid_returning_this | an ignore comment covers another line than the finding
+--- lib/b.dart
+class B {}
+--- lib/a.dart
+import 'b.dart';
+
+class A extends B {
+  // ignore: avoid_returning_this
+  A f() {
+    return this;
+  }
+}
+???
+=== prefer_asserts_in_initializer_lists | parameters that declare a field
+--- lib/a.dart
+class A({final int? a, final bool b = false}) {
+  this {
+    assert(a != null || b);
+  }
+}
+
+class B<T>({final T? a, final int? b}) {
+  this {
+    assert(a != null);
+    assert(b != null);
+  }
+}
+>>> lib/a.dart:3:5
+>>> lib/a.dart:10:5
+=== no_literal_bool_comparisons | a nullable variable with a value
+--- lib/a.dart
+void f(bool a) {
+  bool? b = a;
+  if (b == false) {}
+}
+???
+=== no_literal_bool_comparisons | a nullable field with a value
+--- lib/a.dart
+class A {
+  bool? a = true;
+  bool f(bool b) => a == true || b == true;
+}
+>>> lib/a.dart:3:39
+=== deprecated_consistency | a named constructor of the annotation
+--- lib/a.dart
+@Deprecated.subclass('a')
+class A {
+  A();
+}
+
+@Deprecated.implement('a')
+class B {
+  @Deprecated('a')
+  B();
+}
+>>> lib/a.dart:3:3
+=== prefer_interpolation_to_compose_strings | another operator starts the chain
+--- lib/a.dart
+void f(String a) {
+  print('a' * 3 + 'b');
+  print('a' * 3 + 'b' + a);
+  print(a + 'b' * 3 + 'c');
+}
+>>> lib/a.dart:3:19
+>>> lib/a.dart:4:13
+=== unnecessary_overrides | a parameter that is covariant in the superclass
+--- lib/a.dart
+class A {
+  void f(covariant int a) {}
+  void g(int a) {}
+}
+
+class B extends A {
+  @override
+  void f(int a) => super.f(a);
+  @override
+  void g(covariant int a) => super.g(a);
+}
+
+class C extends A {
+  @override
+  void f(covariant int a) => super.f(a);
+}
+>>> lib/a.dart:8:8
+>>> lib/a.dart:15:8
+=== unnecessary_overrides | a member that only the constraint of a mixin declares
+--- lib/a.dart
+abstract class A {
+  void f(int a);
+  void g(int a) {}
+}
+
+mixin M on A {
+  @override
+  void f(int a) => super.f(a);
+  @override
+  void g(int a) => super.g(a);
+}
+
+abstract class B extends A {
+  void h(int a);
+}
+
+class C extends B with N {
+  @override
+  void f(int a) => super.f(a);
+  @override
+  void h(int a) => super.h(a);
+}
+
+mixin N on B {
+  @override
+  void f(int a) {}
+  @override
+  void h(int a) {}
+}
+>>> lib/a.dart:8:8
+>>> lib/a.dart:10:8
+>>> lib/a.dart:19:8
+>>> lib/a.dart:21:8
+=== unnecessary_overrides | the superclass is a typedef of the file
+--- lib/a.dart
+class A {
+  void f(int a) {}
+}
+
+typedef B = A;
+typedef C = B;
+
+class D extends C {
+  @override
+  void f(int a) => super.f(a);
+}
+>>> lib/a.dart:10:8
+=== unnecessary_overrides | types that are inherited from an interface
+--- lib/a.dart
+class A {
+  num f(int a) => 1;
+}
+
+abstract class I {
+  int f(num a);
+}
+
+class J {
+  num f(int a) => 1;
+}
+
+class D extends A implements J {
+  @override
+  f(a) => super.f(a);
+}
+
+class E extends A {
+  @override
+  f(a) => super.f(a);
+}
+>>> lib/a.dart:15:3
+>>> lib/a.dart:20:3
+=== avoid_void_async | a generic typedef of the superclass
+--- lib/a.dart
+class Visitor<T, S> {
+  T f() => throw 1;
+  S g() => throw 1;
+}
+
+typedef Swapped<A, B> = Visitor<B, A>;
+typedef Fixed = Visitor<void, int>;
+
+class A extends Swapped<int, void> {
+  f() async {}
+  g() async => 1;
+}
+
+class B extends Fixed {
+  f() async {}
+  g() async => 1;
+}
+
+class C extends Visitor {
+  f() async {}
+}
+
+class D implements A {
+  f() async {}
+  g() async => 1;
+}
+>>> lib/a.dart:15:3
+???
+=== avoid_void_async | two interfaces with other return types
+--- lib/a.dart
+abstract class A {
+  void f();
+}
+
+abstract class B {
+  Object? f();
+}
+
+class C implements A, B {
+  f() async {}
+}
+
+class D extends C {
+  f() async {}
+}
+
+abstract class E {
+  void f();
+}
+
+class G implements A, E {
+  f() async {}
+}
+>>> lib/a.dart:22:3
+???
+=== avoid_void_async | a method without a type in between
+--- lib/a.dart
+class A {
+  void f() {}
+  g() {}
+}
+
+class B extends A {
+  f() {}
+  g() {}
+}
+
+class C extends B {
+  f() async {}
+  g() async {}
+}
+>>> lib/a.dart:12:3
+=== prefer_void_to_null | getters and members of core types
+--- lib/a.dart
+class A {
+  void get x => null;
+  Object? get y => null;
+  void z = 1;
+}
+
+class B extends A {
+  @override
+  Null get x => null;
+  @override
+  Null get y => null;
+  @override
+  Null get z => null;
+}
+
+abstract class C implements Iterator<void> {
+  @override
+  Null get current => null;
+}
+
+abstract class D implements Iterator<int?> {
+  @override
+  Null get current => null;
+}
+
+abstract class E implements List<int?> {
+  @override
+  Null add(int? value) => null;
+  @override
+  Null get last => null;
+}
+>>> lib/a.dart:9:3
+>>> lib/a.dart:13:3
+>>> lib/a.dart:28:3
+???
+=== avoid_setters_without_getters | the getter of a mixin
+--- lib/a.dart
+mixin M {
+  int get x => 1;
+}
+
+mixin N on M {
+  set x(int a) {}
+}
+
+class A with M {
+  set x(int a) {}
+}
+
+abstract class B implements M {
+  set x(int a) {}
+}
+
+enum E with M {
+  a;
+
+  set x(int v) {}
+}
+
+class D {
+  late final int x;
+}
+
+class F extends D {
+  set x(int v) {}
+}
+
+class G extends F {
+  set x(int v) {}
+}
+>>> lib/a.dart:14:7
+=== avoid_setters_without_getters | a superclass of the SDK
+--- lib/a.dart
+import 'dart:collection';
+
+abstract class A extends Iterable<int> {
+  set length(int a) {}
+  set other(int a) {}
+}
+
+abstract class B extends ListBase<int> {
+  set length(int a) {}
+}
+
+abstract class C implements List<int> {
+  set length(int a) {}
+  set isEmpty(bool a) {}
+}
+>>> lib/a.dart:5:7
+>>> lib/a.dart:14:7
+???
+=== public_member_api_docs | a setter and a getter in the superclass
+--- lib/a.dart
+/// Doc.
+class A {
+  /// Doc.
+  int get x => 1;
+
+  /// Doc.
+  set y(int a) {}
+
+  /// Doc.
+  int operator -() => 1;
+}
+
+/// Doc.
+class B extends A {
+  int get x => 1;
+  int get y => 1;
+  int operator -(int a) => 1;
+  int operator +(int a) => 1;
+}
+
+/// Doc.
+abstract class C implements List<int> {
+  int operator [](int a) => 1;
+  int operator %(int a) => 1;
+  int get length => 1;
+  void add(int a) {}
+}
+>>> lib/a.dart:16:11
+>>> lib/a.dart:17:16
+>>> lib/a.dart:18:16
+>>> lib/a.dart:24:16
+=== public_member_api_docs | two superclasses with other parameters
+--- lib/a.dart
+/// Doc.
+class A {
+  /// Doc.
+  void f() {}
+}
+
+/// Doc.
+mixin M {
+  /// Doc.
+  void f([int a = 1]) {}
+}
+
+/// Doc.
+abstract class I {
+  /// Doc.
+  void f({int b = 1}) {}
+}
+
+/// Doc.
+class B extends A with M {
+  void f([int a = 1]) {}
+}
+
+/// Doc.
+abstract class C extends A implements I {
+  void f({int b = 1}) {}
+}
+
+/// Doc.
+abstract class D implements M, I {
+  void f([int a = 1, int b = 1]) {}
+}
+???
+=== avoid_returning_this | a private name of another library
+--- lib/a.dart
+import 'o.dart';
+
+class A extends O {
+  A _f() => this;
+}
+--- lib/o.dart
+class O {
+  O _f() => this;
+}
+>>> lib/a.dart:4:5
+>>> lib/o.dart:2:5
+=== avoid_catching_errors | errors through typedefs and supertypes
+--- lib/a.dart
+import 'dart:core';
+import 'dart:core' as core;
+
+class A extends Error {}
+
+abstract class B implements C {}
+
+typedef C = D;
+typedef D = A;
+
+class E {}
+
+extension type F(A a) {}
+
+class G extends core.Error {}
+
+void f() {
+  try {} on A {}
+  try {} on B {}
+  try {} on C {}
+  try {} on E {}
+  try {} on F {}
+  try {} on G {}
+  try {} on core.Error {}
+  try {} on core.Exception {}
+}
+>>> lib/a.dart:18:10
+>>> lib/a.dart:19:10
+>>> lib/a.dart:20:10
+>>> lib/a.dart:22:10
+>>> lib/a.dart:23:10
+>>> lib/a.dart:24:10
+=== unnecessary_overrides | a mixin is nearer than the superclass and has another default value
+--- lib/a.dart
+class A {
+  void f([int x = 1]) {}
+}
+
+mixin M {
+  void f([int x = 2]) {}
+}
+
+class C extends A with M {
+  @override
+  void f([int x = 1]) => super.f(x);
+}
+=== unnecessary_overrides | a mixin is nearer than the superclass and has the same parameter type
+--- lib/a.dart
+class A {
+  void f(int a) {}
+}
+
+mixin M {
+  void f(num a) {}
+}
+
+class C extends A with M {
+  @override
+  void f(num a) => super.f(a);
+}
+>>> lib/a.dart:11:8
+=== unnecessary_overrides | the last mixin wins
+--- lib/a.dart
+mixin M {
+  void f([int x = 1]) {}
+}
+
+mixin N {
+  void f([int x = 2]) {}
+}
+
+class C with M, N {
+  @override
+  void f([int x = 1]) => super.f(x);
+}
+
+class D with N, M {
+  @override
+  void f([int x = 1]) => super.f(x);
+}
+>>> lib/a.dart:16:8
+=== unnecessary_overrides | interfaces do not count for super
+--- lib/a.dart
+import 'other.dart';
+
+class A {
+  void f(int a) {}
+  void g() {}
+}
+
+class C extends Foo implements A {
+  @override
+  void f(num a, [int b = 2]) => super.f(a, b);
+}
+--- lib/other.dart
+class Foo {
+  void f(num a, [int b = 1]) {}
+  Object? g() => 1;
+}
+???
+=== avoid_void_async | a mixin is nearer than the superclass and does not return void
+--- lib/a.dart
+class A {
+  void f(int x) async {}
+}
+
+mixin M {
+  Object? f(int x) => 1;
+}
+
+class C extends A with M {
+  f(int x) async {}
+}
+>>> lib/a.dart:2:8
+=== avoid_void_async | a mixin is nearer than the superclass and returns void
+--- lib/a.dart
+class A {
+  Object? f(int x) => 1;
+}
+
+mixin M {
+  void f(int x) {}
+}
+
+class C extends A with M {
+  f(int x) async {}
+}
+>>> lib/a.dart:10:3
+=== avoid_void_async | an unknown superclass is nearer than a known interface
+--- lib/a.dart
+import 'other.dart';
+
+class A {
+  void f(int a) {}
+  void g() {}
+}
+
+class D extends Foo implements A {
+  g() async {}
+}
+--- lib/other.dart
+class Foo {
+  void f(num a, [int b = 1]) {}
+  Object? g() => 1;
+}
+???
+=== avoid_void_async | the supertype is a type of the SDK
+--- lib/a.dart
+abstract class S implements Sink<int> {
+  add(int x) async {}
+  close() async {}
+}
+
+abstract class T implements StringSink {
+  write(Object? object) async {}
+  writeAll(Iterable<Object?> objects, [String separator = ""]) async {}
+  writeln([Object? object = ""]) async {}
+  writeCharCode(int charCode) async {}
+}
+
+abstract class I implements Iterable<int> {
+  forEach(void action(int element)) async {}
+}
+
+abstract class C implements Comparable<int> {
+  compareTo(int other) async => 1;
+}
+>>> lib/a.dart:2:3
+>>> lib/a.dart:3:3
+>>> lib/a.dart:7:3
+>>> lib/a.dart:8:3
+>>> lib/a.dart:9:3
+>>> lib/a.dart:10:3
+>>> lib/a.dart:14:3
+=== avoid_void_async | an index setter has no return type
+--- lib/a.dart
+class A {
+  operator []=(int a, int b) async {}
+  operator [](int a) async => 1;
+}
+>>> lib/a.dart:2:12
+=== avoid_void_async | the supertype is instantiated with void
+--- lib/a.dart
+class Visitor<T> {
+  T must(int x) => throw 1;
+}
+
+class V extends Visitor<void> {
+  must(int x) async {}
+}
+
+class W<S> extends Visitor<S> {}
+
+class X extends W<void> {
+  must(int x) async {}
+}
+
+class Y extends W<Object?> {
+  must(int x) async {}
+}
+>>> lib/a.dart:6:3
+>>> lib/a.dart:12:3
+=== prefer_void_to_null | the supertype is instantiated with void
+--- lib/a.dart
+import 'dart:async';
+
+class Visitor<T> {
+  T must(int x) => throw 1;
+}
+
+class V extends Visitor<void> {
+  @override
+  Null must(int x) => null;
+}
+
+class W<S> extends Visitor<S> {}
+
+class X extends W<void> {
+  @override
+  Null must(int x) => null;
+}
+
+class F extends Visitor<FutureOr<void>> {
+  @override
+  Null must(int x) => null;
+}
+
+class Y extends W<Object?> {
+  @override
+  Null must(int x) => null;
+}
+>>> lib/a.dart:9:3
+>>> lib/a.dart:16:3
+>>> lib/a.dart:21:3
+=== unnecessary_overrides | the setter of a field has the parameter name value
+--- lib/a.dart
+class P {
+  int t = 1;
+  late final int u;
+}
+
+class A extends P {
+  @override
+  set t(int t) {
+    super.t = t;
+  }
+
+  @override
+  set u(int u) {
+    super.u = u;
+  }
+}
+
+class B extends P {
+  @override
+  set t(int value) {
+    super.t = value;
+  }
+
+  @override
+  set u(int value) {
+    super.u = value;
+  }
+}
+>>> lib/a.dart:20:7
+>>> lib/a.dart:25:7
+=== unnecessary_overrides | an operator without an operand is not the operator with one
+--- lib/a.dart
+class A {
+  int operator -() => 1;
+  int operator ~() => 1;
+}
+
+class V extends A {
+  @override
+  int operator -() => -super;
+  @override
+  int operator ~() => ~super;
+}
+>>> lib/a.dart:10:16
+=== unnecessary_overrides | parentheses around what is passed on
+--- lib/a.dart
+import 'dart:core';
+import 'dart:core' as core;
+
+class A {
+  int operator +(int o) => 1;
+  int m(int o) => 1;
+  int x = 1;
+  int n() => 1;
+}
+
+class V extends A {
+  @override
+  int operator +(int o) => super + (o);
+  @override
+  int m(int o) => super.m((o));
+  @override
+  set x(int value) {
+    super.x = (value);
+  }
+
+  @core.override
+  int n() => super.n();
+}
+>>> lib/a.dart:13:16
+>>> lib/a.dart:15:7
+>>> lib/a.dart:17:7
+>>> lib/a.dart:22:7
+=== avoid_catches_without_on_clauses | a class of the file with the name of Flutter
+--- lib/a.dart
+class FlutterError {
+  static void reportError(Object e) {}
+}
+
+void f() {
+  try {} catch (e) {
+    FlutterError.reportError(e);
+  }
+}
+=== avoid_setters_without_getters | an annotation that overrides nothing
+--- lib/a.dart
+class A {
+  @override
+  set x(int a) {}
+}
+
+class B extends A {
+  @override
+  set x(int a) {}
+}
+>>> lib/a.dart:3:7
+=== avoid_setters_without_getters | the getter is only declared
+--- lib/a.dart
+class A {
+  final int x = 1;
+}
+
+class V implements A {
+  set x(int a) {}
+  noSuchMethod(i) => null;
+}
+
+extension type E(A a) implements A {
+  set x(int v) {}
+}
+
+abstract class B {
+  abstract final int x;
+  int get y;
+}
+
+abstract class C extends B {
+  set x(int v) {}
+  set y(int v) {}
+}
+
+abstract class D implements Iterable<int> {
+  set length(int a) {}
+}
+>>> lib/a.dart:6:7
+>>> lib/a.dart:11:7
+>>> lib/a.dart:20:7
+>>> lib/a.dart:21:7
+>>> lib/a.dart:25:7
+=== avoid_setters_without_getters | a field that is overridden
+--- lib/a.dart
+class A {
+  int i = 0;
+}
+
+extension type E(A a) implements A {
+  set i(int v) {}
+}
+
+class V implements A {
+  set i(int a) {}
+  noSuchMethod(i) => null;
+}
+>>> lib/a.dart:6:7
+=== public_member_api_docs | an annotation of the package with the name internal
+--- lib/a.dart
+/// Doc.
+const internal = 1;
+--- lib/b.dart
+import 'a.dart';
+
+@internal
+class A {}
+>>> lib/b.dart:4:7
+=== public_member_api_docs | an annotation of the package that is exported
+--- lib/a.dart
+/// Doc.
+const internal = 1;
+--- lib/c.dart
+export 'a.dart' show internal;
+--- lib/b.dart
+import 'c.dart';
+
+@internal
+class A {}
+
+@Deprecated('')
+class B {}
+>>> lib/b.dart:4:7
+>>> lib/b.dart:7:7
+=== public_member_api_docs | the annotation internal with a prefix
+--- lib/a.dart
+/// Doc.
+const internal = 1;
+--- lib/b.dart
+import 'a.dart' as a;
+
+@a.internal
+class A {}
+>>> lib/b.dart:4:7
+=== prefer_const_declarations | a prefix of the main file in a part
+--- lib/a.dart
+import 'dart:math' as m;
+
+part 'q.dart';
+--- lib/q.dart
+part of 'a.dart';
+
+final x = m.pi;
+>>> lib/q.dart:3:1
+=== prefer_void_to_null | a prefix of the main file in a part
+--- lib/a.dart
+import 'dart:core' as core;
+
+part 'q.dart';
+--- lib/q.dart
+part of 'a.dart';
+
+core.Null f() => null;
+>>> lib/q.dart:3:6
+=== valid_regexps | a prefix of the main file in a part
+--- lib/a.dart
+import 'dart:core' as core;
+
+part 'q.dart';
+--- lib/q.dart
+part of 'a.dart';
+
+final x = core.RegExp('[');
+>>> lib/q.dart:3:23
+=== avoid_positional_boolean_parameters | a prefix of the main file in a part
+--- lib/a.dart
+import 'dart:core' as core;
+
+part 'q.dart';
+--- lib/q.dart
+part of 'a.dart';
+
+void f(core.bool a, core.bool b) {}
+>>> lib/q.dart:3:21
+=== avoid_print | a prefix of the main file in a part
+--- lib/a.dart
+import 'dart:core' as core;
+
+part 'q.dart';
+--- lib/q.dart
+part of 'a.dart';
+
+void f() {
+  core.print(1);
+}
+>>> lib/q.dart:4:8
+=== avoid_print | a prefix of the main file that is not the core library
+--- lib/a.dart
+import 'b.dart' as core;
+
+part 'q.dart';
+--- lib/b.dart
+void print(Object o) {}
+--- lib/q.dart
+part of 'a.dart';
+
+void f() {
+  core.print(1);
+}
+=== use_is_even_rather_than_modulo | a private field that is promoted
+--- lib/a.dart
+class A {
+  A(this._n, this._o);
+  final num _n;
+  final Object? _o;
+  bool f() {
+    if (_n is int) return _n % 2 == 0;
+    return false;
+  }
+
+  bool g() => _n % 2 == 0;
+
+  bool h() {
+    final _o = this._o;
+    if (_o is int) return _o % 2 == 0;
+    return false;
+  }
+
+  bool i() {
+    if (_o is int) return _o % 2 == 0;
+    return false;
+  }
+
+  bool j(A a) {
+    if (a._n is int) return a._n % 2 == 0;
+    return false;
+  }
+}
+???
+=== avoid_types_as_parameter_names | a primary constructor with the name of a class of the file
+--- lib/a.dart
+class name {}
+
+class B(name);
+
+class D(int);
+>>> lib/a.dart:3:9
+>>> lib/a.dart:5:9
+=== provide_deprecation_message | a prefix
+--- lib/a.dart
+import 'dart:core';
+import 'dart:core' as core;
+
+@core.deprecated
+void f() {}
+>>> lib/a.dart:4:1
+=== no_wildcard_variable_uses | a reference in a doc comment
+--- lib/a.dart
+/// Uses [__] and [_].
+void f(int __, int _) {}
+
+/// Uses [__].
+class A {}
+=== unnecessary_parenthesis | a type name as a value
+--- lib/a.dart
+import 'dart:async' as x;
+
+class A {}
+
+final w = [(A)];
+final v = {(A): 1};
+bool g(Object o) => o == (A);
+void h(Object o) => print((int) == o);
+final t = [(x.Timer)];
+final name = 1;
+final n = [(name)];
+
+void f<T>(Object o) {
+  f([(T)]);
+  f((T));
+  print('${(A)}');
+  final local = (A);
+}
+>>> lib/a.dart:11:12
+>>> lib/a.dart:15:5
+>>> lib/a.dart:16:12
+???
+=== use_enums | a class is used through a typedef of the file
+--- lib/a.dart
+typedef F = E;
+
+class E {
+  static const a = E._(1);
+  static const b = E._(2);
+
+  const E._(this.x);
+
+  final int x;
+}
+
+void f() {
+  F._(3);
+}
+=== use_enums | a class is extended through a typedef of the file
+--- lib/a.dart
+typedef F = E;
+
+class E {
+  static const a = E._(1);
+  static const b = E._(2);
+
+  const E._(this.x);
+
+  final int x;
+}
+
+class G extends F {
+  G() : super._(1);
+}
+=== use_enums | a class is implemented through a typedef of the file
+--- lib/a.dart
+typedef F = E;
+
+class E {
+  static const a = E._(1);
+  static const b = E._(2);
+
+  const E._(this.x);
+
+  final int x;
+}
+
+class G implements F {
+  int get x => 1;
+}
+=== use_enums | the constants are made through a typedef of the file
+--- lib/a.dart
+typedef F = E;
+
+class E {
+  static const a = F._(1);
+  static const b = E._(2);
+
+  const E._(this.x);
+
+  final int x;
+}
+>>> lib/a.dart:3:7
+=== avoid_catches_without_on_clauses | the error is passed on through a prefix or a typedef
+--- lib/a.dart
+import 'dart:async' as x;
+
+typedef F<T> = Future<T>;
+
+void f() {
+  try {} catch (e) {
+    x.Future<int>.error(e);
+  }
+  try {} catch (e) {
+    new x.Future.error(e);
+  }
+  try {} catch (e) {
+    F<int>.error(e);
+  }
+  try {} catch (e) {
+    Future<int>.error(e);
+  }
+  try {} catch (e) {
+    Future.error(e);
+  }
+  try {} catch (e) {
+    x.Future.error(e);
+  }
+  try {} catch (e) {
+    F.error(e);
+  }
+}
+=== avoid_catches_without_on_clauses | classes of the file with the names of the SDK
+--- lib/a.dart
+class Future<T> {
+  Future.error(Object e);
+}
+
+class FutureFailure<T> {
+  FutureFailure.error(Object e);
+}
+
+class Error {
+  static void throwWithStackTrace(Object e, StackTrace s) {}
+}
+
+class Completer {
+  void completeError(Object e) {}
+}
+
+void f(Completer c) {
+  try {} catch (e) {
+    Future<int>.error(e);
+  }
+  try {} catch (e) {
+    Future.error(e);
+  }
+  try {} catch (e) {
+    FutureFailure<int>.error(e);
+  }
+  try {} catch (e, s) {
+    Error.throwWithStackTrace(e, s);
+  }
+  try {} catch (e) {
+    c.completeError(e);
+  }
+}
+>>> lib/a.dart:18:10
+>>> lib/a.dart:21:10
+>>> lib/a.dart:24:10
+>>> lib/a.dart:27:10
+>>> lib/a.dart:30:10
+=== avoid_positional_boolean_parameters | a typedef of the file
+--- lib/a.dart
+typedef Flag = bool;
+typedef Many = List<bool>;
+
+void f(Flag a, Flag b) {}
+void g(bool a, Flag b) {}
+void h(Many a, Many b) {}
+>>> lib/a.dart:4:16
+>>> lib/a.dart:5:16
+=== prefer_void_to_null | a typedef of the file
+--- lib/a.dart
+typedef N = Null;
+typedef M = N;
+
+N f() => null;
+void g(N a) {}
+M h() => null;
+void i(N a, List<N> b) {}
+N? j;
+>>> lib/a.dart:1:13
+>>> lib/a.dart:2:13
+>>> lib/a.dart:4:1
+>>> lib/a.dart:5:8
+>>> lib/a.dart:6:1
+>>> lib/a.dart:7:8
+>>> lib/a.dart:7:18
+=== prefer_constructors_over_static_methods | a typedef of the file
+--- lib/a.dart
+typedef T = A;
+
+class A {
+  static T e() => A();
+}
+
+class B {
+  static B a() => K();
+  static K b() => K();
+}
+
+typedef K = B;
+>>> lib/a.dart:4:12
+>>> lib/a.dart:8:12
+>>> lib/a.dart:9:12
+=== prefer_const_declarations | shifts by a negative number
+--- lib/a.dart
+final a = 1 << -1;
+final b = 1 >> -1;
+final c = 1 << 1;
+final d = 1 >>> -1;
+final e = 1 >> (0 - 1);
+final f = 1 << 64;
+>>> lib/a.dart:3:1
+>>> lib/a.dart:6:1
+=== use_is_even_rather_than_modulo | an operator of the class
+--- lib/a.dart
+class A {
+  int operator %(int o) => 1;
+}
+
+class B {
+  num operator %(int o) => 1;
+}
+
+class C extends A {}
+
+bool f(A a, B b, C c) => a % 2 == 0;
+bool g(A a, B b, C c) => b % 2 == 0;
+bool h(A a, B b, C c) => c % 2 == 0;
+>>> lib/a.dart:11:26
+>>> lib/a.dart:13:26
+=== always_declare_return_types | the folders of tests
+--- integration_test/a.dart
+class T {
+  test_foo() {}
+  solo_test_foo() {}
+  foo() {}
+}
+--- test_driver/a.dart
+class T {
+  test_foo() {}
+  solo_test_foo() {}
+}
+--- testing/a.dart
+class T {
+  test_foo() {}
+  solo_test_foo() {}
+}
+--- test/a.dart
+class T {
+  test_foo() {}
+  solo_test_foo() {}
+}
+--- other/a.dart
+class T {
+  test_foo() {}
+  solo_test_foo() {}
+}
+--- lib/test/a.dart
+class T {
+  test_foo() {}
+}
+--- lib/integration_test/a.dart
+class T {
+  test_foo() {}
+}
+>>> integration_test/a.dart:4:3
+>>> lib/integration_test/a.dart:2:3
+>>> lib/test/a.dart:2:3
+>>> other/a.dart:2:3
+>>> other/a.dart:3:3
+=== deprecated_consistency | a constant primary constructor
+--- lib/a.dart
+@deprecated
+class const C(final int x);
+
+@deprecated
+class const D.named(final int x);
+
+@deprecated
+enum const E(final int x) {
+  a(1);
+}
+
+@deprecated
+extension type const F(int x) {}
+
+@deprecated
+class G(final int x);
+>>> lib/a.dart:2:7
+>>> lib/a.dart:5:7
+>>> lib/a.dart:8:6
+>>> lib/a.dart:13:16
+>>> lib/a.dart:16:7
+=== avoid_positional_boolean_parameters | a class of the file with the name of a core type
+--- lib/a.dart
+import 'dart:core' hide bool;
+
+class bool {}
+
+void f(bool a, bool b) {}
+=== use_is_even_rather_than_modulo | a class of the file with the name of a core type
+--- lib/a.dart
+import 'dart:core' hide int;
+
+class int {
+  num operator %(Object o) => 1;
+}
+
+bool f(int a) => a % 2 == 0;
+=== avoid_types_as_parameter_names | the core library has a prefix
+--- lib/a.dart
+import 'dart:core' as core;
+
+void f(num) {}
+???
+=== no_literal_bool_comparisons | a private field that is promoted
+--- lib/a.dart
+class A {
+  A(this._x, this.y);
+  final bool? _x;
+  final bool? y;
+  bool f() {
+    if (_x != null) return _x == true;
+    return false;
+  }
+
+  bool g() {
+    if (y != null) return y == true;
+    return false;
+  }
+
+  bool h() => _x == true;
+}
+
+class B(final bool? _n) {
+  bool f() => _n != null && _n == true;
+}
+???
+=== avoid_bool_literals_in_conditional_expressions | a private field that is promoted
+--- lib/a.dart
+class A {
+  A(this._n);
+  final bool? _n;
+  bool? f() => _n != null ? _n ? true : _n : null;
+}
+???
+=== prefer_const_declarations | members of an extension and of a typedef
+--- lib/a.dart
+extension E on int {
+  static const c = 1;
+  static final d = 1;
+  static void e() {}
+}
+
+class C {
+  static const c = 1;
+  static final d = 1;
+  static void e() {}
+}
+
+typedef K = C;
+
+final a = E.c;
+final b = E.e;
+final c = K.c;
+final d = E.d;
+final e = K.d;
+final f = K.e;
+final g = C.e;
+>>> lib/a.dart:3:10
+>>> lib/a.dart:9:10
+>>> lib/a.dart:15:1
+>>> lib/a.dart:16:1
+>>> lib/a.dart:17:1
+>>> lib/a.dart:20:1
+>>> lib/a.dart:21:1
+=== avoid_types_as_parameter_names | a primary constructor with the name of an imported class
+--- lib/a.dart
+import 'o.dart';
+
+class B(name);
+
+class C(this.name) {
+  final int name;
+}
+
+void f(name) {}
+--- lib/o.dart
+class name {}
+???
+=== avoid_returning_this | a typedef of the class in another file
+--- lib/a.dart
+import 'o.dart';
+
+class S {
+  St me() => this;
+}
+--- lib/o.dart
+import 'a.dart';
+
+typedef St = S;
+???
+=== prefer_constructors_over_static_methods | a constructor of a typedef
+--- lib/a.dart
+typedef K = A;
+
+class A {
+  A();
+  static K m1() => A();
+  static A m3() => K();
+  static K m2() => K();
+}
+>>> lib/a.dart:5:12
+>>> lib/a.dart:6:12
+>>> lib/a.dart:7:12
+=== unnecessary_constructor_name | a primary constructor
+--- lib/a.dart
+class A.new();
+
+extension type E.new(int i) {}
+
+class B.named();
+>>> lib/a.dart:1:9
+>>> lib/a.dart:3:18
+=== no_leading_underscores_for_local_identifiers | a parameter of a primary constructor
+--- lib/a.dart
+class C(int _x) {}
+
+class D(final int _x) {}
+
+class E(this._x) {
+  final int _x;
+}
+>>> lib/a.dart:1:13
+=== avoid_shadowing_type_parameters | a wildcard
+--- lib/a.dart
+class A<_> {
+  void f<_>() {}
+}
+
+class B<T> {
+  void f<T>() {}
+}
+
+class C<__> {
+  void f<__>() {}
+}
+>>> lib/a.dart:6:10
+>>> lib/a.dart:10:10
+=== empty_statements | a statement alone in a switch case
+--- lib/a.dart
+void f(int a) {
+  switch (a) {
+    case 1:
+      ;
+    case 2:
+      ;
+      break;
+    default:
+      ;
+  }
+  ;
+}
+>>> lib/a.dart:6:7
+>>> lib/a.dart:9:7
+>>> lib/a.dart:11:3
+=== unnecessary_underscores | a name in a doc comment and a field
+--- lib/a.dart
+/// Uses [__].
+void f(int __) {}
+
+void g(int __) {}
+
+class C(final int __);
+
+class D(int __);
+>>> lib/a.dart:4:12
+>>> lib/a.dart:8:13
+=== no_wildcard_variable_uses | a name in a doc comment
+--- lib/a.dart
+// @dart=3.6
+/// Uses [__] and [_] and [a] and `[__]`.
+void f(int __, int a) {}
+
+class C {
+  /// Uses [_].
+  C(int _);
+
+  /// Uses [__].
+  void m(int __) {}
+}
+>>> lib/a.dart:2:11
+>>> lib/a.dart:6:13
+>>> lib/a.dart:9:13
+=== non_constant_identifier_names | an extension type and the stack of a catch
+--- lib/a.dart
+class C.Named();
+
+extension type E.Foo(int i) {}
+
+extension type F.__(int i) {}
+
+class D.__();
+
+void f() {
+  try {} catch (e, Error) {}
+  try {} catch (Err, _) {}
+}
+>>> lib/a.dart:1:9
+>>> lib/a.dart:3:18
+>>> lib/a.dart:5:18
+>>> lib/a.dart:10:20
+>>> lib/a.dart:11:17
+=== avoid_types_as_parameter_names | the name of an imported class in lower case
+--- lib/a.dart
+import 'o.dart';
+import 'p.dart' show other;
+
+void f(name) {}
+
+void g(void Function(int) h) {
+  g((free) {});
+}
+--- lib/o.dart
+class const name();
+--- lib/p.dart
+class other {}
+???
+=== avoid_types_as_parameter_names | an import that hides a name in lower case
+--- lib/a.dart
+import 'o.dart' hide other;
+import 'p.dart' show other;
+
+void f(free) {}
+--- lib/o.dart
+void other() {}
+class Name {}
+--- lib/p.dart
+void other() {}
+class name {}
+???
+=== unnecessary_parenthesis | a class of another file as a value
+--- lib/a.dart
+import 'o.dart';
+
+final w = [(A)];
+final x = [(b)];
+--- lib/o.dart
+class A {}
+
+const b = 1;
+>>> lib/a.dart:4:12
+???
+=== prefer_interpolation_to_compose_strings | the type of a value that is not a variable
+--- lib/a.dart
+String name() => 'a';
+
+class A {
+  String get b => 'b';
+  int c = 1;
+  String d(int i) => name() + ' ' + b + 'x';
+  String e(A a) => a.b + ' ' + a.d(a.c) + 'x';
+  String f(A a) => a.toString() + 'x';
+  String g(List<String> l) => l.join() + 'x' + l.length.toString();
+}
+
+class V {
+  V operator +(String o) => this;
+}
+
+V v(V a) => a + 'x';
+>>> lib/a.dart:6:22
+>>> lib/a.dart:6:37
+>>> lib/a.dart:7:20
+>>> lib/a.dart:7:32
+>>> lib/a.dart:8:20
+>>> lib/a.dart:9:31
+=== use_is_even_rather_than_modulo | an operator from a superclass and a mixin
+--- lib/a.dart
+class A {
+  int operator %(int o) => 1;
+}
+
+class B extends A {}
+
+mixin M {
+  double operator %(int o) => 1;
+}
+
+class C extends A {
+  @override
+  int operator %(int o) => 2;
+}
+
+class D with M {}
+
+bool f(B b) => b % 2 == 0;
+bool g(C c) => c % 2 == 1;
+bool h(D d) => d % 2 == 0;
+>>> lib/a.dart:18:16
+>>> lib/a.dart:19:16
+=== avoid_catches_without_on_clauses | a future that fails through a typedef of another file
+--- lib/a.dart
+import 'o.dart';
+
+Future<int> f() {
+  try {
+    return Future.value(1);
+  } catch (e) {
+    return F<int>.error(e);
+  }
+}
+--- lib/o.dart
+typedef F<T> = Future<T>;
+???
+=== use_enums | a use that cannot be decided
+--- lib/a.dart
+import 'o.dart';
+
+class E {
+  static const a = E._(1);
+  static const b = E._(2);
+  const E._(this.x);
+  final int x;
+}
+
+final o = O(1);
+final p = O.named(1);
+--- lib/o.dart
+class O {
+  O(int a);
+  O.named(int a);
+}
+>>> lib/a.dart:3:7
+=== no_literal_bool_comparisons | a private field with a check
+--- lib/a.dart
+class A {
+  A(this._x, this._y);
+  final bool? _x;
+  bool? _y;
+  bool f() {
+    if (_y != null) return _y == true;
+    if (_x == true) return true;
+    return _x == false;
+  }
+
+  bool g() => _x == true;
+}
+=== prefer_const_declarations | values of shifts
+--- lib/a.dart
+const by = 2;
+const negative = -1;
+final a = 1 << by;
+final b = 1 << negative;
+final c = 1 >> (by - 3);
+final d = 1 >>> 2;
+final e = -1 >>> 60;
+final f = 1 << 70;
+>>> lib/a.dart:3:1
+>>> lib/a.dart:6:1
+>>> lib/a.dart:7:1
+>>> lib/a.dart:8:1
+=== avoid_private_typedef_functions | a use in a part
+--- lib/a.dart
+part 'b.dart';
+
+typedef _F = void Function();
+
+_F? x;
+--- lib/b.dart
+part of 'a.dart';
+
+_F? y;
+???
+=== literal_only_boolean_expressions | a constant of another file
+--- lib/a.dart
+import 'o.dart';
+
+void f() {
+  if ('${A.b}' == 'a') {
+    print(1);
+  }
+}
+--- lib/o.dart
+class A {
+  static const b = 'a';
+}
+???
+=== use_enums | a part makes an instance
+--- lib/a.dart
+part 'b.dart';
+
+class E {
+  static const a = E._(1);
+  static const b = E._(2);
+  const E._(this.x);
+  final int x;
+}
+--- lib/b.dart
+part of 'a.dart';
+
+final c = E._(3);
+???
+=== avoid_void_async | a typedef of another file for void
+--- lib/a.dart
+import 'o.dart';
+
+V f() async {}
+void g() async {}
+--- lib/o.dart
+typedef V = void;
+>>> lib/a.dart:4:6
+???
+=== public_member_api_docs | the annotation internal of a library with the name meta
+--- lib/a.dart
+import 'm.dart';
+import 'n.dart' as n;
+
+@internal
+class A {}
+
+@n.internal
+class B {}
+--- lib/m.dart
+library meta;
+
+/// Doc.
+const internal = 1;
+--- lib/n.dart
+library meta.n;
+
+/// Doc.
+const internal = 1;
+>>> lib/a.dart:8:7
+=== public_member_api_docs | a library with the name meta uses its own annotation internal
+--- lib/a.dart
+library meta;
+
+/// Doc.
+const internal = 1;
+
+@internal
+class A {}
+=== public_member_api_docs | a part declares the annotation internal of meta
+--- lib/a.dart
+library meta;
+
+part 'b.dart';
+
+@internal
+class A {}
+--- lib/b.dart
+part of 'a.dart';
+
+/// Doc.
+const internal = 1;
+=== unnecessary_this | a loop variable has the name of the member
+--- lib/a.dart
+class A {
+  List<int> x = [];
+  List<(int, int)> y = [];
+  Stream<int> z = const Stream.empty();
+  Future<Object> f() async {
+    for (final x in this.x) {
+      print([x, this.x]);
+    }
+    for (final (x, y) in this.y) {
+      print([x, y, this.y]);
+    }
+    for (var x = 1; x < this.x.length; x++) {}
+    await for (final z in this.z) {
+      print([z, this.z]);
+    }
+    return [
+      for (final x in this.x) x + this.x.length,
+      for (final (_, y) in this.y) y + this.y.length,
+      for (final a in this.x) a,
+    ];
+  }
+}
+>>> lib/a.dart:19:23
+=== prefer_interpolation_to_compose_strings | a parameter has the name of a loop variable
+--- lib/a.dart
+void f(String text, int number) {
+  for (final text in [text + '1']) {
+    print(text);
+  }
+  for (final String number in ['a']) {
+    print(number + 'a');
+  }
+}
+>>> lib/a.dart:2:23
+>>> lib/a.dart:6:11
+=== avoid_positional_boolean_parameters | a type of another file replaces a hidden one of dart:core
+--- lib/b.dart
+class bool {}
+--- lib/a.dart
+import 'dart:core' hide bool;
+
+import 'b.dart';
+
+void f(bool a, bool b) {}
+void g(int a, String b) {}
+???
+=== avoid_positional_boolean_parameters | dart:core is imported with other names hidden
+--- lib/a.dart
+import 'dart:core' hide Duration;
+
+void f(bool a, bool b) {}
+>>> lib/a.dart:3:16
+=== prefer_const_declarations | identical of the same file is no constant
+--- lib/a.dart
+bool identical(Object? a, Object? b) => true;
+final x = identical(1, 2);
+--- lib/b.dart
+final x = identical(1, 2);
+void g() {
+  bool identical(int a, int b) => a == b;
+  final y = identical(1, 2);
+  print(y);
+}
+>>> lib/b.dart:1:1
+=== valid_regexps | dart:core has a prefix
+--- lib/a.dart
+import 'dart:core';
+import 'dart:core' as c;
+
+final a = c.RegExp('(');
+final b = new c.RegExp('(');
+>>> lib/a.dart:4:20
+>>> lib/a.dart:5:24
+=== avoid_types_as_parameter_names | dart:core shows some names only
+--- lib/a.dart
+import 'dart:core' show int, String;
+
+class A<T> {}
+class B<int> {}
+>>> lib/a.dart:4:9
+=== avoid_js_rounded_ints | a long zero
+--- lib/a.dart
+var a = 0x0000000000000000;
+var b = 0x8000000000000000;
+var c = 0x0020000000000001;
+>>> lib/a.dart:3:9
+=== avoid_print | a library with a byte order mark declares the names
+--- lib/a.dart
+<BOM>part 'b.dart';
+
+class Error {}
+
+void print(Object? o) {}
+--- lib/b.dart
+part of 'a.dart';
+
+void f() {
+  print(1);
+  try {} on Error {}
+}
+=== avoid_catching_errors | a library with a byte order mark declares the names
+--- lib/a.dart
+<BOM>part 'b.dart';
+
+class Error {}
+
+void print(Object? o) {}
+--- lib/b.dart
+part of 'a.dart';
+
+void f() {
+  print(1);
+  try {} on Error {}
+}
+???
+=== avoid_print | a library with a byte order mark has the prefix
+--- lib/a.dart
+<BOM>import 'dart:core' as c;
+import 'dart:core';
+
+part 'b.dart';
+--- lib/b.dart
+part of 'a.dart';
+
+void f() {
+  c.print(1);
+}
+
+c.Null g() => null;
+>>> lib/b.dart:4:5
+=== prefer_void_to_null | a library with a byte order mark has the prefix
+--- lib/a.dart
+<BOM>import 'dart:core' as c;
+import 'dart:core';
+
+part 'b.dart';
+--- lib/b.dart
+part of 'a.dart';
+
+void f() {
+  c.print(1);
+}
+
+c.Null g() => null;
+>>> lib/b.dart:7:3
+=== prefer_void_to_null | a part with a byte order mark
+--- lib/a.dart
+import 'dart:core' as c;
+import 'dart:core';
+
+part 'b.dart';
+--- lib/b.dart
+<BOM>part of 'a.dart';
+
+c.Null g() => null;
+>>> lib/b.dart:3:3
+=== avoid_void_async | an extension type does not take over a return type
+--- lib/a.dart
+class A {
+  void close() {}
+}
+
+extension type B(A a) implements A {
+  close() async {}
+  void open() async {}
+}
+
+extension type C(List<int> a) implements List<int> {
+  add(int x) async {}
+  clear() async {}
+  operator []=(int a, int b) async {}
+}
+>>> lib/a.dart:7:8
+>>> lib/a.dart:13:12
+=== avoid_setters_without_getters | a class with noSuchMethod has the getters of its interfaces
+--- lib/a.dart
+abstract class Api {
+  int get port;
+  int open(int p);
+}
+
+class Fake implements Api {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+class Fake2 extends Fake {
+  set port(int v) {}
+}
+
+abstract class Half implements Api {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+class Half2 extends Half {
+  @override
+  int open(int p) => 1;
+  set port(int v) {}
+}
+
+mixin class Mixed implements Api {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+class Mixed2 with Mixed {
+  set port(int v) {}
+}
+
+class Third extends Fake2 {
+  set port(int v) {}
+}
+
+abstract class Later extends Object implements Api {}
+
+class Later2 extends Half {}
+
+class Later3 extends Later2 {
+  set port(int v) {}
+}
+
+class Own implements Api {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+  set port(int v) {}
+}
+>>> lib/a.dart:23:7
+>>> lib/a.dart:32:7
+>>> lib/a.dart:50:7
+=== unnecessary_overrides | a class with noSuchMethod has the methods of its interfaces
+--- lib/a.dart
+abstract class Api {
+  int get port;
+  int open(int p);
+}
+
+class Fake implements Api {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+class Fake2 extends Fake {
+  @override
+  int open(int p) => super.open(p);
+}
+
+mixin class Mixed implements Api {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+class Mixed2 with Mixed {
+  @override
+  int open(int p) => super.open(p);
+}
+
+class Fake3 extends Fake2 {
+  @override
+  int open(int q) => super.open(q);
+}
+>>> lib/a.dart:13:7
+=== unnecessary_overrides | an omitted type comes from all supertypes
+--- lib/a.dart
+class B {
+  get b => 1;
+  area() => 1;
+  m(int a) => 1;
+}
+
+abstract class D {
+  int get b;
+  int area();
+}
+
+class G extends B implements D {
+  @override
+  get b => super.b;
+  @override
+  area() => super.area();
+  @override
+  m(a) => super.m(a);
+}
+
+class H extends B {
+  @override
+  get b => super.b;
+  @override
+  dynamic area() => super.area();
+}
+>>> lib/a.dart:18:3
+>>> lib/a.dart:23:7
+???
+=== library_private_types_in_public_api | the annotation internal of a library with the name meta made of parts
+--- lib/m.dart
+library meta;
+
+part 'p.dart';
+--- lib/p.dart
+part of 'm.dart';
+
+const internal = 1;
+
+@internal
+class M {
+  M(_P x);
+}
+
+class _P {}
+--- lib/a.dart
+import 'm.dart';
+
+@internal
+class A {
+  A(_P x);
+}
+
+class _P {}
+=== public_member_api_docs | the annotation internal of a library with the name meta made of parts
+--- lib/m.dart
+library meta;
+
+part 'p.dart';
+--- lib/p.dart
+part of 'm.dart';
+
+const internal = 1;
+
+@internal
+class M {
+  M(_P x);
+}
+
+class _P {}
+--- lib/a.dart
+import 'm.dart';
+
+@internal
+class A {
+  A(_P x);
+}
+
+class _P {}
+>>> lib/p.dart:3:7
+=== avoid_positional_boolean_parameters | an import declares names of dart:core
+--- lib/a.dart
+import 'm.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+
+void h(Null a) {}
+
+@deprecated
+class A {
+  A();
+}
+
+void e(List a) => print(a.length % 2 == 0);
+
+final m = Map.fromIterable([], key: (a) => a, value: (a) => a);
+
+class S {
+  void a() {}
+}
+
+class T extends S {
+  @override
+  void a() => super.a();
+}
+--- lib/m.dart
+class bool {}
+
+class Null {}
+
+class List {
+  double get length => 1;
+}
+
+class Map {
+  Map.fromIterable(Object a, {Object? key, Object? value});
+}
+
+const deprecated = 1;
+
+const override = 1;
+???
+=== prefer_void_to_null | an import declares names of dart:core
+--- lib/a.dart
+import 'm.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+
+void h(Null a) {}
+
+@deprecated
+class A {
+  A();
+}
+
+void e(List a) => print(a.length % 2 == 0);
+
+final m = Map.fromIterable([], key: (a) => a, value: (a) => a);
+
+class S {
+  void a() {}
+}
+
+class T extends S {
+  @override
+  void a() => super.a();
+}
+--- lib/m.dart
+class bool {}
+
+class Null {}
+
+class List {
+  double get length => 1;
+}
+
+class Map {
+  Map.fromIterable(Object a, {Object? key, Object? value});
+}
+
+const deprecated = 1;
+
+const override = 1;
+=== deprecated_consistency | an import declares names of dart:core
+--- lib/a.dart
+import 'm.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+
+void h(Null a) {}
+
+@deprecated
+class A {
+  A();
+}
+
+void e(List a) => print(a.length % 2 == 0);
+
+final m = Map.fromIterable([], key: (a) => a, value: (a) => a);
+
+class S {
+  void a() {}
+}
+
+class T extends S {
+  @override
+  void a() => super.a();
+}
+--- lib/m.dart
+class bool {}
+
+class Null {}
+
+class List {
+  double get length => 1;
+}
+
+class Map {
+  Map.fromIterable(Object a, {Object? key, Object? value});
+}
+
+const deprecated = 1;
+
+const override = 1;
+=== provide_deprecation_message | an import declares names of dart:core
+--- lib/a.dart
+import 'm.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+
+void h(Null a) {}
+
+@deprecated
+class A {
+  A();
+}
+
+void e(List a) => print(a.length % 2 == 0);
+
+final m = Map.fromIterable([], key: (a) => a, value: (a) => a);
+
+class S {
+  void a() {}
+}
+
+class T extends S {
+  @override
+  void a() => super.a();
+}
+--- lib/m.dart
+class bool {}
+
+class Null {}
+
+class List {
+  double get length => 1;
+}
+
+class Map {
+  Map.fromIterable(Object a, {Object? key, Object? value});
+}
+
+const deprecated = 1;
+
+const override = 1;
+=== use_is_even_rather_than_modulo | an import declares names of dart:core
+--- lib/a.dart
+import 'm.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+
+void h(Null a) {}
+
+@deprecated
+class A {
+  A();
+}
+
+void e(List a) => print(a.length % 2 == 0);
+
+final m = Map.fromIterable([], key: (a) => a, value: (a) => a);
+
+class S {
+  void a() {}
+}
+
+class T extends S {
+  @override
+  void a() => super.a();
+}
+--- lib/m.dart
+class bool {}
+
+class Null {}
+
+class List {
+  double get length => 1;
+}
+
+class Map {
+  Map.fromIterable(Object a, {Object? key, Object? value});
+}
+
+const deprecated = 1;
+
+const override = 1;
+???
+=== unnecessary_overrides | an import declares names of dart:core
+--- lib/a.dart
+import 'm.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+
+void h(Null a) {}
+
+@deprecated
+class A {
+  A();
+}
+
+void e(List a) => print(a.length % 2 == 0);
+
+final m = Map.fromIterable([], key: (a) => a, value: (a) => a);
+
+class S {
+  void a() {}
+}
+
+class T extends S {
+  @override
+  void a() => super.a();
+}
+--- lib/m.dart
+class bool {}
+
+class Null {}
+
+class List {
+  double get length => 1;
+}
+
+class Map {
+  Map.fromIterable(Object a, {Object? key, Object? value});
+}
+
+const deprecated = 1;
+
+const override = 1;
+=== prefer_for_elements_to_map_fromiterable | an import declares names of dart:core
+--- lib/a.dart
+import 'm.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+
+void h(Null a) {}
+
+@deprecated
+class A {
+  A();
+}
+
+void e(List a) => print(a.length % 2 == 0);
+
+final m = Map.fromIterable([], key: (a) => a, value: (a) => a);
+
+class S {
+  void a() {}
+}
+
+class T extends S {
+  @override
+  void a() => super.a();
+}
+--- lib/m.dart
+class bool {}
+
+class Null {}
+
+class List {
+  double get length => 1;
+}
+
+class Map {
+  Map.fromIterable(Object a, {Object? key, Object? value});
+}
+
+const deprecated = 1;
+
+const override = 1;
+=== avoid_positional_boolean_parameters | another file of the library declares names of dart:core
+--- lib/a.dart
+part 'm.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+
+void h(Null a) {}
+
+@deprecated
+class A {
+  A();
+}
+
+void e(List a) => print(a.length % 2 == 0);
+
+final m = Map.fromIterable([], key: (a) => a, value: (a) => a);
+
+class S {
+  void a() {}
+}
+
+class T extends S {
+  @override
+  void a() => super.a();
+}
+--- lib/m.dart
+part of 'a.dart';
+
+class bool {}
+
+class Null {}
+
+class List {
+  double get length => 1;
+}
+
+class Map {
+  Map.fromIterable(Object a, {Object? key, Object? value});
+}
+
+const deprecated = 1;
+
+const override = 1;
+???
+=== prefer_void_to_null | another file of the library declares names of dart:core
+--- lib/a.dart
+part 'm.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+
+void h(Null a) {}
+
+@deprecated
+class A {
+  A();
+}
+
+void e(List a) => print(a.length % 2 == 0);
+
+final m = Map.fromIterable([], key: (a) => a, value: (a) => a);
+
+class S {
+  void a() {}
+}
+
+class T extends S {
+  @override
+  void a() => super.a();
+}
+--- lib/m.dart
+part of 'a.dart';
+
+class bool {}
+
+class Null {}
+
+class List {
+  double get length => 1;
+}
+
+class Map {
+  Map.fromIterable(Object a, {Object? key, Object? value});
+}
+
+const deprecated = 1;
+
+const override = 1;
+=== deprecated_consistency | another file of the library declares names of dart:core
+--- lib/a.dart
+part 'm.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+
+void h(Null a) {}
+
+@deprecated
+class A {
+  A();
+}
+
+void e(List a) => print(a.length % 2 == 0);
+
+final m = Map.fromIterable([], key: (a) => a, value: (a) => a);
+
+class S {
+  void a() {}
+}
+
+class T extends S {
+  @override
+  void a() => super.a();
+}
+--- lib/m.dart
+part of 'a.dart';
+
+class bool {}
+
+class Null {}
+
+class List {
+  double get length => 1;
+}
+
+class Map {
+  Map.fromIterable(Object a, {Object? key, Object? value});
+}
+
+const deprecated = 1;
+
+const override = 1;
+=== provide_deprecation_message | another file of the library declares names of dart:core
+--- lib/a.dart
+part 'm.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+
+void h(Null a) {}
+
+@deprecated
+class A {
+  A();
+}
+
+void e(List a) => print(a.length % 2 == 0);
+
+final m = Map.fromIterable([], key: (a) => a, value: (a) => a);
+
+class S {
+  void a() {}
+}
+
+class T extends S {
+  @override
+  void a() => super.a();
+}
+--- lib/m.dart
+part of 'a.dart';
+
+class bool {}
+
+class Null {}
+
+class List {
+  double get length => 1;
+}
+
+class Map {
+  Map.fromIterable(Object a, {Object? key, Object? value});
+}
+
+const deprecated = 1;
+
+const override = 1;
+=== use_is_even_rather_than_modulo | another file of the library declares names of dart:core
+--- lib/a.dart
+part 'm.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+
+void h(Null a) {}
+
+@deprecated
+class A {
+  A();
+}
+
+void e(List a) => print(a.length % 2 == 0);
+
+final m = Map.fromIterable([], key: (a) => a, value: (a) => a);
+
+class S {
+  void a() {}
+}
+
+class T extends S {
+  @override
+  void a() => super.a();
+}
+--- lib/m.dart
+part of 'a.dart';
+
+class bool {}
+
+class Null {}
+
+class List {
+  double get length => 1;
+}
+
+class Map {
+  Map.fromIterable(Object a, {Object? key, Object? value});
+}
+
+const deprecated = 1;
+
+const override = 1;
+???
+=== unnecessary_overrides | another file of the library declares names of dart:core
+--- lib/a.dart
+part 'm.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+
+void h(Null a) {}
+
+@deprecated
+class A {
+  A();
+}
+
+void e(List a) => print(a.length % 2 == 0);
+
+final m = Map.fromIterable([], key: (a) => a, value: (a) => a);
+
+class S {
+  void a() {}
+}
+
+class T extends S {
+  @override
+  void a() => super.a();
+}
+--- lib/m.dart
+part of 'a.dart';
+
+class bool {}
+
+class Null {}
+
+class List {
+  double get length => 1;
+}
+
+class Map {
+  Map.fromIterable(Object a, {Object? key, Object? value});
+}
+
+const deprecated = 1;
+
+const override = 1;
+=== prefer_for_elements_to_map_fromiterable | another file of the library declares names of dart:core
+--- lib/a.dart
+part 'm.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+
+void h(Null a) {}
+
+@deprecated
+class A {
+  A();
+}
+
+void e(List a) => print(a.length % 2 == 0);
+
+final m = Map.fromIterable([], key: (a) => a, value: (a) => a);
+
+class S {
+  void a() {}
+}
+
+class T extends S {
+  @override
+  void a() => super.a();
+}
+--- lib/m.dart
+part of 'a.dart';
+
+class bool {}
+
+class Null {}
+
+class List {
+  double get length => 1;
+}
+
+class Map {
+  Map.fromIterable(Object a, {Object? key, Object? value});
+}
+
+const deprecated = 1;
+
+const override = 1;
+=== avoid_positional_boolean_parameters | a library that hides and declares names of dart:core
+--- lib/a.dart
+import 'dart:core' hide bool, Null;
+
+part 'm.dart';
+
+class bool {}
+
+class Null {}
+--- lib/m.dart
+part of 'a.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+???
+=== prefer_void_to_null | a library that hides and declares names of dart:core
+--- lib/a.dart
+import 'dart:core' hide bool, Null;
+
+part 'm.dart';
+
+class bool {}
+
+class Null {}
+--- lib/m.dart
+part of 'a.dart';
+
+void f(bool a, bool b) {}
+
+Null g() => Null();
+=== recursive_getters | this in an extension
+--- lib/a.dart
+extension E on String {
+  bool get blank => this.blank;
+  int get length => this.length;
+  int get hash => hash;
+}
+
+class A {
+  int a = 1;
+}
+
+extension F on A {
+  int get a => this.a;
+  int get b => this.b;
+}
+
+extension G<T> on List<T> {
+  T get last2 => this.last2;
+}
+
+extension H on String? {
+  int get length => this.length;
+}
+
+extension I on int Function() {
+  int get x => this.x;
+}
+
+extension type J(int i) {
+  int get x => this.x;
+}
+>>> lib/a.dart:2:26
+>>> lib/a.dart:4:19
+>>> lib/a.dart:13:21
+>>> lib/a.dart:21:26
+>>> lib/a.dart:25:21
+>>> lib/a.dart:29:21
+=== recursive_getters | this in an extension of a class in another file
+--- lib/a.dart
+import 'b.dart';
+
+extension E on B {
+  int get a => this.a;
+  int get b => this.b;
+}
+--- lib/b.dart
+class B {
+  int a = 1;
+}
+???
+=== avoid_print | a prefix in upper case in a part
+--- lib/a.dart
+import 'dart:core' as C;
+import 'dart:core';
+
+part 'b.dart';
+--- lib/b.dart
+part of 'a.dart';
+
+void f() {
+  C.print(C.RegExp('['));
+}
+
+@C.deprecated
+class Y {
+  Y();
+
+  @C.override
+  String toString() => super.toString();
+}
+>>> lib/b.dart:4:5
+=== deprecated_consistency | a prefix in upper case in a part
+--- lib/a.dart
+import 'dart:core' as C;
+import 'dart:core';
+
+part 'b.dart';
+--- lib/b.dart
+part of 'a.dart';
+
+void f() {
+  C.print(C.RegExp('['));
+}
+
+@C.deprecated
+class Y {
+  Y();
+
+  @C.override
+  String toString() => super.toString();
+}
+>>> lib/b.dart:9:3
+=== provide_deprecation_message | a prefix in upper case in a part
+--- lib/a.dart
+import 'dart:core' as C;
+import 'dart:core';
+
+part 'b.dart';
+--- lib/b.dart
+part of 'a.dart';
+
+void f() {
+  C.print(C.RegExp('['));
+}
+
+@C.deprecated
+class Y {
+  Y();
+
+  @C.override
+  String toString() => super.toString();
+}
+>>> lib/b.dart:7:1
+=== valid_regexps | a prefix in upper case in a part
+--- lib/a.dart
+import 'dart:core' as C;
+import 'dart:core';
+
+part 'b.dart';
+--- lib/b.dart
+part of 'a.dart';
+
+void f() {
+  C.print(C.RegExp('['));
+}
+
+@C.deprecated
+class Y {
+  Y();
+
+  @C.override
+  String toString() => super.toString();
+}
+>>> lib/b.dart:4:20
+=== unnecessary_overrides | a prefix in upper case in a part
+--- lib/a.dart
+import 'dart:core' as C;
+import 'dart:core';
+
+part 'b.dart';
+--- lib/b.dart
+part of 'a.dart';
+
+void f() {
+  C.print(C.RegExp('['));
+}
+
+@C.deprecated
+class Y {
+  Y();
+
+  @C.override
+  String toString() => super.toString();
+}
+>>> lib/b.dart:12:10
+=== unnecessary_this | a case of an if without a block
+--- lib/a.dart
+class A {
+  int? x;
+  bool c = true;
+  List<int> l = [];
+
+  Object? f() {
+    if (x case final x?) return this.x! + x;
+    if (x case final x?) while (c) print(this.x);
+    if (x case final x?) while (c) {
+      print(this.x);
+    }
+    if (x case final x?) if (c case final d when this.x == 1) print(this.x);
+    if (x case final x? when this.x == 1) print(1);
+    if (x case final x?) for (final i in [this.x]) print(this.x);
+    if (x case final x?) l.forEach((e) => print(this.x));
+    print([if (x case final x?) this.x else this.x]);
+    print({if (x case final x?) x: this.x});
+    print([if (x case final x?) for (final i in l) this.x]);
+    return null;
+  }
+}
+>>> lib/a.dart:7:33
+>>> lib/a.dart:8:42
+>>> lib/a.dart:12:69
+>>> lib/a.dart:16:33
+>>> lib/a.dart:16:45
+>>> lib/a.dart:17:36
+=== prefer_void_to_null | a typedef that takes an argument
+--- lib/a.dart
+typedef D<T> = T;
+typedef E<T> = T?;
+typedef F<S, T> = D<T>;
+typedef L<T> = List<T>;
+
+D<Null> h() => null;
+void i(D<Null> a) {}
+F<int, Null> j() => null;
+L<Null> k() => [];
+E<Null> m() => null;
+E<Never> n() => null;
+void f(D<bool> a, D<bool> b) {}
+void g(E<bool> a, F<int, bool> b) {}
+void o(F<bool, int> a, F<bool, int> b) {}
+void p(L<bool> a, L<bool> b) {}
+>>> lib/a.dart:6:1
+>>> lib/a.dart:6:3
+>>> lib/a.dart:7:8
+>>> lib/a.dart:7:10
+>>> lib/a.dart:8:1
+>>> lib/a.dart:8:8
+>>> lib/a.dart:9:3
+>>> lib/a.dart:10:1
+>>> lib/a.dart:10:3
+>>> lib/a.dart:11:1
+=== avoid_positional_boolean_parameters | a typedef that takes an argument
+--- lib/a.dart
+typedef D<T> = T;
+typedef E<T> = T?;
+typedef F<S, T> = D<T>;
+typedef L<T> = List<T>;
+
+D<Null> h() => null;
+void i(D<Null> a) {}
+F<int, Null> j() => null;
+L<Null> k() => [];
+E<Null> m() => null;
+E<Never> n() => null;
+void f(D<bool> a, D<bool> b) {}
+void g(E<bool> a, F<int, bool> b) {}
+void o(F<bool, int> a, F<bool, int> b) {}
+void p(L<bool> a, L<bool> b) {}
+>>> lib/a.dart:12:19
+>>> lib/a.dart:13:19
+=== deprecated_consistency | a typedef for Deprecated
+--- lib/a.dart
+typedef Dep = Deprecated;
+
+@Dep('x')
+class K {
+  K();
+}
+>>> lib/a.dart:5:3
+=== unnecessary_overrides | a mixin class with noSuchMethod
+--- lib/a.dart
+class A {
+  void c() {}
+  int get port => 1;
+}
+
+mixin class C implements A {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+class F with C {
+  @override
+  void c() => super.c();
+  set port(int v) {}
+}
+
+mixin D implements A {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+class G extends C {
+  set port(int v) {}
+}
+
+class H extends F {
+  @override
+  void c() => super.c();
+}
+
+class I with D {
+  set port(int v) {}
+}
+>>> lib/a.dart:13:8
+>>> lib/a.dart:28:8
+=== avoid_setters_without_getters | a mixin class with noSuchMethod
+--- lib/a.dart
+class A {
+  void c() {}
+  int get port => 1;
+}
+
+mixin class C implements A {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+class F with C {
+  @override
+  void c() => super.c();
+  set port(int v) {}
+}
+
+mixin D implements A {
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+class G extends C {
+  set port(int v) {}
+}
+
+class H extends F {
+  @override
+  void c() => super.c();
+}
+
+class I with D {
+  set port(int v) {}
+}
+>>> lib/a.dart:32:7
+=== prefer_void_to_null | a prefix that two imports share
+--- lib/a.dart
+import 'dart:core' as p;
+import 'dart:core';
+import 'b.dart' as p;
+
+@p.deprecated
+class A {
+  A();
+}
+
+p.Null f(p.bool a, p.bool b) => p.Null();
+
+Null g(p.int a, bool b, bool c) => null;
+--- lib/b.dart
+class Null {}
+
+class bool {}
+
+const deprecated = 1;
+>>> lib/a.dart:12:1
+=== deprecated_consistency | a prefix that two imports share
+--- lib/a.dart
+import 'dart:core' as p;
+import 'dart:core';
+import 'b.dart' as p;
+
+@p.deprecated
+class A {
+  A();
+}
+
+p.Null f(p.bool a, p.bool b) => p.Null();
+
+Null g(p.int a, bool b, bool c) => null;
+--- lib/b.dart
+class Null {}
+
+class bool {}
+
+const deprecated = 1;
+=== provide_deprecation_message | a prefix that two imports share
+--- lib/a.dart
+import 'dart:core' as p;
+import 'dart:core';
+import 'b.dart' as p;
+
+@p.deprecated
+class A {
+  A();
+}
+
+p.Null f(p.bool a, p.bool b) => p.Null();
+
+Null g(p.int a, bool b, bool c) => null;
+--- lib/b.dart
+class Null {}
+
+class bool {}
+
+const deprecated = 1;
+=== avoid_positional_boolean_parameters | a prefix that two imports share
+--- lib/a.dart
+import 'dart:core' as p;
+import 'dart:core';
+import 'b.dart' as p;
+
+@p.deprecated
+class A {
+  A();
+}
+
+p.Null f(p.bool a, p.bool b) => p.Null();
+
+Null g(p.int a, bool b, bool c) => null;
+--- lib/b.dart
+class Null {}
+
+class bool {}
+
+const deprecated = 1;
+>>> lib/a.dart:12:25
+???
+=== prefer_const_declarations | a constant of a class in lower case in another file
+--- lib/a.dart
+import 'b.dart';
+
+final a = m.pi;
+--- lib/b.dart
+class m {
+  static const pi = 1;
+}
+???
+=== recursive_getters | a getter whose type depends on the class
+--- lib/a.dart
+class A<T> {
+  T get a => a;
+  T get b => this.b;
+  int get c => this.c;
+  X Function<X>() get d => d;
+}
+
+extension E<T> on List<T> {
+  T get e => e;
+  T get f => this.f;
+  int get g => this.g;
+  X Function<X>() get h => this.h;
+}
+>>> lib/a.dart:4:21
+>>> lib/a.dart:5:28
+>>> lib/a.dart:9:14
+>>> lib/a.dart:11:21
+>>> lib/a.dart:12:33
+=== unnecessary_overrides | a mixin class with noSuchMethod whose interface is in another file
+--- lib/a.dart
+part 'b.dart';
+
+class A {
+  void c() {}
+}
+mixin class C implements B {
+  noSuchMethod(i) => super.noSuchMethod(i);
+}
+class D with C {
+  @override
+  c() => super.c();
+}
+--- lib/b.dart
+part of 'a.dart';
+
+typedef B = A;
+???
+=== unnecessary_overrides | a class with noSuchMethod whose interface is in another file
+--- lib/a.dart
+part 'b.dart';
+
+class A {
+  void c() {}
+}
+class C implements B {
+  noSuchMethod(i) => super.noSuchMethod(i);
+}
+class D extends C {
+  @override
+  c() => super.c();
+}
+--- lib/b.dart
+part of 'a.dart';
+
+typedef B = A;
+???
+=== unnecessary_overrides | forwarders and parentheses
+--- lib/a.dart
+class A {
+  void c() {}
+}
+mixin class C implements A {
+  noSuchMethod(i) => super.noSuchMethod(i);
+}
+enum D with C {
+  x;
+  @override
+  c() => super.c();
+}
+enum D2 with C {
+  x;
+  @override
+  c() => super.c();
+  noSuchMethod(i) => super.noSuchMethod(i);
+}
+enum D3 with C {
+  x;
+  @override
+  void c() => super.c();
+  noSuchMethod(i) => super.noSuchMethod(i);
+}
+enum D4 with C {
+  x;
+  @override
+  void c() => (super.c());
+}
+class D5 with C {
+  @override
+  c() => super.c();
+}
+typedef B = A;
+mixin class CB implements B {
+  noSuchMethod(i) => super.noSuchMethod(i);
+}
+class D6 with CB {
+  @override
+  void c() => super.c();
+}
+class A1 {
+  void c() async {}
+}
+class A2 extends A1 {
+  @override
+  c() => super.c();
+}
+class A3 extends A1 {
+  @override
+  c() => (super.c());
+}
+class A4 extends A1 {
+  @override
+  void c() { (super.c()); }
+}
+>>> lib/a.dart:10:3
+>>> lib/a.dart:15:3
+>>> lib/a.dart:21:8
+>>> lib/a.dart:27:8
+>>> lib/a.dart:31:3
+>>> lib/a.dart:39:8
+>>> lib/a.dart:46:3
+>>> lib/a.dart:50:3
+>>> lib/a.dart:54:8
+=== avoid_positional_boolean_parameters | a core prefix as the only import, in a part
+--- lib/a.dart
+import 'dart:core' as core;
+
+part 'q.dart';
+--- lib/q.dart
+part of 'a.dart';
+
+void f(core.bool a, core.bool b) {}
+>>> lib/q.dart:3:21
+=== avoid_positional_boolean_parameters | a core prefix as the only import
+--- lib/a.dart
+import 'dart:core' as core;
+void f(core.bool a, core.bool b) {}
+>>> lib/a.dart:2:21
+=== unnecessary_this | a guard and a variable of the case body
+--- lib/a.dart
+class A {
+  int x = 1;
+  int y = 1;
+  void f(Object o) {
+    switch (o) {
+      case int a when this.x == a:
+        final x = a;
+        print(x);
+        print(this.x);
+      case String y when this.y == 1:
+        print(y);
+      default:
+        print(this.x);
+    }
+  }
+}
+>>> lib/a.dart:13:15
+=== no_literal_bool_comparisons | a guard and a variable of the case body
+--- lib/a.dart
+Object? x;
+Object? y;
+
+void f(Object o) {
+  switch (o) {
+    case int _ when x == true:
+      bool x = false;
+      print(x == true);
+    case num _ when y == true:
+      bool? y;
+      print(y == true);
+  }
+}
+>>> lib/a.dart:8:18
+=== use_is_even_rather_than_modulo | a guard and a variable of the case body
+--- lib/a.dart
+dynamic x;
+int y = 1;
+
+void f(Object o) {
+  switch (o) {
+    case int _ when x % 2 == 0:
+      int x = 1;
+      print(x % 2 == 0);
+    case num _ when y % 2 == 0:
+      dynamic y;
+      print(y % 2 == 0);
+  }
+}
+>>> lib/a.dart:8:13
+>>> lib/a.dart:9:21
+???
+=== unnecessary_this | guards with loops, functions and conditions
+--- lib/a.dart
+class A {
+  int x = 1;
+  List<int> y = [];
+  bool z = true;
+  void f(Object o) {
+    switch (o) {
+      case int _ when [for (final c in this.y) c].isEmpty:
+        final y = 1;
+        print(y);
+      case int _ when [for (final c in y) this.x + c].isEmpty:
+        final x = 1;
+        print(x);
+      case int _ when y.any((e) => e == this.x):
+        final x = 1;
+        print(x);
+      case int _ when [if (z) this.x].isEmpty:
+        final x = 1;
+        print(x);
+      case int x when [for (final c in y) this.x + c].isEmpty:
+        print(x);
+      case int x when this.x == x:
+        print(x);
+      case int _ when this.z:
+        print(z);
+      case int _ when [if (o case int _) this.z].isEmpty:
+        final z = 1;
+        print(z);
+      case int _ when [if (o case int _ when this.z) 1].isEmpty:
+        final z = 1;
+        print(z);
+      case int _ when switch (o) { int _ => this.z, _ => true }:
+        final z = 1;
+        print(z);
+    }
+    if (o case int x when this.x == x) {
+      final z = 1;
+      print(z + x);
+    }
+  }
+}
+>>> lib/a.dart:7:40
+>>> lib/a.dart:10:43
+>>> lib/a.dart:13:41
+>>> lib/a.dart:23:23
+>>> lib/a.dart:28:46
+>>> lib/a.dart:31:45
+=== recursive_getters | a getter without a type inherits one of a generic class
+--- lib/a.dart
+class A<T> {
+  T get b => throw 1;
+}
+
+class B<T> extends A<T> {
+  @override
+  get b => b;
+}
+???
+=== recursive_getters | a getter without a type inherits one of a class with arguments
+--- lib/a.dart
+class A<T> {
+  T get b => throw 1;
+}
+
+class B extends A<int> {
+  @override
+  get b => b;
+}
+
+class C<T> {
+  get c => this.c;
+}
+>>> lib/a.dart:7:12
+>>> lib/a.dart:11:17
+=== unnecessary_this | a member with the name of a wildcard
+--- lib/a.dart
+class A {
+  int _ = 1;
+  List<int> x = [];
+  int a(int _) => this._;
+  void b() {
+    var _ = 1;
+    print(this._);
+    for (var _ in x) {
+      print(this._);
+    }
+    try {} catch (_) {
+      print(this._);
+    }
+    for (final _ in [this._]) {}
+  }
+}
+>>> lib/a.dart:4:19
+>>> lib/a.dart:7:11
+>>> lib/a.dart:9:13
+>>> lib/a.dart:12:13
+>>> lib/a.dart:14:22
+=== unnecessary_overrides | setters without a return type
+--- lib/a.dart
+abstract class I {
+  set s(int x);
+}
+
+class A implements I {
+  @override
+  set s(int x) {}
+}
+
+class B extends A implements I {
+  @override
+  set s(x) {
+    super.s = x;
+  }
+}
+>>> lib/a.dart:12:7

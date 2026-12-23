@@ -1,7 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::Linter;
-use super::libraries::{Answer, CORE_TYPES, OBJECT_MEMBERS, PRINT, Source};
+use super::bindings::is_written;
+use super::comments;
+use super::declarations::{Field, Parameter};
+use super::libraries::{Answer, CORE_TYPES, OBJECT_MEMBERS, PRINT, Prefixes, Source, tracked};
 use super::names::is_just_underscores;
 use super::rules::directives;
 use super::scope::{self, Declaration};
@@ -27,22 +30,12 @@ enum Membership {
     OfCoreType(&'static str),
 }
 
-pub(super) struct Field {
-    pub(super) name: TokenId,
-    pub(super) list: NodeId,
-    pub(super) initializer: Option<NodeId>,
-    is_static: bool,
-}
+const RECURSIVE_GETTERS: &str = "recursive_getters";
+const FORMALS: &str = "prefer_initializing_formals";
+const FUNCTION_VARIABLES: &str = "prefer_function_declarations_over_variables";
+const WILDCARD_USES: &str = "no_wildcard_variable_uses";
 
-pub(super) struct Parameter {
-    pub(super) name: TokenId,
-    pub(super) ty: Option<NodeId>,
-    pub(super) is_function: bool,
-    is_generic: bool,
-    is_named: bool,
-}
-
-impl Linter<'_> {
+impl<'a> Linter<'a> {
     pub(super) fn references(&mut self, node: NodeId) -> Result<()> {
         let ast = self.ast;
         match ast.node(node) {
@@ -69,7 +62,10 @@ impl Linter<'_> {
             Node::VariableDeclarationList(list) => self.function_variables(node, list),
             Node::ClassDeclaration(class) => {
                 if let Node::BlockClassBody(body) = ast.node(class.body) {
-                    if !scope::is_primary_field(ast, class.name_part, "hashCode") {
+                    if self
+                        .declaring_parameter(class.name_part, "hashCode")
+                        .is_none()
+                    {
                         self.equality(body.members);
                     }
                     self.wrapped_fields(body.members);
@@ -85,12 +81,17 @@ impl Linter<'_> {
             }
             Node::MethodDeclaration(method) => {
                 if self.is_getter(method.property_keyword) {
-                    self.recursive_getter(node, method.name, method.body);
+                    self.recursive_getter(node, method.name, method.return_type, method.body)?;
                 }
             }
             Node::FunctionDeclaration(function) => {
                 if self.is_getter(function.property_keyword) {
-                    self.recursive_getter(node, function.name, function.function_expression);
+                    self.recursive_getter(
+                        node,
+                        function.name,
+                        function.return_type,
+                        function.function_expression,
+                    )?;
                 }
             }
             Node::FieldFormalParameter(_) | Node::SuperFormalParameter(_) => {
@@ -111,9 +112,58 @@ impl Linter<'_> {
     }
 
     pub(super) fn resolve(&self, node: NodeId, name: &str) -> Option<Declaration> {
-        let has_wildcards = self.language_version >= WILDCARDS;
-        scope::resolve(self.ast, &self.members, node, name, has_wildcards)
-            .or_else(|| self.shared_names().get(name).copied())
+        scope::resolve(self.ast, node, name, self.has_wildcards(), self.index())
+            .or_else(|| self.top_level_or_prefix(name))
+    }
+
+    fn has_wildcards(&self) -> bool {
+        self.language_version >= WILDCARDS
+    }
+
+    fn top_level_or_prefix(&self, name: &str) -> Option<Declaration> {
+        let found = self.shared_names().get(name).copied();
+        found.or_else(|| {
+            let is_prefix = self.prefixes().contains_key(name);
+            is_prefix.then_some(Declaration::Prefix)
+        })
+    }
+
+    fn prefixes(&self) -> &Prefixes {
+        self.prefixes.get_or_init(|| {
+            let is_part = directives(self.ast)
+                .any(|directive| matches!(self.ast.node(directive), Node::PartOfDirective(_)));
+            if is_part {
+                self.libraries.prefixes(self.path, self.settings)
+            } else {
+                Prefixes::new()
+            }
+        })
+    }
+
+    fn own_prefixes(&self) -> &Prefixes {
+        self.own_prefixes.get_or_init(|| {
+            let ast = self.ast;
+            let mut found = Prefixes::new();
+            for directive in directives(ast) {
+                if let Node::ImportDirective(import) = ast.node(directive)
+                    && let Some(prefix) = import.prefix
+                {
+                    let uris = found.entry(ast.text(prefix).to_owned()).or_default();
+                    _ = uris.insert(ast.string_value(import.uri).unwrap_or_default());
+                }
+            }
+            found
+        })
+    }
+
+    fn uris_of(&self, prefix: &str) -> Option<&HashSet<String>> {
+        let own = self.own_prefixes().get(prefix);
+        own.or_else(|| self.prefixes().get(prefix))
+    }
+
+    pub(super) fn is_import(&self, prefix: &str, uri: &str) -> bool {
+        self.uris_of(prefix)
+            .is_some_and(|found| found.contains(uri))
     }
 
     fn shared_names(&self) -> &scope::Names<'_> {
@@ -134,35 +184,6 @@ impl Linter<'_> {
         self.resolve(identifier, self.ast.text(identifier))
     }
 
-    fn is_getter(&self, keyword: Option<TokenId>) -> bool {
-        keyword.is_some_and(|keyword| self.ast.kind(keyword) == TokenKind::KwGet)
-    }
-
-    fn is_assigned(&self, node: NodeId) -> bool {
-        let ast = self.ast;
-        let mut target = node;
-        while let Some(parent) = ast.parent(target) {
-            match ast.node(parent) {
-                Node::ParenthesizedExpression(_) => target = parent,
-                Node::AssignmentExpression(assignment) => {
-                    return assignment.left_hand_side == target;
-                }
-                Node::PostfixExpression(expression) => {
-                    return ast.kind(expression.operator) != TokenKind::Bang;
-                }
-                Node::PrefixExpression(expression) => {
-                    return matches!(
-                        ast.kind(expression.operator),
-                        TokenKind::PlusPlus | TokenKind::MinusMinus
-                    );
-                }
-                Node::ForEachPartsWithIdentifier(parts) => return parts.identifier == target,
-                _ => return false,
-            }
-        }
-        false
-    }
-
     fn wildcard_use(&mut self, node: NodeId) {
         if self.language_version >= WILDCARDS || !is_just_underscores(self.ast.text(node)) {
             return;
@@ -171,7 +192,7 @@ impl Linter<'_> {
             self.resolve_reference(node)
         {
             self.report_node(
-                "no_wildcard_variable_uses",
+                WILDCARD_USES,
                 node,
                 "The referenced identifier is a wildcard.",
             );
@@ -184,6 +205,9 @@ impl Linter<'_> {
             return;
         }
         let ast = self.ast;
+        if !self.is_enabled(RULE) {
+            return;
+        }
         let Some(owner) = ast.parent(node) else {
             return;
         };
@@ -196,13 +220,17 @@ impl Linter<'_> {
         {
             return;
         }
+        let documented = match ast.node(owner) {
+            Node::PrimaryConstructorDeclaration(_) => self.primary_body(owner),
+            Node::FunctionExpression(_) => ast.parent(owner),
+            _ => Some(owner),
+        };
         let body = match ast.node(owner) {
             Node::PrimaryConstructorDeclaration(_) => {
-                self.primary_body(owner)
-                    .and_then(|body| match ast.node(body) {
-                        Node::PrimaryConstructorBody(body) => Some(body.body),
-                        _ => None,
-                    })
+                documented.and_then(|body| match ast.node(body) {
+                    Node::PrimaryConstructorBody(body) => Some(body.body),
+                    _ => None,
+                })
             }
             Node::MethodDeclaration(method) => Some(method.body),
             Node::ConstructorDeclaration(constructor) => Some(constructor.body),
@@ -216,35 +244,70 @@ impl Linter<'_> {
             _ => None,
         };
         for &parameter in ast.list(parameters) {
-            if is_primary && matches!(ast.node(parameter), Node::FieldFormalParameter(_)) {
+            if is_primary && matches!(ast.node(parameter), Node::FieldFormalParameter(_))
+                || self.is_declaring(parameter)
+            {
                 continue;
             }
             if let Some(name) = self.parameter_name(parameter)
                 && self.is_long_underscore(name)
-                && !body.is_some_and(|body| self.is_used(body, name))
+                && !body.is_some_and(|body| {
+                    self.is_used(body, name)
+                        || documented.is_some_and(|node| self.is_documented(node, name))
+                })
             {
                 self.report_token(RULE, name, "Unnecessary use of multiple underscores.");
             }
         }
     }
 
-    pub(super) fn primary_body(&self, primary: NodeId) -> Option<NodeId> {
+    fn is_documented(&self, node: NodeId, name: TokenId) -> bool {
         let ast = self.ast;
-        let members = match ast.node(ast.parent(primary)?) {
-            Node::ClassDeclaration(class) => match ast.node(class.body) {
-                Node::BlockClassBody(body) => body.members,
-                _ => return None,
+        let name = ast.lexeme(name);
+        comments::of(ast, node).is_some_and(|doc| {
+            comments::references(&ast.source, &doc)
+                .iter()
+                .any(|&(start, end)| ast.source.get(start as usize..end as usize) == Some(name))
+        })
+    }
+
+    pub(super) fn documented_wildcards(&mut self, node: NodeId, doc: &comments::Doc) {
+        if self.language_version >= WILDCARDS || !self.is_enabled(WILDCARD_USES) {
+            return;
+        }
+        let ast = self.ast;
+        let list = match ast.node(node) {
+            Node::MethodDeclaration(method) => method.parameters,
+            Node::ConstructorDeclaration(constructor) => Some(constructor.parameters),
+            Node::FunctionDeclaration(function) => match ast.node(function.function_expression) {
+                Node::FunctionExpression(function) => function.parameters,
+                _ => None,
             },
-            Node::EnumDeclaration(declaration) => match ast.node(declaration.body) {
-                Node::BlockEnumBody(body) => body.members,
-                _ => return None,
-            },
-            _ => return None,
+            _ => None,
         };
-        ast.list(members)
+        let names: Vec<&str> = self
+            .parameters(list)
             .iter()
-            .copied()
-            .find(|&member| matches!(ast.node(member), Node::PrimaryConstructorBody(_)))
+            .map(|parameter| ast.lexeme(parameter.name))
+            .filter(|name| is_just_underscores(name))
+            .collect();
+        if names.is_empty() {
+            return;
+        }
+        for (start, end) in comments::references(&ast.source, doc) {
+            if ast
+                .source
+                .get(start as usize..end as usize)
+                .is_some_and(|name| names.contains(&name))
+            {
+                self.report(
+                    WILDCARD_USES,
+                    start,
+                    end,
+                    "The referenced identifier is a wildcard.",
+                );
+            }
+        }
     }
 
     fn unused_variables(&mut self, node: NodeId, list: &VariableDeclarationList) {
@@ -301,12 +364,32 @@ impl Linter<'_> {
         self.uses(root, name) > 0
     }
 
-    fn is_core_name(&self, node: NodeId, name: &str) -> bool {
+    pub(super) fn is_core_name(&self, node: NodeId, name: &str) -> bool {
         self.ast.text(node) == name && self.resolve_reference(node).is_none()
     }
 
-    fn imports(&mut self, name: &'static str) -> Result<Answer> {
-        if let Some(&known) = self.imported.get(name) {
+    pub(super) fn imports(&self, name: &'static str) -> Result<Answer> {
+        self.imports_as(name, None)
+    }
+
+    pub(super) fn is_replaced(&self, name: &str) -> bool {
+        tracked(name).is_some_and(|name| matches!(self.imports(name), Ok(Answer::Yes)))
+    }
+
+    pub(super) fn is_replaced_in(&self, prefix: &'a str, name: &str) -> bool {
+        let is_shared = self.uris_of(prefix).is_some_and(|uris| uris.len() > 1);
+        is_shared
+            && tracked(name)
+                .is_some_and(|name| matches!(self.imports_as(name, Some(prefix)), Ok(Answer::Yes)))
+    }
+
+    pub(super) fn core_type(&self, name: &str) -> Option<&'static str> {
+        let (name, _) = CORE_TYPES.get_key_value(name)?;
+        (!self.is_replaced(name)).then_some(name)
+    }
+
+    pub(super) fn imports_as(&self, name: &'static str, prefix: Option<&'a str>) -> Result<Answer> {
+        if let Some(&known) = self.imported.borrow().get(&(name, prefix)) {
             return Ok(known);
         }
         let source = Source {
@@ -314,18 +397,18 @@ impl Linter<'_> {
             settings: self.settings,
             deadline: self.options.deadline,
         };
-        let answer = self.libraries.imports(name, &source)?;
-        _ = self.imported.insert(name, answer);
+        let answer = self.libraries.imports(name, prefix, &source)?;
+        _ = self.imported.borrow_mut().insert((name, prefix), answer);
         Ok(answer)
     }
 
-    fn is_core_print(&mut self, node: NodeId) -> Result<bool> {
+    pub(super) fn is_core_print(&mut self, node: NodeId) -> Result<bool> {
         if !self.is_core_name(node, PRINT) {
             return Ok(false);
         }
         let imported = self.imports(PRINT)?;
         if imported == Answer::Unknown {
-            self.is_uncertain(AVOID_PRINT, node);
+            self.mark_uncertain(AVOID_PRINT, node);
         }
         Ok(imported == Answer::No)
     }
@@ -337,21 +420,11 @@ impl Linter<'_> {
         if !is_prefix {
             return false;
         }
-        let mut is_core = false;
-        let mut is_shared = false;
-        for directive in directives(ast) {
-            if let Node::ImportDirective(import) = ast.node(directive)
-                && import
-                    .prefix
-                    .is_some_and(|prefix| ast.text(prefix) == ast.text(target))
-            {
-                let is_this = ast.string_value(import.uri).as_deref() == Some("dart:core");
-                is_core |= is_this;
-                is_shared |= !is_this;
-            }
-        }
+        let uris = self.uris_of(ast.text(target));
+        let is_core = uris.is_some_and(|uris| uris.contains("dart:core"));
+        let is_shared = uris.is_some_and(|uris| uris.len() > 1);
         if is_core && is_shared {
-            self.is_uncertain(AVOID_PRINT, target);
+            self.mark_uncertain(AVOID_PRINT, target);
         }
         is_core && !is_shared
     }
@@ -496,7 +569,7 @@ impl Linter<'_> {
             Node::ImportPrefixReference(prefix) => ast.lexeme(prefix.name) == "Map",
             _ => false,
         };
-        if !is_map || self.resolve(node, "Map").is_some() {
+        if !is_map || self.resolve(node, "Map").is_some() || self.is_replaced("Map") {
             return;
         }
         let Node::ArgumentList(arguments) = ast.node(arguments) else {
@@ -567,8 +640,14 @@ impl Linter<'_> {
             return Ok(());
         }
         let text = ast.text(name);
+        let is_wildcard = text == "_" && self.has_wildcards();
+        if !is_wildcard && scope::is_in_values_of_own_loop(ast, target, text, self.index()) {
+            return Ok(());
+        }
         let object_member = OBJECT_MEMBERS.into_iter().find(|known| *known == text);
-        let is_unnecessary = match self.resolve(target, text) {
+        let found = scope::resolve_this(ast, target, text, is_wildcard, self.index())
+            .or_else(|| self.top_level_or_prefix(text));
+        let is_unnecessary = match found {
             None => match object_member {
                 Some(known) if self.imports(known)? == Answer::No => Some(true),
                 _ => None,
@@ -581,15 +660,22 @@ impl Linter<'_> {
         match is_unnecessary {
             Some(true) => self.unnecessary_this(this.this_keyword),
             Some(false) => {}
-            None => self.is_uncertain("unnecessary_this", target),
+            None => self.mark_uncertain("unnecessary_this", target),
         }
         Ok(())
     }
 
-    pub(super) fn is_uncertain(&mut self, rule: &'static str, node: NodeId) {
+    pub(super) fn mark_uncertain(&mut self, rule: &'static str, node: NodeId) {
+        self.mark_uncertain_at(rule, self.start(node));
+    }
+
+    pub(super) fn mark_uncertain_token(&mut self, rule: &'static str, token: TokenId) {
+        self.mark_uncertain_at(rule, self.ast.token(token).offset);
+    }
+
+    fn mark_uncertain_at(&mut self, rule: &'static str, offset: u32) {
         if self.is_enabled(rule) {
-            let line = self.ast.line(self.ast.offset(node));
-            _ = self.uncertain.insert((rule, line));
+            _ = self.uncertain.insert((rule, self.ast.line(offset)));
         }
     }
 
@@ -636,6 +722,9 @@ impl Linter<'_> {
                 return Membership::Known(false);
             }
             let text = ast.lexeme(named.name);
+            if (text, name) == ("Function", "call") {
+                return Membership::Known(true);
+            }
             let bound = parameters.iter().find_map(|&id| match ast.node(id) {
                 Node::TypeParameter(parameter) if ast.lexeme(parameter.name) == text => {
                     Some(parameter.bound)
@@ -660,31 +749,29 @@ impl Linter<'_> {
                     Membership::OfCoreType(class)
                 });
         };
-        let (body, is_whole) = match ast.node(declaration) {
-            Node::ClassDeclaration(class) => (
-                class.body,
+        let is_whole = match ast.node(declaration) {
+            Node::ClassDeclaration(class) => {
                 class.extends_clause.is_none()
                     && class.with_clause.is_none()
-                    && class.implements_clause.is_none(),
-            ),
-            Node::EnumDeclaration(declaration) => (
-                declaration.body,
+                    && class.implements_clause.is_none()
+            }
+            Node::EnumDeclaration(declaration) => {
                 declaration.with_clause.is_none()
                     && declaration.implements_clause.is_none()
-                    && name != "index",
-            ),
+                    && name != "index"
+            }
             _ => return Membership::Unknown,
         };
-        let member = scope::member_of(ast, &self.members, body, name);
+        let member = self.member_named(declaration, name);
         let name_part = match ast.node(declaration) {
             Node::ClassDeclaration(class) => class.name_part,
             Node::EnumDeclaration(declaration) => declaration.name_part,
             _ => return Membership::Unknown,
         };
-        if scope::is_primary_field(ast, name_part, name) {
+        if self.declaring_parameter(name_part, name).is_some() {
             return Membership::Known(true);
         }
-        let is_member = member.is_some_and(|(member, _)| match ast.node(member) {
+        let is_member = member.is_some_and(|member| match ast.node(member) {
             Node::FieldDeclaration(field) => field.static_keyword.is_none(),
             Node::MethodDeclaration(method) => method.modifier_keyword.is_none(),
             _ => false,
@@ -840,36 +927,12 @@ impl Linter<'_> {
                 _ => return false,
             },
         };
-        let mut is_found = false;
-        for ty in types {
-            let ty = match ast.node(ty) {
-                Node::VariableDeclarationList(list) => match list.ty {
-                    Some(ty) => ty,
-                    None => continue,
-                },
-                _ => ty,
-            };
-            scope::walk(ast, ty, &mut |node| {
-                is_found |= matches!(ast.node(node), Node::NamedType(named)
-                    if matches!(self.resolve(node, ast.lexeme(named.name)),
-                        Some(Declaration::TypeParameter(_))));
-            });
-        }
-        is_found
-    }
-
-    fn class_name(&self, member: NodeId) -> Option<&str> {
-        let ast = self.ast;
-        let class = ast.parent(ast.parent(member)?)?;
-        let name = match ast.node(class) {
-            Node::ClassDeclaration(class) => scope::name_of(ast, class.name_part)?,
-            Node::EnumDeclaration(node) => scope::name_of(ast, node.name_part)?,
-            Node::ExtensionTypeDeclaration(node) => scope::name_of(ast, node.name_part)?,
-            Node::MixinDeclaration(mixin) => mixin.name,
-            Node::ExtensionDeclaration(extension) => extension.name?,
-            _ => return None,
-        };
-        Some(ast.lexeme(name))
+        types.into_iter().any(|ty| match ast.node(ty) {
+            Node::VariableDeclarationList(list) => {
+                list.ty.is_some_and(|ty| self.has_type_parameter(ty))
+            }
+            _ => self.has_type_parameter(ty),
+        })
     }
 
     fn function_variables(&mut self, node: NodeId, list: &VariableDeclarationList) {
@@ -884,7 +947,7 @@ impl Linter<'_> {
                 Node::VariableDeclarationStatement(_) | Node::ForPartsWithDeclarations(_)
             )
         });
-        if !is_final && !is_local {
+        if !is_final && !is_local || !self.is_enabled(FUNCTION_VARIABLES) {
             return;
         }
         for &variable in ast.list(list.variables) {
@@ -894,42 +957,14 @@ impl Linter<'_> {
             let is_function = declaration
                 .initializer
                 .is_some_and(|value| matches!(ast.node(value), Node::FunctionExpression(_)));
-            if is_function && (is_final || !self.is_reassigned(variable, declaration.name)) {
+            if is_function && (is_final || !self.bindings().is_changed(declaration.name)) {
                 self.report_node(
-                    "prefer_function_declarations_over_variables",
+                    FUNCTION_VARIABLES,
                     variable,
                     "Use a function declaration rather than a variable assignment to bind a function to a name.",
                 );
             }
         }
-    }
-
-    fn is_reassigned(&self, variable: NodeId, name: TokenId) -> bool {
-        let ast = self.ast;
-        let mut root = variable;
-        while let Some(parent) = ast.parent(root) {
-            root = parent;
-            if matches!(
-                ast.node(root),
-                Node::Block(_)
-                    | Node::ForStatement(_)
-                    | Node::ForElement(_)
-                    | Node::SwitchStatement(_)
-            ) {
-                break;
-            }
-        }
-        let text = ast.lexeme(name);
-        let mut is_found = false;
-        scope::walk(ast, root, &mut |node| {
-            let is_write = match ast.node(node) {
-                Node::SimpleIdentifier(_) => ast.text(node) == text && self.is_assigned(node),
-                Node::AssignedVariablePattern(pattern) => ast.lexeme(pattern.name) == text,
-                _ => false,
-            };
-            is_found |= is_write && self.resolve(node, text) == Some(Declaration::Local(name));
-        });
-        is_found
     }
 
     fn equality(&mut self, members: NodeList) {
@@ -969,24 +1004,6 @@ impl Linter<'_> {
         }
     }
 
-    pub(super) fn is_named_parameter(&self, node: NodeId) -> bool {
-        match self.ast.node(node) {
-            Node::RegularFormalParameter(parameter) => parameter.kind.is_named(),
-            Node::FieldFormalParameter(parameter) => parameter.kind.is_named(),
-            Node::SuperFormalParameter(parameter) => parameter.kind.is_named(),
-            _ => false,
-        }
-    }
-
-    pub(super) fn parameter_name(&self, node: NodeId) -> Option<TokenId> {
-        match self.ast.node(node) {
-            Node::RegularFormalParameter(parameter) => parameter.name,
-            Node::FieldFormalParameter(parameter) => Some(parameter.name),
-            Node::SuperFormalParameter(parameter) => Some(parameter.name),
-            _ => None,
-        }
-    }
-
     fn typed_formal(&mut self, node: NodeId) {
         const RULE: &str = "type_init_formals";
         let (ty, suffix) = match self.ast.node(node) {
@@ -1008,32 +1025,8 @@ impl Linter<'_> {
                 "Don't needlessly type annotate initializing formals.",
             ),
             Some(false) => {}
-            None => self.is_uncertain(RULE, node),
+            None => self.mark_uncertain(RULE, node),
         }
-    }
-
-    pub(super) fn fields(&self, members: NodeList) -> Vec<Field> {
-        let ast = self.ast;
-        let mut fields = Vec::new();
-        for &member in ast.list(members) {
-            let Node::FieldDeclaration(declaration) = ast.node(member) else {
-                continue;
-            };
-            let Node::VariableDeclarationList(list) = ast.node(declaration.fields) else {
-                continue;
-            };
-            for &variable in ast.list(list.variables) {
-                if let Node::VariableDeclaration(variable) = ast.node(variable) {
-                    fields.push(Field {
-                        name: variable.name,
-                        list: declaration.fields,
-                        initializer: variable.initializer,
-                        is_static: declaration.static_keyword.is_some(),
-                    });
-                }
-            }
-        }
-        fields
     }
 
     fn wrapped_fields(&mut self, members: NodeList) {
@@ -1070,7 +1063,8 @@ impl Linter<'_> {
                 continue;
             }
             let name = ast.lexeme(getter.name);
-            let is_simple = self.only_expression(getter.body).is_some_and(|value| {
+            let is_simple = self.only_expression(getter.body).is_some_and(|only| {
+                let value = only.value();
                 matches!(ast.node(value), Node::SimpleIdentifier(_))
                     && is_private(ast.text(value))
                     && find(ast.text(value)).is_some()
@@ -1082,8 +1076,9 @@ impl Linter<'_> {
                 let Node::MethodDeclaration(setter) = ast.node(member) else {
                     return Some(false);
                 };
-                let Some(Node::AssignmentExpression(assignment)) =
-                    self.only_expression(setter.body).map(|id| ast.node(id))
+                let Some(Node::AssignmentExpression(assignment)) = self
+                    .only_expression(setter.body)
+                    .map(|only| ast.node(only.value()))
                 else {
                     return Some(false);
                 };
@@ -1112,7 +1107,7 @@ impl Linter<'_> {
             let setters = setters_by_name.get(name).into_iter().flatten().copied();
             let setters: Vec<Option<bool>> = setters.map(is_simple_setter).collect();
             if setters.contains(&None) {
-                self.is_uncertain(RULE, member);
+                self.mark_uncertain(RULE, member);
             }
             if setters.contains(&Some(true)) {
                 self.report_token(
@@ -1124,34 +1119,27 @@ impl Linter<'_> {
         }
     }
 
-    fn only_expression(&self, body: NodeId) -> Option<NodeId> {
+    fn depends_on_owner(&self, ty: NodeId) -> bool {
         let ast = self.ast;
-        match ast.node(body) {
-            Node::ExpressionFunctionBody(body) => Some(body.expression),
-            Node::BlockFunctionBody(body) => {
-                let Node::Block(block) = ast.node(body.block) else {
-                    return None;
-                };
-                let &[only] = ast.list(block.statements) else {
-                    return None;
-                };
-                match ast.node(only) {
-                    Node::ReturnStatement(statement) => statement.expression,
-                    Node::ExpressionStatement(statement) => Some(statement.expression),
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
+        let mut is_found = false;
+        scope::walk(ast, ty, &mut |node| {
+            is_found |= matches!(ast.node(node), Node::NamedType(named)
+                if matches!(self.resolve(node, ast.lexeme(named.name)),
+                    Some(Declaration::TypeParameter(parameter))
+                        if ast.token(parameter).offset < ast.offset(ty)));
+        });
+        is_found
     }
 
-    fn recursive_getter(&mut self, getter: NodeId, name: TokenId, body: NodeId) {
+    fn recursive_getter(
+        &mut self,
+        getter: NodeId,
+        name: TokenId,
+        ty: Option<NodeId>,
+        body: NodeId,
+    ) -> Result<()> {
         let ast = self.ast;
         let text = ast.lexeme(name);
-        let is_extension = ast
-            .parent(getter)
-            .and_then(|body| ast.parent(body))
-            .is_some_and(|parent| matches!(ast.node(parent), Node::ExtensionDeclaration(_)));
         let mut found = Vec::new();
         scope::walk(ast, body, &mut |node| {
             if !matches!(ast.node(node), Node::SimpleIdentifier(_)) || ast.text(node) != text {
@@ -1177,85 +1165,78 @@ impl Linter<'_> {
             };
             let is_recursive = match qualifier {
                 Some(target) => {
-                    !is_extension
-                        && matches!(ast.node(target), Node::ThisExpression(_))
-                        && !self.is_assigned(parent)
+                    matches!(ast.node(target), Node::ThisExpression(_)) && !is_written(ast, parent)
                 }
                 None => {
-                    !self.is_assigned(node)
+                    !is_written(ast, node)
                         && matches!(self.resolve_reference(node),
                             Some(Declaration::Member(found, _) | Declaration::TopLevel(found, _))
                                 if found == getter)
                 }
             };
             if is_recursive {
-                found.push(node);
+                found.push((node, qualifier.is_some()));
             }
         });
-        for node in found {
-            self.report_node(
-                "recursive_getters",
-                node,
-                format!("The getter '{text}' recursively returns itself."),
-            );
+        if found.is_empty() {
+            return Ok(());
         }
-    }
-
-    pub(super) fn parameters(&self, list: Option<NodeId>) -> Vec<Parameter> {
-        let ast = self.ast;
-        let Some(Node::FormalParameterList(list)) = list.map(|id| ast.node(id)) else {
-            return Vec::new();
-        };
-        ast.list(list.parameters)
-            .iter()
-            .filter_map(|&parameter| match ast.node(parameter) {
-                Node::RegularFormalParameter(parameter) => Some(Parameter {
-                    name: parameter.name?,
-                    ty: parameter.ty,
-                    is_function: parameter.function_typed_suffix.is_some(),
-                    is_generic: parameter.function_typed_suffix.is_some_and(|suffix| {
-                        matches!(ast.node(suffix), Node::FunctionTypedFormalParameterSuffix(suffix)
-                            if suffix.type_parameters.is_some())
-                    }),
-                    is_named: parameter.kind.is_named(),
-                }),
-                _ => None,
-            })
-            .collect()
+        let is_generic = ty.is_some_and(|ty| self.depends_on_owner(ty));
+        let owner = self.owner(getter);
+        let is_in_extension =
+            owner.is_some_and(|owner| matches!(ast.node(owner), Node::ExtensionDeclaration(_)));
+        let may_inherit_type = ty.is_none()
+            && owner.is_some_and(|owner| self.is_generic(owner))
+            && self.overrides(getter, text)? != Some(false);
+        for (node, has_this) in found {
+            if is_generic && (has_this || !is_in_extension) {
+                continue;
+            }
+            if may_inherit_type {
+                self.mark_uncertain(RECURSIVE_GETTERS, node);
+                continue;
+            }
+            let is_of_extended_type = if has_this {
+                self.is_member_of_extended_type(getter, text)?
+            } else {
+                Some(false)
+            };
+            match is_of_extended_type {
+                Some(true) => {}
+                Some(false) => self.report_node(
+                    RECURSIVE_GETTERS,
+                    node,
+                    format!("The getter '{text}' recursively returns itself."),
+                ),
+                None => self.mark_uncertain(RECURSIVE_GETTERS, node),
+            }
+        }
+        Ok(())
     }
 
     fn initializing_formals(&mut self, node: NodeId) {
+        if !self.is_enabled(FORMALS) {
+            return;
+        }
         let ast = self.ast;
-        let (initializers, body, list, root) = match ast.node(node) {
+        let (initializers, constructor_body, list) = match ast.node(node) {
             Node::ConstructorDeclaration(constructor) if constructor.factory_keyword.is_none() => (
                 constructor.initializers,
                 constructor.body,
                 constructor.parameters,
-                node,
             ),
             Node::PrimaryConstructorBody(primary) => {
-                let (Some(list), Some(root)) =
-                    (scope::primary_constructor(ast, node), ast.parent(node))
-                else {
+                let Some(list) = scope::primary_constructor(ast, node) else {
                     return;
                 };
-                (primary.initializers, primary.body, list, root)
+                (primary.initializers, primary.body, list)
             }
             _ => return,
         };
-        let constructor_body = body;
-        let Some(body) = ast.parent(node) else {
+        let Some(owner) = self.owner(node) else {
             return;
         };
-        let is_extension_type = ast
-            .parent(body)
-            .is_some_and(|parent| matches!(ast.node(parent), Node::ExtensionTypeDeclaration(_)));
-        let members = match ast.node(body) {
-            Node::BlockClassBody(body) => body.members,
-            Node::BlockEnumBody(body) => body.members,
-            _ => return,
-        };
-        if is_extension_type {
+        if matches!(ast.node(owner), Node::ExtensionTypeDeclaration(_)) {
             return;
         }
         let mut candidates = Vec::new();
@@ -1286,17 +1267,18 @@ impl Linter<'_> {
         if candidates.is_empty() {
             return;
         }
-        let fields = self.fields(members);
         let parameters = self.parameters(Some(list));
+        let parameters: HashMap<&str, &Parameter> = parameters
+            .iter()
+            .rev()
+            .map(|parameter| (ast.lexeme(parameter.name), parameter))
+            .collect();
         for (assignment, field, value) in candidates {
             if !matches!(ast.node(value), Node::SimpleIdentifier(_)) {
                 continue;
             }
             let (field, value) = (ast.text(field), ast.text(value));
-            let Some(parameter) = parameters
-                .iter()
-                .find(|parameter| ast.lexeme(parameter.name) == value)
-            else {
+            let Some(&parameter) = parameters.get(value) else {
                 continue;
             };
             let has_same_name = if is_private(field) {
@@ -1306,22 +1288,22 @@ impl Linter<'_> {
             } else {
                 field == value
             };
-            let Some(field) = fields
-                .iter()
-                .find(|found| !found.is_static && ast.lexeme(found.name) == field)
+            let Some(field) = self
+                .field_named(owner, field)
+                .filter(|field| !field.is_static)
             else {
                 continue;
             };
-            if !has_same_name || self.uses(root, parameter.name) != 1 {
+            if !has_same_name || self.bindings().uses(parameter.name).len() != 1 {
                 continue;
             }
-            let fits = self.fits(parameter, field);
+            let fits = self.fits(parameter, &field);
             if fits.is_none() {
-                self.is_uncertain("prefer_initializing_formals", assignment);
+                self.mark_uncertain(FORMALS, assignment);
             }
             if fits == Some(true) {
                 self.report_node(
-                    "prefer_initializing_formals",
+                    FORMALS,
                     assignment,
                     "Use an initializing formal to assign a parameter to a field.",
                 );

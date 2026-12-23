@@ -11,7 +11,13 @@ use crate::scanner;
 use crate::token::{TokenId, TokenKind};
 use crate::{Error, Result};
 
+pub(super) const INTERNAL: &str = "internal";
+pub(super) const LOWER: &str = "a type in lower case";
 pub(super) const PRINT: &str = "print";
+const BYTE_ORDER_MARK: char = '\u{feff}';
+const CORE: &str = "dart:core";
+const META: &str = "package:meta/";
+pub(super) const META_LIBRARY: &str = "meta";
 pub(super) const OBJECT_MEMBERS: [&str; 4] =
     ["hashCode", "noSuchMethod", "runtimeType", "toString"];
 
@@ -20,20 +26,34 @@ pub(super) static CORE_TYPES: LazyLock<HashMap<&str, HashSet<&str>>> = LazyLock:
         .lines()
         .filter_map(|line| {
             let mut words = line.split(' ');
-            Some((words.next()?, words.collect()))
+            let name = words.next()?;
+            let members = words.flat_map(|word| {
+                let method = word.strip_suffix(":void");
+                method.into_iter().chain([word])
+            });
+            Some((name, members.collect()))
         })
         .collect()
 });
 
 fn tracked_value(name: &str) -> Option<&'static str> {
-    [PRINT]
+    [PRINT, INTERNAL, "deprecated", "override"]
         .into_iter()
         .chain(OBJECT_MEMBERS)
         .find(|known| *known == name)
 }
 
+pub(super) fn letter(name: &str) -> Option<&'static str> {
+    const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let at = LETTERS.find(name)?;
+    LETTERS.get(at..=at).filter(|letter| *letter == name)
+}
+
 fn tracked_type(name: &str) -> Option<&'static str> {
-    CORE_TYPES.get_key_value(name).map(|(name, _)| *name)
+    CORE_TYPES
+        .get_key_value(name)
+        .map(|(name, _)| *name)
+        .or_else(|| letter(name))
 }
 
 fn listed(names: &str, name: &str) -> Answer {
@@ -44,7 +64,12 @@ fn listed(names: &str, name: &str) -> Answer {
     }
 }
 
-fn tracked(name: &str) -> Option<&'static str> {
+fn lower(name: &str) -> Option<&'static str> {
+    let is_lower = name.starts_with(|c: char| c.is_ascii_lowercase());
+    (is_lower && !CORE_TYPES.contains_key(name)).then_some(LOWER)
+}
+
+pub(super) fn tracked(name: &str) -> Option<&'static str> {
     tracked_value(name).or_else(|| tracked_type(name))
 }
 
@@ -60,12 +85,14 @@ struct Link {
     uri: String,
     shown: Option<HashSet<&'static str>>,
     hidden: HashSet<&'static str>,
-    has_prefix: bool,
+    prefix: Option<String>,
 }
 
 impl Link {
     fn shows(&self, name: &str) -> bool {
-        self.shown.as_ref().is_none_or(|shown| shown.contains(name)) && !self.hidden.contains(name)
+        self.shown.as_ref().is_none_or(|shown| shown.contains(name))
+            && !self.hidden.contains(name)
+            && !(name == INTERNAL && self.uri.starts_with(META))
     }
 }
 
@@ -78,7 +105,9 @@ pub(super) enum Owner {
 #[derive(Debug, Default)]
 pub(super) struct Unit {
     declares: HashSet<&'static str>,
-    imports: Vec<Link>,
+    imports: HashMap<String, Vec<Link>>,
+    imports_core: bool,
+    is_meta: bool,
     exports: Vec<Link>,
     parts: Vec<String>,
     owner: Option<Owner>,
@@ -125,6 +154,8 @@ pub(super) struct Source<'a> {
     pub(super) deadline: Option<Instant>,
 }
 
+pub(super) type Prefixes = HashMap<String, HashSet<String>>;
+
 type Owners = HashMap<PathBuf, PathBuf>;
 
 type Answers = HashMap<PathBuf, Answer>;
@@ -142,6 +173,7 @@ pub struct Libraries {
 impl Unit {
     fn declare(&mut self, name: &str, ty: PrivateType) {
         self.declares.extend(tracked(name));
+        self.declares.extend(lower(name));
         if name.starts_with('_') {
             _ = self.private_types.insert(name.to_owned(), ty);
         }
@@ -197,7 +229,7 @@ impl Reader<'_> {
             uri: self.string(),
             shown: None,
             hidden: HashSet::new(),
-            has_prefix: false,
+            prefix: None,
         };
         let mut combinator = None;
         let mut names = HashSet::new();
@@ -214,7 +246,9 @@ impl Reader<'_> {
                             None => names,
                         });
                     }
-                    Some(_) => link.hidden.extend(names),
+                    Some(_) => link
+                        .hidden
+                        .extend(names.into_iter().filter(|name| *name != LOWER)),
                     None => {}
                 }
                 combinator = Some(kind);
@@ -222,8 +256,13 @@ impl Reader<'_> {
             if ends {
                 return link;
             }
-            link.has_prefix |= kind == TokenKind::KwAs;
+            if kind == TokenKind::KwAs {
+                link.prefix = Some(self.text(self.at + 1).to_owned());
+            }
             names.extend(tracked(self.text(self.at)));
+            if kind == TokenKind::Identifier {
+                names.extend(lower(self.text(self.at)));
+            }
             self.next();
         }
     }
@@ -316,7 +355,10 @@ impl Reader<'_> {
     fn class(&self) -> Option<&str> {
         let is_const = |at| usize::from(self.kind(at) == TokenKind::KwConst);
         Some(match self.kind(self.at) {
-            TokenKind::KwClass | TokenKind::KwEnum | TokenKind::KwMixin => self.text(self.at + 1),
+            TokenKind::KwClass | TokenKind::KwEnum => {
+                self.text(self.at + 1 + is_const(self.at + 1))
+            }
+            TokenKind::KwMixin => self.text(self.at + 1),
             TokenKind::KwExtension if self.text(self.at + 1) == "type" => {
                 self.text(self.at + 2 + is_const(self.at + 2))
             }
@@ -332,7 +374,12 @@ impl Reader<'_> {
             let next = self.kind(self.at + 1);
             match self.kind(self.at) {
                 TokenKind::Eof => return unit,
-                TokenKind::KwImport if next == TokenKind::String => unit.imports.push(self.link()),
+                TokenKind::KwImport if next == TokenKind::String => {
+                    let mut link = self.link();
+                    unit.imports_core |= link.uri == CORE;
+                    let prefix = link.prefix.take().unwrap_or_default();
+                    unit.imports.entry(prefix).or_default().push(link);
+                }
                 TokenKind::KwExport if next == TokenKind::String => unit.exports.push(self.link()),
                 TokenKind::KwPart if next == TokenKind::String => {
                     self.at += 1;
@@ -345,6 +392,13 @@ impl Reader<'_> {
                     } else {
                         Owner::Name
                     });
+                }
+                TokenKind::KwLibrary
+                    if self.text(self.at + 1) == META_LIBRARY
+                        && self.kind(self.at + 2) == TokenKind::Semicolon =>
+                {
+                    unit.is_meta = true;
+                    self.at += 3;
                 }
                 TokenKind::KwTypedef => {
                     if let Some((name, ty)) = self.alias() {
@@ -373,7 +427,8 @@ impl Reader<'_> {
 fn read(path: &Path) -> Option<Unit> {
     let source = std::fs::read_to_string(path).ok()?;
     let features = Features::new(Version::LATEST, &[]);
-    let scanned = scanner::scan(&source, &features).ok()?;
+    let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(&source);
+    let scanned = scanner::scan(text, &features).ok()?;
     let reader = Reader {
         scanned: &scanned,
         at: 0,
@@ -443,6 +498,7 @@ impl Libraries {
             are_parts_read: true,
             ..Library::default()
         };
+        let mut is_meta = false;
         let mut open = vec![path.to_path_buf()];
         while let Some(path) = open.pop() {
             if !library.files.insert(path.clone()) {
@@ -454,6 +510,7 @@ impl Libraries {
             };
             library.declares.extend(&unit.declares);
             library.private_types.extend(unit.private_types.clone());
+            is_meta |= unit.is_meta;
             for part in &unit.parts {
                 match settings.place(part, &path) {
                     Place::File(part) => open.push(part),
@@ -462,7 +519,16 @@ impl Libraries {
                 }
             }
         }
+        if is_meta {
+            _ = library.declares.remove(INTERNAL);
+        }
         library
+    }
+
+    pub(super) fn is_meta(&self, path: &Path, settings: &Settings) -> bool {
+        let root = self.root_of(path, settings);
+        root.and_then(|root| self.unit(&root))
+            .is_some_and(|unit| unit.is_meta)
     }
 
     fn root_of(&self, path: &Path, settings: &Settings) -> Option<PathBuf> {
@@ -515,11 +581,40 @@ impl Libraries {
         owners
     }
 
-    pub(super) fn imports(&self, name: &'static str, source: &Source<'_>) -> Result<Answer> {
+    pub(super) fn prefixes(&self, path: &Path, settings: &Settings) -> Prefixes {
+        let mut prefixes = Prefixes::new();
+        let mut path = path.to_path_buf();
+        let mut visited = HashSet::new();
+        while visited.insert(path.clone())
+            && let Some(unit) = self.unit(&path)
+            && let Some(owner) = &unit.owner
+            && let Some(library) = self.library_of(&path, owner, settings)
+            && let Some(unit) = self.unit(&library)
+        {
+            for (prefix, imports) in &unit.imports {
+                if !prefix.is_empty() {
+                    let uris = prefixes.entry(prefix.clone()).or_default();
+                    uris.extend(imports.iter().map(|import| import.uri.clone()));
+                }
+            }
+            path = library;
+        }
+        prefixes
+    }
+
+    pub(super) fn imports(
+        &self,
+        name: &'static str,
+        prefix: Option<&str>,
+        source: &Source<'_>,
+    ) -> Result<Answer> {
         let Some(root) = self.root_of(source.path, source.settings) else {
             return Ok(Answer::Unknown);
         };
-        let mut answer = self.library(&root, source.settings).declares(name);
+        let mut answer = match prefix {
+            Some(_) => Answer::No,
+            None => self.library(&root, source.settings).declares(name),
+        };
         if answer == Answer::Yes {
             return Ok(answer);
         }
@@ -529,15 +624,13 @@ impl Libraries {
             let Some(unit) = self.unit(path) else {
                 return Ok(Answer::Unknown);
             };
-            for import in &unit.imports {
-                let is_shown = !import.has_prefix && import.shows(name);
-                if import.uri == "dart:core" {
-                    shows_core |= is_shown;
-                    hides_core |= !is_shown;
-                }
-                if !is_shown {
+            hides_core |= unit.imports_core;
+            let imports = unit.imports.get(prefix.unwrap_or_default());
+            for import in imports.into_iter().flatten() {
+                if !import.shows(name) {
                     continue;
                 }
+                shows_core |= import.uri == CORE;
                 answer = answer.max(match source.settings.place(&import.uri, path) {
                     Place::Nowhere => Answer::No,
                     Place::Unknown => Answer::Unknown,
@@ -549,7 +642,8 @@ impl Libraries {
                 }
             }
         }
-        if hides_core && !shows_core {
+        let is_of_core = name == PRINT || CORE_TYPES.contains_key(name);
+        if hides_core && !shows_core && prefix.is_none() && is_of_core {
             return Ok(Answer::Yes);
         }
         Ok(answer)
@@ -658,7 +752,12 @@ impl Libraries {
             (export.uri.clone(), shown.collect())
         };
         Some(CoreNames {
-            declared: unit.declares.iter().copied().collect(),
+            declared: unit
+                .declares
+                .iter()
+                .copied()
+                .filter(|name| *name != LOWER)
+                .collect(),
             exported: unit.exports.iter().map(shown).collect(),
         })
     }

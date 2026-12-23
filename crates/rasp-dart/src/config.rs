@@ -12,7 +12,7 @@ use crate::lint::RULES;
 use crate::lint::sets::{self, LintSet, Release};
 use crate::lint::settings::{Excluded, Rules};
 use crate::options::{Options, TrailingCommas, Version};
-use crate::project::{Local, Pinned, Projects, below, is_from_default_host, normal, yaml};
+use crate::project::{Local, Pinned, Project, Projects, below, is_from_default_host, normal, yaml};
 
 const MAX_INCLUDE_DEPTH: usize = 64;
 const MOST_CHOICES: usize = 256;
@@ -143,7 +143,49 @@ pub(crate) enum Place {
     Unknown,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Presence {
+    Present,
+    Absent,
+    Unknown,
+}
+
 impl Settings {
+    pub(crate) fn project_of(&self, file: &Path) -> Project {
+        self.projects.project_of(file)
+    }
+
+    pub(crate) fn presence(&self, package: &str) -> Presence {
+        match &*self.packages {
+            Resolved::Read(packages) if packages.library(package).is_some() => Presence::Present,
+            Resolved::Read(_) => Presence::Absent,
+            _ if self
+                .project_of(&self.directory.join(OPTIONS))
+                .lists(package) =>
+            {
+                Presence::Present
+            }
+            _ => Presence::Unknown,
+        }
+    }
+
+    pub(crate) fn file_presence(&self, uri: &str, from: &Path) -> Presence {
+        let package = uri
+            .strip_prefix("package:")
+            .and_then(|uri| uri.split_once('/'))
+            .map(|(package, _)| package);
+        if package.is_some_and(|package| self.presence(package) == Presence::Absent) {
+            return Presence::Absent;
+        }
+        match self.place(uri, from) {
+            Place::File(_) => Presence::Present,
+            Place::Nowhere if !package.is_some_and(|package| FLUTTER.contains(&package)) => {
+                Presence::Absent
+            }
+            Place::Nowhere | Place::Listed(_) | Place::Unknown => Presence::Unknown,
+        }
+    }
+
     fn weigh(&mut self, outer: &Self) {
         let is_missing = |note: &Note| matches!(note, Note::MissingInclude { .. });
         if self.lint_notes.iter().any(is_missing) {
