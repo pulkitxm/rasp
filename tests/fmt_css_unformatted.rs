@@ -728,3 +728,24 @@ fn a_comment_inside_an_important_mark_is_copied() {
 ",
     );
 }
+
+#[test]
+fn a_word_before_a_parenthesis_does_not_become_a_call() {
+    check_prints(
+        "a.scss",
+        "@function f($a) { @return a   (b, c); }
+@while f ($a) { b: c }
+@debug a (b);
+@include a (b);
+",
+        "@function f($a) {
+  @return a (b, c);
+}
+@while f ($a) {
+  b: c;
+}
+@debug a (b);
+@include a(b);
+",
+    );
+}

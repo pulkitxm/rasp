@@ -1016,6 +1016,28 @@ a {
 }
 ```
 
+## SCSS: a word before a parenthesis does not become a function call
+
+In `@return`, `@debug`, `@while` and `@if`, Prettier 3.10.3 removes the space between a word and a `(`. `a (b)` is a list of two values, `a(b)` is a function call. rasp keeps the space.
+
+With the source:
+
+```text
+@debug a (b);
+```
+
+Prettier prints:
+
+```text
+@debug a(b);
+```
+
+rasp prints:
+
+```text
+@debug a (b);
+```
+
 ## CSS, SCSS and Less: a comment inside a statement stays where it was written
 
 Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.

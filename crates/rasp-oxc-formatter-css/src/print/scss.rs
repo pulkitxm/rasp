@@ -756,7 +756,7 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
     write!(f, "@if");
     let block = &if_rule.if_clause.block;
     let condition = Span::new(if_rule.span().start + 3, block.span.start);
-    if !value_tree::write_at_rule_value(condition, f) {
+    if !value_tree::write_at_rule_value(condition, true, f) {
         write!(f, space());
         write_control_condition(&if_rule.if_clause.condition, block.span.start, f);
     }
@@ -766,7 +766,7 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
         write_else_join(block_end, else_span.start, f);
         block_end = clause.block.span.end;
         let condition = Span::new(else_span.end, clause.block.span.start);
-        if value_tree::write_at_rule_value(condition, f) {
+        if value_tree::write_at_rule_value(condition, true, f) {
             statement::write_block(&clause.block, f);
             continue;
         }

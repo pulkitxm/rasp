@@ -108,7 +108,11 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
 
     if at_rule.prelude.is_some()
         && value_tree::is_value_at_rule(name_raw)
-        && value_tree::write_at_rule_value(oxc_span::Span::new(name_span.end, region_end), f)
+        && value_tree::write_at_rule_value(
+            oxc_span::Span::new(name_span.end, region_end),
+            matches!(name_raw, "return" | "debug" | "while"),
+            f,
+        )
     {
         if let Some(block) = &at_rule.block {
             if f.context().at_rule_scope().get() != AtRuleScope::Control {

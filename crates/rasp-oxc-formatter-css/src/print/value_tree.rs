@@ -1935,7 +1935,11 @@ pub(super) fn write_value<'a>(
     true
 }
 
-pub(super) fn write_at_rule_value<'a>(span: Span, f: &mut CssFormatter<'_, 'a>) -> bool {
+pub(super) fn write_at_rule_value<'a>(
+    span: Span,
+    is_expression: bool,
+    f: &mut CssFormatter<'_, 'a>,
+) -> bool {
     let context = f.context();
     if context.template_placeholder().is_some() {
         return false;
@@ -1947,7 +1951,7 @@ pub(super) fn write_at_rule_value<'a>(span: Span, f: &mut CssFormatter<'_, 'a>) 
         write_single(source, f);
         return true;
     }
-    let source: &'a str = match join_split_tokens(source) {
+    let source: &'a str = match join_split_tokens(source, is_expression) {
         Some(joined) => f.allocator().alloc_str(&joined),
         None => source,
     };
@@ -2005,30 +2009,18 @@ fn parse_params<'a>(source: &'a str, span: Span, f: &CssFormatter<'_, 'a>) -> Op
     Some(node)
 }
 
-fn join_split_tokens(source: &str) -> Option<String> {
-    let mut joined = join_rest_argument(source);
-    let current = joined.as_deref().unwrap_or(source);
-    let name = current
+fn join_split_tokens(source: &str, is_expression: bool) -> Option<String> {
+    let name = source
         .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '('))
-        .filter(|&end| end > 0 && !current.starts_with("if"))?;
-    let rest = &current[name..];
-    let arguments = rest.trim_start();
-    if arguments.len() < rest.len() && arguments.starts_with('(') {
-        let gap = &rest[..rest.len() - arguments.len()];
-        joined = Some([&current[..name], "(", gap, &arguments[1..]].concat());
+        .filter(|&end| end > 0 && !source.starts_with("if"))?;
+    if is_expression && !source.starts_with('$') && !source[..name].eq_ignore_ascii_case("not") {
+        return None;
     }
-    joined
-}
-
-fn join_rest_argument(source: &str) -> Option<String> {
-    let bytes = source.as_bytes();
-    let dots = memchr::memchr_iter(b'.', bytes).find(|&dot| bytes[dot..].starts_with(b"..."))?;
-    let before = &source[..dots];
-    let trimmed = before.trim_end();
-    let word = trimmed.rfind(char::is_whitespace).map_or(trimmed, |space| &trimmed[space..]);
-    let is_variable = word.find('$').is_some_and(|dollar| dollar + 1 < word.len());
-    (is_variable && trimmed.len() < before.len())
-        .then(|| [trimmed, "...", &before[trimmed.len()..], &source[dots + 3..]].concat())
+    let rest = &source[name..];
+    let arguments = rest.trim_start();
+    let gap = &rest[..rest.len() - arguments.len()];
+    (!gap.is_empty() && arguments.starts_with('('))
+        .then(|| [&source[..name], "(", gap, &arguments[1..]].concat())
 }
 
 pub(super) fn is_value_at_rule(name: &str) -> bool {
