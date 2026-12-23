@@ -276,10 +276,7 @@ impl Flow<'_> {
 
     pub(super) fn value(&self, id: Id) -> u16 {
         let seen = self.values.get(&id).or_else(|| self.dead_values.get(&id));
-        match seen {
-            Some(value) => value & VALUE,
-            _ => DIRTY,
-        }
+        seen.map_or(DIRTY, |value| value & VALUE)
     }
 
     pub(super) fn may_count(&self, id: Id) -> bool {
