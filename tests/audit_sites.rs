@@ -1132,6 +1132,38 @@ fn a_damaged_file_of_the_audited_site_stops_the_run_and_is_named() {
 }
 
 #[test]
+fn a_missing_child_of_the_index_of_a_sibling_does_not_stop_the_run() {
+    let post = "<urlset><url><loc>/post/</loc></url></urlset>";
+    let blog_index = index_at(&["/post.xml", "/tag.xml"]);
+    let own_index = index_at(&["/p.xml"]);
+    let (base, seen) = serve(routes(&[
+        ("/s.xml", 200, &own_index),
+        ("/p.xml", 200, "<urlset><url><loc>/a/</loc></url></urlset>"),
+        ("/a/", 200, PAGE),
+        ("/", 200, PAGE),
+    ]));
+    let dir = project(&[]);
+    for (status, code, pages, said) in [
+        (
+            404,
+            0,
+            &["/", "/a/"][..],
+            "tag.xml, which only the sitemaps of another site name",
+        ),
+        (503, 2, &[], "tag.xml"),
+    ] {
+        let (blog, _) = serve(routes(&[
+            ("/s.xml", 200, &blog_index),
+            ("/post.xml", 200, post),
+            ("/tag.xml", status, ""),
+        ]));
+        for names in orders(&[format!("{base}/s.xml"), format!("{blog}/s.xml")]) {
+            named_together(dir.path(), (&base, &seen), &names, (code, pages, said));
+        }
+    }
+}
+
+#[test]
 fn a_missing_file_does_not_hide_the_others_of_that_host() {
     let (cdn, _) = serve(routes(&[("/ok.xml", 200, LISTS_B)]));
     let robots = format!("Sitemap: {cdn}/gone.xml\nSitemap: {cdn}/ok.xml\n");

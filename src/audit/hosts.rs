@@ -50,6 +50,7 @@ struct Unread {
     has_own: bool,
     reason: String,
     damaged: bool,
+    gone: bool,
 }
 
 type Opened = (Vec<u8>, Listed);
@@ -224,6 +225,9 @@ impl<'a> Sitemaps<'a> {
                 named: url.clone(),
                 has_own,
                 reason: format!("{error:#}"),
+                gone: error
+                    .downcast_ref::<Status>()
+                    .is_some_and(|status| matches!(status.0, 404 | 410)),
                 damaged: !(error.is::<Status>()
                     || error.is::<NoAnswer>()
                     || error.is::<NoSitemap>()
@@ -371,9 +375,17 @@ impl<'a> Sitemaps<'a> {
         }
     }
 
-    fn only_a_site_names(&self, crawl: &Crawl, facts: &Facts<'_>, url: &Url) -> bool {
-        let of_a_site =
-            |url: &Url| facts.is_public(url) || facts.has_copies(url) || self.sibling(url);
+    fn only_a_site_names(&self, crawl: &Crawl, facts: &Facts<'_>, url: &Url, gone: bool) -> bool {
+        let lists_only_its_pages = |url: &Url| {
+            let elsewhere = self.elsewhere.borrow();
+            elsewhere.iter().any(|other| same_site(&other.named, url))
+        };
+        let of_a_site = |url: &Url| {
+            facts.is_public(url)
+                || facts.has_copies(url)
+                || self.sibling(url)
+                || (gone && facts.names_itself && lists_only_its_pages(url))
+        };
         facts.beside.contains(url)
             && crawl
                 .parents
@@ -393,7 +405,7 @@ impl<'a> Sitemaps<'a> {
             let stands_for =
                 facts.has_copies(url) || (facts.copies.is_empty() && self.sibling(url));
             (facts.is_public(url) || (stands_for && !facts.names_itself))
-                && !self.only_a_site_names(crawl, facts, url)
+                && !self.only_a_site_names(crawl, facts, url, false)
         };
         let no_copy = |url: &Url| {
             format!(
@@ -418,7 +430,7 @@ impl<'a> Sitemaps<'a> {
             .iter()
             .filter(|url| facts.is_public(url))
         {
-            if self.only_a_site_names(crawl, facts, url) {
+            if self.only_a_site_names(crawl, facts, url, false) {
                 crawl
                     .entries
                     .retain(|entry| *entry.sitemap != *url.as_str() || !same_site(&entry.url, url));
@@ -452,7 +464,7 @@ impl<'a> Sitemaps<'a> {
             if one.damaged {
                 told.lost
                     .push(format!("the sitemap {shown} arrived damaged: {reason}"));
-            } else if !one.has_own && self.only_a_site_names(crawl, facts, named) {
+            } else if !one.has_own && self.only_a_site_names(crawl, facts, named, one.gone) {
                 crawl.notes.push(format!(
                     "left out the sitemap {shown}, which only the sitemaps of another site name: {reason}"
                 ));
