@@ -412,3 +412,19 @@ fn shifts_literals_and_notes_that_only_look_odd_are_still_fixed() {
         assert_eq!(after, text.replace("  \n", "\n"), "{name}: {}", run.out);
     }
 }
+
+#[test]
+fn a_recipe_that_is_only_a_tab_keeps_the_tab() {
+    let makefile =
+        "dtbs/a.dtb: kernel.gz\n\t\nkernel.gz:\n\t@touch kernel.gz\n\t\n# note\n\nb:  \n\t \n";
+    let expected =
+        "dtbs/a.dtb: kernel.gz\n\t\nkernel.gz:\n\t@touch kernel.gz\n\n# note\n\nb:\n\t \n";
+    assert_eq!(fixed("Makefile", makefile, false).0, expected);
+}
+
+#[test]
+fn a_dollar_quote_with_any_tag_postgres_reads_keeps_its_spaces() {
+    let sql = "SELECT $€$x  \ny$€$;\nSELECT $٣$x  \ny$٣$;\nSELECT 1;  \n";
+    let expected = "SELECT $€$x  \ny$€$;\nSELECT $٣$x  \ny$٣$;\nSELECT 1;\n";
+    assert_eq!(fixed("a.sql", sql, false).0, expected);
+}

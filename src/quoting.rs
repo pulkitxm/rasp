@@ -431,8 +431,9 @@ enum Closer {
     Optional,
 }
 
-static DOLLAR: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"^\$(?:[\p{L}_][\p{L}\p{N}_]*)?\$").ok());
+static DOLLAR: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"^\$(?:[A-Za-z_\x{80}-\x{10FFFF}][A-Za-z0-9_\x{80}-\x{10FFFF}]*)?\$").ok()
+});
 
 static HEREDOC: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r#"^<<<?([-~]?)([ \t]*)(\\?["'`]?)([\p{L}_][\p{L}\p{N}_-]*)["'`]?"#).ok()

@@ -494,6 +494,7 @@ fn makefile_values(text: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut offset = 0;
     let (mut defines, mut continues, mut is_joined) = (0_usize, false, false);
+    let mut has_recipe = false;
     for line in text.split_inclusive('\n') {
         let start = offset;
         offset += line.len();
@@ -501,13 +502,21 @@ fn makefile_values(text: &str) -> Vec<(usize, usize)> {
             .as_ref()
             .is_some_and(|regex| regex.is_match(line));
         let content = line.trim_end();
-        if defines > 0 || continues || is_assignment {
+        let is_blank = content.is_empty();
+        let empties_a_recipe = is_blank && !has_recipe && line.starts_with('\t');
+        if defines > 0 || continues || is_assignment || empties_a_recipe {
             found.push((start, offset));
             continues = content.ends_with('\\');
         }
         let ending = line.trim_end_matches(['\n', '\r']);
         let escapes = ending.len() - ending.trim_end_matches('\\').len();
         let was_joined = std::mem::replace(&mut is_joined, escapes % 2 == 1);
+        if !(was_joined || is_blank) {
+            let is_recipe = line.starts_with('\t');
+            if is_recipe || !content.trim_start().starts_with('#') {
+                has_recipe = is_recipe;
+            }
+        }
         if was_joined || (defines > 0 && line.starts_with('\t')) {
             continue;
         }
