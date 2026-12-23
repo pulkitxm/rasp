@@ -132,6 +132,10 @@ impl std::fmt::Display for FileFailure {
 
 impl std::error::Error for FileFailure {}
 
+pub(crate) fn left_unchecked(linter: Linter, error: &anyhow::Error) -> bool {
+    matches!(linter, Linter::Govet | Linter::Clippy | Linter::Rubocop) && !error.is::<FixFailure>()
+}
+
 #[derive(Debug)]
 pub(crate) struct FixFailure {
     tool: &'static str,
@@ -800,15 +804,15 @@ fn run_linter(
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
         Linter::Actionlint => return actions::lint(root, files),
-        Linter::Govet => return golang::lint(root, files, options.online),
+        Linter::Govet => return Ok(golang::lint(root, files, options.online)),
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
-        Linter::Clippy => rust::lint(root, files, options.online),
+        Linter::Clippy => return Ok(rust::lint(root, files, options.online)),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
-        Linter::Rubocop => ruby::lint(root, files),
+        Linter::Rubocop => return ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
@@ -979,7 +983,7 @@ fn run_fixers(
         #[cfg(feature = "sql")]
         (Linter::Sqruff, &sql::fix),
         (Linter::Clippy, &|root, files| {
-            rust::fix(root, files, online).into()
+            rust::fix(root, files, online)
         }),
         (Linter::Swiftlint, &|root, files| {
             swift::fix(root, files).into()

@@ -7,10 +7,14 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
+use self::partial::Partial;
+use super::lint_cache::Linted;
 use super::tool_key::Key;
-use super::{Corrected, Fixed, Found};
+use super::{Corrected, FileFailure, Fixed, Found, Linter};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
+
+mod partial;
 
 const EXTENSIONS: &[&str] = &[
     "axlsx",
@@ -616,11 +620,12 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     fixed
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let mut linted = Linted::default();
     if !available() {
-        return Ok(Vec::new());
+        return Ok(linted);
     }
-    let mut found = Vec::new();
+    let mut partial: Option<Partial> = None;
     for chunk in files.chunks(256) {
         let report = tempfile::NamedTempFile::new()?.into_temp_path();
         let mut args = vec![
@@ -629,39 +634,68 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             "--force-exclusion".to_owned(),
         ];
         args.extend(chunk.iter().map(|p| argument(root, p)));
-        let output = run(
-            &args,
-            None,
-            root,
-            None,
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {
-            bail!("rubocop {}", failure(root, &output));
+        let limits = || crate::child::Limits::per_file(chunk.len());
+        let read = || Ok::<_, anyhow::Error>(serde_json::from_slice(&std::fs::read(&report)?).ok());
+        let mut output = match &partial {
+            Some(partial) => partial.run(&args, root, limits())?,
+            None => run(&args, None, root, None, limits())?,
         };
-        for file in report.files {
-            let path = crate::engine::relative(root, &root.join(&file.path));
-            for offense in file.offenses {
-                found.push(Found {
-                    rule: format!("rubocop/{}", offense.cop_name),
-                    severity: if matches!(offense.severity.as_str(), "fatal" | "error" | "warning")
-                    {
-                        Severity::Error
-                    } else {
-                        Severity::Warn
-                    },
-                    path: path.clone(),
-                    line: offense.location.start_line,
-                    column: offense.location.start_column,
-                    end_line: offense.location.last_line,
-                    end_column: offense.location.last_column,
-                    message: offense.message,
-                    fixes: Vec::new(),
-                });
+        let mut answer: Option<Report> = read()?;
+        if answer.is_none() && partial.is_none() && partial::lacks_a_gem(&output) {
+            let shim = partial.insert(Partial::new()?);
+            let second = shim.run(&args, root, limits())?;
+            answer = read()?;
+            if answer.is_some() {
+                output = second;
             }
         }
+        let Some(answer) = answer else {
+            bail!("rubocop {}", failure(root, &output));
+        };
+        for file in answer.files {
+            let path = crate::engine::relative(root, &root.join(&file.path));
+            linted.found.extend(
+                file.offenses
+                    .into_iter()
+                    .map(|offense| offense.found(path.clone())),
+            );
+        }
     }
-    Ok(found)
+    if let Some(missing) = partial.and_then(|partial| partial.missing()) {
+        linted.found.retain(|found| {
+            found
+                .rule
+                .strip_prefix("rubocop/")
+                .is_none_or(|cop| missing.checked(cop))
+        });
+        linted.failed.push(FileFailure {
+            tool: Linter::Rubocop.tool(),
+            path: CONFIG.to_owned(),
+            reason: missing.reason(root),
+        });
+    }
+    Ok(linted)
+}
+
+impl Offense {
+    fn found(self, path: String) -> Found {
+        let is_error = matches!(self.severity.as_str(), "fatal" | "error" | "warning");
+        Found {
+            rule: format!("rubocop/{}", self.cop_name),
+            severity: if is_error {
+                Severity::Error
+            } else {
+                Severity::Warn
+            },
+            path,
+            line: self.location.start_line,
+            column: self.location.start_column,
+            end_line: self.location.last_line,
+            end_column: self.location.last_column,
+            message: self.message,
+            fixes: Vec::new(),
+        }
+    }
 }
 
 #[cfg(test)]

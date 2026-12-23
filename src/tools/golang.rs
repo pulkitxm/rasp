@@ -9,6 +9,8 @@ use super::lint_cache::Linted;
 use super::{FileFailure, Found, Linter};
 use crate::diagnostic::Severity;
 
+mod partial;
+
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GoFormat {
@@ -85,7 +87,7 @@ fn go_command(go: &Path, module: &Path, online: bool) -> Command {
     let mut command = Command::new(go);
     _ = command.current_dir(module);
     if !online {
-        _ = command.env("GOPROXY", "off").env("GOTOOLCHAIN", "local");
+        _ = command.env("GOPROXY", "off").env("GONOPROXY", "none");
     }
     command
 }
@@ -202,14 +204,16 @@ fn compile_errors(root: &Path, module: &Path, lines: &[String]) -> (Vec<Found>, 
     (found, unread.or(heading))
 }
 
+#[derive(Default)]
 struct Vetted {
     found: Vec<Found>,
     broken: Option<anyhow::Error>,
 }
 
-fn vet(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Vetted> {
+fn vet_with(go: &Path, root: &Path, module: &Path, online: bool, args: &[&str]) -> Result<Vetted> {
     let output = go_command(go, module, online)
-        .args(["vet", "-json", "./..."])
+        .args(["vet", "-json"])
+        .args(args)
         .output()
         .with_context(|| format!("cannot run {}", go.display()))?;
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -305,7 +309,11 @@ fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Fo
 }
 
 fn offline_hint(online: bool, message: &str) -> &'static str {
-    if !online && (message.contains("GOPROXY=off") || message.contains("GOTOOLCHAIN=local")) {
+    if message.contains("GOTOOLCHAIN=local") {
+        "; install that Go version or unset GOTOOLCHAIN"
+    } else if !online
+        && (message.contains("GOPROXY=off") || message.contains("toolchain not available"))
+    {
         "; rasp lint runs Go offline, so run `go mod download` first or pass --online"
     } else {
         ""
@@ -321,14 +329,14 @@ fn is_vetted(module: &Path, dir: &Path) -> bool {
     })
 }
 
-fn package_dirs(files: &[PathBuf]) -> BTreeSet<&Path> {
+fn package_dirs(files: &[PathBuf]) -> BTreeSet<(&Path, &Path)> {
     files
         .iter()
         .filter(|file| file.extension().is_some_and(|extension| extension == "go"))
         .filter_map(|file| {
             let dir = file.parent()?;
             let module = dir.ancestors().find(|dir| dir.join("go.mod").is_file())?;
-            is_vetted(module, dir).then_some(dir)
+            is_vetted(module, dir).then_some((module, dir))
         })
         .collect()
 }
@@ -370,34 +378,41 @@ fn vet_package(root: &Path, dir: &Path) -> Vec<Found> {
         .collect()
 }
 
-fn vet_without_go(root: &Path, files: &[PathBuf]) -> Vec<Found> {
-    package_dirs(files)
-        .into_par_iter()
+fn vet_without_go<'a>(root: &Path, dirs: impl Iterator<Item = &'a Path>) -> Vec<Found> {
+    let dirs: Vec<&Path> = dirs.collect();
+    dirs.into_par_iter()
         .flat_map_iter(|dir| vet_package(root, dir))
         .collect()
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linted> {
+fn is_test(name: &str) -> bool {
+    name.ends_with("_test.go")
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let Some(go) = go_binary() else {
-        return Ok(vet_without_go(root, files).into());
+        let dirs = package_dirs(files);
+        return vet_without_go(root, dirs.into_iter().map(|(_, dir)| dir)).into();
     };
     let mut found = Vec::new();
     let mut failures = Vec::new();
-    let mut vetted = false;
     for module in module_roots(files) {
-        let checked = vet(&go, root, &module, online).and_then(|vet| {
-            found.extend(vet.found);
-            failures.extend(vet.broken.map(|error| (module.clone(), error)));
-            vetted = true;
-            tidy(&go, root, &module, online)
-        });
+        let checked = match vet_with(&go, root, &module, online, &["./..."]) {
+            Ok(vetted) => {
+                found.extend(vetted.found);
+                failures.extend(vetted.broken.map(|error| (module.clone(), error)));
+                tidy(&go, root, &module, online)
+            }
+            Err(error) => {
+                let vetted = partial::vet(&go, root, &module, online, files, error);
+                found.extend(vetted.found);
+                vetted.broken.map_or(Ok(None), Err)
+            }
+        };
         match checked {
             Ok(untidy) => found.extend(untidy),
             Err(error) => failures.push((module, error)),
         }
-    }
-    if !vetted && !failures.is_empty() {
-        return Err(failures.swap_remove(0).1);
     }
     let mut seen = HashSet::new();
     found.retain(|found| {
@@ -418,5 +433,5 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             reason: format!("{error:#}"),
         })
         .collect();
-    Ok(linted)
+    linted
 }
