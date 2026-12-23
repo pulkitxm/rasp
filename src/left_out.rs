@@ -288,7 +288,7 @@ fn parts(root: &Path) -> BTreeMap<String, Part> {
         .clone();
     let beside = python
         .into_iter()
-        .filter(|(_, parents)| parents.iter().any(|dir| !holds_a_file_read(&real(dir))))
+        .filter(|(_, parents)| !parents.iter().any(|dir| holds_a_file_read(&real(dir))))
         .map(|(folder, _)| real(&folder))
         .filter(|folder| !folder.ancestors().any(|dir| found.contains(dir)))
         .map(|folder| (folder, Part::OnlyPython));

@@ -88,13 +88,25 @@ pub(super) fn format_svelte(
     })
 }
 
-fn keeps_script_open(code: &str, formatted: String) -> String {
-    const END: &str = "</script";
-    if formatted.contains(END) && !code.contains(END) {
-        formatted.replace(END, "<\\/script")
-    } else {
-        formatted
+fn script_ends(code: &str) -> Vec<usize> {
+    const END: &str = "/script";
+    code.match_indices('<')
+        .map(|(at, _)| at + 1)
+        .filter(|at| {
+            code.get(*at..at + END.len())
+                .is_some_and(|name| name.eq_ignore_ascii_case(END))
+        })
+        .collect()
+}
+
+fn keeps_script_open(code: &str, mut formatted: String) -> String {
+    let ends = script_ends(&formatted);
+    if !ends.is_empty() && script_ends(code).is_empty() {
+        for at in ends.into_iter().rev() {
+            formatted.insert(at, '\\');
+        }
     }
+    formatted
 }
 
 fn in_its_place(

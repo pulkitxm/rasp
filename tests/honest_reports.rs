@@ -826,3 +826,21 @@ fn a_named_folder_does_not_speak_for_the_folder_around_it() {
         assert!(ran.out.contains(said), "{args:?}: {}{}", ran.out, ran.err);
     }
 }
+
+#[cfg(feature = "python")]
+#[test]
+fn a_folder_that_ruff_was_told_to_read_is_not_called_left_out() {
+    let project = Project::new(&[
+        (
+            "ruff.toml",
+            "exclude = []\nextend-exclude = [\"dist/sub\"]\n",
+        ),
+        ("a.py", "x = 1\n"),
+        ("dist/b.py", "import os\n"),
+        ("dist/sub/e.py", "x = 1\n"),
+        ("dist/k.js", "export const a = 1;\n"),
+    ]);
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert!(!ran.out.contains("Left out"), "{}{}", ran.out, ran.err);
+}

@@ -1581,7 +1581,12 @@ impl Reports {
 }
 
 fn is_unread(root: &Path, found: &Diagnostic) -> bool {
-    if !matches!(found.rule.as_str(), "ruff/E902" | "oxlint/oxlint") {
+    let may_be = match found.rule.as_str() {
+        "ruff/E902" => true,
+        "oxlint/oxlint" => found.message.starts_with("Failed to open file"),
+        _ => false,
+    };
+    if !may_be {
         return false;
     }
     let path = root.join(&found.path);
