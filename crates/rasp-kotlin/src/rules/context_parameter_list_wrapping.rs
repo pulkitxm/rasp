@@ -3,7 +3,7 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    CONTEXT_PARAMETER_LIST, CONTEXT_RECEIVER, FUN, TYPE_ARGUMENT_LIST, VALUE_PARAMETER,
+    CONTEXT_PARAMETER_LIST, CONTEXT_RECEIVER, FUN, KindSet, TYPE_ARGUMENT_LIST, VALUE_PARAMETER,
     VALUE_PARAMETER_LIST,
 };
 use crate::tree::{Node, Tree};
@@ -29,6 +29,10 @@ fn is_type_of_function_parameter(tree: &Tree, list: Node) -> bool {
 }
 
 impl Rule for ContextParameterListWrappingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[CONTEXT_PARAMETER_LIST, TYPE_ARGUMENT_LIST])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.wrapping = Some(ContextWrapping::new(config));
     }

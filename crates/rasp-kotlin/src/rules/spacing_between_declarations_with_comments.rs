@@ -1,7 +1,7 @@
 use super::spacing_between_declarations_with_annotations::is_declaration;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Crash, Flow};
-use crate::kind::COMMENTS;
+use crate::kind::{COMMENTS, KindSet};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -24,6 +24,10 @@ fn commented_declaration(tree: &Tree, node: Node) -> Option<Node> {
 }
 
 impl Rule for SpacingBetweenDeclarationsWithCommentsRule {
+    fn kinds(&self) -> KindSet {
+        COMMENTS
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         let Some(declaration) = commented_declaration(tree, node) else {
             return Ok(());

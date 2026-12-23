@@ -4,7 +4,7 @@ use crate::config::{CodeStyle, Config};
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    CLASS_BODY, COMPANION_KEYWORD, FUN, IDENTIFIER, OBJECT_DECLARATION, OVERRIDE_KEYWORD,
+    CLASS_BODY, COMPANION_KEYWORD, FUN, IDENTIFIER, KindSet, OBJECT_DECLARATION, OVERRIDE_KEYWORD,
     PRIVATE_KEYWORD, PROPERTY, VALUE_PARAMETER, VALUE_PARAMETER_LIST,
 };
 use crate::tree::{Node, Tree};
@@ -61,6 +61,10 @@ fn correlated_member(tree: &Tree, property: Node, name: &str) -> Option<Node> {
 }
 
 impl Rule for BackingPropertyNamingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[PROPERTY])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.code_style = config.code_style;
     }

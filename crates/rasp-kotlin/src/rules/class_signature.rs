@@ -7,7 +7,7 @@ use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
     ANNOTATION, ANNOTATION_ENTRY, CLASS, CLASS_BODY, COLON, COMMA, CONSTRUCTOR_DELEGATION_CALL,
-    CONSTRUCTOR_DELEGATION_REFERENCE, CONSTRUCTOR_KEYWORD, EOL_COMMENT, EXPECT_KEYWORD,
+    CONSTRUCTOR_DELEGATION_REFERENCE, CONSTRUCTOR_KEYWORD, EOL_COMMENT, EXPECT_KEYWORD, KindSet,
     MODIFIER_LIST, PRIMARY_CONSTRUCTOR, RPAR, SECONDARY_CONSTRUCTOR, SUPER_TYPE_CALL_ENTRY,
     SUPER_TYPE_LIST, VALUE_PARAMETER_LIST, WHITE_SPACE,
 };
@@ -357,6 +357,10 @@ impl Settings {
 }
 
 impl Rule for ClassSignatureRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[CLASS])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.settings = Settings::new(config);
     }

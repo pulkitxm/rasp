@@ -1,6 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{KDOC_MARKDOWN_LINK, KDOC_TAG, WHITE_SPACE};
+use crate::kind::{KDOC_MARKDOWN_LINK, KDOC_TAG, KindSet, WHITE_SPACE};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -11,6 +11,10 @@ fn is_kdoc_tag_alignment(tree: &Tree, node: Node) -> bool {
 }
 
 impl Rule for NoMultipleSpacesRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[WHITE_SPACE])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) == WHITE_SPACE
             && tree.len(node) > 1

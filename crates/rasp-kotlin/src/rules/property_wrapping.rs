@@ -2,7 +2,9 @@ use super::parameter_wrapping::{Declaration, DeclarationWrapping};
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
-use crate::kind::{CALL_EXPRESSION, COLON, DOT_QUALIFIED_EXPRESSION, EQ, PROPERTY, TYPE_REFERENCE};
+use crate::kind::{
+    CALL_EXPRESSION, COLON, DOT_QUALIFIED_EXPRESSION, EQ, KindSet, PROPERTY, TYPE_REFERENCE,
+};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -11,6 +13,10 @@ pub struct PropertyWrappingRule {
 }
 
 impl Rule for PropertyWrappingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[PROPERTY])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.wrapping = Some(DeclarationWrapping::new(config));
     }

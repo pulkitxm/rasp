@@ -2,7 +2,7 @@ use crate::config::{Config, IndentConfig};
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    BINARY_EXPRESSION, CALL_EXPRESSION, CONDITION, ELVIS, EQ, FUN, FUNCTION_LITERAL,
+    BINARY_EXPRESSION, CALL_EXPRESSION, CONDITION, ELVIS, EQ, FUN, FUNCTION_LITERAL, KindSet,
     LAMBDA_ARGUMENT, LAMBDA_EXPRESSION, LBRACE, LONG_STRING_TEMPLATE_ENTRY, OPERATION_REFERENCE,
     PROPERTY, RBRACE, VALUE_ARGUMENT,
 };
@@ -84,6 +84,10 @@ pub struct BinaryExpressionWrappingRule {
 }
 
 impl Rule for BinaryExpressionWrappingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[BINARY_EXPRESSION])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.layout = Layout::new(config);
     }

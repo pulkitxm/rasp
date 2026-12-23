@@ -1,6 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
-use crate::kind::{FUN, NULLABLE_TYPE, TYPE_REFERENCE, VALUE_PARAMETER_LIST};
+use crate::kind::{FUN, KindSet, NULLABLE_TYPE, TYPE_REFERENCE, VALUE_PARAMETER_LIST};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -25,6 +25,10 @@ fn remove_spaces_before_parameters(tree: &mut Tree, start: Option<Node>, emitter
 }
 
 impl Rule for FunctionTypeReferenceSpacingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[FUN])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != FUN {
             return Ok(());

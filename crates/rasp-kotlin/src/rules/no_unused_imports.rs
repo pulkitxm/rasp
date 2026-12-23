@@ -4,7 +4,7 @@ use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
     BY_KEYWORD, CALL_EXPRESSION, DOT, DOT_QUALIFIED_EXPRESSION, FILE, IDENTIFIER, IMPORT_DIRECTIVE,
-    KDOC_MARKDOWN_LINK, KT_EXPRESSION, OPERATION_REFERENCE, PACKAGE_DIRECTIVE,
+    KDOC_MARKDOWN_LINK, KT_EXPRESSION, KindSet, OPERATION_REFERENCE, PACKAGE_DIRECTIVE,
     REFERENCE_EXPRESSION,
 };
 use crate::tree::{Node, Tree};
@@ -338,6 +338,10 @@ impl NoUnusedImportsRule {
 }
 
 impl Rule for NoUnusedImportsRule {
+    fn kinds_after(&self) -> KindSet {
+        KindSet::new(&[FILE])
+    }
+
     fn after_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != FILE {
             return Ok(());

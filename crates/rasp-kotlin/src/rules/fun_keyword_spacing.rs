@@ -1,12 +1,16 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{FUN_KEYWORD, IDENTIFIER, WHITE_SPACE};
+use crate::kind::{FUN_KEYWORD, IDENTIFIER, KindSet, WHITE_SPACE};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
 pub struct FunKeywordSpacingRule;
 
 impl Rule for FunKeywordSpacingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[FUN_KEYWORD])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != FUN_KEYWORD {
             return Ok(());

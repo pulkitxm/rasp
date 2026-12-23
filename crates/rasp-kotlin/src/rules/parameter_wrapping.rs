@@ -3,8 +3,8 @@ use crate::config::{Config, IndentConfig, MAX_LINE_LENGTH_OFF};
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    CALL_EXPRESSION, COLON, COMMA, EQ, IDENTIFIER, Kind, REGULAR_STRING_PART, TYPE_REFERENCE,
-    VALUE_PARAMETER, WHITE_SPACE,
+    CALL_EXPRESSION, COLON, COMMA, EQ, IDENTIFIER, Kind, KindSet, REGULAR_STRING_PART,
+    TYPE_REFERENCE, VALUE_PARAMETER, WHITE_SPACE,
 };
 use crate::tree::{Node, Tree};
 
@@ -114,6 +114,10 @@ impl DeclarationWrapping {
 }
 
 impl Rule for ParameterWrappingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[VALUE_PARAMETER])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.wrapping = Some(DeclarationWrapping::new(config));
     }

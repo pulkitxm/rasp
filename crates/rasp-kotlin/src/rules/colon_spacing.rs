@@ -1,8 +1,8 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    ANNOTATION, ANNOTATION_ENTRY, BLOCK, CLASS, COLON, EQ, FUN, OBJECT_DECLARATION, PROPERTY,
-    SECONDARY_CONSTRUCTOR, TYPE_CONSTRAINT, TYPE_PARAMETER_LIST,
+    ANNOTATION, ANNOTATION_ENTRY, BLOCK, CLASS, COLON, EQ, FUN, KindSet, OBJECT_DECLARATION,
+    PROPERTY, SECONDARY_CONSTRUCTOR, TYPE_CONSTRAINT, TYPE_PARAMETER_LIST,
 };
 use crate::tree::{Node, Tree};
 
@@ -146,6 +146,10 @@ fn add_missing_spacing(tree: &mut Tree, colon: Node, emitter: &mut Emitter) {
 }
 
 impl Rule for SpacingAroundColonRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[COLON])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) == COLON {
             remove_newline_before(tree, node, emitter)?;

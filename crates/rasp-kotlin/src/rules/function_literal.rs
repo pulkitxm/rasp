@@ -3,8 +3,8 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    ARROW, BLOCK, ELSE, FUNCTION_LITERAL, LAMBDA_ARGUMENT, LAMBDA_EXPRESSION, LBRACE, RBRACE, THEN,
-    VALUE_PARAMETER, VALUE_PARAMETER_LIST, WHEN_ENTRY,
+    ARROW, BLOCK, ELSE, FUNCTION_LITERAL, KindSet, LAMBDA_ARGUMENT, LAMBDA_EXPRESSION, LBRACE,
+    RBRACE, THEN, VALUE_PARAMETER, VALUE_PARAMETER_LIST, WHEN_ENTRY,
 };
 use crate::tree::{Node, Tree};
 
@@ -16,6 +16,10 @@ pub struct FunctionLiteralRule {
 }
 
 impl Rule for FunctionLiteralRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[FUNCTION_LITERAL])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.layout = Layout::new(config);
     }

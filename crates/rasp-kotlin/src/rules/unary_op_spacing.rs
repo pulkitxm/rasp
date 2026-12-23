@@ -1,12 +1,16 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{POSTFIX_EXPRESSION, PREFIX_EXPRESSION};
+use crate::kind::{KindSet, POSTFIX_EXPRESSION, PREFIX_EXPRESSION};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
 pub struct SpacingAroundUnaryOperatorRule;
 
 impl Rule for SpacingAroundUnaryOperatorRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[PREFIX_EXPRESSION, POSTFIX_EXPRESSION])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if !tree.is_any_kind(node, &[PREFIX_EXPRESSION, POSTFIX_EXPRESSION]) {
             return Ok(());

@@ -3,8 +3,8 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    CLASS, FUN, IDENTIFIER, Kind, MODIFIER_LIST, OBJECT_DECLARATION, PROPERTY, TYPE_REFERENCE,
-    TYPEALIAS,
+    CLASS, FUN, IDENTIFIER, Kind, KindSet, MODIFIER_LIST, OBJECT_DECLARATION, PROPERTY,
+    TYPE_REFERENCE, TYPEALIAS,
 };
 use crate::tree::{Node, Tree};
 
@@ -133,6 +133,10 @@ fn violation(tree: &Tree, root: Node, file: &str) -> Option<String> {
 }
 
 impl Rule for FilenameRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.path.clone_from(&config.file_path);
     }

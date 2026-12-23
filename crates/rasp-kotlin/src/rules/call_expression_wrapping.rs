@@ -3,8 +3,8 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    ARROW, CALL_EXPRESSION, FUNCTION_LITERAL, LAMBDA_ARGUMENT, LAMBDA_EXPRESSION, LBRACE, LPAR,
-    RBRACE, REFERENCE_EXPRESSION, RPAR, VALUE_ARGUMENT_LIST,
+    ARROW, CALL_EXPRESSION, FUNCTION_LITERAL, KindSet, LAMBDA_ARGUMENT, LAMBDA_EXPRESSION, LBRACE,
+    LPAR, RBRACE, REFERENCE_EXPRESSION, RPAR, VALUE_ARGUMENT_LIST,
 };
 use crate::tree::{Node, Tree};
 
@@ -14,6 +14,10 @@ pub struct CallExpressionWrappingRule {
 }
 
 impl Rule for CallExpressionWrappingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[CALL_EXPRESSION])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.layout = Layout::new(config);
     }

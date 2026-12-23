@@ -1,7 +1,7 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    BLOCK, CALL_EXPRESSION, FUNCTION_LITERAL, IDENTIFIER, LABEL, LABEL_QUALIFIER,
+    BLOCK, CALL_EXPRESSION, FUNCTION_LITERAL, IDENTIFIER, KindSet, LABEL, LABEL_QUALIFIER,
     LABELED_EXPRESSION, LAMBDA_ARGUMENT, LAMBDA_EXPRESSION, REFERENCE_EXPRESSION, RETURN,
 };
 use crate::tree::{Node, Tree};
@@ -50,6 +50,10 @@ fn unnecessary_return(tree: &Tree, literal: Node) -> Option<(Node, Vec<Node>)> {
 }
 
 impl Rule for LambdaReturnRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[FUNCTION_LITERAL])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) == FUNCTION_LITERAL
             && let Some((node, value)) = unnecessary_return(tree, node)

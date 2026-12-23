@@ -1,13 +1,17 @@
 use super::class_naming::is_camel_case;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{DOT_QUALIFIED_EXPRESSION, PACKAGE_DIRECTIVE, REFERENCE_EXPRESSION};
+use crate::kind::{DOT_QUALIFIED_EXPRESSION, KindSet, PACKAGE_DIRECTIVE, REFERENCE_EXPRESSION};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
 pub struct PackageNameRule;
 
 impl Rule for PackageNameRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[PACKAGE_DIRECTIVE])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != PACKAGE_DIRECTIVE {
             return Ok(());

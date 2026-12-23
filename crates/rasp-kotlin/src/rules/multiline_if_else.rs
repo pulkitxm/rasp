@@ -2,8 +2,8 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    BINARY_EXPRESSION, BLOCK, DOT_QUALIFIED_EXPRESSION, ELSE, ELSE_KEYWORD, IF, Kind, LBRACE,
-    RBRACE, RPAR, THEN,
+    BINARY_EXPRESSION, BLOCK, DOT_QUALIFIED_EXPRESSION, ELSE, ELSE_KEYWORD, IF, Kind, KindSet,
+    LBRACE, RBRACE, RPAR, THEN,
 };
 use crate::tree::{Node, Tree};
 
@@ -129,6 +129,10 @@ fn needs_block(tree: &Tree, branch: Node) -> Flow<bool> {
 }
 
 impl Rule for MultiLineIfElseRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[THEN, ELSE])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.indent = config.indent_config().indent;
     }

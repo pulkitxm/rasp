@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::rc::Rc;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -8,7 +7,7 @@ use regex::Regex;
 use crate::budget::{Budget, Limit};
 use crate::config::{CodeStyle, Config, EndOfLine};
 use crate::ext::Flow;
-use crate::kind::{COMMENTS, ERROR_ELEMENT, FILE, PROPERTY_ACCESSOR, SEMICOLON};
+use crate::kind::{COMMENTS, ERROR_ELEMENT, FILE, Kind, KindSet, PROPERTY_ACCESSOR, SEMICOLON};
 use crate::meaning::difference;
 use crate::parser::{TOO_COMPLEX, parse};
 use crate::rules::{self, Definition};
@@ -128,6 +127,14 @@ impl Emitter {
 }
 
 pub trait Rule {
+    fn kinds(&self) -> KindSet {
+        KindSet::ALL
+    }
+
+    fn kinds_after(&self) -> KindSet {
+        KindSet::ALL
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         let _ = config;
     }
@@ -196,10 +203,48 @@ enum Broken {
     Limit(Limit),
 }
 
+type Mask = u128;
+
+const _: () = assert!(rules::all().len() <= Mask::BITS as usize);
+
+struct Interests {
+    everywhere: [Mask; 2],
+    by_kind: Vec<[Mask; 2]>,
+}
+
+impl Interests {
+    fn new(rules: &[Active], every_kind: bool) -> Self {
+        let mut interests = Self {
+            everywhere: [0; 2],
+            by_kind: vec![[0; 2]; Kind::COUNT],
+        };
+        for (index, active) in rules.iter().enumerate() {
+            let bit = 1 << index;
+            let sets = [active.rule.kinds(), active.rule.kinds_after()];
+            for (phase, set) in sets.into_iter().enumerate() {
+                if every_kind || set.is_all() {
+                    interests.everywhere[phase] |= bit;
+                    continue;
+                }
+                interests.by_kind[FILE.index()][phase] |= bit;
+                for kind in set.kinds() {
+                    interests.by_kind[kind.index()][phase] |= bit;
+                }
+            }
+        }
+        interests
+    }
+
+    fn of(&self, kind: Kind, phase: Phase) -> Mask {
+        self.everywhere[phase as usize] | self.by_kind[kind.index()][phase as usize]
+    }
+}
+
 struct Run<'a> {
     tree: &'a mut Tree,
     rules: Vec<Active>,
-    live: [Rc<[usize]>; 2],
+    interests: Interests,
+    live: [Mask; 2],
     emitter: &'a mut Emitter,
     suppressions: &'a mut Suppressions,
     budget: Budget,
@@ -219,17 +264,15 @@ impl Run<'_> {
             && self.tree.parent(node).is_none()
     }
 
-    fn retire(&mut self, phase: Phase, rule: usize) {
-        let live = &mut self.live[phase as usize];
-        *live = live
-            .iter()
-            .copied()
-            .filter(|index| *index != rule)
-            .collect();
+    const fn retire(&mut self, phase: Phase, rule: usize) {
+        self.live[phase as usize] &= !(1 << rule);
     }
 
-    fn visit_node(&mut self, node: Node, live: &[usize], phase: Phase) -> Result<bool, Broken> {
-        for index in live.iter().copied() {
+    fn visit_node(&mut self, node: Node, live: Mask, phase: Phase) -> Result<bool, Broken> {
+        let mut waiting = live & self.interests.of(self.tree.kind(node), phase);
+        while waiting != 0 {
+            let index = waiting.trailing_zeros() as usize;
+            waiting &= waiting - 1;
             let active = &mut self.rules[index];
             if self.suppressions.any(self.tree)
                 && !active.ignores_suppressions
@@ -269,8 +312,8 @@ impl Run<'_> {
         self.budget
             .spend(self.tree, self.emitter.memory())
             .map_err(Broken::Limit)?;
-        let [before, after] = self.live.clone();
-        if !self.visit_node(node, &before, Phase::Before)? {
+        let [before, after] = self.live;
+        if !self.visit_node(node, before, Phase::Before)? {
             return Ok(false);
         }
         let mut complete = true;
@@ -283,7 +326,7 @@ impl Run<'_> {
         if !complete {
             return Ok(false);
         }
-        self.visit_node(node, &after, Phase::After)
+        self.visit_node(node, after, Phase::After)
     }
 
     fn execute(&mut self, config: &Config) -> Result<(), Broken> {
@@ -451,11 +494,12 @@ impl<'a> Session<'a> {
                     rule: (definition.make)(),
                 })
                 .collect();
-            let live: Rc<[usize]> = (0..rules.len()).collect();
+            let interests = Interests::new(&rules, self.config.every_kind);
             let mut run = Run {
                 tree: &mut self.tree,
                 rules,
-                live: [Rc::clone(&live), live],
+                interests,
+                live: [Mask::MAX; 2],
                 emitter,
                 suppressions: &mut self.suppressions,
                 budget: self.config.budget,
@@ -833,5 +877,43 @@ mod tests {
             "The formatter stopped unexpectedly"
         );
         assert_eq!(with_stack(|| 1).unwrap(), 1);
+    }
+
+    #[test]
+    fn the_kinds_of_a_rule_are_all_it_looks_at() {
+        let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/kotlin");
+        let mut samples = 0;
+        for entry in std::fs::read_dir(fixtures).unwrap() {
+            let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            let mut rest = text.as_str();
+            while let Some((header, text)) = rest
+                .strip_prefix("== ")
+                .and_then(|rest| rest.split_once('\n'))
+            {
+                let length = header.split_once(' ').unwrap().0.parse().unwrap();
+                let (source, after) = text.split_at(length);
+                rest = &after[1..];
+                let styles = ["ktlint_official", "android_studio"];
+                let mut config = Config::from_properties(
+                    [
+                        ("ktlint_code_style", styles[samples % 2]),
+                        ("ktlint_experimental", "enabled"),
+                    ]
+                    .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                    .into(),
+                );
+                let run = |config: &Config| {
+                    (
+                        lint_once(source, "A.kt", config),
+                        format_once(source, "A.kt", config),
+                    )
+                };
+                let with_kinds = run(&config);
+                config.every_kind = true;
+                assert_eq!(with_kinds, run(&config), "{source}");
+                samples += 1;
+            }
+        }
+        assert!(samples > 100, "{samples}");
     }
 }

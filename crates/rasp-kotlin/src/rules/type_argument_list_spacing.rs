@@ -2,7 +2,7 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    CALL_EXPRESSION, GT, LAMBDA_ARGUMENT, LT, SUPER_EXPRESSION, SUPER_TYPE_LIST,
+    CALL_EXPRESSION, GT, KindSet, LAMBDA_ARGUMENT, LT, SUPER_EXPRESSION, SUPER_TYPE_LIST,
     TYPE_ARGUMENT_LIST, TYPE_REFERENCE,
 };
 use crate::tree::{Node, Tree};
@@ -65,6 +65,10 @@ impl TypeArgumentListSpacingRule {
 }
 
 impl Rule for TypeArgumentListSpacingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[TYPE_ARGUMENT_LIST, SUPER_TYPE_LIST, SUPER_EXPRESSION])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.indent = config.indent_config().indent;
     }

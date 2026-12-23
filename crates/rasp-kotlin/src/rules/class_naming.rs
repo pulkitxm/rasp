@@ -5,7 +5,7 @@ use regex::Regex;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    CLASS, DOT_QUALIFIED_EXPRESSION, IDENTIFIER, IMPORT_DIRECTIVE, OBJECT_DECLARATION,
+    CLASS, DOT_QUALIFIED_EXPRESSION, IDENTIFIER, IMPORT_DIRECTIVE, KindSet, OBJECT_DECLARATION,
 };
 use crate::tree::{Node, Tree};
 
@@ -174,6 +174,10 @@ fn imports_junit_jupiter(tree: &Tree, import: Node) -> bool {
 }
 
 impl Rule for ClassNamingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[IMPORT_DIRECTIVE, CLASS, OBJECT_DECLARATION])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         let kind = tree.kind(node);
         if kind == IMPORT_DIRECTIVE {

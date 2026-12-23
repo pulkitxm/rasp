@@ -2,8 +2,8 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    ANNOTATION_ENTRY, ARROW, BLOCK, CLASS, CLASS_BODY, ENUM_KEYWORD, FUNCTION_LITERAL, LBRACE,
-    MODIFIER_LIST, RBRACE, VALUE_PARAMETER_LIST, WHEN,
+    ANNOTATION_ENTRY, ARROW, BLOCK, CLASS, CLASS_BODY, ENUM_KEYWORD, FUNCTION_LITERAL, KindSet,
+    LBRACE, MODIFIER_LIST, RBRACE, VALUE_PARAMETER_LIST, WHEN,
 };
 use crate::tree::{Node, Tree};
 
@@ -13,6 +13,10 @@ pub struct StatementWrappingRule {
 }
 
 impl Rule for StatementWrappingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[BLOCK, CLASS_BODY, WHEN])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.indent = config.indent_config().indent;
     }

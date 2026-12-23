@@ -1,6 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{RBRACE, WHITE_SPACE};
+use crate::kind::{KindSet, RBRACE, WHITE_SPACE};
 use crate::tree::{Node, Tree, utf16_len};
 
 #[derive(Default)]
@@ -18,6 +18,10 @@ pub(super) fn without_blank_lines(tree: &Tree, space: Node) -> Option<String> {
 }
 
 impl Rule for NoBlankLineBeforeRbraceRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[WHITE_SPACE])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != WHITE_SPACE {
             return Ok(());

@@ -2,7 +2,8 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    BLOCK, COLON, EQ, FUN, Kind, LBRACE, RBRACE, RETURN, RETURN_KEYWORD, THROW, TYPE_REFERENCE,
+    BLOCK, COLON, EQ, FUN, Kind, KindSet, LBRACE, RBRACE, RETURN, RETURN_KEYWORD, THROW,
+    TYPE_REFERENCE,
 };
 use crate::tree::{Node, Tree};
 
@@ -90,6 +91,10 @@ fn replace_throw(tree: &mut Tree, function: Node, block: Node, expression: Node)
 }
 
 impl Rule for FunctionExpressionBodyRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[BLOCK])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.disabled = config.indent_config().disabled;
     }

@@ -2,7 +2,7 @@ use crate::config::{CodeStyle, Config};
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    BLOCK, CLASS, CLASS_BODY, CLASS_INITIALIZER, EQ, FUN, FUNCTION_LITERAL, LBRACE,
+    BLOCK, CLASS, CLASS_BODY, CLASS_INITIALIZER, EQ, FUN, FUNCTION_LITERAL, KindSet, LBRACE,
     OBJECT_DECLARATION, OBJECT_LITERAL, PROPERTY, PROPERTY_ACCESSOR, RETURN_KEYWORD,
     VALUE_ARGUMENT, WHEN,
 };
@@ -53,6 +53,10 @@ fn is_allowed(tree: &Tree, node: Node) -> bool {
 }
 
 impl Rule for BlankLineBeforeDeclarationRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[CLASS, CLASS_INITIALIZER, FUN, OBJECT_DECLARATION, PROPERTY])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.disabled = config.code_style == CodeStyle::IntellijIdea;
     }

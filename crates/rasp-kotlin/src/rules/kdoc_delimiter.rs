@@ -1,7 +1,8 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Crash, Flow, OrCrash};
 use crate::kind::{
-    KDOC, KDOC_END, KDOC_LEADING_ASTERISK, KDOC_SECTION, KDOC_START, KDOC_TEXT, WHITE_SPACE,
+    KDOC, KDOC_END, KDOC_LEADING_ASTERISK, KDOC_SECTION, KDOC_START, KDOC_TEXT, KindSet,
+    WHITE_SPACE,
 };
 use crate::tree::{Node, Tree, utf16_len};
 
@@ -328,6 +329,16 @@ fn visit_single_line_end(tree: &mut Tree, node: Node, emitter: &mut Emitter) -> 
 }
 
 impl Rule for KdocDelimiterRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[
+            KDOC_START,
+            KDOC_SECTION,
+            KDOC_LEADING_ASTERISK,
+            KDOC_TEXT,
+            KDOC_END,
+        ])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         match tree.kind(node) {
             KDOC_START if !is_multiline(tree, node) => visit_single_line_start(tree, node, emitter),

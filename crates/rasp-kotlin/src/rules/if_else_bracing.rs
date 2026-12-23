@@ -2,7 +2,7 @@ use super::multiline_if_else::wrap_branch;
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
-use crate::kind::{BLOCK, ELSE, IF, THEN};
+use crate::kind::{BLOCK, ELSE, IF, KindSet, THEN};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -37,6 +37,10 @@ impl IfElseBracingRule {
 }
 
 impl Rule for IfElseBracingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[IF])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.indent = config.indent_config().indent;
     }

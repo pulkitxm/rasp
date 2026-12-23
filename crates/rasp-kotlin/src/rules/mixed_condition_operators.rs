@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
-use crate::kind::{ANDAND, BINARY_EXPRESSION, Kind, OPERATION_REFERENCE, OROR};
+use crate::kind::{ANDAND, BINARY_EXPRESSION, Kind, KindSet, OPERATION_REFERENCE, OROR};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -25,6 +25,10 @@ fn logical_operator(tree: &Tree, expression: Node) -> Option<Kind> {
 }
 
 impl Rule for MixedConditionOperatorsRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[BINARY_EXPRESSION])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != BINARY_EXPRESSION {
             return Ok(());

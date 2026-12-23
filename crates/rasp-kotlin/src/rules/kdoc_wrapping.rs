@@ -1,12 +1,16 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{KDOC, KDOC_END, KDOC_START};
+use crate::kind::{KDOC, KDOC_END, KDOC_START, KindSet};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
 pub struct KdocWrappingRule;
 
 impl Rule for KdocWrappingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[KDOC])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != KDOC {
             return Ok(());

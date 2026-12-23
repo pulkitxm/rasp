@@ -1,6 +1,7 @@
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
+use crate::kind::KindSet;
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -9,6 +10,10 @@ pub struct FinalNewlineRule {
 }
 
 impl Rule for FinalNewlineRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.insert = config.insert_final_newline();
     }

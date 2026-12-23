@@ -1,12 +1,16 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{FUNCTION_TYPE, MODIFIER_LIST};
+use crate::kind::{FUNCTION_TYPE, KindSet, MODIFIER_LIST};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
 pub struct FunctionTypeModifierSpacingRule;
 
 impl Rule for FunctionTypeModifierSpacingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[MODIFIER_LIST])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != MODIFIER_LIST {
             return Ok(());

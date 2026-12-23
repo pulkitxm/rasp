@@ -1,7 +1,7 @@
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
-use crate::kind::{BLOCK, CATCH, FINALLY, Kind, LBRACE, RBRACE, TRY};
+use crate::kind::{BLOCK, CATCH, COMMENTS, FINALLY, Kind, KindSet, LBRACE, RBRACE, TRY};
 use crate::tree::{Node, Tree};
 
 const TRY_CATCH_FINALLY: &[Kind] = &[TRY, CATCH, FINALLY];
@@ -69,6 +69,10 @@ impl TryCatchFinallySpacingRule {
 }
 
 impl Rule for TryCatchFinallySpacingRule {
+    fn kinds(&self) -> KindSet {
+        COMMENTS.or(KindSet::new(&[BLOCK, CATCH, FINALLY]))
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.indent = config.indent_config().indent;
     }

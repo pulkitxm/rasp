@@ -1,7 +1,7 @@
 use crate::config::{Config, Defaults};
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
-use crate::kind::{WHEN, WHEN_ENTRY};
+use crate::kind::{KindSet, WHEN, WHEN_ENTRY};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -68,6 +68,10 @@ fn remove_blank_lines_before(tree: &mut Tree, entry: Node, emitter: &mut Emitter
 }
 
 impl Rule for BlankLineBetweenWhenConditions {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[WHEN])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.add_blank_lines = config.boolean(
             "ij_kotlin_line_break_after_multiline_when_entry",

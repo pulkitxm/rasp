@@ -1,12 +1,16 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
-use crate::kind::{ANNOTATION_ENTRY, MODIFIER_LIST};
+use crate::kind::{ANNOTATION_ENTRY, KindSet, MODIFIER_LIST};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
 pub struct AnnotationSpacingRule;
 
 impl Rule for AnnotationSpacingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[MODIFIER_LIST])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != MODIFIER_LIST {
             return Ok(());

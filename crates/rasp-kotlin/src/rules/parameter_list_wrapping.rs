@@ -4,7 +4,7 @@ use crate::config::{CodeStyle, Config, IndentConfig, MAX_LINE_LENGTH_OFF};
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    CALL_EXPRESSION, FUNCTION_LITERAL, FUNCTION_TYPE, LPAR, NULLABLE_TYPE, RPAR,
+    CALL_EXPRESSION, FUNCTION_LITERAL, FUNCTION_TYPE, KindSet, LPAR, NULLABLE_TYPE, RPAR,
     VALUE_ARGUMENT_LIST, VALUE_PARAMETER, VALUE_PARAMETER_LIST,
 };
 use crate::lines::Until;
@@ -179,6 +179,10 @@ impl Settings {
 }
 
 impl Rule for ParameterListWrappingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[NULLABLE_TYPE, VALUE_PARAMETER_LIST])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         let indent = config.indent_config();
         self.settings = (!indent.disabled).then(|| Settings {

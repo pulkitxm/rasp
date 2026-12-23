@@ -1,7 +1,7 @@
 use super::comment_wrapping::{on_same_line, space_after_or_self, space_before_or_self};
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{BLOCK_COMMENT, EOL_COMMENT};
+use crate::kind::{BLOCK_COMMENT, EOL_COMMENT, KindSet};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -20,6 +20,10 @@ fn end_of_line_comment(comment: &str) -> String {
 }
 
 impl Rule for NoSingleLineBlockCommentRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[BLOCK_COMMENT])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != BLOCK_COMMENT || tree.text_contains(node, '\n') {
             return Ok(());

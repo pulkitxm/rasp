@@ -638,6 +638,13 @@ impl Kind {
         INFO[usize::from(self.0)].token
     }
 
+    pub const COUNT: usize = COUNT;
+
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
     #[must_use]
     pub fn is_keyword(self) -> bool {
         INFO[usize::from(self.0)].keyword
@@ -654,6 +661,8 @@ impl fmt::Debug for Kind {
 pub struct KindSet([u64; 5]);
 
 impl KindSet {
+    pub const ALL: Self = Self([u64::MAX; 5]);
+
     #[must_use]
     pub const fn new(kinds: &[Kind]) -> Self {
         let mut bits = [0_u64; 5];
@@ -675,6 +684,16 @@ impl KindSet {
             index += 1;
         }
         Self(bits)
+    }
+
+    #[must_use]
+    pub fn is_all(self) -> bool {
+        self.0 == Self::ALL.0
+    }
+
+    pub fn kinds(self) -> impl Iterator<Item = Kind> {
+        let last = u16::try_from(COUNT).unwrap_or(u16::MAX);
+        (0..last).map(Kind).filter(move |kind| self.contains(*kind))
     }
 
     #[must_use]

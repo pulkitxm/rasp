@@ -2,7 +2,7 @@ use super::blank_line_between_when_conditions::newlines;
 use crate::config::{CodeStyle, Config};
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{IMPORT_LIST, PACKAGE_DIRECTIVE};
+use crate::kind::{IMPORT_LIST, KindSet, PACKAGE_DIRECTIVE};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -11,6 +11,10 @@ pub struct BlankLineBeforeImports {
 }
 
 impl Rule for BlankLineBeforeImports {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[PACKAGE_DIRECTIVE])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.disabled = config.code_style == CodeStyle::IntellijIdea;
     }

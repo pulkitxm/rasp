@@ -1,6 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{CALLABLE_REFERENCE_EXPRESSION, CLASS_LITERAL_EXPRESSION, COLONCOLON};
+use crate::kind::{CALLABLE_REFERENCE_EXPRESSION, CLASS_LITERAL_EXPRESSION, COLONCOLON, KindSet};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -39,6 +39,10 @@ fn remove_space(tree: &mut Tree, space: Node, removal: Removal) {
 }
 
 impl Rule for SpacingAroundDoubleColonRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[COLONCOLON])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != COLONCOLON {
             return Ok(());

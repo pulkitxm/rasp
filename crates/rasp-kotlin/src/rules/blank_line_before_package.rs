@@ -2,7 +2,7 @@ use super::blank_line_between_when_conditions::contains_blank_line;
 use crate::config::{CodeStyle, Config};
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{IMPORT_LIST, PACKAGE_DIRECTIVE};
+use crate::kind::{IMPORT_LIST, KindSet, PACKAGE_DIRECTIVE};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -26,6 +26,10 @@ pub(super) fn add_blank_line_before(
 }
 
 impl Rule for BlankLineBeforePackage {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[PACKAGE_DIRECTIVE, IMPORT_LIST])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.disabled = config.code_style == CodeStyle::IntellijIdea;
     }

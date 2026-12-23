@@ -2,7 +2,7 @@ use super::no_single_line_block_comment::is_blank;
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
-use crate::kind::{ARROW, BLOCK, WHEN, WHEN_ENTRY};
+use crate::kind::{ARROW, BLOCK, KindSet, WHEN, WHEN_ENTRY};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -90,6 +90,10 @@ impl WhenEntryBracing {
 }
 
 impl Rule for WhenEntryBracing {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[WHEN])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.indent = config.indent_config().indent;
     }

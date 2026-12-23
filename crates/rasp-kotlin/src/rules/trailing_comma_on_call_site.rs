@@ -2,7 +2,7 @@ use crate::config::{Config, Defaults};
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    COLLECTION_LITERAL_EXPRESSION, COMMA, FUNCTION_LITERAL, GT, INDICES, RBRACKET, RPAR,
+    COLLECTION_LITERAL_EXPRESSION, COMMA, FUNCTION_LITERAL, GT, INDICES, KindSet, RBRACKET, RPAR,
     TYPE_ARGUMENT_LIST, VALUE_ARGUMENT, VALUE_ARGUMENT_LIST,
 };
 use crate::tree::{Node, Tree};
@@ -39,6 +39,10 @@ fn is_multiline(tree: &Tree, list: Node) -> bool {
 }
 
 impl Rule for TrailingCommaOnCallSiteRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[RBRACKET, GT, RPAR])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.allowed = config.boolean("ij_kotlin_allow_trailing_comma_on_call_site", &ALLOWED);
     }

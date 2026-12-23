@@ -3,8 +3,8 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    CLASS_BODY, COMPANION_BLOCK, CONST_KEYWORD, FILE, GET_KEYWORD, IDENTIFIER, OBJECT_DECLARATION,
-    OVERRIDE_KEYWORD, PROPERTY, PROPERTY_ACCESSOR, VAL_KEYWORD,
+    CLASS_BODY, COMPANION_BLOCK, CONST_KEYWORD, FILE, GET_KEYWORD, IDENTIFIER, KindSet,
+    OBJECT_DECLARATION, OVERRIDE_KEYWORD, PROPERTY, PROPERTY_ACCESSOR, VAL_KEYWORD,
 };
 use crate::tree::{Node, Tree};
 
@@ -62,6 +62,10 @@ impl PropertyNamingRule {
 }
 
 impl Rule for PropertyNamingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[PROPERTY])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.pascal_case_constants = config
             .property("ktlint_property_naming_constant_naming")

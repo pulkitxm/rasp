@@ -3,7 +3,7 @@ use crate::config::{Config, IndentConfig};
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    CONTEXT_PARAMETER_LIST, CONTEXT_RECEIVER, FUNCTION_TYPE, GT, Kind, PROPERTY, RPAR,
+    CONTEXT_PARAMETER_LIST, CONTEXT_RECEIVER, FUNCTION_TYPE, GT, Kind, KindSet, PROPERTY, RPAR,
     TYPE_ARGUMENT_LIST, TYPE_PROJECTION, TYPE_REFERENCE, VALUE_PARAMETER, VALUE_PARAMETER_LIST,
 };
 use crate::tree::{Node, Tree};
@@ -151,6 +151,10 @@ impl ContextWrapping {
 }
 
 impl Rule for ContextReceiverWrappingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[CONTEXT_PARAMETER_LIST, TYPE_ARGUMENT_LIST])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.wrapping = Some(ContextWrapping::new(config));
     }

@@ -1,6 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::BLOCK_COMMENT;
+use crate::kind::{BLOCK_COMMENT, KindSet};
 use crate::tree::{Node, Tree, utf16_len};
 
 const LINE_TERMINATORS: [char; 4] = ['\r', '\u{85}', '\u{2028}', '\u{2029}'];
@@ -9,6 +9,10 @@ const LINE_TERMINATORS: [char; 4] = ['\r', '\u{85}', '\u{2028}', '\u{2029}'];
 pub struct BlockCommentInitialStarAlignmentRule;
 
 impl Rule for BlockCommentInitialStarAlignmentRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[BLOCK_COMMENT])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != BLOCK_COMMENT || !tree.text_contains(node, '\n') {
             return Ok(());

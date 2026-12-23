@@ -5,9 +5,10 @@ use regex::Regex;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    CALL_EXPRESSION, CLOSING_QUOTE, DOT_QUALIFIED_EXPRESSION, LITERAL_STRING_TEMPLATE_ENTRY,
-    LONG_STRING_TEMPLATE_ENTRY, LONG_TEMPLATE_ENTRY_START, PROPERTY, REFERENCE_EXPRESSION,
-    SHORT_STRING_TEMPLATE_ENTRY, STRING_TEMPLATE, SUPER_EXPRESSION, THIS_EXPRESSION,
+    CALL_EXPRESSION, CLOSING_QUOTE, DOT_QUALIFIED_EXPRESSION, KindSet,
+    LITERAL_STRING_TEMPLATE_ENTRY, LONG_STRING_TEMPLATE_ENTRY, LONG_TEMPLATE_ENTRY_START, PROPERTY,
+    REFERENCE_EXPRESSION, SHORT_STRING_TEMPLATE_ENTRY, STRING_TEMPLATE, SUPER_EXPRESSION,
+    THIS_EXPRESSION,
 };
 use crate::tree::{Node, Tree};
 
@@ -18,6 +19,10 @@ static SIMPLE_NAME: LazyLock<Option<Regex>> =
 pub struct StringTemplateRule;
 
 impl Rule for StringTemplateRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[LONG_STRING_TEMPLATE_ENTRY])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != LONG_STRING_TEMPLATE_ENTRY {
             return Ok(());

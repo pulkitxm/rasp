@@ -184,6 +184,10 @@ impl Settings {
 }
 
 impl Rule for ArgumentListWrappingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[VALUE_ARGUMENT_LIST])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.settings =
             minimum_count(config, MAXIMUM_ARGUMENTS, usize::MAX, 8).map(|maximum_arguments| {
