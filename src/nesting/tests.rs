@@ -17,7 +17,6 @@ fn the_end_of_an_ordinary_file_is_not_read_again() {
 fn deep_scripts_are_found_wherever_the_depth_starts() {
     let filler = FUNCTION.repeat(5000);
     let deep = |levels: usize| "[".repeat(levels) + &"]".repeat(levels);
-    let groups = |levels: usize, end: &str| "(?:".repeat(levels) + "a" + &")+".repeat(levels) + end;
     for (text, expected) in [
         (deep(MAX_NESTING), false),
         (deep(2 * MAX_NESTING), true),
