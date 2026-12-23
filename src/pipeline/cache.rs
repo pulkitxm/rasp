@@ -80,7 +80,7 @@ impl Kind {
 
     const fn others(self) -> &'static [&'static str] {
         match self {
-            Self::Terraform => &[".hcl", ".tflint.json"],
+            Self::Terraform => &[".hcl", ".tflint.json", ".tfvars.json"],
             Self::Protobuf => &[
                 "buf.yaml",
                 "buf.mod",
@@ -96,8 +96,9 @@ impl Kind {
         ends(path, self.starts())
             || ends(path, self.others())
             || (self == Self::Terraform
-                && crate::tools::terraform::finds_unused(config)
-                && rasp_infra::tflint::is_helper(&name))
+                && (rasp_infra::tflint::is_partial(&name)
+                    || (crate::tools::terraform::finds_unused(config)
+                        && rasp_infra::tflint::is_helper(&name))))
     }
 }
 
@@ -159,9 +160,11 @@ pub(crate) fn config_digest(root: &Path) -> String {
 
 fn digest_of(loaded: &crate::config::Loaded, kind: Kind) -> String {
     let crate::config::Loaded { config, root } = loaded;
-    let is_kept = |entry: &ignore::DirEntry| {
+    let own = crate::cache::dir_inside(root).map(|dir| root.join(dir));
+    let is_kept = move |entry: &ignore::DirEntry| {
         let is_dir = entry.file_type().is_some_and(|kind| kind.is_dir());
-        !is_dir || !DOWNLOADED.iter().any(|name| entry.file_name() == *name)
+        let is_own = own.as_ref().is_some_and(|own| entry.path() == own);
+        !is_dir || !(is_own || DOWNLOADED.iter().any(|name| entry.file_name() == *name))
     };
     let mut found: Vec<PathBuf> = ignore::WalkBuilder::new(root)
         .standard_filters(false)

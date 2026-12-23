@@ -1201,6 +1201,13 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         setup.extras.changed.as_deref(),
         setup.extras.affected.as_deref(),
     )?;
+    let names = named(&setup.extras.rest, &setup.cwd);
+    if let Some(name) = names
+        .iter()
+        .find(|path| path.is_symlink() && !path.exists())
+    {
+        bail!("no such path {}", engine::relative(&setup.cwd, name));
+    }
     let targets = lint_targets(setup);
     let resolve = only.is_some() || targets.len() > 1;
     let mut external = Vec::new();
@@ -1596,6 +1603,8 @@ fn merged_lint(
         files_checked: scan.checked,
         duration: started.elapsed(),
         failed: found.failed,
+        files_fixed: found.files_fixed,
+        fixes_applied: found.fixes_applied,
         ..engine::Outcome::default()
     };
     let format = lint_format(&setup.extras.rest);
@@ -1680,6 +1689,8 @@ fn lint_to_file(
         files_checked: scan.checked,
         duration: started.elapsed(),
         failed: found.failed,
+        files_fixed: found.files_fixed,
+        fixes_applied: found.fixes_applied,
         ..engine::Outcome::default()
     };
     let target = setup.cwd.join(path);

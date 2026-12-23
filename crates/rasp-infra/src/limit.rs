@@ -306,6 +306,24 @@ pub(crate) fn wait<T>(work: impl FnOnce() -> T) -> T {
     output
 }
 
+pub(crate) fn alone<T>(work: impl FnOnce() -> T) -> T {
+    wait(|| {
+        let outer = CLOCK.get();
+        CLOCK.set(Clock::start(outer.time));
+        let output = work();
+        CLOCK.set(outer);
+        output
+    })
+}
+
+pub(crate) fn stop() {
+    let clock = CLOCK.get();
+    CLOCK.set(Clock {
+        over: clock.end.is_some(),
+        ..clock
+    });
+}
+
 pub(crate) fn step() -> bool {
     let mut clock = CLOCK.get();
     let Some(end) = clock.end.filter(|_| !clock.over) else {

@@ -237,7 +237,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     these rules read. With <code>against</code> under{" "}
     <code>[lint.protobuf]</code> it also depends on the commit that this names.
     A command that starts rasp in another way, such as <code>make lint</code>,
-    needs <code>inputs</code> for files outside its directory.
+    needs <code>inputs</code> for files outside its directory. So does a{" "}
+    <code>varfile</code> of tflint outside of it, and any command that lints
+    Protocol Buffers files outside the project.
   </p>
 
   <h2>Connect tasks into a pipeline</h2>

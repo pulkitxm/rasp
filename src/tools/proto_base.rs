@@ -84,7 +84,12 @@ pub(super) enum Repository {
 
 impl Repository {
     pub(super) fn of(home: &Path, project: &Path) -> Self {
-        if home == project {
+        let tree = std::env::var_os("GIT_WORK_TREE").map(PathBuf::from);
+        let is_in_tree = tree
+            .and_then(|tree| tree.canonicalize().ok())
+            .is_some_and(|tree| home.starts_with(tree));
+        let has_own = || home.ancestors().any(|dir| dir.join(".git").exists());
+        if home == project || (is_in_tree && !has_own()) {
             Self::Own
         } else {
             Self::Other

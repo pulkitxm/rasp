@@ -597,7 +597,8 @@ fn listed(root: &Path, dir: &Path) -> Result<Vec<OsString>, Vec<Finding>> {
     Ok(names)
 }
 
-fn is_partial(name: &str) -> bool {
+#[must_use]
+pub fn is_partial(name: &str) -> bool {
     let is_generated = name.contains(".tf.") && !name.ends_with(".tf.json");
     let is_tofu = [".tofu", ".tofu.json"]
         .iter()

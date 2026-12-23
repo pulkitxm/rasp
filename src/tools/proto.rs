@@ -238,7 +238,7 @@ fn home(target: &Path) -> Option<PathBuf> {
     let has = |dir: &&Path, names: &[&str]| names.iter().any(|name| dir.join(name).exists());
     let folders = || target.ancestors().filter(|dir| dir.is_dir());
     let configured = || folders().filter(|dir| has(dir, &["buf.work.yaml", "buf.yaml"]));
-    let found = folders().find(|dir| has(dir, &[".git"]));
+    let found = folders().find(|dir| has(dir, &[".git"]) || has(dir, &crate::config::FILE_NAMES));
     found.or_else(|| configured().last()).map(Path::to_path_buf)
 }
 
@@ -324,13 +324,19 @@ impl Task<'_> {
     }
 }
 
-fn links_to(files: &HashSet<PathBuf>, targets: &[PathBuf]) -> Vec<PathBuf> {
-    let is_link = |path: &PathBuf| {
+fn links_to(files: &HashSet<PathBuf>, targets: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
+    if files.is_empty() || targets.is_empty() {
+        return Vec::new();
+    }
+    let link = |path: PathBuf| {
         let name = path.file_name().and_then(|name| name.to_str());
-        let real = || path.canonicalize();
-        name.is_some_and(is_proto) && real().is_ok_and(|real| files.contains(&real))
+        let real = path
+            .canonicalize()
+            .ok()
+            .filter(|_| name.is_some_and(is_proto))?;
+        (real != path && files.contains(&real)).then_some((path, real))
     };
-    super::walk(targets).filter(is_link).collect()
+    super::walk(targets).filter_map(link).collect()
 }
 
 pub(crate) fn lint(
@@ -347,30 +353,46 @@ pub(crate) fn lint(
         return lint_in(root, files, options, root);
     }
     let (others, own) = places(root, targets);
-    let mut chosen: BTreeMap<&PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    let above = |path: &Path, targets: &[PathBuf]| {
+        let around = targets.iter().find(|target| path.starts_with(target));
+        around.cloned()
+    };
+    let mut chosen: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
     let mut behind = HashSet::new();
     for file in outside {
-        let around = others.iter().filter(|target| file.starts_with(target));
-        match around.min_by_key(|target| target.components().count()) {
+        match above(&file, &others) {
             Some(target) => chosen.entry(target).or_default().push(file),
             None => _ = behind.insert(file),
         }
     }
-    if !behind.is_empty() {
-        let links = links_to(&behind, &own);
-        inside.extend(if links.is_empty() {
-            behind.into_iter().collect()
-        } else {
-            links
-        });
+    let known: HashSet<PathBuf> = files.iter().cloned().collect();
+    let mut homes: BTreeMap<PathBuf, BTreeSet<PathBuf>> = BTreeMap::new();
+    let mut seen = HashSet::new();
+    for target in others {
+        let files = chosen.remove(&target).unwrap_or_default();
+        let home = home(&target).unwrap_or_else(|| top_of(&target, &files));
+        let place = homes.entry(home.clone()).or_default();
+        place.extend(files);
+        for (link, real) in links_to(&known, std::slice::from_ref(&target)) {
+            _ = seen.insert(real.clone());
+            _ = place.insert(if real.starts_with(&home) { real } else { link });
+        }
     }
-    let mut homes: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
-    for (target, files) in chosen {
-        let home = home(target).unwrap_or_else(|| top_of(target, &files));
-        homes.entry(home).or_default().extend(files);
+    inside.retain(|file| !seen.contains(file) || above(file, &own).is_some());
+    let mut links = links_to(&behind, &own);
+    behind.retain(|file| !seen.contains(file) && !links.iter().any(|(_, real)| real == file));
+    links.sort();
+    let mut entered = links.iter().filter(|(link, _)| !link.is_symlink());
+    if let (Some(against), Some((first, _))) = (options.against(), entered.next()) {
+        note(format!(
+            "{} is behind a link that leads out of the project, so it is not compared with `{against}`",
+            crate::engine::relative(root, first)
+        ));
     }
+    inside.extend(links.into_iter().map(|(link, _)| link).chain(behind));
     let mut linted = Linted::default();
     for (home, files) in homes {
+        let files: Vec<PathBuf> = files.into_iter().collect();
         let mut more = lint_in(&home, &files, options, root)?;
         let found = more.found.iter_mut().map(|found| &mut found.path);
         let failed = more.failed.iter_mut().chain(&mut more.lost);

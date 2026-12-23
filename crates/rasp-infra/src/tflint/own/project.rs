@@ -1,13 +1,14 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::Error;
 use crate::limit;
 use crate::tflint::Report as LintReport;
-use crate::tflint::module::{Module, Store, normal};
+use crate::tflint::module::{Module, Store, is_partial, normal};
 use crate::tflint::pool::Pool;
 
 const SKIPPED: &[&str] = &[".git", ".terraform", ".terragrunt-cache", "node_modules"];
@@ -30,8 +31,8 @@ pub(super) struct Facts {
 #[derive(Debug)]
 pub struct Project {
     root: PathBuf,
-    facts: Mutex<Option<Arc<Facts>>>,
-    around: Mutex<Option<Arc<Facts>>>,
+    facts: Mutex<Option<Known>>,
+    around: Mutex<Option<Known>>,
     declared: Mutex<HashMap<PathBuf, Option<Arc<Names>>>>,
 }
 
@@ -68,8 +69,10 @@ fn is_beside(name: &str) -> bool {
 }
 
 fn read_whole(path: &Path) -> Option<String> {
-    let Ok(data) = path.metadata() else {
-        return path.is_symlink().then(String::new);
+    let data = match path.metadata() {
+        Ok(data) => data,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Some(String::new()),
+        Err(_) => return None,
     };
     if !data.is_file() {
         return Some(String::new());
@@ -264,13 +267,35 @@ fn real(root: &Path, dir: &Path) -> PathBuf {
     path.canonicalize().unwrap_or(path)
 }
 
+type Known = Option<Arc<Facts>>;
+
+fn scanned(known: &Mutex<Option<Known>>, root: &Path) -> Known {
+    let mut known = limit::wait(|| known.lock()).unwrap_or_else(PoisonError::into_inner);
+    let found = known.get_or_insert_with(|| limit::alone(|| scan(root)).map(Arc::new));
+    let found = found.clone();
+    drop(known);
+    if found.is_none() {
+        limit::stop();
+    }
+    found
+}
+
 fn scan(root: &Path) -> Option<Facts> {
     let mut called = HashSet::new();
     let mut facts = Facts {
         root: root.to_path_buf(),
         ..Facts::default()
     };
+    let top = real(root, Path::new(""));
+    let leads_out = |path: &Path| {
+        let real = path.canonicalize();
+        path.is_dir() && real.is_ok_and(|real| !real.starts_with(&top))
+    };
     let walked = walk(root, |dir, name, is_link| {
+        if is_link && !SKIPPED.contains(&name) && leads_out(&root.join(dir).join(name)) {
+            facts.unsure = true;
+            return;
+        }
         let is_module = is_module_file(name);
         if !is_module && !is_beside(name) {
             return;
@@ -334,7 +359,7 @@ pub fn called_outside(root: &Path, folders: &BTreeSet<PathBuf>) -> BTreeSet<Path
     while let Some(dir) = waiting.pop() {
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let name = entry.file_name();
-            if !is_module_file(&name.to_string_lossy()) {
+            if !is_module_file(&name.to_string_lossy()) && !is_partial(&name.to_string_lossy()) {
                 continue;
             }
             if !dir.starts_with(&root) {
@@ -393,11 +418,7 @@ impl Project {
     }
 
     fn facts(&self) -> Option<Arc<Facts>> {
-        let mut known = limit::wait(|| self.facts.lock()).unwrap_or_else(PoisonError::into_inner);
-        if known.is_none() {
-            *known = scan(&self.root).map(Arc::new);
-        }
-        known.clone()
+        scanned(&self.facts, &self.root)
     }
 
     fn around(&self) -> Option<Arc<Facts>> {
@@ -408,11 +429,7 @@ impl Project {
         if top == root {
             return self.facts();
         }
-        let mut known = limit::wait(|| self.around.lock()).unwrap_or_else(PoisonError::into_inner);
-        if known.is_none() {
-            *known = scan(top).map(Arc::new);
-        }
-        known.clone()
+        scanned(&self.around, top)
     }
 
     pub(super) fn is_called(&self, dir: &Path) -> bool {

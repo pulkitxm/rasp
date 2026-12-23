@@ -1546,6 +1546,7 @@ fn a_cached_lint_step_sees_the_other_files_that_rules_read() {
         ("pk/a/main.tf", VERSIONS),
         ("pk/a/a.proto", "syntax = \"proto3\";\npackage pk.a;\n"),
         ("scripts/x.sh", "echo\n"),
+        ("pk/net/more.tofu", ""),
     ]);
     let plan = || {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -1555,7 +1556,12 @@ fn a_cached_lint_step_sees_the_other_files_that_rules_read() {
             .unwrap();
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
-    for file in ["scripts/x.sh", "ci/tflint.conf", "buf.mod"] {
+    for file in [
+        "scripts/x.sh",
+        "ci/tflint.conf",
+        "buf.mod",
+        "pk/net/more.tofu",
+    ] {
         let before = plan();
         assert_eq!(plan(), before);
         let path = project.path().join(file);
@@ -1656,6 +1662,146 @@ fn a_lint_step_sees_what_an_earlier_task_of_the_run_wrote() {
     std::fs::write(project.path().join("source.txt"), renamed).unwrap();
     let shown = tasks(project.path(), &["last"]);
     assert!(shown.contains("terraform/unknown-argument"), "{shown}");
+}
+
+#[test]
+fn projects_in_one_repository_are_apart_from_outside_too() {
+    let user = "syntax = \"proto3\";\npackage foo;\nmessage user {}\n";
+    let config = "[rules]\n\"buf/PACKAGE_DIRECTORY_MATCH\" = \"off\"\n\"buf/PACKAGE_VERSION_SUFFIX\" = \"off\"\n";
+    let project = committed(&[
+        ("one/rasp.toml", config),
+        ("one/user.proto", user),
+        ("two/rasp.toml", ""),
+        ("two/user.proto", user),
+        ("here/rasp.toml", config),
+    ]);
+    let run = lint(&project.path().join("here"), &["../one"], &[]);
+    assert_eq!(run.found.len(), 1, "{:?}", run.found);
+    assert!(run.found[0].ends_with("one/user.proto:3 buf/MESSAGE_PASCAL_CASE"));
+}
+
+#[cfg(unix)]
+#[test]
+fn links_in_a_folder_outside_are_linted_in_its_project() {
+    let text =
+        |package: &str| format!("syntax = \"proto3\";\npackage {package};\nmessage bad {{}}\n");
+    let project = project(&[
+        ("here/rasp.toml", ""),
+        ("here/a/v1/a.proto", &text("a.v1").replace("bad", "Good")),
+        ("other/buf.yaml", "version: v2\n"),
+        ("other/b/v1/b.proto", &text("b.v1").replace("bad", "Good")),
+        ("third/z/v1/z.proto", &text("z.v1")),
+    ]);
+    let other = project.path().join("other");
+    std::os::unix::fs::symlink("../third/z", other.join("z")).unwrap();
+    std::fs::create_dir_all(other.join("c/v1")).unwrap();
+    for (link, real) in [
+        ("c/v1/z.proto", "third/z/v1/z.proto"),
+        ("b/v1/a.proto", "here/a/v1/a.proto"),
+    ] {
+        std::os::unix::fs::symlink(Path::new("../../..").join(real), other.join(link)).unwrap();
+    }
+    let sorted = |mut found: Vec<String>| {
+        found.sort();
+        found
+    };
+    let inside = sorted(lint(&other, &["."], &[]).found);
+    assert_eq!(inside.len(), 5, "{inside:?}");
+    let outside = lint(&project.path().join("here"), &["../other"], &[]).found;
+    let outside: Vec<String> = outside
+        .iter()
+        .map(|line| {
+            line.rsplit_once("/other/")
+                .map_or("", |(_, line)| line)
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(sorted(outside), inside);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_named_folder_behind_a_link_is_said_not_to_be_compared() {
+    let project = users_and_teams(&against("HEAD"));
+    let other = users_and_teams("");
+    std::fs::write(other.path().join("a/v1/user.proto"), SMALL_USERS).unwrap();
+    std::os::unix::fs::symlink(other.path(), project.path().join("more")).unwrap();
+    let run = compare(project.path(), &["more"]);
+    let note = "is behind a link that leads out of the project, so it is not compared with `HEAD`";
+    assert!(run.stderr.contains(note), "{}", run.stderr);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_local_stays_when_a_linked_folder_leads_out() {
+    let common = format!("{VERSIONS}locals {{\n  used = 1\n}}\n");
+    let project = project(&[
+        ("here/main.tf", &common),
+        ("out/more.tf", "output \"x\" {\n  value = local.used\n}\n"),
+    ]);
+    let here = project.path().join("here");
+    std::os::unix::fs::symlink("../out", here.join("env")).unwrap();
+    drop(lint(&here, &["--fix", "."], &[]));
+    assert_eq!(
+        std::fs::read_to_string(here.join("main.tf")).unwrap(),
+        common
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_leads_nowhere_is_not_the_whole_project() {
+    let common = format!("{VERSIONS}locals {{\n  used = 1\n}}\n");
+    let project = project(&[("main.tf", &common)]);
+    std::os::unix::fs::symlink("nope", project.path().join("gone")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix", "gone"])
+        .env("RASP_OFFLINE", "1")
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr.contains("no such path gone"), "{stderr}");
+    let left = std::fs::read_to_string(project.path().join("main.tf")).unwrap();
+    assert_eq!(left, common);
+}
+
+#[test]
+fn removed_locals_are_counted() {
+    let common = format!("{VERSIONS}locals {{\n  one = local.two\n  two = 1\n}}\n");
+    let project = project(&[("main.tf", &common), ("ok.py", "x = 1\n")]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix", "--output-format", "json", "."])
+        .env("RASP_OFFLINE", "1")
+        .env("RASP_NO_CACHE", "1")
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert!(shown.contains("\"fixesApplied\": 2"), "{shown}");
+}
+
+#[test]
+fn a_cache_in_the_project_is_not_an_input_of_a_lint_step() {
+    let config =
+        "[tasks.check]\nstep = \"lint\"\n[rules]\n\"terraform/unused-output\" = \"error\"\n";
+    let project = committed(&[("rasp.toml", config), ("main.tf", VERSIONS)]);
+    let run = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["run", "check"])
+            .env("RASP_CACHE_DIR", ".cache/rasp")
+            .env("RASP_OFFLINE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .current_dir(project.path())
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    assert!(run().contains("0 cached"));
+    assert!(run().contains("✓"));
+    let shown = run();
+    assert!(shown.contains("1 cached"), "{shown}");
 }
 
 #[test]
