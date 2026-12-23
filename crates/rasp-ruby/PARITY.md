@@ -3,7 +3,7 @@
 The reference is RuboCop 1.93.0 with rubocop-ast 1.54.0 and parser 3.3.14.0, as pinned in
 `.github/actions/parity-tools/action.yml`.
 
-Last update: 2026-12-22, 12:20 UTC.
+Last update: 2026-12-23, 00:10 UTC. The table is from 2026-12-22, 12:20 UTC.
 
 ## State
 
@@ -25,18 +25,18 @@ column, and the corrected files byte by byte. 56 offenses of the plugins rubocop
 rubocop-rspec are not compared, and neither is the text of the 14 files that they correct.
 
 The 3 files that differ in the first row, the same 3 and 1 more in the third row, and the 17 of the last
-row are bugs of RuboCop, see the causes below. The full comparison ran on the finished code.
+row are bugs of RuboCop, see the causes below.
 
 Other checks:
 
 - The finished `rasp lint`, `rasp fmt` and `rasp lint --fix`, run on copies of the 39 projects, give the
   same result as RuboCop in every file that rasp takes for Ruby, apart from the files named above.
   rasp does not read scripts without an extension.
-- `rasp lint` against RuboCop on 126 more projects with 22690 files, from the source archives of Ubuntu
-  24.04: 361223 offenses with their messages, none extra. 2864 are missing: 2488 in links to other files
-  and in `.rabl` files, and 248 in scripts without an extension, which rasp does not read, 127 in 3
-  projects whose configuration comes from a gem or a page that was not there, and 1 syntax error with
-  another text.
+- `rasp lint` against RuboCop on 140 more projects with 24672 files, from the source archives of Ubuntu
+  24.04: 513803 offenses with their messages. 3022 are missing: 2488 behind links to other files or
+  folders and 410 in scripts without an extension, which rasp does not read, 123 in 3 projects whose
+  configuration comes from a gem or a page that was not there, and 1 syntax error with another text.
+  81 are extra: 80 in one of these 3 projects and the other text.
 - `rasp fmt` on 264 projects from the same place: 8159 files changed, each with the same Prism syntax tree as before when
   strings are compared by value, and none changed by a second run.
 - 885 snippets with the recorded offenses and corrections of 584 cops are part of the tests of this crate.

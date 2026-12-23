@@ -79,7 +79,7 @@ fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
     for (cop, repeated, before, after) in cases {
         let time = |count| {
             let text = format!("{before}{}{after}", unit(count, repeated));
-            fastest(&config, cop, &text)
+            on_a_worker_stack(|| fastest(&config, cop, &text))
         };
         let (few, many) = (time(500), time(4000));
         assert!(
