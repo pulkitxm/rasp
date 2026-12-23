@@ -13,6 +13,12 @@ const AWAIT_BEHIND_NEW: &str = "x = new (await aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 new (await a)();
 ";
 
+const FUNCTIONS_IN_A_CONSTRUCTOR_CALL: &str = "function f() { return new Observableeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee(function (subscriber) { a; }); }
+new F(function (subscriberrrrrrrrrrrrrrrrrrr) { var a = function () { b } });
+new F(function (a, b, c) {});
+f(function (subscriberrrrrrrrrrrrrrrrrrr) { a; });
+";
+
 const COMMENTS_BEFORE_A_LONE_SEMICOLON: &str = "a()
 /* one */;
 /** two */;
@@ -1371,6 +1377,11 @@ fn a_cast_behind_new_breaks_in_its_parentheses() {
 #[test]
 fn an_await_behind_new_does_not_break_in_its_parentheses() {
     assert_matches_prettier("new.js", AWAIT_BEHIND_NEW);
+}
+
+#[test]
+fn the_parameters_of_a_function_in_a_constructor_call_may_break() {
+    assert_matches_prettier("functions.js", FUNCTIONS_IN_A_CONSTRUCTOR_CALL);
 }
 
 #[test]

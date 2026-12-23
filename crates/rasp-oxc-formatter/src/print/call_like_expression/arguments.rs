@@ -665,6 +665,8 @@ fn write_grouped_arguments<'a>(
 ) {
     let last_index = node.len() - 1;
     let only_one_argument = last_index == 0;
+    // The parameters of a function in a `new` may break while it is hugged
+    let is_call = matches!(node.parent(), AstNodes::CallExpression(_));
     let mut non_grouped_breaks = false;
     let mut grouped_breaks = false;
     let mut has_cached = false;
@@ -683,7 +685,8 @@ fn write_grouped_arguments<'a>(
                 if is_grouped_argument {
                     match &argument.as_kind() {
                         AstNodeKind::Function(function)
-                            if !group_layout.is_grouped_first()
+                            if is_call
+                                && !group_layout.is_grouped_first()
                                 && (!only_one_argument
                                     || function_has_only_simple_parameters(function)) =>
                         {
