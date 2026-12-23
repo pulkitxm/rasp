@@ -99,6 +99,16 @@ pub(super) fn parse(
     }
 }
 
+pub(super) fn is_one_token(dialect: &Dialect, text: &str) -> bool {
+    let file = TemplatedFile::from(text);
+    let (tokens, errors) = Linter::lex_templated_file(&Tables::default(), file, dialect);
+    errors.is_empty()
+        && tokens.is_some_and(|tokens| {
+            let mut code = tokens.iter().filter(|token| token.is_code());
+            code.next().is_some_and(|token| token.raw() == text) && code.next().is_none()
+        })
+}
+
 fn parser<'a>(config: &FluffConfig, dialect: &'a Dialect) -> Parser<'a> {
     let own: Parser<'_> = config.into();
     Parser::new_with_limits(

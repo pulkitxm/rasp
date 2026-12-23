@@ -18,14 +18,15 @@ enum Literal {
 const NULL: &str = "NULL";
 const LOWER_NULL: &str = "null";
 
-fn literal(token: &Token<'_>) -> Option<Literal> {
+fn literal(token: &Token<'_>, is_text: IsText<'_>) -> Option<Literal> {
     let bytes = token.text.as_bytes();
     let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
     match token.kind {
         Kind::Quoted => (bytes.len() > 1
             && bytes.first() == Some(&b'\'')
             && bytes.last() == Some(&b'\'')
-            && !bytes.iter().any(u8::is_ascii_control))
+            && !bytes.iter().any(u8::is_ascii_control)
+            && is_text(token.text))
         .then_some(Literal::Text),
         Kind::Word if digits(token.text) => Some(Literal::Whole),
         Kind::Word => {
@@ -36,26 +37,64 @@ fn literal(token: &Token<'_>) -> Option<Literal> {
     }
 }
 
-pub(super) fn starts_an_insert(word: &str) -> bool {
-    ["insert", "replace"]
+type IsText<'a> = &'a dyn Fn(&str) -> bool;
+
+pub(super) fn starts_an_insert(token: &Token<'_>) -> bool {
+    starts_with(token, &["insert", "replace"])
+}
+
+fn starts_with(token: &Token<'_>, words: &[&str]) -> bool {
+    words
         .iter()
-        .any(|start| word.eq_ignore_ascii_case(start))
+        .any(|word| token.text.eq_ignore_ascii_case(word))
 }
 
-fn literals(text: &str, syntax: Syntax) -> impl Iterator<Item = (Literal, Token<'_>)> {
-    Lexer::new(text, syntax).filter_map(|token| literal(&token).map(|kind| (kind, token)))
-}
-
-fn literals_of_rows(text: &str, syntax: Syntax) -> Option<Vec<(Literal, Token<'_>)>> {
+fn literals_compared<'a>(
+    text: &'a str,
+    syntax: Syntax,
+    is_text: IsText<'_>,
+) -> Vec<(Literal, Token<'a>)> {
     let mut tokens = Lexer::new(text, syntax).skip_while(|token| token.kind == Kind::Comment);
-    if !starts_an_insert(tokens.next()?.text) {
+    let mut found = Vec::new();
+    if !tokens
+        .next()
+        .is_some_and(|token| starts_with(&token, &["select", "update", "delete"]))
+    {
+        return found;
+    }
+    let (mut depth, mut before) = (0_usize, "");
+    for token in tokens {
+        let after = std::mem::replace(&mut before, token.text);
+        if token.kind == Kind::Symbol {
+            match token.text {
+                "(" => depth += 1,
+                ")" => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        } else if depth == 0
+            && ["=", "<", ">", "<=", ">=", "<>", "!="].contains(&after)
+            && let Some(kind) = literal(&token, is_text)
+        {
+            found.push((kind, token));
+        }
+    }
+    found
+}
+
+fn literals_of_rows<'a>(
+    text: &'a str,
+    syntax: Syntax,
+    is_text: IsText<'_>,
+) -> Option<Vec<(Literal, Token<'a>)>> {
+    let mut tokens = Lexer::new(text, syntax).skip_while(|token| token.kind == Kind::Comment);
+    if !starts_an_insert(&tokens.next()?) {
         return None;
     }
     let mut found = Vec::new();
     let mut null = None;
     let (mut depth, mut in_rows, mut before) = (0_usize, false, "");
     for token in tokens {
-        let kind = literal(&token);
+        let kind = literal(&token, is_text);
         if token.kind == Kind::Symbol {
             match token.text {
                 "(" => depth += 1,
@@ -70,9 +109,6 @@ fn literals_of_rows(text: &str, syntax: Syntax) -> Option<Vec<(Literal, Token<'_
         } else if !in_rows {
             in_rows =
                 depth == 0 && token.kind == Kind::Word && token.text.eq_ignore_ascii_case("values");
-            if let Some(kind) = kind {
-                found.push((kind, token));
-            }
         } else if token.kind != Kind::Comment {
             let is_null = token.kind == Kind::Word && [NULL, LOWER_NULL].contains(&token.text);
             if is_null && *null.get_or_insert(token.text) != token.text {
@@ -90,9 +126,13 @@ fn literals_of_rows(text: &str, syntax: Syntax) -> Option<Vec<(Literal, Token<'_
     in_rows.then_some(found)
 }
 
-fn read(text: &str, syntax: Syntax) -> (Vec<(Literal, Token<'_>)>, bool) {
-    literals_of_rows(text, syntax).map_or_else(
-        || (literals(text, syntax).collect(), false),
+fn read<'a>(
+    text: &'a str,
+    syntax: Syntax,
+    is_text: IsText<'_>,
+) -> (Vec<(Literal, Token<'a>)>, bool) {
+    literals_of_rows(text, syntax, is_text).map_or_else(
+        || (literals_compared(text, syntax, is_text), false),
         |found| (found, true),
     )
 }
@@ -111,11 +151,11 @@ struct Statement<'a> {
 }
 
 impl<'a> Statement<'a> {
-    fn new(text: &'a str, syntax: Syntax) -> Self {
+    fn new(text: &'a str, syntax: Syntax, is_text: IsText<'_>) -> Self {
         let mut hasher = XxHash3_128::new();
         let mut values = Vec::new();
         let mut at = 0;
-        let (literals, of_rows) = read(text, syntax);
+        let (literals, of_rows) = read(text, syntax, is_text);
         for (kind, token) in literals {
             hasher.write(text.as_bytes().get(at..token.start).unwrap_or_default());
             hasher.write(&[0, kind as u8]);
@@ -175,14 +215,19 @@ struct Template {
 }
 
 impl Template {
-    fn new(text: &str, statement: &Statement<'_>, syntax: Syntax) -> Option<Self> {
+    fn new(
+        text: &str,
+        statement: &Statement<'_>,
+        syntax: Syntax,
+        is_text: IsText<'_>,
+    ) -> Option<Self> {
         let mut made = Self {
             parts: Vec::with_capacity(statement.values.len() + 1),
             items: Vec::new(),
         };
         let mut expected = statement.values.iter();
         let mut at = 0;
-        let (literals, of_rows) = read(text, syntax);
+        let (literals, of_rows) = read(text, syntax, is_text);
         if of_rows != statement.of_rows {
             return None;
         }
@@ -343,21 +388,23 @@ impl Shapes {
         &self,
         text: &str,
         syntax: Syntax,
-        run: impl Fn(&str) -> Result<Option<(String, SeenCases, Vec<String>)>>,
+        is_text: IsText<'_>,
+        run: impl FnOnce(&str) -> Result<Formatted>,
     ) -> Result<Formatted> {
-        let statement = Statement::new(text, syntax);
+        let statement = Statement::new(text, syntax, is_text);
         let (found, useless) = self.known(&statement);
         if found.is_some() {
             return Ok(found);
         }
-        let Some((output, seen, passes)) = run(text)? else {
+        let Some((output, mut seen)) = run(text)? else {
             return Ok(None);
         };
+        let passes = std::mem::take(&mut seen.passes);
         if !useless && let Some(shard) = self.shard(statement.key) {
             let made = passes
                 .iter()
                 .chain([&output])
-                .map(|text| Template::new(text, &statement, syntax))
+                .map(|text| Template::new(text, &statement, syntax, is_text))
                 .collect::<Option<Vec<_>>>();
             let mut shard = shard.write().unwrap_or_else(PoisonError::into_inner);
             if shard.bytes >= MOST_BYTES {

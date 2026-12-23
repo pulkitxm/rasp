@@ -21,12 +21,21 @@ use super::shapes::Shapes;
 use super::withheld::never_changes_case;
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
+const TOO_LARGE: &str = "Maximum parse";
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
 #[derive(Debug)]
 pub(super) struct Unparsed {
     reason: String,
     line: Option<usize>,
+    pub(super) too_large: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Piece<'a> {
+    pub(super) text: &'a str,
+    pub(super) last: bool,
+    pub(super) ending: &'static str,
 }
 
 impl Unparsed {
@@ -67,7 +76,6 @@ pub(super) struct Setup {
     rules: Vec<ErasedRule>,
     dialect: Dialect,
     no_grammar: Dialect,
-    only_formats: bool,
     config: FluffConfig,
     case: Case,
     comments_leave_statements: bool,
@@ -226,7 +234,6 @@ impl Setup {
                 .to_vec(),
             dialect: engine::completed(config.get_dialect().clone()),
             no_grammar: Dialect::new(),
-            only_formats: used_for == Use::Format,
             linter,
             config,
         })
@@ -256,34 +263,23 @@ impl Setup {
     }
 
     pub(super) fn formats_by_piece(&self, text: &str) -> bool {
-        let core = |key: &str| self.config.get(key, "core").as_string();
-        let endings = memchr::memchr_iter(b'\r', text.as_bytes()).count();
-        let lines = memchr::memchr_iter(b'\n', text.as_bytes()).count();
         self.layout.by_statement
-            && core("templater").is_none_or(|name| name == "raw")
-            && memchr::memmem::find(text.as_bytes(), b"noqa").is_none()
+            && self.has_raw_text(text)
             && !config::has_inline(text)
             && !(self.syntax().is_ambiguous() && text.contains('\\'))
-            && (endings == 0 || (endings == lines && line_ending(text) == "\r\n"))
     }
 
-    pub(super) fn fix_and_look(
-        &self,
-        path: &Path,
-        piece: &str,
-        last: bool,
-    ) -> Result<(Fixed, SeenCases)> {
-        drop(rules::take_seen());
-        let body = piece.trim_end_matches(['\r', '\n']);
-        let gap = piece.get(body.len()..).unwrap_or("");
-        let ending = if gap.starts_with('\r') { "\r\n" } else { "\n" };
+    fn fix_and_look(&self, path: &Path, piece: Piece<'_>) -> Result<(Fixed, SeenCases)> {
+        let Piece { text, last, ending } = piece;
+        let body = text.trim_end_matches(['\r', '\n']);
+        let gap = text.get(body.len()..).unwrap_or("");
         let ended = !last && gap.len() > ending.len();
         let shown = if ended {
             [body, ending].concat()
         } else {
-            piece.to_owned()
+            text.to_owned()
         };
-        let fixed = match self.fix(path, &shown)? {
+        let fixed = match self.fix_with(path, &shown, ending)? {
             Fixed::Text(mut text) if ended => {
                 text.push_str(gap.get(ending.len()..).unwrap_or(""));
                 Fixed::Text(text)
@@ -296,37 +292,62 @@ impl Setup {
     pub(super) fn fix_like_others(
         &self,
         path: &Path,
-        piece: &str,
-        last: bool,
+        piece: Piece<'_>,
     ) -> Result<(Fixed, SeenCases)> {
-        let whole = |piece: &str| {
-            self.shapes.format(piece, self.syntax(), |piece| {
-                Ok(match self.fix_and_look(path, piece, false)? {
-                    (Fixed::Text(text), mut seen) => {
-                        let passes = std::mem::take(&mut seen.passes);
-                        Some((text, seen, passes))
-                    }
-                    _ => None,
-                })
-            })
-        };
-        if self.layout.by_shape && (!last || ends_with_one_line_end(piece)) {
-            let limit = usize::try_from(self.shapes.limit()).unwrap_or(0);
-            let mut found = if self.layout.by_row {
-                rows::format(piece, self.syntax(), limit, whole)?
-            } else {
-                None
+        if !self.layout.by_shape || (piece.last && !ends_with_one_line_end(piece.text)) {
+            return self.fix_and_look(path, piece);
+        }
+        let run = |text: &str| {
+            let piece = Piece {
+                text,
+                last: false,
+                ..piece
             };
-            if found.is_none() {
-                found = whole(piece)?;
-            }
-            if let Some((text, seen)) = found
-                && same_code(self, piece, &text).is_ok()
+            self.fix_and_look(path, piece)
+        };
+        let is_text = |text: &str| self.reads_as_one_text(text);
+        let syntax = self.syntax();
+        if self.layout.by_row {
+            let limit = usize::try_from(self.shapes.limit()).unwrap_or(0);
+            let one = |text: &str| {
+                self.shapes.format(text, syntax, &is_text, |text| {
+                    Ok(match run(text)? {
+                        (Fixed::Text(text), seen) => Some((text, seen)),
+                        _ => None,
+                    })
+                })
+            };
+            if let Some((text, seen)) = rows::format(piece.text, syntax, limit, one)?
+                && same_code(self, piece.text, &text).is_ok()
             {
                 return Ok((Fixed::Text(text), seen));
             }
         }
-        self.fix_and_look(path, piece, last)
+        let mut other = None;
+        let found = self.shapes.format(piece.text, syntax, &is_text, |text| {
+            Ok(match run(text)? {
+                (Fixed::Text(text), seen) => Some((text, seen)),
+                found => {
+                    other = Some(found);
+                    None
+                }
+            })
+        })?;
+        match (found, other) {
+            (_, Some(other)) => Ok(other),
+            (Some((text, seen)), _) if same_code(self, piece.text, &text).is_ok() => {
+                Ok((Fixed::Text(text), seen))
+            }
+            _ => self.fix_and_look(path, piece),
+        }
+    }
+
+    fn reads_as_one_text(&self, text: &str) -> bool {
+        let inside = text.get(1..text.len().saturating_sub(1)).unwrap_or("");
+        if memchr::memchr2(b'\\', b'\'', inside.as_bytes()).is_none() {
+            return true;
+        }
+        engine::is_one_token(&self.dialect, text)
     }
 
     pub(super) fn unparsed(&self, violations: &[SQLBaseError]) -> Unparsed {
@@ -337,10 +358,12 @@ impl Setup {
             None => Unparsed {
                 reason: not_parsed,
                 line: None,
+                too_large: false,
             },
             Some(problem) if problem.description == UNPARSABLE => Unparsed {
                 reason: not_parsed,
                 line: Some(problem.line_no.max(1)),
+                too_large: false,
             },
             Some(problem) => Unparsed {
                 reason: format!(
@@ -348,20 +371,31 @@ impl Setup {
                     problem.description.trim_end_matches('.')
                 ),
                 line: None,
+                too_large: problem.description.starts_with(TOO_LARGE),
             },
         }
     }
 
     pub(super) fn lint(&self, path: &Path, source: &str) -> Result<LintedFile> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        match self.run(path, text, false)? {
+        match self.run(path, text, None)? {
             Outcome::Linted(file, _) => Ok(file),
             Outcome::Unparsed(unparsed) => Err(anyhow!("it {unparsed}")),
             Outcome::Formatted(..) => Err(anyhow!("it was formatted, not checked")),
         }
     }
 
-    fn run(&self, path: &Path, text: &str, fix: bool) -> Result<Outcome> {
+    fn has_raw_text(&self, text: &str) -> bool {
+        let core = |key: &str| self.config.get(key, "core").as_string();
+        let endings = memchr::memchr_iter(b'\r', text.as_bytes()).count();
+        let lines = memchr::memchr_iter(b'\n', text.as_bytes()).count();
+        core("templater").is_none_or(|name| name == "raw")
+            && memchr::memmem::find(text.as_bytes(), b"noqa").is_none()
+            && (endings == 0 || (endings == lines && line_ending(text) == "\r\n"))
+    }
+
+    fn run(&self, path: &Path, text: &str, ending: Option<&'static str>) -> Result<Outcome> {
+        drop(rules::take_seen());
         let name = path.to_string_lossy().into_owned();
         let rendered = self
             .linter
@@ -369,32 +403,35 @@ impl Setup {
             .map_err(|error| anyhow!("{}", error.value))?;
         let tables = Tables::default();
         let parsed = engine::parse(&self.linter, &self.dialect, &tables, name, rendered);
-        if fix && parsed.tree.is_some() && !parsed.violations.is_empty() {
+        if ending.is_some() && parsed.tree.is_some() && !parsed.violations.is_empty() {
             return Ok(Outcome::Unparsed(self.unparsed(&parsed.violations)));
         }
         rules::start_recording(only_moves_text);
-        if fix
-            && self.only_formats
-            && let Some(tree) = parsed.tree.as_ref().filter(|_| self.formats_by_piece(text))
+        if let Some(ending) = ending
+            && let Some(tree) = parsed.tree.as_ref().filter(|_| self.has_raw_text(text))
         {
             let fixed = self
                 .fixer()
                 .fix(&tables, tree.clone(), &parsed.templated_file);
-            let fixed = fixed.raw().replace('\n', line_ending(text));
+            let fixed = fixed.raw().replace('\n', ending);
             return Ok(Outcome::Formatted(fixed, rules::take_recorded()));
         }
         let linted = self
             .linter
-            .lint_parsed(&tables, parsed, fix)
+            .lint_parsed(&tables, parsed, ending.is_some())
             .map_err(|error| anyhow!("{}", error.value));
         let changes = rules::take_recorded();
         Ok(Outcome::Linted(linted?, changes))
     }
 
     pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Fixed> {
+        self.fix_with(path, source, line_ending(source))
+    }
+
+    fn fix_with(&self, path: &Path, source: &str, ending: &'static str) -> Result<Fixed> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
         let mark = source.get(..source.len() - text.len()).unwrap_or("");
-        let (fixed, changes) = match self.run(path, text, true)? {
+        let (fixed, changes) = match self.run(path, text, Some(ending))? {
             Outcome::Formatted(fixed, changes) => ([mark, &fixed].concat(), changes),
             Outcome::Unparsed(unparsed) => return Ok(Fixed::Unparsed(unparsed)),
             Outcome::Linted(file, _) if file.has_parse_or_templating_errors() => {
@@ -443,7 +480,7 @@ fn ends_with_one_line_end(text: &str) -> bool {
         .is_some_and(|rest| !rest.is_empty() && !rest.ends_with(['\n', '\r']))
 }
 
-fn line_ending(text: &str) -> &'static str {
+pub(super) fn line_ending(text: &str) -> &'static str {
     let lines = memchr::memchr_iter(b'\n', text.as_bytes()).count();
     let pairs = memchr::memmem::find_iter(text.as_bytes(), b"\r\n").count();
     if pairs * 2 > lines { "\r\n" } else { "\n" }

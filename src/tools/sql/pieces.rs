@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use sqruff_lib::core::config::Value;
 
 use super::config::Settings;
-use super::fixed::{Fixed, Setup, Unparsed, Use};
+use super::fixed::{Fixed, Piece, Setup, Unparsed, Use, line_ending};
 use super::guard::Difference;
 use super::lexer::{Kind, Lexer, Syntax};
 use super::rules::Seen;
@@ -21,15 +21,20 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Fix
     }
     let pieces = cut(text, setup.syntax());
     let last = pieces.len().saturating_sub(1);
+    let ending = line_ending(text);
+    let format = |setup: &Setup, index: usize| {
+        let text = pieces.get(index).copied().unwrap_or("");
+        let last = index == last;
+        setup.fix_like_others(path, Piece { text, last, ending })
+    };
     let stop = AtomicUsize::new(usize::MAX);
-    let formatted = pieces
-        .par_iter()
-        .enumerate()
-        .map(|(index, piece)| {
+    let formatted = (0..pieces.len())
+        .into_par_iter()
+        .map(|index| {
             if index > stop.load(Ordering::Relaxed) {
                 return Ok(None);
             }
-            let found = setup.fix_like_others(path, piece, index == last)?;
+            let found = format(&setup, index)?;
             if matches!(found.0, Fixed::Unparsed(_)) {
                 _ = stop.fetch_min(index, Ordering::Relaxed);
             }
@@ -76,7 +81,7 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Fix
             }
             let piece = pieces.get(index).copied().unwrap_or("");
             let setup = Setup::of(settings, piece, Use::Format)?;
-            Ok((index, setup.fix_like_others(path, piece, index == last)?))
+            Ok((index, format(&setup, index)?))
         })
         .collect::<Result<Vec<_>>>()?;
     for (index, result) in redone {
@@ -106,7 +111,7 @@ fn lines_of(text: &str) -> usize {
 }
 
 fn not_parsed(setup: &Setup, path: &Path, text: &str, piece: Unparsed) -> Result<Fixed> {
-    if text.len() > LARGEST_WHOLE {
+    if text.len() > LARGEST_WHOLE || piece.too_large {
         return Ok(Fixed::Unparsed(piece));
     }
     Ok(match setup.fix(path, text)? {
@@ -117,7 +122,7 @@ fn not_parsed(setup: &Setup, path: &Path, text: &str, piece: Unparsed) -> Result
 
 fn cut(text: &str, syntax: Syntax) -> Vec<&str> {
     let mut pieces = Vec::new();
-    let (mut start, mut depth, mut end) = (0, 0_usize, None);
+    let (mut start, mut depth, mut end, mut before) = (0, 0_usize, None, "");
     for token in Lexer::new(text, syntax) {
         if token.kind == Kind::Comment
             && let Some(ended) = end
@@ -139,9 +144,12 @@ fn cut(text: &str, syntax: Syntax) -> Vec<&str> {
         match (token.kind, token.text) {
             (Kind::Symbol, "(" | "[" | "{") => depth += 1,
             (Kind::Symbol, ")" | "]" | "}") => depth = depth.saturating_sub(1),
-            (Kind::Symbol, ";") if depth == 0 => end = Some(token.start + 1),
+            (Kind::Symbol, ";") if depth == 0 && !before.ends_with('-') => {
+                end = Some(token.start + 1);
+            }
             _ => {}
         }
+        before = token.text;
     }
     pieces.extend(text.get(start..));
     pieces

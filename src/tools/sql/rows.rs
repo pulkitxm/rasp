@@ -35,7 +35,7 @@ impl<'a> Rows<'a> {
                 }
                 return None;
             }
-            if (first && !starts_an_insert(token.text)) || closed {
+            if (first && !starts_an_insert(&token)) || closed {
                 return None;
             }
             first = false;
@@ -100,12 +100,15 @@ impl<'a> Rows<'a> {
     }
 
     fn sample(&self, limit: usize) -> Option<usize> {
-        let mut separators = (1..self.rows.len()).map(|row| self.between(row).contains('\n'));
-        let lines = separators.next()?;
-        if separators.any(|other| other != lines) {
+        let mut separators = (1..self.rows.len()).map(|row| {
+            let (before, after) = self.between(row).split_once(',').unwrap_or_default();
+            (before.contains('\n'), after.contains('\n'))
+        });
+        let first = separators.next()?;
+        if separators.any(|other| other != first) {
             return None;
         }
-        if lines {
+        if first != (false, false) {
             return Some(0);
         }
         self.rows

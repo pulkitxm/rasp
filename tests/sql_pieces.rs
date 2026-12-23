@@ -18,15 +18,19 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     dir
 }
 
-fn rasp(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rasp"))
+fn command(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
         .args(args)
         .current_dir(root)
         .env("NO_COLOR", "1")
         .env("RASP_CACHE_DIR", root.join(".cache"))
-        .env_remove("GITHUB_ACTIONS")
-        .output()
-        .unwrap()
+        .env_remove("GITHUB_ACTIONS");
+    command
+}
+
+fn rasp(root: &Path, args: &[&str]) -> Output {
+    command(root, args).output().unwrap()
 }
 
 fn shown(output: &Output) -> String {
@@ -398,4 +402,122 @@ fn a_rule_that_sqruff_forgot_does_not_end_the_run() {
         assert!(!shown(&output).contains("panicked"), "{}", shown(&output));
     }
     assert_eq!(read(dir.path(), "b.sql"), "SELECT 1;\n");
+}
+
+#[test]
+fn a_text_that_the_grammar_knows_is_not_taken_for_another() {
+    let good = "alter warehouse w set scaling_policy = 'ECONOMY';\n";
+    let bad = "alter warehouse w set scaling_policy = 'ECONMY';\n";
+    let both = [good, bad].concat();
+    let settings = config("snowflake");
+    let dir = project(&[
+        (".sqruff", &settings),
+        ("a.sql", good),
+        ("b.sql", bad),
+        ("c.sql", &both),
+    ]);
+    for (target, warnings) in [("a.sql", 0), ("b.sql", 1), ("c.sql", 1), (".", 2)] {
+        for threads in ["1", "4"] {
+            let output = command(dir.path(), &["fmt", "--no-cache", "--check", target])
+                .env("RAYON_NUM_THREADS", threads)
+                .output()
+                .unwrap();
+            let shown = shown(&output);
+            let found = shown
+                .matches("could not be parsed as snowflake SQL")
+                .count();
+            assert_eq!(found, warnings, "{target} {threads}: {shown}");
+        }
+    }
+}
+
+#[test]
+fn a_text_that_sqruff_reads_in_another_way_is_not_taken_for_another() {
+    for (dialect, text) in [
+        ("sqlite", "SELECT  1 FROM t WHERE a = 'a\\' AND b = 1;\n"),
+        ("bigquery", "SELECT  1 FROM t WHERE a = 'x''y';\n"),
+    ] {
+        let settings = config(dialect);
+        let plain = text.replace('\\', "").replace("x''y", "xy");
+        let alone = project(&[(".sqruff", &settings), ("b.sql", text)]);
+        let together = project(&[(".sqruff", &settings), ("a.sql", &plain), ("b.sql", text)]);
+        let mut made = Vec::new();
+        for dir in [&alone, &together] {
+            let output = command(dir.path(), &["fmt", "--no-cache", "."])
+                .env("RAYON_NUM_THREADS", "1")
+                .output()
+                .unwrap();
+            let warned = shown(&output).contains("b.sql");
+            made.push((read(dir.path(), "b.sql"), warned));
+        }
+        assert_eq!(made.first(), made.last(), "{dialect}");
+    }
+}
+
+#[test]
+fn the_last_statement_without_a_line_end_follows_the_file() {
+    let long = "SELECT customer_identifier, customer_name, customer_address, customer_name, customer_address FROM customers";
+    let text = format!("SELECT  1;\r\n{long}");
+    let made = same_with(LISTS, &text);
+    assert!(
+        made.ends_with("\r\n") && made.matches('\n').count() > 5,
+        "{made}"
+    );
+    assert_eq!(made.matches('\n').count(), made.matches("\r\n").count());
+}
+
+#[test]
+fn rows_with_two_comma_styles_become_what_the_whole_file_becomes() {
+    let config = "[sqruff]\ndialect = mysql\nmax_line_length = 50\n";
+    let row = "(NULL, 8149, 314, NULL, NULL, '#', 1 + 2, 9555389)";
+    let mut text = format!("INSERT INTO t VALUES\n{row}\n, {row}");
+    for index in 0..60 {
+        text.push_str(if index % 2 == 0 { ",\n" } else { "\n, " });
+        text.push_str(row);
+    }
+    text.push_str(";\n");
+    let start = WHOLE.replace("80", "50");
+    let dir = project(&[
+        (".sqruff", config),
+        ("pieces.sql", &text),
+        ("whole.sql", &format!("{start}{text}")),
+    ]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    let whole = read(dir.path(), "whole.sql");
+    let made = read(dir.path(), "pieces.sql");
+    assert_eq!(whole.strip_prefix(&start), Some(made.as_str()));
+}
+
+#[test]
+fn a_blank_start_before_a_long_line_with_a_comment_does_not_end_the_run() {
+    let text = "\nSELECT 'a long text here that goes on', 'and another text of some length' -- the comment\nFROM customers\n";
+    let dir = project(&[("a.sql", text)]);
+    for args in [
+        &["lint", "."][..],
+        &["fmt", "--check", "."],
+        &["fmt", "."],
+        &["fmt", "--check", "."],
+    ] {
+        let output = rasp(dir.path(), args);
+        assert!(
+            output.status.code().is_some_and(|code| code < 2),
+            "{output:?}"
+        );
+    }
+    let made = read(dir.path(), "a.sql");
+    assert!(made.contains("-- the comment\n"), "{made}");
+}
+
+#[test]
+fn a_minus_before_the_end_of_a_statement_is_judged_with_the_rest() {
+    let text = "SELECT  1 --;\n\nSELECT  2;\n";
+    let dir = project(&[(".sqruff", &config("mariadb")), ("a.sql", text)]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert!(
+        shown(&output).contains("could not be parsed"),
+        "{}",
+        shown(&output)
+    );
+    assert_eq!(read(dir.path(), "a.sql"), text);
 }

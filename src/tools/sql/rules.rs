@@ -279,6 +279,12 @@ impl Rule for Guarded {
                 context.config,
                 without_main_query(&context.segment),
             )),
+            "LT05" => self.0.eval(&RuleContext::new(
+                context.tables,
+                context.dialect,
+                context.config,
+                without_blank_start(&context.segment),
+            )),
             _ => self.0.eval(context),
         };
         if matches!(self.code(), "CP01" | "CP04") && !results.is_empty() {
@@ -565,6 +571,20 @@ fn is_plain_call(call: &ErasedSegment) -> bool {
     [SyntaxKind::FunctionName, SyntaxKind::FunctionContents]
         .iter()
         .all(|kind| call.segments().iter().any(|part| part.is_type(*kind)))
+}
+
+fn without_blank_start(file: &ErasedSegment) -> ErasedSegment {
+    let parts = file.segments();
+    let blanks = parts
+        .iter()
+        .take_while(|part| part.is_whitespace() || part.is_meta())
+        .count();
+    parts
+        .iter()
+        .take(blanks)
+        .rposition(|part| part.is_type(SyntaxKind::Newline))
+        .and_then(|newline| parts.get(newline + 1..))
+        .map_or_else(|| file.clone(), |rest| file.new(rest.to_vec()))
 }
 
 fn without_main_query(with: &ErasedSegment) -> ErasedSegment {
