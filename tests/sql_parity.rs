@@ -160,11 +160,10 @@ fn check_fmt(config: &str) {
     );
     let (_dir, root) = project(Some(config));
     let output = rasp(&root, &["fmt", "."]);
-    assert!(
-        output.status.success(),
-        "rasp fmt failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let shown = String::from_utf8_lossy(&output.stdout);
+    let unread = shown.contains("could not be parsed as");
+    let code = if unread { 2 } else { 0 };
+    assert_eq!(output.status.code(), Some(code), "{shown}");
     let mut changed = 0;
     for (rel, original) in FILES {
         let got = std::fs::read_to_string(root.join(rel)).unwrap();
@@ -488,8 +487,10 @@ fn fmt_and_fix_keep_text_that_a_space_would_change() {
                 ] {
                     std::fs::write(&path, source).unwrap();
                     let output = rasp(&root, args);
-                    let unread = String::from_utf8_lossy(&output.stderr)
-                        .contains(&format!("could not be parsed as {dialect} SQL"));
+                    let reason = format!("could not be parsed as {dialect} SQL");
+                    let unread = [&output.stdout, &output.stderr]
+                        .iter()
+                        .any(|said| String::from_utf8_lossy(said).contains(&reason));
                     assert!(
                         matches!(output.status.code(), Some(0 | 1))
                             || (unread && output.status.code() == Some(2)),

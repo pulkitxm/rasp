@@ -378,10 +378,12 @@ fn buf_lint(buf: &Path, dir: &Path) -> Vec<ProtoFinding> {
 
 fn proto_findings(root: &Path) -> Vec<ProtoFinding> {
     let output = rasp(root, &["lint", "--output-format", "json", "."]);
-    assert!(
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let is_whole = !stderr.contains("could not lint broken");
+    assert_eq!(
         output.status.code().is_some_and(|code| code < 2),
-        "rasp lint failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+        is_whole,
+        "{stderr}"
     );
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
         panic!(

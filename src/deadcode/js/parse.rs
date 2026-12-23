@@ -6,6 +6,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
+use std::sync::LazyLock;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -19,6 +20,7 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 use oxc_str::JSStr;
+use regex::Regex;
 use serde_json::Value as Json;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,20 +205,89 @@ pub(crate) fn blank(source: &str, keep: &[(usize, usize)]) -> String {
 pub(crate) fn script_blocks(source: &str) -> Vec<(usize, usize)> {
     let mut keep = Vec::new();
     let lower = source.to_ascii_lowercase();
+    let find = |from: usize, what: &str| {
+        lower
+            .get(from..)
+            .and_then(|rest| rest.find(what))
+            .map(|at| from + at)
+    };
     let mut from = 0;
-    while let Some(open) = lower.get(from..).and_then(|s| s.find("<script")) {
-        let open = from + open;
-        let Some(tag_end) = lower.get(open..).and_then(|s| s.find('>')) else {
+    let mut note = find(0, "<!--");
+    let mut next = find(0, "<script");
+    while let Some(open) = next {
+        if open < from {
+            next = find(from, "<script");
+            continue;
+        }
+        if note.is_some_and(|note| note < from) {
+            note = find(from, "<!--");
+        }
+        if let Some(comment) = note.filter(|comment| *comment < open) {
+            let Some(end) = find(comment, "-->") else {
+                break;
+            };
+            from = end;
+            continue;
+        }
+        let Some(length) = lower.get(open..).and_then(tag_length) else {
             break;
         };
-        let body = open + tag_end + 1;
-        let Some(close) = lower.get(body..).and_then(|s| s.find("</script")) else {
+        let body = open + length;
+        let Some(close) = find(body, "</script") else {
             break;
         };
-        keep.push((body, body + close));
-        from = body + close;
+        keep.push((body, close));
+        from = close;
     }
     keep
+}
+
+fn code_blocks(source: &str) -> Vec<(usize, usize)> {
+    let lower = source.to_ascii_lowercase();
+    let mut keep = script_blocks(source);
+    keep.retain(|(start, _)| {
+        lower
+            .get(..*start)
+            .and_then(|head| head.rfind("<script").and_then(|open| head.get(open..)))
+            .is_some_and(holds_code)
+    });
+    keep
+}
+
+fn tag_length(tag: &str) -> Option<usize> {
+    let mut quote = None;
+    for (at, ch) in tag.char_indices() {
+        match quote {
+            Some(open) if ch == open => quote = None,
+            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None if ch == '>' => return Some(at + 1),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn holds_code(tag: &str) -> bool {
+    static KIND: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r#"\s(?:type|lang)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))"#).ok()
+    });
+    KIND.as_ref().is_none_or(|kind| {
+        kind.captures_iter(tag).all(|found| {
+            let value = found
+                .iter()
+                .skip(1)
+                .flatten()
+                .next()
+                .map_or("", |value| value.as_str())
+                .trim();
+            matches!(
+                value,
+                "" | "module" | "js" | "jsx" | "ts" | "tsx" | "babel" | "text/babel" | "text/jsx"
+            ) || ["javascript", "typescript", "ecmascript"]
+                .iter()
+                .any(|name| value.contains(name))
+        })
+    })
 }
 
 fn frontmatter(source: &str) -> Option<(usize, usize)> {
@@ -231,13 +302,20 @@ fn mdx_blocks(source: &str) -> Vec<(usize, usize)> {
     let mut keep = Vec::new();
     let mut offset = 0;
     let mut active: Option<usize> = None;
-    let mut fence = false;
+    let mut fence: Option<&str> = None;
     for line in source.split_inclusive('\n') {
         let trimmed = line.trim_start();
-        if trimmed.starts_with("```") {
-            fence = !fence;
+        let marks = trimmed.trim_start_matches(['`', '~']);
+        let marks = trimmed.get(..trimmed.len() - marks.len()).unwrap_or("");
+        let is_fence = marks.starts_with("```") || marks.starts_with("~~~");
+        match fence {
+            Some(open) if is_fence && marks.starts_with(open) && trimmed.trim_end() == marks => {
+                fence = None;
+            }
+            None if is_fence => fence = Some(marks),
+            _ => {}
         }
-        if !fence
+        if fence.is_none()
             && active.is_none()
             && (trimmed.starts_with("import ") || trimmed.starts_with("export "))
         {
@@ -254,7 +332,33 @@ fn mdx_blocks(source: &str) -> Vec<(usize, usize)> {
     if let Some(start) = active {
         keep.push((start, offset));
     }
+    keep.retain(|(start, end)| source.get(*start..*end).is_some_and(|text| !is_prose(text)));
     keep
+}
+
+fn is_prose(text: &str) -> bool {
+    static NAMES_A_FILE: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r#"\b(?:from|import)\s*["']"#).ok());
+    if NAMES_A_FILE
+        .as_ref()
+        .is_some_and(|names| names.is_match(text))
+    {
+        return false;
+    }
+    let allocator = Allocator::default();
+    Parser::new(&allocator, text, SourceType::tsx())
+        .parse()
+        .fatal_error
+}
+
+fn apart(source: &str, keep: &[(usize, usize)]) -> String {
+    let mut text = blank(source, keep);
+    for (_, end) in keep {
+        if source.get(*end..).is_some_and(|rest| rest.starts_with('<')) {
+            text.replace_range(*end..=*end, ";");
+        }
+    }
+    text
 }
 
 fn template_start(source: &str) -> Option<usize> {
@@ -337,11 +441,14 @@ fn without_templates(source: &str) -> String {
 
 pub(crate) fn script_source(path: &Path, source: &str) -> String {
     match path.extension().and_then(|e| e.to_str()) {
-        Some("vue" | "svelte") => blank(source, &script_blocks(source)),
+        Some("vue" | "svelte") => apart(source, &code_blocks(source)),
         Some("astro") => {
-            let mut keep = script_blocks(source);
-            keep.extend(frontmatter(source));
-            blank(source, &keep)
+            let mut keep = code_blocks(source);
+            if let Some((start, end)) = frontmatter(source) {
+                keep.retain(|(open, _)| *open > end);
+                keep.insert(0, (start, end));
+            }
+            apart(source, &keep)
         }
         Some("mdx") => blank(source, &mdx_blocks(source)),
         Some("gjs" | "gts") => without_templates(source),
@@ -633,7 +740,7 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
         lines: line_starts(&source),
         broken: ret
             .fatal_error
-            .then(|| ret.diagnostics.first().map(ToString::to_string))
+            .then(|| ret.diagnostics.last().map(ToString::to_string))
             .map(Option::unwrap_or_default),
         ..Module::default()
     };

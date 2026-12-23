@@ -116,6 +116,7 @@ pub(crate) type EngineFailure = (Linter, anyhow::Error);
 #[derive(Debug)]
 pub(crate) struct FileFailure {
     pub(crate) tool: &'static str,
+    pub(crate) is_excused: bool,
     pub(crate) path: String,
     pub(crate) reason: String,
 }
@@ -745,6 +746,7 @@ fn lint_batches(
         };
         Ok(FileFailure {
             tool,
+            is_excused: false,
             path: rel.clone(),
             reason,
         })

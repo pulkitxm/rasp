@@ -85,6 +85,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     for (rel, _) in rels.iter().zip(&long).filter(|(_, long)| **long) {
         linted.failed.push(FileFailure {
             tool: ACTIONLINT.name,
+            is_excused: true,
             path: rel.clone(),
             reason: "a script of about 64 KiB or more is too long for ShellCheck, so the file was linted without it"
                 .to_owned(),
@@ -97,6 +98,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 let stopped = error.downcast::<crate::child::Stopped>()?;
                 linted.failed.push(FileFailure {
                     tool: ACTIONLINT.name,
+                    is_excused: false,
                     path: rel.clone(),
                     reason: stopped.to_string(),
                 });

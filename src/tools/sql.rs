@@ -204,6 +204,7 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Linted {
         if let Err(error) = lint_file(file, &path, &mut linted) {
             linted.failed.push(FileFailure {
                 tool: "sqruff",
+                is_excused: false,
                 path,
                 reason: format!("{error:#}"),
             });
@@ -238,6 +239,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
     if result.has_parse_or_templating_errors() {
         linted.failed.push(FileFailure {
             tool: "sqruff",
+            is_excused: false,
             path: rel.to_owned(),
             reason: format!("it {}", setup.unparsed(&result)),
         });

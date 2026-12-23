@@ -1,7 +1,7 @@
 mod declared;
 mod deps;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -932,10 +932,17 @@ fn scan(
     Ok(scanner.result)
 }
 
+fn read(path: &Path) -> Result<Option<String>> {
+    crate::engine::read_bytes(path)
+        .map(|bytes| decode(&bytes))
+        .transpose()
+}
+
 fn read_source(path: &Path) -> Option<String> {
-    decode(&crate::engine::read_bytes(path)?)
+    read(path)
         .map_err(|error| crate::skipped::unchecked(path, &error))
         .ok()
+        .flatten()
 }
 
 fn decode(bytes: &[u8]) -> Result<String> {
@@ -972,6 +979,25 @@ fn is_test_file(path: &Path) -> bool {
         .any(|r| r.is_match(&text))
 }
 
+fn left_out(paths: &[PathBuf], files: &[PathBuf]) -> HashSet<PathBuf> {
+    let mut left_out: HashSet<PathBuf> = files.iter().cloned().collect();
+    for path in paths {
+        if path.is_file() {
+            _ = left_out.remove(path);
+            continue;
+        }
+        let walker = ignore::WalkBuilder::new(path)
+            .standard_filters(false)
+            .parents(true)
+            .add_custom_ignore_filename(".raspignore")
+            .build();
+        for entry in walker.flatten() {
+            _ = left_out.remove(entry.path());
+        }
+    }
+    left_out
+}
+
 fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for path in paths {
@@ -980,7 +1006,6 @@ fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
         } else if path.is_dir() {
             let walker = ignore::WalkBuilder::new(path)
                 .standard_filters(false)
-                .add_custom_ignore_filename(".raspignore")
                 .build();
             let mut found: Vec<PathBuf> = walker
                 .flatten()
@@ -1059,6 +1084,20 @@ fn vulture_config(root: &Path) -> VultureConfig {
     }
 }
 
+fn exclusions(patterns: &[String]) -> Vec<Regex> {
+    patterns
+        .iter()
+        .map(|pattern| {
+            if pattern.contains(['*', '?', '[']) {
+                pattern.clone()
+            } else {
+                format!("*{pattern}*")
+            }
+        })
+        .filter_map(|pattern| fnmatch(&separators(&pattern), false))
+        .collect()
+}
+
 pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<Finding> {
     let config = vulture_config(root);
     let pick = |cli: &[String], file: Vec<String>| if cli.is_empty() { file } else { cli.to_vec() };
@@ -1070,17 +1109,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         .iter()
         .filter_map(|p| fnmatch(p, true))
         .collect();
-    let exclude: Vec<Regex> = pick(&options.exclude, config.exclude)
-        .iter()
-        .map(|p| {
-            if p.contains(['*', '?', '[']) {
-                p.clone()
-            } else {
-                format!("*{p}*")
-            }
-        })
-        .filter_map(|p| fnmatch(&separators(&p), false))
-        .collect();
+    let exclude = exclusions(&pick(&options.exclude, config.exclude));
     let min_confidence = if options.min_confidence > 0 {
         options.min_confidence
     } else {
@@ -1092,22 +1121,29 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         targets = config.paths.iter().map(|p| root.join(p)).collect();
     }
     let files = collect(&targets, &exclude);
+    let left_out = left_out(&targets, &files);
     let results: Vec<FileResult> = files
         .par_iter()
         .enumerate()
         .filter_map(|(index, path)| {
-            let result = scan(
-                index,
-                path,
-                &read_source(path)?,
-                &ignore_names,
-                &ignore_decorators,
-                is_test_file(path),
-            );
-            if let Err(error) = &result {
-                crate::skipped::unchecked(path, error);
+            let (names, decorators) = (&ignore_names, &ignore_decorators);
+            let found = read(path).transpose()?.and_then(|source| {
+                scan(index, path, &source, names, decorators, is_test_file(path))
+            });
+            match found {
+                Ok(mut result) => {
+                    if left_out.contains(path) {
+                        result.items.clear();
+                    }
+                    Some(result)
+                }
+                Err(error) => {
+                    if !left_out.contains(path) {
+                        crate::skipped::unchecked(path, &error);
+                    }
+                    None
+                }
             }
-            result.ok()
         })
         .collect();
     let mut names: Vec<String> = files.iter().map(|p| display(p, cwd)).collect();

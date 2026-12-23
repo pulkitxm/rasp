@@ -1818,9 +1818,11 @@ impl External {
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
             });
-        let has_unchecked = skipped.iter().any(|(linter, failure)| {
+        let has_unchecked = skipped.iter().any(|(_, failure)| {
             failure.is::<tools::FixFailure>()
-                || failure.is::<tools::FileFailure>() && *linter != tools::Linter::Govet
+                || failure
+                    .downcast_ref::<tools::FileFailure>()
+                    .is_some_and(|failure| !failure.is_excused)
         });
         let mut err = std::io::stderr().lock();
         for warning in &self.warnings {

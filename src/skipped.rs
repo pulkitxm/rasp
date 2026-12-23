@@ -25,7 +25,10 @@ pub(crate) fn name_unread() {
 }
 
 pub(crate) fn note_unread(path: &Path, reason: &str) {
-    mark_unchecked();
+    UNCHECKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push((path.to_path_buf(), reason.to_owned()));
     if NAMES_UNREAD.load(Ordering::Relaxed) {
         report(path, &reason);
     }

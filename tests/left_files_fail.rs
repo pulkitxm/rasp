@@ -500,6 +500,18 @@ fn a_python_file_that_raspignore_lists_may_have_a_syntax_error() {
     expect(dir.path(), &["deadcode"], 2, "old.py");
     std::fs::write(dir.path().join(".raspignore"), "tests/old.py\n").unwrap();
     expect(dir.path(), &["deadcode"], 0, "");
+
+    let dir = project(&[
+        ("api/pyproject.toml", b"[project]\nname = \"a\"\n"),
+        ("api/a.py", b"def h():\n    return 1\n"),
+        ("api/old/b.py", b"print \"x\"\n"),
+        (
+            "api/gen/c.py",
+            b"from a import h\nprint(h())\ndef unused(): pass\n",
+        ),
+        (".raspignore", b"api/old/\napi/gen/\n"),
+    ]);
+    expect(dir.path(), &["deadcode"], 0, "");
 }
 
 #[test]
@@ -552,4 +564,52 @@ fn a_folder_that_is_closed_fails_only_the_runs_that_need_it() {
         assert!(report["failed"].to_string().contains("shut"), "{report}");
     }
     set(0o755);
+}
+
+#[test]
+fn a_component_with_markup_that_is_no_script_is_read() {
+    let page = "---\nimport { t } from \"./tpl\";\nconst name = t();\n---\n<!-- <script>{{{</script> -->\n<script type=\"application/ld+json\">{ \"@context\": \"https://schema.org\", \"@type\": \"WebSite\" }</script>\n<p>{name}</p>\n<script>import \"./side\"</script><script>console.log(1)</script>\n";
+    let svelte = "<script lang=\"ts\" generics=\"T extends Array<string>\">\nimport { u } from \"./tpl\";\nu();\n</script>\n<svelte:head><script type=\"application/ld+json\">{ \"a\": \"b\", \"c\": 1 }</script></svelte:head>\n";
+    let mdx = "import { v } from \"./tpl\"\n\n# Title\n\nimport duties are high here\n\n~~~js\nimport { nothing } from\n~~~\n\n````md\n```\nexport {{{\n```\n````\n\n{v()}\n";
+    let tpl = "export const t = () => 1;\nexport const u = () => 1;\nexport const v = () => 1;\n";
+    let dir = project(&[
+        ("package.json", br#"{"name": "a", "main": "src/main.ts"}"#),
+        (
+            "src/main.ts",
+            b"import \"./P.astro\";\nimport \"./S.svelte\";\nimport \"./D.mdx\";\n",
+        ),
+        ("src/P.astro", page.as_bytes()),
+        ("src/S.svelte", svelte.as_bytes()),
+        ("src/D.mdx", mdx.as_bytes()),
+        ("src/side.ts", b"console.log(2);\n"),
+        ("src/tpl.ts", tpl.as_bytes()),
+    ]);
+    expect(dir.path(), &["deadcode"], 0, "");
+    std::fs::write(
+        dir.path().join("src/S.svelte"),
+        "<script>\nlet a = {{{ ;\n</script>\n",
+    )
+    .unwrap();
+    expect(dir.path(), &["deadcode"], 2, "S.svelte");
+}
+
+#[test]
+fn an_export_stays_when_a_script_of_a_later_project_does_not_parse() {
+    let used = b"export const t = 1;\nexport const u = () => 1;\n";
+    let dir = project(&[
+        ("a/package.json", br#"{"name": "a", "main": "src/main.ts"}"#),
+        (
+            "a/src/main.ts",
+            b"import { t } from \"./tpl\";\nconsole.log(t);\n",
+        ),
+        ("a/src/tpl.ts", used),
+        ("b/package.json", br#"{"name": "b", "main": "src/main.ts"}"#),
+        (
+            "b/src/main.ts",
+            b"import { u } from \"../../a/src/tpl\";\nconst x = {{{ ;\nu();\n",
+        ),
+    ]);
+    expect(dir.path(), &["deadcode", "--fix"], 2, "b/src/main.ts");
+    let after = std::fs::read(dir.path().join("a/src/tpl.ts")).unwrap();
+    assert_eq!(after, used);
 }

@@ -385,6 +385,7 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
         .unwrap_or_else(|| "the project".to_owned());
     let failure = |path: String, reason: String| FileFailure {
         tool: "buf",
+        is_excused: false,
         path,
         reason,
     };
@@ -452,10 +453,13 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
     for (path, line) in unresolved {
         let path = crate::engine::relative(root, &dir.join(path));
         if wanted.contains(&path) {
-            linted.failed.push(failure(
-                path,
-                format!("line {line} imports a file that is not in {folder}"),
-            ));
+            linted.failed.push(FileFailure {
+                is_excused: true,
+                ..failure(
+                    path,
+                    format!("line {line} imports a file that is not in {folder}"),
+                )
+            });
         }
     }
     Ok(linted)
