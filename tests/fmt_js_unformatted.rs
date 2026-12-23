@@ -8308,6 +8308,22 @@ fn a_comment_around_an_equals_sign_belongs_to_the_side_prettier_gives_it_to() {
     assert_matches_prettier("a.ts", COMMENTS_AROUND_EQUALS_SIGNS);
 }
 
+#[test]
+fn an_ignore_comment_at_the_end_of_the_line_of_as_ignores_the_left_side() {
+    for (text, expected) in [
+        (
+            "x = (a  || b // prettier-ignore\n) as C;\n",
+            "x = (a  || b) as // prettier-ignore\n  C;\n",
+        ),
+        (
+            "x = a  .b satisfies // prettier-ignore\n C  .D;\n",
+            "x = a  .b satisfies // prettier-ignore\n  C.D;\n",
+        ),
+    ] {
+        assert_formats_to("a.ts", text, expected);
+    }
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));

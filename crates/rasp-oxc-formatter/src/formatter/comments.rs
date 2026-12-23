@@ -1065,7 +1065,8 @@ impl<'a> Comments<'a> {
     ///   B  <C>;
     /// ```
     /// Here the comment prints behind the operator, which it keeps its line with, and still targets the right-hand side.
-    /// No ancestor shares the start of a right-hand side, so `AssignmentLike` leaves the mark set.
+    /// `AssignmentLike` leaves the mark set, as no ancestor shares the start of a right-hand side,
+    /// and so does the left side of `as`, as its ancestors have been asked already.
     pub fn mark_suppressed(&mut self, start: Option<u32>) -> Option<u32> {
         std::mem::replace(&mut self.suppressed_start, start)
     }

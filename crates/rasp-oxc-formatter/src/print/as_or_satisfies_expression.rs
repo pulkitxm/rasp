@@ -68,9 +68,18 @@ fn format_as_or_satisfies_expression<'a>(
         // A suppression comment must stay visible to the type it targets:
         // leave what stands behind the operator to the type's leading pass instead of consuming it
         // (the break decision below still applies, keeping own-line ones own-line)
+        // At the end of the line it targets the expression: `a as // c⏎ B`
+        let targets_expression = |c: &Comment| c.is_line() && !c.preceded_by_newline();
         let has_suppression_comment = comments[before_operator_count..]
             .iter()
-            .any(|c| f.context().comments().is_suppression_comment(c));
+            .any(|c| f.context().comments().is_suppression_comment(c) && !targets_expression(c));
+        if comments
+            .iter()
+            .any(|c| f.context().comments().is_suppression_comment(c) && targets_expression(c))
+        {
+            let start = expression.span().start;
+            f.context_mut().comments_mut().mark_suppressed(Some(start));
+        }
         let pre_glued_count = comments[..before_operator_count]
             .iter()
             .take_while(|c| !c.preceded_by_newline() && !c.is_multiline_block())
