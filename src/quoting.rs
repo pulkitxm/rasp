@@ -5,8 +5,8 @@ use regex::Regex;
 
 use crate::comments::{Comment, Lexed, Marks, position as find};
 use crate::grammars::{
-    DOCKERFILE, Dialect, Grammar, Interpolation, MAKEFILE, MYSQL, MYSQL_COMMENTS, NIX, PHP,
-    POSTGRES, POWERSHELL, Quote, RUBY, SHELL, SQL, TERRAFORM, TOML, TSQL, YAML, quote,
+    DOCKERFILE, Dialect, FISH_SHELL, Grammar, Interpolation, MAKEFILE, MYSQL, MYSQL_COMMENTS, NIX,
+    PHP, POSTGRES, POWERSHELL, Quote, RUBY, SHELL, SQL, TERRAFORM, TOML, TSQL, YAML, quote,
 };
 use crate::lang::Lang;
 
@@ -14,7 +14,9 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Option<Lexed> {
     let grammar = match lang {
         Lang::Shell => return Some(shell(text)),
         Lang::Dockerfile => &DOCKERFILE,
-        Lang::Makefile if text.contains(".ONESHELL") => return Some(doubtful()),
+        Lang::Makefile if text.contains(".ONESHELL") => {
+            return Some(doubtful(scan(text, 0, &MAKEFILE)));
+        }
         Lang::Makefile => &MAKEFILE,
         Lang::Ruby => &RUBY,
         Lang::Php => return Some(php(text)),
@@ -30,19 +32,26 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Option<Lexed> {
     Some(scan(text, 0, grammar))
 }
 
-fn doubtful() -> Lexed {
-    Lexed {
-        is_doubtful: true,
-        ..Lexed::default()
-    }
+pub(crate) fn fish(path: &str, text: &str) -> Option<Lexed> {
+    let name = path.as_bytes();
+    let ending = name.get(name.len().checked_sub(5)?..)?;
+    ending
+        .eq_ignore_ascii_case(b".fish")
+        .then(|| scan(text, 0, &FISH_SHELL))
+}
+
+const fn doubtful(mut found: Lexed) -> Lexed {
+    found.is_doubtful = true;
+    found
 }
 
 fn powershell(text: &str) -> Lexed {
     let found = scan(text, 0, &POWERSHELL);
     let is_curly = |c: char| matches!(c, '\u{2018}'..='\u{201E}');
     let mut quotes = text.match_indices(is_curly);
-    if quotes.any(|(at, _)| found.comment_at(at).is_none()) {
-        return doubtful();
+    let is_verbatim = text.contains("--% ");
+    if is_verbatim || quotes.any(|(at, _)| found.comment_at(at).is_none()) {
+        return doubtful(found);
     }
     found
 }
@@ -50,15 +59,60 @@ fn powershell(text: &str) -> Lexed {
 static LAST_EXIT: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?m)^exit\b[^\n]*\n").ok());
 
+static READS_ITSELF: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r#"\b(?:sed|[ef]?grep|g?awk|cat|head|tail|cut|tr|less|more|split|csplit|tar|dd|unzip|base64|openssl|uudecode|perl|python3?|ruby)\b[^\n]*(?:\$\{?0|\$\{?BASH_SOURCE)|[<'][ \t]*"?(?:\$\{?0|\$\{?BASH_SOURCE)"#,
+    )
+    .ok()
+});
+
+pub(crate) fn reads_itself(text: &str) -> bool {
+    READS_ITSELF
+        .as_ref()
+        .is_none_or(|regex| regex.is_match(text))
+}
+
+static NAMES_ITSELF: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"\$\{?0|BASH_SOURCE").ok());
+
+pub(crate) fn may_read_its_comments(text: &str) -> bool {
+    let is_harmless = |line: &str| {
+        ["dirname", "basename", "echo", "printf", "0##", "0%", "exec"]
+            .iter()
+            .any(|word| line.contains(word))
+    };
+    reads_itself(text)
+        || NAMES_ITSELF.as_ref().is_none_or(|regex| {
+            regex.is_match(text)
+                && text
+                    .lines()
+                    .any(|line| regex.is_match(line) && !is_harmless(line))
+        })
+}
+
+static UNSURE_SHELL: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"\$\([ \t]*![ \t]+case\b").ok());
+
 fn shell(text: &str) -> Lexed {
+    if UNSURE_SHELL
+        .as_ref()
+        .is_none_or(|regex| regex.is_match(text))
+    {
+        return doubtful(scan(text, 0, &SHELL));
+    }
     let mut found = scan(text, 0, &SHELL);
-    let reads_itself = text.contains("$0") || text.contains("BASH_SOURCE");
+    let reads_itself = text.contains("$0") || text.contains("${0") || text.contains("BASH_SOURCE");
     let last_exit = LAST_EXIT
         .as_ref()
         .filter(|_| reads_itself)
         .and_then(|regex| regex.find_iter(text).last());
     if let Some(exit) = last_exit {
-        cut_off(&mut found, exit.end(), text.len());
+        if !found.in_string(exit.end()) {
+            found.strings.push((exit.end(), text.len()));
+            join(&mut found.strings);
+        }
+    } else if self::reads_itself(text) {
+        return doubtful(found);
     }
     found
 }
@@ -74,27 +128,40 @@ fn cut_off(found: &mut Lexed, start: usize, end: usize) {
 fn yaml(text: &str) -> Lexed {
     let mut scanner = Scanner::new(text, &YAML);
     scanner.skips = crate::kept_spaces::yaml_block_spans(text);
+    let is_template = |line: &str| {
+        let line = line.trim_start().trim_start_matches('#');
+        ["{{", "{%", "{#", "<%"]
+            .iter()
+            .any(|mark| line.starts_with(mark))
+    };
+    let is_doubtful = !scanner.skips.is_empty() && text.lines().any(is_template);
     _ = scanner.code(0, None);
     let mut found = scanner.found;
+    found.is_doubtful |= is_doubtful;
     let spans_lines = |&(start, end): &(usize, usize)| {
         text.get(start..end)
             .is_none_or(|string| string.contains('\n'))
     };
     if found.strings.iter().any(spans_lines) {
-        found.comments.clear();
+        found.has_doubtful_comments = true;
     }
     found
 }
 
 static UNSURE_SQL: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?im)^\s*copy\s[^;]*\sfrom\s+stdin\b|(?:^|[^\w'])n?q'[^\w\s]").ok()
+    Regex::new(
+        r#"(?im)^\s*\\?copy\s[^;]*\sfrom\s+p?stdin\b|(?:^|[^\w'])n?q'[^\w\s]|"""|^\s*(?:rem|remark|prompt)\b.*['"]|/\*!(?s:[^*]|\*[^/])*\n"#,
+    )
+    .ok()
 });
 
 fn sql(text: &str) -> Lexed {
-    let is_unsure = UNSURE_SQL.as_ref().is_none_or(|regex| regex.is_match(text));
-    if is_unsure {
-        return doubtful();
-    }
+    let mut found = sql_of_any_dialect(text);
+    found.is_doubtful |= UNSURE_SQL.as_ref().is_none_or(|regex| regex.is_match(text));
+    found
+}
+
+fn sql_of_any_dialect(text: &str) -> Lexed {
     let bodies = with_bodies(text);
     let is_open = bodies.is_none();
     let mut found = bodies.unwrap_or_else(|| scan(text, 0, &SQL));
@@ -130,7 +197,7 @@ fn sql(text: &str) -> Lexed {
             .iter()
             .any(|found| nests(found) && !is_in_a_body(found))
         {
-            return doubtful();
+            return doubtful(found);
         }
         comments.retain(|comment| !is_in_a_body(comment));
     }
@@ -383,6 +450,14 @@ impl<'a> Scanner<'a> {
                 continue;
             }
             if let Some(quote) = self.quote(i) {
+                let before = i.checked_sub(1).and_then(|at| self.bytes.get(at));
+                let is_in_a_name = quote.open == "''"
+                    && before.is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_');
+                if is_in_a_name {
+                    self.found.is_doubtful = true;
+                    i += quote.open.len();
+                    continue;
+                }
                 i = self.string(i, quote);
                 self.last = i.checked_sub(1);
                 continue;
@@ -491,6 +566,7 @@ impl<'a> Scanner<'a> {
 
     fn expansion(&mut self, at: usize, is_bare: bool) -> usize {
         let mut i = at + 2;
+        let is_bare = is_bare || self.takes_a_pattern(i);
         while let Some(&byte) = self.bytes.get(i) {
             i = match byte {
                 b'\\' => i + 2,
@@ -516,6 +592,24 @@ impl<'a> Scanner<'a> {
             };
         }
         self.bytes.len()
+    }
+
+    fn takes_a_pattern(&self, at: usize) -> bool {
+        let rest = self.bytes.get(at..).unwrap_or(&[]);
+        let is_name = |byte: &&u8| byte.is_ascii_alphanumeric() || b"_!@*?".contains(byte);
+        let rest = rest.get(rest.iter().take_while(is_name).count()..);
+        let rest = rest.unwrap_or(&[]);
+        let index = if rest.first() == Some(&b'[') {
+            memchr::memchr(
+                b']',
+                rest.get(..rest.len().min(LONGEST_ARITHMETIC))
+                    .unwrap_or(&[]),
+            )
+            .map_or(0, |close| close + 1)
+        } else {
+            0
+        };
+        matches!(rest.get(index), Some(b'%' | b'#' | b'/' | b'^' | b','))
     }
 
     fn yaml_string(&mut self, at: usize) -> Option<usize> {
@@ -579,7 +673,9 @@ impl<'a> Scanner<'a> {
         match self.bytes.get(at)? {
             b'$' if next.is_some_and(|byte| byte.is_ascii_punctuation()) => Some(at + 2),
             b'=' if at == 0 && self.starts(0, "=begin") => {
-                let end = find(self.bytes, 0, b"\n=end").map_or(self.bytes.len(), |end| end + 5);
+                let end = find(self.bytes, 0, b"\n=end")
+                    .and_then(|end| find(self.bytes, end + 1, b"\n"))
+                    .unwrap_or(self.bytes.len());
                 self.found.comments.push(Comment {
                     start: 0,
                     end,
@@ -590,6 +686,8 @@ impl<'a> Scanner<'a> {
             b'`' if self.names_a_method(at) => Some(at + 1),
             b'?' if self.is_operand(at) => {
                 let next = next.filter(|byte| !byte.is_ascii_whitespace())?;
+                self.found.is_doubtful |=
+                    matches!(next, b'"' | b'\'' | b'`' | b'#') && self.follows_a_name(at);
                 let width = if next == b'\\' { 3 } else { 2 };
                 let is_word = self
                     .bytes
@@ -599,6 +697,11 @@ impl<'a> Scanner<'a> {
                     self.found.strings.push((at, at + width));
                     at + width
                 })
+            }
+            b'?' if matches!(next, Some(b'"' | b'\'' | b'`')) => {
+                let before = at.checked_sub(1).and_then(|at| self.bytes.get(at));
+                self.found.is_doubtful |= before.is_some_and(u8::is_ascii_whitespace);
+                None
             }
             b'/' if !self.has_no_more_slashes && self.is_operand(at) => {
                 if self.follows_a_name(at) && !self.may_be_a_regex(at) {
@@ -643,6 +746,14 @@ impl<'a> Scanner<'a> {
         } else {
             (at + 1, &b"([{<|!"[..])
         };
+        if open_at == at + 1 && !delimiters.contains(&kind) {
+            let line = self.text.get(open_at + 1..)?.lines().next()?;
+            if b"#@".contains(&kind) && line.contains(char::from(kind)) {
+                return self.delimited(at, open_at, b"#@", true);
+            }
+            self.found.is_doubtful |=
+                !kind.is_ascii_alphanumeric() && kind != b'=' && line.contains(char::from(kind));
+        }
         self.delimited(at, open_at, delimiters, !b"qwis".contains(&kind))
     }
 
@@ -740,6 +851,12 @@ impl<'a> Scanner<'a> {
         if matches!(previous, b':' | b'.') {
             return !gap.is_empty();
         }
+        if previous == b')' && !gap.is_empty() && self.bytes.get(at) == Some(&b'/') {
+            let before = self.bytes.get(..at).unwrap_or(&[]);
+            let line = memchr::memrchr(b'\n', before).map_or(0, |newline| newline + 1);
+            let line = self.bytes.get(line..at).unwrap_or(&[]);
+            return line.trim_ascii_start().starts_with(b"def ");
+        }
         if b"(,=[!&|?{;+-*%>~^<".contains(&previous) {
             return true;
         }
@@ -773,7 +890,7 @@ impl<'a> Scanner<'a> {
             .copied()
     }
 
-    fn comment(&self, at: usize) -> Option<usize> {
+    fn comment(&mut self, at: usize) -> Option<usize> {
         if let Some((open, close)) = self
             .grammar
             .block_comments
@@ -782,10 +899,13 @@ impl<'a> Scanner<'a> {
             && (self.heredocs.is_empty() || !open.starts_with('\n'))
         {
             let body = at + open.len();
-            return Some(
-                find(self.bytes, body, close.as_bytes())
-                    .map_or(self.bytes.len(), |end| end + close.len()),
-            );
+            let end = find(self.bytes, body, close.as_bytes()).map(|end| end + close.len());
+            let end = if open.starts_with('\n') {
+                end.and_then(|end| find(self.bytes, end, b"\n"))
+            } else {
+                end
+            };
+            return Some(end.unwrap_or(self.bytes.len()));
         }
         let marker = self
             .grammar
@@ -800,12 +920,19 @@ impl<'a> Scanner<'a> {
                 .take_while(|byte| **byte != b'\n')
                 .any(|byte| !byte.is_ascii_whitespace())
         {
+            self.note_after_code(at);
             return None;
         }
+        let is_in_code = |before: &&[u8]| {
+            let line_end = before.len();
+            let last = self.found.comments.last();
+            last.is_none_or(|comment| comment.end < line_end)
+        };
         let continued = before
             .strip_suffix(b"\\\n")
             .or_else(|| before.strip_suffix(b"\\\r\n"))
-            .filter(|_| self.grammar.dialect == Some(Dialect::Shell));
+            .filter(|_| self.grammar.dialect == Some(Dialect::Shell))
+            .filter(is_in_code);
         if continued
             .and_then(<[u8]>::last)
             .is_some_and(|byte| !byte.is_ascii_whitespace())
@@ -818,6 +945,8 @@ impl<'a> Scanner<'a> {
             && !before.is_ascii_whitespace()
             && !after.contains(before)
         {
+            self.found.is_doubtful |=
+                self.grammar.dialect == Some(Dialect::Shell) && b"()`|".contains(before);
             return None;
         }
         let line = find(self.bytes, at, b"\n").unwrap_or(self.bytes.len());
@@ -829,6 +958,19 @@ impl<'a> Scanner<'a> {
         }
         let comment = self.bytes.get(..line).unwrap_or(self.bytes);
         Some(find(comment, at, b"?>").unwrap_or(line))
+    }
+
+    fn note_after_code(&mut self, at: usize) {
+        let end = find(self.bytes, at, b"\n").unwrap_or(self.bytes.len());
+        let before = at.checked_sub(1).and_then(|at| self.bytes.get(at));
+        let last = self.found.after_code.last();
+        if before.is_some_and(u8::is_ascii_whitespace) && last.is_none_or(|last| last.end < end) {
+            self.found.after_code.push(Comment {
+                start: at,
+                end,
+                body: self.text.get(at..end).unwrap_or("").trim().to_owned(),
+            });
+        }
     }
 
     fn hole(&mut self, segment: usize, at: usize) -> (usize, usize) {

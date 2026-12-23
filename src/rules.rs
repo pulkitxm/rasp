@@ -1,4 +1,4 @@
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::sync::LazyLock;
 
 use aho_corasick::{AhoCorasick, MatchKind};
@@ -7,6 +7,7 @@ use regex::Regex;
 use crate::comments::{self, Comment, Lexed};
 use crate::config::{Config, Preset, RuleSetting};
 use crate::diagnostic::{Finding, Severity};
+use crate::glance::Glance;
 use crate::kept_spaces::{
     Place, Places, Spaces, has_extension, keeps_blank_lines, keeps_missing_newline,
     reads_crlf_as_lf,
@@ -18,26 +19,32 @@ pub(crate) struct FileCtx<'a> {
     pub(crate) path: &'a str,
     pub(crate) text: &'a str,
     pub(crate) lang: Lang,
+    pub(crate) glance: Glance,
     lexed: OnceCell<Lexed>,
     reads_comments: OnceCell<bool>,
+    last_comment: Cell<(Option<usize>, bool)>,
     places: OnceCell<Places<'a>>,
 }
 
 impl<'a> FileCtx<'a> {
-    pub(crate) const fn new(path: &'a str, text: &'a str, lang: Lang) -> Self {
+    pub(crate) fn new(path: &'a str, text: &'a str, lang: Lang) -> Self {
         Self {
             path,
             text,
             lang,
+            glance: Glance::of(text),
             lexed: OnceCell::new(),
             reads_comments: OnceCell::new(),
+            last_comment: Cell::new((None, false)),
             places: OnceCell::new(),
         }
     }
 
     pub(crate) fn lexed(&self) -> &Lexed {
-        self.lexed
-            .get_or_init(|| comments::lex(self.text, self.lang))
+        self.lexed.get_or_init(|| {
+            crate::quoting::fish(self.path, self.text)
+                .unwrap_or_else(|| comments::lex(self.text, self.lang))
+        })
     }
 
     pub(crate) fn places(&self) -> &Places<'a> {
@@ -336,7 +343,7 @@ fn directive(body: &str) -> bool {
 }
 
 pub(crate) fn no_comments(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Finding>) {
-    for comment in &ctx.lexed().comments {
+    for comment in ctx.lexed().every_comment() {
         if directive(&comment.body)
             || options
                 .comment_allow
@@ -355,58 +362,170 @@ pub(crate) fn no_comments(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Fi
     }
 }
 
-static READS_ITSELF: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"\b(?:sed|grep|awk|cat|head|tail|cut)\b[^\n]*(?:\$\{?0|BASH_SOURCE)").ok()
+static READ_BY_TOOLS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"\brubocop:|\bstandard:disable\b|@(?:openapi|swagger|api)\b|@[\w\\]+\(|^//\s*@[A-Z]|^#(?:SBATCH|PBS|BSUB)\b",
+    )
+    .ok()
 });
 
-fn is_read_by_a_program(ctx: &FileCtx<'_>, comment: &Comment, at: usize) -> bool {
-    let is_read_whole = *ctx.reads_comments.get_or_init(|| match ctx.lang {
-        Lang::Go => {
-            ctx.text.contains("import \"C\"")
-                || (ctx.path.ends_with("_test.go") && ctx.text.contains("utput:"))
-        }
-        Lang::Shell => READS_ITSELF
-            .as_ref()
-            .is_some_and(|regex| regex.is_match(ctx.text)),
-        Lang::Makefile => ctx.text.contains("MAKEFILE_LIST"),
-        _ => false,
-    });
-    is_read_whole || directive(&comment.body) || is_quoted_in(ctx.text, comment, at)
-}
+static IMPORTS_C: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*(?:import\s+)?"C"\s*$"#).ok());
 
-fn is_quoted_in(text: &str, comment: &Comment, at: usize) -> bool {
-    const LONGEST_QUOTE: usize = 1000;
-    let before = text
-        .get(comment.start..at)
+static READS_MAKEFILE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"MAKEFILE_LIST|\b(?:grep|sed|awk)\b[^\n]*\b[Mm]akefile\b").ok());
+
+fn is_in_a_doctest(ctx: &FileCtx<'_>, comment: &Comment) -> bool {
+    const LONGEST_DOC: usize = 400;
+    if ctx.lang != Lang::Rust {
+        return false;
+    }
+    if !comment.body.starts_with("//") {
+        return comment.body.contains("```");
+    }
+    let before = ctx.text.get(..comment.start).unwrap_or("");
+    let before = before.rfind('\n').and_then(|line| before.get(..line));
+    let doc = before
         .unwrap_or("")
-        .bytes()
+        .lines()
         .rev()
-        .take(LONGEST_QUOTE)
-        .take_while(|byte| *byte != b'\n')
-        .filter(|byte| *byte == b'"')
-        .count()
-        % 2;
-    let after = text
-        .get(at..comment.end)
-        .unwrap_or("")
-        .bytes()
-        .take(LONGEST_QUOTE)
-        .take_while(|byte| *byte != b'\n')
-        .filter(|byte| *byte == b'"')
-        .count();
-    before == 1 && after > 0
+        .take(LONGEST_DOC)
+        .take_while(|line| line.trim_start().starts_with("//"));
+    let (mut fences, mut length) = (0_usize, 0_usize);
+    for line in doc {
+        fences += usize::from(line.contains("```"));
+        length += 1;
+    }
+    fences % 2 == 1 || (fences > 0 && length == LONGEST_DOC)
 }
 
+fn is_read_by_a_program(ctx: &FileCtx<'_>, comment: &Comment) -> bool {
+    let (start, is_read) = ctx.last_comment.get();
+    if start == Some(comment.start) {
+        return is_read;
+    }
+    let is_read = reads(ctx, comment);
+    ctx.last_comment.set((Some(comment.start), is_read));
+    is_read
+}
+
+fn reads(ctx: &FileCtx<'_>, comment: &Comment) -> bool {
+    let is_read_whole = *ctx.reads_comments.get_or_init(|| {
+        match crate::grammars::read_as(ctx.path, ctx.text, ctx.lang) {
+            Lang::Go => {
+                IMPORTS_C
+                    .as_ref()
+                    .is_none_or(|regex| regex.is_match(ctx.text))
+                    || (ctx.path.ends_with("_test.go") && ctx.text.contains("utput:"))
+            }
+            Lang::Shell => crate::quoting::may_read_its_comments(ctx.text),
+            Lang::Makefile => READS_MAKEFILE
+                .as_ref()
+                .is_none_or(|regex| regex.is_match(ctx.text)),
+            _ => false,
+        }
+    });
+    is_read_whole
+        || is_in_a_doctest(ctx, comment)
+        || directive(&comment.body)
+        || READ_BY_TOOLS
+            .as_ref()
+            .is_some_and(|regex| regex.is_match(&comment.body))
+}
+
+const LONGEST_ASIDE: usize = 500;
 const EM_DASH: &str = "\u{2014}";
 
+fn is_in_a_range(before: &str, after: &str) -> bool {
+    let is_digit = |c: char| c.is_ascii_digit();
+    let mut near = before.chars().rev().take(LONGEST_ASIDE);
+    let last = near.find(|c| *c != ' ');
+    let mut near = after.chars().take(LONGEST_ASIDE);
+    last.is_some_and(is_digit) && near.find(|c| *c != ' ').is_some_and(is_digit)
+}
+
+fn is_in_a_name(before: &str, after: &str) -> bool {
+    let is_path = |side: &mut dyn Iterator<Item = char>| {
+        side.take(LONGEST_ASIDE)
+            .take_while(|c| !c.is_whitespace())
+            .any(|c| "/\\=@_#&".contains(c))
+    };
+    is_path(&mut before.chars().rev()) || is_path(&mut after.chars())
+}
+
+struct LineQuotes<'a> {
+    text: &'a str,
+    start: usize,
+    end: usize,
+    at: usize,
+    before: [usize; 3],
+    total: [usize; 3],
+}
+
+impl<'a> LineQuotes<'a> {
+    const fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            start: 0,
+            end: 0,
+            at: 0,
+            before: [0; 3],
+            total: [0; 3],
+        }
+    }
+
+    fn count(&self, from: usize, to: usize) -> [usize; 3] {
+        let bytes = self.text.as_bytes();
+        let is_letter = |at: Option<usize>| {
+            at.and_then(|at| bytes.get(at))
+                .is_some_and(|byte| byte.is_ascii_alphanumeric() || !byte.is_ascii())
+        };
+        let mut found = [0; 3];
+        for (by, byte) in bytes.get(from..to).unwrap_or(&[]).iter().enumerate() {
+            let at = from + by;
+            match byte {
+                b'"' => found[0] += 1,
+                b'`' => found[1] += 1,
+                b'\'' if !(is_letter(at.checked_sub(1)) && is_letter(Some(at + 1))) => {
+                    found[2] += 1;
+                }
+                _ => {}
+            }
+        }
+        found
+    }
+
+    fn hold(&mut self, (from, to): (usize, usize), at: usize, kinds: usize) -> bool {
+        if at >= self.end || self.start < from {
+            let before = self.text.as_bytes().get(from..at).unwrap_or(&[]);
+            self.start = from + memchr::memrchr(b'\n', before).map_or(0, |line| line + 1);
+            let rest = self.text.as_bytes().get(at..to).unwrap_or(&[]);
+            self.end = at + memchr::memchr(b'\n', rest).unwrap_or(rest.len());
+            self.at = self.start;
+            self.before = [0; 3];
+            self.total = self.count(self.start, self.end);
+        }
+        let more = self.count(self.at, at);
+        self.at = at;
+        for (sum, more) in self.before.iter_mut().zip(more) {
+            *sum += more;
+        }
+        let odd = |count: &usize| count % 2 == 1;
+        self.before.iter().take(kinds).any(odd) || self.total.iter().take(kinds).any(odd)
+    }
+}
+
 fn between_words(text: &str, from: usize, start: usize, end: usize) -> bool {
-    const LONGEST_ASIDE: usize = 1000;
     const QUOTES: [char; 5] = ['"', '\'', '`', '(', ')'];
     let before = text.get(from..start).unwrap_or("");
     let after = text.get(end..).unwrap_or("");
     let is_inside = |c: &char| !matches!(c, '\n' | '|');
-    let quoted = before.ends_with(QUOTES) && after.starts_with(QUOTES);
-    !quoted
+    let is_quoted = before.ends_with(QUOTES) && after.starts_with(QUOTES);
+    let is_in_a_run = before.ends_with(EM_DASH) || after.starts_with(EM_DASH);
+    !is_quoted
+        && !is_in_a_run
+        && !is_in_a_range(before, after)
+        && !is_in_a_name(before, after)
         && before
             .chars()
             .rev()
@@ -421,20 +540,29 @@ fn between_words(text: &str, from: usize, start: usize, end: usize) -> bool {
 }
 
 pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
+    if ctx.glance.is_ascii {
+        return;
+    }
     let bytes = ctx.text.as_bytes();
     let mut found = memchr::memmem::find_iter(bytes, EM_DASH.as_bytes()).peekable();
     if found.peek().is_none() {
         return;
     }
     let places = ctx.places();
+    let mut quotes = LineQuotes::new(ctx.text);
     for at in found {
         let end = at + EM_DASH.len();
         let fixable = match places.at(at) {
             Place::Comment => places.comment(at).is_some_and(|comment| {
-                !is_read_by_a_program(ctx, comment, at)
+                let mark = if comment.body.starts_with("#'") { 2 } else { 0 };
+                !quotes.hold((comment.start + mark, comment.end), at, 3)
+                    && !is_read_by_a_program(ctx, comment)
                     && between_words(ctx.text, comment.start, at, end)
             }),
-            Place::Prose => between_words(ctx.text, 0, at, end),
+            Place::Prose => {
+                let kinds = if ctx.lang == Lang::Markdown { 1 } else { 3 };
+                !quotes.hold((0, ctx.text.len()), at, kinds) && between_words(ctx.text, 0, at, end)
+            }
             Place::Code | Place::Value => false,
         };
         let finding = Finding::new(
@@ -613,7 +741,7 @@ fn holds(text: &str, literals: &[&str]) -> bool {
 }
 
 pub(crate) fn conflict_markers(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if !holds(ctx.text, &["<<<<<<<", ">>>>>>>", "|||||||"]) {
+    if !ctx.glance.may_hold_markers || !holds(ctx.text, &["<<<<<<<", ">>>>>>>", "|||||||"]) {
         return;
     }
     let mut offset = 0;
@@ -694,7 +822,7 @@ fn shapes_text(c: char, before: Option<char>, after: Option<char>) -> bool {
 }
 
 pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if ctx.text.is_ascii() {
+    if ctx.glance.is_ascii {
         return;
     }
     let (mut last_visible, mut run_end) = (None, 0);
@@ -731,7 +859,7 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
                 .map_or((ctx.text.len(), None), |(by, next)| (end + by, Some(next)));
         }
         let places = ctx.places();
-        let is_read = |comment| is_read_by_a_program(ctx, comment, at);
+        let is_read = |comment| is_read_by_a_program(ctx, comment);
         let fixable = match places.at(at) {
             Place::Comment if places.comment(at).is_some_and(is_read) => false,
             Place::Comment | Place::Prose => !holds_apart(last_visible, next_visible.1),
@@ -761,7 +889,7 @@ const fn may_be_in_a_name(lang: Lang, c: char) -> bool {
 }
 
 pub(crate) fn no_smart_quotes(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if ctx.text.is_ascii() || !ctx.lang.is_code() {
+    if ctx.glance.is_ascii || !ctx.lang.is_code() {
         return;
     }
     for at in memchr::memmem::find_iter(ctx.text.as_bytes(), b"\xE2\x80") {
@@ -832,7 +960,8 @@ const PATCHES: &[&str] = &["patch", "diff"];
 const TABLES: &[&str] = &["csv", "tsv", "tab"];
 
 pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if ctx.lang == Lang::Markdown
+    if !ctx.glance.may_end_in_blanks
+        || ctx.lang == Lang::Markdown
         || has_extension(ctx.path, PATCHES)
         || has_extension(ctx.path, TABLES)
     {
@@ -850,7 +979,7 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             if let Some(blank) = run.find([' ', '\t']) {
                 let (from, to) = (start + kept.len() + blank, start + content.len());
                 out.push(if spaces.keep(from, to) {
-                    Finding::new(from, to, spaces.message())
+                    Finding::new(from, to, spaces.message(to))
                 } else {
                     let returns = "\r".repeat(run.matches('\r').count() - blank);
                     Finding::new(from, to, "trailing whitespace").with_fix(returns)
@@ -937,7 +1066,7 @@ static TODO: LazyLock<Option<Regex>> =
 
 pub(crate) fn todo_comments(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let Some(re) = TODO.as_ref() else { return };
-    for comment in &ctx.lexed().comments {
+    for comment in ctx.lexed().every_comment() {
         if let Some(found) = re.find(&comment.body) {
             out.push(Finding::new(
                 comment.start,

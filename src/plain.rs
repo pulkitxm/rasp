@@ -10,7 +10,8 @@ pub(crate) struct Plain {
     lone: &'static [u8],
     own_line: bool,
     operators: bool,
-    never: Option<&'static str>,
+    never: &'static [&'static str],
+    prefixes: &'static [u8],
 }
 
 const HASH: Plain = Plain {
@@ -22,7 +23,8 @@ const HASH: Plain = Plain {
     lone: b"",
     own_line: false,
     operators: false,
-    never: None,
+    never: &[],
+    prefixes: b"",
 };
 
 const SLASHES: Plain = Plain {
@@ -38,7 +40,7 @@ pub(crate) const INTERFACE: Plain = Plain {
 
 pub(crate) const LUA: Plain = Plain {
     line: &["--"],
-    stops: &["--[", "[[", "[="],
+    stops: &["--[", "[[", "[=", "`"],
     ..HASH
 };
 
@@ -49,9 +51,11 @@ pub(crate) const DART: Plain = Plain {
 };
 
 pub(crate) const SCALA: Plain = Plain {
+    prefixes: b"sf",
     quotes: b"\"",
     hole: "${",
-    stops: &["\"\"\"", "'\"'", "</", "/>", "`"],
+    stops: &["\"\"\"", "'\"'", "`"],
+    never: &["</", "/>"],
     ..SLASHES
 };
 
@@ -84,6 +88,7 @@ pub(crate) const LISP: Plain = Plain {
         "#;",
         "#<<",
         "?\"",
+        "-\"",
         "?;",
         "#lang scribble",
         "#lang at-exp",
@@ -138,38 +143,53 @@ pub(crate) const HASKELL: Plain = Plain {
     quotes: b"\"",
     stops: &["'\"'"],
     operators: true,
-    never: Some("|]"),
+    never: &["|]"],
     ..HASH
 };
 
 pub(crate) const INI: Plain = Plain {
     line: &["#", ";"],
-    stops: &["\\\"", "\\'"],
+    stops: &["\\\"", "\\'", "<<"],
     own_line: true,
     ..HASH
 };
 
 pub(crate) const FISH: Plain = Plain {
+    hole: "$(",
     own_line: true,
     ..HASH
 };
 
 pub(crate) const JUST: Plain = Plain {
     quotes: b"\"'`",
-    stops: &["\"\"\"", "'''"],
+    stops: &["\"\"\"", "'''", "<<"],
     own_line: true,
     ..HASH
 };
 
-pub(crate) fn comments(text: &str, plain: &Plain) -> Option<Vec<Comment>> {
-    if plain.never.is_some_and(|mark| text.contains(mark)) {
-        return None;
+pub(crate) fn comments(text: &str, plain: &Plain) -> (Vec<Comment>, usize) {
+    if plain.never.iter().any(|mark| text.contains(mark)) {
+        return (Vec::new(), 0);
     }
-    let bytes = text.as_bytes();
     let mut found = Vec::new();
+    let mut at = 0;
+    if read(text, plain, &mut found, &mut at).is_some() {
+        return (found, usize::MAX);
+    }
+    let certain = text
+        .get(..at)
+        .and_then(|before| before.rfind('\n'))
+        .map_or(0, |line| line + 1);
+    found.retain(|comment| comment.end <= certain);
+    (found, certain)
+}
+
+fn read(text: &str, plain: &Plain, found: &mut Vec<Comment>, at: &mut usize) -> Option<()> {
+    let bytes = text.as_bytes();
     let mut is_start = true;
     let mut i = 0;
     while let Some(&byte) = bytes.get(i) {
+        *at = i;
         if byte.is_ascii_whitespace() {
             is_start |= byte == b'\n';
             i += 1;
@@ -212,7 +232,8 @@ pub(crate) fn comments(text: &str, plain: &Plain) -> Option<Vec<Comment>> {
             i = end;
         } else if plain.quotes.contains(&byte) {
             let is_prefixed = i.checked_sub(1).and_then(|at| bytes.get(at));
-            if is_prefixed.is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_') {
+            let is_letter = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+            if is_prefixed.is_some_and(is_letter) && !is_interpolated(bytes, i, plain) {
                 return None;
             }
             i = closed(bytes, i, plain, DEEPEST)?;
@@ -227,7 +248,18 @@ pub(crate) fn comments(text: &str, plain: &Plain) -> Option<Vec<Comment>> {
         }
         is_start = false;
     }
-    Some(found)
+    Some(())
+}
+
+fn is_interpolated(bytes: &[u8], quote: usize, plain: &Plain) -> bool {
+    let before = bytes.get(..quote).unwrap_or(&[]);
+    let (before, letter) = before
+        .split_last()
+        .map_or((before, b' '), |(last, rest)| (rest, *last));
+    plain.prefixes.contains(&letter)
+        && !before
+            .last()
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
 }
 
 fn ends_in_a_space(rest: &[u8]) -> bool {
@@ -300,7 +332,8 @@ mod tests {
     use super::{ERLANG, GROOVY, HASKELL, INI, LISP, LUA, Plain, SCALA, comments};
 
     fn found(text: &str, plain: &Plain) -> Option<Vec<String>> {
-        comments(text, plain).map(|found| found.into_iter().map(|comment| comment.body).collect())
+        let (found, certain) = comments(text, plain);
+        (certain == usize::MAX).then(|| found.into_iter().map(|comment| comment.body).collect())
     }
 
     #[test]
@@ -340,5 +373,13 @@ mod tests {
         ] {
             assert_eq!(found(text, plain), None, "{text}");
         }
+    }
+
+    #[test]
+    fn what_stands_before_a_long_literal_is_certain() {
+        let before = "-- a\nb = 'c' -- d\n";
+        let text = format!("{before}e = [[\n-- f\n]]\n-- g\n");
+        let (found, certain) = comments(&text, &LUA);
+        assert_eq!((found.len(), certain), (1, before.len()));
     }
 }

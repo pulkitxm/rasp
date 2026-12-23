@@ -29,12 +29,12 @@ fn check_fix_keeps_lines_with_an_ignore_comment() {
         "check",
         &[(
             "a.txt",
-            "a   rasp-ignore trailing-whitespace  \nrasp-ignore-next-line\nb  \nc  \n",
+            "a rasp-ignore trailing-whitespace  \nrasp-ignore-next-line\nb  \nc  \n",
         )],
     );
     assert_eq!(
         read(dir.path(), "a.txt"),
-        "a   rasp-ignore trailing-whitespace  \nrasp-ignore-next-line\nb  \nc\n"
+        "a rasp-ignore trailing-whitespace  \nrasp-ignore-next-line\nb  \nc\n"
     );
 }
 

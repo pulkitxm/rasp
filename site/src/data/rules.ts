@@ -34,7 +34,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: [
       "`rasp --fix` replaces each em-dash with a comma and a space, and removes the spaces that surrounded it. `Fast <U+2014> and small.` becomes `Fast, and small.` and `End<U+2014>here.` becomes `End, here.` Read the result: a colon or a new sentence is sometimes the better choice.",
-      "Only prose is changed: comments, sentences in Markdown, and plain paragraphs in `.txt`, `.rst` and `.adoc` files and in files such as `README` and `LICENSE`. An em-dash in a string, in JSON, YAML, TOML, CSV or HTML, in Markdown front matter, code, math, an HTML tag, a link target or a heading, in a table, a code example or an indented block of a text file, or at the edge of a line is reported and left for you, since a program or a link may depend on it.",
+      "Only prose is changed: comments, sentences in Markdown, and plain paragraphs in `.txt`, `.rst` and `.adoc` files and in files such as `README` and `LICENSE`. An em-dash in a string, in JSON, YAML, TOML, CSV or HTML, in Markdown front matter, code, math, an HTML tag, a link target or a heading, in a table, a code example or an indented block of a text file, or at the edge of a line is reported and left for you, since a program or a link may depend on it. So is one inside quotes or backticks, between two numbers, next to a path, in a run of dashes, and in a comment that a program reads.",
     ],
     notes: [
       "The en-dash (U+2013) and the hyphen are not flagged.",

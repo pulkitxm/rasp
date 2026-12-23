@@ -700,8 +700,10 @@ fn problem(language: &Language, parts: &[Part], after: &str) -> Option<String> {
     }
     let mut rest = after.strip_prefix(language.head)?;
     let is_recorded = language.name.contains('/');
+    let mut may_keep = false;
     for part in parts {
         let text = part.text();
+        may_keep |= language.may_keep_all && matches!(part, Part::Value(_));
         let expected = match part {
             Part::Value(_) => text.to_owned(),
             _ if is_recorded || language.name.ends_with(".properties") => text.to_owned(),
@@ -713,7 +715,8 @@ fn problem(language: &Language, parts: &[Part], after: &str) -> Option<String> {
                     .replace('\u{200b}', "")
             ),
         };
-        let Some(next) = rest.strip_prefix(&expected) else {
+        let kept = || rest.strip_prefix(text).filter(|_| may_keep);
+        let Some(next) = rest.strip_prefix(&expected).or_else(kept) else {
             let found: String = rest.chars().take(expected.chars().count() + 20).collect();
             return Some(format!("expected {expected:?}\nfound    {found:?}"));
         };

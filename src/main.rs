@@ -31,6 +31,7 @@ mod files;
 mod fmt;
 mod footer;
 mod github;
+mod glance;
 mod grammars;
 mod hooks;
 mod i18n;

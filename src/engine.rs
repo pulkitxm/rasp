@@ -3,6 +3,7 @@ mod walk;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -783,6 +784,38 @@ pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
     std::fs::read(path)
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()
+}
+
+pub(crate) fn read_known(path: &Path, len: u64) -> Option<Vec<u8>> {
+    std::fs::File::open(path)
+        .and_then(|mut file| read_whole(&mut file, len))
+        .map_err(|error| crate::skipped::read_error(path, &error))
+        .ok()
+}
+
+pub(crate) fn read_whole(file: &mut impl Read, len: u64) -> std::io::Result<Vec<u8>> {
+    let len = usize::try_from(len).unwrap_or(usize::MAX);
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(len.saturating_add(1))?;
+    bytes.resize(len + 1, 0);
+    let mut held = 0;
+    loop {
+        match file.read(bytes.get_mut(held..).unwrap_or(&mut [])) {
+            Ok(0) => break,
+            Ok(count) => held += count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+        if held == len {
+            break;
+        }
+        if held == bytes.len() {
+            bytes.try_reserve(held)?;
+            bytes.resize(2 * held, 0);
+        }
+    }
+    bytes.truncate(held);
+    Ok(bytes)
 }
 
 pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {

@@ -23,11 +23,11 @@ const guide: CommandGuide = {
         "A fix never changes a value that a program reads. A problem inside such a value is reported and left for you. Only the `replace` of a custom rule is applied wherever its pattern matches.",
         {
           list: [
-            "A comment that a program reads, such as `//go:embed`, `webpackChunkName`, a doctest string or the `## help` text of a Makefile.",
+            "A comment that a program reads, such as `//go:embed`, `webpackChunkName`, the output of a Go example, or the `## help` text that a Makefile prints.",
             "Text in a string, a heredoc, a YAML block, an XML element or a code example in Markdown.",
-            "A file of a kind rasp does not know, such as `.properties` or `.env`.",
-            "A file in Lua, Dart, Scala, Groovy, Erlang, Elixir, Lisp, Nim, Julia, R, CMake, GraphQL, Zig, Haskell, fish or INI that holds a string over several lines, or anything else that rasp cannot read with certainty. In these languages an em-dash or an invisible character is changed only in a comment on its own line.",
-            "Recorded data: every file in a folder named `fixtures`, `__fixtures__`, `testdata`, `test-data`, `test_data`, `snapshots`, `__snapshots__`, `golden`, `goldens`, `expected`, `baseline` or `baselines`, in any letter case, and files such as `a.approved.txt`, `a.verified.txt`, `a.received.txt`, `a.expected.txt` `a.snap.json` and `a.golden.txt`. The `replace` of a custom rule leaves them alone too.",
+            "A file of a kind rasp does not know, such as `.properties` or `.env`, a Helm template, and any file that rasp cannot read with certainty.",
+            "In Lua, Dart, Scala, Groovy, Erlang, Elixir, Lisp, Nim, Julia, R, CMake, GraphQL, Zig, Haskell, fish, just and INI files, everything from the first line that may start a string over several lines. In these languages an em-dash or an invisible character is changed only in a comment on its own line.",
+            "Recorded data: every file in a folder named `fixtures`, `__fixtures__`, `testdata`, `test-data`, `test_data`, `snapshots`, `__snapshots__`, `golden`, `goldens`, `expected`, `baseline` or `baselines`, in any letter case, and files such as `a.approved.txt`, `a.verified.txt`, `a.received.txt`, `a.expected.txt`, `a.snap.json` and `a.golden.txt`. The `replace` of a custom rule leaves them alone too.",
           ],
         },
         "Results are kept per file in the [result cache](/docs/performance/#the-result-cache), so files that did not change since the last run with the same config are not checked again. On a large project, also scope runs with `--changed` or `--staged`.",

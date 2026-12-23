@@ -212,8 +212,8 @@ fn check_fix_sees_where_a_string_ends() {
         ),
         (
             "a.php",
-            "<p>it's  \n<?php // it's ?>\n<?php\n$a = 1;  \n",
-            "<p>it's\n<?php // it's ?>\n<?php\n$a = 1;\n",
+            "<p>it's</p>  \n<?php // it's ?>\n<?php\n$a = 1;  \n",
+            "<p>it's</p>\n<?php // it's ?>\n<?php\n$a = 1;\n",
         ),
         (
             "Dockerfile",

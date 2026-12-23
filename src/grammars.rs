@@ -101,7 +101,7 @@ const BRACES: &[Interpolation] = &[Interpolation {
 }];
 
 pub(crate) const SHELL: Grammar = Grammar {
-    hash_after: Some(b";()&|`"),
+    hash_after: Some(b";&"),
     quotes: &[
         quote("$'", "'").escaped_by(b'\\'),
         quote("'", "'"),
@@ -110,6 +110,17 @@ pub(crate) const SHELL: Grammar = Grammar {
     escape: Some(b'\\'),
     interpolation: SHELL_COMMAND,
     dialect: Some(Dialect::Shell),
+    ..PLAIN
+};
+
+pub(crate) const FISH_SHELL: Grammar = Grammar {
+    hash_after: Some(b";&|("),
+    quotes: &[
+        quote("'", "'").escaped_by(b'\\'),
+        quote("\"", "\"").escaped_by(b'\\').interpolated(),
+    ],
+    escape: Some(b'\\'),
+    interpolation: COMMAND,
     ..PLAIN
 };
 
@@ -405,4 +416,11 @@ pub(crate) fn known(path: &str, text: &str) -> Option<Known> {
         Known::Like(Lang::Php) => text.contains("<?php"),
         _ => true,
     })
+}
+
+pub(crate) fn read_as(path: &str, text: &str, lang: Lang) -> Lang {
+    match known(path, text) {
+        Some(Known::Like(like)) if lang == Lang::Text => like,
+        _ => lang,
+    }
 }

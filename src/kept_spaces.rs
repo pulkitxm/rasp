@@ -28,7 +28,7 @@ pub(crate) struct Places<'a> {
     scripts: Vec<(usize, usize)>,
     outside: Place,
     folds_lines: bool,
-    is_unknown: bool,
+    unknown_from: usize,
 }
 
 #[derive(Debug)]
@@ -93,22 +93,24 @@ impl<'a> Places<'a> {
 
     fn unknown(text: &'a str) -> Self {
         Self {
-            is_unknown: true,
+            unknown_from: 0,
             ..Self::empty(text, Place::Value)
         }
     }
 
     fn of_plain(text: &'a str, plain: &Plain) -> Self {
-        plain::comments(text, plain).map_or_else(
-            || Self::unknown(text),
-            |comments| Self {
-                lexed: Lexed {
-                    comments,
-                    ..Lexed::default()
-                },
-                ..Self::empty(text, Place::Value)
+        let (comments, certain) = plain::comments(text, plain);
+        if certain == 0 {
+            return Self::unknown(text);
+        }
+        Self {
+            lexed: Lexed {
+                comments,
+                ..Lexed::default()
             },
-        )
+            unknown_from: certain,
+            ..Self::empty(text, Place::Value)
+        }
     }
 
     fn empty(text: &'a str, outside: Place) -> Self {
@@ -121,7 +123,7 @@ impl<'a> Places<'a> {
             scripts: Vec::new(),
             outside,
             folds_lines: false,
-            is_unknown: false,
+            unknown_from: usize::MAX,
         }
     }
 
@@ -158,8 +160,12 @@ impl<'a> Places<'a> {
                 return Self::of_page(text, lang);
             }
             Lang::Yaml => {
+                let lexed = comments::lex(text, lang);
+                if lexed.is_doubtful {
+                    return Self::unknown(text);
+                }
                 return Self {
-                    lexed: comments::lex(text, lang),
+                    lexed,
                     yaml_blocks: yaml_blocks(text),
                     folds_lines: true,
                     ..Self::empty(text, Place::Value)
@@ -208,11 +214,12 @@ impl<'a> Places<'a> {
         let mut scripts = comments::script_blocks(text);
         crate::quoting::join(&mut scripts);
         lexed.strings.extend(elements(text));
-        lexed
-            .strings
-            .extend(crate::markup::scan(text, true).attributes);
+        lexed.strings.extend(comments::templates(text));
+        let mut attributes = crate::markup::scan(text, true).attributes;
+        crate::quoting::join(&mut attributes);
+        lexed.strings.extend(&attributes);
         if lang != Lang::Html {
-            let is_on_page = |at: &usize| !is_within(&scripts, *at);
+            let is_on_page = |at: &usize| !is_within(&scripts, *at) && !is_within(&attributes, *at);
             let ticks = || memchr::memchr_iter(b'`', text.as_bytes());
             let first = ticks().find(is_on_page);
             let last = ticks().rev().find(is_on_page);
@@ -244,7 +251,7 @@ impl<'a> Places<'a> {
             || is_within(&self.prose_values, at)
         {
             Place::Value
-        } else if self.comment(at).is_some() {
+        } else if self.comment(at).is_some() && !self.lexed.has_doubtful_comments {
             Place::Comment
         } else if is_within(&self.scripts, at) {
             Place::Code
@@ -257,13 +264,17 @@ impl<'a> Places<'a> {
         self.lexed.comment_at(at)
     }
 
+    pub(crate) const fn is_unknown(&self, at: usize) -> bool {
+        at >= self.unknown_from
+    }
+
     pub(crate) fn keep_line_end(&self, at: usize) -> bool {
-        self.is_unknown || self.lexed.in_string(at)
+        self.is_unknown(at) || self.lexed.in_string(at)
     }
 
     fn keep_spaces(&self, start: usize, end: usize) -> bool {
         let before = self.text.get(..start).unwrap_or("");
-        if self.is_unknown || is_within(&self.prose_values, end) {
+        if self.is_unknown(end) || is_within(&self.prose_values, end) {
             return true;
         }
         if let Some(block) = self.yaml_block(start) {
@@ -299,8 +310,8 @@ impl<'c, 'a> Spaces<'c, 'a> {
         }
     }
 
-    pub(crate) fn message(&self) -> &'static str {
-        if *self.may_hold && self.ctx.places().is_unknown {
+    pub(crate) fn message(&self, at: usize) -> &'static str {
+        if *self.may_hold && self.ctx.places().is_unknown(at) {
             "trailing whitespace that may be part of a value"
         } else {
             "trailing whitespace in a value"
@@ -362,19 +373,23 @@ pub(crate) fn has_extension(path: &str, extensions: &[&str]) -> bool {
 
 static ELEMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"(?is)<pre\b.*?(?:</pre|\z)|<textarea\b.*?(?:</textarea|\z)|<!\[CDATA\[.*?(?:\]\]>|\z)",
+        r"(?is)<pre\b.*?(?:</pre|\z)|<docs\b.*?(?:</docs|\z)|<i18n\b.*?(?:</i18n|\z)|<textarea\b.*?(?:</textarea|\z)|<!\[CDATA\[.*?(?:\]\]>|\z)",
     )
     .ok()
 });
 
 static ASSIGNMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"^(?: *(?:export|override|private|unexport) +)*[^\t#=][^#=]*=|^\t\s*(?:(?:export|override|private) +)*[\w.-]+\s*(?:[:?+!]*=\s|:=)").ok()
+    Regex::new(r"^(?: *(?:export|override|private|unexport) +)*[^\t#=][^#=]*=|^\t\s*(?:(?:export|override|private) +)*[^\s:#=]+\s*(?:[:?+!]*=\s|:=)").ok()
 });
 
 fn page_around_php(text: &str) -> Lexed {
     let page = crate::markup::scan(text, true);
     let is_php = |start: usize| is_within(&page.instructions, start);
     let mut found = page.attributes;
+    found.extend(comments::templates(text));
+    if !text.contains("</") {
+        found.extend(page.text);
+    }
     let scripts = comments::lex(text, Lang::Vue);
     found.extend(
         scripts
@@ -607,7 +622,7 @@ pub(crate) fn keeps_missing_newline(ctx: &FileCtx<'_>) -> bool {
     if !holds_long_literals(ctx) {
         return false;
     }
-    if ctx.places().is_unknown {
+    if ctx.places().is_unknown(ctx.text.len()) {
         return true;
     }
     let last_line = ctx.text.rsplit('\n').next().unwrap_or("");
@@ -631,7 +646,7 @@ pub(crate) fn keeps_blank_lines(ctx: &FileCtx<'_>) -> bool {
         return last_yaml_chomping(ctx.text) == Some("+");
     }
     holds_long_literals(ctx)
-        && (ctx.places().is_unknown
+        && (ctx.places().is_unknown(ctx.text.len())
             || ctx
                 .places()
                 .lexed

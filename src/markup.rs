@@ -37,6 +37,15 @@ fn raw_end(bytes: &[u8], open: usize, end: usize) -> Option<usize> {
 
 pub(crate) fn scan(source: &str, is_page: bool) -> Markup {
     let bytes = source.as_bytes();
+    let keeps_blanks = !is_page
+        && (source.contains("xml:space")
+            || (source.contains("XSL/Transform") && source.contains(":text")));
+    let push_text = |start: usize, end: usize, text: &mut Vec<Span>| {
+        let part = source.get(start..end).unwrap_or("");
+        if !part.is_empty() && (keeps_blanks || !part.trim().is_empty()) {
+            text.push((start, end));
+        }
+    };
     let mut found = Markup {
         attributes: Vec::new(),
         comments: Vec::new(),
@@ -71,21 +80,12 @@ pub(crate) fn scan(source: &str, is_page: bool) -> Markup {
             i = open + 1;
             continue;
         };
-        push_text(source, text_start, open, &mut found.text);
+        push_text(text_start, open, &mut found.text);
         text_start = end;
         i = end;
     }
-    push_text(source, text_start, bytes.len(), &mut found.text);
+    push_text(text_start, bytes.len(), &mut found.text);
     found
-}
-
-fn push_text(source: &str, start: usize, end: usize, text: &mut Vec<Span>) {
-    if source
-        .get(start..end)
-        .is_some_and(|part| !part.trim().is_empty())
-    {
-        text.push((start, end));
-    }
 }
 
 fn tag(bytes: &[u8], from: usize, attributes: &mut Vec<Span>) -> usize {
