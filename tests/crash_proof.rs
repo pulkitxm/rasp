@@ -184,6 +184,38 @@ fn a_file_that_crashes_sqruff_leaves_every_other_file_checked() {
 }
 
 #[test]
+fn a_wrong_setting_of_sqruff_is_refused_and_stops_only_its_own_files() {
+    let project = Project::new(&[
+        ("old/.sqruff", "[sqruff:indentation]\nindent_unit = tabs\n"),
+        ("old/a.sql", "SELECT a  from b\n"),
+        (
+            "own.sql",
+            "-- sqlfluff:layout:type:comma:line_position:x\nSELECT a  from b\n",
+        ),
+        ("good.sql", "SELECT a  from b\n"),
+    ]);
+    let output = project.rasp(&["lint", "--fix", "--output-format", "json", "."], "");
+    assert_eq!(times(&output, "crashed"), 0, "{}", text(&output));
+    let failed = json(&output)["failed"].to_string();
+    assert!(
+        failed.contains("own.sql")
+            && failed.contains("`layout:type:comma:line_position` cannot be `x`"),
+        "{failed}"
+    );
+    assert!(
+        failed.contains("old/a.sql")
+            && failed.contains("`indentation:indent_unit` cannot be `tabs`"),
+        "{failed}"
+    );
+    assert_eq!(project.read("good.sql"), "SELECT a FROM b\n");
+    assert_eq!(project.read("old/a.sql"), "SELECT a  from b\n");
+    let output = project.rasp(&["fmt", "."], "");
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert_eq!(times(&output, "crashed"), 0, "{}", text(&output));
+    assert_eq!(times(&output, "cannot be `"), 2, "{}", text(&output));
+}
+
+#[test]
 fn sarif_and_a_report_file_say_that_a_file_was_left_out() {
     let project = Project::new(&[
         ("bad.sql", "SELECT b  from c\n"),

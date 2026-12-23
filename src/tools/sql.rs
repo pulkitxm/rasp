@@ -12,6 +12,7 @@ use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 
 mod rules;
+mod settings;
 
 pub(crate) fn is_sql(name: &str) -> bool {
     name.rsplit_once('.')
@@ -29,6 +30,7 @@ fn quiet() {
 
 fn config(root: &Path) -> Result<FluffConfig> {
     reading_settings(root, || {
+        settings::check_files(root)?;
         FluffConfig::from_path(root, None, false, None).map_err(|error| anyhow!("{}", error.value))
     })
 }
@@ -55,6 +57,7 @@ fn check_own_settings(config: &FluffConfig, text: &str) -> Result<()> {
     if !text.contains("-- sqlfluff:") && !text.contains("-- sqruff:") {
         return Ok(());
     }
+    settings::check_text(text)?;
     let mut own = config.clone();
     if own.process_raw_file_for_config(text).is_err() {
         return Ok(());
@@ -129,6 +132,7 @@ fn only_moves_text(code: &str) -> bool {
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     quiet();
+    settings::check_files(path)?;
     let mut config = config(&std::env::current_dir()?)?
         .make_child_from_path(path)
         .map_err(|error| anyhow!("{}", error.value))?;
@@ -197,7 +201,9 @@ struct Limits {
 
 impl Limits {
     fn new(config: &FluffConfig, file: &Path) -> Self {
-        let config = config.make_child_from_path(file).ok();
+        let config = settings::check_files(file)
+            .ok()
+            .and_then(|()| config.make_child_from_path(file).ok());
         let limit = |key| {
             match config.as_ref()?.get(key, "core") {
                 Value::Int(limit) => Some(i128::from(*limit)),
@@ -243,6 +249,9 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Result<usize> {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };
+        if settings::check_files(file).is_err() || check_own_settings(&config, &text).is_err() {
+            continue;
+        }
         let updated = fix_text(&linter, &config, file, &text)?;
         let changed = updated != text;
         if changed {
@@ -289,6 +298,7 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 
 fn lint_file(linter: &Linter, config: &FluffConfig, file: &Path, rel: &str) -> Result<Vec<Found>> {
     let text = std::fs::read_to_string(file)?;
+    settings::check_files(file)?;
     check_own_settings(config, &text)?;
     let linted = linter
         .lint_string(&text, Some(file.to_string_lossy().into_owned()), false)
