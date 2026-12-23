@@ -8,6 +8,7 @@ use crate::outline::Statement;
 use crate::parse::{Parsed, parse};
 use crate::rewriter::Corrector;
 use crate::source::Source;
+use crate::variables::RESERVED_WORDS;
 
 #[derive(Debug)]
 pub struct Surroundings<'a> {
@@ -47,8 +48,8 @@ fn is_apart(cx: &Cx<'_>, statement: Statement<'_>) -> bool {
     let is_apart_from = |c: Option<char>, others: &[char]| {
         c.is_none_or(|c| c.is_ascii_whitespace() || c == ';' || others.contains(&c))
     };
-    is_apart_from(cx.src.char_before(begin), &['(', '{', '|'])
-        && is_apart_from(cx.src.slice(end, end + 1).chars().next(), &[')', '}'])
+    is_apart_from(cx.src.char_before(begin), &['{', '|'])
+        && is_apart_from(cx.src.slice(end, end + 1).chars().next(), &['}'])
 }
 
 impl<'a> Surroundings<'a> {
@@ -65,7 +66,7 @@ impl<'a> Surroundings<'a> {
         }
         .to_owned();
         for name in &words {
-            if cx.outline().is_visible(name, statement) {
+            if !RESERVED_WORDS.contains(name) && cx.outline().is_visible(name, statement) {
                 before.push_str(name);
                 before.push_str(" = ");
             }

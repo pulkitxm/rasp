@@ -137,6 +137,12 @@ impl<'a> Reparse<'a> {
                 verified.extend(group);
                 continue;
             }
+            if scope.is_none_or(ends_its_line)
+                && self.is_scope_equivalent(cx, scope, &corrected(cx, &group, fix))
+            {
+                verified.extend(group);
+                continue;
+            }
             let start = verified.len();
             let mut undecided = Vec::new();
             let mut inside = Vec::with_capacity(group.len());
@@ -408,6 +414,15 @@ fn is_parsable<'a>(cx: &Cx<'a>, corrector: &Corrector<'a>) -> bool {
         None => corrector.process(),
     };
     parse(&Source::new(cx.path(), corrected), cx.ruby).is_valid()
+}
+
+fn ends_its_line(scope: Node<'_>) -> bool {
+    let range = scope.range();
+    let rest = range
+        .src
+        .slice(range.end_pos(), range.src.line_end(range.last_line()));
+    let rest = rest.trim_start();
+    rest.is_empty() || rest.starts_with('#')
 }
 
 fn corrected_fragment(src: &Source, scope: Range<'_>, corrector: &Corrector<'_>) -> String {

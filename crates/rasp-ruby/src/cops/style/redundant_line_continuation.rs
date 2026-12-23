@@ -14,23 +14,13 @@ struct RedundantLineContinuation;
 
 const MSG: &str = "Redundant line continuation.";
 
-fn bisect(tokens: &[Token], is_reached: impl Fn(&Token) -> bool) -> Option<usize> {
-    let (mut low, mut high) = (0, tokens.len());
-    while low < high {
-        let middle = usize::midpoint(low, high);
-        if is_reached(&tokens[middle]) {
-            high = middle;
-        } else {
-            low = middle + 1;
-        }
-    }
-    (low < tokens.len()).then_some(low)
+fn first_token<'a>(cx: &Cx<'a>, is_before: impl Fn(&Token) -> bool) -> Option<&'a Token> {
+    cx.tokens.get(cx.tokens.partition_point(is_before))
 }
 
 fn is_in_variable_name<'a>(cx: &Cx<'a>, range: Range<'a>) -> bool {
     let begin = range.begin_pos();
-    bisect(cx.tokens, |token| token.end as usize > begin)
-        .map(|index| &cx.tokens[index])
+    first_token(cx, |token| token.end as usize <= begin)
         .is_some_and(|token| token.is("tGVAR") && (token.begin as usize) < begin)
 }
 
@@ -41,11 +31,13 @@ fn is_within_any<'a>(sorted: &[Range<'a>], range: Range<'a>) -> bool {
 
 fn is_string_concatenation<'a>(cx: &Cx<'a>, range: Range<'a>) -> bool {
     let (begin, end) = (range.begin_pos(), range.end_pos());
-    let before = bisect(cx.tokens, |token| token.end as usize > begin)
-        .and_then(|index| index.checked_sub(1))
-        .map(|index| &cx.tokens[index]);
-    let after =
-        bisect(cx.tokens, |token| token.begin as usize >= end).map(|index| &cx.tokens[index]);
+    let index = cx
+        .tokens
+        .partition_point(|token| token.end as usize <= begin);
+    let before = cx.tokens[..index]
+        .last()
+        .filter(|_| index < cx.tokens.len());
+    let after = first_token(cx, |token| (token.begin as usize) < end);
     before.is_some_and(|token| {
         (token.is("tSTRING") || token.is("tSTRING_END"))
             && token.range(cx.src).last_line() == range.line()

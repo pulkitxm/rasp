@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use crate::ast::{LocKey, Node};
 use crate::kind::Kind;
 use crate::source::Range;
-use crate::variables::capture_names;
+use crate::variables::{ARGUMENTS, BLOCKS, capture_names};
 
-const SCOPES: &[Kind] = &[
+pub(crate) const SCOPES: &[Kind] = &[
     Kind::Def,
     Kind::Defs,
     Kind::Class,
@@ -14,20 +14,16 @@ const SCOPES: &[Kind] = &[
     Kind::Sclass,
 ];
 
-const BLOCKS: &[Kind] = &[Kind::Block, Kind::Numblock, Kind::Itblock];
-
-const DECLARATIONS: &[Kind] = &[
-    Kind::Lvasgn,
-    Kind::MatchVar,
-    Kind::Arg,
-    Kind::Optarg,
-    Kind::Restarg,
-    Kind::Kwarg,
-    Kind::Kwoptarg,
-    Kind::Kwrestarg,
-    Kind::Blockarg,
-    Kind::Shadowarg,
-];
+pub(crate) fn outer_spans(sorted: impl IntoIterator<Item = (usize, usize)>) -> Vec<Option<usize>> {
+    let mut around: Vec<(usize, usize)> = Vec::new();
+    let outer = |(index, (_, end))| {
+        while around.pop_if(|(_, outer_end)| *outer_end < end).is_some() {}
+        let outer = around.last().map(|(outer, _)| *outer);
+        around.push((index, end));
+        outer
+    };
+    sorted.into_iter().enumerate().map(outer).collect()
+}
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Statement<'a> {
@@ -83,15 +79,10 @@ impl<T: Copy> Spans<T> {
         self.by_begin = (0..self.all.len()).collect();
         let span = |&index: &usize| (self.all[index].begin, Reverse(self.all[index].end));
         self.by_begin.sort_by_key(span);
-        let mut around: Vec<usize> = Vec::new();
-        for &index in &self.by_begin {
-            let end = self.all[index].end;
-            while around
-                .pop_if(|&mut outer| self.all[outer].end < end)
-                .is_some()
-            {}
-            self.all[index].outer = around.last().copied();
-            around.push(index);
+        let spans = self.by_begin.iter().map(|&index| &self.all[index]);
+        let outer = outer_spans(spans.map(|span| (span.begin, span.end)));
+        for (&index, outer) in self.by_begin.iter().zip(outer) {
+            self.all[index].outer = outer.map(|outer| self.by_begin[outer]);
         }
     }
 
@@ -152,6 +143,13 @@ fn header_size(node: Node<'_>) -> usize {
     }
 }
 
+fn is_in_header(scope: Node<'_>, range: Range<'_>) -> bool {
+    let header = scope.children().take(header_size(scope));
+    header
+        .filter_map(|child| child.node()?.expr())
+        .any(|part| part.begin_pos() <= range.begin_pos() && range.end_pos() <= part.end_pos())
+}
+
 fn in_source_order(node: Node<'_>) -> Vec<(usize, Node<'_>)> {
     let children = node.children().enumerate();
     let mut children: Vec<_> = children
@@ -199,7 +197,8 @@ impl<'a> Outline<'a> {
     }
 
     fn visit(&mut self, node: Node<'a>, mut at: At) -> usize {
-        if let Some(name) = node.sym(0).filter(|_| node.is_any(DECLARATIONS)) {
+        let is_declaration = node.is_any(&[Kind::Lvasgn, Kind::MatchVar]) || node.is_any(ARGUMENTS);
+        if let Some(name) = node.sym(0).filter(|_| is_declaration) {
             self.declare(at.variables, name);
         }
         let span = node.expr().map(|expr| (expr.begin_pos(), expr.end_pos()));
@@ -267,9 +266,14 @@ impl<'a> Outline<'a> {
 
     pub(crate) fn scope_around(&self, range: Range<'_>) -> Option<Node<'a>> {
         let inner = (range.begin_pos(), range.end_pos());
-        self.scopes
-            .innermost(inner.0, |begin, end| encloses((begin, end), inner))
-            .or(self.root_scope)
+        let around = self
+            .scopes
+            .innermost(inner.0, |begin, end| encloses((begin, end), inner));
+        let mut scope = around.or(self.root_scope);
+        while let Some(inside) = scope.filter(|scope| is_in_header(*scope, range)) {
+            scope = inside.ancestors().find(|outer| outer.is_any(SCOPES));
+        }
+        scope
     }
 
     pub(crate) fn is_visible(&self, name: &str, statement: Statement<'a>) -> bool {

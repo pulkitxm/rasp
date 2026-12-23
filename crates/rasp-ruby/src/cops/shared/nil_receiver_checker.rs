@@ -3,14 +3,7 @@ use std::collections::HashSet;
 use crate::ast::Node;
 use crate::cops::shared::nil_methods::NIL_METHODS;
 use crate::kind::Kind;
-
-const SCOPES: &[Kind] = &[
-    Kind::Def,
-    Kind::Defs,
-    Kind::Class,
-    Kind::Module,
-    Kind::Sclass,
-];
+use crate::outline::SCOPES;
 
 struct Receiver<'a> {
     node: Node<'a>,

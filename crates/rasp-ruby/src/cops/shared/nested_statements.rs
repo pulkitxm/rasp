@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
-use crate::outline::Statement;
+use crate::outline::{Statement, outer_spans};
 
 #[derive(Debug)]
 struct Place {
@@ -31,12 +31,9 @@ impl NestedStatements {
         }
         let mut places: Vec<_> = by_statement.into_values().collect();
         places.sort_unstable_by_key(|place| (place.begin, Reverse(place.end), place.items[0]));
-        let mut around: Vec<usize> = Vec::new();
-        for index in 0..places.len() {
-            let end = places[index].end;
-            while around.pop_if(|outer| places[*outer].end < end).is_some() {}
-            places[index].outer = around.last().copied();
-            around.push(index);
+        let outer = outer_spans(places.iter().map(|place| (place.begin, place.end)));
+        for (place, outer) in places.iter_mut().zip(outer) {
+            place.outer = outer;
         }
         Self { places }
     }

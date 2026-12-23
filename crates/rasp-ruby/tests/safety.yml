@@ -57,3 +57,9 @@ Layout/HeredocIndentation:
   Enabled: true
 Layout/TrailingWhitespace:
   Enabled: true
+
+Style/MethodCallWithoutArgsParentheses:
+  Enabled: true
+
+Style/RedundantParentheses:
+  Enabled: true

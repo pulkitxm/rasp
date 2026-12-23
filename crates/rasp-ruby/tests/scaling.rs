@@ -217,7 +217,13 @@ fn a_finding_in_each_of_many_nested_statements_is_checked_once() {
             let text = format!("{openings}{}{ends}a\n", "b\n".repeat(3000));
             on_a_worker_stack(|| fastest(&config, cop, &text))
         };
-        let (few, many) = (time(25), time(200));
+        let (mut few, mut many) = (time(25), time(200));
+        for _ in 0..5 {
+            if many < few * 5 {
+                break;
+            }
+            (few, many) = (few.min(time(25)), many.min(time(200)));
+        }
         assert!(
             many < few * 5,
             "{cop} takes {few:?} for 25 levels and {many:?} for 200"

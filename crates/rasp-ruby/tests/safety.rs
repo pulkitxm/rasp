@@ -230,6 +230,35 @@ fn corrections_that_change_the_called_method_are_not_applied() {
 }
 
 #[test]
+fn a_call_that_would_become_a_local_variable_in_a_header_is_left_alone() {
+    for header in [
+        "class Foo < x()",
+        "class Foo < Struct.new(x())",
+        "class x()::Foo",
+        "module x()::Foo",
+        "class << x()",
+        "def (x()).foo",
+    ] {
+        let is_reported = |text: &str| {
+            let offenses = correct(text).offenses;
+            let mut cops = offenses.iter().map(|offense| offense.cop);
+            cops.any(|cop| cop == "Style/MethodCallWithoutArgsParentheses")
+        };
+        assert!(is_reported(&format!("{header}\n  y\nend\n")), "{header}");
+        assert!(
+            !is_reported(&format!("x = 1\n{header}\n  y\nend\n")),
+            "{header}"
+        );
+    }
+}
+
+#[test]
+fn parentheses_that_keep_a_condition_next_to_its_method_are_left_alone() {
+    let text = "def c = (a # why\n) if z\nb\n";
+    assert_eq!(correct(text).output, None);
+}
+
+#[test]
 fn a_contradictory_configuration_is_an_error() {
     let error = try_correct("misconfigured.yml", "x = 1\n").unwrap_err();
     assert_eq!(

@@ -5,7 +5,7 @@ use indexmap::{IndexMap, IndexSet};
 use crate::ast::Node;
 use crate::kind::Kind;
 
-const BLOCKS: &[Kind] = &[Kind::Block, Kind::Numblock, Kind::Itblock];
+pub(crate) const BLOCKS: &[Kind] = &[Kind::Block, Kind::Numblock, Kind::Itblock];
 const SCOPES: &[Kind] = &[
     Kind::Block,
     Kind::Numblock,
@@ -16,7 +16,7 @@ const SCOPES: &[Kind] = &[
     Kind::Module,
     Kind::Def,
 ];
-const ARGUMENTS: &[Kind] = &[
+pub(crate) const ARGUMENTS: &[Kind] = &[
     Kind::Arg,
     Kind::Optarg,
     Kind::Restarg,
@@ -27,7 +27,7 @@ const ARGUMENTS: &[Kind] = &[
     Kind::Shadowarg,
 ];
 const OPERATOR_ASSIGNMENTS: &[Kind] = &[Kind::OrAsgn, Kind::AndAsgn, Kind::OpAsgn];
-const RESERVED_WORDS: &[&str] = &[
+pub(crate) const RESERVED_WORDS: &[&str] = &[
     "__ENCODING__",
     "__FILE__",
     "__LINE__",
