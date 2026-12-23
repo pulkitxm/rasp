@@ -252,6 +252,46 @@ fn files_that_the_configuration_leaves_out_stay_as_written() {
 }
 
 #[test]
+fn an_exclude_of_a_shared_config_counts_from_the_folder_of_the_project() {
+    let config = "inherit_from: config/shared.yml\n";
+    let shared =
+        "AllCops:\n  NewCops: disable\n  SuggestExtensions: false\n  Exclude:\n    - db/*schema.rb\n";
+    let files = [
+        (".rubocop.yml", config),
+        ("Gemfile", ""),
+        ("config/shared.yml", shared),
+        ("db/schema.rb", UGLY),
+        ("lib/a.rb", UGLY),
+        ("lib/.rubocop.yml", "inherit_from: ../.rubocop.yml\n"),
+        ("api/.rubocop.yml", config),
+        ("api/Gemfile", ""),
+        ("api/config/shared.yml", shared),
+        ("api/db/schema.rb", UGLY),
+        ("api/lib/a.rb", UGLY),
+        ("services/x/.rubocop.yml", config),
+        ("services/x/config/shared.yml", shared),
+        ("services/x/db/schema.rb", UGLY),
+    ];
+    for args in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
+        let project = Project::new(&files);
+        let output = shown(&project.rasp(args));
+        for rel in ["db/schema.rb", "api/db/schema.rb"] {
+            assert_eq!(project.read(rel), UGLY, "{args:?} {rel} {output}");
+        }
+        for rel in ["lib/a.rb", "api/lib/a.rb"] {
+            assert!(project.read(rel).ends_with(NEAT), "{args:?} {rel} {output}");
+        }
+        let left_out = project.read("services/x/db/schema.rb") == UGLY;
+        assert_eq!(left_out, args == ["fmt", "."], "{args:?} {output}");
+    }
+    let project = Project::new(&files);
+    let found = shown(&project.rasp(&["lint", "."]));
+    assert!(found.contains("services/x/db/schema.rb"), "{found}");
+    assert!(found.contains("api/lib/a.rb"), "{found}");
+    assert!(!found.contains("api/db/schema.rb"), "{found}");
+}
+
+#[test]
 fn folders_that_are_excluded_by_default_are_formatted() {
     let names = [
         "a.rb",

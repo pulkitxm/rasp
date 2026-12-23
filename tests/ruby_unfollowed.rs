@@ -5,6 +5,7 @@ const PLAIN: &str = "AllCops:\n  NewCops: disable\n";
 const DOUBLE: &str =
     "AllCops:\n  NewCops: disable\nStyle/StringLiterals:\n  EnforcedStyle: double_quotes\n";
 const SINGLE_QUOTED: &str = "# frozen_string_literal: true\n\nputs 'hi'\n";
+#[cfg(unix)]
 const DOUBLE_QUOTED: &str = "# frozen_string_literal: true\n\nputs \"hi\"\n";
 const UGLY: &str = "# frozen_string_literal: true\n\nx  =  'hi'\nputs x\n";
 const ALLOW: &str = "[ruby]\nallow_unfollowed_settings = true\n";
@@ -304,6 +305,7 @@ fn any_interpreter_that_rubocop_takes_for_ruby_is_checked() {
     assert!(!out.contains("bin/shell"), "{out}");
 }
 
+#[cfg(unix)]
 fn official() -> Option<PathBuf> {
     let official = std::env::var_os("RASP_PARITY_RUBOCOP").map(PathBuf::from);
     assert!(
@@ -313,6 +315,7 @@ fn official() -> Option<PathBuf> {
     official
 }
 
+#[cfg(unix)]
 impl Project {
     fn with_rubocop_on_path(&self, args: &[&str], official: &std::path::Path) -> Command {
         let mut paths = vec![official.parent().unwrap().to_path_buf()];

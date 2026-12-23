@@ -172,13 +172,20 @@ enum Engine {
 
 type Chosen<T = Engine> = Result<T, ConfigError>;
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Base {
+    dir: PathBuf,
+    beside_files: bool,
+}
+
 struct Configs {
     root: PathBuf,
     beside_files: bool,
     settings: RubySettings,
     command_line: CommandLine,
     chosen: Mutex<HashMap<PathBuf, Arc<OnceLock<Chosen>>>>,
-    stores: Mutex<HashMap<PathBuf, Arc<ConfigStore>>>,
+    bases: Mutex<HashMap<PathBuf, Base>>,
+    stores: Mutex<HashMap<Base, Arc<ConfigStore>>>,
     locked: Mutex<HashMap<PathBuf, Option<Locked>>>,
 }
 
@@ -190,29 +197,58 @@ impl Configs {
             settings,
             command_line: CommandLine::read(root, beside_files),
             chosen: Mutex::default(),
+            bases: Mutex::default(),
             stores: Mutex::default(),
             locked: Mutex::default(),
         }
     }
 
+    fn find_base(&self, path: &Path) -> Base {
+        if !self.beside_files {
+            return Base {
+                dir: rubocop::project_folder(&self.root, path).to_path_buf(),
+                beside_files: false,
+            };
+        }
+        let configured = rubocop::config_folder(path);
+        let dir = configured
+            .or_else(|| rubocop::nearest(path, &mut HashMap::new(), rubocop::is_project))
+            .unwrap_or(&self.root);
+        Base {
+            dir: dir.to_path_buf(),
+            beside_files: configured.is_none(),
+        }
+    }
+
+    fn base(&self, path: &Path) -> Base {
+        let folder = path.parent().unwrap_or(&self.root);
+        let mut bases = self.bases.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = bases.get(folder) {
+            return known.clone();
+        }
+        let base = self.find_base(path);
+        drop(bases.insert(folder.to_path_buf(), base.clone()));
+        base
+    }
+
+    fn at_run_folder(&self, path: &Path) -> Option<Arc<Config>> {
+        self.store(path).for_pwd().ok()
+    }
+
     fn store(&self, path: &Path) -> Arc<ConfigStore> {
-        let base = if self.beside_files {
-            rubocop::nearest(path, &mut HashMap::new(), rubocop::is_project)
-        } else {
-            None
-        };
-        let base = base.unwrap_or(&self.root);
+        let base = self.base(path);
         Arc::clone(
             self.stores
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .entry(base.to_path_buf())
-                .or_insert_with(|| {
+                .entry(base)
+                .or_insert_with_key(|base| {
                     let options = ConfigOptions {
-                        beside_files: self.beside_files,
+                        beside_files: base.beside_files,
                         ..ConfigOptions::default()
                     };
-                    Arc::new(ConfigStore::new(base, options, Environment::from_process()))
+                    let environment = Environment::from_process();
+                    Arc::new(ConfigStore::new(&base.dir, options, environment))
                 }),
         )
     }
@@ -303,9 +339,14 @@ impl Configs {
     }
 
     fn options_beside(&self, path: &Path) -> Option<String> {
-        let dir = path
-            .parent()
-            .filter(|dir| self.beside_files && *dir != self.command_line.dir)?;
+        let dir = if self.beside_files {
+            rubocop::run_folder(path).0
+        } else {
+            rubocop::project_folder(&self.root, path)
+        };
+        if dir == self.command_line.dir {
+            return None;
+        }
         let options = CommandLine::options_of_a_folder(dir);
         (!options.is_empty()).then(|| {
             format!(
@@ -482,7 +523,7 @@ pub(crate) fn note_skipped_links(
     let Ok(excluded) = crate::config::globset(&files.exclude) else {
         return;
     };
-    let at_root = OnceLock::new();
+    let configs = LazyLock::new(|| Configs::new(root, false, RubySettings::default()));
     let links = Links {
         root,
         targets,
@@ -492,9 +533,8 @@ pub(crate) fn note_skipped_links(
     let is_checked = |file: &Path| named_ruby(file) || is_script(file);
     let is_left_out = |file: &Path| {
         excluded.is_match(crate::engine::relative(root, file))
-            || at_root
-                .get_or_init(|| Configs::new(root, false, RubySettings::default()).at_root())
-                .as_deref()
+            || configs
+                .at_run_folder(file)
                 .is_some_and(|config| config.file_excluded(file))
     };
     for skipped in links.skipped(is_checked, is_left_out) {
@@ -510,7 +550,7 @@ pub(crate) fn excludes_link(root: &Path, link: &Path) -> bool {
         || is_script(link);
     is_ruby_file
         && Configs::new(root, false, RubySettings::default())
-            .at_root()
+            .at_run_folder(link)
             .is_some_and(|config| config.file_excluded(link))
 }
 
@@ -893,22 +933,15 @@ struct Split {
     left: BTreeMap<PathBuf, String>,
 }
 
-impl Configs {
-    fn at_root(&self) -> Option<Arc<Config>> {
-        self.store(&self.root).for_dir(&self.root).ok()
-    }
-}
-
 fn split(root: &Path, files: &[PathBuf], settings: RubySettings) -> Split {
     let configs = Configs::new(root, false, settings);
-    let at_root = configs.at_root();
     let engines: Vec<(&PathBuf, Chosen)> = files
         .par_iter()
         .filter_map(|file| {
             _ = take_given_up();
-            let engine = at_root
-                .as_deref()
-                .is_none_or(|config| !is_file_skipped(config, file))
+            let engine = configs
+                .at_run_folder(file)
+                .is_none_or(|config| !is_file_skipped(&config, file))
                 .then(|| configs.choose(file));
             if take_given_up() {
                 let gave_up = ConfigError::new(file.clone(), GAVE_UP.to_owned());
