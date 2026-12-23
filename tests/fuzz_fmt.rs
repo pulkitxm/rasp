@@ -134,6 +134,7 @@ fn case() -> impl Strategy<Value = Case> {
 }
 
 struct Language {
+    name: &'static str,
     extension: &'static str,
     comment: (&'static str, &'static str),
     nest: (&'static str, &'static str),
@@ -406,7 +407,8 @@ fn run_cases(language: &Language, seeds: &[&str], names: &[String], cases_per_ru
         }
     });
     let again = format!(
-        "again: PROPTEST_CASES={cases_per_run} PROPTEST_RNG_SEED={seed} cargo test --test fuzz_fmt"
+        "again: PROPTEST_CASES={cases_per_run} PROPTEST_RNG_SEED={seed} cargo test --test fuzz_fmt -- --exact {}",
+        language.name
     );
     let Err(TestError::Fail(reason, cases)) = outcome else {
         outcome.unwrap_or_else(|error| panic!("{error}\n{again}"));
@@ -468,6 +470,7 @@ macro_rules! languages {
             #[test]
             fn $name() {
                 fuzz(&Language {
+                    name: stringify!($name),
                     extension: $extension,
                     comment: ($open, $close),
                     nest: ($left, $right),

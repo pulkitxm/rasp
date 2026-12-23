@@ -1591,6 +1591,23 @@ type Id =
   Brand<string>;
 ```
 
+## TypeScript: a comment before the parentheses of a long union goes behind the first `|`
+
+```ts
+type Status = // from the API
+  /* v2 */ (FirstVeryLongTypeName | SecondVeryLongTypeName | ThirdVeryLongTypeName);
+```
+
+Prettier 3.10.3 needs two runs. The first one removes the parentheses and keeps the comment before the `|`, and the second one moves it behind. rasp prints that at once:
+
+```ts
+type Status =
+  // from the API
+  | /* v2 */ FirstVeryLongTypeName
+  | SecondVeryLongTypeName
+  | ThirdVeryLongTypeName;
+```
+
 ## JSX: a comment at the end of a nested closing tag stays in the tag
 
 ```jsx

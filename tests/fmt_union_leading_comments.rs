@@ -156,17 +156,57 @@ type A2 = Z | (// a
   /* b */ A | B) | Y;
 type A3 = Z | (/* a */
   /* b */ { a: 1 } | null);
+type A4 = Z | /** a */
+  (// b
+  A | B);
+type A5 = Z | // a
+  (// b
+  /** c */
+  A | B);
+type A6 = Z | // a
+  (/* b */
+  /** c */
+  | A | B);
+type A7 = Z | (/* a */ A | B);
+type A8 = C & (Z | (// a
+  /* b */ A | B));
+type A9 = [/* a */
+  | (/*
+   * b
+   */ A | B), 1];
 ";
 
-const IN_UNION_FORMATTED: &str = "type A1 =
-  | Z // a
-  | (/* b */ A | B);
-type A2 =
-  | Z // a
-  // c
-  | (/* b */ A | B)
-  | Y;
-type A3 = Z /* a */ | (/* b */ { a: 1 } | null);
+const MULTI_LINE: &str = "type A1 = /* a
+ */ A | B;
+type A2 = /* a
+ */ LONG;
+let x: /* a
+ */ A | B;
+let y: /* a
+ */ LONG;
+let z: // a
+ | /* b
+ */ (A | B);
+function f(e: // a
+ | /* b
+ */ (A | B)): // c
+ | /* d
+ */ (A | B) {}
+type A3 = X</* a
+ */ A | B>;
+type A4 = X |
+ // a
+ (// b
+ A | B);
+";
+
+const OPERATOR_FIRST: &str = "type A1 = C & /* a */
+  (// b
+  /* c */ | A | B);
+type A2 = C & (// a
+  /* b */ A | B);
+type A3 = C & (/* a */
+  /* b */ LONG) & D;
 ";
 
 #[test]
@@ -213,13 +253,63 @@ fn a_comment_prettier_moves_on_its_second_run_is_moved_on_the_first() {
 }
 
 #[test]
-fn a_comment_in_the_parentheses_of_a_member_stays_with_it() {
+fn the_comments_in_the_parentheses_of_a_member_match_prettier() {
+    assert_matches_prettier("members.ts", IN_UNION);
+}
+
+#[test]
+fn a_comment_of_several_lines_stays_before_the_first_pipe() {
+    assert_matches_prettier("multi_line.ts", &MULTI_LINE.replace("LONG", LONG));
+}
+
+#[test]
+fn a_suppressed_union_in_a_union_of_one_member_is_formatted() {
+    let source = "type E = | (/* a */\n  | // prettier-ignore\n  (| B));\n";
+    let formatted = "type E =\n  /* a */\n  // prettier-ignore\n  | B;\n";
     let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
-    for source in [IN_UNION, IN_UNION_FORMATTED] {
-        let output = prettier::format_stdin(rasp, &["fmt"], "members.ts", source);
+    let output = prettier::format_stdin(rasp, &["fmt"], "suppressed.ts", source);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), formatted);
+}
+
+#[test]
+fn operators_at_the_start_of_the_line_keep_every_comment_once() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let file = dir.path().join("operators.ts");
+    let write = |path: &std::path::Path, text: &str| {
+        std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
+    };
+    std::fs::create_dir(dir.path().join(".git")).unwrap_or_else(|error| panic!("{error}"));
+    write(
+        &dir.path().join(".prettierrc"),
+        r#"{ "experimentalOperatorPosition": "start" }"#,
+    );
+    write(&file, &OPERATOR_FIRST.replace("LONG", LONG));
+    let format = || {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("fmt")
+            .current_dir(dir.path())
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(output.status.code(), Some(0));
-        assert_eq!(String::from_utf8_lossy(&output.stdout), IN_UNION_FORMATTED);
+        std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{error}"))
+    };
+    let formatted = format();
+    for (comment, count) in [
+        ("/* a */", 2),
+        ("// a", 1),
+        ("// b", 1),
+        ("/* b */", 2),
+        ("/* c */", 1),
+    ] {
+        assert_eq!(
+            formatted.matches(comment).count(),
+            count,
+            "{comment} in {formatted}"
+        );
     }
+    assert!(formatted.contains("\n  & "), "{formatted}");
+    assert_eq!(format(), formatted);
 }
 
 #[test]

@@ -25,16 +25,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // A suppression comment before the union covers the whole union,
         // decided by the generated `fmt` like any other node (AGENTS.md "Suppression", DIVERGENCES.md#union-suppression-whole);
         // one inside, after a `|`, covers that member (`format_union_types`).
-        if wraps_one_union(self, f.comments()) {
+        if wraps_one_union(self) {
             return format_union_types(&self.types(), Span::default(), true, f);
         }
         let types = self.types();
-        let mut union_type_at_top = self;
-        while let AstNodes::TSUnionType(parent) = union_type_at_top.parent()
-            && parent.types().len() == 1
-        {
-            union_type_at_top = parent;
-        }
+        let union_type_at_top = outermost_union(self);
         let is_alias_level =
             matches!(union_type_at_top.parent(), AstNodes::TSTypeAliasDeclaration(_));
         // The tree-derived comment (layout decisions ask before printing) is the one left to print:
@@ -92,7 +87,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                     comments.iter().any(|comment| f.comments().is_suppression_comment(comment));
                 (comments, if is_suppressed { member.span() } else { Span::default() })
             } else {
-                (f.context().comments().comments_before(self.span().start), Span::default())
+                (pending, Span::default())
             };
         // Where leading comments print relative to the synthesized leading `|`:
         // comments go behind it, one canonical form regardless of the source shape.
@@ -259,6 +254,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         let format_inner_content = format_with(|f| {
             let only_type = union_type_at_top.types.len() == 1;
             let has_own_line_comment = comment_info.has_own_line_comment
+                || (should_indent && before_pipe_comments.iter().any(Comment::is_multiline_block))
                 || (matches!(union_type_at_top.parent(), AstNodes::TSTypeAnnotation(_))
                     && comment_info.has_end_of_line_comment)
                 || (matches!(union_type_at_top.parent(), AstNodes::TSTypeAliasDeclaration(_))
@@ -373,7 +369,18 @@ fn comments_before_first_pipe<'c>(
     pending: &'c [Comment],
     f: &JsFormatter<'_, '_>,
 ) -> &'c [Comment] {
-    &pending[..pending.len().saturating_sub(first_member_comments(node, f).len())]
+    let first_member = first_member_comments(node, f);
+    if first_member.is_empty()
+        && !pending
+            .iter()
+            .any(|comment| comment.followed_by_newline() || comment.is_multiline_block())
+        && leading_comments(node, f).is_empty()
+    {
+        return &[];
+    }
+    let after_multi_line =
+        first_member.iter().rposition(Comment::is_multiline_block).map_or(0, |index| index + 1);
+    &pending[..pending.len().saturating_sub(first_member.len() - after_multi_line)]
 }
 
 fn first_member_comments<'a>(
@@ -382,25 +389,53 @@ fn first_member_comments<'a>(
 ) -> &'a [Comment] {
     let mut leading = leading_comments(node, f);
     if node.needs_parentheses(f) {
-        leading = &leading[outer_leading_comments_len(leading, node.span.start, f)..];
+        if follows_a_member(node) {
+            leading = &leading[comments_before_member_pipe_len(leading, node.span.start, f)..];
+        }
+        let outside_len = outer_leading_comments_len(leading, node.span.start, f);
+        leading = &leading[outside_len..];
     }
     if !leading.iter().any(Comment::followed_by_newline) {
         return leading;
     }
-    if is_directly_in_conditional_type(node) {
+    if matches!(outermost_union(node).parent(), AstNodes::TSConditionalType(_)) {
         return &[];
     }
     &leading[leading.len() - trailing_inline_len(leading, node.span.start, f)..]
 }
 
-fn is_directly_in_conditional_type(node: &AstNode<'_, '_, TSUnionType<'_>>) -> bool {
-    match node.parent() {
-        AstNodes::TSConditionalType(_) => true,
-        AstNodes::TSUnionType(parent) if parent.types.len() == 1 => {
-            is_directly_in_conditional_type(parent)
-        }
-        _ => false,
+fn outermost_union<'b, 'a>(
+    node: &'b AstNode<'b, 'a, TSUnionType<'a>>,
+) -> &'b AstNode<'b, 'a, TSUnionType<'a>> {
+    let mut outermost = node;
+    while let AstNodes::TSUnionType(parent) = outermost.parent()
+        && parent.types.len() == 1
+    {
+        outermost = parent;
     }
+    outermost
+}
+
+fn follows_a_member(node: &AstNode<'_, '_, TSUnionType<'_>>) -> bool {
+    matches!(node.parent(), AstNodes::TSUnionType(parent)
+        if parent.types.first().is_some_and(|first| first.span() != node.span))
+}
+
+fn comments_before_member_pipe_len(
+    comments: &[Comment],
+    start: u32,
+    f: &JsFormatter<'_, '_>,
+) -> usize {
+    let outside_len = outer_leading_comments_len(comments, start, f);
+    comments
+        .iter()
+        .rposition(|comment| goes_before_member_pipe(comment, f))
+        .map_or(outside_len, |index| outside_len.max(index + 1))
+}
+
+fn goes_before_member_pipe(comment: &Comment, f: &JsFormatter<'_, '_>) -> bool {
+    comment.followed_by_newline()
+        || (comment.preceded_by_newline() && !f.comments().has_type_cast_tag(comment))
 }
 
 pub fn trailing_inline_len(comments: &[Comment], start: u32, f: &JsFormatter<'_, '_>) -> usize {
@@ -535,8 +570,8 @@ pub fn alias_union_owns_break(ty: &AstNode<'_, '_, TSType<'_>>, f: &JsFormatter<
         if union_prints_itself(ty, f.comments()) && !alias_union_hugs(&union, f))
 }
 
-fn wraps_one_union(union: &TSUnionType<'_>, comments: &Comments) -> bool {
-    matches!(union.types.as_slice(), [member] if union_prints_itself(member, comments))
+fn wraps_one_union(union: &TSUnionType<'_>) -> bool {
+    matches!(union.types.as_slice(), [TSType::TSUnionType(_)])
 }
 
 /// The member of `type A = | "VALUE"`, a single-member union that is not parenthesized or nested.
@@ -550,9 +585,10 @@ fn single_plain_member<'a, 'b>(union: &'b TSUnionType<'a>) -> Option<&'b TSType<
 /// Whether an alias-level union prints inline through the hug shortcut (`X | null`),
 /// with no break or indentation of its own.
 fn alias_union_hugs(union: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<'_, '_>) -> bool {
-    if wraps_one_union(union, f.comments()) {
+    if wraps_one_union(union) {
         return union.types().iter().any(|member| {
-            matches!(member.as_kind(), AstNodeKind::TSUnionType(inner) if alias_union_hugs(&inner, f))
+            matches!(member.as_kind(), AstNodeKind::TSUnionType(inner)
+                if !union_prints_itself(member.as_ref(), f.comments()) || alias_union_hugs(&inner, f))
         });
     }
     if !should_hug_type(union, f) {
@@ -702,15 +738,16 @@ fn format_union_types<'a>(
             // The asymmetry is an attachment artifact on Prettier's side:
             // only its trailing-comment printer preserves the empty line (`printTrailingComment`),
             // and this comment attaches as trailing there, leading in binary-like chains.
-            if f.comments().has_leading_own_line_comment(next_node_span.start) {
-                let mut comments = f.context().comments().comments_before(next_node_span.start);
-                if node_iter.peek().is_some_and(|next| {
+            let comments = f.context().comments().comments_before(next_node_span.start);
+            if comments.iter().any(|comment| goes_before_member_pipe(comment, f)) {
+                let hoisted = if node_iter.peek().is_some_and(|next| {
                     union_prints_itself(next.as_ref(), f.comments()) && next.needs_parentheses(f)
                 }) {
-                    let outside_len = outer_leading_comments_len(comments, next_node_span.start, f);
-                    comments = &comments[..outside_len];
-                }
-                let format_comments = FormatTrailingComments::Comments(comments);
+                    &comments[..comments_before_member_pipe_len(comments, next_node_span.start, f)]
+                } else {
+                    comments
+                };
+                let format_comments = FormatTrailingComments::Comments(hoisted);
                 if has_leading_comment {
                     write!(f, [align(2, &format_comments)]);
                 } else {

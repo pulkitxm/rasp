@@ -261,9 +261,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         fn format_trailing_comments_impl<'a>(comments: &'a [Comment], f: &mut JsFormatter<'_, 'a>) {
             let mut total_lines_before = 0;
-            let mut previous_comment = comments
-                .first()
-                .and_then(|first| line_comment_before_semicolon(first.span.start, f));
+            let mut previous_comment =
+                comments.first().and_then(|first| line_comment_before_token(first.span.start, f));
             let starts_on_new_line = previous_comment.is_some();
 
             for comment in comments {
@@ -357,17 +356,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
     }
 }
 
-fn line_comment_before_semicolon<'a>(
-    position: u32,
-    f: &JsFormatter<'_, 'a>,
-) -> Option<&'a Comment> {
+fn line_comment_before_token<'a>(position: u32, f: &JsFormatter<'_, 'a>) -> Option<&'a Comment> {
     let comment = f.context().comments().printed_comments().last()?;
     (comment.is_line()
         && !comment.preceded_by_newline()
         && comment.span.end < position
         && !f.comments().has_semicolon_in_place_between(comment.span.end, position)
-        && f.source_text().slice_range(comment.span.end, position).trim() == ";")
-        .then_some(comment)
+        && matches!(f.source_text().slice_range(comment.span.end, position).trim(), ";" | "("))
+    .then_some(comment)
 }
 
 /// Formats the dangling comments of `node`.
