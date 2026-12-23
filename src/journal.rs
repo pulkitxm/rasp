@@ -215,7 +215,12 @@ fn restore(path: &Path, entry: &Entry<'_>) -> bool {
     let shown = path.display();
     let now = match std::fs::read(path) {
         Ok(now) => now,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return true,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            say(&format_args!(
+                "{shown} is gone, and {STOPPED}; if you moved it, check that it still compiles"
+            ));
+            return true;
+        }
         Err(error) => {
             say(&format_args!("cannot read {shown}, and {STOPPED}: {error}"));
             return false;

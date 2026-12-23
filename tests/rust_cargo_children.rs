@@ -242,7 +242,7 @@ mod stuck {
             return;
         }
         for args in [&["lint", "--fix", "."][..], &["lint", "."][..]] {
-            for signal in ["TERM", "HUP", "INT"] {
+            for signal in ["TERM", "HUP", "INT", "QUIT"] {
                 let project = Project::new(MANIFEST, "");
                 let tools = tempfile::tempdir().unwrap();
                 let (cargo, parked) = parked(tools.path());

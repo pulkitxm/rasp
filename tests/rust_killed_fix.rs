@@ -266,6 +266,25 @@ fn a_file_that_cannot_be_restored_stays_in_the_journal() {
     assert_eq!(project.journals(), 0);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_file_moved_after_the_kill_is_named_once() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let project = Project::new();
+    assert!(kill_at_clippy_call(&project, 2));
+    std::fs::rename(
+        project.root.join("src/a.rs"),
+        project.root.join("src/moved.rs"),
+    )
+    .unwrap();
+    let output = project.next_run();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("a.rs is gone"), "{said}");
+    assert_eq!(project.journals(), 0, "{said}");
+}
+
 #[test]
 fn kill_at_any_moment_leaves_the_old_code_or_the_checked_code() {
     if !clippy_is_installed() {
