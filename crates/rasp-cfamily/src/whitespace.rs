@@ -376,7 +376,7 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
         }
         let newline = if self.use_crlf { "\r\n" } else { "\n" };
         text.push_str(newline);
-        if change.tok.has_form_feed_before.get() {
+        if change.tok.has_form_feed_before.get() && !change.is_inside_token {
             text.push('\x0c');
         }
         for _ in 1..change.newlines_before {
