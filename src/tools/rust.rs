@@ -547,6 +547,7 @@ struct Run {
     unavailable: BTreeSet<UnitKey>,
     failure: Option<Output>,
     refused: bool,
+    stopped: bool,
     included: BTreeSet<String>,
 }
 
@@ -1070,14 +1071,18 @@ impl Check<'_> {
         run.unavailable = self.unavailable(&run, &lock);
         if self.is_cut_short(&run)
             && let Some(command) = past_denied_lints(self.cargo)
-            && let Ok(mut whole) = self.output(command, &lock)
-            && !whole.refused
         {
-            whole.unavailable.clone_from(&run.unavailable);
-            whole.past_lints = true;
-            let left = whole.unchecked(self.workspace);
-            if left.is_subset(&run.unchecked(self.workspace)) {
-                return Ok(whole);
+            match self.output(command, &lock) {
+                Ok(mut whole) if !whole.refused => {
+                    whole.unavailable.clone_from(&run.unavailable);
+                    whole.past_lints = true;
+                    let left = whole.unchecked(self.workspace);
+                    if left.is_subset(&run.unchecked(self.workspace)) {
+                        return Ok(whole);
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => run.stopped = error.is::<crate::child::Stopped>(),
             }
         }
         Ok(run)
@@ -1704,7 +1709,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     };
     let (workspaces, broken) = workspaces(&cargo, files);
     for (manifest, error) in broken {
-        linted.failed.push(failure(&manifest, error.to_string()));
+        let stopped = error.is::<crate::child::Stopped>();
+        let failure = failure(&manifest, format!("{error:#}"));
+        if stopped {
+            linted.unchecked.push(failure);
+        } else {
+            linted.failed.push(failure);
+        }
     }
     let mut left_out = LeftOut::default();
     for workspace in &workspaces {
@@ -1730,7 +1741,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             Ok(run) => {
                 let coverage = run.coverage(workspace);
                 for (manifest, reason) in unchecked(workspace, &run, &asked, &coverage, &wanted) {
-                    linted.failed.push(failure(&manifest, reason));
+                    let failure = failure(&manifest, reason);
+                    if run.stopped {
+                        linted.unchecked.push(failure);
+                    } else {
+                        linted.failed.push(failure);
+                    }
                 }
                 if !run.refused {
                     left_out.add(workspace, &run, &asked, &coverage);

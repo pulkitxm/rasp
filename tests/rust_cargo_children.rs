@@ -310,6 +310,28 @@ mod stuck {
     }
 
     #[test]
+    fn a_cargo_metadata_that_never_ends_fails_the_run() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        if !clippy_is_installed() {
+            return;
+        }
+        let project = Project::new(MANIFEST, "[limits]\ntimeout = 1\n");
+        let tools = tempfile::tempdir().unwrap();
+        let cargo = tools.path().join("cargo");
+        write(&cargo, "#!/bin/sh\nexec sleep 120\n");
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let output = project
+            .rasp(&["lint", "."])
+            .env("RASP_CARGO", &cargo)
+            .output()
+            .unwrap();
+        let said = said(&output);
+        assert_eq!(output.status.code(), Some(2), "{said}");
+        assert!(said.contains("timed out after 15s"), "{said}");
+    }
+
+    #[test]
     fn a_check_of_the_fixes_that_never_ends_takes_the_fixes_back() {
         if !clippy_is_installed() {
             return;

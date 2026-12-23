@@ -128,6 +128,7 @@ pub(crate) fn close<'p>(paths: impl IntoIterator<Item = &'p Path>) {
         .map(|(_, name)| name)
         .collect();
     if journal.open.is_empty() {
+        drop(journal.file.set_len(0));
         drop(std::fs::remove_file(&journal.path));
         return;
     }
@@ -243,6 +244,10 @@ fn restore(path: &Path, entry: &Entry<'_>) -> bool {
     }
 }
 
+fn absolute(path: &Path) -> PathBuf {
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 fn recover_file(path: &Path) {
     let opened = OpenOptions::new().read(true).write(true).open(path);
     let mut file = match opened {
@@ -262,14 +267,24 @@ fn recover_file(path: &Path) {
         return;
     }
     let replayed = replay(&bytes);
+    let known = UNRESTORED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
     let (done, failed): (Vec<_>, Vec<_>) = replayed
         .open
         .iter()
-        .partition(|(path, entry)| restore(path, entry));
+        .partition(|(path, entry)| !known.contains(&absolute(path)) && restore(path, entry));
     if failed.is_empty() {
+        drop(file.set_len(0));
         drop(std::fs::remove_file(path));
         return;
     }
+    let left = failed.iter().map(|(path, _)| absolute(path));
+    UNRESTORED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .extend(left);
     let names: Vec<&[u8]> = done
         .iter()
         .filter_map(|(path, _)| Some(path.to_str()?.as_bytes()))
@@ -310,6 +325,22 @@ fn recover_folder(folder: &Path) {
     for path in journals {
         recover_file(&path);
     }
+}
+
+static UNRESTORED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+pub(crate) fn unrestored(files: &[PathBuf]) -> Vec<&PathBuf> {
+    let unrestored = UNRESTORED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    if unrestored.is_empty() {
+        return Vec::new();
+    }
+    files
+        .iter()
+        .filter(|file| dunce::canonicalize(file).is_ok_and(|file| unrestored.contains(&file)))
+        .collect()
 }
 
 pub(crate) fn recover() {

@@ -473,6 +473,15 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
       <code>0</code> turns the budget off.
     </dd>
   </dl>
+  <p>
+    <code>cargo clippy</code> builds a whole workspace at once, so one run of it
+    may take 15 times <code>timeout</code> and use 4 times <code>memory</code>.
+    The checks of its fixes in one workspace share 30 times{" "}
+    <code>timeout</code>, after which the fixes are taken back. A run that waits
+    for another rasp in the same workspace gives up after 15 times{" "}
+    <code>timeout</code>. A workspace that was not checked for one of these
+    reasons makes <code>rasp lint</code> exit with code <code>2</code>.
+  </p>
   <pre><code>{`[limits]
 timeout = 300
 memory = 8192

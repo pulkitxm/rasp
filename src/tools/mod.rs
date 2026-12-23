@@ -998,6 +998,22 @@ fn write_fixes(
     outcome.fixes_applied += counts.values().sum::<usize>();
 }
 
+fn unrestored(root: &Path, files: &[PathBuf]) -> Vec<EngineFailure> {
+    crate::journal::unrestored(files)
+        .into_iter()
+        .filter_map(|file| {
+            let linter = linter(file)?;
+            let failure = FileFailure {
+                tool: linter.tool(),
+                path: engine::relative(root, file),
+                reason: "rasp could not restore it, so it may hold a fix that was never checked"
+                    .to_owned(),
+            };
+            Some((linter, anyhow::Error::new(Unchecked(failure))))
+        })
+        .collect()
+}
+
 fn run_fixers(
     root: &Path,
     files: &[PathBuf],
@@ -1070,6 +1086,7 @@ pub(crate) fn lint(
             found = collect(root, config, files, options, jobs, &mut failures);
         }
     }
+    failures.extend(unrestored(root, files));
     let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
     for (linter, error) in unfixed {
         if error.is::<engine::Unsaved>() || is_refused_fix(&error) {

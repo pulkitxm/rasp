@@ -102,6 +102,7 @@ fn write(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
+#[cfg(unix)]
 fn before() -> Vec<String> {
     FILES.iter().map(|file| file.1.to_owned()).collect()
 }
@@ -256,6 +257,7 @@ fn a_file_that_cannot_be_restored_stays_in_the_journal() {
     }
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(said.contains("cannot restore"), "{said}");
+    assert_eq!(output.status.code(), Some(2), "{said}");
     assert_eq!(project.journals(), 1, "{said}");
     mode(0o644);
     let output = project.next_run();
