@@ -1151,6 +1151,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
             if let (Self::PropertyDefinition(_) | Self::AccessorProperty(_), Some(operator_end)) =
                 (self, operator_end)
                 && let comments = f.context().comments()
+                // Those next to a line break in front of the operator lead the value
+                && !comments.all_comments_in_range(self.left_end(), operator_end).any(|comment| {
+                    comment.preceded_by_newline() || comment.followed_by_newline()
+                })
                 && let run = comments.end_of_line_comments_after(operator_end)
                 && run.last().is_some_and(Comment::is_block)
                 && !run.iter().any(|comment| {
