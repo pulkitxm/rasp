@@ -12,7 +12,7 @@ esac
 case "$1 $2" in
   "format --write") for file in *.proto; do printf 'syntax = "proto3";\n' > "$file"; done ;;
   format*) printf 'syntax = "proto3";\n' ;;
-  lint*) mkdir -p "${BUF_CACHE_DIR:-$HOME/.cache/buf}/v3" ;;
+  lint*) [ -z "$KEEPS_CACHE" ] || [ -z "$BUF_CACHE_DIR" ] || { echo moved >&2; exit 1; }; [ -n "$KEEPS_CACHE" ] || mkdir -p "${BUF_CACHE_DIR:-$HOME/.cache/buf}/v3" ;;
 esac
 "#;
 
@@ -91,5 +91,31 @@ fn proto_files_are_linted_without_a_writable_home() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let path = std::env::var("PATH").unwrap_or_else(|error| panic!("{error}"));
     let output = rasp(dir.path(), &path, READ_ONLY, 1, &["lint", "0.proto"]);
+    assert!(output.status.success(), "{}", text(&output));
+}
+
+#[test]
+fn a_cache_of_buf_that_is_there_is_kept() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let root = dir.path();
+    drop(rasp(root, "/usr/bin:/bin", TOOLS, 1, &["--version"]));
+    let caches = root.join("caches");
+    std::fs::create_dir_all(caches.join("buf"))
+        .and_then(|()| {
+            std::fs::set_permissions(caches.join("buf"), std::fs::Permissions::from_mode(0o555))
+        })
+        .unwrap_or_else(|error| panic!("{error}"));
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "0.proto"])
+        .current_dir(root.join("project"))
+        .env("KEEPS_CACHE", "1")
+        .env("XDG_CACHE_HOME", &caches)
+        .env("RASP_BUF", root.join("buf"))
+        .env("RASP_TOOLS_DIR", TOOLS)
+        .env("RASP_CACHE_DIR", root.join("cache"))
+        .env_remove("BUF_CACHE_DIR")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
     assert!(output.status.success(), "{}", text(&output));
 }
