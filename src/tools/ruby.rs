@@ -282,6 +282,7 @@ impl Configs {
 fn gaps(config: &Config) -> Vec<String> {
     let mut cops = Vec::new();
     let mut settings = Vec::new();
+    let mut versions = Vec::new();
     for item in config.unsupported() {
         match item {
             Unsupported::Plugin(name) | Unsupported::RequiredFile(name) => cops.push(name.clone()),
@@ -289,9 +290,12 @@ fn gaps(config: &Config) -> Vec<String> {
             Unsupported::Erb { .. } | Unsupported::Remote(_) | Unsupported::Pattern { .. } => {
                 settings.push(item.to_string());
             }
+            Unsupported::GemVersion { gem, wanted, used } => versions.push(format!(
+                "the Gemfile asks for {gem} {wanted}, which is not installed, so rasp used the {gem} {used} it has built in"
+            )),
         }
     }
-    let mut gaps = Vec::new();
+    let mut gaps = versions;
     if !cops.is_empty() {
         gaps.push(format!(
             "rasp has RuboCop's own cops built in, so the cops from {} were left out; install RuboCop and these extensions to run them",

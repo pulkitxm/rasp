@@ -64,6 +64,23 @@ pub(crate) fn is_built_in(gem: &str) -> bool {
     EXTENSIONS.iter().any(|extension| extension.gem == gem)
 }
 
+#[must_use]
+pub(crate) fn department(gem: &str) -> Option<&'static str> {
+    Some(match gem {
+        "rubocop-capybara" => "Capybara",
+        "rubocop-factory_bot" => "FactoryBot",
+        "rubocop-minitest" => "Minitest",
+        "rubocop-packaging" => "Packaging",
+        "rubocop-rails" => "Rails",
+        "rubocop-rake" => "Rake",
+        "rubocop-rspec" => "RSpec",
+        "rubocop-rspec_rails" => "RSpecRails",
+        "rubocop-sorbet" => "Sorbet",
+        "rubocop-thread_safety" => "ThreadSafety",
+        _ => return None,
+    })
+}
+
 pub fn ported() -> impl Iterator<Item = &'static CopDef> {
     [
         bundler::COPS,

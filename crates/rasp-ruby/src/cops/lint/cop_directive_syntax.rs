@@ -122,7 +122,7 @@ const EXTENSIONS: &[(&str, &[&str])] = &[
 
 pub(super) fn may_be_provided(cx: &Cx<'_>, name: &str) -> bool {
     cx.all.unsupported().iter().any(|item| match item {
-        Unsupported::Cop(_) | Unsupported::Pattern { .. } => false,
+        Unsupported::Cop(_) | Unsupported::GemVersion { .. } | Unsupported::Pattern { .. } => false,
         Unsupported::RequiredFile(_) | Unsupported::Erb { .. } | Unsupported::Remote(_) => true,
         Unsupported::Plugin(plugin) => {
             let known = EXTENSIONS.iter().find(|(extension, _)| extension == plugin);

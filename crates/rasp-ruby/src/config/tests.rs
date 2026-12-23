@@ -476,6 +476,93 @@ fn inheritance_reads_globs_and_gems() {
     assert_eq!(config.for_cop("Layout/LineLength").int("Max"), Some(99));
 }
 
+fn left_out(config: &Config) -> Vec<Unsupported> {
+    let items = config.unsupported().iter();
+    items
+        .filter(|item| !matches!(item, Unsupported::Cop(_)))
+        .cloned()
+        .collect()
+}
+
+const OMAKASE: &str = "inherit_gem: {rubocop-rails-omakase: rubocop.yml}\n";
+
+#[test]
+fn the_rails_preset_needs_no_installed_gem() {
+    let config = format!("{OMAKASE}Style/For: {{Enabled: true}}\n");
+    let project = Project::new("omakase", &[("app/.rubocop.yml", &config)]);
+    let home = project.path("home");
+    let config = project.set("GEM_HOME", &home).config();
+    assert_eq!(config.status("Style/For"), Enabled::True);
+    assert_eq!(config.status("Layout/SpaceInsideParens"), Enabled::True);
+    assert_eq!(config.status("Layout/LineLength"), Enabled::False);
+    assert_eq!(config.status("Performance/Detect"), Enabled::False);
+    assert_eq!(
+        config.for_cop("Style/StringLiterals").str("EnforcedStyle"),
+        Some("double_quotes")
+    );
+    assert_eq!(left_out(&config), []);
+}
+
+#[test]
+fn an_installed_preset_comes_first_and_another_locked_version_is_named() {
+    let lockfile = "GEM\n  specs:\n    rubocop-rails-omakase (1.0.0)\n";
+    let locked = [
+        ("app/.rubocop.yml", OMAKASE),
+        ("app/Gemfile", ""),
+        ("app/Gemfile.lock", lockfile),
+    ];
+    let project = Project::new("omakase-locked", &locked);
+    let home = project.path("home");
+    assert_eq!(
+        left_out(&project.set("GEM_HOME", &home).config()),
+        [Unsupported::GemVersion {
+            gem: "rubocop-rails-omakase".to_owned(),
+            wanted: "1.0.0".to_owned(),
+            used: "1.1.0",
+        }]
+    );
+    let project = Project::new("omakase-installed", &locked);
+    let gem = "home/gems/rubocop-rails-omakase-1.0.0/rubocop.yml";
+    project.write(gem, "Style/For: {Enabled: false}\n");
+    project.write(
+        "home/specifications/rubocop-rails-omakase-1.0.0.gemspec",
+        "",
+    );
+    let home = project.path("home");
+    let config = project.set("GEM_HOME", &home).config();
+    assert_eq!(config.status("Style/For"), Enabled::False);
+    assert_eq!(left_out(&config), []);
+}
+
+#[test]
+fn a_plugin_without_enabled_cops_is_no_gap() {
+    let rails = "plugins: rubocop-rails\n";
+    let gap = [Unsupported::Plugin("rubocop-rails".to_owned())];
+    for (at, (rest, expected)) in [
+        ("", &gap[..]),
+        ("Rails: {Enabled: false}\n", &[]),
+        ("AllCops: {DisabledByDefault: true}\n", &[]),
+        (
+            "Rails: {Enabled: false}\nRails/Output: {Enabled: true}\n",
+            &gap,
+        ),
+        (
+            "AllCops: {DisabledByDefault: true}\nRails: {Enabled: true}\n",
+            &gap,
+        ),
+        (
+            "AllCops: {DisabledByDefault: true}\nRails/Output: {Severity: error}\n",
+            &gap,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let project = single(&format!("switched-off-{at}"), &format!("{rails}{rest}"));
+        assert_eq!(left_out(&project.config()), expected, "{rest}");
+    }
+}
+
 #[test]
 fn missing_sources_are_errors() {
     let gem = single("missing-1", "inherit_gem: {rasp-no-such-gem: a.yml}\n");

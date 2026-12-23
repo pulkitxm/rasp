@@ -467,6 +467,44 @@ fn a_locked_version_that_is_not_used_is_named() {
 }
 
 #[test]
+fn the_cops_of_rubocop_performance_are_built_in() {
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "plugins:\n  - rubocop-performance\nLayout/EndOfLine:\n  EnforcedStyle: lf\n",
+        ),
+        (
+            "a.rb",
+            "# frozen_string_literal: true\n\nputs [2, 1].reverse.each { |a| puts a }\n[1, 2].select(&:odd?).first\n[1].sort { |a, b| b <=> a } # rubocop:disable Performance/SortReverse\n",
+        ),
+    ]);
+    let output = project.rasp(&JSON);
+    let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(!errors.contains("left out"), "{errors}");
+    assert_eq!(count(&output, "rubocop/Performance/Detect"), 1);
+    assert_eq!(count(&output, "rubocop/Performance/SortReverse"), 0);
+    assert_eq!(
+        count(&output, "rubocop/Lint/RedundantCopDisableDirective"),
+        0
+    );
+}
+
+#[test]
+fn the_rails_preset_works_without_an_installed_gem() {
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "inherit_gem: { rubocop-rails-omakase: rubocop.yml }\n",
+        ),
+        ("a.rb", "x = [1,2]\nputs 'a', x\n"),
+    ]);
+    let output = project.rasp(&["fmt", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    assert!(!shown(&output).contains("left out"), "{}", shown(&output));
+    assert_eq!(project.read("a.rb"), "x = [ 1, 2 ]\nputs \"a\", x\n");
+}
+
+#[test]
 fn plugins_change_the_settings_of_the_built_in_cops() {
     let signature = "# typed: true\n# frozen_string_literal: true\n\n#: (String) -> void\ndef foo(name)\n  puts name\nend\n";
     let mut lets = String::new();

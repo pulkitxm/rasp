@@ -7,6 +7,7 @@ mod loader;
 mod merge;
 mod obsoletion;
 mod path;
+mod presets;
 mod registry;
 mod remote;
 pub(crate) mod similar;
@@ -132,9 +133,20 @@ pub enum Unsupported {
     Plugin(String),
     RequiredFile(String),
     Cop(String),
-    Erb { file: String, code: String },
+    Erb {
+        file: String,
+        code: String,
+    },
     Remote(String),
-    Pattern { cop: String, pattern: String },
+    GemVersion {
+        gem: String,
+        wanted: String,
+        used: &'static str,
+    },
+    Pattern {
+        cop: String,
+        pattern: String,
+    },
 }
 
 impl fmt::Display for Unsupported {
@@ -145,6 +157,9 @@ impl fmt::Display for Unsupported {
             Self::Cop(name) => write!(f, "the cop or department {name}"),
             Self::Erb { file, code } => write!(f, "{code} in {file}"),
             Self::Remote(uri) => write!(f, "the remote configuration {uri}"),
+            Self::GemVersion { gem, wanted, used } => {
+                write!(f, "version {wanted} of {gem}, for which {used} was used")
+            }
             Self::Pattern { cop, pattern } => write!(f, "the pattern {pattern} of {cop}"),
         }
     }
