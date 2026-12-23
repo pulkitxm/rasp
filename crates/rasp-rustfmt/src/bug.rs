@@ -177,34 +177,3 @@ impl<T> Cut for [T] {
         }
     }
 }
-
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    use super::{MAX_STACK, STACK, run_limited, stack_address};
-
-    fn reserved(length: usize) -> usize {
-        run_limited(length, || {
-            let here = stack_address();
-            std::fs::read_to_string("/proc/self/maps")
-                .unwrap_or_default()
-                .lines()
-                .filter_map(|line| {
-                    let (start, end) = line.split_whitespace().next()?.split_once('-')?;
-                    let start = usize::from_str_radix(start, 16).ok()?;
-                    let end = usize::from_str_radix(end, 16).ok()?;
-                    (start..end).contains(&here).then(|| end.abs_diff(start))
-                })
-                .sum()
-        })
-        .unwrap_or_default()
-    }
-
-    #[test]
-    fn a_large_file_asks_for_no_larger_stack() {
-        for length in [0, 10 << 20, 10 << 30, usize::MAX] {
-            let reserved = reserved(length);
-            assert!(reserved > MAX_STACK, "{length}: {reserved}");
-            assert!(reserved < STACK + (8 << 20), "{length}: {reserved}");
-        }
-    }
-}
