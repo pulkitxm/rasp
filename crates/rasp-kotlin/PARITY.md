@@ -22,9 +22,9 @@ Every compared file is identical, but for the differences listed below, which ar
 | Files of the first two sets      | 33,590                                                               |
 | Identical (lint and format)      | 33,590                                                               |
 | Different                        | 0                                                                    |
-| Lint, 3,000 files, 374,798 lines | `rasp lint` 1.77 s, ktlint 53.7 s: 30 times as fast                  |
-| Format, the same files           | `rasp fmt` 5.57 s, ktlint 406.1 s: 73 times as fast                  |
-| Added binary size                | 752 KB, 0.8% of rasp, optimized build without link time optimization |
+| Lint, 3,000 files, 374,798 lines | `rasp lint` 1.85 s, ktlint 57.2 s: 31 times as fast                  |
+| Format, the same files           | `rasp fmt` 5.54 s, ktlint 447.1 s: 81 times as fast                  |
+| Added binary size                | 770 KB, 0.8% of rasp, optimized build without link time optimization |
 
 The speed is the whole command on 4 cores with an empty cache, in an optimized build without link time optimization, against `java -jar ktlint` with the default settings: the median of three runs of rasp and one run of ktlint on the same files and the same machine. Formatting includes the check that the result is stable and that the meaning did not change. The goal of 100 times as fast is not reached. The binary size is measured with `panic = "abort"` before and after. Unwinding after a crash, which every language uses, adds another 18,940 KB to such a build.
 
