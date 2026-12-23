@@ -6,7 +6,7 @@ use crate::{
     formatter::{
         JsFormatter,
         prelude::*,
-        trivia::{FormatLeadingComments, FormatTrailingComments},
+        trivia::{FormatLeadingComments, FormatTrailingComments, format_leading_comments},
     },
     write,
 };
@@ -18,6 +18,7 @@ use crate::utils::{
         is_own_line_or_end_of_line_comment, write_comments_between_blocks,
         write_head_body_separator, write_head_body_separator_moving_into_body,
     },
+    suppressed::FormatSuppressedNode,
 };
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TryStatement<'a>> {
@@ -121,6 +122,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
         write!(f, "(");
 
         let span = self.pattern.span();
+        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        // The span ends in front of the `)`, so the parentheses are not part of the verbatim text
+        let format_parameter = format_with(|f| {
+            if is_suppressed {
+                write!(f, [format_leading_comments(span), FormatSuppressedNode(self.span())]);
+            } else {
+                write!(f, [self.pattern(), FormatTypeAnnotation(self.type_annotation())]);
+            }
+        });
 
         let leading_comments = f.context().comments().comments_before(span.start);
         let leading_comment_with_break = leading_comments
@@ -138,8 +148,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
                 f,
                 soft_block_indent(&format_with(|f| {
                     write!(f, [FormatLeadingComments::Comments(leading_comments)]);
-                    write!(f, self.pattern());
-                    write!(f, FormatTypeAnnotation(self.type_annotation()));
+                    write!(f, format_parameter);
                     // Re-queried after the cursor advanced:
                     // the pattern may have printed part of the earlier `trailing_comments` slice already
                     let remaining =
@@ -148,8 +157,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
                 }))
             );
         } else {
-            write!(f, self.pattern());
-            write!(f, FormatTypeAnnotation(self.type_annotation()));
+            write!(f, format_parameter);
         }
 
         // Bound the trailing print at the `)`:

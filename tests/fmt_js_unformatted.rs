@@ -4,6 +4,15 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+const SUPPRESSED_CATCH_PARAMETERS: &str =
+    "try { a(); } catch (/* prettier-ignore */ { b  , c }) { d(b); }
+try { a(); } catch (/* prettier-ignore */ e) { d(e); }
+try { a(); } catch (
+  // prettier-ignore
+  {b  , c}) { d(b); }
+try { a(); } catch (/* prettier-ignore */ e  :  any) { d(e); }
+";
+
 const INFERRED_TYPES: &str = "type A = F extends ((x: any) => x is infer T) ? T : never;
 type A = F extends ((x: any) => infer T) ? T : never;
 type A = F extends ((x: any) => x is B) ? T : never;
@@ -1707,6 +1716,11 @@ fn a_comment_in_the_parentheses_behind_a_computed_callee_stays_there() {
 #[test]
 fn a_computed_member_in_front_of_a_chain_stays_on_its_line() {
     assert_matches_prettier("a.js", COMPUTED_MEMBERS_IN_A_CHAIN);
+}
+
+#[test]
+fn a_suppressed_catch_parameter_keeps_its_parentheses() {
+    assert_matches_prettier("a.ts", SUPPRESSED_CATCH_PARAMETERS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
