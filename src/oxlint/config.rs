@@ -189,16 +189,20 @@ fn load(
         let cached = slot.as_deref().and_then(|slot| cached(slot, &identity));
         let evaluated: Result<Value, String> = cached.map_or_else(
             || {
+                let mut installed = true;
                 let evaluated =
                     evaluate(file, runtimes, None, limit).or_else(
                         |error| match workspace_packages(file) {
                             Some(packages) if error.contains(NO_PACKAGE) => {
+                                installed = false;
                                 evaluate(file, runtimes, Some(packages.path()), limit)
                             }
                             _ => Err(error),
                         },
                     )?;
-                if let (Some(slot), Some(read)) = (slot.as_deref(), &evaluated.loaded) {
+                if let (Some(slot), Some(read), true) =
+                    (slot.as_deref(), &evaluated.loaded, installed)
+                {
                     keep(slot, &identity, file, read, &evaluated.config);
                 }
                 Ok(evaluated.config)

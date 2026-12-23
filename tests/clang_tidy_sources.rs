@@ -17,6 +17,10 @@ fn project(files: &[(&str, &[u8])]) -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
+fn whole(folder: &str) -> String {
+    WHOLE.replace("parts", folder)
+}
+
 fn utf16(text: &str, bytes: fn(u16) -> [u8; 2]) -> Vec<u8> {
     format!("\u{feff}{text}")
         .encode_utf16()
@@ -323,4 +327,79 @@ fn parts_with_unusual_bytes_are_linted_and_keep_them() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_part_keeps_its_own_checks_whatever_includes_it() {
+    let (_dir, root) = project(&[
+        ("lib/part.inl", PART.as_bytes()),
+        ("lib/middle.inl", MIDDLE.as_bytes()),
+        ("quiet/.clang-tidy", b"Checks: '-*'\n"),
+        ("quiet/part.inl", PART.as_bytes()),
+        ("quiet/middle.inl", MIDDLE.as_bytes()),
+        ("quiet/whole.c", whole("lib").as_bytes()),
+        ("src/whole.c", whole("quiet").as_bytes()),
+    ]);
+    let linted = lint(&root, &["lib/part.inl", "quiet/part.inl"], None);
+    assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+    assert_eq!(
+        linted.lines(RULE, "lib/part.inl"),
+        [2],
+        "{:?}",
+        linted.found
+    );
+    assert_eq!(linted.lines(RULE, "quiet/part.inl"), Vec::<u64>::new());
+}
+
+#[test]
+fn a_part_of_a_header_is_linted_through_the_source_behind_it() {
+    let (_dir, root) = project(&[
+        (
+            "a.h",
+            b"class Shape {\n  int slip(int a);\n};\n#include \"a.inl\"\n",
+        ),
+        (
+            "a.inl",
+            b"inline int Shape::slip(int a) {\n  if (a = 1) return 2;\n  return 3;\n}\n",
+        ),
+        ("main.cpp", b"#include \"a.h\"\nint main() { return 0; }\n"),
+    ]);
+    let linted = lint(&root, &["a.inl"], None);
+    assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+    assert_eq!(linted.lines(RULE, "a.inl"), [2], "{:?}", linted.found);
+}
+
+#[test]
+fn a_part_that_only_c_files_include_is_read_as_c() {
+    let (_dir, root) = project(&[
+        ("names.inl", b"char *name(void) { return \"x\"; }\n"),
+        ("names.c", b"#include \"names.inl\"\n"),
+    ]);
+    let linted = lint(&root, &["names.inl"], None);
+    assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+    assert!(linted.found.is_empty(), "{:?}", linted.found);
+}
+
+#[test]
+fn a_part_is_linted_again_when_another_includer_starts_to_work() {
+    let (dir, root) = project(&[
+        ("parts/part.inl", PART.as_bytes()),
+        ("parts/middle.inl", MIDDLE.as_bytes()),
+        (
+            "a/a.c",
+            b"#include \"later.h\"\n#include \"../parts/middle.inl\"\n",
+        ),
+        ("src/whole.c", whole("parts").as_bytes()),
+    ]);
+    let cache = dir.path().join("cache");
+    let lines = |linted: &Linted| linted.lines(RULE, "parts/part.inl");
+    assert_eq!(lines(&lint(&root, &["parts/part.inl"], Some(&cache))), [2]);
+    std::fs::write(
+        root.join("a/later.h"),
+        "#define HIDDEN static inline int\n#define LIMIT 9\n#define if while\n",
+    )
+    .unwrap();
+    let cached = lint(&root, &["parts/part.inl"], Some(&cache));
+    let fresh = lint(&root, &["parts/part.inl"], None);
+    assert_eq!(lines(&cached), lines(&fresh));
 }

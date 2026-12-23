@@ -14,7 +14,7 @@ pub(super) struct Target {
 }
 
 impl Target {
-    pub(super) fn new(path: PathBuf, whole: bool) -> Self {
+    pub(super) const fn new(path: PathBuf, whole: bool) -> Self {
         Self {
             path,
             files: Vec::new(),
@@ -75,13 +75,18 @@ fn children(target: &Target) -> Option<Vec<Target>> {
     }
 }
 
-pub(super) fn merged(targets: BTreeMap<PathBuf, Target>, most: usize) -> Vec<Target> {
+pub(super) fn merged(
+    targets: BTreeMap<PathBuf, Target>,
+    most: usize,
+    hidden: impl Fn(&Path) -> bool,
+) -> Vec<Target> {
     let mut merged: Vec<Target> = Vec::new();
     for (path, target) in targets {
         let holder = merged
             .iter_mut()
             .rev()
-            .find(|holder| !target.whole && holder.reaches(&path));
+            .find(|holder| !target.whole && holder.reaches(&path))
+            .filter(|_| !hidden(&path));
         if let Some(holder) = holder {
             holder.files.extend(target.files);
             holder.nested.push(path);
@@ -153,7 +158,10 @@ pub(super) fn analyze(
                 queue.push_front(first);
                 continue;
             }
-            Err(whole) => run = whole,
+            Err(whole) => {
+                run = whole;
+                most = usize::MAX;
+            }
         }
         let stopped = match stopped {
             Some(stopped) => stopped,
@@ -248,6 +256,7 @@ mod tests {
                 target("app/.tool/gen", &["1"], false),
                 target("app/packages/one", &["1", "2"], false),
                 target("app/packages/two", &["1", "2"], false),
+                target("app/packages/hidden", &["1"], false),
                 target("app/plugins", &["1"], true),
                 target("other", &["1"], false),
             ]
@@ -255,7 +264,7 @@ mod tests {
             .into()
         };
         let sizes = |most| {
-            super::merged(targets(), most)
+            super::merged(targets(), most, |path| path.ends_with("hidden"))
                 .iter()
                 .map(|target| {
                     let path = target.path.to_string_lossy().replace('\\', "/");
@@ -274,6 +283,7 @@ mod tests {
             expected(&[
                 ("app", 6),
                 ("app/.tool/gen", 1),
+                ("app/packages/hidden", 1),
                 ("app/plugins", 1),
                 ("other", 1)
             ])
@@ -286,10 +296,35 @@ mod tests {
                 ("app/packages/two", 2),
                 ("app/src", 1),
                 ("app/.tool/gen", 1),
+                ("app/packages/hidden", 1),
                 ("app/plugins", 1),
                 ("other", 1)
             ])
         );
+    }
+
+    #[test]
+    fn one_file_that_never_fits_does_not_split_the_runs_after_it() {
+        let names: Vec<String> = (0..1000).map(|at| format!("{at:04}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let tried = RefCell::new(0);
+        let analyzed = analyze(
+            vec![
+                vec![target("one", &names, false)],
+                vec![target("two", &names, false)],
+            ],
+            |run| {
+                *tried.borrow_mut() += 1;
+                let hungry = |file: &PathBuf| file.ends_with("one/0500");
+                if run.iter().any(|target| target.files.iter().any(hungry)) {
+                    return Err(Limits::per_file(1).timed_out("dart".as_ref()));
+                }
+                Ok(String::new())
+            },
+        )
+        .unwrap();
+        assert_eq!(analyzed.stopped.len(), 1);
+        assert!(tried.into_inner() <= 24);
     }
 
     #[test]

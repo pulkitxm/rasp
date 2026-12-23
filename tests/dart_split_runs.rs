@@ -27,15 +27,15 @@ done
     path
 }
 
-fn lint(files: &[&str]) -> (Vec<String>, Vec<String>, String) {
+fn lint(files: &[(&str, &str)]) -> (Vec<String>, Vec<String>, String) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::write(root.join("rasp.toml"), "[limits]\nmemory = 100\n").unwrap();
-    for rel in files {
+    for (rel, text) in files {
         let path = root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, "name: demo\n").unwrap();
+        std::fs::write(path, text).unwrap();
     }
     let tools = tempfile::tempdir().unwrap();
     let runs = tools.path().join("runs");
@@ -68,13 +68,13 @@ fn lint(files: &[&str]) -> (Vec<String>, Vec<String>, String) {
 #[test]
 fn a_dart_run_that_needs_too_much_memory_is_split() {
     let (found, failed, runs) = lint(&[
-        "big app/pubspec.yaml",
-        "big app/lib/a.dart",
-        "big app/lib/src/b.dart",
-        "big app/lib/src/c.dart",
-        "big app/test/d.dart",
-        "small/pubspec.yaml",
-        "small/lib/e.dart",
+        ("big app/pubspec.yaml", "name: demo\n"),
+        ("big app/lib/a.dart", "name: demo\n"),
+        ("big app/lib/src/b.dart", "name: demo\n"),
+        ("big app/lib/src/c.dart", "name: demo\n"),
+        ("big app/test/d.dart", "name: demo\n"),
+        ("small/pubspec.yaml", "name: demo\n"),
+        ("small/lib/e.dart", "name: demo\n"),
     ]);
     assert_eq!(
         found,
@@ -94,14 +94,30 @@ fn a_dart_run_that_needs_too_much_memory_is_split() {
 #[test]
 fn a_dart_file_that_still_needs_too_much_memory_is_named() {
     let (found, failed, runs) = lint(&[
-        "app/pubspec.yaml",
-        "app/lib/a.dart",
-        "app/lib/hungry.dart",
-        "app/lib/z.dart",
+        ("app/pubspec.yaml", "name: demo\n"),
+        ("app/lib/a.dart", "name: demo\n"),
+        ("app/lib/hungry.dart", "name: demo\n"),
+        ("app/lib/z.dart", "name: demo\n"),
     ]);
     assert_eq!(found, ["app/lib/a.dart", "app/lib/z.dart"], "{runs}");
     assert_eq!(
         failed,
         ["dart could not lint app/lib/hungry.dart: dart used more than 100 MiB of memory"]
     );
+    assert!(runs.lines().count() <= 5, "{runs}");
+}
+
+#[test]
+fn a_package_that_an_included_config_leaves_out_of_its_parent_is_still_analyzed() {
+    let (found, failed, runs) = lint(&[
+        ("app/pubspec.yaml", "name: app\n"),
+        ("app/lib/a.dart", ""),
+        ("app/analysis_options.yaml", "include: ../shared.yaml\n"),
+        ("shared.yaml", "analyzer:\n  exclude:\n    - packages/**\n"),
+        ("app/packages/one/pubspec.yaml", "name: one\n"),
+        ("app/packages/one/b.dart", ""),
+    ]);
+    assert_eq!(found, ["app/lib/a.dart", "app/packages/one/b.dart"]);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(runs, "app app/packages/one\n");
 }

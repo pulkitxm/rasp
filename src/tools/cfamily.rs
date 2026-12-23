@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Result, bail};
@@ -196,10 +196,10 @@ pub(crate) fn missing_headers(
     ))
 }
 
-fn has_config(folder: &Path) -> bool {
+fn config_folder(folder: &Path) -> Option<&Path> {
     folder
         .ancestors()
-        .any(|dir| dir.join(".clang-tidy").is_file() || dir.join("_clang-tidy").is_file())
+        .find(|dir| dir.join(".clang-tidy").is_file() || dir.join("_clang-tidy").is_file())
 }
 
 fn config_without_removed_key(folder: &Path) -> Option<String> {
@@ -268,6 +268,7 @@ pub(crate) fn lint(
         database,
         views: Utf8Views::default(),
         includers: Includers::default(),
+        whole: Mutex::default(),
         no_cuda: AtomicBool::new(false),
     };
     let merged = Merged::default();
@@ -339,7 +340,9 @@ fn lint_cached(
     let mut misses = Vec::new();
     for (at, file) in files.iter().enumerate() {
         let rel = crate::engine::relative(root, file);
-        match results.lookup(file, &rel, |cached: &Cached| {
+        let language = tidy.language(&rel);
+        let name = language.map_or_else(|| rel.clone(), |language| format!("{rel}:{language}"));
+        match results.lookup(file, &name, |cached: &Cached| {
             stamps.digest(&cached.deps, &cached.bases, &cached.missing) == cached.digest
         }) {
             Lookup::Hit(cached) => merged.add(at, cached.found),
@@ -360,6 +363,7 @@ fn lint_cached(
             merged.add(at, run.found);
             return Ok(Some((rel, reason)));
         }
+        let pending = pending.filter(|_| run.main == rel);
         let found = match (pending, watched(&run.stderr, &root.join(&run.main))) {
             (Some(pending), Some((deps, bases))) => {
                 let missing: Vec<String> = run
@@ -496,80 +500,150 @@ struct Run {
     partial: bool,
 }
 
+type Slot = Arc<OnceLock<Whole>>;
+
+struct Whole {
+    run: Run,
+    files: BTreeSet<PathBuf>,
+}
+
 struct Tidy<'a> {
     root: &'a Path,
     base: Vec<String>,
     database: bool,
     views: Utf8Views,
     includers: Includers,
+    whole: Mutex<HashMap<(String, Option<PathBuf>), Slot>>,
     no_cuda: AtomicBool,
 }
 
 impl Tidy<'_> {
-    fn check(&self, rel: &str, extra: &[String]) -> Result<Run> {
-        match unknown_to_clang(rel).filter(|_| !self.database) {
-            Some(language) => self.check_part(rel, language, extra),
-            None => self.run(rel, None, extra),
+    fn language(&self, rel: &str) -> Option<&'static str> {
+        if self.database || unknown_to_clang(rel).is_none() {
+            return None;
         }
+        self.includers.language(self.root, rel)
+    }
+
+    fn check(&self, rel: &str, extra: &[String]) -> Result<Run> {
+        self.language(rel).map_or_else(
+            || self.run(rel, None, None, extra),
+            |language| self.check_part(rel, language, extra),
+        )
     }
 
     fn check_part(&self, rel: &str, language: &str, extra: &[String]) -> Result<Run> {
-        let mut traced = extra.to_vec();
-        if !extra.iter().any(|arg| arg == INCLUDES) {
-            traced.push(INCLUDES.to_owned());
-        }
-        traced.push("--header-filter=.*".to_owned());
+        let mut run = self.run(rel, Some(language), None, extra)?;
+        let error = run.error.take();
+        let Some(error) = error.filter(|_| run.partial || run.failure.is_none()) else {
+            return Ok(run);
+        };
         let part = self.root.join(rel);
         let mut tried = None;
-        for source in self.includers.of(self.root, rel) {
-            let mut run = self.run(&source, None, &traced)?;
-            let failure = if run.partial {
-                None
-            } else {
-                run.failure.take()
+        let sources = if error.contains("file not found") {
+            Vec::new()
+        } else {
+            self.includers.of(self.root, rel)
+        };
+        for source in sources {
+            let whole = self.whole(&source, rel)?;
+            let Some(whole) = whole.get() else {
+                continue;
             };
-            let error = failure.or_else(|| run.error.take());
-            if error.is_none() && included(self.root, &run.stderr).any(|path| path == part) {
-                run.found.retain(|item| item.path == rel);
-                return Ok(run);
+            let failed = whole.run.failure.as_ref().filter(|_| !whole.run.partial);
+            let failed = failed.or(whole.run.error.as_ref());
+            if failed.is_none() && whole.files.contains(&part) {
+                let mut found = whole.run.found.clone();
+                found.retain(|item| item.path == rel);
+                return Ok(Run {
+                    found,
+                    failure: whole.run.failure.clone(),
+                    main: source,
+                    ..run
+                });
             }
-            let error = error.unwrap_or_else(|| "it is left out there".to_owned());
-            _ = tried.get_or_insert((source, error));
+            let reason = failed.map_or("it is left out there", String::as_str);
+            _ = tried.get_or_insert_with(|| (source, reason.to_owned()));
         }
-        let mut run = self.run(rel, Some(language), extra)?;
-        if let Some(error) = run
-            .error
-            .take()
-            .filter(|_| run.partial || run.failure.is_none())
-        {
-            run.found.clear();
-            run.failure = Some(tried.map_or_else(
-                || format!("it does not compile on its own ({error}) and no file here includes it"),
-                |(source, reason)| {
-                    format!("it does not compile on its own ({error}) or in {source} ({reason})")
-                },
-            ));
-        }
+        run.found.clear();
+        run.failure = Some(match tried {
+            Some((source, reason)) => {
+                format!("it does not compile on its own ({error}) or in {source} ({reason})")
+            }
+            None if error.contains("file not found") => {
+                format!("it does not compile on its own ({error})")
+            }
+            None => {
+                format!("it does not compile on its own ({error}) and no file here includes it")
+            }
+        });
         Ok(run)
+    }
+
+    fn whole(&self, source: &str, part: &str) -> Result<Slot> {
+        let folder = |rel: &str| {
+            let path = self.root.join(rel);
+            path.parent().and_then(config_folder).map(Path::to_path_buf)
+        };
+        let config = folder(part);
+        let other = config != folder(source);
+        let slot = Arc::clone(
+            self.whole
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry((source.to_owned(), config))
+                .or_default(),
+        );
+        if slot.get().is_none() {
+            let extra = [INCLUDES, "--header-filter=.*", "--exclude-header-filter="];
+            let run = self.run(
+                source,
+                None,
+                other.then_some(part),
+                &extra.map(str::to_owned),
+            )?;
+            let files = included(self.root, &run.stderr).collect();
+            drop(slot.set(Whole { run, files }));
+        }
+        Ok(slot)
+    }
+
+    fn config_of(&self, rel: &str) -> Result<tempfile::NamedTempFile> {
+        let file = tempfile::NamedTempFile::new()?;
+        let folder = self.root.join(rel).parent().map(Path::to_path_buf);
+        let Some(folder) = folder.as_deref().and_then(config_folder) else {
+            std::fs::write(file.path(), format!("Checks: '{DEFAULT_CHECKS}'\n"))?;
+            return Ok(file);
+        };
+        let mut args = vec!["--dump-config".to_owned()];
+        args.extend(config_without_removed_key(folder).map(|config| format!("--config={config}")));
+        args.extend([rel.to_owned(), "--".to_owned()]);
+        let limits = crate::child::Limits::per_file(1);
+        let output = run_tool(&CLANG_TIDY, &args, None, Some(self.root), limits)?;
+        std::fs::write(file.path(), &output.stdout)?;
+        Ok(file)
     }
 
     fn args(
         &self,
         rel: &str,
         language: Option<&str>,
+        config: Option<&Path>,
         extra: &[String],
         crashed: &BTreeSet<String>,
     ) -> Vec<String> {
         let mut args = self.base.clone();
         let folder = self.root.join(rel).parent().map(Path::to_path_buf);
-        if let Some(config) = folder.as_deref().and_then(config_without_removed_key) {
+        if let Some(config) = config {
+            args.push(format!("--config-file={}", config.display()));
+        } else if let Some(config) = folder.as_deref().and_then(config_without_removed_key) {
             args.push(format!("--config={config}"));
         }
         let set = args
             .iter()
             .position(|arg| arg.starts_with("--checks="))
             .map(|at| args.remove(at));
-        let configured = folder.as_deref().is_some_and(has_config);
+        let configured = config.is_some() || folder.as_deref().and_then(config_folder).is_some();
         let checks = set.or_else(|| (!configured).then(|| format!("--checks={DEFAULT_CHECKS}")));
         let checks: Vec<String> = checks
             .into_iter()
@@ -603,14 +677,22 @@ impl Tidy<'_> {
         args
     }
 
-    fn run(&self, rel: &str, language: Option<&str>, extra: &[String]) -> Result<Run> {
+    fn run(
+        &self,
+        rel: &str,
+        language: Option<&str>,
+        config_of: Option<&str>,
+        extra: &[String],
+    ) -> Result<Run> {
+        let config = config_of.map(|part| self.config_of(part)).transpose()?;
+        let config = config.as_ref().map(tempfile::NamedTempFile::path);
         let mut unread = BTreeSet::new();
         let mut crashed = BTreeSet::new();
         loop {
             let no_cuda = self.no_cuda.load(Ordering::Relaxed);
             let output = match run_tool(
                 &CLANG_TIDY,
-                &self.args(rel, language, extra, &crashed),
+                &self.args(rel, language, config, extra, &crashed),
                 None,
                 Some(self.root),
                 crate::child::Limits::per_file(1),

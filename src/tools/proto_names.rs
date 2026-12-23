@@ -1,0 +1,305 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::Hash;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+pub(super) struct Import {
+    pub(super) line: usize,
+    pub(super) name: String,
+}
+
+#[derive(Default)]
+pub(super) struct Source {
+    pub(super) imports: Vec<Import>,
+    package: String,
+    names: BTreeSet<String>,
+}
+
+pub(super) struct Memo<K, V>(Mutex<HashMap<K, Arc<V>>>);
+
+impl<K: Eq + Hash + Clone, V> Memo<K, V> {
+    pub(super) fn new() -> Self {
+        Self(Mutex::new(HashMap::new()))
+    }
+
+    pub(super) fn get(&self, key: &K, create: impl FnOnce() -> V) -> Arc<V> {
+        let held = |held: &Mutex<HashMap<K, Arc<V>>>| {
+            held.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(key)
+                .cloned()
+        };
+        held(&self.0).unwrap_or_else(|| {
+            let made = Arc::new(create());
+            Arc::clone(
+                self.0
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .entry(key.clone())
+                    .or_insert(made),
+            )
+        })
+    }
+}
+
+#[derive(PartialEq, Eq)]
+enum Token<'text> {
+    Word(&'text str),
+    Text(&'text str),
+    Sign(char),
+}
+
+fn tokens(text: &str) -> Vec<(usize, Token<'_>)> {
+    let mut tokens = Vec::new();
+    let mut line = 1;
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        let after = rest.get(first.len_utf8()..).unwrap_or("");
+        let (length, token) = if rest.starts_with("//") {
+            (rest.find('\n').unwrap_or(rest.len()), None)
+        } else if rest.starts_with("/*") {
+            let end = rest.get(2..).and_then(|rest| rest.find("*/"));
+            (end.map_or(rest.len(), |end| end + 4), None)
+        } else if matches!(first, '"' | '\'') {
+            let mut escaped = false;
+            let end = after.find(|c| {
+                let ends = !escaped && (c == first || c == '\n');
+                escaped = !escaped && c == '\\';
+                ends
+            });
+            let end = end.unwrap_or(after.len());
+            let closing = usize::from(after.get(end..).is_some_and(|rest| rest.starts_with(first)));
+            (
+                1 + end + closing,
+                Some(Token::Text(after.get(..end).unwrap_or(""))),
+            )
+        } else if first.is_alphanumeric() || matches!(first, '_' | '.') {
+            let end = rest
+                .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.')))
+                .unwrap_or(rest.len());
+            (end, Some(Token::Word(rest.get(..end).unwrap_or(""))))
+        } else if first.is_whitespace() || first == '\u{feff}' {
+            (first.len_utf8(), None)
+        } else {
+            (first.len_utf8(), Some(Token::Sign(first)))
+        };
+        tokens.extend(token.map(|token| (line, token)));
+        let (skipped, next) = rest.split_at_checked(length).unwrap_or((rest, ""));
+        line += skipped.matches('\n').count();
+        rest = next;
+    }
+    tokens
+}
+
+enum Block {
+    Enum,
+    Extend(String),
+    Other,
+}
+
+pub(super) fn read(text: &str) -> Source {
+    let mut source = Source::default();
+    let mut names = BTreeSet::new();
+    let mut numbers = BTreeSet::new();
+    let mut block = Block::Other;
+    let mut depth = 0_usize;
+    let mut statement: Vec<Token<'_>> = Vec::new();
+    let mut started = 1;
+    for (line, token) in tokens(text) {
+        let Token::Sign(sign @ ('{' | '}' | ';')) = token else {
+            if statement.is_empty() {
+                started = line;
+            }
+            statement.push(token);
+            continue;
+        };
+        match (depth, statement.as_slice(), &block) {
+            (0, [Token::Word("import"), rest @ ..], _) => {
+                if let Some(Token::Text(name)) = rest.last() {
+                    source.imports.push(Import {
+                        line: started,
+                        name: (*name).to_owned(),
+                    });
+                }
+            }
+            (0, [Token::Word("package"), Token::Word(name)], _) => {
+                (*name).clone_into(&mut source.package);
+            }
+            (0, [Token::Word("enum"), Token::Word(name), ..], _) if sign == '{' => {
+                _ = names.insert((*name).to_owned());
+                block = Block::Enum;
+            }
+            (0, [Token::Word("message" | "service"), Token::Word(name), ..], _) if sign == '{' => {
+                _ = names.insert((*name).to_owned());
+                block = Block::Other;
+            }
+            (0, [Token::Word("extend"), Token::Word(name), ..], _) if sign == '{' => {
+                block = Block::Extend(name.trim_start_matches('.').to_owned());
+            }
+            (1, [Token::Word(name), Token::Sign('='), ..], Block::Enum) => {
+                _ = names.insert((*name).to_owned());
+            }
+            (1, tokens, Block::Extend(extended)) => {
+                let number = tokens
+                    .iter()
+                    .skip_while(|token| **token != Token::Sign('='))
+                    .nth(1);
+                if let Some(Token::Word(number)) = number {
+                    _ = numbers.insert(format!("{extended}={number}"));
+                }
+            }
+            _ => {}
+        }
+        match sign {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        statement.clear();
+    }
+    let package = &source.package;
+    source.names = names
+        .into_iter()
+        .map(|name| format!("{package}.{name}"))
+        .chain(numbers)
+        .collect();
+    source
+}
+
+impl Source {
+    pub(super) fn package(&self) -> Option<&str> {
+        Some(self.package.as_str()).filter(|package| !package.is_empty())
+    }
+
+    pub(super) fn declares_as_well(&self, other: &Self, named: &str) -> bool {
+        let endings = [format!(".{named}"), format!("={named}")];
+        self.names
+            .intersection(&other.names)
+            .any(|name| endings.iter().any(|ending| name.ends_with(ending)))
+    }
+}
+
+struct Apart {
+    files: Vec<String>,
+    names: HashMap<String, PathBuf>,
+}
+
+pub(super) fn apart(
+    files: Vec<String>,
+    closure: impl Fn(&str) -> BTreeMap<PathBuf, Arc<Source>>,
+) -> Vec<Vec<String>> {
+    let mut groups: Vec<Apart> = Vec::new();
+    for file in files {
+        let sources = closure(&file);
+        let names = || {
+            sources.iter().flat_map(|(path, source)| {
+                source.names.iter().map(move |name| (name, path.as_path()))
+            })
+        };
+        let fits = |group: &Apart| {
+            names().all(|(name, path)| {
+                group
+                    .names
+                    .get(name)
+                    .is_none_or(|held| held == path || held.parent() == path.parent())
+            })
+        };
+        let at = groups.iter().position(fits).unwrap_or(groups.len());
+        if at == groups.len() {
+            groups.push(Apart {
+                files: Vec::new(),
+                names: HashMap::new(),
+            });
+        }
+        if let Some(group) = groups.get_mut(at) {
+            for (name, path) in names() {
+                _ = group
+                    .names
+                    .entry(name.clone())
+                    .or_insert_with(|| path.to_path_buf());
+            }
+            group.files.push(file);
+        }
+    }
+    groups.into_iter().map(|group| group.files).collect()
+}
+
+pub(super) fn stays_inside(import: &str) -> bool {
+    let parts: Option<Vec<&str>> = Path::new(import)
+        .components()
+        .map(|part| match part {
+            std::path::Component::Normal(part) => part.to_str(),
+            _ => None,
+        })
+        .collect();
+    parts.is_some_and(|parts| !parts.is_empty() && parts.join("/") == import)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{read, stays_inside};
+
+    #[test]
+    fn a_source_names_its_imports_and_what_it_declares() {
+        let source = read(concat!(
+            "\u{feff}syntax = \"proto3\"; package a.b;\r\n",
+            "/* import \"no/one.proto\";\n*/ import public \"x/y.proto\"; import 'z.proto';\r\n",
+            "// import \"no/two.proto\";\n",
+            "message M { option (o) = { a: \"}\" }; enum Inner { IN = 0; } M m = 1; }\n",
+            "enum E { option allow_alias = true; ZERO = 0 [(o) = { b: 1 }]; ONE = 1; }\n",
+            "extend .google.protobuf.FileOptions { string s = 501; }\n",
+            "service S { rpc R (M) returns (M) {} }",
+        ));
+        let imports: Vec<(usize, &str)> = source
+            .imports
+            .iter()
+            .map(|import| (import.line, import.name.as_str()))
+            .collect();
+        assert_eq!(imports, [(3, "x/y.proto"), (3, "z.proto")]);
+        assert_eq!(source.package(), Some("a.b"));
+        assert_eq!(
+            source.names.iter().map(String::as_str).collect::<Vec<_>>(),
+            [
+                "a.b.E",
+                "a.b.M",
+                "a.b.ONE",
+                "a.b.S",
+                "a.b.ZERO",
+                "google.protobuf.FileOptions=501",
+            ]
+        );
+    }
+
+    #[test]
+    fn broken_text_is_read_to_its_end() {
+        for text in [
+            "",
+            "/*",
+            "\"",
+            "message {",
+            "}}}};",
+            "import",
+            "enum 日本 { 日 =",
+        ] {
+            assert!(read(text).imports.is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn an_import_that_leaves_its_root_is_not_followed() {
+        for import in ["a.proto", "a/b c/größe.proto", "..a/b.proto"] {
+            assert!(stays_inside(import), "{import}");
+        }
+        for import in [
+            "",
+            "../a.proto",
+            "a/../../b.proto",
+            "/a.proto",
+            "./a.proto",
+            "a//b.proto",
+            "a/",
+        ] {
+            assert!(!stays_inside(import), "{import}");
+        }
+    }
+}

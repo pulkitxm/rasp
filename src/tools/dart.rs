@@ -136,6 +136,7 @@ const FILES_PER_RUN: usize = 2000;
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
 struct Options {
+    include: Option<serde_yaml_ng::Value>,
     analyzer: Option<Analyzer>,
     plugins: Option<serde_yaml_ng::Value>,
 }
@@ -174,6 +175,43 @@ fn plugin_scope(root: &Path, file: &Path) -> Option<PathBuf> {
 fn options(dir: &Path) -> Option<Options> {
     let text = crate::engine::read_text(dir.join("analysis_options.yaml")).ok()?;
     serde_yaml_ng::from_str(&text).ok()
+}
+
+fn included_excludes(file: &Path, seen: &mut BTreeSet<PathBuf>) -> bool {
+    let Some(options) = crate::engine::read_text(file)
+        .ok()
+        .and_then(|text| serde_yaml_ng::from_str::<Options>(&text).ok())
+    else {
+        return false;
+    };
+    let include = options.include.unwrap_or_default();
+    let several = include.as_sequence().map_or(&[][..], Vec::as_slice);
+    let folder = file.parent().unwrap_or(file);
+    std::iter::once(&include)
+        .chain(several)
+        .filter_map(serde_yaml_ng::Value::as_str)
+        .filter(|name| !name.starts_with("package:"))
+        .map(|name| folder.join(name))
+        .any(|included| {
+            seen.insert(included.clone())
+                && (excludes(&included) || included_excludes(&included, seen))
+        })
+}
+
+fn excludes(file: &Path) -> bool {
+    crate::engine::read_text(file)
+        .ok()
+        .and_then(|text| serde_yaml_ng::from_str::<Options>(&text).ok())
+        .and_then(|options| options.analyzer?.exclude)
+        .is_some_and(|exclude| !exclude.is_empty())
+}
+
+fn hidden_by_an_include(root: &Path, package: &Path) -> bool {
+    package
+        .ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(root))
+        .any(|dir| included_excludes(&dir.join("analysis_options.yaml"), &mut BTreeSet::new()))
 }
 
 fn excluded_by(dir: &Path) -> Option<globset::GlobSet> {
@@ -312,7 +350,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             .files
             .push(file.clone());
     }
-    let mut targets: BTreeMap<PathBuf, Target> = dart_runs::merged(targets, FILES_PER_RUN)
+    let mut targets: BTreeMap<PathBuf, Target> =
+        dart_runs::merged(targets, FILES_PER_RUN, |package| {
+            hidden_by_an_include(root, package)
+        })
         .into_iter()
         .map(|target| (target.path.clone(), target))
         .collect();

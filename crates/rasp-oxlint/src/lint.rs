@@ -59,7 +59,8 @@ impl Debug for CliRunner {
         s.field(
             "js_config_loader",
             if self.js_config_loader.is_some() { &"Some(JsConfigLoaderCb)" } else { &"None" },
-        );
+        )
+        .field("left_out", &self.left_out);
         s.finish()
     }
 }

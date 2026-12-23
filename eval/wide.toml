@@ -70,6 +70,20 @@ issue = 794
 
 [[known]]
 repo = "bluesky-social/social-app"
+class = "error exit"
+command = "lint"
+reason = ".oxlintrc.json turns on react/react-compiler, a rule oxlint 1.98.0 does not have"
+issue = 794
+
+[[known]]
+repo = "bluesky-social/social-app"
+class = "error exit"
+command = "lint (second run)"
+reason = ".oxlintrc.json turns on react/react-compiler, a rule oxlint 1.98.0 does not have"
+issue = 794
+
+[[known]]
+repo = "bluesky-social/social-app"
 class = "tool failure"
 command = "lint"
 reason = ".oxlintrc.json turns on react/react-compiler, a rule oxlint 1.98.0 does not have"
@@ -154,6 +168,20 @@ issue = 794
 
 [[known]]
 repo = "lichess-org/lila"
+class = "error exit"
+command = "lint"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "lichess-org/lila"
+class = "error exit"
+command = "lint (second run)"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "lichess-org/lila"
 class = "tool failure"
 command = "lint"
 reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
@@ -322,6 +350,20 @@ issue = 794
 
 [[known]]
 repo = "software-mansion/react-native-reanimated"
+class = "error exit"
+command = "lint"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "software-mansion/react-native-reanimated"
+class = "error exit"
+command = "lint (second run)"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "software-mansion/react-native-reanimated"
 class = "tool failure"
 command = "lint"
 reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
@@ -336,6 +378,20 @@ issue = 794
 
 [[known]]
 repo = "TanStack/query"
+class = "error exit"
+command = "lint"
+reason = "oxlint.config.ts loads the npm package @tanstack/oxlint-config, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+issue = 794
+
+[[known]]
+repo = "TanStack/query"
+class = "error exit"
+command = "lint (second run)"
+reason = "oxlint.config.ts loads the npm package @tanstack/oxlint-config, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+issue = 794
+
+[[known]]
+repo = "TanStack/query"
 class = "tool failure"
 command = "lint"
 reason = "oxlint.config.ts loads the npm package @tanstack/oxlint-config, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
@@ -350,6 +406,20 @@ issue = 794
 
 [[known]]
 repo = "trpc/trpc"
+class = "error exit"
+command = "lint"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "trpc/trpc"
+class = "error exit"
+command = "lint (second run)"
+reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
+issue = 794
+
+[[known]]
+repo = "trpc/trpc"
 class = "tool failure"
 command = "lint"
 reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
@@ -378,6 +448,20 @@ issue = 794
 
 [[known]]
 repo = "vercel/turborepo"
+class = "error exit"
+command = "lint"
+reason = ".oxlintrc.json extends the npm package ultracite, which is not installed in a fresh clone, and a buf.yaml names a dependency that its buf.lock lacks"
+issue = 794
+
+[[known]]
+repo = "vercel/turborepo"
+class = "error exit"
+command = "lint (second run)"
+reason = ".oxlintrc.json extends the npm package ultracite, which is not installed in a fresh clone, and a buf.yaml names a dependency that its buf.lock lacks"
+issue = 794
+
+[[known]]
+repo = "vercel/turborepo"
 class = "tool failure"
 command = "lint"
 reason = ".oxlintrc.json extends the npm package ultracite, which is not installed in a fresh clone, and a buf.yaml names a dependency that its buf.lock lacks"
@@ -388,6 +472,20 @@ repo = "vercel/turborepo"
 class = "tool failure"
 command = "lint (second run)"
 reason = ".oxlintrc.json extends the npm package ultracite, which is not installed in a fresh clone, and a buf.yaml names a dependency that its buf.lock lacks"
+issue = 794
+
+[[known]]
+repo = "vitejs/vite"
+class = "error exit"
+command = "lint"
+reason = "oxlint.config.ts loads the npm package eslint-plugin-regexp, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+issue = 794
+
+[[known]]
+repo = "vitejs/vite"
+class = "error exit"
+command = "lint (second run)"
+reason = "oxlint.config.ts loads the npm package eslint-plugin-regexp, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
 issue = 794
 
 [[known]]

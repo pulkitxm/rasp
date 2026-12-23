@@ -307,16 +307,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         check(root, rels, Flow::Followed)
     })?;
     for failure in &mut linted.failed {
-        let found = match check(root, std::slice::from_ref(&failure.path), Flow::Ignored) {
-            Ok(found) => found,
-            Err(error) => {
-                drop(error.downcast::<crate::child::Stopped>()?);
-                continue;
-            }
+        let Ok(found) = check(root, std::slice::from_ref(&failure.path), Flow::Ignored) else {
+            continue;
         };
-        linted
-            .found
-            .extend(found.into_iter().filter(|item| item.rule != GUESSED));
+        linted.found.extend(
+            found
+                .into_iter()
+                .filter(|item| !GUESSED.contains(&item.rule.as_str())),
+        );
         failure.reason = format!(
             "{} while it followed the data flow, so only the rules that work without it ran; {LEFT_OUT} were left out",
             failure.reason
@@ -331,9 +329,10 @@ enum Flow {
     Ignored,
 }
 
-const GUESSED: &str = "shellcheck/SC2086";
+const GUESSED: [&str; 2] = ["shellcheck/SC2086", "shellcheck/SC2223"];
 
-const LEFT_OUT: &str = "SC2086, SC2317, SC2318, SC2319 and SC2329";
+const LEFT_OUT: &str =
+    "SC2071 between variables, SC2086, SC2218, SC2223, SC2248, SC2317 to SC2320, SC2324 and SC2329";
 
 fn check(root: &Path, rels: &[String], flow: Flow) -> Result<Vec<Found>> {
     let mut args = vec!["--format=json1".to_owned()];

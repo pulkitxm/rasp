@@ -100,10 +100,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                         linted.found.extend(found);
                         format!("{stopped}, so the file was linted without ShellCheck")
                     }
-                    Err(error) => {
-                        drop(error.downcast::<crate::child::Stopped>()?);
-                        stopped.to_string()
-                    }
+                    Err(_) => stopped.to_string(),
                 };
                 linted.failed.push(FileFailure {
                     tool: ACTIONLINT.name,
