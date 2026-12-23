@@ -1,4 +1,3 @@
-mod calls;
 mod comments;
 mod rewrites;
 
@@ -7,15 +6,16 @@ pub use comments::{labels_only_a_namespace, name_parts};
 use crate::budget::is_spent;
 use crate::include_sorter::is_header;
 use crate::kinds::{Kind, LangOpts};
+use crate::macros::{Names, Source, may_quote};
 use crate::raw_lexer::{RawLexer, RawToken};
 use crate::style::{
     EnumTrailingCommaStyle, FormatStyle, IntegerLiteralSeparatorStyle, LanguageKind,
     NumericLiteralCaseStyle,
 };
-use calls::{EndedCalls, ended_by_a_line};
 use comments::{names_only, push_comment, shown};
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
+use typed_arena::Arena;
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
 enum Item<'a> {
@@ -27,6 +27,7 @@ enum Item<'a> {
     FunctionMacro,
     DirectiveEnd,
     LineEnd,
+    Unbraced,
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
@@ -68,17 +69,63 @@ pub fn first_difference(style: &FormatStyle, before: &str, after: &str) -> Optio
         numbers: style.integer_literal_separator != IntegerLiteralSeparatorStyle::default()
             || style.numeric_literal_case != NumericLiteralCaseStyle::default(),
     };
+    changed_code(&rules, before, after).or_else(|| changed_text(rules.lang, before, after))
+}
+
+fn changed_code(rules: &Rules<'_>, before: &str, after: &str) -> Option<String> {
     let left = rules.scan(before);
     let right = rules.scan(after);
     if left == right {
         return None;
     }
-    let ended = if style.insert_braces {
-        ended_by_a_line(before, rules.lang, style.tab_width as usize)
+    let strings = Arena::new();
+    let names = if rules.style.insert_braces || rules.style.remove_braces_llvm {
+        Source::read(before, rules.lang, &strings).names()
     } else {
-        EndedCalls::default()
+        Names::default()
     };
-    rewrites::difference(style, left, right, &ended)
+    rewrites::difference(rules.style, left, right, &names)
+}
+
+fn changed_text(lang: LangOpts, before: &str, after: &str) -> Option<String> {
+    let quotes = may_quote(before);
+    if !quotes && !before.contains("__LINE__") {
+        return None;
+    }
+    let strings = Arena::new();
+    let left = Source::read(before, lang, &strings);
+    let right = Source::read(after, lang, &strings);
+    if quotes {
+        let (left, right) = (left.quoted_texts(), right.quoted_texts());
+        if let Some((a, b)) = left.iter().zip(&right).find(|(a, b)| a != b) {
+            return Some(format!(
+                "the text of a macro argument {} became {}",
+                shortened(a),
+                shortened(b)
+            ));
+        }
+        if left.len() != right.len() {
+            return Some("a macro argument that is used as text is only on one side".to_owned());
+        }
+    }
+    let (left, right) = (left.line_numbers(), right.line_numbers());
+    if let Some((a, b)) = left.iter().zip(&right).find(|(a, b)| a != b) {
+        let ((a, last_a), (b, last_b)) = (a, b);
+        return Some(if a == b {
+            format!("__LINE__ of the call in line {a} ended in line {last_a} and now in {last_b}")
+        } else {
+            format!("__LINE__ in line {a} became {b}")
+        });
+    }
+    (left.len() != right.len()).then(|| "__LINE__ is only on one side".to_owned())
+}
+
+fn shortened(text: &str) -> String {
+    if text.chars().count() > 80 {
+        text.chars().take(80).chain("...".chars()).collect()
+    } else {
+        text.to_owned()
+    }
 }
 
 fn describe(item: &Item<'_>) -> String {
@@ -95,12 +142,9 @@ fn describe(item: &Item<'_>) -> String {
         Item::FunctionMacro => "a macro parameter list".to_string(),
         Item::DirectiveEnd => "the end of a directive".to_string(),
         Item::LineEnd => "the end of a line of assembly".to_string(),
+        Item::Unbraced => "a body without braces".to_string(),
     };
-    if text.chars().count() > 80 {
-        text.chars().take(80).chain("...".chars()).collect()
-    } else {
-        text
-    }
+    shortened(&text)
 }
 
 fn serialized(item: &Item<'_>) -> String {
@@ -123,6 +167,13 @@ fn describe_change(before: &Item<'_>, after: &Item<'_>) -> String {
     }
 }
 
+pub fn is_raw_string(kind: Kind, code: &str) -> bool {
+    kind.is_string_literal()
+        && code
+            .split_once('"')
+            .is_some_and(|(prefix, _)| prefix.ends_with('R'))
+}
+
 pub fn has_line_break(gap: &str) -> bool {
     let mut escaped = false;
     for c in gap.chars() {
@@ -136,7 +187,11 @@ pub fn has_line_break(gap: &str) -> bool {
     false
 }
 
-fn without_escaped_newlines(text: &str) -> Cow<'_, str> {
+pub fn is_only_joined_lines(gap: &str) -> bool {
+    gap.contains('\\') && without_escaped_newlines(gap).is_empty()
+}
+
+pub fn without_escaped_newlines(text: &str) -> Cow<'_, str> {
     if !text.contains('\\') || !text.contains('\n') {
         return Cow::Borrowed(text);
     }
@@ -674,7 +729,11 @@ impl Rules<'_> {
     }
 
     fn push_token<'a>(&self, scan: &mut Scan<'a>, token: RawToken, raw: &'a str, touches: bool) {
-        let code = without_escaped_newlines(raw);
+        let code = if is_raw_string(token.kind, raw) {
+            Cow::Borrowed(raw)
+        } else {
+            without_escaped_newlines(raw)
+        };
         if scan.directive.is_open {
             scan.read_directive_word(&code, token.kind, touches);
         }

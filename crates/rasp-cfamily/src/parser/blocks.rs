@@ -426,6 +426,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         let tok = self.format_tok;
         let followed_by_comment = self.tokens.peek_next_token().is(Kind::Comment);
         let index = self.current_lines().len();
+        let body = self.tokens.position() + 1;
         let macro_block = tok.is(TT::MacroBlockBegin);
         tok.block_kind.set(BlockKind::Block);
 
@@ -499,6 +500,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             && !starts_with_a_macro(tok);
 
         if simple_block
+            && !self
+                .statements
+                .may_be_several(&(body..self.tokens.position()))
             && self.can_remove_braces(&RemovableBlock {
                 l_brace: tok,
                 index,

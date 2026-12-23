@@ -160,3 +160,28 @@ fn links_and_modes_survive() {
     let mode = std::fs::metadata(root.join("b.c")).unwrap().permissions();
     assert_eq!(mode.mode() & 0o777, 0o750);
 }
+
+#[test]
+fn a_file_past_a_limit_fails_the_run_after_the_other_files() {
+    let long = "int  a = b(c, d) + 1;\n".repeat(400_000);
+    for (limits, reason) in [
+        ("timeout = 1\nmemory = 0\n", "timed out after 1s"),
+        ("memory = 16\n", "used more than 16 MiB of memory"),
+    ] {
+        let limits = format!("[limits]\n{limits}");
+        let (_dir, root) = project(&[
+            ("rasp.toml", &limits),
+            ("long.c", &long),
+            ("other.c", "int   a;\n"),
+        ]);
+        let failed = format!("long.c  the C formatter {reason}");
+        let run = fmt(&root, &[]);
+        assert_eq!(run.code, Some(2), "{}", run.text);
+        assert!(run.text.contains(&failed), "{}", run.text);
+        assert_eq!(read(&root, "other.c"), "int a;\n");
+        assert!(read(&root, "long.c") == long);
+        let check = fmt(&root, &["--check"]);
+        assert_eq!(check.code, Some(2), "{}", check.text);
+        assert!(check.text.contains(&failed), "{}", check.text);
+    }
+}

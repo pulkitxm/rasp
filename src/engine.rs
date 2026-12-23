@@ -122,6 +122,7 @@ pub(crate) enum Problem {
     NotInstalled,
     Failed,
     FileFailed,
+    Unformatted,
     FixFailed,
     Unsaved,
 }
@@ -183,6 +184,7 @@ pub(crate) fn describe(failures: &[ToolFailure]) -> String {
         (Problem::NotInstalled, "could not be installed"),
         (Problem::Failed, "could not run"),
         (Problem::FileFailed, "could not lint every file"),
+        (Problem::Unformatted, "could not format every file"),
         (Problem::FixFailed, "could not fix every file"),
         (Problem::Unsaved, "could not save every fix"),
     ] {

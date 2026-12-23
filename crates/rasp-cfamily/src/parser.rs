@@ -22,6 +22,7 @@ use crate::kinds::{Kind, LangOpts};
 use crate::line::{RunLine, SharedLines, UnwrappedLine};
 use crate::macro_expander::MacroExpander;
 use crate::macro_reconstructor::{MacroCallReconstructor, Unexpanded, token_key};
+use crate::macros::Statements;
 use crate::posix_regex::PosixRegex;
 use crate::style::{BraceWrappingAfterControlStatementStyle, FormatStyle, PPDirectiveIndentStyle};
 use crate::token::{Arenas, FormatToken, Tok};
@@ -91,6 +92,7 @@ pub struct UnwrappedLineParser<'a, 's> {
     target: Target,
     declaration_scopes: Vec<bool>,
     tokens: TokenSource<'a>,
+    statements: Statements,
     all_tokens: Vec<Tok<'a>>,
     nested_too_deep: Vec<bool>,
     nested_lambdas: Vec<bool>,
@@ -150,6 +152,7 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             children: Vec::new(),
             target: Target::Lines,
             declaration_scopes: Vec::new(),
+            statements: Statements::default(),
             tokens: TokenSource::new(arenas, tokens.clone()),
             all_tokens: tokens,
             nested_too_deep: Vec::new(),
@@ -169,6 +172,12 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             has_repeated_tokens: false,
             comment_column: Cell::new(None),
         }
+    }
+
+    #[must_use]
+    pub fn with_statements(mut self, statements: Statements) -> Self {
+        self.statements = statements;
+        self
     }
 
     fn reset(&mut self) {

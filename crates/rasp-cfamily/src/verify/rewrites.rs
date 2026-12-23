@@ -1,8 +1,8 @@
-use super::calls::EndedCalls;
 use super::comments::{append, sorted_words};
 use super::{Item, describe, describe_change, trailing_commas_may_change};
 use crate::budget::{is_spent, is_too_deep_to_lay_out};
 use crate::include_sorter::is_header;
+use crate::macros::{LITERAL, Names, Piece, Statements};
 use crate::style::{
     EnumTrailingCommaStyle, FormatStyle, QualifierAlignmentStyle, RemoveParenthesesStyle,
     SortUsingDeclarationsOptions,
@@ -17,14 +17,14 @@ pub(super) fn difference<'a>(
     style: &FormatStyle,
     left: Vec<Item<'a>>,
     right: Vec<Item<'a>>,
-    ended: &EndedCalls<'_>,
+    names: &Names<'_>,
 ) -> Option<String> {
     let may_change_braces = style.insert_braces || style.remove_braces_llvm;
     let left = normalized(style, left);
     let right = normalized(style, right);
     if may_change_braces {
         return compared(&without_braces(&left), &without_braces(&right)).or_else(|| {
-            match (braced(style, &left, ended), braced(style, &right, ended)) {
+            match (braced(style, &left, names), braced(style, &right, names)) {
                 (Some(left), Some(right)) => compared(&left, &right),
                 _ => Some("the braces are nested too deep".to_owned()),
             }
@@ -773,49 +773,38 @@ fn without_braces<'a>(items: &[Item<'a>]) -> Vec<Item<'a>> {
     )
 }
 
-fn ended_calls(items: &[Item<'_>], ended: &EndedCalls<'_>) -> Vec<bool> {
-    let called = |index: usize| {
-        items[index].code().filter(|name| {
-            starts_with_a_letter(name) && items.get(index + 1).is_some_and(|next| next.is("("))
-        })
-    };
-    let mut totals: FxHashMap<&str, usize> = FxHashMap::default();
-    for name in (0..items.len()).filter_map(called) {
-        *totals.entry(name).or_default() += 1;
-    }
-    let mut counts: FxHashMap<&str, usize> = FxHashMap::default();
-    (0..items.len())
-        .map(|index| {
-            called(index).is_some_and(|name| {
-                let count = counts.entry(name).or_default();
-                *count += 1;
-                ended.has(name, *count, totals[name])
-            })
-        })
-        .collect()
+fn pieces<'i>(items: &'i [Item<'_>]) -> impl Iterator<Item = Piece<'i>> {
+    let mut is_directive = false;
+    items.iter().map(move |item| {
+        is_directive |= item.is("#");
+        match item {
+            Item::DirectiveEnd => {
+                is_directive = false;
+                Piece::Directive
+            }
+            _ if is_directive => Piece::Directive,
+            Item::Includes(..) | Item::FunctionMacro => Piece::Directive,
+            Item::Comment(_) => Piece::Comment,
+            Item::Text(_) => Piece::Code(LITERAL),
+            Item::Code(code) if code.contains('"') => Piece::Code(LITERAL),
+            Item::Code(code) => Piece::Code(code),
+            Item::Usings(..) | Item::LineEnd | Item::Unbraced => Piece::Code(";"),
+        }
+    })
 }
 
-fn braced<'a>(
-    style: &FormatStyle,
-    items: &[Item<'a>],
-    ended: &EndedCalls<'_>,
-) -> Option<Vec<Item<'a>>> {
+fn braced<'a>(style: &FormatStyle, items: &[Item<'a>], names: &Names<'_>) -> Option<Vec<Item<'a>>> {
     let items: Vec<Item<'a>> = items
         .iter()
         .filter(|item| !matches!(item, Item::Comment(_)))
         .cloned()
         .collect();
-    let is_ended = ended_calls(&items, ended);
+    let loops: FxHashSet<&str> = style.loop_macros().collect();
     let mut braces = Braces {
-        is_ended,
-        loops: style
-            .for_each_macros
-            .iter()
-            .chain(&style.if_macros)
-            .cloned()
-            .collect(),
+        statements: Statements::read(pieces(&items), names, &loops),
+        loops,
         out: Vec::with_capacity(items.len()),
-        items,
+        items: &items,
         at: 0,
     };
     while braces.at < braces.items.len() {
@@ -824,32 +813,17 @@ fn braced<'a>(
     Some(braces.out)
 }
 
-struct Braces<'a> {
-    is_ended: Vec<bool>,
-    loops: FxHashSet<String>,
-    items: Vec<Item<'a>>,
+struct Braces<'i, 'a> {
+    statements: Statements,
+    loops: FxHashSet<&'i str>,
+    items: &'i [Item<'a>],
     at: usize,
     out: Vec<Item<'a>>,
 }
 
-impl Braces<'_> {
+impl Braces<'_, '_> {
     fn sees(&self, code: &str) -> bool {
         self.items.get(self.at).is_some_and(|item| item.is(code))
-    }
-
-    fn is_keyword(&self, name: &str) -> bool {
-        matches!(
-            name,
-            "if" | "for"
-                | "while"
-                | "switch"
-                | "do"
-                | "else"
-                | "try"
-                | "catch"
-                | "return"
-                | "__except"
-        ) || self.loops.contains(name)
     }
 
     fn copy(&mut self) {
@@ -882,7 +856,10 @@ impl Braces<'_> {
         if is_too_deep_to_lay_out() || is_spent() {
             return None;
         }
-        self.copy_directives();
+        if self.sees("#") {
+            self.copy_directives();
+            return Some(());
+        }
         match self.items.get(self.at).and_then(Item::code) {
             Some("{") => self.group("}")?,
             Some("(") => self.group(")")?,
@@ -955,40 +932,21 @@ impl Braces<'_> {
             self.out.push(Item::new("}"));
             return Some(());
         }
+        let (start, opened) = (self.at, self.out.len());
         self.out.push(Item::new("{"));
         self.statement()?;
         if self.sees(";") && self.out.last().is_some_and(|last| last.is("}")) {
             self.copy();
         }
-        self.out.push(Item::new("}"));
+        if !self.statements.may_be_several(&(start..self.at)) {
+            self.out.push(Item::new("}"));
+        } else if let Some(brace) = self.out.get_mut(opened) {
+            *brace = Item::Unbraced;
+        }
         Some(())
     }
 
-    fn goes_on(&self) -> bool {
-        self.items
-            .get(self.at)
-            .and_then(Item::code)
-            .is_some_and(|code| {
-                matches!(
-                    code,
-                    "." | "->"
-                        | "<<"
-                        | ">>"
-                        | "||"
-                        | "&&"
-                        | "?"
-                        | ":"
-                        | "="
-                        | "=="
-                        | "!="
-                        | ","
-                        | ")"
-                        | ";"
-                )
-            })
-    }
-
-    fn ends_without_semicolon(&mut self) -> Option<bool> {
+    fn ends_with_a_block(&mut self) -> Option<bool> {
         let mut brace = self.at;
         while self
             .items
@@ -1013,62 +971,12 @@ impl Braces<'_> {
             self.group("}")?;
             return Some(!self.sees("@"));
         }
-        let is_call = self
-            .items
-            .get(self.at)
-            .and_then(Item::code)
-            .is_some_and(|name| starts_with_a_letter(name) && !self.is_keyword(name))
-            && self.items.get(self.at + 1).is_some_and(|next| next.is("("));
-        if !is_call {
-            return Some(false);
-        }
-        let at = self.at;
-        self.copy();
-        self.group(")")?;
-        let is_ended = !self.goes_on() && self.is_ended.get(at) == Some(&true);
-        let mut has_body = !is_ended && self.sees("{");
-        if has_body {
-            let open = self.at;
-            self.group("}")?;
-            let mut depth = 0_usize;
-            let holds_statements = self.items[open..self.at.min(self.items.len())]
-                .iter()
-                .filter_map(Item::code)
-                .any(|code| {
-                    match code {
-                        "{" | "(" | "[" => depth += 1,
-                        "}" | ")" | "]" => depth = depth.saturating_sub(1),
-                        _ => {}
-                    }
-                    depth == 1 && matches!(code, ";" | "}")
-                });
-            let goes_on = self.goes_on()
-                || !holds_statements && ["[", "+", "-"].iter().any(|code| self.sees(code));
-            has_body = !goes_on;
-        }
-        Some(
-            has_body
-                || self.at >= self.items.len()
-                || self.sees("}")
-                || self.sees("else")
-                || is_ended,
-        )
-    }
-
-    fn starts_a_statement(&self) -> bool {
-        self.items
-            .get(self.at)
-            .and_then(Item::code)
-            .is_some_and(|code| {
-                matches!(code, "#" | "::" | "++" | "--")
-                    || starts_with_a_letter(code)
-                        && !matches!(code, "and" | "or" | "xor" | "bitand" | "bitor" | "not_eq")
-            })
+        Some(false)
     }
 
     fn statement(&mut self) -> Option<()> {
         self.copy_directives();
-        if self.ends_without_semicolon()? {
+        if self.ends_with_a_block()? {
             return Some(());
         }
         let tries = self.sees("try") || self.sees("__try");
@@ -1082,16 +990,7 @@ impl Braces<'_> {
                 });
             let ends = self.sees(";");
             let closes = tries && self.sees("{");
-            let is_ended_call = self.sees("(")
-                && self
-                    .at
-                    .checked_sub(1)
-                    .and_then(|name| self.is_ended.get(name))
-                    == Some(&true);
             self.token()?;
-            if is_ended_call && self.starts_a_statement() {
-                return Some(());
-            }
             if ends {
                 return Some(());
             }

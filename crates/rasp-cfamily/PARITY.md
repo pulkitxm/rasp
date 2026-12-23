@@ -68,7 +68,7 @@ Two more, found by hand:
 - With `RemoveParentheses`, the parentheses in `Widget w((Gadget()));` stay. Without them the line declares a function. The parentheses in `A<b, (c > d), e>` stay too, because the `>` would end the template arguments, and so do those of `return (x);` in a lambda with `-> decltype(auto)`.
 - With `RemoveSemicolon`, the `;` after `auto f = SOME_MACRO(int i) { ... };` stays, and so does the one after a macro with a body that no result type precedes, as in `TEST(a, b) { ... };`. The macro can stand for a lambda or a type.
 - An escape with braces, such as `\N{LATIN SMALL LETTER E}` or `\x{1f}`, is never split over two strings.
-- With `InsertBraces`, a macro without a semicolon counts as the whole body of an `if` or a loop only when the next line is less indented, or an `else` or a `}` follows. A `{` at the indentation of the `if` belongs to a macro that stands on the same line as the `if`. In other cases the file is reported and left as it is, because `WITH_LOCK(m)` may need the statement after it.
+- With `InsertBraces` and `RemoveBracesLLVM`, the braces around a call of a macro stay as written, see "Macros" below.
 - With `QualifierAlignment: Left`, `enum X const e` stays as it is. clang-format writes `enum const X e`, which is not valid.
 - With `EnumTrailingComma: Insert`, no comma is added after a macro that lists the values, as in `enum F { LIST(X) }` or `enum F { LIST(X) LIST2(X) }`.
 - With `NumericLiteralCase`, numbers in the file names of includes and of `__has_include` stay as they are, and so do the suffixes `I8` to `I64` when digit separators are added.
@@ -77,6 +77,25 @@ Two more, found by hand:
 - In a few files clang-format moves the text inside comments by some spaces on every run, for ever. rasp writes the text at which only that movement is left.
 - Code that is nested so deep that it needs more than 64 MB of stack is reported and left as it is. clang-format crashes on it.
 - An Objective-C interface with a `MacroBlockEnd` macro and no `MacroBlockBegin` macro makes clang-format run for ever. rasp formats it.
+
+## Macros
+
+A formatter sees the call of a macro and not the code it stands for. clang-format changes braces, spaces and lines around it all the same, and each of the three can change the program.
+
+**Braces.** `if (x) BOTH(a, b);` means one thing without braces and another with them when `BOTH` holds two statements. Under `InsertBraces` and `RemoveBracesLLVM`, clang-format adds and removes these braces. rasp keeps them as they are around a statement that
+
+- starts with a macro defined in the same file, or with a name in capitals that the file does not define,
+- cannot be the call of a function: it has no semicolon, a block follows it, or an argument has a semicolon in it,
+- uses, anywhere in it, a macro of the same file whose body has a semicolon, a statement or a bracket without its partner, or
+- has a preprocessor line and one of the cases above in it.
+
+The macros that the style names in `ForEachMacros` and `IfMacros` count as loops and conditions. A macro from a header whose name is written like that of a function, such as `list_add(a, b);`, looks like a function. rasp treats it as one, so its braces can change.
+
+**Quoted text.** `#define S(x) #x` turns its argument into a string, so `S(a+b)` and `S(a + b)` are two different strings. rasp keeps the spaces and the line in the arguments of every macro of the same file that quotes them, also through a second macro, `#__VA_ARGS__`, and in the body of a macro that is quoted that way. `SPECSPEC(Normal, non-virtual)` in doxygen is one of these: clang-format makes `non - virtual` of it. A macro from a header that quotes its argument, such as `assert`, cannot be told from a function. The text it prints can change, as it does with clang-format.
+
+**Line numbers.** When formatting would move a `__LINE__`, or a call of a macro of the same file that uses it, to another line, the file is reported and left as it is. A macro from a header can use `__LINE__` as well, and most ways to log or to assert something do. rasp does not refuse a file for those, because that would refuse nearly every C++ project.
+
+rasp also compares the result with the original under these rules before it writes a file, apart from the code that lays it out.
 
 ## Projects with their own style files
 

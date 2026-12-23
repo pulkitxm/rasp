@@ -130,12 +130,19 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             }
         }
 
+        let start = self.tokens.position();
         self.add_unwrapped_line();
         self.increase_level();
         self.line.unbraced_body_level = self.line.unbraced_body_level.wrapping_add(1);
         self.parse_statement();
         self.line.unbraced_body_level = self.line.unbraced_body_level.wrapping_sub(1);
 
+        let may_be_several = self
+            .statements
+            .may_be_several(&(start..self.tokens.position()));
+        if may_be_several && let Some(tok) = tok.take() {
+            tok.brace_count.set(0);
+        }
         if tok.is_some() {
             let last = self
                 .current_lines()
@@ -572,6 +579,13 @@ impl<'a> UnwrappedLineParser<'a, '_> {
 
         self.next_token();
         if self.is_cpp && self.format_tok.is(Kind::KwCoAwait) {
+            self.next_token();
+        }
+        let may_change_braces = self.style.insert_braces || self.style.remove_braces_llvm;
+        if may_change_braces
+            && self.format_tok.is(Kind::Identifier)
+            && self.tokens.peek_next_token().is(Kind::LParen)
+        {
             self.next_token();
         }
         if self.format_tok.is(Kind::LParen) {

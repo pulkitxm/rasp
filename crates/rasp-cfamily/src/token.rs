@@ -11,6 +11,7 @@ use typed_arena::Arena;
 use crate::budget;
 use crate::kinds::{Kind, Kw, LangOpts, ObjC, Pp, Prec, TT, WordInfo, bin_op_precedence};
 use crate::line::{AnnotatedLine, Line};
+use crate::macros::Gap;
 use crate::style::{BracedListStyle, FormatStyle, LanguageKind};
 
 pub type Tok<'a> = &'a FormatToken<'a>;
@@ -161,6 +162,8 @@ pub struct FormatToken<'a> {
     pub array_initializer_line_start: Cell<bool>,
     pub is_array_initializer: Cell<bool>,
     pub optional: Cell<bool>,
+    pub is_quoted: Cell<bool>,
+    pub kept_gap: Cell<Option<Gap>>,
     pub might_be_function_decl_paren: Cell<bool>,
     pub has_form_feed_before: Cell<bool>,
     pub first_after_pp_line: Cell<bool>,
@@ -1045,7 +1048,7 @@ impl<'a> FormatToken<'a> {
             nesting_level indent_level applied_indent_level split_penalty
             longest_objc_selector_name objc_selector_name_parts parameter_index fake_r_parens
             operator_index next_operator matching_paren previous next starts_column
-            array_initializer_line_start is_array_initializer optional
+            array_initializer_line_start is_array_initializer optional is_quoted kept_gap
             might_be_function_decl_paren has_form_feed_before first_after_pp_line brace_count
             macro_parent);
         self.role.borrow_mut().clone_from(&other.role.borrow());
