@@ -234,7 +234,7 @@ As in stable rustfmt, they are ignored, and rasp names them once per run. They a
 
 ## Tests
 
-`tests/rustfmt_parity.rs` formats 2,650 files of rasp's dependencies with rasp and with the official rustfmt, stable and nightly, under five stable and two nightly option sets. `tests/rust_fmt.rs` runs `rasp fmt` with an empty `PATH`. `crates/rasp-rustfmt/tests` covers the refusals and the hostile inputs.
+`tests/rustfmt_parity.rs` formats about 2,500 files of rasp's dependencies with rasp and with the official rustfmt, stable and nightly, under five stable and two nightly option sets. `tests/rust_fmt.rs` runs `rasp fmt` with an empty `PATH`. `crates/rasp-rustfmt/tests` covers the refusals and the hostile inputs.
 
 ## Clippy lints that need no compiler
 

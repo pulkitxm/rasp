@@ -1480,7 +1480,6 @@ rustfmt 1.11.0 removes the `;` after every loop. Two runs turn `|| { loop { brea
 ## Rust: a file that opts out is left untouched
 
 With `#![rustfmt::skip]` or `disable_all_formatting = true`, rustfmt still turns Windows line endings into Unix ones when it reads from standard input. It also formats a file with `#![rustfmt::skip]` when a module with `#[cfg_attr(.., path = "..")]` leads to it. rasp leaves the file untouched in both cases.
-||||||| 51b97d548
 
 ## JavaScript: a line comment behind the `(` of a named function stays there
 
