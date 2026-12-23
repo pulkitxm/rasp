@@ -691,9 +691,12 @@ impl KindSet {
         self.0 == Self::ALL.0
     }
 
-    pub fn kinds(self) -> impl Iterator<Item = Kind> {
-        let last = u16::try_from(COUNT).unwrap_or(u16::MAX);
-        (0..last).map(Kind).filter(move |kind| self.contains(*kind))
+    pub fn indexes(self) -> impl Iterator<Item = usize> {
+        self.0.into_iter().enumerate().flat_map(|(word, bits)| {
+            std::iter::successors(Some(bits), |bits| Some(bits & bits.wrapping_sub(1)))
+                .take_while(|bits| *bits != 0)
+                .map(move |bits| word * 64 + bits.trailing_zeros() as usize)
+        })
     }
 
     #[must_use]

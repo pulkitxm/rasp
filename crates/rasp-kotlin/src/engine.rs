@@ -227,8 +227,8 @@ impl Interests {
                     continue;
                 }
                 interests.by_kind[FILE.index()][phase] |= bit;
-                for kind in set.kinds() {
-                    interests.by_kind[kind.index()][phase] |= bit;
+                for kind in set.indexes() {
+                    interests.by_kind[kind][phase] |= bit;
                 }
             }
         }
@@ -245,6 +245,7 @@ struct Run<'a> {
     rules: Vec<Active>,
     interests: Interests,
     live: [Mask; 2],
+    waiting: Vec<Node>,
     emitter: &'a mut Emitter,
     suppressions: &'a mut Suppressions,
     budget: Budget,
@@ -317,12 +318,13 @@ impl Run<'_> {
             return Ok(false);
         }
         let mut complete = true;
-        if self.tree.first(node).is_some() {
-            let children: Vec<Node> = self.tree.children(node).collect();
-            for child in children {
-                complete &= !self.replaced(child) && self.visit(child)?;
-            }
+        let start = self.waiting.len();
+        self.waiting.extend(self.tree.children(node));
+        for index in start..self.waiting.len() {
+            let child = self.waiting[index];
+            complete &= !self.replaced(child) && self.visit(child)?;
         }
+        self.waiting.truncate(start);
         if !complete {
             return Ok(false);
         }
@@ -351,20 +353,35 @@ impl Run<'_> {
     }
 }
 
-fn enabled(definition: &Definition, config: &Config) -> bool {
+struct Properties {
+    set: String,
+    rule: String,
+}
+
+static PROPERTIES: LazyLock<Vec<Properties>> = LazyLock::new(|| {
+    let ids = rules::all().iter().map(|definition| definition.id);
+    ids.map(|id| {
+        let (set, name) = id.split_once(':').unwrap_or(("", id));
+        Properties {
+            set: format!("ktlint_{set}"),
+            rule: format!("ktlint_{set}_{name}"),
+        }
+    })
+    .collect()
+});
+
+fn enabled(definition: &Definition, properties: &Properties, config: &Config) -> bool {
     if let Some(only) = &config.only
         && !definition.id.starts_with("internal:")
         && !only.iter().any(|rule| rule == definition.id)
     {
         return false;
     }
-    let (set, name) = definition.id.split_once(':').unwrap_or(("", definition.id));
-    let set_enabled = config.rule_execution(&format!("ktlint_{set}")) != Some(false);
-    match config.rule_execution(&format!("ktlint_{set}_{name}")) {
-        Some(enabled) => enabled || set == "internal",
+    match config.rule_execution(&properties.rule) {
+        Some(enabled) => enabled || definition.id.starts_with("internal:"),
         None if definition.explicit => false,
         None => {
-            set_enabled
+            config.rule_execution(&properties.set) != Some(false)
                 && (!definition.experimental
                     || config.rule_execution("ktlint_experimental") == Some(true))
                 && (!definition.official || config.code_style == CodeStyle::KtlintOfficial)
@@ -440,7 +457,9 @@ impl<'a> Session<'a> {
         } else {
             rules::all()
                 .iter()
-                .filter(|definition| enabled(definition, &config))
+                .zip(PROPERTIES.iter())
+                .filter(|(definition, properties)| enabled(definition, properties, &config))
+                .map(|(definition, _)| definition)
                 .collect()
         };
         if !selected.is_empty()
@@ -500,6 +519,7 @@ impl<'a> Session<'a> {
                 rules,
                 interests,
                 live: [Mask::MAX; 2],
+                waiting: Vec::new(),
                 emitter,
                 suppressions: &mut self.suppressions,
                 budget: self.config.budget,
