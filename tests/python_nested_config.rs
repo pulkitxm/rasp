@@ -168,3 +168,46 @@ fn staged_files_do_not_depend_on_an_unreadable_config_elsewhere() {
     );
     assert!(!errors.contains("under unknown"), "{errors}");
 }
+
+#[test]
+fn an_option_value_that_reads_like_a_skipped_path_is_kept() {
+    let dir = project(&[
+        ("a.py", "import os\n"),
+        (
+            "sub/pyproject.toml",
+            "[tool.ruff]\nrequired-version = \"==0.0.1\"\n",
+        ),
+        ("sub/b.py", "import os\n"),
+    ]);
+    for format in ["concise", "json"] {
+        let args = [
+            "lint",
+            "--exclude",
+            "sub",
+            "--output-format",
+            format,
+            "sub",
+            ".",
+        ];
+        let out = rasp(dir.path(), &args);
+        assert!(text(&out.stdout).contains("F401"), "{out:?}");
+    }
+}
+
+#[test]
+fn an_option_value_that_reads_like_a_staged_path_is_kept() {
+    let dir = project(&[("sub/a.py", "import os\n"), ("full/a.py", "import os\n")]);
+    std::fs::remove_dir(dir.path().join(".git")).unwrap();
+    for args in [&["init", "-q"][..], &["add", "."]] {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    let args = ["lint", "--staged", "--exclude", "sub", "sub", "full"];
+    let out = rasp(dir.path(), &args);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(text(&out.stdout).contains("full/a.py"), "{out:?}");
+}

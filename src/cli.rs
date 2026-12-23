@@ -949,6 +949,37 @@ fn prepare(mode: python::Mode, raw: Vec<OsString>) -> Result<Prepared> {
     prepare_parsed(mode, setup, first)
 }
 
+fn without_paths(
+    invocation: &python::Invocation,
+    args: &[OsString],
+    paths: &[&PathBuf],
+) -> Vec<OsString> {
+    let stand_in = Path::new("a-path-named-by-rasp");
+    let is_path = |at: usize| {
+        let changed: Vec<OsString> = args
+            .iter()
+            .enumerate()
+            .map(|(place, arg)| {
+                if place == at {
+                    stand_in.into()
+                } else {
+                    arg.clone()
+                }
+            })
+            .collect();
+        invocation
+            .with_args(&changed)
+            .is_ok_and(|parsed| parsed.files.iter().any(|file| file == stand_in))
+    };
+    args.iter()
+        .enumerate()
+        .filter(|(at, arg)| {
+            !(paths.iter().any(|path| path.as_os_str() == arg.as_os_str()) && is_path(*at))
+        })
+        .map(|(_, arg)| arg.clone())
+        .collect()
+}
+
 fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -> Result<Prepared> {
     let Setup {
         extras,
@@ -997,15 +1028,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
                 .filter(|(_, path)| !readable(path))
                 .map(|(file, _)| file)
                 .collect();
-            let args: Vec<OsString> = ruff_args
-                .iter()
-                .filter(|arg| {
-                    !dropped
-                        .iter()
-                        .any(|file| file.as_os_str() == arg.as_os_str())
-                })
-                .cloned()
-                .collect();
+            let args = without_paths(&first, &ruff_args, &dropped);
             Some(python::parse(mode, &args, &overrides).unwrap_or_else(|error| error.exit()))
         }
         Some(selected) => {
@@ -1018,11 +1041,8 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
             if picked.is_empty() {
                 None
             } else {
-                let mut args: Vec<OsString> = ruff_args
-                    .iter()
-                    .filter(|arg| !first.files.iter().any(|f| f.as_os_str() == arg.as_os_str()))
-                    .cloned()
-                    .collect();
+                let named: Vec<&PathBuf> = first.files.iter().collect();
+                let mut args = without_paths(&first, &ruff_args, &named);
                 args.push("--force-exclude".into());
                 args.extend(picked.into_iter().map(|p| p.as_os_str().to_owned()));
                 Some(python::parse(mode, &args, &overrides).unwrap_or_else(|error| error.exit()))
