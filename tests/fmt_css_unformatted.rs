@@ -1903,3 +1903,18 @@ fn a_comment_behind_a_bare_content_rule_closes_no_block() {
 ",
     );
 }
+
+#[test]
+fn a_comment_inside_the_name_of_an_include_is_written_once() {
+    check_prints(
+        "a.scss",
+        "@include // c0
+ tools // c1
+.layer(\"core.base\");
+",
+        "@include // c0
+  tools // c1
+.layer(\"core.base\");
+",
+    );
+}
