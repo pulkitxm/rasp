@@ -119,7 +119,7 @@ impl Arena {
             byte_len += child.byte_len;
             node_count += child.node_count;
             deepest = deepest.max(child.depth);
-            kinds = kinds.and(child.kinds);
+            kinds = kinds.with(child.kinds);
         }
         let folded = if kind == SyntaxKind::ExprList {
             children.len() as u32

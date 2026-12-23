@@ -311,8 +311,12 @@ fn without_icu_syntax(pattern: &str) -> String {
             let comment = rest.strip_prefix("(?#").and_then(|text| text.find(')'));
             if let Some(length) = comment {
                 rest = &rest[length + 4..];
-                let is_only_a_comment = plain.is_empty() && rest.is_empty();
-                if is_only_a_comment || rest.starts_with(|next: char| next.is_ascii_digit()) {
+                let next = if ignores_blanks {
+                    rest.trim_start()
+                } else {
+                    rest
+                };
+                if !next.starts_with(['*', '+', '?', '{']) && !next.starts_with("(?#") {
                     plain.push_str("(?:)");
                 }
                 continue;
@@ -451,6 +455,10 @@ mod tests {
             (r"^(?x)[ a ]b$", "ab", " b"),
             (r"^[ a ]b$", " b", "b"),
             (r"^(?x: a )[ ]b$", "a b", "ab"),
+            (r"^(a)\1(?#c)0$", "aa0", "aa"),
+            (r"^(a)\1(?#c)(?#d)\Q0\E$", "aa0", "aa"),
+            (r"^(?x)a(?#c) +$", "aa", "a(?#c)"),
+            (r"^a(?#c)(?#d)+$", "aa", "b"),
             (r"^(?x)(?-x:[ ])[ b ]$", " b", "  "),
             (r"^[~~]$", "~", "a"),
             (r"^\cI\011$", "\t\t", "II"),
@@ -459,6 +467,13 @@ mod tests {
             assert!(matches!(regex.is_match(matching), Ok(true)), "{pattern}");
             assert!(matches!(regex.is_match(other), Ok(false)), "{pattern}");
         }
+    }
+
+    #[test]
+    fn a_pattern_that_is_only_a_comment_matches_everywhere() {
+        let regex = Regex::new(&without_icu_syntax("(?#c)")).expect("the pattern is valid");
+        assert!(!without_icu_syntax("(?#c)").is_empty());
+        assert!(matches!(regex.is_match("a"), Ok(true)));
     }
 
     #[test]

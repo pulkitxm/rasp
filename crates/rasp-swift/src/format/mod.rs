@@ -220,6 +220,17 @@ mod tests {
     }
 
     #[test]
+    fn only_the_first_byte_order_mark_goes_away() {
+        for source in [
+            "\u{feff}\u{feff}let a=1\n",
+            "\n\u{feff}let a=1\n",
+            " \u{feff}let a=1\n",
+        ] {
+            assert_eq!(formatted(source), "\u{feff}let a = 1\n");
+        }
+    }
+
+    #[test]
     fn a_file_of_blank_lines_keeps_one() {
         assert_eq!(formatted("\n\n"), "\n");
     }

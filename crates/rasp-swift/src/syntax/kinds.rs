@@ -19,13 +19,13 @@ impl Kinds {
         let mut all = Self::NONE;
         let mut index = 0;
         while index < kinds.len() {
-            all = all.and(Self::one(kinds[index]));
+            all = all.with(Self::one(kinds[index]));
             index += 1;
         }
         all
     }
 
-    pub const fn and(self, other: Self) -> Self {
+    pub const fn with(self, other: Self) -> Self {
         Self([self.0[0] | other.0[0], self.0[1] | other.0[1]])
     }
 

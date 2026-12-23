@@ -235,4 +235,27 @@ public class AClazz {
 }",
         );
     }
+
+    #[test]
+    fn every_kind_of_declaration_gets_line_comments() {
+        for declaration in [
+            "func f() {}",
+            "enum A {}",
+            "init() {}",
+            "deinit {}",
+            "subscript(a: B) -> C { 1 }",
+            "class A {}",
+            "var a = 1",
+            "struct A {}",
+            "protocol A {}",
+            "typealias A = B",
+            "extension A {}",
+        ] {
+            assert_exact_formatting(
+                UseTripleSlashForDocumentationComments::NAME,
+                &format!("actor S {{\n/** a */\n{declaration}\n}}\n"),
+                &format!("actor S {{\n/// a \n{declaration}\n}}\n"),
+            );
+        }
+    }
 }

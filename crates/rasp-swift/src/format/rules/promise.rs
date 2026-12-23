@@ -292,6 +292,17 @@ mod tests {
     }
 
     #[test]
+    fn what_moves_between_siblings_is_compared_as_a_whole() {
+        let (before, after) = ("a()\nb()\n", "b()\na()\n");
+        assert!(is_kept(Promise::MovedWords(&[]), before, after));
+        assert!(!is_kept(Promise::SameWords, before, after));
+        let (before, after) = ("a() // c\nb()\n", "a()\nb() // c\n");
+        assert!(compare(before, after, keeps_comments));
+        assert!(compare(before, after, keeps_words_of_comments));
+        assert!(!compare(before, "a() // d\nb()\n", keeps_comments));
+    }
+
+    #[test]
     fn comments_are_compared() {
         let source = "/** a\n * b */\nlet c = 1 // d\n";
         assert!(!compare(source, "let c = 1 // d\n", keeps_comments));
