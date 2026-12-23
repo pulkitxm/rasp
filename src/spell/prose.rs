@@ -6,7 +6,7 @@ use markdown::mdast::Node;
 
 use crate::comments::Comment;
 use crate::diagnostic::Finding;
-use crate::keep;
+use crate::keep::{self, holds};
 use crate::lang::Lang;
 use crate::rules::{FileCtx, Place, Places};
 
@@ -271,22 +271,23 @@ impl<'a> Prose<'a> {
             },
             unknown: lang == Lang::Text
                 || [".mdx", "justfile"].iter().any(|end| name.ends_with(end)),
-            is_jsx: text.contains("</")
+            is_jsx: holds(text, "</")
                 && [".js", ".jsx", ".tsx"]
                     .iter()
                     .any(|end| name.ends_with(end)),
             comments_are_code: match lang {
                 _ if ["<!-->", "<!--->", "--!>"]
                     .iter()
-                    .any(|odd| text.contains(odd)) =>
+                    .any(|odd| holds(text, odd)) =>
                 {
                     true
                 }
                 Lang::JavaScript | Lang::TypeScript => {
-                    text.matches('`').count() % 2 == 1 || text.contains("String.raw")
+                    memchr::memchr_iter(b'`', text.as_bytes()).count() % 2 == 1
+                        || holds(text, "String.raw")
                 }
-                Lang::Go => text.contains("\"C\"") || text.contains("func Example"),
-                Lang::Python => text.contains("# /// "),
+                Lang::Go => holds(text, "\"C\"") || holds(text, "func Example"),
+                Lang::Python => holds(text, "# /// "),
                 _ => false,
             },
             places,

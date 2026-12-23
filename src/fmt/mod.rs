@@ -754,10 +754,8 @@ fn why_not_text(root: &Path, path: &str) -> Option<&'static str> {
 }
 
 fn is_left_alone_by_name_or_content(path: &Path, rel: &str) -> bool {
-    std::fs::metadata(path).is_ok_and(|meta| meta.len() > crate::skipped::MAX_BYTES)
-        && (engine::skip_by_name(rel)
-            || std::fs::read_to_string(path)
-                .is_ok_and(|text| Keep::skips_layout(rel, &text).is_some()))
+    engine::skip_by_name(rel)
+        || std::fs::read_to_string(path).is_ok_and(|text| Keep::skips_layout(rel, &text).is_some())
 }
 
 fn files_to_format(
@@ -777,9 +775,10 @@ fn files_to_format(
                 .map(|kind| (path, rel, kind))
         })
         .filter(|(path, rel, _)| {
-            is_left_alone_by_name_or_content(path, rel)
-                || !std::fs::metadata(path)
-                    .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+            let length = std::fs::metadata(path).map_or(0, |meta| meta.len());
+            length <= crate::skipped::MAX_BYTES
+                || is_left_alone_by_name_or_content(path, rel)
+                || !crate::skipped::too_large(path, length)
         })
         .collect())
 }

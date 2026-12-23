@@ -3,7 +3,7 @@ mod deps;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, OnceLock};
+use std::sync::LazyLock;
 
 use anyhow::{Context as _, Result};
 use rayon::prelude::*;
@@ -975,23 +975,19 @@ fn is_test_file(path: &Path) -> bool {
 #[derive(Debug)]
 struct LeftOut<'a> {
     paths: &'a [PathBuf],
-    files: &'a [PathBuf],
     unreported: HashSet<PathBuf>,
-    unread: OnceLock<HashSet<PathBuf>>,
 }
 
 impl<'a> LeftOut<'a> {
-    fn new(paths: &'a [PathBuf], files: &'a [PathBuf]) -> Self {
-        Self {
-            paths,
-            files,
-            unreported: if may_be_ignored(paths, files) {
-                left_out(paths, files, false)
-            } else {
-                HashSet::new()
-            },
-            unread: OnceLock::new(),
+    fn new(paths: &'a [PathBuf], files: &[PathBuf]) -> Self {
+        let mut unreported = HashSet::new();
+        if may_be_ignored(paths, files) {
+            unreported.extend(files.iter().cloned());
+            for path in walked(paths, None) {
+                _ = unreported.remove(&path);
+            }
         }
+        Self { paths, unreported }
     }
 
     fn is_unreported(&self, path: &Path) -> bool {
@@ -999,8 +995,7 @@ impl<'a> LeftOut<'a> {
     }
 
     fn unchecked(&self, path: &Path, error: &dyn std::fmt::Display) {
-        let unread = || left_out(self.paths, self.files, true);
-        if !self.unread.get_or_init(unread).contains(path) {
+        if walked(self.paths, Some(path)).any(|walked| walked == path) {
             crate::skipped::unchecked(path, error);
         }
     }
@@ -1017,15 +1012,12 @@ fn may_be_ignored(paths: &[PathBuf], files: &[PathBuf]) -> bool {
     })
 }
 
-fn left_out(paths: &[PathBuf], files: &[PathBuf], by_git: bool) -> HashSet<PathBuf> {
-    let mut left_out: HashSet<PathBuf> = files.iter().cloned().collect();
-    for path in paths {
-        if path.is_file() {
-            _ = left_out.remove(path);
-            continue;
-        }
+fn walked(paths: &[PathBuf], only: Option<&Path>) -> impl Iterator<Item = PathBuf> {
+    let by_git = only.is_some();
+    paths.iter().flat_map(move |path| {
         let start = path.clone();
-        let walker = ignore::WalkBuilder::new(path)
+        let only = only.map(Path::to_path_buf);
+        ignore::WalkBuilder::new(path)
             .standard_filters(false)
             .parents(true)
             .git_ignore(by_git)
@@ -1033,18 +1025,18 @@ fn left_out(paths: &[PathBuf], files: &[PathBuf], by_git: bool) -> HashSet<PathB
             .git_global(by_git)
             .require_git(false)
             .filter_entry(move |entry| {
-                !by_git
-                    || entry.depth() == 0
-                    || !entry.path().is_dir()
-                    || !crate::engine::is_excluded_dir(&start, entry.path())
+                let path = entry.path();
+                only.as_ref().is_none_or(|only| {
+                    entry.depth() == 0
+                        || path == only
+                        || only.starts_with(path) && !crate::engine::is_excluded_dir(&start, path)
+                })
             })
             .add_custom_ignore_filename(".raspignore")
-            .build();
-        for entry in walker.flatten() {
-            _ = left_out.remove(entry.path());
-        }
-    }
-    left_out
+            .build()
+            .flatten()
+            .map(ignore::DirEntry::into_path)
+    })
 }
 
 fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {

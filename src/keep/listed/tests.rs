@@ -52,9 +52,16 @@ fn the_lists_of_a_project_are_read_once() {
 
 #[test]
 fn a_source_file_never_lists_others() {
-    for ext in COMMON_CODE {
-        let name = format!("checksums.{}", str::from_utf8(ext).unwrap());
+    let known =
+        "ts tsx js jsx mjs cjs py rs go java kt rb php c h cc cpp hpp cs swift css html vue";
+    for ext in known.split(' ') {
+        let name = format!("checksums.{ext}");
+        assert!(is_common_code(ext.as_bytes()), "{ext}");
         assert!(!may_list_files(&name) && !is_index(&name), "{name}");
+    }
+    for ext in SIGNATURES.iter().chain(DIGESTS) {
+        assert!(is_a_digest_or_signature(ext.as_bytes()), "{ext}");
+        assert!(is_notable(&format!("a.{}", ext.to_uppercase())), "{ext}");
     }
     for name in ["dist", "Release", "SHA256SUMS", ".git", "a.js.sig"] {
         assert!(is_notable(name), "{name}");

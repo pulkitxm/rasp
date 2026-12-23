@@ -105,7 +105,11 @@ pub(super) fn says_so(rel: &str, text: &str) -> bool {
     if matches!(lang, Lang::Java | Lang::Kotlin) && has_the_annotation(text) {
         return true;
     }
-    if !may_name_a_generator(text) {
+    let mut has_words = false;
+    each_comment(rel, text, lang, &mut |comment| {
+        has_words |= may_name_a_generator(comment.text);
+    });
+    if !has_words {
         return false;
     }
     let header = leading_comments(rel, text, lang);
@@ -160,7 +164,7 @@ fn has_the_annotation(text: &str) -> bool {
 
 fn may_name_a_generator(text: &str) -> bool {
     static WORDS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(r"(?i)generated|(?:not|n't|n\x{2019}t|never) (?:manually )?(?:be )?(?:edit|modif|chang|touch)|created by|maintained automatically|made by gnu")
+        Regex::new("(?i)generated|edit|modif|chang|touch|alter|created|maintained|, made|produced")
             .ok()
     });
     WORDS.as_ref().is_some_and(|words| words.is_match(text))
@@ -174,38 +178,71 @@ fn may_be_a_header(header: &str) -> bool {
     WORDS.as_ref().is_some_and(|words| words.is_match(header))
 }
 
+struct Comment<'a> {
+    text: &'a str,
+    is_block: bool,
+    follows_a_break: bool,
+}
+
 fn leading_comments(rel: &str, text: &str, lang: Lang) -> String {
-    let is_page = matches!(lang, Lang::Markdown) || super::is_readme(rel);
     let mut header = String::new();
     let mut is_open = false;
-    let is_starlark = [".bzl", ".star", ".bazel"]
+    let has_examples = lang == Lang::Python || is_starlark(rel);
+    each_comment(rel, text, lang, &mut |comment| {
+        is_open &= !comment.follows_a_break;
+        if !comment.is_block {
+            add(&mut header, &mut is_open, comment.text);
+            return;
+        }
+        is_open = false;
+        let is_quote = |line: &&str| {
+            line.trim_start_matches([' ', '\t', '*'])
+                .strip_prefix("// ")
+                .is_some()
+        };
+        let mut own: Vec<&str> = comment
+            .text
+            .lines()
+            .filter(|line| !is_quote(line))
+            .collect();
+        if has_examples {
+            own = without_examples(&own);
+        }
+        add(&mut header, &mut is_open, &own.join("\n"));
+        is_open = false;
+    });
+    header
+}
+
+fn is_starlark(rel: &str) -> bool {
+    [".bzl", ".star", ".bazel"]
         .iter()
-        .any(|end| rel.ends_with(end));
+        .any(|end| rel.ends_with(end))
+}
+
+fn each_comment(rel: &str, text: &str, lang: Lang, each: &mut dyn FnMut(Comment<'_>)) {
+    let is_page = matches!(lang, Lang::Markdown) || super::is_readme(rel);
+    let is_starlark = is_starlark(rel);
     let mut is_new_line = true;
+    let mut follows_a_break = false;
     let mut rest = text.trim_start_matches('\u{feff}');
     loop {
         let start = rest.trim_start();
         let gap = rest.get(..rest.len() - start.len()).unwrap_or("");
         let begins_a_line = is_new_line || gap.contains('\n');
         is_new_line = false;
-        is_open &= !gap.contains('\n');
+        follows_a_break |= gap.contains('\n');
         rest = start;
         if rest.is_empty() {
             break;
         }
         if let Some((inside, after)) = block(rest, lang, begins_a_line, is_starlark) {
-            is_open = false;
-            let is_quote = |line: &&str| {
-                line.trim_start_matches([' ', '\t', '*'])
-                    .strip_prefix("// ")
-                    .is_some()
-            };
-            let mut own: Vec<&str> = inside.lines().filter(|line| !is_quote(line)).collect();
-            if lang == Lang::Python || is_starlark {
-                own = without_examples(&own);
-            }
-            add(&mut header, &mut is_open, &own.join("\n"));
-            is_open = false;
+            each(Comment {
+                text: inside,
+                is_block: true,
+                follows_a_break,
+            });
+            follows_a_break = false;
             rest = after;
             continue;
         }
@@ -223,12 +260,16 @@ fn leading_comments(rel: &str, text: &str, lang: Lang) -> String {
             else {
                 break;
             };
-            add(&mut header, &mut is_open, inside);
+            each(Comment {
+                text: inside,
+                is_block: false,
+                follows_a_break,
+            });
+            follows_a_break = false;
         }
         rest = after;
         is_new_line = true;
     }
-    header
 }
 
 fn without_examples<'a>(lines: &[&'a str]) -> Vec<&'a str> {

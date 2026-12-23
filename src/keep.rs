@@ -272,7 +272,7 @@ pub(crate) fn of(path: &Path, text: &str, change: Change) -> Option<Keep> {
     let path = settled(path)?;
     let look = |path: &Path| whole(path, &shown(path), text);
     let through_link = || {
-        let target = path.canonicalize().ok()?;
+        let target = listed::real(&path)?;
         let target = dunce::simplified(&target);
         if target == path { None } else { look(target) }
     };
@@ -707,7 +707,7 @@ fn matches(regex: &LazyLock<Option<Regex>>, text: &str) -> bool {
     regex.as_ref().is_some_and(|regex| regex.is_match(text))
 }
 
-fn holds(text: &str, needle: &str) -> bool {
+pub(crate) fn holds(text: &str, needle: &str) -> bool {
     memchr::memmem::find(text.as_bytes(), needle.as_bytes()).is_some()
 }
 

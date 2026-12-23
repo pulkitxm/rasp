@@ -384,7 +384,7 @@ pub(crate) fn damaged(before: &str, after: &str) -> Option<Keep> {
 }
 
 pub(super) fn holds_signed(text: &str) -> Option<Keep> {
-    (text.contains(SIGNED) && !sealed(text).1.is_empty()).then_some(Keep::Signed)
+    (super::holds(text, SIGNED) && !sealed(text).1.is_empty()).then_some(Keep::Signed)
 }
 
 #[cfg(test)]

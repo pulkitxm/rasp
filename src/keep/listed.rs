@@ -28,10 +28,6 @@ const OFTEN_IGNORED: &[&str] = &[
     "checksums",
     "artifacts",
 ];
-const COMMON_CODE: &[&[u8]] = &[
-    b"ts", b"tsx", b"js", b"jsx", b"mjs", b"cjs", b"py", b"rs", b"go", b"java", b"kt", b"rb",
-    b"php", b"c", b"h", b"cc", b"cpp", b"hpp", b"cs", b"swift", b"css", b"html", b"vue",
-];
 const DIGEST_LENGTHS: &[usize] = &[32, 40, 56, 64, 96, 128];
 const NAME_KEYS: &[&str] = &["name", "path", "file", "filename", "fileName", "file_name"];
 const VAGUE_DIGESTS: &[&str] = &["digests", "hash", "sum"];
@@ -128,6 +124,7 @@ struct Known {
     fresh: Vec<Vec<Notable>>,
     walked: ByFolder<Vec<String>>,
     whole: HashSet<PathBuf>,
+    real: ByFolder<Option<PathBuf>>,
     nodes: ByFolder<Arc<Node>>,
 }
 
@@ -320,20 +317,20 @@ static DIGEST: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 pub(super) fn is_index(name: &str) -> bool {
-    matches!(
-        name,
-        "MD5"
-            | "SHA1"
-            | "SHA256"
-            | "SHA512"
-            | "SIGNATURE"
-            | "MANIFEST"
-            | "hashes.json"
-            | "integrity.json"
-            | ".signatures.json"
-    ) || name
-        .rsplit_once('.')
-        .is_some_and(|(_, ext)| matches!(ext, "dsc" | "changes" | "buildinfo"))
+    let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+    is_an_index(name, ext.as_bytes())
+}
+
+fn is_an_index(name: &str, ext: &[u8]) -> bool {
+    match ext {
+        b"dsc" | b"changes" | b"buildinfo" => true,
+        b"json" => matches!(name, "hashes.json" | "integrity.json" | ".signatures.json"),
+        b"" => matches!(
+            name,
+            "MD5" | "SHA1" | "SHA256" | "SHA512" | "SIGNATURE" | "MANIFEST"
+        ),
+        _ => false,
+    }
 }
 
 pub(super) fn is_list(name: &str) -> bool {
@@ -364,7 +361,36 @@ fn may_be_a_list(name: &str) -> bool {
         _ if bytes.ends_with(b".spdx.json") => return true,
         _ => {}
     }
-    (bytes.iter().enumerate()).any(|(at, byte)| matches!(byte, b'u' | b'U') && is_sum(at))
+    memchr::memchr2_iter(b'u', b'U', bytes).any(is_sum)
+}
+
+const fn is_common_code(ext: &[u8]) -> bool {
+    matches!(
+        ext,
+        b"ts"
+            | b"tsx"
+            | b"js"
+            | b"jsx"
+            | b"mjs"
+            | b"cjs"
+            | b"py"
+            | b"rs"
+            | b"go"
+            | b"java"
+            | b"kt"
+            | b"rb"
+            | b"php"
+            | b"c"
+            | b"h"
+            | b"cc"
+            | b"cpp"
+            | b"hpp"
+            | b"cs"
+            | b"swift"
+            | b"css"
+            | b"html"
+            | b"vue"
+    )
 }
 
 fn is_often_ignored(name: &str) -> bool {
@@ -377,11 +403,9 @@ pub(crate) fn is_notable(name: &str) -> bool {
     let bytes = name.as_bytes();
     let dot = memchr::memrchr(b'.', bytes);
     let ext = dot.and_then(|dot| bytes.get(dot + 1..)).unwrap_or(&[]);
-    if COMMON_CODE.contains(&ext) {
+    if is_common_code(ext) {
         return false;
     }
-    let is_ext =
-        |known: &&str| known.len() == ext.len() && known.as_bytes().eq_ignore_ascii_case(ext);
     let known = match ext {
         [] => {
             matches!(name, "PKGBUILD" | "APKBUILD" | "Manifest" | "RECORD")
@@ -393,9 +417,52 @@ pub(crate) fn is_notable(name: &str) -> bool {
         }
         b"dist-info" => true,
         b"bundle" | b"jsonl" => SIGSTORE.iter().any(|end| name.ends_with(end)),
-        _ => SIGNATURES.iter().any(is_ext) || DIGESTS.iter().any(is_ext),
+        _ => is_a_digest_or_signature(ext),
     };
-    known || is_list(name) || is_index(name)
+    known || is_list(name) || is_an_index(name, ext)
+}
+
+fn is_a_digest_or_signature(ext: &[u8]) -> bool {
+    let mut lower = [0; 9];
+    let Some(lower) = lower.get_mut(..ext.len()) else {
+        return false;
+    };
+    lower.copy_from_slice(ext);
+    lower.make_ascii_lowercase();
+    matches!(
+        &*lower,
+        b"asc"
+            | b"sig"
+            | b"sign"
+            | b"minisig"
+            | b"p7"
+            | b"p7s"
+            | b"sigstore"
+            | b"gpg"
+            | b"jws"
+            | b"tsr"
+            | b"md5"
+            | b"md5sum"
+            | b"sha1"
+            | b"sha1sum"
+            | b"sha224"
+            | b"sha224sum"
+            | b"sha256"
+            | b"sha256sum"
+            | b"sha384"
+            | b"sha384sum"
+            | b"sha512"
+            | b"sha512sum"
+            | b"b2"
+            | b"b2sum"
+            | b"b3"
+            | b"b3sum"
+            | b"blake2"
+            | b"blake3"
+            | b"digests"
+            | b"hash"
+            | b"sum"
+    )
 }
 
 fn has_code_extension(name: &str) -> bool {
@@ -772,7 +839,7 @@ impl FromIterator<List> for Lists {
 
 impl Lists {
     fn has(&self, file: &Path) -> bool {
-        !self.lists.is_empty() && self.that_may_name(file).any(|list| list.has(file))
+        self.that_may_name(file).any(|list| list.has(file))
     }
 
     fn that_may_name(&self, file: &Path) -> impl Iterator<Item = &List> {
@@ -819,35 +886,50 @@ fn listing_in(top: &Path) -> Vec<(PathBuf, String)> {
     let mut found: Vec<_> = known
         .walked
         .iter()
-        .filter(|(dir, names)| !names.is_empty() && Path::new(dir).starts_with(top))
-        .flat_map(|(dir, names)| {
-            names
-                .iter()
-                .map(move |name| (PathBuf::from(dir), name.clone()))
-        })
+        .flat_map(|(dir, names)| names.iter().map(move |name| (Path::new(dir), name)))
         .filter(|(_, name)| may_list_files(name) || name.ends_with(".dist-info"))
+        .filter(|(dir, _)| dir.starts_with(top))
+        .map(|(dir, name)| (dir.to_path_buf(), name.clone()))
         .collect();
     drop(known);
     found.sort_unstable();
     found
 }
 
-fn top_of(file: &Path) -> Option<&Path> {
-    let mut above = file.ancestors().skip(1);
-    above.find(|dir| dir.join(".git").exists()).or_else(|| {
-        let project = super::current();
-        let root = project.root.clone()?;
-        let is_bounded = project.is_declared;
-        drop(project);
-        let is_bounded = is_bounded || known().walked(&root).is_some();
-        file.ancestors().find(|dir| is_bounded && *dir == root)
-    })
+pub(super) fn real(file: &Path) -> Option<PathBuf> {
+    let has_one_case = cfg!(target_os = "linux");
+    if !has_one_case || std::fs::symlink_metadata(file).ok()?.is_symlink() {
+        return file.canonicalize().ok();
+    }
+    let (dir, name) = (file.parent()?, file.file_name()?);
+    let seen = known().real.get(dir.as_os_str()).cloned();
+    let dir = seen.unwrap_or_else(|| {
+        let real = dir.canonicalize().ok();
+        drop(known().real.insert(dir.into(), real.clone()));
+        real
+    });
+    Some(dir?.join(name))
+}
+
+fn root_above(file: &Path) -> Option<PathBuf> {
+    let project = super::current();
+    let root = project.root.clone().filter(|root| file.starts_with(root))?;
+    let is_bounded = project.is_declared;
+    drop(project);
+    (is_bounded || known().walked(&root).is_some()).then_some(root)
 }
 
 pub(crate) fn beside(path: &Path) -> Option<Keep> {
     let name = path.file_name()?.to_str()?;
     let dir = path.parent()?;
-    let start = if known().walked(dir).is_some() {
+    let is_enough = |node: &&Arc<Node>| node.in_git || node.above >= DEPTH_WITHOUT_GIT;
+    let seen = {
+        let known = known();
+        known.nodes.get(dir.as_os_str()).filter(is_enough).cloned()
+    };
+    let start = if let Some(seen) = seen {
+        seen
+    } else if known().walked(dir).is_some() {
         node(dir, DEPTH_WITHOUT_GIT)
     } else {
         node(std::path::absolute(path).ok()?.parent()?, DEPTH_WITHOUT_GIT)
@@ -863,24 +945,25 @@ pub(crate) fn beside(path: &Path) -> Option<Keep> {
     } else {
         DEPTH_WITHOUT_GIT
     };
-    let file = plain(path)?;
+    let file = LazyCell::new(|| plain(path));
+    let names_it = |lists: &Lists| {
+        !lists.lists.is_empty() && file.as_deref().is_some_and(|file| lists.has(file))
+    };
     std::iter::successors(Some(&start), |node| node.up.as_ref())
         .take(depth)
-        .any(|node| node.own.lists.has(&file))
+        .any(|node| names_it(&node.own.lists))
         .then_some(Keep::Listed)
         .or_else(|| {
             let mut above = std::iter::successors(Some(&start), |node| node.up.as_ref());
             let top = above.find(|node| node.own.top);
             let whole = top.unwrap_or(&start).project.get_or_init(|| {
-                let path = std::path::absolute(top.map_or(path, |top| &top.dir)).ok()?;
-                let top = if top.is_some() {
-                    Some(&*path)
-                } else {
-                    top_of(&path)
+                let top = match top {
+                    Some(top) => std::path::absolute(&top.dir).ok(),
+                    None => root_above(&std::path::absolute(path).ok()?),
                 };
-                top.map(project)
+                top.as_deref().map(project)
             });
-            let is_listed = whole.as_ref().is_some_and(|whole| whole.has(&file));
+            let is_listed = whole.as_ref().is_some_and(|whole| names_it(whole));
             is_listed.then_some(Keep::Listed)
         })
 }
