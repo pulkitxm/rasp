@@ -1,6 +1,7 @@
 mod arguments;
 
-use oxc_ast::ast::*;
+use oxc_ast::{Comment, ast::*};
+use oxc_span::GetSpan;
 
 use crate::{
     ast_nodes::AstNode,
@@ -70,7 +71,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, NewExpression<'a>> {
         if let Some(type_arguments) = self.type_arguments() {
             write!(f, [FormatConstructor(self), type_arguments]);
             write_boundary_behind_line_comment(f);
-        } else if self.arguments.is_empty() {
+        } else if self.arguments.is_empty()
+            && !f
+                .comments()
+                .comments_in_range(self.callee.span().end, self.span.end)
+                .iter()
+                .any(Comment::preceded_by_newline)
+        {
             write!(f, self.callee());
             write_boundary_behind_line_comment(f);
         } else {
