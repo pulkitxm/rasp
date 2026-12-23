@@ -107,7 +107,9 @@ fn report(stdout: &[u8]) -> Result<Vec<Finding>> {
 }
 
 fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
-    let mut args = vec!["--format=json".to_owned(), "--no-color".to_owned()];
+    let mut args = ["--format=json", "--no-color", "--"]
+        .map(str::to_owned)
+        .to_vec();
     args.extend_from_slice(rels);
     let output = run_tool(
         &HADOLINT,

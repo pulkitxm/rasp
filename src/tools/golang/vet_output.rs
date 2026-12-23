@@ -395,7 +395,11 @@ mod tests {
         );
         assert_eq!(errors(&output), []);
         let toolchain = "go: go.mod requires go >= 1.99 (running go 1.22.0; GOTOOLCHAIN=local)\n";
-        assert!(read("", toolchain).missing.contains_key(&Missing::Toolchain));
+        assert!(
+            read("", toolchain)
+                .missing
+                .contains_key(&Missing::Toolchain)
+        );
     }
 
     #[test]
