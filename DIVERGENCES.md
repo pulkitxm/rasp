@@ -1998,6 +1998,15 @@ The same happens to ignored code that starts with `{`, `class`, `async function`
 
 Prettier 3.10.3 prints `for ((let) as Shop;;);` as `for (let as Shop; ;);`, which does not parse. rasp keeps the parentheses, as Prettier does at the start of a statement.
 
+## TypeScript: an ignored member without a semicolon ends its line
+
+```ts
+type Shop = { a:  B /* prettier-ignore */
+  c: D };
+```
+
+Prettier 3.10.3 puts both members on one line, `{ a:  B /* prettier-ignore */ c: D }`, which does not parse. rasp gives each a line of its own.
+
 ## JavaScript and TypeScript: an ignored `new` without arguments keeps its parentheses
 
 ```js

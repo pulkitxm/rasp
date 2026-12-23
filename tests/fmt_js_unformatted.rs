@@ -8379,6 +8379,15 @@ fn an_ignore_comment_in_front_of_the_semicolon_of_a_member_ignores_its_type() {
     assert_matches_prettier("a.ts", IGNORED_TYPES_OF_MEMBERS);
 }
 
+#[test]
+fn an_ignored_member_without_a_semicolon_ends_its_line() {
+    assert_formats_to(
+        "a.ts",
+        "type A = { a:  B /* prettier-ignore */\n c:  D };\n",
+        "type A = {\n  a:  B /* prettier-ignore */\n  c: D;\n};\n",
+    );
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));

@@ -2215,6 +2215,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTSSignature<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         // A suppressed member prints whole: its `;`/`,` is a separator, not a terminator
         if f.comments().is_span_suppressed(self.signature.span()) {
+            // Without a separator the next member needs a line of its own
+            if self.next_signature.is_some()
+                && !f.source_text().text_for(&self.span()).ends_with([';', ','])
+            {
+                write!(f, expand_parent());
+            }
             return write!(f, [self.signature]);
         }
 
