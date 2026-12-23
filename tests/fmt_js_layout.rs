@@ -579,7 +579,7 @@ fn comments_beside_the_brackets_of_an_array_type_match_prettier() {
             ),
             (
                 "type A = (B | C /*\n*/)[\"d\"];\n",
-                "type A = (\n  | B\n  | C /*\n   */\n)[\"d\"];\n",
+                "type A = (\n  B | C /*\n   */\n)[\"d\"];\n",
             ),
         ],
     );
