@@ -1783,15 +1783,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeParameterDeclaration<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeAliasDeclaration<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let content = AssignmentLike::TSTypeAliasDeclaration(self);
-        write!(
-            f,
-            FormatContentWithSemicolon::new(
-                &content,
-                self.type_annotation.span().end,
-                self.span.end
-            )
-            .keeping_block_comments()
+        let mut declaration = FormatContentWithSemicolon::new(
+            &content,
+            self.type_annotation.span().end,
+            self.span.end,
         );
+        if !matches!(self.parent(), AstNodes::ExportDeclaration(_)) {
+            declaration = declaration.keeping_block_comments();
+        }
+        write!(f, declaration);
     }
 }
 

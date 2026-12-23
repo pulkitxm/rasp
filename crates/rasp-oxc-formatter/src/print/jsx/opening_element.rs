@@ -3,7 +3,7 @@ use std::ops::Deref;
 use oxc_ast::ast::{JSXAttributeItem, JSXAttributeValue, JSXElementName, JSXOpeningElement};
 use oxc_span::GetSpan;
 
-use super::{FormatTagName, has_comment_in_tag_name, has_line_comment_before};
+use super::{FormatTagName, has_line_comment_before, has_line_comment_in_tag_name};
 use crate::{
     ast_nodes::AstNode,
     format_args,
@@ -104,7 +104,7 @@ fn string_literal_attribute_has_line_break(
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatOpeningElement<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let name_end = self.type_arguments().map_or_else(|| self.name.span().end, |t| t.span.start);
-        if has_comment_in_tag_name(&self.element.name, name_end, f) {
+        if has_line_comment_in_tag_name(&self.element.name, name_end, f) {
             write!(f, FormatSuppressedNode(self.span));
             return;
         }

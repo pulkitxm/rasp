@@ -897,7 +897,7 @@ fn a_comment_behind_the_equals_stays_in_a_tag_that_keeps_its_bracket_on_the_line
 fn a_block_comment_stays_in_front_of_the_semicolon_of_a_type_alias() {
     assert_matches_prettier(
         "blocks.ts",
-        "type A = B /* é */\n;\ntype C = | D | E /* c */\n;\ntype F = () => void /* c */ // d\n;\ntype G = H<I> /* c */ /* d */\n;\ntype J = K /* c */\n\n;\ntype L = M /* c */;\ntype N = O /* c */\n// e\n;\ntype P = Q\n/* c */\n;\ntype R = S /* c */; // e\ntype T = (U /* c */)\n;\nx;\n",
+        "type A = B /* é */\n;\ntype C = | D | E /* c */\n;\ntype F = () => void /* c */ // d\n;\ntype G = H<I> /* c */ /* d */\n;\ntype J = K /* c */\n\n;\ntype L = M /* c */;\ntype N = O /* c */\n// e\n;\ntype P = Q\n/* c */\n;\ntype R = S /* c */; // e\ntype T = (U /* c */)\n;\nx;\nexport type V = W /* c */;\nexport declare type X = Y /* c */\n;\nnamespace N {\n  type Z = B /* c */;\n  export type C = D /* c */;\n}\n",
     );
 }
 
@@ -934,10 +934,43 @@ fn a_comment_inside_the_name_of_a_tag_does_not_become_text() {
             "x = <b // é\n <T>></b>;\n",
             "x = (\n  <b // é\n <T>></b>\n);\n",
         ),
-        ("x = <a:/* é */b />;\n", "x = <a:/* é */b />;\n"),
     ] {
         assert_formats_to("a.tsx", text, expected);
     }
+    assert_matches_prettier(
+        "names.tsx",
+        "x = <a./* é */b></a.b>;\ny = <a:/* é */b />;\nz = <b /* é */ <T>></b>;\nw = <a./* é\n f */b></a.b>;\n",
+    );
+}
+
+#[test]
+fn a_new_without_parentheses_keeps_the_casts_behind_it() {
+    for (text, expected) in [
+        (
+            "f(new Date, /** @type {é} */ (x));\n",
+            "f(new Date(), /** @type {é} */ (x));\n",
+        ),
+        (
+            "const a = new Foo;\n/** @type {T} */ (x).y();\n",
+            "const a = new Foo();\n/** @type {T} */ (x).y();\n",
+        ),
+        (
+            "x = c ? new Foo : /** @type {T} */ (b);\n",
+            "x = c ? new Foo() : /** @type {T} */ (b);\n",
+        ),
+        (
+            "x = [new Foo, /** @type {T} */ (b)];\n",
+            "x = [new Foo(), /** @type {T} */ (b)];\n",
+        ),
+    ] {
+        for source in [text, expected] {
+            let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+            assert_eq!(format_stdin(rasp, &["fmt"], "{}", "a.js", source), expected);
+        }
+    }
+    assert_matches_prettier("import.js", "const a = await import(/** @type {T} */ b);\n");
+    assert_matches_prettier("import.js", "import /** @type {T} */({ a });\n");
+    assert_matches_prettier("import.js", "import.source /** @type {T} */(b);\n");
 }
 
 #[test]

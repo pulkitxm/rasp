@@ -52,17 +52,20 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatChainArguments<'a, '_> {
 
 impl<'a> AstNode<'_, 'a, ArenaVec<'a, Argument<'a>>> {
     fn write_in_tailwind_context(&self, in_member_chain: bool, f: &mut JsFormatter<'_, 'a>) {
-        let callee_end = match self.parent() {
-            AstNodes::CallExpression(call) => Some(
+        let opener_range = match self.parent() {
+            AstNodes::CallExpression(call) => Some((
                 call.type_arguments.as_ref().map_or_else(|| call.callee.span().end, |a| a.span.end),
-            ),
-            AstNodes::NewExpression(new) => Some(
+                call.span.end,
+            )),
+            AstNodes::NewExpression(new) => Some((
                 new.type_arguments.as_ref().map_or_else(|| new.callee.span().end, |a| a.span.end),
-            ),
+                new.span.end,
+            )),
+            AstNodes::ImportExpression(import) => Some((import.span.start, import.span.end)),
             _ => None,
         };
-        if let Some(end) = callee_end {
-            f.context_mut().comments_mut().mark_argument_opener(end);
+        if let Some((from, to)) = opener_range {
+            f.context_mut().comments_mut().mark_argument_opener(from, to);
         }
 
         // Pushed here, so this call's context covers only its arguments, not its callee (e.g. `cn.foo["a  b"](...)`),
