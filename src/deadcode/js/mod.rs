@@ -1305,16 +1305,15 @@ fn config_inputs(root: &Path, ws: &Ws, plugin: &str, path: &Path) -> (Vec<PathBu
     source_inputs(root, ws, plugin, path, &source)
 }
 
-fn mocha_settings(path: &Path) -> Option<Json> {
-    let text = crate::engine::read_text(path).ok()?;
+fn mocha_settings(path: &Path, text: &str) -> Option<Json> {
     if is_script(path) {
-        return parse::config_object(path, &text);
+        return parse::config_object(path, text);
     }
     let text = text.trim_start_matches('\u{feff}');
     let script = format!("module.exports = {text}");
-    serde_yaml_ng::from_str(text)
-        .ok()
-        .or_else(|| parse::config_object(Path::new("mocharc.js"), &script))
+    parse::config_object(Path::new("mocharc.js"), &script)
+        .filter(Json::is_object)
+        .or_else(|| serde_yaml_ng::from_str(text).ok())
 }
 
 fn mocha_tests(root: &Path, dir: &Path, settings: &Json) -> Patterns {
@@ -1332,7 +1331,7 @@ fn mocha_tests(root: &Path, dir: &Path, settings: &Json) -> Patterns {
         }
     }
     let plain = |spec: &String| !spec.starts_with("./");
-    left_out.retain(|spec| specs.iter().all(|other| plain(other) == plain(spec)));
+    left_out.retain(|spec| plain(spec) && specs.iter().all(plain));
     let inside = |spec: &str| {
         let path = PathBuf::from(absolute(dir, spec));
         let all = if deep { "**/*" } else { "*" };
@@ -2717,10 +2716,6 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 .filter(|(binary, path)| *binary == plugin.name && !plugin.files.contains(path))
                 .map(|(_, path)| path);
             for path in plugin.files.iter().chain(named) {
-                if plugin.name == "mocha" && path.file_name().is_some_and(|n| n != "package.json") {
-                    let settings = mocha_settings(path).unwrap_or_default();
-                    config_patterns.push(mocha_tests(root, &ws.dir, &settings));
-                }
                 if path.file_name().is_some_and(|n| n != "package.json") {
                     let text = crate::engine::read_text(path).unwrap_or_default();
                     config_texts.extend(
@@ -2728,6 +2723,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                             .into_iter()
                             .map(|d| (index, d)),
                     );
+                    if plugin.name == "mocha" {
+                        let settings = mocha_settings(path, &text).unwrap_or_default();
+                        config_patterns.push(mocha_tests(root, &ws.dir, &settings));
+                    }
                 }
                 if is_script(path) {
                     let (files, patterns) = config_inputs(root, ws, &plugin.name, path);

@@ -750,16 +750,21 @@ fn every_way_to_start_a_script_keeps_it() {
 }
 
 #[test]
-fn mocha_settings_leave_out_ignored_files() {
+fn mocha_settings_name_folders_and_ignored_files() {
     let settings = "{\"spec\":[\"checks/**/{a,b}.js\",\"more\"],\"recursive\":true,\"ignore\":[\"checks/off/**\",\"more/kept\"]}";
     let yaml = "recursive: true\nspec: [\"checks/**/{a,b}.js\", more]\nignore: [\"checks/off/**\", more/kept]\n";
     let script = format!("module.exports = {settings};\n");
+    let noted = format!(
+        "\u{feff}{}",
+        settings.replace("{\"spec", "{ /* tests */\r\n// all\r\n\"spec")
+    );
     let start = "{\"name\":\"m\",\"scripts\":{\"test\":\"mocha\"},\"devDependencies\":{\"mocha\":\"10.0.0\"}";
     let whole = format!("{start}}}");
     let within = format!("{start},\"mocha\":{settings}}}");
     for (manifest, extra, text) in [
         (&within, "README.md", ""),
         (&whole, ".mocharc.json", settings),
+        (&whole, ".mocharc.jsonc", &noted),
         (&whole, ".mocharc.yml", yaml),
         (&whole, ".mocharc.js", &script),
     ] {
@@ -929,6 +934,13 @@ fn long_comments_pages_and_configs_take_little_time() {
     );
     ends_soon(&[("package.json", &manifest)]);
     let nested = "$((".repeat(20_000);
+    let deep = format!(
+        "{}{}",
+        "cd some-long-folder-name;".repeat(13),
+        "(".repeat(300_000)
+    );
+    let manifest = format!("{{\"name\":\"t\",\"scripts\":{{\"x\":\"{deep}\"}}}}");
+    ends_soon(&[("package.json", &manifest)]);
     let folders = (0..200).map(|n| format!("(cd d{n});"));
     let folders = folders.collect::<Vec<_>>().concat();
     let starts = (0..3000).map(|n| format!("node f{n}.js;"));
@@ -950,6 +962,18 @@ fn a_folder_entered_after_a_branch_may_be_in_either_one() {
         ("other/tools/a.js", EMPTY),
     ];
     assert_eq!(unused(&files), ["files other/tools/a.js"]);
+}
+
+#[test]
+fn a_file_that_mocha_does_not_ignore_stays() {
+    let manifest = "{\"name\":\"m\",\"scripts\":{\"test\":\"mocha\"},\"mocha\":{\"spec\":[\"./checks\",\"./more/*.js\"],\"ignore\":[\"./checks/a.js\",\"./more/a.js\"]}}";
+    let files = [
+        ("package.json", manifest),
+        ("checks/a.js", EMPTY),
+        ("more/a.js", EMPTY),
+        ("idle.js", EMPTY),
+    ];
+    assert_eq!(unused(&files), ["files idle.js"]);
 }
 
 #[test]

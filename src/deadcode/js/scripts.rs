@@ -456,7 +456,10 @@ const QUOTED: &str = "$(";
 
 const FOLDERS: usize = 12;
 
-struct Outside {
+const LEVELS: usize = 50;
+
+#[derive(Clone, Default)]
+struct Place {
     folder: String,
     start: String,
     unbranched: String,
@@ -466,50 +469,36 @@ struct Outside {
 
 #[derive(Default)]
 struct Places {
-    folder: String,
-    start: String,
-    unbranched: String,
-    reached: Vec<String>,
-    outside: Vec<Outside>,
+    now: Place,
+    outside: Vec<Place>,
+    deeper: usize,
     before: Vec<String>,
-    quoted: bool,
 }
 
 impl Places {
     fn step(&mut self, word: &str) {
+        let now = &mut self.now;
         match word {
-            "\n" | ";" => self.start.clone_from(&self.folder),
-            "&" => self.folder.clone_from(&self.start),
-            "if" => self.before.push(self.folder.clone()),
-            "elif" | "else" => self.folder = self.before.last().cloned().unwrap_or_default(),
-            "fi" => self.folder = self.before.pop().unwrap_or_default(),
-            "(" | QUOTED => {
-                self.outside.push(Outside {
-                    folder: self.folder.clone(),
-                    start: self.start.clone(),
-                    unbranched: self.unbranched.clone(),
-                    reached: self.reached.clone(),
-                    quoted: self.quoted,
-                });
-                self.start.clone_from(&self.folder);
-                self.quoted |= word == QUOTED;
+            "\n" | ";" => now.start.clone_from(&now.folder),
+            "&" => now.folder.clone_from(&now.start),
+            "if" => self.before.push(now.folder.clone()),
+            "elif" | "else" => now.folder = self.before.last().cloned().unwrap_or_default(),
+            "fi" => now.folder = self.before.pop().unwrap_or_default(),
+            "(" | QUOTED if self.outside.len() < LEVELS => {
+                self.outside.push(now.clone());
+                now.start.clone_from(&now.folder);
+                now.quoted |= word == QUOTED;
             }
-            ")" => {
-                if let Some(outside) = self.outside.pop() {
-                    self.folder = outside.folder;
-                    self.start = outside.start;
-                    self.unbranched = outside.unbranched;
-                    self.reached = outside.reached;
-                    self.quoted = outside.quoted;
-                }
-            }
+            "(" | QUOTED => self.deeper += 1,
+            ")" if self.deeper > 0 => self.deeper -= 1,
+            ")" => *now = self.outside.pop().unwrap_or_else(|| now.clone()),
             _ => {}
         }
     }
 
     fn candidates(&self) -> Vec<String> {
-        let mut folders = self.reached.clone();
-        for folder in [&self.folder, &self.unbranched] {
+        let mut folders = self.now.reached.clone();
+        for folder in [&self.now.folder, &self.now.unbranched] {
             if !folder.is_empty() && !folders.contains(folder) {
                 folders.push(folder.clone());
             }
@@ -518,10 +507,10 @@ impl Places {
     }
 
     fn enter(&mut self, target: &str) {
-        enter(&mut self.folder, target);
-        enter(&mut self.unbranched, target);
-        let mut entered = if self.reached.len() * 3 < FOLDERS {
-            self.reached.clone()
+        enter(&mut self.now.folder, target);
+        enter(&mut self.now.unbranched, target);
+        let mut entered = if self.now.reached.len() * 3 < FOLDERS {
+            self.now.reached.clone()
         } else {
             Vec::new()
         };
@@ -529,14 +518,14 @@ impl Places {
         for folder in &mut entered {
             enter(folder, target);
         }
-        entered.extend([self.folder.clone(), self.unbranched.clone()]);
+        entered.extend([self.now.folder.clone(), self.now.unbranched.clone()]);
         for folder in entered {
-            if !folder.is_empty() && !self.reached.contains(&folder) {
-                self.reached.push(folder);
+            if !folder.is_empty() && !self.now.reached.contains(&folder) {
+                self.now.reached.push(folder);
             }
         }
-        let extra = self.reached.len().saturating_sub(FOLDERS);
-        self.reached.drain(..extra).for_each(drop);
+        let extra = self.now.reached.len().saturating_sub(FOLDERS);
+        self.now.reached.drain(..extra).for_each(drop);
     }
 }
 
@@ -564,13 +553,13 @@ fn follow(commands: Vec<Vec<String>>, parsed: &mut Parsed, depth: u8) {
                 let folders = if branches {
                     places.candidates()
                 } else {
-                    vec![places.folder.clone()]
+                    vec![places.now.folder.clone()]
                 };
                 let run = (folders, command);
                 if seen.insert(run.clone()) {
                     let mut found = Parsed::default();
                     command_into(&run.1, &mut found, depth);
-                    if lead > 0 || places.quoted {
+                    if lead > 0 || places.now.quoted {
                         found = found.with_optional_binaries();
                     }
                     found.move_into(&run.0, branches);
@@ -756,8 +745,7 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 .position(|(index, arg)| (starts_files(arg) || arg == "npx") && !loaded(index));
             if let Some(start) = runner {
                 command_into(args.get(start..).unwrap_or(&[]), parsed, depth + 1);
-            }
-            if runner.is_none() {
+            } else {
                 let file = args.iter().find(|arg| is_script_file(arg));
                 parsed.files.extend(file.cloned());
             }
@@ -923,22 +911,23 @@ const MOCHA_VALUES: &[&str] = &[
 fn mocha_folders(args: &[String]) -> Vec<String> {
     let deep = args.iter().any(|arg| arg == "--recursive");
     let before = std::iter::once("").chain(args.iter().map(String::as_str));
-    let mut named = false;
-    let mut folders: Vec<String> = args
+    let named: Vec<&String> = args
         .iter()
         .zip(before)
         .filter(|(arg, before)| !arg.starts_with('-') && !MOCHA_VALUES.contains(before))
-        .inspect(|_| named = true)
-        .filter(|(arg, _)| !arg.contains('*') && !is_script_file(arg))
-        .map(|(arg, _)| {
+        .map(|(arg, _)| arg)
+        .collect();
+    if deep && named.is_empty() {
+        return vec!["test/**/*".to_owned()];
+    }
+    named
+        .iter()
+        .filter(|arg| !arg.contains('*') && !is_script_file(arg))
+        .map(|arg| {
             let folder = arg.trim_end_matches('/');
             format!("{folder}/{}", if deep { "**/*" } else { "*" })
         })
-        .collect();
-    if deep && !named {
-        folders.push("test/**/*".to_owned());
-    }
-    folders
+        .collect()
 }
 
 fn file_args(binary: &str, args: &[String], parsed: &mut Parsed) {
