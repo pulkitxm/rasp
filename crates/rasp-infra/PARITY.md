@@ -243,7 +243,11 @@ The counts are findings that are equal on both sides. 55 of the 2400 modules sto
 
 ### The corpus
 
-`rasp lint` on the 240 repositories. The findings of the tflint port are the same as without the own rules.
+`rasp lint` on the 240 repositories that `scripts/infra-parity.py` downloaded to WORK, with the two optional rules on. The findings of the tflint port are the same as without the own rules.
+
+```sh
+python3 scripts/terraform-cross.py OTHER --corpus WORK
+```
 
 | Rule                          | Findings |
 | ----------------------------- | -------- |
@@ -252,7 +256,7 @@ The counts are findings that are equal on both sides. 55 of the 2400 modules sto
 | `terraform/argument-type`     | 5        |
 | `terraform/unknown-attribute` | 13       |
 | `terraform/unknown-reference` | 1080     |
-| `terraform/unused-output`     | 334      |
+| `terraform/unused-output`     | 333      |
 | `terraform/unused-module`     | 374      |
 
 The 46 findings of the first four rules were read one by one, and so were 300 of `unknown-reference`, chosen at random with seed 1. The names of all 1080 were also searched in the text of their folders. Most are in test data and in broken examples of providers. 176 findings in 4 repositories come from the download: the Go module mirror leaves out links, and the files behind them hold the declarations.
