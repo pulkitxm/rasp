@@ -1727,7 +1727,7 @@ check(
 );
 ```
 
-## JavaScript: a line comment behind the `(` of a named function stays there
+## JavaScript: a line comment behind the `(` of a function goes into the body at once
 
 ```text
 function sum( // both must be numbers
@@ -1736,7 +1736,15 @@ function sum( // both must be numbers
 }
 ```
 
-Prettier 3.10.3 moves the comment behind the `{`, and a second run moves it into the body:
+Prettier 3.10.3 moves the comment behind the `{`, and only a second run moves it into the body:
+
+```text
+function sum(first, second) { // both must be numbers
+  return first + second;
+}
+```
+
+rasp prints the result of the second run in the first one:
 
 ```js
 function sum(first, second) {
@@ -1745,18 +1753,7 @@ function sum(first, second) {
 }
 ```
 
-rasp leaves it with the parameters:
-
-```js
-function sum( // both must be numbers
-  first,
-  second,
-) {
-  return first + second;
-}
-```
-
-The same goes for a method, where rasp prints the comment on its own line.
+The same goes for a method in JavaScript, and in TypeScript for one with type parameters.
 
 ## TypeScript: a line comment before the `=` of a type alias gets its own line
 

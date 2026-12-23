@@ -846,7 +846,11 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
     f: &mut JsFormatter<'_, 'a>,
 ) {
     write!(f, type_parameters);
-    if matches!(params.parent(), AstNodes::Function(function) if function.body.is_none()) {
+    // The value of a method with a body starts at the `(` in TypeScript, so a comment behind it leads the first parameter
+    if type_parameters.is_some()
+        || !f.context().source_type().is_typescript()
+        || matches!(params.parent(), AstNodes::Function(function) if function.body.is_none())
+    {
         write_comments_in_front_of_parameters(params, this_param, f);
     }
 

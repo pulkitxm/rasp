@@ -3456,6 +3456,111 @@ class A { b(c) { x = #aaaa
 in objjjjjjjjjj; } }
 ";
 
+const COMMENTS_IN_FRONT_OF_THE_PARAMETERS_OF_A_METHOD_JS: &str = "class A { sum( // c
+  // d
+  first, second) { return first + second; } }
+class A { sum(
+  // c
+  first, second) { return first + second; } }
+class A { sum( /* c */
+  first, second) { return first + second; } }
+class A { sum( /* c */
+  { first, second }) { return first + second; } }
+class A { sum( // c
+  first) {} }
+class A { get sum( // c
+  ) { a; } }
+x = { get sum( // c
+   ) { return first + second; } };
+class A { sum /* c */
+ (first, second) { return first + second; } }
+class A { sum( /** d
+ */
+first, second) { return first + second; } }
+class A { sum( /** @type {T} */
+first, second) { return first + second; } }
+class A { sum( // c
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) { return first + second; } }
+const x = function( // both must be numbers
+  first, second) {
+  return first + second;
+}
+";
+
+const COMMENTS_IN_FRONT_OF_THE_PARAMETERS_OF_A_METHOD_TS: &str = "class A { sum( // c
+  first, second) { return first + second; } }
+class A { sum( /* b */ // c
+  first, second) { return first + second; } }
+class A { sum( // c
+  // d
+  first, second) { return first + second; } }
+class A { sum(
+  // c
+  first, second) { return first + second; } }
+class A { sum( /* c */
+  first, second) { return first + second; } }
+class A { sum( /* c */
+  { first, second }) { return first + second; } }
+class A { sum( // c
+  { first, second }) { return first + second; } }
+class A { sum( // c
+  first) {} }
+class A { constructor( // c
+  first) { a; } }
+class A { get sum( // c
+  ) { a; } }
+class A { static async *[sum]( // c
+  first = 1) { a; } }
+class A { #sum( // c
+  ...first) { a; } }
+class A { set sum( // c
+  first) { a; } }
+class A { sum( // prettier-ignore
+  first  ,  b) { a; } }
+class A { sum( // c
+  @dec first) { a; } }
+x = { sum( // c
+  first, second) { return first + second; } };
+x = { sum( // c
+  { first, second }) { return first + second; } };
+x = { get sum( // c
+   ) { return first + second; } };
+x = { set sum( // c
+  first ) { return first + second; } };
+x = { async sum( // c
+  first ) { return first + second; } };
+x = { [sum]( /* c */
+  first ) { return first + second; } };
+class A { sum /* c */
+ (first, second) { return first + second; } }
+class A { sum( /** d
+ */ // e
+first, second) { return first + second; } }
+class A { sum( /** d
+ */
+first, second) { return first + second; } }
+class A { sum( /** @type {T} */
+first, second) { return first + second; } }
+class A { sum( // c
+  first, second) { // d
+return first + second; } }
+class A { sum( // c
+  first, second) /* d */ { 
+return first + second; } }
+class A { sum( // c
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) { return first + second; } }
+class A { sum( // c
+  first, second): T { return first + second; } }
+class A { sum( // c
+  first, second): T; }
+class A { sum( // c
+  this: B, second): T {a;} }
+class A { constructor( // c
+  private a, second) {a;} }
+abstract class A { abstract sum( // c
+  first, second): T; }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4540,6 +4645,16 @@ fn a_line_comment_right_behind_an_operand_breaks_behind_the_operator() {
 #[test]
 fn a_check_for_a_private_name_breaks_like_any_other_operation() {
     assert_matches_prettier("a.js", PRIVATE_NAMES_IN_FRONT_OF_IN);
+}
+
+#[test]
+fn a_comment_in_front_of_the_parameters_of_a_method_goes_behind_its_name() {
+    assert_matches_prettier("a.js", COMMENTS_IN_FRONT_OF_THE_PARAMETERS_OF_A_METHOD_JS);
+}
+
+#[test]
+fn a_comment_in_front_of_the_parameters_of_a_typed_method_goes_behind_its_type_parameters() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_FRONT_OF_THE_PARAMETERS_OF_A_METHOD_TS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
