@@ -112,7 +112,12 @@ impl<'p, 'a> Scope<'p, 'a> {
 
     pub(super) fn run(self, evaluated: &'p [Option<Evaluated>]) -> Outcome {
         let path = |at: usize| self.externals.get(at).map_or("", |path| path);
-        let results = limit::spread(self.order, |at| path(*at), |_, at| self.file(*at));
+        let results = limit::spread(
+            self.program.bytes,
+            self.order,
+            |at| path(*at),
+            |_, at| self.file(*at),
+        );
         let mut checker = self.checker();
         let mut files = Vec::new();
         for (file, mut hits) in results.into_iter().flatten() {

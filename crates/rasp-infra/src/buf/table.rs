@@ -100,11 +100,12 @@ const fn shard_of(hash: u64) -> u64 {
 }
 
 impl Table {
-    pub(super) fn new(units: &[Unit<'_>]) -> Self {
+    pub(super) fn new(units: &[Unit<'_>], bytes: usize) -> Self {
         let state = RandomState::new();
         let sorted = limit::spread(
+            bytes,
             units,
-            |unit| unit.path,
+            |_| "",
             |at, unit| {
                 let mut symbols = Vec::new();
                 declared(unit, at, |name, symbol| {
@@ -116,11 +117,15 @@ impl Table {
         );
         let numbers: Vec<u64> = (0..SHARDS).collect();
         let shards = limit::spread(
+            bytes,
             &numbers,
             |_| "",
             |_, number| {
                 let mut shard = Shard::default();
                 for symbols in &sorted {
+                    if limit::step() {
+                        break;
+                    }
                     let start = symbols.partition_point(|(hash, _)| shard_of(*hash) < *number);
                     let own = symbols.get(start..).unwrap_or_default().iter();
                     for (hash, symbol) in own.take_while(|(hash, _)| shard_of(*hash) == *number) {

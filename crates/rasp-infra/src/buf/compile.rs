@@ -127,6 +127,7 @@ impl Compiler<'_, '_> {
         let new = |at: &usize| !self.issues.contains_key(at);
         let new: Vec<usize> = reachable.iter().copied().filter(new).collect();
         let issues = limit::spread(
+            self.program.bytes,
             &new,
             |at| self.externals.get(*at).map_or("", |path| path),
             |_, at| {

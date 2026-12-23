@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 const STEPS_PER_LOOK: u32 = 256;
-const ITEMS_PER_HELPER: usize = 16;
+const BYTES_PER_HELPER: usize = 1_000_000;
+pub(crate) const BYTES_PER_FILE: usize = 10_000;
 const ITEMS_PER_GRAB: usize = 4;
 
 static HELPERS: AtomicUsize = AtomicUsize::new(0);
@@ -96,23 +97,23 @@ pub(crate) fn at(path: &str) {
     let Some(end) = CLOCK.get().end else {
         return;
     };
-    let is_over = look();
+    if look() {
+        return;
+    }
     PLACE.with_borrow_mut(|place| {
-        if place == path || (is_over && !place.is_empty()) {
+        if place == path {
             return;
         }
-        if !is_over {
-            let time = CLOCK.get().time;
-            let rest = end.saturating_duration_since(Instant::now());
-            let rest = LEFT.with_borrow_mut(|left| {
-                _ = left.insert(std::mem::take(place), rest);
-                left.get(path).copied().or(time)
-            });
-            CLOCK.set(Clock {
-                time,
-                ..Clock::start(rest)
-            });
-        }
+        let time = CLOCK.get().time;
+        let rest = end.saturating_duration_since(Instant::now());
+        let rest = LEFT.with_borrow_mut(|left| {
+            _ = left.insert(std::mem::take(place), rest);
+            left.get(path).copied().or(time)
+        });
+        CLOCK.set(Clock {
+            time,
+            ..Clock::start(rest)
+        });
         path.clone_into(place);
     });
 }
@@ -120,7 +121,8 @@ pub(crate) fn at(path: &str) {
 struct Helpers(usize);
 
 impl Helpers {
-    fn hire(wanted: usize) -> Self {
+    fn hire(bytes: usize) -> Self {
+        let wanted = bytes.checked_div(BYTES_PER_HELPER).unwrap_or(0);
         let cores = std::thread::available_parallelism().map_or(1, NonZero::get);
         let free = |busy| wanted.min(cores.saturating_sub(busy + 1));
         let order = Ordering::Relaxed;
@@ -203,11 +205,12 @@ impl<'a, T, R, P: Fn(&'a T) -> &'a str, W: Fn(usize, &'a T) -> R> Spread<'a, T, 
 }
 
 pub(crate) fn spread<'a, T: Sync, R: Send>(
+    bytes: usize,
     items: &'a [T],
     path: impl Fn(&'a T) -> &'a str + Sync,
     work: impl Fn(usize, &'a T) -> R + Sync,
 ) -> Vec<R> {
-    let helpers = Helpers::hire(items.len().checked_div(ITEMS_PER_HELPER).unwrap_or(0));
+    let helpers = Helpers::hire(bytes);
     if helpers.0 == 0 {
         let one = |(index, item): (usize, &'a T)| {
             at(path(item));
@@ -265,8 +268,8 @@ pub(crate) fn spread<'a, T: Sync, R: Send>(
     done.into_iter().map(|(_, output)| output).collect()
 }
 
-pub(crate) fn discard<T: Send>(mut items: Vec<T>) {
-    let helpers = Helpers::hire(items.len().checked_div(ITEMS_PER_HELPER).unwrap_or(0));
+pub(crate) fn discard<T: Send>(bytes: usize, mut items: Vec<T>) {
+    let helpers = Helpers::hire(bytes);
     let size = items.len().div_ceil(helpers.0 + 1);
     std::thread::scope(|scope| {
         for _ in 0..helpers.0 {
@@ -313,7 +316,7 @@ mod tests {
 
     #[test]
     fn work_over_the_limit_names_its_file() {
-        let result = within(Some(Duration::ZERO), || {
+        let result = within(Some(Duration::from_millis(50)), || {
             at("a/slow.tf");
             while !step() {}
             at("b/other.tf");
@@ -364,6 +367,8 @@ mod tests {
         assert!(result.is_err());
     }
 
+    const LARGE: usize = 3 * BYTES_PER_HELPER;
+
     fn numbers() -> Vec<String> {
         (0..1000).map(|number| format!("{number}.proto")).collect()
     }
@@ -373,6 +378,7 @@ mod tests {
         for time in [None, Some(Duration::from_mins(1))] {
             let output = within(time, || {
                 spread(
+                    LARGE,
                     &numbers(),
                     |path| path,
                     |index, path| format!("{index} {path}"),
@@ -388,6 +394,7 @@ mod tests {
     fn spread_work_names_the_file_over_the_limit() {
         let result = within(Some(Duration::from_millis(500)), || {
             let output = spread(
+                LARGE,
                 &numbers(),
                 |path| path,
                 |index, _| while index == 700 && !step() {},
@@ -396,6 +403,30 @@ mod tests {
         });
         let path = "700.proto".to_owned();
         assert_eq!(result, Err(Exceeded { path }));
+    }
+
+    #[test]
+    fn time_that_ends_between_two_files_names_neither() {
+        for before in [0, 1000] {
+            let files = numbers();
+            let result = within(Some(Duration::from_millis(200)), || {
+                spread(LARGE, files.split_at(before).0, |path| path, |_, _| ());
+                at("");
+                std::thread::sleep(Duration::from_millis(300));
+                at("innocent.proto");
+                spread(LARGE, &files, |path| path, |_, _| ());
+            });
+            let path = String::new();
+            assert_eq!(result, Err(Exceeded { path }));
+        }
+    }
+
+    #[test]
+    fn a_small_module_needs_no_other_thread() {
+        let here = std::thread::current().id();
+        let id = |_, _: &String| std::thread::current().id();
+        let threads = spread(BYTES_PER_HELPER - 1, &numbers(), |path| path, id);
+        assert!(threads.iter().all(|id| *id == here));
     }
 
     #[test]
@@ -408,7 +439,7 @@ mod tests {
         let mut rounds = 0;
         let result = within(Some(Duration::from_millis(1000)), || {
             while rounds < 20 && !look() {
-                spread(&numbers(), |path| path, slow);
+                spread(LARGE, &numbers(), |path| path, slow);
                 rounds += 1;
             }
         });

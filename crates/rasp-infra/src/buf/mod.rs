@@ -146,7 +146,12 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
         .iter()
         .map(|parsed| parsed.slot.external.as_str())
         .collect();
+    let bytes = parsed
+        .iter()
+        .map(|parsed| parsed.file.tokens.source().len());
+    let bytes = bytes.sum();
     let units = limit::spread(
+        bytes,
         &parsed,
         |parsed| &parsed.slot.external,
         |_, parsed| Unit::new(&parsed.slot.path, &parsed.file),
@@ -164,13 +169,15 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
     };
     let needs: Vec<Vec<usize>> = units.iter().map(|unit| resolver.needs(unit)).collect();
     let targets: Vec<Vec<Target>> = units.iter().map(|unit| resolver.targets(unit)).collect();
-    let program = Program::new(units, targets);
+    let program = Program::new(units, targets, bytes);
     let links = limit::spread(
+        bytes,
         &externals,
         |path| path,
         |at, _| program.link(at).filter(|_| !limit::look()),
     );
     let evaluated = limit::spread(
+        bytes,
         &externals,
         |path| path,
         |at, _| evaluate(&program, &links, at).filter(|_| !limit::look()),
@@ -195,10 +202,10 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
     run.add_errors(errors);
     run.rules(&causes)?;
     let report = run.finish();
-    limit::discard(evaluated);
-    limit::discard(links);
-    limit::discard(program.units);
-    limit::discard(parsed);
+    limit::discard(bytes, evaluated);
+    limit::discard(bytes, links);
+    limit::discard(bytes, program.units);
+    limit::discard(bytes, parsed);
     Ok(report)
 }
 
