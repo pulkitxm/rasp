@@ -672,8 +672,10 @@ pub fn to_span(span: oxc_css_parser::Span) -> Span {
 
 fn mask_container_queries<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
     let mut masked = None;
-    for rule in memmem::find_iter(source.as_bytes(), "@container") {
-        let end = source[rule..].find('{').map_or(source.len(), |block| rule + block);
+    let mut rules = memmem::find_iter(source.as_bytes(), "@container").peekable();
+    while let Some(rule) = rules.next() {
+        let next = rules.peek().copied().unwrap_or(source.len());
+        let end = source[rule..next].find('{').map_or(next, |block| rule + block);
         let prelude = &source[rule..end];
         for (at, _) in prelude.match_indices('(') {
             let (name, query) = prelude.split_at(at);

@@ -1,3 +1,7 @@
+//! Ports Prettier's `parseValue`, `parseNestedValue`, `printCommaSeparatedValueGroup` and `printParenthesizedValueGroup`.
+
+use std::cell::OnceCell;
+
 use cow_utils::CowUtils;
 
 use oxc_formatter_core::{
@@ -758,13 +762,21 @@ struct ValueRoot<'a> {
     property: Option<&'a str>,
 }
 
-#[derive(Clone, Copy)]
 struct Above<'b, 'a> {
     node: &'b Node<'a>,
     up: Option<&'b Above<'b, 'a>>,
+    has_math: OnceCell<bool>,
 }
 
 impl<'b, 'a> Above<'b, 'a> {
+    fn new(node: &'b Node<'a>, up: Option<&'b Above<'b, 'a>>) -> Self {
+        Self { node, up, has_math: OnceCell::new() }
+    }
+
+    fn has_math(&self) -> bool {
+        *self.has_math.get_or_init(|| self.node.children().iter().any(Node::is_math))
+    }
+
     fn grandparent(&self) -> Option<&'b Node<'a>> {
         self.up.map(|above| above.node)
     }
@@ -961,12 +973,8 @@ fn write_node<'a>(
         Kind::Colon => {
             let is_tight = above.is_some_and(|above| {
                 above.function_name().is_some_and(|name| name.eq_ignore_ascii_case("url"))
-                    || above
-                        .node
-                        .children()
-                        .iter()
-                        .take_while(|sibling| !std::ptr::eq(*sibling, node))
-                        .last()
+                    || position_in(above.node, node)
+                        .and_then(|position| above.node.children().get(position.checked_sub(1)?))
                         .is_some_and(|previous| previous.value().ends_with('\\'))
             });
             if is_tight {
@@ -992,7 +1000,7 @@ fn write_node<'a>(
             {
                 write!(f, space());
             }
-            let above = Above { node, up: above };
+            let above = Above::new(node, above);
             write_node(arguments, Some(&above), root, false, f);
         }
         Kind::Group(groups) => write_group(node, groups, above, root, is_block_pair, f),
@@ -1076,7 +1084,7 @@ fn write_list<'a>(
     root: ValueRoot<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
-    let above = Above { node, up: None };
+    let above = Above::new(node, None);
     let is_hard = groups.iter().any(|group| matches!(group.kind, Kind::Group(_)))
         && match root.place {
             Place::Declaration => !root.property.is_some_and(|name| name.starts_with("--")),
@@ -1140,15 +1148,13 @@ fn is_map_item(
         return true;
     }
     if in_map {
-        return parent.is_some_and(|parent| {
-            !parent.is_function() && !parent.children().iter().any(Node::is_math)
-        });
+        return above.is_some_and(|above| !above.node.is_function() && !above.has_math());
     }
     grandparent.is_some_and(Node::is_function)
 }
 
 fn position_in(parent: &Node<'_>, node: &Node<'_>) -> Option<usize> {
-    parent.children().iter().position(|child| std::ptr::eq(child, node))
+    parent.children().element_offset(node)
 }
 
 fn write_paren<'a>(
@@ -1160,7 +1166,7 @@ fn write_paren<'a>(
 ) {
     let scss = f.options().variant == CssVariant::Scss;
     let parent = above.map(|above| above.node);
-    let here = Above { node, up: above };
+    let here = Above::new(node, above);
     let is_url = parent
         .is_some_and(|parent| parent.is_function() && parent.text.eq_ignore_ascii_case("url"));
     if is_url
@@ -1315,6 +1321,7 @@ fn arrange<'a>(
     let mut entries = Entries::new();
     let mut in_string_interpolation = false;
     let mut breaks_grid = false;
+    let leading_comments = groups.iter().take_while(|node| node.is_comment()).count();
     for (i, node) in groups.iter().enumerate() {
         let previous = i.checked_sub(1).and_then(|i| groups.get(i));
         entries.items.push(
@@ -1483,10 +1490,8 @@ fn arrange<'a>(
             entries.head = Some(entries.items.len());
             continue;
         }
-        let leads_the_entry = root.scope == AtRuleScope::None
-            && !is_block_pair
-            && node.is_comment()
-            && groups[..i].iter().all(Node::is_comment);
+        let leads_the_entry =
+            root.scope == AtRuleScope::None && !is_block_pair && i < leading_comments;
         entries.separate(if leads_the_entry { Separator::DedentedLine } else { Separator::Line });
     }
     if breaks_grid {
@@ -1505,7 +1510,7 @@ fn write_group<'a>(
 ) {
     let entries = arrange(groups, above, root, is_block_pair, f.options().variant);
     let entries = &entries;
-    let here = Above { node, up: above };
+    let here = Above::new(node, above);
     let here = &here;
     let write_items = move |from: usize, to: usize, f: &mut CssFormatter<'_, 'a>| {
         for item in &entries.items[from..to] {
