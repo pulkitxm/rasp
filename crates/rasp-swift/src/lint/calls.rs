@@ -90,12 +90,7 @@ pub fn compared_literals<'a>(file: &File<'a>) -> impl Iterator<Item = (usize, Ex
 }
 
 fn leftmost_literal(expression: Syntax<'_>) -> Option<ExprSyntax<'_>> {
-    match expression.kind() {
-        SyntaxKind::MemberAccessExpr | SyntaxKind::SubscriptCallExpr => {
-            expression.child(0).and_then(leftmost_literal)
-        }
-        _ => expression.as_(),
-    }
+    called_node(expression).map_or_else(|| expression.as_(), leftmost_literal)
 }
 
 pub fn called_node(node: Syntax<'_>) -> Option<Syntax<'_>> {

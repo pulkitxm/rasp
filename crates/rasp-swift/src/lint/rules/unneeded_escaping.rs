@@ -140,4 +140,13 @@ mod tests {
             "func f(c: @escaping () -> Void) { g(c as Any) }"
         );
     }
+
+    #[test]
+    fn a_member_keeps_the_closure() {
+        let method = "class A { func f(c: @escaping () -> Void) { let d = e; d.g = c } }";
+        assert_marked("unneeded_escaping", "", method);
+        let function = "func f(d: D, c: @escaping () -> Void) { d.g = c }";
+        assert_marked("unneeded_escaping", "", &function.replace('@', "↓@"));
+        assert_eq!(fixed("unneeded_escaping", function), function);
+    }
 }

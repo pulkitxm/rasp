@@ -13,12 +13,17 @@ const REASON: &str = "Conditional statements should always return on the next li
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     for statement in file.nodes::<IfExprSyntax<'_>>() {
         let keyword = statement.if_keyword();
-        check_block(file, keyword, keyword, statement.body(), report);
+        if returns_on_line_of(file, keyword, statement.body()) {
+            report.at(keyword.start_position(), REASON);
+            continue;
+        }
         let otherwise = statement
             .else_body()
             .and_then(|body| body.as_::<CodeBlockSyntax<'_>>());
-        if let Some((anchor, body)) = statement.else_keyword().zip(otherwise) {
-            check_block(file, keyword, anchor, body, report);
+        if let Some((anchor, body)) = statement.else_keyword().zip(otherwise)
+            && returns_on_line_of(file, anchor, body)
+        {
+            report.at(keyword.start_position(), REASON);
         }
     }
     if options.bool("if_only", false) {
@@ -26,33 +31,29 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     }
     for statement in file.nodes::<GuardStmtSyntax<'_>>() {
         let keyword = statement.guard_keyword();
-        check_block(file, keyword, keyword, statement.body(), report);
+        if returns_on_line_of(file, keyword, statement.body()) {
+            report.at(keyword.start_position(), REASON);
+        }
     }
 }
 
-fn check_block(
+fn returns_on_line_of(
     file: &File<'_>,
-    keyword: TokenSyntax<'_>,
     anchor: TokenSyntax<'_>,
     block: CodeBlockSyntax<'_>,
-    report: &mut Report<'_, '_>,
-) {
-    let Some(statement) = block
+) -> bool {
+    let line = |position| file.line_number(position);
+    block
         .statements()
         .last()
         .and_then(|item| item.item().as_::<ReturnStmtSyntax<'_>>())
-    else {
-        return;
-    };
-    let line = |position| file.line_number(position);
-    if line(statement.start_position()) == line(anchor.start_position()) {
-        report.at(keyword.start_position(), REASON);
-    }
+        .is_some_and(|statement| line(statement.start_position()) == line(anchor.start_position()))
 }
 
 #[cfg(test)]
 mod tests {
     use crate::lint::marked::assert_marked;
+    use crate::lint::tests::findings;
 
     const RULE: &str = "conditional_returns_on_newline";
 
@@ -63,6 +64,12 @@ mod tests {
             "",
             "↓if a { b; return }\nif a { b { return } }\nif a { b\n  return }",
         );
+    }
+
+    #[test]
+    fn a_statement_is_reported_once() {
+        let source = "a { if b { return c } else { return d } }";
+        assert_eq!(findings(RULE, "", source), ["1:5"]);
     }
 
     #[test]

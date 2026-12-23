@@ -141,6 +141,12 @@ impl<'a> Finder<'a> {
             && self.hands_out(assignment.right_operand())
         {
             self.names.push(local);
+            if !assignment
+                .left_operand()
+                .is::<DeclReferenceExprSyntax<'_>>()
+            {
+                self.escape = Escape::Possible;
+            }
         }
     }
 
@@ -204,7 +210,10 @@ fn assigned_local(target: ExprSyntax<'_>) -> Option<&str> {
         .as_::<DeclReferenceExprSyntax<'_>>()?
         .base_name()
         .text();
-    is_local_name_in_type(*target, name.trim_matches('`')).then_some(name)
+    let is_in_type = target
+        .ancestors()
+        .any(|node| node.kind() == SyntaxKind::MemberBlock);
+    (!is_in_type && is_local_name_in_type(*target, name.trim_matches('`'))).then_some(name)
 }
 
 fn is_called(reference: Syntax<'_>) -> bool {

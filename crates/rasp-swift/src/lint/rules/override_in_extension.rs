@@ -2,7 +2,9 @@ use rustc_hash::FxHashSet;
 
 use super::Rule;
 use crate::lint::attributes::{has_attribute, has_modifier};
-use crate::lint::declarations::{is_declaration, members_with_conditional};
+use crate::lint::declarations::{
+    is_declaration, members_with_conditional, statements_with_conditional,
+};
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
@@ -19,6 +21,11 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         .filter(|class| !class.ancestors().any(is_declaration))
         .map(|class| class.name().text())
         .collect();
+    for item in statements_with_conditional(file.root.statements()) {
+        if let Some(declaration) = item.as_() {
+            check_member(declaration, report);
+        }
+    }
     for extension in file.nodes::<ExtensionDeclSyntax<'_>>() {
         let Some(name) = extension
             .extended_type()
@@ -68,6 +75,12 @@ mod tests {
     fn nested_classes_do_not_allow_overriding() {
         let source = "class A { class B {} }\nextension B { override func c() {} }\n";
         assert_eq!(positions(RULE, source), [(2, 24)]);
+    }
+
+    #[test]
+    fn functions_outside_of_a_type_cannot_override() {
+        let source = "override func a() {}\n#if B\noverride var c = 1\n#endif\n";
+        assert_eq!(positions(RULE, source), [(1, 10), (3, 10)]);
     }
 
     #[test]
