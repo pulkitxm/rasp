@@ -1,18 +1,22 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Context as _, Result, anyhow, bail};
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
 use sqruff_lib::ignore::IgnoreFile;
 
+use self::apart::{Files, Reply, Request, Verdict, Work};
+pub(crate) use self::apart::{HELPER, end_helpers, serve};
 use self::config::settings;
 use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
+use self::threads::side_by_side;
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Fixed, Found};
 use crate::diagnostic::Severity;
 use crate::fmt::Left;
 
+mod apart;
 mod config;
 mod fixed;
 mod guard;
@@ -21,6 +25,7 @@ mod limits;
 mod literals;
 mod names;
 mod rules;
+mod threads;
 mod trail;
 mod withheld;
 
@@ -36,38 +41,71 @@ fn quiet() {
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    quiet();
-    let settings = settings(path)?;
-    Limits::new(&settings)?.require(text)?;
-    match Setup::of(settings, text, Use::Format)?.fix(path, text)? {
-        Rewritten::Text(fixed) => Ok(fixed),
-        Rewritten::Unparsed(reason) => Err(Left(reason).into()),
-        Rewritten::Refused(difference) => Err(refused(&difference)),
+    match apart::run(Work::Format, path, text) {
+        Reply::Text(fixed) => Ok(fixed),
+        Reply::Unparsed(reason) => Err(Left(reason).into()),
+        Reply::Refused(difference) => {
+            bail!("formatting would damage {difference}, so the file was left as it is")
+        }
+        Reply::Failed(reason) | Reply::Crashed(reason) => bail!("{reason}"),
+        _ => bail!(NO_ANSWER),
     }
 }
 
-pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
-    let setup = Setup::of(settings(path)?, before, Use::Format)?;
-    Ok(same_code(&setup, before, after).is_ok())
+const NO_ANSWER: &str = "sqruff gave the answer to another question";
+
+fn answer(request: &Request) -> Reply {
+    quiet();
+    let path = &request.path();
+    let Request { work, text, .. } = request;
+    let reply = match work {
+        Work::Format => format_file(path, text).map(Reply::from),
+        Work::Fix => fix_file(path, text).map(Reply::from),
+        Work::Lint { shown } => lint_file(path, shown, text),
+        Work::Keeps { after } => settings(path)
+            .and_then(|settings| Setup::of(settings, text, Use::Format))
+            .map(|setup| Reply::Keeps(same_code(&setup, text, after).is_ok())),
+        Work::Scope { files, stdin } => {
+            let stdin = stdin.then_some(text.as_str());
+            within_limits(path, &files.paths(), stdin).map(Reply::Scoped)
+        }
+    };
+    reply.unwrap_or_else(|error| Reply::Failed(format!("{error:#}")))
 }
 
-fn refused(difference: &guard::Difference) -> anyhow::Error {
-    anyhow!("formatting would damage {difference}, so the file was left as it is")
+impl From<Rewritten> for Reply {
+    fn from(rewritten: Rewritten) -> Self {
+        match rewritten {
+            Rewritten::Text(text) => Self::Text(text),
+            Rewritten::Unparsed(reason) => Self::Unparsed(reason),
+            Rewritten::Refused(difference) => Self::Refused(difference.to_string()),
+        }
+    }
+}
+
+fn format_file(path: &Path, text: &str) -> Result<Rewritten> {
+    let settings = settings(path)?;
+    Limits::new(&settings)?.require(text)?;
+    Setup::of(settings, text, Use::Format)?.fix(path, text)
+}
+
+pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
+    let after = after.to_owned();
+    matches!(
+        apart::run(Work::Keeps { after }, path, before),
+        Reply::Keeps(true)
+    )
 }
 
 #[derive(Debug)]
 pub(crate) struct RefusedFix {
     path: String,
-    difference: String,
+    reason: String,
 }
 
 impl std::fmt::Display for RefusedFix {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}: the fixes of sqruff would damage {}, so none of them was applied",
-            self.path, self.difference
-        )
+        write!(f, "{}: {}", self.path, self.reason)
     }
 }
 
@@ -78,42 +116,109 @@ pub(crate) fn in_scope(
     files: Vec<PathBuf>,
     stdin: Option<&str>,
 ) -> Result<Vec<PathBuf>> {
-    crate::fmt::on_large_stack(|| within_limits(root, files, stdin))?
-}
-
-fn within_limits(root: &Path, files: Vec<PathBuf>, stdin: Option<&str>) -> Result<Vec<PathBuf>> {
-    let ignore = IgnoreFile::new_from_root(root)
-        .map_err(|error| anyhow!("cannot read .sqruffignore: {error}"))?;
-    let mut limits: HashMap<Option<PathBuf>, Option<Limits>> = HashMap::new();
-    let mut readable = HashSet::new();
+    let is_sql = |file: &Path| is_sql(&file.to_string_lossy());
+    let asked: Vec<&Path> = files
+        .iter()
+        .map(PathBuf::as_path)
+        .filter(|file| is_sql(file))
+        .collect();
+    let verdicts = crate::fmt::on_large_stack(|| verdicts(root, &asked, stdin))??;
+    let mut verdicts = verdicts.into_iter();
     let mut kept = Vec::with_capacity(files.len());
     for file in files {
-        if !is_sql(&file.to_string_lossy()) {
-            kept.push(file);
+        let verdict = if is_sql(&file) { verdicts.next() } else { None };
+        match verdict.unwrap_or(Verdict::In) {
+            Verdict::In => kept.push(file),
+            Verdict::Out => {}
+            Verdict::Skipped(reason) => crate::skipped::report(&file, &reason),
+        }
+    }
+    Ok(kept)
+}
+
+fn verdicts(root: &Path, files: &[&Path], stdin: Option<&str>) -> Result<Vec<Verdict>> {
+    if let Some(verdicts) = ask_for_verdicts(root, files, stdin)? {
+        return Ok(verdicts);
+    }
+    let mut verdicts = vec![Verdict::In; files.len()];
+    let mut folders: BTreeMap<Option<&Path>, Vec<usize>> = BTreeMap::new();
+    for (place, file) in files.iter().enumerate() {
+        folders.entry(file.parent()).or_default().push(place);
+    }
+    let ignore = read_ignore_file(root)?;
+    for places in folders.values() {
+        let of_folder: Vec<_> = places
+            .iter()
+            .filter_map(|place| files.get(*place).copied())
+            .collect();
+        let known = ask_for_verdicts(root, &of_folder, stdin)?.unwrap_or_else(|| {
+            let ignored = |file: &&Path| ignore.is_ignored(file);
+            of_folder
+                .iter()
+                .map(|file| {
+                    if ignored(file) {
+                        Verdict::Out
+                    } else {
+                        Verdict::In
+                    }
+                })
+                .collect()
+        });
+        for (place, verdict) in places.iter().zip(known) {
+            if let Some(slot) = verdicts.get_mut(*place) {
+                *slot = verdict;
+            }
+        }
+    }
+    Ok(verdicts)
+}
+
+fn ask_for_verdicts(
+    root: &Path,
+    files: &[&Path],
+    stdin: Option<&str>,
+) -> Result<Option<Vec<Verdict>>> {
+    let work = Work::Scope {
+        files: Files::new(files),
+        stdin: stdin.is_some(),
+    };
+    match apart::run(work, root, stdin.unwrap_or_default()) {
+        Reply::Scoped(verdicts) if verdicts.len() == files.len() => Ok(Some(verdicts)),
+        Reply::Crashed(_) => Ok(None),
+        Reply::Failed(reason) => bail!("{reason}"),
+        _ => bail!(NO_ANSWER),
+    }
+}
+
+fn read_ignore_file(root: &Path) -> Result<IgnoreFile> {
+    IgnoreFile::new_from_root(root).map_err(|error| anyhow!("cannot read .sqruffignore: {error}"))
+}
+
+fn within_limits(root: &Path, files: &[PathBuf], stdin: Option<&str>) -> Result<Vec<Verdict>> {
+    let ignore = read_ignore_file(root)?;
+    let mut limits: HashMap<Option<&Path>, Option<Limits>> = HashMap::new();
+    let mut readable = HashSet::new();
+    let mut verdicts = Vec::with_capacity(files.len());
+    for file in files {
+        check_ignore_files(root, file, &mut readable)?;
+        if ignore.is_ignored(file) || ignored(root, &ignore, file) {
+            verdicts.push(Verdict::Out);
             continue;
         }
-        check_ignore_files(root, &file, &mut readable)?;
-        if ignored(root, &ignore, &file) {
-            continue;
-        }
-        let parent = file.parent().map(Path::to_path_buf);
-        let limits = *limits.entry(parent).or_insert_with(|| {
-            settings(&file)
+        let limits = *limits.entry(file.parent()).or_insert_with(|| {
+            settings(file)
                 .and_then(|settings| Limits::new(&settings))
                 .ok()
         });
         let reason = limits.filter(|limits| !limits.fail).and_then(|limits| {
             stdin.map_or_else(
-                || limits.exceeded_by(&file),
+                || limits.exceeded_by(file),
                 |text| limits.exceeded_by_text(text),
             )
         });
-        match reason {
-            Some(reason) => crate::skipped::report(&file, &reason),
-            None => kept.push(file),
-        }
+        verdicts.push(reason.map_or(Verdict::In, Verdict::Skipped));
     }
-    Ok(kept)
+    Ok(verdicts)
 }
 
 fn check_ignore_files(root: &Path, file: &Path, readable: &mut HashSet<PathBuf>) -> Result<()> {
@@ -150,36 +255,55 @@ fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
-    crate::fmt::on_large_stack(|| fix_files(root, files)).unwrap_or_else(|error| Err(error).into())
-}
-
-fn fix_files(root: &Path, files: &[PathBuf]) -> Fixed {
-    quiet();
-    let mut fixed = Fixed::default();
-    for file in files {
-        let Ok(text) = std::fs::read_to_string(file) else {
-            continue;
-        };
-        match fix_file(file, &text) {
-            Ok(Rewritten::Text(after)) => fixed.save([Corrected {
-                path: file.clone(),
-                before: text.into_bytes(),
-                after: after.into_bytes(),
-            }]),
-            Ok(Rewritten::Unparsed(reason)) => {
-                crate::skipped::report(file, &format!("it {reason}"));
-            }
-            Ok(Rewritten::Refused(difference)) => fixed.fail(RefusedFix {
-                path: crate::skipped::shown(file),
-                difference: difference.to_string(),
-            }),
-            Err(error) => {
-                let path = crate::engine::relative(root, file);
-                fixed.fail(error.context(format!("cannot fix {path}")));
+    let results = side_by_side(files, |file| fix_and_save(root, file));
+    let mut all = Fixed::default();
+    match results {
+        Ok(results) => {
+            for (file, (fixed, unparsed)) in files.iter().zip(results) {
+                all.files += fixed.files;
+                all.failures.extend(fixed.failures);
+                if let Some(reason) = unparsed {
+                    crate::skipped::report(file, &format!("it {reason}"));
+                }
             }
         }
+        Err(error) => all.fail(error),
     }
-    fixed
+    all
+}
+
+fn fix_and_save(root: &Path, file: &Path) -> (Fixed, Option<String>) {
+    let mut fixed = Fixed::default();
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return (fixed, None);
+    };
+    let refused = |reason| RefusedFix {
+        path: crate::skipped::shown(file),
+        reason,
+    };
+    match apart::run(Work::Fix, file, &text) {
+        Reply::Text(after) => fixed.save([Corrected {
+            path: file.to_path_buf(),
+            before: text.into_bytes(),
+            after: after.into_bytes(),
+        }]),
+        Reply::Unparsed(reason) => return (fixed, Some(reason)),
+        Reply::Refused(difference) => fixed.fail(refused(format!(
+            "the fixes of sqruff would damage {difference}, so none of them was applied"
+        ))),
+        Reply::Crashed(reason) => {
+            fixed.fail(refused(format!("no fix was applied, because {reason}")));
+        }
+        reply => {
+            let path = crate::engine::relative(root, file);
+            let reason = match reply {
+                Reply::Failed(reason) => reason,
+                _ => NO_ANSWER.to_owned(),
+            };
+            fixed.fail(anyhow!("cannot fix {path}: {reason}"));
+        }
+    }
+    (fixed, None)
 }
 
 fn fix_file(file: &Path, text: &str) -> Result<Rewritten> {
@@ -191,29 +315,43 @@ fn fix_file(file: &Path, text: &str) -> Result<Rewritten> {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    crate::fmt::on_large_stack(|| lint_files(root, files))
+    let replies = side_by_side(files, |file| {
+        let path = crate::engine::relative(root, file);
+        let reply = std::fs::read_to_string(file).map_or_else(
+            |error| Reply::Failed(error.to_string()),
+            |text| {
+                let shown = path.clone();
+                apart::run(Work::Lint { shown }, file, &text)
+            },
+        );
+        (path, reply)
+    })?;
+    Ok(lint_files(replies))
 }
 
 const LARGE_FILE: &str = "sqruff/large_file_skip_fail";
 
-fn lint_files(root: &Path, files: &[PathBuf]) -> Linted {
-    quiet();
+fn lint_files(replies: Vec<(String, Reply)>) -> Linted {
     let mut linted = Linted::default();
-    for file in files {
-        let path = crate::engine::relative(root, file);
-        if let Err(error) = lint_file(file, &path, &mut linted) {
-            linted.failed.push(FileFailure {
-                tool: "sqruff",
-                path,
-                reason: format!("{error:#}"),
-            });
-        }
+    for (path, reply) in replies {
+        let reason = match reply {
+            Reply::Linted { found, unparsed } => {
+                linted.found.extend(found);
+                unparsed
+            }
+            Reply::Failed(reason) | Reply::Crashed(reason) => Some(reason),
+            _ => Some(NO_ANSWER.to_owned()),
+        };
+        linted.failed.extend(reason.map(|reason| FileFailure {
+            tool: "sqruff",
+            path,
+            reason,
+        }));
     }
     linted
 }
 
-fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
-    let text = std::fs::read_to_string(file)?;
+fn lint_file(file: &Path, rel: &str, text: &str) -> Result<Reply> {
     let settings = settings(file)?;
     let found = |rule: String, severity: Severity, (line, column): (usize, usize), message| Found {
         rule,
@@ -226,24 +364,21 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         message,
         fixes: Vec::new(),
     };
-    if let Err(error) = Limits::new(&settings)?.require(&text) {
+    if let Err(error) = Limits::new(&settings)?.require(text) {
         let rule = LARGE_FILE.to_owned();
-        linted
-            .found
-            .push(found(rule, Severity::Error, (1, 1), error.to_string()));
-        return Ok(());
-    }
-    let setup = Setup::of(settings, &text, Use::Lint)?;
-    let result = setup.lint(file, &text)?;
-    if result.has_parse_or_templating_errors() {
-        linted.failed.push(FileFailure {
-            tool: "sqruff",
-            path: rel.to_owned(),
-            reason: format!("it {}", setup.unparsed(&result)),
+        return Ok(Reply::Linted {
+            found: vec![found(rule, Severity::Error, (1, 1), error.to_string())],
+            unparsed: None,
         });
     }
-    linted.found.extend(
-        result
+    let setup = Setup::of(settings, text, Use::Lint)?;
+    let result = setup.lint(file, text)?;
+    let unparsed = result
+        .has_parse_or_templating_errors()
+        .then(|| format!("it {}", setup.unparsed(&result)));
+    Ok(Reply::Linted {
+        unparsed,
+        found: result
             .violations()
             .iter()
             .filter(|violation| violation.rule.is_some() || violation.description != UNPARSABLE)
@@ -259,7 +394,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
                     (violation.line_no, violation.line_pos),
                     violation.description.clone(),
                 )
-            }),
-    );
-    Ok(())
+            })
+            .collect(),
+    })
 }

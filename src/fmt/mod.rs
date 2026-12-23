@@ -258,10 +258,10 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
     })
 }
 
-const STACK_SIZE: usize = 64 << 20;
+pub(crate) const STACK_SIZE: usize = 64 << 20;
 const MAX_THREADS: usize = 64;
 
-fn worker_threads() -> usize {
+pub(crate) fn worker_threads() -> usize {
     std::env::var("RAYON_NUM_THREADS")
         .ok()
         .and_then(|threads| threads.parse::<usize>().ok())

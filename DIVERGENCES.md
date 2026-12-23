@@ -402,6 +402,24 @@ WITH a AS (SELECT 1 AS x)
 rasp gives the rule only the opening bracket of that query, so the tables are
 still checked and the file is linted and formatted.
 
+## A crash of sqruff costs one file
+
+sqruff 0.44.0 ends with a panic on some statements, for example in the Redshift
+dialect:
+
+```sql
+ALTER DATABASE d ALLOW_CONNECTIONS true;
+```
+
+sqruff then stops, and no other file is checked. rasp runs sqruff in processes
+of its own. The file is named with the reason and stays as it was, and all other
+files are formatted, linted and fixed. `rasp fmt` and `rasp lint --fix` end with
+exit code 2. So does `rasp lint` when the file was named on the command line;
+otherwise it prints that the run is incomplete. A config that makes sqruff panic
+costs the files of its folder and of the folders below it. When no such process
+can start, for example because of a limit on processes, sqruff runs inside rasp
+and a crash ends the run.
+
 ## LT06 leaves Oracle functions alone
 
 In the Oracle dialect sqruff 0.44.0 gives function names a kind of their own,

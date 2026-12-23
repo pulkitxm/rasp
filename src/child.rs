@@ -19,6 +19,18 @@ pub(crate) fn rasp() -> std::io::Result<Command> {
     Ok(command)
 }
 
+#[cfg(feature = "sql")]
+pub(crate) fn rasp_for_all_threads() -> std::io::Result<Command> {
+    let program = if cfg!(target_os = "linux") {
+        PathBuf::from("/proc/self/exe")
+    } else {
+        std::env::current_exe()?
+    };
+    let mut command = Command::new(program);
+    _ = command.env_remove(SPAWNED);
+    Ok(command)
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) fn end_with_parent() {
     if std::env::var_os(SPAWNED).is_some() {

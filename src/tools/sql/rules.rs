@@ -582,14 +582,19 @@ fn is_plain_call(call: &ErasedSegment) -> bool {
 }
 
 fn without_main_query(with: &ErasedSegment) -> ErasedSegment {
-    let parts = with
-        .segments()
-        .iter()
-        .map(|part| match part.segments() {
-            [bracket, ..] if part.is_type(SyntaxKind::Bracketed) => bracket.clone(),
-            _ => part.clone(),
-        })
-        .collect();
+    let mut parts = Vec::new();
+    for part in with.segments() {
+        if !part.is_type(SyntaxKind::Bracketed) {
+            parts.push(part.clone());
+            continue;
+        }
+        for inner in part.segments() {
+            parts.push(inner.clone());
+            if inner.is_code() {
+                break;
+            }
+        }
+    }
     with.new(parts)
 }
 

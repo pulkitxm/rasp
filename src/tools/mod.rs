@@ -23,6 +23,8 @@ pub(crate) mod rust;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
 mod sql;
+#[cfg(feature = "sql")]
+pub(crate) use sql::{HELPER as SQL_HELPER, end_helpers as end_sql_helpers, serve as serve_sql};
 pub(crate) mod swift;
 pub(crate) mod terraform;
 pub(crate) mod tool_key;
@@ -313,7 +315,7 @@ pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
 
 #[cfg(feature = "sql")]
 pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
-    !sql::is_sql(&path.to_string_lossy()) || sql::keeps_code(path, before, after).unwrap_or(false)
+    !sql::is_sql(&path.to_string_lossy()) || sql::keeps_code(path, before, after)
 }
 
 #[cfg(not(feature = "sql"))]

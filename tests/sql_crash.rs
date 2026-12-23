@@ -1,0 +1,253 @@
+#![cfg(feature = "sql")]
+
+use std::io::Write as _;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+
+const CONFIG: &str = "[sqruff]\ndialect = redshift\n";
+const CRASHES_SQRUFF: &str = "ALTER DATABASE d ALLOW_CONNECTIONS true;\n";
+const UNFORMATTED: &str = "SELECT  a FROM t;\n";
+const FORMATTED: &str = "SELECT a FROM t;\n";
+
+fn rasp(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
+        .current_dir(dir)
+        .args(args)
+        .env("NO_COLOR", "1")
+        .env("RASP_CACHE_DIR", dir.join(".cache"));
+    command
+}
+
+fn run(dir: &Path, args: &[&str]) -> Output {
+    rasp(dir, args).output().unwrap()
+}
+
+fn shown(output: &Output) -> String {
+    [output.stdout.as_slice(), &output.stderr]
+        .map(String::from_utf8_lossy)
+        .concat()
+        .replace('\\', "/")
+}
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::write(dir.path().join(".sqruff"), CONFIG).unwrap();
+    for (name, text) in files {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    dir
+}
+
+fn read(dir: &Path, name: &str) -> String {
+    std::fs::read_to_string(dir.join(name)).unwrap()
+}
+
+#[test]
+fn a_crash_costs_one_file_and_names_it() {
+    for args in [&["fmt"][..], &["lint", "--fix"]] {
+        let dir = project(&[
+            ("a crash é.sql", CRASHES_SQRUFF),
+            ("b.sql", UNFORMATTED),
+            ("deep/c.sql", UNFORMATTED),
+        ]);
+        let output = run(dir.path(), args);
+        let text = shown(&output);
+        assert!(text.contains("a crash é.sql"), "{text}");
+        assert!(text.contains("sqruff crashed"), "{text}");
+        assert_eq!(read(dir.path(), "a crash é.sql"), CRASHES_SQRUFF);
+        assert_eq!(read(dir.path(), "b.sql"), FORMATTED, "{text}");
+        assert_eq!(read(dir.path(), "deep/c.sql"), FORMATTED, "{text}");
+        assert_eq!(output.status.code(), Some(2), "{text}");
+    }
+}
+
+#[test]
+fn every_crash_of_a_run_is_named() {
+    let names: Vec<_> = (0..12).map(|number| format!("crash{number}.sql")).collect();
+    let mut files: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_str(), CRASHES_SQRUFF))
+        .collect();
+    files.push(("fine.sql", UNFORMATTED));
+    let dir = project(&files);
+    let output = run(dir.path(), &["fmt", "--check"]);
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("would reformat fine.sql"), "{text}");
+    for name in names {
+        assert!(text.contains(&format!("failed {name}")), "{name}: {text}");
+    }
+}
+
+#[test]
+fn a_crash_while_fixing_is_named_beside_a_file_that_cannot_be_parsed() {
+    let dir = project(&[
+        ("a.sql", CRASHES_SQRUFF),
+        ("broken.sql", "SELECT a FROM (;\n"),
+        ("c.sql", UNFORMATTED),
+    ]);
+    let output = run(dir.path(), &["lint", "--fix"]);
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("a.sql: no fix was applied"), "{text}");
+    assert!(text.contains("could not lint broken.sql"), "{text}");
+    assert_eq!(read(dir.path(), "c.sql"), FORMATTED, "{text}");
+}
+
+#[test]
+fn lint_reports_the_other_files_after_a_crash() {
+    let dir = project(&[("a.sql", CRASHES_SQRUFF), ("b.sql", UNFORMATTED)]);
+    let output = run(dir.path(), &["lint"]);
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("sqruff/LT01"), "{text}");
+    assert!(text.contains("could not lint a.sql"), "{text}");
+
+    std::fs::remove_file(dir.path().join("b.sql")).unwrap();
+    let text = shown(&run(dir.path(), &["lint"]));
+    assert!(text.contains("incomplete"), "{text}");
+    assert!(text.contains("could not lint a.sql"), "{text}");
+}
+
+#[test]
+fn a_file_that_was_asked_for_and_crashes_fails_the_run() {
+    let dir = project(&[("a.sql", CRASHES_SQRUFF)]);
+    for args in [
+        &["lint", "a.sql"][..],
+        &["lint", "--fix", "a.sql"],
+        &["fmt", "a.sql"],
+        &["fmt", "--check", "a.sql"],
+    ] {
+        let output = run(dir.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(shown(&output).contains("sqruff crashed"), "{output:?}");
+    }
+}
+
+#[test]
+fn a_crash_on_stdin_is_an_error() {
+    let dir = project(&[]);
+    let mut child = rasp(dir.path(), &["fmt", "--stdin-filepath", "a.sql"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(CRASHES_SQRUFF.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(shown(&output).contains("sqruff crashed"), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+}
+
+#[test]
+fn a_config_that_crashes_sqruff_costs_its_folder() {
+    for (name, config) in [
+        (
+            "pyproject.toml",
+            "[tool.sqlfluff.core]\nlarge_file_skip_byte_limit = 3000000000\n",
+        ),
+        (
+            "sqruff.toml",
+            "[sqruff]\nlarge_file_skip_byte_limit = 3000000000\n",
+        ),
+        (
+            ".sqruff",
+            "[sqruff:rules]\nfoo = True\n[sqruff:rules:foo]\nc = 1\n",
+        ),
+    ] {
+        let files = [
+            ("a.sql", UNFORMATTED),
+            (&*format!("sub/{name}"), config),
+            ("sub/b.sql", UNFORMATTED),
+            (&*format!("ignored/{name}"), config),
+            ("ignored/c.sql", UNFORMATTED),
+            ("sub2/d.sql", UNFORMATTED),
+            ("sub/left out.sql", UNFORMATTED),
+            (".sqruffignore", "ignored/\nleft out.sql\n"),
+        ];
+        for args in [&["fmt"][..], &["lint", "--fix"]] {
+            let dir = project(&files);
+            let output = run(dir.path(), args);
+            let text = shown(&output);
+            assert_eq!(output.status.code(), Some(2), "{name}: {text}");
+            assert!(text.contains("sub/b.sql"), "{name}: {text}");
+            assert!(text.contains("sqruff crashed"), "{name}: {text}");
+            assert!(!text.contains("c.sql"), "{name}: {text}");
+            assert!(!text.contains("left out"), "{name}: {text}");
+            assert_eq!(read(dir.path(), "a.sql"), FORMATTED, "{name}: {text}");
+            assert_eq!(read(dir.path(), "sub/b.sql"), UNFORMATTED, "{name}: {text}");
+            assert_eq!(read(dir.path(), "sub2/d.sql"), FORMATTED, "{name}: {text}");
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn helpers_in(dir: &Path) -> usize {
+    let helps = |process: &std::fs::DirEntry| {
+        std::fs::read(process.path().join("cmdline"))
+            .is_ok_and(|line| line.ends_with(b"--sql-helper\0"))
+            && std::fs::read_link(process.path().join("cwd")).is_ok_and(|cwd| cwd == dir)
+    };
+    std::fs::read_dir("/proc")
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(helps)
+        .count()
+}
+
+#[cfg(target_os = "linux")]
+fn wait_for(what: impl Fn() -> bool) -> bool {
+    (0..1000).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        what()
+    })
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn no_helper_outlives_rasp() {
+    let deep = format!("SELECT {}1{};\n", "(".repeat(20_000), ")".repeat(20_000));
+    let dir = project(&[("a.sql", &deep)]);
+    let limits = "max_parse_depth = 0\nmax_parse_nodes = 0\nlarge_file_skip_byte_limit = 0\n";
+    std::fs::write(dir.path().join(".sqruff"), [CONFIG, limits].concat()).unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let mut child = rasp(&root, &["fmt"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    assert!(wait_for(|| helpers_in(&root) == 1));
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    assert_eq!(helpers_in(&root), 1);
+    child.kill().unwrap();
+    _ = child.wait().unwrap();
+    assert!(wait_for(|| helpers_in(&root) == 0));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_crash_of_a_file_whose_name_is_no_unicode_costs_one_file() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let dir = project(&[("b.sql", UNFORMATTED)]);
+    let file = |name: &[u8]| dir.path().join(std::ffi::OsStr::from_bytes(name));
+    std::fs::write(file(b"crash\xff.sql"), CRASHES_SQRUFF).unwrap();
+    let path = file(b"a\xff.sql");
+    std::fs::write(&path, UNFORMATTED).unwrap();
+    let output = run(dir.path(), &["fmt"]);
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("sqruff crashed"), "{text}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), FORMATTED, "{text}");
+    assert_eq!(read(dir.path(), "b.sql"), FORMATTED, "{text}");
+}
