@@ -938,13 +938,6 @@ fn read(path: &Path) -> Result<Option<String>> {
         .transpose()
 }
 
-fn read_source(path: &Path) -> Option<String> {
-    read(path)
-        .map_err(|error| crate::skipped::unchecked(path, &error))
-        .ok()
-        .flatten()
-}
-
 fn decode(bytes: &[u8]) -> Result<String> {
     static DECLARED: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(r"^(?:[ \t\f]*(?:#.*)?\r?\n)?[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)").ok()
@@ -979,7 +972,7 @@ fn is_test_file(path: &Path) -> bool {
         .any(|r| r.is_match(&text))
 }
 
-fn left_out(paths: &[PathBuf], files: &[PathBuf]) -> HashSet<PathBuf> {
+fn left_out(paths: &[PathBuf], files: &[PathBuf], by_git: bool) -> HashSet<PathBuf> {
     let mut left_out: HashSet<PathBuf> = files.iter().cloned().collect();
     for path in paths {
         if path.is_file() {
@@ -989,6 +982,18 @@ fn left_out(paths: &[PathBuf], files: &[PathBuf]) -> HashSet<PathBuf> {
         let walker = ignore::WalkBuilder::new(path)
             .standard_filters(false)
             .parents(true)
+            .git_ignore(by_git)
+            .git_exclude(by_git)
+            .git_global(by_git)
+            .require_git(false)
+            .filter_entry(move |entry| {
+                !by_git
+                    || entry.depth() == 0
+                    || !entry
+                        .file_name()
+                        .to_str()
+                        .is_some_and(|name| crate::engine::DEFAULT_EXCLUDES.contains(&name))
+            })
             .add_custom_ignore_filename(".raspignore")
             .build();
         for entry in walker.flatten() {
@@ -1121,7 +1126,8 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         targets = config.paths.iter().map(|p| root.join(p)).collect();
     }
     let files = collect(&targets, &exclude);
-    let left_out = left_out(&targets, &files);
+    let left_out = [false, true].map(|by_git| left_out(&targets, &files, by_git));
+    let [unreported, unread] = &left_out;
     let results: Vec<FileResult> = files
         .par_iter()
         .enumerate()
@@ -1132,13 +1138,13 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
             });
             match found {
                 Ok(mut result) => {
-                    if left_out.contains(path) {
+                    if unreported.contains(path) {
                         result.items.clear();
                     }
                     Some(result)
                 }
                 Err(error) => {
-                    if !left_out.contains(path) {
+                    if !unread.contains(path) {
                         crate::skipped::unchecked(path, &error);
                     }
                     None

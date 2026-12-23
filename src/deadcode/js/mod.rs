@@ -5,6 +5,7 @@
 
 mod alias;
 mod binaries;
+mod blocks;
 pub(crate) mod config;
 mod exports;
 pub(crate) mod fix;

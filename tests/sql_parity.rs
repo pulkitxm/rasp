@@ -161,9 +161,8 @@ fn check_fmt(config: &str) {
     let (_dir, root) = project(Some(config));
     let output = rasp(&root, &["fmt", "."]);
     let shown = String::from_utf8_lossy(&output.stdout);
-    let unread = shown.contains("could not be parsed as");
-    let code = if unread { 2 } else { 0 };
-    assert_eq!(output.status.code(), Some(code), "{shown}");
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    assert!(shown.contains("could not be parsed as"), "{shown}");
     let mut changed = 0;
     for (rel, original) in FILES {
         let got = std::fs::read_to_string(root.join(rel)).unwrap();

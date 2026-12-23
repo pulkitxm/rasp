@@ -512,6 +512,23 @@ fn a_python_file_that_raspignore_lists_may_have_a_syntax_error() {
         (".raspignore", b"api/old/\napi/gen/\n"),
     ]);
     expect(dir.path(), &["deadcode"], 0, "");
+
+    let dir = project(&[
+        (
+            "pyproject.toml",
+            b"[project]\nname = \"a\"\ndependencies = [\"requests\"]\n",
+        ),
+        ("gen/bad.py", b"x = '\xe9'\n"),
+        (
+            "gen/c.py",
+            b"import requests, missing\nprint(requests, missing)\n",
+        ),
+        ("build/lib/old.py", b"print \"x\"\n"),
+        ("tmp/old.py", b"print \"x\"\n"),
+        (".gitignore", b"tmp/\n"),
+        (".raspignore", b"gen/\n"),
+    ]);
+    expect(dir.path(), &["deadcode"], 0, "");
 }
 
 #[test]
