@@ -49,7 +49,7 @@ pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
 
 enum Found {
     Special(File),
-    Plain(Seen),
+    Plain(Seen, Option<File>),
 }
 
 fn resolve(path: &Path) -> io::Result<Option<PathBuf>> {
@@ -61,11 +61,14 @@ fn resolve(path: &Path) -> io::Result<Option<PathBuf>> {
     }
 }
 
-fn look(target: &Path) -> io::Result<Found> {
-    let file = platform::patient(|| OpenOptions::new().write(true).open(target))?;
+fn look(target: &Path, is_fix: bool) -> io::Result<Found> {
+    if is_fix && !std::fs::symlink_metadata(target)?.is_file() {
+        return Err(io::Error::other(CHANGED));
+    }
+    let file = platform::patient(|| OpenOptions::new().read(is_fix).write(true).open(target))?;
     let seen = Seen::of(&file)?;
     Ok(if seen.metadata().is_file() {
-        Found::Plain(seen)
+        Found::Plain(seen, platform::hold(file))
     } else {
         Found::Special(file)
     })
@@ -90,8 +93,8 @@ fn put(rooms: &Rooms, path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::
             };
         };
         let turn = Turn::take(target);
-        let before = match look(turn.path()) {
-            Ok(Found::Plain(before)) => before,
+        let (before, held) = match look(turn.path(), read.is_some()) {
+            Ok(Found::Plain(before, held)) => (before, held),
             Ok(Found::Special(mut file)) => return file.write_all(contents),
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 if tries < TRIES {
@@ -112,6 +115,7 @@ fn put(rooms: &Rooms, path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::
         let swap = Swap {
             target: turn.path(),
             before: &before,
+            held: held.as_ref(),
             read: now.as_deref(),
             contents: &new,
             last_try: tries == TRIES,
@@ -193,10 +197,6 @@ fn parent(path: &Path) -> &Path {
     path.parent()
         .filter(|directory| !directory.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))
-}
-
-fn is_ours(name: &str) -> bool {
-    name.starts_with(PREFIX) && name.ends_with(SUFFIX)
 }
 
 pub fn is_staged(name: &str) -> bool {

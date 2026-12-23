@@ -139,10 +139,17 @@ pub(crate) fn sweep(folder: &Path) {
 }
 
 fn clear(rooms: &Path) {
+    let is_folder = std::fs::symlink_metadata(rooms).is_ok_and(|found| found.is_dir());
     let Ok(found) = std::fs::read_dir(rooms) else {
         return;
     };
-    for room in found.flatten().map(|entry| entry.path()) {
+    if !is_folder {
+        return;
+    }
+    let rooms = found
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()));
+    for room in rooms.map(|entry| entry.path()) {
         match OpenOptions::new().write(true).open(room.join(LOCK)) {
             Ok(lock) if lock.try_lock().is_ok() => discard(&room, Some(lock)),
             Err(error)
@@ -176,7 +183,7 @@ fn empty(folder: &Path) -> bool {
         } else if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             empty(&path) && is_removed(std::fs::remove_dir(path))
         } else {
-            name.to_str().is_some_and(crate::is_ours) && is_removed(std::fs::remove_file(path))
+            name.to_str().is_some_and(crate::is_staged) && is_removed(std::fs::remove_file(path))
         };
         kept += usize::from(!removed);
     }
