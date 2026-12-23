@@ -216,22 +216,22 @@ mod lighthouse {
     use super::{project, rasp, site, text, write};
 
     const FAKE: &str = r#"#!/bin/sh
-url="$1"
-ff=mobile
 chrome_ok=no
-[ -n "$CHROME_PATH" ] && [ -f "$CHROME_PATH" ] && chrome_ok=yes
-for arg in "$@"; do
-  case "$arg" in --preset=desktop) ff=desktop ;; esac
-done
-echo "$url $ff $chrome_ok" >> "$FAKE_LOG"
+[ -f "$1" ] && chrome_ok=yes
+while IFS= read -r line; do
+url=$(printf '%s' "$line" | sed 's/.*"url":"\([^"]*\)".*/\1/')
+ff=mobile
 score="${FAKE_SCORE:-0.95}"
-[ "$ff" = desktop ] && score=0.99
+case "$line" in *'"desktop":true'*) ff=desktop; score=0.99 ;; esac
+echo "$url $ff $chrome_ok" >> "$FAKE_LOG"
 lcp="${FAKE_LCP:-1200}"
-cat <<JSON
-{"lighthouseVersion":"13.9.0","finalDisplayedUrl":"$url","categories":{"performance":{"score":$score},"accessibility":{"score":1},"best-practices":{"score":1},"seo":{"score":0.9}},
+tr -d '\n' <<JSON
+{"report":{"lighthouseVersion":"13.9.0","finalDisplayedUrl":"$url","categories":{"performance":{"score":$score},"accessibility":{"score":1},"best-practices":{"score":1},"seo":{"score":0.9}},
 "audits":{"largest-contentful-paint":{"numericValue":$lcp},"cumulative-layout-shift":{"numericValue":0.01},"total-blocking-time":{"numericValue":20},
-"network-requests":{"details":{"items":[{"url":"$url","resourceType":"Document","transferSize":2048},{"url":"https://cdn.example/x.js","resourceType":"Script","transferSize":40960}]}}}}
+"network-requests":{"details":{"items":[{"url":"$url","resourceType":"Document","transferSize":2048},{"url":"http://localhost:9/x.js","resourceType":"Script","transferSize":40960}]}}}}}
 JSON
+echo
+done
 "#;
 
     struct Setup {
@@ -348,7 +348,7 @@ JSON
             summary.starts_with("## rasp audit web: passed"),
             "{summary}"
         );
-        assert!(summary.contains("| /docs/ | desktop | 99 |"), "{summary}");
+        assert!(summary.contains("| `/docs/` | desktop | 99 |"), "{summary}");
     }
 
     #[test]

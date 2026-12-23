@@ -34,7 +34,8 @@ pub(crate) struct Crawl {
     pub(crate) entries: Vec<Entry>,
     pub(crate) read: Vec<String>,
     pub(crate) notes: Vec<String>,
-    pub(crate) incomplete: bool,
+    pub(crate) missing: Vec<String>,
+    pub(crate) odd: Vec<(String, usize, String)>,
     more: usize,
 }
 
@@ -45,6 +46,13 @@ impl Crawl {
         } else {
             self.more += 1;
         }
+    }
+
+    fn lost(&mut self, text: String) {
+        if self.missing.len() < MOST_NOTES {
+            self.missing.push(text.clone());
+        }
+        self.note(text);
     }
 
     fn finished(mut self) -> Self {
@@ -70,7 +78,8 @@ struct Document {
 }
 
 pub(crate) fn robots_sitemaps(text: &str) -> Vec<String> {
-    text.lines()
+    text.trim_start_matches('\u{feff}')
+        .lines()
         .filter_map(|line| line.split('#').next()?.split_once(':'))
         .filter(|(key, _)| key.trim().eq_ignore_ascii_case("sitemap"))
         .map(|(_, value)| value.trim().to_owned())
@@ -109,7 +118,12 @@ impl Lines<'_> {
     }
 }
 
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
+    let cut = if text.chars().nth(200).is_some() {
+        "…"
+    } else {
+        ""
+    };
     let short: String = text
         .chars()
         .take(200)
@@ -119,7 +133,7 @@ fn quoted(text: &str) -> String {
             c => c,
         })
         .collect();
-    format!("`{short}`")
+    format!("`{short}{cut}`")
 }
 
 fn parse_xml(source: &[u8], most: usize) -> Result<Document> {
@@ -172,9 +186,7 @@ fn parse_xml(source: &[u8], most: usize) -> Result<Document> {
                         line: lines.at(position),
                     };
                     if document.pages.len() + document.children.len() > most {
-                        if !document.children.is_empty() {
-                            document.broken = Some(format!("more than {most} entries"));
-                        }
+                        document.broken = Some(format!("more than {most} entries"));
                         return Ok(document);
                     }
                     match parent {
@@ -250,12 +262,18 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, fetch: Fetch<'_>) -> Crawl {
     let mut found = Crawl::default();
     let mut seen: HashSet<Url> = HashSet::new();
     let mut queue: VecDeque<(Url, usize)> = VecDeque::new();
-    for url in start {
-        if seen.len() < limits.files && seen.insert(url.clone()) {
-            queue.push_back((url.clone(), 0));
-        }
-    }
     let mut unread: usize = 0;
+    for url in start {
+        if seen.contains(url) {
+            continue;
+        }
+        if seen.len() >= limits.files {
+            unread += 1;
+            continue;
+        }
+        _ = seen.insert(url.clone());
+        queue.push_back((url.clone(), 0));
+    }
     while let Some((url, depth)) = queue.pop_front() {
         let document = fetch(&url)
             .and_then(|bytes| unpacked(bytes, limits.bytes))
@@ -263,26 +281,26 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, fetch: Fetch<'_>) -> Crawl {
         let document = match document {
             Ok(document) => document,
             Err(error) => {
-                found.incomplete = true;
-                found.note(format!("cannot use the sitemap {url}: {error:#}"));
+                found.lost(format!("cannot use the sitemap {url}: {error:#}"));
                 continue;
             }
         };
         found.read.push(url.to_string());
         if let Some(broken) = &document.broken {
-            found.incomplete = true;
-            found.note(format!(
+            found.lost(format!(
                 "the sitemap {url} has {broken}; used the {} before that",
                 crate::style::plural(document.pages.len() + document.children.len(), "location")
             ));
         }
         for child in document.children {
             match url.join(&child.text) {
-                Ok(_) if depth >= limits.depth => found.note(format!(
-                    "sitemap {} is nested more than {} levels deep; left out",
-                    quoted(&child.text),
-                    limits.depth
-                )),
+                Ok(_) if depth >= limits.depth => {
+                    found.lost(format!(
+                        "sitemap {} is nested more than {} levels deep; left out",
+                        quoted(&child.text),
+                        limits.depth
+                    ));
+                }
                 Ok(next) if seen.contains(&next) => found.note(format!(
                     "sitemap {next} is listed more than once, or by itself; read it once"
                 )),
@@ -291,7 +309,7 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, fetch: Fetch<'_>) -> Crawl {
                     _ = seen.insert(next.clone());
                     queue.push_back((next, depth + 1));
                 }
-                Err(error) => found.note(format!(
+                Err(error) => found.lost(format!(
                     "{url} line {}: {} is not a URL: {error}",
                     child.line,
                     quoted(&child.text)
@@ -300,30 +318,36 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, fetch: Fetch<'_>) -> Crawl {
         }
         for page in document.pages {
             if found.entries.len() >= limits.urls {
-                found.note(format!(
+                found.lost(format!(
                     "stopped after {} pages; the sitemaps list more",
                     crate::style::thousands(limits.urls)
                 ));
                 return found.finished();
             }
             match url.join(&page.text) {
-                Ok(target) if matches!(target.scheme(), "http" | "https" | "file") => {
+                Ok(target) if matches!(target.scheme(), "http" | "https") => {
                     found.entries.push(Entry {
                         url: target,
                         sitemap: url.to_string(),
                         line: page.line,
                     });
                 }
-                _ => found.note(format!(
-                    "{url} line {}: {} is not an http(s) URL",
-                    page.line,
-                    quoted(&page.text)
-                )),
+                _ => {
+                    let shown = quoted(&page.text);
+                    if found.odd.len() < MOST_NOTES {
+                        found.odd.push((url.to_string(), page.line, shown));
+                    } else {
+                        found.note(format!(
+                            "{url} line {}: {shown} is not an http(s) URL",
+                            page.line
+                        ));
+                    }
+                }
             }
         }
     }
     if unread > 0 {
-        found.note(format!(
+        found.lost(format!(
             "stopped after {} sitemaps; {unread} left unread",
             limits.files
         ));
@@ -490,7 +514,7 @@ mod tests {
             small,
         );
         assert!(
-            found.notes[0].contains("more than 1 levels deep"),
+            found.notes[0].contains("more than 1 levels deep") && !found.missing.is_empty(),
             "{found:#?}"
         );
         let found = run(
@@ -499,7 +523,7 @@ mod tests {
         );
         assert_eq!(found.entries.len(), 2, "{found:#?}");
         assert!(
-            found.notes[0].contains("stopped after 2 pages"),
+            found.notes[0].contains("stopped after 2 pages") && !found.missing.is_empty(),
             "{found:#?}"
         );
         let many: Vec<String> = (0..9)
@@ -516,7 +540,8 @@ mod tests {
         let found = run(&all, Limits { urls: 20, ..small });
         assert_eq!(found.read.len(), 3, "{found:#?}");
         assert!(
-            found.notes[0].contains("stopped after 3 sitemaps; 7 left"),
+            found.notes[0].contains("stopped after 3 sitemaps; 7 left")
+                && !found.missing.is_empty(),
             "{found:#?}"
         );
         let mut bomb = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -565,9 +590,11 @@ mod tests {
             "<urlset><url><loc>ftp://x\n::error::`![t](https://evil.test)</loc></url></urlset>";
         let found = run(&[("/sitemap.xml", xml.as_bytes())], LIMITS);
         assert!(
-            found.notes[0].contains("`ftp://x ::error::'![t](https://evil.test)`"),
+            found.odd[0]
+                .2
+                .contains("`ftp://x ::error::'![t](https://evil.test)`"),
             "{:?}",
-            found.notes
+            found.odd
         );
     }
 }

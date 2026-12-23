@@ -1,4 +1,3 @@
-use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -45,22 +44,28 @@ const CHROME_SHA256: [(&str, &str); 6] = [
 const VERIFIED: &str = ".rasp-verified";
 const DOWNLOAD_LIMIT: u64 = 512 * 1024 * 1024;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Engine {
+    Managed(PathBuf),
+    Program(PathBuf),
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Runtime {
     pub(crate) chrome: PathBuf,
     pub(crate) chrome_label: String,
-    pub(crate) lighthouse: Vec<OsString>,
+    pub(crate) engine: Engine,
     pub(crate) lighthouse_label: String,
 }
 
 impl Runtime {
     pub(crate) fn prepare(source: &ChromeSource, root: &Path) -> Result<Self> {
         let (chrome, chrome_label) = chrome(source, root)?;
-        let (lighthouse, lighthouse_label) = lighthouse()?;
+        let (engine, lighthouse_label) = lighthouse()?;
         Ok(Self {
             chrome,
             chrome_label,
-            lighthouse,
+            engine,
             lighthouse_label,
         })
     }
@@ -260,10 +265,11 @@ const fn npm() -> &'static str {
     if cfg!(windows) { "npm.cmd" } else { "npm" }
 }
 
-fn lighthouse() -> Result<(Vec<OsString>, String)> {
+fn lighthouse() -> Result<(Engine, String)> {
     if let Some(custom) = std::env::var_os("RASP_LIGHTHOUSE") {
-        let label = format!("Lighthouse from {}", PathBuf::from(&custom).display());
-        return Ok((vec![custom], label));
+        let program = PathBuf::from(custom);
+        let label = format!("Lighthouse from {}", program.display());
+        return Ok((Engine::Program(program), label));
     }
     let output = Command::new("node")
         .arg("--version")
@@ -279,16 +285,16 @@ fn lighthouse() -> Result<(Vec<OsString>, String)> {
         ),
     }
     let dir = cache_root()?.join(format!("lighthouse-{LIGHTHOUSE_VERSION}"));
-    let cli = dir
+    let entry = dir
         .join("node_modules")
         .join("lighthouse")
-        .join("cli")
+        .join("core")
         .join("index.js");
     let label = format!("Lighthouse {LIGHTHOUSE_VERSION} (managed)");
-    if !(dir.join(VERIFIED).is_file() && cli.is_file()) {
+    if !(dir.join(VERIFIED).is_file() && entry.is_file()) {
         install_lighthouse(&dir)?;
     }
-    Ok((vec![OsString::from("node"), cli.into_os_string()], label))
+    Ok((Engine::Managed(dir), label))
 }
 
 fn install_lighthouse(dir: &Path) -> Result<()> {

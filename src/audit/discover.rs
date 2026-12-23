@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow, bail};
@@ -46,6 +46,12 @@ pub(crate) enum Kindred {
 pub(crate) struct Folder {
     pub(crate) dir: PathBuf,
     pub(crate) mount: String,
+}
+
+fn kind_of(file: &Path, shown: &str) -> Kind {
+    std::fs::read(file).map_or(Kind::Page, |bytes| {
+        markup::kind(&markup::decoded(&bytes), shown)
+    })
 }
 
 impl Folder {
@@ -115,6 +121,20 @@ pub(crate) fn html_files(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
+fn linked_folders(dir: &Path) -> Vec<PathBuf> {
+    let mut links: Vec<PathBuf> = ignore::WalkBuilder::new(dir)
+        .standard_filters(false)
+        .hidden(false)
+        .build()
+        .filter_map(std::result::Result::ok)
+        .filter(|entry| entry.depth() > 0 && entry.path_is_symlink())
+        .map(ignore::DirEntry::into_path)
+        .filter(|path| path.is_dir() && !html_files(&path.join("")).is_empty())
+        .collect();
+    links.sort();
+    links
+}
+
 const IN_PATH: &AsciiSet = &CONTROLS
     .add(b' ')
     .add(b'"')
@@ -173,7 +193,7 @@ fn mount_of(dir: &Path, files: &[PathBuf]) -> String {
         let Ok(bytes) = std::fs::read(file) else {
             continue;
         };
-        let source = String::from_utf8_lossy(&bytes);
+        let source = markup::decoded(&bytes);
         for tag in markup::tags(&source, &|name| matches!(name, "link" | "script" | "img")) {
             links.extend(
                 tag.get("href")
@@ -192,36 +212,35 @@ fn file_url(path: &Path) -> Result<Url> {
     Url::from_file_path(path).map_err(|()| anyhow!("{} is not absolute", path.display()))
 }
 
-fn robots_in(dir: &Path) -> Vec<PathBuf> {
+fn robots_in(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
     let Ok(text) = crate::engine::read_text(dir.join("robots.txt")) else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
-    sitemap::robots_sitemaps(&text)
-        .iter()
-        .filter_map(|line| {
-            let path = Url::parse(line).map_or_else(|_| line.clone(), |url| url.path().to_owned());
-            inside(dir, &path)
-        })
-        .collect()
+    let (mut found, mut gone) = (Vec::new(), Vec::new());
+    for line in sitemap::robots_sitemaps(&text) {
+        let path = Url::parse(&line).map_or_else(|_| line.clone(), |url| url.path().to_owned());
+        match inside(dir, &path) {
+            Some(path) => found.push(path),
+            None => gone.push(line),
+        }
+    }
+    (found, gone)
 }
 
 fn folder_crawl(dir: &Path, given: Option<&Path>) -> Result<Option<Crawl>> {
-    let start = given.map_or_else(
-        || {
-            let named = robots_in(dir);
-            if !named.is_empty() {
-                return named;
-            }
+    let (mut start, gone) = given.map_or_else(
+        || robots_in(dir),
+        |path| (vec![path.to_path_buf()], Vec::new()),
+    );
+    if start.is_empty() {
+        start.extend(
             GUESSES
                 .iter()
                 .map(|name| dir.join(name))
-                .find(|path| path.is_file())
-                .into_iter()
-                .collect()
-        },
-        |path| vec![path.to_path_buf()],
-    );
-    if start.is_empty() {
+                .find(|path| path.is_file()),
+        );
+    }
+    if start.is_empty() && gone.is_empty() {
         return Ok(None);
     }
     let start = start
@@ -256,6 +275,15 @@ fn folder_crawl(dir: &Path, given: Option<&Path>) -> Result<Option<Crawl>> {
     }
     for read in &mut crawl.read {
         *read = shown(read);
+    }
+    for name in &gone {
+        crawl.notes.push(format!(
+            "robots.txt names the sitemap {}, which is not in the folder",
+            sitemap::quoted(name)
+        ));
+    }
+    for (sitemap, ..) in &mut crawl.odd {
+        *sitemap = shown(sitemap);
     }
     let base = file_url(dir)?.to_string();
     for note in &mut crawl.notes {
@@ -304,20 +332,32 @@ fn page(site: usize, path: String, file: Option<PathBuf>) -> Page {
 struct Builder<'a> {
     request: &'a Request<'a>,
     found: Found,
-    seen: HashSet<(usize, String)>,
-    files: HashSet<(usize, PathBuf)>,
+    seen: HashMap<(usize, String), usize>,
+    files: HashMap<(usize, PathBuf), usize>,
 }
 
 impl Builder<'_> {
-    fn add(&mut self, page: Page) -> bool {
-        let fresh = match &page.file {
-            Some(file) if !page.path.contains('?') => self.files.insert((page.site, file.clone())),
-            _ => self.seen.insert((page.site, key(&page.path))),
-        };
-        if fresh {
-            self.found.pages.push(page);
+    fn known(&self, page: &Page) -> Option<usize> {
+        let by_file = page
+            .file
+            .as_ref()
+            .filter(|_| !page.path.contains('?'))
+            .and_then(|file| self.files.get(&(page.site, file.clone())));
+        by_file
+            .or_else(|| self.seen.get(&(page.site, key(&page.path))))
+            .copied()
+    }
+
+    fn add(&mut self, page: Page) {
+        if self.known(&page).is_some() {
+            return;
         }
-        fresh
+        let position = self.found.pages.len();
+        if let Some(file) = page.file.as_ref().filter(|_| !page.path.contains('?')) {
+            _ = self.files.insert((page.site, file.clone()), position);
+        }
+        _ = self.seen.insert((page.site, key(&page.path)), position);
+        self.found.pages.push(page);
     }
 
     fn leave_out(&mut self, reason: Reason, page: String) {
@@ -326,6 +366,22 @@ impl Builder<'_> {
             group: String::new(),
             page,
         });
+    }
+
+    fn odd(&mut self, entries: Vec<(String, usize, String)>) {
+        for (sitemap, line, text) in entries {
+            self.leave_out(Reason::NotUrl, text.clone());
+            self.found.mismatches.push(Mismatch {
+                rule: MISSING,
+                path: if sitemap.contains("://") {
+                    sitemap
+                } else {
+                    relative(Path::new(&sitemap), self.request.root)
+                },
+                line,
+                message: format!("the sitemap lists {text}, which is not an http(s) URL"),
+            });
+        }
     }
 
     fn folder(&mut self, dir: &Path) -> Result<()> {
@@ -338,7 +394,7 @@ impl Builder<'_> {
         }
         let only_given =
             !self.request.only.is_empty() || (!given.is_empty() && web.sitemap.is_none());
-        let crawl = match &web.sitemap {
+        let mut crawl = match &web.sitemap {
             _ if only_given => None,
             Some(SitemapSource::Switch(false)) => None,
             Some(SitemapSource::At(at)) => {
@@ -358,6 +414,9 @@ impl Builder<'_> {
             }
             Some(SitemapSource::Switch(true)) | None => folder_crawl(dir, None)?,
         };
+        if let Some(crawl) = &mut crawl {
+            self.odd(std::mem::take(&mut crawl.odd));
+        }
         let origin = crawl
             .as_ref()
             .and_then(|crawl| public_origin(&crawl.entries, None));
@@ -389,15 +448,27 @@ impl Builder<'_> {
         for path in given {
             let path = display_path(&path);
             let file = resolve(dir, &path);
-            _ = self.add(page(site, path, file));
+            self.add(page(site, path, file));
         }
         if only_given {
             return Ok(());
         }
+        for link in linked_folders(dir) {
+            self.leave_out(Reason::Linked, format!("/{}/", relative(&link, dir)));
+        }
         let unread = crawl.as_ref().map(|crawl| crawl.notes.clone());
         if let Some((crawl, origin)) = crawl.zip(origin) {
+            let incomplete = !crawl.missing.is_empty();
             self.folder_entries(dir, &mount, crawl, &origin);
             if self.found.pages.iter().any(|page| page.site == site) {
+                if incomplete {
+                    self.found.notes.push(
+                        "a part of the sitemap could not be read, so every HTML page of the folder is audited"
+                            .to_owned(),
+                    );
+                    self.every_file(dir, &html, site);
+                    return Ok(());
+                }
                 return self.unlisted(dir, &html, site);
             }
             self.found.notes.push(format!(
@@ -433,7 +504,7 @@ impl Builder<'_> {
             let whole = address(&entry.url);
             let path = display_path(below(mount, &whole).unwrap_or(&whole));
             if let Some(file) = resolve(dir, &path) {
-                _ = self.add(page(site, path, Some(file)));
+                self.add(page(site, path, Some(file)));
                 continue;
             }
             self.leave_out(Reason::Missing, path);
@@ -455,18 +526,33 @@ impl Builder<'_> {
         for file in html {
             let shown = relative(file, dir);
             let real = file.canonicalize().unwrap_or_else(|_| file.clone());
-            if self.files.contains(&(site, real)) || ERROR_PAGES.contains(&shown.as_str()) {
-                continue;
-            }
-            let Ok(bytes) = std::fs::read(file) else {
-                continue;
-            };
-            if markup::kind(&String::from_utf8_lossy(&bytes), &shown) != Kind::Page {
-                continue;
-            }
             let path = display_path(&encoded(&shown));
-            self.leave_out(Reason::Unlisted, path);
-            if skip.is_match(&shown) {
+            if self.seen.contains_key(&(site, key(&path))) {
+                continue;
+            }
+            if self.files.contains_key(&(site, real.clone())) {
+                if file.is_symlink() {
+                    self.leave_out(Reason::Same, path);
+                }
+                continue;
+            }
+            if ERROR_PAGES.contains(&shown.as_str()) {
+                self.leave_out(Reason::ErrorPage, path);
+                continue;
+            }
+            let reason = match kind_of(file, &shown) {
+                Kind::Fragment => Reason::Fragment,
+                Kind::Redirect => Reason::Redirect,
+                Kind::Copy => Reason::Copy,
+                Kind::Unindexed => Reason::Unindexed,
+                Kind::Page => Reason::Unlisted,
+            };
+            if path == "/" && reason == Reason::Unlisted {
+                self.add(page(site, path, Some(real)));
+            } else {
+                self.leave_out(reason, path);
+            }
+            if reason != Reason::Unlisted || skip.is_match(&shown) {
                 continue;
             }
             self.found.mismatches.push(Mismatch {
@@ -487,18 +573,22 @@ impl Builder<'_> {
             .collect();
         files.sort_by_cached_key(|(shown, _)| display_path(shown));
         for (shown, file) in files {
+            let path = display_path(&encoded(&shown));
             if ERROR_PAGES.contains(&shown.as_str()) {
+                self.leave_out(Reason::ErrorPage, path);
                 continue;
             }
-            let Ok(bytes) = std::fs::read(file) else {
-                continue;
-            };
-            let path = display_path(&encoded(&shown));
-            match markup::kind(&String::from_utf8_lossy(&bytes), &shown) {
-                Kind::Fragment => {}
+            match kind_of(file, &shown) {
+                Kind::Fragment => self.leave_out(Reason::Fragment, path),
                 Kind::Redirect => self.leave_out(Reason::Redirect, path),
                 Kind::Page | Kind::Copy | Kind::Unindexed => {
-                    _ = self.add(page(site, path, Some(file.clone())));
+                    let before = self.found.pages.len();
+                    self.add(page(site, path.clone(), Some(file.clone())));
+                    if self.found.pages.len() == before
+                        && !self.files.contains_key(&(site, file.clone()))
+                    {
+                        self.leave_out(Reason::Same, path);
+                    }
                 }
             }
         }
@@ -514,17 +604,17 @@ impl Builder<'_> {
         });
         if !self.request.only.is_empty() {
             for path in self.request.only {
-                _ = self.add(page(site, display_path(path), None));
+                self.add(page(site, display_path(path), None));
             }
             return Ok(());
         }
         for url in given {
-            _ = self.add(page(site, address(url), None));
+            self.add(page(site, address(url), None));
         }
         let folders = |target: &Target| matches!(target, Target::Dir(_));
         if !self.request.targets.iter().any(folders) {
             for path in &self.request.web.pages {
-                _ = self.add(page(site, display_path(path), None));
+                self.add(page(site, display_path(path), None));
             }
         }
         let start = match &self.request.web.sitemap {
@@ -549,23 +639,24 @@ impl Builder<'_> {
                     .fold(String::new(), |text, note| format!("{text}\n  {note}"))
             );
         }
-        if crawl.incomplete {
+        if !crawl.missing.is_empty() {
             bail!(
                 "a part of {} would be left out of the audit; repair its sitemaps, pass one that works with --sitemap=URL, or list pages with urls-from{}",
                 live::origin(origin),
                 crawl
-                    .notes
+                    .missing
                     .iter()
                     .take(MOST_REASONS)
                     .fold(String::new(), |text, reason| format!("{text}\n  {reason}"))
             );
         }
+        self.odd(crawl.odd);
         self.found.notes.extend(crawl.notes);
         self.found.sitemaps.extend(crawl.read);
         let public = public_origin(&crawl.entries, Some(origin)).unwrap_or_else(|| origin.clone());
         for entry in crawl.entries {
             if same_site(&entry.url, &public) {
-                _ = self.add(page(site, address(&entry.url), None));
+                self.add(page(site, address(&entry.url), None));
             } else {
                 self.leave_out(Reason::OtherSite, entry.url.to_string());
             }
@@ -581,10 +672,18 @@ impl Builder<'_> {
             .map_or_else(String::new, |bytes| {
                 String::from_utf8_lossy(&bytes).into_owned()
             });
-        let named: Vec<Url> = sitemap::robots_sitemaps(&robots)
+        let named = sitemap::robots_sitemaps(&robots)
             .iter()
-            .filter_map(|line| Some(on(origin, &origin.join(line).ok()?)))
-            .collect();
+            .map(|line| {
+                origin.join(line).map(|url| on(origin, &url)).map_err(|error| {
+                    anyhow!(
+                        "the robots.txt of {} names the sitemap {}, which is not a URL: {error}; repair it, or pass --sitemap=URL",
+                        live::origin(origin),
+                        sitemap::quoted(line)
+                    )
+                })
+            })
+            .collect::<Result<Vec<Url>>>()?;
         if !named.is_empty() {
             return Ok(named);
         }
@@ -646,19 +745,17 @@ impl Builder<'_> {
         wanted.name = item.name;
         wanted.form_factors = item.form_factors.unwrap_or_default();
         wanted.budgets = item.budgets;
-        let same = |other: &Page| {
-            other.site == site
-                && (key(&other.path) == key(&wanted.path)
-                    || (other.file.is_some() && other.file == wanted.file))
-        };
-        if let Some(known) = self.found.pages.iter_mut().find(|other| same(other)) {
+        let known = self
+            .known(&wanted)
+            .and_then(|position| self.found.pages.get_mut(position));
+        if let Some(known) = known {
             known.name = wanted.name.or_else(|| known.name.take());
             if !wanted.form_factors.is_empty() {
                 known.form_factors = wanted.form_factors;
             }
             known.budgets = wanted.budgets.or_else(|| known.budgets.take());
         } else {
-            _ = self.add(wanted);
+            self.add(wanted);
         }
         Ok(())
     }
@@ -689,8 +786,8 @@ pub(crate) fn discover(request: &Request<'_>) -> Result<Found> {
     let mut builder = Builder {
         request,
         found: Found::default(),
-        seen: HashSet::new(),
-        files: HashSet::new(),
+        seen: HashMap::new(),
+        files: HashMap::new(),
     };
     let mut origins: Vec<Url> = Vec::new();
     for target in request.targets {
