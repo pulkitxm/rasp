@@ -59,7 +59,7 @@ enum End {
 
 pub(super) const ROUTINES: &[&str] = &["procedure", "function", "trigger", "event"];
 
-const OBJECTS: &[&str] = &[
+pub(super) const OBJECTS: &[&str] = &[
     "table",
     "view",
     "index",
@@ -234,7 +234,7 @@ impl Routine {
             if ROUTINES.iter().any(|routine| is(routine)) {
                 self.has_opened = false;
                 self.verb = Verb::Other;
-            } else if token.text == "(" || OBJECTS.iter().any(|object| is(object)) {
+            } else if OBJECTS.iter().any(|object| is(object)) {
                 self.verb = Verb::Other;
             }
         }

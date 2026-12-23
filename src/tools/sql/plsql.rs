@@ -9,20 +9,37 @@ enum Buffer {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum Behind {
+enum Last {
     #[default]
-    Nothing,
-    Routine,
-    End,
+    Other,
+    Semicolon,
+    As,
+    Compound,
+    Itself,
+    Kind,
+    Type,
+    End {
+        is_at_an_edge: bool,
+    },
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Open {
+    Block,
+    Package,
+    Case,
+}
+
+const KINDS_OF_METHODS: &[&str] = &["member", "static", "map", "order", "constructor"];
 
 #[derive(Debug, Default)]
 pub(super) struct Plsql {
     buffer: Buffer,
     start: usize,
-    depth: usize,
-    is_package: bool,
-    behind: Behind,
+    open: Vec<Open>,
+    last: Last,
+    brackets: usize,
+    names_a_routine: bool,
     waits_for_begin: usize,
     is_wrong: bool,
 }
@@ -34,10 +51,10 @@ impl Plsql {
 
     pub(super) fn finish(&mut self) -> Option<usize> {
         let mut block = std::mem::take(self);
-        if block.behind == Behind::End {
+        if matches!(block.last, Last::End { .. }) {
             block.close();
         }
-        let is_whole = block.depth == 0 && block.waits_for_begin == 0 && !block.is_wrong;
+        let is_whole = block.open.is_empty() && block.waits_for_begin == 0 && !block.is_wrong;
         (block.is_in_a_block() && !is_whole).then_some(block.start)
     }
 
@@ -52,8 +69,9 @@ impl Plsql {
                 self.start = token.start;
                 self.buffer = Buffer::Block;
                 if is("begin") {
-                    self.depth = 1;
+                    self.open.push(Open::Block);
                 } else {
+                    self.last = Last::As;
                     self.waits_for_begin = 1;
                 }
             }
@@ -66,20 +84,23 @@ impl Plsql {
                 if is_one_of(&["procedure", "function", "package", "trigger", "type"]) =>
             {
                 self.buffer = Buffer::Block;
-                if is_one_of(&["procedure", "function"]) {
-                    self.behind = Behind::Routine;
+                self.names_a_routine = is_one_of(&["procedure", "function"]);
+                if is("package") {
+                    self.open.push(Open::Package);
+                } else if is("type") {
+                    self.last = Last::Type;
                 }
-                self.is_package = is("package");
-                self.depth = usize::from(self.is_package);
             }
             Buffer::Create | Buffer::Statement => self.buffer = Buffer::Statement,
         }
     }
 
     fn take_in_a_block(&mut self, token: &Token<'_>, is: &dyn Fn(&str) -> bool) {
-        if self.behind == Behind::End {
-            self.behind = Behind::Nothing;
-            if is("if") || is("loop") {
+        let mut last = std::mem::take(&mut self.last);
+        if let Last::End { is_at_an_edge } = last {
+            last = Last::Other;
+            let ends_a_case = self.open.last() == Some(&Open::Case) && !is_at_an_edge;
+            if is("if") || (is("loop") && !ends_a_case) {
                 return;
             }
             self.close();
@@ -87,35 +108,58 @@ impl Plsql {
                 return;
             }
         }
+        match token.text {
+            "(" => self.brackets += 1,
+            ")" => self.brackets = self.brackets.saturating_sub(1),
+            _ => {}
+        }
+        let may_declare = matches!(last, Last::Semicolon | Last::As | Last::Kind);
         if token.text == ";" {
-            self.behind = Behind::Nothing;
-        } else if is("procedure") || is("function") {
-            self.behind = Behind::Routine;
-        } else if self.behind == Behind::Routine && (is("is") || is("as")) {
-            self.behind = Behind::Nothing;
-            self.waits_for_begin += 1;
-        } else if is("language") || is("external") {
+            self.brackets = 0;
+            self.names_a_routine = false;
+            self.last = Last::Semicolon;
+        } else if (is("procedure") || is("function")) && may_declare {
+            self.names_a_routine = true;
+        } else if (is("is") || is("as")) && self.brackets == 0 && last != Last::Itself {
+            self.waits_for_begin += usize::from(self.names_a_routine);
+            self.names_a_routine = false;
+            self.last = Last::As;
+        } else if (is("language") || is("external")) && last == Last::As {
             self.waits_for_begin = self.waits_for_begin.saturating_sub(1);
         } else if is("declare") {
             self.waits_for_begin += 1;
+            self.last = Last::As;
         } else if is("begin") {
-            if self.waits_for_begin > 0 {
-                self.waits_for_begin -= 1;
-                self.depth += 1;
-            } else if self.is_package && self.depth == 1 {
-                self.is_package = false;
-            } else {
-                self.depth += 1;
-            }
-        } else if is("case") || is("compound") || (is("body") && !self.is_package) {
-            self.depth += 1;
+            self.begin();
+        } else if is("case") {
+            self.open.push(Open::Case);
+        } else if (is("trigger") && last == Last::Compound) || (is("body") && last == Last::Type) {
+            self.open.push(Open::Block);
         } else if is("end") {
-            self.behind = Behind::End;
+            self.last = Last::End {
+                is_at_an_edge: last == Last::Semicolon,
+            };
+        } else if is("compound") {
+            self.last = Last::Compound;
+        } else if is("self") {
+            self.last = Last::Itself;
+        } else if KINDS_OF_METHODS.iter().any(|kind| is(kind)) {
+            self.last = Last::Kind;
         }
     }
 
-    const fn close(&mut self) {
-        self.is_wrong |= self.depth == 0;
-        self.depth = self.depth.saturating_sub(1);
+    fn begin(&mut self) {
+        if self.waits_for_begin > 0 {
+            self.waits_for_begin -= 1;
+            self.open.push(Open::Block);
+        } else if self.open == [Open::Package] {
+            self.open = vec![Open::Block];
+        } else {
+            self.open.push(Open::Block);
+        }
+    }
+
+    fn close(&mut self) {
+        self.is_wrong |= self.open.pop().is_none();
     }
 }

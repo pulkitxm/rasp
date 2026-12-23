@@ -387,6 +387,7 @@ fn a_routine_without_its_end_stays_unread() {
         "SELECT 1; END END;",
         "CREATE TEMPORARY TABLE log (id INT, event INT); SELECT 1; END LOOP;",
         "CREATE TABLE event (id INT); SELECT 1; END WHILE;",
+        "SELECT 1;\nEND;\nCREATE DEFINER=CURRENT_USER() PROCEDURE q ()\nBEGIN\n  BEGIN\n  SELECT 1;",
         "SET a = 1; UNTIL a = 1 END REPEAT;",
         "SELECT 1;\nCREATE PROCEDURE q ()\nBEGIN\n  SELECT 2;",
         "WHILE a < 1 DO SELECT 1; END LOOP;",
@@ -559,7 +560,7 @@ fn a_tab_after_delimiter_and_quoted_words_of_sqlplus_are_read() {
         ),
         (
             "db/oracle/a.sql",
-            "COLUMN y HEADING 'Copied from db' FORMAT A10\nDEFINE d = 'a (b)'\nVARIABLE x VARCHAR2(30)\nSELECT y FROM t;\n",
+            "COLUMN y HEADING 'Copied from db' FORMAT A10\nCOLUMN \"Total Sales\" FORMAT 999\nSET LINESIZE 200 UNDERLINE =\nDEFINE d = 'a (b)'\nVARIABLE x VARCHAR2(30)\nSELECT y FROM t;\n",
         ),
     ] {
         let dir = project(&[(file, text)]);
@@ -597,6 +598,10 @@ fn whole_plsql_blocks_end_at_their_slash() {
         "CREATE OR REPLACE PROCEDURE q IS\n  a NUMBER;\nBEGIN\n  a := CASE WHEN a = 1 THEN 2 ELSE 3 END;\nEND q;",
         "CREATE OR REPLACE PACKAGE pk IS\n  PROCEDURE a;\nEND pk;",
         "CREATE OR REPLACE PACKAGE BODY pk IS\n  PROCEDURE a IS\n  BEGIN\n    NULL;\n  END;\nEND pk;",
+        "BEGIN\n  UPDATE t SET body = 'x' WHERE a = 1;\nEND;",
+        "CREATE OR REPLACE PROCEDURE p IS\n  body CLOB;\n  compound NUMBER;\n  language VARCHAR2(10);\nBEGIN\n  NULL;\nEND;",
+        "CREATE OR REPLACE TYPE t AS OBJECT (\n  a NUMBER,\n  CONSTRUCTOR FUNCTION t (a NUMBER) RETURN SELF AS RESULT\n);",
+        "CREATE OR REPLACE PROCEDURE p IS\nBEGIN\n  WHILE i < CASE WHEN a = 1 THEN 1 ELSE 2 END LOOP\n    i := i + 1;\n  END LOOP;\nEND;",
     ] {
         let text = format!("SET ECHO OFF\n{block}\n/\nSHOW ERRORS\nSELECT a FROM t;\n");
         let dir = project(&[("db/oracle/a.sql", &text)]);
@@ -606,7 +611,19 @@ fn whole_plsql_blocks_end_at_their_slash() {
 
 #[test]
 fn a_comment_for_mysql_without_a_routine_is_left_alone() {
-    let text = "DELIMITER $$\n/*!40000 ALTER TABLE event DISABLE KEYS */$$\n/*!50003 ALTER EVENT e ENABLE */$$\nCREATE PROCEDURE p ()\nBEGIN\n  SELECT 1;\nEND$$\nDELIMITER ;\n";
+    let text = "DELIMITER $$\n/*!40000 ALTER TABLE event DISABLE KEYS */$$\n/*!50003 ALTER EVENT e ENABLE */$$\n/*!50003 CREATE TABLE event (a INT) */$$\nCREATE PROCEDURE p ()\nBEGIN\n  SELECT 1;\nEND$$\nDELIMITER ;\n";
     let dir = project(&[("db/mysql/a.sql", text)]);
     assert_eq!(unread(dir.path()), Vec::<String>::new());
+}
+
+#[test]
+fn a_routine_in_part_of_a_comment_for_mysql_is_named_as_unread() {
+    for hidden in [
+        "/*!50003 CREATE*/ /*!50020 DEFINER=`a`@`b` PROCEDURE p () BEGIN SELCT (((; END */",
+        "/*!50003 ALTER EVENT e DO BEGIN SELCT (((; END */",
+    ] {
+        let text = format!("DELIMITER $$\n{hidden}$$\nDELIMITER ;\n");
+        let dir = project(&[("db/mysql/a.sql", &text)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{text}");
+    }
 }

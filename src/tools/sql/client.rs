@@ -5,7 +5,7 @@ use sqruff_lib_core::templaters::{
     RawFileSlice, TemplateSliceKind, TemplatedFile, TemplatedFileSlice,
 };
 
-use super::blocks::Blocks;
+use super::blocks::{Blocks, OBJECTS, ROUTINES};
 use super::lexer::{Kind, Lexer, Syntax, chosen_separator, is_line_command};
 use super::plsql::Plsql;
 
@@ -361,17 +361,18 @@ fn command(text: &str, dialect: DialectKind, starts_line: bool) -> Option<Comman
 
 fn without_quoted(text: &str) -> String {
     let mut quote = None;
-    let kept = text.chars().filter(|&letter| {
-        let is_quote = matches!(letter, '\'' | '"');
+    let mut kept = String::with_capacity(text.len());
+    for letter in text.chars() {
         if quote.is_some() {
             quote = quote.filter(|open| *open != letter);
-            false
+        } else if matches!(letter, '\'' | '"') {
+            quote = Some(letter);
+            kept.push('_');
         } else {
-            quote = is_quote.then_some(letter);
-            !is_quote
+            kept.push(letter);
         }
-    });
-    kept.collect()
+    }
+    kept
 }
 
 fn sqlplus(name: &str, text: &str) -> bool {
@@ -396,8 +397,10 @@ fn sqlplus(name: &str, text: &str) -> bool {
     let word = |at: usize| words.get(at).map_or("", |word| word.trim_end_matches(';'));
     let argument = word(1);
     if is_one_of(&["set"]) {
+        let assigned = words.iter().position(|word| word.starts_with('='));
+        let is_assigned = assigned.is_some_and(|at| at + 1 < words.len());
         let is_known = |option: &&str| option.starts_with(argument);
-        return argument.len() > 2 && !bare.contains('=') && SQLPLUS_OPTIONS.iter().any(is_known);
+        return argument.len() > 2 && !is_assigned && SQLPLUS_OPTIONS.iter().any(is_known);
     }
     if is_one_of(&["col", "column"]) && !word(2).is_empty() {
         let is_known = |option: &&str| option.starts_with(word(2));
@@ -494,13 +497,20 @@ fn hides_a_routine(text: &str) -> bool {
         return false;
     };
     let code = code.trim_start_matches(|letter: char| letter.is_ascii_digit());
-    let mut words = code.split_whitespace();
-    let is_routine = |word: &str| {
-        let mut routines = super::blocks::ROUTINES.iter();
-        routines.any(|routine| word.eq_ignore_ascii_case(routine))
-    };
-    let first = words.next().unwrap_or("");
-    is_routine(first) || (first.eq_ignore_ascii_case("create") && words.any(is_routine))
+    let words: Vec<_> = code
+        .split(|letter: char| !(letter.is_alphanumeric() || letter == '_'))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let is_in =
+        |names: &[&str], word: &str| names.iter().any(|name| word.eq_ignore_ascii_case(name));
+    let first = words.first().copied().unwrap_or("");
+    let creates = is_in(ROUTINES, first)
+        || is_in(&["create", "definer"], first)
+        || (is_in(&["alter"], first) && words.iter().any(|word| is_in(&["do"], word)));
+    let object = words
+        .iter()
+        .find(|word| is_in(ROUTINES, word) || is_in(OBJECTS, word));
+    creates && object.is_some_and(|word| is_in(ROUTINES, word))
 }
 
 #[derive(Default)]
