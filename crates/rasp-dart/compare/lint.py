@@ -18,6 +18,8 @@ def rules():
 
 
 def prepare(corpus, root):
+    if root.exists():
+        shutil.rmtree(root)
     shutil.copytree(
         corpus,
         root,
@@ -65,7 +67,12 @@ def main():
     if version.returncode:
         sys.exit("the comparison did not run: there is no Dart SDK")
     print(version.stdout.strip())
-    made_with = {"dart": version.stdout.strip(), "rules": rules()}
+    packages = sorted(folder.name for folder in options.corpus.iterdir())
+    made_with = {
+        "dart": version.stdout.strip(),
+        "rules": rules(),
+        "packages": packages,
+    }
     options.work.mkdir(parents=True, exist_ok=True)
     root = (options.work / "lint").resolve()
     found = options.work / "analyzed.json"

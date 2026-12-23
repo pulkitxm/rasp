@@ -121,6 +121,7 @@ pub(crate) type Scope = (Option<PathBuf>, Option<PathBuf>);
 pub(crate) enum Place {
     File(PathBuf),
     Nowhere,
+    Listed(&'static str),
     Unknown,
 }
 
@@ -195,11 +196,12 @@ impl Settings {
                 return Place::Unknown;
             }
         }
-        if WITHOUT_PRINT.lines().any(|known| known == name) {
-            Place::Nowhere
-        } else {
-            Place::Unknown
-        }
+        WITHOUT_PRINT
+            .lines()
+            .find(|line| line.split(' ').next() == Some(name))
+            .map_or(Place::Unknown, |line| {
+                Place::Listed(line.get(name.len()..).unwrap_or_default())
+            })
     }
 
     pub fn exclusion(&self, file: &Path) -> Exclusion {
@@ -1367,12 +1369,12 @@ mod tests {
         let mirror = "packages:\n  logger: {source: hosted, version: 1.0.0, description: {name: logger, url: 'https://pub.example.com'}}\n";
         let public = "packages:\n  logger: {source: hosted, version: 1.0.0, description: {name: logger, url: 'https://pub.dev'}}\n";
         for (source, lock, expected) in [
-            ("^1.0.0", "", Place::Nowhere),
-            ("^1.0.0", public, Place::Nowhere),
+            ("^1.0.0", "", Place::Listed("")),
+            ("^1.0.0", public, Place::Listed("")),
             (
                 "{hosted: 'https://pub.dev', version: ^1.0.0}",
                 "",
-                Place::Nowhere,
+                Place::Listed(""),
             ),
             ("{path: ../logger_fork}", "", Place::Unknown),
             (
@@ -1484,7 +1486,7 @@ mod tests {
             assert_eq!(settings.place(&uri, &file), Place::File(library));
         }
         assert_eq!(place("package:http/http.dart"), Place::Unknown);
-        assert_eq!(place("package:args/args.dart"), Place::Nowhere);
+        assert_eq!(place("package:args/args.dart"), Place::Listed(""));
     }
 
     #[test]

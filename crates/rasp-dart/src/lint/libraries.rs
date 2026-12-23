@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Instant;
@@ -34,6 +34,14 @@ fn tracked_value(name: &str) -> Option<&'static str> {
 
 fn tracked_type(name: &str) -> Option<&'static str> {
     CORE_TYPES.get_key_value(name).map(|(name, _)| *name)
+}
+
+fn listed(names: &str, name: &str) -> Answer {
+    if names.split(' ').any(|listed| listed == name) {
+        Answer::Unknown
+    } else {
+        Answer::No
+    }
 }
 
 fn tracked(name: &str) -> Option<&'static str> {
@@ -91,6 +99,12 @@ struct Library {
     private_types: HashMap<String, PrivateType>,
     are_parts_there: bool,
     are_parts_read: bool,
+}
+
+#[derive(Debug)]
+pub struct CoreNames {
+    pub declared: BTreeSet<&'static str>,
+    pub exported: Vec<(String, BTreeSet<&'static str>)>,
 }
 
 impl Library {
@@ -440,7 +454,7 @@ impl Libraries {
                 match settings.place(part, &path) {
                     Place::File(part) => open.push(part),
                     Place::Nowhere => library.are_parts_there = false,
-                    Place::Unknown => library.are_parts_read = false,
+                    Place::Unknown | Place::Listed(_) => library.are_parts_read = false,
                 }
             }
         }
@@ -523,6 +537,7 @@ impl Libraries {
                 answer = answer.max(match source.settings.place(&import.uri, path) {
                     Place::Nowhere => Answer::No,
                     Place::Unknown => Answer::Unknown,
+                    Place::Listed(names) => listed(names, name),
                     Place::File(path) => self.exports(name, path, source)?,
                 });
                 if answer == Answer::Yes {
@@ -554,6 +569,7 @@ impl Libraries {
             match settings.place(&export.uri, path) {
                 Place::Nowhere => {}
                 Place::Unknown => answer = Answer::Unknown,
+                Place::Listed(names) => answer = answer.max(listed(names, name)),
                 Place::File(path) => exported.push(path),
             }
         }
@@ -629,13 +645,18 @@ impl Libraries {
             .extend(answers);
     }
 
-    pub fn exports_without_core_names(&self, path: &Path) -> Option<Vec<String>> {
-        let unit = self.unit(path).filter(|unit| unit.declares.is_empty())?;
-        let exports = unit
-            .exports
-            .iter()
-            .filter(|export| export.shown.as_ref().is_none_or(|shown| !shown.is_empty()));
-        Some(exports.map(|export| export.uri.clone()).collect())
+    pub fn core_names(&self, path: &Path) -> Option<CoreNames> {
+        let unit = self.unit(path)?;
+        let all = [PRINT].into_iter().chain(OBJECT_MEMBERS);
+        let all: Vec<&str> = all.chain(CORE_TYPES.keys().copied()).collect();
+        let shown = |export: &Link| {
+            let shown = all.iter().copied().filter(|name| export.shows(name));
+            (export.uri.clone(), shown.collect())
+        };
+        Some(CoreNames {
+            declared: unit.declares.iter().copied().collect(),
+            exported: unit.exports.iter().map(shown).collect(),
+        })
     }
 }
 

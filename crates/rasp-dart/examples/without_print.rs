@@ -24,18 +24,36 @@ fn libraries(folder: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-fn exported(folder: &Path, known: &Libraries) -> Option<BTreeSet<String>> {
+type Names = BTreeSet<&'static str>;
+
+struct Package {
+    names: Names,
+    exports: BTreeMap<String, Names>,
+}
+
+fn package(folder: &Path, known: &Libraries) -> Option<Package> {
     let mut files = Vec::new();
     libraries(&folder.join("lib"), &mut files);
-    let mut packages = BTreeSet::new();
+    let mut package = Package {
+        names: Names::new(),
+        exports: BTreeMap::new(),
+    };
     for file in files {
-        for uri in known.exports_without_core_names(&file)? {
-            if let Some(path) = uri.strip_prefix("package:") {
-                packages.insert(path.split('/').next().unwrap_or(path).to_owned());
+        let found = known.core_names(&file)?;
+        package.names.extend(found.declared);
+        for (uri, names) in found.exported {
+            if let Some(path) = uri.strip_prefix("package:")
+                && !names.is_empty()
+            {
+                let name = path.split('/').next().unwrap_or(path).to_owned();
+                package.exports.entry(name).or_default().extend(names);
             }
         }
     }
-    Some(packages)
+    package
+        .exports
+        .retain(|name, _| !FLUTTER.contains(&name.as_str()));
+    Some(package)
 }
 
 fn main() {
@@ -46,24 +64,35 @@ fn main() {
         let folder = entry.unwrap().path();
         let name = folder.file_name().unwrap().to_string_lossy().into_owned();
         if let Some((name, _)) = name.rsplit_once('-')
-            && let Some(exported) = exported(&folder, &known)
+            && let Some(package) = package(&folder, &known)
         {
-            packages.insert(name.to_owned(), exported);
+            packages.insert(name.to_owned(), package);
         }
     }
     loop {
-        let before = packages.len();
-        let left: BTreeSet<String> = packages.keys().cloned().collect();
-        packages.retain(|_, exported| {
-            exported
-                .iter()
-                .all(|name| left.contains(name) || FLUTTER.contains(&name.as_str()))
+        let before: BTreeMap<String, Names> = packages
+            .iter()
+            .map(|(name, package)| (name.clone(), package.names.clone()))
+            .collect();
+        packages.retain(|_, package| {
+            for (name, shown) in &package.exports {
+                let Some(names) = before.get(name) else {
+                    return false;
+                };
+                package.names.extend(names.intersection(shown));
+            }
+            !package.names.contains("print")
         });
-        if packages.len() == before {
+        let is_done = packages.len() == before.len()
+            && packages
+                .iter()
+                .all(|(name, package)| before.get(name) == Some(&package.names));
+        if is_done {
             break;
         }
     }
-    for name in packages.keys() {
-        println!("{name}");
+    for (name, package) in packages {
+        let line: Vec<&str> = std::iter::once(&*name).chain(package.names).collect();
+        println!("{}", line.join(" "));
     }
 }

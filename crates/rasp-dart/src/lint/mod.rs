@@ -22,7 +22,7 @@ use crate::project::normal;
 use crate::token::TokenId;
 use crate::{Result, parse};
 
-pub use libraries::Libraries;
+pub use libraries::{CoreNames, Libraries};
 pub use rules::RULES;
 pub use settings::{Rules, Severity};
 

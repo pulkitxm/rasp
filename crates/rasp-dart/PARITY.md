@@ -96,7 +96,7 @@ The formatter adds 0.95 MB to a stripped release binary that already contains th
 The files are those of the 1,021 pinned packages in `compare/packages.tsv`, with all 55 rules turned on and the options files of the packages themselves replaced, so no plugin of a package runs. A finding is the same when the rule, the line and the column are the same. The commands are:
 
 ```sh
-python3 crates/rasp-dart/compare/corpus.py corpus
+python3 crates/rasp-dart/compare/corpus.py crates/rasp-dart/compare/packages.tsv corpus
 cargo build --release -p rasp-dart --examples
 python3 crates/rasp-dart/compare/lint.py corpus work
 ```
@@ -120,7 +120,7 @@ The rules are also compared on the dart_style test inputs that have no syntax er
 | 53       | `type_init_formals`                   | Wrong in the reference. For the same reason it does not know the types, and takes `Widget` and `Widget?` for the same type.                                                                                   |
 | 3        | `library_private_types_in_public_api` | The type is that of a parameter of a superclass in another part of the library.                                                                                                                               |
 
-rasp names a rule once per run when it meets a place that it cannot decide:
+rasp names a rule once per run when it meets a place that it cannot decide and that no `// ignore:` covers:
 
 | Findings | Rule                | Cause                                                                                                |
 | -------- | ------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -195,12 +195,13 @@ They need the types or values of expressions, the members of a superclass, `pubs
 ### Decisions
 
 - `linter: rules:`, `analyzer: errors:`, `analyzer: exclude:`, `include:`, `// ignore:` and `// ignore_for_file:` work as in `dart analyze`.
-- An `include:` of a well-known lint package works before `pub get`. `compare/lint_sets.py` reads every stable version of `dart_flutter_team_lints`, `effective_dart`, `flame_lint`, `flint`, `flutter_lints`, `leancode_lint`, `lint`, `lints`, `pedantic`, `pedantic_mono`, `serverpod_lints`, `supabase_lints` and `very_good_analysis` from pub.dev and writes the rules that rasp has and the formatter options to `src/lint/sets.json`. A set whose version is newer than that list is not found, and the run says so. The version comes from `pubspec.lock` when the constraint in `pubspec.yaml` allows it, with `pubspec_overrides.yaml` and the root of a pub workspace taken into account. Without such a lock file, rasp tries every version that the constraint allows, also of the sets that a set includes. A rule on which these versions differ is not checked, and the run names it once.
-- The included files of other packages need `pub get`. The run names them once.
+- An `include:` of a well-known lint package works before `pub get`. `compare/lint_sets.py` reads every stable version of `dart_flutter_team_lints`, `effective_dart`, `flame_lint`, `flint`, `flutter_lints`, `leancode_lint`, `lint`, `lints`, `pedantic`, `pedantic_mono`, `serverpod_lints`, `supabase_lints` and `very_good_analysis` from pub.dev and writes the rules that rasp has and the formatter options to `src/lint/sets.json`. A set whose version is newer than that list is not found, and the run says so. The version comes from `pubspec.lock` when the constraint in `pubspec.yaml` allows it, with `pubspec_overrides.yaml` and the root of a pub workspace taken into account. Without such a lock file, rasp tries every version that the constraint allows, also of the sets that a set includes, and uses one version of a package for the whole project, as pub does. A rule on which these versions differ is not checked, and the run names it once. The same holds for a file that only some versions exclude. After 256 combinations rasp stops and names every rule that these sets can turn on. The list has the files in `lib` itself whose names do not hold a version, and not those in folders below it.
+- The included files of other packages need `pub get`, unless the package has a `path` in `pubspec.yaml`. The run names them once. After `pub get`, a set that is not a dependency is not found, as in `dart analyze`.
+- A package with a `package_config.json` in a parent folder that does not list it uses the language version of that folder, as in `dart format`. Run `dart pub get` in the package itself.
 - A file with a syntax error gives one `dart/syntax_error` finding. `dart analyze` often gives several.
 - A default value of a wrong type, such as `Unknown x = null` where the type `Unknown` does not exist, gives no `avoid_init_to_null` finding.
-- `avoid_print` accepts a `print` of the library or of a library that it imports, through any number of exports and parts, also in packages. When an imported package is not installed and is not on the list of 952 packages without a `print` (made from one version of each package), rasp does not report the call and says once that the rule was not checked everywhere. The list is generated by the example `without_print`.
-- In an extension, `this.name` can mean a member of the extended type that has the same name as a member of the extension. rasp knows the members of the types of `dart:core` and of classes in the same file (`compare/core_members.dart` writes the list). For other types it does not report the place and names the rule once.
+- `avoid_print` accepts a `print` of the library or of a library that it imports, through any number of exports and parts, also in packages. When an imported package is not installed, rasp looks it up in a list of 949 packages that export no `print` (made from one version of each package). If the package is not on it, or comes from git, a folder or another host, rasp does not report the call and says once that the rule was not checked everywhere. `cargo run --release -p rasp-dart --example without_print corpus` prints the list, with the names of `dart:core` that a package declares itself.
+- In an extension, `this.name` can mean a member of the extended type that has the same name as a member of the extension. rasp knows the members of the types of `dart:core` and of classes in the same file (`compare/core_members.dart` writes the list). For other types, and when an import declares a type with the name of one of `dart:core`, it does not report the place and names the rule once.
 - `print` called with the prefix of a library that exports `dart:core` gives no `avoid_print` finding.
 - A constructor of a type with `@internal` can take private types, as in `dart analyze`. rasp takes every annotation with that name for the one of `package:meta`, unless the file declares the name itself.
 

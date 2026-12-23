@@ -37,6 +37,7 @@ struct Lock {
     versions: HashMap<String, Option<PackageVersion>>,
     folders: Arc<Folders>,
     is_damaged: bool,
+    is_complete: bool,
 }
 
 #[derive(Debug, Default)]
@@ -235,6 +236,7 @@ impl Lock {
             versions,
             folders: Arc::new(folders),
             is_damaged,
+            is_complete: packages.is_some(),
         }
     }
 }
@@ -430,6 +432,7 @@ impl Projects {
         package: &str,
         damaged: &mut dyn FnMut(PathBuf),
     ) -> Result<Pinned, String> {
+        let mut otherwise = Pinned::Unknown;
         for directory in directory.ancestors() {
             let pubspec = self.pubspec(directory)?;
             if !pubspec.exists {
@@ -465,6 +468,9 @@ impl Projects {
                 },
             };
             if wanted.is_empty() && locked.is_none() {
+                if lock.is_complete {
+                    otherwise = Pinned::Elsewhere;
+                }
                 continue;
             }
             let wanted: Option<Vec<Constraint>> = wanted.into_iter().collect();
@@ -481,6 +487,6 @@ impl Projects {
                 _ => Pinned::To(wanted),
             });
         }
-        Ok(Pinned::Unknown)
+        Ok(otherwise)
     }
 }
