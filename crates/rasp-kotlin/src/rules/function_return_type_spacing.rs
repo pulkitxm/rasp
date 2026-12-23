@@ -1,7 +1,7 @@
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{COLON, FUN};
+use crate::kind::{COLON, FUN, KindSet};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -47,6 +47,10 @@ impl FunctionReturnTypeSpacingRule {
 }
 
 impl Rule for FunctionReturnTypeSpacingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[FUN])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.max_line_length = config.max_line_length();
     }

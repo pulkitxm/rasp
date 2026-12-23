@@ -1,12 +1,16 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::THEN;
+use crate::kind::{KindSet, THEN};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
 pub struct ThenSpacingRule;
 
 impl Rule for ThenSpacingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[THEN])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != THEN {
             return Ok(());

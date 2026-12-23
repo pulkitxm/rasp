@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
-use std::rc::Rc;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -8,7 +7,7 @@ use regex::Regex;
 use crate::budget::{Budget, Limit};
 use crate::config::{CodeStyle, Config, EndOfLine};
 use crate::ext::Flow;
-use crate::kind::{COMMENTS, ERROR_ELEMENT, FILE, PROPERTY_ACCESSOR, SEMICOLON};
+use crate::kind::{COMMENTS, ERROR_ELEMENT, FILE, Kind, KindSet, PROPERTY_ACCESSOR, SEMICOLON};
 use crate::meaning::{Change, difference};
 use crate::parser::{TOO_COMPLEX, parse_within};
 use crate::rules::{self, Definition};
@@ -141,6 +140,14 @@ impl Emitter {
 }
 
 pub trait Rule {
+    fn kinds(&self) -> KindSet {
+        KindSet::ALL
+    }
+
+    fn kinds_after(&self) -> KindSet {
+        KindSet::ALL
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         let _ = config;
     }
@@ -209,10 +216,75 @@ enum Broken {
     Limit(Limit),
 }
 
+type Mask = u128;
+
+const _: () = assert!(rules::all().len() <= Mask::BITS as usize);
+
+#[derive(Clone, Copy, Default)]
+struct Masks {
+    before: Mask,
+    after: Mask,
+}
+
+impl Masks {
+    const fn at(self, phase: Phase) -> Mask {
+        match phase {
+            Phase::Before => self.before,
+            Phase::After => self.after,
+        }
+    }
+
+    const fn at_mut(&mut self, phase: Phase) -> &mut Mask {
+        match phase {
+            Phase::Before => &mut self.before,
+            Phase::After => &mut self.after,
+        }
+    }
+}
+
+struct Interests {
+    everywhere: Masks,
+    by_kind: Vec<Masks>,
+}
+
+impl Interests {
+    fn new(rules: &[Active], every_kind: bool) -> Self {
+        let mut interests = Self {
+            everywhere: Masks::default(),
+            by_kind: vec![Masks::default(); Kind::COUNT],
+        };
+        for (index, active) in rules.iter().enumerate() {
+            let bit = 1 << index;
+            for (phase, set) in [
+                (Phase::Before, active.rule.kinds()),
+                (Phase::After, active.rule.kinds_after()),
+            ] {
+                if every_kind || set.is_all() {
+                    *interests.everywhere.at_mut(phase) |= bit;
+                    continue;
+                }
+                for kind in std::iter::once(FILE.index()).chain(set.indexes()) {
+                    if let Some(masks) = interests.by_kind.get_mut(kind) {
+                        *masks.at_mut(phase) |= bit;
+                    }
+                }
+            }
+        }
+        interests
+    }
+
+    fn of(&self, kind: Kind, phase: Phase) -> Mask {
+        let masks = self.by_kind.get(kind.index()).copied();
+        self.everywhere.at(phase) | masks.unwrap_or_default().at(phase)
+    }
+}
+
 struct Run<'a> {
     tree: &'a mut Tree,
     rules: Vec<Active>,
-    live: [Rc<[usize]>; 2],
+    interests: Interests,
+    live: Masks,
+    waiting: Vec<Node>,
     emitter: &'a mut Emitter,
     suppressions: &'a mut Suppressions,
     budget: Budget,
@@ -233,17 +305,8 @@ impl Run<'_> {
             && self.tree.parent(node).is_none()
     }
 
-    fn retire(&mut self, phase: Phase, rule: usize) {
-        let [before, after] = &mut self.live;
-        let live = match phase {
-            Phase::Before => before,
-            Phase::After => after,
-        };
-        *live = live
-            .iter()
-            .copied()
-            .filter(|index| *index != rule)
-            .collect();
+    const fn retire(&mut self, phase: Phase, rule: usize) {
+        *self.live.at_mut(phase) &= !(1 << rule);
     }
 
     fn check(&mut self) -> Result<(), Broken> {
@@ -252,9 +315,12 @@ impl Run<'_> {
             .map_err(Broken::Limit)
     }
 
-    fn visit_node(&mut self, node: Node, live: &[usize], phase: Phase) -> Result<bool, Broken> {
+    fn visit_node(&mut self, node: Node, live: Mask, phase: Phase) -> Result<bool, Broken> {
         let is_large = self.tree.len(node) > LARGE_NODE;
-        for index in live.iter().copied() {
+        let mut waiting = live & self.interests.of(self.tree.kind(node), phase);
+        while waiting != 0 {
+            let index = waiting.trailing_zeros() as usize;
+            waiting &= waiting - 1;
             if is_large {
                 self.check()?;
             }
@@ -300,21 +366,24 @@ impl Run<'_> {
         if self.visits.is_multiple_of(CHECK_EVERY) {
             self.check()?;
         }
-        let [before, after] = self.live.clone();
-        if !self.visit_node(node, &before, Phase::Before)? {
+        let live = self.live;
+        if !self.visit_node(node, live.before, Phase::Before)? {
             return Ok(false);
         }
         let mut complete = true;
-        if self.tree.first(node).is_some() {
-            let children: Vec<Node> = self.tree.children(node).collect();
-            for child in children {
-                complete &= !self.replaced(child) && self.visit(child)?;
-            }
+        let start = self.waiting.len();
+        self.waiting.extend(self.tree.children(node));
+        for index in start..self.waiting.len() {
+            let Some(child) = self.waiting.get(index).copied() else {
+                break;
+            };
+            complete &= !self.replaced(child) && self.visit(child)?;
         }
+        self.waiting.truncate(start);
         if !complete {
             return Ok(false);
         }
-        self.visit_node(node, &after, Phase::After)
+        self.visit_node(node, live.after, Phase::After)
     }
 
     fn execute(&mut self, config: &Config) -> Result<(), Broken> {
@@ -343,20 +412,35 @@ impl Run<'_> {
     }
 }
 
-fn enabled(definition: &Definition, config: &Config) -> bool {
+struct Properties {
+    set: String,
+    rule: String,
+}
+
+static PROPERTIES: LazyLock<Vec<Properties>> = LazyLock::new(|| {
+    let ids = rules::all().iter().map(|definition| definition.id);
+    ids.map(|id| {
+        let (set, name) = id.split_once(':').unwrap_or(("", id));
+        Properties {
+            set: format!("ktlint_{set}"),
+            rule: format!("ktlint_{set}_{name}"),
+        }
+    })
+    .collect()
+});
+
+fn enabled(definition: &Definition, properties: &Properties, config: &Config) -> bool {
     if let Some(only) = &config.only
         && !definition.id.starts_with("internal:")
         && !only.iter().any(|rule| rule == definition.id)
     {
         return false;
     }
-    let (set, name) = definition.id.split_once(':').unwrap_or(("", definition.id));
-    let set_enabled = config.rule_execution(&format!("ktlint_{set}")) != Some(false);
-    match config.rule_execution(&format!("ktlint_{set}_{name}")) {
-        Some(enabled) => enabled || set == "internal",
+    match config.rule_execution(&properties.rule) {
+        Some(enabled) => enabled || definition.id.starts_with("internal:"),
         None if definition.explicit => false,
         None => {
-            set_enabled
+            config.rule_execution(&properties.set) != Some(false)
                 && (!definition.experimental
                     || config.rule_execution("ktlint_experimental") == Some(true))
                 && (!definition.official || config.code_style == CodeStyle::KtlintOfficial)
@@ -433,7 +517,9 @@ impl<'a> Session<'a> {
         } else {
             rules::all()
                 .iter()
-                .filter(|definition| enabled(definition, &config))
+                .zip(PROPERTIES.iter())
+                .filter(|(definition, properties)| enabled(definition, properties, &config))
+                .map(|(definition, _)| definition)
                 .collect()
         };
         if !selected.is_empty()
@@ -488,11 +574,16 @@ impl<'a> Session<'a> {
                     rule: (definition.make)(),
                 })
                 .collect();
-            let live: Rc<[usize]> = (0..rules.len()).collect();
+            let interests = Interests::new(&rules, self.config.every_kind);
             let mut run = Run {
                 tree: &mut self.tree,
                 rules,
-                live: [Rc::clone(&live), live],
+                interests,
+                live: Masks {
+                    before: Mask::MAX,
+                    after: Mask::MAX,
+                },
+                waiting: Vec::new(),
                 emitter,
                 suppressions: &mut self.suppressions,
                 budget: self.config.budget,
@@ -961,5 +1052,61 @@ mod tests {
     #[test]
     fn the_formatter_has_a_large_stack() {
         assert_eq!(with_stack(|| depth(8000)), Ok(8000));
+    }
+
+    fn compare_with_every_kind(source: &str, style: &str) {
+        let mut config = Config::from_properties(
+            [
+                ("ktlint_code_style", style),
+                ("ktlint_experimental", "enabled"),
+            ]
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .into(),
+        );
+        let run = |config: &Config| {
+            (
+                lint_once(source, "A.kt", config),
+                format_once(source, "A.kt", config),
+                lint(source, "A.kt", config),
+                format(source, "A.kt", config),
+            )
+        };
+        let with_kinds = run(&config);
+        config.every_kind = true;
+        assert_eq!(with_kinds, run(&config), "{source}");
+    }
+
+    #[test]
+    fn the_kinds_of_a_rule_are_all_it_looks_at() {
+        let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/kotlin");
+        let texts: Vec<String> = std::fs::read_dir(fixtures)
+            .unwrap()
+            .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+            .collect();
+        let mut samples = Vec::new();
+        for text in &texts {
+            let mut rest = text.as_str();
+            while let Some((header, text)) = rest
+                .strip_prefix("== ")
+                .and_then(|rest| rest.split_once('\n'))
+            {
+                let length = header.split_once(' ').unwrap().0.parse().unwrap();
+                let (source, after) = text.split_at(length);
+                rest = after.strip_prefix('\n').unwrap();
+                samples.push(source);
+            }
+        }
+        assert!(samples.len() > 100, "{}", samples.len());
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        std::thread::scope(|scope| {
+            for part in samples.chunks(samples.len().div_ceil(threads)) {
+                _ = scope.spawn(move || {
+                    let styles = ["ktlint_official", "android_studio"];
+                    for (source, style) in part.iter().zip(styles.into_iter().cycle()) {
+                        compare_with_every_kind(source, style);
+                    }
+                });
+            }
+        });
     }
 }

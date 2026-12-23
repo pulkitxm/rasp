@@ -2,8 +2,8 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    AT, BLOCK, CLASS_BODY, COLONCOLON, COMMA, DOT, EXCLEXCL, Kind, LAMBDA_EXPRESSION, LBRACE,
-    LBRACKET, LPAR, RANGE, RANGE_UNTIL, RBRACE, RBRACKET, RPAR, SAFE_ACCESS, SEMICOLON,
+    AT, BLOCK, CLASS_BODY, COLONCOLON, COMMA, DOT, EXCLEXCL, Kind, KindSet, LAMBDA_EXPRESSION,
+    LBRACE, LBRACKET, LPAR, RANGE, RANGE_UNTIL, RBRACE, RBRACKET, RPAR, SAFE_ACCESS, SEMICOLON,
 };
 use crate::tree::{Node, Tree};
 
@@ -118,6 +118,10 @@ fn check_rbrace(tree: &mut Tree, brace: Node, emitter: &mut Emitter) -> Spacing 
 }
 
 impl Rule for SpacingAroundCurlyRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[LBRACE, RBRACE])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.disabled = config.indent_config().disabled;
     }

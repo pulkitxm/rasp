@@ -1,13 +1,17 @@
 use super::no_blank_line_before_rbrace::without_blank_lines;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{CLASS_BODY, FUN, LBRACE, WHITE_SPACE};
+use crate::kind::{CLASS_BODY, FUN, KindSet, LBRACE, WHITE_SPACE};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
 pub struct NoEmptyFirstLineInMethodBlockRule;
 
 impl Rule for NoEmptyFirstLineInMethodBlockRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[WHITE_SPACE])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != WHITE_SPACE {
             return Ok(());

@@ -1,5 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
+use crate::kind::KindSet;
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -16,6 +17,10 @@ fn remove_white_space(tree: &mut Tree, leaf: Node, emitter: &mut Emitter) -> boo
 }
 
 impl Rule for NoBlankLineAtStartOfFileRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if !tree.is_root(node) {
             return Ok(());

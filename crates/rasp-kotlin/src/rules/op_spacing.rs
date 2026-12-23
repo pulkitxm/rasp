@@ -34,6 +34,10 @@ fn is_unary(tree: &Tree, node: Node) -> bool {
 }
 
 impl Rule for SpacingAroundOperatorsRule {
+    fn kinds(&self) -> KindSet {
+        OPERATORS.or(KindSet::new(&[IDENTIFIER]))
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if !is_operator(tree, node) || is_unary(tree, node) {
             return Ok(());

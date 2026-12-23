@@ -88,6 +88,10 @@ fn remove_newline_before(tree: &mut Tree, node: Node, emitter: &mut Emitter) {
 }
 
 impl Rule for SpacingAroundKeywordRule {
+    fn kinds(&self) -> KindSet {
+        FOLLOWED_BY_SPACE.or(ACCESSORS).or(NOT_AFTER_NEWLINE)
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         let kind = tree.kind(node);
         if FOLLOWED_BY_SPACE.contains(kind) {

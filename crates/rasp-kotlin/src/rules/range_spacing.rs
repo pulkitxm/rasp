@@ -1,12 +1,16 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{RANGE, RANGE_UNTIL};
+use crate::kind::{KindSet, RANGE, RANGE_UNTIL};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
 pub struct SpacingAroundRangeOperatorRule;
 
 impl Rule for SpacingAroundRangeOperatorRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[RANGE, RANGE_UNTIL])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         let operator = match tree.kind(node) {
             RANGE => "..",

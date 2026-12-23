@@ -296,6 +296,10 @@ impl ChainMethodContinuationRule {
 }
 
 impl Rule for ChainMethodContinuationRule {
+    fn kinds(&self) -> KindSet {
+        CHAIN_OPERATORS
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.layout = Layout::new(config);
         self.operator_count = if config.has(FORCE_MULTILINE_PROPERTY)

@@ -1,6 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{BLOCK_COMMENT, EOL_COMMENT, LBRACE, RBRACE};
+use crate::kind::{BLOCK_COMMENT, EOL_COMMENT, KindSet, LBRACE, RBRACE};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -57,6 +57,10 @@ fn enclosed_violation(
 }
 
 impl Rule for CommentWrappingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[BLOCK_COMMENT])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != BLOCK_COMMENT {
             return Ok(());

@@ -3,8 +3,8 @@ use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
     ARROW, CLASS, CLASS_BODY, COMMA, DESTRUCTURING_DECLARATION, DESTRUCTURING_DECLARATION_ENTRY,
-    ELSE_KEYWORD, ENUM_ENTRY, ENUM_KEYWORD, FUNCTION_LITERAL, GT, Kind, LBRACKET, LPAR, RBRACE,
-    RBRACKET, RPAR, SEMICOLON, TYPE_PARAMETER_LIST, VALUE_PARAMETER, VALUE_PARAMETER_LIST,
+    ELSE_KEYWORD, ENUM_ENTRY, ENUM_KEYWORD, FUNCTION_LITERAL, GT, Kind, KindSet, LBRACKET, LPAR,
+    RBRACE, RBRACKET, RPAR, SEMICOLON, TYPE_PARAMETER_LIST, VALUE_PARAMETER, VALUE_PARAMETER_LIST,
     WHEN_ENTRY, WHEN_ENTRY_GUARD,
 };
 use crate::tree::{Node, Tree};
@@ -262,6 +262,17 @@ fn is_when_entry_with_conditions(tree: &Tree, entry: Node) -> bool {
 }
 
 impl Rule for TrailingCommaOnDeclarationSiteRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[
+            CLASS,
+            DESTRUCTURING_DECLARATION,
+            FUNCTION_LITERAL,
+            VALUE_PARAMETER_LIST,
+            TYPE_PARAMETER_LIST,
+            WHEN_ENTRY,
+        ])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.allowed = config.boolean("ij_kotlin_allow_trailing_comma", &ALLOWED);
         self.indent = config.indent_config();

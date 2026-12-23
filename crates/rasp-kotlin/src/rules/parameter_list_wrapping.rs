@@ -4,7 +4,7 @@ use crate::config::{CodeStyle, Config, IndentConfig, MAX_LINE_LENGTH_OFF};
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    CALL_EXPRESSION, FUNCTION_LITERAL, FUNCTION_TYPE, LPAR, NULLABLE_TYPE, RPAR,
+    CALL_EXPRESSION, FUNCTION_LITERAL, FUNCTION_TYPE, KindSet, LPAR, NULLABLE_TYPE, RPAR,
     VALUE_ARGUMENT_LIST, VALUE_PARAMETER, VALUE_PARAMETER_LIST,
 };
 use crate::lines::Until;
@@ -127,16 +127,19 @@ impl Settings {
         {
             return Ok(false);
         }
-        if let Some(line) = tree
-            .line_opening(list)
-            .and_then(|opening| tree.leaf_text(opening).strip_prefix('\n'))
+        let after_line = || {
+            tree.next_leaf_where(list, |leaf| tree.is_white_space_with_newline(leaf))
+                .and_then(|leaf| tree.next_leaf(leaf))
+        };
+        if let Some(opening) = tree.line_opening(list)
+            && let Some(line) = tree.leaf_text(opening).strip_prefix('\n')
         {
-            return Ok(!line.contains('\n')
+            let ktlint_sees_no_line = tree.prev_leaf(opening).is_none() && after_line().is_none();
+            return Ok(!ktlint_sees_no_line
+                && !line.contains('\n')
                 && tree.exceeds_line(list, Until::LineEnd, false, self.max_line_length)?);
         }
-        let stop = tree
-            .next_leaf_where(list, |leaf| tree.is_white_space_with_newline(leaf))
-            .and_then(|leaf| tree.next_leaf(leaf));
+        let stop = after_line();
         let leaves = tree
             .drop_trailing_eol_comment(tree.leaves_on_line(list))
             .take_while(|leaf| tree.prev_leaf(*leaf) != stop);
@@ -178,6 +181,10 @@ impl Settings {
 }
 
 impl Rule for ParameterListWrappingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[NULLABLE_TYPE, VALUE_PARAMETER_LIST])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         let indent = config.indent_config();
         self.settings = (!indent.disabled).then(|| Settings {

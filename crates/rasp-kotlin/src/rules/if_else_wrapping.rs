@@ -2,7 +2,7 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Crash, Flow, OrCrash};
 use crate::kind::{
-    BLOCK, COMMENTS, ELSE, ELSE_KEYWORD, IF, IF_KEYWORD, LBRACE, RBRACE, RPAR, THEN,
+    BLOCK, COMMENTS, ELSE, ELSE_KEYWORD, IF, IF_KEYWORD, KindSet, LBRACE, RBRACE, RPAR, THEN,
 };
 use crate::tree::{Node, Tree};
 
@@ -119,6 +119,10 @@ impl IfElseWrappingRule {
 }
 
 impl Rule for IfElseWrappingRule {
+    fn kinds(&self) -> KindSet {
+        COMMENTS.or(KindSet::new(&[IF]))
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.indent = config.indent_config().indent;
     }

@@ -1,6 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
-use crate::kind::EQ;
+use crate::kind::{EQ, KindSet};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -36,6 +36,10 @@ fn move_assignment(tree: &mut Tree, assignment: Node) -> Flow {
 }
 
 impl Rule for NoLineBreakBeforeAssignmentRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[EQ])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) == EQ
             && let Some(space) = tree.prev(node)

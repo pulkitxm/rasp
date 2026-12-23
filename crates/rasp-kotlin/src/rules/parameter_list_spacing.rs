@@ -2,7 +2,7 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Crash, Flow, OrCrash};
 use crate::kind::{
-    ANNOTATION_ENTRY, COLON, COMMA, MODIFIER_LIST, RPAR, TYPE_REFERENCE, VALUE_PARAMETER,
+    ANNOTATION_ENTRY, COLON, COMMA, KindSet, MODIFIER_LIST, RPAR, TYPE_REFERENCE, VALUE_PARAMETER,
     VALUE_PARAMETER_LIST, WHITE_SPACE,
 };
 use crate::tree::{Node, Tree, utf16_len};
@@ -170,6 +170,10 @@ impl ParameterListSpacingRule {
 }
 
 impl Rule for ParameterListSpacingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[VALUE_PARAMETER_LIST])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.max_line_length = config.max_line_length();
     }

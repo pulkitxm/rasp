@@ -42,6 +42,10 @@ fn has_blank_line_before(tree: &Tree, node: Node, previous: Node) -> bool {
 }
 
 impl Rule for SpacingBetweenDeclarationsWithAnnotationsRule {
+    fn kinds(&self) -> KindSet {
+        DECLARATIONS.or(KindSet::new(&[PROPERTY_ACCESSOR]))
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if !is_declaration_or_accessor(tree, node) || !tree.has_modifier(node, ANNOTATION_ENTRY) {
             return Ok(());

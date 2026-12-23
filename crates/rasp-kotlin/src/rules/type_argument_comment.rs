@@ -1,6 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{BLOCK_COMMENT, EOL_COMMENT, Kind, TYPE_ARGUMENT_LIST, TYPE_PROJECTION};
+use crate::kind::{BLOCK_COMMENT, EOL_COMMENT, Kind, KindSet, TYPE_ARGUMENT_LIST, TYPE_PROJECTION};
 use crate::tree::{Node, Tree};
 
 const INSIDE_ELEMENT: &str = "A (block or EOL) comment inside or on same line after a 'type_projection' is not allowed. It may be placed on a separate line above.";
@@ -35,6 +35,10 @@ pub(super) fn misplaced_comment(
 }
 
 impl Rule for TypeArgumentCommentRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[EOL_COMMENT, BLOCK_COMMENT])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         match misplaced_comment(tree, node, TYPE_PROJECTION, TYPE_ARGUMENT_LIST) {
             Some(Place::Element) => emitter.report(tree.start(node), INSIDE_ELEMENT),

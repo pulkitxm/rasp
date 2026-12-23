@@ -2,8 +2,8 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    CLASS, CLASS_BODY, CONSTRUCTOR_KEYWORD, EQ, FUN, GT, Kind, LT, PRIMARY_CONSTRUCTOR, PROPERTY,
-    TYPE_PARAMETER_LIST, TYPEALIAS,
+    CLASS, CLASS_BODY, CONSTRUCTOR_KEYWORD, EQ, FUN, GT, Kind, KindSet, LT, PRIMARY_CONSTRUCTOR,
+    PROPERTY, TYPE_PARAMETER_LIST, TYPEALIAS,
 };
 use crate::tree::{Node, Tree};
 
@@ -108,6 +108,10 @@ impl TypeParameterListSpacingRule {
 }
 
 impl Rule for TypeParameterListSpacingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[TYPE_PARAMETER_LIST])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.indent = config.indent_config().indent;
     }

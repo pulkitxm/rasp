@@ -1,6 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
-use crate::kind::{BLOCK, EQ, FUN};
+use crate::kind::{BLOCK, EQ, FUN, KindSet};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -57,6 +57,10 @@ fn fix_space_before_block(tree: &mut Tree, block: Node, emitter: &mut Emitter) -
 }
 
 impl Rule for FunctionStartOfBodySpacingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[FUN])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != FUN {
             return Ok(());

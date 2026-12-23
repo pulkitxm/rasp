@@ -1,6 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{CALL_EXPRESSION, LAMBDA_ARGUMENT, LPAR, RPAR, VALUE_ARGUMENT_LIST};
+use crate::kind::{CALL_EXPRESSION, KindSet, LAMBDA_ARGUMENT, LPAR, RPAR, VALUE_ARGUMENT_LIST};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -17,6 +17,10 @@ fn is_unnecessary(tree: &Tree, node: Node) -> bool {
 }
 
 impl Rule for UnnecessaryParenthesesBeforeTrailingLambdaRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[VALUE_ARGUMENT_LIST])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if is_unnecessary(tree, node)
             && emitter.emit(

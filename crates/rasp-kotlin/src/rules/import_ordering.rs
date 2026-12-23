@@ -4,8 +4,8 @@ use crate::config::{CodeStyle, Config};
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    DOT, DOT_QUALIFIED_EXPRESSION, IDENTIFIER, IMPORT_ALIAS, IMPORT_DIRECTIVE, IMPORT_LIST, MUL,
-    REFERENCE_EXPRESSION,
+    DOT, DOT_QUALIFIED_EXPRESSION, IDENTIFIER, IMPORT_ALIAS, IMPORT_DIRECTIVE, IMPORT_LIST,
+    KindSet, MUL, REFERENCE_EXPRESSION,
 };
 use crate::tree::{Node, Tree};
 
@@ -398,6 +398,10 @@ fn rebuild(tree: &mut Tree, list: Node, items: &[Option<Node>]) {
 }
 
 impl Rule for ImportOrderingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[IMPORT_LIST])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         let property = config.property("ij_kotlin_imports_layout");
         let layout = match property {

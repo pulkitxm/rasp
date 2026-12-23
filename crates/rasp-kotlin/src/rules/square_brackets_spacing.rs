@@ -1,8 +1,8 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    COLLECTION_LITERAL_EXPRESSION, DESTRUCTURING_DECLARATION, KDOC_MARKDOWN_LINK, LBRACKET,
-    RBRACKET,
+    COLLECTION_LITERAL_EXPRESSION, DESTRUCTURING_DECLARATION, KDOC_MARKDOWN_LINK, KindSet,
+    LBRACKET, RBRACKET,
 };
 use crate::tree::{Node, Tree};
 
@@ -20,6 +20,10 @@ fn allows_space_before(tree: &Tree, node: Node) -> bool {
 }
 
 impl Rule for SpacingAroundSquareBracketsRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[LBRACKET, RBRACKET])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if !tree.is_any_kind(node, &[LBRACKET, RBRACKET]) {
             return Ok(());

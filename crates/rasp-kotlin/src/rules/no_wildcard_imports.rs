@@ -1,7 +1,7 @@
 use crate::config::{CodeStyle, Config};
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::IMPORT_DIRECTIVE;
+use crate::kind::{IMPORT_DIRECTIVE, KindSet};
 use crate::tree::{Node, Tree};
 
 use super::import_ordering::{ImportPath, PatternEntry};
@@ -26,6 +26,10 @@ fn parse_allowed(imports: &str) -> Vec<PatternEntry> {
 }
 
 impl Rule for NoWildcardImportsRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[IMPORT_DIRECTIVE])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.allowed = match config.property("ij_kotlin_packages_to_use_import_on_demand") {
             Some(imports) => parse_allowed(imports),

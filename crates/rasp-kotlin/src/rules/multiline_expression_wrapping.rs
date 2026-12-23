@@ -141,6 +141,10 @@ impl MultilineExpressionWrappingRule {
 }
 
 impl Rule for MultilineExpressionWrappingRule {
+    fn kinds(&self) -> KindSet {
+        CHAINABLE_EXPRESSIONS.or(KindSet::new(&[BINARY_EXPRESSION]))
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.layout = Layout::new(config);
         self.careful = config.careful;

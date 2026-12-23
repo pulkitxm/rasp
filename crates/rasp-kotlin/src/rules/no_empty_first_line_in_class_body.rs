@@ -2,7 +2,7 @@ use super::blank_line_between_when_conditions::contains_blank_line;
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
-use crate::kind::CLASS_BODY;
+use crate::kind::{CLASS_BODY, KindSet};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -11,6 +11,10 @@ pub struct NoEmptyFirstLineInClassBodyRule {
 }
 
 impl Rule for NoEmptyFirstLineInClassBodyRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[CLASS_BODY])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.indent = config.indent_config().indent;
     }

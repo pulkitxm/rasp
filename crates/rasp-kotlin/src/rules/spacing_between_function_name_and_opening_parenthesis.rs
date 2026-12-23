@@ -1,12 +1,16 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{FUN, IDENTIFIER};
+use crate::kind::{FUN, IDENTIFIER, KindSet};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
 pub struct SpacingBetweenFunctionNameAndOpeningParenthesisRule;
 
 impl Rule for SpacingBetweenFunctionNameAndOpeningParenthesisRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[FUN])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != FUN {
             return Ok(());

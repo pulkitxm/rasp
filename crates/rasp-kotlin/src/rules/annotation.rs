@@ -4,7 +4,7 @@ use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
     ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, ANNOTATION_TARGET, CLASS, COLON,
-    CONSTRUCTOR_CALLEE, CONSTRUCTOR_KEYWORD, FILE_ANNOTATION_LIST, GT, IDENTIFIER,
+    CONSTRUCTOR_CALLEE, CONSTRUCTOR_KEYWORD, FILE_ANNOTATION_LIST, GT, IDENTIFIER, KindSet,
     LAMBDA_EXPRESSION, MODIFIER_LIST, OPERATION_REFERENCE, REFERENCE_EXPRESSION, RPAR,
     TYPE_ARGUMENT_LIST, TYPE_PROJECTION, TYPE_REFERENCE, USER_TYPE, VALUE_ARGUMENT,
     VALUE_ARGUMENT_LIST, VALUE_PARAMETER,
@@ -22,6 +22,17 @@ pub struct AnnotationRule {
 }
 
 impl Rule for AnnotationRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[
+            FILE_ANNOTATION_LIST,
+            ANNOTATED_EXPRESSION,
+            MODIFIER_LIST,
+            ANNOTATION,
+            ANNOTATION_ENTRY,
+            TYPE_ARGUMENT_LIST,
+        ])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.layout = Layout::new(config);
         self.official = config.code_style == CodeStyle::KtlintOfficial;

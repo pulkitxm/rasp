@@ -644,6 +644,13 @@ impl Kind {
         self.info().token
     }
 
+    pub const COUNT: usize = COUNT;
+
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
     #[must_use]
     pub fn is_keyword(self) -> bool {
         self.info().keyword
@@ -662,6 +669,8 @@ pub struct KindSet([u64; 5]);
 const _: () = assert!(COUNT <= 5 * 64, "a kind has no bit in a set");
 
 impl KindSet {
+    pub const ALL: Self = Self([u64::MAX; 5]);
+
     #[must_use]
     pub const fn new(kinds: &[Kind]) -> Self {
         let mut bits = [0_u64; 5];
@@ -681,6 +690,19 @@ impl KindSet {
         let [a, b, c, d, e] = self.0;
         let [f, g, h, i, j] = other.0;
         Self([a | f, b | g, c | h, d | i, e | j])
+    }
+
+    #[must_use]
+    pub fn is_all(self) -> bool {
+        self.0 == Self::ALL.0
+    }
+
+    pub fn indexes(self) -> impl Iterator<Item = usize> {
+        self.0.into_iter().enumerate().flat_map(|(word, bits)| {
+            std::iter::successors(Some(bits), |bits| Some(bits & bits.wrapping_sub(1)))
+                .take_while(|bits| *bits != 0)
+                .map(move |bits| word * 64 + bits.trailing_zeros() as usize)
+        })
     }
 
     #[must_use]

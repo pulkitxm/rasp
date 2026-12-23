@@ -64,6 +64,10 @@ pub struct ChainWrappingRule {
 }
 
 impl Rule for ChainWrappingRule {
+    fn kinds(&self) -> KindSet {
+        NEXT_LINE_TOKENS.or(SAME_LINE_TOKENS)
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.layout = Layout::new(config);
     }

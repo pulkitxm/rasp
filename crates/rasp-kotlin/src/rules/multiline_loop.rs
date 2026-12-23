@@ -2,7 +2,7 @@ use super::multiline_if_else::{join_next_code, wrap_in_block};
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{BLOCK, BODY, DO_KEYWORD, RPAR};
+use crate::kind::{BLOCK, BODY, DO_KEYWORD, KindSet, RPAR};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -11,6 +11,10 @@ pub struct MultilineLoopRule {
 }
 
 impl Rule for MultilineLoopRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[BODY])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.indent = config.indent_config().indent;
     }

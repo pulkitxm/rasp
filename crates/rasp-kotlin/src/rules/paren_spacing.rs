@@ -1,8 +1,8 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    BLOCK_COMMENT, CONSTRUCTOR_CALLEE, EOL_COMMENT, FUNCTION_TYPE, IDENTIFIER, KDOC_START, LPAR,
-    PRIMARY_CONSTRUCTOR, RPAR, SUPER_KEYWORD, SUPER_TYPE_CALL_ENTRY, VALUE_ARGUMENT_LIST,
+    BLOCK_COMMENT, CONSTRUCTOR_CALLEE, EOL_COMMENT, FUNCTION_TYPE, IDENTIFIER, KDOC_START, KindSet,
+    LPAR, PRIMARY_CONSTRUCTOR, RPAR, SUPER_KEYWORD, SUPER_TYPE_CALL_ENTRY, VALUE_ARGUMENT_LIST,
     VALUE_PARAMETER_LIST,
 };
 use crate::tree::{Node, Tree};
@@ -83,6 +83,10 @@ fn unexpected_after(tree: &Tree, node: Node) -> Option<Node> {
 }
 
 impl Rule for SpacingAroundParensRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[LPAR, RPAR])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if !tree.is_any_kind(node, &[LPAR, RPAR]) {
             return Ok(());

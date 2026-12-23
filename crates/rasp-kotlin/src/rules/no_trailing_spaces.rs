@@ -2,8 +2,8 @@ use super::string_template_indent::is_space;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    BLOCK_COMMENT, EOL_COMMENT, KDOC_END, KDOC_LEADING_ASTERISK, KDOC_TEXT, SHEBANG_COMMENT,
-    WHITE_SPACE,
+    BLOCK_COMMENT, EOL_COMMENT, KDOC_END, KDOC_LEADING_ASTERISK, KDOC_TEXT, KindSet,
+    SHEBANG_COMMENT, WHITE_SPACE,
 };
 use crate::tree::{Node, Tree, utf16_len};
 
@@ -13,6 +13,16 @@ const MESSAGE: &str = "Trailing space(s)";
 pub struct NoTrailingSpacesRule;
 
 impl Rule for NoTrailingSpacesRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[
+            WHITE_SPACE,
+            KDOC_TEXT,
+            EOL_COMMENT,
+            BLOCK_COMMENT,
+            SHEBANG_COMMENT,
+        ])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         match tree.kind(node) {
             WHITE_SPACE if !tree.leaf_text(node).contains(' ') => {}

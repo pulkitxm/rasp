@@ -1,6 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{COLON, FUN, LBRACE, TYPE_REFERENCE};
+use crate::kind::{COLON, FUN, KindSet, LBRACE, TYPE_REFERENCE};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -32,6 +32,10 @@ fn remove_return_type(tree: &mut Tree, function: Node, reference: Node) {
 }
 
 impl Rule for NoUnitReturnRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[TYPE_REFERENCE])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) == TYPE_REFERENCE
             && let Some(function) = tree.parent(node)

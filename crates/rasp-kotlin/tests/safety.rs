@@ -224,3 +224,16 @@ fn a_comment_stays_beside_its_argument_behind_text_of_any_width() {
         assert_eq!(format(&source, "A.kt", &config).unwrap(), wanted);
     }
 }
+
+#[test]
+fn a_list_on_the_only_line_after_a_blank_one_is_measured_as_in_ktlint() {
+    let source = format!("\nclass A(b: B, c: C) : D({})", "e, ".repeat(60) + "f");
+    let has = |source: &str| {
+        let (findings, _) = lint_once(source, "A.kt", &config(&[]));
+        let rule = "standard:parameter-list-wrapping";
+        findings.iter().any(|finding| finding.rule == rule)
+    };
+    assert!(!has(&source));
+    assert!(!has(&format!("{source}\n")));
+    assert!(has(&format!("{source}\nval a = 1\n")));
+}

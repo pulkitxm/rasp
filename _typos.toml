@@ -8,8 +8,8 @@ locale = "en"
 abd = "abd"
 fpr = "fpr"
 nd = "nd"
-styl = "styl"
 testng = "testng"
+styl = "styl"
 writeable = "writeable"
 
 [default.extend-identifiers]

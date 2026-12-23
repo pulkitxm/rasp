@@ -1,7 +1,7 @@
 use super::blank_line_between_when_conditions::contains_blank_line;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{BLOCK_COMMENT, EOL_COMMENT, KDOC_END, KDOC_START, Kind};
+use crate::kind::{BLOCK_COMMENT, EOL_COMMENT, KDOC_END, KDOC_START, Kind, KindSet};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -16,6 +16,10 @@ const fn description(kind: Kind) -> &'static str {
 }
 
 impl Rule for NoConsecutiveCommentsRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[EOL_COMMENT, BLOCK_COMMENT, KDOC_START])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         let kind = tree.kind(node);
         if !matches!(kind, EOL_COMMENT | BLOCK_COMMENT | KDOC_START) {

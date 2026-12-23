@@ -9,7 +9,7 @@ use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
     ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, ANNOTATION_TARGET, FILE_ANNOTATION_LIST,
-    Kind, MODIFIER_LIST,
+    Kind, KindSet, MODIFIER_LIST,
 };
 use crate::tree::{Node, Tree, utf16_len};
 
@@ -396,6 +396,10 @@ impl AnnotationOrderRule {
 }
 
 impl Rule for AnnotationOrderRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(ANNOTATION_CONTAINERS)
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.custom_order = match config.property("ktlint_annotation_ordering") {
             None => Vec::new(),

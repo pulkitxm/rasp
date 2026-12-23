@@ -3,7 +3,8 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    ANDAND, BINARY_EXPRESSION, DIV, EOL_COMMENT, Kind, MINUS, MUL, OPERATION_REFERENCE, OROR, PLUS,
+    ANDAND, BINARY_EXPRESSION, DIV, EOL_COMMENT, Kind, KindSet, MINUS, MUL, OPERATION_REFERENCE,
+    OROR, PLUS,
 };
 use crate::tree::{Node, Tree};
 
@@ -45,6 +46,10 @@ fn is_multiline(tree: &Tree, node: Node) -> bool {
 }
 
 impl Rule for ExpressionOperandWrappingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[BINARY_EXPRESSION])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.layout = Layout::new(config);
     }

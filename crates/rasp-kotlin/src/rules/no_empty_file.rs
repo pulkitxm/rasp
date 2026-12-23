@@ -3,7 +3,7 @@ use super::no_single_line_block_comment::is_blank;
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{IMPORT_LIST, PACKAGE_DIRECTIVE, SCRIPT};
+use crate::kind::{IMPORT_LIST, KindSet, PACKAGE_DIRECTIVE, SCRIPT};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -20,6 +20,10 @@ fn has_content(tree: &Tree, node: Node) -> bool {
 }
 
 impl Rule for NoEmptyFileRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.path.clone_from(&config.file_path);
     }

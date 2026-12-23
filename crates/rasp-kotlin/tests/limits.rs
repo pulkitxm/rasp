@@ -210,6 +210,21 @@ fn a_long_raw_string_takes_time_in_proportion_to_its_length() {
 }
 
 #[test]
+fn many_parameter_lists_on_a_line_take_time_in_proportion_to_their_number() {
+    let functions = |count| format!("val a = 1\n{}\n", "fun f(a: B, c: D) = 1; ".repeat(count));
+    let seconds = |source: &str| {
+        let started = Instant::now();
+        assert_eq!(lint(source, "A.kt", &Config::default()).1, None);
+        started.elapsed().as_secs_f64()
+    };
+    let growth: Vec<f64> = (0..5)
+        .map(|_| seconds(&functions(3000)) / seconds(&functions(250)))
+        .take_while(|growth| *growth > 24.0)
+        .collect();
+    assert!(growth.len() < 5, "{growth:?}");
+}
+
+#[test]
 fn a_changed_config_is_read_again() {
     let dir = tempfile::tempdir().unwrap();
     let write = |text: &str| std::fs::write(dir.path().join(".editorconfig"), text).unwrap();

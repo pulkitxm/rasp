@@ -8,7 +8,7 @@ use crate::ext::Flow;
 use crate::kind::{
     ANNOTATION, ANNOTATION_ENTRY, CALL_EXPRESSION, COLON, CONSTRUCTOR_CALLEE,
     DOT_QUALIFIED_EXPRESSION, FUN, FUN_KEYWORD, IDENTIFIER, IMPORT_DIRECTIVE, KT_EXPRESSION,
-    MODIFIER_LIST, OVERRIDE_KEYWORD, REFERENCE_EXPRESSION, TYPE_REFERENCE, USER_TYPE,
+    KindSet, MODIFIER_LIST, OVERRIDE_KEYWORD, REFERENCE_EXPRESSION, TYPE_REFERENCE, USER_TYPE,
     VALUE_PARAMETER_LIST,
 };
 use crate::tree::{Node, Tree};
@@ -139,6 +139,10 @@ impl FunctionNamingRule {
 }
 
 impl Rule for FunctionNamingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[IMPORT_DIRECTIVE, FUN])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.ignored_annotations =
             config

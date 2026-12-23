@@ -3,8 +3,8 @@ use crate::engine::{Emitter, Rule};
 use crate::ext::{Crash, Flow, OrCrash};
 use crate::kind::{
     ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, BLOCK, BLOCK_COMMENT,
-    CONTEXT_PARAMETER_LIST, EOL_COMMENT, EQ, FUN, Kind, LBRACE, LPAR, MODIFIER_LIST, OPEN_QUOTE,
-    RPAR, VALUE_PARAMETER, VALUE_PARAMETER_LIST, WHITE_SPACE,
+    CONTEXT_PARAMETER_LIST, EOL_COMMENT, EQ, FUN, Kind, KindSet, LBRACE, LPAR, MODIFIER_LIST,
+    OPEN_QUOTE, RPAR, VALUE_PARAMETER, VALUE_PARAMETER_LIST, WHITE_SPACE,
 };
 use crate::tree::{Node, Tree, utf16_len};
 
@@ -600,6 +600,10 @@ impl Settings {
 }
 
 impl Rule for FunctionSignatureRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[FUN])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.settings = Settings::new(config);
     }

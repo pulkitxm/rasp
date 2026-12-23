@@ -1,6 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::EOL_COMMENT;
+use crate::kind::{EOL_COMMENT, KindSet};
 use crate::tree::{Node, Tree};
 
 const ALLOWED_PREFIXES: &[&str] = &[
@@ -22,6 +22,10 @@ fn is_missing_space(text: &str) -> bool {
 }
 
 impl Rule for CommentSpacingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[EOL_COMMENT])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != EOL_COMMENT {
             return Ok(());

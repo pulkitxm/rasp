@@ -153,6 +153,7 @@ pub struct Config {
     pub limits: Limits,
     pub(crate) budget: Budget,
     pub(crate) careful: bool,
+    pub(crate) every_kind: bool,
     properties: HashMap<String, String>,
     max_line_length_rule_enabled: bool,
 }
@@ -197,6 +198,7 @@ impl Config {
             limits: Limits::default(),
             budget: Budget::default(),
             careful: false,
+            every_kind: false,
             properties,
             max_line_length_rule_enabled: false,
         }

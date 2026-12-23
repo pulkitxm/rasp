@@ -2,7 +2,7 @@ use super::no_blank_line_before_rbrace::without_blank_lines;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    CLASS_BODY, Kind, SUPER_TYPE_LIST, TYPE_ARGUMENT_LIST, TYPE_CONSTRAINT_LIST,
+    CLASS_BODY, Kind, KindSet, SUPER_TYPE_LIST, TYPE_ARGUMENT_LIST, TYPE_CONSTRAINT_LIST,
     TYPE_PARAMETER_LIST, VALUE_ARGUMENT_LIST, VALUE_PARAMETER_LIST, WHITE_SPACE,
 };
 use crate::tree::{Node, Tree};
@@ -44,6 +44,10 @@ fn visit_white_space(
 }
 
 impl Rule for NoBlankLineInListRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[WHITE_SPACE])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != WHITE_SPACE {
             return Ok(());

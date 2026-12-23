@@ -21,6 +21,10 @@ const DOCUMENTED: KindSet = KindSet::new(&[
 pub struct KdocRule;
 
 impl Rule for KdocRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[KDOC])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != KDOC {
             return Ok(());

@@ -2,7 +2,7 @@ use super::class_naming::{is_pascal_case, is_upper_snake_case, without_backticks
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{ENUM_ENTRY, IDENTIFIER};
+use crate::kind::{ENUM_ENTRY, IDENTIFIER, KindSet};
 use crate::tree::{Node, Tree};
 
 #[derive(Clone, Copy, Default)]
@@ -41,6 +41,10 @@ impl Casing {
 }
 
 impl Rule for EnumEntryNameCaseRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[ENUM_ENTRY])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.casing = match config
             .property("ktlint_enum_entry_name_casing")

@@ -1,6 +1,8 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{FUN_KEYWORD, TYPE_ARGUMENT_LIST, TYPE_PARAMETER_LIST, VAL_KEYWORD, VAR_KEYWORD};
+use crate::kind::{
+    FUN_KEYWORD, KindSet, TYPE_ARGUMENT_LIST, TYPE_PARAMETER_LIST, VAL_KEYWORD, VAR_KEYWORD,
+};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -43,6 +45,10 @@ fn check_inner_space(tree: &mut Tree, space: Option<Node>, position: &str, emitt
 }
 
 impl Rule for SpacingAroundAngleBracketsRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[TYPE_PARAMETER_LIST, TYPE_ARGUMENT_LIST])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if !tree.is_any_kind(node, &[TYPE_PARAMETER_LIST, TYPE_ARGUMENT_LIST]) {
             return Ok(());

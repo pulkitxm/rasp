@@ -4,8 +4,8 @@ use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
     ANNOTATED_EXPRESSION, BLOCK, BODY, CLASS, CLASS_BODY, ENUM_KEYWORD, EOL_COMMENT, FILE, FOR,
-    FUN, FUNCTION_LITERAL, IF, IMPORT_DIRECTIVE, LAMBDA_EXPRESSION, LBRACE, OBJECT_KEYWORD,
-    PROPERTY, RBRACE, SEMICOLON, THEN, WHILE,
+    FUN, FUNCTION_LITERAL, IF, IMPORT_DIRECTIVE, KindSet, LAMBDA_EXPRESSION, LBRACE,
+    OBJECT_KEYWORD, PROPERTY, RBRACE, SEMICOLON, THEN, WHILE,
 };
 use crate::tree::{Node, Tree};
 
@@ -143,6 +143,10 @@ fn replace_with_newline(tree: &mut Tree, semicolon: Node) -> Flow {
 }
 
 impl Rule for SemicolonRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[SEMICOLON])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.careful = config.careful;
     }

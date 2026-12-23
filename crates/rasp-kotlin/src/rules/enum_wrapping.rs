@@ -2,7 +2,7 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    ANNOTATION_ENTRY, CLASS, CLASS_BODY, ENUM_ENTRY, ENUM_KEYWORD, MODIFIER_LIST, RBRACE,
+    ANNOTATION_ENTRY, CLASS, CLASS_BODY, ENUM_ENTRY, ENUM_KEYWORD, KindSet, MODIFIER_LIST, RBRACE,
 };
 use crate::tree::{Node, Tree};
 
@@ -119,6 +119,10 @@ impl EnumWrappingRule {
 }
 
 impl Rule for EnumWrappingRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[CLASS])
+    }
+
     fn before_first_node(&mut self, config: &Config) {
         self.indent = config.indent_config().indent;
     }

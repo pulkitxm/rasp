@@ -1,6 +1,6 @@
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
-use crate::kind::{CLASS_BODY, LBRACE, OBJECT_LITERAL, RBRACE};
+use crate::kind::{CLASS_BODY, KindSet, LBRACE, OBJECT_LITERAL, RBRACE};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -23,6 +23,10 @@ fn is_companion(tree: &Tree, body: Node) -> bool {
 }
 
 impl Rule for NoEmptyClassBodyRule {
+    fn kinds(&self) -> KindSet {
+        KindSet::new(&[CLASS_BODY])
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) != CLASS_BODY
             || !is_empty_body(tree, node)
