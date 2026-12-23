@@ -497,11 +497,16 @@ fn the_rails_preset_works_without_an_installed_gem() {
             "inherit_gem: { rubocop-rails-omakase: rubocop.yml }\n",
         ),
         ("a.rb", "x = [1,2]\nputs 'a', x\n"),
+        ("app/a.rb", "x = [1,2]\nputs 'a', x\n"),
     ]);
     let output = project.rasp(&["fmt", "."]);
     assert!(output.status.success(), "{}", shown(&output));
     assert!(!shown(&output).contains("left out"), "{}", shown(&output));
-    assert_eq!(project.read("a.rb"), "x = [ 1, 2 ]\nputs \"a\", x\n");
+    assert_eq!(project.read("app/a.rb"), "x = [ 1, 2 ]\nputs 'a', x\n");
+    let output = project.rasp(&["lint", "--fix", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    assert_eq!(project.read("a.rb"), "x = [ 1, 2 ]\nputs 'a', x\n");
+    assert_eq!(project.read("app/a.rb"), "x = [ 1, 2 ]\nputs \"a\", x\n");
 }
 
 #[test]
