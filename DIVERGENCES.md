@@ -1091,6 +1091,37 @@ a {
 }
 ```
 
+## CSS, SCSS and Less: the text in a url stays as it is
+
+Prettier 3.10.3 joins the words of `url($a $b)`, and it formats the address when `url` is written in capitals or directly after an operator, which breaks it. rasp keeps the spaces between the words and the address.
+
+With the source:
+
+```text
+a {
+  b: url($a $b);
+  c: URL(data:image/png;base64,iV/+A==);
+}
+```
+
+Prettier prints:
+
+```text
+a {
+  b: url($a$b);
+  c: URL(data:image/png;base64, iV/ + A==);
+}
+```
+
+rasp prints:
+
+```text
+a {
+  b: url($a $b);
+  c: URL(data:image/png;base64,iV/+A==);
+}
+```
+
 ## CSS, SCSS and Less: a comment inside a statement stays where it was written
 
 Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.

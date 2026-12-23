@@ -662,6 +662,10 @@ impl<'a> Parser<'a> {
                 end,
                 glued: true,
             }])
+        } else if frame.call.is_some_and(|call| call.text.eq_ignore_ascii_case("url"))
+            && nodes.iter().any(is_split_by_spaces)
+        {
+            return None;
         } else {
             self.allocator.alloc_slice_copy(nodes)
         };
@@ -805,6 +809,15 @@ impl<'a> Parser<'a> {
         }
         !has_value && starts_with_variable != Some(true)
     }
+}
+
+fn is_split_by_spaces(node: &Node<'_>) -> bool {
+    let nodes = node.children();
+    matches!(node.kind, Kind::Group(_))
+        && nodes.windows(2).any(|pair| {
+            pair[0].end != pair[1].start && !pair.iter().any(|node| node.is_operator("+"))
+        })
+        || nodes.iter().any(is_split_by_spaces)
 }
 
 fn parse<'a>(

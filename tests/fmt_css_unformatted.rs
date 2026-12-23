@@ -825,3 +825,16 @@ fn the_last_comma_of_a_custom_property_is_kept() {
 ",
     );
 }
+
+#[test]
+fn the_words_in_a_url_are_not_joined() {
+    check_prints(
+        "a.scss",
+        "a { b:url($a $b) }
+",
+        "a {
+  b: url($a $b);
+}
+",
+    );
+}
