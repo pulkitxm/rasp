@@ -11,17 +11,23 @@ use oxc_span::Span;
 
 use super::host_markup::verbatim;
 use crate::{
+    ast_nodes::AstNodes,
     formatter::{JsFormatter, prelude::*, trivia::format_leading_comments},
     utils::suppressed::FormatSuppressedNode,
 };
 
 /// Writes the `export` statement at `span` that `content` prints, or leaves it as written.
+/// `parent`: one in a namespace moves with the namespace.
 pub fn write<'a>(
     span: Span,
+    parent: &AstNodes<'_, 'a>,
     content: impl FnOnce(&mut JsFormatter<'_, 'a>),
     f: &mut JsFormatter<'_, 'a>,
 ) {
-    if !f.context().cuts_exports() || is_cut(verbatim(span, f)) {
+    if !f.context().cuts_exports()
+        || !matches!(parent, AstNodes::Program(_))
+        || is_cut(verbatim(span, f))
+    {
         content(f);
         return;
     }

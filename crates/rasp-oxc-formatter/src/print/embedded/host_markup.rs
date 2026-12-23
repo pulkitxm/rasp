@@ -53,7 +53,7 @@ pub fn is_children(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> bool {
     })
 }
 
-/// `element` is a hole that hugs the code around it, in no parens, as the host asks (`Preformatted::bare`);
+/// `element` is a hole that hugs the code around it, in no parens, as the host asks (`PartKind::Bare`);
 /// not one a comment ending its line leads, which goes in parens as JSX's does, so the comment stays on a line of its own before it
 /// (a `// prettier-ignore` keeps its next node).
 pub fn hugs(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> bool {

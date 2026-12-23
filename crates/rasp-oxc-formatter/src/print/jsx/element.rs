@@ -218,16 +218,18 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AnyJsxTagWithChildren<'a, '_> {
             && host_markup::is_group(element, f)
             && !matches!(self.parent(), AstNodes::ConditionalExpression(conditional) if conditional.test.span() != self.span())
         {
+            // Where the element has parens of its own, they do
+            let own_parens = !self.needs_parentheses(f);
             write!(
                 f,
                 group(&format_args!(
-                    "(",
+                    own_parens.then_some("("),
                     soft_block_indent(&format_args!(
                         &format_with(|f| { self.format_leading_comments(f) }),
                         format_tag,
                         &format_with(|f| { self.format_trailing_comments(f) }),
                     )),
-                    ")"
+                    own_parens.then_some(")")
                 ))
             );
             return;

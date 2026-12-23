@@ -1455,7 +1455,7 @@ Sass accepts no line break between the two closing parentheses of `(not (...))`.
 
 ## Astro: the project decides which white space counts
 
-Since version 7, Astro removes a line break next to a tag, and up to version 6 it shows it as a space. prettier-plugin-astro 1.1.2 lays out every page for version 7 unless `astroCompressHTML` is set, so in an older project it can add a space to the page. When the option is not set, rasp reads `compressHTML` from the `astro.config` file next to the page or above it. Without it, rasp takes `html` when the nearest `package.json` that lists `astro` starts at version 6 or older, and `jsx` otherwise.
+Since version 7, Astro removes a line break next to a tag, and up to version 6 it shows it as a space. prettier-plugin-astro 1.1.2 lays out every page for version 7 unless `astroCompressHTML` is set, so in an older project it can add a space to the page. When the option is not set, rasp reads `compressHTML` from the `astro.config` file next to the page or above it. Without it, rasp takes `html` when the nearest `package.json` that lists `astro` starts at version 6 or older, and `jsx` otherwise. A version from a workspace catalog (`catalog:`) is looked up in `pnpm-workspace.yaml` or in the `package.json` that defines the catalog.
 
 With the source, in a project with `"astro": "^5.0.0"`:
 

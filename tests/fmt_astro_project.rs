@@ -193,8 +193,7 @@ fn formatted_frontmatter(code: &str, project: (&str, &str)) -> String {
     let page = formatted_page(&frontmatter(code), &[project]);
     page.strip_prefix("---\n")
         .and_then(|page| page.split_once("\nconst title = \"x\";\n---\n"))
-        .map(|(code, _)| code.to_owned())
-        .unwrap_or_else(|| panic!("{page}"))
+        .map_or_else(|| panic!("{page}"), |(code, _)| code.to_owned())
 }
 
 #[test]
@@ -256,4 +255,69 @@ fn an_export_that_the_older_compiler_reads_whole_is_formatted() {
     ] {
         assert_eq!(formatted_frontmatter(code, OLD), expected);
     }
+}
+
+#[test]
+fn an_export_from_another_module_stays_on_one_line_in_an_older_project() {
+    let code = "export { getStaticPaths, somethingElseOfTheModule, prerender as isPrerendered } from './shared'";
+    assert_eq!(formatted_frontmatter(code, OLD), code);
+    assert_eq!(
+        formatted_frontmatter("export {a,b} from './shared'", OLD),
+        "export { a, b } from \"./shared\";"
+    );
+}
+
+#[test]
+fn a_decorator_before_an_export_is_kept() {
+    for project in [OLD, NEW] {
+        assert_eq!(
+            formatted_frontmatter("@dec export class A { b = 1 }", project),
+            "@dec\nexport class A {\n  b = 1;\n}"
+        );
+    }
+}
+
+#[test]
+fn an_export_in_a_namespace_is_formatted_with_the_namespace() {
+    let code = "export namespace N { export type Props = Omit<HTMLAttributes<'button'>, 'type' | 'onclick' | 'aria-label'> }";
+    assert_eq!(
+        formatted_frontmatter(code, OLD),
+        "export namespace N {\n  export type Props = Omit<\n    HTMLAttributes<\"button\">,\n    \"type\" | \"onclick\" | \"aria-label\"\n  >;\n}"
+    );
+}
+
+#[test]
+fn a_workspace_catalog_gives_the_astro_version() {
+    let files = [
+        (
+            "pnpm-workspace.yaml",
+            "packages:\n  - site\ncatalog:\n  astro: ^5.0.0\n",
+        ),
+        (
+            "site/package.json",
+            "{ \"dependencies\": { \"astro\": \"catalog:\" } }\n",
+        ),
+        (
+            "other/package.json",
+            "{ \"dependencies\": { \"astro\": \"^7.0.0\" } }\n",
+        ),
+    ];
+    let page = "<p>{a && (<b>1</b> <i>2</i>)}</p>\n";
+    let project = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    for (path, text) in files {
+        write(project.path(), path, text);
+    }
+    write(project.path(), "site/a.astro", page);
+    write(project.path(), "other/a.astro", page);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("fmt")
+        .current_dir(project.path())
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert!(output.status.success());
+    let read = |path: &str| {
+        std::fs::read_to_string(project.path().join(path)).unwrap_or_else(|error| panic!("{error}"))
+    };
+    assert_ne!(read("site/a.astro"), read("other/a.astro"));
+    assert!(read("site/a.astro").contains("(<b>1</b> <i>2</i>)"));
 }

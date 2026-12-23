@@ -256,7 +256,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportDeclaration<'a>> {
             );
             write!(f, declaration);
         };
-        host_exports::write(self.span, write_declaration, f);
+        // The compiler that cuts an export has no place for its decorators
+        if matches!(&self.declaration, Declaration::ClassDeclaration(class) if !class.decorators.is_empty())
+        {
+            write_declaration(f);
+        } else {
+            host_exports::write(self.span, self.parent(), write_declaration, f);
+        }
         // No semicolon here: the declaration prints its own,
         // together with its trailing comments
         self.format_trailing_comments(f);
@@ -275,17 +281,20 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportNamedDeclaration<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportFromDeclaration<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        self.format_leading_comments(f);
-        write!(f, ["export", space()]);
-        format_export_specifiers_block(self.span, self.export_kind(), &self.specifiers(), f);
+        let write_from = |f: &mut JsFormatter<'_, 'a>| {
+            self.format_leading_comments(f);
+            write!(f, ["export", space()]);
+            format_export_specifiers_block(self.span, self.export_kind(), &self.specifiers(), f);
 
-        format_source_with_clause_and_semicolon(
-            &format_args!(space(), "from", space()),
-            &self.source(),
-            self.with_clause(),
-            self.span.end,
-            f,
-        );
+            format_source_with_clause_and_semicolon(
+                &format_args!(space(), "from", space()),
+                &self.source(),
+                self.with_clause(),
+                self.span.end,
+                f,
+            );
+        };
+        host_exports::write(self.span, self.parent(), write_from, f);
         self.format_trailing_comments(f);
     }
 }
