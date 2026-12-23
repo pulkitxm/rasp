@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Arc;
 
 use sqruff_lib::core::config::{FluffConfig, Value};
 use sqruff_lib::core::linter::common::{ParsedString, ParsedVariant, RenderedFile};
@@ -43,7 +44,7 @@ pub(super) const INCOMPLETE: &[DialectKind] = &[
 ];
 
 struct Trial {
-    dialect: Dialect,
+    dialect: Arc<Dialect>,
     section: Option<Value>,
     more: bool,
 }
@@ -51,13 +52,17 @@ struct Trial {
 impl Trial {
     fn new(config: &FluffConfig) -> Option<Self> {
         let kind = config.dialect_kind();
+        let section = config.dialect_section(kind).cloned();
+        if reads_more(config) {
+            return Some(Self {
+                dialect: grammar::extended(config),
+                section,
+                more: true,
+            });
+        }
         let mut own = config.clone();
         own.override_dialect(kind).ok()?;
         let mut dialect = own.get_dialect().clone();
-        let more = reads_more(config);
-        if more {
-            grammar::extend(&mut dialect);
-        }
         dialect.add(missing(&dialect).into_iter().map(|name| {
             let probe = NodeMatcher::new(SyntaxKind::Keyword, |_| {
                 ASKED.set(true);
@@ -66,9 +71,9 @@ impl Trial {
             (Cow::Owned(name), probe.to_matchable().into())
         }));
         Some(Self {
-            dialect,
-            section: config.dialect_section(kind).cloned(),
-            more,
+            dialect: Arc::new(dialect),
+            section,
+            more: false,
         })
     }
 
@@ -135,7 +140,7 @@ impl Trial {
             }
         }
         if let Some(tree) = &variant.tree {
-            if guess && self.dialect.name() == DialectKind::Tsql && calls_barely(tree) {
+            if guess && self.dialect.name() == DialectKind::Tsql && calls_barely(tree, self.more) {
                 return Err(
                     "calls a procedure without `EXEC`, so rasp does not choose tsql for it"
                         .to_owned(),
@@ -165,7 +170,7 @@ pub(super) fn missing(dialect: &Dialect) -> BTreeSet<String> {
         .collect()
 }
 
-fn calls_barely(tree: &ErasedSegment) -> bool {
+fn calls_barely(tree: &ErasedSegment, only_starts_a_batch: bool) -> bool {
     let calls = tree.recursive_crawl(
         &SyntaxSet::single(SyntaxKind::ExecuteScriptStatement),
         true,
@@ -173,10 +178,18 @@ fn calls_barely(tree: &ErasedSegment) -> bool {
         true,
     );
     calls.iter().any(|call| {
-        let first = call.raw().split_whitespace().next().unwrap_or_default();
-        !["exec", "execute"]
+        let raw = call.raw();
+        let name = raw.split_whitespace().next().unwrap_or_default();
+        let word = name.split(['(', '@', '[', '"']).next().unwrap_or_default();
+        let is_exec = ["exec", "execute"]
             .iter()
-            .any(|word| first.eq_ignore_ascii_case(word))
+            .any(|known| word.eq_ignore_ascii_case(known));
+        let names_a_procedure = name.contains('.')
+            || ["sp_", "xp_"].iter().any(|start| {
+                let head = name.get(..start.len());
+                head.is_some_and(|head| head.eq_ignore_ascii_case(start))
+            });
+        !(is_exec || only_starts_a_batch && names_a_procedure)
     })
 }
 

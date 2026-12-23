@@ -1,4 +1,11 @@
+pub(super) const FILE: &str = "FileSegment = [ DelimiterGrammar ... ] [ { PostgresCopyStdinDataStatementSegment | PsqlCopyMetaCommandStatementSegment | PsqlSetMetaCommandStatementSegment | StatementSegment { DelimiterGrammar ... } } ... ] [ StatementSegment ]";
+
+pub(super) const QUERY_BUFFER: &str =
+    "MetaCommandQueryBufferStatement = { [ SelectableGrammar ] MetaCommandQueryBufferSegment } ...";
+
 pub(super) const RULES: super::Rules = &[
+    FILE,
+    QUERY_BUFFER,
     "SelectClauseSegment |= SELECT [ SelectClauseModifierSegment ] indent SelectClauseElementSegment , ... dedent",
     "TableStatementSegment : select_statement = TABLE [ ONLY ] TableReferenceSegment [ StarSegment ]",
     "OrderedTableStatementSegment : select_statement = TABLE [ ONLY ] TableReferenceSegment [ StarSegment ] [ OrderByClauseSegment ] [ LimitClauseSegment ] [ OffsetClauseSegment ] [ FetchClauseSegment ] [ ForClauseSegment ]",

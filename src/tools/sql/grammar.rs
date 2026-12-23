@@ -1,5 +1,7 @@
 use std::borrow::Cow;
+use std::sync::{Arc, Mutex, PoisonError};
 
+use sqruff_lib::core::config::{FluffConfig, Value};
 use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::SyntaxKind;
@@ -49,8 +51,43 @@ const fn rules(kind: DialectKind) -> Rules {
     }
 }
 
-pub(super) fn extend(dialect: &mut Dialect) {
-    drop(broken(dialect));
+struct Known {
+    kind: DialectKind,
+    section: Option<Value>,
+    dialect: Arc<Dialect>,
+}
+
+static KNOWN: Mutex<Vec<Known>> = Mutex::new(Vec::new());
+const MOST_KNOWN: usize = 32;
+
+pub(super) fn extended(config: &FluffConfig) -> Arc<Dialect> {
+    let kind = config.dialect_kind();
+    let section = config.dialect_section(kind);
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    let found = known
+        .iter()
+        .find(|known| known.kind == kind && known.section.as_ref() == section);
+    if let Some(found) = found {
+        return Arc::clone(&found.dialect);
+    }
+    let dialect = Arc::new(fresh(config).0);
+    if known.len() >= MOST_KNOWN {
+        known.clear();
+    }
+    known.push(Known {
+        kind,
+        section: section.cloned(),
+        dialect: Arc::clone(&dialect),
+    });
+    dialect
+}
+
+fn fresh(config: &FluffConfig) -> (Dialect, Vec<&'static str>) {
+    let mut own = config.clone();
+    drop(own.override_dialect(config.dialect_kind()));
+    let mut dialect = own.get_dialect().clone();
+    let broken = broken(&mut dialect);
+    (dialect, broken)
 }
 
 fn broken(dialect: &mut Dialect) -> Vec<&'static str> {
@@ -63,6 +100,14 @@ fn broken(dialect: &mut Dialect) -> Vec<&'static str> {
     }
     let rules = rules(dialect.name()).iter().copied();
     let found = rules.filter(|rule| add(dialect, rule).is_none()).collect();
+    let missing: Vec<_> = dialect
+        .validation_errors()
+        .iter()
+        .map(|error| error.missing_reference().to_owned())
+        .collect();
+    for word in missing {
+        dialect.add_keyword_to_set("unreserved_keywords", word.leak());
+    }
     dialect.expand();
     found
 }

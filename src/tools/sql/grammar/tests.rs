@@ -9,7 +9,7 @@ use sqruff_lib_core::parser::Parser;
 use sqruff_lib_core::parser::segments::Tables;
 use sqruff_lib_core::templaters::TemplatedFile;
 
-use super::broken;
+use super::fresh;
 
 const DIALECTS: &[&str] = &[
     "ansi",
@@ -62,6 +62,11 @@ fn reads(config: &FluffConfig, dialect: &Dialect, text: &str) -> bool {
     })
 }
 
+fn is_a_keyword(word: &str) -> bool {
+    word.chars()
+        .all(|letter| letter.is_ascii_uppercase() || letter.is_ascii_digit() || letter == '_')
+}
+
 fn on_a_large_stack(test: fn(&str)) {
     std::thread::scope(|scope| {
         for dialect in DIALECTS {
@@ -86,12 +91,12 @@ fn examples(list: &'static str, dialect: &str) -> impl Iterator<Item = String> {
 fn every_rule_is_understood_and_refers_to_what_exists() {
     on_a_large_stack(|name| {
         let config = config(name);
-        let mut dialect = config.get_dialect().clone();
-        let before = missing(&dialect);
-        assert_eq!(broken(&mut dialect), Vec::<&str>::new(), "{name}");
-        let after = missing(&dialect);
-        let new: Vec<_> = after.difference(&before).collect();
-        assert_eq!(new, Vec::<&String>::new(), "{name}");
+        let (dialect, broken) = fresh(&config);
+        assert_eq!(broken, Vec::<&str>::new(), "{name}");
+        assert_eq!(missing(&dialect), BTreeSet::new(), "{name}");
+        let words = missing(config.get_dialect()).into_iter();
+        let no_words: Vec<_> = words.filter(|word| !is_a_keyword(word)).collect();
+        assert_eq!(no_words, Vec::<String>::new(), "{name}");
     });
 }
 
@@ -99,15 +104,15 @@ fn every_rule_is_understood_and_refers_to_what_exists() {
 fn statements_that_sqruff_cannot_read_are_read() {
     on_a_large_stack(|name| {
         let config = config(name);
-        let mut dialect = config.get_dialect().clone();
-        drop(broken(&mut dialect));
+        let dialect = fresh(&config).0;
+        let mut wrong = Vec::new();
         for text in examples(include_str!("read.tsv"), name) {
-            assert!(reads(&config, &dialect, &text), "{name}: {text}");
-            assert!(
-                !reads(&config, config.get_dialect(), &text),
-                "{name}: {text}"
-            );
+            let now = reads(&config, &dialect, &text);
+            if !now || reads(&config, config.get_dialect(), &text) {
+                wrong.push((now, text));
+            }
         }
+        assert_eq!(wrong, Vec::new(), "{name}");
     });
 }
 
@@ -115,10 +120,10 @@ fn statements_that_sqruff_cannot_read_are_read() {
 fn wrong_statements_stay_unread() {
     on_a_large_stack(|name| {
         let config = config(name);
-        let mut dialect = config.get_dialect().clone();
-        drop(broken(&mut dialect));
-        for text in examples(include_str!("unread.tsv"), name) {
-            assert!(!reads(&config, &dialect, &text), "{name}: {text}");
-        }
+        let dialect = fresh(&config).0;
+        let wrong: Vec<_> = examples(include_str!("unread.tsv"), name)
+            .filter(|text| reads(&config, &dialect, text))
+            .collect();
+        assert_eq!(wrong, Vec::<String>::new(), "{name}");
     });
 }

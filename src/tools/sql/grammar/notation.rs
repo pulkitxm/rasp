@@ -142,6 +142,13 @@ impl Reader {
         if let kind @ ("square" | "curly" | "angle") = name {
             return self.eat("(").then(|| self.bracketed(kind)).flatten();
         }
+        if name == "word" {
+            let (inside, rest) = self.rest.strip_prefix('(')?.split_once(')')?;
+            let (kind, word) = inside.split_once(' ')?;
+            self.rest = rest.trim_start();
+            let kind = kind.parse::<SyntaxKind>().ok()?;
+            return Some(StringParser::new(word, kind).to_matchable());
+        }
         if name == "name" {
             let (words, rest) = self.rest.strip_prefix('(')?.split_once(')')?;
             self.rest = rest.trim_start();
@@ -155,8 +162,10 @@ impl Reader {
         if name == "token" {
             let (kind, rest) = self.rest.strip_prefix('(')?.split_once(')')?;
             self.rest = rest.trim_start();
+            let (kind, node) = kind.split_once(' ').unwrap_or((kind, kind));
             let kind = kind.parse::<SyntaxKind>().ok()?;
-            return Some(TypedParser::new(kind, kind).to_matchable());
+            let node = node.parse::<SyntaxKind>().ok()?;
+            return Some(TypedParser::new(kind, node).to_matchable());
         }
         self.rest = self.rest.trim_start();
         Some(match name {

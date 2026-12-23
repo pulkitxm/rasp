@@ -54,6 +54,7 @@ impl Reader<'_> {
         self,
         read: impl Fn(&Setup) -> Result<T>,
         failure: impl Fn(&Setup, &T) -> Option<String>,
+        same: impl Fn(&T, &T) -> bool,
     ) -> Result<(T, Option<String>)> {
         let Self {
             path,
@@ -117,7 +118,7 @@ impl Reader<'_> {
                     readers.push((choice, result));
                 }
             }
-            if let Some((choice, result)) = dialect::only(readers) {
+            if let Some((choice, result)) = dialect::agreed_reading(readers, same) {
                 dialect::remember(path, choice);
                 return Ok((result, None));
             }
@@ -156,7 +157,11 @@ fn fix_text(path: &Path, text: &str, settings: Settings, used_for: Use) -> Resul
         Rewritten::Unparsed(reason) => Some(reason.clone()),
         _ => None,
     };
-    let (rewritten, failed) = reader.read(|setup| setup.fix(path, text), failure)?;
+    let same = |one: &Rewritten, other: &Rewritten| match (one, other) {
+        (Rewritten::Text(one), Rewritten::Text(other)) => one == other,
+        _ => false,
+    };
+    let (rewritten, failed) = reader.read(|setup| setup.fix(path, text), failure, same)?;
     Ok(failed.map_or(rewritten, Rewritten::Unparsed))
 }
 
@@ -368,7 +373,19 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         let failed = result.has_parse_or_templating_errors();
         failed.then(|| setup.unparsed(result))
     };
-    let (result, failed) = reader.read(|setup| setup.lint(file, &text), failure)?;
+    let same = |one: &LintedFile, other: &LintedFile| {
+        let found = |file: &LintedFile| -> Vec<_> {
+            let found = file.violations().iter();
+            found
+                .map(|found| {
+                    let place = (found.line_no, found.line_pos);
+                    (place, found.rule_code(), found.description.clone())
+                })
+                .collect()
+        };
+        found(one) == found(other)
+    };
+    let (result, failed) = reader.read(|setup| setup.lint(file, &text), failure, same)?;
     linted.failed.extend(failed.map(|reason| FileFailure {
         tool: "sqruff",
         path: rel.to_owned(),

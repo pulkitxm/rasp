@@ -1,5 +1,9 @@
 pub(super) const RULES: super::Rules = &[
     "ColumnGeneratedGrammar = GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY [ ( { CreateSequenceOptionsSegment ... | CreateSequenceOptionsSegment , ... } ) ] | GENERATED ALWAYS AS ( ExpressionSegment ) | IDENTITY",
+    "QuotedIdentifierSegment |= token(back_quote quoted_identifier)",
+    "CommentClauseSegment |= COMMENT EqualsSegment QuotedLiteralSegment",
+    "ColumnConstraintSegment |= ON UPDATE { FunctionSegment | BareFunctionSegment }",
+    "CreateSchemaStatementSegment = CREATE SCHEMA { [ IfNotExistsGrammar ] SchemaReferenceSegment [ AUTHORIZATION RoleReferenceSegment ] | AUTHORIZATION RoleReferenceSegment }",
     "TableConstraintSegment |= [ CONSTRAINT ObjectReferenceSegment ] CHECK ( ExpressionSegment )",
     "TemporaryTransientGrammar |= { GLOBAL | LOCAL } TemporaryGrammar | CACHED | MEMORY",
     "TableEndClauseSegment = ON COMMIT { PRESERVE | DELETE } ROWS",

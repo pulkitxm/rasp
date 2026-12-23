@@ -1,4 +1,6 @@
 pub(super) const RULES: super::Rules = &[
+    super::postgres::FILE,
+    super::postgres::QUERY_BUFFER,
     "SelectClauseSegment |= SELECT [ SelectClauseModifierSegment ] indent SelectClauseElementSegment , ... dedent",
     "CTEDefinitionSegment |= SingleIdentifierGrammar [ CTEColumnList ] USING KEY ( { ColumnReferenceSegment | FunctionSegment } , ... ) AS [ [ NOT ] MATERIALIZED ] ( SelectableGrammar )",
     "TableStatementSegment : select_statement = TABLE TableReferenceSegment",

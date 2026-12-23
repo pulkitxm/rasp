@@ -307,7 +307,6 @@ const OTHERS: &[(DialectKind, &[DialectKind])] = &[
     (DialectKind::Duckdb, &[DialectKind::Postgres]),
     (DialectKind::Mysql, &[]),
     (DialectKind::Sqlite, &[]),
-    (DialectKind::Tsql, &[]),
     (DialectKind::Oracle, &[]),
     (DialectKind::Sparksql, &[]),
     (DialectKind::Bigquery, &[]),
@@ -323,11 +322,14 @@ pub(super) fn others(tried: &[Choice]) -> impl Iterator<Item = Choice> {
         .filter(move |(dialect, _)| !is_tried(*dialect))
         .map(|(dialect, _)| Choice {
             dialect: *dialect,
-            why: "the only dialect that reads them".to_owned(),
+            why: "no other dialect reads them another way".to_owned(),
         })
 }
 
-pub(super) fn only<T>(mut readers: Vec<(Choice, T)>) -> Option<(Choice, T)> {
+pub(super) fn agreed_reading<T>(
+    mut readers: Vec<(Choice, T)>,
+    same: impl Fn(&T, &T) -> bool,
+) -> Option<(Choice, T)> {
     let read: Vec<_> = readers.iter().map(|(choice, _)| choice.dialect).collect();
     readers.retain(|(choice, _)| {
         let known = OTHERS
@@ -335,8 +337,11 @@ pub(super) fn only<T>(mut readers: Vec<(Choice, T)>) -> Option<(Choice, T)> {
             .find(|(dialect, _)| *dialect == choice.dialect);
         known.is_some_and(|(_, bases)| !bases.iter().any(|base| read.contains(base)))
     });
-    let reader = readers.pop()?;
-    readers.is_empty().then_some(reader)
+    let mut readers = readers.into_iter();
+    let first = readers.next()?;
+    readers
+        .all(|(_, other)| same(&first.1, &other))
+        .then_some(first)
 }
 
 pub(super) fn choices(file: &Path, text: &str) -> Vec<Choice> {

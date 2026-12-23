@@ -30,7 +30,7 @@ pub(super) enum Rewritten {
 pub(super) struct Setup {
     linter: Linter,
     config: FluffConfig,
-    more: Option<Dialect>,
+    more: Option<Arc<Dialect>>,
     case: Case,
     known_rules: Option<RuleNames>,
 }
@@ -124,11 +124,7 @@ impl Setup {
             config.set_core_override("rule_allowlist", Value::Array(allowed));
             linter = with_rules(&config)?;
         }
-        let more = config::reads_more(&config).then(|| {
-            let mut dialect = config.get_dialect().clone();
-            grammar::extend(&mut dialect);
-            dialect
-        });
+        let more = config::reads_more(&config).then(|| grammar::extended(&config));
         Ok(Self {
             more,
             case: allowed_case(&codes, &config),
@@ -146,7 +142,7 @@ impl Setup {
 
     fn dialect(&self) -> &Dialect {
         self.more
-            .as_ref()
+            .as_deref()
             .unwrap_or_else(|| self.config.get_dialect())
     }
 

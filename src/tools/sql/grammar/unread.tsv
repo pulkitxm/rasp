@@ -121,3 +121,30 @@ mysql	LOCK TABLES a
 mysql	COMMIT AND
 redshift	CREATE TABLE a (b dec(18,2)
 redshift	);
+ansi	CREATE TABLE t (a INT ON UPDATE);
+sparksql	SELECT 1 > >> 2
+sparksql	SELECT a FROM t EXCEPT DISTINCT
+sparksql	SELECT a FROM t GROUP BY WITH ROLLUP
+sparksql	SELECT * EXCEPT () FROM t
+sparksql	SELECT rank() OVER (PARTITION BY a, ORDER BY b) FROM t
+sparksql	WITH t() AS (SELECT 1) SELECT * FROM t
+sparksql	SELECT * FROM a ASOF JOIN b ON a.x = b.x
+sparksql	SELECT * FROM a RIGHT ASOF JOIN b MATCH_CONDITION (a.x >= b.x)
+sparksql	SELECT * FROM a RIGHT OUTER JOIN b APPROX NEAREST 2 BY DISTANCE a.x
+sparksql	SELECT a FROM t WHERE a IN ()
+sparksql	SET TIME ZONE
+sparksql	DECLARE VARIABLE
+sparksql	SET VARIABLE ()
+sparksql	EXECUTE IMMEDIATE
+sparksql	SHOW TABLE EXTENDED
+sparksql	SELECT * FROM t |>
+sparksql	SELECT * FROM t |> WHERE
+sparksql	CREATE FUNCTION f(a INT RETURNS INT RETURN a
+sparksql	CREATE FLOW AS INSERT INTO t BY NAME SELECT 1
+sparksql	BEGIN SELECT 1;
+sparksql	BEGIN IF a THEN SELECT 1; END; END
+sparksql	BEGIN WHILE a DO SELECT 1; END LOOP; END
+sparksql	SELECT v:[0 FROM t
+postgres	UPDATE a SET b = 1 DELETE FROM a;
+duckdb	UPDATE a SET b = 1 DELETE FROM a;
+redshift	UPDATE a SET b = 1 DELETE FROM a;
