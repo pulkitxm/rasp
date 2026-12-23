@@ -40,14 +40,7 @@ struct Paste<'a> {
 }
 
 impl Paste<'_> {
-    fn is_open(&self) -> bool {
-        self.pieces.iter().all(Option::is_none)
-    }
-
     fn makes(&self, name: &str) -> bool {
-        if self.is_open() {
-            return self.is_called;
-        }
         let mut rest = name;
         let mut is_free = false;
         for piece in &self.pieces {
@@ -77,6 +70,56 @@ impl Paste<'_> {
 struct Argument {
     range: Range<usize>,
     is_expanded: bool,
+}
+
+struct Made<'p, 'a> {
+    by_piece: FxHashMap<&'a str, Vec<&'p Paste<'a>>>,
+    lengths: Vec<usize>,
+    of_any_name: Vec<&'a str>,
+}
+
+impl<'p, 'a> Made<'p, 'a> {
+    fn new(pastes: &'p [Paste<'a>]) -> Self {
+        let mut by_piece: FxHashMap<&str, Vec<&Paste<'a>>> = FxHashMap::default();
+        let mut of_any_name = Vec::new();
+        for paste in pastes {
+            match paste
+                .pieces
+                .iter()
+                .flatten()
+                .max_by_key(|piece| piece.len())
+            {
+                Some(piece) => by_piece.entry(piece).or_default().push(paste),
+                None if paste.is_called => of_any_name.push(paste.owner),
+                None => {}
+            }
+        }
+        let mut lengths: Vec<usize> = by_piece.keys().map(|piece| piece.len()).collect();
+        lengths.sort_unstable();
+        lengths.dedup();
+        Self {
+            by_piece,
+            lengths,
+            of_any_name,
+        }
+    }
+
+    fn by(&self, name: &str) -> Vec<&'a str> {
+        let mut owners = Vec::new();
+        for &length in &self.lengths {
+            for start in 0..(name.len() + 1).saturating_sub(length) {
+                let pastes = name
+                    .get(start..start + length)
+                    .and_then(|piece| self.by_piece.get(piece));
+                let making = pastes
+                    .into_iter()
+                    .flatten()
+                    .filter(|paste| paste.makes(name));
+                owners.extend(making.map(|paste| paste.owner));
+            }
+        }
+        owners
+    }
 }
 
 fn defines_with_a_hash(rest: &str) -> bool {
@@ -203,8 +246,9 @@ impl<'a> Source<'a> {
         }
         let uses = self.uses();
         let pastes = self.pastes();
-        let open = pastes.iter().filter(|paste| paste.is_open());
-        quoting.pasting = self.with_users(open.map(|paste| paste.owner).collect());
+        let mut made = Made::new(&pastes);
+        let mut whole = std::mem::take(&mut made.of_any_name);
+        quoting.pasting = self.with_users(pastes.iter().map(|paste| paste.owner).collect());
         let mut pasting: Vec<usize> = quoting
             .pasting
             .iter()
@@ -216,11 +260,7 @@ impl<'a> Source<'a> {
         let mut is_passed_on = false;
         while !changed.is_empty() && !is_late() {
             let mut readers = std::mem::take(&mut pasting);
-            let mut whole: Vec<&str> = pastes
-                .iter()
-                .filter(|paste| changed.iter().any(|name| paste.makes(name)))
-                .map(|paste| paste.owner)
-                .collect();
+            whole.extend(changed.iter().flat_map(|name| made.by(name)));
             for &at in changed
                 .iter()
                 .filter_map(|name| uses.places.get(name))
@@ -251,7 +291,7 @@ impl<'a> Source<'a> {
             readers.sort_unstable();
             readers.dedup();
             changed.clear();
-            for name in whole {
+            for name in whole.drain(..) {
                 let quoted = quoting.macros.entry(name).or_default();
                 if !std::mem::replace(&mut quoted.is_whole, true) {
                     changed.push(name);
