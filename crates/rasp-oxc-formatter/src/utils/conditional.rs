@@ -120,9 +120,10 @@ fn format_trailing_comments<'a>(
 ) {
     let mut get_comments = |f: &mut JsFormatter<'_, 'a>| -> &'a [Comment] {
         let comments = f.context().comments().unprinted_comments();
-        if comments.is_empty() {
+        let Some(first) = comments.first() else {
             return &[];
-        }
+        };
+        start = start.min(first.span.start);
 
         let source_text = f.context().source_text();
         let mut index_before_operator = None;

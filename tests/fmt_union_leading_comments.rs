@@ -241,11 +241,75 @@ type A6 = [(
  // a
  // b
  string | number)?];
-type A7 = C & /** a */
+type A7 = (
+ // a
+ | Row // b
+ | null
+)[];
+type A9 = C & /** a */
 (// b
 A | B);
 type A8 = C & (| (// a
 { a: 1 } | null));
+";
+
+const BEHIND_AN_OBJECT: &str = "type A1 = { a: 1 } & (| // a
+ // @ts-ignore
+ (B | C));
+type A2 = { a: 1 } & ( // a
+ | (
+ // b
+ B | C));
+type A3 = X & { a: 1 } & (| // a
+ (
+ /* b
+ */
+ B | C));
+";
+
+const BEHIND_A_PARENTHESIS: &str = "type A1 = (A // a
+) // b
+ | C;
+type A2 = (A & B // a
+) // b
+ | (B | C);
+type A3 = (A // a
+ ) /* b */ | C;
+type A4 = Z | (A | null // a
+);
+";
+
+const BEFORE_THE_LAST_PARENTHESIS: &str = "type A1 = (
+  | A
+  | null /* a
+   */
+)[];
+type A2 = [
+  (
+    | A
+    | null /* a
+     */
+  )?,
+];
+type A3 = X extends
+  | Z
+  | (
+      | A
+      | null // a
+    )
+  ? /* b */
+    1
+  : 2;
+";
+
+const ONE_MEMBER_AROUND: &str = "type A1 = (| (B | null))['a'];
+type A2 = (& (B & C))['a'];
+type A3 = (| (B extends C ? 1 : 2))['a'];
+type A4 = (| (B extends C ? 1 : 2)) extends D ? 1 : 2;
+type A5 = X extends (| (B extends C ? 1 : 2)) ? 1 : 2;
+type A6 = (| (() => void)) extends D ? 1 : 2;
+type A7 = (| (() => void))['a'];
+type A8 = X[(| (B | null))];
 ";
 
 const AROUND_THE_AND: &str = "type A1 = A // a
@@ -328,6 +392,39 @@ fn the_comments_in_the_parentheses_of_a_member_match_prettier() {
 #[test]
 fn the_comments_around_the_pipe_of_a_member_stay_apart() {
     assert_matches_prettier("around.ts", AROUND_THE_PIPE);
+}
+
+#[test]
+fn the_comments_between_an_object_and_a_union_stay_apart() {
+    assert_matches_prettier("object.ts", BEHIND_AN_OBJECT);
+}
+
+#[test]
+fn a_type_in_a_union_of_one_member_keeps_the_parentheses_it_needs() {
+    assert_matches_prettier("one_member.ts", ONE_MEMBER_AROUND);
+}
+
+#[test]
+fn the_comments_behind_a_parenthesis_stay_apart() {
+    assert_matches_prettier("behind.ts", BEHIND_A_PARENTHESIS);
+}
+
+#[test]
+fn a_comment_before_the_last_parenthesis_of_a_union_changes_no_code() {
+    let sources = [
+        "type A1 = (A | null /* a\n */)[];\n",
+        "type A2 = [(A | null /* a\n */\n)?];\n",
+        "type A3 = X extends Z | (A | null // a\n\n/* b */\n) ? 1 : 2;\n",
+    ];
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for source in [&sources.concat(), BEFORE_THE_LAST_PARENTHESIS] {
+        let output = prettier::format_stdin(rasp, &["fmt"], "last.ts", source);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            BEFORE_THE_LAST_PARENTHESIS
+        );
+    }
 }
 
 #[test]

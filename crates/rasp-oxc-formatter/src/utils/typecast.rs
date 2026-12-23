@@ -38,8 +38,7 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, format_leading_comments, format_trailing_comments},
     },
-    print::hoists_own_line_comments,
-    print::{trailing_inline_len, write_comments_before_closing_paren},
+    print::{hoists_own_line_comments, trailing_inline_len, write_comments_before_closing_paren},
     utils::{
         format_node_without_trailing_comments::format_content_without_comments_after,
         suppressed::FormatSuppressedNode,
@@ -399,7 +398,7 @@ pub fn format_leading_comments_and_open_paren(
 ///
 /// NOTE: The own-line hoist can detach a next-line directive (`@ts-expect-error`, ...) written inside the parens:
 /// when the node expands, the added `(` takes the directive's former target line.
-/// Matches Prettier; keeping such comments inside would need a `(`-then-break block rendering that does not exist today.
+/// Matches Prettier. Where `hoists_own_line_comments` is false, such comments stay inside.
 ///
 /// No type-cast handling ([`TypeCast::BindsInner`]): casts target expressions, and this path currently serves only `TSUnionType`.
 pub fn format_outer_leading_comments_and_open_paren(
@@ -412,7 +411,8 @@ pub fn format_outer_leading_comments_and_open_paren(
     }
     let start = node.span.start;
     let leading = f.context().comments().comments_before(start);
-    let outside_len = outer_leading_comments_len(leading, start, hoists_own_line_comments(node), f);
+    let outside_len =
+        outer_leading_comments_len(leading, start, hoists_own_line_comments(node, f), f);
     write!(f, [FormatLeadingComments::Comments(&leading[..outside_len]), "("]);
 }
 

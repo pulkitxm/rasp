@@ -418,7 +418,7 @@ fn unhoisted_leading_comments<'a>(
             leading =
                 &leading[comments_before_member_pipe_len(leading, node.span.start, true, f)..];
         }
-        let hoists = hoists_own_line_comments(node);
+        let hoists = hoists_own_line_comments(node, f);
         leading = &leading[outer_leading_comments_len(leading, node.span.start, hoists, f)..];
     }
     leading
@@ -497,14 +497,14 @@ pub fn should_hug_type(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<
         return true;
     }
 
-    if !is_one_object_type_or_void(types) {
+    if !hugs_by_its_members(node, f) {
         return false;
     }
 
     // `/* comment */ { a: string } | null`
     //  ^^^^^^^^^^^^^
-    // A single-line block comment on the union's line goes behind the leading `|` like any other member comment,
-    // so we should not hug (`first_member_comment`).
+    // A single-line block comment right before the first member is that member's like any other member comment,
+    // so we should not hug (`unhoisted_leading_comments`).
     // A suppressed union prints verbatim, and keeps its layout.
     let ends_in_inline_comment =
         unhoisted_leading_comments(node, f).last().is_some_and(|comment| {
@@ -514,10 +514,32 @@ pub fn should_hug_type(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<
         return false;
     }
 
+    // `({ a: string } | null /* comment */)[]`
+    //                        ^^^^^^^^^^^^^
+    // The hugged layout prints no comments before the kept `)`
+    let comments = f.comments().all_comments_before_closing_paren(node.span.end);
+    !(node.needs_parentheses(f)
+        && ((comments.iter().any(Comment::is_multiline_block)
+            && !comments[0].preceded_by_newline())
+            || (!comments.is_empty() && is_operand(node))))
+}
+
+fn hugs_by_its_members(union: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<'_, '_>) -> bool {
+    let types = &union.types;
+    let has_object_type =
+        types.iter().any(|t| matches!(t, TSType::TSTypeLiteral(_) | TSType::TSTypeReference(_)));
+    let void_count = types
+        .iter()
+        .filter(|t| matches!(t, TSType::TSVoidKeyword(_) | TSType::TSNullKeyword(_)))
+        .count();
+    if !has_object_type || types.len() - 1 != void_count {
+        return false;
+    }
+
     // `{ a: string } /* comment */ | null | /* comment */ */ undefined`
     //                ^^^^^^^^^^^^           ^^^^^^^^^^^^
     // Check whether there are comments between the types, if so, we should not hug
-    let mut start = node.span.start;
+    let mut start = union.span.start;
     for t in types {
         if f.comments().has_any_comment_in_range(start, t.span().start) {
             return false;
@@ -528,21 +550,18 @@ pub fn should_hug_type(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<
     true
 }
 
-fn is_one_object_type_or_void(types: &[TSType<'_>]) -> bool {
-    let has_object_type =
-        types.iter().any(|t| matches!(t, TSType::TSTypeLiteral(_) | TSType::TSTypeReference(_)));
-    let void_count = types
-        .iter()
-        .filter(|t| matches!(t, TSType::TSVoidKeyword(_) | TSType::TSNullKeyword(_)))
-        .count();
-    has_object_type && types.len() - 1 == void_count
+pub fn hoists_own_line_comments(
+    union: &AstNode<'_, '_, TSUnionType<'_>>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    is_operand(union) || hugs_by_its_members(union, f)
 }
 
-pub fn hoists_own_line_comments(union: &AstNode<'_, '_, TSUnionType<'_>>) -> bool {
+fn is_operand(union: &AstNode<'_, '_, TSUnionType<'_>>) -> bool {
     matches!(
         effective_parent(union.parent()),
         AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_)
-    ) || is_one_object_type_or_void(&union.types)
+    )
 }
 
 /// The union's leading comments, derived from the tree (no cursor), so a layout decision gets the same answer before and after printing:
@@ -780,7 +799,7 @@ fn format_union_types<'a>(
                 0
             };
             let format_comments =
-                FormatTrailingComments::Comments(&comments[..separator_len + hoisted_len]);
+                FormatTrailingComments::TypeOperand(&comments[..separator_len + hoisted_len]);
             if has_leading_comment {
                 write!(f, [align(2, &format_comments)]);
             } else {

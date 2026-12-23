@@ -255,14 +255,20 @@ pub enum FormatTrailingComments<'a> {
     // (enclosing_span, preceding_span, following_span_start)
     Node((Span, Span, u32)),
     Comments(&'a [Comment]),
+    TypeOperand(&'a [Comment]),
 }
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        fn format_trailing_comments_impl<'a>(comments: &'a [Comment], f: &mut JsFormatter<'_, 'a>) {
+        fn format_trailing_comments_impl<'a>(
+            comments: &'a [Comment],
+            tokens: &[u8],
+            f: &mut JsFormatter<'_, 'a>,
+        ) {
             let mut total_lines_before = 0;
-            let mut previous_comment =
-                comments.first().and_then(|first| line_comment_before_token(first.span.start, f));
+            let mut previous_comment = comments
+                .first()
+                .and_then(|first| line_comment_before_token(first.span.start, tokens, f));
             let starts_on_new_line = previous_comment.is_some();
 
             for comment in comments {
@@ -343,20 +349,31 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                     return;
                 }
 
-                format_trailing_comments_impl(comments, f);
+                format_trailing_comments_impl(comments, b"|&(", f);
             }
             Self::Comments(comments) => {
                 if comments.is_empty() {
                     return;
                 }
 
-                format_trailing_comments_impl(comments, f);
+                format_trailing_comments_impl(comments, b"|&(", f);
+            }
+            Self::TypeOperand(comments) => {
+                if comments.is_empty() {
+                    return;
+                }
+
+                format_trailing_comments_impl(comments, b"|&()", f);
             }
         }
     }
 }
 
-fn line_comment_before_token<'a>(position: u32, f: &JsFormatter<'_, 'a>) -> Option<&'a Comment> {
+fn line_comment_before_token<'a>(
+    position: u32,
+    tokens: &[u8],
+    f: &JsFormatter<'_, 'a>,
+) -> Option<&'a Comment> {
     let comment = f.context().comments().printed_comments().last()?;
     (comment.is_line()
         && !comment.preceded_by_newline()
@@ -364,7 +381,7 @@ fn line_comment_before_token<'a>(position: u32, f: &JsFormatter<'_, 'a>) -> Opti
         && !f.comments().has_semicolon_in_place_between(comment.span.end, position)
         && (f.source_text().slice_range(comment.span.end, position).trim() == ";"
             || f.source_text().all_bytes_match(comment.span.end, position, |b| {
-                b.is_ascii_whitespace() || matches!(b, b'|' | b'&' | b'(')
+                b.is_ascii_whitespace() || tokens.contains(&b)
             })))
     .then_some(comment)
 }

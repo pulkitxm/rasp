@@ -48,12 +48,14 @@ fn format_intersection_types<'a>(
         if index == 0 {
             write!(f, item);
         } else {
-            if !operator_leads_break && let TSType::TSUnionType(union) = item.as_ref() {
-                write_line_ending_comments(union, f);
+            let operand = union_operand(item.as_ref());
+            let start = operand.map_or(item.span().start, |union| union.span.start);
+            if !operator_leads_break && operand.is_some() {
+                write_line_ending_comments(start, f);
             }
             // If no object is involved, go to the next line if it breaks
             if !(is_prev_object_like || is_object_like)
-                || f.comments().has_leading_own_line_comment(item.span().start)
+                || f.comments().has_leading_own_line_comment(start)
             {
                 if operator_leads_break {
                     // The hoist keeps own-line comments own-line, like binary-like chains.
@@ -90,15 +92,18 @@ fn format_intersection_types<'a>(
     }
 }
 
-fn write_line_ending_comments(union: &TSUnionType<'_>, f: &mut JsFormatter<'_, '_>) {
-    let mut innermost = union;
-    while let [TSType::TSUnionType(inner)] = innermost.types.as_slice() {
-        innermost = inner;
+fn union_operand<'b, 'a>(mut ty: &'b TSType<'a>) -> Option<&'b TSUnionType<'a>> {
+    while let TSType::TSUnionType(union) = ty {
+        match union.types.as_slice() {
+            [member] => ty = member,
+            _ => return Some(union),
+        }
     }
-    if innermost.types.len() == 1 {
-        return;
-    }
-    let comments = f.context().comments().comments_before(innermost.span.start);
+    None
+}
+
+fn write_line_ending_comments(start: u32, f: &mut JsFormatter<'_, '_>) {
+    let comments = f.context().comments().comments_before(start);
     if comments.iter().any(|comment| f.comments().is_suppression_comment(comment)) {
         return;
     }
@@ -110,7 +115,7 @@ fn write_line_ending_comments(union: &TSUnionType<'_>, f: &mut JsFormatter<'_, '
             comment.followed_by_newline() && !f.comments().has_type_cast_tag(comment)
         })
         .map_or(0, |index| index + 1);
-    write!(f, [FormatTrailingComments::Comments(&comments[..len])]);
+    write!(f, [FormatTrailingComments::TypeOperand(&comments[..len])]);
 }
 
 fn write_hoisted_comments<'a>(item: &AstNode<'_, 'a, TSType<'a>>, f: &mut JsFormatter<'_, 'a>) {

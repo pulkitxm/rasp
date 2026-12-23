@@ -140,12 +140,12 @@ fn function_like_type_needs_parentheses<'a>(
     match parent {
         // In conditional types
         AstNodes::TSConditionalType(conditional) => {
-            let is_check_type = conditional.check_type().span() == span;
+            let is_check_type = conditional.check_type().span().contains_inclusive(span);
             if is_check_type {
                 return true;
             }
 
-            let is_extends_type = conditional.extends_type().span() == span;
+            let is_extends_type = conditional.extends_type().span().contains_inclusive(span);
             if is_extends_type {
                 // Need parentheses if the return type, or the type that a predicate names, is TSInferType with constraint
                 let returned = return_type.and_then(|it| match &it.type_annotation {
@@ -177,7 +177,9 @@ fn operator_type_or_higher_needs_parens(span: Span, parent: &AstNodes) -> bool {
         | AstNodes::TSRestType(_)
         | AstNodes::TSOptionalType(_) => true,
         // Indexed access requires parens if this is the object type
-        AstNodes::TSIndexedAccessType(indexed) => indexed.object_type.span() == span,
+        AstNodes::TSIndexedAccessType(indexed) => {
+            indexed.object_type.span().contains_inclusive(span)
+        }
         _ => false,
     }
 }
@@ -201,13 +203,14 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSConditionalType<'_>> {
         let parent = effective_parent(self.parent());
         match parent {
             AstNodes::TSConditionalType(ty) => {
-                ty.extends_type().span() == self.span() || ty.check_type().span() == self.span()
+                ty.extends_type().span().contains_inclusive(self.span())
+                    || ty.check_type().span().contains_inclusive(self.span())
             }
             // A conditional type is not allowed bare in a type parameter's constraint position:
             // `<T extends (A extends B ? C : D)>` requires the parentheses.
             // The default position (`= ...`) does not.
             AstNodes::TSTypeParameter(param) => {
-                param.constraint().is_some_and(|c| c.span() == self.span())
+                param.constraint().is_some_and(|c| c.span().contains_inclusive(self.span()))
             }
             AstNodes::TSUnionType(union) => union.types.len() > 1,
             AstNodes::TSIntersectionType(intersection) => intersection.types.len() > 1,

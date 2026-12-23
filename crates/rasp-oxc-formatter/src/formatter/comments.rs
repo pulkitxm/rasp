@@ -389,6 +389,10 @@ impl<'a> Comments<'a> {
         self.comment_run_before_closing_paren(self.comments_after(pos), pos)
     }
 
+    pub(crate) fn all_comments_before_closing_paren(&self, pos: u32) -> &'a [Comment] {
+        self.comment_run_before_closing_paren(self.all_comments_after(pos), pos).unwrap_or_default()
+    }
+
     /// Gets trailing comments for a node based on its context.
     /// Returns comments that should be printed as trailing comments for `preceding_node`.
     ///
