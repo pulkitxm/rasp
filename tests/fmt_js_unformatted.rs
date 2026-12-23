@@ -6061,6 +6061,30 @@ x = a  .b /* prettier-ignore */ ? c : d;
 class A extends a  .b /* prettier-ignore */ implements C {}
 ";
 
+const IGNORE_COMMENTS_IN_FRONT_OF_MORE_BLOCKS: &str =
+    "do /* prettier-ignore */ { b  .c } while (a);
+try /* prettier-ignore */ { b  .c } catch { d }
+try { b  .c } catch /* prettier-ignore */ { d  .e }
+try { b  .c } catch (e) /* prettier-ignore */ { d  .e }
+try { b  .c } finally /* prettier-ignore */ { d  .e }
+a: /* prettier-ignore */ { d  .e }
+do // prettier-ignore
+{ b  .c } while (a);
+try // prettier-ignore
+{ b  .c } catch { d }
+try
+// prettier-ignore
+{ b  .c } catch { d }
+try { b  .c } finally // prettier-ignore
+{ d  .e }
+try { b  .c } finally
+// prettier-ignore
+{ d  .e }
+a:
+// prettier-ignore
+{ d  .e }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7837,6 +7861,11 @@ fn a_comment_behind_a_union_type_stays_on_its_line() {
         "type A // c\n= B | C; // d\nlet x;\n",
         "type A =\n  // c\n  B | C; // d\nlet x;\n",
     );
+}
+
+#[test]
+fn an_ignore_comment_in_front_of_a_block_ignores_it() {
+    assert_matches_prettier("a.js", IGNORE_COMMENTS_IN_FRONT_OF_MORE_BLOCKS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

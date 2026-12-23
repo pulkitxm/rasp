@@ -63,6 +63,14 @@ pub fn write_head_body_separator(body_start: u32, f: &mut JsFormatter<'_, '_>) {
         write!(f, space());
     }
     FormatLeadingComments::Comments(comments).fmt(f);
+    ignore_node_behind(comments, body_start, f);
+}
+
+/// Marks the node at `start` as ignored when one of the `comments` in front of it says so.
+pub fn ignore_node_behind(comments: &[Comment], start: u32, f: &mut JsFormatter<'_, '_>) {
+    if f.comments().has_suppression_in(comments) {
+        f.context_mut().comments_mut().mark_suppressed(Some(start));
+    }
 }
 
 pub fn write_head_body_separator_moving_into_body(
@@ -81,6 +89,7 @@ pub fn write_head_body_separator_moving_into_body(
         write!(f, space());
     }
     FormatLeadingComments::Comments(outer).fmt(f);
+    ignore_node_behind(outer, body_start, f);
 }
 
 pub fn write_body_first_comments(body_start: u32, f: &mut JsFormatter<'_, '_>) {
@@ -115,12 +124,11 @@ pub fn write_node_with_trailing_comments_before<'a, T>(
 where
     T: Format<'a, JsFormatContext<'a>> + GetSpan,
 {
-    let is_ignored = f
-        .comments()
-        .comments_before_character(node.span().end, character)
-        .iter()
-        .any(|comment| f.comments().is_suppression_comment(comment));
-    if is_ignored {
+    let comments = f.comments();
+    if comments.has_suppressions()
+        && comments
+            .has_suppression_in(comments.comments_before_character(node.span().end, character))
+    {
         format_suppressed_content(node, node.span(), f);
     } else {
         FormatNodeWithoutTrailingComments(node).fmt(f);
@@ -405,16 +413,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementBody<'a, '_> {
             f.context_mut().comments_mut().mark_semicolon_in_place(empty.span.start);
             write!(f, empty);
         } else if let AstNodeKind::BlockStatement(block) = &kind {
-            let start = block.span().start;
-            let comments = f.comments().comments_before(start);
-            let is_ignored =
-                comments.iter().any(|comment| f.comments().is_suppression_comment(comment));
-            write_head_body_separator(start, f);
-            if is_ignored {
-                format_suppressed_content(block, block.span(), f);
-            } else {
-                write!(f, [block]);
-            }
+            write_head_body_separator(block.span().start, f);
+            write!(f, [block]);
         } else if self.force_space {
             write!(f, [space(), self.body]);
         } else {
@@ -478,9 +478,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementBody<'a, '_> {
                             let comments = f.context().comments().comments_before(body_span.end);
                             let behind =
                                 f.context().comments().end_of_line_comments_after(body_span.end);
-                            let has_suppression = |comments: &[Comment]| {
-                                comments.iter().any(|c| f.comments().is_suppression_comment(c))
-                            };
+                            let has_suppression =
+                                |comments: &[Comment]| f.comments().has_suppression_in(comments);
                             if has_suppression(comments)
                                 || (has_suppression(behind)
                                     && !comments.iter().any(Comment::preceded_by_newline))

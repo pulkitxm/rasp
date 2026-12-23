@@ -1328,6 +1328,12 @@ impl<'a> Comments<'a> {
         self.has_suppressions
     }
 
+    /// Whether one of the `comments` is a suppression comment.
+    #[inline]
+    pub fn has_suppression_in(&self, comments: &[Comment]) -> bool {
+        self.has_suppressions && comments.iter().any(|comment| self.is_suppression_comment(comment))
+    }
+
     /// [`Self::is_span_suppressed`] for a union: one in front of it on a line of its own suppresses its first member.
     pub fn is_union_suppressed(&self, span: Span) -> bool {
         self.has_suppressions

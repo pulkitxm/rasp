@@ -95,8 +95,9 @@ use crate::{
             should_preserve_quote_for_enum_member,
         },
         statement_body::{
-            FormatStatementBody, has_body_first_comments, is_own_line_or_end_of_line_comment,
-            write_body_first_comments, write_comments_between_blocks, write_head_body_separator,
+            FormatStatementBody, has_body_first_comments, ignore_node_behind,
+            is_own_line_or_end_of_line_comment, write_body_first_comments,
+            write_comments_between_blocks, write_head_body_separator,
             write_head_body_separator_moving_into_body, write_node_with_terminator,
             write_node_with_trailing_comments_before, write_trailing_comments_before,
         },
@@ -825,6 +826,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, DoWhileStatement<'a>> {
                 })
             {
                 write!(f, [FormatTrailingComments::Comments(head_comments), space()]);
+                ignore_node_behind(head_comments, body.span().start, f);
             } else {
                 write_head_body_separator(body.span().start, f);
             }
