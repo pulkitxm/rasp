@@ -257,7 +257,21 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(linted)
 }
 
-type Outcome<T> = std::result::Result<T, String>;
+type Outcome<T> = std::result::Result<T, Refusal>;
+
+struct Refusal {
+    reason: String,
+    stopped: bool,
+}
+
+impl Refusal {
+    const fn of_buf(reason: String) -> Self {
+        Self {
+            reason,
+            stopped: false,
+        }
+    }
+}
 
 fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Annotation>>> {
     let mut args = vec!["lint".to_owned(), "--error-format=json".to_owned()];
@@ -271,7 +285,12 @@ fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Ann
     );
     let output = match run {
         Ok(output) => output,
-        Err(error) => return Ok(Err(error.downcast::<crate::child::Stopped>()?.to_string())),
+        Err(error) => {
+            return Ok(Err(Refusal {
+                reason: error.downcast::<crate::child::Stopped>()?.to_string(),
+                stopped: true,
+            }));
+        }
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
     if !output.status.success() && stdout.trim().is_empty() {
@@ -279,7 +298,7 @@ fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Ann
         if !only.is_empty() && reason.contains(NO_TARGET) {
             return Ok(Ok(Vec::new()));
         }
-        return Ok(Err(reason));
+        return Ok(Err(Refusal::of_buf(reason)));
     }
     stdout
         .lines()
@@ -360,7 +379,7 @@ fn annotate_rest(
         }
         let found = match annotate(dir, &rest, rest.len())? {
             Ok(found) => found,
-            Err(reason) => return Ok(Err(reason)),
+            Err(refusal) => return Ok(Err(refusal)),
         };
         let failed = broken_files(&found);
         if let Some(cause) = failed.first().filter(|_| failed.is_subset(&broken)) {
@@ -383,15 +402,16 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
     let folder = Some(crate::engine::relative(root, dir))
         .filter(|folder| !folder.is_empty())
         .unwrap_or_else(|| "the project".to_owned());
-    let failure = |path: String, reason: String| FileFailure {
+    let failure = |path: String, Refusal { reason, stopped }: Refusal| FileFailure {
         tool: "buf",
         path,
         reason,
+        stopped,
     };
     let mut annotations = match annotate(dir, &[], wanted.len())? {
         Ok(annotations) => annotations,
-        Err(reason) => {
-            linted.failed.push(failure(folder, reason));
+        Err(refusal) => {
+            linted.failed.push(failure(folder, refusal));
             return Ok(linted);
         }
     };
@@ -402,8 +422,8 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
             .collect();
         let unread = match annotate_rest(dir, &files, &mut annotations)? {
             Ok(unread) => unread,
-            Err(reason) => {
-                linted.failed.push(failure(folder.clone(), reason));
+            Err(refusal) => {
+                linted.failed.push(failure(folder.clone(), refusal));
                 Vec::new()
             }
         };
@@ -413,10 +433,10 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
             if let Some(error) = error.filter(|_| !wanted.contains(&needed)) {
                 linted.failed.push(failure(
                     crate::engine::relative(root, &dir.join(file)),
-                    format!(
+                    Refusal::of_buf(format!(
                         "it needs {needed}, which has an error in line {}: {}",
                         error.start_line, error.message
-                    ),
+                    )),
                 ));
             }
         }
@@ -454,7 +474,9 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
         if wanted.contains(&path) {
             linted.failed.push(failure(
                 path,
-                format!("line {line} imports a file that is not in {folder}"),
+                Refusal::of_buf(format!(
+                    "line {line} imports a file that is not in {folder}"
+                )),
             ));
         }
     }

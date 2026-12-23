@@ -1736,6 +1736,7 @@ impl External {
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
+                    || tools::hit_a_limit(error)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
