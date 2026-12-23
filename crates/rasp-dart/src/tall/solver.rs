@@ -263,6 +263,10 @@ impl<'a> Solver<'a> {
     }
 
     fn solve(&mut self, root: Root) -> Solution {
+        let width = u32::try_from(self.style.page_width).unwrap_or(u32::MAX);
+        if root.state.is_none() && self.pieces.fits(root.piece, width.saturating_sub(root.indent)) {
+            return Solution::new(0, Vec::new());
+        }
         let mut measure = Measure;
         let empty = Solution::new(0, Vec::new());
         let mut first = Layout::new(self, root, empty, &mut measure);

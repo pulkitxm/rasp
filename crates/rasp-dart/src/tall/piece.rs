@@ -446,6 +446,7 @@ pub(super) struct Meta {
     pub offspring: Slice,
     pub hard_newline: bool,
     pub characters: u32,
+    pub widest_line: Option<u32>,
     pub split_width: Option<u32>,
 }
 
@@ -455,6 +456,7 @@ const UNMEASURED: Meta = Meta {
     offspring: Slice { start: 0, len: 0 },
     hard_newline: false,
     characters: 0,
+    widest_line: None,
     split_width: None,
 };
 
@@ -793,14 +795,47 @@ impl Pieces {
             _ => {}
         }
         let split_width = self.split_width(id);
+        let widest_line = self.widest_line(id, Slice::new(start, end), hard_newline);
         self.metas[id.index()] = Meta {
             states,
             children: Slice::new(start, end),
             offspring: Slice::new(offspring_start, self.offspring.len()),
             hard_newline,
             characters,
+            widest_line,
             split_width,
         };
+    }
+
+    fn widest_line(&self, id: PieceId, children: Slice, hard_newline: bool) -> Option<u32> {
+        if hard_newline || !matches!(self.pinned(id), None | Some(UNSPLIT)) {
+            return None;
+        }
+        let (own, between) = match self.kind(id) {
+            Kind::Constructor(_) => return None,
+            Kind::Comment(piece) if piece.toggle.is_some() => return None,
+            Kind::Comment(piece) => (piece.text.characters() + 1, 1),
+            Kind::Code(piece) => (piece.text.characters(), 1),
+            Kind::Space => (1, 0),
+            Kind::ListElement(piece) => (2 + piece.delimiter.len() as u32, 1),
+            Kind::Adjacent(_) | Kind::Grouping(_) | Kind::Prefix(_) => (0, 0),
+            _ => (0, 1),
+        };
+        self.children[children.range()]
+            .iter()
+            .try_fold(own, |total, &child| {
+                Some(
+                    total
+                        .saturating_add(self.meta(child).widest_line?)
+                        .saturating_add(between),
+                )
+            })
+    }
+
+    pub fn fits(&self, id: PieceId, width: u32) -> bool {
+        self.meta(id)
+            .widest_line
+            .is_some_and(|widest| widest <= width)
     }
 
     fn split_width(&self, id: PieceId) -> Option<u32> {
