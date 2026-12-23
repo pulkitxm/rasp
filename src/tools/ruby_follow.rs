@@ -246,20 +246,7 @@ impl Links<'_> {
             .collect();
         let mut skipped = Vec::new();
         for target in targets.iter().filter(|target| target.is_dir()) {
-            let start = target.clone();
-            let vendored = self.vendored;
-            let walk = ignore::WalkBuilder::new(target)
-                .filter_entry(move |entry| {
-                    entry.depth() == 0
-                        || !(entry.path().is_dir()
-                            && crate::engine::is_pruned_dir(&start, entry.path(), vendored))
-                })
-                .build();
-            for entry in walk.flatten() {
-                if !entry.path_is_symlink() || entry.depth() == 0 {
-                    continue;
-                }
-                let link = entry.path();
+            for link in &links_below(target, self.vendored) {
                 let Ok(linked) = link.canonicalize() else {
                     continue;
                 };
@@ -285,7 +272,7 @@ impl Links<'_> {
                 } else {
                     is_ruby(link) && !is_left_out(link)
                 };
-                if holds_ruby {
+                if holds_ruby && is_listed(target, link) {
                     skipped.push(format!(
                         "skipped: {} (a link to Ruby code outside what rasp checks here, which RuboCop would follow)",
                         crate::engine::relative(self.root, link)
@@ -295,6 +282,45 @@ impl Links<'_> {
         }
         skipped
     }
+}
+
+fn links_below(start: &Path, vendored: bool) -> Vec<PathBuf> {
+    let mut links = Vec::new();
+    let mut folders = vec![start.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if (!kind.is_dir() && !kind.is_symlink())
+                || entry.file_name().as_encoded_bytes().starts_with(b".")
+            {
+                continue;
+            }
+            let path = entry.path();
+            if kind.is_symlink() {
+                if !(path.is_dir() && crate::engine::is_pruned_dir(start, &path, vendored)) {
+                    links.push(path);
+                }
+            } else if kind.is_dir() && !crate::engine::is_pruned_dir(start, &path, vendored) {
+                folders.push(path);
+            }
+        }
+    }
+    links.sort();
+    links
+}
+
+fn is_listed(start: &Path, path: &Path) -> bool {
+    let wanted = path.to_path_buf();
+    ignore::WalkBuilder::new(start)
+        .filter_entry(move |entry| wanted.starts_with(entry.path()))
+        .build()
+        .flatten()
+        .any(|entry| entry.path() == path)
 }
 
 #[cfg(test)]

@@ -482,7 +482,7 @@ pub(crate) fn note_skipped_links(
     let Ok(excluded) = crate::config::globset(&files.exclude) else {
         return;
     };
-    let at_root = Configs::new(root, false, RubySettings::default()).at_root();
+    let at_root = OnceLock::new();
     let links = Links {
         root,
         targets,
@@ -493,6 +493,7 @@ pub(crate) fn note_skipped_links(
     let is_left_out = |file: &Path| {
         excluded.is_match(crate::engine::relative(root, file))
             || at_root
+                .get_or_init(|| Configs::new(root, false, RubySettings::default()).at_root())
                 .as_deref()
                 .is_some_and(|config| config.file_excluded(file))
     };
