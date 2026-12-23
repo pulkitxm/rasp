@@ -275,3 +275,25 @@ fn a_manifest_that_cannot_load_is_named_even_when_another_workspace_fails() {
         "{shown}"
     );
 }
+
+#[test]
+fn an_engine_that_doctor_could_not_run_is_redacted() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    program(
+        root,
+        "swiftlint",
+        &format!(
+            "#!/bin/sh\necho 'error: fetch https://oauth2:{SECRET}@host.example/x' >&2\nexit 70\n"
+        ),
+    );
+    std::fs::write(root.join("a.swift"), "let one = 1\n").unwrap();
+    let output = rasp(root, &["doctor", "--json-out", "report.json", "."])
+        .env("RASP_SWIFTLINT", root.join("swiftlint"))
+        .output()
+        .unwrap();
+    let report = std::fs::read_to_string(root.join("report.json")).unwrap();
+    let shown = format!("{}{report}", everything(&output));
+    assert!(shown.contains("host.example"), "{shown}");
+    assert!(!shown.contains(SECRET), "{shown}");
+}

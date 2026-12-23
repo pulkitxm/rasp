@@ -412,7 +412,7 @@ fn static_pass(
                     target: page.label.clone(),
                     url: page.url.clone(),
                     form_factor: None,
-                    message: headers.redact(&format!("{error:#}")),
+                    message: headers.redact(&crate::redact::said(&error)),
                 }),
             }
         }

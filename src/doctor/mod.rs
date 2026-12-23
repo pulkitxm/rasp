@@ -595,7 +595,11 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
         Some(commit) => match against_base(&scope, &commit, &mut head) {
             Ok(compared) => Some(compared),
             Err(error) if args.base.is_none() => {
-                notes.push(format!("cannot compare with {}: {error:#}", commit.name));
+                notes.push(format!(
+                    "cannot compare with {}: {}",
+                    commit.name,
+                    crate::redact::said(&error)
+                ));
                 None
             }
             Err(error) => return Err(error),

@@ -23,7 +23,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
         bail!(
             "git {} failed: {}",
             args.join(" "),
-            String::from_utf8_lossy(&output.stderr).trim()
+            crate::redact::redact(String::from_utf8_lossy(&output.stderr).trim())
         );
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())

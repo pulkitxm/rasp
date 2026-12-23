@@ -316,7 +316,7 @@ fn perform(job: &Job, settings: &Settings<'_>, worker: &mut Option<Worker>) -> R
                 (record, retried)
             }
             Err(error) if error.downcast_ref::<std::io::Error>().is_some() => return Err(error),
-            Err(error) => return Ok(Done::Failed(format!("{error:#}"))),
+            Err(error) => return Ok(Done::Failed(crate::redact::said(&error))),
         },
     };
     let done = |record: Record, retried: Vec<String>| {

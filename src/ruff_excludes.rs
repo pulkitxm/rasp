@@ -154,7 +154,7 @@ impl Unreadable {
             "the Python files under {} were not {undone}, because ruff cannot read {}: {}",
             engine::relative(root, &self.dir),
             engine::relative(root, &self.config),
-            self.reason.lines().next().unwrap_or_default(),
+            crate::redact::redact(self.reason.lines().next().unwrap_or_default()),
         )
     }
 }

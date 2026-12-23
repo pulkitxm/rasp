@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use unicode_segmentation::UnicodeSegmentation as _;
@@ -39,7 +40,7 @@ fn summary(text: &str) -> String {
     };
     let Some(first) = first else {
         let Some(message) = raised.pop() else {
-            return String::new();
+            return shortened(all.first().map_or("", |line| line.trim()), &[]);
         };
         raised.extend(causes(&lines));
         return shortened(&message, &raised);
@@ -153,15 +154,28 @@ fn traceback<'a>(lines: &[&'a str]) -> (Vec<String>, Vec<&'a str>) {
             told.push(' ');
             told.push_str(inside(next).trim());
         }
+        if left
+            .clone()
+            .next()
+            .is_some_and(|next| inside(next).starts_with("  in \""))
+        {
+            for next in left.by_ref().take(3) {
+                told.push(' ');
+                told.push_str(inside(next).trim());
+            }
+        }
         if ["SyntaxError", "IndentationError", "TabError"]
             .iter()
             .any(|kind| told.starts_with(kind))
         {
             told = format!("{told} at {file}:{number}");
         }
-        raised.retain(|earlier| *earlier != told);
         raised.push(told);
     }
+    let mut seen = HashSet::new();
+    raised.reverse();
+    raised.retain(|told| seen.insert(told.clone()));
+    raised.reverse();
     (raised, rest)
 }
 
@@ -243,7 +257,9 @@ fn starts_with(line: &str, prefix: &str) -> bool {
 }
 
 fn is_error(line: &str) -> bool {
-    starts_with(line, "error:") || starts_with(line, "error[")
+    ["error:", "error[", "fatal:"]
+        .iter()
+        .any(|start| starts_with(line, start))
 }
 
 fn is_noise(line: &str) -> bool {
@@ -431,6 +447,31 @@ mod tests {
         );
         assert!(told.contains("(2984 more causes, see --verbose)"), "{told}");
         assert!(told.len() < 1000, "{}", told.len());
+    }
+
+    #[test]
+    fn a_traceback_cut_off_before_its_error_still_says_something() {
+        assert_eq!(
+            summary("Traceback (most recent call last):\n  File \"a.py\", line 1, in f\n    x\n"),
+            "Traceback (most recent call last):"
+        );
+    }
+
+    #[test]
+    fn a_fatal_line_stays_beside_a_traceback_and_a_yaml_error_keeps_its_place() {
+        let trace = "Traceback (most recent call last):\n  File \"a.py\", line 1, in f\n    g()\n";
+        assert_eq!(
+            summary(&format!(
+                "fatal: database is locked\n{trace}SystemExit: 1\n"
+            )),
+            "fatal: database is locked: SystemExit: 1"
+        );
+        assert_eq!(
+            summary(&format!(
+                "{trace}ScannerError: while scanning a simple key\n  in \"x.yml\", line 3, column 1\ncould not find expected ':'\n  in \"x.yml\", line 4, column 1\n"
+            )),
+            "ScannerError: while scanning a simple key in \"x.yml\", line 3, column 1 could not find expected ':' in \"x.yml\", line 4, column 1"
+        );
     }
 
     #[test]

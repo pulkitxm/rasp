@@ -64,7 +64,7 @@ impl EngineRun {
     }
 
     fn failed(name: &'static str, error: &anyhow::Error) -> Self {
-        Self::not_run(name, Status::Failed, format!("{error:#}"))
+        Self::not_run(name, Status::Failed, crate::redact::said(error))
     }
 
     pub(crate) fn unavailable(name: &'static str) -> Self {

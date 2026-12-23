@@ -19,7 +19,7 @@ pattern!(
 );
 pattern!(
     PASSWORD,
-    r#"(\b[A-Za-z][A-Za-z0-9+.-]*://)([^\s/?#:@"`]*):([^\s"`]+?)@([A-Za-z0-9\[])"#
+    r#"(\b[A-Za-z][A-Za-z0-9+.-]*://)([^\s/?#:@"`\[]*):([^\s"`]+?)@([A-Za-z0-9\[])"#
 );
 pattern!(
     USER_INFO,
@@ -35,15 +35,20 @@ pattern!(
 );
 pattern!(
     ASSIGNED,
-    r#"(?i)((?:_authtoken|_auth|_password|\bsignature)\s*=\s*["']?)[^\s'"&,]+"#
+    r#"(?i)((?:_authtoken|_auth|_password)\s*=\s*["']?)[^\s'"&,=][^\s'"&,]*"#
+);
+pattern!(SIGNATURE, r"(?i)(\bsignature\s*=\s*)[0-9a-f]{32,}");
+pattern!(
+    NAMED_SECRET,
+    r#"(?i)((?:--)?[A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|api[_-]?key|account[_-]?key|access[_-]?key)[A-Za-z0-9_.-]*(?:["']?\s*[:=]\s*["']?| ))([^\s"'`,;:&(){}\[\]<>]{8,})"#
 );
 pattern!(
     COOKIE,
-    r#"(?i)(\b(?:set-)?cookie\b["']?\s*:\s*["']?)[^\r\n"']+"#
+    r#"(?i)(\b(?:set-)?cookie\b["']?\s*:\s*["']?)[^\s"':=;]+=[^\r\n"']+"#
 );
 pattern!(
     HEADER,
-    r#"(?i)(\b(?:proxy-authorization|authorization|private-token|x-api-key|api-key|x-auth-token|x-gitlab-token|x-goog-api-key)\b["']?\s*[:=]\s*["']?)((?:(?:basic|bearer|token|apikey|digest)\s+)?)([^\s"'`,;}\]]+)"#
+    r#"(?i)(\b(?:proxy-authorization|authorization|private-token|job-token|deploy-token|x-api-key|api-key|x-auth-token|x-gitlab-token|x-goog-api-key|x-amz-security-token)\b["']?\s*[:=][\s\["']*)((?:(?:basic|bearer|token|apikey|digest)\s+)?)([^\s"'`,;{}\[\]]+)"#
 );
 
 const HIDDEN: &str = "***";
@@ -66,7 +71,8 @@ pub(crate) fn redact(text: &str) -> Cow<'_, str> {
             let past_digits = password.trim_start_matches(|c: char| c.is_ascii_digit());
             let port =
                 past_digits.len() < password.len() && past_digits.starts_with(['/', '?', '#']);
-            if port || !password.contains(['/', '?', '#', '<', '>']) {
+            let template = password.starts_with(['$', '{']);
+            if port || template || !password.contains(['/', '?', '#', '<', '>']) {
                 return found[0].to_owned();
             }
             format!("{}{HIDDEN}@{}", &found[1], &found[4])
@@ -82,7 +88,7 @@ pub(crate) fn redact(text: &str) -> Cow<'_, str> {
         });
     }
     if text.contains('=') {
-        for pattern in [&QUERY_SECRET, &ASSIGNED] {
+        for pattern in [&QUERY_SECRET, &ASSIGNED, &SIGNATURE] {
             text = replaced(text, pattern, |found| format!("{}{HIDDEN}", &found[1]));
         }
     }
@@ -97,6 +103,17 @@ pub(crate) fn redact(text: &str) -> Cow<'_, str> {
             format!("{}{}{HIDDEN}", &found[1], &found[2])
         });
     }
+    text = replaced(text, &NAMED_SECRET, |found| {
+        let (name, value) = (&found[1], &found[2]);
+        let random = value.bytes().any(|byte| byte.is_ascii_digit())
+            && value.bytes().any(|byte| byte.is_ascii_alphabetic())
+            && !value.starts_with(['.', '/', '~', '$', '*']);
+        let prose = name.ends_with(' ') && !name.starts_with("--") && !name.contains([':', '=']);
+        if prose || !random {
+            return found[0].to_owned();
+        }
+        format!("{name}{HIDDEN}")
+    });
     match crate::rules::mask_secrets(&text) {
         Cow::Borrowed(_) => text,
         Cow::Owned(masked) => Cow::Owned(masked),
@@ -155,8 +172,50 @@ mod tests {
                 "go: https://proxy.example/x/@v/list and pkg@v1.2.3: authorization: required",
             ),
             ("u:pa55w0rd@h.example:org/r.git", "***@h.example:org/r.git"),
+            (
+                "map[Authorization:[Bearer S3cret0abc] User-Agent:[x]]",
+                "map[Authorization:[Bearer ***] User-Agent:[x]]",
+            ),
+            (
+                "{\"authorization\":[\"Bearer S3cret0abc\"]}",
+                "{\"authorization\":[\"Bearer ***\"]}",
+            ),
+            (
+                "401 sending JOB-TOKEN: S3cret0abc",
+                "401 sending JOB-TOKEN: ***",
+            ),
+            (
+                "env GITHUB_TOKEN=S3cret0abc was rejected",
+                "env GITHUB_TOKEN=*** was rejected",
+            ),
+            (
+                "TF_TOKEN_app_terraform_io=S3cret0abc",
+                "TF_TOKEN_app_terraform_io=***",
+            ),
+            ("2 | token = \"S3cret0abc\" x", "2 | token = \"***\" x"),
+            ("AccountKey=S3cret0abc==;x", "AccountKey=***;x"),
+            (
+                "run with --token S3cret0abc now",
+                "run with --token *** now",
+            ),
+            ("password: S3cret0abc", "password: ***"),
         ] {
             assert_eq!(redact(text), told);
+        }
+        for plain in [
+            "unresolved import `cookie::Key`",
+            "use of deprecated method `cookie::CookieBuilder::finish`",
+            "missing return type on parameter cookie: string",
+            "comparison to None should be `user_password is None`: user_password == None",
+            "GET http://[::1]:4873/@types%2fnode 404",
+            "http://[fe80::1]:8081/repository/npm/@scope/pkg",
+            "http://localhost:${PORT}/api/@me",
+            "signature = verify(data, key)",
+            "src/token.rs:1234:56: unused token v2parser",
+            "password: string expected, token: u8, max_tokens=40960000",
+            "secret = ./k8s/v1/secrets.yaml and TOKEN_URL=https://host/oauth2/token",
+        ] {
+            assert_eq!(redact(plain), plain);
         }
     }
 
