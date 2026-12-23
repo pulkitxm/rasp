@@ -1,4 +1,5 @@
 use cow_utils::CowUtils;
+use memchr::memchr2;
 
 use oxc_formatter_core::{
     Format, FormatElement, LineEnding, LineWidth, SourceText, SpanCursor,
@@ -7,7 +8,7 @@ use oxc_formatter_core::{
         soft_line_break_or_space, space, text,
     },
     spec::is_suppression_marker,
-    text_width, write,
+    string_width, write,
 };
 use oxc_span::{GetSpan, Span};
 
@@ -52,19 +53,23 @@ const WIDE_TEXT: &str = match std::str::from_utf8(&[b'x'; LineWidth::MAX as usiz
 };
 
 pub fn write_whole_text<'a>(content: &'a str, f: &mut CssFormatter<'_, 'a>) {
-    if !f.context().counts_whole_texts() || !content.contains(['\n', '\t']) {
+    if !f.context().counts_whole_texts() || memchr2(b'\n', b'\t', content.as_bytes()).is_none() {
         write!(f, text(content));
         return;
     }
-    let CssFormatOptions { indent_width, line_ending, .. } = *f.options();
-    let width: u32 = content.split(['\n', '\t']).map(|part| text_width(part, indent_width)).sum();
+    let CssFormatOptions { indent_width, line_ending, line_width, .. } = *f.options();
+    let width = if content.is_ascii() {
+        content.len() - content.bytes().filter(u8::is_ascii_control).count()
+    } else {
+        string_width(content)
+    };
     let content = match line_ending {
         LineEnding::Lf => content,
         LineEnding::Crlf => f.allocator().alloc_str(&content.cow_replace('\n', "\r\n")),
         LineEnding::Cr => f.allocator().alloc_str(&content.cow_replace('\n', "\r")),
     };
-    let measured =
-        FormatElement::text(&WIDE_TEXT[..(width as usize).min(WIDE_TEXT.len())], indent_width);
+    let width = width.min(usize::from(line_width.value()) + 1);
+    let measured = FormatElement::text(&WIDE_TEXT[..width], indent_width);
     if let (FormatElement::Text { text, .. }, FormatElement::Text { width, .. }) =
         (FormatElement::text(content, indent_width), measured)
     {

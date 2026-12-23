@@ -177,8 +177,10 @@ pub(super) fn write_statement_sequence_bounded<'a>(
 
 fn trailing_comments_start(stmt: &Statement<'_>, f: &CssFormatter<'_, '_>) -> u32 {
     let end = stmt_end(stmt, f);
-    let is_open = f.options().variant == CssVariant::Less
-        && end == stmt.span().end
+    if f.options().variant != CssVariant::Less {
+        return end;
+    }
+    let is_open = end == stmt.span().end
         && matches!(stmt, Statement::Declaration(decl)
             if !matches!(decl.value.last(), Some(ComponentValue::SassNestingDeclaration(_))));
     if !is_open {

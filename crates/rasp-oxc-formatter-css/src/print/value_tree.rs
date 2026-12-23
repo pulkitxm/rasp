@@ -2114,7 +2114,11 @@ fn join_split_tokens(source: &str, is_expression: bool) -> Option<String> {
     if is_expression && !source.starts_with('$') && !source[..name].eq_ignore_ascii_case("not") {
         return None;
     }
-    let name = source[start..name].find("//").map_or(name, |end| start + end);
+    let name = if source.as_bytes()[start..name].contains(&b'/') {
+        source[start..name].find("//").map_or(name, |end| start + end)
+    } else {
+        name
+    };
     let rest = &source[name..];
     let mut arguments = rest.trim_start();
     while !is_expression && arguments.starts_with("//") {
