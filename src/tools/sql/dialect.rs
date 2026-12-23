@@ -318,19 +318,18 @@ const RANKS: [Rank; 5] = [
 
 const OTHERS: &[DialectKind] = &[
     DialectKind::Postgres,
-    DialectKind::Mysql,
-    DialectKind::Sqlite,
     DialectKind::Sparksql,
     DialectKind::Duckdb,
-    DialectKind::Oracle,
-    DialectKind::Bigquery,
-    DialectKind::Snowflake,
-    DialectKind::Clickhouse,
-    DialectKind::Db2,
 ];
 
-pub(super) fn others(tried: &[Choice]) -> impl Iterator<Item = Choice> {
+fn has_double_slash(text: &str) -> bool {
+    text.match_indices("//")
+        .any(|(at, _)| !text.get(..at).is_some_and(|before| before.ends_with(':')))
+}
+
+pub(super) fn others(text: &str, tried: &[Choice]) -> impl Iterator<Item = Choice> {
     let is_tried = |dialect| tried.iter().any(|choice| choice.dialect == dialect);
+    let is_a_comment_elsewhere = has_double_slash(text);
     let choice = |dialect| Choice {
         dialect,
         why: "the first dialect that reads them".to_owned(),
@@ -339,6 +338,7 @@ pub(super) fn others(tried: &[Choice]) -> impl Iterator<Item = Choice> {
         .iter()
         .copied()
         .filter(move |dialect| !is_tried(*dialect))
+        .filter(move |dialect| *dialect != DialectKind::Duckdb || !is_a_comment_elsewhere)
         .map(choice)
 }
 

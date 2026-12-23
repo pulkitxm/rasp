@@ -286,3 +286,88 @@ fn a_file_that_nothing_reads_fails_the_lint_of_the_whole_project() {
     }
     assert!(rasp(dir.path(), &["lint", "--exit-zero"]).status.success());
 }
+
+#[test]
+fn blanks_around_a_command_do_not_end_the_run() {
+    for (rel, text, expected) in [
+        (
+            "db/mysql/a.sql",
+            "DELIMITER $$\nCREATE TRIGGER a BEFORE INSERT ON t FOR EACH ROW BEGIN\nSET NEW.b = 1;\nEND; $$ \nDELIMITER ;\nSELECT  a FROM t;\n",
+            "\nEND; $$ \nDELIMITER ;\nSELECT a FROM t;\n",
+        ),
+        (
+            "db/oracle/a.sql",
+            "SELECT 1 FROM dual;\n  SET ECHO OFF \nselect  1 FROM dual;\n",
+            ";\n  SET ECHO OFF \n",
+        ),
+        (
+            "db/postgres/a.sql",
+            "RELEASE x; \\gx \nselect  a from t;\n",
+            "RELEASE x; \\gx \nselect a from t;\n",
+        ),
+    ] {
+        let dir = project(&[(rel, text)]);
+        let output = rasp(dir.path(), &["fmt", "."]);
+        assert!(output.status.success(), "{text:?}: {output:?}");
+        let after = std::fs::read_to_string(dir.path().join(rel)).unwrap();
+        assert!(after.contains(expected), "{after:?}");
+        let again = rasp(dir.path(), &["fmt", "--check", "."]);
+        assert!(again.status.success(), "{again:?}");
+    }
+}
+
+#[test]
+fn broken_sql_is_not_read_in_a_dialect_the_project_does_not_use() {
+    let schema = "datasource db {\n  provider = \"postgresql\"\n}\n";
+    for text in [
+        "CREATE TABLE t (a INT, b INT NOTT NULL);\n",
+        "CREATE TABLE t (\n    id serial PRIMARY KEY,\n    name text created_at timestamptz\n);\n",
+        "SET search_path TO a b c;\nCREATE TABLE t (a INT);\n",
+    ] {
+        for files in [
+            &[("a.sql", text)][..],
+            &[
+                ("prisma/schema.prisma", schema),
+                ("prisma/migrations/a/migration.sql", text),
+            ],
+        ] {
+            let dir = project(files);
+            assert_eq!(unread(dir.path()).len(), 1, "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn a_command_never_hides_a_statement_behind_it() {
+    for (rel, text) in [
+        (
+            "db/oracle/a.sql",
+            "SET DEFINE OFF; SELCT x FORM y WHERE;\nselect 1 from dual;\n",
+        ),
+        ("db/mysql/a.sql", "SELECT b FROM t \\g SELEC x FORM ;\n"),
+    ] {
+        let dir = project(&[(rel, text)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{text:?}");
+    }
+}
+
+#[test]
+fn a_routine_without_its_end_stays_unread() {
+    let body = |body: &str| {
+        format!("DELIMITER //\nCREATE PROCEDURE p () {body}//\nDELIMITER ;\nSELECT 1;\n")
+    };
+    for (text, count) in [
+        (body("BEGIN SELECT 1;"), 1),
+        (body("BEGIN SELECT 1 END"), 1),
+        (body("BEGIN SELECT 1; END; END"), 1),
+        (body("BEGIN SELECT 1; END"), 0),
+        (
+            body("BEGIN IF a THEN SELECT CASE WHEN a THEN 1 END; END IF; END;"),
+            0,
+        ),
+        (body("BEGIN BEGIN END; SELECT 1; END"), 0),
+    ] {
+        let dir = project(&[("db/mysql/a.sql", &text)]);
+        assert_eq!(unread(dir.path()).len(), count, "{text:?}");
+    }
+}

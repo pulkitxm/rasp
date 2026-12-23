@@ -7,6 +7,14 @@ use sqruff_lib_core::templaters::{
 
 use super::lexer::{Kind, Lexer, Syntax, is_line_command};
 
+const POSTGRES: &[DialectKind] = &[
+    DialectKind::Ansi,
+    DialectKind::Postgres,
+    DialectKind::Redshift,
+    DialectKind::Greenplum,
+    DialectKind::Materialize,
+];
+
 const PSQL: &[&str] = &[
     "!",
     "?",
@@ -215,8 +223,12 @@ fn psql(rest: &str) -> Option<Command> {
 }
 
 fn command(text: &str, dialect: DialectKind, starts_line: bool) -> Option<Command> {
+    let is_of = |dialects: &[DialectKind]| dialects.contains(&dialect);
     if let Some(rest) = text.strip_prefix('\\') {
-        return psql(rest);
+        if is_of(&[DialectKind::Mysql, DialectKind::Mariadb]) {
+            return matches!(rest.trim_end(), "g" | "G").then_some(Command::Sends);
+        }
+        return is_of(POSTGRES).then(|| psql(rest)).flatten();
     }
     if let Some(rest) = text.strip_prefix('.') {
         let name = name_of(rest);
@@ -238,9 +250,88 @@ fn command(text: &str, dialect: DialectKind, starts_line: bool) -> Option<Comman
     if is("delimiter") || is("source") {
         return Some(Command::Local);
     }
-    let runs_code = is("exec") || is("execute");
+    let takes_text = is("prompt") || is("remark") || is("rem");
+    let hides_code = text
+        .split_once(';')
+        .is_some_and(|(_, after)| !takes_text && !after.trim().is_empty());
+    let runs_code = is("exec") || is("execute") || hides_code;
     (dialect == DialectKind::Oracle && is_line_command(first) && !runs_code && !text.ends_with('-'))
         .then_some(Command::Local)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Block {
+    Begin,
+    Case,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Last {
+    #[default]
+    Start,
+    Code,
+    Edge,
+    End {
+        after_an_edge: bool,
+    },
+}
+
+#[derive(Debug, Default)]
+struct Blocks {
+    is_routine: bool,
+    open: Vec<Block>,
+    last: Last,
+    is_wrong: bool,
+}
+
+impl Blocks {
+    fn take(&mut self, text: &str) {
+        let is = |word: &str| text.eq_ignore_ascii_case(word);
+        if self.last == Last::Start {
+            self.is_routine = is("create");
+        }
+        let ends_a_statement = ["if", "while", "loop", "repeat"].into_iter().any(is);
+        if let Last::End { .. } = self.last
+            && (ends_a_statement || is("case"))
+        {
+            if is("case") {
+                self.is_wrong |= self.open.pop() != Some(Block::Case);
+            }
+            self.last = Last::Code;
+            return;
+        }
+        self.close();
+        self.last = if is("begin") {
+            self.open.push(Block::Begin);
+            Last::Edge
+        } else if is("end") {
+            Last::End {
+                after_an_edge: self.last == Last::Edge,
+            }
+        } else if text == ";" {
+            Last::Edge
+        } else {
+            if is("case") {
+                self.open.push(Block::Case);
+            }
+            Last::Code
+        };
+    }
+
+    fn close(&mut self) {
+        if let Last::End { after_an_edge } = self.last {
+            self.is_wrong |= match self.open.pop() {
+                Some(Block::Begin) => !after_an_edge,
+                Some(Block::Case) => false,
+                None => true,
+            };
+        }
+    }
+
+    fn are_whole(mut self) -> bool {
+        self.close();
+        !self.is_routine || (self.open.is_empty() && !self.is_wrong)
+    }
 }
 
 struct Piece {
@@ -254,17 +345,21 @@ fn pieces(text: &str, dialect: DialectKind) -> Vec<Piece> {
         return found;
     };
     let mut is_open = false;
+    let mut blocks = Blocks::default();
     for token in Lexer::new(text, syntax) {
         if token.kind == Kind::Comment {
             continue;
         }
         if token.kind != Kind::Raw {
             is_open = token.text != ";";
+            blocks.take(token.text);
             continue;
         }
         let before = text.get(..token.start).unwrap_or("");
         let command = if token.separates {
-            Some(Command::Sends)
+            std::mem::take(&mut blocks)
+                .are_whole()
+                .then_some(Command::Sends)
         } else {
             command(
                 token.text,
@@ -276,13 +371,19 @@ fn pieces(text: &str, dialect: DialectKind) -> Vec<Piece> {
             continue;
         };
         let ends = command == Command::Sends && is_open;
-        let start = if ends {
-            before.trim_end_matches([' ', '\t']).len()
+        let blank = [' ', '\t'];
+        let start = before.trim_end_matches(blank).len();
+        let end = token.start + token.text.len();
+        let after = text.get(end..).unwrap_or("");
+        let rest = after.trim_start_matches(blank);
+        let ends_line = rest.is_empty() || rest.starts_with(['\r', '\n']);
+        let end = if ends_line {
+            text.len() - rest.len()
         } else {
-            token.start
+            end
         };
         found.push(Piece {
-            source: start..token.start + token.text.len(),
+            source: start..end,
             shown: if ends { ";" } else { "" },
         });
         is_open &= command == Command::Local;

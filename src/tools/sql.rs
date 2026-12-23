@@ -123,8 +123,8 @@ impl Reader<'_> {
         if let Some(result) = read_more(None)? {
             return Ok((result, None));
         }
-        if !is_set && hint.is_none() {
-            for choice in dialect::others(&choices) {
+        if is_a_guess && hint.is_none() {
+            for choice in dialect::others(text, &choices) {
                 if let Some(result) = read_more(Some(&choice))? {
                     dialect::remember(path, choice);
                     return Ok((result, None));

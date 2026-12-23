@@ -519,11 +519,10 @@ second reading, so its findings and its formatting stay those of sqruff.
   SQL*Plus. rasp keeps them byte for byte and the lines of findings stay right.
   A command that rasp does not know, or one with SQL behind `\\`, is not left out.
 
-When that fails too, no dialect is set and the file is no template, rasp tries
-the other dialects in a fixed order and takes the first that can read the file:
-`postgres`, `mysql`, `sqlite`, `sparksql`, `duckdb`, `oracle`, `bigquery`,
-`snowflake`, `clickhouse`, `db2`. `tsql` is not among them, because it also reads
-statements that have no separator between them.
+When that fails too, nothing but the text of the file points to a dialect and
+the file is no template, rasp tries `postgres`, `sparksql` and `duckdb` and takes
+the first that can read the file. Other dialects are not among them, because
+their grammars in sqruff also read a lot of broken SQL.
 
 sqruff checks a fix by parsing the changed statement again. In the second reading
 rasp makes that check with the added rules, so such a statement is formatted too.
