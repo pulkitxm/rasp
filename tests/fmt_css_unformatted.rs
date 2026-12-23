@@ -1427,6 +1427,23 @@ or $b { c: d }
 }
 
 #[test]
+fn a_calculation_on_the_next_line_of_a_grid_starts_a_line() {
+    check(
+        "a.scss",
+        "a { grid: f(1) (
+ $a + 1);
+}
+a { grid: f(1) ($a
+ + 1) c;
+}
+a { grid-template-columns: a (
+ $a + 1) c;
+}
+",
+    );
+}
+
+#[test]
 fn a_long_line_comment_between_words_stays_on_its_line() {
     for file in ["a.scss", "a.less"] {
         check(

@@ -1175,11 +1175,42 @@ fn divides_a_number(node: Option<&Node<'_>>) -> bool {
 }
 
 fn starts_on_another_line(source: &str, node: &Node<'_>, next: &Node<'_>) -> bool {
-    let from = if matches!(node.kind, Kind::Str) { node.end } else { node.start };
+    let from = if matches!(node.kind, Kind::Str) { node.end } else { start_of(source, node).1 };
+    let to = start_of(source, next).1;
     source
         .as_bytes()
-        .get(from as usize..next.start as usize)
+        .get(from.min(to) as usize..from.max(to) as usize)
         .is_some_and(|between| between.contains(&b'\n'))
+}
+
+fn start_of(source: &str, node: &Node<'_>) -> (u32, u32) {
+    match node.kind {
+        Kind::Operator if matches!(node.text, "+" | "-" | "*" | "/") => {
+            let before = &source.as_bytes()[..node.start as usize];
+            let line = memchr::memchr_iter(b'\n', before).count() + 1;
+            (offset(line), node.start)
+        }
+        Kind::Group(children) | Kind::Paren { groups: children, .. } => children
+            .iter()
+            .map(|child| start_of(source, child))
+            .chain([(node.start, node.start)])
+            .min()
+            .unwrap_or((node.start, node.start)),
+        _ => (node.start, node.start),
+    }
+}
+
+fn starts_at_an_operator(node: &Node<'_>) -> bool {
+    fn holds_an_operator(node: &Node<'_>) -> bool {
+        match node.kind {
+            Kind::Operator => matches!(node.text, "+" | "-" | "*" | "/"),
+            Kind::Group(children) | Kind::Paren { groups: children, .. } => {
+                children.iter().any(holds_an_operator)
+            }
+            _ => false,
+        }
+    }
+    matches!(node.kind, Kind::Paren { .. }) && node.start > 4 && holds_an_operator(node)
 }
 
 fn skip(bytes: &[u8], from: usize, set: &[u8]) -> usize {
@@ -1921,8 +1952,12 @@ fn settle_grid<'a>(
     root: ValueRoot<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
-    let can_break = entries.items.windows(2).any(|pair| {
-        matches!(*pair, [Item::Node(i), Item::Space] if matches!(groups[i].kind, Kind::Function(_) | Kind::Paren { .. }))
+    let can_break = entries.items.windows(2).any(|pair| match *pair {
+        [Item::Node(i), Item::Space] => {
+            matches!(groups[i].kind, Kind::Function(_) | Kind::Paren { .. })
+        }
+        [Item::Space, Item::Node(i)] => starts_at_an_operator(&groups[i]),
+        _ => false,
     });
     if !can_break {
         return;
@@ -1985,6 +2020,12 @@ fn settle_grid<'a>(
             for i in broken {
                 if matches!(entries.items.get(from + i + 1), Some(Item::Space)) {
                     follows_break[from + i + 1] = true;
+                }
+                if i > 1
+                    && matches!(entries.items[from + i - 1], Item::Space)
+                    && matches!(entries.items[from + i], Item::Node(at) if starts_at_an_operator(&groups[at]))
+                {
+                    follows_break[from + i - 1] = true;
                 }
             }
             remeasures = fits;
