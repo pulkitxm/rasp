@@ -22,7 +22,7 @@ fn is_blank(text: &str) -> bool {
 }
 
 fn after_last_newline(text: &str) -> &str {
-    text.rfind('\n').map_or(text, |at| &text[at + 1..])
+    text.rsplit_once('\n').map_or(text, |(_, last)| last)
 }
 
 fn is_multiline(tree: &Tree, node: Node) -> bool {
@@ -292,7 +292,7 @@ fn visit_multiline_end(tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Fl
     if actual == expected {
         return Ok(());
     }
-    let prefix = &text[..text.len() - actual.len()];
+    let prefix = text.strip_suffix(actual).or_crash()?;
     if emitter.emit(
         tree.start(previous) + utf16_len(prefix),
         "Closing '*/' should align with the leading asterisks of the KDoc comment",

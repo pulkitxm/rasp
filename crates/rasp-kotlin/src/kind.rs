@@ -330,6 +330,8 @@ pub const KDOC_NAME: Kind = Kind(293);
 
 pub const COUNT: usize = 294;
 
+const UNKNOWN: Info = node("UNKNOWN");
+
 static INFO: [Info; COUNT] = [
     token("WHITE_SPACE"),
     token("BAD_CHARACTER"),
@@ -628,19 +630,23 @@ static INFO: [Info; COUNT] = [
 ];
 
 impl Kind {
+    fn info(self) -> &'static Info {
+        INFO.get(usize::from(self.0)).unwrap_or(&UNKNOWN)
+    }
+
     #[must_use]
     pub fn name(self) -> &'static str {
-        INFO[usize::from(self.0)].name
+        self.info().name
     }
 
     #[must_use]
     pub fn is_token(self) -> bool {
-        INFO[usize::from(self.0)].token
+        self.info().token
     }
 
     #[must_use]
     pub fn is_keyword(self) -> bool {
-        INFO[usize::from(self.0)].keyword
+        self.info().keyword
     }
 }
 
@@ -653,34 +659,36 @@ impl fmt::Debug for Kind {
 #[derive(Clone, Copy, Debug)]
 pub struct KindSet([u64; 5]);
 
+const _: () = assert!(COUNT <= 5 * 64, "a kind has no bit in a set");
+
 impl KindSet {
     #[must_use]
     pub const fn new(kinds: &[Kind]) -> Self {
         let mut bits = [0_u64; 5];
-        let mut index = 0;
-        while index < kinds.len() {
-            let id = kinds[index].0 as usize;
-            bits[id >> 6] |= 1 << (id & 63);
-            index += 1;
+        let mut rest = kinds;
+        while let [kind, others @ ..] = rest {
+            let id = kind.0 as usize;
+            if let Some((_, [word, ..])) = bits.split_at_mut_checked(id >> 6) {
+                *word |= 1 << (id & 63);
+            }
+            rest = others;
         }
         Self(bits)
     }
 
     #[must_use]
     pub const fn or(self, other: Self) -> Self {
-        let mut bits = self.0;
-        let mut index = 0;
-        while index < bits.len() {
-            bits[index] |= other.0[index];
-            index += 1;
-        }
-        Self(bits)
+        let [a, b, c, d, e] = self.0;
+        let [f, g, h, i, j] = other.0;
+        Self([a | f, b | g, c | h, d | i, e | j])
     }
 
     #[must_use]
-    pub const fn contains(&self, kind: Kind) -> bool {
-        let id = kind.0 as usize;
-        self.0[id >> 6] & (1 << (id & 63)) != 0
+    pub fn contains(&self, kind: Kind) -> bool {
+        let id = usize::from(kind.0);
+        self.0
+            .get(id >> 6)
+            .is_some_and(|word| word & (1 << (id & 63)) != 0)
     }
 }
 

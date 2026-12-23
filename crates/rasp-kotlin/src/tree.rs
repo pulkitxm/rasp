@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::cell::Cell;
 use std::num::NonZeroU32;
 
-use crate::kind::{ANNOTATION_ENTRY, COMMENTS, FILE, Kind};
+use crate::kind::{ANNOTATION_ENTRY, COMMENTS, ERROR_ELEMENT, FILE, Kind};
 use crate::lines::Lines;
 use crate::offsets::Offsets;
 
@@ -10,8 +10,8 @@ use crate::offsets::Offsets;
 pub struct Node(NonZeroU32);
 
 impl Node {
-    fn index(self) -> usize {
-        self.0.get() as usize - 1
+    const fn index(self) -> usize {
+        (self.0.get() as usize).saturating_sub(1)
     }
 }
 
@@ -29,6 +29,19 @@ struct Data {
     len16: u32,
 }
 
+const DETACHED: Data = Data {
+    kind: ERROR_ELEMENT,
+    leaf: false,
+    parent: None,
+    prev: None,
+    next: None,
+    first: None,
+    last: None,
+    start: 0,
+    end: 0,
+    len16: 0,
+};
+
 #[derive(Debug)]
 pub struct Tree {
     buffer: String,
@@ -41,7 +54,7 @@ pub struct Tree {
     watched: Option<Vec<String>>,
     touched: Vec<Node>,
     errors: Vec<(Node, &'static str)>,
-    crashed: bool,
+    crashed: Cell<bool>,
 }
 
 #[must_use]
@@ -71,35 +84,58 @@ impl Tree {
             watched: None,
             touched: Vec::new(),
             errors: Vec::new(),
-            crashed: false,
+            crashed: Cell::new(false),
         };
         tree.root = tree.new_composite(FILE);
         tree
     }
 
     fn data(&self, node: Node) -> &Data {
-        &self.nodes[node.index()]
+        self.nodes.get(node.index()).unwrap_or_else(|| {
+            self.crash();
+            &DETACHED
+        })
     }
 
-    fn data_mut(&mut self, node: Node) -> &mut Data {
-        &mut self.nodes[node.index()]
+    fn change(&mut self, node: Node, change: impl FnOnce(&mut Data)) {
+        match self.nodes.get_mut(node.index()) {
+            Some(data) => change(data),
+            None => self.crash(),
+        }
+    }
+
+    fn buffer_text(&self, start: usize, end: usize) -> &str {
+        self.buffer.get(start..end).unwrap_or_else(|| {
+            self.crash();
+            ""
+        })
+    }
+
+    fn add(&mut self, data: Data) -> Node {
+        self.nodes.push(data);
+        let number = u32::try_from(self.nodes.len()).ok();
+        number.and_then(NonZeroU32::new).map_or_else(
+            || {
+                self.crash();
+                self.root
+            },
+            Node,
+        )
     }
 
     fn push(&mut self, kind: Kind, leaf: bool, start: usize, end: usize) -> Node {
-        let len16 = utf16_len(&self.buffer[start..end]);
-        self.nodes.push(Data {
+        let len16 = utf16_len(self.buffer_text(start, end));
+        if u32::try_from(end).is_err() {
+            self.crash();
+        }
+        self.add(Data {
             kind,
             leaf,
-            parent: None,
-            prev: None,
-            next: None,
-            first: None,
-            last: None,
             start: to_u32(start),
             end: to_u32(end),
             len16: to_u32(len16),
-        });
-        Node(NonZeroU32::new(to_u32(self.nodes.len())).unwrap_or(NonZeroU32::MIN))
+            ..DETACHED
+        })
     }
 
     #[must_use]
@@ -119,9 +155,15 @@ impl Tree {
 
     #[must_use]
     pub fn buffer_contains(&self, needle: &str, from: usize) -> bool {
-        self.buffer.as_bytes()[from..]
-            .windows(needle.len())
-            .any(|window| window == needle.as_bytes())
+        self.buffer
+            .as_bytes()
+            .get(from..)
+            .is_some_and(|text| match needle.len() {
+                0 => true,
+                length => text
+                    .windows(length)
+                    .any(|window| window == needle.as_bytes()),
+            })
     }
 
     pub(crate) fn allows_long_lines(&self) -> bool {
@@ -206,12 +248,13 @@ impl Tree {
         self.data(node).kind
     }
 
-    pub(crate) const fn crash(&mut self) {
-        self.crashed = true;
+    #[cold]
+    pub(crate) fn crash(&self) {
+        self.crashed.set(true);
     }
 
     pub(crate) const fn has_crashed(&self) -> bool {
-        self.crashed
+        self.crashed.get()
     }
 
     #[must_use]
@@ -257,7 +300,7 @@ impl Tree {
     #[must_use]
     pub fn leaf_text(&self, node: Node) -> &str {
         let data = self.data(node);
-        &self.buffer[data.start as usize..data.end as usize]
+        self.buffer_text(data.start as usize, data.end as usize)
     }
 
     pub fn first_leaf_element(&self, node: Node) -> Option<Node> {
@@ -306,7 +349,7 @@ impl Tree {
         let mut range = None;
         if self.contiguous(node, &mut range) {
             return range.map_or(Cow::Borrowed(""), |(start, end)| {
-                Cow::Borrowed(&self.buffer[start as usize..end as usize])
+                Cow::Borrowed(self.buffer_text(start as usize, end as usize))
             });
         }
         let mut text = String::with_capacity(self.len(node));
@@ -358,7 +401,10 @@ impl Tree {
         let mut node = Some(self.root);
         while let Some(current) = node {
             starts.push(offset);
-            keys[current.index()] = to_u32(starts.len());
+            match keys.get_mut(current.index()) {
+                Some(key) => *key = to_u32(starts.len()),
+                None => self.crash(),
+            }
             let data = self.data(current);
             if data.leaf {
                 offset += data.len16;
@@ -485,8 +531,15 @@ impl Tree {
         self.version += 1;
         let mut current = parent;
         while let Some(node) = current {
-            let data = self.data_mut(node);
-            data.len16 = data.len16 + added - removed;
+            let Some(data) = self.nodes.get_mut(node.index()) else {
+                self.crash();
+                return;
+            };
+            let length = data.len16.checked_add(added);
+            match length.and_then(|length| length.checked_sub(removed)) {
+                Some(length) => data.len16 = length,
+                None => self.crashed.set(true),
+            }
             current = data.parent;
             if data.kind == ANNOTATION_ENTRY && self.watched.is_some() {
                 self.touched.push(node);
@@ -506,25 +559,26 @@ impl Tree {
         self.shift_after(node, 0, len16);
         self.forget_offsets(node);
         match prev {
-            Some(prev) => self.data_mut(prev).next = next,
+            Some(prev) => self.change(prev, |data| data.next = next),
             None => {
                 if let Some(parent) = parent {
-                    self.data_mut(parent).first = next;
+                    self.change(parent, |data| data.first = next);
                 }
             }
         }
         match next {
-            Some(next) => self.data_mut(next).prev = prev,
+            Some(next) => self.change(next, |data| data.prev = prev),
             None => {
                 if let Some(parent) = parent {
-                    self.data_mut(parent).last = prev;
+                    self.change(parent, |data| data.last = prev);
                 }
             }
         }
-        let data = self.data_mut(node);
-        data.parent = None;
-        data.prev = None;
-        data.next = None;
+        self.change(node, |data| {
+            data.parent = None;
+            data.prev = None;
+            data.next = None;
+        });
         self.touch(node);
         self.grow(parent, 0, len16);
     }
@@ -546,18 +600,19 @@ impl Tree {
             Some(before) => self.prev(before),
             None => self.last(parent),
         };
-        let data = self.data_mut(node);
-        data.parent = Some(parent);
-        data.prev = prev;
-        data.next = before;
-        let len16 = data.len16;
+        self.change(node, |data| {
+            data.parent = Some(parent);
+            data.prev = prev;
+            data.next = before;
+        });
+        let len16 = self.data(node).len16;
         match prev {
-            Some(prev) => self.data_mut(prev).next = Some(node),
-            None => self.data_mut(parent).first = Some(node),
+            Some(prev) => self.change(prev, |data| data.next = Some(node)),
+            None => self.change(parent, |data| data.first = Some(node)),
         }
         match before {
-            Some(before) => self.data_mut(before).prev = Some(node),
-            None => self.data_mut(parent).last = Some(node),
+            Some(before) => self.change(before, |data| data.prev = Some(node)),
+            None => self.change(parent, |data| data.last = Some(node)),
         }
         self.shift_after(node, len16, 0);
         self.touch(node);
@@ -606,8 +661,7 @@ impl Tree {
         if !data.leaf {
             data.len16 = 0;
         }
-        self.nodes.push(data);
-        let copy = Node(NonZeroU32::new(to_u32(self.nodes.len())).unwrap_or(NonZeroU32::MIN));
+        let copy = self.add(data);
         for child in children {
             let child = self.copy(child);
             self.append(copy, child);
@@ -683,6 +737,68 @@ impl Iterator for Descendants<'_> {
                     return None;
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kind::{IDENTIFIER, WHITE_SPACE};
+
+    fn other_node() -> Node {
+        Node(NonZeroU32::new(1000).unwrap())
+    }
+
+    fn crashes(work: impl FnOnce(&mut Tree)) -> bool {
+        let mut tree = Tree::new("a\u{e9}");
+        let root = tree.root();
+        let leaf = tree.new_source_leaf(IDENTIFIER, 0, 3);
+        tree.append(root, leaf);
+        tree.refresh_offsets();
+        assert!(!tree.has_crashed());
+        assert_eq!(tree.text(root), "a\u{e9}");
+        work(&mut tree);
+        tree.has_crashed()
+    }
+
+    #[test]
+    fn a_node_of_another_tree_is_a_crash_of_the_rule() {
+        assert!(crashes(|tree| assert_eq!(tree.text(other_node()), "")));
+        assert!(crashes(|tree| assert_eq!(tree.start(other_node()), 0)));
+        assert!(crashes(|tree| tree.remove(other_node())));
+        assert!(crashes(|tree| tree.append(other_node(), tree.root())));
+        assert!(crashes(|tree| tree.append(tree.root(), other_node())));
+        assert!(crashes(|tree| tree.replace(tree.root(), other_node())));
+        assert!(crashes(|tree| _ = tree.copy(other_node())));
+    }
+
+    #[test]
+    fn a_leaf_outside_the_text_is_a_crash_of_the_rule() {
+        for (start, end) in [(0, 2), (2, 3), (1, 0), (0, 4), (4, 4), (0, usize::MAX)] {
+            assert!(
+                crashes(|tree| {
+                    let leaf = tree.new_source_leaf(WHITE_SPACE, start, end);
+                    assert_eq!(tree.leaf_text(leaf), "");
+                }),
+                "{start} {end}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_text_is_found_from_every_place() {
+        let tree = Tree::new("a\u{e9}b");
+        for (needle, from, found) in [
+            ("b", 0, true),
+            ("b", 2, true),
+            ("\u{e9}", 2, false),
+            ("", 0, true),
+            ("", 4, true),
+            ("b", 4, false),
+            ("", 5, false),
+        ] {
+            assert_eq!(tree.buffer_contains(needle, from), found, "{needle} {from}");
         }
     }
 }

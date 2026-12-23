@@ -72,7 +72,7 @@ impl IndentConfig {
     }
 
     fn after_last_newline(text: &str) -> &str {
-        text.rfind('\n').map_or(text, |at| &text[at + 1..])
+        text.rsplit_once('\n').map_or(text, |(_, last)| last)
     }
 
     #[must_use]
@@ -303,7 +303,7 @@ impl Config {
     pub(crate) fn invalid_number(
         &self,
         enabled: impl Fn(&str) -> bool,
-    ) -> Option<(&'static str, &str)> {
+    ) -> Option<(&'static str, &str, &'static str)> {
         COUNTS
             .into_iter()
             .filter(|(rule, _)| enabled(rule))
@@ -367,29 +367,29 @@ struct Glob {
 }
 
 fn find_char(needle: char, stop: char, pattern: &[char], start: usize) -> Result<usize, usize> {
-    let mut at = start;
     let mut escaped = false;
-    while at < pattern.len() && (pattern[at] != stop || escaped) {
-        if pattern[at] == needle && !escaped {
+    for (at, current) in pattern.iter().enumerate().skip(start) {
+        if *current == stop && !escaped {
+            return Err(at);
+        }
+        if *current == needle && !escaped {
             return Ok(at);
         }
-        escaped = pattern[at] == '\\' && !escaped;
-        at += 1;
+        escaped = *current == '\\' && !escaped;
     }
-    Err(at)
+    Err(pattern.len())
 }
 
 fn matching_braces(pattern: &[char]) -> bool {
-    let mut at = 0;
     let mut open = 0_i64;
-    while at < pattern.len() {
-        match pattern[at] {
-            '\\' => at += 1,
+    let mut characters = pattern.iter();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => _ = characters.next(),
             '{' => open += 1,
             '}' => open -= 1,
             _ => {}
         }
-        at += 1;
     }
     open == 0
 }
@@ -435,24 +435,25 @@ impl GlobWriter<'_> {
     }
 
     fn open_brace(&mut self, ranges: &mut Vec<(i32, i32)>, out: &mut String) {
-        match find_char(',', '}', self.pattern, self.at) {
-            Err(end) if end < self.pattern.len() => {
-                let choice = &self.pattern[self.at..end];
-                if let Some(range) = numeric_range(choice) {
-                    out.push_str("(\\d+)");
-                    ranges.push(range);
-                } else {
-                    out.push_str("\\{");
-                    glob_to_regex(choice, ranges, out);
-                    out.push_str("\\}");
-                }
-                self.at = end + 1;
+        let closing = find_char(',', '}', self.pattern, self.at).err();
+        let only_choice = closing
+            .filter(|end| *end < self.pattern.len())
+            .and_then(|end| self.pattern.get(self.at..end));
+        if let Some(choice) = only_choice {
+            if let Some(range) = numeric_range(choice) {
+                out.push_str("(\\d+)");
+                ranges.push(range);
+            } else {
+                out.push_str("\\{");
+                glob_to_regex(choice, ranges, out);
+                out.push_str("\\}");
             }
-            _ if self.matching => {
-                out.push_str("(?:");
-                self.brace_level += 1;
-            }
-            _ => out.push_str("\\{"),
+            self.at += choice.len() + 1;
+        } else if self.matching {
+            out.push_str("(?:");
+            self.brace_level += 1;
+        } else {
+            out.push_str("\\{");
         }
     }
 
@@ -581,13 +582,14 @@ fn is_blank(character: char) -> bool {
 }
 
 fn read_string(text: &str, before: char) -> Result<&str, String> {
+    let invalid = || "expected a valid string character".to_owned();
     let mut last = before;
     for (at, character) in text.char_indices() {
         if (character == ';' || character == '#') && is_blank(last) {
-            return Ok(&text[..at]);
+            return text.get(..at).ok_or_else(invalid);
         }
         if character < ' ' {
-            return Err("expected a valid string character".to_owned());
+            return Err(invalid());
         }
         last = character;
     }

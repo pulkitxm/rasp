@@ -401,7 +401,8 @@ fn fix_line(tree: &mut Tree, node: Node, style: &Style, emitter: &mut Emitter) -
         let content = text
             .char_indices()
             .nth(style.margin)
-            .map_or("", |(at, _)| &text[at..]);
+            .and_then(|(at, _)| text.get(at..))
+            .unwrap_or_default();
         let fixed = format!("{margin}{content}");
         fix_unexpected_character(tree, node, &fixed, style, emitter)?;
         return Ok(true);
@@ -430,9 +431,11 @@ fn fix_unexpected_character(
         .or_crash()?;
     let config = style.config.or_crash()?;
     let text = tree.leaf_text(part);
-    let at = text.find(config.unexpected_indent_char()).or_crash()?;
+    let (before, _) = text
+        .split_once(config.unexpected_indent_char())
+        .or_crash()?;
     if emitter.emit(
-        tree.start(part) + utf16_len(&text[..at]),
+        tree.start(part) + utf16_len(before),
         format!(
             "Unexpected '{}' character(s) in margin of multiline string",
             config.unexpected_indent_char_description()
@@ -455,7 +458,7 @@ fn fix_margin(
     let text = tree.text(node);
     let content =
         text.trim_start_matches(|character| is_space(character) && character != unexpected);
-    let old = &text[..text.len() - content.len()];
+    let old = text.strip_suffix(content).or_crash()?;
     let found = old.chars().count();
     let mut indent = margin.to_owned();
     if !tree.is_kind(tree.next(node), CLOSING_QUOTE) {

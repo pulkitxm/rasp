@@ -220,7 +220,11 @@ impl Run<'_> {
     }
 
     fn retire(&mut self, phase: Phase, rule: usize) {
-        let live = &mut self.live[phase as usize];
+        let [before, after] = &mut self.live;
+        let live = match phase {
+            Phase::Before => before,
+            Phase::After => after,
+        };
         *live = live
             .iter()
             .copied()
@@ -230,7 +234,9 @@ impl Run<'_> {
 
     fn visit_node(&mut self, node: Node, live: &[usize], phase: Phase) -> Result<bool, Broken> {
         for index in live.iter().copied() {
-            let active = &mut self.rules[index];
+            let Some(active) = self.rules.get_mut(index) else {
+                continue;
+            };
             if self.suppressions.any(self.tree)
                 && !active.ignores_suppressions
                 && self.suppressions.suppress(self.tree, node, active.id)
@@ -401,7 +407,7 @@ impl<'a> Session<'a> {
                 .collect()
         };
         if !selected.is_empty()
-            && let Some((name, value)) = config
+            && let Some((name, value, wanted)) = config
                 .invalid_number(|rule| selected.iter().any(|definition| definition.id == rule))
         {
             return Err(broken(&format!(
@@ -429,7 +435,9 @@ impl<'a> Session<'a> {
                 id if id.starts_with("internal:") => 0,
                 _ => 1,
             };
-            groups[group].push(definition);
+            if let Some(group) = groups.get_mut(group) {
+                group.push(definition);
+            }
         }
         for group in &mut groups {
             group.sort_by_key(|definition| definition.id);
@@ -740,7 +748,7 @@ fn format_without_culprits(
     let Some(mut best) = format_without(&off)? else {
         return Ok(None);
     };
-    let (first, second) = RISKY.split_at(RISKY.len() / 2);
+    let (first, second) = RISKY.split_at(RISKY.len() >> 1);
     let mut groups = vec![second, first];
     while let Some(group) = groups.pop() {
         let mut fewer = off.clone();
@@ -751,7 +759,7 @@ fn format_without_culprits(
             best = text;
             off = fewer;
         } else if group.len() > 1 {
-            let (first, second) = group.split_at(group.len() / 2);
+            let (first, second) = group.split_at(group.len() >> 1);
             groups.extend([second, first]);
         }
     }

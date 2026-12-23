@@ -40,6 +40,9 @@ impl Leaves for Comments<'_> {
 
 #[must_use]
 pub fn parse(text: &str, script: bool) -> Tree {
+    if u32::try_from(text.len()).is_err() {
+        return too_complex(text);
+    }
     let mut builder = Builder::new(text);
     lex(text, 0, &mut builder.tokens);
     builder.start(true);
@@ -56,7 +59,7 @@ pub fn parse(text: &str, script: bool) -> Tree {
         parser.parse_file();
     }
     let tree = parser.build();
-    if parser.builder.has_failed() {
+    if parser.builder.has_failed() || tree.has_crashed() {
         too_complex(text)
     } else {
         tree
@@ -80,9 +83,9 @@ fn matching_braces(kinds: &[Kind]) -> Vec<u32> {
         if *kind == LBRACE {
             open.push(index);
         } else if *kind == RBRACE
-            && let Some(start) = open.pop()
+            && let Some(end) = open.pop().and_then(|start| closing.get_mut(start))
         {
-            closing[start] = offset(index);
+            *end = offset(index);
         }
     }
     closing

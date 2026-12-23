@@ -107,20 +107,20 @@ fn directive(tree: &Tree, node: Node) -> Option<Directive> {
         text.strip_suffix("*/").unwrap_or(text)
     }
     .trim();
-    let action = directive_action(content)?;
-    let at = text.find(action.id()).unwrap_or(0);
+    let (action, rules) = directive_action(content)?;
+    let (before, _) = text.split_once(action.id())?;
     Some(Directive {
         node,
-        offset: tree.start(node) + utf16_len(&text[..at]),
+        offset: tree.start(node) + utf16_len(before),
         action,
-        rules: content[action.id().len()..].to_owned(),
+        rules: rules.to_owned(),
     })
 }
 
-fn directive_action(text: &str) -> Option<Action> {
+fn directive_action(text: &str) -> Option<(Action, &str)> {
     [Action::Disable, Action::Enable]
         .into_iter()
-        .find(|action| text.starts_with(action.id()))
+        .find_map(|action| Some((action, text.strip_prefix(action.id())?)))
 }
 
 fn is_rule(id: &str) -> bool {
@@ -135,7 +135,7 @@ fn names_only_rules(words: &str) -> bool {
 
 pub fn is_plain_directive(text: &str) -> bool {
     let text = text.trim();
-    directive_action(text).is_some_and(|action| names_only_rules(&text[action.id().len()..]))
+    directive_action(text).is_some_and(|(_, rules)| names_only_rules(rules))
 }
 
 fn is_top_level(tree: &Tree, node: Node) -> bool {
@@ -487,8 +487,8 @@ impl KtlintSuppressionRule {
             let change = if self.known(&id) {
                 Change::Valid(id)
             } else {
-                let at = rules.find(&id).map(|at| utf16_len(&rules[..at]));
-                Change::Invalid(id, at.map_or(0, |at| at + 1))
+                let before = rules.split_once(&id).map(|(before, _)| utf16_len(before));
+                Change::Invalid(id, before.map_or(0, |length| length + 1))
             };
             if matches!(change, Change::Invalid(..)) || !changes.contains(&change) {
                 changes.push(change);

@@ -243,7 +243,7 @@ fn parse_entry(entry: &str) -> PatternEntry {
     let import = alias.unwrap_or(entry);
     let with_subpackages = import.ends_with("**");
     let import = if with_subpackages {
-        &import[..import.len() - 1]
+        import.strip_suffix('*').unwrap_or(import)
     } else {
         import
     };

@@ -468,7 +468,7 @@ impl Parser<'_> {
         let end = self.builder.index();
         self.rollback(error);
         let error = self.mark();
-        let count = end - self.builder.index();
+        let count = end.saturating_sub(self.builder.index());
         self.advance_by(count);
         self.builder.error_marker(
             error,

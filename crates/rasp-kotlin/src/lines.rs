@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use crate::config::MAX_LINE_LENGTH_OFF;
-use crate::ext::Flow;
+use crate::ext::{Flow, OrCrash};
 use crate::kind::{EOL_COMMENT, WHITE_SPACE};
 use crate::tree::{Node, Tree, utf16_len};
 
@@ -188,7 +188,9 @@ impl Tree {
                 if let Some((line, _)) = trimmed.split_once('\n') {
                     return Ok(utf16_len(line) > limit);
                 }
-                utf16_len(trimmed) + self.start(node) - self.end(opening)
+                (utf16_len(trimmed) + self.start(node))
+                    .checked_sub(self.end(opening))
+                    .or_crash()?
             }
         };
         for leaf in std::iter::once(begin).chain(self.leaves(begin)) {

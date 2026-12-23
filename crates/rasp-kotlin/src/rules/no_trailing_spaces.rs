@@ -31,10 +31,10 @@ impl Rule for NoTrailingSpacesRule {
 
 fn visit_kdoc_white_space(tree: &mut Tree, node: Node, emitter: &mut Emitter) {
     let text = tree.leaf_text(node);
-    let Some(at) = text.find(" \n") else {
+    let Some((before, _)) = text.split_once(" \n") else {
         return;
     };
-    let offset = tree.start(node) + utf16_len(text[..at].trim_end_matches(' '));
+    let offset = tree.start(node) + utf16_len(before.trim_end_matches(' '));
     let mut lines: Vec<&str> = text.split('\n').collect();
     let last = lines.pop().unwrap_or_default();
     let mut fixed = String::with_capacity(text.len());

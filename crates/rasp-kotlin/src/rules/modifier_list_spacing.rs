@@ -18,7 +18,7 @@ fn is_part_of_comment(tree: &Tree, leaf: Option<Node>) -> bool {
 fn expected_after(tree: &Tree, node: Node, text: &str) -> Option<(&'static str, String)> {
     if is_or_ends_with(tree, node, &[ANNOTATION, ANNOTATION_ENTRY]) {
         if text.contains("\n\n") {
-            let indent = text.rfind('\n').map_or(text, |at| &text[at + 1..]);
+            let indent = text.rsplit_once('\n').map_or(text, |(_, last)| last);
             return Some((
                 "Single newline expected after annotation",
                 format!("\n{indent}"),

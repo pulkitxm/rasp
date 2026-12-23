@@ -290,11 +290,11 @@ impl Body {
             .first()
             .copied()
             .filter(|node| tree.is_white_space(*node));
-        let spaces = nodes
-            .iter()
-            .take_while(|node| tree.is_white_space(**node))
-            .count();
-        nodes.drain(..spaces);
+        let mut leading = true;
+        nodes.retain(|node| {
+            leading &= tree.is_white_space(*node);
+            !leading
+        });
         let mut first_line = 0;
         let mut multiline = false;
         for node in &nodes {

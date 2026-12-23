@@ -39,11 +39,11 @@ impl Rule for BlockCommentInitialStarAlignmentRule {
 
 fn split_initial_star(line: &str) -> Option<(&str, &str)> {
     let rest = line.trim_start_matches([' ', '\t']);
-    let blank = line.len() - rest.len();
-    if blank == 0 || !rest.starts_with('*') {
+    let content = rest.strip_prefix('*')?;
+    let prefix = line.strip_suffix(content)?;
+    if prefix == "*" {
         return None;
     }
-    let (prefix, content) = line.split_at(blank + 1);
     let content = content.strip_suffix(LINE_TERMINATORS).unwrap_or(content);
     (!content.contains(LINE_TERMINATORS)).then_some((prefix, content))
 }

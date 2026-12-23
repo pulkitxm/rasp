@@ -104,9 +104,8 @@ fn static_call(tree: &Tree, expression: Node) -> Option<String> {
         return None;
     }
     let text = tree.text(expression);
-    let last_segment = text.rfind('.').map_or(0, |dot| dot + 1);
-    let parenthesis = text.rfind('(').filter(|at| *at >= last_segment)?;
-    Some(text[..parenthesis].to_owned())
+    let (callee, arguments) = text.rsplit_once('(')?;
+    (!arguments.contains('.')).then(|| callee.to_owned())
 }
 
 fn merge_white_space(tree: &mut Tree, left: Node, right: Node, force: bool) {
@@ -284,7 +283,8 @@ impl NoUnusedImportsRule {
         import
             .name
             .match_indices('.')
-            .any(|(dot, _)| self.direct_references.contains(&import.name[dot + 1..]))
+            .filter_map(|(dot, _)| import.name.get(dot + 1..))
+            .any(|name| self.direct_references.contains(name))
     }
 
     fn check_static_calls(&mut self, tree: &mut Tree, emitter: &mut Emitter) {
@@ -311,11 +311,8 @@ impl NoUnusedImportsRule {
             return false;
         }
         let name = if self.package.is_empty() {
-            import
-                .name
-                .chars()
-                .next()
-                .map(|first| &import.name[first.len_utf8()..])
+            let mut rest = import.name.chars();
+            rest.next().map(|_| rest.as_str())
         } else {
             import
                 .name

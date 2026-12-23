@@ -116,7 +116,8 @@ fn remove_with_white_space(tree: &mut Tree, semicolon: Node) {
     if let Some(next) = next.filter(|_| next_has_newline) {
         let text = tree.leaf_text(next);
         if text.starts_with(' ') {
-            let indent = text.rfind('\n').map_or(text, |at| &text[at..]).to_owned();
+            let indent = text.rsplit_once('\n');
+            let indent = indent.map_or_else(|| text.to_owned(), |(_, last)| format!("\n{last}"));
             tree.replace_text_with(next, &indent);
         }
     }

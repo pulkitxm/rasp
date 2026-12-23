@@ -23,7 +23,7 @@ use crate::kind::{
     VALUE_ARGUMENT, VALUE_ARGUMENT_LIST, VALUE_PARAMETER, VALUE_PARAMETER_LIST, WHEN, WHEN_ENTRY,
     WHERE_KEYWORD, WHILE, WHITE_SPACE,
 };
-use crate::tree::{Node, Tree};
+use crate::tree::{Node, Tree, utf16_len};
 
 const KDOC_CONTINUATION: &str = " ";
 const TYPE_CONSTRAINT_CONTINUATION: &str = "      ";
@@ -709,7 +709,7 @@ impl IndentationRule {
         let text = format!("{lines}\n{expected}");
         if normalized == expected
             || emitter.emit(
-                tree.end(node) - actual.len(),
+                tree.end(node).saturating_sub(utf16_len(actual)),
                 format!(
                     "Unexpected indentation ({}) (should be {})",
                     normalized.len(),
@@ -747,7 +747,10 @@ impl IndentationRule {
         match config.style {
             IndentStyle::Space => {
                 if indent.contains('\t')
-                    && emitter.emit(tree.end(node) - indent.len(), "Unexpected tab character(s)")
+                    && emitter.emit(
+                        tree.end(node).saturating_sub(utf16_len(indent)),
+                        "Unexpected tab character(s)",
+                    )
                 {
                     return normalize(config, indent);
                 }
@@ -759,7 +762,7 @@ impl IndentationRule {
                 if spaces > trailing
                     && rest.contains(' ')
                     && emitter.emit(
-                        tree.end(node) - spaces.len() + trailing.len(),
+                        (tree.end(node) + trailing.len()).saturating_sub(utf16_len(spaces)),
                         "Unexpected space character(s)",
                     )
                 {

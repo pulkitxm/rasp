@@ -1,6 +1,6 @@
 use crate::builder::{Builder, Leaves, Marker, Output};
 use crate::kind::*;
-use crate::lexer::{HARD_KEYWORDS, is_java_letter, lex, run_length};
+use crate::lexer::{HARD_KEYWORDS, is_java_letter, lex, quoted_name_end, run_length};
 use crate::tree::{Node, Tree};
 
 const MERGED: KindSet = KindSet::new(&[
@@ -91,11 +91,12 @@ impl<'a> Lexer<'a> {
         self.bytes.get(position).copied().unwrap_or(0)
     }
 
+    fn char_at(&self, position: usize) -> Option<char> {
+        self.text.get(position..)?.chars().next()
+    }
+
     fn char_length(&self, position: usize) -> usize {
-        self.text[position..]
-            .chars()
-            .next()
-            .map_or(1, char::len_utf8)
+        self.char_at(position).map_or(1, char::len_utf8)
     }
 
     const fn begin(&mut self, state: State) {
@@ -107,15 +108,16 @@ impl<'a> Lexer<'a> {
     }
 
     fn spaces(&self, position: usize) -> usize {
-        self.bytes[position..]
+        self.bytes
             .iter()
+            .skip(position)
             .take_while(|byte| is_space(**byte))
             .count()
     }
 
     fn plain_identifier_end(&self, position: usize) -> Option<usize> {
         let mut end = position;
-        for c in self.text[position..].chars() {
+        for c in self.text.get(position..)?.chars() {
             if !is_java_letter(c) && !(end > position && c.is_ascii_digit()) {
                 break;
             }
@@ -128,11 +130,7 @@ impl<'a> Lexer<'a> {
         if self.byte(position) != b'`' {
             return self.plain_identifier_end(position);
         }
-        let start = position + 1;
-        let length = self.bytes[start..]
-            .iter()
-            .position(|byte| matches!(byte, b'`' | b'\n'))?;
-        (length > 0 && self.bytes[start + length] == b'`').then_some(start + length + 1)
+        quoted_name_end(self.bytes, position)
     }
 
     fn qualified_name_end(&self, position: usize) -> Option<usize> {
@@ -167,7 +165,7 @@ impl<'a> Lexer<'a> {
 
     fn token(&mut self) -> (Kind, usize) {
         let start = self.position;
-        let byte = self.bytes[start];
+        let byte = self.byte(start);
         if byte == b'*' {
             let stars = run_length(self.bytes, start, b'*');
             if self.byte(start + stars) == b'/' {
@@ -288,10 +286,9 @@ impl<'a> Lexer<'a> {
     fn tag_name(&mut self, end: usize) -> (Kind, usize) {
         let start = self.position;
         self.last_block = Block::Paragraph;
-        let state = if is_tag(&self.text[start..end], &REFERENCE_TAGS) {
-            State::TagBeginning
-        } else {
-            State::TagTextBeginning
+        let state = match self.text.get(start..end) {
+            Some(name) if is_tag(name, &REFERENCE_TAGS) => State::TagBeginning,
+            _ => State::TagTextBeginning,
         };
         self.begin(state);
         (KDOC_TAG_NAME, end - start)
@@ -303,11 +300,10 @@ impl<'a> Lexer<'a> {
         if length < 3 {
             return None;
         }
-        let rest = &self.bytes[start + length..];
-        let end = rest.iter().position(|current| {
+        let end = self.bytes.iter().skip(start + length).position(|current| {
             matches!(current, b'\n' | b'\r') || (byte == b'`' && *current == b'`')
         })?;
-        if rest[end] == b'`' {
+        if self.byte(start + length + end) == b'`' {
             return None;
         }
         self.last_block = Block::Code;
@@ -341,7 +337,7 @@ impl<'a> Lexer<'a> {
         let mut position = from;
         let mut line = LinePosition::InContent;
         while position < self.bytes.len() {
-            let byte = self.bytes[position];
+            let byte = self.byte(position);
             if byte == b'\n' {
                 if line != LinePosition::InContent {
                     break;
@@ -362,11 +358,10 @@ impl<'a> Lexer<'a> {
                 position += count;
                 line = LinePosition::InContent;
             } else {
-                let c = self.text[position..].chars().next().unwrap_or(' ');
-                if !is_java_whitespace(c) {
+                if !self.char_at(position).is_some_and(is_java_whitespace) {
                     line = LinePosition::InContent;
                 }
-                position += c.len_utf8();
+                position += self.char_length(position);
             }
         }
         self.unmatched.push((length, position));
@@ -476,10 +471,10 @@ impl<'a> Lexer<'a> {
 }
 
 fn is_code_fence(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    bytes.len() >= 3
-        && matches!(bytes[0], b'`' | b'~')
-        && bytes.iter().all(|byte| *byte == bytes[0])
+    text.len() >= 3
+        && ['`', '~']
+            .iter()
+            .any(|fence| text.chars().all(|c| c == *fence))
 }
 
 struct Plain;
@@ -544,11 +539,14 @@ fn build<L: Leaves>(
         leaves,
     };
     while builder.bind(&mut frame, &mut out).is_some() {}
+    if builder.has_failed() {
+        tree.crash();
+    }
     node
 }
 
 fn tokenize(builder: &mut Builder<'_>, start: usize, end: usize) {
-    let text = &builder.text[start..end];
+    let text = builder.slice(start, end);
     let tokens = &mut builder.tokens;
     tokens.clear();
     let mut lexer = Lexer::new(text);
@@ -558,7 +556,7 @@ fn tokenize(builder: &mut Builder<'_>, start: usize, end: usize) {
         if let Some((following, from, to)) = next
             && kind == KDOC_CODE_BLOCK_TEXT
             && following == KDOC_TEXT
-            && is_code_fence(&text[from..to])
+            && text.get(from..to).is_some_and(is_code_fence)
         {
             kind = KDOC_TEXT;
             next = lexer.next();
@@ -625,7 +623,7 @@ fn at_end_of_tag(builder: &mut Builder<'_>) -> bool {
 
 fn parse_link(builder: &mut Builder<'_>, tree: &mut Tree, (start, end): (usize, usize)) -> Node {
     builder.tokens.clear();
-    lex(&builder.text[start..end], start, &mut builder.tokens);
+    lex(builder.slice(start, end), start, &mut builder.tokens);
     builder.start(false);
     let root = builder.mark();
     let bracket = builder.kind() == LBRACKET;
@@ -669,5 +667,41 @@ fn parse_qualified_name(builder: &mut Builder<'_>) {
         }
         marker = builder.precede(marker);
         builder.advance();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unfinished_comments_are_split_at_whole_characters() {
+        for text in [
+            "/**",
+            "/***",
+            "/**\u{e9}",
+            "/** \\\u{e9}",
+            "/** @\u{e9}",
+            "/** @param",
+            "/** @see `\u{e9}",
+            "/** [\u{e9}.`\u{1f600}",
+            "/** [\u{e9}",
+            "/** `\u{e9}",
+            "/** `\u{e9}\n * \u{1f600}\n*",
+            "/** ```\u{e9}",
+            "/** ```\n\u{e9}\n\u{1f600}```\r\n",
+            "/** ~~~\n * ~~~\u{e9}",
+            "/**\n\n\t\u{e9}\n\t",
+            "/**\u{c}\u{85}\u{2028}",
+        ] {
+            let mut lexer = Lexer::new(text);
+            let mut expected = 0;
+            while let Some((_, start, end)) = lexer.next() {
+                assert_eq!(start, expected, "{text:?}");
+                assert!(end > start && text.is_char_boundary(end), "{text:?} {end}");
+                expected = end;
+            }
+            assert_eq!(expected, text.len(), "{text:?}");
+        }
     }
 }

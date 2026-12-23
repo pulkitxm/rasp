@@ -398,8 +398,14 @@ impl Tree {
             || self.start(node),
             |leaf| {
                 let text = self.leaf_text(leaf);
-                let after = text.rfind('\n').map_or(text, |at| &text[at + 1..]);
-                utf16_len(after) + self.start(node) - self.end(leaf)
+                let after = text.rsplit_once('\n').map_or(text, |(_, last)| last);
+                let line_start = self.end(leaf).checked_sub(utf16_len(after));
+                line_start
+                    .and_then(|line_start| self.start(node).checked_sub(line_start))
+                    .unwrap_or_else(|| {
+                        self.crash();
+                        0
+                    })
             },
         ) + 1
     }
@@ -409,8 +415,8 @@ impl Tree {
         self.indent_leaf(node)
             .map(|leaf| {
                 let text = self.leaf_text(leaf);
-                text.rfind('\n')
-                    .map_or(text, |at| &text[at + 1..])
+                text.rsplit_once('\n')
+                    .map_or(text, |(_, last)| last)
                     .to_owned()
             })
             .unwrap_or_default()

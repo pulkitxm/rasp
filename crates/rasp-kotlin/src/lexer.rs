@@ -200,11 +200,11 @@ pub fn keyword(word: &str) -> Kind {
     if !(2..=11).contains(&word.len()) {
         return IDENTIFIER;
     }
-    match word.as_bytes()[0] {
-        b'a'..=b'd' => keyword_a_to_d(word),
-        b'e'..=b'i' => keyword_e_to_i(word),
-        b'l'..=b'r' => keyword_l_to_r(word),
-        b's'..=b'w' => keyword_s_to_w(word),
+    match word.as_bytes().first() {
+        Some(b'a'..=b'd') => keyword_a_to_d(word),
+        Some(b'e'..=b'i') => keyword_e_to_i(word),
+        Some(b'l'..=b'r') => keyword_l_to_r(word),
+        Some(b's'..=b'w') => keyword_s_to_w(word),
         _ => IDENTIFIER,
     }
 }
@@ -297,10 +297,17 @@ pub fn lex(text: &str, base: usize, out: &mut Tokens) {
 }
 
 pub fn run_length(bytes: &[u8], start: usize, byte: u8) -> usize {
-    bytes[start..]
+    bytes
         .iter()
+        .skip(start)
         .take_while(|current| **current == byte)
         .count()
+}
+
+pub fn quoted_name_end(bytes: &[u8], quote: usize) -> Option<usize> {
+    let name = bytes.get(quote + 1..)?;
+    let length = name.iter().position(|byte| matches!(byte, b'`' | b'\n'))?;
+    (length > 0 && name.get(length) == Some(&b'`')).then_some(quote + length + 2)
 }
 
 impl Lexer<'_, '_> {
@@ -308,8 +315,14 @@ impl Lexer<'_, '_> {
         self.bytes.get(position).copied().unwrap_or(0)
     }
 
+    fn starts_with(&self, prefix: &[u8]) -> bool {
+        self.bytes
+            .get(self.position..)
+            .is_some_and(|rest| rest.starts_with(prefix))
+    }
+
     fn char_at(&self, position: usize) -> Option<char> {
-        self.text[position..].chars().next()
+        self.text.get(position..)?.chars().next()
     }
 
     fn emit(&mut self, kind: Kind, end: usize) {
@@ -368,11 +381,7 @@ impl Lexer<'_, '_> {
         if self.byte(position) != b'`' {
             return None;
         }
-        let start = position + 1;
-        let length = self.bytes[start..]
-            .iter()
-            .position(|byte| matches!(byte, b'`' | b'\n'))?;
-        (length > 0 && self.bytes[start + length] == b'`').then_some(start + length + 1)
+        quoted_name_end(self.bytes, position)
     }
 
     fn identifier_end(&self, position: usize) -> Option<usize> {
@@ -382,7 +391,7 @@ impl Lexer<'_, '_> {
 
     fn code_token(&mut self) {
         let start = self.position;
-        match self.bytes[start] {
+        match self.byte(start) {
             b' ' | b'\n' | b'\t' | 0x0c => {
                 let mut end = start + 1;
                 while matches!(self.byte(end), b' ' | b'\n' | b'\t' | 0x0c) {
@@ -425,8 +434,9 @@ impl Lexer<'_, '_> {
     }
 
     fn line_end(&self, position: usize) -> usize {
-        self.bytes[position..]
+        self.bytes
             .iter()
+            .skip(position)
             .position(|byte| *byte == b'\n')
             .map_or(self.bytes.len(), |length| position + length)
     }
@@ -434,7 +444,7 @@ impl Lexer<'_, '_> {
     fn word(&mut self) {
         let end = self.identifier_part_end(self.position + 1);
         let start = self.position;
-        let mut kind = keyword(&self.text[start..end]);
+        let mut kind = self.text.get(start..end).map_or(BAD_CHARACTER, keyword);
         if kind == AS_KEYWORD && self.byte(end) == b'?' {
             self.emit(AS_SAFE, end + 1);
             return;
@@ -462,7 +472,7 @@ impl Lexer<'_, '_> {
         if prefix > 0 {
             self.emit_length(INTERPOLATION_PREFIX, prefix);
         }
-        let raw = self.bytes[self.position..].starts_with(b"\"\"\"");
+        let raw = self.starts_with(b"\"\"\"");
         let mode = if raw { Mode::RawText } else { Mode::Text };
         self.push_state(mode, prefix.max(1));
         self.emit_length(OPEN_QUOTE, if raw { 3 } else { 1 });
@@ -518,12 +528,11 @@ impl Lexer<'_, '_> {
 
     fn block_comment(&mut self) {
         let start = self.position;
-        let rest = &self.bytes[start..];
-        if rest.starts_with(b"/**/") {
+        if self.starts_with(b"/**/") {
             self.emit_length(BLOCK_COMMENT, 4);
             return;
         }
-        let documentation = rest.starts_with(b"/**");
+        let documentation = self.starts_with(b"/**");
         let (kind, mut end) = if documentation {
             (KDOC, start + 3)
         } else {
@@ -531,7 +540,7 @@ impl Lexer<'_, '_> {
         };
         let mut depth = 0_usize;
         while end < self.bytes.len() {
-            match (self.bytes[end], self.byte(end + 1)) {
+            match (self.byte(end), self.byte(end + 1)) {
                 (b'/', b'*') => {
                     depth += 1;
                     end += 2;
@@ -608,7 +617,7 @@ impl Lexer<'_, '_> {
     fn operator(&mut self) {
         let start = self.position;
         let next = self.byte(start + 1);
-        let (kind, length) = match (self.bytes[start], next) {
+        let (kind, length) = match (self.byte(start), next) {
             (b'=', b'=') if self.byte(start + 2) == b'=' => (EQEQEQ, 3),
             (b'=', b'=') => (EQEQ, 2),
             (b'=', b'>') => (DOUBLE_ARROW, 2),
@@ -688,7 +697,7 @@ impl Lexer<'_, '_> {
 
     fn number(&mut self) {
         let start = self.position;
-        if self.bytes[start] == b'0' {
+        if self.byte(start) == b'0' {
             let accepts: Option<fn(u8) -> bool> = match self.byte(start + 1) {
                 b'x' | b'X' => Some(|byte| byte.is_ascii_hexdigit()),
                 b'b' | b'B' => Some(|byte| byte.is_ascii_digit()),
@@ -717,7 +726,7 @@ impl Lexer<'_, '_> {
 
     fn text_token(&mut self, raw: bool) {
         let start = self.position;
-        match self.bytes[start] {
+        match self.byte(start) {
             b'"' => self.text_quote(raw),
             b'$' => self.text_dollar(),
             b'\n' | b'\\' if raw => self.emit_length(REGULAR_STRING_PART, 1),
@@ -727,11 +736,13 @@ impl Lexer<'_, '_> {
             }
             b'\\' => self.text_escape(),
             _ => {
-                let length = self.bytes[start..]
+                let end = self
+                    .bytes
                     .iter()
+                    .skip(start)
                     .position(|byte| matches!(byte, b'"' | b'$' | b'\n' | b'\\'))
-                    .unwrap_or(self.bytes.len() - start);
-                self.emit_length(REGULAR_STRING_PART, length);
+                    .map_or(self.bytes.len(), |length| start + length);
+                self.emit(REGULAR_STRING_PART, end);
             }
         }
     }
@@ -754,12 +765,12 @@ impl Lexer<'_, '_> {
 
     fn text_escape(&mut self) {
         let start = self.position;
-        if start + 1 >= self.bytes.len() || self.bytes[start + 1] == b'\n' {
+        if matches!(self.bytes.get(start + 1), None | Some(b'\n')) {
             self.emit_length(BAD_CHARACTER, 1);
             return;
         }
         let digits = self.bytes.get(start + 2..start + 6);
-        if self.bytes[start + 1] == b'u'
+        if self.byte(start + 1) == b'u'
             && digits.is_some_and(|digits| digits.iter().all(u8::is_ascii_hexdigit))
         {
             self.emit_length(ESCAPE_SEQUENCE, 6);
@@ -795,7 +806,7 @@ impl Lexer<'_, '_> {
 
     fn short_template_name(&mut self, end: usize) {
         let start = self.position;
-        let word = keyword(&self.text[start..end]);
+        let word = self.text.get(start..end).map_or(BAD_CHARACTER, keyword);
         if word == THIS_KEYWORD {
             self.emit(THIS_KEYWORD, end);
             return;
@@ -807,5 +818,87 @@ impl Lexer<'_, '_> {
         };
         self.out.push_with_soft(IDENTIFIER, soft, self.base + start);
         self.position = end;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tokens(text: &str) -> Vec<(Kind, &str)> {
+        let mut out = Tokens::default();
+        lex(text, 0, &mut out);
+        assert_eq!(out.starts.len(), out.kinds.len() + 1, "{text:?}");
+        out.kinds
+            .iter()
+            .zip(out.starts.windows(2))
+            .map(|(kind, range)| {
+                let part = text.get(range[0] as usize..range[1] as usize);
+                (*kind, part.unwrap())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn unfinished_code_is_split_at_whole_characters() {
+        for (text, expected) in [
+            ("", vec![]),
+            ("'\\\u{e9}", vec![(CHARACTER_LITERAL, "'\\\u{e9}")]),
+            ("'\\", vec![(CHARACTER_LITERAL, "'\\")]),
+            ("/*\u{e9}/", vec![(BLOCK_COMMENT, "/*\u{e9}/")]),
+            ("/**", vec![(KDOC, "/**")]),
+            (
+                "`\u{e9}",
+                vec![(BAD_CHARACTER, "`"), (IDENTIFIER, "\u{e9}")],
+            ),
+            ("\u{1f600}", vec![(BAD_CHARACTER, "\u{1f600}")]),
+            (
+                "\"\\u12\u{e9}",
+                vec![
+                    (OPEN_QUOTE, "\""),
+                    (ESCAPE_SEQUENCE, "\\u"),
+                    (REGULAR_STRING_PART, "12\u{e9}"),
+                ],
+            ),
+            (
+                "\"\\\u{1f600}\n",
+                vec![
+                    (OPEN_QUOTE, "\""),
+                    (ESCAPE_SEQUENCE, "\\\u{1f600}"),
+                    (DANGLING_NEWLINE, ""),
+                    (WHITE_SPACE, "\n"),
+                ],
+            ),
+            (
+                "\"\"\"\"\"",
+                vec![
+                    (OPEN_QUOTE, "\"\"\""),
+                    (REGULAR_STRING_PART, "\""),
+                    (REGULAR_STRING_PART, "\""),
+                ],
+            ),
+            (
+                "0x\u{e9}",
+                vec![(INTEGER_LITERAL, "0x"), (IDENTIFIER, "\u{e9}")],
+            ),
+            ("!is\u{e9}", vec![(EXCL, "!"), (IDENTIFIER, "is\u{e9}")]),
+            (
+                "!is\u{1d49c}",
+                vec![(EXCL, "!i"), (IDENTIFIER, "s\u{1d49c}")],
+            ),
+        ] {
+            assert_eq!(tokens(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn runs_and_names_outside_the_text_are_empty() {
+        for start in [2, 3, usize::MAX - 1] {
+            assert_eq!(run_length(b"``", start, b'`'), 0);
+            assert_eq!(quoted_name_end(b"``", start), None);
+        }
+        assert_eq!(quoted_name_end(b"``", 0), None);
+        assert_eq!(quoted_name_end(b"`a\n`", 0), None);
+        assert_eq!(quoted_name_end("`\u{e9}`".as_bytes(), 0), Some(4));
     }
 }

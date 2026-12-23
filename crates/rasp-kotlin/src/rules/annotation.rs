@@ -180,7 +180,7 @@ impl AnnotationRule {
             }
             if emitter.emit(tree.start(leaf), "Expected newline before annotation") {
                 let text = tree.leaf_text(leaf);
-                let before = text.rfind('\n').map_or("", |at| &text[..at]);
+                let before = text.rsplit_once('\n').map_or("", |(before, _)| before);
                 let text = format!("{before}{indent}");
                 tree.upsert_white_space_before(leaf, &text);
             }
@@ -308,7 +308,7 @@ fn separate_annotation_array(tree: &mut Tree, array: Node, emitter: &mut Emitter
             .and_then(|declaration| tree.prev(declaration))
             .map(|node| tree.text(node))
             .unwrap_or_default();
-        let indent = before.rfind('\n').map_or(&*before, |at| &before[at + 1..]);
+        let indent = before.rsplit_once('\n').map_or(&*before, |(_, last)| last);
         let indent = format!("\n{indent}");
         let precedes_entry = tree
             .siblings(array)

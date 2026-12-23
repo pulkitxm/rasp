@@ -26,15 +26,15 @@ fn check_inner_space(tree: &mut Tree, space: Option<Node>, position: &str, emitt
         return;
     };
     let text = tree.leaf_text(space);
-    let Some(at) = text.rfind('\n') else {
+    let Some((before, indent)) = text.rsplit_once('\n') else {
         let message = format!("Unexpected spacing {position}");
         if emitter.emit(tree.start(space), message) {
             tree.remove(space);
         }
         return;
     };
-    if at > 0 {
-        let single = text[at..].to_owned();
+    if !before.is_empty() {
+        let single = format!("\n{indent}");
         let message = format!("Single newline expected {position}");
         if emitter.emit(tree.start(space), message) {
             tree.replace_text_with(space, &single);

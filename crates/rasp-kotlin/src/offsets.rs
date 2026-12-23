@@ -64,12 +64,12 @@ impl Offsets {
 
     pub fn start(&self, node: usize) -> Option<u32> {
         let key = self.key(node)? as usize;
-        let mut start = *self.starts.get(key - 1)?;
+        let mut start = *self.starts.get(key.checked_sub(1)?)?;
         if self.shifted {
             let mut at = key;
             while at > 0 {
-                start = start.wrapping_add(self.shifts[at]);
-                at &= at - 1;
+                start = start.wrapping_add(*self.shifts.get(at)?);
+                at &= at.wrapping_sub(1);
             }
         }
         Some(start)

@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use crate::kind::*;
@@ -44,6 +45,16 @@ struct Event {
     binder: Binder,
 }
 
+const NO_EVENT: Event = Event {
+    prev: NONE,
+    next: NONE,
+    lexeme: 0,
+    info: NONE,
+    kind: ERROR_ELEMENT,
+    tag: Tag::Dropped,
+    binder: Binder::First,
+};
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Marker(u32);
 
@@ -72,7 +83,7 @@ pub struct Builder<'a> {
     newlines: Vec<bool>,
     joining: Vec<bool>,
     budget: u64,
-    failed: bool,
+    failed: Cell<bool>,
 }
 
 pub struct Frame {
@@ -122,7 +133,7 @@ impl<'a> Builder<'a> {
             newlines: vec![true],
             joining: vec![true],
             budget: 0,
-            failed: false,
+            failed: Cell::new(false),
         }
     }
 
@@ -131,7 +142,7 @@ impl<'a> Builder<'a> {
         self.original.extend_from_slice(&self.tokens.kinds);
         self.remapped.clear();
         self.budget = FREE_STEPS + STEPS_PER_TOKEN * self.tokens.len() as u64;
-        self.failed = false;
+        self.failed.set(false);
         self.events.clear();
         self.messages.clear();
         self.reset(0, self.tokens.len(), joining);
@@ -139,11 +150,13 @@ impl<'a> Builder<'a> {
 
     pub fn enter(&mut self, begin: usize, mut end: usize) {
         for index in self.remapped.extract_if(begin..end, |_| true) {
-            self.tokens.kinds[index] = self.original[index];
+            match (self.tokens.kinds.get_mut(index), self.original.get(index)) {
+                (Some(kind), Some(original)) => *kind = *original,
+                _ => self.failed.set(true),
+            }
         }
-        while end > begin && self.tokens.kinds[end - 1] == DANGLING_NEWLINE {
-            end -= 1;
-        }
+        let kinds = self.kinds(begin, end).iter().rev();
+        end -= kinds.take_while(|kind| **kind == DANGLING_NEWLINE).count();
         self.reset(begin, end, true);
     }
 
@@ -161,24 +174,76 @@ impl<'a> Builder<'a> {
         self.joining.push(joining);
     }
 
-    pub const fn fail(&mut self) {
-        self.failed = true;
+    #[cold]
+    pub fn fail(&self) {
+        self.failed.set(true);
     }
 
     pub const fn has_failed(&self) -> bool {
-        self.failed
+        self.failed.get()
+    }
+
+    fn token(&self, index: usize) -> Kind {
+        self.tokens.kinds.get(index).copied().unwrap_or_else(|| {
+            self.fail();
+            EOF
+        })
+    }
+
+    fn kinds(&self, begin: usize, end: usize) -> &[Kind] {
+        self.tokens.kinds.get(begin..end).unwrap_or_else(|| {
+            self.fail();
+            &[]
+        })
     }
 
     fn token_start(&self, index: usize) -> u32 {
-        self.tokens.starts[index]
+        self.tokens.starts.get(index).copied().unwrap_or_else(|| {
+            self.fail();
+            NONE
+        })
+    }
+
+    pub fn slice(&self, start: usize, end: usize) -> &'a str {
+        self.text.get(start..end).unwrap_or_else(|| {
+            self.fail();
+            ""
+        })
     }
 
     fn token_text(&self, index: usize) -> &'a str {
-        &self.text[self.token_start(index) as usize..self.token_start(index + 1) as usize]
+        self.slice(
+            self.token_start(index) as usize,
+            self.token_start(index + 1) as usize,
+        )
+    }
+
+    fn event(&self, id: u32) -> Event {
+        self.events.get(id as usize).copied().unwrap_or_else(|| {
+            self.fail();
+            NO_EVENT
+        })
+    }
+
+    fn change(&mut self, id: u32, change: impl FnOnce(&mut Event)) {
+        match self.events.get_mut(id as usize) {
+            Some(event) => change(event),
+            None => self.fail(),
+        }
+    }
+
+    fn message(&self, index: u32) -> &'static str {
+        self.messages
+            .get(index as usize)
+            .copied()
+            .unwrap_or_else(|| {
+                self.fail();
+                ""
+            })
     }
 
     fn shift(&self, mut index: usize) -> usize {
-        while index < self.end && is_trivia(self.tokens.kinds[index]) {
+        while index < self.end && is_trivia(self.token(index)) {
             index += 1;
         }
         index
@@ -189,7 +254,7 @@ impl<'a> Builder<'a> {
             self.checked = true;
             self.current = self.shift(self.current);
         }
-        self.current >= self.end || self.failed
+        self.current >= self.end || self.failed.get()
     }
 
     pub fn eof(&mut self) -> bool {
@@ -239,7 +304,7 @@ impl<'a> Builder<'a> {
     pub fn raw_forward(&self, steps: usize) -> Kind {
         let index = self.current + steps;
         if index < self.end {
-            self.tokens.kinds[index]
+            self.token(index)
         } else {
             EOF
         }
@@ -247,7 +312,7 @@ impl<'a> Builder<'a> {
 
     pub fn raw_back(&self, steps: usize) -> Kind {
         match self.current.checked_sub(steps) {
-            Some(index) if index >= self.begin => self.tokens.kinds[index],
+            Some(index) if index >= self.begin => self.token(index),
             _ => EOF,
         }
     }
@@ -272,7 +337,7 @@ impl<'a> Builder<'a> {
         if self.at_end() {
             return EOF;
         }
-        let kind = self.tokens.kinds[self.current];
+        let kind = self.token(self.current);
         if matches!(kind, QUEST | EXCL | OR) && self.joins() {
             self.joined(kind, 1)
         } else {
@@ -298,8 +363,8 @@ impl<'a> Builder<'a> {
 
     fn raw_look_ahead(&self, steps: usize) -> Kind {
         let index = self.index_ahead(steps);
-        if index < self.end && !self.failed {
-            self.tokens.kinds[index]
+        if index < self.end && !self.failed.get() {
+            self.token(index)
         } else {
             EOF
         }
@@ -322,8 +387,13 @@ impl<'a> Builder<'a> {
     }
 
     pub fn remap(&mut self, kind: Kind) {
-        self.tokens.kinds[self.current] = kind;
-        self.remapped.insert(self.current);
+        match self.tokens.kinds.get_mut(self.current) {
+            Some(current) => {
+                *current = kind;
+                self.remapped.insert(self.current);
+            }
+            None => self.fail(),
+        }
     }
 
     fn raw_advance(&mut self) {
@@ -335,10 +405,10 @@ impl<'a> Builder<'a> {
         self.current += 1;
     }
 
-    const fn spend(&mut self) {
+    fn spend(&mut self) {
         match self.budget.checked_sub(1) {
             Some(budget) => self.budget = budget,
-            None => self.failed = true,
+            None => self.fail(),
         }
     }
 
@@ -368,9 +438,12 @@ impl<'a> Builder<'a> {
         });
         let mut index = self.current;
         while index < limit {
-            match self.tokens.kinds[index] {
+            match self.token(index) {
                 RBRACE => return index + 1,
-                LBRACE => index = (closing[index] as usize).saturating_add(1),
+                LBRACE => {
+                    let closing = closing.get(index).copied().unwrap_or(NONE);
+                    index = (closing as usize).saturating_add(1);
+                }
                 _ => index += 1,
             }
         }
@@ -387,7 +460,7 @@ impl<'a> Builder<'a> {
         let mut index = self.current;
         while index > self.begin {
             index -= 1;
-            let kind = self.tokens.kinds[index];
+            let kind = self.token(index);
             if kind == WHITE_SPACE {
                 if self.token_text(index).contains('\n') {
                     return true;
@@ -423,12 +496,12 @@ impl<'a> Builder<'a> {
         if prev == NONE {
             self.head = next;
         } else {
-            self.events[prev as usize].next = next;
+            self.change(prev, |event| event.next = next);
         }
         if next == NONE {
             self.tail = prev;
         } else {
-            self.events[next as usize].prev = prev;
+            self.change(next, |event| event.prev = prev);
         }
     }
 
@@ -437,7 +510,7 @@ impl<'a> Builder<'a> {
         let prev = if before == NONE {
             self.tail
         } else {
-            self.events[before as usize].prev
+            self.event(before).prev
         };
         event.prev = prev;
         event.next = before;
@@ -448,9 +521,8 @@ impl<'a> Builder<'a> {
     }
 
     fn unlink(&mut self, id: u32) {
-        let event = &mut self.events[id as usize];
-        event.tag = Tag::Dropped;
-        let (prev, next) = (event.prev, event.next);
+        self.change(id, |event| event.tag = Tag::Dropped);
+        let Event { prev, next, .. } = self.event(id);
         self.link(prev, next);
     }
 
@@ -476,11 +548,11 @@ impl<'a> Builder<'a> {
     }
 
     pub fn precede(&mut self, marker: Marker) -> Marker {
-        self.new_start(self.events[marker.0 as usize].lexeme, marker.0)
+        self.new_start(self.event(marker.0).lexeme, marker.0)
     }
 
     pub fn drop(&mut self, marker: Marker) {
-        let done = self.events[marker.0 as usize].info;
+        let done = self.event(marker.0).info;
         if done != NONE {
             self.unlink(done);
         }
@@ -499,27 +571,27 @@ impl<'a> Builder<'a> {
     }
 
     pub fn rollback(&mut self, marker: Marker) {
-        let Event { prev, lexeme, .. } = self.events[marker.0 as usize];
+        let Event { prev, lexeme, .. } = self.event(marker.0);
         self.current = lexeme as usize;
         self.checked = true;
         let mut id = marker.0;
         while id != NONE {
-            let event = &mut self.events[id as usize];
-            event.tag = Tag::Dropped;
-            id = event.next;
+            self.change(id, |event| event.tag = Tag::Dropped);
+            id = self.event(id).next;
         }
         self.link(prev, NONE);
         self.release();
     }
 
     fn finish(&mut self, marker: Marker, kind: Kind, message: u32) {
-        let begin = self.events[marker.0 as usize].lexeme as usize;
+        let begin = self.event(marker.0).lexeme as usize;
         let left_bound = matches!(
             kind,
             ERROR_ELEMENT | CONSTRUCTOR_DELEGATION_CALL | CONSTRUCTOR_DELEGATION_REFERENCE
         );
         let empty = left_bound
-            && self.tokens.kinds[begin..self.current]
+            && self
+                .kinds(begin, self.current)
                 .iter()
                 .all(|kind| is_trivia(*kind));
         let event = Event {
@@ -532,12 +604,13 @@ impl<'a> Builder<'a> {
             binder: Binder::First,
         };
         let done = self.insert(event, NONE);
-        let start = &mut self.events[marker.0 as usize];
-        start.kind = kind;
-        start.info = done;
-        if empty {
-            start.binder = Binder::First;
-        }
+        self.change(marker.0, |start| {
+            start.kind = kind;
+            start.info = done;
+            if empty {
+                start.binder = Binder::First;
+            }
+        });
     }
 
     pub fn done(&mut self, marker: Marker, kind: Kind) {
@@ -546,12 +619,13 @@ impl<'a> Builder<'a> {
 
     pub fn collapse(&mut self, marker: Marker, kind: Kind) {
         self.finish(marker, kind, NONE);
-        self.events[marker.0 as usize].tag = Tag::Collapsed;
+        self.change(marker.0, |start| start.tag = Tag::Collapsed);
     }
 
     fn new_message(&mut self, message: &'static str) -> u32 {
+        let index = offset(self.messages.len());
         self.messages.push(message);
-        offset(self.messages.len() - 1)
+        index
     }
 
     pub fn error_marker(&mut self, marker: Marker, message: &'static str) {
@@ -562,7 +636,7 @@ impl<'a> Builder<'a> {
     pub fn error(&mut self, message: &'static str) {
         let lexeme = offset(self.current);
         if self.tail != NONE {
-            let last = self.events[self.tail as usize];
+            let last = self.event(self.tail);
             if last.tag == Tag::Error && last.lexeme == lexeme {
                 return;
             }
@@ -581,18 +655,18 @@ impl<'a> Builder<'a> {
     }
 
     pub fn bind_start(&mut self, marker: Marker, binder: Binder) {
-        self.events[marker.0 as usize].binder = binder;
+        self.change(marker.0, |start| start.binder = binder);
     }
 
     pub fn bind_end(&mut self, marker: Marker, binder: Binder) {
-        let done = self.events[marker.0 as usize].info;
+        let done = self.event(marker.0).info;
         if done != NONE {
-            self.events[done as usize].binder = binder;
+            self.change(done, |event| event.binder = binder);
         }
     }
 
     fn edge(&self, binder: Binder, begin: usize, end: usize) -> usize {
-        let kinds = &self.tokens.kinds[begin..end];
+        let kinds = self.kinds(begin, end);
         match binder {
             Binder::First => begin,
             Binder::Last => end,
@@ -617,19 +691,22 @@ impl<'a> Builder<'a> {
     }
 
     fn preceding_comments(&self, begin: usize, end: usize) -> usize {
-        let kinds = &self.tokens.kinds;
-        if let Some(index) = kinds[begin..end].iter().rposition(|kind| *kind == KDOC) {
+        let kinds = self.kinds(begin, end);
+        if let Some(index) = kinds.iter().rposition(|kind| *kind == KDOC) {
             return begin + index;
         }
         let mut result = end;
-        for index in (begin..end).rev() {
-            if kinds[index] == WHITE_SPACE {
+        for (index, kind) in (begin..end).zip(kinds).rev() {
+            let starts_line = || {
+                index.checked_sub(1).is_some_and(|previous| {
+                    self.token(previous) == WHITE_SPACE && self.token_text(previous).contains('\n')
+                })
+            };
+            if *kind == WHITE_SPACE {
                 if line_breaks(self.token_text(index)) > 1 {
                     break;
                 }
-            } else if index == begin
-                || (kinds[index - 1] == WHITE_SPACE && self.token_text(index - 1).contains('\n'))
-            {
+            } else if index == begin || starts_line() {
                 result = index;
             }
         }
@@ -638,8 +715,8 @@ impl<'a> Builder<'a> {
 
     fn trailing_comments(&self, begin: usize, end: usize) -> usize {
         let mut result = begin;
-        for index in begin..end {
-            match self.tokens.kinds[index] {
+        for (index, kind) in (begin..end).zip(self.kinds(begin, end)) {
+            match *kind {
                 WHITE_SPACE if self.token_text(index).contains('\n') => break,
                 WHITE_SPACE => {}
                 EOL_COMMENT | BLOCK_COMMENT => result = index + 1,
@@ -652,9 +729,8 @@ impl<'a> Builder<'a> {
     fn balance(&self, event: &Event, previous: usize) -> usize {
         let lexeme = event.lexeme as usize;
         let mut begin = lexeme.max(previous);
-        while begin > previous && is_trivia(self.tokens.kinds[begin - 1]) {
-            begin -= 1;
-        }
+        let before = self.kinds(previous, begin).iter().rev();
+        begin -= before.take_while(|kind| is_trivia(**kind)).count();
         let end = self.shift(lexeme);
         if begin < end {
             self.edge(event.binder, begin, end)
@@ -668,7 +744,7 @@ impl<'a> Builder<'a> {
     }
 
     pub fn frame(&self, node: Node, (first_event, first_message): (usize, usize)) -> Frame {
-        let root = self.events[self.head as usize];
+        let root = self.event(self.head);
         Frame {
             node,
             cursor: root.next,
@@ -686,7 +762,7 @@ impl<'a> Builder<'a> {
         self.end = frame.end;
         loop {
             let id = frame.cursor;
-            let event = self.events[id as usize];
+            let event = self.event(id);
             if event.next == NONE {
                 self.insert_leaves(frame, event.lexeme as usize, out);
                 self.events.truncate(frame.first_event);
@@ -734,12 +810,11 @@ impl<'a> Builder<'a> {
             Tag::Dropped => {}
             Tag::Start => {
                 out.stack.push(frame.node);
-                let message = self.events[event.info as usize].info;
+                let message = self.event(event.info).info;
                 frame.node = if message == NONE {
                     out.tree.new_composite(event.kind)
                 } else {
-                    out.tree
-                        .new_error(event.kind, self.messages[message as usize])
+                    out.tree.new_error(event.kind, self.message(message))
                 };
             }
             Tag::Collapsed => frame.collapsed = Some((event.info, position)),
@@ -752,7 +827,7 @@ impl<'a> Builder<'a> {
             Tag::Error => {
                 if frame.last_error != offset(position) {
                     frame.last_error = offset(position);
-                    let message = self.messages[event.info as usize];
+                    let message = self.message(event.info);
                     let node = out.tree.new_error(ERROR_ELEMENT, message);
                     out.tree.append(frame.node, node);
                 }
@@ -766,7 +841,7 @@ impl<'a> Builder<'a> {
             let start = self.token_start(index) as usize;
             let stop = self.token_start(index + 1) as usize;
             if start < stop {
-                let kind = self.tokens.kinds[index];
+                let kind = self.token(index);
                 let node = out.leaves.leaf(out.tree, kind, (start, stop));
                 out.tree.append(frame.node, node);
             }
@@ -778,5 +853,55 @@ impl<'a> Builder<'a> {
 impl Frame {
     pub const fn node(&self) -> Node {
         self.node
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lexer::lex;
+
+    fn started(text: &str) -> Builder<'_> {
+        let mut builder = Builder::new(text);
+        lex(text, 0, &mut builder.tokens);
+        builder.start(false);
+        builder
+    }
+
+    fn fails(work: impl FnOnce(&mut Builder<'_>)) -> bool {
+        let mut builder = started("a \u{e9}");
+        let marker = builder.mark();
+        builder.advance();
+        builder.done(marker, BLOCK);
+        assert!(!builder.has_failed());
+        work(&mut builder);
+        builder.has_failed()
+    }
+
+    #[test]
+    fn an_unknown_marker_stops_the_parser() {
+        let unknown = Marker(1000);
+        assert!(fails(|builder| builder.done(unknown, BLOCK)));
+        assert!(fails(|builder| builder.drop(unknown)));
+        assert!(fails(|builder| builder.rollback(unknown)));
+        assert!(fails(|builder| _ = builder.precede(unknown)));
+        assert!(fails(|builder| builder.bind_end(unknown, Binder::Last)));
+        assert!(fails(|builder| builder.bind_start(unknown, Binder::Last)));
+    }
+
+    #[test]
+    fn a_token_outside_the_code_stops_the_parser() {
+        assert!(fails(|builder| {
+            builder.jump(1000);
+            builder.remap(IDENTIFIER);
+        }));
+        assert!(fails(|builder| assert_eq!(builder.slice(3, 9), "")));
+        assert!(fails(|builder| assert_eq!(builder.slice(0, 3), "")));
+        assert!(!fails(|builder| {
+            builder.jump(1000);
+            assert_eq!(builder.kind(), EOF);
+            assert_eq!(builder.look_ahead(3), EOF);
+            assert_eq!(builder.raw_back(1000), IDENTIFIER);
+        }));
     }
 }
