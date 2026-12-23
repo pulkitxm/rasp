@@ -140,7 +140,7 @@ pub fn format_to_ir<'a>(
 
     // The code, and the host's text it ends in, if any
     let (source_text, host_suffix) = print::split_host_suffix(source_text, root)?;
-    let host_suffix = allocator.alloc_str(host_suffix);
+    let host_suffix: &str = allocator.alloc_str(host_suffix);
 
     // Fast path: a name, about half of a Vue template's values, prints as written with no parse (`FormatName`)
     if let Some(content) = print::FormatName::new(allocator, source_text, root, host_suffix) {
@@ -204,7 +204,7 @@ pub fn format_to_ir<'a>(
 
     if let Some(comment) = js_context.comments().comment_that_can_split_code() {
         let printed = print_copy(&ir, js_context.options(), allocator)?;
-        let printed = printed.strip_suffix(&*host_suffix).unwrap_or(&printed);
+        let printed = printed.strip_suffix(host_suffix).unwrap_or(&printed);
         let code = format!("{prefix}{source_text}{suffix}");
         let prefix_len = u32::try_from(prefix.len()).unwrap_or(0);
         let comment = Span::new(
