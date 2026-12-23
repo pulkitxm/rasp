@@ -171,7 +171,8 @@ impl ToolFailure {
                 Problem::NotInstalled
             } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
                 Problem::FileFailed
-            } else if error.downcast_ref::<crate::tools::FixFailure>().is_some() {
+            } else if error.is::<crate::tools::FixFailure>() || crate::tools::is_refused_fix(error)
+            {
                 Problem::FixFailed
             } else if error.downcast_ref::<Unsaved>().is_some() {
                 Problem::Unsaved
@@ -700,6 +701,9 @@ pub(crate) fn walk_by(
             enters: &|dir| !is_pruned_name(start, dir, vendored),
         };
         found.append(&mut walk.run());
+    }
+    if chooses_files {
+        crate::left_out::were_named(starts);
     }
     found
 }

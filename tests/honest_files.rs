@@ -86,51 +86,51 @@ const BROKEN_SQL: [(&str, &str); 4] = [
 ];
 
 #[test]
-fn sql_that_cannot_be_parsed_fails_fmt_and_names_the_file() {
-    let files: Vec<(&str, &[u8])> = BROKEN_SQL
-        .iter()
-        .map(|(name, text)| (*name, text.as_bytes()))
-        .chain([(".sqruff", &b"[sqruff]\ndialect = postgres\n"[..])])
-        .collect();
-    let project = Project::new(&files);
-    for args in [&["fmt", "--check"][..], &["fmt"]] {
-        let ran = project.rasp(args);
-        assert_eq!(ran.code, Some(2), "{args:?}: {}", ran.both());
-        for (name, _) in BROKEN_SQL {
+fn sql_that_cannot_be_parsed_is_never_called_formatted() {
+    for config in [&b"[sqruff]\n"[..], b"[sqruff]\ndialect = postgres\n"] {
+        let files: Vec<(&str, &[u8])> = BROKEN_SQL
+            .iter()
+            .map(|(name, text)| (*name, text.as_bytes()))
+            .chain([(".sqruff", config)])
+            .collect();
+        let project = Project::new(&files);
+        for _ in 0..2 {
+            let ran = project.rasp(&["fmt", "--check"]);
+            assert_eq!(ran.code, Some(2), "{}", ran.both());
+            for (name, _) in BROKEN_SQL {
+                assert!(
+                    ran.stdout.lines().any(|line| {
+                        line.starts_with(&format!("failed {name}"))
+                            && line.contains("could not be parsed at line ")
+                    }),
+                    "{name}: {}",
+                    ran.both()
+                );
+            }
             assert!(
-                ran.stdout.lines().any(|line| {
-                    line.starts_with(&format!("failed {name}"))
-                        && line.contains("sqruff cannot parse it: Couldn't find")
-                }),
-                "{args:?} {name}: {}",
-                ran.both()
+                ran.stdout.contains("4 files could not be formatted"),
+                "{}",
+                ran.stdout
             );
         }
-        assert!(
-            ran.stdout.contains("4 files could not be formatted"),
-            "{}",
-            ran.stdout
-        );
+        let json = project
+            .rasp(&["fmt", "--check", "--output-format", "json"])
+            .json();
+        assert_eq!(json[0]["code"], "failed-to-format", "{json}");
+        let ran = project.rasp(&["fmt"]);
+        assert!(ran.stdout.contains("4 files skipped"), "{}", ran.both());
+        for (name, text) in BROKEN_SQL {
+            assert!(
+                ran.stderr.contains(&format!("warning: {name} could not")),
+                "{name}: {}",
+                ran.both()
+            );
+            assert_eq!(
+                std::fs::read(project.root().join(name)).unwrap(),
+                text.as_bytes()
+            );
+        }
     }
-    for (name, text) in BROKEN_SQL {
-        assert_eq!(
-            std::fs::read(project.root().join(name)).unwrap(),
-            text.as_bytes()
-        );
-    }
-}
-
-#[test]
-fn sql_with_an_unclosed_bracket_fails_without_a_dialect_too() {
-    let project = Project::new(&[("bad.sql", b"select from where ((;\n")]);
-    let ran = project.rasp(&["fmt", "--check", "--output-format", "json"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert_eq!(ran.json()[0]["code"], "failed-to-format", "{}", ran.stdout);
-    assert!(
-        ran.stderr.contains("error: bad.sql: 1:20: "),
-        "{}",
-        ran.stderr
-    );
 }
 
 #[test]
@@ -144,28 +144,18 @@ fn a_byte_order_mark_does_not_keep_sql_from_being_formatted() {
 }
 
 #[test]
-fn sql_of_another_dialect_is_named_and_counted_and_does_not_fail() {
+fn sql_of_another_dialect_is_named_until_the_dialect_is_set() {
     let text =
         b"CREATE FUNCTION f() RETURNS trigger AS $$ BEGIN RETURN NEW; END; $$ LANGUAGE plpgsql;\n";
     let project = Project::new(&[("pg.sql", text), ("good.sql", b"SELECT a FROM b;\n")]);
-    for _ in 0..2 {
-        let ran = project.rasp(&["fmt", "--check"]);
-        assert_eq!(ran.code, Some(0), "{}", ran.both());
-        assert!(
-            ran.stderr.contains("warning: pg.sql is not ANSI SQL (1:")
-                && ran
-                    .stderr
-                    .contains("set its `dialect` under [sqruff] in .sqruff"),
-            "{}",
-            ran.stderr
-        );
-        assert!(ran.stdout.contains("1 file skipped"), "{}", ran.stdout);
-    }
-    let json = project
-        .rasp(&["fmt", "--check", "--output-format", "json"])
-        .json();
-    assert_eq!(json[0]["code"], "skipped", "{json}");
-    assert_eq!(json[0]["severity"], "warning", "{json}");
+    let ran = project.rasp(&["fmt", "--check"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert!(
+        ran.stdout
+            .contains("pg.sql  the file could not be parsed as ansi SQL at line 1"),
+        "{}",
+        ran.stdout
+    );
     project.write(".sqruff", b"[sqruff]\ndialect = postgres\n");
     let ran = project.rasp(&["fmt"]);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
@@ -229,26 +219,6 @@ fn a_language_without_its_runtime_is_named_and_counted() {
 }
 
 #[test]
-fn valid_sql_that_sqruff_cannot_parse_is_skipped_and_named() {
-    let project = Project::new(&[
-        (
-            "jt.sql",
-            b"SELECT jt.* FROM j, JSON_TABLE(js, '$.a[*]' COLUMNS (id FOR ORDINALITY)) AS jt;\n",
-        ),
-        (".sqruff", b"[sqruff]\ndialect = postgres\n"),
-    ]);
-    let ran = project.rasp(&["fmt", "--check"]);
-    assert_eq!(ran.code, Some(0), "{}", ran.both());
-    assert!(
-        ran.stderr
-            .contains("warning: jt.sql is not postgres that sqruff can parse (1:"),
-        "{}",
-        ran.stderr
-    );
-    assert!(ran.stdout.contains("1 file skipped"), "{}", ran.stdout);
-}
-
-#[test]
 fn many_files_skipped_for_the_same_kind_of_reason_share_one_warning() {
     let project = Project::new(&[]);
     for n in 0..12 {
@@ -258,9 +228,11 @@ fn many_files_skipped_for_the_same_kind_of_reason_share_one_warning() {
             format!("SELECT 1;\n{pad}CREATE FUNCTION f() RETURNS trigger AS $$ BEGIN RETURN NEW; END; $$ LANGUAGE plpgsql;\n").as_bytes(),
         );
     }
-    let ran = project.rasp(&["fmt", "--check"]);
+    let ran = project.rasp(&["fmt"]);
     assert_eq!(
-        ran.stderr.matches("is not ANSI SQL").count(),
+        ran.stderr
+            .matches("could not be parsed as ansi SQL")
+            .count(),
         1,
         "{}",
         ran.stderr

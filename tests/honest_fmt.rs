@@ -360,3 +360,27 @@ fn front_matter_below_a_comment_keeps_its_lines() {
     assert_eq!(ran.code, Some(2), "{}", ran.text);
     assert!(ran.text.contains("at 4:11"), "{}", ran.text);
 }
+
+#[test]
+fn astro_code_in_markdown_keeps_the_lines_of_its_front_matter() {
+    let text = "```astro\n<!-- a -->\n---\nconst a = 1; // one\nconst b = 2;\n---\n```\n";
+    let project = Project::new(&[("a.md", text)]);
+    assert_eq!(project.fmt(&[]).code, Some(0));
+    let written = std::fs::read_to_string(project.root.join("a.md")).unwrap();
+    assert_eq!(written, text);
+}
+
+#[test]
+fn broken_json_in_a_block_is_named_and_an_expression_is_not() {
+    let block = |body: &str| format!("<script type=\"application/ld+json\">{body}</script>\n");
+    for name in ["a.astro", "a.vue", "a.svelte"] {
+        let project = Project::new(&[(name, &block("\n{ \"a\": }\n"))]);
+        let ran = project.fmt(&["--check"]);
+        assert_eq!(ran.code, Some(2), "{name}: {}", ran.text);
+        for body in ["", "\n{{ data | json }}\n", "\n{ \"a\": 1 }\n"] {
+            let project = Project::new(&[(name, &block(body))]);
+            let ran = project.fmt(&["--check"]);
+            assert_ne!(ran.code, Some(2), "{name} {body}: {}", ran.text);
+        }
+    }
+}

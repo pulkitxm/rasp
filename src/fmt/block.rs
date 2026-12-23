@@ -20,21 +20,33 @@ fn starts_with(text: &str, word: &str) -> bool {
         .is_some_and(|start| start.eq_ignore_ascii_case(word))
 }
 
+fn is_named(name: &str, tag: &str) -> bool {
+    starts_with(name, tag)
+        && name
+            .get(tag.len()..)
+            .is_some_and(|after| after.starts_with(['>', '/', ' ', '\t', '\r', '\n']))
+}
+
 fn tag_at(rest: &str) -> Option<&'static str> {
     let name = rest.strip_prefix('<')?;
-    TAGS.into_iter().find(|tag| {
-        starts_with(name, tag)
-            && name
-                .get(tag.len()..)
-                .is_some_and(|after| after.starts_with(['>', '/', ' ', '\t', '\r', '\n']))
-    })
+    TAGS.into_iter().find(|tag| is_named(name, tag))
 }
 
 fn end_of_open(text: &str) -> Option<usize> {
     let mut quote = None;
     let mut braces = 0_usize;
+    let mut comment_end = 0;
     for (at, c) in text.char_indices() {
+        if at < comment_end {
+            continue;
+        }
         match (quote, c) {
+            (None, '/') if braces > 0 => {
+                let comment = text.get(at..).and_then(|rest| rest.strip_prefix("/*"));
+                if let Some(length) = comment.and_then(|comment| comment.find("*/")) {
+                    comment_end = at + length + 4;
+                }
+            }
             (Some(open), _) if open == c => quote = None,
             (None, '"' | '\'' | '`') => quote = Some(c),
             (None, '{') => braces += 1,
@@ -49,10 +61,7 @@ fn end_of_open(text: &str) -> Option<usize> {
 fn ends(text: &str, tag: &str) -> Vec<usize> {
     text.match_indices("</")
         .map(|(at, _)| at)
-        .filter(|at| {
-            text.get(at + 2..)
-                .is_some_and(|name| starts_with(name, tag))
-        })
+        .filter(|at| text.get(at + 2..).is_some_and(|name| is_named(name, tag)))
         .collect()
 }
 
@@ -126,6 +135,9 @@ fn is_expression(code: &str) -> bool {
     let Some(inside) = code.trim_start().strip_prefix('{') else {
         return false;
     };
+    if inside.starts_with(['{', '%']) {
+        return true;
+    }
     let inside = inside.trim_start();
     let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
     let after = inside.trim_start_matches(is_name);
@@ -312,10 +324,13 @@ mod tests {
             "\n// see <script setup> docs\nconst a = ;\n",
             "\nlet s = \"<script>\", b = ;\n",
             "\n/* author: foo@flowers.com */\nconst a = ;\n",
+            "\n// Types come from @flow-typed packages.\nconst a = ;\n",
+            "\nconst A = () => <ScriptLoader>a</ScriptLoader>;\nconst a = ;\n",
         ] {
             for open in [
                 "<script>",
                 "<script lang=\"ts\" generics=\"T extends Record<string, U>, U\">",
+                "<script define:vars={{ a: 1 /* it's > */, b: \"/*\" }}>",
             ] {
                 let text = format!("<!-- <script>{body}</script> -->\n{open}{body}</script>\n");
                 let start = text.rfind(body).unwrap();
@@ -365,7 +380,9 @@ mod tests {
             let text = format!("<script type=\"application/ld+json\">{code}</script>\n");
             is_whole(&text, "script", code)
         };
-        assert!(!block("{JSON.stringify(x)}"));
+        for expression in ["{JSON.stringify(x)}", "{{ data | json }}", "{% data %}"] {
+            assert!(!block(expression), "{expression}");
+        }
         for broken in [
             "{ \"a\": }",
             "{ name: }",

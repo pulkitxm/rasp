@@ -300,7 +300,12 @@ fn first_broken(broken: &Broken, text: &str) -> Option<String> {
 }
 
 fn is_block(request: &DispatchRequest<'_, '_>, language: Language) -> bool {
-    request.parent_context.is_none() && matches!(language, Language::Js(_) | Language::Css(_))
+    let is_code = match language {
+        Language::Js(_) | Language::Css(_) => true,
+        Language::Json(_) => !request.text.trim().is_empty(),
+        _ => false,
+    };
+    is_code && request.parent_context.is_none()
 }
 
 fn body_start(text: &str) -> usize {
@@ -342,7 +347,7 @@ pub(super) fn has_flow_pragma(text: &str) -> bool {
             !rest
                 .chars()
                 .next()
-                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+                .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
         })
     })
 }
@@ -475,8 +480,13 @@ fn dispatch<'a>(
     session: &FormatSession<'a>,
     request: &DispatchRequest<'a, '_>,
 ) -> DispatchResponse<'a> {
-    let Some(language) = Language::embedded(request.language).filter(|language| {
-        !(matches!(language, Language::Html(_)) && super::server_tags::has(request.text))
+    let Some(language) = Language::embedded(request.language).filter(|language| match language {
+        Language::Html(variant) => {
+            let has_text_above = matches!(variant, HtmlishVariant::Astro)
+                && super::block::front_start(request.text).is_some_and(|at| at > 0);
+            !has_text_above && !super::server_tags::has(request.text)
+        }
+        _ => true,
     }) else {
         return DispatchResponse::PreserveOriginal;
     };

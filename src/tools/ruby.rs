@@ -121,13 +121,25 @@ fn asks_for_a_server(dir: &Path) -> bool {
     options_of_the_project(dir).contains("--server")
 }
 
-fn changes_or_stops(options: &str) -> bool {
+const WRITES_OR_HIDES: [&str; 9] = [
+    "--autocorrect",
+    "--auto-correct",
+    "--auto-gen-config",
+    "--disable-uncorrectable",
+    "--display-only",
+    "--fail-fast",
+    "--fix-layout",
+    "--regenerate-todo",
+    "--safe-auto-correct",
+];
+
+fn writes_or_hides(options: &str) -> bool {
     options.split_whitespace().any(|option| {
-        let option = option.trim_start_matches(['"', '\'', '\\']);
+        let option = option.trim_matches(['"', '\'', '\\']);
         if option.starts_with("--") {
-            ["--a", "--f", "--s", "--d"]
-                .iter()
-                .any(|start| option.starts_with(start))
+            WRITES_OR_HIDES.iter().any(|known| {
+                option.starts_with(known) || (option.len() > 2 && known.starts_with(option))
+            })
         } else {
             option.starts_with('-') && option.contains(['a', 'A', 'x', 'F'])
         }
@@ -494,7 +506,9 @@ fn run_correction(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    run_with(KEEP_LITERALS, args, stdin, dir, limits)
+    let cache = tempfile::tempdir()?;
+    let own_cache = Some(("RUBOCOP_CACHE_ROOT", cache.path()));
+    run_with(KEEP_LITERALS, args, stdin, dir, own_cache, limits)
 }
 
 fn run_with(
@@ -502,18 +516,18 @@ fn run_with(
     args: &[String],
     stdin: Option<&str>,
     dir: &Path,
+    settings: Option<(&str, &Path)>,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    let own = tempfile::tempdir()?;
-    let script = own.path().join("own.rb");
+    let script = tempfile::Builder::new().suffix(".rb").tempfile()?;
     std::fs::write(&script, code)?;
+    let script = script.into_temp_path();
     let mut guarded = vec!["--require".to_owned(), script.display().to_string()];
     if asks_for_a_server(dir) {
         guarded.push("--no-server".to_owned());
     }
     guarded.extend_from_slice(args);
-    let no_server = Some(("RUBOCOP_CACHE_ROOT", own.path()));
-    run(&guarded, stdin, dir, no_server, limits)
+    run(&guarded, stdin, dir, settings, limits)
 }
 
 #[derive(Deserialize)]
@@ -678,7 +692,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     if !available() {
         return Ok(Vec::new());
     }
-    let is_guarded = changes_or_stops(&options_of_the_project(root));
+    let is_guarded = writes_or_hides(&options_of_the_project(root));
     let mut found = Vec::new();
     for chunk in files.chunks(256) {
         let report = tempfile::NamedTempFile::new()?.into_temp_path();
@@ -690,7 +704,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         args.extend(chunk.iter().map(|p| argument(root, p)));
         let limits = crate::child::Limits::per_file(chunk.len());
         let output = if is_guarded {
-            run_with(READS_ONLY, &args, None, root, limits)?
+            run_with(READS_ONLY, &args, None, root, None, limits)?
         } else {
             run(&args, None, root, None, limits)?
         };
