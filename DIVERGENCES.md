@@ -1223,11 +1223,11 @@ Nothing is changed in these places:
 - right after a dollar sign: in `"$` + a continued line + `` `date`" `` the result would start with `$$`, the process number
 - in a script with a translated string such as `$"Starting $name"`, because its text is the key of the translation
 - in a script that reads its own file: `$0` or `$BASH_SOURCE` is the whole value of a variable, the file of a `<`, an item of a `for`, or an argument of a program other than a shell and commands such as `echo`, `dirname` and `test`
-- after the command that always ends the script, because a script can keep data there: `exit`, `exec` with a command, a function that always exits, or an `if`, a `case` or `a && exit 0 || exit 1` that exits on every path
+- after the command that always ends the script, such as `exit` or `exec` with a program outside of any condition, because a script can keep data there
 
 Four differences are left:
 
-- A script that prints its own source sees the new text, for example with `declare -f`, `$BASH_COMMAND` or an error message of the shell that quotes the line. Offsets into `$0` in bytes move too.
+- A script that prints its own source sees the new text, for example with `declare -f`, `$BASH_COMMAND` or an error message of the shell that quotes the line. Offsets into the file in bytes move too.
 - dash names line 1 in an error message for a command between backticks, and the right line for `$(...)`.
 - A file with functions that another script reads before it defines an alias of the same name as a command between backticks. The file alone does not show this.
 - Data behind the last command of a script that ends in another way, such as `kill $$` or `[ "$done" ] && exit`, when another program reads that data, or the script does so by its plain name.

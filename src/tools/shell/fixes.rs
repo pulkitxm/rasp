@@ -3,6 +3,7 @@ use rasp_shell::Finding;
 pub(super) struct SafeFixes<'a> {
     text: &'a str,
     early: bool,
+    translated: bool,
 }
 
 impl<'a> SafeFixes<'a> {
@@ -10,6 +11,7 @@ impl<'a> SafeFixes<'a> {
         Self {
             text,
             early: ksh || reads_substitutions_early(text),
+            translated: joins_a_translated_text(text),
         }
     }
 
@@ -19,7 +21,11 @@ impl<'a> SafeFixes<'a> {
         let Some(fixed) = self.text.get(finding.start..finding.end) else {
             return false;
         };
-        if finding.fix.is_empty() || !finding.editable || ends_with_dollar(before) {
+        if finding.fix.is_empty()
+            || !finding.editable
+            || self.translated
+            || ends_with_dollar(before)
+        {
             return false;
         }
         match finding.code {
@@ -38,6 +44,15 @@ fn reads_substitutions_early(text: &str) -> bool {
         || text.contains("alias")
         || text.contains("BASH_ALIASES")
         || text.lines().any(reads_another_file)
+}
+
+fn joins_a_translated_text(text: &str) -> bool {
+    let mut dollar = false;
+    text.split("\\\n").any(|part| {
+        let joined = dollar && part.starts_with('"');
+        dollar = part.ends_with('$') || dollar && part.is_empty();
+        joined
+    })
 }
 
 fn ends_with_dollar(before: &str) -> bool {

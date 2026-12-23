@@ -1321,7 +1321,7 @@ fn quoted(word: &Word) -> bool {
     })
 }
 
-pub(super) fn is_anything(word: &Word) -> bool {
+fn is_anything(word: &Word) -> bool {
     matches!(word.parts.as_slice(), [WordPart::Lit(lit)] if lit.value.bytes().all(|b| b == b'*'))
 }
 

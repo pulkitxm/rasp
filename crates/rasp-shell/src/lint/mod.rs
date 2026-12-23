@@ -346,7 +346,7 @@ fn script(
         } else {
             flow::analyse(&tree, analysis)
         };
-        editable = ending::editable(&tree, &flow, &file, text.len());
+        editable = ending::editable(&tree, &flow, text.len());
         let mut lint = Lint {
             tree: &tree,
             flow: &flow,
