@@ -228,6 +228,21 @@ pub(crate) fn rewrite_doc_comment(orig: &str, shape: Shape, config: &Config) -> 
     keep_meaning(orig, rewritten, false, shape, config, true)
 }
 
+pub(crate) fn is_same_between_docs(
+    [above, below]: [Option<&str>; 2],
+    [orig, rewritten]: [&str; 2],
+    config: &Config,
+) -> bool {
+    let all = |text| {
+        let lines: Vec<&str> = [above, Some(text), below].into_iter().flatten().collect();
+        lines.join("\n")
+    };
+    orig == rewritten
+        || above.or(below).is_none()
+        || !config.rewrites_comments() && !all(orig).contains("/*")
+        || changed_token(&all(orig), &all(rewritten), config).is_none()
+}
+
 fn keep_meaning(
     orig: &str,
     rewritten: String,

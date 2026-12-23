@@ -277,6 +277,13 @@ impl Parser {
         self.break_and_eat(token::Plus)
     }
 
+    fn mark_trailing_plus(&mut self) {
+        if self.prev_token == token::Plus {
+            let at = self.prev_token.span.lo();
+            self.marks.optional(at.to_usize());
+        }
+    }
+
     fn expect_and(&mut self) -> PResult<()> {
         if self.break_and_eat(token::And) {
             Ok(())

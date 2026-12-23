@@ -7,7 +7,7 @@ use crate::syntax::ast;
 use crate::syntax::span::{Span, sym};
 
 use self::doc_comment::DocCommentFormatter;
-use crate::comment::{CommentStyle, contains_comment, rewrite_doc_comment};
+use crate::comment::{CommentStyle, contains_comment, is_same_between_docs, rewrite_doc_comment};
 use crate::config::IndentStyle;
 use crate::config::options::{ListTactic, SeparatorTactic};
 use crate::expr::rewrite_literal;
@@ -196,6 +196,7 @@ where
 fn rewrite_initial_doc_comments(
     context: &RewriteContext<'_>,
     attrs: &[ast::Attribute],
+    above: Option<&str>,
     shape: Shape,
 ) -> Result<(usize, Option<String>), RewriteError> {
     if attrs.is_empty() {
@@ -208,14 +209,21 @@ fn rewrite_initial_doc_comments(
             .map(|a| context.snippet(a.span))
             .collect::<Vec<_>>()
             .join("\n");
-        return Ok((
-            sugared_docs.len(),
-            Some(rewrite_doc_comment(
-                &snippet,
-                shape.comment(context.config),
-                context.config,
-            )?),
-        ));
+        let shape = shape.comment(context.config);
+        let rewritten = rewrite_doc_comment(&snippet, shape, context.config)?;
+        let below = attrs
+            .iter()
+            .skip(sugared_docs.len())
+            .find(|attr| attr.is_doc_comment())
+            .map(|attr| context.snippet(attr.span));
+        let neighbours = [above, below];
+        let rewritten = if is_same_between_docs(neighbours, [&snippet, &rewritten], context.config)
+        {
+            rewritten
+        } else {
+            snippet
+        };
+        return Ok((sugared_docs.len(), Some(rewritten)));
     }
 
     Ok((0, None))
@@ -361,6 +369,7 @@ impl Rewrite for [ast::Attribute] {
         }
 
         let mut attrs = self;
+        let mut last_doc = None::<String>;
         let mut result = String::new();
 
         let skip_derives = context.skip_context.attributes.skip("derive");
@@ -371,9 +380,10 @@ impl Rewrite for [ast::Attribute] {
             };
 
             let (doc_comment_len, doc_comment_str) =
-                rewrite_initial_doc_comments(context, attrs, shape)?;
+                rewrite_initial_doc_comments(context, attrs, last_doc.as_deref(), shape)?;
             if let Some(doc_comment_str) = doc_comment_str {
                 result.push_str(&doc_comment_str);
+                last_doc = Some(doc_comment_str);
 
                 let (doc_comments, other_attrs) =
                     (attrs.cut(..doc_comment_len), attrs.cut(doc_comment_len..));

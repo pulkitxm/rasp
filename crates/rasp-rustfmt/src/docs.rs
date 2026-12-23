@@ -26,8 +26,30 @@ pub(crate) fn doc_style(kind: TokenKind) -> Option<DocStyle> {
 
 const SPACES: &str = "                                                                ";
 
-pub(crate) fn doc_line_parts(comment: &str) -> impl Iterator<Item = &str> {
-    doc_lines(comment).into_iter().flat_map(|line| {
+pub(crate) fn without_blank_edges<'t, 'a>(lines: &'t [&'a str]) -> (bool, &'t [&'a str], bool) {
+    let is_text = |line: &&str| !line.is_empty();
+    let first = lines.iter().position(is_text);
+    let last = lines.iter().rposition(is_text);
+    match first.zip(last) {
+        Some((first, last)) => (
+            first > 0,
+            lines.get(first..=last).unwrap_or_default(),
+            last.plus(1) < lines.len(),
+        ),
+        None => (false, lines.get(..1).unwrap_or_default(), false),
+    }
+}
+
+pub(crate) fn spaces(count: usize) -> &'static str {
+    SPACES.get(..count).unwrap_or(SPACES)
+}
+
+pub(crate) fn doc_line_parts<'a>(
+    lines: &[&'a str],
+    shared: usize,
+) -> impl Iterator<Item = &'a str> {
+    lines.iter().flat_map(move |line| {
+        let line = line.get(shared..).unwrap_or_default();
         let indent = columns(line);
         std::iter::repeat_n(SPACES, indent >> 6).chain([
             SPACES.get(..indent & 63).unwrap_or_default(),
@@ -36,22 +58,26 @@ pub(crate) fn doc_line_parts(comment: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-fn doc_lines(comment: &str) -> Vec<&str> {
+pub(crate) fn doc_lines(comment: &str) -> (Vec<&str>, usize) {
     let text = comment.get(3..).unwrap_or_default();
     let text = text
         .strip_suffix("*/")
         .filter(|_| comment.starts_with("/*"))
         .unwrap_or(text);
     if !text.contains('\n') {
-        return vec![trim_line(text)];
+        return (vec![trim_line(text)], 0);
     }
     let mut lines: Vec<&str> = text.lines().collect();
-    if lines.len() > 1 {
+    let written = lines.len();
+    if written > 1 {
         let is_stars = |line: &&str| line.bytes().all(|byte| byte == b'*');
         if lines.first().is_some_and(is_stars) {
             _ = lines.remove(0);
         }
-        if lines.last().is_some_and(is_stars) {
+        if lines
+            .last()
+            .is_some_and(|line| !line.is_empty() && is_stars(line))
+        {
             _ = lines.pop();
         }
     }
@@ -67,30 +93,25 @@ fn doc_lines(comment: &str) -> Vec<&str> {
                 .unwrap_or(rest);
         }
     }
-    let shared = shared_indent(lines.iter().copied());
-    for line in &mut lines {
-        *line = line.get(shared..).unwrap_or_default();
+    let is_changed = lines.len() < written || indent.is_some();
+    if is_changed && lines.len() > 1 && lines.last().is_some_and(|line| line.is_empty()) {
+        _ = lines.pop();
     }
+    let shared = shared_indent(lines.iter().copied());
     if let Some((first, below)) = lines.split_first_mut()
         && indent.is_some()
-        && indent_of(first) == 0
+        && indent_of(first) == shared
         && !first.is_empty()
-        && is_one_space_deeper(below)
+        && is_one_space_deeper(below, shared)
     {
         for line in below {
-            *line = line.strip_prefix(' ').unwrap_or(line);
+            *line = line.get(1..).unwrap_or_default();
         }
     }
     for line in &mut lines {
         *line = trim_line(line);
     }
-    if lines.len() > 1 && lines.last().is_some_and(|line| line.is_empty()) {
-        _ = lines.pop();
-    }
-    if lines.len() > 1 && lines.first().is_some_and(|line| line.is_empty()) {
-        _ = lines.remove(0);
-    }
-    lines
+    (lines, shared)
 }
 
 fn indent_of_stars<'a>(lines: &[&'a str]) -> Option<&'a str> {
@@ -112,12 +133,13 @@ fn indent_of_stars<'a>(lines: &[&'a str]) -> Option<&'a str> {
         .then_some(indent)
 }
 
-fn is_one_space_deeper(lines: &[&str]) -> bool {
+fn is_one_space_deeper(lines: &[&str], shared: usize) -> bool {
     let mut in_code = false;
     lines
         .iter()
         .filter(|line| !line.trim().is_empty())
         .all(|line| {
+            let line = line.get(shared..).unwrap_or_default();
             let is_fence = fence_of(line).is_some();
             let is_shifted = line.starts_with(' ') && (in_code || indent_of(line) == 1);
             in_code ^= is_fence;
@@ -170,6 +192,7 @@ impl Run {
                 .collect::<Vec<_>>()
                 .join("\n")
         };
+        let text = text.trim_matches('\n');
         let longest = text
             .split('"')
             .skip(1)
@@ -191,7 +214,7 @@ impl Run {
             "[doc = r",
             &hashes,
             "\"",
-            &text,
+            text,
             "\"",
             &hashes,
             "]",
@@ -214,7 +237,7 @@ pub(crate) fn canonical_docs(text: &str, reading: Reading) -> String {
                     .flatten()
                     .map(|(style, value, after)| (style, Cow::Owned(value), after))
             },
-            |style| Some((style, Cow::Owned(doc_lines(token).join("\n")), tail)),
+            |style| Some((style, Cow::Owned(doc_lines(token).0.join("\n")), tail)),
         );
         if let Some((style, value, after)) = found {
             match &mut run {
@@ -366,11 +389,14 @@ impl Markdown {
                 return;
             }
         }
+        let continues = self.in_paragraph && !self.in_table && indent >= self.content.plus(4);
         let quoted = text.strip_prefix('>').map(str::trim);
         if let Some(quoted) = quoted.filter(|quoted| {
             self.in_paragraph && self.in_quote && !quoted.is_empty() && !starts_block(quoted, true)
         }) {
             self.append(quoted);
+        } else if continues {
+            self.append(text);
         } else if starts_item(text, self.in_paragraph && self.list.is_none()) {
             let base = *self.list.get_or_insert(indent);
             self.start(indent.saturating_sub(base), text);

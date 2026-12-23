@@ -482,6 +482,18 @@ fn nightly(options: &str) -> Config {
 }
 
 #[test]
+fn a_blank_edge_between_two_doc_comments_stays() {
+    let kept = "/// a\n/** \n * b\n */\nfn f() {}\n";
+    assert_eq!(formatted(kept), kept);
+    let apart = "/// a\n#[c]\n/** \n * b\n   */\n#[d]\n/// e\nfn f() {}\n";
+    assert_eq!(formatted(apart), apart);
+    assert_eq!(
+        formatted("/** \n * b\n   */\nfn f() {}\n"),
+        "/**\n * b\n */\nfn f() {}\n"
+    );
+}
+
+#[test]
 fn a_raw_name_in_lazy_static_stays_raw() {
     assert_eq!(
         formatted("lazy_static! { static ref r#type: u8 = 1; }\n"),

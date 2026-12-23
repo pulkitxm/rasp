@@ -9,7 +9,7 @@ pub(crate) struct Marks {
     base: usize,
     is_parsed: bool,
     splits: Vec<usize>,
-    leading_pipes: Vec<usize>,
+    optional: Vec<usize>,
     macros: Vec<Range<usize>>,
 }
 
@@ -18,8 +18,8 @@ impl Marks {
         self.splits.push(at);
     }
 
-    pub(crate) fn leading_pipe(&mut self, at: usize) {
-        self.leading_pipes.push(at);
+    pub(crate) fn optional(&mut self, at: usize) {
+        self.optional.push(at);
     }
 
     pub(crate) fn tokens_of_macro(&mut self, range: Range<usize>) {
@@ -28,7 +28,7 @@ impl Marks {
 
     pub(crate) fn extend(&mut self, other: Self) {
         self.splits.extend(other.splits);
-        self.leading_pipes.extend(other.leading_pipes);
+        self.optional.extend(other.optional);
         self.macros.extend(other.macros);
     }
 
@@ -50,10 +50,8 @@ impl Marks {
         self.splits.binary_search(&end).is_ok()
     }
 
-    pub(crate) fn is_leading_pipe(&self, token: &str) -> bool {
-        self.leading_pipes
-            .binary_search(&self.offset(token))
-            .is_ok()
+    pub(crate) fn is_optional(&self, token: &str) -> bool {
+        self.optional.binary_search(&self.offset(token)).is_ok()
     }
 
     fn offset(&self, token: &str) -> usize {

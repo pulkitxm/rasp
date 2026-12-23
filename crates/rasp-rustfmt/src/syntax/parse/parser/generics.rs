@@ -23,6 +23,7 @@ impl Parser {
                 break;
             }
         }
+        self.mark_trailing_plus();
         Ok(lifetimes)
     }
 

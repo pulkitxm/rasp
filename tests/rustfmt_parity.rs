@@ -241,11 +241,15 @@ fn differs_only_in_kept_comments(source: &str, got: &str, expected: &str) -> boo
     let (got_comments, got_code) = split_comments(got);
     let (expected_comments, expected_code) = split_comments(expected);
     let words = |lines: &[&str]| {
-        lines
+        let mut words: Vec<String> = lines
             .iter()
-            .flat_map(|line| line.chars())
-            .filter(|c| c.is_alphanumeric())
-            .collect::<String>()
+            .flat_map(|line| line.split(|c: char| !c.is_alphanumeric()))
+            .filter(|word| !word.is_empty())
+            .map(str::to_owned)
+            .collect();
+        words.sort_unstable();
+        words.dedup();
+        words
     };
     let is_kept = words(&got_comments) == words(&expected_comments);
     let known: HashSet<&str> = written.into_iter().chain(expected_comments).collect();

@@ -6,7 +6,9 @@ use std::borrow::Cow;
 use crate::config::{
     Config, FloatLiteralTrailingZero, HexLiteralCase, ImportGranularity, StyleEdition,
 };
-use crate::docs::{Reading, canonical_docs, doc_line_parts, doc_style};
+use crate::docs::{
+    Reading, canonical_docs, doc_line_parts, doc_lines, doc_style, spaces, without_blank_edges,
+};
 use crate::joins::{Exact, Joins, joined_at, reads_tokens, touches};
 use crate::marks::Marks;
 use crate::syntax::lexer::{
@@ -486,6 +488,7 @@ struct Reader<'a> {
     exact: Vec<Exact<'a>>,
     count: usize,
     is_too_deep: bool,
+    doc_above: (bool, usize),
 }
 
 impl<'a> Reader<'a> {
@@ -538,13 +541,30 @@ impl<'a> Reader<'a> {
     }
 
     fn doc(&mut self, comment: &'a str, style: DocStyle) -> Option<()> {
+        let follows_doc = self
+            .stack
+            .last()
+            .is_some_and(|open| ends_with_doc(&open.nodes, style));
         self.push(Leaf("#"))?;
         if style == DocStyle::Inner {
             self.push(Leaf("!"))?;
         }
         let words = [Leaf("doc"), Leaf("=")].into_iter();
-        let lines = doc_line_parts(comment).map(Leaf);
-        self.push(Group("[", words.chain(lines).collect()))
+        let (lines, shared) = doc_lines(comment);
+        let (blank_above, text, blank_below) = without_blank_edges(&lines);
+        let above = std::mem::replace(&mut self.doc_above, (blank_below, shared));
+        let edges = follows_doc.then(|| {
+            let blank = if above.0 || blank_above { "\n" } else { "" };
+            [Leaf(blank), Leaf(spaces(above.1)), Leaf(spaces(shared))]
+        });
+        let lines = doc_line_parts(text, shared).map(Leaf);
+        self.push(Group(
+            "[",
+            words
+                .chain(edges.into_iter().flatten())
+                .chain(lines)
+                .collect(),
+        ))
     }
 
     fn matcher(&mut self) -> Option<()> {
@@ -566,6 +586,25 @@ impl<'a> Reader<'a> {
     }
 }
 
+fn ends_with_doc(nodes: &[Node<'_>], style: DocStyle) -> bool {
+    let mut nodes = nodes;
+    while let [before @ .., mark, Group("[", inner)] = nodes {
+        let (before, is_inner) = match (before, mark) {
+            ([before @ .., Leaf("#")], Leaf("!")) => (before, true),
+            (_, Leaf("#")) => (before, false),
+            _ => return false,
+        };
+        if is_inner != (style == DocStyle::Inner) {
+            return false;
+        }
+        if inner.starts_with(&[Leaf("doc"), Leaf("=")]) {
+            return true;
+        }
+        nodes = before;
+    }
+    false
+}
+
 fn read_whole(text: &str) -> Option<Source<'_>> {
     read(text).filter(|source| !source.is_too_deep)
 }
@@ -580,6 +619,7 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
         exact: Vec::new(),
         count: 0,
         is_too_deep: false,
+        doc_above: (false, 0),
     };
     reader.open("", 0);
     if !first.is_empty() {
@@ -897,7 +937,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, marks: &Marks) -> Vec<Node<
     let mut pipes = 0_usize;
     let mut after_operator = false;
     while let Some(node) = nodes.next() {
-        if matches!(node, Leaf(pipe @ "|") if marks.is_leading_pipe(pipe)) {
+        if matches!(node, Leaf(token @ ("|" | "+")) if marks.is_optional(token)) {
             continue;
         }
         let next = nodes.peek();
@@ -950,8 +990,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, marks: &Marks) -> Vec<Node<
             Leaf(plus @ "+")
                 if next.is_none()
                     || is_one_of(next, &[",", ">", "=", ";", ":", "where"])
-                        && (marks.splits_after(plus)
-                            || !matches!(next, Some(Leaf(equals @ "=")) if touches(plus, equals)))
+                        && !matches!(next, Some(Leaf(equals @ "=")) if touches(plus, equals))
                     || is_group(next, "{") => {}
             Leaf(":") if is_one_of(next, &[",", ">", "=", "where"]) || is_group(next, "{") => {}
             Leaf("where")
@@ -1648,6 +1687,15 @@ mod tests {
                 "/**\n * a\n  \n * b\n */\nfn f() {}",
                 "/**\n * a\n\n * b\n */\nfn f() {}",
             ),
+            (
+                "/// a\n/** \n * b\n */\nfn f() {}",
+                "/// a\n/**\n * b\n */\nfn f() {}",
+            ),
+            (
+                "/**\n * a\n   */\n#[b]\n/// c\nfn f() {}",
+                "/**\n * a\n */\n#[b]\n/// c\nfn f() {}",
+            ),
+            ("fn f() { a + |x| x }", "fn f() { a |x| x }"),
             ("fn f() { a < <B>::C }", "fn f() { a <<B>::C }"),
             ("fn f() { a | b || c }", "fn f() { a | b | |c }"),
             (
@@ -1767,6 +1815,11 @@ mod tests {
                 "fn f([A, B]: T) { match x { S { a: A, b: B } => 1 } }",
             ),
             ("struct S<T:A+=B>(T);", "struct S<T: A = B>(T);"),
+            ("fn f() { |x: dyn A+| x }", "fn f() { |x: dyn A| x }"),
+            (
+                "/** \n * a\n   */\n#[b]\nfn f() {}",
+                "/**\n * a\n */\n#[b]\nfn f() {}",
+            ),
             ("trait T{type A:B+=C;}", "trait T { type A: B = C; }"),
             ("fn f() { {a}& &b; }", "fn f() { {a} &&b; }"),
             ("fn f() { if x{}& &b; }", "fn f() { if x {} &&b; }"),
@@ -1851,8 +1904,20 @@ mod tests {
             ),
             ("/// a = b\nfn f() {}", "/// a\n/// =\n/// b\nfn f() {}"),
             (
+                "/** \t+ z\n * b c\n */\nfn f() {}",
+                "/**\n * \t+ z\n * b c\n */\nfn f() {}",
+            ),
+            (
+                "/** a\n * b\n*/\n/// c\nfn f() {}",
+                "/** a\n * b\n * */\n/// c\nfn f() {}",
+            ),
+            (
                 "/// a\n///\n/// \tb c\nfn f() {}",
                 "/// a\n///\n/// \tb\n/// c\nfn f() {}",
+            ),
+            (
+                "/** a\n      - b\n  */\nfn f() {}",
+                "/// a\n/// - b\nfn f() {}",
             ),
             (
                 "/// a <main> b\nfn f() {}",
