@@ -1775,7 +1775,7 @@ fn arrange<'a>(
                 .source
                 .as_bytes()
                 .get(next.start as usize)
-                .is_some_and(|byte| !b";:!,)]{}/*\"'=<>".contains(byte))
+                .is_some_and(|byte| !value::ENDS_OF_AN_ESCAPE.contains(byte))
         {
             entries.items.push(if next.start > node.end + 1 {
                 Item::EscapeEnd
@@ -2235,12 +2235,12 @@ pub(super) fn write_value<'a>(
         return true;
     }
     if f.options().variant == CssVariant::Less && source.starts_with("~`") {
-        let holds_comments = f
+        let can_keep_comments = f
             .context()
             .comments()
             .iter_before(span.end)
             .all(|comment| !comment.inline && comment.span.start >= span.start);
-        if !holds_comments {
+        if !can_keep_comments {
             return false;
         }
         f.context().comments().take_before(span.end);

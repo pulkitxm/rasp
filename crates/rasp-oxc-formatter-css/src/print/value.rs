@@ -165,13 +165,16 @@ fn without_escape_end(word: Span, source: SourceText<'_>) -> &str {
     if is_hex_escape && ends_escape_by_itself(after) { name } else { raw }
 }
 
+/// The bytes in front of which the space behind an escape (`\41 `) goes.
+pub(super) const ENDS_OF_AN_ESCAPE: &[u8] = b";:!,)]{}/*\"'=<>";
+
 fn ends_escape_by_itself(after: &str) -> bool {
     let next = after.trim_ascii_start();
     let is_glued = next.len() == after.len();
     let Some(byte) = next.bytes().next() else { return true };
     match byte {
         b'+' => is_glued,
-        _ => b";:!,)]{}/*\"'".contains(&byte),
+        _ => ENDS_OF_AN_ESCAPE.contains(&byte),
     }
 }
 
