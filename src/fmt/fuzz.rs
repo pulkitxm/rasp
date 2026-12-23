@@ -1,3 +1,4 @@
+mod gofmt;
 mod lexer;
 mod meaning;
 mod mutate;
@@ -502,49 +503,52 @@ fn report(target: &Target, tally: &Tally, took: Duration, seed: u64) {
 }
 
 macro_rules! targets {
-    ($($(#[$feature:meta])* $name:ident $file:literal [$($open:literal $close:literal),*] ($left:literal $right:literal) $same:ident;)*) => {
+    ($($(#[$feature:meta])* $name:ident $target:ident $file:literal [$($open:literal $close:literal),*] ($left:literal $right:literal) $same:ident;)*) => {
         $(
+            $(#[$feature])*
+            const $target: Target = Target {
+                name: stringify!($name),
+                file: $file,
+                comments: &[$(($open, $close)),*],
+                nest: ($left, $right),
+                same: meaning::$same,
+            };
+
             $(#[$feature])*
             #[test]
             fn $name() {
-                fuzz(&Target {
-                    name: stringify!($name),
-                    file: $file,
-                    comments: &[$(($open, $close)),*],
-                    nest: ($left, $right),
-                    same: meaning::$same,
-                });
+                fuzz(&$target);
             }
         )*
     };
 }
 
 targets! {
-    #[cfg(feature = "js")] yaml "f.yaml" [" # " "\n"] ("- " "") yaml;
-    #[cfg(feature = "js")] toml "f.toml" [" # " "\n"] ("[" "]") toml;
-    #[cfg(feature = "js")] json "f.json" ["/* " " */", "// " "\n"] ("[" "]") json;
-    #[cfg(feature = "js")] jsonc "f.jsonc" ["/* " " */", "// " "\n"] ("{\"a\":" "}") json;
-    #[cfg(feature = "js")] json5 "f.json5" ["/* " " */", "// " "\n"] ("{a:" "}") json;
-    #[cfg(feature = "js")] markdown "f.md" ["<!-- " " -->"] ("> " "") markdown;
-    #[cfg(feature = "js")] css "f.css" ["/* " " */"] ("@media print{" "}") css;
-    #[cfg(feature = "js")] scss "f.scss" ["/* " " */", "// " "\n"] ("a{" "}") scss;
-    #[cfg(feature = "js")] less "f.less" ["/* " " */", "// " "\n"] ("a{" "}") scss;
-    #[cfg(feature = "js")] html "f.html" ["<!-- " " -->"] ("<div>" "</div>") sorted_markup;
-    #[cfg(feature = "js")] vue "f.vue" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") sorted_markup;
-    #[cfg(feature = "js")] astro "f.astro" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") markup;
-    #[cfg(feature = "markup")] svelte "f.svelte" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") sorted_markup;
-    #[cfg(feature = "js")] graphql "f.graphql" ["# " "\n"] ("{a" "}") graphql;
-    #[cfg(feature = "python")] python "f.py" ["  # " "\n"] ("(" ")") python;
-    #[cfg(feature = "sql")] sql "f.sql" ["/* " " */", "-- " "\n"] ("(" ")") code_words;
-    go "f.go" ["/* " " */", "// " "\n"] ("{" "}") go;
-    shell "f.sh" [" # " "\n"] ("(" ")") shell;
-    terraform "f.tf" ["/* " " */", "// " "\n", "# " "\n"] ("[" "]") terraform;
-    protobuf "f.proto" ["/* " " */", "// " "\n"] ("message A {" "}") proto;
-    php "f.php" ["/* " " */", "// " "\n", "# " "\n"] ("(" ")") sorted_code_words;
-    ruby "f.rb" [" # " "\n"] ("(" ")") words;
-    java "f.java" ["/* " " */", "// " "\n"] ("{" "}") java;
-    kotlin "f.kt" ["/* " " */", "// " "\n"] ("(" ")") kotlin;
-    rust "f.rs" ["/* " " */", "// " "\n"] ("(" ")") rust;
-    dart "f.dart" ["/* " " */", "// " "\n"] ("(" ")") dart;
-    swift "f.swift" ["/* " " */", "// " "\n"] ("(" ")") swift;
+    #[cfg(feature = "js")] yaml YAML "f.yaml" [" # " "\n"] ("- " "") yaml;
+    #[cfg(feature = "js")] toml TOML "f.toml" [" # " "\n"] ("[" "]") toml;
+    #[cfg(feature = "js")] json JSON "f.json" ["/* " " */", "// " "\n"] ("[" "]") json;
+    #[cfg(feature = "js")] jsonc JSONC "f.jsonc" ["/* " " */", "// " "\n"] ("{\"a\":" "}") json;
+    #[cfg(feature = "js")] json5 JSON5 "f.json5" ["/* " " */", "// " "\n"] ("{a:" "}") json;
+    #[cfg(feature = "js")] markdown MARKDOWN "f.md" ["<!-- " " -->"] ("> " "") markdown;
+    #[cfg(feature = "js")] css CSS "f.css" ["/* " " */"] ("@media print{" "}") css;
+    #[cfg(feature = "js")] scss SCSS "f.scss" ["/* " " */", "// " "\n"] ("a{" "}") scss;
+    #[cfg(feature = "js")] less LESS "f.less" ["/* " " */", "// " "\n"] ("a{" "}") scss;
+    #[cfg(feature = "js")] html HTML "f.html" ["<!-- " " -->"] ("<div>" "</div>") sorted_markup;
+    #[cfg(feature = "js")] vue VUE "f.vue" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") sorted_markup;
+    #[cfg(feature = "js")] astro ASTRO "f.astro" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") markup;
+    #[cfg(feature = "markup")] svelte SVELTE "f.svelte" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") sorted_markup;
+    #[cfg(feature = "js")] graphql GRAPHQL "f.graphql" ["# " "\n"] ("{a" "}") graphql;
+    #[cfg(feature = "python")] python PYTHON "f.py" ["  # " "\n"] ("(" ")") python;
+    #[cfg(feature = "sql")] sql SQL "f.sql" ["/* " " */", "-- " "\n"] ("(" ")") code_words;
+    go GO "f.go" ["/* " " */", "// " "\n"] ("{" "}") go;
+    shell SHELL "f.sh" [" # " "\n"] ("(" ")") shell;
+    terraform TERRAFORM "f.tf" ["/* " " */", "// " "\n", "# " "\n"] ("[" "]") terraform;
+    protobuf PROTOBUF "f.proto" ["/* " " */", "// " "\n"] ("message A {" "}") proto;
+    php PHP "f.php" ["/* " " */", "// " "\n", "# " "\n"] ("(" ")") sorted_code_words;
+    ruby RUBY "f.rb" [" # " "\n"] ("(" ")") words;
+    java JAVA "f.java" ["/* " " */", "// " "\n"] ("{" "}") java;
+    kotlin KOTLIN "f.kt" ["/* " " */", "// " "\n"] ("(" ")") kotlin;
+    rust RUST "f.rs" ["/* " " */", "// " "\n"] ("(" ")") rust;
+    dart DART "f.dart" ["/* " " */", "// " "\n"] ("(" ")") dart;
+    swift SWIFT "f.swift" ["/* " " */", "// " "\n"] ("(" ")") swift;
 }
