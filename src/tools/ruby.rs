@@ -500,8 +500,10 @@ fn finished(output: &Output) -> bool {
 
 fn reason(output: &Output) -> String {
     if matches!(output.status.code(), Some(0 | 1)) {
-        return "an option in `.rubocop` or `RUBOCOP_OPTS` stops RuboCop before it reads a file"
-            .to_owned();
+        return format!(
+            "{}, because an option in `.rubocop` or `RUBOCOP_OPTS` stops RuboCop before it reads a file",
+            rubocop_args::REFUSED
+        );
     }
     super::reason(output)
 }

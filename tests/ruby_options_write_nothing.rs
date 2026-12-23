@@ -197,3 +197,67 @@ fn display_filters_of_the_project_hide_no_finding() {
         }
     }
 }
+
+#[test]
+fn a_layout_only_option_of_the_project_hides_no_finding() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    for options in [
+        "-x",
+        "-x --only Layout",
+        "--only Layout -x",
+        "-x --only Layout,Naming",
+    ] {
+        let source = "def f\n  [1,\n2]\nend\n";
+        let (_dir, root) = project(&[("lib/a.rb", source), (".rubocop", options)]);
+        let lint = rasp(&root, &rubocop, &["lint", "."], None);
+        let said = said(&lint);
+        assert!(said.contains("Layout/ArrayAlignment"), "{options}: {said}");
+        assert_eq!(
+            std::fs::read_to_string(root.join("lib/a.rb")).unwrap(),
+            source
+        );
+    }
+}
+
+#[test]
+fn an_option_that_ends_rubocop_before_it_reads_a_file_fails_the_run() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    for options in ["--*-completion-bash=x", "--*-completion-zsh"] {
+        let (_dir, root) = project(&[("lib/a.rb", UGLY), (".rubocop", options)]);
+        let before = snapshot(&root);
+        for args in [
+            &["lint", "."][..],
+            &["lint", "--fix", "."],
+            &["fmt", "--check", "."],
+            &["fmt", "."],
+        ] {
+            let output = rasp(&root, &rubocop, args, None);
+            let said = said(&output);
+            assert!(!output.status.success(), "{options} {args:?}: {said}");
+            assert_eq!(snapshot(&root), before, "{options} {args:?}: {said}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fix_leaves_the_permissions_of_a_script_as_they_are() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let source = "#!/usr/bin/env ruby\n# frozen_string_literal: true\n\nx = 1\nputs x\n";
+    let (_dir, root) = project(&[("lib/a.rb", source)]);
+    let script = root.join("lib/a.rb");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let fixed = rasp(&root, &rubocop, &["lint", "--fix", "."], None);
+    let said = said(&fixed);
+    let mode = std::fs::metadata(&script).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o644, "{said}");
+    assert!(said.contains("Lint/ScriptPermission"), "{said}");
+}

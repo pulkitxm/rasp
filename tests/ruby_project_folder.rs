@@ -16,6 +16,14 @@ fn official() -> Option<PathBuf> {
     None
 }
 
+fn knows(rubocop: &Path, options: &str) -> bool {
+    let help = Command::new(rubocop).arg("--help").output().unwrap();
+    let help = String::from_utf8_lossy(&help.stdout);
+    let newer = ["--changed", "--diff"];
+    let mut given = options.split_whitespace();
+    !given.any(|option| newer.contains(&option) && !help.contains(option))
+}
+
 fn write(root: &Path, rel: &str, text: &str) {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -206,7 +214,7 @@ fn modes_in_the_options_file_change_nothing_a_command_may_not_change() {
         for options in options.chunks(3) {
             let rubocop = &rubocop;
             drop(scope.spawn(move || {
-                for options in options {
+                for options in options.iter().filter(|options| knows(rubocop, options)) {
                     assert_mode_changes_nothing(rubocop, options);
                 }
             }));
@@ -380,7 +388,10 @@ fn paths_in_the_options_file_never_join_the_files_asked_for() {
         "# the options of this project\n--parallel\n",
         "--changed lib\n",
         "nope.rb\n",
-    ] {
+    ]
+    .into_iter()
+    .filter(|options| knows(&rubocop, options))
+    {
         write(&root, ".rubocop", options);
         write(&root, "lib/a.rb", UGLY);
         write(&root, "lib/b.rb", UGLY);

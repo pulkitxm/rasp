@@ -20,7 +20,6 @@ module OwnCommand
   FIXES = %i[autocorrect fix_layout safe_autocorrect].freeze
 
   def validate_compatibility
-    leave_layout_mode if COMMAND != :format && @options.key?(:fix_layout)
     ignored = EVERYWHERE + (COMMAND == :lint ? FIXES : CHANGES)
     ignored.each { |option| @options.delete(option) }
     @options[:formatters] = @options[:formatters].last(1) if @options[:formatters]
@@ -29,14 +28,6 @@ module OwnCommand
       @options[:only] = @options[:only].grep(%r{\ALayout(?:/|\z)}) if @options[:only]
     end
     super
-  end
-
-  def leave_layout_mode
-    @options.delete(:fix_layout)
-    only = @options[:only] || []
-    layout = only.rindex('Layout')
-    only.delete_at(layout) if layout
-    @options.delete(:only) if only.empty?
   end
 end
 
@@ -57,6 +48,7 @@ module OwnPaths
     given = @paths_given
     super.tap do |parser|
       parser.on('-h', '--help') {}
+      parser.on('-x', '--fix-layout') {} unless COMMAND == :format
       parser.define_singleton_method(:parse!) do |arguments, **settings|
         super(arguments, **settings)
         arguments.replace(arguments.last(given)) if given
