@@ -1,5 +1,5 @@
 use std::cell::LazyCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use markdown::mdast::Node;
@@ -52,7 +52,21 @@ const NOUNS: &[&str] = &[
 const CALLS: &[&str] = &[
     "call", "called", "git", "install", "named", "run", "sudo", "use",
 ];
-const REAL_WORDS: &[&str] = &["collapser", "darcula", "filetime", "precess", "seeked"];
+const REAL_WORDS: &[&str] = &[
+    "collapser",
+    "darcula",
+    "filetime",
+    "gague",
+    "precess",
+    "requer",
+    "requeue",
+    "seeked",
+    "skool",
+    "vally",
+    "vertex",
+    "wheres",
+];
+const SHORT_WORDS: &[&str] = &["and", "that", "the", "this", "with"];
 const OTHERS: &[&str] = &[
     "ab", "af", "als", "att", "au", "auf", "aus", "aux", "av", "avec", "bei", "bij", "che", "con",
     "cu", "cun", "dan", "dans", "dari", "das", "de", "dei", "del", "della", "dem", "den", "der",
@@ -138,6 +152,7 @@ const EXAMPLES: &[&str] = &[
 ];
 const FEWEST_WORDS: usize = 3;
 const SHORTEST_WORD: usize = 5;
+const MOST_SLIPS: usize = 2;
 const LONGEST_CHANGE: usize = 3;
 const TAB: usize = 8;
 const BOM: char = '\u{feff}';
@@ -500,7 +515,8 @@ fn is_certain(word: &str, fix: &str) -> bool {
         && !is_variant
         && !is_another_form
         && start > 0
-        && (is_swapped || long >= SHORTEST_WORD && changed <= LONGEST_CHANGE)
+        && (is_swapped && SHORT_WORDS.contains(&fix.as_str())
+            || long >= SHORTEST_WORD && changed <= LONGEST_CHANGE)
 }
 
 fn is_in(words: &[&str], word: &str) -> bool {
@@ -658,12 +674,14 @@ impl Page {
 pub(super) fn fix_only_prose(rel: &str, text: &str, found: &mut [Finding]) {
     let prose = LazyCell::new(|| Prose::new(rel, text));
     let mut names = HashSet::new();
+    let mut slips: HashMap<String, usize> = HashMap::new();
     let word = |finding: &Finding| {
         let word = text.get(finding.start..finding.end).unwrap_or("");
         word.to_lowercase()
     };
     for finding in found.iter_mut() {
         let Some(fix) = &finding.fix else { continue };
+        *slips.entry(word(finding)).or_default() += 1;
         if let Some(reason) = prose.reason(fix.start, fix.end, &fix.replacement) {
             if reason == CODE {
                 _ = names.insert(word(finding));
@@ -672,7 +690,8 @@ pub(super) fn fix_only_prose(rel: &str, text: &str, found: &mut [Finding]) {
         }
     }
     for finding in found.iter_mut().filter(|finding| finding.fix.is_some()) {
-        if names.contains(&word(finding)) {
+        let word = word(finding);
+        if names.contains(&word) || slips.get(&word).is_some_and(|slips| *slips > MOST_SLIPS) {
             finding.lose_fix(NAME);
         }
     }

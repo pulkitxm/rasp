@@ -375,7 +375,7 @@ fn placed(rel: &str) -> Option<Keep> {
         inside if above.is_empty() || Path::new(rel).is_absolute() => Cow::Borrowed(inside),
         inside => Cow::Owned(format!("{above}/{inside}")),
     };
-    let (folders, name) = rel.rsplit_once('/')?;
+    let (folders, name) = rel.rsplit_once('/').unwrap_or(("", &rel));
     let folders: Vec<&str> = folders.split('/').collect();
     let within = |names: &[&str]| {
         folders
