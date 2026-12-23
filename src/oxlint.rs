@@ -120,10 +120,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     let mut stdout = BufWriter::new(std::io::stdout());
     let mut stderr = BufWriter::new(std::io::stderr());
     let left_out = Arc::default();
-    let result = runner(command)
-        .with_config_loader(Some(config::loader()))
-        .without_missing_type_aware(Arc::clone(&left_out))
-        .run(&mut stdout, &mut stderr);
+    let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
     stdout.flush()?;
     if let Some(left_out) = left_out.get() {
         writeln!(stderr, "rasp: {}", incomplete(left_out))?;
@@ -153,13 +150,8 @@ fn incomplete(left_out: &LeftOut) -> String {
     if left_out.unused_directives {
         parts.push("the report of unused disable comments".to_owned());
     }
-    let reason = if std::env::var_os("OXLINT_TSGOLINT_PATH").is_some() {
-        left_out.reason.trim()
-    } else {
-        "the project's `oxlint-tsgolint` or `tsrs` package is not installed"
-    };
     format!(
-        "oxlint left out {}: {reason}. Every other rule ran.",
+        "oxlint left out {}: the project's `oxlint-tsgolint` or `tsrs` package is not installed. Every other rule ran.",
         parts.join(" and ")
     )
 }
@@ -198,10 +190,7 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     let mut stdout = Vec::new();
     let mut stderr = BufWriter::new(std::io::stderr());
     let left_out: Arc<OnceLock<LeftOut>> = Arc::default();
-    let result = runner(command)
-        .with_config_loader(Some(config::loader()))
-        .without_missing_type_aware(Arc::clone(&left_out))
-        .run(&mut stdout, &mut stderr);
+    let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
     stderr.flush()?;
     if could_not_run(&result) {
         anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stdout).trim());
@@ -216,6 +205,15 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
 fn runner(command: LintCommand) -> CliRunner {
     skip_files_with(crate::skipped::too_large);
     CliRunner::new(command, None)
+}
+
+fn lenient(command: LintCommand, left_out: &Arc<OnceLock<LeftOut>>) -> CliRunner {
+    let runner = runner(command).with_config_loader(Some(config::loader()));
+    if std::env::var_os("OXLINT_TSGOLINT_PATH").is_some() {
+        runner
+    } else {
+        runner.without_missing_type_aware(Arc::clone(left_out))
+    }
 }
 
 pub(crate) fn skip_vendored() {

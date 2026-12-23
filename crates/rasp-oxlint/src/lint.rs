@@ -46,7 +46,6 @@ pub struct LeftOut {
     pub rules: Option<usize>,
     pub type_check: bool,
     pub unused_directives: bool,
-    pub reason: String,
 }
 
 impl Debug for CliRunner {
@@ -414,7 +413,7 @@ impl CliRunner {
             && !suppression_options.suppress_all
             && !suppression_options.prune_suppressions
             && let Some(slot) = &self.left_out
-            && let Err(reason) = try_find_tsgolint_executable(&self.cwd)
+            && try_find_tsgolint_executable(&self.cwd).is_err()
         {
             let rules = config_store
                 .number_of_rules(true)
@@ -425,7 +424,7 @@ impl CliRunner {
                 let unused_directives = config_store
                     .report_unused_disable_directives()
                     .is_some_and(AllowWarnDeny::is_warn_deny);
-                _ = slot.set(LeftOut { rules, type_check, unused_directives, reason });
+                _ = slot.set(LeftOut { rules, type_check, unused_directives });
             }
             type_aware = false;
             type_check = false;
