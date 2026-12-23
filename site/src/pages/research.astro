@@ -47,12 +47,13 @@ const stepColumns = [
   ["Repository", "text"],
   ["Job", "text"],
   ["Tool", "text"],
-  ["Its install", "text"],
-  ["Now (s)", "number"],
-  ["With rasp (s)", "number"],
-  ["Run now (s)", "number"],
-  ["Run with rasp (s)", "number"],
-  ["Left to fix", "number"],
+  ["Install", "text"],
+  ["Tool", "number"],
+  ["rasp", "number"],
+  ["Tool, run", "number"],
+  ["rasp, run", "number"],
+  ["Reported", "number"],
+  ["rasp step", "text"],
 ];
 const movedColumns = [
   ["Repository", "text"],
@@ -62,6 +63,7 @@ const movedColumns = [
   ["Lines", "number"],
   ["Packages gone", "number"],
 ];
+const listed = (names: string[]) => new Intl.ListFormat("en").format(names);
 const signed = (value: number) =>
   value > 0 ? `+${count(value)}` : count(value).replace("-", "\u2212");
 const [goes, stays, ready] = ci.kinds;
@@ -414,37 +416,41 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       }))}
     />
     <h3 id="ci-steps">
-      Real steps: one tool replaced, {ci.faster(ci.steps).length} of{" "}
+      Real steps replaced by rasp: {ci.faster(ci.steps).length} of{" "}
       {ci.steps.length} got faster
     </h3>
     <p>
       The jobs above replace several tools at once. Many real jobs run only one.
       The workflows of {ci.survey.with_workflows} of {ci.survey.repos}{" "}
-      repositories from the sweeps have {count(ci.survey.jobs)} jobs, sorted by
-      the commands in them:
+      repositories from the sweeps have {count(ci.survey.jobs)} jobs. A script
+      sorted them by the commands in them:
     </p>
     <ul>
       <li>
-        <strong>rasp replaces nothing</strong> in {count(ci.survey.kinds.keep)}{" "}
-        jobs, which test, build, release or run something else that rasp has no
-        command for, and in {count(ci.survey.kinds.setup)} more, which only set
-        something up or call another workflow.
+        <strong>rasp has a command for something</strong> in {ci.known} jobs. In{" "}
+        {ci.survey.kinds.part} of them other steps stay, in{" "}
+        {ci.survey.kinds.whole} every step that does work runs such a tool.
       </li>
       <li>
-        <strong>Some steps</strong> run a tool rasp has a command for in{" "}
-        {ci.survey.kinds.part} jobs, next to steps that stay.
+        <strong>rasp replaces nothing the script can see</strong> in{" "}
+        {count(ci.survey.kinds.keep)} jobs, which test, build, release or run
+        something else, and in {ci.survey.kinds.setup} more, which only set
+        something up.
       </li>
       <li>
-        <strong>The whole job</strong> could go in {ci.survey.kinds.whole} jobs.
+        <strong>The workflow does not show it</strong> in{" "}
+        {count(ci.survey.kinds.unclear)} jobs. They start a make target, a
+        script, a build tool or another workflow, which may run such a tool or
+        not.
       </li>
     </ul>
     <p>
-      So in {ci.survey.with_workflows - ci.survey.with_steps} of the{" "}
-      {ci.survey.with_workflows} repositories every job stays as it is. From the
-      others, {ci.steps.length} jobs of {ci.repositories} repositories ran here
-      on {ci.date}: first the tool in the version and with the arguments of the
+      {ci.steps.length} jobs of {ci.repositories} repositories ran here on{" "}
+      {ci.date}: first the tool in the version and with the arguments of the
       workflow, then rasp {ci.rasp} on the same task, after{" "}
-      <code>rasp config migrate</code>. Every run starts without a cache.
+      <code>rasp config migrate</code>. Every run starts without a cache. The
+      jobs were chosen by hand and are no random sample: ESLint and Clippy,
+      which are common and slow, are missing.
     </p>
     <ul>
       <li>
@@ -454,14 +460,16 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       </li>
       <li>
         <strong>The install stays</strong> in {stays.steps.length} jobs, because
-        other steps need the same packages or toolchain. rasp saves only the run
-        and adds its own install: {seconds(stays.tool)} now,{" "}
-        {seconds(stays.rasp)} with rasp, faster in {stays.faster}.
+        other steps need it, or because the tool is rustfmt, which rasp takes
+        from the toolchain of the project. rasp saves only the run and adds its
+        own install: {seconds(stays.tool)} now, {seconds(stays.rasp)} with rasp,
+        faster in {stays.faster || "none"}.
       </li>
       <li>
         <strong>The runner has the tool already</strong> in {ready.steps.length}{" "}
-        jobs, all with ShellCheck: {seconds(ready.tool)} now,{" "}
-        {seconds(ready.rasp)} with rasp, faster in {ready.faster || "none"}.
+        jobs, with {[...new Set(ready.steps.map(ci.toolsOf))].join(", ")}:{" "}
+        {seconds(ready.tool)} now, {seconds(ready.rasp)} with rasp, faster in{" "}
+        {ready.faster || "none"}.
       </li>
     </ul>
     <BarList
@@ -475,32 +483,35 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       }))}
     />
     <p>
-      The reason is the install of rasp: {seconds(ci.install)}, of which{" "}
+      The main reason is the install of rasp: {seconds(ci.install)}, of which{" "}
       {seconds(ci.unpack)} unpack its archive. The run alone is faster with rasp
       in {ci.fasterRuns.length} of {ci.steps.length} jobs. The best case is{" "}
       {ci.toolsOf(ci.best)} on {ci.best.repo}, {seconds(ci.best.tool_s)} against{" "}
-      {seconds(ci.best.rasp_s)}; the worst is {ci.toolsOf(ci.worst)} on{" "}
+      {seconds(ci.best.rasp_s)}. The worst is {ci.toolsOf(ci.worst)} on{" "}
       {ci.worst.repo}, {seconds(ci.worst.tool_s)} against{" "}
-      {seconds(ci.worst.rasp_s)}. A swap of one small tool costs time. It pays
-      for a slow tool on many files, or when one install of rasp replaces the
-      installs of several tools.
+      {seconds(ci.worst.rasp_s)}; without the installs it is{" "}
+      {seconds(ci.worst.tool_run_s)} against {seconds(ci.worst.rasp_run_s)}. A
+      swap of one small tool costs time. It pays for a slow tool on many files.
     </p>
     <p>
       The install counted for a tool is the least it needs: the tool and its
-      dependencies from its registry or release page. The real job can install
-      more, such as every package of the project or a container image, so its
-      own time can be longer. Times on this machine and network differ from
-      those on a GitHub runner.
+      dependencies from its registry or release page. Node, Python and Rust
+      themselves are counted on neither side. The real job can install more,
+      such as every package of the project or a container image, so its own time
+      can be longer. Times on this machine and network differ from those on a
+      GitHub runner.
     </p>
     <p>
-      A faster step is no use if it fails. After the swap rasp reported nothing
-      in {ci.steps.filter(ci.clean).length} of the {ci.steps.length} jobs. The
-      others need work first:
+      A faster step is no use if it fails. The rasp steps pass in{" "}
+      {ci.passes.length} of the {ci.steps.length} jobs, in {ci.warned.length} of
+      these with warnings. In {ci.failing.length} jobs the tool of the project
+      reports errors on this commit as well. The others need work first:
     </p>
     <ul>
       <li>
-        rasp does not read the config of codespell, so words the project allows
-        are reported. They have to move to a typos config.
+        rasp does not read the config of codespell, such as allowed words and
+        skipped files, and it uses the dictionary of typos, which reports other
+        words. Both need a typos config.
       </li>
       <li>
         rasp does not read the settings of oxfmt, and it formats Python in the
@@ -517,8 +528,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       </li>
       <li>
         <code>rasp lint</code> skips a shell script without a file extension and
-        does not say so. In NoorQureshi/security-skills it checked one script
-        where ShellCheck checked two.
+        does not say so, as in NoorQureshi/security-skills.
       </li>
     </ul>
     <details class="repos">
@@ -532,6 +542,10 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
           ))}
         </select>
       </label>
+      <p>
+        Seconds with the installs, then for the run alone. "Reported" adds up
+        the findings and the unformatted or unreadable files of rasp.
+      </p>
       <table data-sortable data-kind="data">
         <thead>
           <tr>
@@ -562,6 +576,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
               ].map((value) => (
                 <td data-value={value}>{figure(value)}</td>
               ))}
+              <td data-value={ci.outcome(step)}>{ci.outcome(step)}</td>
             </tr>
           ))}
         </tbody>
@@ -747,6 +762,44 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         Let CI run the same command at the same version, and fail on warnings.
       </li>
     </ul>
+    <h3 id="config-weight">
+      {moved.weight.repos} of {moved.survey} repositories have something rasp
+      can take over
+    </h3>
+    <p>
+      Counted in all folders of the {moved.survey} surveyed repositories, except
+      vendored code and fixtures. These are the upper bounds of what can go, not
+      what the import below removes:
+    </p>
+    <ul>
+      <li>
+        <strong>Config files</strong> of tools whose settings rasp keeps in its
+        own config: {moved.weight.files} in {moved.weight.file_repos}{" "}
+        repositories.
+      </li>
+      <li>
+        <strong>Packages</strong> of these tools in <code>package.json</code>:{" "}
+        {moved.weight.packages} in {moved.weight.package_repos} repositories.
+      </li>
+      <li>
+        <strong>Scripts</strong> in <code>package.json</code> that call a tool
+        rasp has a command for: {moved.weight.scripts} in{" "}
+        {moved.weight.script_repos} repositories.
+      </li>
+      <li>
+        <strong>Lock file lines.</strong> {moved.weight.lock_repos} of these
+        repositories have a <code>package-lock.json</code>. Without the packages
+        it gets shorter by a median of {count(moved.weight.lock_median)} lines
+        and by up to {count(moved.weight.lock_most.gone)} of{" "}
+        {count(moved.weight.lock_most.lines)}, in {moved.weight.lock_most.repo}.
+        Other lock files were not counted.
+      </li>
+      <li>
+        <strong>Stays.</strong> rasp reads the configs of Prettier,
+        EditorConfig, ruff, RuboCop, clang-format and others where they are, so
+        they are not in these numbers.
+      </li>
+    </ul>
     <h3 id="config-migrate">
       The import removed every old config in {moved.all.length} of{" "}
       {moved.repos.length} repositories
@@ -855,7 +908,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
     {moved.shown.map((row) => (
       <details class="moved">
         <summary>
-          {row.repo}: {row.gone.join(" and ") || "no config"} gone,{" "}
+          {row.repo}: {listed(row.gone) || "no config"} gone,{" "}
           {signed(row.lines)} lines
         </summary>
         <div class="sides">
@@ -870,7 +923,10 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
                   <p>
                     <code>{file.name}</code>
                   </p>
-                  <pre tabindex="0"><code>{file.text}</code></pre>
+                  <pre
+                    tabindex="0"
+                    data-lang={moved.language(file)}
+                  ><code>{file.text}</code></pre>
                 </>
               ))}
               {label === "After" && row.kept.length > 0 && (
@@ -1098,7 +1154,10 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         {ci.machine.cpu}). A tool that the workflow does not pin runs in its
         newest version. rasp gets the tracked files of the same kind in the same
         folders. Its own time includes the download of ShellCheck and actionlint
-        where the job uses them.
+        where the job uses them. For ShellCheck on the runner the version is an
+        assumption. The survey takes up to forty repositories of each sweep, in
+        the order of a hash of their names, and leaves out what could not be
+        fetched and {ci.survey.unread} workflow files that are not valid YAML.
       </li>
       <li>
         <strong>Imported configs.</strong> <code>eval/project_survey.py</code>{" "}

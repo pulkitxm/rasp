@@ -133,7 +133,7 @@ def slug(entry):
 
 def clone(entry, folder):
     done = folder / ".git" / "times-ready"
-    if done.exists():
+    if done.exists() and done.read_text() == entry["commit"]:
         return
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
@@ -145,6 +145,16 @@ def clone(entry, folder):
     ]:
         subprocess.run(["git", *args], cwd=folder, check=True, capture_output=True)
     done.write_text(entry["commit"])
+
+
+def head(folder):
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=folder,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
 
 
 def sources(folder, endings):

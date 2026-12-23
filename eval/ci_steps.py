@@ -1,4 +1,7 @@
+import posixpath
 import re
+
+VERDICTS = ("whole", "part", "keep", "unclear", "setup")
 
 SAME = {
     "prettier": "fmt",
@@ -49,11 +52,12 @@ COMMANDS = [
     (r"dart format\b", "dart format"),
     (r"go vet\b", "go vet"),
     (r"(?:rake|rails) rubocop\b", "rubocop"),
+    (r"(?:mvn|\./mvnw)\b.* checkstyle:check\b", "checkstyle"),
     (
         r"(prettier|oxlint|shellcheck|shfmt|hadolint|actionlint|lychee|clang-format"
         r"|clang-tidy|google-java-format|checkstyle|ktlint|buf|tflint|rubocop|gofmt"
         r"|rustfmt|swiftlint|typos|sqruff|mago|eslint|biome|black|isort|flake8"
-        r"|codespell|cspell|knip|vulture)(?=[@\s]|$)",
+        r"|codespell|cspell|knip|vulture)(?=[@=\s]|$)",
         None,
     ),
 ]
@@ -82,6 +86,18 @@ ACTIONS = {
     "reviewdog/action-actionlint": "actionlint",
     "reviewdog/action-rubocop": "rubocop",
     "luizm/action-sh-checker": "shellcheck",
+    "reviewdog/action-typos": "typos",
+    "redhat-plumbers-in-action/differential-shellcheck": "shellcheck",
+    "pipeline-components/shellcheck": "shellcheck",
+    "actions-rust-lang/rustfmt": "rustfmt",
+    "bjw-s/action-actionlint": "actionlint",
+    "docker://docker.io/rhysd/actionlint:1.7.12": "actionlint",
+    "docker://rhysd/actionlint:latest": "actionlint",
+    "doozyx/clang-format-lint-action": "clang-format",
+    "zedthree/clang-tidy-review": "clang-tidy",
+    "py-actions/flake8": "flake8",
+    "bufbuild/buf-action": "buf",
+    "clowdhaus/terraform-composite-actions/pre-commit": "pre-commit",
 }
 SETUP_ACTION = re.compile(
     r"^(?:actions/(?:checkout|cache|setup-\S+)|pnpm/action-setup|oven-sh/setup-bun"
@@ -101,11 +117,23 @@ SETUP_COMMAND = re.compile(
 RUNNER = re.compile(
     r"^(?:[A-Z_][A-Z0-9_]*=\S* )*(?:sudo |time )?"
     r"(?:(?:npx|bunx|pnpx)(?: --?\S+)* |(?:pnpm|yarn|npm|bun)(?: exec| dlx| x)(?: --)? "
-    r"|uvx |uv run(?: --\S+)* |poetry run |pipenv run |hatch run |pipx run "
-    r"|bundle exec |python3? -m |vendor/bin/|\./node_modules/\.bin/|node_modules/\.bin/)?"
+    r"|(?:pnpm|yarn)(?: run)? (?!run\b)"
+    r"|uvx |uv run(?: --(?:group|extra|with|python|package) \S+| --\S+)* |poetry run |pipenv run |hatch run |pipx run "
+    r"|bundle exec |python3? -m |[\w.$/{}-]*bin/|(?:\./)?node_modules/\.bin/)?"
+)
+HIDING = re.compile(
+    r"^(?:\S+=\S* )*(?:sudo |time |xvfb-run (?:-\S+ )*)?(?:make|gmake|ninja|just|task|tox|nox|rake|hatch"
+    r"|gradle|(?:\./)?gradlew|mvn|(?:\./)?mvnw|composer|cargo (?:make|xtask)|docker (?:run|compose|build)"
+    r"|(?:npx |pnpm |yarn |bunx )?(?:nx|turbo|lerna|moon|lage)|(?:pnpm|yarn|npm|bun) .*"
+    r"|(?:bash|sh|zsh|python3?|node|ruby|perl|php|deno run|tsx|bun)\b.*\.\w+|\S+\.(?:sh|py|js|mjs|ts|rb|pl|php))"
+    r"(?=\s|$)"
+)
+PLAIN = re.compile(
+    r"^(?:pnpm|yarn|npm|bun) (?:exec|dlx|x|publish|pack|version|audit)\b"
 )
 SCRIPT = re.compile(
-    r"^(?:npm run|npm run-script|yarn run|yarn|pnpm run|pnpm|bun run)(?: -\S+)* ([\w:./-]+)"
+    r"^(?:npm run|npm run-script|npm(?= test\b)|yarn run|yarn|pnpm run|pnpm|bun run)"
+    r"(?: -\S+)* ([\w:./-]+)"
 )
 
 
@@ -121,32 +149,56 @@ def split(text):
 
 
 def tool_of(command):
+    command = re.sub(r"^(?:if |! )+", "", command).replace('"', "")
     rest = RUNNER.sub("", command, count=1)
+    rest = re.sub(r"^([\w-]+)(?:==|@)[\w.^~-]+", r"\1", rest)
     for pattern, name in COMMANDS:
         found = re.match(pattern, rest)
         if found:
             return name or found.group(1)
-    if re.match(r"(?:find|git ls-files|git diff)\b.*\|\s*xargs", rest):
-        inner = rest.split("xargs", 1)[1]
-        return tool_of(re.sub(r"^(?:\s+-\S+(?:\s+\d+)?)*\s+", "", inner))
-    return None
+    inner = re.search(r"\|\s*xargs((?:\s+-\S+(?:\s+\d+)?)*)\s+(.+)", rest)
+    inner = inner or re.match(r"(find)\b.*\s-exec\s+(.+)", rest)
+    return tool_of(inner.group(2)) if inner else None
 
 
-def classify(command, scripts, hooks, depth=0):
+def script_folder(command, folder):
+    found = re.match(
+        r"(?:pnpm|npm|yarn|bun)(?: run)? (?:-C|--dir|--cwd|--prefix)[ =](\S+) ", command
+    )
+    if not found:
+        return command, folder
+    return command.replace(
+        found.group(0), command.split()[0] + " ", 1
+    ), posixpath.normpath(posixpath.join(folder, found.group(1)))
+
+
+def classify(command, scripts, hooks, folder=".", depth=0):
     if SETUP_COMMAND.match(command):
         return ["setup"]
     tool = tool_of(command)
     if tool:
         return [tool]
     if re.match(r"(?:\S+ )*?pre-commit run\b", command):
-        return hooks or ["keep"]
+        return hooks or ["unclear"]
+    command, folder = script_folder(command, folder)
     script = SCRIPT.match(command)
-    if script and depth < 4 and script.group(1) in scripts:
+    known = scripts.get(folder, {})
+    if script and depth < 4 and script.group(1) in known:
         out = []
-        for part in split(scripts[script.group(1)]):
-            out += classify(part, scripts, hooks, depth + 1)
+        for part, place in placed(known[script.group(1)], folder):
+            out += classify(part, scripts, hooks, place, depth + 1)
         return out or ["keep"]
+    if HIDING.match(command) and not PLAIN.match(command):
+        return ["unclear"]
     return ["keep"]
+
+
+def placed(text, folder):
+    for command in split(text):
+        moved = re.match(r"cd ([\w./-]+)$", command)
+        if moved:
+            folder = posixpath.normpath(posixpath.join(folder, moved.group(1)))
+        yield command, folder
 
 
 def hook_tools(config):
@@ -168,50 +220,60 @@ def hook_tools(config):
     return out
 
 
-def step_tools(step, scripts, hooks):
+def step_tools(step, scripts, hooks, folder="."):
     uses = step.get("uses")
     if uses:
         name = uses.split("@")[0].lower()
-        if name == "pre-commit/action":
-            return hooks or ["keep"]
+        if name == "pre-commit/action" or ACTIONS.get(name) == "pre-commit":
+            return hooks or ["unclear"]
         if ACTIONS.get(name):
             return [ACTIONS[name]]
+        if name.startswith("./"):
+            return ["unclear"]
         return ["setup"] if SETUP_ACTION.match(uses) else ["keep"]
     out = []
-    for command in split(str(step.get("run") or "")):
-        out += classify(command, scripts, hooks)
+    folder = posixpath.normpath(step.get("working-directory") or folder)
+    for command, place in placed(str(step.get("run") or ""), folder):
+        out += classify(command, scripts, hooks, place)
     return out or ["setup"]
 
 
 def verdict(kinds):
     work = [kind for kind in kinds if kind != "setup"]
-    known = [kind for kind in work if kind != "keep"]
+    known = [kind for kind in work if kind not in ("keep", "unclear")]
     if not work:
         return "setup"
     if not known:
-        return "keep"
+        return "unclear" if "unclear" in work else "keep"
     return "part" if len(known) < len(work) else "whole"
 
 
-def job_report(job, scripts, hooks):
+def run_folder(place, default="."):
+    found = place.get("defaults")
+    run = found.get("run") if isinstance(found, dict) else None
+    return (run.get("working-directory") if isinstance(run, dict) else None) or default
+
+
+def job_report(job, scripts, hooks, folder="."):
+    folder = run_folder(job, folder)
     steps = [
-        step_tools(step, scripts, hooks)
+        step_tools(step, scripts, hooks, folder)
         for step in job.get("steps") or []
         if isinstance(step, dict)
     ]
     kinds = [kind for step in steps for kind in step]
+    if job.get("uses"):
+        kinds.append("unclear")
     return {
         "verdict": verdict(kinds),
-        "steps": len(steps),
-        "whole_steps": sum(verdict(step) == "whole" for step in steps),
-        "tools": sorted({kind for kind in kinds if kind not in ("setup", "keep")}),
+        "tools": sorted(set(kinds) - {"setup", "keep", "unclear"}),
     }
 
 
 def workflow_report(workflow, scripts, hooks):
     jobs = workflow.get("jobs") if isinstance(workflow, dict) else None
     return {
-        name: job_report(job, scripts, hooks)
+        name: job_report(job, scripts, hooks, run_folder(workflow))
         for name, job in (jobs or {}).items()
         if isinstance(job, dict)
     }

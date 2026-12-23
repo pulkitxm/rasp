@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs";
 import {
   best,
   byTool,
-  clean,
+  failing,
+  known,
+  outcome,
+  passes,
+  warned,
   faster,
   install,
   kinds,
@@ -79,13 +83,32 @@ describe("steps of real workflows", () => {
     );
   });
 
-  test("a refused file is not a clean result", () => {
-    expect(clean({ rasp_found: 0, rasp_refused: 1 })).toBe(false);
-    expect(clean({ rasp_found: 0, rasp_refused: 0 })).toBe(true);
+  test("a step passes by its exit code, not by its findings", () => {
+    for (const step of passes) expect(step.rasp_fails).toBe(false);
+    for (const step of warned) {
+      expect(step.rasp_fails).toBe(false);
+      expect(step.rasp_found).toBeGreaterThan(0);
+    }
+    expect(outcome({ rasp_fails: false, tool_fails: true })).toBe("passes");
+    expect(outcome({ rasp_fails: true, tool_fails: false })).toBe("fails");
+    expect(outcome({ rasp_fails: true, tool_fails: true })).toBe(
+      "fails, tool too",
+    );
+    const allowed = plan.filter((step) => step.may_fail);
+    expect(failing.map((step) => step.job).sort()).toEqual(
+      allowed.map((step) => step.job).sort(),
+    );
+  });
+
+  test("every step has a time on both sides", () => {
+    for (const step of steps)
+      for (const side of ["tool_s", "rasp_s", "tool_run_s", "rasp_run_s"])
+        expect(step[side]).toBeGreaterThan(0);
   });
 
   test("every job of the survey has one verdict", () => {
-    const { whole, part, keep, setup } = survey.kinds;
-    expect(whole + part + keep + setup).toBe(survey.jobs);
+    const { whole, part, keep, unclear, setup } = survey.kinds;
+    expect(whole + part + keep + unclear + setup).toBe(survey.jobs);
+    expect(known).toBe(whole + part);
   });
 });

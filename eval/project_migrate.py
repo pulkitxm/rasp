@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import tempfile
 from pathlib import Path
@@ -137,11 +138,13 @@ def sections(text):
 def json_part(value, other):
     if not isinstance(value, dict) or not isinstance(other, dict):
         return value
-    return {
-        key: json_part(own, other.get(key))
-        for key, own in value.items()
-        if own != other.get(key)
-    }
+    out = {}
+    for key, own in value.items():
+        if own != other.get(key):
+            found = json_part(own, other.get(key))
+            if found != {} or own == {}:
+                out[key] = found
+    return out
 
 
 def part(name, text, other):
@@ -204,6 +207,32 @@ def gone_from(row, gone, folder):
     return packages, change
 
 
+def weight(rows):
+    locks = [
+        {
+            "repo": row["repo"],
+            "lines": row["lock"]["lines"],
+            "gone": row["lock"]["lines_gone"],
+        }
+        for row in rows
+        if row["lock"] and row["packages"]
+    ]
+    return {
+        "repos": sum(
+            bool(row["taken"] or row["packages"] or row["scripts"]) for row in rows
+        ),
+        "files": sum(len(names) for row in rows for names in row["taken"].values()),
+        "file_repos": sum(bool(row["taken"]) for row in rows),
+        "packages": sum(len(row["packages"]) for row in rows),
+        "package_repos": sum(bool(row["packages"]) for row in rows),
+        "scripts": sum(row["scripts"] for row in rows),
+        "script_repos": sum(bool(row["scripts"]) for row in rows),
+        "lock_repos": len(locks),
+        "lock_median": statistics.median(lock["gone"] for lock in locks),
+        "lock_most": max(locks, key=lambda lock: lock["gone"]),
+    }
+
+
 def collected(rows, migrations, files):
     out = []
     for row in rows:
@@ -252,6 +281,7 @@ def main():
         "rasp": version,
         "date": args.date,
         "survey": len(rows),
+        "weight": weight(rows),
         "repos": collected(rows, found, files),
         "shown": [{"repo": name, **shown(found[name])} for name in SHOWN],
     }

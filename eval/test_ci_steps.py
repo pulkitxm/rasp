@@ -16,6 +16,16 @@ class Commands(unittest.TestCase):
             ("bundle exec rubocop -P", "rubocop"),
             ("git ls-files '*.sh' | xargs -n 1 shellcheck", "shellcheck"),
             ("terraform fmt -check -recursive", "terraform fmt"),
+            ("pnpm prettier --check .", "prettier"),
+            ("yarn eslint .", "eslint"),
+            ("uvx ruff==0.14.10 format --check a", "ruff format"),
+            ("uv run --frozen --group lint ruff check .", "ruff check"),
+            (".venv/bin/ruff check a", "ruff check"),
+            ('"$bin/shfmt" -d scripts', "shfmt"),
+            ("if ! rustfmt --check a.rs", "rustfmt"),
+            ("find a -name '*.sh' -exec shellcheck {} +", "shellcheck"),
+            ("git grep -l '' | grep -v x | xargs codespell -I a", "codespell"),
+            ("cp target/release/biome dist/biome", None),
             ("terraform validate", None),
             ("npm test", None),
             ("blackbox run", None),
@@ -30,15 +40,16 @@ class Commands(unittest.TestCase):
             "loop": "npm run loop",
         }
         self.assertEqual(
-            ci.classify("npm run lint", scripts, []), ["eslint", "prettier", "keep"]
+            ci.classify("npm run lint", {".": scripts}, []),
+            ["eslint", "prettier", "keep"],
         )
-        self.assertEqual(ci.classify("npm run loop", scripts, []), ["keep"])
-        self.assertEqual(ci.classify("yarn missing", scripts, []), ["keep"])
+        self.assertEqual(ci.classify("npm run loop", {".": scripts}, []), ["unclear"])
+        self.assertEqual(ci.classify("yarn missing", {".": scripts}, []), ["unclear"])
 
 
 class Jobs(unittest.TestCase):
     def report(self, steps, scripts=None, hooks=None):
-        return ci.job_report({"steps": steps}, scripts or {}, hooks or [])
+        return ci.job_report({"steps": steps}, {".": scripts or {}}, hooks or [])
 
     def test_a_job_that_only_lints_can_go(self):
         found = self.report(
@@ -50,21 +61,51 @@ class Jobs(unittest.TestCase):
             ]
         )
         self.assertEqual(found["verdict"], "whole")
-        self.assertEqual(found["whole_steps"], 1)
         self.assertEqual(found["tools"], ["eslint", "prettier"])
 
     def test_a_job_with_tests_keeps_them(self):
         found = self.report([{"run": "npx eslint ."}, {"run": "npm test"}])
-        self.assertEqual((found["verdict"], found["whole_steps"]), ("part", 1))
+        self.assertEqual(found["verdict"], "part")
 
     def test_a_type_check_in_the_same_step_is_not_replaced(self):
         found = self.report([{"run": "npx eslint . && npx tsc"}])
-        self.assertEqual((found["verdict"], found["whole_steps"]), ("part", 0))
+        self.assertEqual(found["verdict"], "part")
 
     def test_nothing_is_replaced_where_nothing_is_known(self):
-        self.assertEqual(self.report([{"run": "make lint"}])["verdict"], "keep")
+        self.assertEqual(self.report([{"run": "npx vitest"}])["verdict"], "keep")
         self.assertEqual(self.report([{"uses": "a/b@v1"}])["verdict"], "keep")
         self.assertEqual(self.report([{"run": "npm ci"}])["verdict"], "setup")
+
+    def test_a_command_that_hides_its_work_is_not_called_irreplaceable(self):
+        for step in (
+            {"run": "make lint"},
+            {"run": "./scripts/check.sh"},
+            {"run": "bash ci/lint.sh"},
+            {"run": "pnpm --filter web lint"},
+            {"uses": "./.github/actions/lint"},
+        ):
+            self.assertEqual(self.report([step])["verdict"], "unclear", step)
+        called = ci.job_report({"uses": "a/b/.github/workflows/c.yml@v1"}, {}, [])
+        self.assertEqual(called["verdict"], "unclear")
+
+    def test_a_script_is_read_from_the_folder_of_the_step(self):
+        scripts = {".": {"lint": "tsc"}, "web": {"lint": "eslint ."}}
+        for job in (
+            {"steps": [{"run": "npm run lint", "working-directory": "web"}]},
+            {"steps": [{"run": "cd web\nnpm run lint"}]},
+            {"steps": [{"run": "pnpm -C web lint"}]},
+            {
+                "defaults": {"run": {"working-directory": "./web"}},
+                "steps": [{"run": "yarn lint"}],
+            },
+        ):
+            self.assertEqual(
+                ci.job_report(job, scripts, []),
+                {"verdict": "whole", "tools": ["eslint"]},
+                job,
+            )
+        root = ci.job_report({"steps": [{"run": "npm run lint"}]}, scripts, [])
+        self.assertEqual(root["verdict"], "keep")
 
     def test_pre_commit_stands_for_its_hooks(self):
         config = {

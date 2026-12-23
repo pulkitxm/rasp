@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import json
 import os
+import posixpath
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -131,7 +132,12 @@ def scripts_of(manifest):
 def examine(folder):
     names = json.loads((folder / ".names").read_text())
     names = [name for name in names if not SKIPPED.search(name)]
-    scripts = scripts_of(read_json(folder / "package.json"))
+    manifests = {
+        posixpath.dirname(name) or ".": read_json(folder / name)
+        for name in names
+        if posixpath.basename(name) == "package.json"
+    }
+    scripts = {place: scripts_of(found) for place, found in manifests.items()}
     hooks = ci_steps.hook_tools(read_yaml(folder / ".pre-commit-config.yaml"))
     jobs = {}
     unread = []
@@ -144,30 +150,21 @@ def examine(folder):
             jobs[f"{path.name}#{name}"] = job
     taken, kept = project_config.config_files(names)
     packages = {}
-    calls = 0
-    for name in names:
-        if name.split("/")[-1] == "package.json":
-            manifest = read_json(folder / name)
-            packages.update(project_config.dependencies(manifest))
-            own = scripts_of(manifest)
-            calls += sum(
-                any(
-                    kind not in ("setup", "keep")
-                    for command in ci_steps.split(text)
-                    for kind in ci_steps.classify(command, {}, [])
-                )
-                for text in own.values()
-            )
+    for manifest in manifests.values():
+        packages.update(project_config.dependencies(manifest))
+    calls = sum(
+        any(map(ci_steps.tool_of, ci_steps.split(text)))
+        for own in scripts.values()
+        for text in own.values()
+    )
     lock = read_json(folder / "package-lock.json")
     return {
-        "files": len(names),
         "jobs": jobs,
         "unread": unread,
         "taken": taken,
         "kept": kept,
         "packages": packages,
         "scripts": calls,
-        "hooks": hooks,
         "lock": project_config.lock_change(lock, packages) if lock else None,
     }
 

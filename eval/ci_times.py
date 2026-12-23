@@ -10,8 +10,10 @@ import subprocess
 import tempfile
 import tomllib
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 
+import ci_steps
 import release_times as times
 
 STEPS = times.ROOT / "eval/ci-steps.toml"
@@ -38,6 +40,7 @@ FOUND = [
 LEFT = re.compile(r"([\d,]+) files? could not be formatted")
 NPM = "--no-audit --no-fund --ignore-scripts --silent"
 KINDS = ("goes", "ready", "stays")
+INPUTS = ("commit", "dir", "tools", "typos", "runs", "rasp")
 
 
 def load(path=STEPS):
@@ -95,7 +98,7 @@ def binaries(tool):
         if folder.is_dir():
             return folder
     inner = [path for path in box.iterdir() if path.is_dir()]
-    return inner[0] if (box / name_of(tool)).exists() is False and inner else box
+    return inner[0] if inner and not (box / name_of(tool)).exists() else box
 
 
 def install(tools, version, env, out):
@@ -111,12 +114,20 @@ def install(tools, version, env, out):
         )
         if out[tool].get("exit") != 0:
             raise ValueError(f"{tool} was not installed: {out[tool]}")
+        out[tool]["date"] = today()
         print(tool, out[tool]["s"], flush=True)
     box = folder_of(f"rasp@{version}")
-    out["rasp unpacked"] = times.measure(["tar", "-xJf", ASSET], box, env)
+    name = f"rasp@{version} unpacked"
+    if name not in out:
+        out[name] = {
+            **times.measure(["tar", "-xJf", ASSET], box, env),
+            "date": today(),
+        }
     rasp = next(box.rglob("rasp"))
-    for tool in {name_of(tool) for tool in tools} & set(FETCHED_BY_RASP):
-        out[f"rasp for {tool}"] = fetched_by_rasp(tool, rasp, env)
+    for tool in sorted({name_of(tool) for tool in tools} & set(FETCHED_BY_RASP)):
+        name = f"rasp@{version} for {tool}"
+        if name not in out:
+            out[name] = {**fetched_by_rasp(tool, rasp, env), "date": today()}
     return out
 
 
@@ -138,6 +149,10 @@ def fetched_by_rasp(tool, rasp, env):
         if found.get("exit") != 0 or not any(tools.iterdir()):
             raise ValueError(f"rasp did not fetch {tool}: {found}")
         return found
+
+
+def today():
+    return datetime.now(UTC).date().isoformat()
 
 
 def tracked(folder, patterns):
@@ -182,13 +197,20 @@ def findings(output):
         found = pattern.search(output)
         if found:
             return sum(number(part) for part in found.groups())
-    return 0
+    return None
+
+
+def exit_of(command, folder, env, box):
+    return times.run_once(together([command], box), folder, env)[1]
 
 
 def report(command, folder, env, box):
     _, code, tail = times.run_once(together([command], box), folder, env)
     left = LEFT.search(tail)
-    out = {"exit": code, "found": findings(tail)}
+    found = findings(tail)
+    if code != 0 and found is None and not left:
+        raise ValueError(f"rasp stopped with {code}: {tail.strip()[-300:]}")
+    out = {"exit": code, "found": found or 0}
     if left:
         out["refused"] = number(left.group(1))
     return out
@@ -209,11 +231,27 @@ def migrate(step, root, folder, rasp, env):
     if "typos" in step:
         shutil.copy(root / step["typos"], root / "_typos.toml")
     for place in dict.fromkeys([root, folder]):
-        times.run_once([str(rasp), "config", "migrate"], place, env)
+        _, code, tail = times.run_once([str(rasp), "config", "migrate"], place, env)
+        if code != 0:
+            raise ValueError(f"rasp config migrate: {code} {tail.strip()[-300:]}")
     return changed_files(root)
 
 
+def inputs(step, version):
+    return {"version": version} | {name: step.get(name) for name in INPUTS}
+
+
+def measured(path, step, version):
+    if not path.exists():
+        return None
+    found = json.loads(path.read_text())
+    return found if found.get("inputs") == inputs(step, version) else None
+
+
 def bench(step, root, rasp, env):
+    at = times.head(root)
+    if at != step["commit"]:
+        raise ValueError(f"{root.name} is at {at}, not at {step['commit']}")
     folder = root / step.get("dir", ".")
     path = ":".join([*(str(binaries(t)) for t in step["tools"] if "@" in t[1:])])
     env = {**env, "RASP_NO_CACHE": "1", "PATH": f"{path}:{env['PATH']}".lstrip(":")}
@@ -230,7 +268,7 @@ def bench(step, root, rasp, env):
 
         out = {
             "tool": times.measure(together(step["runs"], box), folder, env, fresh),
-            "exits": [report(run, folder, env, box)["exit"] for run in step["runs"]],
+            "exits": [exit_of(run, folder, env, box) for run in step["runs"]],
         }
         written = changed_files(root)
         if written:
@@ -244,38 +282,31 @@ def bench(step, root, rasp, env):
 
 
 def total(step, side, installs, version):
-    run = step[side].get("s")
-    if run is None:
-        return None
     if side == "rasp":
         extra = [f"rasp@{version}"] + [
-            f"rasp for {name_of(tool)}"
+            f"rasp@{version} for {name_of(tool)}"
             for tool in step["tools"]
-            if f"rasp for {name_of(tool)}" in installs
+            if name_of(tool) in FETCHED_BY_RASP
         ]
+    elif step["install"] == "goes":
+        extra = [tool for tool in step["tools"] if tool != "rustfmt"]
     else:
-        extra = (
-            [tool for tool in step["tools"] if tool in installs]
-            if step["install"] == "goes"
-            else []
-        )
-    return round(run + sum(installs[name]["s"] for name in extra), 3)
+        extra = []
+    missing = [name for name in extra if name not in installs]
+    if missing:
+        raise ValueError(f"the install of {missing} was not measured")
+    return round(step[side]["s"] + sum(installs[name]["s"] for name in extra), 3)
 
 
 def survey_counts(rows):
     jobs = [job for row in rows for job in row["jobs"].values()]
     kinds = Counter(job["verdict"] for job in jobs)
-    named = [
-        row
-        for row in rows
-        if any(job["verdict"] in ("whole", "part") for job in row["jobs"].values())
-    ]
     return {
         "repos": len(rows),
         "with_workflows": sum(bool(row["jobs"]) for row in rows),
-        "with_steps": len(named),
+        "unread": sum(len(row["unread"]) for row in rows),
         "jobs": len(jobs),
-        "kinds": {kind: kinds[kind] for kind in ("whole", "part", "keep", "setup")},
+        "kinds": {kind: kinds[kind] for kind in ci_steps.VERDICTS},
     }
 
 
@@ -286,7 +317,9 @@ def collected(steps, results, installs, version):
         found = results[key]
         for side in ("tool", "rasp"):
             code = found[side].get("exit")
-            if code is not None and code < 0:
+            if code is None:
+                raise ValueError(f"{key}: {side} did not finish")
+            if code < 0:
                 raise ValueError(f"{key}: {side} crashed")
         if any(found["exits"]) and not step.get("may_fail"):
             raise ValueError(f"{key}: the step of the project fails: {found['exits']}")
@@ -298,10 +331,12 @@ def collected(steps, results, installs, version):
                 "job": step["job"],
                 "tools": step["tools"],
                 "install": step["install"],
-                "tool_run_s": found["tool"].get("s"),
-                "rasp_run_s": found["rasp"].get("s"),
+                "tool_run_s": found["tool"]["s"],
+                "rasp_run_s": found["rasp"]["s"],
                 "tool_s": total(joined, "tool", installs, version),
                 "rasp_s": total(joined, "rasp", installs, version),
+                "tool_fails": any(found["exits"]),
+                "rasp_fails": any(part["exit"] for part in found["reports"]),
                 "rasp_found": sum(part["found"] for part in found["reports"]),
                 "rasp_refused": sum(
                     part.get("refused", 0) for part in found["reports"]
@@ -321,7 +356,6 @@ def main():
     parser.add_argument("--version", default="0.1.6")
     parser.add_argument("--only", help="part of a repository name")
     parser.add_argument("--survey", type=Path, help="report of project_survey.py")
-    parser.add_argument("--date")
     args = parser.parse_args()
     steps = [step for step in load() if (args.only or "") in step["repo"]]
     clones = times.HOME / "ci-clones"
@@ -350,9 +384,13 @@ def main():
         rasp = next(folder_of(f"rasp@{args.version}").rglob("rasp"))
         for index, step in enumerate(steps):
             path = result(step)
-            if path.exists():
+            if measured(path, step, args.version):
                 continue
-            found = bench(step, root(step), rasp, times.environment())
+            found = {
+                "inputs": inputs(step, args.version),
+                "date": today(),
+                **bench(step, root(step), rasp, times.environment()),
+            }
             path.write_text(json.dumps(found, indent=1))
             print(index, step["repo"], step["job"], json.dumps(found), flush=True)
     else:
@@ -360,13 +398,17 @@ def main():
         found = {}
         for step in steps:
             key = f"{step['repo']} {step['job']}"
-            found[key] = json.loads(result(step).read_text())
+            found[key] = measured(result(step), step, args.version)
+            if not found[key]:
+                raise ValueError(f"{key} was not measured with these inputs")
+        dates = {row["date"] for row in [*found.values(), *installs.values()]}
         data = {
             "rasp": args.version,
-            "date": args.date,
+            "dates": sorted({min(dates), max(dates)}),
             "machine": times.machine(),
             "survey": survey_counts(json.loads(args.survey.read_text())),
-            "installs": {name: value["s"] for name, value in installs.items()},
+            "install_s": installs[f"rasp@{args.version}"]["s"],
+            "unpack_s": installs[f"rasp@{args.version} unpacked"]["s"],
             "steps": collected(steps, found, installs, args.version),
         }
         SITE.write_text(json.dumps(data, indent=1) + "\n")

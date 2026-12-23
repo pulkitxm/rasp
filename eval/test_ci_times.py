@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -30,6 +31,11 @@ class Plan(unittest.TestCase):
             self.assertRegex(step["commit"], "^[0-9a-f]{40}$")
             self.assertRegex(step["job"], r"^[\w.-]+\.ya?ml#[\w-]+$")
             self.assertIn(step["install"], ci_times.KINDS)
+
+    def test_every_command_has_a_counterpart_or_a_reason(self):
+        for step in self.steps:
+            if len(step["runs"]) > len(step["rasp"]):
+                self.assertTrue(step.get("merged"), step["job"])
 
     def test_covers_at_least_thirty_repositories(self):
         self.assertGreaterEqual(len({step["repo"] for step in self.steps}), 30)
@@ -108,7 +114,7 @@ class Results(unittest.TestCase):
             ("✗ 1,630 errors and 2 warnings in 117 files", 1632),
             ("✗ 238 files need formatting, 1 file could not be formatted", 238),
             ("1 file would be reformatted, 231 files already formatted", 1),
-            ("✓ no problems", 0),
+            ("✓ no problems", None),
         ]:
             self.assertEqual(ci_times.findings(output), count)
 
@@ -116,15 +122,47 @@ class Results(unittest.TestCase):
         installs = {
             "rasp@1": {"s": 2.0},
             "shellcheck@1": {"s": 0.5},
-            "rasp for shellcheck": {"s": 1.0},
+            "rasp@1 for shellcheck": {"s": 1.0},
         }
         step = {"tools": ["shellcheck@1"], "tool": {"s": 0.1}, "rasp": {"s": 0.2}}
         for kind, tool in [("goes", 0.6), ("ready", 0.1), ("stays", 0.1)]:
             row = {**step, "install": kind}
             self.assertEqual(ci_times.total(row, "tool", installs, "1"), tool)
             self.assertEqual(ci_times.total(row, "rasp", installs, "1"), 3.2)
-        stopped = {**step, "install": "goes", "tool": {"over_s": 60}}
-        self.assertIsNone(ci_times.total(stopped, "tool", installs, "1"))
+        for gone in installs:
+            left = {name: value for name, value in installs.items() if name != gone}
+            side = "tool" if gone == "shellcheck@1" else "rasp"
+            with self.assertRaisesRegex(ValueError, "was not measured"):
+                ci_times.total({**step, "install": "goes"}, side, left, "1")
+
+    def test_a_run_that_did_not_finish_is_no_result(self):
+        step = {"repo": "a/b", "commit": "0" * 40, "job": "c.yml#d"}
+        step |= {"tools": ["rustfmt"], "install": "stays"}
+        good = {"s": 1, "exit": 0}
+        for side in ("tool", "rasp"):
+            found = {"tool": good, "rasp": good, "exits": [0], "reports": []}
+            found |= {"migrated": [], side: {"over_s": 60}}
+            with self.assertRaisesRegex(ValueError, f"{side} did not finish"):
+                ci_times.collected(
+                    [step], {"a/b c.yml#d": found}, {"rasp@1": {"s": 1}}, "1"
+                )
+
+    def test_a_failure_rasp_does_not_explain_is_not_clean(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = {"PATH": os.environ["PATH"]}
+            with self.assertRaisesRegex(ValueError, "rasp stopped with 2"):
+                ci_times.report("sh -c 'exit 2'", folder, env, Path(folder))
+
+    def test_a_result_counts_only_for_the_inputs_it_was_measured_with(self):
+        step = {"commit": "c", "tools": ["a@1"], "runs": ["a"], "rasp": ["lint"]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "a.json"
+            self.assertIsNone(ci_times.measured(path, step, "1"))
+            path.write_text(json.dumps({"inputs": ci_times.inputs(step, "1")}))
+            self.assertIsNotNone(ci_times.measured(path, step, "1"))
+            self.assertIsNone(ci_times.measured(path, step, "2"))
+            for change in ({"commit": "d"}, {"tools": ["a@2"]}, {"rasp": ["fmt"]}):
+                self.assertIsNone(ci_times.measured(path, {**step, **change}, "1"))
 
     def test_a_crash_is_no_time(self):
         step = {"repo": "a/b", "commit": "0" * 40, "job": "c.yml#d"}
@@ -162,15 +200,21 @@ class Results(unittest.TestCase):
 
     def test_counts_jobs_by_what_rasp_can_replace(self):
         rows = [
-            {"jobs": {"a": {"verdict": "whole"}, "b": {"verdict": "keep"}}},
-            {"jobs": {"a": {"verdict": "setup"}}},
-            {"jobs": {}},
+            {
+                "jobs": {"a": {"verdict": "whole"}, "b": {"verdict": "unclear"}},
+                "unread": ["x.yml"],
+            },
+            {"jobs": {"a": {"verdict": "setup"}}, "unread": []},
+            {"jobs": {}, "unread": []},
         ]
         found = ci_times.survey_counts(rows)
         self.assertEqual(
-            (found["repos"], found["with_workflows"], found["with_steps"]), (3, 2, 1)
+            (found["repos"], found["with_workflows"], found["unread"]), (3, 2, 1)
         )
-        self.assertEqual(found["kinds"], {"whole": 1, "part": 0, "keep": 1, "setup": 1})
+        self.assertEqual(
+            found["kinds"],
+            {"whole": 1, "part": 0, "keep": 0, "unclear": 1, "setup": 1},
+        )
 
 
 if __name__ == "__main__":

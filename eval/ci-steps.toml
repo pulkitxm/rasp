@@ -35,19 +35,6 @@ runs = ["flake8 ./recce ./tests"]
 rasp = ["lint -- recce/*.py tests/*.py"]
 
 [[step]]
-repo = "taosdata/TDengine"
-commit = "e31c915666f79d461a7c39b9e25c5777b01a2e12"
-job = "new-tdgpt-test.yml#unit-test"
-tools = ["flake8@7.5.0"]
-install = "stays"
-dir = "tools/tdgpt"
-runs = [
-  "flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics",
-  "flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics",
-]
-rasp = ["lint --select E9,F63,F7,F82 -- *.py"]
-
-[[step]]
 repo = "terraform-aws-modules/terraform-aws-lambda"
 commit = "a3aef1392880f02f6b52bbd553c4d12f565541db"
 job = "test.yml#format"
@@ -219,6 +206,7 @@ runs = [
   "typos --config docs/typos.toml ./*.md",
 ]
 rasp = ["spell docs/zh docs/en ./*.md"]
+merged = "one call takes all three paths"
 
 [[step]]
 repo = "rockerBOO/awesome-neovim"
@@ -247,15 +235,6 @@ tools = ["typos@1.53.0"]
 install = "goes"
 runs = ["typos --config .typos.toml ."]
 rasp = ["spell"]
-
-[[step]]
-repo = "lapce/lapce"
-commit = "dd3e554e38d7252f60da2bf5353b30afa297a1d6"
-job = "ci.yml#fmt"
-tools = ["typos@1.53.0", "rustfmt"]
-install = "goes"
-runs = ["cargo fmt --all --check", "typos ."]
-rasp = ["fmt --check -- *.rs", "spell"]
 
 [[step]]
 repo = "huntabyte/bits-ui"
@@ -338,15 +317,6 @@ runs = ["prettier --list-different '{src,tests}/**/*.ts'"]
 rasp = ["fmt --check -- src/*.ts tests/*.ts"]
 
 [[step]]
-repo = "apache/apisix"
-commit = "503c3c5369e4b71f9b31d0d93a65e7f51a7dd4b4"
-job = "code-lint.yml#sc-lint"
-tools = ["shellcheck@0.11.0"]
-install = "goes"
-runs = ["git ls-files -- '*.sh' | xargs -t shellcheck"]
-rasp = ["lint -- *.sh"]
-
-[[step]]
 repo = "BaaRai/ARTEX"
 commit = "fee84d1060af8a2989febbf5bfc6dc31a1ac7afb"
 job = "ci.yml#shell"
@@ -385,15 +355,6 @@ tools = ["shellcheck@0.11.0"]
 install = "ready"
 runs = ["shellcheck .github/actions/cua-sandbox/cua-sandbox.sh"]
 rasp = ["lint -- .github/actions/cua-sandbox/cua-sandbox.sh"]
-
-[[step]]
-repo = "activeadmin/activeadmin"
-commit = "6ac1c4b80fe2b09f9a438f794e45d7dac4e632a2"
-job = "github-actions-lint.yml#github_actions_lint"
-tools = ["actionlint@1.7.7"]
-install = "goes"
-runs = ["actionlint"]
-rasp = ["lint -- .github/workflows/*.yml .github/workflows/*.yaml"]
 
 [[step]]
 repo = "GraphiteEditor/Graphite"

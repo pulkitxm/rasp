@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import tempfile
 import unittest
@@ -41,6 +42,7 @@ class Files(unittest.TestCase):
         self.assertEqual(survey.wanted(names + others), names)
 
 
+@unittest.skipUnless(importlib.util.find_spec("yaml"), "needs PyYAML")
 class Report(unittest.TestCase):
     def test_a_project_is_read_without_running_it(self):
         workflow = """

@@ -13,7 +13,17 @@ type Repo = {
   lock_lines: number | null;
 };
 
-export const { rasp, date, survey } = data;
+export const { rasp, date, survey, weight } = data;
+const languages: Record<string, string> = {
+  json: "json",
+  toml: "toml",
+  yaml: "yaml",
+  flake8: "ini",
+};
+export const language = (file: File) =>
+  file.text.startsWith("#!")
+    ? "bash"
+    : (languages[file.name.split(".").at(-1)!] ?? "text");
 export const repos = data.repos as Repo[];
 export const all = repos.filter((row) => row.left.length === 0);
 export const none = repos.filter((row) => row.gone.length === 0);
