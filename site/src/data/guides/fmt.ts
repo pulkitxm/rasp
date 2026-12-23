@@ -310,7 +310,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code.",
+        "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code. A `.rs` file is different: rustfmt fails on it, so rasp names it as a failure and exits `2`.",
       ],
     },
     {

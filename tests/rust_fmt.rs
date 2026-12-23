@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -18,7 +18,18 @@ fn fmt(root: &Path, args: &[&str]) -> (Option<i32>, String) {
 }
 
 fn fmt_with(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> (Option<i32>, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+    let output = command(root, args, env).output().unwrap();
+    let printed = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (output.status.code(), printed)
+}
+
+fn command(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
         .arg("fmt")
         .args(args)
         .current_dir(root)
@@ -32,15 +43,8 @@ fn fmt_with(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> (Option<i32>, 
         .env_remove("RUSTUP_TOOLCHAIN")
         .env_remove("RASP_NO_CACHE")
         .env_remove("GITHUB_ACTIONS")
-        .envs(env.iter().copied())
-        .output()
-        .unwrap();
-    let printed = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    (output.status.code(), printed)
+        .envs(env.iter().copied());
+    command
 }
 
 fn read(root: &Path, rel: &str) -> String {
@@ -455,6 +459,211 @@ fn the_note_about_nightly_options_returns_when_nothing_changed() {
             "{printed}"
         );
     }
+}
+
+fn utf16(text: &str) -> Vec<u8> {
+    std::iter::once(0xfeff)
+        .chain(text.encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+#[test]
+fn a_rust_file_that_is_not_utf8_fails_the_run() {
+    let latin = b"fn  main( ) {\n    let a = \"\xe9\";\n}\n".to_vec();
+    for bytes in [latin, utf16(SPREAD)] {
+        let (_dir, root) = project(&[("ok.rs", SPREAD), ("README.md", "")]);
+        std::fs::write(root.join("bad.rs"), &bytes).unwrap();
+        std::fs::write(root.join("README.md"), utf16("# a\n")).unwrap();
+        for args in [&["--check"][..], &[], &["--check"], &["--quiet"], &["-l"]] {
+            let (code, printed) = fmt(&root, args);
+            assert_eq!(code, Some(2), "{args:?} {printed}");
+            let named = printed.lines().any(|line| {
+                line.contains("bad.rs")
+                    && line.contains("could not be read as UTF-8 text, so it was left unformatted")
+            });
+            assert!(named, "{args:?} {printed}");
+        }
+        assert_eq!(std::fs::read(root.join("bad.rs")).unwrap(), bytes);
+        assert_eq!(read(&root, "ok.rs"), TIDY);
+
+        let mut child = command(&root, &["--stdin-filepath", "bad.rs"], &[])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(), &bytes).unwrap();
+        let output = child.wait_with_output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{errors}");
+        assert!(
+            errors.contains("error: bad.rs could not be read as UTF-8 text"),
+            "{errors}"
+        );
+
+        std::fs::remove_file(root.join("bad.rs")).unwrap();
+        let (code, printed) = fmt(&root, &["--check"]);
+        assert_eq!(code, Some(0), "{printed}");
+        assert!(printed.contains("warning: README.md"), "{printed}");
+    }
+}
+
+#[test]
+fn a_byte_order_mark_goes_only_when_the_file_changes() {
+    let (_dir, root) = project(&[
+        ("spread.rs", "\u{feff}fn  main( ) { }\n"),
+        ("script.rs", "\u{feff}#!/usr/bin/env x\nfn  main( ) { }\n"),
+        ("tidy.rs", "\u{feff}fn main() {}\n"),
+        ("windows.rs", "\u{feff}fn main() {}\r\n"),
+    ]);
+    let (code, printed) = fmt(&root, &["--check", "tidy.rs", "windows.rs"]);
+    assert_eq!(code, Some(0), "{printed}");
+    let (code, printed) = fmt(&root, &["."]);
+    assert_eq!(code, Some(0), "{printed}");
+    assert_eq!(read(&root, "spread.rs"), TIDY);
+    assert_eq!(read(&root, "script.rs"), "#!/usr/bin/env x\nfn main() {}\n");
+    assert_eq!(read(&root, "tidy.rs"), "\u{feff}fn main() {}\n");
+    assert_eq!(read(&root, "windows.rs"), "\u{feff}fn main() {}\r\n");
+}
+
+#[test]
+fn a_rust_file_that_is_not_utf8_may_be_left_out() {
+    for config in ["ignore = [\"bad.rs\"]\n", "disable_all_formatting = true\n"] {
+        let (_dir, root) = project(&[("rustfmt.toml", config)]);
+        std::fs::write(root.join("bad.rs"), utf16(SPREAD)).unwrap();
+        let (code, printed) = fmt(&root, &["--check"]);
+        assert_eq!(code, Some(0), "{config} {printed}");
+    }
+}
+
+#[test]
+fn a_nul_byte_is_only_an_error_where_rustfmt_says_so() {
+    let (_dir, root) = project(&[
+        ("text.rs", "fn  main( ) { \"a\0b\" ; }\n"),
+        ("code.rs", "fn main() {}\0\n"),
+    ]);
+    let (code, printed) = fmt(&root, &["text.rs"]);
+    assert_eq!(code, Some(0), "{printed}");
+    assert_eq!(read(&root, "text.rs"), "fn main() {\n    \"a\0b\";\n}\n");
+    let (code, printed) = fmt(&root, &["--check", "code.rs"]);
+    assert_eq!(code, Some(2), "{printed}");
+    assert!(printed.contains("code.rs"), "{printed}");
+}
+
+fn notes(root: &Path, env: &[(&str, &Path)]) -> Vec<String> {
+    let uncached = [env, &[("RASP_NO_CACHE", Path::new("1"))]].concat();
+    let runs = [&uncached, env, env, &uncached].map(|env| {
+        let (code, printed) = fmt_with(root, &["--check"], env);
+        assert_eq!(code, Some(0), "{printed}");
+        printed
+            .lines()
+            .filter_map(|line| Some(line.strip_prefix("warning: ")?.to_owned()))
+            .collect::<Vec<_>>()
+    });
+    for run in &runs {
+        assert_eq!(run, &runs[0]);
+    }
+    runs[0].clone()
+}
+
+#[test]
+fn unknown_and_deprecated_options_are_named_once_in_every_run() {
+    let config = "license_template_path = \"x\"\nmax_width = 90\nfn_args_layout = \"Tall\"\nchain_width = 200\nversion = \"Two\"\n\n[made_up]\na = 1\n";
+    let (_dir, root) = project(&[
+        ("rustfmt.toml", config),
+        ("a.rs", TIDY),
+        ("src/b.rs", TIDY),
+        ("other/.rustfmt.toml", "report_todo = \"Never\"\n"),
+        ("other/c.rs", TIDY),
+    ]);
+    let common = [
+        "`chain_width` in rustfmt.toml is larger than `max_width`, so it is set to `max_width`",
+        "`fn_args_layout` in rustfmt.toml is deprecated, use `fn_params_layout` instead",
+        "unknown configuration option `report_todo` in other/.rustfmt.toml",
+        "unknown configuration options `license_template_path` and `made_up` in rustfmt.toml",
+    ];
+    assert_eq!(notes(&root, &[]), common);
+    let nightly = [("RUSTUP_TOOLCHAIN", Path::new("nightly"))];
+    let mut expected = common.to_vec();
+    expected.insert(
+        2,
+        "`version` in rustfmt.toml is deprecated, use `style_edition = \"2024\"` instead",
+    );
+    assert_eq!(notes(&root, &nightly), expected);
+}
+
+#[test]
+fn an_option_with_a_value_that_rustfmt_refuses_is_an_error() {
+    for config in [
+        "max_width = -1\n",
+        "newline_style = \"Nope\"\n",
+        "edition = \"2030\"\n",
+        "imports_granularity = \"Nope\"\n",
+        "use_try_shorthand = \"yes\"\n",
+        "verbose = 1\n",
+        "ignore = \"x\"\n",
+    ] {
+        let (_dir, root) = project(&[("rustfmt.toml", config), ("a.rs", TIDY)]);
+        let (code, printed) = fmt(&root, &["a.rs"]);
+        assert_eq!(code, Some(2), "{config} {printed}");
+        let name = config.split(' ').next().unwrap();
+        assert!(printed.contains(name), "{config} {printed}");
+    }
+}
+
+#[test]
+fn another_rust_version_is_named_once_in_every_run() {
+    let note = |name: &str| {
+        format!(
+            "the Rust toolchain of this project is {name}, but rasp formats as rustfmt 1.11.0 of Rust 1.100.1, so `cargo fmt` can give another result"
+        )
+    };
+    let (_dir, root) = project(&[("a.rs", TIDY), ("src/b.rs", TIDY)]);
+    for (channel, named) in [
+        ("1.70.0", Some("1.70.0")),
+        ("1.70", Some("1.70")),
+        ("1.101.0-x86_64-unknown-linux-gnu", Some("1.101.0")),
+        ("1.100.0-beta.3", Some("1.100.0-beta.3")),
+        ("nightly-2026-09-25", Some("nightly-2026-09-25")),
+        (
+            "beta-2026-10-01-aarch64-apple-darwin",
+            Some("beta-2026-10-01"),
+        ),
+        ("1.100", None),
+        ("1.100.0", None),
+        ("1.100.1", None),
+        ("stable", None),
+        ("stable-x86_64-pc-windows-msvc", None),
+        ("beta", None),
+        ("nightly", None),
+        ("my-fork", None),
+    ] {
+        let expected: Vec<String> = named.map(note).into_iter().collect();
+        for text in [
+            format!("[toolchain]\nchannel = \"{channel}\"\n"),
+            format!("{channel}\n"),
+        ] {
+            std::fs::write(root.join("rust-toolchain"), text).unwrap();
+            assert_eq!(notes(&root, &[]), expected, "{channel}");
+        }
+        std::fs::remove_file(root.join("rust-toolchain")).unwrap();
+        let env = [("RUSTUP_TOOLCHAIN", Path::new(channel))];
+        assert_eq!(notes(&root, &env), expected, "{channel}");
+    }
+
+    let home = root.join("rustup");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(
+        home.join("settings.toml"),
+        format!(
+            "default_toolchain = \"stable\"\n\n[overrides]\n{:?} = \"1.70.0-x86_64-unknown-linux-gnu\"\n",
+            root.join("src").to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    let env = [("RUSTUP_HOME", home.as_path())];
+    assert_eq!(notes(&root, &env), [note("1.70.0")]);
 }
 
 const WIDE: &str = "fn main() {\n    let a = 1;\n}\n";
