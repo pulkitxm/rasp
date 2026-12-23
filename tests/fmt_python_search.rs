@@ -103,15 +103,41 @@ fn a_whole_project_is_formatted_like_each_of_its_files() {
 }
 
 #[test]
-fn ruff_does_not_search_the_project_a_second_time() {
+fn verbose_output_says_why_a_file_is_included_or_not() {
     let dir = project();
-    let searches = |args: &[&str]| {
-        let (_, stdout, stderr) = fmt(dir.path(), args);
-        assert!(stdout.contains("top.py"), "{stdout}{stderr}");
-        stderr.matches("Included path via").count()
-    };
-    assert_eq!(searches(&["--check", "-v"]), 0);
-    assert_eq!(searches(&["-v", "--diff"]), 0);
+    let (_, _, stderr) = fmt(dir.path(), &["--check", "-v"]);
+    assert!(stderr.contains("Included path via `include`"), "{stderr}");
+    assert!(
+        stderr.contains("Ignored path via `extend-exclude`"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn markdown_that_is_read_as_python_still_reports_its_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join("pkg")).unwrap();
+    std::fs::write(dir.path().join("pkg/a.py"), "x = 1\n").unwrap();
+    std::fs::write(dir.path().join("z.md"), "x = (\n").unwrap();
+    let (code, stdout, stderr) = fmt(dir.path(), &["--extension", "md:python", "z.md", "pkg"]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains("Failed to parse z.md"), "{stdout}{stderr}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_named_like_markdown_that_cannot_be_read_is_no_error() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let locked = dir.path().join("notes.md");
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::write(dir.path().join("a.py"), "x = 1\n").unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let (code, stdout, stderr) = fmt(dir.path(), &["--check"]);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
 }
 
 fn cached(root: &Path, cache: &Path, args: &[&str]) -> (Option<i32>, String) {

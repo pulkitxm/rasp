@@ -561,18 +561,18 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
             markdown.then(|| settings.formatter.clone()),
         ))
     });
-    let settled = paths.iter().all(|file| {
-        file.as_ref().is_ok_and(|file| {
-            let mut folders = file.path().ancestors().skip(1);
-            !folders.any(|dir| dir.extension() == Some(OsStr::new("md")))
-        })
-    });
-    paths.retain(|file| {
-        !file.as_ref().is_ok_and(|file| {
-            let name = file.path().file_name();
-            name.is_some_and(|name| name.as_encoded_bytes().ends_with(b".md"))
-        })
-    });
+    let is_md = |part: &OsStr| part.as_encoded_bytes().ends_with(b".md");
+    let below_md = |dir: &Path| dir.components().any(|part| is_md(part.as_os_str()));
+    let same_without_md = resolver
+        .settings()
+        .all(|settings| !below_md(&settings.file_resolver.project_root))
+        && paths.iter().all(|file| {
+            file.as_ref().is_ok_and(|file| {
+                !(file.is_root() && is_md(file.file_name()))
+                    && !file.path().parent().is_some_and(below_md)
+            })
+        });
+    paths.retain(|file| !file.as_ref().is_ok_and(|file| is_md(file.file_name())));
     let (markdown, others): (Vec<_>, Vec<_>) = found
         .into_iter()
         .partition(|(_, settings)| settings.is_some());
@@ -583,7 +583,7 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
                 .filter_map(|(path, settings)| Some((path.canonicalize().ok()?, settings?)))
                 .collect(),
         ),
-        others: settled.then(|| Others {
+        others: same_without_md.then(|| Others {
             user_args: user_args.to_vec(),
             paths: others.into_iter().map(|(path, _)| path).collect(),
             found: ruff::Found { paths, resolver },
@@ -714,9 +714,7 @@ pub(crate) fn formattable(
         .into_iter()
         .zip(deep)
         .partition::<Vec<_>, _>(|(_, deep)| *deep);
-    if let Some(found) = found.filter(|_| too_deep.is_empty() && !files.is_empty()) {
-        ruff::format_found(found);
-    }
+    ruff::format_found(found.filter(|_| too_deep.is_empty() && !files.is_empty()));
     Ok(Formattable {
         files: files.into_iter().map(|(path, _)| path).collect(),
         too_deep: too_deep.into_iter().map(|(path, _)| path).collect(),
@@ -1123,4 +1121,45 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
         stable,
         all,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{discovered, formattable};
+
+    #[test]
+    fn files_are_handed_over_only_if_a_second_search_would_find_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let write = |rel: &str, text: &str| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let handed_over = |named: &[&str]| {
+            let args: Vec<_> = named.iter().map(|rel| root.join(rel).into()).collect();
+            let others = discovered(&args, &[]).unwrap().others;
+            let any = others.is_some();
+            drop(formattable(&root, &args, &[], others).unwrap());
+            assert_eq!(ruff::found_files(|_| true).is_some(), any);
+            any
+        };
+        write("a.py", "x = 1\n");
+        write("b.md", "# b\n");
+        write("sub/ruff.toml", "indent-width = 2\n");
+        assert!(handed_over(&["."]));
+        assert_eq!(
+            ruff::found_files(|path| path.extension().is_some_and(|ext| ext == "py")),
+            Some(vec![root.join("a.py")])
+        );
+        assert!(!handed_over(&["b.md", "."]));
+        write(
+            "notes.md/ruff.toml",
+            "[format]\nexclude = [\"ruff.toml\"]\n",
+        );
+        assert!(!handed_over(&["."]));
+        std::fs::remove_file(root.join("notes.md/ruff.toml")).unwrap();
+        write("notes.md/c.py", "x = 1\n");
+        assert!(!handed_over(&["."]));
+    }
 }

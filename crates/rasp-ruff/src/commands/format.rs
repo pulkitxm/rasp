@@ -79,9 +79,9 @@ pub struct Found {
 
 static FOUND: Mutex<Option<Found>> = Mutex::new(None);
 
-/// Let the next `format` command take these files instead of searching for them again.
-pub fn format_found(found: Found) {
-    *FOUND.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
+/// Let the next `format` command take these files, if any, instead of searching for them again.
+pub fn format_found(found: Option<Found>) {
+    *FOUND.lock().unwrap_or_else(PoisonError::into_inner) = found;
 }
 
 /// The files that `format_found` was given and that are wanted, or `None` without such files.
@@ -108,7 +108,12 @@ pub(crate) fn format(
     root_project: &RootProject,
 ) -> Result<ExitStatus> {
     let mode = FormatMode::from_cli(&cli);
-    let found = FOUND.lock().unwrap_or_else(PoisonError::into_inner).take();
+    // Verbose output explains why each file is included or ignored, so it needs its own search.
+    let found = FOUND
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+        .filter(|_| !log::log_enabled!(log::Level::Debug));
     let (paths, resolver) = if let Some(Found { paths, resolver }) = found {
         (paths, resolver)
     } else {
