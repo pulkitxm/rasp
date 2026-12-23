@@ -134,8 +134,8 @@ const WRITES_OR_HIDES: [&str; 9] = [
 ];
 
 fn writes_or_hides(options: &str) -> bool {
+    let options = options.replace(['"', '\'', '\\'], "");
     options.split_whitespace().any(|option| {
-        let option = option.trim_matches(['"', '\'', '\\']);
         if option.starts_with("--") {
             WRITES_OR_HIDES.iter().any(|known| {
                 option.starts_with(known) || (option.len() > 2 && known.starts_with(option))

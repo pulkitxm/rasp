@@ -1068,6 +1068,7 @@ fn combine(codes: &[u8]) -> ExitCode {
 const DENY_WARNINGS: &str = "--deny-warnings";
 
 fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
+    let raw = fmt_output::apart(raw, fmt_output::LINT_LETTERS);
     if let Some(at) = raw.iter().position(|arg| arg == "--explain") {
         let Some(rule) = raw.get(at + 1).and_then(|r| r.to_str()) else {
             bail!("--explain needs a rule code, like `rasp lint --explain F401`");
@@ -1628,7 +1629,10 @@ fn engine_reports(
             file.clone().into_os_string(),
         ];
         let with_flags = |args: &[OsString]| -> Vec<OsString> {
-            flags.iter().cloned().chain(without_format(args)).collect()
+            let loud = without_format(args)
+                .into_iter()
+                .filter(|arg| !is_silent(arg));
+            flags.iter().cloned().chain(loud).collect()
         };
         let first = python::parse(
             python::Mode::Check,
@@ -1697,6 +1701,10 @@ fn add_unread(failed: &mut Vec<engine::ToolFailure>, code: u8) -> Result<u8> {
     Ok(code)
 }
 
+fn is_silent(arg: &OsString) -> bool {
+    arg == "-s" || arg == "--silent"
+}
+
 fn merged_lint(
     setup: &Setup,
     ruff: Option<python::Invocation>,
@@ -1737,6 +1745,10 @@ fn merged_lint(
         .iter()
         .any(|arg| arg == "-q" || arg == "--quiet");
     let root = setup.root.to_string_lossy();
+    let is_text = matches!(format, Format::Pretty | Format::Compact);
+    if is_text && setup.extras.rest.iter().any(is_silent) {
+        return Ok(ExitCode::from(code));
+    }
     match format {
         _ if quiet => output::render_quiet(&mut out, format, &outcome, &root)?,
         Format::Pretty => {
@@ -2255,7 +2267,7 @@ fn parse_offset(flag: &str, value: &str) -> Result<usize> {
 fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
     let mut flags = WebFlags::default();
     let mut rest = Vec::with_capacity(raw.len());
-    let mut args = fmt_output::apart(raw).into_iter();
+    let mut args = fmt_output::apart(raw, fmt_output::FMT_LETTERS).into_iter();
     while let Some(arg) = args.next() {
         let Some(text) = arg.to_str().map(str::to_owned) else {
             rest.push(arg);

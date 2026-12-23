@@ -590,9 +590,14 @@ pub(crate) fn without_markdown(
 }
 
 fn excluding_markdown(user_args: &[OsString]) -> Vec<OsString> {
-    let mut args = user_args.to_vec();
-    args.extend(["--extend-exclude".into(), "*.md".into()]);
-    args
+    let (flags, paths) = user_args.split_at(
+        user_args
+            .iter()
+            .position(|arg| arg == "--")
+            .unwrap_or(user_args.len()),
+    );
+    let markdown = ["--extend-exclude".into(), "*.md".into()];
+    [flags, &markdown, paths].concat()
 }
 
 fn discover<T>(

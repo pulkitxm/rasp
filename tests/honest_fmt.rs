@@ -389,3 +389,75 @@ fn broken_json_in_a_block_is_named_and_an_expression_is_not() {
         }
     }
 }
+
+#[test]
+fn code_that_is_only_shown_is_not_a_block_of_the_file() {
+    let template = "const a = html`<style>${css}</style>`;\n\
+                    const b = /* HTML */ `<style>:host { ${s} }</style>`;\n\
+                    const c = html`<script type=\"module\">import ${a} from ${b};<\\/script>`;\n\
+                    const d = html`<script type=\"application/json\">${JSON.stringify(x)}<\\/script>`;\n";
+    let shown = "```vue\n<script setup>\n...\n</script>\n```\n";
+    for (name, text) in [
+        ("a.vue", format!("<script>\n{template}</script>\n")),
+        ("a.svelte", format!("<script>\n{template}</script>\n")),
+        ("a.astro", format!("<script>\n{template}</script>\n")),
+        ("b.astro", format!("---\n{template}---\n\n<p>a</p>\n")),
+        (
+            "b.vue",
+            format!("<docs lang=\"md\">\n{shown}</docs>\n\n<script>\nconst a = 1;\n</script>\n"),
+        ),
+        (
+            "c.vue",
+            "<docs lang=\"html\">\n<script>\n...\n</script>\n</docs>\n\n<script>\nconst a = 1;\n</script>\n"
+                .to_owned(),
+        ),
+    ] {
+        let project = Project::new(&[(name, &text)]);
+        let ran = project.fmt(&[]);
+        assert_eq!(ran.code, Some(0), "{name}: {}", ran.text);
+        let written = std::fs::read_to_string(project.root.join(name)).unwrap();
+        let escaped = |text: &str| text.matches("<\\/script>").count();
+        if name != "b.astro" {
+            assert_eq!(escaped(&written), escaped(&text), "{written}");
+        }
+        let ran = project.fmt(&["--check"]);
+        assert_eq!(ran.code, Some(0), "{name}: {}", ran.text);
+        let broken = text.replace("const a = ", "const = ");
+        let project = Project::new(&[(name, &broken)]);
+        let ran = project.fmt(&["--check"]);
+        assert_eq!(ran.code, Some(2), "{name}: {}", ran.text);
+    }
+}
+
+#[test]
+fn a_comment_in_an_opening_tag_does_not_hide_the_block() {
+    for (names, open) in [
+        (&["a.astro", "a.svelte"][..], "<script /* it's */ async>"),
+        (&["a.astro", "a.svelte"], "<script /* a > b */ async>"),
+        (&["a.astro", "a.svelte"], "<script\n// it's\nasync>"),
+        (&["a.astro"], "<script define:vars={{\n// it's\na: 1 }}>"),
+        (
+            &["a.astro"],
+            "<script define:vars={{ a: 1, // a > b {\n }}>",
+        ),
+        (&["a.astro"], "<script define:vars={{ a: /'/ }}>"),
+        (&["a.astro"], "<script define:vars={{ a: '</script>' }}>"),
+        (&["a.astro"], "<script data-a={/[\"']/.test(x)}>"),
+    ] {
+        for name in names {
+            let project = Project::new(&[(name, &format!("{open}\nconst a = ;\n</script>\n"))]);
+            let ran = project.fmt(&["--check"]);
+            assert_eq!(ran.code, Some(2), "{name} {open}: {}", ran.text);
+        }
+    }
+}
+
+#[test]
+fn a_mark_at_the_start_of_a_svelte_file_stays_there() {
+    let text = "\u{feff}<p>a</p>\n\n<script>\n  let a = 1;\n</script>\n";
+    let project = Project::new(&[("a.svelte", text)]);
+    assert_eq!(project.fmt(&[]).code, Some(0));
+    let written = std::fs::read_to_string(project.root.join("a.svelte")).unwrap();
+    assert_eq!(written.matches('\u{feff}').count(), 1, "{written:?}");
+    assert!(written.starts_with('\u{feff}'), "{written:?}");
+}

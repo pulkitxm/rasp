@@ -37,7 +37,7 @@ const RUFF_LEAVES_OUT: [&str; 24] = [
 static FOLDERS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 static READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 static NAMED_READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
-static PYTHON: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static PYTHON: Mutex<BTreeMap<PathBuf, BTreeSet<PathBuf>>> = Mutex::new(BTreeMap::new());
 static OF_LINT: Mutex<Option<BTreeSet<PathBuf>>> = Mutex::new(None);
 
 pub(crate) fn add(folder: &Path) {
@@ -146,14 +146,15 @@ pub(crate) fn python_file(targets: &HashSet<&Path>, file: &Path) {
         .filter(|dir| is_left_out_by_ruff(dir.file_name()))
         .last();
     if let Some(folder) = folder {
-        _ = PYTHON
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(
-                folder
-                    .canonicalize()
-                    .unwrap_or_else(|_| folder.to_path_buf()),
-            );
+        let mut python = PYTHON.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(parents) = python.get_mut(folder) {
+            if !parents.contains(parent) {
+                _ = parents.insert(parent.to_path_buf());
+            }
+        } else {
+            let parents = BTreeSet::from([parent.to_path_buf()]);
+            drop(python.insert(folder.to_path_buf(), parents));
+        }
     }
 }
 
@@ -175,7 +176,11 @@ pub(crate) fn of_lint(mut folders: BTreeSet<PathBuf>, targets: &[PathBuf]) {
 
 pub(crate) fn start_afresh() {
     *OF_LINT.lock().unwrap_or_else(PoisonError::into_inner) = None;
-    for folders in [&FOLDERS, &READ, &NAMED_READ, &PYTHON] {
+    PYTHON
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    for folders in [&FOLDERS, &READ, &NAMED_READ] {
         folders
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -188,6 +193,7 @@ enum Part {
     Whole,
     AllButPython,
     OnlyPython,
+    SomeFiles,
 }
 
 fn parts(root: &Path) -> BTreeMap<String, Part> {
@@ -213,18 +219,21 @@ fn parts(root: &Path) -> BTreeMap<String, Part> {
             native.push((folder.clone(), Part::Whole));
             continue;
         }
-        let (more, inside) = beside_the_python_read(folder);
-        if more {
-            native.push((folder.clone(), Part::AllButPython));
-        }
+        let (part, inside) = beside_the_python_read(folder);
+        native.extend(part.map(|part| (folder.clone(), part)));
         native.extend(inside.into_iter().map(|folder| (folder, Part::Whole)));
     }
-    let python = copy(&PYTHON);
+    let real = |dir: &Path| dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let python = PYTHON
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
     let beside = python
-        .iter()
-        .filter(|folder| !holds_read(folder))
+        .into_iter()
+        .filter(|(_, parents)| parents.iter().any(|dir| !holds_a_file_read(&real(dir))))
+        .map(|(folder, _)| real(&folder))
         .filter(|folder| !folder.ancestors().any(|dir| found.contains(dir)))
-        .map(|folder| (folder.clone(), Part::OnlyPython));
+        .map(|folder| (folder, Part::OnlyPython));
     native
         .into_iter()
         .chain(beside)
@@ -238,10 +247,17 @@ fn parts(root: &Path) -> BTreeMap<String, Part> {
         .collect()
 }
 
-fn beside_the_python_read(folder: &Path) -> (bool, BTreeSet<PathBuf>) {
+fn holds_a_file_read(folder: &Path) -> bool {
+    READ.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains(dunce::simplified(folder))
+}
+
+fn beside_the_python_read(folder: &Path) -> (Option<Part>, BTreeSet<PathBuf>) {
     let inside = Arc::new(Mutex::new(BTreeSet::new()));
     let kept = Arc::clone(&inside);
     let mut more = false;
+    let mut python = false;
     for path in crate::tools::paths(&[folder.to_path_buf()], |builder| {
         _ = builder.hidden(false).filter_entry(move |entry| {
             if entry.file_name() == ".git" {
@@ -257,13 +273,23 @@ fn beside_the_python_read(folder: &Path) -> (bool, BTreeSet<PathBuf>) {
             !leaves
         });
     }) {
+        if crate::python::is_python(&path) {
+            python = python
+                || !(path.parent().is_some_and(holds_a_file_read) || was_read(&path))
+                    && path.is_file();
+            continue;
+        }
         more = more
             || (path.is_file()
-                && !crate::python::is_python(&path)
                 && crate::fmt::has_formatter(&crate::engine::relative(folder, &path)));
     }
     let inside = std::mem::take(&mut *inside.lock().unwrap_or_else(PoisonError::into_inner));
-    (more, inside)
+    let part = match (more, python) {
+        (_, true) => Some(Part::SomeFiles),
+        (true, false) => Some(Part::AllButPython),
+        (false, false) => None,
+    };
+    (part, inside)
 }
 
 fn holds_code(folder: &Path) -> bool {
@@ -309,6 +335,7 @@ pub(crate) fn wholly_and_partly(root: &Path) -> (Vec<String>, Vec<Partly>) {
             }
             Part::AllButPython => "all but Python",
             Part::OnlyPython => "Python",
+            Part::SomeFiles => "some",
         };
         partly.push(Partly { path, unread });
     }
@@ -322,6 +349,7 @@ pub(crate) fn line(root: &Path) -> Option<String> {
             Part::Whole => folder,
             Part::AllButPython => format!("{folder} (all but its Python files)"),
             Part::OnlyPython => format!("{folder} (only its Python files)"),
+            Part::SomeFiles => format!("{folder} (some of its files)"),
         })
         .collect();
     describe(&folders)

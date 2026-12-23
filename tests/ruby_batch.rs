@@ -318,6 +318,8 @@ fn options_of_the_project_do_not_make_lint_stop_early_or_write() {
         "-F\n",
         "-A\n",
         "'--autocorrect'\n",
+        "--auto\\correct\n",
+        "--\"autocorrect-all\"\n",
         "--auto-gen-config\n",
         "-x\n",
         "--display-only-fail-level-offenses\n--fail-level F\n",
@@ -333,5 +335,36 @@ fn options_of_the_project_do_not_make_lint_stop_early_or_write() {
         }
         assert_eq!(read(&root, "a.rb"), layout, "{options}: {text}");
         assert!(!root.join(".rubocop_todo.yml").exists(), "{options}");
+    }
+}
+
+#[test]
+fn options_of_the_project_do_not_change_what_formatting_does() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    for options in [
+        "--display-only-correctable\n",
+        "--display-only-safe-correctable\n",
+        "--auto-gen-config\n",
+        "--auto-gen-config --exclude-limit 3\n",
+        "--regenerate-todo\n",
+        "--fail-fast\n",
+        "-A\n",
+        "--only Style\n",
+    ] {
+        for files in [&["a.rb"][..], &["a.rb", "b.rb"]] {
+            let texts = files
+                .iter()
+                .map(|name| (*name, "if x\n  puts  \"b\"\nend\n"));
+            let all: Vec<_> = texts.chain([(".rubocop", options)]).collect();
+            let (_dir, root) = project(&all);
+            let text = rasp(&root, &rubocop, &["fmt"]);
+            for name in files {
+                let wanted = "if x\n  puts \"b\"\nend\n";
+                assert_eq!(read(&root, name), wanted, "{options}: {text}");
+            }
+            assert!(!root.join(".rubocop_todo.yml").exists(), "{options}");
+        }
     }
 }

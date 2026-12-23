@@ -53,9 +53,10 @@ pub(crate) fn style(args: &[OsString]) -> Option<Style> {
     }
 }
 
-const SHORT: &str = "hlnqsv";
+pub(crate) const FMT_LETTERS: &str = "hlnqsv";
+pub(crate) const LINT_LETTERS: &str = "ehnqsvw";
 
-pub(crate) fn apart(args: Vec<OsString>) -> Vec<OsString> {
+pub(crate) fn apart(args: Vec<OsString>, known: &str) -> Vec<OsString> {
     let mut only_paths = false;
     args.into_iter()
         .flat_map(|arg| {
@@ -63,7 +64,7 @@ pub(crate) fn apart(args: Vec<OsString>) -> Vec<OsString> {
             let letters = arg
                 .to_str()
                 .and_then(|text| text.strip_prefix('-'))
-                .filter(|letters| letters.len() > 1 && letters.chars().all(|c| SHORT.contains(c)));
+                .filter(|letters| letters.len() > 1 && letters.chars().all(|c| known.contains(c)));
             match letters {
                 Some(letters) if !only_paths => {
                     letters.chars().map(|c| format!("-{c}").into()).collect()
