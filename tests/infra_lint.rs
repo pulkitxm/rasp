@@ -498,3 +498,337 @@ fn value_files_without_a_module_are_named_and_not_checked() {
     let named = "live/terraform.tfvars is not linted";
     assert!(run.stderr.contains(named), "{}", run.stderr);
 }
+
+const USERS: &str = "syntax = \"proto3\";\n\npackage a.v1;\n\nmessage User {\n  string name = 1;\n  int32 age = 2;\n}\n";
+const SMALL_USERS: &str =
+    "syntax = \"proto3\";\n\npackage a.v1;\n\nmessage User {\n  string name = 1;\n}\n";
+const TEAMS: &str =
+    "syntax = \"proto3\";\n\npackage a.v1;\n\nmessage Team {\n  string name = 1;\n}\n";
+const AGE_IS_GONE: &str = "a/v1/user.proto:5 buf/FIELD_NO_DELETE";
+const TEAM_IS_GONE: &str = "a/v1/team.proto:1 buf/FILE_NO_DELETE";
+
+fn git(root: &Path, args: &[&str]) {
+    let output = Command::new("git")
+        .args(["-c", "user.name=demo", "-c", "user.email=demo@example.com"])
+        .args(["-c", "protocol.file.allow=always"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(root)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "git {args:?}: {stderr}");
+}
+
+fn commit(root: &Path) {
+    git(root, &["add", "-A"]);
+    git(
+        root,
+        &[
+            "commit",
+            "-q",
+            "--no-verify",
+            "--allow-empty",
+            "-m",
+            "state",
+        ],
+    );
+}
+
+fn committed(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let project = project(files);
+    git(project.path(), &["init", "-q", "-b", "main"]);
+    commit(project.path());
+    project
+}
+
+fn against(name: &str) -> String {
+    format!("[lint.protobuf]\nagainst = \"{name}\"\n")
+}
+
+fn compare(root: &Path, args: &[&str]) -> Run {
+    let path = std::env::var_os("PATH").unwrap();
+    lint(root, args, &[("PATH", Path::new(&path))])
+}
+
+fn users_and_teams(settings: &str) -> tempfile::TempDir {
+    committed(&[
+        ("rasp.toml", settings),
+        ("buf.yaml", "version: v2\n"),
+        ("a/v1/user.proto", USERS),
+        ("a/v1/team.proto", TEAMS),
+    ])
+}
+
+#[test]
+fn changes_that_break_others_are_found_when_the_config_names_a_commit() {
+    let project = users_and_teams("");
+    let root = project.path();
+    git(root, &["tag", "v1"]);
+    std::fs::write(root.join("a/v1/user.proto"), SMALL_USERS).unwrap();
+    std::fs::remove_file(root.join("a/v1/team.proto")).unwrap();
+    let run = compare(root, &["."]);
+    assert_eq!(run.code, Some(0), "{:?} {}", run.found, run.stderr);
+    for name in ["HEAD", "main", "v1"] {
+        std::fs::write(root.join("rasp.toml"), against(name)).unwrap();
+        let run = compare(root, &["."]);
+        assert_eq!(run.code, Some(1), "{}", run.stderr);
+        assert_eq!(run.found, [TEAM_IS_GONE, AGE_IS_GONE], "{name}");
+        assert!(run.failed.is_empty(), "{:?}", run.failed);
+    }
+    std::fs::write(
+        root.join("rasp.toml"),
+        against("v1") + "[rules]\n\"buf/FIELD_NO_DELETE\" = \"off\"\n",
+    )
+    .unwrap();
+    assert_eq!(compare(root, &["."]).found, [TEAM_IS_GONE]);
+}
+
+#[test]
+fn a_moved_branch_changes_the_answer_at_once() {
+    let project = users_and_teams(&against("main"));
+    let root = project.path();
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    std::fs::write(root.join("a/v1/user.proto"), SMALL_USERS).unwrap();
+    commit(root);
+    let config = "[tasks.lint]\nstep = \"lint\"\n";
+    std::fs::write(root.join("rasp.toml"), against("feature") + config).unwrap();
+    let run = |expected: i32| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["run", "lint"])
+            .env("RASP_OFFLINE", "1")
+            .env_remove("RASP_BUF")
+            .env_remove("GITHUB_ACTIONS")
+            .current_dir(root)
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert_eq!(output.status.code(), Some(expected), "{shown}");
+        shown
+    };
+    assert_eq!(compare(root, &["."]).code, Some(0));
+    assert!(run(0).contains("1 passed"));
+    assert!(run(0).contains("1 cached"));
+    git(root, &["branch", "-q", "-f", "old", "main"]);
+    git(root, &["checkout", "-q", "--detach"]);
+    git(root, &["branch", "-q", "-f", "feature", "main"]);
+    assert_eq!(compare(root, &["."]).found, [AGE_IS_GONE]);
+    assert!(run(1).contains("FIELD_NO_DELETE"));
+}
+
+#[test]
+fn a_comparison_that_cannot_be_made_fails_the_run() {
+    let project = users_and_teams(&against("no-such-branch"));
+    let root = project.path();
+    let fails = |parts: &[&str]| {
+        for args in [&["."][..], &["a/v1/user.proto"]] {
+            let run = compare(root, args);
+            assert_eq!(run.code, Some(2), "{}", run.stderr);
+            let [failed] = &run.failed[..] else {
+                panic!("{:?}", run.failed)
+            };
+            for part in parts {
+                assert!(failed.contains(part), "{failed}");
+            }
+        }
+    };
+    fails(&["`no-such-branch` is not a commit in this repository"]);
+    std::fs::write(root.join("rasp.toml"), against("--all")).unwrap();
+    fails(&["`--all` is not a git revision"]);
+    std::fs::write(root.join("rasp.toml"), against("")).unwrap();
+    fails(&["`` is not a git revision"]);
+
+    std::fs::write(root.join("rasp.toml"), against("HEAD")).unwrap();
+    std::fs::write(
+        root.join("a/v1/team.proto"),
+        "syntax = \"proto3\";\nmessage {\n",
+    )
+    .unwrap();
+    commit(root);
+    std::fs::write(root.join("a/v1/team.proto"), TEAMS).unwrap();
+    fails(&["`HEAD`", "the old files do not compile: a/v1/team.proto:2"]);
+    std::fs::remove_dir_all(root.join("a")).unwrap();
+    std::fs::remove_dir_all(root.join(".git")).unwrap();
+    let run = compare(root, &["."]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert!(run.failed[0].contains("not inside a git work tree"));
+}
+
+#[test]
+fn a_branch_that_only_the_remote_has_is_named() {
+    let project = users_and_teams(&against("main"));
+    let clone = tempfile::tempdir().unwrap();
+    git(project.path(), &["checkout", "-q", "-b", "feature"]);
+    let from = project.path().to_str().unwrap();
+    git(clone.path(), &["clone", "-q", from, "copy"]);
+    let run = compare(&clone.path().join("copy"), &["."]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert!(
+        run.failed[0].contains("but `origin/main` is"),
+        "{:?}",
+        run.failed
+    );
+}
+
+#[test]
+fn a_commit_without_protobuf_files_breaks_nothing() {
+    let project = committed(&[
+        ("rasp.toml", &against("HEAD")),
+        ("buf.yaml", "version: v2\n"),
+    ]);
+    let root = project.path();
+    std::fs::create_dir_all(root.join("a/v1")).unwrap();
+    std::fs::write(root.join("a/v1/user.proto"), USERS).unwrap();
+    let run = compare(root, &["."]);
+    assert_eq!(run.code, Some(0), "{:?} {}", run.failed, run.stderr);
+}
+
+#[test]
+fn deleted_files_are_reported_when_no_file_is_left_or_chosen() {
+    let project = users_and_teams(&against("HEAD"));
+    let root = project.path();
+    std::fs::remove_file(root.join("a/v1/team.proto")).unwrap();
+    let run = compare(root, &["a/v1/user.proto"]);
+    assert_eq!(run.found, [TEAM_IS_GONE], "{}", run.stderr);
+    std::fs::remove_file(root.join("a/v1/user.proto")).unwrap();
+    let both = [TEAM_IS_GONE, "a/v1/user.proto:1 buf/FILE_NO_DELETE"];
+    assert_eq!(compare(root, &["."]).found, both);
+    std::fs::remove_file(root.join("buf.yaml")).unwrap();
+    assert_eq!(compare(root, &["."]).found, both);
+}
+
+#[test]
+fn changes_in_files_that_were_not_chosen_are_named() {
+    let project = users_and_teams(&against("HEAD"));
+    let root = project.path();
+    std::fs::write(root.join("a/v1/user.proto"), SMALL_USERS).unwrap();
+    let run = compare(root, &["a/v1/team.proto"]);
+    assert_eq!(run.code, Some(0), "{:?}", run.found);
+    let note = "the first in a/v1/user.proto:5 (buf/FIELD_NO_DELETE)";
+    assert!(run.stderr.contains(note), "{}", run.stderr);
+}
+
+#[test]
+fn a_project_in_a_folder_of_the_repository_is_compared_with_that_folder() {
+    let settings = against("HEAD");
+    let project = committed(&[
+        ("other/a/v1/user.proto", USERS),
+        ("api folder/rasp.toml", &settings),
+        (
+            "api folder/buf.yaml",
+            "version: v2\nlint:\n  except: [FILE_LOWER_SNAKE_CASE]\n",
+        ),
+        ("api folder/a/v1/\u{fc}ser one.proto", USERS),
+    ]);
+    std::fs::remove_dir_all(project.path().join("other")).unwrap();
+    let root = project.path().join("api folder");
+    assert_eq!(compare(&root, &["."]).code, Some(0));
+    std::fs::write(root.join("a/v1/\u{fc}ser one.proto"), SMALL_USERS).unwrap();
+    let run = compare(&root, &["."]);
+    let found = "a/v1/\u{fc}ser one.proto:5 buf/FIELD_NO_DELETE";
+    assert_eq!(run.found, [found], "{}", run.stderr);
+}
+
+#[test]
+fn files_that_git_ignores_now_are_not_deleted() {
+    let project = users_and_teams(&against("HEAD"));
+    let root = project.path();
+    std::fs::write(root.join(".gitignore"), "team.proto\n").unwrap();
+    assert_eq!(compare(root, &["."]).code, Some(0));
+    std::fs::remove_file(root.join("a/v1/team.proto")).unwrap();
+    assert_eq!(compare(root, &["."]).code, Some(0));
+    std::fs::rename(root.join(".gitignore"), root.join(".ignore")).unwrap();
+    assert_eq!(compare(root, &["."]).code, Some(0));
+    std::fs::remove_file(root.join(".ignore")).unwrap();
+    assert_eq!(compare(root, &["."]).found, [TEAM_IS_GONE]);
+}
+
+#[test]
+fn each_module_without_a_config_is_compared_by_its_own_folder() {
+    let uses = "syntax = \"proto3\";\npackage c;\nimport \"c/base.proto\";\nmessage C {\n  Base base = 1;\n}\n";
+    let base = "syntax = \"proto3\";\npackage c;\nmessage Base {}\n";
+    let project = committed(&[
+        ("rasp.toml", &against("HEAD")),
+        ("one/c/c.proto", uses),
+        ("one/c/base.proto", base),
+    ]);
+    let root = project.path();
+    let run = compare(root, &["."]);
+    let breaking = |run: &Run| {
+        let found = run
+            .found
+            .iter()
+            .filter(|found| found.contains("_NO_DELETE"));
+        found.cloned().collect::<Vec<_>>()
+    };
+    assert!(
+        breaking(&run).is_empty() && run.failed.is_empty(),
+        "{:?}",
+        run.failed
+    );
+    std::fs::remove_dir_all(root.join("one")).unwrap();
+    let run = compare(root, &["."]);
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let gone = [
+        "one/c/base.proto:1 buf/FILE_NO_DELETE",
+        "one/c/c.proto:1 buf/FILE_NO_DELETE",
+    ];
+    assert_eq!(breaking(&run), gone);
+}
+
+#[cfg(unix)]
+#[test]
+fn links_and_submodules_are_read_at_the_commit() {
+    let library = committed(&[("lib/v1/base.proto", USERS)]);
+    let project = committed(&[
+        ("rasp.toml", &against("HEAD")),
+        (
+            "buf.yaml",
+            "version: v2\nmodules:\n  - path: proto\n  - path: third\n",
+        ),
+        ("shared/team.proto", TEAMS),
+        ("proto/a/v1/user.proto", USERS),
+    ]);
+    let root = project.path();
+    std::os::unix::fs::symlink(
+        "../../../shared/team.proto",
+        root.join("proto/a/v1/team.proto"),
+    )
+    .unwrap();
+    let from = library.path().to_str().unwrap();
+    git(root, &["submodule", "--quiet", "add", from, "third"]);
+    commit(root);
+    let run = compare(root, &["proto", "third"]);
+    assert!(run.failed.is_empty(), "{:?} {}", run.failed, run.stderr);
+    std::fs::write(root.join("third/lib/v1/base.proto"), SMALL_USERS).unwrap();
+    std::fs::write(
+        root.join("shared/team.proto"),
+        TEAMS.replace("string name", "bytes name"),
+    )
+    .unwrap();
+    let run = compare(root, &["proto", "third"]);
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let found = |line: &str| run.found.iter().any(|found| found == line);
+    assert!(
+        found("third/lib/v1/base.proto:5 buf/FIELD_NO_DELETE"),
+        "{:?}",
+        run.found
+    );
+    assert!(
+        run.stderr.contains("team.proto:6 (buf/FIELD_SAME_TYPE)")
+            || run
+                .found
+                .iter()
+                .any(|found| found.contains("team.proto:6 buf/FIELD_SAME_TYPE")),
+        "{:?} {}",
+        run.found,
+        run.stderr
+    );
+    std::fs::remove_dir_all(root.join("third/.git")).unwrap_or_else(|_| {
+        std::fs::remove_file(root.join("third/.git")).unwrap();
+    });
+    let run = compare(root, &["proto", "third"]);
+    assert!(run.stderr.contains("the submodule third"), "{}", run.stderr);
+}

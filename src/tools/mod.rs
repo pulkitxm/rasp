@@ -17,6 +17,7 @@ mod mirror;
 pub(crate) mod php;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
+pub(crate) mod proto_base;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
@@ -1006,6 +1007,7 @@ pub(crate) fn lint(
     outcome.diagnostics.sort();
     outcome.files_checked = files
         .iter()
+        .filter(|file| !proto::is_gone(file))
         .filter_map(|file| linter(file))
         .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| needed.is_met()))
         .count();

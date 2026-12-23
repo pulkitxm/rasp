@@ -209,6 +209,17 @@ fn node_key(
     let Some(dep_keys) = dep_keys else {
         return Ok(None);
     };
+    let mut extra: Vec<String> = base.into_iter().cloned().collect();
+    let runs_lint = node.spec.step == Some(config::Step::Lint)
+        || node
+            .spec
+            .run
+            .as_ref()
+            .is_some_and(|run| run.contains("lint"));
+    if runs_lint && let Some(commit) = crate::tools::proto::compared_commit(&node.dir) {
+        let Ok(commit) = commit else { return Ok(None) };
+        extra.push(commit);
+    }
     let inputs_hash = if inputs.is_empty() {
         String::new()
     } else {
@@ -219,7 +230,7 @@ fn node_key(
         dep_keys,
         inputs: inputs_hash,
         config: loaded.config_text.clone(),
-        extra: base.into_iter().cloned().collect(),
+        extra,
     })?))
 }
 

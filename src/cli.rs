@@ -1229,6 +1229,14 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
             _ = checked.insert(path);
         }
     }
+    let vendored = setup.config.files.vendored;
+    let protobuf = &setup.config.lint.protobuf;
+    external.extend(tools::proto::gone(
+        &setup.root,
+        protobuf,
+        &targets,
+        vendored,
+    ));
     external.sort();
     external.dedup();
     Ok(Scan {

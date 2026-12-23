@@ -146,8 +146,13 @@ fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
 type ProtoFinding = (String, u64, u64, String);
 
 fn buf_lint(buf: &Path, dir: &Path) -> Vec<ProtoFinding> {
+    buf_findings(buf, dir, &["lint"])
+}
+
+fn buf_findings(buf: &Path, dir: &Path, args: &[&str]) -> Vec<ProtoFinding> {
     let output = Command::new(buf)
-        .args(["lint", "--error-format=json"])
+        .args(args)
+        .arg("--error-format=json")
         .current_dir(dir)
         .output()
         .unwrap();
@@ -254,6 +259,48 @@ fn proto_lint_matches_buf_lint() {
     let mut want = buf_lint(&buf, &root);
     want.sort();
     assert!(want.len() >= 3, "{want:?}");
+    assert_eq!(proto_findings(&root), want);
+}
+
+fn git(root: &Path, args: &[&str]) {
+    let output = Command::new("git")
+        .args(["-c", "user.name=demo", "-c", "user.email=demo@example.com"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(root)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "git {args:?}: {stderr}");
+}
+
+#[test]
+fn proto_lint_against_a_commit_matches_buf_breaking() {
+    let Some(buf) = official() else {
+        return;
+    };
+    let config = "version: v2\nmodules:\n  - path: proto\n  - path: more\n    breaking:\n      use: [WIRE]\nlint:\n  use: [IMPORT_USED]\nbreaking:\n  use: [FILE, PACKAGE, WIRE_JSON]\n  except: [FIELD_SAME_JSON_NAME]\n";
+    let old = "syntax = \"proto3\";\npackage demo.v1;\nimport \"kinds.proto\";\nmessage User {\n  string name = 1;\n  int32 age = 2;\n  Kind kind = 3;\n  oneof id {\n    string mail = 4;\n    int64 number = 5;\n  }\n}\nservice Users {\n  rpc Get(User) returns (User);\n  rpc Watch(User) returns (stream User);\n}\n";
+    let new = "syntax = \"proto3\";\npackage demo.v1;\nimport \"kinds.proto\";\nmessage User {\n  string full_name = 1;\n  int64 age = 2;\n  repeated Kind kind = 3;\n  string mail = 4;\n}\nservice Users {\n  rpc Watch(User) returns (User);\n}\n";
+    let old_kinds = "syntax = \"proto3\";\npackage demo.v1;\nenum Kind {\n  KIND_UNSPECIFIED = 0;\n  KIND_ADMIN = 1;\n}\n";
+    let new_kinds = "syntax = \"proto3\";\npackage demo.v1;\nenum Kind {\n  KIND_UNSPECIFIED = 0;\n  KIND_OWNER = 1;\n}\n";
+    let (_dir, root) = project(&[
+        ("rasp.toml", "[lint.protobuf]\nagainst = \"main\"\n"),
+        ("buf.yaml", config),
+        ("proto/user.proto", old),
+        ("more/kinds.proto", old_kinds),
+    ]);
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "--no-verify", "-m", "old"]);
+    std::fs::write(root.join("proto/user.proto"), new).unwrap();
+    std::fs::write(root.join("more/kinds.proto"), new_kinds).unwrap();
+    let args = ["breaking", "--against", ".git#branch=main"];
+    let mut want = buf_findings(&buf, &root, &args);
+    want.sort();
+    assert!(want.len() >= 10, "{want:?}");
     assert_eq!(proto_findings(&root), want);
 }
 
