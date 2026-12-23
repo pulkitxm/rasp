@@ -139,11 +139,24 @@ fn starts_regex(before: &str) -> bool {
         return true;
     }
     let is_word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '.');
-    matches!(
-        before.rsplit(|c| !is_word(c)).next(),
-        Some("return" | "typeof" | "case" | "in" | "of" | "do" | "else" | "void" | "delete")
-            | Some("throw" | "new" | "instanceof" | "await" | "yield")
-    )
+    let word = before.rsplit(|c| !is_word(c)).next().unwrap_or_default();
+    [
+        "await",
+        "case",
+        "delete",
+        "do",
+        "else",
+        "in",
+        "instanceof",
+        "new",
+        "of",
+        "return",
+        "throw",
+        "typeof",
+        "void",
+        "yield",
+    ]
+    .contains(&word)
 }
 
 /// The compiler reads on past a line break after `before`.
