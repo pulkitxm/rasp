@@ -92,6 +92,7 @@ const LEAST_SEARCH_MEMORY: u64 = 8 << 20;
 #[cfg(test)]
 const LEAST_SEARCH_MEMORY: u64 = 64;
 const MEMORY_PER_OUTPUT_BYTE: u64 = 8;
+const SEARCH_SHARE_OF_LIMIT: u64 = 8;
 const STACK_SIZE: usize = 256 << 20;
 const STATEMENT_PREFIX: &str = "void foo() { ";
 
@@ -146,7 +147,11 @@ impl Options {
     pub(crate) fn search_memory(&self) -> usize {
         let left = self.memory_limit.map(|limit| {
             self.estimated_memory.map_or(limit, |needed| {
-                limit.saturating_sub(needed).max(LEAST_SEARCH_MEMORY)
+                let spare = limit.div_euclid(SEARCH_SHARE_OF_LIMIT);
+                limit
+                    .saturating_sub(needed)
+                    .max(spare)
+                    .max(LEAST_SEARCH_MEMORY)
             })
         });
         left.and_then(|left| usize::try_from(left).ok())
@@ -250,10 +255,10 @@ fn write(ast: &Ast, node: NodeId, options: &Options, statement: bool) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{Error, Options, Version, format, pass};
+    use super::{Error, Options, Version, estimated_memory, format, pass};
 
     #[test]
-    fn the_search_for_line_breaks_and_the_output_stay_within_the_limit() {
+    fn the_output_stays_within_the_limit() {
         let source = "final x = someFunction(firstArgument, anotherFunction(secondArgument, third), fourth);\n";
         for language_version in [Version::LATEST_SHORT_STYLE, Version::LATEST] {
             let options = |memory_limit, estimated_memory| Options {
@@ -266,8 +271,23 @@ mod tests {
             assert!(pass(source, &options(Some(1 << 30), None)).is_ok());
             let no_output = options(Some(8), None);
             assert_eq!(pass(source, &no_output), Err(Error::TooLarge));
-            let no_search = options(Some(1 << 30), Some(1 << 30));
-            assert_eq!(pass(source, &no_search), Err(Error::TooLarge));
+        }
+    }
+
+    #[test]
+    fn a_file_that_just_fits_keeps_room_for_the_search_for_line_breaks() {
+        let source = "final x = someFunction(firstArgument, anotherFunction(secondArgument, third), fourth);\n"
+            .repeat(200);
+        for language_version in [Version::LATEST_SHORT_STYLE, Version::LATEST] {
+            let mut options = Options {
+                language_version,
+                memory_limit: Some(1 << 30),
+                ..Options::default()
+            };
+            let needed = estimated_memory(&source, &options).unwrap();
+            options.memory_limit = Some(needed);
+            let found = format(&source, &options);
+            assert!(found.is_ok(), "{found:?}");
         }
     }
 

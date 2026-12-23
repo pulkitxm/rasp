@@ -22,22 +22,37 @@ pub fn estimated_memory(source: &str, options: &Options) -> Result<u64> {
         .map_err(|error| error.moved(source.len() - text.len()))?;
     let mut depth = 0_u64;
     let mut angle = 0_u64;
+    let mut arrows = 0_u64;
+    let mut outer = Vec::new();
     let mut output = bytes;
     for token in &scanned.tokens {
+        if matches!(
+            token.kind,
+            TokenKind::Semicolon | TokenKind::OpenBrace | TokenKind::CloseBrace
+        ) {
+            angle = 0;
+            arrows = 0;
+        }
         let breaks_line = match token.kind {
             TokenKind::OpenBrace
             | TokenKind::OpenBracket
             | TokenKind::OpenParen
             | TokenKind::InterpolationExpression => {
                 depth += 1;
+                outer.push(arrows);
                 token.kind != TokenKind::OpenParen
             }
             TokenKind::CloseBrace | TokenKind::CloseBracket | TokenKind::CloseParen => {
                 depth = depth.saturating_sub(1);
+                arrows = outer.pop().unwrap_or_default();
                 token.kind != TokenKind::CloseParen
             }
-            TokenKind::Lt | TokenKind::Arrow => {
-                angle = (angle + 1).min(DEEPEST_ANGLE);
+            TokenKind::Lt => {
+                angle += 1;
+                true
+            }
+            TokenKind::Arrow => {
+                arrows += 1;
                 true
             }
             TokenKind::Gt => {
@@ -52,18 +67,16 @@ pub fn estimated_memory(source: &str, options: &Options) -> Result<u64> {
                 angle = angle.saturating_sub(3);
                 true
             }
-            TokenKind::Semicolon | TokenKind::Comma => true,
+            TokenKind::Comma => {
+                arrows = outer.last().copied().unwrap_or_default();
+                true
+            }
+            TokenKind::Semicolon => true,
             _ => false,
         };
-        if matches!(
-            token.kind,
-            TokenKind::Semicolon | TokenKind::OpenBrace | TokenKind::CloseBrace
-        ) {
-            angle = 0;
-        }
         let lines = u64::from(breaks_line) + u64::from(token.comment_count);
-        output =
-            output.saturating_add((depth + angle).saturating_mul(INDENT).saturating_mul(lines));
+        let columns = depth + (angle + arrows).min(DEEPEST_ANGLE);
+        output = output.saturating_add(columns.saturating_mul(INDENT).saturating_mul(lines));
     }
     let needed = by_size
         .saturating_add(PER_TOKEN.saturating_mul(scanned.tokens.len() as u64))
@@ -118,6 +131,23 @@ mod tests {
         let compared = "var a = [b < c, d < e];\n".repeat(2_000);
         let found = estimated_memory(&compared, &Options::default()).unwrap_or_default();
         assert!(found < 32 * MIB, "{found}");
+    }
+
+    #[test]
+    fn counts_the_arrows_of_one_element_and_not_of_its_siblings() {
+        let arms = format!(
+            "var v = switch (x) {{\n{}}};\n",
+            "1 => 'v',\n".repeat(20_000)
+        );
+        let found = estimated_memory(&arms, &Options::default()).unwrap_or_default();
+        assert!(found < 100 * MIB, "{found}");
+        let nested = format!(
+            "var v = {}f({});\n",
+            "() => ".repeat(400),
+            "1, ".repeat(5_000)
+        );
+        let found = estimated_memory(&nested, &Options::default()).unwrap_or_default();
+        assert!(found > 20 * MIB, "{found}");
     }
 
     #[test]
