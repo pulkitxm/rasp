@@ -335,6 +335,8 @@ impl Rule for Guarded {
             }
             "LT10" => self.eval_on(context, from_first_code(&context.segment)),
             "ST08" => self.eval_on(context, without_blanks_in_brackets(&context.segment)),
+            "LT03" | "LT04" if starts_the_file(&context.segment) => Vec::new(),
+            "ST04" if !has_a_branch(&context.segment) => Vec::new(),
             "CV05" if !has_a_right_side(context) => Vec::new(),
             "CV10" if is_not_closed(context.segment.raw()) => Vec::new(),
             "LT06" if !is_plain_call(&context.segment) => Vec::new(),
@@ -361,7 +363,7 @@ impl Rule for Guarded {
             }
             "LT09" => keep_one_line_break(&mut results, context),
             "CV06" | "ST12" => keep_client_commands(&mut results, context),
-            "ST08" if is_templated(context) => {
+            "AL09" | "ST08" if is_templated(context) => {
                 for result in &mut results {
                     result.fixes.clear();
                 }
@@ -762,6 +764,18 @@ fn has_a_whole_when_clause(case: &ErasedSegment) -> bool {
             .count()
             >= 2
     })
+}
+
+fn starts_the_file(segment: &ErasedSegment) -> bool {
+    segment
+        .get_position_marker()
+        .is_some_and(|marker| marker.templated_slice.start == 0)
+}
+
+fn has_a_branch(case: &ErasedSegment) -> bool {
+    let branches = SyntaxSet::new(&[SyntaxKind::WhenClause, SyntaxKind::ElseClause]);
+    let mut parts = case.segments().iter();
+    parts.any(|part| branches.contains(part.get_type()))
 }
 
 fn has_a_right_side(context: &RuleContext<'_>) -> bool {

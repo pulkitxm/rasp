@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::str::FromStr as _;
 
+use super::fixed::BYTE_ORDER_MARK;
 use anyhow::{Result, anyhow, bail};
 use hashbrown::HashMap;
 use sqruff_lib::core::config::{ConfigLoader, FluffConfig, Value};
@@ -25,6 +26,7 @@ pub(super) fn core<'a>(settings: &'a Settings, key: &str) -> Option<&'a Value> {
 const STARTS: &[&str] = &["-- sqlfluff:", "-- sqruff:"];
 
 fn directives(text: &str) -> impl Iterator<Item = &str> {
+    let text = text.strip_prefix(BYTE_ORDER_MARK).unwrap_or(text);
     text.lines().filter_map(|line| {
         STARTS
             .iter()

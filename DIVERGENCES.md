@@ -543,10 +543,15 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
   does not fold case and the function takes no such part, `CP01` does not report
   the name, and `CP03` and `CP05` report it without changing it.
 - `CP05` changes only types that rasp knows, and `CP03` in BigQuery only its own
-  functions. In ClickHouse they change nothing.
+  functions. In ClickHouse they change nothing. `CP03` also leaves the name in a
+  statement such as `DROP FUNCTION myAvg` and the table functions of T-SQL,
+  since both name a function of the user.
 - `ST08` keeps the brackets of a row and of a subquery.
 - `ST01` keeps the `ELSE NULL` of a PL/SQL `CASE` statement, which raises an
-  error without it.
+  error without it, and that of a `CASE` with a comment. `AL05` keeps an alias
+  that follows a `--` comment.
+- `AL09` and `ST08` only report in a file with a templater, where
+  `:user_id AS user_id` names the column of a value.
 - `CV02` changes functions only in queries, and keeps `NVL` in Oracle.
 - `CV07` removes brackets only around a query that is a whole statement, and
   keeps those of `SET VAR (a, b) = (SELECT 1, 2)` in Spark SQL.
@@ -581,10 +586,11 @@ SELECT DISTINCT
 ```
 
 rasp hands `CP05`, `LT05`, `LT08`, `LT10` and `ST08` the statement without the
-blanks or comments they cannot handle. It does not ask `CV05`, `CV10` and `ST02`
-about an operator without a right side, a string that is not closed and a `CASE`
-without a whole `WHEN`. `U&'a' UESCAPE x` counts as a statement that cannot be
-parsed, and `ST08` only reports in a file with a templater. An option with a
+blanks or comments they cannot handle. It does not ask a rule about code that
+the rule cannot read: `CV05` about an operator without a right side, `CV10`
+about a string that is not closed, `ST02` and `ST04` about a `CASE` without a
+whole `WHEN`, `LT03` and `LT04` about an operator or a comma that starts the file.
+`U&'a' UESCAPE x` counts as a statement that cannot be parsed. An option with a
 value on which sqruff panics, such as `aliasing = foo`, is an error that names
 the option.
 

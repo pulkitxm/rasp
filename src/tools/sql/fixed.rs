@@ -24,7 +24,7 @@ use super::withheld::never_changes_case;
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
 const TOO_LARGE: &str = "Maximum parse";
-const BYTE_ORDER_MARK: char = '\u{feff}';
+pub(super) const BYTE_ORDER_MARK: char = '\u{feff}';
 
 #[derive(Debug)]
 pub(super) struct Unparsed {

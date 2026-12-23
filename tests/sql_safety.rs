@@ -1465,3 +1465,80 @@ fn an_operator_without_a_right_side_does_not_end_the_run() {
     let dir = project(&[(".sqruff", &config("exasol", "all")), ("a.sql", text)]);
     drop(rasp(dir.path(), &["lint"]));
 }
+
+fn with_placeholders(values: &str) -> String {
+    let config = config("postgres", "all\ntemplater = placeholder");
+    format!("{config}\n[sqruff:templater:placeholder]\nparam_style = colon\n{values}")
+}
+
+#[test]
+fn a_placeholder_keeps_the_name_of_its_column() {
+    let text = "SELECT\n    :user_id AS user_id,\n    x.b\nFROM x;\n";
+    let dir = project(&[(".sqruff", &with_placeholders("")), ("a.sql", text)]);
+    drop(rasp(dir.path(), &["lint", "--fix"]));
+    assert_eq!(read(dir.path(), "a.sql"), text);
+}
+
+#[test]
+fn a_placeholder_with_brackets_in_its_value_stops_no_fix() {
+    let text = "SELECT a\nFROM t\nWHERE b IN :ids AND a <> 1 AND c != 2;\n";
+    let config = with_placeholders("ids = (1, 2)\n");
+    let dir = project(&[(".sqruff", &config), ("a.sql", text)]);
+    let output = rasp(dir.path(), &["lint", "--fix"]);
+    assert_ne!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(read(dir.path(), "a.sql"), text.replace("!=", "<>"));
+}
+
+#[test]
+fn more_statements_that_do_not_end_the_run() {
+    for (dialect, text) in [
+        (
+            "clickhouse",
+            "SELECT count(CASE WHEN end >= start THEN 1 END) AS n FROM t;\n",
+        ),
+        ("clickhouse", "SELECT CASE END FROM t;\n"),
+        ("mysql", "SET @a = ?;\n"),
+        (
+            "snowflake",
+            "declare e exception (-20001.1);\nbegin return 1; end;\n",
+        ),
+        ("oracle", ":=\n  emp_rec2\n"),
+    ] {
+        let dir = project(&[(".sqruff", &config(dialect, "all")), ("a.sql", text)]);
+        for args in [&["lint"][..], &["fmt"], &["lint", "--fix"]] {
+            drop(rasp(dir.path(), args));
+        }
+    }
+}
+
+#[test]
+fn a_name_of_a_function_without_a_call_keeps_its_case() {
+    for dialect in ["mysql", "tsql", "sparksql", "postgres"] {
+        let text = "DROP FUNCTION IF EXISTS myAvg;\nSELECT COUNT(*), sum(a) FROM e;\n";
+        assert_eq!(
+            fixed(dialect, "CP03", text),
+            text.replace("sum", "SUM"),
+            "{dialect}"
+        );
+    }
+    let text = "SELECT COUNT(*) FROM fnSplit(@x, ',') AS s;\n";
+    assert_eq!(fixed("tsql", "CP03", text), text);
+}
+
+#[test]
+fn one_fix_beside_a_comment_does_not_stop_the_others() {
+    let text = "SELECT\n    a,\n    CASE\n        WHEN b = 1 THEN c -- first\n        ELSE NULL -- never\n    END AS x\nFROM t\nWHERE a != 1 AND b <> 1;\n";
+    let made = fixed("postgres", "ST01,CV01", text);
+    assert_eq!(made, text.replace("<>", "!="));
+    let text = "SELECT m2\nFROM\n    t1 -- c78\n    AS z4,\n    ct1 AS x\n;\n";
+    let made = fixed("postgres", "AL05", text);
+    assert_eq!(made, text.replace("ct1 AS x", "ct1"));
+}
+
+#[test]
+fn a_byte_order_mark_does_not_hide_a_setting() {
+    let text = "\u{feff}-- sqlfluff:rules:capitalisation.keywords:capitalisation_policy:upper\nselect a from t;\n";
+    for made in formatted("postgres", "", text) {
+        assert_eq!(made, text.replace("select a from", "SELECT a FROM"));
+    }
+}

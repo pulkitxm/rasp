@@ -168,6 +168,9 @@ impl View {
 
     fn write(&mut self, token: &ErasedSegment) {
         if !is_filled_in(token) {
+            if token.raw().is_empty() {
+                return;
+            }
             self.filled_in = None;
             self.text.push_str(token.raw());
             return;

@@ -8,6 +8,7 @@ use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::rules::noqa::IgnoreMask;
 use sqruff_lib::core::rules::{ErasedRule, LintPhase, crawl};
 use sqruff_lib_core::dialects::Dialect;
+use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::errors::{SQLBaseError, SQLParseError};
 use sqruff_lib_core::helpers::ToMatchable;
@@ -15,8 +16,9 @@ use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::linter::compute_anchor_edit_info;
 use sqruff_lib_core::parser::Parser;
 use sqruff_lib_core::parser::context::ParseContext;
-use sqruff_lib_core::parser::grammar::Nothing;
-use sqruff_lib_core::parser::parsers::StringParser;
+use sqruff_lib_core::parser::grammar::sequence::Sequence;
+use sqruff_lib_core::parser::grammar::{Nothing, Ref};
+use sqruff_lib_core::parser::parsers::{RegexParser, StringParser};
 use sqruff_lib_core::parser::segments::{ErasedSegment, Tables};
 use sqruff_lib_core::templaters::TemplatedFile;
 
@@ -29,6 +31,20 @@ const ONLY_EMPTY_LINES: &[&str] = &["LT12", "LT13", "LT15"];
 const ALWAYS_APART: &[&str] = &[",", ";", "(", ")", "=", "<", ">", "<=", ">=", "<>", "!="];
 
 pub(super) fn completed(mut dialect: Dialect) -> Dialect {
+    if dialect.name() == DialectKind::Snowflake {
+        let code = Sequence::new(vec![
+            Ref::new("NegativeSegment").to_matchable(),
+            Ref::new("ExceptionNumberSegment").to_matchable(),
+        ]);
+        let number = RegexParser::new("20[0-9]{3}", SyntaxKind::ExceptionCode);
+        dialect.add([
+            ("ExceptionCodeSegment".into(), code.to_matchable().into()),
+            (
+                "ExceptionNumberSegment".into(),
+                number.to_matchable().into(),
+            ),
+        ]);
+    }
     loop {
         let missing: HashSet<_> = dialect
             .validation_errors()
