@@ -236,15 +236,20 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y valgrind
       - name: Build rasp before and after this change
         env:
-          BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || github.event_name == 'workflow_dispatch' && 'main' || 'HEAD^1' }}
         run: |
           after=$(git rev-parse HEAD)
-          if [ "$BEFORE" != "HEAD^1" ]; then git fetch --depth=1 origin "$BEFORE"; fi
-          git checkout "$BEFORE"
+          if [ "$BEFORE" = "HEAD^1" ]; then
+            git checkout "$BEFORE"
+          else
+            git fetch --depth=1 origin "$BEFORE"
+            git checkout FETCH_HEAD
+          fi
           cargo build --release --locked --bin rasp --config "$ONE_UNIT"
           cp target/release/rasp "$RUNNER_TEMP/rasp-base"
           git checkout "$after"
           cargo build --release --locked --bin rasp --config "$ONE_UNIT"
+          stat -c '%s bytes %n' "$RUNNER_TEMP/rasp-base" target/release/rasp
       - run: python3 scripts/bench.py count --base "$RUNNER_TEMP/rasp-base" --head target/release/rasp --limit 3
 
   release-limits:
