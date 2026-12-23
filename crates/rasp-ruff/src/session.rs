@@ -29,6 +29,7 @@ pub struct Formatted {
     pub status: ExitStatus,
     pub attempted: usize,
     pub too_deep: Vec<PathBuf>,
+    pub summary: Vec<u8>,
 }
 
 impl Formatted {
@@ -37,6 +38,7 @@ impl Formatted {
             status: ExitStatus::Success,
             attempted: 0,
             too_deep: Vec::new(),
+            summary: Vec::new(),
         }
     }
 }

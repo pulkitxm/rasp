@@ -565,6 +565,7 @@ pub(crate) struct Formatted {
     pub(crate) code: u8,
     pub(crate) attempted: usize,
     pub(crate) too_deep: Vec<PathBuf>,
+    pub(crate) summary: Vec<u8>,
 }
 
 fn is_script(path: &Path) -> bool {
@@ -633,6 +634,7 @@ fn format_found(
         code: code(formatted.status),
         attempted: formatted.attempted,
         too_deep: formatted.too_deep,
+        summary: formatted.summary,
     })
 }
 

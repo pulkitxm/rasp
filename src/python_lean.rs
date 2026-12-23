@@ -53,6 +53,7 @@ pub(crate) struct Formatted {
     pub(crate) code: u8,
     pub(crate) attempted: usize,
     pub(crate) too_deep: Vec<PathBuf>,
+    pub(crate) summary: Vec<u8>,
 }
 
 impl Session {

@@ -1,6 +1,6 @@
 use std::fmt::{Display, Formatter};
 use std::io;
-use std::io::{BufWriter, Write, stderr};
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -31,7 +31,6 @@ use ruff_linter::registry::Rule;
 use ruff_linter::rules::flake8_quotes::settings::Quote;
 use ruff_linter::source_kind::{SourceError, SourceKind};
 use ruff_linter::{warn_user_once, warn_user_once_by_message};
-use ruff_python_ast::script::ScriptTag;
 use ruff_python_ast::{PySourceType, SourceType};
 use ruff_python_formatter::{FormatModuleError, QuoteStyle, format_module_source, format_range};
 use ruff_source_file::{LineIndex, LineRanges, OneIndexed, SourceFile, SourceFileBuilder};
@@ -225,11 +224,12 @@ pub(crate) fn format(
         writer.flush()?;
     }
 
+    let mut summary = Vec::new();
     // Report on the formatting changes.
     if config_arguments.log_level >= LogLevel::Default {
         if mode.is_diff() {
             // Allow piping the diff to e.g. a file by writing the summary to stderr
-            results.write_summary(&mut stderr().lock())?;
+            results.write_summary(&mut summary)?;
         } else if output_format.is_human_readable() {
             results.write_summary(out)?;
         }
@@ -245,6 +245,7 @@ pub(crate) fn format(
         status,
         attempted,
         too_deep,
+        summary,
     })
 }
 
@@ -261,17 +262,18 @@ pub(crate) fn format_path(
     limit: &DepthLimit,
 ) -> Result<FormatResult, FormatCommandError> {
     let script_mode = ScriptCacheMode::new(project.settings.preview, source_type, overrides);
-    if let Some(cache) = cache {
+    let caching = cache.and_then(|cache| {
         let relative_path = cache
             .relative_path(path)
             .expect("wrong package cache for file");
-
-        if let Ok(cache_key) = FileCacheKey::from_path(path, script_mode, &project.settings, cache)
-        {
-            if cache.is_formatted(relative_path, &cache_key) {
-                return Ok(FormatResult::Unchanged);
-            }
-        }
+        let cache_key =
+            FileCacheKey::from_path(path, script_mode, &project.settings, cache).ok()?;
+        Some((cache, relative_path, cache_key))
+    });
+    if let Some((cache, relative_path, cache_key)) = &caching
+        && cache.is_formatted(relative_path, cache_key)
+    {
+        return Ok(FormatResult::Unchanged);
     }
 
     // Extract the sources from the file.
@@ -306,7 +308,7 @@ pub(crate) fn format_path(
     };
 
     // Don't write back to the cache if formatting a range.
-    let cache = cache.filter(|_| range.is_none());
+    let caching = caching.filter(|_| range.is_none());
 
     // Format the source.
     let format_result = match format_source(&unformatted, Some(path), settings, range)? {
@@ -320,23 +322,6 @@ pub(crate) fn format_path(
                     FormatCommandError::Write(Some(path.to_path_buf()), err.into())
                 })?;
 
-                // Formatting can change script metadata or turn `#/// script` into a valid
-                // opening marker. The rewritten file may now use different settings.
-                let cache = cache.filter(|_| {
-                    matches!(script_mode, ScriptCacheMode::MetadataDisabled)
-                        || (script.is_none() && ScriptTag::parse(formatted.source_code()).is_none())
-                });
-                if let Some(cache) = cache {
-                    if let Ok(cache_key) =
-                        FileCacheKey::from_path(path, script_mode, &project.settings, cache)
-                    {
-                        let relative_path = cache
-                            .relative_path(path)
-                            .expect("wrong package cache for file");
-                        cache.set_formatted(relative_path.to_path_buf(), &cache_key);
-                    }
-                }
-
                 FormatResult::Formatted
             }
             FormatMode::Check | FormatMode::Diff => FormatResult::Diff {
@@ -345,16 +330,10 @@ pub(crate) fn format_path(
             },
         },
         FormattedSource::Unchanged => {
-            let cache = cache.filter(|_| script_mode.allows(script.as_ref()));
-            if let Some(cache) = cache {
-                if let Ok(cache_key) =
-                    FileCacheKey::from_path(path, script_mode, &project.settings, cache)
-                {
-                    let relative_path = cache
-                        .relative_path(path)
-                        .expect("wrong package cache for file");
-                    cache.set_formatted(relative_path.to_path_buf(), &cache_key);
-                }
+            if let Some((cache, relative_path, cache_key)) =
+                caching.filter(|_| script_mode.allows(script.as_ref()))
+            {
+                cache.set_formatted(relative_path.to_path_buf(), &cache_key);
             }
 
             FormatResult::Unchanged

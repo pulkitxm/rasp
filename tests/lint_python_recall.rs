@@ -124,11 +124,11 @@ fn a_damaged_cache_file_never_changes_the_report() {
     let first = found(&same_as_fresh(dir.path()));
     assert_eq!(first.len(), 2);
     let files = cache_files(&dir.path().join(".cache"));
-    assert!(!files.is_empty());
+    assert_ne!(files.len(), 0);
     for file in files {
         let whole = std::fs::read(&file).unwrap();
         let mut flipped: Vec<Vec<u8>> = (0..whole.len())
-            .step_by(whole.len() / 12 + 1)
+            .step_by(41)
             .map(|at| {
                 let mut bytes = whole.clone();
                 if let Some(byte) = bytes.get_mut(at) {
@@ -138,7 +138,7 @@ fn a_damaged_cache_file_never_changes_the_report() {
             })
             .collect();
         flipped.push(Vec::new());
-        flipped.push(whole.iter().copied().take(whole.len() / 2).collect());
+        flipped.push(whole.iter().copied().take(100).collect());
         for bytes in flipped {
             std::fs::write(&file, bytes).unwrap();
             assert_eq!(found(&rasp(dir.path(), &[])), first);
@@ -156,7 +156,7 @@ fn a_changed_nested_config_is_noticed() {
         ("pkg/sub/a.py", "import os\n"),
         ("pkg/sub/ruff.toml", "[lint]\nselect = [\"W\"]\n"),
     ]);
-    assert!(found(&same_as_fresh(dir.path())).is_empty());
+    assert_eq!(found(&same_as_fresh(dir.path())).len(), 0);
     write(
         dir.path(),
         "pkg/sub/ruff.toml",
@@ -174,14 +174,14 @@ fn a_new_module_changes_the_import_order_of_an_unchanged_file() {
         ("ruff.toml", "[lint]\nselect = [\"I\"]\n"),
         ("a.py", "import alpha\nimport requests\n"),
     ]);
-    assert!(found(&same_as_fresh(dir.path())).is_empty());
+    assert_eq!(found(&same_as_fresh(dir.path())).len(), 0);
     write(dir.path(), "alpha/one.py", "");
     assert_eq!(
         found(&same_as_fresh(dir.path())),
         [("a.py".to_owned(), "ruff/I001".to_owned())]
     );
     std::fs::remove_dir_all(dir.path().join("alpha")).unwrap();
-    assert!(found(&same_as_fresh(dir.path())).is_empty());
+    assert_eq!(found(&same_as_fresh(dir.path())).len(), 0);
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn a_new_submodule_file_changes_the_import_order() {
         ("src/alpha/keep.py", ""),
         ("a.py", "import alpha.sub\nimport requests\n"),
     ]);
-    assert!(found(&same_as_fresh(dir.path())).is_empty());
+    assert_eq!(found(&same_as_fresh(dir.path())).len(), 0);
     write(dir.path(), "src/alpha/sub.pyi", "");
     assert_eq!(
         found(&same_as_fresh(dir.path())),
@@ -207,7 +207,7 @@ fn a_warning_about_a_clean_file_is_repeated() {
     assert!(first.status.success(), "{first:?}");
     for _ in 0..2 {
         let run = same_as_fresh(dir.path());
-        assert!(found(&run).is_empty());
+        assert_eq!(found(&run).len(), 0);
         assert_eq!(warnings(&run).len(), 1, "{run:?}");
     }
 }
@@ -252,7 +252,7 @@ fn a_file_moved_into_a_package_is_judged_again() {
     ]);
     assert_eq!(found(&same_as_fresh(dir.path())).len(), 1);
     write(dir.path(), "pkg/__init__.py", "");
-    assert!(found(&same_as_fresh(dir.path())).is_empty());
+    assert_eq!(found(&same_as_fresh(dir.path())).len(), 0);
     std::fs::remove_file(dir.path().join("pkg/__init__.py")).unwrap();
     assert_eq!(found(&same_as_fresh(dir.path())).len(), 1);
 }
@@ -279,7 +279,7 @@ fn a_syntax_error_keeps_its_rule_below_a_nested_preview_config() {
     ]);
     settle();
     let first = found(&rasp(dir.path(), &["--no-fix"]));
-    assert!(!first.is_empty());
+    assert_ne!(first.len(), 0);
     assert_eq!(found(&same_as_fresh(dir.path())), first);
     write(
         dir.path(),

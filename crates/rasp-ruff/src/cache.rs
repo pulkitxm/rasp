@@ -85,7 +85,7 @@ pub(crate) struct FileCacheKey {
     settings: u64,
     len: u64,
     changed: (i64, i64),
-    file: u64,
+    file: (u64, u64),
     #[cache_key(ignore)]
     settled: bool,
 }
@@ -126,7 +126,10 @@ impl FileCacheKey {
             (metadata.ctime(), metadata.ctime_nsec())
         };
         #[cfg(unix)]
-        let file = std::os::unix::fs::MetadataExt::ino(&metadata);
+        let file = {
+            use std::os::unix::fs::MetadataExt;
+            (metadata.dev(), metadata.ino())
+        };
         #[cfg(windows)]
         let changed = {
             use std::os::windows::fs::MetadataExt;
@@ -134,7 +137,7 @@ impl FileCacheKey {
             (created / 10_000_000 - 11_644_473_600, created % 10_000_000)
         };
         #[cfg(windows)]
-        let file = 0;
+        let file = (0, 0);
         let modified = metadata.modified()?;
 
         Ok(FileCacheKey {
@@ -430,7 +433,9 @@ impl Cache {
     }
 
     pub(crate) fn set_formatted(&self, path: RelativePathBuf, key: &FileCacheKey) {
-        self.update(path, key, ChangeData::Formatted);
+        if key.settled {
+            self.update(path, key, ChangeData::Formatted);
+        }
     }
 }
 

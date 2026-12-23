@@ -30,7 +30,7 @@ fn said(output: &Output) -> String {
         String::from_utf8_lossy(bytes)
             .lines()
             .filter(|line| !line.contains("debug build") && !line.starts_with("Scanned"))
-            .map(|line| format!("{line}\n"))
+            .flat_map(|line| [line, "\n"])
             .collect()
     };
     format!(
@@ -172,4 +172,25 @@ fn a_notebook_with_another_extension_keeps_its_numbers() {
         assert!(after.contains("123456789012345678901234567890"), "{after}");
         assert!(after.find("\"a\": 2") < after.find("\"z\": 1"), "{after}");
     }
+}
+
+#[test]
+fn the_summary_comes_after_the_diff() {
+    let dir = project(&[("a.py", "x  = 1\n"), ("b.py", "y  = 1\n")]);
+    let log = std::fs::File::create(dir.path().join("log.txt")).unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--diff"])
+        .current_dir(dir.path())
+        .env("RASP_CACHE_DIR", dir.path().join(".cache"))
+        .stdout(log.try_clone().unwrap())
+        .stderr(log)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1));
+    let log = std::fs::read_to_string(dir.path().join("log.txt")).unwrap();
+    assert!(log.contains("+y = 1"), "{log}");
+    assert!(
+        log.find("+y = 1") < log.find("2 files would be reformatted"),
+        "{log}"
+    );
 }

@@ -16,6 +16,7 @@ pub(crate) struct Tally {
 pub(crate) struct Captured {
     pub(crate) code: u8,
     pub(crate) stdout: String,
+    summary: Vec<u8>,
     pub(crate) files: usize,
     pub(crate) tally: Option<Tally>,
     pub(crate) duration: std::time::Duration,
@@ -32,6 +33,7 @@ impl Captured {
             out.write_all(line.as_bytes())?;
         }
         out.flush()?;
+        std::io::stderr().lock().write_all(&self.summary)?;
         Ok(())
     }
 
@@ -121,6 +123,7 @@ impl Run {
             code: formatted.code,
             tally: stdout.lines().rev().find_map(summary),
             stdout,
+            summary: formatted.summary,
             files: formatted.attempted,
             duration: self.started.elapsed(),
             terse: self.terse,
