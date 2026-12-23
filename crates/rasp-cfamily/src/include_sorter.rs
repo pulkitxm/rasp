@@ -4,6 +4,7 @@ Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
 use crate::lexer::{is_clang_format_off, is_clang_format_on};
+use crate::numbers::saturate;
 use crate::posix_regex::PosixRegex;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{
@@ -65,12 +66,16 @@ fn sort_cpp_includes(
     };
     let has_raw_strings = code.contains("R\"");
 
-    while search_from < bytes.len() && previous <= last_directive {
+    while let Some(first) = bytes.get(search_from)
+        && previous <= last_directive
+    {
         let mut pos = Some(search_from);
-        if bytes[search_from] != b'\n' {
+        if *first != b'\n' {
             pos = find_newline(code, search_from + 1);
             while let Some(newline) = pos
-                && bytes[newline - 1] == b'\\'
+                && bytes
+                    .get(..newline)
+                    .is_some_and(|before| before.ends_with(b"\\"))
             {
                 pos = find_newline(code, newline + 1);
             }
@@ -172,12 +177,11 @@ fn sort_block(
     let include_blocks = style.include_style.include_blocks;
     let begin = first.offset;
     let end = last.offset + last.text.len();
-    let mut indices: Vec<usize> = (0..includes.len()).collect();
+    let mut sorted: Vec<(usize, &IncludeDirective<'_>)> = includes.iter().enumerate().collect();
     let options = style.sort_includes;
 
     if options.enabled {
-        indices.sort_by_cached_key(|&index| {
-            let include = &includes[index];
+        sorted.sort_by_cached_key(|(_, include)| {
             let stem = if options.ignore_extension {
                 without_extension(include.file_name)
             } else {
@@ -200,13 +204,12 @@ fn sort_block(
         });
     }
 
-    indices.dedup_by(|&mut current, &mut kept| {
-        trim(includes[current].text) == trim(includes[kept].text)
-            && is_header(includes[current].file_name)
+    sorted.dedup_by(|(_, current), (_, kept)| {
+        trim(current.text) == trim(kept.text) && is_header(current.file_name)
     });
 
-    if indices.len() == includes.len()
-        && indices.is_sorted()
+    if sorted.len() == includes.len()
+        && sorted.is_sorted_by_key(|(index, _)| *index)
         && include_blocks == IncludeBlocksStyle::Preserve
     {
         return;
@@ -214,8 +217,7 @@ fn sort_block(
 
     let mut current_category = first.category;
     let mut result = String::with_capacity(end - begin);
-    for &index in &indices {
-        let include = &includes[index];
+    for (_, include) in sorted {
         if !result.is_empty() {
             result.push('\n');
             if include_blocks == IncludeBlocksStyle::Regroup && current_category != include.category
@@ -227,42 +229,42 @@ fn sort_block(
         current_category = include.category;
     }
 
-    let original = code.get(begin..end).unwrap_or_default();
+    let Some(original) = code.get(begin..end) else {
+        return;
+    };
     if result == original || result.replace("\r\n", "\n") == original.replace("\r\n", "\n") {
         return;
     }
-    let _ = replaces.add(Replacement::range(begin as u32, end as u32, result));
+    let _ = replaces.add(Replacement::range(saturate(begin), saturate(end), result));
 }
 
-fn next_boundary(code: &str, from: usize) -> usize {
-    (from..code.len())
-        .find(|&index| code.is_char_boundary(index))
-        .unwrap_or(code.len())
+fn find_from(code: &str, from: usize, needle: &str) -> Option<usize> {
+    let (start, rest) = (from..=code.len()).find_map(|start| Some((start, code.get(start..)?)))?;
+    rest.find(needle).map(|index| start + index)
 }
 
 fn find_newline(code: &str, from: usize) -> Option<usize> {
-    let from = next_boundary(code, from);
-    code[from..].find('\n').map(|index| from + index)
+    find_from(code, from, "\n")
 }
 
 fn find_comment_end(code: &str, from: usize) -> Option<usize> {
-    let from = next_boundary(code, from);
-    code[from..].find("*/").map(|index| from + index)
+    find_from(code, from, "*/")
 }
 
 fn last_include_directive(code: &str) -> Option<usize> {
     code.rmatch_indices('#')
         .map(|(index, _)| index)
-        .find(|&index| strip_include_keyword(&code[index..]).is_some())
+        .find(|&index| code.get(index..).and_then(strip_include_keyword).is_some())
 }
 
 fn raw_string_delimiter(line: &str) -> Option<&str> {
     line.match_indices("R\"").find_map(|(index, prefix)| {
-        let rest = &line[index + prefix.len()..];
+        let rest = line.get(index + prefix.len()..)?;
         let length = rest.bytes().position(|byte| {
             !byte.is_ascii_alphanumeric() && !b"][_{}#<>%:;.?*+/^&\\$|~!=,'-".contains(&byte)
         })?;
-        (rest.as_bytes()[length] == b'(').then(|| &rest[..length])
+        let (delimiter, after) = rest.split_at_checked(length)?;
+        after.starts_with('(').then_some(delimiter)
     })
 }
 
@@ -274,8 +276,8 @@ fn strip_include_keyword(directive: &str) -> Option<&str> {
 
 fn include_name(line: &str) -> Option<&str> {
     let rest = strip_include_keyword(line.trim_start_matches(BLANKS))?;
-    let name = &rest[rest.find(['"', '<'])?..];
-    let end = name[1..].find(['"', '>'])?;
+    let name = rest.get(rest.find(['"', '<'])?..)?;
+    let end = name.get(1..)?.find(['"', '>'])?;
     name.get(..end + 2)
 }
 
@@ -376,12 +378,10 @@ fn starts_with_insensitive(text: &str, prefix: &str) -> bool {
 
 fn matching_stem(path: &str) -> &str {
     let name = path_file_name(path);
-    let end = name
-        .bytes()
-        .skip(1)
-        .position(|byte| byte == b'.')
-        .map_or(name.len(), |index| index + 1);
-    &name[..end]
+    name.match_indices('.')
+        .find(|(index, _)| *index != 0)
+        .and_then(|(index, _)| name.get(..index))
+        .unwrap_or(name)
 }
 
 const fn is_separator(byte: u8) -> bool {
@@ -399,44 +399,44 @@ fn file_name_position(path: &str) -> usize {
     }
     match position {
         None => 0,
-        Some(1) if is_separator(bytes[0]) => 0,
+        Some(1) if bytes.first().copied().is_some_and(is_separator) => 0,
         Some(position) => position + 1,
     }
 }
 
 fn root_directory_start(path: &str) -> Option<usize> {
     let bytes = path.as_bytes();
-    if cfg!(windows) && bytes.len() > 2 && bytes[1] == b':' && is_separator(bytes[2]) {
-        return Some(2);
+    match bytes {
+        [_, b':', separator, ..] if cfg!(windows) && is_separator(*separator) => Some(2),
+        [first, second, third, _, ..]
+            if is_separator(*first) && first == second && !is_separator(*third) =>
+        {
+            bytes
+                .iter()
+                .skip(2)
+                .position(|&byte| is_separator(byte))
+                .map(|index| index + 2)
+        }
+        [first, ..] if is_separator(*first) => Some(0),
+        _ => None,
     }
-    if bytes.len() > 3 && is_separator(bytes[0]) && bytes[0] == bytes[1] && !is_separator(bytes[2])
-    {
-        return bytes[2..]
-            .iter()
-            .position(|&byte| is_separator(byte))
-            .map(|index| index + 2);
-    }
-    bytes
-        .first()
-        .copied()
-        .is_some_and(is_separator)
-        .then_some(0)
 }
 
 fn path_file_name(path: &str) -> &str {
     let bytes = path.as_bytes();
     let root = root_directory_start(path);
-    let mut end = bytes.len();
-    while end > 0 && Some(end - 1) != root && is_separator(bytes[end - 1]) {
-        end -= 1;
-    }
+    let end = bytes
+        .iter()
+        .enumerate()
+        .rfind(|(index, byte)| Some(*index) == root || !is_separator(**byte))
+        .map_or(0, |(index, _)| index + 1);
     if bytes.last().copied().is_some_and(is_separator)
         && root.is_none_or(|root| end.wrapping_sub(1) > root)
     {
         return ".";
     }
-    let start = file_name_position(&path[..end]);
-    &path[start..end]
+    let path = path.get(..end).unwrap_or(path);
+    path.get(file_name_position(path)..).unwrap_or(path)
 }
 
 fn extension_position(name: &str) -> Option<usize> {
@@ -445,12 +445,16 @@ fn extension_position(name: &str) -> Option<usize> {
 
 fn stem(path: &str) -> &str {
     let name = path_file_name(path);
-    &name[..extension_position(name).unwrap_or(name.len())]
+    extension_position(name)
+        .and_then(|end| name.get(..end))
+        .unwrap_or(name)
 }
 
 fn without_extension(path: &str) -> &str {
     match path.rfind('.') {
-        Some(position) if position >= file_name_position(path) => &path[..position],
+        Some(position) if position >= file_name_position(path) => {
+            path.get(..position).unwrap_or(path)
+        }
         _ => path,
     }
 }
@@ -535,6 +539,39 @@ mod tests {
         };
         assert_eq!(sort(style, &expand(before), file_name), expand(after));
         assert!(sort_includes(style, &expand(after), file_name).is_empty());
+    }
+
+    #[test]
+    fn names_with_wide_characters() {
+        let regroup = llvm(IncludeBlocksStyle::Regroup);
+        assert_eq!(
+            sort(
+                &regroup,
+                "\u{feff}/*\u{e9}*/\n#include \"\u{e9}.h\"\n#include \"a\u{4e2d}\"\nR\"\u{e9}(\n",
+                "\u{e9}.cpp"
+            ),
+            "\u{feff}/*\u{e9}*/\n#include \"\u{e9}.h\"\n\n#include \"a\u{4e2d}\"\nR\"\u{e9}(\n"
+        );
+        for code in [
+            "\u{e9}#include \"b\"\n#include <\u{e9}",
+            "#include \"\u{e9}\\\n\u{4e2d}\"\n#include \"a\" /*\u{e9}",
+            "/\u{e9}*/\n#include \"b\"\n/*\u{e9}",
+            "#include \"b\"\n#include \"a\"\u{e9}\n#\u{e9}",
+            "/*",
+        ] {
+            let _ = sort(&regroup, code, "\u{4e2d}/.\u{e9}.");
+        }
+        for (path, name, stem_of) in [
+            ("\u{e9}/\u{4e2d}.h", "\u{4e2d}.h", "\u{4e2d}"),
+            ("//\u{e9}", "//\u{e9}", "//\u{e9}"),
+            ("/\u{e9}/", ".", "."),
+            ("/", "/", "/"),
+            ("", "", ""),
+            (".\u{e9}", ".\u{e9}", ""),
+        ] {
+            assert_eq!(path_file_name(path), name, "{path}");
+            assert_eq!(stem(path), stem_of, "{path}");
+        }
     }
 
     #[test]
