@@ -5,7 +5,7 @@ use anyhow::{Context as _, Result, anyhow};
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
 use sqruff_lib::ignore::IgnoreFile;
 
-use self::config::settings;
+use self::config::{settings, settings_for};
 use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
 use super::lint_cache::Linted;
@@ -14,6 +14,7 @@ use crate::diagnostic::Severity;
 use crate::fmt::Left;
 
 mod config;
+mod dialect;
 mod fixed;
 mod guard;
 mod lexer;
@@ -37,7 +38,7 @@ fn quiet() {
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     quiet();
-    let settings = settings(path)?;
+    let settings = settings_for(path, text)?;
     Limits::new(&settings)?.require(text)?;
     match Setup::of(settings, text, Use::Format)?.fix(path, text)? {
         Rewritten::Text(fixed) => Ok(fixed),
@@ -47,7 +48,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 }
 
 pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
-    let setup = Setup::of(settings(path)?, before, Use::Format)?;
+    let setup = Setup::of(settings_for(path, before)?, before, Use::Format)?;
     Ok(same_code(&setup, before, after).is_ok())
 }
 
@@ -183,7 +184,7 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Fixed {
 }
 
 fn fix_file(file: &Path, text: &str) -> Result<Rewritten> {
-    let settings = settings(file)?;
+    let settings = settings_for(file, text)?;
     if Limits::new(&settings)?.require(text).is_err() {
         return Ok(Rewritten::Text(text.to_owned()));
     }
@@ -214,7 +215,7 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Linted {
 
 fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
     let text = std::fs::read_to_string(file)?;
-    let settings = settings(file)?;
+    let settings = settings_for(file, &text)?;
     let found = |rule: String, severity: Severity, (line, column): (usize, usize), message| Found {
         rule,
         severity,
