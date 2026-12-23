@@ -152,11 +152,6 @@ impl Crawl {
                 .push(format!("{more} more messages about the sitemaps"));
         }
     }
-
-    fn finished(mut self) -> Self {
-        self.finish();
-        self
-    }
 }
 
 #[derive(Debug)]
@@ -514,6 +509,12 @@ impl<F: Fn(&Url, Duration) -> Result<Files>> Source for F {
 }
 
 pub(crate) fn crawl(start: &[Url], limits: Limits, watch: &Watch, source: &dyn Source) -> Crawl {
+    let mut found = gather(start, limits, watch, source);
+    found.finish();
+    found
+}
+
+pub(crate) fn gather(start: &[Url], limits: Limits, watch: &Watch, source: &dyn Source) -> Crawl {
     let mut found = Crawl::default();
     let mut seen: HashSet<Url> = HashSet::new();
     let mut queue: VecDeque<(Url, usize)> = VecDeque::new();
@@ -544,7 +545,7 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, watch: &Watch, source: &dyn S
                 limits.time.as_secs(),
                 queue.len() + 1 + unread
             ));
-            return found.finished();
+            return found;
         }
         watch.doing(found.so_far(queue.len() + 1));
         let files = match source.files(&named, left) {
@@ -616,7 +617,7 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, watch: &Watch, source: &dyn S
                 }
             }
             if !found.take(&url, document.pages, limits) {
-                return found.finished();
+                return found;
             }
         }
     }
@@ -626,7 +627,7 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, watch: &Watch, source: &dyn S
             limits.files
         ));
     }
-    found.finished()
+    found
 }
 
 #[cfg(test)]

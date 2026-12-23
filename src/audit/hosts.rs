@@ -5,13 +5,40 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use url::Url;
 
-use super::discover::public_origins;
 use super::live::{self, AnotherSite, Headers, NoAnswer, REQUEST_WITHIN, Status, same_site};
 use super::markup;
 use super::sitemap::{Crawl, Entry, Files, LIMITS, Listed, Source, listed, long, short, unpacked};
 use crate::style::plural;
 
 const MOST_NAMED: usize = 10;
+
+fn public_origins(entries: &[Entry], preferred: Option<&Url>) -> Vec<Url> {
+    if let Some(own) = preferred
+        && entries.iter().any(|entry| same_site(&entry.url, own))
+    {
+        return vec![own.clone()];
+    }
+    let own_files = preferred.map(|own| format!("{}/", live::origin(own)));
+    let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for entry in entries.iter().filter(|entry| entry.url.scheme() != "file") {
+        let count = counts.entry(live::origin(&entry.url)).or_default();
+        let own = own_files
+            .as_deref()
+            .is_some_and(|own| entry.sitemap.starts_with(own));
+        count.0 += 1;
+        count.1 += usize::from(own);
+    }
+    let most = counts.values().max().copied();
+    counts
+        .into_iter()
+        .filter(|(_, count)| Some(*count) == most)
+        .filter_map(|(origin, _)| Url::parse(&origin).ok())
+        .collect()
+}
+
+pub(crate) fn public_origin(entries: &[Entry], preferred: Option<&Url>) -> Option<Url> {
+    public_origins(entries, preferred).into_iter().next()
+}
 
 struct Elsewhere {
     named: Url,
@@ -71,9 +98,16 @@ impl<'a> Sitemaps<'a> {
     fn found(&self, url: &Url, left: Duration) -> Result<Opened> {
         let bytes = unpacked(self.read(url, left)?, LIMITS.bytes)?;
         if markup::is_html(&bytes) {
-            return Err(NoSitemap("it answers with a web page".to_owned()).into());
+            return Err(NoSitemap {
+                reason: "it answers with a web page".to_owned(),
+                page: true,
+            }
+            .into());
         }
-        let listed = listed(&bytes, url).map_err(|error| NoSitemap(format!("{error:#}")))?;
+        let listed = listed(&bytes, url).map_err(|error| NoSitemap {
+            reason: format!("{error:#}"),
+            page: false,
+        })?;
         Ok((bytes, listed))
     }
 
@@ -95,10 +129,23 @@ impl<'a> Sitemaps<'a> {
             }
             return Ok(None);
         }
-        if error.is::<NoSitemap>() || error.is::<AnotherSite>() {
+        if let Some(NoSitemap { reason, page }) = error.downcast_ref::<NoSitemap>() {
+            if !page {
+                drop(
+                    self.unread_own
+                        .borrow_mut()
+                        .insert(own.clone(), reason.clone()),
+                );
+            }
             return Ok(None);
         }
-        Err(error)
+        if error.is::<AnotherSite>() {
+            return Ok(None);
+        }
+        Err(error.context(format!(
+            "the audited site has {} at the same path",
+            short(own.as_str())
+        )))
     }
 
     fn other_file(&self, url: &Url, left: Duration) -> Result<Opened> {
@@ -200,22 +247,63 @@ impl<'a> Sitemaps<'a> {
         Ok(files)
     }
 
-    fn beside(&self, crawl: &Crawl, url: &Url, levels: usize) -> bool {
-        crawl.parents.get(url).is_some_and(|parents| {
-            levels > 0
-                && parents.iter().all(|parent| {
-                    parent.as_ref().is_some_and(|parent| {
-                        self.paired.borrow().contains(parent)
-                            || self.beside(crawl, parent, levels - 1)
-                    })
+    fn beside(&self, crawl: &Crawl) -> BTreeSet<Url> {
+        let mut found = self.paired.borrow().clone();
+        for _ in 0..=LIMITS.depth {
+            let more: Vec<Url> = crawl
+                .parents
+                .iter()
+                .filter(|(url, parents)| {
+                    !found.contains(url)
+                        && parents.iter().all(|parent| {
+                            parent
+                                .as_ref()
+                                .is_some_and(|parent| parent == *url || found.contains(parent))
+                        })
                 })
-        })
+                .map(|(url, _)| url.clone())
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            found.extend(more);
+        }
+        found
+    }
+
+    fn asked_for(&self, crawl: &Crawl) -> BTreeSet<Url> {
+        let direct = self.direct.borrow();
+        let mut found = BTreeSet::new();
+        for _ in 0..=LIMITS.depth {
+            let more: Vec<Url> = crawl
+                .parents
+                .iter()
+                .filter(|(url, parents)| {
+                    same_site(url, self.origin)
+                        && parents.iter().any(|parent| {
+                            parent.as_ref().is_none_or(|parent| {
+                                let own = on(self.origin, parent);
+                                !same_site(parent, self.origin)
+                                    || (found.contains(&own) && direct.contains(&own))
+                            })
+                        })
+                })
+                .map(|(url, _)| on(self.origin, url))
+                .filter(|own| !found.contains(own))
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            found.extend(more);
+        }
+        found
     }
 
     pub(crate) fn settle(&self, crawl: &mut Crawl, public: &Url) {
         let facts = self.facts(crawl, public);
         let mut told = Told::default();
-        for copy in &facts.copies {
+        let doubted = self.doubted.borrow().clone();
+        for copy in facts.copies.iter().filter(|copy| !doubted.contains(copy)) {
             told.instead.entry(live::origin(copy)).or_default().0 += 1;
         }
         self.judge_read(crawl, &facts, &mut told);
@@ -261,50 +349,51 @@ impl<'a> Sitemaps<'a> {
             .filter(|entry| same_site(&entry.url, self.origin))
             .map(|entry| &*entry.sitemap)
             .collect();
+        let asked_for = self.asked_for(crawl);
+        let doubted = self.doubted.borrow();
+        let unread = self.unread.borrow();
+        let copies = self.copies.borrow();
         Facts {
             public,
-            copies: self
-                .copies
-                .borrow()
-                .difference(&self.doubted.borrow())
+            beside: self.beside(crawl),
+            copies: copies
+                .iter()
+                .filter(|copy| {
+                    !doubted.contains(copy) || unread.iter().any(|one| one.named == **copy)
+                })
                 .cloned()
                 .collect(),
             names_itself: own_pages
                 .into_iter()
                 .filter_map(|sitemap| Url::parse(sitemap).ok())
-                .any(|sitemap| {
-                    direct.contains(&on(self.origin, &sitemap))
-                        && self.asked_for(crawl, &sitemap, LIMITS.depth)
-                }),
+                .map(|sitemap| on(self.origin, &sitemap))
+                .any(|own| direct.contains(&own) && asked_for.contains(&own)),
         }
     }
 
-    fn asked_for(&self, crawl: &Crawl, url: &Url, levels: usize) -> bool {
-        crawl.parents.get(url).is_none_or(|parents| {
-            parents.iter().any(|parent| {
-                parent.as_ref().is_none_or(|parent| {
-                    !same_site(parent, self.origin)
-                        || (levels > 0
-                            && self.direct.borrow().contains(&on(self.origin, parent))
-                            && self.asked_for(crawl, parent, levels - 1))
-                })
-            })
-        })
+    fn only_a_site_names(&self, crawl: &Crawl, facts: &Facts<'_>, url: &Url) -> bool {
+        let of_a_site =
+            |url: &Url| facts.is_public(url) || facts.has_copies(url) || self.sibling(url);
+        facts.beside.contains(url)
+            && crawl
+                .parents
+                .get(url)
+                .is_some_and(|parents| parents.iter().flatten().all(of_a_site))
     }
 
-    fn sibling(&self, url: &Url, with_own: bool) -> bool {
+    fn sibling(&self, url: &Url) -> bool {
         self.elsewhere
             .borrow()
             .iter()
-            .any(|other| (other.has_own || !with_own) && same_site(&other.named, url))
+            .any(|other| other.has_own && same_site(&other.named, url))
     }
 
-    fn judge_read(&self, crawl: &Crawl, facts: &Facts<'_>, told: &mut Told) {
+    fn judge_read(&self, crawl: &mut Crawl, facts: &Facts<'_>, told: &mut Told) {
         let only_there = |url: &Url| {
             let stands_for =
-                facts.has_copies(url) || (facts.copies.is_empty() && self.sibling(url, true));
+                facts.has_copies(url) || (facts.copies.is_empty() && self.sibling(url));
             (facts.is_public(url) || (stands_for && !facts.names_itself))
-                && !self.beside(crawl, url, LIMITS.depth)
+                && !self.only_a_site_names(crawl, facts, url)
         };
         let no_copy = |url: &Url| {
             format!(
@@ -323,48 +412,57 @@ impl<'a> Sitemaps<'a> {
                 told.left.entry(host).or_default().push(one.named.clone());
             }
         }
-        let mixed = self.mixed.borrow();
-        told.lost.extend(
-            mixed
-                .iter()
-                .filter(|url| facts.is_public(url) && !self.beside(crawl, url, LIMITS.depth))
-                .map(no_copy),
-        );
+        for url in self
+            .mixed
+            .borrow()
+            .iter()
+            .filter(|url| facts.is_public(url))
+        {
+            if self.only_a_site_names(crawl, facts, url) {
+                crawl
+                    .entries
+                    .retain(|entry| *entry.sitemap != *url.as_str() || !same_site(&entry.url, url));
+                told.left
+                    .entry(live::origin(url))
+                    .or_default()
+                    .push(url.clone());
+            } else {
+                told.lost.push(no_copy(url));
+            }
+        }
     }
 
     fn judge_unread(&self, crawl: &mut Crawl, facts: &Facts<'_>, told: &mut Told) {
         let direct = self.direct.borrow();
-        let of_a_site =
-            |url: &Url| facts.is_public(url) || facts.has_copies(url) || self.sibling(url, false);
+        let all_copies = self.copies.borrow();
+        let all_named = self.named.borrow();
+        let unread_own = self.unread_own.borrow();
         for one in self.unread.borrow().iter() {
             let named = &one.named;
             let own = on(self.origin, named);
-            let another =
-                direct.contains(&own)
-                    || self.doubted.borrow().contains(named)
-                    || (!facts.has_copies(named)
-                        && self.named.borrow().iter().any(|other| {
-                            on(self.origin, other) == own && !same_site(other, named)
-                        }));
-            let only_a_site_names_it = !one.has_own
-                && self.beside(crawl, named, LIMITS.depth)
-                && crawl
-                    .parents
-                    .get(named)
-                    .is_some_and(|parents| parents.iter().flatten().all(of_a_site));
+            let shares = |other: &Url| on(self.origin, other) == own && !same_site(other, named);
+            let another = direct.contains(&own)
+                || if facts.has_copies(named) {
+                    all_copies.contains(named) && all_copies.iter().any(shares)
+                } else {
+                    all_named.iter().any(shares)
+                };
             let shown = short(named.as_str());
             let reason = long(&one.reason);
             if one.damaged {
                 told.lost
                     .push(format!("the sitemap {shown} arrived damaged: {reason}"));
-            } else if only_a_site_names_it {
+            } else if !one.has_own && self.only_a_site_names(crawl, facts, named) {
                 crawl.notes.push(format!(
                     "left out the sitemap {shown}, which only the sitemaps of another site name: {reason}"
                 ));
             } else if !one.has_own {
                 told.lost.push(format!(
-                    "cannot use the sitemap {shown}: {} has no such file, and {reason}",
-                    live::origin(self.origin)
+                    "cannot use the sitemap {shown}: {}, and {reason}",
+                    unread_own.get(&own).map_or_else(
+                        || format!("{} has no such file", live::origin(self.origin)),
+                        |reason| long(reason)
+                    )
                 ));
             } else if another {
                 told.lost.push(format!(
@@ -414,6 +512,7 @@ impl<'a> Sitemaps<'a> {
 
 struct Facts<'a> {
     public: &'a Url,
+    beside: BTreeSet<Url>,
     copies: Vec<Url>,
     names_itself: bool,
 }
@@ -457,7 +556,8 @@ impl Source for Sitemaps<'_> {
             .iter()
             .filter(|copy| !known(copy))
             .filter(|copy| {
-                direct.contains(&own(copy))
+                public.iter().any(|public| same_site(public, self.origin))
+                    || direct.contains(&own(copy))
                     || copies
                         .iter()
                         .any(|other| own(other) == own(copy) && !same_site(other, copy))
@@ -469,11 +569,14 @@ impl Source for Sitemaps<'_> {
 }
 
 #[derive(Debug)]
-struct NoSitemap(String);
+struct NoSitemap {
+    reason: String,
+    page: bool,
+}
 
 impl std::fmt::Display for NoSitemap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.reason)
     }
 }
 
@@ -488,11 +591,12 @@ fn on(origin: &Url, url: &Url) -> Url {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::collections::BTreeSet;
+    use std::time::{Duration, Instant};
 
     use url::Url;
 
-    use super::Sitemaps;
+    use super::{Crawl, Sitemaps};
     use crate::audit::live::Headers;
 
     #[test]
@@ -514,5 +618,30 @@ mod tests {
             );
             assert!(sitemaps.direct.borrow().contains(&own), "{asked}");
         }
+    }
+
+    #[test]
+    fn many_indexes_that_name_each_other_are_judged_at_once() {
+        let url = |text: &str| Url::parse(text).unwrap();
+        let origin = url("http://shop.test/");
+        let headers = Headers::default();
+        let sitemaps = Sitemaps::new(&origin, &headers, None);
+        let top = url("http://public.test/i.xml");
+        _ = sitemaps.paired.borrow_mut().insert(top.clone());
+        let mut crawl = Crawl::default();
+        let mut above: BTreeSet<Option<Url>> = [Some(top)].into();
+        for layer in 0..5 {
+            let names: Vec<Url> = (0..199)
+                .map(|n| url(&format!("http://public.test/{layer}-{n}.xml")))
+                .collect();
+            crawl
+                .parents
+                .extend(names.iter().map(|name| (name.clone(), above.clone())));
+            above = names.into_iter().map(Some).collect();
+        }
+        let started = Instant::now();
+        assert_eq!(sitemaps.beside(&crawl).len(), 996);
+        assert!(sitemaps.asked_for(&crawl).is_empty());
+        assert!(started.elapsed() < Duration::from_secs(20));
     }
 }

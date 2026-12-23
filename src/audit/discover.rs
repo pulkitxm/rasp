@@ -8,14 +8,14 @@ use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use url::Url;
 
 use super::config::{SitemapSource, WebConfig};
-use super::hosts::Sitemaps;
+use super::hosts::{Sitemaps, public_origin};
 use super::live::{self, Headers, REQUEST_WITHIN, Status, same_site};
 use super::markup::{self, Kind};
 use super::pages::{
     Choice, LeftOut, ListedPage, Page, Reason, choose, display_path, key, read_list,
 };
 use super::serve::{below, resolve};
-use super::sitemap::{self, Crawl, Entry, Files, LIMITS, LONGEST_ADDRESS, Watch};
+use super::sitemap::{self, Crawl, Files, LIMITS, LONGEST_ADDRESS, Watch};
 use super::static_audit::excludes;
 
 pub(crate) const MISSING: &str = "sitemap-missing-page";
@@ -320,34 +320,6 @@ fn folder_crawl(dir: &Path, given: Option<&Path>) -> Result<Option<Crawl>> {
         *note = note.replace(&format!("{base}/"), "");
     }
     Ok(Some(crawl))
-}
-
-pub(crate) fn public_origins(entries: &[Entry], preferred: Option<&Url>) -> Vec<Url> {
-    if let Some(own) = preferred
-        && entries.iter().any(|entry| same_site(&entry.url, own))
-    {
-        return vec![own.clone()];
-    }
-    let own_files = preferred.map(|own| format!("{}/", live::origin(own)));
-    let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-    for entry in entries.iter().filter(|entry| entry.url.scheme() != "file") {
-        let count = counts.entry(live::origin(&entry.url)).or_default();
-        let own = own_files
-            .as_deref()
-            .is_some_and(|own| entry.sitemap.starts_with(own));
-        count.0 += 1;
-        count.1 += usize::from(own);
-    }
-    let most = counts.values().max().copied();
-    counts
-        .into_iter()
-        .filter(|(_, count)| Some(*count) == most)
-        .filter_map(|(origin, _)| Url::parse(&origin).ok())
-        .collect()
-}
-
-fn public_origin(entries: &[Entry], preferred: Option<&Url>) -> Option<Url> {
-    public_origins(entries, preferred).into_iter().next()
 }
 
 fn address(url: &Url) -> String {
@@ -673,7 +645,7 @@ impl Builder<'_> {
             Some(SitemapSource::Switch(false)) | None => return Ok(()),
         };
         let sitemaps = Sitemaps::new(origin, self.request.headers, asked.as_ref());
-        let mut crawl = sitemap::crawl(&start, LIMITS, &watch, &sitemaps);
+        let mut crawl = sitemap::gather(&start, LIMITS, &watch, &sitemaps);
         let public = public_origin(&crawl.entries, Some(origin)).unwrap_or_else(|| origin.clone());
         sitemaps.settle(&mut crawl, &public);
         drop(watch);

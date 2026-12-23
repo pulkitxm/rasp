@@ -349,16 +349,12 @@ fn a_sitemap_on_another_host_is_read_there_without_the_header() {
     );
 }
 
-#[test]
-fn a_sitemap_that_only_the_public_site_has_is_not_used_for_a_preview() {
-    let routes_of = |base: &str| {
-        let map = format!("<urlset><url><loc>{base}/a/</loc></url></urlset>");
-        routes(&[("/map.xml", 200, &map), ("/a/", 200, PAGE)])
-    };
-    let late = Arc::new(Mutex::new(BTreeMap::new()));
+type Routes = BTreeMap<String, (u16, String)>;
+
+fn serve_later() -> (String, Arc<Mutex<Routes>>) {
+    let late = Arc::new(Mutex::new(Routes::new()));
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-    let public = format!("http://{}", server.server_addr().to_ip().unwrap());
-    *late.lock().unwrap() = routes_of(&public);
+    let base = format!("http://{}", server.server_addr().to_ip().unwrap());
     let shared = Arc::clone(&late);
     drop(std::thread::spawn(move || {
         for request in server.incoming_requests() {
@@ -371,6 +367,17 @@ fn a_sitemap_that_only_the_public_site_has_is_not_used_for_a_preview() {
             drop(request.respond(tiny_http::Response::from_string(body).with_status_code(status)));
         }
     }));
+    (base, late)
+}
+
+#[test]
+fn a_sitemap_that_only_the_public_site_has_is_not_used_for_a_preview() {
+    let routes_of = |base: &str| {
+        let map = format!("<urlset><url><loc>{base}/a/</loc></url></urlset>");
+        routes(&[("/map.xml", 200, &map), ("/a/", 200, PAGE)])
+    };
+    let (public, late) = serve_later();
+    *late.lock().unwrap() = routes_of(&public);
     let robots = format!("Sitemap: {public}/map.xml\n");
     let (preview, _) = serve(routes(&[("/robots.txt", 200, &robots), ("/a/", 200, PAGE)]));
     let dir = project(&[]);
@@ -896,9 +903,6 @@ fn a_file_of_the_site_never_hides_what_another_host_lists() {
     ]));
     let (cdn, _) = serve(routes(&[
         ("/good.xml", 200, &page("/b/")),
-        ("/failing.xml", 200, &page("/b/")),
-        ("/closed.xml", 200, &page("/b/")),
-        ("/deadchild.xml", 200, &index_at(&["/p.xml", "/gone.xml"])),
         ("/more.xml", 200, &index_at(&["/p.xml", "/good.xml"])),
         ("/p.xml", 200, &page("/a/")),
     ]));
@@ -929,9 +933,6 @@ fn a_file_of_the_site_never_hides_what_another_host_lists() {
         ),
         ("/links.xml", 200, links.as_str()),
         ("/blogroll.xml", 200, blogroll.as_str()),
-        ("/failing.xml", 500, ""),
-        ("/closed.xml", 401, ""),
-        ("/deadchild.xml", 200, own_index.as_str()),
         ("/bad.xml", 200, own.as_str()),
         ("/good.xml", 200, own_new.as_str()),
         ("/more.xml", 200, own_index.as_str()),
@@ -983,20 +984,12 @@ fn a_file_of_the_site_never_hides_what_another_host_lists() {
             &["/", "/a/"],
             "left out 2 sitemaps of",
         ),
-        (vec![of(&cdn, "failing")], 2, &[], "status: 500"),
-        (
-            vec![of(&cdn, "closed")],
-            0,
-            &["/", "/b/"],
-            "closed.xml cannot be read",
-        ),
         (
             vec![of(&cdn, "good")],
             0,
             &["/", "/b/", "/new/"],
             "also read 1 sitemap of",
         ),
-        (vec![of(&cdn, "deadchild")], 2, &[], "gone.xml"),
         (
             vec![of(&base, "links"), of(&total, "total")],
             0,
@@ -1009,16 +1002,71 @@ fn a_file_of_the_site_never_hides_what_another_host_lists() {
 }
 
 #[test]
+fn a_failure_on_either_host_is_told() {
+    let (public, _) = serve(routes(&[]));
+    let page = |path: &str| format!("<urlset><url><loc>{public}{path}</loc></url></urlset>");
+    let (cdn, _) = serve(routes(&[
+        ("/failing.xml", 200, &page("/b/")),
+        ("/closed.xml", 200, &page("/b/")),
+        ("/empty.xml", 200, &page("/b/")),
+        ("/p.xml", 200, &page("/a/")),
+        ("/child.xml", 200, &index_at(&["/p.xml", "/gone.xml"])),
+        ("/files.xml", 200, &index_at(&["/pdf.xml", "/gone.xml"])),
+        (
+            "/pdf.xml",
+            200,
+            "<urlset><url><loc>/x.pdf</loc></url></urlset>",
+        ),
+    ]));
+    let own_index = index_at(&["/p.xml"]);
+    let (base, seen) = serve(routes(&[
+        ("/failing.xml", 500, ""),
+        ("/closed.xml", 401, ""),
+        ("/closed-gone.xml", 401, ""),
+        ("/empty.xml", 200, ""),
+        ("/child.xml", 200, &own_index),
+        ("/files.xml", 200, &own_index),
+        ("/p.xml", 200, &page("/a/")),
+        ("/a/", 200, PAGE),
+        ("/b/", 200, PAGE),
+        ("/", 200, PAGE),
+    ]));
+    let dir = project(&[]);
+    for (name, code, pages, said) in [
+        ("failing", 2, &[][..], "status: 500"),
+        ("closed", 0, &["/", "/b/"], "closed.xml cannot be read"),
+        ("closed-gone", 2, &[], "status: 401, and"),
+        ("empty", 0, &["/", "/b/"], "empty.xml cannot be read"),
+        ("child", 2, &[], "gone.xml"),
+        ("files", 2, &[], "gone.xml"),
+    ] {
+        let names = [format!("{cdn}/{name}.xml")];
+        named_together(dir.path(), (&base, &seen), &names, (code, pages, said));
+    }
+}
+
+#[test]
 fn a_sitemap_only_the_public_index_names_is_left_out_and_one_named_by_itself_is_not() {
     let urls = "<urlset><url><loc>/a/</loc></url></urlset>";
     let (public, _) = serve(routes(&[
-        ("/i.xml", 200, &index_at(&["/p.xml", "/x.xml", "/gone.xml"])),
+        (
+            "/i.xml",
+            200,
+            &index_at(&["/p.xml", "/x.xml", "/gone.xml", "/self.xml"]),
+        ),
+        ("/self.xml", 200, &index_at(&["/self.xml", "/deep.xml"])),
+        (
+            "/deep.xml",
+            200,
+            "<urlset><url><loc>/new/</loc></url><url><loc>https://other.test/</loc></url></urlset>",
+        ),
         ("/p.xml", 200, urls),
         ("/x.xml", 200, urls),
     ]));
+    let own = format!("<urlset><url><loc>{public}/a/</loc></url></urlset>");
     let (base, seen) = serve(routes(&[
         ("/i.xml", 200, &index_at(&["/p.xml"])),
-        ("/p.xml", 200, urls),
+        ("/p.xml", 200, &own),
         ("/a/", 200, PAGE),
         ("/", 200, PAGE),
     ]));
@@ -1033,6 +1081,7 @@ fn a_sitemap_only_the_public_index_names_is_left_out_and_one_named_by_itself_is_
     assert_eq!(static_paths(&output, &seen), ["/", "/a/"]);
     let notes = report["notes"].to_string();
     assert!(notes.contains("/x.xml"), "{notes}");
+    assert!(notes.contains("/deep.xml"), "{notes}");
     assert!(
         notes.contains("/gone.xml, which only the sitemaps of another site name"),
         "{notes}"
@@ -1043,6 +1092,43 @@ fn a_sitemap_only_the_public_index_names_is_left_out_and_one_named_by_itself_is_
         assert_eq!(output.status.code(), Some(2), "{list:?}: {said}");
         assert!(said.contains("does not have its own copy"), "{said}");
     }
+}
+
+#[test]
+fn a_link_to_another_host_does_not_make_a_file_the_copy_of_that_host() {
+    let (cdn, late) = serve_later();
+    let links =
+        format!("<urlset><url><loc>/a/</loc></url><url><loc>{cdn}/file.pdf</loc></url></urlset>");
+    let robots = format!("Sitemap: {cdn}/s.xml\n");
+    let (base, seen) = serve(routes(&[
+        ("/robots.txt", 200, &robots),
+        ("/s.xml", 200, &links),
+        ("/a/", 200, PAGE),
+        ("/b/", 200, PAGE),
+        ("/", 200, PAGE),
+    ]));
+    let listed = format!("<urlset><url><loc>{base}/b/</loc></url></urlset>");
+    *late.lock().unwrap() = routes(&[("/s.xml", 200, &listed)]);
+    let dir = project(&[]);
+    let (output, _) = audit(dir.path(), &["--static-only", "--sitemap", &base]);
+    assert_eq!(static_paths(&output, &seen), ["/", "/a/", "/b/"]);
+}
+
+#[test]
+fn a_damaged_file_of_the_audited_site_stops_the_run_and_is_named() {
+    let (cdn, _) = serve(routes(&[("/s.xml", 200, LISTS_A)]));
+    let (host, _) = serve(routes(&[(
+        "/list.xml",
+        200,
+        &index_of(&[format!("{cdn}/s.xml")]),
+    )]));
+    let base = with_damaged_files(String::new());
+    let dir = project(&[]);
+    let given = format!("--sitemap={host}/list.xml");
+    let (output, _) = audit(dir.path(), &["--static-only", &given, &base]);
+    let said = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains(&format!("{base}/s.xml")), "{said}");
 }
 
 #[test]
