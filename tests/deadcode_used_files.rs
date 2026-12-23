@@ -720,6 +720,10 @@ fn every_way_to_start_a_script_keeps_it() {
         "echo x >> \\\"my log.txt\\\"\\nsh <<E\\nnode tools/a\\nE",
         "case $1 in a) { cd lib && ls; } ;; esac; X=`cd tools; node a.js`",
         "if cd lib; then ls; fi; (cd tools; node a)",
+        "mocha --require tools/a b.js",
+        "mocha --file=./tools/a b.js",
+        "yarn cross-env A=1 node tools/a.js",
+        "cd tools && mocha -r a ../b.js",
         "release-it --hook \\\"tsx tools/a.js\\\"",
         "node ./node_modules/.bin/tsx tools/a.js",
         "firebase emulators:exec \\\"node tools/a.js\\\"",
@@ -974,6 +978,20 @@ fn a_file_that_mocha_does_not_ignore_stays() {
         ("idle.js", EMPTY),
     ];
     assert_eq!(unused(&files), ["files idle.js"]);
+}
+
+#[test]
+fn a_command_that_yarn_or_pnpm_runs_is_used() {
+    let files = [
+        (
+            "package.json",
+            "{\"name\":\"y\",\"scripts\":{\"a\":\"yarn prisma generate\",\"b\":\"pnpm rimraf dist\",\"c\":\"mocha -r ts-node/register b.js\",\"del-cli\":\"del-cli dist\"},\"devDependencies\":{\"prisma\":\"5.0.0\",\"rimraf\":\"5.0.0\",\"del-cli\":\"5.0.0\",\"left-pad\":\"1.0.0\",\"mocha\":\"10.0.0\",\"ts-node\":\"10.0.0\"}}",
+        ),
+        ("b.js", EMPTY),
+    ];
+    let found = found(&files);
+    let unused = found.iter().filter(|line| line.starts_with("devDep"));
+    assert_eq!(unused.collect::<Vec<_>>(), ["devDependencies left-pad"]);
 }
 
 #[test]

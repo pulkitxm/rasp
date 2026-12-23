@@ -3276,21 +3276,28 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             for package in &parsed.packages {
                 deputy.soft(*ws, package);
             }
+            let names = workspaces_scripts.get(*ws);
             for binary in &parsed.optional_binaries {
                 if !deputy.binary(*ws, binary) {
                     deputy.hold(*ws, binary);
                 }
                 deputy.soft(*ws, binary);
             }
+            for tool in &parsed.tools {
+                if names.is_some_and(|names| names.contains(tool)) {
+                    continue;
+                }
+                if !deputy.binary(*ws, tool) {
+                    deputy.hold(*ws, tool);
+                }
+                deputy.soft(*ws, tool);
+            }
             for binary in &parsed.binaries {
-                let is_script_name = workspaces_scripts
-                    .get(*ws)
-                    .is_some_and(|names| names.contains(binary));
-                if is_script_name || deputy.binary(*ws, binary) {
+                if deputy.binary(*ws, binary) {
                     continue;
                 }
                 deputy.hold(*ws, binary);
-                if !report {
+                if !report || names.is_some_and(|names| names.contains(binary)) {
                     continue;
                 }
                 unlisted_binaries.push((*ws, binary.clone()));

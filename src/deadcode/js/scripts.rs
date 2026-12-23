@@ -5,6 +5,7 @@ use std::path::Path;
 pub(crate) struct Parsed {
     pub(crate) binaries: Vec<String>,
     pub(crate) optional_binaries: Vec<String>,
+    pub(crate) tools: Vec<String>,
     pub(crate) files: Vec<String>,
     pub(crate) packages: Vec<String>,
     pub(crate) configs: Vec<(String, String)>,
@@ -28,6 +29,96 @@ const RUNNERS: &[&str] = &[
     "zx",
     "sucrase-node",
     "node-dev",
+];
+
+const MANAGER_WORDS: &[&str] = &[
+    "add",
+    "approve-builds",
+    "audit",
+    "bin",
+    "cache",
+    "cat-file",
+    "cat-index",
+    "check",
+    "config",
+    "constraints",
+    "create",
+    "dedupe",
+    "deploy",
+    "dlx",
+    "doctor",
+    "env",
+    "exec",
+    "explain",
+    "fetch",
+    "find-hash",
+    "generate-lock-entry",
+    "global",
+    "help",
+    "i",
+    "ignored-builds",
+    "import",
+    "info",
+    "init",
+    "install",
+    "licenses",
+    "link",
+    "list",
+    "login",
+    "logout",
+    "ls",
+    "npm",
+    "outdated",
+    "owner",
+    "pack",
+    "patch",
+    "patch-commit",
+    "patch-remove",
+    "plugin",
+    "policies",
+    "prune",
+    "publish",
+    "rebuild",
+    "remove",
+    "rm",
+    "root",
+    "run",
+    "search",
+    "self-update",
+    "server",
+    "set",
+    "setup",
+    "stage",
+    "start",
+    "store",
+    "tag",
+    "team",
+    "test",
+    "uninstall",
+    "unlink",
+    "unplug",
+    "up",
+    "update",
+    "upgrade",
+    "upgrade-interactive",
+    "version",
+    "versions",
+    "view",
+    "why",
+    "workspace",
+    "workspaces",
+    "x",
+];
+
+const ELSEWHERE: &[&str] = &[
+    "--cwd",
+    "--dir",
+    "--filter",
+    "--filter-prod",
+    "--recursive",
+    "-C",
+    "-F",
+    "-r",
 ];
 
 const WRAPPERS: &[&str] = &[
@@ -610,6 +701,7 @@ impl Parsed {
     fn extend(&mut self, other: Self) {
         self.binaries.extend(other.binaries);
         self.optional_binaries.extend(other.optional_binaries);
+        self.tools.extend(other.tools);
         self.files.extend(other.files);
         self.packages.extend(other.packages);
         self.configs.extend(other.configs);
@@ -775,9 +867,15 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                     .iter()
                     .enumerate()
                     .filter(|(_, arg)| !arg.starts_with('-') && *arg != "dlx" && *arg != "run");
-                if let Some((start, _)) = words
-                    .next()
-                    .filter(|(_, arg)| starts_files(strip_version(arg)))
+                let first = words.next().map(|(start, arg)| (start, strip_version(arg)));
+                let first = first.filter(|(_, arg)| !MANAGER_WORDS.contains(arg));
+                if !args.iter().any(|arg| {
+                    ELSEWHERE.contains(&arg.split_once('=').map_or(arg.as_str(), |(flag, _)| flag))
+                }) {
+                    parsed.tools.extend(first.map(|(_, arg)| arg.to_owned()));
+                }
+                if let Some((start, _)) =
+                    first.filter(|(_, arg)| starts_files(arg) || WRAPPERS.contains(arg))
                 {
                     let mut command = args.get(start..).unwrap_or(&[]).to_vec();
                     if let Some(first) = command.first_mut() {
@@ -933,6 +1031,14 @@ fn mocha_folders(args: &[String]) -> Vec<String> {
 fn file_args(binary: &str, args: &[String], parsed: &mut Parsed) {
     if binary == "mocha" {
         parsed.patterns.extend(mocha_folders(args));
+        let next = args.iter().skip(1).map(String::as_str);
+        for (arg, next) in args.iter().zip(next.chain([""])) {
+            let (flag, value) = arg.split_once('=').unwrap_or((arg, next));
+            if matches!(flag, "-r" | "--require" | "--file") {
+                loader(value, parsed);
+                parsed.files.push(value.to_owned());
+            }
+        }
     }
     if FILE_RUNNERS.contains(&binary) {
         for arg in args.iter().filter(|arg| !arg.starts_with('-')) {

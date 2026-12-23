@@ -423,6 +423,34 @@ fn fix_reads_tool_names_from_the_lock_file() {
     }
 }
 
+#[test]
+fn fix_keeps_a_tool_whose_script_has_the_same_name() {
+    let lock = "lockfileVersion: '9.0'\n\npackages:\n\n  '@acme/tools@1.0.0':\n    resolution: {integrity: a}\n    hasBin: true\n\n  left-pad@1.0.0:\n    resolution: {integrity: b}\n\nsnapshots:\n\n  '@acme/tools@1.0.0': {}\n";
+    for script in [
+        "npx stylish-check .",
+        "stylish-check .",
+        "pnpm exec stylish-check .",
+        "NODE_ENV=x bunx stylish-check .",
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let manifest = format!(
+            "{{\"name\":\"shop\",\"main\":\"index.js\",\"scripts\":{{\"stylish-check\":\"{script}\"}},\"devDependencies\":{{\"@acme/tools\":\"1.0.0\",\"left-pad\":\"1.0.0\"}}}}"
+        );
+        write(
+            folder.path(),
+            &[
+                ("package.json", &manifest),
+                ("index.js", "console.log(1);\n"),
+                ("pnpm-lock.yaml", lock),
+            ],
+        );
+        drop(deadcode(folder.path(), &["--fix"]));
+        let fixed = std::fs::read_to_string(folder.path().join("package.json")).unwrap();
+        assert!(fixed.contains("@acme/tools"), "{script}");
+        assert!(!fixed.contains("left-pad"), "{script}");
+    }
+}
+
 const LEFT_PAD: (&str, &str) = (
     "package-lock.json",
     r#"{"lockfileVersion":3,"packages":{"node_modules/left-pad":{"version":"1.0.0"},"node_modules/next":{"version":"1.0.0","bin":{"next":"next"}},"node_modules/nuxt":{"version":"1.0.0","bin":{"nuxt":"nuxt"}},"node_modules/react":{"version":"1.0.0"},"node_modules/react-dom":{"version":"1.0.0"},"node_modules/svelte":{"version":"1.0.0"},"node_modules/vue":{"version":"1.0.0"}}}"#,
