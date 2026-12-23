@@ -118,6 +118,31 @@ fn ends_with_an_escape(source: &[u8]) -> bool {
     digits > 0 && backslashes % 2 == 1
 }
 
+/// How the `//` on one line read in CSS, measured once for all of them.
+#[derive(Default)]
+struct SlashesOnLine {
+    end: usize,
+    last_comment: Option<usize>,
+    ends_the_value: bool,
+}
+
+impl SlashesOnLine {
+    fn new(source: &str, start: usize) -> Self {
+        let bytes = source.as_bytes();
+        let end = scan(bytes, start, &LINE_END);
+        let next = bytes[end..].iter().find(|byte| !byte.is_ascii_whitespace());
+        Self {
+            end,
+            last_comment: memchr::memmem::rfind(&bytes[start..end], b"/*").map(|at| start + at),
+            ends_the_value: next.is_none_or(|next| b",:{}]".contains(next)),
+        }
+    }
+
+    fn are_divisions(&self, start: usize) -> bool {
+        self.ends_the_value || self.last_comment.is_some_and(|comment| comment >= start)
+    }
+}
+
 fn tokenize(source: &str, variant: CssVariant, tokens: &mut SmallVec<[Token; 24]>) -> Option<()> {
     let bytes = source.as_bytes();
     tokens.reserve(source.len() / 4);
@@ -125,6 +150,7 @@ fn tokenize(source: &str, variant: CssVariant, tokens: &mut SmallVec<[Token; 24]
     let mut depth = 0i32;
     let mut in_url = false;
     let mut in_string = false;
+    let mut line = SlashesOnLine::default();
     let mut start = 0;
     while start < bytes.len() {
         let byte = bytes[start];
@@ -189,15 +215,13 @@ fn tokenize(source: &str, variant: CssVariant, tokens: &mut SmallVec<[Token; 24]
                 (TokenKind::Comment, start + 2 + source[start + 2..].find("*/")? + 2)
             }
             b'/' if !in_url && bytes.get(start + 1) == Some(&b'/') => {
-                let end = scan(bytes, start, &LINE_END);
-                let next = bytes[end..].iter().find(|byte| !byte.is_ascii_whitespace());
-                let is_division = variant == CssVariant::Css
-                    && (next.is_none_or(|next| b",:{}]".contains(next))
-                        || source.get(start..end)?.contains("/*"));
-                if is_division {
+                if line.end <= start {
+                    line = SlashesOnLine::new(source, start);
+                }
+                if variant == CssVariant::Css && line.are_divisions(start) {
                     (TokenKind::Operator, start + 1)
                 } else {
-                    (TokenKind::Comment, end)
+                    (TokenKind::Comment, line.end)
                 }
             }
             b'#' if bytes.get(start + 1).is_some_and(u8::is_ascii_whitespace) => return None,

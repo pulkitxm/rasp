@@ -1701,3 +1701,16 @@ fn the_query_of_at_root_stays_as_written_next_to_a_comment() {
 ",
     );
 }
+
+#[test]
+fn many_slashes_on_one_line_take_no_quadratic_time() {
+    let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+    let text = format!("a{{b:{}a}}", "a // ".repeat(100_000));
+    let started = std::time::Instant::now();
+    let printed = format_stdin(&rasp, &["fmt"], "a.css", &text);
+    assert_eq!(
+        printed.stdout.iter().filter(|&&byte| byte == b'a').count(),
+        100_002
+    );
+    assert!(started.elapsed().as_secs() < 30);
+}
