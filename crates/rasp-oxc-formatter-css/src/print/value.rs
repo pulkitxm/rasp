@@ -3432,16 +3432,18 @@ pub(super) fn write_url<'a>(url: &Url<'a>, f: &mut CssFormatter<'_, 'a>) {
     write!(f, "(");
     match &url.value {
         Some(UrlValue::Str(InterpolableStr::Literal(str))) => {
-            for &comment in f.context().comments().take_before(str.span.start) {
-                write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
-            }
+            flush_value_comments(str.span.start, f);
             write_str(str, f);
             for modifier in url.modifiers {
                 write!(f, " ");
                 write_verbatim_value(to_span(modifier.span()), f);
             }
-            for &comment in f.context().comments().take_before(url.span.end - 1) {
-                write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
+            if source.text_for(&name_span).eq_ignore_ascii_case("url") {
+                for &comment in f.context().comments().take_before(url.span.end - 1) {
+                    write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
+                }
+            } else {
+                flush_trailing_value_comments(url.span.end - 1, f);
             }
         }
         // Quoted url with interpolation: requote the outer quotes only
