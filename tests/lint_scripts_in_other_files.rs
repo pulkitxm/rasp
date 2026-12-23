@@ -156,9 +156,11 @@ fn settings_and_directives_apply_and_fixes_leave_the_file_alone() {
 #[test]
 fn a_file_that_cannot_be_read_is_not_reported_as_clean() {
     let deep = "[".repeat(100_000);
-    for text in ["a: [b\n", &deep] {
-        let dir = repo(&[(".gitlab-ci.yml", text)]);
-        let (_, output, _) = lint(dir.path(), &["."]);
+    let hidden = format!("a:\t{deep}");
+    for text in ["a: [b\n", &deep, &hidden] {
+        let dir = repo(&[(".gitlab-ci.yml", text), ("Makefile", "a:\n\techo $$x\n")]);
+        let (found, output, _) = lint(dir.path(), &["."]);
+        assert_eq!(found, ["Makefile:2:7 SC2086"], "{output}");
         assert!(output.contains("could not lint .gitlab-ci.yml"), "{output}");
         assert!(output.contains("incomplete"), "{output}");
     }

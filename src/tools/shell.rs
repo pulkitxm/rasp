@@ -348,10 +348,11 @@ fn each<T: Sync, R: Send>(items: &[T], few: bool, work: impl Fn(&T) -> R + Send 
     }
 }
 
+fn is_too_large(file: &Path) -> bool {
+    std::fs::metadata(file).is_ok_and(|meta| crate::skipped::too_large(file, meta.len()))
+}
+
 fn read_scripts(file: &Path) -> Option<Result<Vec<u8>, String>> {
-    if std::fs::metadata(file).is_ok_and(|meta| crate::skipped::too_large(file, meta.len())) {
-        return None;
-    }
     match std::fs::read(file) {
         Ok(bytes) => embedded::may_hold_scripts(file, &bytes).then_some(Ok(bytes)),
         Err(error) => Some(Err(error.to_string())),
@@ -362,8 +363,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut linted = Linted::from(Vec::new());
     let mut configs = Configs::default();
     let mut scripts = Vec::new();
-    let read = each(files, files.len() <= FEW_FILES, |file| read_scripts(file));
-    for (file, read) in files.iter().zip(read) {
+    let files: Vec<&PathBuf> = files.iter().filter(|file| !is_too_large(file)).collect();
+    let read = each(&files, files.len() <= FEW_FILES, |file| read_scripts(file));
+    for (file, read) in files.into_iter().zip(read) {
         let Some(read) = read else {
             continue;
         };

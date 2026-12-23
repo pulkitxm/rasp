@@ -213,7 +213,7 @@ pub(super) fn stops_on_errors<'a>(mut flags: impl Iterator<Item = &'a str>) -> b
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "js"))]
 mod tests {
     use std::path::Path;
 

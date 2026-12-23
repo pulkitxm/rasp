@@ -10,7 +10,9 @@ use oxc_formatter_yaml::yaml_parser::{Parser, Span};
 use super::text::Text;
 use crate::fmt::depth::{MAX_NESTING, Syntax, nesting};
 
-const MOST_MERGED: usize = 1000;
+const MOST_MERGED: usize = 100_000;
+const MOST_LEVELS: usize = 20_000;
+pub(super) const TOO_REPEATED: &str = "its jobs repeat too much text to check them all";
 
 #[derive(Debug)]
 pub(super) enum Value {
@@ -50,15 +52,16 @@ impl Value {
         }
     }
 
-    fn with_merged(own: Vec<(String, Rc<Self>)>) -> Self {
+    fn with_merged(own: Vec<(String, Rc<Self>)>, used: &mut usize) -> Self {
         let (merges, mut own): (Vec<_>, Vec<_>) = own.into_iter().partition(|(key, _)| key == "<<");
         let mut known: HashSet<String> = own.iter().map(|(key, _)| key.clone()).collect();
         let maps = merges.iter().flat_map(|(_, merge)| {
             let single = matches!(**merge, Self::Map(_)).then_some(merge);
             single.into_iter().chain(merge.items())
         });
-        let entries = maps.flat_map(|map| map.entries()).take(MOST_MERGED);
-        for (key, value) in entries {
+        let left = MOST_MERGED.saturating_sub(*used);
+        for (key, value) in maps.flat_map(|map| map.entries()).take(left) {
+            *used += 1;
             if known.insert(key.clone()) {
                 own.push((key.clone(), Rc::clone(value)));
             }
@@ -72,6 +75,7 @@ pub(super) enum Refused {
     Invalid(String),
     TooDeep,
     TooDense,
+    TooRepeated,
 }
 
 impl From<Refused> for String {
@@ -79,16 +83,18 @@ impl From<Refused> for String {
         match refused {
             Refused::Invalid(error) => format!("not valid YAML: {error}"),
             Refused::TooDeep => format!("nested more than {MAX_NESTING} levels deep"),
-            Refused::TooDense => "it has too many brackets or too long a line".to_owned(),
+            Refused::TooDense => "it has too many brackets or list markers".to_owned(),
+            Refused::TooRepeated => TOO_REPEATED.to_owned(),
         }
     }
 }
 
-const MOST_LEVELS: usize = 20_000;
-
 fn most_levels(source: &str) -> usize {
-    let longest_line = source.split('\n').map(str::len).max();
-    source.matches(['[', '{']).count() + longest_line.unwrap_or_default()
+    let starts = source.split(['\n', '\r']).map(|line| {
+        let text = line.trim_start_matches([' ', '\t', '-', '?', ':']);
+        line.len() - text.len()
+    });
+    source.matches(['[', '{']).count() + starts.max().unwrap_or_default()
 }
 
 pub(super) fn read(source: &str) -> Result<Vec<Rc<Value>>, Refused> {
@@ -110,11 +116,16 @@ pub(super) fn read(source: &str) -> Result<Vec<Rc<Value>>, Refused> {
             anchors: HashMap::new(),
             level: 0,
             deepest: 0,
+            merged: 0,
         };
         let value = reader.value(node);
-        (reader.deepest <= MAX_NESTING)
-            .then_some(value)
-            .ok_or(Refused::TooDeep)
+        if reader.deepest > MAX_NESTING {
+            return Err(Refused::TooDeep);
+        }
+        if reader.merged >= MOST_MERGED {
+            return Err(Refused::TooRepeated);
+        }
+        Ok(value)
     };
     contents.map(read).collect()
 }
@@ -124,6 +135,7 @@ struct Reader<'a> {
     anchors: HashMap<&'a str, (Rc<Value>, usize)>,
     level: usize,
     deepest: usize,
+    merged: usize,
 }
 
 impl Reader<'_> {
@@ -169,7 +181,7 @@ impl Reader<'_> {
                 entries.push((key.value.clone(), value));
             }
         }
-        Value::with_merged(entries)
+        Value::with_merged(entries, &mut self.merged)
     }
 
     fn content(&mut self, node: &Node<'_>) -> Rc<Value> {
@@ -464,10 +476,31 @@ job:
         assert!(matches!(**job.get("f").unwrap(), Value::Other));
         assert!(matches!(read("a: [b"), Err(Refused::Invalid(_))));
         assert!(matches!(read(&"[".repeat(200_000)), Err(Refused::TooDeep)));
-        for open in ["a:\t[", "--- [", "\u{feff}[", "a: [it's, [", "# a\r["] {
-            let source = open.to_owned() + &"[".repeat(200_000);
+        for (open, again) in [
+            ("a:\t", "["),
+            ("--- ", "{? "),
+            ("\u{feff}", "["),
+            ("a: [it's, ", "["),
+            ("# a\r", "["),
+            ("a:\t# b >\n  ", "- ? "),
+            ("a:\t# b >\r  ", ": "),
+        ] {
+            let source = open.to_owned() + &again.repeat(200_000);
             assert!(matches!(read(&source), Err(Refused::TooDense)), "{open}");
         }
+        for shallow in [
+            format!("a: \"{}\"\n", "b".repeat(50_000)),
+            format!("# {}\na: b\n", "-".repeat(50_000)),
+            format!("a: b{}", "\r  - c".repeat(5_000)),
+        ] {
+            assert!(!matches!(read(&shallow), Err(Refused::TooDense)));
+        }
+        let key = |at| format!("  a{at}: b\n");
+        let map: String = (0..1000).map(key).collect();
+        let job = |at| format!("j{at}:\n  <<: *a\n");
+        let jobs: String = (0..200).map(job).collect();
+        let merges = format!("a: &a\n{map}{jobs}");
+        assert!(matches!(read(&merges), Err(Refused::TooRepeated)));
         let chain = |links: usize| {
             let link = |at| format!("- &a{} [*a{at}]\n", at + 1);
             "- &a0 [b]\n".to_owned() + &(0..links).map(link).collect::<String>()

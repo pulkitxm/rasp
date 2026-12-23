@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use super::embedded::{Kind, Shell, Step};
 use super::text::Text;
-use super::yaml::{Refused, Value, read, unquoted};
+use super::yaml::{Refused, TOO_REPEATED, Value, read, unquoted};
 
 const BASH: Shell = Shell::new("bash").that_stops();
 const FOR_LATER_STEPS: u16 = 2016;
@@ -82,7 +82,7 @@ pub(super) fn steps(kind: Kind, source: &str) -> Result<Vec<Step>, String> {
             Kind::GitLab => pipeline.gitlab(),
             Kind::Make | Kind::Markdown => Some(()),
         }
-        .ok_or("its jobs repeat too much text to check them all")?;
+        .ok_or(TOO_REPEATED)?;
     }
     Ok(found)
 }
@@ -137,7 +137,7 @@ impl<'a> Pipeline<'a> {
         let mut open = vec![(job, 0)];
         let mut whole = true;
         while let Some((job, depth)) = open.pop() {
-            self.spend(1)?;
+            self.spend(job.entries().len() + 1)?;
             if let Some(value) = job.get(key) {
                 return Some(Inherited::Is(value));
             }
@@ -294,6 +294,7 @@ impl<'a> Pipeline<'a> {
     }
 
     fn circleci(&mut self, orb: &'a Value, depth: usize) -> Option<()> {
+        self.spend(1)?;
         for group in ["jobs", "commands"] {
             for (_, job) in orb.get(group).map_or(&[][..], |group| group.entries()) {
                 let executor = job.get("executor");
@@ -468,7 +469,7 @@ fn is_powershell(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Text, is_parameter, is_powershell, masked, steps};
+    use super::{Kind, TOO_REPEATED, Text, is_parameter, is_powershell, masked, steps};
 
     fn texts(kind: Kind, source: &str) -> Vec<String> {
         let steps = steps(kind, source).unwrap();
@@ -732,9 +733,33 @@ runs:
             writeln!(source, "a{level}: &a{level} [{list}]").unwrap();
         }
         source.push_str("job:\n  script: *a14\n");
-        assert_eq!(
-            refusal(Kind::GitLab, &source),
-            "its jobs repeat too much text to check them all"
-        );
+        assert_eq!(refusal(Kind::GitLab, &source), TOO_REPEATED);
+
+        let mut orbs = String::from("o0: &o0 {jobs: {}}\n");
+        for level in 1..20 {
+            let below = format!("*o{}", level - 1);
+            let keys: Vec<String> = (0..9).map(|key| format!("k{key}: {below}")).collect();
+            writeln!(
+                orbs,
+                "o{level}: &o{level} {{orbs: {{{}}}}}",
+                keys.join(", ")
+            )
+            .unwrap();
+        }
+        orbs.push_str("orbs: {a: *o19}\n");
+        assert_eq!(refusal(Kind::CircleCi, &orbs), TOO_REPEATED);
+
+        let key = |at| format!("  k{at}: b\n");
+        let keys: String = (0..1000).map(key).collect();
+        let mut jobs = format!("j0:\n{keys}");
+        for level in 1..22 {
+            let below = level - 1;
+            writeln!(
+                jobs,
+                "j{level}:\n{keys}  script: a\n  extends: [j{below}, j{below}]"
+            )
+            .unwrap();
+        }
+        assert_eq!(refusal(Kind::GitLab, &jobs), TOO_REPEATED);
     }
 }
