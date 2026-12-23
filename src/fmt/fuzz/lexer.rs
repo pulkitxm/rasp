@@ -145,7 +145,10 @@ fn canonical(number: &str) -> String {
     };
     let moved = i64::try_from(digits.len() - kept.len()).unwrap_or(0)
         - i64::try_from(fraction.len()).unwrap_or(0);
-    format!("{short}e{}", power + moved)
+    match usize::try_from(power + moved) {
+        Ok(zeros) if zeros <= 20 => format!("{short}{}", "0".repeat(zeros)),
+        _ => format!("{short}e{}", power + moved),
+    }
 }
 
 fn block(rest: &str, open: &str, close: &str, nested: bool) -> Option<usize> {

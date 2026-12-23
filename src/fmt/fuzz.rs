@@ -175,9 +175,14 @@ fn step(
         Err(panic) => return end(Some(Finding::new("panic", panic)), false, runs),
         Ok(Err(error)) if runs == 1 => {
             let reason = format!("{error:#}");
-            let crashed = ["panicked at", "internal error", "stack overflow", "signal"]
-                .iter()
-                .any(|sign| reason.contains(sign));
+            let crashed = [
+                "panicked at",
+                "internal error",
+                "stack overflow",
+                "terminated by",
+            ]
+            .iter()
+            .any(|sign| reason.contains(sign));
             let finding = crashed.then(|| Finding::new("crash", reason));
             return end(finding, true, runs);
         }
@@ -517,20 +522,20 @@ targets! {
     #[cfg(feature = "js")] css "f.css" ("/* " " */") ("@media print{" "}") css;
     #[cfg(feature = "js")] scss "f.scss" ("/* " " */") ("a{" "}") scss;
     #[cfg(feature = "js")] less "f.less" ("/* " " */") ("a{" "}") scss;
-    #[cfg(feature = "js")] html "f.html" ("<!-- " " -->") ("<div>" "</div>") markup;
-    #[cfg(feature = "js")] vue "f.vue" ("<!-- " " -->") ("<div>" "</div>") markup;
+    #[cfg(feature = "js")] html "f.html" ("<!-- " " -->") ("<div>" "</div>") sorted_markup;
+    #[cfg(feature = "js")] vue "f.vue" ("<!-- " " -->") ("<div>" "</div>") sorted_markup;
     #[cfg(feature = "js")] astro "f.astro" ("<!-- " " -->") ("<div>" "</div>") markup;
     #[cfg(feature = "markup")] svelte "f.svelte" ("<!-- " " -->") ("<div>" "</div>") sorted_markup;
     #[cfg(feature = "js")] graphql "f.graphql" ("# " "\n") ("{a" "}") graphql;
     #[cfg(feature = "python")] python "f.py" ("  # " "\n") ("(" ")") python;
     #[cfg(feature = "sql")] sql "f.sql" ("/* " " */") ("(" ")") code_words;
     go "f.go" ("/* " " */") ("{" "}") go;
-    shell "f.sh" (" # " "\n") ("(" ")") words;
+    shell "f.sh" (" # " "\n") ("(" ")") shell;
     terraform "f.tf" ("/* " " */") ("[" "]") terraform;
     protobuf "f.proto" ("/* " " */") ("message A {" "}") proto;
     php "f.php" ("/* " " */") ("(" ")") code_words;
     ruby "f.rb" (" # " "\n") ("(" ")") words;
-    java "f.java" ("/* " " */") ("{" "}") sorted_words;
+    java "f.java" ("/* " " */") ("{" "}") java;
     kotlin "f.kt" ("/* " " */") ("(" ")") kotlin;
     rust "f.rs" ("/* " " */") ("(" ")") rust;
     dart "f.dart" ("/* " " */") ("(" ")") dart;

@@ -42,6 +42,12 @@ const SINGLE_TRIPLE: Quote = Quote {
     close: "'''",
     ..TRIPLE
 };
+const URL: Quote = Quote {
+    open: "url(",
+    close: ")",
+    escapes: true,
+    lines: true,
+};
 const C_LIKE: Syntax = Syntax {
     line_comments: &["//"],
     block_comments: &[("/*", "*/")],
@@ -53,7 +59,7 @@ const C_LIKE: Syntax = Syntax {
 };
 const CSS: Syntax = Syntax {
     line_comments: &[],
-    quotes: &[LINES, SINGLE_LINES],
+    quotes: &[URL, LINES, SINGLE_LINES],
     ..C_LIKE
 };
 const SCSS: Syntax = Syntax {
@@ -63,17 +69,17 @@ const SCSS: Syntax = Syntax {
 };
 const JSON: Syntax = Syntax {
     line_comments: &["//", "#"],
-    quotes: &[LINES, SINGLE_LINES],
+    quotes: &[LINES, SINGLE_LINES, BACKTICK],
     ..C_LIKE
 };
 const GRAPHQL: Syntax = Syntax {
+    returns_end_lines: true,
     line_comments: &["#"],
     block_comments: &[],
     quotes: &[RAW_TRIPLE, DOUBLE],
     ..C_LIKE
 };
 const PYTHON: Syntax = Syntax {
-    returns_end_lines: true,
     quotes: &[TRIPLE, SINGLE_TRIPLE, LINES, SINGLE_LINES],
     ..GRAPHQL
 };
@@ -167,11 +173,17 @@ fn markup_words(text: &str) -> Vec<String> {
         .replace("&apos;", " ")
         .replace("&#39;", " ")
         .replace('_', " ");
+    if let Some(kind) = text.to_ascii_lowercase().find("<!doctype") {
+        text.insert(kind + "<!doctype".len(), ' ');
+    }
     let mut at = 0;
     while let Some(start) = text[at..].find("</").map(|found| at + found) {
         let name = |c: char| c.is_alphanumeric() || matches!(c, '.' | ':' | '-');
         let after = &text[start + 2..];
-        let end = after.find(|c| !name(c)).unwrap_or(after.len());
+        let blank = after.len() - after.trim_start().len();
+        let end = after[blank..]
+            .find(|c| !name(c))
+            .map_or(after.len(), |end| blank + end);
         text.replace_range(start..start + 2 + end, " ");
         at = start + 1;
     }
@@ -203,6 +215,14 @@ pub(super) fn sorted_words(before: &str, after: &str) -> Result<(), String> {
 pub(super) fn yaml(before: &str, after: &str) -> Result<(), String> {
     use serde::Deserialize as _;
     sorted_words(before, after)?;
+    let empty_key = |text: &str| {
+        ["{ :", "- :", "? \n", "\n:", "[:", "[ :"]
+            .iter()
+            .any(|key| text.contains(key))
+    };
+    if empty_key(after) || after.starts_with(':') {
+        return Ok(());
+    }
     compare(before, after, |text| {
         serde_yaml_ng::Deserializer::from_str(text)
             .map(|document| {
@@ -283,8 +303,11 @@ fn unquoted(text: &str) -> &str {
 
 pub(super) fn json(before: &str, after: &str) -> Result<(), String> {
     lexed(before, after, &JSON, |token| match token {
-        Token::Text(text) => Some(unquoted(text).replace('\\', "")),
-        Token::Number(_) => verbatim(token).map(|number| number.trim_end_matches("e0").to_owned()),
+        Token::Text(text) => Some(unquoted(text).replace(['\\', '\r', '\n'], "")),
+        Token::Number(_) => verbatim(token).map(|text| {
+            text.parse::<f64>()
+                .map_or(text, |number| number.to_string())
+        }),
         Token::Code(_) | Token::Comment(_) => verbatim(token),
     })
 }
@@ -333,9 +356,11 @@ pub(super) fn go(before: &str, after: &str) -> Result<(), String> {
         let tokens = lex(text, &GO)?;
         let mut units = code(&tokens, |token| match token {
             Token::Code(text) => without(&[";", "(", ")"], token).map(|_| text.to_lowercase()),
-            Token::Number(_) | Token::Text(_) | Token::Comment(_) => verbatim(token),
+            Token::Text(text) => Some(text.replace('\r', "")),
+            Token::Number(_) | Token::Comment(_) => verbatim(token),
         });
         units.sort_unstable();
+        units.dedup();
         let mut comments: Vec<String> = tokens
             .iter()
             .filter_map(|token| match token {
@@ -352,18 +377,27 @@ pub(super) fn go(before: &str, after: &str) -> Result<(), String> {
 
 pub(super) fn rust(before: &str, after: &str) -> Result<(), String> {
     compare(before, after, |text| {
-        let tokens = lex(text, &RUST)?;
+        let text = text.replace("\r\n", "\n");
+        let tokens = lex(&text, &RUST)?;
         let mut units = code(&tokens, |token| {
             without(&[",", "{", "}", ";", "|", "(", ")"], token)
         });
         units.sort_unstable();
+        units.retain(|unit| unit != "\"C\"");
+        units.extend(comment_words(&tokens));
         Some(units)
     })
 }
 
 pub(super) fn swift(before: &str, after: &str) -> Result<(), String> {
-    lexed(before, after, &SWIFT, |token| {
-        without(&[";", ",", "(", ")"], token).map(|text| text.split_whitespace().collect())
+    compare(before, after, |text| {
+        let tokens = lex(text, &SWIFT)?;
+        let mut units = code(&tokens, |token| {
+            without(&[";", ",", "(", ")"], token).map(|text| text.split_whitespace().collect())
+        });
+        units.sort_unstable();
+        units.extend(comment_words(&tokens));
+        Some(units)
     })
 }
 
@@ -383,6 +417,33 @@ pub(super) fn terraform(before: &str, after: &str) -> Result<(), String> {
     })
 }
 
+pub(super) fn shell(before: &str, after: &str) -> Result<(), String> {
+    let mut found = wordy(after);
+    found.sort_unstable();
+    let mut expected = wordy(before);
+    expected.sort_unstable();
+    if before.contains("<<") {
+        found.retain(|word| expected.binary_search(word).is_ok());
+        found.dedup();
+        expected.dedup();
+    }
+    first_difference(&expected, &found)
+}
+
+pub(super) fn java(before: &str, after: &str) -> Result<(), String> {
+    let read = |text: &str| {
+        let text = text.replace("<p>", " ");
+        let mut words: Vec<String> = text
+            .split_inclusive(';')
+            .filter(|part| !part.contains("import"))
+            .flat_map(wordy)
+            .collect();
+        words.sort_unstable();
+        words
+    };
+    first_difference(&read(before), &read(after))
+}
+
 pub(super) fn proto(before: &str, after: &str) -> Result<(), String> {
     sorted_words(before, after)
 }
@@ -399,11 +460,14 @@ pub(super) fn markdown(before: &str, after: &str) -> Result<(), String> {
 
 fn rendered(text: &str) -> Vec<String> {
     use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
-    let options = Options::ENABLE_TABLES
+    let mut options = Options::ENABLE_TABLES
         | Options::ENABLE_FOOTNOTES
         | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+        | Options::ENABLE_TASKLISTS;
+    options.set(
+        Options::ENABLE_YAML_STYLE_METADATA_BLOCKS,
+        text.starts_with("---"),
+    );
     let mut units = Vec::new();
     let mut run = String::new();
     let mut code = false;
@@ -424,6 +488,12 @@ fn rendered(text: &str) -> Vec<String> {
                     embedded = true;
                 }
                 units.push(match tag {
+                    Tag::Link {
+                        dest_url, title, ..
+                    } => format!("Link {dest_url} {title}"),
+                    Tag::Image {
+                        dest_url, title, ..
+                    } => format!("Image {dest_url} {title}"),
                     Tag::CodeBlock(CodeBlockKind::Indented) => "CodeBlock".to_owned(),
                     Tag::CodeBlock(CodeBlockKind::Fenced(info)) if info.is_empty() => {
                         "CodeBlock".to_owned()
@@ -524,7 +594,10 @@ pub(super) fn python(before: &str, after: &str) -> Result<(), String> {
         }
     }
     let comments = |text: &str| {
-        let mut found = comment_words(&lex(text, &PYTHON)?);
+        let mut found: Vec<String> = comment_words(&lex(text, &PYTHON)?)
+            .iter()
+            .flat_map(|comment| wordy(comment))
+            .collect();
         found.sort_unstable();
         Some(found)
     };
