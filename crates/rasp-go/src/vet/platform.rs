@@ -130,11 +130,11 @@ fn header(text: &str) -> Header<'_> {
 }
 
 fn tags(flags: &str) -> Vec<String> {
-    let flags = flags.split_whitespace().filter_map(|flag| {
+    let mut flags = flags.split_whitespace().filter_map(|flag| {
         let flag = flag.trim_matches(['\'', '"']).trim_start_matches('-');
         flag.strip_prefix("tags=")
     });
-    flags.last().map_or_default(|tags| {
+    flags.next_back().map_or_default(|tags| {
         let tags = tags.trim_matches(['\'', '"']).split(',');
         tags.map(str::to_owned).collect()
     })
