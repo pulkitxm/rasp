@@ -302,6 +302,43 @@ const RANKS: [Rank; 5] = [
     Rank::Driver,
 ];
 
+const OTHERS: &[(DialectKind, &[DialectKind])] = &[
+    (DialectKind::Postgres, &[]),
+    (DialectKind::Duckdb, &[DialectKind::Postgres]),
+    (DialectKind::Mysql, &[]),
+    (DialectKind::Sqlite, &[]),
+    (DialectKind::Tsql, &[]),
+    (DialectKind::Oracle, &[]),
+    (DialectKind::Sparksql, &[]),
+    (DialectKind::Bigquery, &[]),
+    (DialectKind::Snowflake, &[]),
+    (DialectKind::Clickhouse, &[]),
+    (DialectKind::Db2, &[]),
+];
+
+pub(super) fn others(tried: &[Choice]) -> impl Iterator<Item = Choice> {
+    let is_tried = |dialect| tried.iter().any(|choice| choice.dialect == dialect);
+    OTHERS
+        .iter()
+        .filter(move |(dialect, _)| !is_tried(*dialect))
+        .map(|(dialect, _)| Choice {
+            dialect: *dialect,
+            why: "the only dialect that reads them".to_owned(),
+        })
+}
+
+pub(super) fn only<T>(mut readers: Vec<(Choice, T)>) -> Option<(Choice, T)> {
+    let read: Vec<_> = readers.iter().map(|(choice, _)| choice.dialect).collect();
+    readers.retain(|(choice, _)| {
+        let known = OTHERS
+            .iter()
+            .find(|(dialect, _)| *dialect == choice.dialect);
+        known.is_some_and(|(_, bases)| !bases.iter().any(|base| read.contains(base)))
+    });
+    let reader = readers.pop()?;
+    readers.is_empty().then_some(reader)
+}
+
 pub(super) fn choices(file: &Path, text: &str) -> Vec<Choice> {
     let absolute = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
     let file = project::normal(dunce::simplified(&absolute));

@@ -109,8 +109,21 @@ impl Reader<'_> {
                 Err(_) => {}
             }
         }
+        let hint = template::hint(text);
+        if !is_set && hint.is_none() {
+            let mut readers = Vec::new();
+            for choice in dialect::others(&choices) {
+                if let Ok(result) = attempt(config::read_more(chosen(&choice)))? {
+                    readers.push((choice, result));
+                }
+            }
+            if let Some((choice, result)) = dialect::only(readers) {
+                dialect::remember(path, choice);
+                return Ok((result, None));
+            }
+        }
         dialect::remember_failure(path, choices.into_iter().next());
-        let reason = match template::hint(text) {
+        let reason = match hint {
             Some(hint) => format!("{reason}: {hint}"),
             None => reason,
         };
