@@ -1,3 +1,6 @@
+/*! Ported from `src/tools/rustfmt/src/patterns.rs` of rust-lang/rust 1.100.1, and changed.
+Copyright The Rust Project Contributors. MIT OR Apache-2.0, see `NOTICE`. */
+
 use crate::bug::{self, Cut};
 use crate::count::Count;
 use crate::syntax::ast::{self, BindingMode, ByRef, Pat, PatField, PatKind};

@@ -1,3 +1,6 @@
+/*! Ported from `compiler/rustc_ast/src/util/classify.rs` of rust-lang/rust 1.100.1, and changed.
+Copyright The Rust Project Contributors. MIT OR Apache-2.0, see `NOTICE`. */
+
 use crate::syntax::ast;
 use crate::syntax::ast::ExprKind::{
     AddrOf, Array, Assign, AssignOp, Await, Become, Binary, Block, Break, Call, Cast, Closure,

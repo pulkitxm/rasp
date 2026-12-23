@@ -1,3 +1,5 @@
+/*! Written for rasp, not ported. MIT OR Apache-2.0, see `NOTICE`. */
+
 use std::borrow::Cow;
 use std::cell::Cell;
 

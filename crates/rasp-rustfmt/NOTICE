@@ -7,3 +7,4 @@ Copyright The Rust Project Contributors
 
 The Rust project is licensed under either of the Apache License, Version 2.0 (LICENSE-APACHE) or the MIT license (LICENSE-MIT), at your option, and so is this crate.
 The code was changed: it builds on stable Rust, it has no error recovery, macro expansion or module resolution, and its comments were removed.
+The first lines of every file under src name the files it was ported from and say that it was changed, or that it was written for rasp.

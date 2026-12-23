@@ -1,3 +1,6 @@
+/*! Ported from `src/tools/rustfmt/src/parse/macros/lazy_static.rs` of rust-lang/rust 1.100.1, and changed.
+Copyright The Rust Project Contributors. MIT OR Apache-2.0, see `NOTICE`. */
+
 use crate::syntax::ast::{Expr, Ty, Visibility, token, tokenstream::TokenStream};
 use crate::syntax::parse::parser::{FollowedByType, Parser};
 use crate::syntax::session::PResult;

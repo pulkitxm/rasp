@@ -1,3 +1,6 @@
+/*! Ported from `src/tools/rustfmt/src/config/mod.rs` and `src/tools/rustfmt/src/config/config_type.rs` of rust-lang/rust 1.100.1, and changed.
+Copyright The Rust Project Contributors. MIT OR Apache-2.0, see `NOTICE`. */
+
 pub(crate) mod options;
 
 use std::collections::{BTreeMap, BTreeSet};

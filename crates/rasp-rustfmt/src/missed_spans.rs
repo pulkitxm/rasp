@@ -1,3 +1,6 @@
+/*! Ported from `src/tools/rustfmt/src/missed_spans.rs` of rust-lang/rust 1.100.1, and changed.
+Copyright The Rust Project Contributors. MIT OR Apache-2.0, see `NOTICE`. */
+
 use crate::bug;
 use crate::bug::Cut;
 use crate::comment::{CodeCharKind, CommentCodeSlices, is_last_comment_block, rewrite_comment};

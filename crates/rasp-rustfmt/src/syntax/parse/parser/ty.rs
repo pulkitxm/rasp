@@ -1,3 +1,6 @@
+/*! Ported from `compiler/rustc_parse/src/parser/ty.rs` of rust-lang/rust 1.100.1, and changed.
+Copyright The Rust Project Contributors. MIT OR Apache-2.0, see `NOTICE`. */
+
 use thin_vec::{ThinVec, thin_vec};
 
 use super::function::{FnParseMode, FrontMatterParsingMode};

@@ -1,3 +1,6 @@
+/*! Ported from `compiler/rustc_lexer/src/lib.rs` of rust-lang/rust 1.100.1, and changed.
+Copyright The Rust Project Contributors. MIT OR Apache-2.0, see `NOTICE`. */
+
 use crate::count::Count;
 use std::str::Chars;
 

@@ -1,3 +1,6 @@
+/*! Ported from `src/tools/rustfmt/src/range.rs` of rust-lang/rust 1.100.1, and changed.
+Copyright The Rust Project Contributors. MIT OR Apache-2.0, see `NOTICE`. */
+
 use crate::expr::{lit_ends_in_dot, rewrite_unary_prefix, rewrite_unary_suffix};
 use crate::pairs::{PairParts, rewrite_pair};
 use crate::rewrite::{RewriteContext, RewriteResult};

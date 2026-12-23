@@ -1,3 +1,6 @@
+/*! Ported from `compiler/rustc_ast_pretty/src/pprust/state.rs` of rust-lang/rust 1.100.1, and changed.
+Copyright The Rust Project Contributors. MIT OR Apache-2.0, see `NOTICE`. */
+
 use std::borrow::Cow;
 
 use crate::syntax::ast::token::{self as tk, IdentKind, Token, TokenKind};

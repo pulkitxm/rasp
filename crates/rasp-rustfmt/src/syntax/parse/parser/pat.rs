@@ -1,3 +1,6 @@
+/*! Ported from `compiler/rustc_parse/src/parser/pat.rs` of rust-lang/rust 1.100.1, and changed.
+Copyright The Rust Project Contributors. MIT OR Apache-2.0, see `NOTICE`. */
+
 use thin_vec::{ThinVec, thin_vec};
 
 use crate::syntax::ast::literal::is_valid_literal;
