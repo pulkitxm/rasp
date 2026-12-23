@@ -1972,3 +1972,13 @@ fn operators_that_change_their_meaning_together_stay_apart() {
 ",
     );
 }
+
+#[test]
+fn a_comparison_that_touches_a_number_is_no_function() {
+    check(
+        "a.scss",
+        "$a: 1px==($c);
+$total: 100==($some-long-variable-name-number-one + $another-long-variable-name-two) * 3;
+",
+    );
+}

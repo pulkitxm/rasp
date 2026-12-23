@@ -906,7 +906,9 @@ impl<'a> Parser<'a, '_> {
             if let Some(name) = piece.strip_prefix('@') {
                 self.push(Kind::AtWord, name, start, end);
             } else if is_number {
-                if self.kind_at(self.position + 1) == Some(TokenKind::Open) {
+                if self.kind_at(self.position + 1) == Some(TokenKind::Open)
+                    && !piece.ends_with("==")
+                {
                     return None;
                 }
                 let mut split = number_length(piece);
