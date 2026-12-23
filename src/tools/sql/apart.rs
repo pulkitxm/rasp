@@ -153,7 +153,8 @@ fn start_or_wait() -> Result<Served, String> {
             Ok(helper) => return Ok(helper),
             Err(reason) => {
                 let working = WORKING.load(Ordering::Acquire) > 0;
-                if let Some(helper) = idle().pop() {
+                let used = idle().pop();
+                if let Some(helper) = used {
                     return Ok(helper);
                 }
                 if !working {
