@@ -768,8 +768,10 @@ pub(crate) fn is_reached(
             let Ok(mut table) = text.parse::<toml::Table>() else {
                 return text.clone();
             };
-            if let Some(toml::Value::Array(globs)) = table.get_mut("extend-exclude") {
-                globs.retain(|other| other.as_str() != Some(&glob));
+            if let Some(toml::Value::Array(globs)) = table.get_mut("extend-exclude")
+                && let Some(at) = globs.iter().position(|other| other.as_str() == Some(&glob))
+            {
+                drop(globs.remove(at));
             }
             table.to_string()
         })

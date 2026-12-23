@@ -350,3 +350,34 @@ fn a_broken_config_in_a_folder_that_ruff_excludes_is_no_failure() {
         assert_eq!(output.status.code(), Some(2), "{exclude}");
     }
 }
+
+#[test]
+fn a_broken_config_in_a_folder_that_rasp_excludes_is_no_failure() {
+    for (exclude, failed) in [
+        ("bad dir/**", false),
+        ("**/bad dir/**", false),
+        ("bad dir/pyproject.toml", true),
+    ] {
+        let project = nested("", "[tool.ruff]\nline-length = \"x\"\n");
+        std::fs::write(
+            project.path().join("rasp.toml"),
+            format!("[files]\nexclude = [\"{exclude}\"]\n"),
+        )
+        .unwrap();
+        std::fs::write(project.path().join("bad dir/a.py"), "x = 1\n").unwrap();
+        for args in [&["fmt", "--check"][..], &["lint"]] {
+            let output = rasp(project.path(), args);
+            let shown = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(
+                output.status.code() == Some(2),
+                failed,
+                "{exclude}: {shown}"
+            );
+            assert_eq!(shown.contains("cannot read"), failed, "{exclude}: {shown}");
+        }
+    }
+}
