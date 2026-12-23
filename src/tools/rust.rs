@@ -14,6 +14,7 @@ use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
 use compiled::{AS_TEXT, Compiled, NO_HARNESS, NO_TARGET, NOT_REACHED, Stop};
+use harness::Lacking;
 use trouble::Trouble;
 
 mod as_text;
@@ -400,6 +401,7 @@ struct Event {
     package_id: String,
     #[serde(default)]
     manifest_path: PathBuf,
+    target: Option<Target>,
     message: Option<Message>,
 }
 
@@ -472,9 +474,9 @@ struct Metadata {
 #[derive(Deserialize)]
 struct Targets {
     #[serde(default)]
-    id: String,
-    #[serde(default)]
     manifest_path: PathBuf,
+    #[serde(default)]
+    features: BTreeMap<String, Vec<String>>,
     targets: Vec<Target>,
 }
 
@@ -485,6 +487,21 @@ struct Target {
     src_path: PathBuf,
     #[serde(default, rename = "required-features")]
     required_features: Vec<String>,
+}
+
+impl Targets {
+    fn enabled(&self) -> HashSet<&str> {
+        let mut enabled = HashSet::from(["default"]);
+        let mut left = vec!["default"];
+        while let Some(name) = left.pop() {
+            for part in self.features.get(name).into_iter().flatten() {
+                if enabled.insert(part) {
+                    left.push(part);
+                }
+            }
+        }
+        enabled
+    }
 }
 
 impl Target {
@@ -621,9 +638,9 @@ fn clippy(
     let known = (!output.status.success())
         .then(|| metadata(cargo, workspace))
         .flatten();
-    let without = harness::packages_without(&String::from_utf8_lossy(&output.stdout));
+    let lacking = Lacking::of(&String::from_utf8_lossy(&output.stdout), known.as_ref());
     let untested = match &known {
-        Some(known) if !without.is_empty() => {
+        Some(known) if !lacking.is_empty() => {
             Some(keep_going(cargo, &command(&harness::selection(known)))?)
         }
         _ => None,
@@ -656,14 +673,16 @@ fn clippy(
         let Ok(event) = serde_json::from_str::<Event>(line) else {
             continue;
         };
-        if may_be_superseded && harness::is_superseded(&event, &without) {
+        if may_be_superseded && lacking.supersedes(&event) {
             continue;
         }
+        let has_unread_tests = lacking.is_dependency() || lacking.holds(&event);
         let Event {
             reason,
             package_id,
             manifest_path,
             message: Some(message),
+            ..
         } = event
         else {
             continue;
@@ -698,9 +717,11 @@ fn clippy(
         if is_broken {
             _ = fixes.broken.insert((package_id.clone(), path.clone()));
         }
-        fixes
-            .suggestions
-            .extend(suggestion(line).map(|suggestion| (package_id, suggestion)));
+        if !(has_unread_tests && code.starts_with("unused")) {
+            fixes
+                .suggestions
+                .extend(suggestion(line).map(|suggestion| (package_id, suggestion)));
+        }
         let rule = code
             .strip_prefix("clippy::")
             .map_or_else(|| format!("rustc/{code}"), |lint| format!("clippy/{lint}"));
@@ -728,7 +749,7 @@ fn clippy(
             .and_then(|output| trouble::of(output, has_error, online))
     });
     if let Some(known) = &known {
-        fixes.compiled.refuse(&known.packages, &without);
+        fixes.compiled.refuse(&known.packages, lacking);
         if fixes.compiled.needs_proof() {
             let folder = known
                 .build_directory
@@ -738,7 +759,7 @@ fn clippy(
             fixes.compiled.prove(workspace, &folders, started);
         }
     } else if !output.status.success() {
-        fixes.compiled.refuse(&[], &without);
+        fixes.compiled.refuse(&[], lacking);
     }
     fixes.compiled.set_text_apart(package_of, || {
         known

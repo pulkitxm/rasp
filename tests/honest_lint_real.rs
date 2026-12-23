@@ -1381,3 +1381,116 @@ fn a_missing_header_of_the_project_in_a_cuda_file_is_a_finding() {
     assert_eq!(ran.skipped, [], "{}", ran.text);
     assert_eq!(ran.code, Some(1), "{}", ran.text);
 }
+
+const LOGIC: &str = "#![no_std]\npub fn on() -> u32 {\n    1\n}\n#[cfg(test)]\nmod unit;\n";
+
+fn logic_and_firmware(unit: &str, host: &str) -> Project {
+    Project::new(&[
+        (
+            "Cargo.toml",
+            &format!("{}[profile.dev]\npanic = \"abort\"\n", package("one")),
+        ),
+        ("src/lib.rs", LOGIC),
+        ("src/unit.rs", unit),
+        ("tests/host.rs", host),
+        ("src/main.rs", &format!("#![no_std]\n#![no_main]\n{HALT}")),
+    ])
+}
+
+#[test]
+fn a_program_without_a_harness_does_not_hide_errors_in_other_tests() {
+    let unit = "#[test]\nfn a() {\n    assert_eq!(super::on(), 1);\n}\n";
+    let host = "#[test]\nfn a() {\n    assert_eq!(one::on(), 1);\n}\n";
+    let ran = logic_and_firmware(unit, host).lint(&[]);
+    assert_eq!(ran.skipped, [], "{}", ran.text);
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
+    let broken = |text: &str| text.replace("on()", "off()");
+    let ran = logic_and_firmware(&broken(unit), &broken(host)).lint(&[]);
+    assert_eq!(
+        ran.rules,
+        pairs(&[
+            ("src/unit.rs", "rustc/E0425"),
+            ("tests/host.rs", "rustc/E0425")
+        ]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
+}
+
+#[test]
+fn a_fix_keeps_an_import_that_only_tests_use() {
+    let unit = "use super::*;\n#[test]\nfn a() {\n    assert_eq!(max(on(), 2), 2);\n}\n";
+    let library = format!("#![no_std]\nuse core::cmp::max;\n{}", &LOGIC[10..]);
+    let project = logic_and_firmware(unit, "\n");
+    std::fs::write(project.root.join("src/lib.rs"), &library).unwrap();
+    drop(project.lint(&["--fix"]));
+    let after = std::fs::read_to_string(project.root.join("src/lib.rs")).unwrap();
+    assert_eq!(after, library);
+    let Some(project) = firmware(&[("src/lib.rs", &library), ("src/unit.rs", unit)]) else {
+        return;
+    };
+    drop(project.lint(&["--fix"]));
+    let after = std::fs::read_to_string(project.root.join("src/lib.rs")).unwrap();
+    assert_eq!(after, library);
+}
+
+#[test]
+fn a_file_behind_a_broken_dependency_is_not_reached() {
+    let workspace = "[workspace]\nmembers = [\"app\", \"kit\"]\nresolver = \"2\"\n";
+    let kit = "[dev-dependencies]\nkit = { path = \"../kit\" }\n";
+    let tool = "[features]\ndefault = [\"cli\"]\ncli = []\n[[bin]]\nname = \"tool\"\npath = \"src/lib.rs\"\nrequired-features = [\"cli\"]\n[dependencies]\nkit = { path = \"../kit\" }\n";
+    for (manifest, library) in [
+        (kit, "#[cfg(test)]\nmod checks;\n"),
+        (tool, "mod checks;\nfn main() {}\n"),
+    ] {
+        let project = Project::new(&[
+            ("Cargo.toml", workspace),
+            ("app/Cargo.toml", &format!("{}{manifest}", package("app"))),
+            ("app/src/lib.rs", library),
+            ("app/src/checks.rs", "pub const N: u32 = \"\";\n"),
+            ("kit/Cargo.toml", &package("kit")),
+            ("kit/src/lib.rs", "pub const N: u32 = \"\";\n"),
+        ]);
+        let ran = project.lint(&["app"]);
+        assert_eq!(ran.code, Some(2), "{}", ran.text);
+        assert!(
+            ran.failed[0].contains("kit/src/lib.rs:1:20 has an error that stops it"),
+            "{}",
+            ran.text
+        );
+    }
+}
+
+#[test]
+fn a_development_dependency_that_needs_std_only_costs_the_tests() {
+    let Some(project) = firmware(&[
+        ("src/lib.rs", LOGIC),
+        ("src/unit.rs", "#[test]\nfn a() {}\n"),
+        ("tests/host.rs", "#[test]\nfn a() {}\n"),
+        (
+            "kit/src/lib.rs",
+            "pub fn say() {\n    println!(\"a\");\n}\n",
+        ),
+    ]) else {
+        return;
+    };
+    std::fs::write(project.root.join("kit/Cargo.toml"), package("kit")).unwrap();
+    std::fs::write(
+        project.root.join("Cargo.toml"),
+        format!(
+            "{}[dev-dependencies]\nkit = {{ path = \"kit\" }}\n[workspace]\nexclude = [\"kit\"]\n",
+            package("one")
+        ),
+    )
+    .unwrap();
+    let ran = project.lint(&["src", "tests"]);
+    assert_eq!(ran.failed, [""; 0], "{}", ran.text);
+    assert_eq!(
+        ran.skipped,
+        pairs(&[("src/unit.rs", NO_HARNESS), ("tests/host.rs", NO_HARNESS)]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
+}

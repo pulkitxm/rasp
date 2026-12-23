@@ -45,12 +45,11 @@ fn module_name(file: &Path) -> Option<String> {
     Some(stem)
 }
 
-fn may_declare(declaring: &Path, name: &str, file: &Path) -> bool {
+fn may_declare(declaring: &Path, text: &str, name: &str, file: &Path) -> bool {
     let below = declaring.with_extension("");
-    let places: Vec<PathBuf> = declaring
-        .parent()
-        .into_iter()
-        .chain([below.as_path()])
+    let folders = [declaring.parent().unwrap_or(&below), &below];
+    let places: Vec<PathBuf> = folders
+        .iter()
         .flat_map(|folder| {
             [
                 folder.join(format!("{name}.rs")),
@@ -59,7 +58,23 @@ fn may_declare(declaring: &Path, name: &str, file: &Path) -> bool {
         })
         .filter_map(|place| dunce::canonicalize(place).ok())
         .collect();
-    places.is_empty() || places.iter().any(|place| place == file)
+    let is_nested = || {
+        let is_mod = file.file_stem().is_some_and(|stem| stem == "mod");
+        let folder = file.ancestors().nth(if is_mod { 2 } else { 1 });
+        folder.is_some_and(|folder| {
+            folders
+                .iter()
+                .filter_map(|start| folder.strip_prefix(start).ok())
+                .any(|between| {
+                    between.components().all(|part| {
+                        let part = part.as_os_str().to_string_lossy();
+                        text.contains(&format!("mod {part}"))
+                            || text.contains(&format!("mod r#{part}"))
+                    })
+                })
+        })
+    };
+    places.is_empty() || places.iter().any(|place| place == file) || is_nested()
 }
 
 fn is_module(file: &Path, texts: &[(&PathBuf, String)]) -> bool {
@@ -72,8 +87,8 @@ fn is_module(file: &Path, texts: &[(&PathBuf, String)]) -> bool {
     texts
         .iter()
         .filter(|(path, _)| *path != file)
-        .flat_map(|(path, text)| text.lines().map(move |line| (*path, line)))
-        .any(|(declaring, line)| {
+        .flat_map(|(path, text)| text.lines().map(move |line| (*path, text, line)))
+        .any(|(declaring, text, line)| {
             let declares = line.split("mod ").skip(1).any(|rest| {
                 rest.trim_start()
                     .trim_start_matches("r#")
@@ -82,7 +97,7 @@ fn is_module(file: &Path, texts: &[(&PathBuf, String)]) -> bool {
                         !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')
                     })
             });
-            (declares && may_declare(declaring, &name, file))
+            (declares && may_declare(declaring, text, &name, file))
                 || (line.contains(&named) && (line.contains("path") || line.contains("include!")))
         })
 }
