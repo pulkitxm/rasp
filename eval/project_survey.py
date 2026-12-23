@@ -31,6 +31,10 @@ WANTED = re.compile(
 SKIPPED = re.compile(r"(?:^|/)(?:node_modules|vendor|third_party|testdata|fixtures?)/")
 
 
+def slug(repo):
+    return repo.lower().replace("/", "__")
+
+
 def choose(rows, size):
     def place(row):
         return hashlib.sha256(row["repo"].lower().encode()).hexdigest()
@@ -68,7 +72,7 @@ def wanted(names):
 
 
 def fetch(entry):
-    folder = HOME / "files" / entry["repo"].lower().replace("/", "__")
+    folder = HOME / "files" / slug(entry["repo"])
     listing = folder / ".names"
     if listing.exists():
         return None
@@ -171,7 +175,7 @@ def examine(folder):
 def report(entries):
     out = []
     for entry in entries:
-        folder = HOME / "files" / entry["repo"].lower().replace("/", "__")
+        folder = HOME / "files" / slug(entry["repo"])
         if (folder / ".names").exists():
             out.append({**entry, **examine(folder)})
     return out
