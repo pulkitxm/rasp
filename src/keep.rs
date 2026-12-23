@@ -17,7 +17,7 @@ use regex::Regex;
 use crate::diagnostic::Finding;
 use crate::engine::relative;
 use crate::lang::Lang;
-pub(crate) use listed::beside;
+pub(crate) use listed::{beside, is_notable, walked};
 pub(crate) use literals::Literals;
 pub(crate) use rasp_write::Change;
 pub(crate) use spans::{Spans, damaged};

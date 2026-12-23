@@ -542,6 +542,45 @@ fn a_signed_text_inside_another_file_survives_every_fix() {
 }
 
 #[test]
+fn a_list_that_is_not_checked_itself_still_counts() {
+    let text = "a = 1  \n";
+    let sum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let lists = [
+        ("SHA256SUMS", "sub/deep/a.py"),
+        ("ignored/SHA256SUMS", "b.py"),
+        ("node_modules/x/.hidden.sha256", "c.py"),
+    ]
+    .map(|(list, name)| (list, format!("{sum}  {name}\n")));
+    let mut files: Vec<(&str, &str)> = lists
+        .iter()
+        .map(|(list, line)| (*list, line.as_str()))
+        .collect();
+    files.push((".gitignore", "SHA256SUMS\n"));
+    let sources = [
+        "sub/deep/a.py",
+        "ignored/b.py",
+        "node_modules/x/c.py",
+        "sub/deep/d.py",
+    ];
+    files.extend(sources.iter().map(|name| (*name, text)));
+    for (from, starts) in [
+        ("", vec!["check", "--fix"]),
+        ("", vec!["check", "--fix", ".", "node_modules/x/c.py"]),
+        ("", vec!["check", "--fix", "sub/deep", "./ignored/b.py"]),
+        ("", vec!["check", "--fix", "sub/deep/a.py", "sub/deep/d.py"]),
+        ("sub/deep", vec!["check", "--fix"]),
+        ("sub/deep", vec!["check", "--fix", "../deep/."]),
+    ] {
+        let dir = project(&files);
+        drop(rasp(&dir.path().join(from), &starts));
+        for name in sources.iter().take(3) {
+            assert_eq!(read(dir.path(), name), text, "{name} {from} {starts:?}");
+        }
+        assert_eq!(read(dir.path(), "sub/deep/d.py"), "a = 1\n", "{starts:?}");
+    }
+}
+
+#[test]
 fn only_names_beside_a_checksum_are_listed() {
     let digest = format!("sha256-{}=", "a1".repeat(21) + "b");
     let sums = format!("{HEX}  named.txt\nBuilt from notes.txt\n");

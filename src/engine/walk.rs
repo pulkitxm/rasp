@@ -46,6 +46,7 @@ struct Folder {
 
 struct Listed {
     entries: Vec<WalkEntry>,
+    notable: Vec<String>,
     layer: Option<Arc<Layer>>,
 }
 
@@ -193,13 +194,24 @@ impl Inside<'_> {
         each: fn(&[Folder], List<'_>) -> Listing,
     ) -> Vec<WalkEntry> {
         let mut levels = Vec::new();
+        let mut walked = Vec::new();
         let mut folders = vec![Folder {
             path: self.walk.start.to_path_buf(),
             layer: above,
         }];
         while !folders.is_empty() {
             let is_start = levels.is_empty();
-            let listing = each(&folders, &|folder| self.list(folder, is_start));
+            let mut listing = each(&folders, &|folder| self.list(folder, is_start));
+            let notable = listing.iter_mut().map(|listed| {
+                let listed = listed.as_mut();
+                listed.map(|listed| std::mem::take(&mut listed.notable))
+            });
+            let paths = folders.into_iter().map(|folder| folder.path);
+            walked.extend(
+                paths
+                    .zip(notable)
+                    .filter_map(|(path, notable)| Some((path, notable?))),
+            );
             folders = listing
                 .iter()
                 .flatten()
@@ -213,6 +225,7 @@ impl Inside<'_> {
                 .collect();
             levels.push(listing.into_iter());
         }
+        crate::keep::walked(walked);
         in_order(levels)
     }
 
@@ -285,7 +298,13 @@ impl Inside<'_> {
                 is_dir: found.kind.is_dir(),
             })
             .collect();
-        Some(Listed { entries, layer })
+        let notable = names.iter().filter_map(|found| found.name.to_str());
+        let notable = notable.filter(|name| crate::keep::is_notable(name));
+        Some(Listed {
+            entries,
+            notable: notable.map(str::to_owned).collect(),
+            layer,
+        })
     }
 
     fn names(&self, dir: &Path) -> std::io::Result<Vec<Found>> {

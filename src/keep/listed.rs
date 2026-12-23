@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use regex::Regex;
 
@@ -36,7 +36,7 @@ pub(super) const DIGESTS: &[&str] = &[
 static SOURCES: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*source\w*\+?=(?:\([^)]*\)|"[^"]*"|'[^']*'|\S+)"#).ok());
 
-type Listed = Arc<Folder>;
+type Walked = Vec<(PathBuf, Vec<String>)>;
 
 #[derive(Debug, Default)]
 struct Folder {
@@ -44,6 +44,36 @@ struct Folder {
     signed: HashSet<String>,
     summed: HashSet<String>,
     top: bool,
+}
+
+#[derive(Debug)]
+struct Node {
+    dir: PathBuf,
+    own: Folder,
+    up: Option<Arc<Self>>,
+    in_git: bool,
+    above: usize,
+}
+
+#[derive(Debug, Default)]
+struct Known {
+    fresh: Vec<Walked>,
+    walked: HashMap<PathBuf, Vec<String>>,
+    nodes: HashMap<PathBuf, Arc<Node>>,
+}
+
+static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
+
+fn known() -> MutexGuard<'static, Known> {
+    KNOWN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn walked(folders: Walked) {
+    known().fresh.push(folders);
+}
+
+pub(super) fn forget() {
+    *known() = Known::default();
 }
 
 impl Folder {
@@ -64,8 +94,6 @@ impl Folder {
     }
 }
 
-static FOLDERS: LazyLock<Mutex<HashMap<PathBuf, Listed>>> = LazyLock::new(Mutex::default);
-
 static LIST_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
         r"(?i)^(?:.*(?:md5|sha[0-9]*|sha|b2|b3)sums?(?:[0-9]+)?(?:\.txt|\.asc)?|.*checksums?(?:\.txt|\.json|\.sha256|\.md5)?|(?:tag)?manifest-(?:md5|sha[0-9]+)\.txt|manifest\.(?:md5|sha[0-9]+))$",
@@ -78,10 +106,34 @@ static DIGEST: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 pub(super) fn is_list(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    (lower.contains("sum") || lower.contains("manifest"))
+    may_be_a_list(name)
         && LIST_NAME.as_ref().is_some_and(|re| re.is_match(name))
         && !has_code_extension(name)
+}
+
+fn may_be_a_list(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let is_sum = |at: usize| {
+        let around = at.checked_sub(1).and_then(|from| bytes.get(from..from + 3));
+        around.is_some_and(|word| word.eq_ignore_ascii_case(b"sum"))
+    };
+    memchr::memchr2_iter(b'u', b'U', bytes).any(is_sum)
+        || ["manifest", "tagmanifest"].iter().any(|word| {
+            bytes
+                .get(..word.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(word.as_bytes()))
+        })
+}
+
+pub(crate) fn is_notable(name: &str) -> bool {
+    let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+    name == ".git"
+        || ext == "dist-info"
+        || name.ends_with(".sigstore.json")
+        || SIGNATURES
+            .iter()
+            .any(|known| ext.eq_ignore_ascii_case(known))
+        || may_list_files(name)
 }
 
 fn has_code_extension(name: &str) -> bool {
@@ -169,73 +221,92 @@ fn named_on(line: &str) -> Option<&str> {
     Some(name.trim_end().trim_start_matches("./"))
 }
 
-pub(super) fn forget() {
-    FOLDERS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clear();
+fn read(dir: &Path, names: impl Iterator<Item = String>) -> Folder {
+    let mut found = Folder::default();
+    for name in names {
+        if may_list_files(&name) {
+            found.lists.extend(list(&dir.join(&name)));
+        }
+        if name.ends_with(".dist-info") {
+            found.lists.extend(list(&dir.join(&name).join("RECORD")));
+        }
+        found.add(&name);
+    }
+    found
 }
 
-fn folder(dir: &Path) -> Listed {
-    let known = FOLDERS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(dir)
-        .cloned();
-    known.unwrap_or_else(|| {
-        let mut found = Folder::default();
-        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let Ok(name) = entry.file_name().into_string() else {
-                continue;
-            };
-            if may_list_files(&name) {
-                found.lists.extend(list(&entry.path()));
-            }
-            if name.ends_with(".dist-info") {
-                found.lists.extend(list(&entry.path().join("RECORD")));
-            }
-            found.add(&name);
+fn folder(dir: &Path) -> (Folder, bool) {
+    let mut known = known();
+    for (path, notable) in std::mem::take(&mut known.fresh).into_iter().flatten() {
+        if let Ok(path) = std::path::absolute(path) {
+            drop(known.walked.insert(path, notable));
         }
-        let found = Arc::new(found);
-        drop(
-            FOLDERS
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(dir.to_path_buf(), Arc::clone(&found)),
-        );
-        found
-    })
+    }
+    let notable = known.walked.get(dir).cloned();
+    drop(known);
+    let was_walked = notable.is_some();
+    let names = notable.unwrap_or_else(|| {
+        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        entries
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect()
+    });
+    (read(dir, names.into_iter()), was_walked)
+}
+
+fn node(dir: &Path, above: usize) -> Arc<Node> {
+    if let Some(node) = known().nodes.get(dir)
+        && (node.in_git || node.above >= above)
+    {
+        return Arc::clone(node);
+    }
+    let (own, was_walked) = folder(dir);
+    let above = if was_walked { DEPTH_WITHOUT_GIT } else { above };
+    let goes_on = || {
+        let mut parents = dir.ancestors().skip(1);
+        above > 1 || parents.any(|dir| dir.join(".git").exists())
+    };
+    let up = dir
+        .parent()
+        .filter(|_| !own.top && goes_on())
+        .map(|parent| node(parent, above.saturating_sub(1)));
+    let node = Arc::new(Node {
+        dir: dir.to_path_buf(),
+        in_git: own.top || up.as_ref().is_some_and(|up| up.in_git),
+        own,
+        up,
+        above,
+    });
+    drop(known().nodes.insert(dir.to_path_buf(), Arc::clone(&node)));
+    node
 }
 
 pub(crate) fn beside(path: &Path) -> Option<Keep> {
     let path = std::path::absolute(path).ok()?;
     let name = path.file_name()?.to_str()?;
-    let own = folder(path.parent()?);
-    if own.signed.contains(name) {
+    let start = node(path.parent()?, DEPTH_WITHOUT_GIT);
+    if start.own.signed.contains(name) {
         return Some(Keep::Signed);
     }
-    if own.summed.contains(name) {
+    if start.own.summed.contains(name) {
         return Some(Keep::Listed);
     }
-    for (depth, dir) in path.ancestors().skip(1).enumerate() {
-        if depth == DEPTH_WITHOUT_GIT && !dir.ancestors().any(|dir| dir.join(".git").exists()) {
-            break;
-        }
-        let folder = folder(dir);
-        if !folder.lists.is_empty() {
-            let named = dir.ancestors().take(DEPTH_WITHOUT_GIT).any(|dir| {
+    let depth = if start.in_git {
+        usize::MAX
+    } else {
+        DEPTH_WITHOUT_GIT
+    };
+    let is_named = |node: &Arc<Node>| {
+        !node.own.lists.is_empty()
+            && node.dir.ancestors().take(DEPTH_WITHOUT_GIT).any(|dir| {
                 let rel = crate::engine::relative(dir, &path);
-                folder.lists.iter().any(|list| list.contains(&rel))
-            });
-            if named {
-                return Some(Keep::Listed);
-            }
-        }
-        if folder.top {
-            break;
-        }
-    }
-    None
+                node.own.lists.iter().any(|list| list.contains(&rel))
+            })
+    };
+    std::iter::successors(Some(&start), |node| node.up.as_ref())
+        .take(depth)
+        .any(is_named)
+        .then_some(Keep::Listed)
 }
 
 #[cfg(test)]
