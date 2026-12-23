@@ -9808,3 +9808,140 @@ H
 
 == offenses
 
+@@ Style/FileWrite
+foo(<<~A, "x
+  #{File.open(<<~F, 'w') { |g|
+    name
+  F
+    g.write(1) }}
+A
+y")
+
+== offenses
+2:4 Use `File.write`.
+
+@@ Style/FileWrite
+foo(<<~A, b {
+  #{File.open(<<~F, 'w') { |g|
+    name
+  F
+    g.write(1) }}
+A
+y })
+
+== offenses
+2:4 Use `File.write`.
+== corrected
+foo(<<~A, b {
+  #{File.write(<<~F, 1)}
+    name
+  F
+A
+y })
+
+@@ Style/MethodCallWithoutArgsParentheses
+def m; a; __END__(); end
+
+== offenses
+1:17 Do not use parentheses for method calls with no arguments.
+== corrected
+def m; a; __END__; end
+
+@@ Style/MethodCallWithoutArgsParentheses
+if a()
+  b
+  if c()
+    d
+    c = c()
+    e()
+  end
+end
+f
+
+== offenses
+1:4 Do not use parentheses for method calls with no arguments.
+3:6 Do not use parentheses for method calls with no arguments.
+6:5 Do not use parentheses for method calls with no arguments.
+== corrected
+if a
+  b
+  if c
+    d
+    c = c()
+    e
+  end
+end
+f
+
+@@ Style/RedundantParentheses
+if (a)
+  b
+  if (c)
+    d
+    x = (c rescue d)
+    y = (a and b)
+    (e)
+  end
+  (f)
+end
+g
+
+== offenses
+1:3 Don't use parentheses around a method call.
+3:5 Don't use parentheses around a method call.
+5:8 Don't use parentheses around a one-line rescue.
+7:4 Don't use parentheses around a method call.
+9:2 Don't use parentheses around a method call.
+== corrected
+if a
+  b
+  if c
+    d
+    x = c rescue d
+    y = (a and b)
+    e
+  end
+  f
+end
+g
+
+@@ Layout/HeredocIndentation
+a(<<~X) # c
+	b
+X
+c
+
+== offenses
+2:0 Use 2 spaces for indentation in a heredoc.
+== corrected
+a(<<~X) # c
+  b
+X
+c
+
+@@ Layout/HeredocIndentation
+a(<<~X); d
+	b
+X
+c
+
+== offenses
+2:0 Use 2 spaces for indentation in a heredoc.
+== corrected
+a(<<~X); d
+  b
+X
+c
+
+@@ Style/RedundantSelfAssignmentBranch
+a
+b = c ? b : 1
+d
+
+== offenses
+2:8 Remove the self-assignment branch.
+== corrected
+a
+b = 1 unless c
+d
+

@@ -37,10 +37,13 @@ impl<'a> Places<'a> {
             .collect();
         writings.sort_by_key(|writing| writing.range.begin_pos());
         let mut literals = Spans::new();
-        if let Some(root) = cx.root {
-            add_literals(root, None, &mut literals);
+        for node in cx.root.into_iter().flat_map(Node::each_node) {
+            if let Some(range) = node.expr() {
+                let span = (range.begin_pos(), range.end_pos());
+                literals.add(is_literal(node), span, None);
+            }
         }
-        literals.sort();
+        literals.sort_by_containment();
         Self {
             heredocs,
             writings,
@@ -110,16 +113,6 @@ fn is_literal(node: Node<'_>) -> bool {
     match node.kind() {
         Kind::Array => node.is_percent_literal(),
         kind => kind.is_any_str() || kind.is_any_sym() || kind == Kind::Regexp,
-    }
-}
-
-fn add_literals(node: Node<'_>, outer: Option<usize>, literals: &mut Spans<bool>) {
-    let own = node.expr().map(|expr| {
-        let span = (expr.begin_pos(), expr.end_pos());
-        literals.add(is_literal(node), span, outer)
-    });
-    for child in node.child_nodes() {
-        add_literals(child, own.or(outer), literals);
     }
 }
 

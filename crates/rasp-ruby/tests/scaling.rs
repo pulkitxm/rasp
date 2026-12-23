@@ -65,7 +65,7 @@ fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
     let config = config_of("scaling.yml");
     let core = config_of("directive_scaling.yml");
     let unit = |count: usize, unit: fn(usize) -> String| (0..count).map(unit).collect::<String>();
-    let cases: [Case; 21] = [
+    let cases: [Case; 22] = [
         (
             "Lint/DuplicateElsifCondition",
             |i| format!("elsif a == {i}\n  c{i}\n"),
@@ -163,6 +163,12 @@ fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
             "",
             "",
         ),
+        (
+            "Layout/HeredocIndentation",
+            |_| "a(<<~X) # c\n\tb\nX\n".to_owned(),
+            "",
+            "",
+        ),
         ("Style/YodaExpression", |i| format!("1 + a{i}\n"), "", ""),
         (
             "Style/MethodCallWithoutArgsParentheses",
@@ -194,6 +200,27 @@ fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
         assert!(
             many < few * 40,
             "{cop} takes {few:?} for 500 and {many:?} for 4000"
+        );
+    }
+}
+
+#[test]
+fn a_finding_in_each_of_many_nested_statements_is_checked_once() {
+    let config = config_of("scaling.yml");
+    for (cop, opening) in [
+        ("Style/MethodCallWithoutArgsParentheses", "if a()\nb\n"),
+        ("Style/RedundantParentheses", "if (a)\nb\n"),
+        ("Style/RedundantLineContinuation", "a(b) \\\n  .c do\nd\n"),
+    ] {
+        let time = |depth| {
+            let (openings, ends) = (opening.repeat(depth), "end\n".repeat(depth));
+            let text = format!("{openings}{}{ends}a\n", "b\n".repeat(3000));
+            on_a_worker_stack(|| fastest(&config, cop, &text))
+        };
+        let (few, many) = (time(25), time(200));
+        assert!(
+            many < few * 5,
+            "{cop} takes {few:?} for 25 levels and {many:?} for 200"
         );
     }
 }

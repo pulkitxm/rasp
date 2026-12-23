@@ -193,6 +193,18 @@ fn corrections_that_change_the_called_method_are_not_applied() {
         ),
         ("Style/SendWithLiteralMethodName", "public_send(:Foo)\n"),
         (
+            "Style/SendWithLiteralMethodName",
+            "a { b; public_send(:it) }\n",
+        ),
+        (
+            "Style/SendWithLiteralMethodName",
+            "a { b; public_send(:_1) }\n",
+        ),
+        (
+            "Style/SendWithLiteralMethodName",
+            "a\nb { c = public_send(:it) }\nd\n",
+        ),
+        (
             "Style/StaticClass",
             "class Foo\n  def self.bar\n    new\n  end\nend\n",
         ),

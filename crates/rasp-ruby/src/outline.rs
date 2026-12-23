@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use crate::ast::{LocKey, Node};
@@ -76,6 +77,22 @@ impl<T: Copy> Spans<T> {
     pub(crate) fn sort(&mut self) {
         self.by_begin = (0..self.all.len()).collect();
         self.by_begin.sort_by_key(|&index| self.all[index].begin);
+    }
+
+    pub(crate) fn sort_by_containment(&mut self) {
+        self.by_begin = (0..self.all.len()).collect();
+        let span = |&index: &usize| (self.all[index].begin, Reverse(self.all[index].end));
+        self.by_begin.sort_by_key(span);
+        let mut around: Vec<usize> = Vec::new();
+        for &index in &self.by_begin {
+            let end = self.all[index].end;
+            while around
+                .pop_if(|&mut outer| self.all[outer].end < end)
+                .is_some()
+            {}
+            self.all[index].outer = around.last().copied();
+            around.push(index);
+        }
     }
 
     pub(crate) fn innermost(
@@ -236,9 +253,8 @@ impl<'a> Outline<'a> {
         let place = &mut self.statements.all[statement];
         let range = place.item.range;
         let line_end = range.src.line_end(range.last_line());
-        if heredoc_end > range.end_pos()
-            && range.src.slice(range.end_pos(), line_end).trim().is_empty()
-        {
+        let rest = range.src.slice(range.end_pos(), line_end).trim_start();
+        if heredoc_end > range.end_pos() && (rest.is_empty() || rest.starts_with('#')) {
             place.item.range = range.with_end(heredoc_end);
             place.end = heredoc_end;
         }

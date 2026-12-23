@@ -45,6 +45,7 @@ pub mod min_branches_count;
 pub mod multiline_element;
 pub mod multiline_expression;
 pub mod negative_conditional;
+pub mod nested_statements;
 pub mod nil_methods;
 pub mod nil_receiver_checker;
 pub mod ordered_gem_node;

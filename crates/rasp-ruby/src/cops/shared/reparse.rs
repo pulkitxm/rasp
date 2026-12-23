@@ -5,7 +5,8 @@ use indexmap::IndexMap;
 
 use crate::ast::{Child, Node};
 use crate::cop::Cx;
-use crate::cops::shared::statement::{Surroundings, changed_statement, check_alone};
+use crate::cops::shared::nested_statements::NestedStatements;
+use crate::cops::shared::statement::{Corrected, Surroundings, changed_statement, check_alone};
 use crate::kind::Kind;
 use crate::outline::Statement;
 use crate::parse::{Parsed, parse};
@@ -61,6 +62,7 @@ pub struct Reparse<'a> {
     originals: HashMap<Option<u32>, Tree<'a>>,
     readable: HashMap<u32, bool>,
     statements: HashMap<u32, Option<(Surroundings<'a>, Tree<'a>)>>,
+    has_line_numbers: HashMap<Option<u32>, bool>,
     max_size: usize,
 }
 
@@ -73,6 +75,7 @@ impl<'a> Reparse<'a> {
             originals: HashMap::new(),
             readable: HashMap::new(),
             statements: HashMap::new(),
+            has_line_numbers: HashMap::new(),
             max_size: MAX_VERIFIED_SIZE,
         }
     }
@@ -136,15 +139,19 @@ impl<'a> Reparse<'a> {
             }
             let start = verified.len();
             let mut undecided = Vec::new();
-            let statement = |index: usize| {
+            let mut inside = Vec::with_capacity(group.len());
+            for index in group {
                 let range = items[index].as_range();
-                let statement = cx
-                    .outline()
-                    .statement_around(range.begin_pos(), range.end_pos());
-                statement.map(|statement| statement.node.id())
-            };
-            for group in grouped(group, statement) {
-                self.verify_alone(cx, scope, &group, fix, (&mut verified, &mut undecided));
+                let (begin, end) = (range.begin_pos(), range.end_pos());
+                match cx.outline().statement_around(begin, end) {
+                    Some(statement) => inside.push((index, statement)),
+                    None => undecided.push(index),
+                }
+            }
+            let nested = NestedStatements::new(inside);
+            for places in nested.outermost() {
+                let found = (&mut verified, &mut undecided);
+                self.verify_nested(cx, scope, (&nested, &places), fix, found);
             }
             undecided.sort_unstable();
             if undecided.len() < 2 || self.is_readable(cx, scope) {
@@ -153,6 +160,29 @@ impl<'a> Reparse<'a> {
             verified[start..].sort_unstable();
         }
         verified.into_iter().map(|index| items[index]).collect()
+    }
+
+    fn verify_nested(
+        &mut self,
+        cx: &Cx<'a>,
+        scope: Option<Node<'a>>,
+        (nested, places): (&NestedStatements, &[usize]),
+        fix: impl Fn(&mut Corrector<'a>, usize) + Copy,
+        (verified, undecided): (&mut Vec<usize>, &mut Vec<usize>),
+    ) {
+        let items = nested.items(places);
+        let parts = nested.split(places);
+        if parts.is_empty() {
+            self.verify_alone(cx, scope, &items, fix, (verified, undecided));
+        } else if self.is_statement_equivalent(cx, scope, &corrected(cx, &items, fix)) == Some(true)
+        {
+            verified.extend(items);
+        } else {
+            for places in parts {
+                let found = (&mut *verified, &mut *undecided);
+                self.verify_nested(cx, scope, (nested, &places), fix, found);
+            }
+        }
     }
 
     fn verify_alone(
@@ -229,27 +259,29 @@ impl<'a> Reparse<'a> {
         if !self.is_readable(cx, scope) {
             return Some(false);
         }
+        let has_line_numbers = *self
+            .has_line_numbers
+            .entry(scope.map(Node::id))
+            .or_insert_with(|| {
+                let text = scope.map_or(cx.src.raw.as_str(), Node::source);
+                text.contains("__LINE__")
+            });
         let (around, original) = self.statements.get(&id)?.as_ref()?;
         let corrected = (self.preprocess)(&corrector.process_within(statement.range));
         let is_moving_lines = || {
             let lines = |text: &str| text.matches('\n').count();
             lines(&corrected) != lines(statement.range.source())
         };
-        if !around.covers(cx, &corrected)
-            || (is_moving_lines()
-                && scope
-                    .map_or(cx.src.raw.as_str(), Node::source)
-                    .contains("__LINE__"))
-        {
+        if !around.covers(cx, &corrected) || (has_line_numbers && is_moving_lines()) {
             return None;
         }
-        let corrected = around.source(cx, &corrected);
-        let corrected = parse(&corrected, cx.ruby);
-        if !corrected.is_valid() {
-            return Some(false);
+        let source = around.source(cx, &corrected);
+        let parsed = parse(&source, cx.ruby);
+        match around.corrected(&corrected, &parsed) {
+            Corrected::Statements(statements) => Some(self.sequence(&statements) == *original),
+            Corrected::Invalid => Some(false),
+            Corrected::Unknown => None,
         }
-        let statements = around.statements(&corrected)?;
-        Some(self.sequence(&statements) == *original)
     }
 
     fn sequence<'t>(&self, statements: &[Node<'t>]) -> Tree<'t> {
@@ -289,13 +321,12 @@ impl<'a> Reparse<'a> {
         if corrector.error().is_some() {
             return false;
         }
-        let corrected = corrector.process();
         let (original, corrected) = match scope {
             Some(scope) => (
                 scope.source(),
-                corrected_fragment(cx.src, scope.range(), &corrected),
+                corrected_fragment(cx.src, scope.range(), corrector),
             ),
-            None => (cx.src.raw.as_str(), corrected),
+            None => (cx.src.raw.as_str(), corrector.process()),
         };
         let corrected = Source::new(cx.path(), (self.preprocess)(&corrected));
         let corrected = parse(&corrected, cx.ruby);
@@ -379,7 +410,14 @@ fn is_parsable<'a>(cx: &Cx<'a>, corrector: &Corrector<'a>) -> bool {
     parse(&Source::new(cx.path(), corrected), cx.ruby).is_valid()
 }
 
-fn corrected_fragment(src: &Source, scope: Range<'_>, corrected: &str) -> String {
+fn corrected_fragment(src: &Source, scope: Range<'_>, corrector: &Corrector<'_>) -> String {
+    let is_inside = |(begin, end, _): &(usize, usize, String)| {
+        scope.begin_pos() <= *begin && *end <= scope.end_pos()
+    };
+    if src.raw.len() == src.text.len() && corrector.edits().iter().all(is_inside) {
+        return corrector.process_within(scope);
+    }
+    let corrected = corrector.process();
     let end = (scope.end_pos() + corrected.char_len()).saturating_sub(src.raw.char_len());
     corrected
         .chars()

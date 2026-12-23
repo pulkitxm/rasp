@@ -17,6 +17,13 @@ pub struct Surroundings<'a> {
     after: &'static str,
 }
 
+#[derive(Debug)]
+pub enum Corrected<'t> {
+    Statements(Vec<Node<'t>>),
+    Invalid,
+    Unknown,
+}
+
 fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| c.is_ascii() && !c.is_ascii_alphanumeric() && c != '_')
         .filter(|word| !word.is_empty())
@@ -80,12 +87,33 @@ impl<'a> Surroundings<'a> {
     #[must_use]
     pub fn covers(&self, cx: &Cx<'a>, text: &str) -> bool {
         let is_continued = text.trim_end().ends_with('\\');
+        let ends_program = text.lines().any(|line| line == "__END__");
         !is_continued
+            && !ends_program
             && words(text).all(|word| {
-                self.words.contains(word)
-                    || !(is_implicit_parameter(word)
-                        || cx.outline().is_visible(word, self.statement))
+                self.words.contains(word) || !cx.outline().is_visible(word, self.statement)
             })
+    }
+
+    #[must_use]
+    pub fn corrected<'t>(&self, text: &str, parsed: &'t Parsed<'t>) -> Corrected<'t> {
+        if !parsed.is_valid() {
+            return if words(text).any(is_implicit_parameter) {
+                Corrected::Unknown
+            } else {
+                Corrected::Invalid
+            };
+        }
+        match self.statements(parsed) {
+            Some(statements)
+                if !statements
+                    .iter()
+                    .any(|node| reads_implicit_parameter(*node)) =>
+            {
+                Corrected::Statements(statements)
+            }
+            _ => Corrected::Unknown,
+        }
     }
 
     #[must_use]
@@ -137,12 +165,14 @@ pub fn check_alone<'a>(
     }
     let corrected = around.source(cx, &text);
     let corrected = parse(&corrected, cx.ruby);
-    if !corrected.is_valid() {
-        return Some(false);
-    }
+    let corrected = match around.corrected(&text, &corrected) {
+        Corrected::Statements(statements) => statements,
+        Corrected::Invalid => return Some(false),
+        Corrected::Unknown => return None,
+    };
     let start = around.before.chars().count();
     let moved = |at: usize| (at + start).saturating_sub(statement.range.begin_pos());
-    let [corrected] = around.statements(&corrected)?[..] else {
+    let [corrected] = corrected[..] else {
         return None;
     };
     Some(is_kept(corrected, statement.node, &moved))
