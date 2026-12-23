@@ -7,10 +7,11 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::ignore::IgnoreFile;
 
 use self::apart::{Files, Reply, Request, Verdict, Work};
-pub(crate) use self::apart::{HELPER, end_helpers, serve};
+pub(crate) use self::apart::{HELPER, serve};
 use self::config::settings;
 use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
+pub(crate) use self::pool::end_helpers;
 use self::threads::side_by_side;
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Fixed, Found};
@@ -25,6 +26,7 @@ mod lexer;
 mod limits;
 mod literals;
 mod names;
+mod pool;
 mod rules;
 mod threads;
 mod trail;
@@ -62,6 +64,7 @@ fn answer(request: &Request) -> Reply {
     let path = &request.path();
     let Request { work, text, .. } = request;
     let reply = match work {
+        Work::Warm => format_file(path, "SELECT 1;\n").map(|_| Reply::Warm),
         Work::Format => format_file(path, text).map(Reply::from),
         Work::Fix => fix_file(path, text).map(Reply::from),
         Work::Lint { shown } => lint_file(path, shown, text),

@@ -1,13 +1,13 @@
 use std::io::{BufRead as _, Error, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError, mpsc};
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use super::SQRUFF;
+use super::pool::{self, Helper};
 use crate::child::{Limits, Served, Stopped};
 use crate::tools::Found;
 
@@ -50,6 +50,7 @@ mod native {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) enum Work {
+    Warm,
     Format,
     Fix,
     Lint { shown: String },
@@ -92,6 +93,7 @@ impl Request {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) enum Reply {
+    Warm,
     Text(String),
     Unparsed(String),
     Refused(String),
@@ -117,16 +119,10 @@ struct Answered {
     reply: Result<Reply, String>,
 }
 
-static IDLE: Mutex<Vec<Served>> = Mutex::new(Vec::new());
 static STARTING: Mutex<()> = Mutex::new(());
-static WORKING: AtomicUsize = AtomicUsize::new(0);
 static ANSWERING: AtomicU64 = AtomicU64::new(0);
 
-fn idle() -> std::sync::MutexGuard<'static, Vec<Served>> {
-    IDLE.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn start() -> Result<Served, String> {
+pub(super) fn start() -> Result<Served, String> {
     let told = |error: Error| error.to_string();
     let one_at_a_time = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
     let mut command = crate::child::rasp_for_all_threads().map_err(told)?;
@@ -145,25 +141,6 @@ fn start() -> Result<Served, String> {
     };
     drop(helper.end());
     Err(reason)
-}
-
-fn start_or_wait() -> Result<Served, String> {
-    loop {
-        match start() {
-            Ok(helper) => return Ok(helper),
-            Err(reason) => {
-                let working = WORKING.load(Ordering::Acquire) > 0;
-                let used = idle().pop();
-                if let Some(helper) = used {
-                    return Ok(helper);
-                }
-                if !working {
-                    return Err(reason);
-                }
-            }
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
 }
 
 fn new_id() -> u64 {
@@ -206,14 +183,6 @@ fn ask(helper: &mut Served, request: &Request, limits: Limits) -> Outcome {
     }
 }
 
-pub(crate) fn end_helpers() {
-    let mut helpers = std::mem::take(&mut *idle());
-    helpers.iter_mut().for_each(Served::dismiss);
-    for helper in helpers {
-        drop(helper.end());
-    }
-}
-
 pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
     let limits = match &work {
         Work::Scope { files, .. } => Limits::per_batch(files.0.len()),
@@ -230,45 +199,51 @@ pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
     answer_apart(&request, limits)
 }
 
-struct Working;
-
-impl Working {
-    fn start() -> Self {
-        _ = WORKING.fetch_add(1, Ordering::AcqRel);
-        Self
-    }
-}
-
-impl Drop for Working {
-    fn drop(&mut self) {
-        _ = WORKING.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
 fn answer_apart(request: &Request, limits: Limits) -> Reply {
-    let used = idle().pop();
-    if let Some(mut helper) = used {
-        let _working = Working::start();
-        match ask(&mut helper, request, limits) {
-            Outcome::Stopped(stopped) if !stopped.ran_out_of_time() => drop(helper.end()),
-            Outcome::Ended => drop(helper.end()),
-            outcome => return finish(helper, outcome),
+    let mut fresh = false;
+    loop {
+        let mut helper = match pool::take(fresh) {
+            Ok(helper) => helper,
+            Err(reason) => {
+                return Reply::Crashed(format!("sqruff could not start: {reason}"));
+            }
+        };
+        let used = helper.warm;
+        let outcome = ask_warm(&mut helper, request, limits);
+        let again = match &outcome {
+            Outcome::Stopped(stopped) => !stopped.ran_out_of_time(),
+            Outcome::Ended => true,
+            Outcome::Answered(_) | Outcome::Panicked(_) => false,
+        };
+        if used && again && !fresh {
+            drop(helper.end());
+            fresh = true;
+            continue;
         }
-    }
-    match start_or_wait() {
-        Ok(mut helper) => {
-            let _working = Working::start();
-            let outcome = ask(&mut helper, request, limits);
-            finish(helper, outcome)
-        }
-        Err(reason) => Reply::Crashed(format!("sqruff could not start: {reason}")),
+        return finish(helper, outcome);
     }
 }
 
-fn finish(helper: Served, outcome: Outcome) -> Reply {
+fn ask_warm(helper: &mut Helper, request: &Request, limits: Limits) -> Outcome {
+    if !helper.warm && !matches!(request.work, Work::Scope { .. }) {
+        let first = Request {
+            work: Work::Warm,
+            path: request.path.clone(),
+            text: String::new(),
+        };
+        let outcome = ask(&mut helper.served, &first, Limits::to_start());
+        if !matches!(outcome, Outcome::Answered(_)) {
+            return outcome;
+        }
+        helper.warm = true;
+    }
+    ask(&mut helper.served, request, limits)
+}
+
+fn finish(helper: Helper, outcome: Outcome) -> Reply {
     let reason = match outcome {
         Outcome::Answered(reply) => {
-            idle().push(helper);
+            helper.give_back();
             return reply;
         }
         Outcome::Stopped(stopped) => {

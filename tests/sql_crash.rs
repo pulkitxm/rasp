@@ -289,6 +289,52 @@ fn sql_leaves_room_for_other_tools_under_a_small_memory_budget() {
     assert!(text.contains("a.sql"), "{text}");
 }
 
+#[test]
+fn the_start_of_a_helper_does_not_count_against_a_file() {
+    let names: Vec<_> = (0..100).map(|number| format!("{number}.sql")).collect();
+    let mut files: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_str(), UNFORMATTED))
+        .collect();
+    files.push(("crash.sql", CRASHES_SQRUFF));
+    let dir = project(&files);
+    limited(dir.path(), "timeout = 2");
+    let output = rasp(dir.path(), &["fmt"])
+        .env("RAYON_NUM_THREADS", "64")
+        .output()
+        .unwrap();
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(!text.contains("timed out"), "{text}");
+    for name in names {
+        assert_eq!(read(dir.path(), &name), FORMATTED, "{name}: {text}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn few_open_files_leave_no_sql_unchecked() {
+    let names: Vec<_> = (0..61).map(|number| format!("{number}.sql")).collect();
+    let files: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_str(), UNFORMATTED))
+        .collect();
+    let dir = project(&files);
+    let mut command = Command::new("sh");
+    _ = command
+        .current_dir(dir.path())
+        .args(["-c", "ulimit -n 12; exec \"$0\" fmt"])
+        .arg(env!("CARGO_BIN_EXE_rasp"))
+        .env("RASP_NO_CACHE", "1")
+        .env("RAYON_NUM_THREADS", "16");
+    let output = ends_within_a_minute(&mut command);
+    let text = shown(&output);
+    assert!(output.status.success(), "{text}");
+    for name in names {
+        assert_eq!(read(dir.path(), &name), FORMATTED, "{name}: {text}");
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn sqruff_never_runs_inside_rasp_when_its_processes_cannot_start() {
