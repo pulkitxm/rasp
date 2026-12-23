@@ -5872,6 +5872,17 @@ x = a /** @type {T} */ ? b : c;
 x = a ? b /* c */ /** @type {T} */ : c;
 ";
 
+const IGNORED_ARROW_BODIES: &str = "f((a) =>
+// prettier-ignore
+ { b; }, c);
+f((a) => // prettier-ignore
+ { b; }, c);
+f((a) => /* prettier-ignore */ { b; }, c);
+x = () =>
+// prettier-ignore
+ { b  .c; };
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7579,6 +7590,11 @@ fn a_line_comment_behind_a_type_name_ends_the_line_of_a_union() {
 #[test]
 fn an_ignore_comment_in_parentheses_is_obeyed() {
     assert_matches_prettier("a.js", IGNORE_COMMENTS_IN_PARENTHESES);
+}
+
+#[test]
+fn an_ignored_arrow_body_stays_as_it_is() {
+    assert_matches_prettier("a.js", IGNORED_ARROW_BODIES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

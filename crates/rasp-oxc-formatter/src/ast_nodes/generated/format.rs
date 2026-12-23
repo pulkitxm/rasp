@@ -3632,9 +3632,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, FormalParameterRest
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, FunctionBody<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        // A line comment in front of it goes into it
+        // A line comment in front of it goes into it, except on its own line behind an arrow
         let is_suppressed = f.comments().is_span_suppressed(self.span())
-            && !f.comments().comments_before(self.span().start).iter().any(Comment::is_line);
+            && !f.comments().comments_before(self.span().start).iter().any(|comment| {
+                comment.is_line()
+                    && !(comment.preceded_by_newline()
+                        && matches!(self.parent(), AstNodes::ArrowFunctionExpression(_)))
+            });
         if is_suppressed {
             format_leading_comments(self.span()).fmt(f);
             FormatSuppressedNode(self.span()).fmt(f);
