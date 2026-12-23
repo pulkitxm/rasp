@@ -57,6 +57,7 @@ fn templates_with_generated_entries_stay_as_written() {
         "a:\r\n<% if x %>\r\n  b:   1\r\n<% else %>\r\n  b:   2\r\n<% end %>\r\n",
         "\u{feff}a:\n<% if x %>\n  b:   1\n<% end %>",
         "\u{feff}<%= adapter %>\nb:    1\n",
+        "a:\n  <%= foo(x,\n    y) %>\n",
     ] {
         for args in [[].as_slice(), &["--check"]] {
             let (output, text) = rasp(source, args);

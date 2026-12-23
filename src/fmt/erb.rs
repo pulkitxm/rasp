@@ -25,8 +25,14 @@ fn moves_output(text: &str, formatted: &str) -> bool {
 fn output_lines(text: &str) -> impl Iterator<Item = &str> {
     text.trim_start_matches('\u{feff}').lines().filter(|line| {
         line.contains("<%=")
-            && marked(line).is_some_and(|marked| marked.contains(OUTPUT) && only_tags(&marked))
+            && (opens_output(line)
+                || marked(line).is_some_and(|marked| marked.contains(OUTPUT) && only_tags(&marked)))
     })
+}
+
+fn opens_output(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with("<%=") && !line.contains("%>")
 }
 
 const fn is_tag(c: char) -> bool {
