@@ -18,7 +18,7 @@ use crate::source::{Lines, Pos};
 use crate::{DEEP_STACK, DEEPEST_NESTING, parser, printer};
 
 use names::{Names, Package};
-use platform::Platform;
+pub use platform::Platform;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Source<'a> {
@@ -119,9 +119,12 @@ fn parse<'s>(arena: &'s Bump, source: &Source<'s>) -> Option<Parsed<'s>> {
     })
 }
 
-fn check_directory(sources: &[Source<'_>], findings: &mut Vec<Finding>) -> bool {
+fn check_directory(
+    platform: &Platform,
+    sources: &[Source<'_>],
+    findings: &mut Vec<Finding>,
+) -> bool {
     let arena = Bump::new();
-    let platform = Platform::host();
     let mut package = Vec::new();
     let mut external_test = Vec::new();
     let mut ignored = Vec::new();
@@ -159,13 +162,13 @@ fn check_directory(sources: &[Source<'_>], findings: &mut Vec<Finding>) -> bool 
 }
 
 #[must_use]
-pub fn vet(sources: &[Source<'_>]) -> Option<Vec<Finding>> {
+pub fn vet(platform: &Platform, sources: &[Source<'_>]) -> Option<Vec<Finding>> {
     let mut findings = thread::scope(|scope| {
         let worker = thread::Builder::new()
             .stack_size(DEEP_STACK)
             .spawn_scoped(scope, || {
                 let mut findings = Vec::new();
-                check_directory(sources, &mut findings).then_some(findings)
+                check_directory(platform, sources, &mut findings).then_some(findings)
             });
         worker.ok()?.join().ok()?
     })?;

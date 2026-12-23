@@ -408,17 +408,24 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
         .filter(|dir| asked.contains(&(module, *dir)));
     let without_types = importers.iter().map(PathBuf::as_path).chain(refused);
     let untyped = vet_without_go(root, without_types);
-    let names: Vec<String> = importers
+    let (unread, importers): (BTreeSet<_>, BTreeSet<_>) = importers
         .iter()
-        .map(|dir| match crate::engine::relative(root, dir) {
-            name if name.is_empty() => ".".to_owned(),
-            name => name,
-        })
-        .collect();
-    let importing = (!names.is_empty()).then(|| format!(
-        "only checked without types, because their tests or a package they import do not compile: {}",
-        names.join(", ")
-    ));
+        .partition(|dir| untyped.unread.contains(dir));
+    let told: Vec<String> = [
+        (
+            "only checked without types, because their tests or a package they import do not compile",
+            importers,
+        ),
+        ("not checked", unread),
+    ]
+    .into_iter()
+    .filter(|(_, dirs)| !dirs.is_empty())
+    .map(|(what, dirs)| {
+        let names = dirs.into_iter().map(|dir| shown(root, dir));
+        format!("{what}: {}", names.collect::<Vec<_>>().join(", "))
+    })
+    .collect();
+    let importing = (!told.is_empty()).then(|| told.join("; "));
     let Vetted { mut found, broken } = vetted;
     let known: BTreeSet<_> = found.iter().map(place).collect();
     let more = untyped.found.into_iter();
@@ -428,6 +435,13 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
         (broken, importing) => broken.or_else(|| importing.map(Error::msg)),
     };
     Vetted { found, broken }
+}
+
+fn shown(root: &Path, dir: &Path) -> String {
+    match crate::engine::relative(root, dir) {
+        name if name.is_empty() => ".".to_owned(),
+        name => name,
+    }
 }
 
 fn place(found: &Found) -> (String, String, usize, usize) {

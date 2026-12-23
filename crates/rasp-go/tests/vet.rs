@@ -1,11 +1,11 @@
-use rasp_go::{Source, vet};
+use rasp_go::{Platform, Source, vet};
 
 fn findings(sources: &[(&str, &str)]) -> Vec<(String, usize, String)> {
     let files: Vec<_> = sources
         .iter()
         .map(|(name, text)| Source { name, text })
         .collect();
-    vet(&files)
+    vet(&Platform::host(), &files)
         .unwrap_or_default()
         .into_iter()
         .map(|finding| (finding.file, finding.line, finding.message))
@@ -350,4 +350,30 @@ type I interface {
 }
 "#,
     )]);
+}
+
+#[test]
+fn the_environment_chooses_the_platform_and_the_tags() {
+    let assign = |constraint: &str| {
+        format!("//go:build {constraint}\n\npackage p\n\nfunc f(x int) {{\n\tx = x\n}}\n")
+    };
+    let is_built = |variables: &[(&str, &str)], constraint: &str| {
+        let text = assign(constraint);
+        let variable = |name: &str| {
+            let set = variables.iter().find(|(set, _)| *set == name);
+            set.map(|(_, value)| (*value).to_owned())
+        };
+        let sources = [Source {
+            name: "a.go",
+            text: &text,
+        }];
+        let found = vet(&Platform::named(variable), &sources);
+        !found.unwrap_or_default().is_empty()
+    };
+    let flags = [("GOFLAGS", "-buildvcs=false '-tags=one,two' --mod=mod")];
+    assert!(is_built(&flags, "one && two && !three"));
+    assert!(is_built(&[("GOFLAGS", "")], "!one && cgo"));
+    let plan9 = [("GOOS", "plan9"), ("GOARCH", "386")];
+    assert!(is_built(&plan9, "plan9 && 386 && !unix && !cgo"));
+    assert!(is_built(&[("CGO_ENABLED", "0")], "!cgo"));
 }

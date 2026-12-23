@@ -657,6 +657,59 @@ fn a_package_that_imports_one_with_a_type_error_is_named_and_partly_checked() {
 }
 
 #[test]
+fn a_test_file_that_cannot_be_read_is_told_next_to_the_findings_of_others() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    for other in ["\tx = x\n", "\tx = \"\"\n"] {
+        let report = go_project(&[
+            ("go.mod", "module example.com/m\n\ngo 1.21\n".to_owned()),
+            (
+                "k/k.go",
+                format!("package k\n\nfunc K(x int) {{\n{other}}}\n"),
+            ),
+            ("s/s.go", "package s\n".to_owned()),
+            ("s/s_test.go", "package s\n\nfunc T( {\n".to_owned()),
+        ])
+        .lint(&[("RASP_GO", &go)]);
+        assert!(
+            report
+                .rules
+                .contains(&"s/s_test.go:3 govet/compile".to_owned()),
+            "{:?}",
+            report.rules
+        );
+        assert!(
+            report.failed[0].ends_with("not checked: s"),
+            "{:?}",
+            report.failed
+        );
+    }
+}
+
+#[test]
+fn the_files_that_the_build_tags_choose_are_checked() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let file = |tag: &str, name: &str, result: &str| {
+        format!(
+            "//go:build {tag}\n\npackage t\n\nfunc {name}(x int) int {{\n\tx = x\n\treturn {result}\n}}\n"
+        )
+    };
+    let report = go_project(&[
+        ("go.mod", "module example.com/m\n\ngo 1.21\n".to_owned()),
+        ("t/a.go", file("special", "A", "\"\"")),
+        ("t/b.go", file("!special", "B", "1")),
+    ])
+    .lint(&[("RASP_GO", &go), ("GOFLAGS", Path::new("-tags=special"))]);
+    assert_eq!(
+        report.rules,
+        ["t/a.go:6 govet/assign", "t/a.go:7 govet/compile"]
+    );
+}
+
+#[test]
 fn a_config_that_excludes_every_file_needs_no_gem() {
     let config = "plugins: rubocop-graphql\nAllCops:\n  Exclude:\n    - \"**/*\"\n";
     let Some(report) = ruby_with(&[(".rubocop.yml", config), ("a.rb", "puts 1  \n")]) else {

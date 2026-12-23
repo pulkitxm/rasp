@@ -269,6 +269,12 @@ fn vet_with(target: &Module<'_>, args: &[&str]) -> Result<Vetted> {
         };
         return Err(failed(message));
     }
+    let mut unread = unread;
+    if !output.status.success() {
+        let (stray, left) = compile_errors(root, module, &other);
+        found.extend(stray);
+        unread = unread.or(left);
+    }
     let broken = unread.filter(|_| !output.status.success()).map(failed);
     let stream = serde_json::Deserializer::from_str(&json).into_iter::<serde_json::Value>();
     for value in stream {
@@ -403,13 +409,13 @@ fn go_sources(dir: &Path) -> std::io::Result<Vec<(String, String)>> {
     Ok(sources)
 }
 
-fn vet_package(root: &Path, dir: &Path) -> Option<Vec<Found>> {
+fn vet_package(platform: &rasp_go::Platform, root: &Path, dir: &Path) -> Option<Vec<Found>> {
     let texts = go_sources(dir).ok()?;
     let sources: Vec<_> = texts
         .iter()
         .map(|(name, text)| rasp_go::Source { name, text })
         .collect();
-    let found = rasp_go::vet(&sources)?
+    let found = rasp_go::vet(platform, &sources)?
         .into_iter()
         .map(|finding| Found {
             rule: format!("govet/{}", finding.analyzer),
@@ -434,7 +440,11 @@ struct Untyped {
 
 fn vet_without_go<'a>(root: &Path, dirs: impl Iterator<Item = &'a Path>) -> Untyped {
     let dirs: Vec<&Path> = dirs.collect();
-    let vetted: Vec<_> = dirs.par_iter().map(|dir| vet_package(root, dir)).collect();
+    let platform = rasp_go::Platform::named(|name| std::env::var(name).ok());
+    let vetted: Vec<_> = dirs
+        .par_iter()
+        .map(|dir| vet_package(&platform, root, dir))
+        .collect();
     let mut untyped = Untyped::default();
     for (dir, found) in dirs.into_iter().zip(vetted) {
         match found {
