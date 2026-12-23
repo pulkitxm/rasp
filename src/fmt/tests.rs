@@ -1217,22 +1217,32 @@ fn a_config_that_never_finishes_loading_is_stopped() {
 }
 
 #[test]
-fn a_config_that_leaves_a_timer_running_still_loads() {
+fn a_config_loads_as_soon_as_node_printed_it() {
     if !node_on_path() {
         return;
     }
-    let project = Project::new(&[(
-        ".prettierrc.cjs",
-        "setInterval(() => {}, 1000);\nmodule.exports = { semi: false };\n",
-    )]);
-    let result = super::node_config::run(
-        &project.root().join(".prettierrc.cjs"),
-        None,
-        std::time::Duration::from_secs(20),
-    );
-    assert_eq!(
-        result.ok(),
-        Some(serde_json::json!({ "semi": false })),
-        "node exits once the config is printed"
-    );
+    for (name, keeps_node) in [
+        ("a timer", "setTimeout(() => process.exit(3), 60000);"),
+        (
+            "an exit handler",
+            "process.on('exit', () => { for (const end = Date.now() + 60000; Date.now() < end; ); process.exitCode = 3; });",
+        ),
+    ] {
+        let project = Project::new(&[(
+            ".prettierrc.cjs",
+            &format!("{keeps_node}\nmodule.exports = {{ semi: false }};\n"),
+        )]);
+        let started = std::time::Instant::now();
+        let result = super::node_config::run(
+            &project.root().join(".prettierrc.cjs"),
+            None,
+            std::time::Duration::MAX,
+        );
+        assert_eq!(
+            result
+                .unwrap_or_else(|error| panic!("{name}: {error:?} after {:?}", started.elapsed())),
+            serde_json::json!({ "semi": false }),
+            "{name}"
+        );
+    }
 }

@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
-use std::io::{BufReader, ErrorKind, Read, Write as _};
+use std::io::{BufRead as _, BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{
     Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -67,6 +68,76 @@ pub(crate) fn run(command: &mut Command, limit: Duration) -> Outcome {
     }
 }
 
+pub(crate) fn run_until(
+    command: &mut Command,
+    limit: Duration,
+    said_all: impl Fn(&[u8]) -> bool,
+) -> Outcome {
+    _ = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Outcome::Missing,
+        Err(error) => return Outcome::Failed(error.to_string()),
+    };
+    let started = Instant::now();
+    let said = pieces(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let mut stdout = Vec::new();
+    loop {
+        let left = limit.saturating_sub(started.elapsed());
+        match said.recv_timeout(left) {
+            Ok(piece) => stdout.extend(piece),
+            Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Timeout) => {
+                stop(&mut child);
+                return Outcome::TimedOut;
+            }
+        }
+        if said_all(&stdout) {
+            stop(&mut child);
+            return Outcome::Finished(Finished {
+                status: ExitStatus::default(),
+                stdout,
+                stderr: Vec::new(),
+            });
+        }
+    }
+    match wait(&mut child, limit.saturating_sub(started.elapsed())) {
+        Ok(Some(status)) => Outcome::Finished(Finished {
+            status,
+            stdout,
+            stderr: stderr.join().unwrap_or_default(),
+        }),
+        Ok(None) => Outcome::TimedOut,
+        Err(error) => Outcome::Failed(error),
+    }
+}
+
+fn pieces(pipe: Option<ChildStdout>) -> Receiver<Vec<u8>> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    drop(thread::spawn(move || {
+        let Some(mut pipe) = pipe.map(BufReader::new) else {
+            return;
+        };
+        while let Ok(piece) = pipe.fill_buf().map(<[u8]>::to_vec) {
+            let length = piece.len();
+            if length == 0 || sender.send(piece).is_err() {
+                return;
+            }
+            pipe.consume(length);
+        }
+    }));
+    receiver
+}
+
+fn stop(child: &mut Child) {
+    drop(child.kill());
+    drop(child.wait());
+}
+
 pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
     let name = if cfg!(windows) {
         format!("{name}.exe")
@@ -94,8 +165,7 @@ fn wait(child: &mut Child, limit: Duration) -> Result<Option<ExitStatus>, String
         match child.try_wait() {
             Ok(Some(status)) => return Ok(Some(status)),
             Ok(None) if started.elapsed() >= limit => {
-                drop(child.kill());
-                drop(child.wait());
+                stop(child);
                 return Ok(None);
             }
             Ok(None) => thread::sleep(Duration::from_millis(10)),

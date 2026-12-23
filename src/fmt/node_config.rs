@@ -34,7 +34,7 @@ const plain = (key, value) =>
     : value === Infinity ? Number.MAX_SAFE_INTEGER
     : typeof value === "bigint" ? String(value) : value;
 load().then(
-  (config) => process.stdout.write(MARK + JSON.stringify(config ?? null, plain), () => process.exit(0)),
+  (config) => process.stdout.write(MARK + JSON.stringify(config ?? null, plain) + MARK, () => process.exit(0)),
   (error) => process.stderr.write(String(error?.message ?? error), () => process.exit(1)),
 );
 "#;
@@ -80,25 +80,28 @@ pub(super) fn run(config: &Path, spec: Option<&str>, limit: Duration) -> Result<
     if let Some(dir) = config.parent() {
         _ = command.current_dir(dir);
     }
-    let output = match crate::child::run(&mut command, limit) {
+    let output = match crate::child::run_until(&mut command, limit, |said| printed(said).is_some())
+    {
         Outcome::Finished(output) => output,
         Outcome::Missing => return Err(NodeError::Missing),
         Outcome::TimedOut => return Err(NodeError::TimedOut(limit)),
         Outcome::Failed(error) => return Err(NodeError::Failed(error)),
     };
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let message = stderr
-            .trim()
-            .lines()
-            .next()
-            .unwrap_or("node exited with an error");
-        return Err(NodeError::Failed(message.to_owned()));
+    if let Some(json) = printed(&output.stdout) {
+        return serde_json::from_slice(json).map_err(|error| NodeError::Failed(error.to_string()));
     }
-    let json = stdout
-        .rsplit_once(MARK)
-        .map(|(_, json)| json)
-        .ok_or_else(|| NodeError::Failed("node printed no config".to_owned()))?;
-    serde_json::from_str(json).map_err(|error| NodeError::Failed(error.to_string()))
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let message = if output.status.success() {
+        "node printed no config"
+    } else {
+        let first = stderr.trim().lines().next();
+        first.unwrap_or("node exited with an error")
+    };
+    Err(NodeError::Failed(message.to_owned()))
+}
+
+fn printed(stdout: &[u8]) -> Option<&[u8]> {
+    let mark = memchr::memmem::Finder::new(MARK);
+    let rest = stdout.get(mark.find(stdout)? + MARK.len()..)?;
+    rest.get(..mark.find(rest)?)
 }
