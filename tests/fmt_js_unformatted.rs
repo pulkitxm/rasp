@@ -14,6 +14,15 @@ for (a = 1, // five
 b = 2; ; ) {}
 ";
 
+const COMMENTS_BEHIND_A_HOLE: &str = "const [, // one
+a, , b] = c;
+const [ // two
+, d] = c;
+const [, /* three */ e] = c;
+f = [ , , // four
+g];
+";
+
 const UNION_COMMENTS: &str = "interface A {
   b?: // é
     | C[\"d\"] | undefined
@@ -1237,6 +1246,11 @@ fn a_comment_behind_the_parenthesis_of_a_signature_stays_there() {
 #[test]
 fn a_comment_behind_a_comma_operator_does_not_break_the_assignment() {
     assert_matches_prettier("sequence.js", COMMENTS_BEHIND_A_COMMA_OPERATOR);
+}
+
+#[test]
+fn a_comment_around_the_first_holes_leads_the_first_element() {
+    assert_matches_prettier("holes.js", COMMENTS_BEHIND_A_HOLE);
 }
 
 #[test]
