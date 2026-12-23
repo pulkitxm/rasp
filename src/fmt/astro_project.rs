@@ -31,10 +31,10 @@ pub(super) fn white_space(dir: &Path) -> Found {
     let Some(range) = manifest.as_ref().and_then(astro_range) else {
         return Found::Nothing;
     };
-    let major = match range.strip_prefix("catalog:") {
-        Some(name) => dir.ancestors().find_map(|dir| major_in_catalog(dir, name)),
-        None => first_major(range),
-    };
+    let major = range.strip_prefix("catalog:").map_or_else(
+        || first_major(range),
+        |name| dir.ancestors().find_map(|dir| major_in_catalog(dir, name)),
+    );
     let is_older = major.is_some_and(|major| major < FIRST_WITH_JSX_RULES);
     Found::Project(is_older.then_some(AstroCompressHtml::Html))
 }
