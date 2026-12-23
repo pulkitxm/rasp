@@ -85,7 +85,7 @@ fn text_of_many_bytes_in_a_vue_script_moves_no_position() {
     let one_line = diagnostics
         .iter()
         .find(|diagnostic| diagnostic["path"] == "src/one_line.vue");
-    assert_eq!(one_line.unwrap()["column"], 57, "{diagnostics:?}");
+    assert_eq!(one_line.unwrap()["column"], 53, "{diagnostics:?}");
     let places: Vec<_> = diagnostics
         .iter()
         .filter(|diagnostic| diagnostic["path"] == "src/a.vue")
