@@ -130,12 +130,14 @@ fn a_header_without_a_key_is_no_secret() {
 }
 
 fn short_key() -> String {
-    (0..64_u8)
-        .map(|at| match at % 4 {
-            0 => char::from(b'A' + (at * 7) % 26),
-            1 => char::from(b'0' + (at * 3) % 10),
-            _ => char::from(b'a' + (at * 5) % 26),
-        })
+    ('A'..='Z')
+        .cycle()
+        .step_by(7)
+        .zip(('0'..='9').cycle().step_by(3))
+        .zip(('a'..='z').cycle().step_by(5))
+        .zip(('a'..='z').cycle().step_by(11))
+        .take(16)
+        .flat_map(|(((upper, digit), lower), other)| [upper, digit, lower, other])
         .collect()
 }
 
