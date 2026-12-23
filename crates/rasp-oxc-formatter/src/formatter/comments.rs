@@ -1286,6 +1286,30 @@ impl Comments<'_> {
             })
     }
 
+    /// Whether the code at `pos` starts with a type cast, in parentheses or not:
+    /// `/** @type {T} */ (a).b`, `((/** @type {T} */ (a)).b)`
+    pub fn starts_with_type_cast(&self, pos: u32) -> bool {
+        if !self.has_type_casts || self.source_text.as_bytes().get(pos as usize) != Some(&b'(') {
+            return false;
+        }
+        let next = self.inner.partition_point(|comment| comment.span.start < pos);
+        let in_front = self.inner[..next]
+            .last()
+            .filter(|comment| self.source_text.is_blank_between(comment.span.end, pos, ""));
+        if in_front.is_some_and(|comment| self.is_type_cast_comment_followed_by_paren(comment)) {
+            return true;
+        }
+        let mut end = pos;
+        self.inner[next..]
+            .iter()
+            .take_while(|comment| {
+                let is_at_start = self.source_text.is_blank_between(end, comment.span.start, "(");
+                end = comment.span.end;
+                is_at_start
+            })
+            .any(|comment| self.is_type_cast_comment_followed_by_paren(comment))
+    }
+
     pub fn note_moved_to_front(&mut self, comment: &Comment) {
         self.moved_to_front = self.moved_to_front.or(Some(comment.span));
     }

@@ -12,10 +12,9 @@ use crate::{
         trivia::{FormatLeadingComments, FormatTrailingComments},
     },
     utils::{
-        expression::{LeftSide, as_call_expression_without_chain_wrappers},
+        expression::as_call_expression_without_chain_wrappers,
         member_chain::chain_member::FormatComputedMemberExpressionWithoutObject,
-        statement_body::write_boundary_behind_line_comment,
-        typecast::is_cast_target,
+        statement_body::write_boundary_behind_line_comment, typecast::is_cast_target,
     },
     write,
 };
@@ -164,12 +163,11 @@ fn all_comments_above_property<'a>(
     }) {
         return &[];
     }
-    let holds_type_cast = is_cast_target(object_span, f)
-        // Only parentheses at the start can be those of a cast further left
-        || comments.has_type_casts()
-            && f.source_text().bytes_range(object_span.start, object_span.end).starts_with(b"(")
-            && LeftSide::Expression(object).iter().any(|left| is_cast_target(left.span(), f));
-    if holds_type_cast { &[] } else { above }
+    if is_cast_target(object_span, f) || comments.starts_with_type_cast(object_span.start) {
+        &[]
+    } else {
+        above
+    }
 }
 
 /// See [`comments_above_property`].
