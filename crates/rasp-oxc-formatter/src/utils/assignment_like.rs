@@ -653,14 +653,23 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
-    /// `type A /* b */ = // c⏎ D`: `/* b */` stays where the run behind it moves to the right
+    /// `type A /* b */ = // c⏎ D`: `/* b */` stays where the run behind it moves to the right,
+    /// but it moves along if both stand in front of the `=`: `a /* b */ // c⏎ = [d]`
     fn end_of_comments_on_left(&self, f: &JsFormatter<'_, 'a>) -> u32 {
         let start = self.left_end();
+        let is_type_alias = matches!(self, Self::TSTypeAliasDeclaration(_));
         f.context()
             .comments()
             .comments_before_character(start, b'=')
             .iter()
-            .take_while(|comment| comment.is_block() && !comment.followed_by_newline())
+            .take_while(|comment| {
+                comment.is_block()
+                    && if is_type_alias {
+                        !comment.followed_by_newline()
+                    } else {
+                        f.comments().end_of_line_comments_after(comment.span.start).is_empty()
+                    }
+            })
             .last()
             .map_or(start, |comment| comment.span.end)
     }

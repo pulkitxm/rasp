@@ -886,7 +886,7 @@ impl<'a> Comments<'a> {
                 !key.contains_inclusive(comment.span)
                     && !value.contains_inclusive(comment.span)
                     && !comment.preceded_by_newline()
-                    && (comment.followed_by_newline()
+                    && (!self.end_of_line_comments_after(comment.span.start).is_empty()
                         || (comment.span.start > key.end
                             && self.source_text.bytes_contain(key.end, comment.span.start, b':')))
                     && !self.is_type_cast_comment(comment)

@@ -3692,6 +3692,22 @@ function f( // c1
 a, /* c2 */ b = c.d) { d; }
 ";
 
+const BLOCK_COMMENTS_IN_FRONT_OF_A_LINE_COMMENT: &str = "x = { a: b
+// c
+.d };
+x /* c1 */ // c2
+= [a];
+x = { a /* c1 */ // c2
+: b?.c };
+x = { a /* c1 */ // c2
+: b.c };
+x = { a /* c1 */ // c2
+: b };
+x = { a /* b */ /* c */
+: d };
+x = { a /* b */ /* c */: d };
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4819,6 +4835,11 @@ fn a_comment_in_an_optional_chain_leads_the_value_of_a_property() {
 #[test]
 fn a_line_comment_breaks_the_parameters_with_a_block_comment_behind_it() {
     assert_matches_prettier("a.js", LINE_COMMENTS_IN_FRONT_OF_A_DEFAULT_VALUE);
+}
+
+#[test]
+fn a_block_comment_moves_with_the_line_comment_behind_it() {
+    assert_matches_prettier("a.js", BLOCK_COMMENTS_IN_FRONT_OF_A_LINE_COMMENT);
 }
 
 fn assert_keeps(name: &str, source: &str) {
