@@ -300,13 +300,20 @@ fn sarif(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         .diagnostics
         .iter()
         .map(|d| {
+            let (line, column) = (d.line.max(1), d.column.max(1));
+            let end_line = d.end_line.max(line);
+            let end_column = if end_line == line {
+                d.end_column.max(column + 1)
+            } else {
+                d.end_column.max(1)
+            };
             json!({
                 "ruleId": d.rule,
                 "level": if d.severity == Severity::Error { "error" } else { "warning" },
                 "message": { "text": d.message },
                 "locations": [{ "physicalLocation": {
                     "artifactLocation": { "uri": uri(&d.path) },
-                    "region": { "startLine": d.line, "startColumn": d.column, "endLine": d.end_line, "endColumn": d.end_column.max(d.column + usize::from(d.end_line == d.line && d.end_column <= d.column)) }
+                    "region": { "startLine": line, "startColumn": column, "endLine": end_line, "endColumn": end_column }
                 }}]
             })
         })
