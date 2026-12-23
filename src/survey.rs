@@ -209,7 +209,7 @@ mod tests {
 
     fn tree(files: &[(&str, &str)]) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
         for (rel, text) in files {
             let path = dir.path().join(rel);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -261,7 +261,7 @@ mod tests {
             found(root, &[root.join("a.py"), root.join("vendor")], false),
             ["a.py", "vendor/g.py"]
         );
-        assert!(found(root, &[], true).is_empty());
+        assert_eq!(found(root, &[], true), Vec::<String>::new());
     }
 
     #[cfg(all(feature = "python", feature = "js"))]
@@ -294,8 +294,8 @@ mod tests {
         let dir = tree(&[("a.py", "")]);
         let targets = [dir.path().to_path_buf()];
         let surveys = Surveys::default();
-        let first = surveys.of(&targets, false);
         let shared = surveys.clone();
+        let first = surveys.of(&targets, false);
         assert!(std::sync::Arc::ptr_eq(&first, &shared.of(&targets, false)));
         assert!(!std::sync::Arc::ptr_eq(&first, &shared.of(&targets, true)));
     }

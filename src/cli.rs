@@ -869,12 +869,7 @@ impl Setup {
     }
 
     fn languages(&self, targets: &[PathBuf]) -> Languages {
-        let present: Vec<PathBuf> = targets
-            .iter()
-            .filter(|target| target.exists())
-            .cloned()
-            .collect();
-        if present.len() == targets.len()
+        if targets.iter().all(|target| target.exists())
             && let Some(found) = self.survey(targets).languages()
         {
             return found;
