@@ -1,9 +1,14 @@
 use crate::count::Count;
 use std::borrow::Cow;
-use std::collections::HashMap;
 
-use crate::config::{Config, FloatLiteralTrailingZero, HexLiteralCase, StyleEdition};
-use crate::syntax::lexer::{Cursor, FrontmatterAllowed, LiteralKind, TokenKind, strip_shebang};
+use crate::config::{
+    Config, FloatLiteralTrailingZero, HexLiteralCase, ImportGranularity, StyleEdition,
+};
+use crate::docs::{Reading, canonical_docs, doc_line_parts, doc_style};
+use crate::joins::{Exact, Joins, joined_at, reads_tokens};
+use crate::syntax::lexer::{
+    Cursor, DocStyle, FrontmatterAllowed, LiteralKind, TokenKind, strip_shebang,
+};
 use crate::syntax::session::{Edition, current_edition};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -16,8 +21,21 @@ use Node::{Group, Leaf};
 
 pub(crate) struct Source<'a> {
     pub(crate) nodes: Vec<Node<'a>>,
-    comments: Vec<&'a str>,
-    operators: Vec<&'a str>,
+    comments: Vec<Comment<'a>>,
+    operators: Vec<&'static str>,
+    exact: Vec<Exact<'a>>,
+}
+
+impl<'a> Source<'a> {
+    fn comment_texts(&self) -> Vec<&'a str> {
+        self.comments.iter().map(|comment| comment.text).collect()
+    }
+}
+
+struct Comment<'a> {
+    text: &'a str,
+    at: usize,
+    starts_line: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -34,6 +52,7 @@ struct Allowed {
     doc_attributes: bool,
     wildcards: bool,
     impl_items: bool,
+    imports: bool,
     loop_semicolons: bool,
     tries: bool,
 }
@@ -46,50 +65,239 @@ impl Allowed {
             hex_case: config.hex_literal_case() != HexLiteralCase::Preserve,
             comments: config.wrap_comments()
                 || config.normalize_comments()
-                || config.normalize_doc_attributes()
                 || config.format_code_in_doc_comments(),
             comment_code: config.format_code_in_doc_comments(),
             doc_attributes: config.normalize_doc_attributes(),
             wildcards: config.condense_wildcard_suffixes(),
             impl_items: config.reorder_impl_items(),
+            imports: config.imports_granularity() != ImportGranularity::Preserve,
             loop_semicolons: config.style_edition() >= StyleEdition::Edition2027,
             tries: config.use_try_shorthand(),
         }
     }
 }
 
+impl Allowed {
+    fn docs(self) -> Option<Reading> {
+        (self.comments || self.doc_attributes).then_some(Reading {
+            attributes: self.doc_attributes,
+            prose: self.comments,
+            code: self.comment_code,
+        })
+    }
+}
+
 pub(crate) fn changed_token(before: &str, after: &str, config: &Config) -> Option<String> {
     let allowed = Allowed::new(config);
-    let before = &canonical_literals(before, allowed);
+    let before = canonical_text(before, allowed);
     let after = after.replace("\r\n", "\n");
-    let after = &canonical_literals(&after, allowed);
-    let (Some(mut before), Some(mut after)) = (read(before), read(after)) else {
+    let after = canonical_text(&after, allowed);
+    let (Some(mut before), Some(mut after)) = (read(&before), read(&after)) else {
         return Some("unbalanced delimiters".to_owned());
     };
+    let changed_comment = changed_comment(&before, &after, allowed);
     for source in [&mut before, &mut after] {
-        if allowed.doc_attributes {
-            source.nodes =
-                take_doc_attributes(std::mem::take(&mut source.nodes), &mut source.comments);
-        }
         if allowed.wildcards || allowed.impl_items || allowed.loop_semicolons {
             loosen(&mut source.nodes, allowed);
         }
+        if allowed.wildcards {
+            source.operators.retain(|operator| *operator != "..");
+        }
+        if allowed.impl_items {
+            source.operators.sort_unstable();
+            source.exact.sort_by_cached_key(|exact| exact.tokens());
+        }
     }
-    let mut before_comments = comment_parts(&before.comments, allowed);
-    let mut after_comments = comment_parts(&after.comments, allowed);
-    if allowed.comments {
-        keep_missing(&mut before_comments, &after_comments, allowed);
-        after_comments.clear();
-    }
+    let exact = first_difference(&exact_tokens(&before), &exact_tokens(&after));
+    let operators = first_difference(&before.operators, &after.operators);
     let mut before_tokens = Vec::new();
     let mut after_tokens = Vec::new();
     flatten(&normalize(before.nodes, Place::Other), &mut before_tokens);
     flatten(&normalize(after.nodes, Place::Other), &mut after_tokens);
-    before.operators.sort_unstable();
-    after.operators.sort_unstable();
     first_difference(&before_tokens, &after_tokens)
-        .or_else(|| first_difference(&before.operators, &after.operators))
-        .or_else(|| first_difference(&before_comments, &after_comments))
+        .or(operators)
+        .or(exact)
+        .or(changed_comment)
+}
+
+fn canonical_text(text: &str, allowed: Allowed) -> Cow<'_, str> {
+    let literals = canonical_literals(text, allowed);
+    let Some(reading) = allowed.docs() else {
+        return literals;
+    };
+    let shebang = strip_shebang(&literals).unwrap_or(0);
+    let (first, rest) = literals
+        .split_at_checked(shebang)
+        .unwrap_or(("", &literals));
+    Cow::Owned(format!("{first}{}", canonical_docs(rest, reading)))
+}
+
+fn exact_tokens<'a>(source: &Source<'a>) -> Vec<&'a str> {
+    source
+        .exact
+        .iter()
+        .flat_map(|exact| {
+            let mut tokens = exact.tokens();
+            tokens.push("end");
+            tokens
+        })
+        .collect()
+}
+
+pub(crate) fn digest(code: &str) -> Option<String> {
+    let source = read(code)?;
+    let mut parts = vec![prose(&[source.comment_texts()])];
+    parts.extend(source.operators.iter().map(|&operator| operator.to_owned()));
+    parts.extend(exact_tokens(&source).into_iter().map(str::to_owned));
+    let mut tokens = Vec::new();
+    flatten(&normalize(source.nodes, Place::Other), &mut tokens);
+    Some(format!("{}\n{}", tokens.join(" "), parts.join(" ")))
+}
+
+fn changed_comment(before: &Source<'_>, after: &Source<'_>, allowed: Allowed) -> Option<String> {
+    let is_same = |before: Vec<Vec<&str>>, after: Vec<Vec<&str>>| {
+        if allowed.comments {
+            changed_prose(&prose(&before), &prose(&after))
+        } else {
+            first_difference(&all_lines(&before), &all_lines(&after))
+        }
+    };
+    is_same(vec![before.comment_texts()], vec![after.comment_texts()])
+        .and_then(|_| is_same(movable(before, allowed), movable(after, allowed)))
+}
+
+fn all_lines(chunks: &[Vec<&str>]) -> Vec<String> {
+    chunks
+        .iter()
+        .flatten()
+        .flat_map(|text| comment_lines(text))
+        .collect()
+}
+
+fn prose(chunks: &[Vec<&str>]) -> String {
+    let mut out = String::new();
+    for line in chunks.iter().flatten().flat_map(|text| text.lines()) {
+        let line = line.trim().trim_end_matches("*/");
+        out.push_str(line.trim_start_matches(['/', '*', '!']).trim());
+        out.push(' ');
+    }
+    out
+}
+
+fn changed_prose(before: &str, after: &str) -> Option<String> {
+    let mut words = after.split_whitespace();
+    let mut rest = "";
+    for word in before.split_whitespace() {
+        let mut wanted = word;
+        while !wanted.is_empty() {
+            if rest.is_empty() {
+                rest = words.next().unwrap_or_default();
+            }
+            let Some(left) = wanted.strip_prefix(rest).filter(|_| !rest.is_empty()) else {
+                return Some(word.to_owned());
+            };
+            wanted = left;
+            rest = "";
+        }
+    }
+    words.next().map(str::to_owned)
+}
+
+fn movable<'a>(source: &Source<'a>, allowed: Allowed) -> Vec<Vec<&'a str>> {
+    if allowed.impl_items {
+        let mut chunks = source
+            .comments
+            .iter()
+            .map(|comment| vec![comment.text])
+            .collect::<Vec<_>>();
+        sort_from(&mut chunks, Some(0), allowed);
+        return chunks;
+    }
+    let mut ranges = Vec::new();
+    sorted_ranges(&source.nodes, 0, &mut ranges);
+    let mut ranges = ranges.into_iter().peekable();
+    let mut chunks: Vec<Vec<&'a str>> = Vec::new();
+    let mut sorted_from = None;
+    let mut previous: Option<&Comment<'a>> = None;
+    for comment in &source.comments {
+        while ranges.next_if(|(_, end)| *end < comment.at).is_some() {
+            sort_from(&mut chunks, sorted_from.take(), allowed);
+        }
+        let is_movable = ranges.peek().is_some_and(|(start, end)| {
+            *start < comment.at && (comment.at < *end || !comment.starts_line)
+        });
+        if !is_movable {
+            sort_from(&mut chunks, sorted_from.take(), allowed);
+        } else if sorted_from.is_none() {
+            sorted_from = Some(chunks.len());
+            previous = None;
+        }
+        let continues = previous.is_some_and(|previous| {
+            allowed.comments
+                && previous.at == comment.at
+                && previous.starts_line == comment.starts_line
+        });
+        match chunks.last_mut() {
+            Some(chunk) if continues => chunk.push(comment.text),
+            _ => chunks.push(vec![comment.text]),
+        }
+        previous = Some(comment);
+    }
+    sort_from(&mut chunks, sorted_from, allowed);
+    chunks
+}
+
+fn sort_from(chunks: &mut Vec<Vec<&str>>, from: Option<usize>, allowed: Allowed) {
+    let Some(from) = from else {
+        return;
+    };
+    let mut sorted = chunks.split_off(from.min(chunks.len()));
+    sorted.sort_by_cached_key(|chunk| all_lines(std::slice::from_ref(chunk)));
+    if allowed.imports {
+        sorted.dedup_by_key(|chunk| all_lines(std::slice::from_ref(chunk)));
+    }
+    chunks.append(&mut sorted);
+}
+
+fn sorted_ranges(nodes: &[Node<'_>], start: usize, out: &mut Vec<(usize, usize)>) -> usize {
+    let mut at = start;
+    let mut rest = nodes;
+    let mut starts_item = true;
+    while let Some(first) = rest.first() {
+        if starts_item && let Some(length) = sortable_item(rest) {
+            let (item, tail) = rest.split_at(length);
+            let end = at.plus(item.iter().map(size).sum::<usize>());
+            match out.last_mut() {
+                Some((_, last)) if *last == at => *last = end,
+                _ => out.push((at, end)),
+            }
+            at = end;
+            rest = tail;
+            continue;
+        }
+        let length = if starts_item {
+            prefix_length(rest).max(1)
+        } else {
+            1
+        };
+        let (prefix, tail) = rest.split_at(length);
+        starts_item = matches!((first, prefix), (Leaf(";") | Group("{" | "[", _), [_]));
+        for node in prefix {
+            at = match node {
+                Leaf(_) => at.plus(1),
+                Group(_, inner) => sorted_ranges(inner, at.plus(1), out).plus(1),
+            };
+        }
+        rest = tail;
+    }
+    at
+}
+
+fn size(node: &Node<'_>) -> usize {
+    match node {
+        Leaf(_) => 1,
+        Group(_, inner) => inner.iter().map(size).sum::<usize>().plus(2),
+    }
 }
 
 fn canonical_literals(text: &str, allowed: Allowed) -> Cow<'_, str> {
@@ -134,7 +342,7 @@ fn canonical_literals(text: &str, allowed: Allowed) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-fn is_trivia(kind: TokenKind) -> bool {
+pub(crate) fn is_trivia(kind: TokenKind) -> bool {
     matches!(
         kind,
         TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }
@@ -159,67 +367,9 @@ fn push_float(literal: &str, out: &mut String) {
     out.push_str(whole);
     out.push('.');
     out.push_str(if is_zero { suffix } else { rest });
-}
-
-fn keep_missing(before: &mut Vec<String>, after: &[String], allowed: Allowed) {
-    let mut known: HashMap<&str, usize> = HashMap::new();
-    for word in after {
-        let count = known.entry(word).or_default();
-        *count = count.plus(1);
+    if out.ends_with('.') {
+        out.push(' ');
     }
-    before.retain(|word| match known.get_mut(word.as_str()) {
-        Some(0) | None => true,
-        Some(count) => {
-            *count = count.minus(usize::from(!allowed.comment_code));
-            false
-        }
-    });
-}
-
-fn comment_parts(comments: &[&str], allowed: Allowed) -> Vec<String> {
-    let mut parts: Vec<String> = if allowed.comments {
-        comments
-            .iter()
-            .flat_map(|text| words(&text.replace("\\n", " ")).collect::<Vec<_>>())
-            .collect()
-    } else {
-        comments
-            .iter()
-            .flat_map(|text| comment_lines(text))
-            .collect()
-    };
-    parts.sort_unstable();
-    parts
-}
-
-fn words(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_owned)
-}
-
-fn take_doc_attributes<'a>(nodes: Vec<Node<'a>>, comments: &mut Vec<&'a str>) -> Vec<Node<'a>> {
-    let mut out = Vec::with_capacity(nodes.len());
-    for node in nodes {
-        match node {
-            Group("[", inner)
-                if matches!(inner.as_slice(), [Leaf("doc"), Leaf("="), Leaf(_), ..])
-                    && inner.iter().all(|node| matches!(node, Leaf(_)))
-                    && matches!(out.as_slice(), [.., Leaf("#")] | [.., Leaf("#"), Leaf("!")]) =>
-            {
-                while matches!(out.last(), Some(Leaf("#" | "!"))) {
-                    _ = out.pop();
-                }
-                comments.extend(inner.iter().skip(2).filter_map(|node| match node {
-                    Leaf(text) => Some(text.trim_start_matches('r')),
-                    Group(..) => None,
-                }));
-            }
-            Group(open, inner) => out.push(Group(open, take_doc_attributes(inner, comments))),
-            Leaf(_) => out.push(node),
-        }
-    }
-    out
 }
 
 fn loosen(nodes: &mut [Node<'_>], allowed: Allowed) {
@@ -296,41 +446,166 @@ fn flatten<'a>(nodes: &[Node<'a>], out: &mut Vec<&'a str>) {
     }
 }
 
+struct Open<'a> {
+    delimiter: &'a str,
+    nodes: Vec<Node<'a>>,
+    start: usize,
+    joins: Joins,
+    last_group: &'a str,
+}
+
+struct Reader<'a> {
+    text: &'a str,
+    stack: Vec<Open<'a>>,
+    comments: Vec<Comment<'a>>,
+    operators: Vec<&'static str>,
+    exact: Vec<Exact<'a>>,
+    count: usize,
+    joined_until: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn push(&mut self, node: Node<'a>) -> Option<()> {
+        self.count = self.count.plus(size(&node));
+        self.stack.last_mut()?.nodes.push(node);
+        Some(())
+    }
+
+    fn open(&mut self, delimiter: &'a str, start: usize) {
+        self.stack.push(Open {
+            delimiter,
+            nodes: Vec::new(),
+            start,
+            joins: Joins::default(),
+            last_group: "",
+        });
+    }
+
+    fn close(&mut self, delimiter: &str, at: usize) -> Option<()> {
+        let group = self.stack.pop()?;
+        if !matches!(
+            (group.delimiter, delimiter),
+            ("(", ")") | ("[", "]") | ("{", "}")
+        ) {
+            return None;
+        }
+        self.count = self.count.plus(2);
+        let text = self.text.get(group.start..at)?;
+        let outer = self.stack.last_mut()?;
+        outer.last_group = text;
+        match outer.nodes.as_slice() {
+            [.., Leaf(name), Leaf("!")] if reads_tokens(name) => self.exact.push(Exact {
+                text,
+                keeps_spaces: *name == "stringify",
+            }),
+            [.., Leaf("macro"), Leaf(_)] if group.delimiter == "(" => self.exact.push(Exact {
+                text,
+                keeps_spaces: false,
+            }),
+            _ => {}
+        }
+        outer.nodes.push(Group(group.delimiter, group.nodes));
+        Some(())
+    }
+
+    fn doc(&mut self, comment: &'a str, style: DocStyle) -> Option<()> {
+        self.push(Leaf("#"))?;
+        if style == DocStyle::Inner {
+            self.push(Leaf("!"))?;
+        }
+        let words = [Leaf("doc"), Leaf("=")].into_iter();
+        let lines = doc_line_parts(comment).map(Leaf);
+        self.push(Group("[", words.chain(lines).collect()))
+    }
+
+    fn join(&mut self, token: &str, at: usize) -> Option<()> {
+        if at < self.joined_until {
+            return Some(());
+        }
+        let rest = self.text.get(at..)?;
+        let above = self.stack.len().checked_sub(2);
+        let arms = above.and_then(|above| Some(self.stack.get(above)?.nodes.as_slice()));
+        let is_macro_rules = matches!(arms, Some([.., Leaf("macro_rules"), Leaf("!"), Leaf(_)]));
+        let is_macro = matches!(arms, Some([.., Leaf("macro"), Leaf(_)]));
+        let open = self.stack.last_mut()?;
+        let Some(joined) = joined_at(rest) else {
+            open.joins.single(token, &open.nodes);
+            return Some(());
+        };
+        self.joined_until = at.plus(joined.len());
+        let is_operator = open.joins.is_operator(joined, rest, &open.nodes);
+        if joined == "=>" && (is_macro_rules || is_macro) {
+            self.exact.push(Exact {
+                text: open.last_group,
+                keeps_spaces: false,
+            });
+        } else if is_operator && !(joined == "->" && returns_nothing(rest)) {
+            self.operators.push(joined);
+        }
+        Some(())
+    }
+}
+
+fn returns_nothing(rest: &str) -> bool {
+    let mut next = tokens(rest)
+        .filter(|(kind, _)| !is_trivia(*kind))
+        .skip(2)
+        .map(|(_, token)| token);
+    next.next() == Some("(") && next.next() == Some(")")
+}
+
 pub(crate) fn read(text: &str) -> Option<Source<'_>> {
     let shebang = strip_shebang(text).unwrap_or(0);
     let (first, rest) = text.split_at_checked(shebang)?;
-    let mut comments = Vec::new();
-    let mut stack: Vec<(&str, Vec<Node<'_>>)> = vec![("", Vec::new())];
+    let mut reader = Reader {
+        text: rest,
+        stack: Vec::new(),
+        comments: Vec::new(),
+        operators: Vec::new(),
+        exact: Vec::new(),
+        count: 0,
+        joined_until: 0,
+    };
+    reader.open("", 0);
     if !first.is_empty() {
-        let command = first.trim_start_matches("#!").trim();
-        stack.last_mut()?.1.push(Leaf(command));
+        reader.push(Leaf(first.trim_start_matches("#!").trim()))?;
     }
-    let mut operators = Vec::new();
-    let mut previous = "";
     let mut after_colon = false;
+    let mut starts_line = true;
+    let mut start = 0;
     for (kind, text) in tokens(rest) {
+        let at = start;
+        start = start.plus(text.len());
         let is_colon = kind == TokenKind::Colon;
-        let before_token = std::mem::replace(&mut previous, text);
-        if kind == TokenKind::Eq && ASSIGNING.contains(&before_token) {
-            operators.push(before_token);
+        if let Some(style) = doc_style(kind) {
+            reader.doc(text, style)?;
+            after_colon = false;
+            starts_line = true;
+            continue;
         }
         match kind {
-            TokenKind::Whitespace => {}
+            TokenKind::Whitespace => {
+                starts_line |= text.contains('\n');
+                after_colon = false;
+                continue;
+            }
             TokenKind::LineComment { .. } | TokenKind::BlockComment { .. } => {
-                comments.push(text);
+                reader.comments.push(Comment {
+                    text,
+                    at: reader.count,
+                    starts_line,
+                });
+                after_colon = false;
+                continue;
             }
             TokenKind::OpenParen | TokenKind::OpenBrace | TokenKind::OpenBracket => {
-                stack.push((text, Vec::new()));
+                reader.open(text, start);
             }
             TokenKind::CloseParen | TokenKind::CloseBrace | TokenKind::CloseBracket => {
-                let (open, nodes) = stack.pop()?;
-                if !matches!((open, text), ("(", ")") | ("[", "]") | ("{", "}")) {
-                    return None;
-                }
-                stack.last_mut()?.1.push(Group(open, nodes));
+                reader.close(text, at)?;
             }
             TokenKind::Colon if after_colon => {
-                *stack.last_mut()?.1.last_mut()? = Leaf("::");
+                *reader.stack.last_mut()?.nodes.last_mut()? = Leaf("::");
                 after_colon = false;
                 continue;
             }
@@ -338,37 +613,48 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
                 kind:
                     LiteralKind::Str { .. } | LiteralKind::ByteStr { .. } | LiteralKind::CStr { .. },
                 ..
-            } => stack.last_mut()?.1.extend(string_lines(text).map(Leaf)),
+            } => {
+                for line in string_lines(text) {
+                    reader.push(Leaf(line))?;
+                }
+            }
             TokenKind::Literal {
                 kind: LiteralKind::Float { .. },
                 ..
             } => {
-                let nodes = &mut stack.last_mut()?.1;
                 let (first, second) = text
                     .split_once('.')
                     .map_or((text, None), |(first, second)| (first, Some(second)));
-                nodes.push(Leaf(first));
+                reader.push(Leaf(first))?;
                 if let Some(second) = second {
-                    nodes.push(Leaf("."));
-                    nodes.extend((!second.is_empty()).then_some(Leaf(second)));
+                    reader.push(Leaf("."))?;
+                    if !second.is_empty() {
+                        reader.push(Leaf(second))?;
+                    }
                 }
             }
-            _ => stack.last_mut()?.1.push(Leaf(text)),
+            TokenKind::Literal { .. } | TokenKind::Ident | TokenKind::RawIdent => {
+                if text == "if" {
+                    reader.stack.last_mut()?.joins.leave_parameters();
+                }
+                reader.push(Leaf(text))?;
+            }
+            _ => {
+                reader.join(text, at)?;
+                reader.push(Leaf(text))?;
+            }
         }
         after_colon = is_colon;
+        starts_line = false;
     }
-    let nodes = stack.pop()?.1;
-    stack.is_empty().then_some(Source {
+    let nodes = reader.stack.pop()?.nodes;
+    reader.stack.is_empty().then_some(Source {
         nodes,
-        comments,
-        operators,
+        comments: reader.comments,
+        operators: reader.operators,
+        exact: reader.exact,
     })
 }
-
-const JOINED: [&str; 24] = [
-    "<<=", ">>=", "...", "..=", "&&", "||", "<<", ">>", "==", "!=", "<=", ">=", "->", "=>", "::",
-    "..", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=",
-];
 
 fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
     let mut found = Vec::new();
@@ -385,7 +671,6 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
         | TokenKind::BlockComment {
             doc_style: Some(_), ..
         } = kind
-            && !allowed.comments
         {
             found.push(doc_text(token));
         }
@@ -398,16 +683,16 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
             || allowed.tries && matches!(token, "try" | "r#try")
             || may_lose_paren && token == "!";
         previous = token;
-        if let Some(joined) = JOINED.iter().find(|joined| rest.starts_with(**joined)) {
+        if let Some(joined) = joined_at(rest) {
             joined_until = at.plus(joined.len());
-            if previous == "|" && *joined == "||" {
+            if previous == "|" && joined == "||" {
                 found.push(Cow::Borrowed("|"));
             }
             previous = joined;
-            if matches!(*joined, ">>" | ">=" | ">>=") {
+            if matches!(joined, ">>" | ">=" | ">>=") {
                 closing = closing.plus(joined.len().minus(1));
             } else {
-                found.push(Cow::Borrowed(*joined));
+                found.push(Cow::Borrowed(joined));
             }
         } else if let TokenKind::Literal {
             kind: LiteralKind::Str { .. } | LiteralKind::ByteStr { .. } | LiteralKind::CStr { .. },
@@ -430,7 +715,11 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
                         .map(Cow::Borrowed),
                 );
             } else {
-                found.push(Cow::Owned(token.to_ascii_lowercase()));
+                found.push(if is_number {
+                    Cow::Owned(token.to_ascii_lowercase())
+                } else {
+                    Cow::Borrowed(token)
+                });
             }
         } else if matches!(token, "for" | "in" | "&") || token == "(" && !opens_rewritten {
             found.push(Cow::Borrowed(token));
@@ -473,14 +762,22 @@ fn string_value(literal: &str) -> String {
 
 pub(crate) fn same_macro_tokens(before: &str, after: &str, config: &Config) -> bool {
     let allowed = Allowed::new(config);
+    let (before, after) =
+        allowed
+            .docs()
+            .map_or((Cow::Borrowed(before), Cow::Borrowed(after)), |reading| {
+                (
+                    Cow::Owned(canonical_docs(before, reading)),
+                    Cow::Owned(canonical_docs(after, reading)),
+                )
+            });
+    let (before, after) = (&before, &after);
     let (before_closing, before) = telling_tokens(before, allowed);
     let (after_closing, after) = telling_tokens(after, allowed);
     after_closing <= before_closing && before == after
 }
 
-const ASSIGNING: [&str; 12] = ["=", "!", "<", "+", "-", "*", "/", "%", "^", "&", "|", "."];
-
-fn tokens(text: &str) -> impl Iterator<Item = (TokenKind, &str)> {
+pub(crate) fn tokens(text: &str) -> impl Iterator<Item = (TokenKind, &str)> {
     let mut rest = text;
     let mut lexer = Cursor::new(text, FrontmatterAllowed::Yes);
     std::iter::from_fn(move || {
@@ -503,7 +800,7 @@ fn tokens(text: &str) -> impl Iterator<Item = (TokenKind, &str)> {
     })
 }
 
-fn string_lines(text: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn string_lines(text: &str) -> impl Iterator<Item = &str> {
     let mut rest = text;
     std::iter::from_fn(move || {
         let mut escaped = false;
@@ -554,7 +851,7 @@ fn is_one_of(node: Option<&Node<'_>>, texts: &[&str]) -> bool {
     matches!(node, Some(Leaf(leaf)) if texts.contains(leaf))
 }
 
-fn is_word(node: &Node<'_>) -> bool {
+pub(crate) fn is_word(node: &Node<'_>) -> bool {
     matches!(node, Leaf(text) if text.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
 }
 
@@ -1219,7 +1516,7 @@ fn expand_tree<'a>(mut path: Vec<Node<'a>>, tree: &[Node<'a>], run: &mut Vec<Vec
 #[cfg(test)]
 mod tests {
     use super::changed_token;
-    use crate::Config;
+    use crate::{Channel, Config};
 
     #[test]
     fn a_change_of_meaning_is_noticed() {
@@ -1240,9 +1537,189 @@ mod tests {
                 "#[cfg_attr(a, macro_use)] mod b; mod a;",
                 "mod a; #[cfg_attr(a, macro_use)] mod b;",
             ),
+            (
+                "/// Deletes all\nfn wipe() {}\nfn keep() {}",
+                "fn wipe() {}\n/// Deletes all\nfn keep() {}",
+            ),
+            (
+                "struct A { /// help A\na: B, /// help B\nb: B }",
+                "struct A { /// help B\na: B, /// help A\nb: B }",
+            ),
+            ("///     let x = 1;\nfn f() {}", "/// let x = 1;\nfn f() {}"),
+            ("/** a */\nfn f() {}", "/* a */\nfn f() {}"),
+            ("/*! a */\nfn f() {}", "/** a */\nfn f() {}"),
+            ("/// a\nmod b;\nmod a;", "/// a\nmod a;\nmod b;"),
+            ("// a\nfn f() {} // b\n", "// b\nfn f() {} // a\n"),
+            (
+                "fn f() { a(); /* 1 */ b() /* 2 */ }",
+                "fn f() { a(); /* 2 */ b() /* 1 */ }",
+            ),
+            ("fn f() { a && b }", "fn f() { a & &b }"),
+            ("fn f() { a || b }", "fn f() { a | |b }"),
+            ("fn f() { a? && b }", "fn f() { a? & &b }"),
+            ("fn f() { a() && (b) }", "fn f() { a() & &(b) }"),
+            ("fn f() { a as B<C> && b }", "fn f() { a as B<C> & &b }"),
+            ("fn f() { a | |b| c }", "fn f() { a || b | c }"),
+            ("fn f() { a << b }", "fn f() { a < < b }"),
+            ("fn f() { a >> b }", "fn f() { a > > b }"),
+            ("fn f() -> A {}", "fn f() - > A {}"),
+            ("fn f() { a..b }", "fn f() { a. .b }"),
+            ("fn f() { a..=b }", "fn f() { a.. =b }"),
+            (
+                "fn f() { match a { b => c } }",
+                "fn f() { match a { b = > c } }",
+            ),
+            ("fn f() { a == b }", "fn f() { a = = b }"),
+            ("a::b!();", "a: :b!();"),
+            (
+                "macro_rules! m { ($a:expr, $b:expr,) => { 1 } }",
+                "macro_rules! m { ($a:expr, $b:expr) => { 1 } }",
+            ),
+            (
+                "macro_rules! m { (($a:expr)) => { 1 } }",
+                "macro_rules! m { ($a:expr) => { 1 } }",
+            ),
+            (
+                "macro_rules! m { (& & $a:expr) => { 1 } }",
+                "macro_rules! m { (&& $a:expr) => { 1 } }",
+            ),
+            (
+                "macro_rules! m { (a) => { 1 }; (b;;) => { 2 } }",
+                "macro_rules! m { (a) => { 1 }; (b;) => { 2 } }",
+            ),
+            ("macro m { (a,) => { 1 } }", "macro m { (a) => { 1 } }"),
+            (
+                "fn f() { stringify!(a, b,) }",
+                "fn f() { stringify!(a, b) }",
+            ),
+            (
+                "fn f() { stringify! { x: x } }",
+                "fn f() { stringify! { x } }",
+            ),
+            (
+                "fn f() { core::stringify!(a+b) }",
+                "fn f() { core::stringify!(a + b) }",
+            ),
+            ("fn f() { stringify!(((a))) }", "fn f() { stringify!((a)) }"),
+            ("fn f() { quote!(a, b,) }", "fn f() { quote!(a, b) }"),
         ] {
             let config = Config::default();
             assert_eq!(changed_token(before, before, &config), None, "{before}");
+            assert!(
+                changed_token(before, after, &config).is_some(),
+                "{before} became {after}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_harmless_change_is_not_noticed() {
+        for (before, after) in [
+            ("fn f(a: & &B) {}", "fn f(a: &&B) {}"),
+            ("fn f() { a(& &b, | | c) }", "fn f() { a(&&b, || c) }"),
+            ("fn f() { a && & &b }", "fn f() { a && &&b }"),
+            ("fn f() { a = & &b }", "fn f() { a = &&b }"),
+            ("fn f() -> & &A {}", "fn f() -> &&A {}"),
+            ("fn f(a: A<B<C> >) {}", "fn f(a: A<B<C>>) {}"),
+            (
+                "fn f() { let a: A<B<C>>= d; }",
+                "fn f() { let a: A<B<C>> = d; }",
+            ),
+            ("fn f(a: A< <B as C>::D>) {}", "fn f(a: A<<B as C>::D>) {}"),
+            (
+                "fn f() { match a { | b => c || d } }",
+                "fn f() { match a { b => c || d } }",
+            ),
+            (
+                "fn f() { match a { b if c || d => {} } }",
+                "fn f() { match a { | b if c || d => {} } }",
+            ),
+            ("fn f() { |a|| b }", "fn f() { |a| | b }"),
+            ("impl A { fn a() -> () {} }", "impl A { fn a() {} }"),
+            ("mod b; // b\nmod a; // a\n", "mod a; // a\nmod b; // b\n"),
+            (
+                "/// b\nuse b;\n/// a\nuse a;\n",
+                "/// a\nuse a;\n/// b\nuse b;\n",
+            ),
+            (
+                "/** a\n  * b\n  */\nfn f() {}",
+                "/** a\n * b\n */\nfn f() {}",
+            ),
+            (
+                "/**\n    a\n      b\n*/\nfn f() {}",
+                "/**\n  a\n    b\n*/\nfn f() {}",
+            ),
+            ("/// a \nfn f() {}", "/// a\nfn f() {}"),
+            (
+                "fn f() { stringify!(a,\n    b) }",
+                "fn f() { stringify!(a, b) }",
+            ),
+        ] {
+            let config = Config::default();
+            assert_eq!(changed_token(before, after, &config), None, "{before}");
+        }
+    }
+
+    #[test]
+    fn a_comment_of_a_split_import_may_repeat() {
+        let before = "#[a] // b\nuse c::{d, e};\n";
+        let after = "#[a] // b\nuse c::d;\n#[a] // b\nuse c::e;\n";
+        let config =
+            Config::from_toml("imports_granularity = \"Item\"\n", None, Channel::Nightly).unwrap();
+        assert_eq!(changed_token(before, after, &config), None);
+        assert!(changed_token(before, after, &Config::default()).is_some());
+    }
+
+    #[test]
+    fn comment_options_may_only_wrap_and_mark() {
+        let config = Config::from_toml(
+            "wrap_comments = true\nnormalize_comments = true\nnormalize_doc_attributes = true\nformat_code_in_doc_comments = true\n",
+            None,
+            Channel::Nightly,
+        )
+        .unwrap();
+        for (before, after) in [
+            ("/// a b c\nfn f() {}", "/// a b\n/// c\nfn f() {}"),
+            ("/** a b */\nfn f() {}", "/// a b\nfn f() {}"),
+            ("///a\nfn f() {}", "/// a\nfn f() {}"),
+            (
+                "/// # a\n///\n// b\n/// c\nfn f() {}",
+                "/// # a\n// b\n/// c\nfn f() {}",
+            ),
+            ("#[doc = \"a\\nb\"]\nfn f() {}", "///a\n///b\nfn f() {}"),
+            ("/* a b */\nfn f() {}", "// a\n// b\nfn f() {}"),
+            (
+                "/// ```\n/// a( 1 );\n/// # b\n/// ```\nfn f() {}",
+                "/// ```\n/// a(1);\n/// # b\n/// ```\nfn f() {}",
+            ),
+        ] {
+            assert_eq!(changed_token(before, after, &config), None, "{before}");
+        }
+        for (before, after) in [
+            ("/// x\nfn f() {}", "// x\nfn f() {}"),
+            ("///     let x = 1;\nfn f() {}", "// let x = 1;\nfn f() {}"),
+            (
+                "/// a\n///\n///     let x = 1;\nfn f() {}",
+                "/// a\n///\n/// let x = 1;\nfn f() {}",
+            ),
+            ("/// a - b\nfn f() {}", "/// a\n/// - b\nfn f() {}"),
+            ("/// a,b\nfn f() {}", "/// a, b\nfn f() {}"),
+            ("/// a\nfn f() {}\nfn g() {}", "fn f() {}\n/// a\nfn g() {}"),
+            (
+                "/// ```\n/// a && b;\n/// ```\nfn f() {}",
+                "/// ```\n/// a & &b;\n/// ```\nfn f() {}",
+            ),
+            (
+                "/// ```\n/// a(1);\n/// # b\n/// ```\nfn f() {}",
+                "/// ```\n/// a(1);\n/// b\n/// ```\nfn f() {}",
+            ),
+            (
+                "/// ```text\n/// a  b\n/// ```\nfn f() {}",
+                "/// ```text\n/// a b\n/// ```\nfn f() {}",
+            ),
+            ("// a b\n// c\n", "// c\n// a b\n"),
+            ("// a(b)\n", "// a b\n"),
+        ] {
             assert!(
                 changed_token(before, after, &config).is_some(),
                 "{before} became {after}"

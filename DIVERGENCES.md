@@ -1471,7 +1471,29 @@ For a few files, a second run of rustfmt changes its own output. rasp formats su
 
 ## Rust: a macro gets the tokens that were written
 
-rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens, such as `stringify!`, then gives another result. rasp leaves such a call as it was written. That covers parentheses, `&&`, `||`, `->` and the other joined operators, `for<>`, literals and doc comments. Like rustfmt, it still changes the case of hexadecimal numbers, writes `vec!(..)` as `vec![..]`, adds or removes trailing commas, sorts `use` lines, adds or removes braces around the body of a closure or match arm, drops empty statements, and may drop a single space at the end of a doc comment line. Only a macro that looks at those tokens one by one can see the difference.
+rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens then gives another result. rasp leaves such a call as it was written. That covers parentheses, `&&`, `||`, `->` and the other joined operators, `for<>`, literals and doc comments. Like rustfmt, it still changes the case of hexadecimal numbers, writes `vec!(..)` as `vec![..]`, adds or removes trailing commas, sorts `use` lines, adds or removes braces around the body of a closure or match arm, drops empty statements, and may drop a single space at the end of a doc comment line. Only a macro that looks at those tokens one by one can see the difference.
+
+`stringify!`, `concat!`, `concat_bytes!`, `quote!`, `quote_spanned!`, `parse_quote!` and `parse_quote_spanned!` do look at them, so their arguments keep every token, also a trailing comma. `stringify!(a+b)` gives `"a+b"` and `stringify!(a + b)` gives `"a + b"`, so inside `stringify!` the spaces between tokens stay too, where rustfmt writes the second. The pattern of a `macro_rules!` arm also keeps every token, because `($a:expr, $b:expr,)` and `($a:expr, $b:expr)` accept different calls.
+
+## Rust: a comment keeps its meaning under nightly options
+
+`wrap_comments`, `normalize_comments` and `format_code_in_doc_comments` need a nightly toolchain. With them, rustfmt 1.11.0 can join a heading with the paragraph above it, split the address of a link, or move the second half of a long line of indented code out of the code. It turns this:
+
+```rust
+/// Some words that are long enough to wrap them.
+/// # Heading
+fn f() {}
+```
+
+into this with `wrap_comments = true` and `comment_width = 40`:
+
+```rust
+/// Some words that are long enough to
+/// wrap them. # Heading
+fn f() {}
+```
+
+rasp keeps such a comment as it was written, or makes only the changes that need no option, and formats the rest of the file.
 
 ## Rust: the value of a loop stays unused
 

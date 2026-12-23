@@ -1,6 +1,6 @@
 pub(crate) mod options;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use semver::{Op, Version as Semver, VersionReq};
@@ -26,6 +26,9 @@ macro_rules! create_config {
             $($name: $type,)+
             explicit: BTreeSet<&'static str>,
             nightly_only: BTreeSet<&'static str>,
+            deprecated: BTreeMap<&'static str, &'static str>,
+            unknown: BTreeSet<String>,
+            too_wide: BTreeSet<&'static str>,
             channel: Channel,
         }
 
@@ -35,6 +38,9 @@ macro_rules! create_config {
                     $($name: $default,)+
                     explicit: BTreeSet::new(),
                     nightly_only: BTreeSet::new(),
+                    deprecated: BTreeMap::new(),
+                    unknown: BTreeSet::new(),
+                    too_wide: BTreeSet::new(),
                     channel: Channel::Stable,
                 }
             }
@@ -55,6 +61,12 @@ macro_rules! create_config {
                     }
                 })+
                 $(parse::<$checked_type>(table, stringify!($checked))?;)+
+                let known = [$(stringify!($name),)+ $(stringify!($checked),)+];
+                self.unknown = table
+                    .keys()
+                    .filter(|name| !known.contains(&name.as_str()))
+                    .cloned()
+                    .collect();
                 Ok(())
             }
         }
@@ -201,7 +213,9 @@ impl Config {
         config.fill(&table, channel)?;
         if config.style_edition == StyleEdition::Edition2027 && channel == Channel::Stable {
             config.style_edition = default_style;
+            _ = config.nightly_only.insert("style_edition = \"2027\"");
         }
+        config.note_deprecated(&table)?;
         if config.explicit.contains("required_version") {
             check_version(&config.required_version())?;
         }
@@ -226,6 +240,47 @@ impl Config {
     #[must_use]
     pub fn nightly_only(&self) -> Vec<&'static str> {
         self.nightly_only.iter().copied().collect()
+    }
+
+    pub fn unknown(&self) -> impl Iterator<Item = &str> {
+        self.unknown.iter().map(String::as_str)
+    }
+
+    pub fn deprecated(&self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        self.deprecated
+            .iter()
+            .map(|(name, instead)| (*name, *instead))
+    }
+
+    pub fn too_wide(&self) -> impl Iterator<Item = &'static str> {
+        self.too_wide.iter().copied()
+    }
+
+    #[must_use]
+    pub fn formats_nothing(&self) -> bool {
+        self.disable_all_formatting()
+    }
+
+    fn note_deprecated(&mut self, table: &toml::Table) -> Result<(), String> {
+        let version = match parse::<Version>(table, "version")? {
+            Some(Version::Two) => "style_edition = \"2024\"",
+            _ => "style_edition = \"2015\"",
+        };
+        for (name, replacement, channel) in [
+            ("fn_args_layout", "fn_params_layout", Channel::Stable),
+            ("hide_parse_errors", "show_parse_errors", Channel::Nightly),
+            (
+                "merge_imports",
+                "imports_granularity = \"Crate\"",
+                Channel::Nightly,
+            ),
+            ("version", version, Channel::Nightly),
+        ] {
+            if self.channel >= channel && table.contains_key(name) {
+                self.deprecated.insert(name, replacement);
+            }
+        }
+        Ok(())
     }
 
     #[must_use]
@@ -264,6 +319,19 @@ impl Config {
         self.wrap_comments = wrap_comments;
     }
 
+    pub(crate) fn rewrites_comments(&self) -> bool {
+        self.wrap_comments || self.normalize_comments || self.format_code_in_doc_comments
+    }
+
+    pub(crate) fn without_comment_options(&self) -> Self {
+        Self {
+            wrap_comments: false,
+            normalize_comments: false,
+            format_code_in_doc_comments: false,
+            ..self.clone()
+        }
+    }
+
     fn set_widths(&mut self) {
         let max_width = self.max_width;
         let heuristics = match self.use_small_heuristics() {
@@ -274,6 +342,9 @@ impl Config {
         macro_rules! set {
             ($($name:ident),+) => {
                 $(self.$name = if self.explicit.contains(stringify!($name)) {
+                    if self.$name > max_width {
+                        self.too_wide.insert(stringify!($name));
+                    }
                     self.$name.min(max_width)
                 } else {
                     heuristics.$name

@@ -474,3 +474,64 @@ fn many_commas_and_semicolons_end_soon() {
     drop(format(&semicolons, &Config::default()));
     assert!(start.elapsed().as_secs() < 15);
 }
+
+fn nightly(options: &str) -> Config {
+    Config::from_toml(options, Some("2021"), Channel::Nightly).unwrap()
+}
+
+#[test]
+fn a_matcher_keeps_its_tokens() {
+    let config = nightly("format_macro_matchers = true\n");
+    for (matcher, expected) in [
+        ("( $a:expr,$b:expr, )", "($a:expr, $b:expr,)"),
+        ("( ($a:expr) )", "(($a:expr))"),
+        ("( $a:expr,$b:expr )", "($a:expr, $b:expr)"),
+    ] {
+        let text = format!("macro_rules! m {{\n    {matcher} => {{\n        1\n    }};\n}}\n");
+        let formatted = format(&text, &config).unwrap();
+        assert!(formatted.contains(expected), "{matcher}: {formatted}");
+        assert_eq!(format(&formatted, &config).unwrap(), formatted);
+    }
+}
+
+#[test]
+fn a_macro_that_shows_its_tokens_gets_them_unchanged() {
+    for (call, expected) in [
+        ("stringify!(a, b,)", "stringify!(a, b,)"),
+        ("stringify!(a+b)", "stringify!(a+b)"),
+        ("stringify! {x: x}", "stringify! {x: x}"),
+        ("core::stringify!(a+b)", "core::stringify!(a+b)"),
+        ("m!(stringify!(a+b))", "m!(stringify!(a+b))"),
+        ("quote!(((a)), b,)", "quote!(((a)), b,)"),
+        ("stringify!( a ,b )", "stringify!( a ,b )"),
+        ("stringify!(  a, b  )", "stringify!(a, b)"),
+    ] {
+        assert_eq!(
+            formatted(&format!("fn f() {{\n    let a = {call};\n}}\n")),
+            format!("fn f() {{\n    let a = {expected};\n}}\n")
+        );
+    }
+}
+
+#[test]
+fn a_doc_comment_the_options_would_break_is_kept_and_the_rest_is_formatted() {
+    let config = nightly(
+        "wrap_comments = true\nnormalize_comments = true\nformat_code_in_doc_comments = true\ncomment_width = 40\n",
+    );
+    for doc in [
+        "///     let x = 1;",
+        "/// Some words that are long enough to wrap them.\n/// # Heading",
+        "/// See [`a`](trait.Bbbbbbbbbbbbbbbbbbbbbbbbbbbbb.html#method.a).",
+    ] {
+        let once = format(&format!("{doc}\nfn  f() {{}}\n"), &config).unwrap();
+        assert_eq!(once, format!("{doc}\nfn f() {{}}\n"));
+    }
+    assert_eq!(
+        format(
+            "/// Some words that are long enough to wrap them.\nfn f() {}\n",
+            &config
+        )
+        .unwrap(),
+        "/// Some words that are long enough to\n/// wrap them.\nfn f() {}\n"
+    );
+}

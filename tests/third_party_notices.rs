@@ -284,6 +284,29 @@ fn the_notices_cover_every_crate_and_come_out_the_same_twice() {
 }
 
 #[test]
+fn the_tree_holds_one_license_of_musl_and_one_script() {
+    let mut licenses = Vec::new();
+    let mut scripts = Vec::new();
+    for folder in ["crates", "data", "packaging", "scripts", "src"] {
+        for entry in ignore::Walk::new(root().join(folder)) {
+            let entry = entry.unwrap();
+            let Ok(text) = fs::read_to_string(entry.path()) else {
+                continue;
+            };
+            let path = entry.path().strip_prefix(root()).unwrap();
+            let path = path.to_str().unwrap().replace('\\', "/");
+            if text.contains("2005-2020 Rich Felker") {
+                licenses.push(path);
+            } else if path.contains("third-party-notices") {
+                scripts.push(path);
+            }
+        }
+    }
+    assert_eq!(licenses, ["data/LICENSE-musl"]);
+    assert_eq!(scripts, ["scripts/third-party-notices.py"]);
+}
+
+#[test]
 fn a_wheel_is_not_built_without_the_notices() {
     let dir = tempfile::tempdir().unwrap();
     let binaries = dir.path().join("bin");

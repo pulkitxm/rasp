@@ -1,6 +1,6 @@
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::hash::Hash;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -21,22 +21,55 @@ pub(crate) fn take_notes() -> Vec<String> {
         .collect()
 }
 
-fn note_nightly_options(config: &Config) {
-    let mut names = config.nightly_only();
-    let Some(last) = names.pop() else {
-        return;
-    };
-    let names = if names.is_empty() {
-        last.to_owned()
+fn listed(names: impl Iterator<Item = String>) -> Option<String> {
+    let mut names: Vec<String> = names.collect();
+    let last = names.pop()?;
+    Some(if names.is_empty() {
+        last
     } else {
         format!("{} and {last}", names.join(", "))
-    };
-    _ = NOTES
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(format!(
+    })
+}
+
+fn note(settings: &Settings, config: &Config) {
+    let mut found = Vec::new();
+    if let Some(names) = listed(config.nightly_only().into_iter().map(str::to_owned)) {
+        found.push(format!(
             "only nightly rustfmt reads {names} from rustfmt.toml, so Rust files were formatted without; name a nightly toolchain in rust-toolchain.toml to apply them"
         ));
+    }
+    if let Some((source, _)) = &settings.source {
+        let source = crate::skipped::shown(source);
+        let several = if config.unknown().count() > 1 {
+            "s"
+        } else {
+            ""
+        };
+        if let Some(names) = listed(config.unknown().map(|name| format!("`{name}`"))) {
+            found.push(format!(
+                "unknown configuration option{several} {names} in {source}"
+            ));
+        }
+        for (name, instead) in config.deprecated() {
+            found.push(format!(
+                "`{name}` in {source} is deprecated, use `{instead}` instead"
+            ));
+        }
+        for name in config.too_wide() {
+            found.push(format!(
+                "`{name}` in {source} is larger than `max_width`, so it is set to `max_width`"
+            ));
+        }
+    }
+    if let Some(name) = &settings.toolchain.other_version {
+        found.push(format!(
+            "the Rust toolchain of this project is {name}, but rasp formats as rustfmt {RUSTFMT} of Rust {RUST}, so `cargo fmt` can give another result"
+        ));
+    }
+    NOTES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .extend(found);
 }
 
 type Memo<K, V> = RefCell<HashMap<K, V>>;
@@ -53,12 +86,14 @@ fn once<K: Clone + Eq + Hash, V: Clone>(memo: &Memo<K, V>, key: &K, find: impl F
 const MANIFEST: &[&str] = &["Cargo.toml"];
 const TOOLCHAIN: &[&str] = &["rust-toolchain", "rust-toolchain.toml"];
 const CONFIG: &[&str] = &[".rustfmt.toml", "rustfmt.toml"];
+const RUSTFMT: &str = "1.11.0";
+const RUST: &str = "1.100.1";
 
 #[derive(Clone, Debug)]
 struct Settings {
     source: Option<(PathBuf, String)>,
     edition: Option<String>,
-    channel: Channel,
+    toolchain: Toolchain,
 }
 
 impl Settings {
@@ -67,7 +102,7 @@ impl Settings {
             Some((path, text)) => (text.as_str(), path.display().to_string()),
             None => ("", "the edition in Cargo.toml".to_owned()),
         };
-        Config::from_toml(text, self.edition.as_deref(), self.channel)
+        Config::from_toml(text, self.edition.as_deref(), self.toolchain.channel)
             .map_err(anyhow::Error::msg)
             .with_context(|| format!("cannot use {place}"))
     }
@@ -135,31 +170,69 @@ fn excludes(root: &toml::Table, dir: &Path, member: &Path) -> bool {
     names("exclude") && !names("members")
 }
 
-fn channel_of(toolchain: &str) -> Channel {
-    let name = Path::new(toolchain).file_name();
-    if name.is_some_and(|name| name.to_string_lossy().starts_with("nightly")) {
-        Channel::Nightly
-    } else {
-        Channel::Stable
+#[derive(Clone, Debug)]
+struct Toolchain {
+    channel: Channel,
+    other_version: Option<String>,
+}
+
+impl Toolchain {
+    fn named(toolchain: &str) -> Self {
+        let name = Path::new(toolchain)
+            .file_name()
+            .map_or_default(OsStr::to_string_lossy);
+        Self {
+            channel: if name.starts_with("nightly") {
+                Channel::Nightly
+            } else {
+                Channel::Stable
+            },
+            other_version: other_version(&name),
+        }
     }
 }
 
+fn is_number(text: &&str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn other_version(toolchain: &str) -> Option<String> {
+    let mut parts = toolchain.split('-');
+    let release = parts.next()?;
+    if matches!(release, "stable" | "beta" | "nightly") {
+        let date: Vec<&str> = parts.take(3).take_while(is_number).collect();
+        return (date.len() == 3).then(|| format!("{release}-{}", date.join("-")));
+    }
+    let numbers: Vec<&str> = release.split('.').collect();
+    let (2 | 3, true) = (numbers.len(), numbers.iter().all(is_number)) else {
+        return None;
+    };
+    if let Some(beta) = parts.next().filter(|part| part.starts_with("beta")) {
+        return Some(format!("{release}-{beta}"));
+    }
+    let ours = RUST.split('.').take(2);
+    (!numbers.into_iter().take(2).eq(ours)).then(|| release.to_owned())
+}
+
 enum Pinned {
-    Channel(Channel),
+    Toolchain(Toolchain),
     Default,
 }
 
 fn pinned(file: &Path) -> Option<Pinned> {
     let text = crate::engine::read_text(file).ok()?;
     let Ok(table) = toml::from_str::<toml::Table>(&text) else {
-        return Some(Pinned::Channel(channel_of(text.trim())));
+        return Some(Pinned::Toolchain(Toolchain::named(text.trim())));
     };
     let toolchain = table.get("toolchain")?;
-    Some(match (toolchain.get("channel"), toolchain.get("path")) {
-        (Some(channel), _) => Pinned::Channel(channel_of(channel.as_str().unwrap_or_default())),
-        (None, Some(path)) => Pinned::Channel(channel_of(path.as_str().unwrap_or_default())),
-        (None, None) => Pinned::Default,
-    })
+    Some(
+        toolchain
+            .get("channel")
+            .or_else(|| toolchain.get("path"))
+            .map_or(Pinned::Default, |name| {
+                Pinned::Toolchain(Toolchain::named(name.as_str().unwrap_or_default()))
+            }),
+    )
 }
 
 type Nearest = Result<Option<PathBuf>, String>;
@@ -172,7 +245,7 @@ struct Project {
     tables: Memo<PathBuf, Table>,
     texts: Memo<PathBuf, Result<String, String>>,
     editions: Memo<PathBuf, Edition>,
-    channels: Memo<PathBuf, Channel>,
+    toolchains: Memo<PathBuf, Toolchain>,
     rustup: OnceCell<Rustup>,
 }
 
@@ -266,26 +339,26 @@ impl Project {
             })
     }
 
-    fn channel(&self, dir: &Path) -> Channel {
+    fn toolchain(&self, dir: &Path) -> Toolchain {
         if let Some(name) = set("RUSTUP_TOOLCHAIN") {
-            return channel_of(&name.to_string_lossy());
+            return Toolchain::named(&name.to_string_lossy());
         }
-        once(&self.channels, &dir.to_path_buf(), || {
+        once(&self.toolchains, &dir.to_path_buf(), || {
             let rustup = self.rustup.get_or_init(Rustup::load);
             for dir in dir.ancestors() {
                 if let Some(name) = rustup.overrides.get(dir) {
-                    return channel_of(name);
+                    return Toolchain::named(name);
                 }
                 let Ok(Some(file)) = file_in(dir, TOOLCHAIN) else {
                     continue;
                 };
                 match pinned(&file) {
-                    Some(Pinned::Channel(channel)) => return channel,
+                    Some(Pinned::Toolchain(toolchain)) => return toolchain,
                     Some(Pinned::Default) => break,
                     None => {}
                 }
             }
-            channel_of(rustup.default.as_deref().unwrap_or_default())
+            Toolchain::named(rustup.default.as_deref().unwrap_or_default())
         })
     }
 
@@ -313,7 +386,7 @@ impl Project {
         Ok(Settings {
             source: self.source(&resolved)?,
             edition: self.edition(dir).map_err(anyhow::Error::msg)?,
-            channel: self.channel(&resolved),
+            toolchain: self.toolchain(&resolved),
         })
     }
 
@@ -391,7 +464,7 @@ pub(crate) fn identity(files: &[PathBuf]) -> Option<String> {
         let settings = match project.settings(&folder) {
             Ok(settings) => {
                 if let Ok(config) = settings.config() {
-                    note_nightly_options(&config);
+                    note(&settings, &config);
                 }
                 format!("{settings:?}")
             }
@@ -405,7 +478,7 @@ pub(crate) fn identity(files: &[PathBuf]) -> Option<String> {
     })
 }
 
-fn is_rust(path: &Path) -> bool {
+pub(crate) fn is_rust(path: &Path) -> bool {
     path.extension().is_some_and(|extension| extension == "rs")
 }
 
@@ -441,18 +514,33 @@ fn ignored(config: &Config, source: &Path, path: &Path) -> Result<bool> {
         && rules.matched_path_or_any_parents(&path, false).is_ignore())
 }
 
+pub(crate) fn is_opted_out(path: &Path) -> bool {
+    let is_opted_out = || {
+        let settings = Project::default().settings(&folder_of(path)?)?;
+        let config = settings.config()?;
+        let is_ignored = match &settings.source {
+            Some((source, _)) => ignored(&config, source, path)?,
+            None => false,
+        };
+        anyhow::Ok(is_ignored || config.formats_nothing())
+    };
+    is_opted_out().unwrap_or(false)
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let settings = Project::default().settings(&folder_of(path)?)?;
     let config = settings.config()?;
+    note(&settings, &config);
     if let Some((source, _)) = &settings.source
         && ignored(&config, source, path)?
     {
         return Ok(text.to_owned());
     }
-    note_nightly_options(&config);
     let formatted = rasp_rustfmt::format(text, &config).map_err(anyhow::Error::msg)?;
-    let is_tidy = config.keeps_line_endings()
-        && text.contains('\r')
-        && text.replace("\r\n", "\n") == formatted;
+    let unmarked = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let is_tidy = unmarked == formatted
+        || config.keeps_line_endings()
+            && unmarked.contains('\r')
+            && unmarked.replace("\r\n", "\n") == formatted;
     Ok(if is_tidy { text.to_owned() } else { formatted })
 }

@@ -211,6 +211,9 @@ Other differences:
 
 - The file is formatted again until a run changes nothing.
 - The tokens and comments before and after must be the same, apart from the changes rustfmt makes on purpose, such as sorted imports and trailing commas.
+- Joined operators are compared too: `a && b` and `a & &b` have the same characters and another meaning.
+- A doc comment is compared in its place, as the `#[doc]` attribute it stands for, with the spaces inside its text. Plain comments keep their order, and only those between sorted imports, modules or members may move. Under the nightly options that rewrite comments, the Markdown blocks are compared, and the Rust code in them by its tokens.
+- The pattern of a macro arm and the arguments of `stringify!`, `concat!` and `quote!` keep every token.
 - Memory, stack depth and work are bounded. 88 hostile inputs, such as 20,000 nested brackets, end within 1.4 seconds with a message and without a crash. 100,000 inputs made by breaking 13,240 real files gave 25,922 formatted files and 74,078 messages, without a crash. The slowest took less than 0.1 seconds. For three of them the message is an internal error, where rustfmt panics too.
 
 ## Speed and size
@@ -232,9 +235,29 @@ The formatter adds 1.6 MB to the binary, from 88.84 MB to 90.46 MB, measured on 
 
 As in stable rustfmt, they are ignored, and rasp names them once per run. They apply when rustup would pick a nightly toolchain for the folder: `RUSTUP_TOOLCHAIN`, then upwards from the folder a `rustup override` or a `rust-toolchain.toml` or `rust-toolchain` file, then the default toolchain. rasp reads the settings file of rustup for that and does not start it. A linked toolchain counts as nightly when its name starts with `nightly`. With nightly, `format_generated_files` and `required_version` apply too. `ignore` is the exception: files that match it are left as they are on every toolchain.
 
+## Other warnings about options
+
+rustfmt prints these for every file it reads. rasp prints each once per run, also when the results come from the cache, and names the config file.
+
+| rustfmt 1.11.0 | rasp |
+| --- | --- |
+| ``Warning: Unknown configuration option `foo` `` | ``unknown configuration option `foo` in rustfmt.toml`` |
+| ``Warning: the `fn_args_layout` option is deprecated. Use `fn_params_layout`. instead`` | ``` `fn_args_layout` in rustfmt.toml is deprecated, use `fn_params_layout` instead ``` |
+| ``` `fn_call_width` cannot have a value that exceeds `max_width`. .. ``` | ``` `fn_call_width` in rustfmt.toml is larger than `max_width`, so it is set to `max_width` ``` |
+
+`merge_imports`, `version` and `hide_parse_errors` are deprecated too. As in rustfmt, that warning needs a nightly toolchain. A value of the wrong type or an unknown choice is an error in both, also for options that are not stable.
+
+## Other Rust versions
+
+rasp always formats as rustfmt 1.11.0, which came with Rust 1.100.0 and 1.100.1. Rust 1.99 has rustfmt 1.10.0, and Rust 1.85 has 1.8.0. When rustup would pick another version, rasp names it once per run, because `cargo fmt` can give another result there. That covers a version such as `1.85` or `1.100.0-beta.3`, and a channel with a date such as `nightly-2026-09-25`. `stable`, `beta` and `nightly` without a date and linked toolchains get no note, because their name does not say which version they are.
+
+## Files that are not plain UTF-8
+
+Both fail for a file that is not UTF-8, such as Latin-1 or UTF-16. rasp leaves it as it was, names it and exits with 2. A file that matches `ignore` or has `disable_all_formatting = true` is left out without an error. A byte order mark is removed when the file changes and kept when it is already formatted, as in rustfmt. A NUL byte is allowed inside a string and a syntax error elsewhere.
+
 ## Tests
 
-`tests/rustfmt_parity.rs` formats about 2,500 files of rasp's dependencies with rasp and with the official rustfmt, stable and nightly, under five stable and two nightly option sets. `tests/rust_fmt.rs` runs `rasp fmt` with an empty `PATH`. `crates/rasp-rustfmt/tests` covers the refusals and the hostile inputs.
+`tests/rustfmt_parity.rs` formats about 2,500 files of rasp's dependencies with rasp and with the official rustfmt, stable and nightly, under five stable and two nightly option sets. Under the nightly option sets, 32 files keep a comment that rustfmt changes, see `DIVERGENCES.md`; the test allows 60, because the files depend on the machine. `tests/rust_fmt.rs` runs `rasp fmt` with an empty `PATH`. `crates/rasp-rustfmt/tests` covers the refusals and the hostile inputs.
 
 ## Clippy lints that need no compiler
 

@@ -17,6 +17,7 @@ use crate::config::options::SeparatorTactic;
 use crate::config::{Config, StyleEdition};
 use crate::expr::{RhsAssignKind, rewrite_array, rewrite_assign_rhs};
 use crate::header::{HeaderPart, format_header};
+use crate::joins::{reads_tokens, same_exact_tokens};
 use crate::lists::{ListFormatting, itemize_list, write_list};
 use crate::overflow;
 use crate::parse::macros::cfg_select::{CfgSelectFormatPredicate, parse_cfg_select_arms};
@@ -185,6 +186,9 @@ pub(crate) fn rewrite_macro(
                 context.macro_rewrite_failure.replace(true);
                 Err(e)
             }
+            Ok(Ok(rewritten)) if !keeps_exact_tokens(mac, context, &rewritten) => {
+                keep_macro(context, shape.indent, position, mac.span(), true)
+            }
             Ok(Ok(rewritten))
                 if context.snippet(mac.path.span) != "vec"
                     && !(context.config.use_try_shorthand() && convert_try_mac(mac).is_some())
@@ -199,6 +203,12 @@ pub(crate) fn rewrite_macro(
             Ok(rw) => rw,
         }
     }
+}
+
+fn keeps_exact_tokens(mac: &ast::MacCall, context: &RewriteContext<'_>, rewritten: &str) -> bool {
+    let path = context.snippet(mac.path.span);
+    let name = path.rsplit("::").next().unwrap_or(path).trim();
+    !reads_tokens(name) || same_exact_tokens(name, context.snippet(mac.span()), rewritten)
 }
 
 #[expect(
@@ -1004,7 +1014,13 @@ fn format_macro_args(
     let parsed_args = MacroArgParser::new()
         .parse(token_stream)
         .macro_error(MacroErrorKind::ParseFailure, span)?;
-    wrap_macro_args(context, &parsed_args, shape)
+    let written = context.snippet(span);
+    let formatted = wrap_macro_args(context, &parsed_args, shape)?;
+    Ok(if same_exact_tokens("", written, &formatted) {
+        formatted
+    } else {
+        written.to_owned()
+    })
 }
 
 fn span_for_token_stream(token_stream: &TokenStream) -> Option<Span> {
