@@ -28,10 +28,19 @@ const RESERVED: &[&str] = &[
 
 const MODES: &[&str] = &["resource", "data source", "ephemeral resource"];
 
+type Instances<'a> = HashMap<&'a str, Option<Repeat>>;
+
+fn declare<'a>(known: &mut Instances<'a>, name: &'a str, repeat: Repeat) {
+    _ = known
+        .entry(name)
+        .and_modify(|repeat| *repeat = None)
+        .or_insert(Some(repeat));
+}
+
 #[derive(Default)]
 struct Declared<'a> {
-    modules: HashSet<&'a str>,
-    objects: HashMap<(&'static str, &'a str), HashSet<&'a str>>,
+    modules: Instances<'a>,
+    objects: HashMap<(&'static str, &'a str), Instances<'a>>,
     outputs: HashMap<&'a str, HashSet<&'a str>>,
 }
 
@@ -49,12 +58,12 @@ impl<'a> Declared<'a> {
         let mut declared = Self::default();
         for unit in module.units() {
             if unit.block.name.text == "module" {
-                _ = declared.modules.insert(unit.label(0));
+                declare(&mut declared.modules, unit.label(0), Repeat::of(unit));
             }
-            declared.object(unit.block);
+            declared.object(unit.block, Repeat::of(unit));
             for (_, block) in &unit.blocks {
                 if unit.block.name.text == "check" {
-                    declared.object(block);
+                    declared.object(block, Repeat::Once);
                 }
             }
         }
@@ -65,15 +74,12 @@ impl<'a> Declared<'a> {
         declared
     }
 
-    fn object(&mut self, block: &Block<'a>) {
+    fn object(&mut self, block: &Block<'a>, repeat: Repeat) {
         if let Some(mode) = mode(block.name.text)
             && let [kind, name] = &block.labels[..]
         {
-            _ = self
-                .objects
-                .entry((mode, kind.text))
-                .or_default()
-                .insert(name.text);
+            let known = self.objects.entry((mode, kind.text)).or_default();
+            declare(known, name.text, repeat);
         }
     }
 }
@@ -83,13 +89,13 @@ pub(super) fn declared(module: &Module<'_, '_>) -> HashSet<String> {
     let declared = Declared::new(module, &HashMap::new());
     let mut names: HashSet<String> = declared
         .modules
-        .iter()
+        .keys()
         .map(|name| format!("module.{name}"))
         .collect();
     names.extend(scope.variables.keys().map(|name| format!("var.{name}")));
     names.extend(scope.locals.keys().map(|name| format!("local.{name}")));
     for ((mode, kind), objects) in &declared.objects {
-        names.extend(objects.iter().map(|name| address(mode, kind, name)));
+        names.extend(objects.keys().map(|name| address(mode, kind, name)));
     }
     names
 }
@@ -216,16 +222,19 @@ impl<'a> Check<'_, '_, '_, '_, 'a> {
                 );
             }
             "var" | "local" => self.attributes(file, found),
-            "module" if !self.declared.modules.contains(name) => {
-                let known = few(self.declared.modules.iter().copied());
+            "module" if !self.declared.modules.contains_key(name) => {
+                let known = few(self.declared.modules.keys().copied());
                 self.unknown(place, ("module", format!("module.{name}"), name), &known);
             }
-            "module" => self.output(file, found, name),
+            "module" => self.output(place, found, name),
             "data" => self.object(file, found, "data source"),
             "ephemeral" => self.object(file, found, "ephemeral resource"),
             "resource" => self.object(file, found, "resource"),
             root if RESERVED.contains(&root) => {}
-            root => self.named(place, "resource", (root, name)),
+            root => {
+                let rest = found.steps.get(1..).unwrap_or_default();
+                self.named(place, "resource", (root, name), rest);
+            }
         }
     }
 
@@ -234,7 +243,8 @@ impl<'a> Check<'_, '_, '_, '_, 'a> {
             (attribute(found.steps, 0), attribute(found.steps, 1))
         {
             let span = Span::new(found.base.start, end);
-            self.named((file, span), mode, (kind, name));
+            let rest = found.steps.get(2..).unwrap_or_default();
+            self.named((file, span), mode, (kind, name), rest);
         }
     }
 
@@ -243,16 +253,18 @@ impl<'a> Check<'_, '_, '_, '_, 'a> {
         place: (usize, Span),
         mode: &'static str,
         (kind, name): (&'a str, &'a str),
+        rest: &[Link<'a>],
     ) {
         let known = self.declared.objects.get(&(mode, kind));
-        if known.is_some_and(|known| known.contains(name)) {
+        if let Some(repeat) = known.and_then(|known| known.get(name)).copied() {
+            self.index(place, &address(mode, kind, name), repeat, rest);
             return;
         }
-        let known = few(known.into_iter().flatten().copied());
+        let known = few(known.into_iter().flat_map(HashMap::keys).copied());
         let mut others = MODES.iter().filter(|other| **other != mode);
         let other = others.find(|other| {
             let objects = self.declared.objects.get(&(**other, kind));
-            objects.is_some_and(|objects| objects.contains(name))
+            objects.is_some_and(|objects| objects.contains_key(name))
         });
         self.unknown(place, (mode, address(mode, kind, name), name), &known);
         if let (Some(other), Some(unknown)) = (other, self.unknown.last_mut()) {
@@ -264,7 +276,47 @@ impl<'a> Check<'_, '_, '_, '_, 'a> {
         }
     }
 
-    fn output(&mut self, file: usize, found: &Reference<'_, 'a>, name: &'a str) {
+    fn index(
+        &mut self,
+        (file, span): (usize, Span),
+        address: &str,
+        repeat: Option<Repeat>,
+        rest: &[Link<'a>],
+    ) -> bool {
+        let Some(link) = rest.first() else {
+            return false;
+        };
+        let message = match (&link.step, repeat) {
+            (Step::Attribute(name), Some(Repeat::Count)) => format!(
+                "`{address}` has `count`, so `{0}` needs an index before it, such as `{address}[0].{0}`",
+                name.text
+            ),
+            (Step::Attribute(name), Some(Repeat::Each)) => format!(
+                "`{address}` has `for_each`, so `{0}` needs a key before it, such as `{address}[\"key\"].{0}`",
+                name.text
+            ),
+            (Step::Index(_) | Step::LegacyIndex(_), Some(Repeat::Once)) => {
+                format!("`{address}` has no `count` or `for_each`, so it takes no index")
+            }
+            _ => return false,
+        };
+        let start = if address.starts_with("module.") {
+            span.end
+        } else {
+            span.start
+        };
+        let span = Span::new(start, link.end);
+        self.report.add(UNKNOWN_ATTRIBUTE, file, span, message);
+        true
+    }
+
+    fn output(&mut self, (file, place): (usize, Span), found: &Reference<'_, 'a>, name: &'a str) {
+        let repeat = self.declared.modules.get(name).copied().flatten();
+        let rest = found.steps.get(1..).unwrap_or_default();
+        let is_known = repeat.filter(|repeat| !found.guarded && *repeat != Repeat::Each);
+        if self.index((file, place), &format!("module.{name}"), is_known, rest) {
+            return;
+        }
         let Some(call) = self.calls.get(name).filter(|_| !found.guarded) else {
             return;
         };

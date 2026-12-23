@@ -116,10 +116,9 @@ pub(super) fn mismatch(value: &Value, kind: &Type, place: &str) -> Option<String
         }
         _ => None,
     };
-    let is_mixed = match kind {
-        Type::List(inner) | Type::Set(inner) | Type::Map(inner) => {
-            **inner == Type::Any && !matches!(parts(value), Parts::Whole)
-        }
+    let is_mixed = match (parts(value), kind) {
+        (Parts::Listed(_), Type::List(inner) | Type::Set(inner))
+        | (Parts::Named(_), Type::Map(inner)) => **inner == Type::Any,
         _ => false,
     };
     if is_mixed {

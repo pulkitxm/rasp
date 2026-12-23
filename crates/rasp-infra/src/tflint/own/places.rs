@@ -156,7 +156,16 @@ impl<'m, 'a> Places<'_, 'm, 'a> {
         self.file = file;
         let hidden = &self.hidden;
         let meet = &mut *self.meet;
-        let mut each = |found: Reference<'m, 'a>| {
+        let is_address = attribute.name.text == "depends_on";
+        let mut each = |mut found: Reference<'m, 'a>| {
+            if is_address {
+                let length = if matches!(found.root, "data" | "ephemeral" | "resource") {
+                    2
+                } else {
+                    1
+                };
+                found.steps = found.steps.get(..length).unwrap_or(found.steps);
+            }
             let at = found.base.start;
             let next = hidden.partition_point(|span| span.start <= at);
             let before = next.checked_sub(1).and_then(|index| hidden.get(index));
@@ -166,7 +175,6 @@ impl<'m, 'a> Places<'_, 'm, 'a> {
         };
         let mut visitor = Visitor::new(&mut each);
         visitor.bound.clone_from(&self.bound);
-        visitor.guarded = attribute.name.text == "depends_on";
         visitor.visit(&attribute.value);
     }
 }

@@ -29,6 +29,7 @@ pub(super) struct Unit<'m, 'a> {
     pub(super) block: &'m Block<'a>,
     pub(super) attributes: Vec<(usize, &'m Attribute<'a>)>,
     pub(super) blocks: Vec<(usize, &'m Block<'a>)>,
+    pub(super) overridden: bool,
 }
 
 impl<'m, 'a> Unit<'m, 'a> {
@@ -38,6 +39,7 @@ impl<'m, 'a> Unit<'m, 'a> {
             block,
             attributes: Vec::new(),
             blocks: Vec::new(),
+            overridden: false,
         };
         for item in &block.body.items {
             match item {
@@ -60,6 +62,7 @@ impl<'m, 'a> Unit<'m, 'a> {
     }
 
     fn override_with(&mut self, other: &Self) {
+        self.overridden = true;
         for (file, attribute) in &other.attributes {
             self.attributes
                 .retain(|(_, known)| known.name.text != attribute.name.text);

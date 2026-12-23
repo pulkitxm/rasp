@@ -20,7 +20,8 @@ KINDS = [
         "argument-type",
     ),
     (
-        r"^(Reference to undeclared|Unsupported attribute$|Invalid index$)",
+        r"^(Reference to undeclared|Unsupported attribute$|Invalid index$"
+        r"|(Missing|Unexpected) resource instance key$)",
         "unknown-reference",
     ),
 ]
@@ -199,6 +200,10 @@ class Case:
             arguments.append("  settings {\n  }" if unknown else "")
         self.random.shuffle(arguments)
         name = f"child{index}"
+        if unknown and self.maybe(0.3):
+            scope["overrides"].append(
+                f'module "{name}" {{\n  {self.random.choice([names[0], "nothing"])} = 1\n}}\n'
+            )
         lines = [f'module "{name}" {{', f'  source = "./{folder}"', *arguments, "}\n"]
         outs = [f"{word}_out" for word in names if f'"{word}_out"' in main]
         return name, "\n".join(lines), repeat, [*outs, "id"]
@@ -210,6 +215,8 @@ class Case:
         step = {"": "", "c": "[0]", "f": '["a"]'}[repeat[:1]]
         if repeat and self.maybe(0.3):
             step = "[*]"
+        if self.maybe(0.15):
+            step = pick(["", "[0]", ".0"])
         return pick(
             [
                 "var.flag",
@@ -232,6 +239,14 @@ class Case:
                 "terraform_data.here.id",
                 "terraform_data.there.id",
                 "terraform_data.many[0].output",
+                "terraform_data.many.output",
+                "terraform_data.many[*].output",
+                "terraform_data.many",
+                "terraform_data.each.id",
+                'terraform_data.each["a"].id',
+                "terraform_data.here[0].id",
+                "terraform_data.here.0",
+                "terraform_data.here[*].id",
                 "data.terraform_remote_state.state.outputs.whatever",
                 "data.terraform_remote_state.other.outputs",
                 "null_resource.none.id",
@@ -277,7 +292,7 @@ class Case:
     def write(self, folder, stage):
         self.stage = stage
         self.files = {}
-        scope = {"variables": [], "locals": [], "calls": []}
+        scope = {"variables": [], "locals": [], "calls": [], "overrides": []}
         blocks = []
         for index in range(self.random.randint(1, 3)):
             name, text, repeat, outs = self.module(index, scope)
@@ -292,6 +307,7 @@ class Case:
             'locals {\n  fixed = 1\n  tree = { leaf = "x", deep = { end = var.flag } }\n}\n\n'
             'resource "terraform_data" "here" {\n}\n\n'
             'resource "terraform_data" "many" {\n  count = 2\n  input = "x"\n}\n\n'
+            'resource "terraform_data" "each" {\n  for_each = toset(["a"])\n}\n\n'
             'data "terraform_remote_state" "state" {\n  backend = "local"\n}\n'
         )
         blocks.extend(
@@ -302,6 +318,8 @@ class Case:
             f"locals {{\n  {name} = {text}\n}}\n" for name, text in scope["locals"]
         )
         self.files["main.tf"] = "\n".join(blocks)
+        if scope["overrides"]:
+            self.files["main_override.tf"] = "\n".join(scope["overrides"])
         for name, text in self.files.items():
             path = folder / name
             path.parent.mkdir(parents=True, exist_ok=True)

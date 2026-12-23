@@ -4,6 +4,7 @@ use std::path::Path;
 use super::kinds::mismatch;
 use super::names::Names;
 use super::{ARGUMENT_TYPE, MISSING_ARGUMENT, Report, UNKNOWN_ARGUMENT};
+use crate::hcl::ast::Item;
 use crate::limit;
 use crate::tflint::eval::{Evaluator, Scope};
 use crate::tflint::module::{Loaded, Module, Unit, normal, quoted};
@@ -25,6 +26,18 @@ pub(super) enum Repeat {
     Once,
     Count,
     Each,
+}
+
+impl Repeat {
+    pub(super) fn of(unit: &Unit<'_, '_>) -> Self {
+        if unit.get("for_each").is_some() {
+            Self::Each
+        } else if unit.get("count").is_some() {
+            Self::Count
+        } else {
+            Self::Once
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -61,18 +74,11 @@ pub(super) fn local<'c, 'm, 'a>(
                     .map(|child| (source, child))
             });
         if let Some((source, child)) = call {
-            let repeat = if unit.get("for_each").is_some() {
-                Repeat::Each
-            } else if unit.get("count").is_some() {
-                Repeat::Count
-            } else {
-                Repeat::Once
-            };
             let call = Call {
                 unit,
                 source,
                 child,
-                repeat,
+                repeat: Repeat::of(unit),
             };
             _ = calls.insert(name, call);
         }
@@ -109,34 +115,37 @@ fn arguments<'m, 'a>(
         .all("variable")
         .map(|unit| (unit.label(0), unit))
         .collect();
-    let mut given: HashSet<&str> = call
+    if call
         .unit
         .blocks
         .iter()
-        .map(|(_, block)| block.name.text)
-        .collect();
-    if given.contains("_") {
+        .any(|(_, block)| block.name.text == "_")
+    {
         return;
     }
+    let items = call.unit.block.body.items.iter();
+    let given: HashSet<&str> = items
+        .map(|item| match item {
+            Item::Attribute(attribute) => attribute.name.text,
+            Item::Block(block) => block.name.text,
+        })
+        .collect();
     for (file, block) in &call.unit.blocks {
         let name = block.name.text;
-        if name != "lifecycle" && !limit::step() {
+        if !call.unit.overridden && name != "lifecycle" && !limit::step() {
             let message = format!("a module call takes no `{name}` block");
             report.add(UNKNOWN_ARGUMENT, *file, block.name.span, message);
         }
     }
-    given.extend(
-        call.unit
-            .attributes
-            .iter()
-            .map(|(_, attribute)| attribute.name.text),
-    );
     for (file, attribute) in &call.unit.attributes {
         let name = attribute.name.text;
         if META.contains(&name) || limit::step() {
             continue;
         }
         let Some(variable) = variables.get(name) else {
+            if call.unit.overridden {
+                continue;
+            }
             let others = call.child.all("variable").map(|unit| unit.label(0));
             let near = names.near(name, others.filter(|name| !given.contains(name)));
             report.add(
