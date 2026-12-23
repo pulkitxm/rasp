@@ -1276,7 +1276,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, IfStatement<'a>> {
                 .comments()
                 .pending_comments_before_character(consequent.span().end, b'e');
             if write_comments_between_blocks(comments, f) {
-                if matches!(consequent.as_ref(), Statement::BlockStatement(_)) {
+                if matches!(consequent.as_ref(), Statement::BlockStatement(_))
+                    && !comments.last().is_some_and(Comment::followed_by_newline)
+                {
                     write!(f, space());
                 } else {
                     write!(f, hard_line_break());

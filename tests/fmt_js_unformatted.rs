@@ -3827,6 +3827,29 @@ function f(a, b =
  /** @type {T} */ (b.c)) {}
 ";
 
+const COMMENTS_IN_FRONT_OF_WITH_AND_WHILE: &str = "import {a} from \"b\" /* c */
+ with {type:\"json\"};
+export {a} from \"b\" /* c */
+ with {type:\"json\"};
+do { a } /* c */
+while (b);
+do { a }
+/* c */
+while (b);
+do { a } /* c */
+while (b);
+do { a } /* c */ /* d */
+while (b);
+do { a } /* c
+*/
+while (b);
+do a; /* c */
+while (b);
+import {a} from \"b\" /* c */ /* d
+*/
+ with {type:\"json\"};
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4994,6 +5017,11 @@ fn comments_behind_a_type_cast_in_jsx_stay_in_the_braces() {
 #[test]
 fn a_type_cast_of_a_default_value_stays_with_it() {
     assert_matches_prettier("a.js", TYPE_CASTS_OF_DEFAULT_VALUES);
+}
+
+#[test]
+fn a_comment_in_front_of_with_or_while_stays_on_its_line() {
+    assert_matches_prettier("a.js", COMMENTS_IN_FRONT_OF_WITH_AND_WHILE);
 }
 
 fn assert_keeps(name: &str, source: &str) {

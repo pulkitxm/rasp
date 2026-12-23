@@ -312,7 +312,9 @@ pub fn write_comments_between_blocks<'a>(
         }
         FormatLeadingComments::Comments(own_line).fmt(f);
         false
-    } else if same_line.last().is_some_and(Comment::followed_by_newline) {
+    } else if same_line.last().is_some_and(Comment::is_line) {
+        // Only the last same-line comment can be a line comment
+        // (anything after one starts a new line, landing in `own_line`)
         write!(f, hard_line_break());
         false
     } else {
