@@ -48,10 +48,12 @@ PASSES = 7
 GOOGLE_RULES = "/google_checks.xml"
 QUICKSTART = "rulesets/java/quickstart.xml"
 
-CHECKSTYLE_LINE = re.compile(r"^\[(WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? (.*) \[([^\[\]]+)\]$")
+CHECKSTYLE_LINE = re.compile(
+    r"^\[(WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? (.*) \[([^\[\]]+)\]$"
+)
 CHECKSTYLE_STOPPED = re.compile(r"Exception was thrown while processing (.+)")
 GJF_ERROR = re.compile(r"^(.*?\.java):(?:(\d+):(\d+):)? ?error: (.*)$")
-RASP_REFUSED = re.compile(r"^failed (.+?\.java)  (.+)$", re.M)
+RASP_REFUSED = re.compile(r"^failed (.+?\.java)  (.+)$", re.MULTILINE)
 RASP_UNLINTED = re.compile(r"could not lint (.+?\.java): ")
 OFFICIAL_NOTE = re.compile(r"ran the official \w+ for .*")
 
@@ -91,7 +93,9 @@ def batches(items, size):
 
 def download(url, target, digest, attempts=5):
     if not target.exists():
-        request = urllib.request.Request(url, headers={"User-Agent": "rasp-java-parity"})
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "rasp-java-parity"}
+        )
         for attempt in range(attempts):
             try:
                 with urllib.request.urlopen(request, timeout=300) as response:
@@ -121,7 +125,13 @@ def fetch_tools(folder):
 
 def environment(**extra):
     env = dict(os.environ)
-    for name in ["JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "GITHUB_ACTIONS", "RASP_CHECKSTYLE", "RASP_PMD"]:
+    for name in [
+        "JAVA_TOOL_OPTIONS",
+        "_JAVA_OPTIONS",
+        "GITHUB_ACTIONS",
+        "RASP_CHECKSTYLE",
+        "RASP_PMD",
+    ]:
         env.pop(name, None)
     env.update(LC_ALL="C.UTF-8", NO_COLOR="1", **extra)
     return env
@@ -148,11 +158,17 @@ def inside(root, name):
     path = Path(name)
     if not path.is_absolute():
         path = root / path
-    return Path(os.path.relpath(os.path.realpath(path), os.path.realpath(root))).as_posix()
+    return Path(
+        os.path.relpath(os.path.realpath(path), os.path.realpath(root))
+    ).as_posix()
 
 
 def reason_of(text):
-    lines = [line for line in text.splitlines() if line.strip() and not line.startswith("\tat ")]
+    lines = [
+        line
+        for line in text.splitlines()
+        if line.strip() and not line.startswith("\tat ")
+    ]
     causes = [line for line in lines if line.startswith("Caused by: ")]
     picked = causes[-1] if causes else (lines[-1] if lines else "no output")
     return picked[:300]
@@ -178,7 +194,9 @@ class Tools:
 
     def gjf_batch(self, tree, batch, flags, stack, outcome):
         originals = {name: (tree / name).read_bytes() for name in batch}
-        command = self.jvm(*stack, "-jar", str(self.folder / "gjf.jar"), *flags, "--replace", *batch)
+        command = self.jvm(
+            *stack, "-jar", str(self.folder / "gjf.jar"), *flags, "--replace", *batch
+        )
         timeout = SECONDS_A_BATCH if len(batch) > 1 else SECONDS_A_FILE
         code, _, stderr = run(command, tree, timeout)
         errors, unexplained = gjf_errors(stderr)
@@ -215,7 +233,9 @@ class Tools:
         return found, failed, unread
 
     def checkstyle_run(self, tree, files, config, defines):
-        command = self.jvm(*defines, "-jar", str(self.folder / "checkstyle.jar"), "-c", config, *files)
+        command = self.jvm(
+            *defines, "-jar", str(self.folder / "checkstyle.jar"), "-c", config, *files
+        )
         timeout = SECONDS_A_BATCH if len(files) > 1 else SECONDS_A_FILE
         return run(command, tree, timeout)
 
@@ -229,14 +249,20 @@ class Tools:
             names = [inside(tree, name) for name in rest]
             if culprit not in names:
                 culprit = None
-            finished = code is not None and "Audit done." in stdout and "CheckstyleException" not in stderr
+            finished = (
+                code is not None
+                and "Audit done." in stdout
+                and "CheckstyleException" not in stderr
+            )
             if not finished and culprit is None:
                 if len(rest) == 1:
                     failed[rest[0]] = reason_of(stderr or stdout)
                     break
                 half = len(rest) // 2
                 for chunk in (rest[:half], rest[half:]):
-                    part, bad, lines = self.checkstyle_batch(tree, chunk, config, defines)
+                    part, bad, lines = self.checkstyle_batch(
+                        tree, chunk, config, defines
+                    )
                     found.update(part)
                     failed.update(bad)
                     unread.extend(lines)
@@ -296,18 +322,33 @@ class Tools:
             self.pmd_batch(tree, files[:half], ruleset, found, failed, errors)
             self.pmd_batch(tree, files[half:], ruleset, found, failed, errors)
             return
-        errors.update(f"{e.get('rule', '')}: {e['message'][:200]}" for e in report["configurationErrors"])
+        errors.update(
+            f"{e.get('rule', '')}: {e['message'][:200]}"
+            for e in report["configurationErrors"]
+        )
         for error in report["processingErrors"]:
-            failed[inside(tree, error["filename"])] = error["message"].splitlines()[0][:300]
+            failed[inside(tree, error["filename"])] = error["message"].splitlines()[0][
+                :300
+            ]
         for entry in report["files"]:
             name = inside(tree, entry["filename"])
             for v in entry["violations"]:
-                key = (v["beginline"], v["begincolumn"], v["endline"], v["endcolumn"], v["rule"])
+                key = (
+                    v["beginline"],
+                    v["begincolumn"],
+                    v["endline"],
+                    v["endcolumn"],
+                    v["rule"],
+                )
                 severity = "error" if v["priority"] <= 2 else "warn"
                 found[name][key].add((severity, v["description"]))
 
     def rasp_env(self):
-        return environment(RASP_OFFLINE="1", RASP_NO_CACHE="1", RASP_TOOLS_DIR=str(self.work / "no-tools"))
+        return environment(
+            RASP_OFFLINE="1",
+            RASP_NO_CACHE="1",
+            RASP_TOOLS_DIR=str(self.work / "no-tools"),
+        )
 
     def rasp_lint(self, tree, files, engine):
         found = collections.defaultdict(lambda: collections.defaultdict(set))
@@ -323,14 +364,22 @@ class Tools:
                 result["failed"].update((name, reason) for name in batch)
                 continue
             if report["filesChecked"] != len(batch):
-                result["notes"].add(f"rasp checked {report['filesChecked']} of {len(batch)} files")
+                result["notes"].add(
+                    f"rasp checked {report['filesChecked']} of {len(batch)} files"
+                )
             for d in report["diagnostics"]:
                 if d["rule"] == "checkstyle/config":
                     result["left_out"].append(d["message"])
                 elif d["rule"].startswith(f"{engine}/"):
                     rule = d["rule"].split("/", 1)[1]
                     if engine == "pmd":
-                        key = (d["line"], d["column"], d["end_line"], d["end_column"], rule)
+                        key = (
+                            d["line"],
+                            d["column"],
+                            d["end_line"],
+                            d["end_column"],
+                            rule,
+                        )
                         extra = (d["severity"], d["message"])
                     else:
                         key = (d["line"], d["column"], rule)
@@ -351,9 +400,14 @@ class Tools:
     def rasp_fmt(self, tree, files):
         failed, notes = {}, set()
         for batch in batches(files, BATCH["rasp"]):
-            code, stdout, stderr = run([self.rasp, "fmt", *batch], tree, SECONDS_A_BATCH, self.rasp_env())
+            code, stdout, stderr = run(
+                [self.rasp, "fmt", *batch], tree, SECONDS_A_BATCH, self.rasp_env()
+            )
             text = f"{stdout}\n{stderr}"
-            named = {inside(tree, m.group(1)): m.group(2) for m in RASP_REFUSED.finditer(stdout)}
+            named = {
+                inside(tree, m.group(1)): m.group(2)
+                for m in RASP_REFUSED.finditer(stdout)
+            }
             known = set(batch)
             for name, message in named.items():
                 if name in known:
@@ -404,7 +458,12 @@ def place_text(key):
 
 class Results:
     def __init__(self, part, shard):
-        self.data = {"part": part, "shard": shard[0], "shards": shard[1], "complete": False}
+        self.data = {
+            "part": part,
+            "shard": shard[0],
+            "shards": shard[1],
+            "complete": False,
+        }
         self.counts = collections.Counter()
         self.sets = collections.defaultdict(set)
         self.differences = []
@@ -435,13 +494,19 @@ def compare_lint(results, table, row, files, official, official_failed, rasp, la
         results.add(table, row, "files")
         if name in official_failed:
             results.add(table, row, "official_failed")
-            results.note(table, f"{label}{name}", f"official tool fails: {official_failed[name]}")
+            results.note(
+                table, f"{label}{name}", f"official tool fails: {official_failed[name]}"
+            )
             if name in rasp["failed"]:
-                results.note(table, f"{label}{name}", f"rasp also fails: {rasp['failed'][name]}")
+                results.note(
+                    table, f"{label}{name}", f"rasp also fails: {rasp['failed'][name]}"
+                )
             continue
         if name in rasp["failed"]:
             results.add(table, row, "rasp_failed")
-            results.differ(table, f"{label}{name}", f"rasp did not lint: {rasp['failed'][name]}")
+            results.differ(
+                table, f"{label}{name}", f"rasp did not lint: {rasp['failed'][name]}"
+            )
             same_everything = False
             continue
         want, got = official.get(name, {}), rasp["found"].get(name, {})
@@ -449,10 +514,16 @@ def compare_lint(results, table, row, files, official, official_failed, rasp, la
             results.sets[f"{table} {row} rules"].add(key[-1])
             if key not in got:
                 results.add(table, row, "missing")
-                results.differ(table, f"{label}{name}", f"missing (only the official tool): {place_text(key)}")
+                results.differ(
+                    table,
+                    f"{label}{name}",
+                    f"missing (only the official tool): {place_text(key)}",
+                )
             elif key not in want:
                 results.add(table, row, "extra")
-                results.differ(table, f"{label}{name}", f"extra (only rasp): {place_text(key)}")
+                results.differ(
+                    table, f"{label}{name}", f"extra (only rasp): {place_text(key)}"
+                )
             else:
                 results.add(table, row, "same")
                 if want[key] == got[key]:
@@ -480,7 +551,9 @@ def lint_corpus(tools, results, entries, corpus, engine):
         official, failed, unread = tools.checkstyle(tree, entries, GOOGLE_RULES)
         for line in unread:
             results.add("lint-checkstyle", "all", "unread")
-            results.differ("lint-checkstyle", "official output", f"line not understood: {line}")
+            results.differ(
+                "lint-checkstyle", "official output", f"line not understood: {line}"
+            )
     rasp = tools.rasp_lint(tree, entries, engine)
     for note in sorted(rasp["notes"]):
         results.differ(f"lint-{engine}", "rasp", note)
@@ -514,7 +587,11 @@ def official_format(tools, source, files, flags):
         stack = fresh(tools.work / "stack")
         copy(source, stack, crashed)
         again = tools.gjf(stack, crashed, flags, stack=["-Xss900m"])
-        large = {name: (stack / name).read_bytes() for name in crashed if again[name][0] == "ok"}
+        large = {
+            name: (stack / name).read_bytes()
+            for name in crashed
+            if again[name][0] == "ok"
+        }
     first = read(tree, files)
     state = {}
     running = [name for name in files if status[name][0] == "ok"]
@@ -527,7 +604,9 @@ def official_format(tools, source, files, flags):
         for name in running:
             kind, message = second[name]
             if kind != "ok":
-                state[name] = {"refuses_own": message} if passes == 2 else {"never": message}
+                state[name] = (
+                    {"refuses_own": message} if passes == 2 else {"never": message}
+                )
                 continue
             data = (tree / name).read_bytes()
             if data != previous[name]:
@@ -565,7 +644,9 @@ def shown(name, expected, actual, limit=40):
         lineterm="",
     )
     lines = list(lines)
-    more = [f"... {len(lines) - limit} more lines of diff"] if len(lines) > limit else []
+    more = (
+        [f"... {len(lines) - limit} more lines of diff"] if len(lines) > limit else []
+    )
     return "\n".join(lines[:limit] + more)
 
 
@@ -594,20 +675,29 @@ def classify(source, status, first, state, got, rejected, changed_again):
 
 def format_compare(tools, results, table, row, source, files, flags, config, label=""):
     status, first, state, large = official_format(tools, source, files, flags)
-    tree, failed, got, changed, notes = rasp_format(tools, source, files, config)
+    _, failed, got, changed, notes = rasp_format(tools, source, files, config)
     for note in sorted(notes):
         results.differ(table, f"{label}rasp", note)
     for name in files:
         original = (source / name).read_bytes()
         outcome = classify(
-            original, status[name], first[name], state.get(name), got[name], name in failed, name in changed
+            original,
+            status[name],
+            first[name],
+            state.get(name),
+            got[name],
+            name in failed,
+            name in changed,
         )
         results.add(table, row, "files")
         results.add(table, row, outcome)
         if "unstable" in state.get(name, {}) or "never" in state.get(name, {}):
             results.add(table, row, "unstable")
             if table == "fmt-binary":
-                settled = {"settled_identical": "identical", "never_settles": "never_settles"}
+                settled = {
+                    "settled_identical": "identical",
+                    "never_settles": "never_settles",
+                }
                 results.add("fmt-settled", row, "files")
                 results.add("fmt-settled", row, settled.get(outcome, "other"))
         place = f"{label}{name} [{row}]"
@@ -623,10 +713,16 @@ def format_compare(tools, results, table, row, source, files, flags, config, lab
             results.differ(table, place, "\n".join(detail))
         elif outcome == "official_crashes":
             if name in large:
-                verdict = "identical to rasp" if large[name] == got[name] else "not identical to rasp"
+                verdict = (
+                    "identical to rasp"
+                    if large[name] == got[name]
+                    else "not identical to rasp"
+                )
             else:
                 verdict = "also fails"
-            results.note(table, place, f"official: {status[name][1]}; with -Xss900m: {verdict}")
+            results.note(
+                table, place, f"official: {status[name][1]}; with -Xss900m: {verdict}"
+            )
         elif outcome in ("not_compared", "never_settles", "official_refuses_own"):
             detail = status[name][1] or next(iter((state.get(name) or {}).values()), "")
             results.note(table, place, f"{outcome}: {detail}")
@@ -642,17 +738,29 @@ def one_run(tools, results, compare, source, files, row, style, status, first):
         target.write_bytes(first[name])
     listing = tools.work / "compare-list.txt"
     listing.write_text("".join(f"{name}\n" for name in files))
-    command = [compare, style, str(source.resolve()), str(expected), str(listing), str(out)]
+    command = [
+        compare,
+        style,
+        str(source.resolve()),
+        str(expected),
+        str(listing),
+        str(out),
+    ]
     code, _, stderr = run(command, tools.work, 7200)
     report = out / "report.txt"
     lines = report.read_text().splitlines() if report.exists() else []
     if code != 0 or not lines:
-        results.differ("fmt-once", f"compare [{row}]", f"compare exit {code}: {reason_of(stderr)}")
+        results.differ(
+            "fmt-once", f"compare [{row}]", f"compare exit {code}: {reason_of(stderr)}"
+        )
     found = {}
     for line in lines:
         fields = line.split(" ", 2)
         if len(fields) > 1:
-            found[fields[1].rstrip(":")] = (fields[0], fields[2] if len(fields) > 2 else "")
+            found[fields[1].rstrip(":")] = (
+                fields[0],
+                fields[2] if len(fields) > 2 else "",
+            )
     for name in files:
         results.add("fmt-once", row, "files")
         verdict, detail = found.get(name, ("", ""))
@@ -669,13 +777,19 @@ def one_run(tools, results, compare, source, files, row, style, status, first):
             outcome = "different"
         results.add("fmt-once", row, outcome)
         if outcome in ("different", "not_compared"):
-            results.differ("fmt-once", f"{name} [{row}]", f"compare: {verdict or 'no result'} {detail}".strip())
+            results.differ(
+                "fmt-once",
+                f"{name} [{row}]",
+                f"compare: {verdict or 'no result'} {detail}".strip(),
+            )
 
 
 def fmt_corpus(tools, results, entries, corpus, compare):
     for row, (style, flags) in STYLES.items():
         config = f'[fmt.java]\nstyle = "{style}"\n'
-        status, first = format_compare(tools, results, "fmt-binary", row, corpus, entries, flags, config)
+        status, first = format_compare(
+            tools, results, "fmt-binary", row, corpus, entries, flags, config
+        )
         if compare:
             one_run(tools, results, compare, corpus, entries, row, style, status, first)
 
@@ -683,7 +797,9 @@ def fmt_corpus(tools, results, entries, corpus, compare):
 def fmt_switches(tools, results, entries, corpus):
     for flag, key in SWITCHES.items():
         config = f'[fmt.java]\nstyle = "google"\n{key} = false\n'
-        format_compare(tools, results, "fmt-switches", flag, corpus, entries, [flag], config)
+        format_compare(
+            tools, results, "fmt-switches", flag, corpus, entries, [flag], config
+        )
 
 
 def safe_name(name):
@@ -733,7 +849,9 @@ def engine_of(text):
         tag = minidom.parseString(text).documentElement.tagName
     except (ExpatError, ValueError):
         return None
-    return {"module": "checkstyle", "ruleset": "pmd", "project": "pom"}.get(tag.split(":")[-1])
+    return {"module": "checkstyle", "ruleset": "pmd", "project": "pom"}.get(
+        tag.split(":")[-1]
+    )
 
 
 def simple(name):
@@ -746,7 +864,9 @@ def modules(document, name=None):
     if name is None:
         return found
     exact = [node for node in found if node.getAttribute("name") == name]
-    return exact or [node for node in found if simple(node.getAttribute("name")) == simple(name)]
+    return exact or [
+        node for node in found if simple(node.getAttribute("name")) == simple(name)
+    ]
 
 
 def properties(module):
@@ -777,7 +897,9 @@ def repaired(text, error):
                     if entry.getAttribute("name") == match.group(1) and not note:
                         detach(entry)
                         note = f"property {match.group(1)}"
-    elif match := re.search(r'Token "([^"]+)" was not found in Acceptable tokens list in check (\S+)', error):
+    elif match := re.search(
+        r'Token "([^"]+)" was not found in Acceptable tokens list in check (\S+)', error
+    ):
         token, owner = match.group(1), simple(match.group(2))
         for module in modules(document):
             if simple(module.getAttribute("name")) != owner or note:
@@ -800,7 +922,7 @@ def repaired(text, error):
             if "${" + match.group(1) + "}" in entry.getAttribute("value") and not note:
                 note = f"property {entry.getAttribute('name')}"
                 detach(entry)
-    elif match := re.search(r"Unable to find: (.+?)\s*$", error, re.M):
+    elif match := re.search(r"Unable to find: (.+?)\s*$", error, re.MULTILINE):
         for entry in list(document.getElementsByTagName("property")):
             value = entry.getAttribute("value").rsplit("}", 1)[-1]
             if value and match.group(1).endswith(value) and not note:
@@ -837,7 +959,9 @@ def adapted(tools, tree, config, defines, scratch):
     except UnicodeDecodeError:
         text = data.decode("latin-1")
     for _ in range(64):
-        code, stdout, stderr = tools.checkstyle_run(tree, [str(probe)], current, defines)
+        _, stdout, stderr = tools.checkstyle_run(
+            tree, [str(probe)], current, defines
+        )
         if "Audit done." in stdout:
             return current, notes, ""
         try:
@@ -855,11 +979,17 @@ def adapted(tools, tree, config, defines, scratch):
 
 
 def tagged(node, tag):
-    return [child for child in node.childNodes if child.nodeType == child.ELEMENT_NODE and child.tagName == tag]
+    return [
+        child
+        for child in node.childNodes
+        if child.nodeType == child.ELEMENT_NODE and child.tagName == tag
+    ]
 
 
 def text_of(node):
-    return "".join(child.data for child in node.childNodes if child.nodeType == child.TEXT_NODE).strip()
+    return "".join(
+        child.data for child in node.childNodes if child.nodeType == child.TEXT_NODE
+    ).strip()
 
 
 def pom_checkstyle(root, pom):
@@ -871,7 +1001,13 @@ def pom_checkstyle(root, pom):
         if entry.nodeType == entry.ELEMENT_NODE
     }
     base = str(root.resolve())
-    for name in ["basedir", "project.basedir", "rootDir", "maven.multiModuleProjectDirectory", "session.executionRootDirectory"]:
+    for name in [
+        "basedir",
+        "project.basedir",
+        "rootDir",
+        "maven.multiModuleProjectDirectory",
+        "session.executionRootDirectory",
+    ]:
         values[name] = base
     wanted = {
         "configLocation": "checkstyle.config.location",
@@ -881,12 +1017,17 @@ def pom_checkstyle(root, pom):
 
     def expanded(value):
         for _ in range(8):
-            value = re.sub(r"\$\{([^}]+)\}", lambda m: values.get(m.group(1), m.group(0)), value)
+            value = re.sub(
+                r"\$\{([^}]+)\}", lambda m: values.get(m.group(1), m.group(0)), value
+            )
         return value
 
     found = {}
     for plugin in document.getElementsByTagName("plugin"):
-        if any(text_of(a) == "maven-checkstyle-plugin" for a in tagged(plugin, "artifactId")):
+        if any(
+            text_of(a) == "maven-checkstyle-plugin"
+            for a in tagged(plugin, "artifactId")
+        ):
             for tag in wanted:
                 for node in plugin.getElementsByTagName(tag):
                     found.setdefault(tag, text_of(node))
@@ -901,15 +1042,23 @@ def pom_checkstyle(root, pom):
         config = "/" + config.lstrip("/")
     elif not (root / config).is_file():
         return None
-    existing = {tag: str((root / value).resolve()) for tag, value in paths.items() if (root / value).is_file()}
+    existing = {
+        tag: str((root / value).resolve())
+        for tag, value in paths.items()
+        if (root / value).is_file()
+    }
     return config, existing
 
 
 def with_suppressions(text, suppressions):
-    checker = re.search(r"""<module\s+name\s*=\s*["'](?:[\w.]+\.)?Checker["']\s*>""", text)
+    checker = re.search(
+        r"""<module\s+name\s*=\s*["'](?:[\w.]+\.)?Checker["']\s*>""", text
+    )
     if "${checkstyle.suppressions.file}" in text or not checker:
         return None
-    path = suppressions.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
+    path = (
+        suppressions.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
+    )
     filter_module = f'<module name="SuppressionFilter"><property name="file" value="{path}"/></module>'
     return text[: checker.end()] + filter_module + text[checker.end() :]
 
@@ -963,14 +1112,19 @@ def rules_file(tools, results, root, name, rules, files):
     scratch = fresh(tools.work / "scratch")
     if engine == "checkstyle":
         config, defines = declared or (rules, [f"-Dconfig_loc={(root / rules).parent}"])
-        if config.startswith("/") and config.lstrip("/") in ("google_checks.xml", "sun_checks.xml"):
+        if config.startswith("/") and config.lstrip("/") in (
+            "google_checks.xml",
+            "sun_checks.xml",
+        ):
             loaded, left_out, why = config, [], ""
         else:
             loaded, left_out, why = adapted(tools, root, config, defines, scratch)
         if loaded:
             official, failed, unread = tools.checkstyle(root, sample, loaded, defines)
             for line in unread:
-                results.differ(table, f"{label}official output", f"line not understood: {line}")
+                results.differ(
+                    table, f"{label}official output", f"line not understood: {line}"
+                )
         for item in left_out:
             results.note(table, label.strip(), f"left out of the official run: {item}")
     else:
@@ -983,27 +1137,45 @@ def rules_file(tools, results, root, name, rules, files):
         if loaded:
             official, failed, errors = tools.pmd(root, sample, loaded)
             for error in errors:
-                results.note(table, label.strip(), f"official configuration error: {error}")
-    needs_official = [note for note in rasp["notes"] if note.startswith("ran the official")]
+                results.note(
+                    table, label.strip(), f"official configuration error: {error}"
+                )
+    needs_official = [
+        note for note in rasp["notes"] if note.startswith("ran the official")
+    ]
     if needs_official:
-        row = "rasp needs the official tool and says why" if loaded else "neither can read it"
+        row = (
+            "rasp needs the official tool and says why"
+            if loaded
+            else "neither can read it"
+        )
         results.add(table, row, "n")
         results.note(table, label.strip(), needs_official[0])
         return
     if not loaded:
         if len(rasp["failed"]) == len(sample):
             results.add(table, "neither can read it", "n")
-            results.note(table, label.strip(), f"official: {why}; rasp: {next(iter(rasp['failed'].values()))}")
+            results.note(
+                table,
+                label.strip(),
+                f"official: {why}; rasp: {next(iter(rasp['failed'].values()))}",
+            )
         else:
-            results.add(table, "the official tool cannot load it, rasp does, not compared", "n")
+            results.add(
+                table, "the official tool cannot load it, rasp does, not compared", "n"
+            )
             results.differ(table, label.strip(), f"official tool cannot load: {why}")
         return
     rasp_left = len(rasp["left_out"])
     if rasp_left != len([item for item in left_out if not item.startswith("moved ")]):
         results.differ(
-            table, label.strip(), f"rasp leaves out {rasp['left_out']}, the official run left out {left_out}"
+            table,
+            label.strip(),
+            f"rasp leaves out {rasp['left_out']}, the official run left out {left_out}",
         )
-    same = compare_lint(results, "rules-places", "all", sample, official, failed, rasp, label)
+    same = compare_lint(
+        results, "rules-places", "all", sample, official, failed, rasp, label
+    )
     for note in sorted(rasp["notes"]):
         results.differ(table, label.strip(), note)
         same = False
@@ -1029,15 +1201,29 @@ def default_rules(tools, results, root, name, files):
         else:
             official, failed, unread = tools.checkstyle(tree, sample, GOOGLE_RULES)
             for line in unread:
-                results.differ("default", f"{name} official output", f"line not understood: {line}")
+                results.differ(
+                    "default", f"{name} official output", f"line not understood: {line}"
+                )
         rasp = tools.rasp_lint(tree, sample, engine)
         before = results.counts[("default-places", engine, "official_failed")]
-        same = compare_lint(results, "default-places", engine, sample, official, failed, rasp, f"{name}: ")
+        same = compare_lint(
+            results,
+            "default-places",
+            engine,
+            sample,
+            official,
+            failed,
+            rasp,
+            f"{name}: ",
+        )
         for note in sorted(rasp["notes"]):
             results.differ("default", f"{name} {engine}", note)
             same = False
         row = "equal" if same else "differ"
-        if same and results.counts[("default-places", engine, "official_failed")] > before:
+        if (
+            same
+            and results.counts[("default-places", engine, "official_failed")] > before
+        ):
             row = "equal on the files the official tool can check"
         results.add("default", row, engine)
 
@@ -1050,7 +1236,13 @@ def project(tools, results, entry, downloads):
         archive = downloads / f"{name}{'.zip' if url.endswith('.zip') else '.tar.gz'}"
         download(url, archive, digest)
         root = extract(archive, url, fresh(folder))
-    except (OSError, ValueError, urllib.error.URLError, tarfile.TarError, zipfile.BadZipFile) as error:
+    except (
+        OSError,
+        ValueError,
+        urllib.error.URLError,
+        tarfile.TarError,
+        zipfile.BadZipFile,
+    ) as error:
         results.add("projects", "not downloaded or unpacked, nothing compared", "n")
         results.add("rules-total", "rules files", "n", len(rules))
         results.add("rules", "project not downloaded, not compared", "n", len(rules))
@@ -1069,7 +1261,17 @@ def project(tools, results, entry, downloads):
             continue
         style, flags = STYLES[row]
         config = f'[fmt.java]\nstyle = "{style}"\n'
-        format_compare(tools, results, "projects-fmt", row, root, chosen, flags, config, f"{name}: ")
+        format_compare(
+            tools,
+            results,
+            "projects-fmt",
+            row,
+            root,
+            chosen,
+            flags,
+            config,
+            f"{name}: ",
+        )
     shutil.rmtree(folder, ignore_errors=True)
 
 
@@ -1097,30 +1299,62 @@ LINT_COLUMNS = [
 ]
 COUNT = [("n", "Count")]
 TABLES = [
-    ("fmt-once", "Formatter: one run of each tool", "Style", [FMT_COLUMNS[i] for i in (0, 1, 3, 4, 7, 8)]),
-    ("fmt-binary", "Formatter: `rasp fmt` against the official tool", "Style", FMT_COLUMNS),
+    (
+        "fmt-once",
+        "Formatter: one run of each tool",
+        "Style",
+        [FMT_COLUMNS[i] for i in (0, 1, 3, 4, 7, 8)],
+    ),
+    (
+        "fmt-binary",
+        "Formatter: `rasp fmt` against the official tool",
+        "Style",
+        FMT_COLUMNS,
+    ),
     (
         "fmt-settled",
         "Settled output, on the files where the official tool is not stable",
         "Style",
-        [("files", "Files"), ("identical", "Identical"), ("never_settles", "The official tool never settles"), ("other", "Other")],
+        [
+            ("files", "Files"),
+            ("identical", "Identical"),
+            ("never_settles", "The official tool never settles"),
+            ("other", "Other"),
+        ],
     ),
     ("fmt-switches", "Formatter switches", "Switch", FMT_COLUMNS),
-    ("lint-checkstyle", "Lint: checkstyle, built-in Google style", "Corpus", LINT_COLUMNS),
+    (
+        "lint-checkstyle",
+        "Lint: checkstyle, built-in Google style",
+        "Corpus",
+        LINT_COLUMNS,
+    ),
     ("lint-pmd", "Lint: PMD quickstart", "Corpus", LINT_COLUMNS),
     ("projects", "Whole projects", "", COUNT),
-    ("rules-total", "Lint with the rules files of projects, up to 150 files each", "", COUNT),
+    (
+        "rules-total",
+        "Lint with the rules files of projects, up to 150 files each",
+        "",
+        COUNT,
+    ),
     ("rules", "Outcome per rules file", "Outcome", COUNT),
     ("rules-places", "Findings of the compared rules files", "", LINT_COLUMNS),
-    ("default", "Default rules on projects, up to 40 files each: runs", "Outcome", [("checkstyle", "Checkstyle"), ("pmd", "PMD")]),
+    (
+        "default",
+        "Default rules on projects, up to 40 files each: runs",
+        "Outcome",
+        [("checkstyle", "Checkstyle"), ("pmd", "PMD")],
+    ),
     ("default-places", "Default rules on projects: findings", "Tool", LINT_COLUMNS),
     ("projects-fmt", "Formatter on projects", "Style", FMT_COLUMNS),
 ]
 NOT_COVERED = [
     "Lexer and parser against the parser of the JDK.",
     "Randomly changed files: the safety checks and the lint tables of changed corpus files.",
-    "The 335 modules of `checkstyle.xml` files from Maven Central, the styles of older Checkstyle versions "
-    "and the PMD rule sets measured on every sixth corpus file: those files are not pinned in the repository.",
+    (
+        "The 335 modules of `checkstyle.xml` files from Maven Central, the styles of older Checkstyle versions "
+        "and the PMD rule sets measured on every sixth corpus file: those files are not pinned in the repository."
+    ),
     "All speed tables.",
     "A rules file that rasp finds by itself in the default rules run: that run uses only the Java files.",
 ]
@@ -1161,7 +1395,11 @@ def merge(reports):
 
 
 def table_rows(merged, table, columns):
-    counts = {(row, column): n for (name, row, column), n in merged["counts"].items() if name == table}
+    counts = {
+        (row, column): n
+        for (name, row, column), n in merged["counts"].items()
+        if name == table
+    }
     if columns is LINT_COLUMNS:
         for row in {row for row, _ in counts}:
             counts[(row, "rules")] = len(merged["sets"].get(f"{table} {row} rules", ()))
@@ -1175,7 +1413,11 @@ def markdown(merged, expected=()):
     lines += ["- google-java-format 2.0.0, checkstyle 14.5.0, PMD 7.30.0", ""]
     absent = [part for part in expected if part not in merged["parts"]]
     if merged["missing"] or absent:
-        lines += ["**Incomplete run. No result from:** " + ", ".join(merged["missing"] + absent), ""]
+        lines += [
+            "**Incomplete run. No result from:** "
+            + ", ".join(merged["missing"] + absent),
+            "",
+        ]
     for table, title, first, columns in TABLES:
         counts = table_rows(merged, table, columns)
         if not counts:
@@ -1185,13 +1427,19 @@ def markdown(merged, expected=()):
         columns += [(key, key) for key in sorted({c for _, c in counts} - known)]
         rows = sorted({row for row, _ in counts}, key=row_order)
         lines += [f"## {title}", ""]
-        lines.append("| " + " | ".join([first or " "] + [header for _, header in columns]) + " |")
+        lines.append(
+            "| " + " | ".join([first or " "] + [header for _, header in columns]) + " |"
+        )
         lines.append("| --- |" + " ---: |" * len(columns))
         for row in rows:
             cells = [f"{counts.get((row, key), 0):,}" for key, _ in columns]
             lines.append("| " + " | ".join([row] + cells) + " |")
         lines.append("")
-    lines += ["## Not reproduced by this workflow", ""] + [f"- {item}" for item in NOT_COVERED] + [""]
+    lines += (
+        ["## Not reproduced by this workflow", ""]
+        + [f"- {item}" for item in NOT_COVERED]
+        + [""]
+    )
     return "\n".join(lines)
 
 
@@ -1218,7 +1466,9 @@ def summary_section(title, entries, budget, where):
         shown_count += 1
     lines.append("````")
     if shown_count < len(entries):
-        lines.append(f"{len(entries) - shown_count:,} more are only in `{where}` of the run artifact.")
+        lines.append(
+            f"{len(entries) - shown_count:,} more are only in `{where}` of the run artifact."
+        )
     return "\n".join(lines + [""])
 
 
@@ -1233,15 +1483,24 @@ def report(results, out, summary, expected):
     text = "\n".join(
         [
             tables,
-            summary_section("Differences", merged["differences"], 600_000, "differences.txt"),
-            summary_section("Files and rules files with a note", merged["notes"], 200_000, "notes.txt"),
+            summary_section(
+                "Differences", merged["differences"], 600_000, "differences.txt"
+            ),
+            summary_section(
+                "Files and rules files with a note",
+                merged["notes"],
+                200_000,
+                "notes.txt",
+            ),
         ]
     )
     if summary:
         with summary.open("a") as handle:
             handle.write(text)
     print(tables)
-    print(f"{len(merged['differences'])} differences, {len(merged['notes'])} notes, written to {out}")
+    print(
+        f"{len(merged['differences'])} differences, {len(merged['notes'])} notes, written to {out}"
+    )
     absent = [part for part in expected if part not in merged["parts"]]
     return 1 if merged["missing"] or absent or not reports else 0
 
@@ -1308,7 +1567,9 @@ PARTS = ["fmt-corpus", "fmt-switches", "lint-checkstyle", "lint-pmd", "projects"
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Compare the Java tools of rasp with the official ones")
+    parser = argparse.ArgumentParser(
+        description="Compare the Java tools of rasp with the official ones"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     fetch = commands.add_parser("tools", help="download the pinned official tools")
     fetch.add_argument("folder", type=Path)
@@ -1317,19 +1578,27 @@ def main():
     measured.add_argument("--tools", type=Path, required=True)
     measured.add_argument("--rasp", required=True)
     measured.add_argument("--java", default="java")
-    measured.add_argument("--compare", help="the compare example of rasp-java, for one run of each tool")
-    measured.add_argument("--corpus", type=Path, help="filled by scripts/java-corpus.py")
+    measured.add_argument(
+        "--compare", help="the compare example of rasp-java, for one run of each tool"
+    )
+    measured.add_argument(
+        "--corpus", type=Path, help="filled by scripts/java-corpus.py"
+    )
     measured.add_argument("--work", type=Path, required=True)
     measured.add_argument("--out", type=Path, required=True)
     measured.add_argument("--shard", type=parse_shard, default=(0, 1))
-    measured.add_argument("--limit", type=int, help="take only this many files or projects, evenly picked")
+    measured.add_argument(
+        "--limit", type=int, help="take only this many files or projects, evenly picked"
+    )
     measured.add_argument("--only", help="projects by name, comma separated")
     measured.add_argument("--jobs", type=int, default=os.cpu_count())
     merged = commands.add_parser("report", help="merge the shards")
     merged.add_argument("--results", type=Path, required=True)
     merged.add_argument("--out", type=Path, required=True)
     merged.add_argument("--summary", type=Path)
-    merged.add_argument("--expect", default="", help="parts that must have a result, comma separated")
+    merged.add_argument(
+        "--expect", default="", help="parts that must have a result, comma separated"
+    )
     args = parser.parse_args()
     if args.command == "tools":
         fetch_tools(args.folder)
