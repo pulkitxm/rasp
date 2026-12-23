@@ -208,6 +208,30 @@ The findings are those of `tflint --recursive` with its bundled ruleset 0.17.0. 
 
 - The code is written from the public documentation of tflint and Terraform and from the output of the official binary. No source of them was read.
 
+## Hostile files
+
+`examples/fuzz.rs` makes changed files from the same corpus: deleted, copied and repeated parts, broken syntax, deep nesting, control characters and other scripts. It runs both formatters, both linters and the CEL expressions of protovalidate on a stack of 1 MB. It names each case that crashes, takes more than one second, needs more than 500 MB, or gives another result when it is formatted again, and it keeps the file.
+
+```sh
+cargo build --release --locked -p rasp-infra --example fuzz
+ulimit -s 1024
+target/release/examples/fuzz WORK 1 3600
+```
+
+WORK is the folder of `scripts/infra-parity.py`. The number after it is the seed, the last one the seconds.
+
+@@FUZZ@@
+
+## Speed
+
+`scripts/infra-speed.py` sorts the repositories of the corpus by their number of files and takes every tenth one, from the largest on. It runs the official program and rasp without saved results in turns, five times each, and compares the medians.
+
+```sh
+python3 scripts/infra-speed.py WORK --rasp target/release/rasp
+```
+
+@@SPEED@@
+
 ## Limits of time
 
 `[limits] timeout` holds for each file of all four parts. When a file takes longer, rasp names it, leaves it as it was, and the run fails.
