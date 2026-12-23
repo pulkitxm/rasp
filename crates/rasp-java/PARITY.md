@@ -304,7 +304,8 @@ Formatter: 114 projects, up to 1,000 files each in Google style and every fourth
 ### Speed on whole projects
 
 Every Java file of three projects, all rules files left out, 4 cores, no result cache, in seconds.
-google-java-format is the native program of its release, PMD runs with `-t 4`.
+google-java-format is the native program of its release, PMD runs with `-t 4`. The lint times of rasp
+are those of a thin LTO build, the format times those of a build without LTO at `opt-level = 2`.
 
 | Work                                | hadoop, 12,470 files | flink, 13,983 files | camel, 22,600 files |
 | ----------------------------------- | -------------------: | ------------------: | ------------------: |
@@ -317,7 +318,7 @@ google-java-format is the native program of its release, PMD runs with `-t 4`.
 
 Checkstyle stops at the first file that it cannot parse, in flink and in camel, so it did not check all
 of their files in that time. On hadoop after `rasp fmt` google-java-format needs 103.1 s and rasp 3.5 s.
-So whole projects are 12 to 66 times faster to lint and 8 to 10 times faster to format, 29 times when
+So whole projects are 9 to 66 times faster to lint and 8 to 10 times faster to format, 29 times when
 nothing has to change. The aim of 100 times is not reached there.
 
 ### Size
