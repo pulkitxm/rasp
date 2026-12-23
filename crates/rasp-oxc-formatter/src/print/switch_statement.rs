@@ -9,10 +9,10 @@ use crate::{
     formatter::{
         JsFormatter,
         prelude::*,
-        trivia::{DanglingIndentMode, FormatDanglingComments},
+        trivia::{DanglingIndentMode, FormatDanglingComments, FormatTrailingComments},
     },
-    print::FormatParenHeadExpression,
     utils::{
+        format_node_without_trailing_comments::format_suppressed_content,
         is_dropped_statement,
         statement_body::{FormatStatementBody, write_node_with_terminator},
     },
@@ -26,9 +26,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchStatement<'a>> {
         let discriminant = self.discriminant();
         let format_discriminant = format_with(|f| {
             let end = discriminant.span().end;
-            if f.comments().has_suppression_comment_behind(discriminant.span()) {
-                let body_start = f.comments().position_after_character(end, b'{');
-                write!(f, FormatParenHeadExpression { expression: &discriminant, body_start });
+            let comments = f.context().comments().comments_before_character(end, b'{');
+            let on_line = comments.iter().take_while(|comment| !comment.preceded_by_newline());
+            let comments = &comments[..on_line.count()];
+            if f.comments().has_suppression_in(comments) {
+                format_suppressed_content(&discriminant, discriminant.span(), f);
+                write!(f, FormatTrailingComments::Comments(comments));
             } else {
                 write!(f, discriminant);
             }

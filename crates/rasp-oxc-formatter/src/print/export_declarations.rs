@@ -340,14 +340,18 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportSpecifier<'a>> {
 
 impl<'a> AstNode<'_, 'a, ExportSpecifier<'a>> {
     pub fn write_comments_behind_last(&self, f: &mut JsFormatter<'_, 'a>) {
+        let comments = self.comments_behind_last(f);
+        write!(f, FormatTrailingComments::Comments(comments));
+    }
+
+    pub fn comments_behind_last(&self, f: &JsFormatter<'_, 'a>) -> &'a [Comment] {
         if let AstNodes::ExportFromDeclaration(declaration) = self.parent()
             && declaration.specifiers.last().is_some_and(|last| last.span == self.span)
         {
-            let comments = f
-                .context()
-                .comments()
-                .comments_behind_last_specifier(self.span.end, declaration.source.span.start);
-            write!(f, FormatTrailingComments::Comments(comments));
+            let source_start = declaration.source.span.start;
+            f.context().comments().comments_behind_last_specifier(self.span.end, source_start)
+        } else {
+            &[]
         }
     }
 }

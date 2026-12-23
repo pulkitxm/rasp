@@ -6085,6 +6085,31 @@ a:
 { d  .e }
 ";
 
+const IGNORE_COMMENTS_BEHIND_DECORATORS: &str = "@a( )
+// prettier-ignore
+class A {}
+@a( ) // prettier-ignore
+class A {}
+@a( ) /* prettier-ignore */ @b( ) class A {}
+@a( ) @b( ) /* prettier-ignore */ class A {}
+class A { @a( ) /* prettier-ignore */ b  = 1 }
+class A { @a( )
+// prettier-ignore
+ b  = 1 }
+class A { @a( ) // prettier-ignore
+ b  = 1 }
+class A { @a( ) /* prettier-ignore */ b( ) {} }
+@a( ) /* prettier-ignore */ export class A {}
+export @a( ) /* prettier-ignore */ class A {}
+class A { constructor(@a( ) /* prettier-ignore */ b  : c) {} }
+@a( ) /* prettier-ignore */ abstract class A {}
+switch (a  .b) /* prettier-ignore */ { case c: }
+switch (a  .b) // prettier-ignore
+{}
+import { a  as b } /* prettier-ignore */ from \"d\";
+export { a  as b } /* prettier-ignore */ from \"d\";
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7866,6 +7891,11 @@ fn a_comment_behind_a_union_type_stays_on_its_line() {
 #[test]
 fn an_ignore_comment_in_front_of_a_block_ignores_it() {
     assert_matches_prettier("a.js", IGNORE_COMMENTS_IN_FRONT_OF_MORE_BLOCKS);
+}
+
+#[test]
+fn an_ignore_comment_behind_a_decorator_ignores_it() {
+    assert_matches_prettier("a.ts", IGNORE_COMMENTS_BEHIND_DECORATORS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
