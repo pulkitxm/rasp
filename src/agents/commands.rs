@@ -149,7 +149,7 @@ impl<'a> Runner<'a> {
                     "{error:#}; `changed` needs a git repository, call without it to look at everything"
                 ))
             })?);
-            scope.push("--changed".to_owned());
+            scope.push("--changed=HEAD".to_owned());
         }
         for path in path_args(args, &root)? {
             let inside = path.strip_prefix(&root).unwrap_or(&path);

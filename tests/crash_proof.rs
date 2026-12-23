@@ -997,6 +997,24 @@ fn an_mcp_check_of_changed_files_in_a_folder_writes_nothing() {
 }
 
 #[test]
+fn mcp_tools_take_changed_files_and_a_folder_together() {
+    let project = Project::new(&[
+        ("rasp.toml", ""),
+        ("src/a.md", concat!("*  rec", "ieve\n")),
+        ("b.md", concat!("*  rec", "ieve\n")),
+    ]);
+    git(&project, &["init", "-q"]);
+    let arguments = serde_json::json!({ "changed": true, "paths": ["src"] });
+    let result = call_through_mcp(&project, "", "spell", &arguments);
+    let report = &result["structuredContent"];
+    assert_eq!(report["files_checked"], 1, "{result}");
+    assert_eq!(report["errors"], 1, "{result}");
+    let result = call_through_mcp(&project, "", "format", &arguments);
+    let report = &result["structuredContent"];
+    assert_eq!(report["files"], serde_json::json!(["src/a.md"]), "{result}");
+}
+
+#[test]
 fn doctor_does_not_compare_with_a_base_that_ruff_failed_on() {
     let project = Project::new(&[
         (
