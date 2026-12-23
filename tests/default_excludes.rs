@@ -184,10 +184,12 @@ fn out_and_target_folders_tracked_by_git_are_checked() {
         "docs/video/out/generated.c",
         "extension/out/main.js",
     ];
-    tree(
-        root,
-        &[&sources[..], &output, &["extension/package.json"]].concat(),
-    );
+    tree(root, &[&sources[..], &output].concat());
+    std::fs::write(
+        root.join("extension/package.json"),
+        "{ \"main\": \"./out/main.js\" }",
+    )
+    .unwrap();
     let git = |args: &[&str]| {
         assert!(
             Command::new("git")
@@ -221,7 +223,13 @@ fn build_and_coverage_folders_tracked_by_git_are_checked() {
         "packages/ui/build/index.js",
         "packages/ui/coverage/index.js",
     ];
-    tree(root, &[&sources[..], &output, &["package.json"]].concat());
+    tree(root, &[&sources[..], &output].concat());
+    for (folder, manifest) in [
+        ("", "{ \"main\": \"dist/index.js\" }"),
+        ("packages/app", "{ \"files\": [\"dist\"] }"),
+    ] {
+        std::fs::write(root.join(folder).join("package.json"), manifest).unwrap();
+    }
     assert!(
         Command::new("git")
             .arg("add")
@@ -286,4 +294,174 @@ fn a_tracked_build_folder_that_the_package_publishes_is_output() {
         assert!(status.unwrap().success());
         assert_only(root, &[], checked);
     }
+}
+
+fn write(root: &Path, rel: &str, text: &str) {
+    let path = root.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn git_add(root: &Path, paths: &[&str]) {
+    let status = Command::new("git")
+        .args(["add", "-f"])
+        .args(paths)
+        .current_dir(root)
+        .status();
+    assert!(status.unwrap().success());
+}
+
+fn completeness(dir: &Path, args: &[&str]) -> (bool, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["check", "--format", "json"])
+        .args(args)
+        .current_dir(dir)
+        .env("RASP_CACHE_DIR", dir.join(".git").join("rasp-cache"))
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    (
+        report["summary"]["complete"].as_bool().unwrap(),
+        String::from_utf8_lossy(&output.stderr).replace('\\', "/"),
+    )
+}
+
+#[test]
+fn tracked_folders_named_like_output_are_source_in_every_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let sources = [
+        "build/ci.go",
+        "internal/build/env.go",
+        "internal/dist/dist.go",
+        "internal/out/out.go",
+        "internal/target/target.go",
+        "internal/coverage/coverage.go",
+        "packages/build/src.js",
+        "packages/dist/index.js",
+        "python/build/namespace.py",
+    ];
+    tree(root, &sources);
+    write(root, "go.mod", "module demo\n");
+    write(root, "package.json", "{ \"workspaces\": [\"packages/*\"] }");
+    write(root, "packages/dist/package.json", "{ \"main\": \"index.js\" }");
+    git_add(root, &sources);
+    assert_only(root, &[], &sources);
+    let (complete, stderr) = completeness(root, &[]);
+    assert!(complete, "{stderr}");
+    assert!(!stderr.contains("skipped"), "{stderr}");
+}
+
+#[test]
+fn a_tracked_folder_that_a_project_file_calls_output_is_skipped_and_named() {
+    for (manifest, text, folder) in [
+        ("package.json", "{ \"exports\": { \".\": \"./dist/i.js\" } }", "dist"),
+        ("package.json", "{ \"scripts\": { \"b\": \"vite build\" } }", "dist"),
+        ("package.json", "{ \"scripts\": { \"b\": \"tsc --outDir out\" } }", "out"),
+        (
+            "tsconfig.build.json",
+            "// c\n{ \"compilerOptions\": { \"outDir\": \"./dist/\", }, }",
+            "dist",
+        ),
+        (
+            "action.yml",
+            "runs:\n  using: node24\n  main: dist/index.js\n",
+            "dist",
+        ),
+        ("Cargo.toml", "[package]\nname = \"demo\"\n", "target"),
+        ("pom.xml", "<project/>\n", "target"),
+        ("build.gradle", "", "build"),
+        (
+            ".cargo/config.toml",
+            "[build]\ntarget-dir = \"out\"\n",
+            "out",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let file = format!("{folder}/index.js");
+        tree(root, &["index.js", &file]);
+        write(root, manifest, text);
+        git_add(root, &["index.js", &file]);
+        assert_only(root, &[], &["index.js"]);
+        let (complete, stderr) = completeness(root, &[]);
+        assert!(!complete, "{manifest}");
+        let said = format!("warning: skipped {folder}: git tracks files in it, but ");
+        assert!(stderr.contains(&said), "{manifest}: {stderr}");
+        write(
+            root,
+            "rasp.toml",
+            &format!("[files]\nexclude = [\"{folder}/**\"]\n"),
+        );
+        let (complete, stderr) = completeness(root, &[]);
+        assert!(complete, "{manifest}: {stderr}");
+        assert!(!stderr.contains("skipped"), "{manifest}: {stderr}");
+    }
+}
+
+#[test]
+fn a_report_in_a_tracked_folder_is_output() {
+    for (marker, folder) in [
+        ("coverage/lcov.info", "coverage"),
+        ("coverage/lcov-report/prettify.js", "coverage"),
+        ("build/CMakeCache.txt", "build"),
+        ("dist/CACHEDIR.TAG", "dist"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let file = format!("{folder}/report.js");
+        tree(root, &["index.js", &file]);
+        write(root, marker, "x\n");
+        git_add(root, &["."]);
+        assert_only(root, &[], &["index.js"]);
+        assert!(!completeness(root, &[]).0, "{marker}");
+    }
+}
+
+#[test]
+fn untracked_output_is_skipped_quietly() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let output = [
+        "dist/foo-1.0/src/lib.js",
+        "dist/index.js",
+        "build/lib/demo/__init__.py",
+    ];
+    tree(root, &[&["index.js"][..], &output].concat());
+    write(root, "dist/foo-1.0/Cargo.toml", "[package]\nname = \"foo\"\n");
+    git_add(root, &["index.js"]);
+    assert_only(root, &[], &["index.js"]);
+    let (complete, stderr) = completeness(root, &[]);
+    assert!(complete, "{stderr}");
+    assert!(!stderr.contains("skipped"), "{stderr}");
+}
+
+#[test]
+fn new_crates_and_swift_targets_are_source_before_git_knows_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let sources = [
+        "Sources/build/main.swift",
+        "Sources/Tool/out/write.swift",
+        "Tests/dist/test.swift",
+        "build/xtask/src/main.rs",
+    ];
+    tree(root, &sources);
+    write(root, "Package.swift", "// swift-tools-version:5.9\n");
+    write(root, "Cargo.toml", "[workspace]\nmembers = [\"build/*\"]\n");
+    write(root, "build/xtask/Cargo.toml", "[package]\nname = \"xtask\"\n");
+    assert_only(root, &[], &sources);
+}
+
+#[test]
+fn a_staged_file_in_a_skipped_tracked_folder_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    tree(root, &["dist/index.js"]);
+    write(root, "package.json", "{ \"main\": \"dist/index.js\" }");
+    git_add(root, &["dist/index.js"]);
+    let (complete, stderr) = completeness(root, &["--staged"]);
+    assert!(!complete, "{stderr}");
+    assert!(stderr.contains("skipped dist: "), "{stderr}");
 }

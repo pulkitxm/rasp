@@ -1,3 +1,4 @@
+mod output_dirs;
 mod path_order;
 mod tracked;
 mod walk;
@@ -21,6 +22,8 @@ use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 use walk::Walk;
+
+pub(crate) use output_dirs::skipped_tracked_output;
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
     "node_modules",
@@ -479,6 +482,7 @@ pub(crate) fn kept_files(
     } else {
         files.map(|entry| entry.path).filter(kept).collect()
     };
+    output_dirs::report(root, &excludes);
     path_order::sort(&mut files);
     files.dedup();
     Ok(files)
@@ -512,10 +516,9 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
         let name = name.to_string_lossy();
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
             && !(OUTPUT_DIRS.contains(&name.as_ref())
-                && (in_source_tree(start, dir) || is_jvm_package(dir) || holds_source(dir)))
-            && !(matches!(name.as_ref(), "out" | "target" | "coverage")
-                && holds_tracked_sources(dir))
-            && !(name == "build" && !is_package_output(dir) && tracked::is_tracked(dir)))
+                && (in_source_tree(start, dir)
+                    || is_jvm_package(dir)
+                    || output_dirs::is_source(dir, &name))))
             || (!vendored && is_vendored(dir))
     })
 }
@@ -566,60 +569,6 @@ fn in_source_tree(start: &Path, dir: &Path) -> bool {
         .ok()
         .and_then(Path::parent)
         .is_some_and(|inside| inside.components().any(|part| part.as_os_str() == "src"))
-}
-
-fn holds_source(dir: &Path) -> bool {
-    if dir.join("CACHEDIR.TAG").is_file() {
-        return false;
-    }
-    if dir.join("Cargo.toml").is_file() || dir.join("__init__.py").is_file() {
-        return true;
-    }
-    let mut loose = Vec::new();
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let name = entry.file_name().into_encoded_bytes();
-        if entry.file_type().is_ok_and(|kind| kind.is_dir())
-            && entry.path().join("Cargo.toml").is_file()
-        {
-            return true;
-        }
-        if tracked::is_source(&name) && entry.metadata().is_ok_and(|file| file.is_file()) {
-            loose.push(name);
-        }
-    }
-    tracked::holds_one_of(dir, &loose)
-}
-
-fn holds_tracked_sources(dir: &Path) -> bool {
-    !dir.with_file_name("package.json").is_file() && tracked::is_tracked(dir)
-}
-
-fn is_package_output(dir: &Path) -> bool {
-    fn names_build(value: &serde_json::Value) -> bool {
-        match value {
-            serde_json::Value::String(text) => {
-                let text = text
-                    .strip_prefix("./")
-                    .or_else(|| text.strip_prefix('/'))
-                    .unwrap_or(text);
-                text == "build" || text.starts_with("build/")
-            }
-            serde_json::Value::Array(items) => items.iter().any(names_build),
-            serde_json::Value::Object(map) => map.values().any(names_build),
-            _ => false,
-        }
-    }
-    read_text(dir.with_file_name("package.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .is_some_and(|manifest: serde_json::Value| {
-            [
-                "main", "module", "browser", "types", "typings", "exports", "files", "bin",
-            ]
-            .iter()
-            .filter_map(|key| manifest.get(key))
-            .any(names_build)
-        })
 }
 
 pub(crate) fn walk(starts: &[PathBuf], include_hidden: bool) -> Vec<WalkEntry> {
@@ -685,7 +634,13 @@ pub(crate) fn walk_by(
             rules,
             raspignore,
             wants: &|path| scope.holds(path),
-            enters: &|dir| !is_pruned_name(start, dir, vendored),
+            enters: &|dir| {
+                let pruned = is_pruned_name(start, dir, vendored);
+                if pruned {
+                    output_dirs::note_skip(dir);
+                }
+                !pruned
+            },
         };
         found.append(&mut walk.run());
     }
