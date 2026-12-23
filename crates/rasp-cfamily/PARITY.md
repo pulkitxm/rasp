@@ -31,7 +31,7 @@ The files of the second set below on 4 cores, three runs each, with an empty ras
 
 rasp does more passes than clang-format: it formats a changed file again until nothing changes and compares the code before and after. The table comes from the state before files with many `#if` branches became faster.
 
-Since then, `scripts/cfamily-parity.py` measures the CPU time of the formatter alone on 8,681 of these files: 157.6 s for rasp, until nothing changes and with its check, and 140.7 s for one run of clang-format. `doctest.h` takes 49 s of it, because its macros need two long searches. `src/sysdep.c` of emacs, with 288 combinations of branches, took more than a minute and now takes 1.4 s. One run of clang-format takes 3.2 s.
+Since then, `scripts/cfamily-parity.py` measures the CPU time of the formatter alone on 8,681 of these files: 136.0 s for rasp, until nothing changes and with its check, and 133.1 s for one run of clang-format. `doctest.h` takes 49 s of it, because its macros need two long searches. `src/sysdep.c` of emacs, with 288 combinations of branches, took more than a minute and now takes 1.4 s. One run of clang-format takes 3.2 s.
 
 ## Files left out
 

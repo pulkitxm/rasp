@@ -302,7 +302,7 @@ fn problem(names: &[String], sources: &[String]) -> Result<Option<(usize, String
         } else if once != twice {
             Some("a second run changed the file again")
         } else if markers(source).any(|marker| {
-            !once.contains(marker) && !(splits_strings(names) && joined(once).contains(marker))
+            !(once.contains(marker) || splits_strings(names) && joined(once).contains(marker))
         }) {
             Some("a comment is gone")
         } else {
