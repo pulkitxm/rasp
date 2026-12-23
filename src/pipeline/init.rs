@@ -59,7 +59,11 @@ pub(crate) fn run(
                 }
             )?;
             let gitignore = root.join(".gitignore");
-            let existing = std::fs::read_to_string(&gitignore).unwrap_or_default();
+            let read = match std::fs::read_to_string(&gitignore) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                read => Some(read?),
+            };
+            let existing = read.clone().unwrap_or_default();
             if !existing.lines().any(|line| {
                 matches!(
                     line.trim(),
@@ -71,7 +75,7 @@ pub(crate) fn run(
                     text.push('\n');
                 }
                 text.push_str(".rasp/cache/\n");
-                crate::write::replace(&gitignore, text)?;
+                crate::write::amend(&gitignore, read.as_deref(), &text)?;
                 writeln!(out, ".gitignore: added .rasp/cache/")?;
             }
         }

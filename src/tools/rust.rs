@@ -580,7 +580,13 @@ pub(crate) fn available() -> bool {
 
 const FIX_PASSES: usize = 4;
 
-type Edits = BTreeMap<String, (String, String)>;
+struct Edit {
+    package: String,
+    before: String,
+    after: String,
+}
+
+type Edits = BTreeMap<String, Edit>;
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize> {
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
@@ -606,8 +612,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
                     break;
                 }
                 for path in culprits(&edits, &new) {
-                    if let Some((_, before)) = edits.remove(&path) {
-                        crate::write::replace(&root.join(&path), before)?;
+                    if let Some(edit) = edits.remove(&path) {
+                        crate::write::update(&root.join(&path), edit.after, edit.before)
+                            .with_context(|| format!("cannot take back the fix of {path}"))?;
                     }
                     _ = wanted.remove(&path);
                 }
@@ -622,7 +629,7 @@ fn culprits(edits: &Edits, broken: &BTreeSet<(String, String)>) -> Vec<String> {
     let of = |guilty: &dyn Fn(&str, &str) -> bool| -> Vec<String> {
         edits
             .iter()
-            .filter(|(path, (package, _))| guilty(package, path))
+            .filter(|(path, edit)| guilty(&edit.package, path))
             .map(|(path, _)| path.clone())
             .collect()
     };
@@ -671,8 +678,14 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
         }
         let updated = code.finish()?;
         if updated != text {
-            crate::write::replace(&file, updated)?;
-            drop(edits.insert(path, (package, text)));
+            crate::write::update(&file, &text, &updated)
+                .with_context(|| format!("cannot write {path}"))?;
+            let edit = Edit {
+                package,
+                before: text,
+                after: updated,
+            };
+            drop(edits.insert(path, edit));
         }
     }
     Ok(edits)

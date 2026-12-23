@@ -2849,6 +2849,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     plan.exports.push(fix::Removal {
                         path: node.path.clone(),
                         kind,
+                        name: export.name.clone(),
                         range,
                     });
                 }

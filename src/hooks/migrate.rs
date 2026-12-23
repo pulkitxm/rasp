@@ -1006,9 +1006,10 @@ fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Res
         return Ok(());
     }
     let path = top.join("package.json");
-    let Some(mut package) = package_json(top)? else {
+    let Some(read) = read(&path)? else {
         return Ok(());
     };
+    let mut package: Json = serde_json::from_str(&read).context("invalid package.json")?;
     if let Some(map) = package.as_object_mut() {
         for key in package_keys {
             if map.remove(key).is_some() {
@@ -1024,7 +1025,7 @@ fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Res
     }
     let mut text = serde_json::to_string_pretty(&package)?;
     text.push('\n');
-    crate::write::replace(&path, text)?;
+    crate::write::amend(&path, Some(&read), &text)?;
     Ok(())
 }
 
@@ -1072,7 +1073,8 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     if dry_run {
         out.write_all(rendered.as_bytes())?;
     } else {
-        let existing = read(&target)?.unwrap_or_default();
+        let read = read(&target)?;
+        let existing = read.clone().unwrap_or_default();
         let parsed = config::Config::parse(&existing, &target)?;
         if !parsed.hooks.is_empty() {
             bail!(
@@ -1088,7 +1090,7 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
             text.push('\n');
         }
         text.push_str(&rendered);
-        crate::write::replace(&target, text)?;
+        crate::write::amend(&target, read.as_deref(), &text)?;
         writeln!(
             out,
             "imported {} into {}",

@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
-use tempfile::NamedTempFile;
+use tempfile::{NamedTempFile, PathPersistError, TempPath};
 
 use crate::platform::Seen;
 use crate::room::Rooms;
@@ -33,6 +33,8 @@ const SUFFIX: &str = ".tmp";
 const FORGOTTEN: Duration = Duration::from_mins(10);
 
 const TRIES: usize = 4;
+const CREATED: &str =
+    "the file was created while rasp was running, so it was left alone; run rasp again";
 const DELETED: &str = "the file was deleted while rasp was running";
 
 static WRITING: RwLock<()> = RwLock::new(());
@@ -75,6 +77,22 @@ pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     put(&Rooms::default(), path, None, contents.as_ref())
 }
 
+pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    let _writing = writing();
+    let created = if resolve(path)?.is_some() {
+        Err(ErrorKind::AlreadyExists.into())
+    } else {
+        create(path, contents.as_ref(), TempPath::persist_noclobber)
+    };
+    created.map_err(|error| {
+        if error.kind() == ErrorKind::AlreadyExists {
+            io::Error::new(ErrorKind::AlreadyExists, CREATED)
+        } else {
+            error
+        }
+    })
+}
+
 pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
     let read = Some(read.as_ref());
     put(&Rooms::default(), path, read, contents.as_ref())
@@ -86,7 +104,7 @@ fn put(rooms: &Rooms, path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::
         let Some(target) = resolve(path)? else {
             return match read {
                 Some(_) => Err(deleted()),
-                None => create(path, contents),
+                None => create(path, contents, TempPath::persist),
             };
         };
         let turn = Turn::take(target);
@@ -162,7 +180,11 @@ fn already(target: &Path, contents: &[u8], error: io::Error) -> io::Result<()> {
     }
 }
 
-fn create(path: &Path, contents: &[u8]) -> io::Result<()> {
+fn create(
+    path: &Path,
+    contents: &[u8],
+    place: fn(TempPath, PathBuf) -> Result<(), PathPersistError>,
+) -> io::Result<()> {
     let mut path = path.to_path_buf();
     while let Ok(target) = std::fs::read_link(&path) {
         path = parent(&path).join(target);
@@ -171,7 +193,7 @@ fn create(path: &Path, contents: &[u8]) -> io::Result<()> {
     let mut staged = beside(parent(&path), |options| permit(options, 0o666))?;
     staged.write_all(contents)?;
     settle(staged.as_file())?;
-    staged.persist(&path).map(drop).map_err(|error| error.error)
+    place(staged.into_temp_path(), path).map_err(|error| error.error)
 }
 
 fn settle(file: &File) -> io::Result<()> {

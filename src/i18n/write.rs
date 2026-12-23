@@ -87,11 +87,12 @@ pub(crate) fn apply(
     if additions.is_empty() {
         return Ok(());
     }
-    let existing = if path.exists() {
-        formats::read_text(path)?
-    } else {
-        String::new()
-    };
+    let read = path
+        .exists()
+        .then(|| std::fs::read(path))
+        .transpose()
+        .with_context(|| format!("cannot read {}", path.display()))?;
+    let existing = read.as_deref().map(formats::decode).unwrap_or_default();
     let updated = match kind {
         Kind::Json | Kind::Arb => json(&existing, kind, locale, separator, additions)?,
         Kind::Yaml => yaml(&existing, locale, separator, additions)?,
@@ -108,7 +109,11 @@ pub(crate) fn apply(
         std::fs::create_dir_all(parent)
             .with_context(|| format!("cannot create {}", parent.display()))?;
     }
-    crate::write::replace(path, updated).with_context(|| format!("cannot write {}", path.display()))
+    match read {
+        Some(read) => crate::write::update(path, read, updated),
+        None => crate::write::create_new(path, updated),
+    }
+    .with_context(|| format!("cannot write {}", path.display()))
 }
 
 fn json(

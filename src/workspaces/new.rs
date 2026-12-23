@@ -221,6 +221,7 @@ fn scaffold_py(root: &Path, dir: &str, name: &str, created: &mut Vec<String>) ->
 
 struct Registration {
     path: PathBuf,
+    read: String,
     text: String,
     label: &'static str,
 }
@@ -249,7 +250,12 @@ fn registration(root: &Path, kind: Kind, dir: &str) -> Result<Registration> {
         )?,
         _ => package_json_entry(&current, dir)?,
     };
-    Ok(Registration { path, text, label })
+    Ok(Registration {
+        path,
+        read: current,
+        text,
+        label,
+    })
 }
 
 fn part<R: std::slice::SliceIndex<str, Output = str>>(text: &str, range: R) -> &str {
@@ -600,7 +606,11 @@ pub(crate) fn package(
         Template::Py => scaffold_py(&workspace.root, &dir, &full_name, &mut created)?,
     }
     if let Some(registration) = &registration {
-        crate::write::replace(&registration.path, &registration.text)?;
+        crate::write::amend(
+            &registration.path,
+            Some(&registration.read),
+            &registration.text,
+        )?;
     }
     let mut out = std::io::stdout().lock();
     writeln!(out, "created {full_name} in {dir}")?;

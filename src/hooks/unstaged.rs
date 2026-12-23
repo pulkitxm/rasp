@@ -103,10 +103,11 @@ impl Kept {
             return Ok(());
         };
         let now = top.join(&self.file);
+        let read = read(&now)?;
         let mut base = tempfile::NamedTempFile::new()?;
         base.write_all(staged)?;
         let merged = git::merge(top, [&now, base.path(), at])?;
-        crate::write::replace(&now, merged)?;
+        crate::write::update(&now, read, merged)?;
         fs::set_permissions(&now, at.metadata()?.permissions())?;
         Ok(())
     }
