@@ -220,7 +220,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
                 return;
             }
         }
-        write!(f, [FormatTrailingComments::Comments(comments), OptionalSemicolon]);
+        if comments.iter().any(Comment::is_line) {
+            write!(f, [OptionalSemicolon, FormatTrailingComments::Comments(comments)]);
+        } else {
+            write!(f, [FormatTrailingComments::Comments(comments), OptionalSemicolon]);
+        }
     }
 }
 
@@ -814,7 +818,16 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClassElementWithSemicolon<'a,
 
         // A suppressed element prints its content verbatim and its terminator stays the formatter's,
         // like a statement (`write_suppressed_statement`); the element's own `fmt` would print the `;` as content.
-        let suppressed = f.comments().is_node_suppressed(span, || self.content_end(f));
+        // The `;` is a part of a signature: a comment that breaks the line in front of it trails the type.
+        let suppressed = f.comments().is_node_suppressed(span, || {
+            self.content_end(f).filter(|end| {
+                is_property
+                    || !f
+                        .comments()
+                        .all_comments_in_range(*end, span.end)
+                        .any(|comment| comment.is_line() || comment.preceded_by_newline())
+            })
+        });
         if !suppressed && !is_property {
             return write!(f, element);
         }

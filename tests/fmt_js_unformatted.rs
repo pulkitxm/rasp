@@ -5922,6 +5922,39 @@ x = a /** @type {T} */ ? b : c;
 x = a ? b /* c */ /** @type {T} */ : c;
 ";
 
+const IGNORE_COMMENTS_BEHIND_SIGNATURES: &str = "class A { a?(b): C
+// prettier-ignore
+; a(b?) {} }
+class A { a?(b): C  .D // prettier-ignore
+; a(b?) {} }
+class A { a(b): C  .D /* prettier-ignore */; a(b?) {} }
+class A { a(b): C  .D; // prettier-ignore
+ a(b?) {} }
+abstract class A { abstract a(b): C  .D
+// prettier-ignore
+ }
+class A { a? ( b ): C  .D // prettier-ignore
+; a( b?) {} }
+class A { a? ( b ): C  .D /* prettier-ignore */; a( b?) {} }
+class A { a?  :  C  .D
+// prettier-ignore
+; a( b?) {} }
+class A { a?  :  C  .D // prettier-ignore
+; a( b?) {} }
+class A { a?  =  c  .D // prettier-ignore
+; a( b?) {} }
+class A { [ a : B ]:  C  .D // prettier-ignore
+; a( b?) {} }
+class A { a( b?) { c  .d }
+// prettier-ignore
+}
+class A { a( b?) { c  .d } // prettier-ignore
+}
+class A { a( b?) { c  .d } // prettier-ignore
+b( ) {} }
+class A { a( b?) { c  .d } /* prettier-ignore */ b( ) {} }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7649,6 +7682,11 @@ fn an_ignored_type_cast_keeps_its_parentheses() {
 #[test]
 fn a_type_comment_in_a_conditional_stays_with_the_operand_behind_it() {
     assert_matches_prettier("a.jsx", TYPE_COMMENTS_IN_CONDITIONALS);
+}
+
+#[test]
+fn an_ignore_comment_behind_a_signature_ignores_its_type() {
+    assert_matches_prettier("a.ts", IGNORE_COMMENTS_BEHIND_SIGNATURES);
 }
 
 fn assert_keeps(name: &str, source: &str) {
