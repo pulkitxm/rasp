@@ -309,11 +309,10 @@ const S = {
     </li>
     <li>
       <strong>Parallel runs.</strong> <code>--jobs</code> audits several pages
-      at the same time. The default is 2, or 1 on a machine with fewer than 4
-      cores. On 4 cores, 2 jobs halved the time and changed the mobile
-      performance score by less than a point on average, no more than repeated
-      runs do. 4 jobs took a third of the time, but lowered it by 3 points on
-      average and by 8 on the slowest pages.
+      at the same time, by default 3 for every 2 cores. A busy machine lowers
+      the performance score of pages that do much work in the browser. When a
+      page shows such work, rasp measures its performance again with at most
+      one page for every 2 cores, and only that result counts.
     </li>
   </ul>
   <p>
@@ -673,8 +672,9 @@ const S = {
       <code>jobs</code>
     </dt>
     <dd>
-      Pages to audit at the same time. Default: <code>2</code>, or{" "}
-      <code>1</code> with fewer than 4 cores.
+      Pages to audit at the same time. Default: 3 for every 2 cores, at most
+      12. <a href="#large-sites">A page that this slows down</a> is measured
+      again with fewer.
     </dd>
     <dt>
       <code>timeout</code>

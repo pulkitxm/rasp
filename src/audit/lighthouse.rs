@@ -21,6 +21,9 @@ pub(crate) const METRIC_AUDITS: [(&str, &str); 6] = [
     ("si", "speed-index"),
 ];
 
+const MOST_CALM_WORK_MS: f64 = 1200.0;
+const MOST_CALM_WORK_ON_DESKTOP_MS: f64 = 250.0;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Resource {
     pub(crate) size: f64,
@@ -44,6 +47,7 @@ pub(crate) struct Run {
     pub(crate) audits: Audits,
     pub(crate) requested: BTreeSet<String>,
     pub(crate) elsewhere: BTreeSet<String>,
+    pub(crate) main_thread_ms: Option<f64>,
 }
 
 #[derive(Debug)]
@@ -233,6 +237,9 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
         requested: requested(report, &asked),
         elsewhere: elsewhere(report, &asked),
         moved: moved(report),
+        main_thread_ms: report
+            .pointer("/audits/mainthread-work-breakdown/numericValue")
+            .and_then(number),
         measurement,
         lighthouse_version: report
             .get("lighthouseVersion")
@@ -274,6 +281,17 @@ fn request(url: &str, form_factor: FormFactor, again: bool, headers: &Headers) -
 }
 
 impl Run {
+    pub(crate) fn is_the_same_on_a_busy_machine(&self, form_factor: FormFactor) -> bool {
+        let limit = match form_factor {
+            FormFactor::Mobile => MOST_CALM_WORK_MS,
+            FormFactor::Desktop => MOST_CALM_WORK_ON_DESKTOP_MS,
+        };
+        let blocked = self.measurement.metrics.get("tbt");
+        self.measurement.scores.get("performance") == Some(&1.0)
+            || (blocked.is_some_and(|ms| *ms < 1.0)
+                && self.main_thread_ms.is_some_and(|ms| ms <= limit))
+    }
+
     pub(crate) fn with_checks_of(&mut self, first: &Self) {
         for problem in &first.problems {
             let checks = problem

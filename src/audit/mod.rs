@@ -51,8 +51,7 @@ use self::summary::{Failure, Report};
 use crate::diagnostic::Diagnostic;
 use crate::style::{Style, plural};
 
-const DEFAULT_JOBS: usize = 2;
-const CORES_PER_JOB: usize = 2;
+const MOST_DEFAULT_JOBS: usize = 12;
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum AuditCommand {
@@ -179,7 +178,7 @@ pub(crate) struct WebArgs {
         long,
         short = 'j',
         value_name = "N",
-        help = "Pages to audit at the same time (default 2, or 1 with fewer than 4 cores, because more lower the performance score)"
+        help = "Pages to audit at the same time (default 3 for every 2 cores, at most 12); a page that this slows down is measured again with fewer"
     )]
     pub(crate) jobs: Option<NonZeroUsize>,
     #[arg(
@@ -525,7 +524,11 @@ fn lighthouse_pass(
                 timeout: Duration::from_secs(web.timeout.get()),
             },
             runs: web.runs,
-            workers: web.jobs.map_or_else(default_jobs, NonZeroUsize::get),
+            workers: web.jobs.map_or_else(
+                || (cores() + cores().div_euclid(2)).min(MOST_DEFAULT_JOBS),
+                NonZeroUsize::get,
+            ),
+            quiet_workers: cores().div_euclid(2).max(1),
             store: store.as_ref(),
             allow_redirects: &PathGlobs::new(&web.allow_redirects, "allow-redirects")?,
         },
@@ -558,10 +561,8 @@ fn lighthouse_pass(
     Ok(())
 }
 
-fn default_jobs() -> usize {
-    std::thread::available_parallelism()
-        .map_or(1, |cores| cores.get().div_euclid(CORES_PER_JOB))
-        .clamp(1, DEFAULT_JOBS)
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, NonZeroUsize::get)
 }
 
 fn default_format() -> ReportFormat {

@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
@@ -17,6 +16,7 @@ use super::store::{Record, Store, changed_since};
 use super::summary::Failure;
 use super::worker::Worker;
 
+const BATCH_PER_WORKER: usize = 32;
 const ALWAYS_READ: [&str; 2] = ["/robots.txt", "/favicon.ico"];
 
 #[derive(Debug, Clone)]
@@ -42,6 +42,7 @@ pub(crate) struct Settings<'a> {
     pub(crate) lighthouse: Options<'a>,
     pub(crate) runs: usize,
     pub(crate) workers: usize,
+    pub(crate) quiet_workers: usize,
     pub(crate) store: Option<&'a Store>,
     pub(crate) allow_redirects: &'a PathGlobs,
 }
@@ -66,14 +67,46 @@ pub(crate) fn progress(text: &str) {
     drop(writeln!(err, "{}", super::report::inert(text)));
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Machine {
+    Busy,
+    Quiet,
+}
+
+struct Disturbed {
+    started: SystemTime,
+    retried: Vec<String>,
+    first: Option<Run>,
+}
+
+impl Default for Disturbed {
+    fn default() -> Self {
+        Self {
+            started: SystemTime::now(),
+            retried: Vec::new(),
+            first: None,
+        }
+    }
+}
+
+enum Measured {
+    Fully(Box<Record>, Vec<String>),
+    Disturbed(Box<Disturbed>),
+}
+
 fn measure(
     job: &Job,
     settings: &Settings<'_>,
     worker: &mut Option<Worker>,
-) -> Result<(Record, Vec<String>)> {
-    let started = SystemTime::now();
+    machine: Machine,
+    before: Disturbed,
+) -> Result<Measured> {
+    let Disturbed {
+        started,
+        mut retried,
+        first: loaded,
+    } = before;
     let mut runs: Vec<Run> = Vec::new();
-    let mut retried = Vec::new();
     let none = Headers::default();
     let options = Options {
         headers: if job.folder.is_some() {
@@ -89,8 +122,18 @@ fn measure(
             &options,
             &job.url,
             job.form_factor,
-            !runs.is_empty(),
+            !runs.is_empty() || loaded.is_some(),
         ) {
+            Ok(run)
+                if machine == Machine::Busy
+                    && !run.is_the_same_on_a_busy_machine(job.form_factor) =>
+            {
+                return Ok(Measured::Disturbed(Box::new(Disturbed {
+                    started,
+                    retried,
+                    first: Some(runs.into_iter().next().unwrap_or(run)),
+                })));
+            }
             Ok(run) => runs.push(run),
             Err(error)
                 if retried.is_empty()
@@ -98,15 +141,33 @@ fn measure(
                     && error.downcast_ref::<std::io::Error>().is_none() =>
             {
                 retried.push(format!("{error:#}"));
+                if machine == Machine::Busy {
+                    return Ok(Measured::Disturbed(Box::new(Disturbed {
+                        started,
+                        retried,
+                        first: None,
+                    })));
+                }
             }
             Err(error) => return Err(error),
         }
     }
+    let record = combine(job, settings, started, loaded, runs);
+    Ok(Measured::Fully(Box::new(record), retried))
+}
+
+fn combine(
+    job: &Job,
+    settings: &Settings<'_>,
+    started: SystemTime,
+    mut loaded: Option<Run>,
+    mut runs: Vec<Run>,
+) -> Record {
     let mut warnings: Vec<String> = Vec::new();
     let mut requested: BTreeSet<String> = BTreeSet::new();
     let mut elsewhere: BTreeSet<String> = BTreeSet::new();
-    let moved = runs.iter().find_map(|run| run.moved.clone());
-    for run in &mut runs {
+    let moved = loaded.iter().chain(&runs).find_map(|run| run.moved.clone());
+    for run in loaded.iter_mut().chain(&mut runs) {
         for warning in run.warnings.drain(..) {
             if !warnings.contains(&warning) {
                 warnings.push(warning);
@@ -116,7 +177,12 @@ fn measure(
         elsewhere.append(&mut run.elsewhere);
     }
     let measurements: Vec<_> = runs.iter().map(|run| run.measurement.clone()).collect();
-    let median = lighthouse::median(&measurements);
+    let mut median = lighthouse::median(&measurements);
+    if let Some(loaded) = &loaded {
+        for (category, score) in &loaded.measurement.scores {
+            _ = median.scores.entry(category.clone()).or_insert(*score);
+        }
+    }
     let performance =
         |scores: &BTreeMap<String, f64>| scores.get("performance").copied().unwrap_or(0.0);
     let middle = performance(&median.scores);
@@ -127,15 +193,11 @@ fn measure(
             distance(a).total_cmp(&distance(b))
         })
         .unwrap_or_default();
-    let mut runs = runs.into_iter();
-    let first = runs.next().unwrap_or_default();
-    let typical = match nearest.checked_sub(1).and_then(|at| runs.nth(at)) {
-        Some(mut later) => {
-            later.with_checks_of(&first);
-            later
-        }
-        None => first,
-    };
+    let mut runs: Vec<Run> = loaded.into_iter().chain(runs).collect();
+    let mut typical = runs.swap_remove(runs.len() - measurements.len() + nearest);
+    if let Some(first) = runs.first() {
+        typical.with_checks_of(first);
+    }
     let prints: Option<BTreeMap<String, String>> =
         settings.store.filter(|_| job.folder.is_some()).map_or_else(
             || Some(BTreeMap::new()),
@@ -166,7 +228,7 @@ fn measure(
             })
             .collect()
     });
-    let record = Record {
+    Record {
         saved: 0,
         files,
         elsewhere: prints.unwrap_or_default(),
@@ -180,32 +242,49 @@ fn measure(
             problems: typical.problems,
             ..TargetResult::default()
         },
-    };
-    Ok((record, retried))
+    }
 }
 
-fn perform(job: &Job, settings: &Settings<'_>, worker: &mut Option<Worker>) -> Result<Done> {
-    let store = settings
+enum Step {
+    Done(Done),
+    Disturbed(Box<Disturbed>),
+}
+
+fn store_for<'a>(job: &Job, settings: &Settings<'a>) -> Option<&'a Store> {
+    settings
         .store
-        .filter(|_| job.folder.is_some() || settings.lighthouse.headers.is_empty());
-    let saved = store.and_then(|store| store.load(&job.key(store), job.folder.as_ref()));
-    if let Some(record) = saved {
-        return Ok(Done::Reused(Box::new(record.without_files())));
-    }
-    match measure(job, settings, worker) {
-        Ok((record, retried)) => {
-            if let Some(store) = store
-                && let Err(error) = store.save(&job.key(store), record.clone())
+        .filter(|_| job.folder.is_some() || settings.lighthouse.headers.is_empty())
+}
+
+fn saved(job: &Job, settings: &Settings<'_>) -> Option<Done> {
+    let store = store_for(job, settings)?;
+    let record = store.load(&job.key(store), job.folder.as_ref())?;
+    Some(Done::Reused(Box::new(record.without_files())))
+}
+
+fn perform(
+    job: &Job,
+    settings: &Settings<'_>,
+    worker: &mut Option<Worker>,
+    machine: Machine,
+    before: Disturbed,
+) -> Result<Step> {
+    match measure(job, settings, worker, machine, before) {
+        Ok(Measured::Disturbed(disturbed)) => Ok(Step::Disturbed(disturbed)),
+        Ok(Measured::Fully(record, retried)) => {
+            if let Some(store) = store_for(job, settings)
+                && let Err(error) = store.save(&job.key(store), (*record).clone())
             {
                 progress(&format!(
                     "rasp audit: cannot keep the result of {}: {error:#}",
                     job.target
                 ));
             }
-            Ok(Done::Measured(Box::new(record.without_files()), retried))
+            let record = Box::new(record.without_files());
+            Ok(Step::Done(Done::Measured(record, retried)))
         }
         Err(error) if error.downcast_ref::<std::io::Error>().is_some() => Err(error),
-        Err(error) => Ok(Done::Failed(format!("{error:#}"))),
+        Err(error) => Ok(Step::Done(Done::Failed(format!("{error:#}")))),
     }
 }
 
@@ -357,35 +436,89 @@ impl Outcome {
     }
 }
 
-pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
-    let next = AtomicUsize::new(0);
-    let stop = AtomicBool::new(false);
-    let ledger = Mutex::new(Ledger::default());
+fn spread<T: Send>(
+    workers: &mut [Option<Worker>],
+    work: Vec<T>,
+    each: impl Fn(T, &mut Option<Worker>) -> Result<()> + Sync,
+) -> Result<()> {
+    let work = Mutex::new(work.into_iter());
     let broken = Mutex::new(None);
     std::thread::scope(|scope| {
-        for _ in 0..settings.workers.clamp(1, jobs.len().max(1)) {
+        for worker in workers {
             drop(scope.spawn(|| {
-                let mut worker = None;
-                while !stop.load(Ordering::Relaxed) {
-                    let index = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(job) = jobs.get(index) else {
+                while lock(&broken).is_none() {
+                    let Some(item) = lock(&work).next() else {
                         break;
                     };
-                    match perform(job, settings, &mut worker) {
-                        Ok(done) => {
-                            lock(&ledger).enter(jobs, index, done, settings);
-                        }
-                        Err(error) => {
-                            stop.store(true, Ordering::Relaxed);
-                            _ = lock(&broken).get_or_insert(error);
-                        }
+                    if let Err(error) = each(item, worker) {
+                        _ = lock(&broken).get_or_insert(error);
                     }
                 }
             }));
         }
     });
-    if let Some(error) = broken.into_inner().unwrap_or_else(PoisonError::into_inner) {
-        return Err(error);
+    broken
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner)
+        .map_or(Ok(()), Err)
+}
+
+#[derive(Default)]
+struct Kin {
+    calm: usize,
+    disturbed: usize,
+}
+
+pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
+    let ledger = Mutex::new(Ledger::default());
+    let enter = |index, done| lock(&ledger).enter(jobs, index, done, settings);
+    let kin: Mutex<BTreeMap<(&str, FormFactor), Kin>> = Mutex::default();
+    let most = settings.workers.clamp(1, jobs.len().max(1));
+    let quiet = settings.quiet_workers.clamp(1, most);
+    let machine = if most > quiet {
+        Machine::Busy
+    } else {
+        Machine::Quiet
+    };
+    let mut workers: Vec<Option<Worker>> = std::iter::repeat_with(|| None).take(most).collect();
+    let numbered: Vec<(usize, &Job)> = jobs.iter().enumerate().collect();
+    for batch in numbered.chunks(most * BATCH_PER_WORKER) {
+        let later = Mutex::new(Vec::new());
+        spread(&mut workers, batch.to_vec(), |(index, job), worker| {
+            if let Some(done) = saved(job, settings) {
+                enter(index, done);
+                return Ok(());
+            }
+            let family = (job.group.as_str(), job.form_factor);
+            let known = lock(&kin)
+                .get(&family)
+                .is_some_and(|kin| kin.disturbed > kin.calm + 1);
+            if known {
+                lock(&later).push((index, job, Disturbed::default()));
+                return Ok(());
+            }
+            let step = perform(job, settings, worker, machine, Disturbed::default())?;
+            match step {
+                Step::Done(done) => {
+                    lock(&kin).entry(family).or_default().calm += 1;
+                    enter(index, done);
+                }
+                Step::Disturbed(disturbed) => {
+                    lock(&kin).entry(family).or_default().disturbed += 1;
+                    lock(&later).push((index, job, *disturbed));
+                }
+            }
+            Ok(())
+        })?;
+        let mut later = later.into_inner().unwrap_or_else(PoisonError::into_inner);
+        later.sort_by_key(|(index, ..)| *index);
+        let few = workers.get_mut(..quiet).unwrap_or_default();
+        spread(few, later, |(index, job, disturbed), worker| {
+            if let Step::Done(done) = perform(job, settings, worker, Machine::Quiet, disturbed)? {
+                enter(index, done);
+            }
+            Ok(())
+        })?;
     }
     if let Some(store) = settings.store {
         jobs.iter()

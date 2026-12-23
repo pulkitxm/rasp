@@ -103,8 +103,8 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "-j, --jobs <N>",
-              text: "Pages to audit at the same time. More jobs than half the cores lower the performance score.",
-              default: "`2`, or `1` with fewer than 4 cores",
+              text: "Pages to audit at the same time. A page that this slows down is measured again with fewer.",
+              default: "3 for every 2 cores, at most `12`",
             },
             {
               flag: "--timeout <SECONDS>",

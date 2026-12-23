@@ -33,6 +33,12 @@ case "$path" in
 esac
 score=0.95
 case "$path" in *slow*) score="${FAKE_SLOW:-0.6}" ;; esac
+work=100
+case "$path $line" in
+  *heavy*'"again":false'*) score=0.4; work=9000 ;;
+  *heavy*) score=0.8 ;;
+  *shaky*'"again":false'*) echo "too slow" >&2; exit 1 ;;
+esac
 alt=1
 case "$path" in *blog*) alt=0 ;; esac
 warning=$(printf '%s' "$headers" | tr -d '"{}')
@@ -47,6 +53,7 @@ tr -d '\n' <<JSON
 "details":{"type":"table","items":[{"node":{"type":"node","selector":"body > img","snippet":"<img src=\"/logo.png\" class=\"site-logo\">"}}]}},
 "other":{"id":"other","title":"Other","description":"","score":1},
 "largest-contentful-paint":{"numericValue":1200},
+"total-blocking-time":{"numericValue":0},"mainthread-work-breakdown":{"numericValue":$work},
 "network-requests":{"details":{"items":[{"url":"$url","resourceType":"Document","transferSize":2048},{"url":"${url%"$path"}/logo.png","resourceType":"Image","transferSize":10}$extra]}}}}}
 JSON
 echo
@@ -1128,4 +1135,31 @@ fn only_the_first_run_of_a_page_checks_more_than_its_speed() {
         site.log(),
         ["/ mobile ", "/ mobile again", "/ mobile again"]
     );
+}
+
+#[test]
+fn a_page_that_a_busy_machine_slows_down_is_measured_again_in_quiet() {
+    let site = Site::new(
+        "[audit.web]\ndir = \"dist\"\nruns = 2\nform-factors = [\"mobile\"]\njobs = 64\n",
+        &["/", "/a/", "/heavy/", "/shaky/"],
+    );
+    let (code, report) = site.report(&[]);
+    assert_eq!(code, Some(0), "{report}");
+    assert_eq!(targets(&report), ["/", "/a/", "/heavy/", "/shaky/"]);
+    let score = |at: usize| report["results"][at]["median"]["scores"].clone();
+    assert_eq!(score(0)["performance"], 0.95);
+    assert_eq!(score(2)["performance"], 0.8);
+    assert_eq!(score(2)["accessibility"], 0.9);
+    assert_eq!(report["results"][2]["runs"], 2);
+    let asked = |page: &str| {
+        site.log()
+            .iter()
+            .filter(|line| line.starts_with(page))
+            .count()
+    };
+    assert_eq!(asked("/a/ "), 2, "calm pages are not measured again");
+    assert_eq!(asked("/heavy/ "), 3, "one busy run and two quiet ones");
+    let (code, report) = site.report(&["--no-cache", "--jobs", "1", "--page", "/heavy/"]);
+    assert_eq!(code, Some(0), "{report}");
+    assert_eq!(asked("/heavy/ "), 5, "nothing is busy with one job");
 }
