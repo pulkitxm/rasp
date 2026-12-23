@@ -694,8 +694,11 @@ fn format_together(files: &[(&Path, &str)]) -> Option<Vec<String>> {
         "--output-replacements-xml".to_owned(),
         "--verbose".to_owned(),
     ];
-    for (path, _) in files {
+    for (path, _) in files.iter().filter(|(_, text)| !text.is_empty()) {
         args.push(path.to_str()?.to_owned());
+    }
+    if args.len() == 2 {
+        return None;
     }
     let limits = crate::child::Limits::per_file(1);
     let output = run_tool(&CLANG_FORMAT, &args, None, None, limits).ok()?;

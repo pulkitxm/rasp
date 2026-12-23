@@ -43,7 +43,7 @@ fn counting(folder: &Path, tool: &Path) -> (PathBuf, PathBuf) {
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\necho run >> '{}'\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\necho \"$@\" >> '{}'\nexec '{}' \"$@\"\n",
             log.display(),
             tool.display()
         ),
@@ -113,6 +113,11 @@ fn small_c_files_share_clang_format_runs_and_format_as_alone() {
         );
     }
     let runs = || std::fs::read_to_string(&log).unwrap().lines().count();
+    let shared_an_empty_file = std::fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .any(|run| run.contains("--output-replacements-xml") && run.contains("empty.h"));
+    assert!(!shared_an_empty_file);
     let first = runs();
     assert!(first * 2 <= files.len() * 3, "{first} runs");
     std::fs::remove_file(&log).unwrap();
