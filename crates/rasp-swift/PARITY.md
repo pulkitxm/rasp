@@ -79,7 +79,7 @@ The comments and the code of every file are compared before and after, so a case
 
 ## Linter
 
-State: all default rules and all opt-in rules are finished, 250 in all. `rasp lint` and `rasp doctor` use them without a download. The engine is finished: configuration files (nested, parent and child), `swiftlint:` comments, reports and fixes. Fixes repeat until a second run changes nothing. A fix that would not parse is left out.
+State: all default rules and all opt-in rules are finished, 250 in all. `rasp lint` and `rasp doctor` use them without a download. The engine is finished: configuration files (nested, parent and child), `swiftlint:` comments, reports and fixes. Fixes repeat until a second run changes nothing. A fix that would not parse, or that changes more of the code than its rule may, is left out.
 
 The tables compare every rule that needs no compiler, with its default options (`opt_in_rules: [all]`), on the 82 repositories of the corpus with 60 to 700 Swift files that SwiftLint finishes without a crash: 20,350 files. Findings are compared as a set of file, line, column, severity and message. 2,347,197 official findings, 2,346,984 the same here, 213 only official, 263 only here. Every difference is a bug of SwiftLint listed below.
 
@@ -432,7 +432,64 @@ The examples of the documentation of each finished rule, with the result of the 
 | comma, empty_enum_arguments                              | `a /* b */, c` and `.a( /* b */_)` lose the comment                                                                                                                                                                                                                                       |
 | unused_closure_parameter                                 | `{ a in if let a { } }` becomes `{ _ in if let a { } }`                                                                                                                                                                                                                                   |
 
-Two fixes are the same here although they can break code, because neither tool knows the types. `empty_count` writes `isEmpty` for `count == 0`, and a type of your own may have a `count` and no `isEmpty`. `lower_acl_than_parent` removes `public` from a method that a `@usableFromInline` protocol asks for.
+**Fixes that differ because SwiftLint's can change a program.** Neither tool knows the types. SwiftLint rewrites anyway; rasp keeps the finding and rewrites only where the result means the same without them.
+
+No fix at all:
+
+| Rule                             | Why                                                                                                                                                            |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| async_without_await              | A subclass may override the method, a synchronous function may have the same name, and a `nonisolated` function moves to the caller                            |
+| empty_count                      | A type may have a `count` and no `isEmpty`                                                                                                                     |
+| final_test_case                  | Another file, or the same one, may subclass the class                                                                                                          |
+| invisible_character              | Removing the character changes the value of the string                                                                                                         |
+| joined_default_parameter         | A type may have its own default separator, and a nested array gets another result type                                                                         |
+| legacy_nsgeometry_functions      | `NSWidth` and its relatives differ from the members on rectangles with a negative size, on disjoint or empty rectangles, and `==` is not there or is ambiguous |
+| legacy_swiftui_aspect_ratio      | A type that is no view may have its own `aspectRatio(contentMode:)`                                                                                            |
+| prefer_key_path                  | A key path does not convert like a closure, cannot name a method, and can pick another overload                                                                |
+| private_swiftui_state            | Callers may set the property through the memberwise initializer                                                                                                |
+| private_unit_test                | A method of the class may use a private type, and another file may have a class of the same name                                                               |
+| redundant_nil_coalescing         | `x ?? nil` on a double optional removes one level                                                                                                              |
+| return_value_from_void_function  | The call may need the return type to be inferred, and a closure on the next line becomes a trailing closure                                                    |
+| self_binding                     | Code after the binding may use members without `self.`                                                                                                         |
+| strong_iboutlet                  | Removing `weak` changes how long the object lives                                                                                                              |
+| test_case_accessibility          | Another file or a protocol may need the member                                                                                                                 |
+| trailing_closure                 | Without its label the closure can bind to another parameter                                                                                                    |
+| unneeded_escaping                | A local function or variable that uses the closure may escape                                                                                                  |
+| unneeded_override                | The override may widen the access of the base method, or keep an initializer                                                                                   |
+| unneeded_synthesized_initializer | A property wrapper, an extension or a `private init()` can make the synthesized initializer differ                                                             |
+| unneeded_throws_rethrows         | A subclass may override with `throws`, and the type of the function takes part in inference                                                                    |
+
+A fix only in the safe cases:
+
+| Rule                               | What rasp rewrites, and why no more                                                                                                                                                        |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| comma_inheritance                  | Not in a class, whose superclass has to come first                                                                                                                                         |
+| direct_return                      | One binding without a type, outside closures, whose value is a literal, a name or a member of a name, because the return type picks among overloads                                        |
+| duplicate_imports                  | Only an import that repeats another word for word. A scoped import can decide between two modules                                                                                          |
+| empty_enum_arguments               | Not in a file that declares `~=`                                                                                                                                                           |
+| explicit_init                      | Only after one capitalized name, and not for a single literal, which `T(x)` reads as a literal of `T`                                                                                      |
+| implicit_optional_initialization   | Removes `= nil` only from `T?` without a property wrapper, and adds it only to `T?`                                                                                                        |
+| implicit_return                    | Only functions, getters, initializers and subscripts without attributes, not in a type that adopts something, never closures. A result builder reads the body differently without `return` |
+| legacy_constant                    | `Float(M_PI)` stays, because `Float.pi` is another number                                                                                                                                  |
+| legacy_constructor                 | Only when every argument is a literal, a name or a member of a name                                                                                                                        |
+| lower_acl_than_parent              | Not in a `@usableFromInline` type, nor in a type that gets its level from a `package extension`                                                                                            |
+| non_overridable_class_declaration  | Only in final classes, because a subclass may override a `private(set)` property                                                                                                           |
+| optional_enum_case_matching        | Not for `.none?` and `.some?`, which would match the cases of `Optional`                                                                                                                   |
+| prefer_condition_list              | Not in a file that declares `&&`                                                                                                                                                           |
+| prefer_self_in_static_references   | Only in structs, enums and final classes, not in extensions                                                                                                                                |
+| prefer_self_type_over_type_of_self | Only in actors, classes, structs and enums, because `Self` in a protocol extension is the static type                                                                                      |
+| prefer_zero_over_explicit_init     | Not in a file that declares a type of that name                                                                                                                                            |
+| redundant_self                     | After `[weak self]` only for Swift 5.8 and later, and never before `newValue`, `oldValue` or `error` where the language binds them                                                         |
+| redundant_sendable                 | Not in a class that also names a superclass or a protocol                                                                                                                                  |
+| redundant_type_annotation          | Only for a literal, in a file without a `...LiteralType` alias, and for `T(...)` under the annotation `T`                                                                                  |
+| redundant_void_return              | Only in function declarations, because a closure then infers another type                                                                                                                  |
+| shorthand_optional_binding         | Only for Swift 5.7 and later                                                                                                                                                               |
+| sorted_imports                     | Not when a comment in front of the imports names `swift-tools-version`, which has to stay on the first line                                                                                |
+| superfluous_else                   | Only when the `else` declares nothing and has no `defer`, and the `if` is not all of its block                                                                                             |
+| syntactic_sugar                    | Not for `Optional` on a `var` without a value, which would get `nil`, nor in a file that declares a type of one of these names                                                             |
+| toggle_bool                        | Not in a file that declares `!`                                                                                                                                                            |
+| unneeded_break_in_switch           | Not in a `switch` that is all of a closure, which would become its value                                                                                                                   |
+| untyped_error_in_catch             | Only when the block mentions neither `error` nor the name                                                                                                                                  |
 
 ### Not comparable
 
