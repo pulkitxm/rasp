@@ -22,11 +22,11 @@ Every compared file is identical, but for the differences listed below, which ar
 | Files of the first two sets      | 33,590                                                               |
 | Identical (lint and format)      | 33,590                                                               |
 | Different                        | 0                                                                    |
-| Lint, 3,000 files, 374,798 lines | `rasp lint` 1.85 s, ktlint 57.2 s: 31 times as fast                  |
-| Format, the same files           | `rasp fmt` 5.54 s, ktlint 447.1 s: 81 times as fast                  |
+| Lint, 3,000 files, 374,798 lines | `rasp lint` 1.79 s, ktlint 53.9 s: 30 times as fast                  |
+| Format, the same files           | `rasp fmt` 5.70 s, ktlint 385.5 s: 68 times as fast                  |
 | Added binary size                | 770 KB, 0.8% of rasp, optimized build without link time optimization |
 
-The speed is the whole command on 4 cores with an empty cache, in an optimized build without link time optimization, against `java -jar ktlint` with the default settings: the median of three runs of rasp and one run of ktlint on the same files and the same machine. Formatting includes the check that the result is stable and that the meaning did not change. The goal of 100 times as fast is not reached. The binary size is measured with `panic = "abort"` before and after. Unwinding after a crash, which every language uses, adds another 18,940 KB to such a build.
+The speed is the whole command on 4 cores with an empty cache, in an optimized build without link time optimization, against `java -jar ktlint` with the default settings: the median of three runs of rasp and one run of ktlint on the same files and the same machine. In three such measurements ktlint took 53.7 to 57.2 s to lint and 385.5 to 447.1 s to format, so the factors vary by that much. Formatting includes the check that the result is stable and that the meaning did not change. The goal of 100 times as fast is not reached. The binary size is measured with `panic = "abort"` before and after. Unwinding after a crash, which every language uses, adds another 18,940 KB to such a build.
 
 ## How it is compared
 
@@ -405,5 +405,5 @@ Parity tests for other tools that are not installed there, such as SwiftLint and
 ## Next
 
 - `rasp lint` and `rasp fmt` are not yet 100 times as fast as ktlint.
-- Thousands of nested or chained operators, annotations or lambdas in one statement take quadratic time. The time limit ends it.
+- Thousands of chained operators, calls or lambdas in one expression take quadratic time: 2 to 4 seconds to format 8,000 of them. The limit on nesting refuses much longer ones at once.
 - Custom rule sets, given to ktlint as jar files, are not supported.
