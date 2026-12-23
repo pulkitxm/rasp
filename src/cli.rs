@@ -2561,12 +2561,11 @@ fn fmt_json(
             .collect()
     });
     for changed in &report.changed {
-        items.push(unformatted(
-            root,
-            &changed.path,
-            "unformatted",
-            "File would be reformatted",
-        ));
+        let message = tools::left_off(&root.join(&changed.path)).map_or_else(
+            || "File would be reformatted".to_owned(),
+            |what| format!("File would be reformatted, with {what} left off"),
+        );
+        items.push(unformatted(root, &changed.path, "unformatted", &message));
     }
     let mut err = std::io::stderr().lock();
     for failed in &report.failed {

@@ -23,7 +23,7 @@ mod unused;
 mod visit;
 mod wrap;
 
-pub use format::{format, format_once};
+pub use format::{Formatted, format, format_once, format_reporting};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Style {

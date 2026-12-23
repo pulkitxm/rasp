@@ -1,4 +1,5 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use super::java::Engine;
@@ -6,6 +7,27 @@ use super::java::Engine;
 const NAMED: usize = 12;
 
 static NOTES: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
+
+static LEFT_OFF: LazyLock<Mutex<BTreeMap<PathBuf, &str>>> = LazyLock::new(Mutex::default);
+
+pub(crate) fn left_off(path: &Path, what: &'static str) {
+    _ = LEFT_OFF
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(path.to_path_buf(), what);
+    let shown = crate::skipped::shown(path);
+    _ = NOTES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(format!(
+            "{shown}: {what} was left off, because the output never settles with it"
+        ));
+}
+
+pub(crate) fn what_was_left_off(path: &Path) -> Option<&'static str> {
+    let left_off = LEFT_OFF.lock().unwrap_or_else(PoisonError::into_inner);
+    left_off.get(path).copied()
+}
 
 pub(crate) fn take_notes() -> BTreeSet<String> {
     std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner))

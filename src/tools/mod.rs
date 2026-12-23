@@ -624,6 +624,11 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .into_iter()
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
+        .chain(java_rules::take_notes())
+}
+
+pub(crate) fn left_off(path: &Path) -> Option<&'static str> {
+    java_rules::what_was_left_off(path)
 }
 
 fn reason(output: &Output) -> String {

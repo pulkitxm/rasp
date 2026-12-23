@@ -212,8 +212,12 @@ pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<St
         return Ok(text.to_owned());
     };
     let options = options.options(style);
-    let formatted = crate::fmt::on_large_stacks(|| rasp_java::format(text, &options))?;
-    formatted.map_err(|error| place(path, text, &error))
+    let formatted = crate::fmt::on_large_stacks(|| rasp_java::format_reporting(text, &options))?;
+    let formatted = formatted.map_err(|error| place(path, text, &error))?;
+    if let Some(what) = formatted.left_off {
+        super::java_rules::left_off(path, what);
+    }
+    Ok(formatted.text)
 }
 
 fn place(path: &Path, text: &str, error: &rasp_java::token::SyntaxError) -> anyhow::Error {

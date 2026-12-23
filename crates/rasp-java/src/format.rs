@@ -204,16 +204,45 @@ fn settle(source: &str, options: &Options) -> Result<Option<String>, SyntaxError
     Ok(None)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Formatted {
+    pub text: String,
+    pub left_off: Option<&'static str>,
+}
+
 /// # Errors
 ///
 /// Returns the first syntax error, or the reason why the file cannot be formatted safely.
 pub fn format(source: &str, options: &Options) -> Result<String, SyntaxError> {
+    format_reporting(source, options).map(|formatted| formatted.text)
+}
+
+const fn left_off(javadoc: bool, reflow: bool) -> Option<&'static str> {
+    match (javadoc, reflow) {
+        (true, true) => Some("Javadoc formatting and long string reflow"),
+        (true, false) => Some("Javadoc formatting"),
+        (false, true) => Some("long string reflow"),
+        (false, false) => None,
+    }
+}
+
+/// # Errors
+///
+/// Returns the first syntax error, or the reason why the file cannot be formatted safely.
+pub fn format_reporting(source: &str, options: &Options) -> Result<Formatted, SyntaxError> {
     if source.is_empty() {
-        return Ok(String::new());
+        return Ok(Formatted {
+            text: String::new(),
+            left_off: None,
+        });
     }
     for (format_javadoc, reflow_long_strings) in
         [(true, true), (false, true), (true, false), (false, false)]
     {
+        let left_off = left_off(
+            options.format_javadoc && !format_javadoc,
+            options.reflow_long_strings && !reflow_long_strings,
+        );
         let options = Options {
             format_javadoc: format_javadoc && options.format_javadoc,
             reflow_long_strings: reflow_long_strings && options.reflow_long_strings,
@@ -225,8 +254,8 @@ pub fn format(source: &str, options: &Options) -> Result<String, SyntaxError> {
         };
         let settled = settle(source, &options)
             .or_else(|error| settle(source, &on_one_line).map_err(|_| error))?;
-        if let Some(formatted) = settled {
-            return Ok(formatted);
+        if let Some(text) = settled {
+            return Ok(Formatted { text, left_off });
         }
     }
     Err(SyntaxError {
