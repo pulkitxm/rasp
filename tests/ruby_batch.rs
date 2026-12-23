@@ -265,7 +265,7 @@ fn a_file_with_a_syntax_error_fails_and_names_the_place() {
             "{text}"
         );
         assert!(
-            text.contains("warning: ascii.rb holds characters that RuboCop cannot read"),
+            text.contains("warning: ascii.rb names another encoding than UTF-8"),
             "{text}"
         );
         assert!(!text.contains("configured.rb"), "{text}");

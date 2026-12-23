@@ -141,11 +141,17 @@ impl Vetted {
 
     fn add(&mut self, root: &Path, module: &Path, said: vet_output::Output) {
         self.read_json(root, module, &said.json);
-        self.found.extend(
-            said.errors
-                .into_iter()
-                .map(|error| compile_error(root, module, error)),
-        );
+        for error in said.errors {
+            let found = compile_error(root, module, error);
+            if Path::new(&found.path).is_absolute() {
+                self.problems.push(format!(
+                    "{}:{}:{}: {}",
+                    found.path, found.line, found.column, found.message
+                ));
+            } else {
+                self.found.push(found);
+            }
+        }
         for problem in said.problems {
             if !self.problems.contains(&problem) {
                 self.problems.push(problem);

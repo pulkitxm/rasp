@@ -200,8 +200,10 @@ fi
     );
     assert!(!stdout.contains("elsewhere"), "{stdout}{stderr}");
     assert!(
-        stderr.contains("could not lint go.mod: go vet failed in")
-            && stderr.contains("C compiler \"gcc\" not found"),
+        stderr.contains("go vet could not lint go.mod: /elsewhere/dep.go:3:4: undefined: gone")
+            && stderr.contains(
+                "go vet could not lint go.mod: runtime/cgo: cgo: C compiler \"gcc\" not found"
+            ),
         "{stderr}"
     );
 }
@@ -238,11 +240,15 @@ fi
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(
         stdout.contains(
-            "svc/main.go:3:11: error [govet/compile] fatal error: nope.h: No such file or directory\nsvc/main.go:3:15: error [govet/compile] undefined: gone; have (int | string)\n"
+            "svc/main.go:3:15: error [govet/compile] undefined: gone; have (int | string)\n"
         ),
         "{stdout}{stderr}"
     );
     assert!(!stderr.contains("could not lint"), "{stderr}");
+    assert!(
+        stderr.contains("nope.h: No such file or directory; install what is missing"),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -260,8 +266,9 @@ fi
     let (_, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
     assert!(stdout.contains("govet/printf"), "{stdout}{stderr}");
     assert!(
-        stderr.contains("could not lint go.mod: go vet failed in")
-            && stderr.contains("cgo: gcc errors for preamble:"),
+        stderr.contains(
+            "go vet could not lint go.mod: example.com/app/api: cgo: gcc errors for preamble: no such tool"
+        ),
         "{stderr}"
     );
 }
@@ -285,7 +292,7 @@ fi
     assert!(stdout.contains("b/main.go"), "{stdout}{stderr}");
     assert!(stdout.contains("govet/printf"), "{stdout}{stderr}");
     assert!(
-        stderr.contains("warning: go vet could not lint a/go.mod: go vet failed in"),
+        stderr.contains("warning: go vet could not load the modules that a/go.mod needs"),
         "{stderr}"
     );
 }
@@ -303,7 +310,7 @@ fi
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(stdout.contains("govet/printf"), "{stdout}{stderr}");
     assert!(
-        stderr.contains("warning: go vet could not lint go.mod: go mod tidy failed in"),
+        stderr.contains("warning: rasp could not check whether go.mod is tidy"),
         "{stderr}"
     );
 }

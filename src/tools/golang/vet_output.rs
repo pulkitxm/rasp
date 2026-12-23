@@ -104,6 +104,7 @@ const NOISE: [&str; 7] = [
 fn is_noise(line: &str) -> bool {
     line.trim().is_empty()
         || is_snippet(line)
+        || (line.starts_with(' ') && line.trim_start().starts_with("from "))
         || NOISE.iter().any(|start| line.starts_with(start))
         || (line.ends_with(':') && (line.contains(": In ") || line.contains(": At top level")))
         || line.ends_with(" generated.")
@@ -319,6 +320,23 @@ mod tests {
             .iter()
             .map(|(place, message)| ((*place).to_owned(), *message))
             .collect()
+    }
+
+    #[test]
+    fn a_missing_header_does_not_swallow_the_error_before_it() {
+        let output = read(
+            "",
+            "# example.com/svc\nvet: ./main.go:3:15: undefined: gone\n\thave (int | string)\nIn file included from ./a.h:1,\n                 from ./main.go:3:\n./main.go:3:11: fatal error: nope.h: No such file or directory\n    3 | // #include <nope.h>\n      |           ^~~~~~~~\ncompilation terminated.\n1 error generated.\n",
+        );
+        assert_eq!(
+            errors(&output),
+            at(&[("./main.go:3:15", "undefined: gone; have (int | string)")])
+        );
+        assert_eq!(
+            output.missing[&Missing::CLibrary],
+            "./main.go:3:11: fatal error: nope.h: No such file or directory"
+        );
+        assert_eq!(output.problems, [""; 0]);
     }
 
     #[test]
