@@ -189,10 +189,10 @@ pub(crate) fn end_helpers() {
 }
 
 pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
-    let limits = Limits::per_file(match &work {
-        Work::Scope { files, .. } => files.0.len(),
-        _ => 1,
-    });
+    let limits = match &work {
+        Work::Scope { files, .. } => Limits::per_batch(files.0.len()),
+        _ => Limits::per_file(1),
+    };
     let request = Request {
         work,
         path: native::units(path),
