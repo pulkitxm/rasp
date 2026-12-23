@@ -68,7 +68,6 @@ fn apart(source: &str, keep: &[Range]) -> String {
 }
 
 pub(super) fn scripts(source: &str, start: usize, syntax: Syntax) -> Vec<Script> {
-    let is_vue = syntax == Syntax::Vue;
     let lower = (syntax == Syntax::Page).then(|| source.to_ascii_lowercase());
     let text = lower.as_deref().unwrap_or(source);
     let find = |from: usize, what: &str| {
@@ -76,28 +75,35 @@ pub(super) fn scripts(source: &str, start: usize, syntax: Syntax) -> Vec<Script>
             .and_then(|rest| memchr::memmem::find(rest.as_bytes(), what.as_bytes()))
             .map(|at| from + at)
     };
-    let quotes = if syntax == Syntax::Page {
+    let mut marks: Vec<Mark> = if syntax == Syntax::Page {
         Vec::new()
     } else {
-        quotes(source, start, is_vue)
+        MARKS.iter().map(|mark| Mark::new(*mark, start)).collect()
+    };
+    let blocks = if syntax == Syntax::Vue {
+        custom_blocks(source)
+    } else {
+        Vec::new()
     };
     let mut found: Vec<Script> = Vec::new();
     let mut patience = MOST_READ_TWICE;
     let mut next_close = start;
     let mut from = start;
+    let mut settled = start;
     while let Some(open) = find(from, OPEN) {
         from = open + OPEN.len();
-        let is_in_a_script = |at: usize| {
-            let later = found.partition_point(|script| script.whole <= at);
-            found.get(later).is_some_and(|script| script.tag.0 <= at)
-        };
-        let around: Vec<&Quote> = quotes
-            .iter()
-            .filter_map(|quotes| quotes.get(quotes.partition_point(|quote| quote.end <= open)))
-            .filter(|quote| quote.start <= open && !is_in_a_script(quote.start))
+        let block = blocks
+            .get(blocks.partition_point(|block| block.end <= open))
+            .filter(|block| block.start <= open)
+            .copied();
+        let around: Vec<Quote> = marks
+            .iter_mut()
+            .filter_map(|mark| mark.around(source, open, settled))
+            .chain(block)
             .collect();
         if let Some(comment) = around.iter().find(|quote| quote.is_comment) {
             from = comment.end;
+            settled = from;
             continue;
         }
         let limit = around
@@ -134,11 +140,15 @@ pub(super) fn scripts(source: &str, start: usize, syntax: Syntax) -> Vec<Script>
         }
         let whole = if is_closed { end } else { next_close };
         let close = whole.min(last);
+        let is_certain = limit.is_none() && (syntax == Syntax::Page || begins_a_part(text, open));
+        if is_certain {
+            settled = close;
+        }
         found.push(Script {
             tag: (from, end - 1),
             body: (end, close),
             whole,
-            is_certain: limit.is_none() && (syntax == Syntax::Page || begins_a_part(text, open)),
+            is_certain,
         });
         from = close;
     }
@@ -248,7 +258,7 @@ fn is_plain_typescript(tag: &str) -> bool {
     LANG.as_ref().is_some_and(|lang| lang.is_match(tag))
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 struct Quote {
     start: usize,
     end: usize,
@@ -287,43 +297,71 @@ fn end_of_string(text: &str, at: usize) -> Option<usize> {
     memchr::memchr(quote, rest).map(|length| at + length)
 }
 
-fn quotes(source: &str, start: usize, is_vue: bool) -> Vec<Vec<Quote>> {
-    let mut quotes: Vec<Vec<Quote>> = [
-        ("<!--", 0),
-        ("{/*", 0),
-        ("{@html", 0),
-        ("{`", 0),
-        ("<style", 0),
-    ]
-    .map(|(open, lead)| {
-        let mut quotes = Vec::new();
-        let mut from = start;
-        while let Some(at) = source.get(from..).and_then(|rest| rest.find(open)) {
-            let start = from + at + lead;
-            let rest = source.get(start..).unwrap_or("");
-            let length = match open {
-                "<!--" => rest.find("-->").map(|at| at + 3),
-                "<style" => rest.find("</style"),
-                _ => braces_length(rest.as_bytes()),
-            };
-            let Some(length) = length else {
-                break;
-            };
-            from = start + length;
-            quotes.push(Quote {
-                start,
-                end: from,
-                is_comment: matches!(open, "<!--" | "{/*")
-                    && end_of_string(source, start).is_none(),
-            });
+const MARKS: &[(&str, &str)] = &[
+    ("<!--", "-->"),
+    ("{/*", ""),
+    ("{@html", ""),
+    ("{`", ""),
+    ("<style", "</style"),
+];
+
+#[derive(Debug)]
+struct Mark {
+    open: &'static str,
+    close: &'static str,
+    from: usize,
+    next: Option<Quote>,
+    next_close: usize,
+    is_over: bool,
+}
+
+impl Mark {
+    const fn new((open, close): (&'static str, &'static str), from: usize) -> Self {
+        Self {
+            open,
+            close,
+            from,
+            next: None,
+            next_close: 0,
+            is_over: false,
         }
-        quotes
-    })
-    .into();
-    if is_vue {
-        quotes.push(custom_blocks(source));
     }
-    quotes
+
+    fn around(&mut self, source: &str, at: usize, settled: usize) -> Option<Quote> {
+        loop {
+            match self.next.filter(|quote| quote.start >= settled) {
+                Some(quote) if quote.end > at => return (quote.start <= at).then_some(quote),
+                Some(quote) => self.from = quote.end,
+                None => self.from = self.from.max(settled),
+            }
+            self.next = None;
+            if self.is_over {
+                return None;
+            }
+            self.next = self.find(source);
+            self.is_over = self.next.is_none();
+        }
+    }
+
+    fn find(&mut self, source: &str) -> Option<Quote> {
+        let start = self.from + source.get(self.from..)?.find(self.open)?;
+        let rest = source.get(start..)?;
+        let end = if self.close.is_empty() {
+            start + braces_length(rest.as_bytes())?
+        } else {
+            if self.next_close <= start {
+                self.next_close = start + rest.find(self.close)? + self.close.len();
+            }
+            self.next_close
+        };
+        let string = end_of_string(source, start);
+        let is_comment = matches!(self.open, "<!--" | "{/*");
+        Some(Quote {
+            start,
+            end: string.filter(|_| is_comment).unwrap_or(end).min(end),
+            is_comment: is_comment && string.is_none(),
+        })
+    }
 }
 
 fn custom_blocks(source: &str) -> Vec<Quote> {
@@ -423,6 +461,7 @@ pub(super) fn is_too_deep(text: &str) -> bool {
             b'/' if next == b'*' => {
                 memchr::memmem::find(rest, b"*/").map_or(rest.len(), |end| end + 2)
             }
+            b'/' if starts_pattern(bytes.get(..at).unwrap_or(&[])) => pattern_length(rest),
             _ => 1,
         };
     }
@@ -513,7 +552,8 @@ fn ends_a_block(rest: &[u8], is_closed: bool) -> bool {
 fn mdx(source: &str) -> (Vec<Range>, Vec<Range>) {
     let (mut keep, mut examples) = (Vec::new(), Vec::new());
     let mut patience = MOST_READ_TWICE;
-    let mut fence: Option<(&str, usize)> = None;
+    let mut fence: Option<(&str, &str, usize)> = None;
+    let mut is_in_a_list = false;
     let start = source.len() - source.trim_start_matches('\u{feff}').len();
     let mut at = start;
     while let Some(line) = source
@@ -526,16 +566,16 @@ fn mdx(source: &str) -> (Vec<Range>, Vec<Range>) {
         let is_marked = |text: &str| text.starts_with("```") || text.starts_with("~~~");
         let marks = |text: &'_ str| text.len() - text.trim_start_matches(['`', '~']).len();
         let text = without_list_marks(line);
-        if let Some((open, begin)) = fence {
-            let is_nested = !source
-                .get(begin..)
-                .is_some_and(|rest| rest.trim_start_matches(' ').starts_with(open));
-            let has_left = is_nested && line.starts_with(|c: char| !c.is_whitespace() && c != '>');
+        if let Some((open, lead, begin)) = fence {
+            let is_quoted = lead.contains('>');
+            let has_left = (is_in_a_list && !lead.is_empty() || is_quoted)
+                && line.starts_with(|c: char| !c.is_whitespace() && c != '>');
             if has_left {
                 examples.push((begin, here));
                 fence = None;
             } else {
-                let own = line.trim_start_matches([' ', '\t', '>']);
+                let own = line
+                    .trim_start_matches(|c: char| c == ' ' || c == '\t' || is_quoted && c == '>');
                 let (own, after) = own.split_at(marks(own));
                 if is_marked(own) && own.starts_with(open) && after.trim().is_empty() {
                     examples.push((begin, next));
@@ -544,10 +584,16 @@ fn mdx(source: &str) -> (Vec<Range>, Vec<Range>) {
                 continue;
             }
         }
+        let lead = line.get(..line.len() - text.len()).unwrap_or("");
+        if !lead.trim().trim_matches('>').is_empty() {
+            is_in_a_list = true;
+        } else if line.starts_with(|c: char| !c.is_whitespace()) {
+            is_in_a_list = false;
+        }
         let length = marks(text);
         let (own, after) = text.split_at(length);
         if is_marked(own) && !(own.starts_with('`') && after.contains('`')) {
-            fence = Some((own, here));
+            fence = Some((own, lead, here));
             continue;
         }
         let is_esm = ["import", "export"].iter().any(|word| {

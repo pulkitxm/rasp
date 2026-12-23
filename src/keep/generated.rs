@@ -330,7 +330,7 @@ fn add(header: &mut String, is_open: &mut bool, comment: &str) {
 }
 
 static QUOTED: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"\b(?:banner|headers?|text|lines?|comments?|examples?|notice|phrase|sentence|marker|(?:start|begin)s? with(?: these words)?|says?|reads|looks? like|such as|output of)\b|\b(?:contains?|words):$").ok()
+    Regex::new(r"\b(?:banner|headers?|text|lines?|comments?|examples?|notice|phrase|sentence|marker|(?:start|begin)s? with(?: these words)?|says?|reads|looks? like|such as|expected output of)\b|\b(?:every|each|files)\b.*\b(?:contains?|words):$").ok()
 });
 
 const PROHIBITION: &str = r"(?:do not|don't|don\x{2019}t|never)\s+(?:manually\s+)?(?:edit|modify|change|touch|alter)|not\s+(?:to\s+)?(?:be\s+)?(?:manually\s+)?(?:edited|modified|changed)|(?:editing|modifying|changing) (?:it|this file)[^\n]*not advised|any (?:edits|changes) [^\n]*will be (?:discarded|lost|overwritten)|any local changes?,? (?:(?:made |to |in )|(?:they )?will)|changes (?:made )?(?:(?:in|to) (?:this|the) (?:file|code)|here|will)|will be (?:lost|overwritten|regenerated)";

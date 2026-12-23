@@ -298,6 +298,11 @@ fn mdx_text_that_looks_like_code_is_no_code() {
         "export type definitions: see below\n\n",
         "export class names (see below)\n\n",
         "import * as React style\n\n",
+        "```md\n> ```bash\n> npm i\n> ```\n```\n\n",
+        "```diff\n> ```\n```\n\n",
+        "<A>\n\n\t```js\n  import foo from \"foo\"\n\t```\n\n</A>\n\n",
+        "<A>\n\n\t```js\nimport foo from \"foo\" ...\n\t```\n\n</A>\n\n",
+        "1. ```bash\n   ```\n   ```\n\n",
         "export { a, b } in one go.\n\n",
         "> ```bash\n> npm i\n> ```\n\n",
         "- > ~~~\n  > npm i\n  > ~~~\n\n",
@@ -361,6 +366,9 @@ fn text_in_strings_and_comments_is_not_nested() {
     let notes = "// 1( one\n".repeat(1100);
     let page = format!("---\nconst a = `{page}`;\n{notes}import {{ t }} from \"./side\";\n---\n");
     assert_eq!(imports("a.astro", &page), ["./side"]);
+    let page = "g(a.replace(/\\//g, 'x'));\n".repeat(1100);
+    let page = format!("<script>\n{page}import {{ t }} from \"./side\";\n</script>\n");
+    assert_eq!(imports("a.vue", &page), ["./side"]);
     let nested = format!(
         "---\nconst a = {}1{};\n---\n",
         "(".repeat(5000),
@@ -392,4 +400,17 @@ fn offsets_survive_wide_characters() {
         .first()
         .map(|found| module.line_col(found.pos).0);
     assert_eq!(at, Some(3));
+}
+
+#[test]
+fn marks_pair_only_with_what_follows_them() {
+    let old = "<!-- it's <script>import \"./old\"</script> -->\n";
+    for (name, before) in [
+        ("a.vue", "<script>const a = \"<!--\";</script>\n"),
+        ("a.vue", "<p title=\"<!--\">x</p>\n"),
+        ("a.svelte", "{\"<script>\"}\n<!-- the <script> tag -->\n"),
+        ("a.astro", "---\nconst a = \"<!--\";\n---\n"),
+    ] {
+        assert_eq!(imports(name, &format!("{before}{old}{SIDE}")), ["./side"]);
+    }
 }
