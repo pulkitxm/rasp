@@ -3809,6 +3809,24 @@ x = <A>{/** @type {T} */ (a // a
 x = <A b={/** @type {T} */ (a /* a */) /* b */} />;
 ";
 
+const TYPE_CASTS_OF_DEFAULT_VALUES: &str = "function f(a =
+ /** @type {T} */ (b)) {}
+function f(a = // c
+ /** @type {T} */ (b)) {}
+const f = (a =
+ /** @type {T} */ (b)) => {};
+const { a =
+ /** @type {T} */ (b) } = c;
+const { a: d =
+ /** @type {T} */ (b) } = c;
+const [a =
+ /** @type {T} */ (b)] = c;
+function f({ a =
+ /** @type {T} */ (b) }) {}
+function f(a, b =
+ /** @type {T} */ (b.c)) {}
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4971,6 +4989,11 @@ fn comments_behind_the_parentheses_of_jsx_stay_in_the_braces() {
 #[test]
 fn comments_behind_a_type_cast_in_jsx_stay_in_the_braces() {
     assert_matches_prettier("a.jsx", COMMENTS_BEHIND_A_TYPE_CAST_IN_JSX);
+}
+
+#[test]
+fn a_type_cast_of_a_default_value_stays_with_it() {
+    assert_matches_prettier("a.js", TYPE_CASTS_OF_DEFAULT_VALUES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

@@ -448,9 +448,12 @@ impl<'a> Comments<'a> {
         self.comments_before_while(pos, Comment::is_line)
     }
 
-    /// Returns comments that are on their own line and end before or at the given position.
+    /// Returns comments that are on their own line and end before or at the given position,
+    /// up to a type cast: it stays with its parentheses.
     pub fn own_line_comments_before(&self, pos: u32) -> &'a [Comment] {
-        self.comments_before_while(pos, Comment::preceded_by_newline)
+        self.comments_before_while(pos, |comment| {
+            comment.preceded_by_newline() && !self.is_type_cast_comment_followed_by_paren(comment)
+        })
     }
 
     /// The leading run of [`Self::comments_before_iter`] satisfying `predicate`, as a slice.
