@@ -96,7 +96,7 @@ fn declared(unit: &Unit<'_>, at: usize, mut add: impl FnMut(&str, Symbol)) {
 }
 
 const fn shard_of(hash: u64) -> u64 {
-    hash % SHARDS
+    (hash >> 32) % SHARDS
 }
 
 impl Table {

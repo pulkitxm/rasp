@@ -211,7 +211,16 @@ pub(crate) fn spread<'a, T: Sync, R: Send>(
     work: impl Fn(usize, &'a T) -> R + Sync,
 ) -> Vec<R> {
     let helpers = Helpers::hire(bytes);
-    if helpers.0 == 0 {
+    spread_over(helpers.0, items, path, work)
+}
+
+fn spread_over<'a, T: Sync, R: Send>(
+    helpers: usize,
+    items: &'a [T],
+    path: impl Fn(&'a T) -> &'a str + Sync,
+    work: impl Fn(usize, &'a T) -> R + Sync,
+) -> Vec<R> {
+    if helpers == 0 {
         let one = |(index, item): (usize, &'a T)| {
             at(path(item));
             work(index, item)
@@ -219,6 +228,7 @@ pub(crate) fn spread<'a, T: Sync, R: Send>(
         return items.iter().enumerate().map(one).collect();
     }
     at("");
+    let is_over = look();
     let spread = Spread {
         items,
         path,
@@ -226,7 +236,7 @@ pub(crate) fn spread<'a, T: Sync, R: Send>(
         clock: CLOCK.get(),
         left: LEFT.take(),
         next: AtomicUsize::new(0),
-        over: AtomicBool::new(look()),
+        over: AtomicBool::new(is_over),
     };
     let place = PLACE.take();
     let own = CLOCK
@@ -238,7 +248,7 @@ pub(crate) fn spread<'a, T: Sync, R: Send>(
             let builder = std::thread::Builder::new();
             builder.spawn_scoped(scope, || spread.share()).ok()
         };
-        let threads: Vec<_> = (0..helpers.0).filter_map(hire).collect();
+        let threads: Vec<_> = (0..helpers).filter_map(hire).collect();
         let mut shares = vec![spread.share()];
         for thread in threads {
             match thread.join() {
@@ -367,8 +377,6 @@ mod tests {
         assert!(result.is_err());
     }
 
-    const LARGE: usize = 3 * BYTES_PER_HELPER;
-
     fn numbers() -> Vec<String> {
         (0..1000).map(|number| format!("{number}.proto")).collect()
     }
@@ -377,8 +385,8 @@ mod tests {
     fn spread_work_keeps_its_order() {
         for time in [None, Some(Duration::from_mins(1))] {
             let output = within(time, || {
-                spread(
-                    LARGE,
+                spread_over(
+                    3,
                     &numbers(),
                     |path| path,
                     |index, path| format!("{index} {path}"),
@@ -393,8 +401,8 @@ mod tests {
     #[test]
     fn spread_work_names_the_file_over_the_limit() {
         let result = within(Some(Duration::from_millis(500)), || {
-            let output = spread(
-                LARGE,
+            let output = spread_over(
+                3,
                 &numbers(),
                 |path| path,
                 |index, _| while index == 700 && !step() {},
@@ -407,17 +415,32 @@ mod tests {
 
     #[test]
     fn time_that_ends_between_two_files_names_neither() {
-        for before in [0, 1000] {
+        for (before, helpers) in [(0, 0), (1000, 0), (1000, 3)] {
             let files = numbers();
             let result = within(Some(Duration::from_millis(200)), || {
-                spread(LARGE, files.split_at(before).0, |path| path, |_, _| ());
+                spread_over(helpers, files.split_at(before).0, |path| path, |_, _| ());
                 at("");
                 std::thread::sleep(Duration::from_millis(300));
                 at("innocent.proto");
-                spread(LARGE, &files, |path| path, |_, _| ());
+                spread_over(helpers, &files, |path| path, |_, _| ());
             });
             let path = String::new();
             assert_eq!(result, Err(Exceeded { path }));
+        }
+    }
+
+    #[test]
+    fn spread_work_never_forgets_that_the_time_was_over() {
+        let files = numbers();
+        let files = files.split_at(64).0;
+        for round in 0..6000 {
+            let time = Duration::from_micros(round % 60);
+            let result = within(Some(time), || {
+                spread_over(1, files, |path| path, |_, _| look())
+            });
+            if let Ok(were_over) = result {
+                assert!(!were_over.contains(&true), "{round}");
+            }
         }
     }
 
@@ -439,7 +462,7 @@ mod tests {
         let mut rounds = 0;
         let result = within(Some(Duration::from_millis(1000)), || {
             while rounds < 20 && !look() {
-                spread(LARGE, &numbers(), |path| path, slow);
+                spread_over(3, &numbers(), |path| path, slow);
                 rounds += 1;
             }
         });
