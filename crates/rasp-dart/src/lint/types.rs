@@ -133,6 +133,16 @@ impl Linter<'_> {
         }
     }
 
+    pub(super) fn is_same_or_nullable(&self, wide: Type, narrow: Type) -> bool {
+        if let (Type::Written(wide), Type::Written(narrow)) = (wide, narrow) {
+            let wide = self.type_text(wide);
+            if wide.strip_suffix(" ?") == Some(&self.type_text(narrow)) {
+                return true;
+            }
+        }
+        self.same_type(wide, narrow) == Some(true)
+    }
+
     fn same_written(&self, left: NodeId, right: NodeId) -> Option<bool> {
         let ast = self.ast;
         let (left, is_left_nullable) = self.expanded(left);

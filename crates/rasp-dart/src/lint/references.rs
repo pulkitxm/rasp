@@ -1312,7 +1312,7 @@ impl Linter<'_> {
         match is_dynamic {
             Some(false) => Some(true),
             Some(true) => self.takes_everything(declared?),
-            None => self.same_type(declared?, ty?).filter(|is_same| *is_same),
+            None => self.is_same_or_nullable(declared?, ty?).then_some(true),
         }
     }
 }

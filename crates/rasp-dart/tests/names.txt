@@ -416,6 +416,26 @@ class B {
 >>> lib/a.dart:9:34
 >>> lib/a.dart:9:41
 >>> lib/a.dart:15:20
+=== prefer_initializing_formals | types of another file
+--- lib/b.dart
+typedef Any = dynamic;
+
+class Foo {}
+
+class Bar extends Foo {}
+--- lib/a.dart
+import 'b.dart';
+
+class A {
+  Foo? x;
+  Foo y;
+  Foo z;
+  int w;
+  A(Foo x, Foo y, Bar z, Any w) : x = x, y = y, z = z, w = w;
+}
+>>> lib/a.dart:8:35
+>>> lib/a.dart:8:42
+???
 === type_init_formals | types that are written in two ways
 --- lib/a.dart
 typedef Number = int;

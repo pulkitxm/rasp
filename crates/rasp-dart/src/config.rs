@@ -1399,7 +1399,7 @@ mod tests {
     #[test]
     fn versions_come_from_the_project_that_pub_resolves() {
         const SET: &str = "include: package:lints/recommended.yaml\n";
-        const NONE: &[(&str, &str)] = &[];
+        type Case<'a> = (&'a str, &'a [(&'a str, &'a str)], Option<bool>);
         let locked = |versions: &[(&str, &str)]| {
             let entry = |(name, version): &(&str, &str)| {
                 format!("  {name}: {{source: hosted, version: {version}}}\n")
@@ -1420,7 +1420,7 @@ mod tests {
         let overrides = "dependency_overrides: {lints: {path: ../fork}}\n";
         let needs = "dependencies: {lints: ^5.0.0}\n";
         let from_near = "include: package:near/lints.yaml\n";
-        let cases: [(&str, &[(&str, &str)], Option<bool>); 12] = [
+        let cases: [Case<'_>; 12] = [
             (
                 "a lock file that is older than pubspec.yaml",
                 &[
@@ -1533,7 +1533,7 @@ mod tests {
                 ],
                 None,
             ),
-            ("no options", NONE, Some(false)),
+            ("no options", &[], Some(false)),
         ];
         for (name, files, expected) in cases {
             let settings = rules_of(files, "app/lib/a.dart");
