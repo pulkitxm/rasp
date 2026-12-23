@@ -24,6 +24,10 @@ mod rules;
 mod trail;
 mod withheld;
 
+pub(crate) fn settings_hash(path: &Path) -> Result<u128> {
+    Ok(config::hash(&settings(path)?))
+}
+
 pub(crate) fn is_sql(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("sql"))
@@ -215,6 +219,9 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Linted {
 fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
     let text = std::fs::read_to_string(file)?;
     let settings = settings(file)?;
+    _ = linted
+        .settings
+        .insert(rel.to_owned(), config::hash(&settings));
     let found = |rule: String, severity: Severity, (line, column): (usize, usize), message| Found {
         rule,
         severity,

@@ -20,6 +20,7 @@ pub(crate) mod proto;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
+mod settings_keys;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
 mod sql;
@@ -47,6 +48,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+pub(crate) use settings_keys::SettingsKeys;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {
@@ -64,6 +66,17 @@ pub(crate) enum Formatter {
     Rubocop,
     #[cfg(feature = "sql")]
     Sqruff,
+}
+
+impl Formatter {
+    pub(crate) const fn is_built_in(self) -> bool {
+        match self {
+            Self::Gofmt => true,
+            #[cfg(feature = "sql")]
+            Self::Sqruff => true,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -299,6 +312,26 @@ fn not_emptied(text: &str, formatted: String) -> Result<String> {
         bail!("the formatter printed nothing, so the file was left as it is");
     }
     Ok(formatted)
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn has_settings_in_key(path: &Path) -> bool {
+    sql::is_sql(&path.to_string_lossy())
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn has_settings_in_key(_: &Path) -> bool {
+    false
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn settings_in_key(path: &Path) -> Option<u128> {
+    sql::settings_hash(path).ok()
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn settings_in_key(_: &Path) -> Option<u128> {
+    None
 }
 
 #[cfg(feature = "sql")]

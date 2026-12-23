@@ -9,6 +9,7 @@ use crate::tools::{self, Formatter, project_formatter};
 
 pub(super) struct Caches {
     open: Vec<(Formatter, ResultCache)>,
+    settings: tools::SettingsKeys,
 }
 
 pub(super) enum Cached {
@@ -23,8 +24,11 @@ pub(super) enum Found {
 }
 
 impl Caches {
-    pub(super) const fn none() -> Self {
-        Self { open: Vec::new() }
+    pub(super) fn none() -> Self {
+        Self {
+            open: Vec::new(),
+            settings: tools::SettingsKeys::default(),
+        }
     }
 
     pub(super) fn open(root: &Path, files: Vec<(Formatter, PathBuf)>, config: &FmtConfig) -> Self {
@@ -46,7 +50,10 @@ impl Caches {
                 results.enabled().then_some((formatter, results))
             })
             .collect();
-        Self { open }
+        Self {
+            open,
+            settings: tools::SettingsKeys::default(),
+        }
     }
 
     fn get(&self, formatter: Formatter) -> Option<&ResultCache> {
@@ -57,9 +64,13 @@ impl Caches {
     }
 
     pub(super) fn lookup(&self, tool: Formatter, path: &Path, rel: &str) -> Found {
-        let found = self.get(tool).map_or(Lookup::Miss(None), |results| {
-            results.lookup_covering(path, rel, &Settled::covers)
-        });
+        let found = self
+            .get(tool)
+            .and_then(|results| {
+                let settings = self.settings.of(path)?;
+                Some(results.lookup_covering(path, (rel, settings), &Settled::covers))
+            })
+            .unwrap_or(Lookup::Miss(None));
         match found {
             Lookup::Hit((settled, content)) => match settled.known_for(content) {
                 Settled::Clean => Found::Clean,
@@ -82,8 +93,18 @@ impl Caches {
         })
     }
 
-    pub(super) fn store(&self, tool: Formatter, pending: Option<Pending>, settled: &Settled) {
-        if let (Some(results), Some(pending)) = (self.get(tool), pending) {
+    pub(super) fn store(
+        &self,
+        tool: Formatter,
+        path: &Path,
+        pending: Option<Pending>,
+        settled: &Settled,
+    ) {
+        if let (Some(results), Some(pending)) = (self.get(tool), pending)
+            && self
+                .settings
+                .still_hold(&tools::SettingsKeys::default(), path)
+        {
             results.store(pending, settled);
         }
     }
@@ -128,6 +149,8 @@ fn namespace(
             key.ancestors(files, &[".editorconfig"])?;
         }
         Formatter::Gofmt => {}
+        #[cfg(feature = "sql")]
+        Formatter::Sqruff => {}
         Formatter::Terraform => key.tool(&tools::terraform::TERRAFORM)?,
         Formatter::ClangFormat => {
             key.tool(&tools::cfamily::CLANG_FORMAT)?;
@@ -222,8 +245,6 @@ fn namespace(
             key.follow_yaml(&["inherit_from", "require", "plugins"])?;
             key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);
         }
-        #[cfg(feature = "sql")]
-        Formatter::Sqruff => return None,
     }
     key.finish(&name(formatter), |_, _| false)
 }

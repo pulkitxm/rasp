@@ -699,7 +699,7 @@ fn settle_external(
         Ok(first) => first,
         Err(settled) => return Ok(settled),
     };
-    if tool == crate::tools::Formatter::Gofmt {
+    if tool.is_built_in() {
         return stable::resume(text, first, format);
     }
     let caches = external_cache::Caches::open(root, vec![(tool, path.to_path_buf())], config);
@@ -707,7 +707,7 @@ fn settle_external(
         external_cache::Cached::Known(settled) => Ok(settled),
         external_cache::Cached::Miss(pending) => {
             let settled = stable::resume(text, first, format)?;
-            caches.store(tool, pending, &settled);
+            caches.store(tool, path, pending, &settled);
             Ok(settled)
         }
     }
@@ -1085,7 +1085,7 @@ fn external(
     let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config));
     Some(match settled {
         Ok(settled) => {
-            caches.store(tool, pending, &settled);
+            caches.store(tool, path, pending, &settled);
             finish(path, rel, &text, &settled, mode)
         }
         Err(error) => FileOutcome::external_error(rel, &error),
@@ -1162,7 +1162,7 @@ fn format_batch(
                 .unwrap_or_else(|| bail!("the formatter returned no result"));
             match passes.step(output) {
                 Ok(Some(settled)) => {
-                    caches.store(tool, pending, &settled);
+                    caches.store(tool, path, pending, &settled);
                     outcomes.push((at, finish(path, rel, passes.original(), &settled, mode)));
                 }
                 Ok(None) => unsettled.push((at, path, rel, passes, pending)),
