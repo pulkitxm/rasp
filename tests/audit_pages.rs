@@ -24,35 +24,46 @@ case "$path" in
   *rebuilt*) [ "$tries" = 1 ] && echo '<p>new</p>' >> "$(dirname "$FAKE_LOG")/dist${path}index.html" ;;
   *crash*) echo "Chrome went away $headers" >&2; exit 1 ;;
   *hang*) "$0" stand-in-for-chrome ;;
+  *limited*) [ "$tries" = 1 ] && { echo '{"report":{"runtimeError":{"code":"ERRORED_DOCUMENT_REQUEST","message":"Unable to load the page (Status code: 503)"}}}'; continue; } ;;
   *gone*) echo '{"report":{"runtimeError":{"code":"ERRORED_DOCUMENT_REQUEST","message":"Unable to load the page (Status code: 404)"}}}'; continue ;;
 esac
 final="$url"
 case "$path" in
   *leaves*) final=https://elsewhere.test/ ;;
   *login*) final="${url%"$path"}/signin/" ;;
+  *once-away*) [ "$tries" = 1 ] && final="${url%"$path"}/signin/" ;;
 esac
 score=0.95
 case "$path" in *slow*) score="${FAKE_SLOW:-0.6}" ;; esac
 work=100
+lcp=1200
+seen_by_people=0.9
 case "$path $line" in
   *heavy*'"again":false'*) score=0.4; work=9000 ;;
-  *heavy*) score=0.92 ;;
+  *heavy*) score=0.92; echo + >> "$FAKE_LOG.quiet"; sleep 0.1; echo - >> "$FAKE_LOG.quiet" ;;
+  *blank*) score=null ;;
+esac
+[ "$tries" = 1 ] && case "$path" in
+  *inflated*) lcp=9000 ;;
+  *patchy*) seen_by_people=null ;;
 esac
 alt=1
 case "$path" in *blog*) alt=0 ;; esac
 warning=$(printf '%s' "$headers" | tr -d '"{}')
+checks=
+[ -z "$again" ] && checks=",\"accessibility\":{\"score\":$seen_by_people,\"auditRefs\":[{\"id\":\"image-alt\",\"weight\":10},{\"id\":\"other\",\"weight\":10}]},\"best-practices\":{\"score\":1,\"auditRefs\":[]},\"seo\":{\"score\":1,\"auditRefs\":[]}"
+seen=
+[ -n "$warning" ] && seen="\"seen $warning\""
 extra=
 [ -n "$FAKE_CDN" ] && extra=",{\"url\":\"$FAKE_CDN\",\"resourceType\":\"Script\",\"transferSize\":5}"
 tr -d '\n' <<JSON
-{"report":{"lighthouseVersion":"13.9.0","requestedUrl":"$url","finalDisplayedUrl":"$final","runWarnings":["seen $warning"],
-"categories":{"performance":{"score":$score,"auditRefs":[]},
-"accessibility":{"score":0.9,"auditRefs":[{"id":"image-alt","weight":10},{"id":"other","weight":10}]},
-"best-practices":{"score":1,"auditRefs":[]},"seo":{"score":1,"auditRefs":[]}},
+{"report":{"lighthouseVersion":"13.9.0","requestedUrl":"$url","finalDisplayedUrl":"$final","runWarnings":[$seen],
+"categories":{"performance":{"score":$score,"auditRefs":[]}$checks},
 "audits":{"image-alt":{"id":"image-alt","title":"Image elements do not have [alt] attributes","description":"Describe images. [Learn more](https://example.test/alt).","score":$alt,"scoreDisplayMode":"binary",
 "details":{"type":"table","items":[{"node":{"type":"node","selector":"body > img","snippet":"<img src=\"/logo.png\" class=\"site-logo\">"}}]}},
 "other":{"id":"other","title":"Other","description":"","score":1},
-"largest-contentful-paint":{"numericValue":1200},
-"total-blocking-time":{"numericValue":0},"mainthread-work-breakdown":{"numericValue":$work},
+"largest-contentful-paint":{"numericValue":$lcp},
+"total-blocking-time":{"numericValue":0},"cumulative-layout-shift":{"numericValue":0},"mainthread-work-breakdown":{"numericValue":$work},
 "network-requests":{"details":{"items":[{"url":"$url","resourceType":"Document","transferSize":2048},{"url":"${url%"$path"}/logo.png","resourceType":"Image","transferSize":10}$extra]}}}}}
 JSON
 echo
@@ -260,7 +271,8 @@ fn the_sitemap_decides_the_pages_and_its_gaps_are_findings() {
 
 #[test]
 fn a_crash_is_retried_once_and_never_loses_the_other_pages() {
-    let site = Site::new(ONE, &["/", "/crash-once/", "/crash/", "/gone/", "/z/"]);
+    let config = format!("{ONE}jobs = 1\n");
+    let site = Site::new(&config, &["/", "/crash-once/", "/crash/", "/gone/", "/z/"]);
     let (code, report) = site.report(&[]);
     assert_eq!(code, Some(1), "{report}");
     assert_eq!(targets(&report), ["/", "/crash-once/", "/z/"]);
@@ -1136,33 +1148,129 @@ fn only_the_first_run_of_a_page_checks_more_than_its_speed() {
     );
 }
 
+fn cores() -> usize {
+    std::thread::available_parallelism().unwrap().get()
+}
+
+fn busy_site(more: &str, pages: &[&str]) -> Site {
+    let config = format!(
+        "[audit.web]\ndir = \"dist\"\nform-factors = [\"mobile\"]\njobs = {}\n{more}",
+        2 * cores() + 2
+    );
+    let site = Site::new(&config, pages);
+    for page in 0..=2 * cores() {
+        site.page(&format!("/calm/{page}/"), "<p>calm</p>");
+    }
+    site
+}
+
+impl Site {
+    fn tries(&self, page: &str) -> usize {
+        let named = format!("{page} ");
+        self.log()
+            .iter()
+            .filter(|line| line.starts_with(&named))
+            .count()
+    }
+}
+
+fn result<'a>(report: &'a Value, page: &str) -> &'a Value {
+    let all = report["results"].as_array().unwrap();
+    all.iter()
+        .find(|result| result["target"] == page)
+        .unwrap_or_else(|| panic!("{page} has no result: {}", report["failed"]))
+}
+
 #[test]
 fn a_page_that_a_busy_machine_slows_down_is_measured_again_in_quiet() {
-    let site = Site::new(
-        "[audit.web]\ndir = \"dist\"\nruns = 2\nform-factors = [\"mobile\"]\njobs = 64\n",
-        &["/", "/a/", "/heavy/", "/crash-once/"],
-    );
+    let site = busy_site("runs = 2\n", &["/", "/a/", "/crash-once/"]);
+    for page in 0..2 * cores() {
+        site.page(&format!("/heavy-{page}/"), "<p>busy</p>");
+    }
     let (code, report) = site.report(&[]);
     assert_eq!(code, Some(0), "{report}");
-    assert_eq!(targets(&report), ["/", "/a/", "/crash-once/", "/heavy/"]);
-    let result = |page: &str| {
-        let all = report["results"].as_array().unwrap();
-        all.iter().find(|result| result["target"] == page).unwrap()
-    };
-    let score = |page: &str| &result(page)["median"]["scores"];
-    assert_eq!(score("/")["performance"], 0.95);
-    assert_eq!(score("/heavy/")["performance"], 0.92);
-    assert_eq!(score("/heavy/")["accessibility"], 0.9);
-    assert_eq!(result("/heavy/")["runs"], 2);
-    let asked = |page: &str| {
-        site.log()
-            .iter()
-            .filter(|line| line.starts_with(page))
-            .count()
-    };
-    assert_eq!(asked("/a/ "), 2, "calm pages are not measured again");
-    assert_eq!(asked("/heavy/ "), 3, "one busy run and two quiet ones");
-    let (code, report) = site.report(&["--no-cache", "--jobs", "1", "--page", "/heavy/"]);
+    assert_eq!(targets(&report).len(), 4 * cores() + 4);
+    let scores = |page: &str| &result(&report, page)["median"]["scores"];
+    assert_eq!(scores("/")["performance"], 0.95);
+    assert_eq!(scores("/heavy-0/")["performance"], 0.92);
+    assert_eq!(scores("/heavy-0/")["accessibility"], 0.9);
+    assert_eq!(scores("/crash-once/")["accessibility"], 0.9);
+    assert_eq!(result(&report, "/heavy-0/")["runs"], 2);
+    assert_eq!(site.tries("/a/"), 2, "calm pages are not measured again");
+    assert_eq!(
+        site.tries("/heavy-0/"),
+        3,
+        "one busy run and two quiet ones"
+    );
+    let quiet = std::fs::read_to_string(site.root().join("log.quiet")).unwrap();
+    let mut running = 0_usize;
+    let most = quiet
+        .lines()
+        .map(|line| {
+            running = if line == "+" {
+                running + 1
+            } else {
+                running - 1
+            };
+            running
+        })
+        .max();
+    assert!(
+        most <= Some(cores().div_euclid(2).max(1)),
+        "{most:?} at once"
+    );
+}
+
+#[test]
+fn alike_pages_that_are_always_disturbed_go_straight_to_the_quiet_pass() {
+    let site = busy_site("runs = 1\n", &[]);
+    let pages = 6 * cores() + 6;
+    for page in 0..pages {
+        site.page(&format!("/heavy/{page}/"), "<p>busy</p>");
+    }
+    let (code, report) = site.report(&[]);
     assert_eq!(code, Some(0), "{report}");
-    assert_eq!(asked("/heavy/ "), 5, "nothing is busy with one job");
+    let twice = (0..pages)
+        .filter(|page| site.tries(&format!("/heavy/{page}/")) == 2)
+        .count();
+    assert!((2..pages).contains(&twice), "{twice} of {pages}");
+}
+
+#[test]
+fn what_only_load_makes_worse_neither_fails_a_page_nor_enters_a_baseline() {
+    let pages = ["/limited/", "/inflated/"];
+    let budgets = "runs = 1\n[audit.web.budgets]\nlcp = 2500\n";
+    let site = busy_site(budgets, &pages);
+    let (code, report) = site.report(&[]);
+    assert_eq!(code, Some(0), "{report}");
+    let lcp = |report: &Value| result(report, "/inflated/")["median"]["metrics"]["lcp"].clone();
+    assert_eq!(lcp(&report), 1200.0);
+    assert_eq!(site.tries("/inflated/"), 2);
+    let (code, _) = site.report(&["--update-baseline"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(site.tries("/inflated/"), 2, "a quiet result is used again");
+    assert_eq!(site.tries("/calm/1/"), 2, "a busy one is not a baseline");
+}
+
+#[test]
+fn a_redirect_that_only_one_run_sees_fails_the_page() {
+    let site = busy_site("runs = 2\n", &["/once-away/", "/once-away-heavy/"]);
+    let (code, report) = site.report(&[]);
+    assert_eq!(code, Some(1), "{report}");
+    let failed = report["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 2, "{failed:?}");
+}
+
+#[test]
+fn a_page_without_a_score_in_one_category_keeps_the_others() {
+    for jobs in ["1", "64"] {
+        let site = busy_site("runs = 3\n", &["/blank/", "/patchy/"]);
+        let (_, report) = site.report(&["--jobs", jobs]);
+        assert_eq!(report["failed"], serde_json::json!([]), "{jobs}");
+        let blank = &result(&report, "/blank/")["median"]["scores"];
+        assert_eq!(blank["performance"], Value::Null);
+        assert_eq!(blank["accessibility"], 0.9);
+        let patchy = &result(&report, "/patchy/")["median"]["scores"];
+        assert_eq!(patchy["accessibility"], 0.9, "{jobs}");
+    }
 }

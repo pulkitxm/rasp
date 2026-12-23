@@ -20,6 +20,8 @@ const KEEP_FOR: Duration = Duration::from_hours(24 * 30);
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Record {
     pub(crate) saved: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) busy: bool,
     pub(crate) files: Option<BTreeMap<String, Option<String>>>,
     pub(crate) elsewhere: BTreeMap<String, String>,
     pub(crate) result: TargetResult,
@@ -38,12 +40,15 @@ impl Record {
 
 type Print = Arc<OnceLock<Option<String>>>;
 
+type Version = (PathBuf, u64, Option<SystemTime>);
+
 #[derive(Debug)]
 pub(crate) struct Store {
     dir: PathBuf,
     settings: String,
+    opened: SystemTime,
     elsewhere: Mutex<HashMap<String, Print>>,
-    files: Mutex<HashMap<PathBuf, Print>>,
+    files: Mutex<HashMap<Version, Print>>,
 }
 
 fn once<K: std::hash::Hash + Eq>(
@@ -110,13 +115,6 @@ fn file_print(file: &Path) -> Option<String> {
     Some(hex(&Sha256::digest(std::fs::read(file).ok()?)))
 }
 
-pub(crate) fn changed_since(folder: &Folder, address: &str, moment: SystemTime) -> bool {
-    folder
-        .file(address)
-        .and_then(|file| std::fs::metadata(file).ok()?.modified().ok())
-        .is_some_and(|changed| changed >= moment)
-}
-
 impl Store {
     pub(crate) fn open(root: &Path, runtime: &Runtime, runs: usize) -> Self {
         let dir = crate::cache::configured_dir(root)
@@ -132,9 +130,17 @@ impl Store {
                 &chrome_print(&runtime.chrome),
                 &runs.to_string(),
             ]),
+            opened: SystemTime::now(),
             elsewhere: Mutex::default(),
             files: Mutex::default(),
         }
+    }
+
+    pub(crate) fn changed_meanwhile(&self, folder: &Folder, address: &str) -> bool {
+        folder
+            .file(address)
+            .and_then(|file| std::fs::metadata(file).ok()?.modified().ok())
+            .is_some_and(|changed| changed >= self.opened)
     }
 
     pub(crate) fn print_of(&self, url: &str) -> Option<String> {
@@ -143,7 +149,9 @@ impl Store {
 
     pub(crate) fn print_of_file(&self, folder: &Folder, address: &str) -> Option<String> {
         let file = folder.file(address)?;
-        once(&self.files, file.clone(), || file_print(&file))
+        let meta = std::fs::metadata(&file).ok()?;
+        let version = (file.clone(), meta.len(), meta.modified().ok());
+        once(&self.files, version, || file_print(&file))
     }
 
     pub(crate) fn key(&self, address: &str, form_factor: &str) -> String {
@@ -287,6 +295,23 @@ mod tests {
         };
         std::fs::write(store.path("k"), serde_json::to_string(&old).unwrap()).unwrap();
         assert!(store.load("k", Some(&folder)).is_none());
+    }
+
+    #[test]
+    fn a_file_that_changes_during_a_run_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = Folder {
+            dir: dir.path().canonicalize().unwrap(),
+            mount: String::new(),
+        };
+        let file = folder.dir.join("a.css");
+        std::fs::write(&file, "one").unwrap();
+        let store = Store::open(dir.path(), &runtime(), 1);
+        let before = store.print_of_file(&folder, "/a.css");
+        std::fs::write(&file, "three").unwrap();
+        let after = store.print_of_file(&folder, "/a.css");
+        assert!(before.is_some() && after.is_some());
+        assert_ne!(before, after);
     }
 
     #[test]

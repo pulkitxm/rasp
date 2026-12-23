@@ -227,7 +227,7 @@ echo "$url $ff $chrome_ok" >> "$FAKE_LOG"
 lcp="${FAKE_LCP:-1200}"
 tr -d '\n' <<JSON
 {"report":{"lighthouseVersion":"13.9.0","finalDisplayedUrl":"$url","categories":{"performance":{"score":$score},"accessibility":{"score":1},"best-practices":{"score":1},"seo":{"score":0.9}},
-"audits":{"largest-contentful-paint":{"numericValue":$lcp},"cumulative-layout-shift":{"numericValue":0.01},"total-blocking-time":{"numericValue":0},"mainthread-work-breakdown":{"numericValue":90},
+"audits":{"largest-contentful-paint":{"numericValue":$lcp},"cumulative-layout-shift":{"numericValue":0.004},"total-blocking-time":{"numericValue":0},"mainthread-work-breakdown":{"numericValue":90},
 "network-requests":{"details":{"items":[{"url":"$url","resourceType":"Document","transferSize":2048},{"url":"http://localhost:9/x.js","resourceType":"Script","transferSize":40960}]}}}}}
 JSON
 echo

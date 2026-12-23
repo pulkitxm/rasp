@@ -85,8 +85,12 @@ impl TargetResult {
     }
 
     pub(crate) fn key(&self) -> String {
-        format!("{} [{}]", self.target, self.form_factor.name())
+        key_of(&self.target, self.form_factor)
     }
+}
+
+pub(crate) fn key_of(target: &str, form_factor: FormFactor) -> String {
+    format!("{target} [{}]", form_factor.name())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

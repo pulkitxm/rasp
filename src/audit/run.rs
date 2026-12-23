@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
+use std::ops::ControlFlow;
 use std::sync::{Mutex, PoisonError};
-use std::time::SystemTime;
 
 use anyhow::Result;
 
@@ -9,10 +9,10 @@ use super::budget::TargetResult;
 use super::config::FormFactor;
 use super::discover::Folder;
 use super::gathered::Gathered;
-use super::lighthouse::{self, Options, Refused, Run};
+use super::lighthouse::{self, Options, PERFORMANCE, Refused, Run};
 use super::live::Headers;
 use super::pages::PathGlobs;
-use super::store::{Record, Store, changed_since};
+use super::store::{Record, Store};
 use super::summary::Failure;
 use super::worker::Worker;
 
@@ -37,12 +37,13 @@ impl Job {
     }
 }
 
-#[derive(Debug)]
 pub(crate) struct Settings<'a> {
     pub(crate) lighthouse: Options<'a>,
     pub(crate) runs: usize,
     pub(crate) workers: usize,
     pub(crate) quiet_workers: usize,
+    pub(crate) quiet_only: bool,
+    pub(crate) fails: &'a (dyn Fn(&Job, &TargetResult) -> bool + Sync),
     pub(crate) store: Option<&'a Store>,
     pub(crate) allow_redirects: &'a PathGlobs,
 }
@@ -73,25 +74,10 @@ enum Machine {
     Quiet,
 }
 
-struct Disturbed {
-    started: SystemTime,
+#[derive(Default)]
+struct Attempt {
     retried: Vec<String>,
-    first: Option<Run>,
-}
-
-impl Default for Disturbed {
-    fn default() -> Self {
-        Self {
-            started: SystemTime::now(),
-            retried: Vec::new(),
-            first: None,
-        }
-    }
-}
-
-enum Measured {
-    Fully(Box<Record>, Vec<String>),
-    Disturbed(Box<Disturbed>),
+    runs: Vec<Run>,
 }
 
 fn measure(
@@ -99,13 +85,13 @@ fn measure(
     settings: &Settings<'_>,
     worker: &mut Option<Worker>,
     machine: Machine,
-    before: Disturbed,
-) -> Result<Measured> {
-    let Disturbed {
-        started,
+    before: Attempt,
+) -> Result<ControlFlow<Attempt, (Record, Vec<String>)>> {
+    let Attempt {
         mut retried,
-        first: loaded,
+        runs: loaded,
     } = before;
+    let mut tries_left = 1;
     let mut runs: Vec<Run> = Vec::new();
     let none = Headers::default();
     let options = Options {
@@ -117,58 +103,68 @@ fn measure(
         ..settings.lighthouse
     };
     while runs.len() < settings.runs {
-        match lighthouse::run_once(
-            worker,
-            &options,
-            &job.url,
-            job.form_factor,
-            !runs.is_empty() || loaded.is_some(),
-        ) {
-            Ok(run)
-                if machine == Machine::Busy
-                    && !run.is_the_same_on_a_busy_machine(job.form_factor) =>
-            {
-                return Ok(Measured::Disturbed(Box::new(Disturbed {
-                    started,
-                    retried,
-                    first: Some(runs.into_iter().next().unwrap_or(run)),
-                })));
-            }
-            Ok(run) => runs.push(run),
-            Err(error)
-                if retried.is_empty()
-                    && error.downcast_ref::<Refused>().is_none()
-                    && error.downcast_ref::<std::io::Error>().is_none() =>
-            {
-                retried.push(format!("{error:#}"));
-                if machine == Machine::Busy {
-                    return Ok(Measured::Disturbed(Box::new(Disturbed {
-                        started,
-                        retried,
-                        first: None,
-                    })));
+        let checked = loaded.iter().chain(&runs).any(has_all_checks);
+        match lighthouse::run_once(worker, &options, &job.url, job.form_factor, checked) {
+            Ok(run) => {
+                let calm = machine == Machine::Quiet || run.is_calm(job.form_factor);
+                runs.push(run);
+                if !calm {
+                    return Ok(ControlFlow::Break(Attempt { retried, runs }));
                 }
+            }
+            Err(error) if error.downcast_ref::<std::io::Error>().is_some() => return Err(error),
+            Err(error) if machine == Machine::Busy => {
+                retried.push(format!("{error:#}"));
+                return Ok(ControlFlow::Break(Attempt { retried, runs }));
+            }
+            Err(error) if tries_left > 0 && error.downcast_ref::<Refused>().is_none() => {
+                retried.push(format!("{error:#}"));
+                tries_left -= 1;
             }
             Err(error) => return Err(error),
         }
     }
-    let record = combine(job, settings, started, loaded, runs);
-    Ok(Measured::Fully(Box::new(record), retried))
+    let mut record = combine(job, settings, loaded, runs);
+    record.busy = machine == Machine::Busy;
+    if record.busy && record.result.moved.is_none() && (settings.fails)(job, &record.result) {
+        let runs = Vec::new();
+        return Ok(ControlFlow::Break(Attempt { retried, runs }));
+    }
+    Ok(ControlFlow::Continue((record, retried)))
 }
 
-fn combine(
-    job: &Job,
-    settings: &Settings<'_>,
-    started: SystemTime,
-    mut loaded: Option<Run>,
-    mut runs: Vec<Run>,
-) -> Record {
+fn has_all_checks(run: &Run) -> bool {
+    run.has_checks() && run.warnings.is_empty()
+}
+
+fn combine(job: &Job, settings: &Settings<'_>, loaded: Vec<Run>, runs: Vec<Run>) -> Record {
+    let measurements: Vec<_> = runs.iter().map(|run| run.measurement.clone()).collect();
+    let mut median = lighthouse::median(&measurements);
+    let performance = |scores: &BTreeMap<String, f64>| scores.get(PERFORMANCE).copied();
+    let middle = performance(&median.scores).unwrap_or_default();
+    let distance = |run: &Run| {
+        performance(&run.measurement.scores).map_or(f64::MAX, |score| (score - middle).abs())
+    };
+    let nearest = runs
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)))
+        .map_or(0, |(at, _)| at);
+    let nearest = loaded.len() + nearest;
+    let was_loaded = loaded.len();
+    let mut all: Vec<Run> = loaded.into_iter().chain(runs).collect();
+    let moved = all.iter().find_map(|run| run.moved.clone());
+    let checked = all
+        .iter()
+        .position(has_all_checks)
+        .or_else(|| all.iter().position(Run::has_checks))
+        .unwrap_or_default();
     let mut warnings: Vec<String> = Vec::new();
     let mut requested: BTreeSet<String> = BTreeSet::new();
     let mut elsewhere: BTreeSet<String> = BTreeSet::new();
-    let moved = loaded.iter().chain(&runs).find_map(|run| run.moved.clone());
-    for run in loaded.iter_mut().chain(&mut runs) {
-        for warning in run.warnings.drain(..) {
+    for (at, run) in all.iter_mut().enumerate() {
+        let counts = at >= was_loaded || at == checked;
+        for warning in run.warnings.drain(..).filter(|_| counts) {
             if !warnings.contains(&warning) {
                 warnings.push(warning);
             }
@@ -176,27 +172,16 @@ fn combine(
         requested.append(&mut run.requested);
         elsewhere.append(&mut run.elsewhere);
     }
-    let measurements: Vec<_> = runs.iter().map(|run| run.measurement.clone()).collect();
-    let mut median = lighthouse::median(&measurements);
-    if let Some(loaded) = &loaded {
-        for (category, score) in &loaded.measurement.scores {
-            _ = median.scores.entry(category.clone()).or_insert(*score);
+    let mut typical = all.get(nearest).cloned().unwrap_or_default();
+    if !typical.has_checks()
+        && let Some(run) = all.get(checked)
+    {
+        typical.with_checks_of(run);
+        for (category, score) in &run.measurement.scores {
+            if category != PERFORMANCE {
+                _ = median.scores.entry(category.clone()).or_insert(*score);
+            }
         }
-    }
-    let performance =
-        |scores: &BTreeMap<String, f64>| scores.get("performance").copied().unwrap_or(0.0);
-    let middle = performance(&median.scores);
-    let distance = |run: &Run| (performance(&run.measurement.scores) - middle).abs();
-    let nearest = (0..runs.len())
-        .min_by(|a, b| {
-            let distance = |at: &usize| runs.get(*at).map_or(f64::MAX, distance);
-            distance(a).total_cmp(&distance(b))
-        })
-        .unwrap_or_default();
-    let mut runs: Vec<Run> = loaded.into_iter().chain(runs).collect();
-    let mut typical = runs.swap_remove(runs.len() - measurements.len() + nearest);
-    if let Some(first) = runs.first() {
-        typical.with_checks_of(first);
     }
     let prints: Option<BTreeMap<String, String>> =
         settings.store.filter(|_| job.folder.is_some()).map_or_else(
@@ -208,28 +193,28 @@ fn combine(
                     .collect()
             },
         );
-    let files = job.folder.as_ref().map(|folder| {
-        requested.extend(ALWAYS_READ.map(|path| format!("{}{path}", folder.mount)));
-        requested.extend(url::Url::parse(&job.url).map(|url| url.path().to_owned()));
-        if prints.is_none()
-            || requested
+    let files = job
+        .folder
+        .as_ref()
+        .zip(settings.store)
+        .map(|(folder, store)| {
+            requested.extend(ALWAYS_READ.map(|path| format!("{}{path}", folder.mount)));
+            requested.extend(url::Url::parse(&job.url).map(|url| url.path().to_owned()));
+            if prints.is_none()
+                || requested
+                    .iter()
+                    .any(|address| store.changed_meanwhile(folder, address))
+            {
+                return BTreeMap::new();
+            }
+            requested
                 .iter()
-                .any(|address| changed_since(folder, address, started))
-        {
-            return BTreeMap::new();
-        }
-        requested
-            .iter()
-            .map(|address| {
-                let print = settings
-                    .store
-                    .and_then(|store| store.print_of_file(folder, address));
-                (address.clone(), print)
-            })
-            .collect()
-    });
+                .map(|address| (address.clone(), store.print_of_file(folder, address)))
+                .collect()
+        });
     Record {
         saved: 0,
+        busy: false,
         files,
         elsewhere: prints.unwrap_or_default(),
         audits: typical.audits,
@@ -245,11 +230,6 @@ fn combine(
     }
 }
 
-enum Step {
-    Done(Done),
-    Disturbed(Box<Disturbed>),
-}
-
 fn store_for<'a>(job: &Job, settings: &Settings<'a>) -> Option<&'a Store> {
     settings
         .store
@@ -258,7 +238,12 @@ fn store_for<'a>(job: &Job, settings: &Settings<'a>) -> Option<&'a Store> {
 
 fn saved(job: &Job, settings: &Settings<'_>) -> Option<Done> {
     let store = store_for(job, settings)?;
-    let record = store.load(&job.key(store), job.folder.as_ref())?;
+    let record = store
+        .load(&job.key(store), job.folder.as_ref())
+        .filter(|record| {
+            let quiet_only = settings.quiet_only || (settings.fails)(job, &record.result);
+            !(record.busy && quiet_only)
+        })?;
     Some(Done::Reused(Box::new(record.without_files())))
 }
 
@@ -267,13 +252,13 @@ fn perform(
     settings: &Settings<'_>,
     worker: &mut Option<Worker>,
     machine: Machine,
-    before: Disturbed,
-) -> Result<Step> {
+    before: Attempt,
+) -> Result<ControlFlow<Attempt, Done>> {
     match measure(job, settings, worker, machine, before) {
-        Ok(Measured::Disturbed(disturbed)) => Ok(Step::Disturbed(disturbed)),
-        Ok(Measured::Fully(record, retried)) => {
+        Ok(ControlFlow::Break(attempt)) => Ok(ControlFlow::Break(attempt)),
+        Ok(ControlFlow::Continue((record, retried))) => {
             if let Some(store) = store_for(job, settings)
-                && let Err(error) = store.save(&job.key(store), (*record).clone())
+                && let Err(error) = store.save(&job.key(store), record.clone())
             {
                 progress(&format!(
                     "rasp audit: cannot keep the result of {}: {error:#}",
@@ -281,10 +266,10 @@ fn perform(
                 ));
             }
             let record = Box::new(record.without_files());
-            Ok(Step::Done(Done::Measured(record, retried)))
+            Ok(ControlFlow::Continue(Done::Measured(record, retried)))
         }
         Err(error) if error.downcast_ref::<std::io::Error>().is_some() => Err(error),
-        Err(error) => Ok(Step::Done(Done::Failed(format!("{error:#}")))),
+        Err(error) => Ok(ControlFlow::Continue(Done::Failed(format!("{error:#}")))),
     }
 }
 
@@ -475,6 +460,7 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
     let kin: Mutex<BTreeMap<(&str, FormFactor), Kin>> = Mutex::default();
     let most = settings.workers.clamp(1, jobs.len().max(1));
     let quiet = settings.quiet_workers.clamp(1, most);
+    let most = if settings.quiet_only { quiet } else { most };
     let machine = if most > quiet {
         Machine::Busy
     } else {
@@ -494,29 +480,40 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
                 .get(&family)
                 .is_some_and(|kin| kin.disturbed > kin.calm + 1);
             if known {
-                lock(&later).push((index, job, Disturbed::default()));
+                lock(&later).push((index, job, Attempt::default()));
                 return Ok(());
             }
-            let step = perform(job, settings, worker, machine, Disturbed::default())?;
+            let step = perform(job, settings, worker, machine, Attempt::default())?;
             match step {
-                Step::Done(done) => {
+                ControlFlow::Continue(done) => {
                     lock(&kin).entry(family).or_default().calm += 1;
                     enter(index, done);
                 }
-                Step::Disturbed(disturbed) => {
+                ControlFlow::Break(attempt) => {
                     lock(&kin).entry(family).or_default().disturbed += 1;
-                    lock(&later).push((index, job, *disturbed));
+                    lock(&later).push((index, job, attempt));
                 }
             }
             Ok(())
         })?;
         let mut later = later.into_inner().unwrap_or_else(PoisonError::into_inner);
         later.sort_by_key(|(index, ..)| *index);
+        if later
+            .iter()
+            .any(|(_, _, attempt)| !attempt.retried.is_empty())
+        {
+            workers
+                .iter_mut()
+                .skip(quiet)
+                .for_each(|worker| *worker = None);
+        }
         let few = workers.get_mut(..quiet).unwrap_or_default();
-        spread(few, later, |(index, job, disturbed), worker| {
-            if let Step::Done(done) = perform(job, settings, worker, Machine::Quiet, disturbed)? {
-                enter(index, done);
-            }
+        spread(few, later, |(index, job, attempt), worker| {
+            let done = match perform(job, settings, worker, Machine::Quiet, attempt)? {
+                ControlFlow::Continue(done) => done,
+                ControlFlow::Break(_) => Done::Failed("it was never measured in quiet".to_owned()),
+            };
+            enter(index, done);
             Ok(())
         })?;
     }

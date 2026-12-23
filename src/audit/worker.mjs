@@ -95,6 +95,7 @@ const startChrome = async () => {
 const internal = (file) => import(pathToFileURL(join(dirname(entry), file)));
 
 const { pageFunctions } = await internal("lib/page-functions.js");
+pageFunctions.computeBenchmarkIndex = () => 0;
 
 const keepAnswers = (owner, name) => {
   const original = owner[name].bind(owner);
@@ -211,9 +212,6 @@ const audit = async (
       },
       desktop ? lighthouse.desktopConfig : undefined,
       page,
-    );
-    pageFunctions.computeBenchmarkIndex = new Function(
-      `return ${Number(lhr.environment.benchmarkIndex)}`,
     );
     if (last) lhr.finalDisplayedUrl = last;
     for (const name of UNUSED) delete lhr[name];

@@ -3,8 +3,11 @@ use std::path::Path;
 
 use anyhow::{Result, bail};
 
-use super::budget::{Baseline, aggregates, check_budgets, check_regressions};
-use super::config::{Budgets, Scope, WebConfig};
+use super::budget::{
+    Baseline, Finding, Subject, TargetResult, aggregates, check_budgets, check_regressions, key_of,
+};
+use super::config::{Budgets, METRICS, Scope, WebConfig};
+use super::lighthouse::PERFORMANCE;
 use super::pages::{Page, PathGlobs};
 use super::summary::{Report, changes};
 
@@ -50,32 +53,54 @@ impl<'a> PageBudgets<'a> {
     }
 }
 
-pub(crate) fn pages(
-    report: &mut Report,
-    planned: &[Page],
-    web: &WebConfig,
-    baseline: Option<&Baseline>,
-) -> Result<()> {
-    let budgets = PageBudgets::new(web)?;
-    let planned: HashMap<&str, &Page> = planned
-        .iter()
-        .map(|page| (page.label.as_str(), page))
-        .collect();
-    for result in &report.results {
-        if let Some(page) = planned.get(result.target.as_str()) {
-            report
-                .findings
-                .extend(check_budgets(result.subject(), &budgets.of(page)));
-        }
-        if web.regression.levels.contains(&Scope::Page)
-            && let Some(before) = baseline.and_then(|b| b.before(Scope::Page, &result.key()))
-        {
-            report
-                .findings
-                .extend(check_regressions(result.subject(), before, &web.regression));
-        }
+pub(crate) struct Judge<'a> {
+    budgets: PageBudgets<'a>,
+    planned: HashMap<&'a str, &'a Page>,
+    pub(crate) web: &'a WebConfig,
+    baseline: Option<&'a Baseline>,
+}
+
+impl<'a> Judge<'a> {
+    pub(crate) fn new(
+        planned: &'a [Page],
+        web: &'a WebConfig,
+        baseline: Option<&'a Baseline>,
+    ) -> Result<Self> {
+        Ok(Self {
+            budgets: PageBudgets::new(web)?,
+            planned: planned
+                .iter()
+                .map(|page| (page.label.as_str(), page))
+                .collect(),
+            web,
+            baseline,
+        })
     }
-    Ok(())
+
+    pub(crate) fn findings(&self, target: &str, result: &TargetResult) -> Vec<Finding> {
+        let subject = Subject {
+            target,
+            ..result.subject()
+        };
+        let mut found = self
+            .planned
+            .get(target)
+            .map_or_default(|page| check_budgets(subject, &self.budgets.of(page)));
+        let key = key_of(target, result.form_factor);
+        if self.web.regression.levels.contains(&Scope::Page)
+            && let Some(before) = self.baseline.and_then(|b| b.before(Scope::Page, &key))
+        {
+            found.extend(check_regressions(subject, before, &self.web.regression));
+        }
+        found
+    }
+
+    pub(crate) fn finds_it_slow(&self, target: &str, result: &TargetResult) -> bool {
+        self.findings(target, result).iter().any(|finding| {
+            finding.actual.is_some()
+                && (finding.key == PERFORMANCE || METRICS.contains(&finding.key.as_str()))
+        })
+    }
 }
 
 pub(crate) fn whole(

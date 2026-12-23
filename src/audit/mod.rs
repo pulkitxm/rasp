@@ -39,6 +39,7 @@ use url::Url;
 use self::budget::Baseline;
 use self::config::{ChromeSource, FormFactor, SitemapSource, WebConfig};
 use self::discover::{Folder, Found, Kindred, Request, Target, discover, relative};
+use self::judge::Judge;
 use self::lighthouse::Options;
 use self::live::Headers;
 use self::locate::Home;
@@ -492,10 +493,11 @@ fn lighthouse_pass(
     report: &mut Report,
     found: &Found,
     args: &WebArgs,
-    web: &WebConfig,
     headers: &Headers,
     root: &Path,
+    judge: &Judge<'_>,
 ) -> Result<()> {
+    let web = judge.web;
     let runtime = Runtime::prepare(&web.chrome, root)?;
     let mut servers = Vec::new();
     for site in &found.sites {
@@ -528,6 +530,8 @@ fn lighthouse_pass(
                 || (cores() + cores().div_euclid(2)).min(MOST_DEFAULT_JOBS),
                 NonZeroUsize::get,
             ),
+            quiet_only: args.output.update_baseline,
+            fails: &|job, result| judge.finds_it_slow(&job.target, result),
             quiet_workers: cores().div_euclid(2).max(1),
             store: store.as_ref(),
             allow_redirects: &PathGlobs::new(&web.allow_redirects, "allow-redirects")?,
@@ -733,9 +737,14 @@ fn web(args: &WebArgs) -> Result<ExitCode> {
     }
     report.left_out = std::mem::take(&mut found.left_out);
     if let Some(place) = &place {
-        lighthouse_pass(&mut report, &found, args, &web, &headers, &root)?;
         let baseline = Baseline::load(&place.path)?;
-        judge::pages(&mut report, &found.pages, &web, baseline.as_ref())?;
+        let judge = Judge::new(&found.pages, &web, baseline.as_ref())?;
+        lighthouse_pass(&mut report, &found, args, &headers, &root, &judge)?;
+        for result in &report.results {
+            report
+                .findings
+                .extend(judge.findings(&result.target, result));
+        }
         if args.shard.is_none() {
             judge::whole(&mut report, &web, baseline.as_ref())?;
         }

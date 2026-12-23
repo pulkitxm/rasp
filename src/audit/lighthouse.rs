@@ -21,6 +21,7 @@ pub(crate) const METRIC_AUDITS: [(&str, &str); 6] = [
     ("si", "speed-index"),
 ];
 
+pub(crate) const PERFORMANCE: &str = "performance";
 const MOST_CALM_WORK_MS: f64 = 1200.0;
 const MOST_CALM_WORK_ON_DESKTOP_MS: f64 = 250.0;
 
@@ -191,7 +192,7 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
             _ = measurement.scores.insert(category.to_owned(), score);
         }
     }
-    if measurement.scores.is_empty() {
+    if measurement.scores.is_empty() && report.pointer("/categories/performance").is_none() {
         bail!("the Lighthouse report has no category scores");
     }
     for (key, audit) in METRIC_AUDITS {
@@ -281,15 +282,23 @@ fn request(url: &str, form_factor: FormFactor, again: bool, headers: &Headers) -
 }
 
 impl Run {
-    pub(crate) fn is_the_same_on_a_busy_machine(&self, form_factor: FormFactor) -> bool {
+    pub(crate) fn is_calm(&self, form_factor: FormFactor) -> bool {
         let limit = match form_factor {
             FormFactor::Mobile => MOST_CALM_WORK_MS,
             FormFactor::Desktop => MOST_CALM_WORK_ON_DESKTOP_MS,
         };
-        let blocked = self.measurement.metrics.get("tbt");
-        self.measurement.scores.get("performance") == Some(&1.0)
-            || (blocked.is_some_and(|ms| *ms < 1.0)
-                && self.main_thread_ms.is_some_and(|ms| ms <= limit))
+        let below = |metric: &str, limit: f64| {
+            let value = self.measurement.metrics.get(metric);
+            value.is_some_and(|value| *value < limit)
+        };
+        below("tbt", 1.0) && below("cls", 0.01) && self.main_thread_ms.is_some_and(|ms| ms <= limit)
+    }
+
+    pub(crate) fn has_checks(&self) -> bool {
+        CATEGORIES
+            .iter()
+            .filter(|category| **category != PERFORMANCE)
+            .all(|category| self.measurement.scores.contains_key(*category))
     }
 
     pub(crate) fn with_checks_of(&mut self, first: &Self) {
@@ -297,7 +306,7 @@ impl Run {
             let checks = problem
                 .points
                 .iter()
-                .filter(|(category, _)| *category != "performance")
+                .filter(|(category, _)| *category != PERFORMANCE)
                 .map(|(category, points)| (category.clone(), *points))
                 .collect::<BTreeMap<_, _>>();
             if checks.is_empty() {
@@ -429,7 +438,27 @@ pub(crate) fn median(runs: &[Measurement]) -> Measurement {
 mod tests {
     use serde_json::json;
 
-    use super::{Measurement, Problem, Resource, Run, median, median_of, parse_report};
+    use super::{FormFactor, Measurement, Problem, Resource, Run, median, median_of, parse_report};
+
+    #[test]
+    fn only_a_page_without_work_and_shift_is_calm() {
+        let run = |tbt: f64, cls: f64, work: Option<f64>| Run {
+            main_thread_ms: work,
+            measurement: Measurement {
+                metrics: [("tbt".to_owned(), tbt), ("cls".to_owned(), cls)].into(),
+                ..Measurement::default()
+            },
+            ..Run::default()
+        };
+        let calm = |run: Run| [FormFactor::Mobile, FormFactor::Desktop].map(|on| run.is_calm(on));
+        assert_eq!(calm(run(0.0, 0.0, Some(200.0))), [true, true]);
+        assert_eq!(calm(run(0.0, 0.0, Some(900.0))), [true, false]);
+        assert_eq!(calm(run(0.0, 0.0, Some(1300.0))), [false, false]);
+        assert_eq!(calm(run(4.0, 0.0, Some(200.0))), [false, false]);
+        assert_eq!(calm(run(0.0, 0.02, Some(200.0))), [false, false]);
+        assert_eq!(calm(run(0.0, 0.0, None)), [false, false]);
+        assert_eq!(calm(Run::default()), [false, false]);
+    }
 
     #[test]
     fn parses_scores_metrics_and_resource_summary() {
