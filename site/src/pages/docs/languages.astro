@@ -217,6 +217,10 @@ const sections: Section[] = [
           head: ["Variable", "Effect"],
           rows: [
             [
+              "`RASP_LIBC`",
+              "On Linux, `gnu` or `musl` picks which build of a tool is downloaded. rasp looks for the glibc loader on its own, so set it only when that answer is wrong. On NixOS, downloaded programs that need a loader also need nix-ld.",
+            ],
+            [
               "`RASP_TOOLS_DIR`",
               "Cache managed tools in this directory instead of the user cache. Point it at a folder your CI caches.",
             ],

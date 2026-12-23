@@ -76,6 +76,10 @@ const guide: CommandGuide = {
         {
           defs: [
             [
+              "`RASP_LIBC`",
+              "On Linux, `gnu` or `musl` picks which build of a tool is downloaded, when the one rasp picks does not run.",
+            ],
+            [
               "`RASP_TOOLS_DIR`",
               "Install managed tools here instead of `rasp/tools` in your user cache directory.",
             ],

@@ -121,9 +121,12 @@ fn is_glibc_loader(loader: &Path, arch: &str) -> bool {
 fn nix_note(root: &Path, arch: &str) -> &'static str {
     let nixos = root.join("etc/NIXOS").exists()
         || std::fs::read_to_string(root.join("etc/os-release"))
-            .is_ok_and(|release| release.lines().any(|line| line == "ID=nixos"));
+            .is_ok_and(|release| release.lines().any(|line| line == "ID=nixos"))
+        || (root.join("nix/store").is_dir()
+            && !root.join("lib").exists()
+            && !root.join("lib64").exists());
     if nixos && libc(root, arch) != "gnu" {
-        ". This is NixOS without nix-ld, which cannot run downloaded programs that need a loader: enable programs.nix-ld, or use a build from nixpkgs"
+        ". This is NixOS or another Nix system without nix-ld, which cannot run downloaded programs that need a loader: enable programs.nix-ld, or use a build from nixpkgs"
     } else {
         ""
     }
@@ -867,6 +870,12 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("etc")).unwrap();
         assert_eq!(nix_note(root.path(), "x86_64"), "", "not NixOS");
+        std::fs::create_dir_all(root.path().join("nix/store")).unwrap();
+        assert!(
+            nix_note(root.path(), "x86_64").contains("programs.nix-ld"),
+            "a Nix store and no loader folders"
+        );
+        std::fs::remove_dir(root.path().join("nix/store")).unwrap();
         std::fs::write(root.path().join("etc/os-release"), "NAME=NixOS\nID=nixos\n").unwrap();
         assert!(nix_note(root.path(), "x86_64").contains("programs.nix-ld"));
         let nix_ld = root.path().join("nix/store/nix-ld/libexec/nix-ld");
