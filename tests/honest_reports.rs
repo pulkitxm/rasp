@@ -693,3 +693,64 @@ fn code_that_is_only_in_hidden_folders_is_linted() {
     let ran = project.rasp_in(".tox/p", &["lint"]);
     assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
 }
+
+#[test]
+fn a_named_folder_and_a_named_file_are_not_left_out() {
+    let project = Project::new(&[
+        ("a.py", "x = 1\n"),
+        ("dist/only.py", "x = 1\n"),
+        ("vendor/x.sh", "#!/bin/sh\necho hi\n"),
+        ("vendor/x.json", "{ \"a\": 1 }\n"),
+    ]);
+    for args in [
+        &["lint", "dist/only.py"][..],
+        &["fmt", "--check", "dist/only.py"],
+        &["lint", "vendor", "a.py"],
+        &["fmt", "--check", ".", "vendor", "dist"],
+        &["check", ".", "vendor", "dist"],
+    ] {
+        let ran = project.rasp(args);
+        assert_eq!(ran.code, Some(0), "{args:?}: {}{}", ran.out, ran.err);
+        let said = format!("{}{}", ran.out, ran.err);
+        assert!(!said.contains("Left out"), "{args:?}: {said}");
+    }
+    let ran = project.rasp(&["lint", ".", "vendor"]);
+    assert!(!ran.out.contains("vendor"), "{}", ran.out);
+}
+
+#[test]
+fn short_flags_mean_the_same_together_and_apart() {
+    let project = Project::new(&[("a.py", "x=1\n"), ("b.json", "{\"a\":1}\n")]);
+    for together in ["-lq", "-ql", "-ln", "-ls", "-lv"] {
+        let ran = project.rasp(&["fmt", together]);
+        assert_ne!(ran.code, Some(0), "{together}: {}{}", ran.out, ran.err);
+        for (name, text) in [("a.py", "x=1\n"), ("b.json", "{\"a\":1}\n")] {
+            let after = std::fs::read_to_string(project.root.join(name)).unwrap();
+            assert_eq!(after, text, "{together}");
+        }
+    }
+    for (together, apart) in [("-qn", ["-q", "-n"]), ("-sn", ["-s", "-n"])] {
+        let one = project.rasp(&["fmt", "--check", together]);
+        let two = project.rasp(&["fmt", "--check", apart[0], apart[1]]);
+        assert_eq!((one.code, one.out), (two.code, two.out), "{together}");
+    }
+    if cfg!(feature = "python") {
+        let ran = ran(project
+            .command(&["fmt", "--check", "-q"])
+            .env("RUFF_OUTPUT_FORMAT", "json"));
+        assert!(ran.out.contains("a.py"), "{}", ran.out);
+        assert!(ran.out.contains("b.json"), "{}", ran.out);
+    }
+}
+
+#[test]
+fn installed_packages_do_not_make_a_python_project_a_script_project() {
+    let project = Project::new(&[
+        ("a.py", "x = 1\n"),
+        (".venv/lib/python3.11/site-packages/c/c.js", "debugger\n"),
+    ]);
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let ran = project.rasp(&["lint", ".venv/lib/python3.11/site-packages/c"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+}

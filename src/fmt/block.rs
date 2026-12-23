@@ -20,14 +20,16 @@ fn starts_with(text: &str, word: &str) -> bool {
         .is_some_and(|start| start.eq_ignore_ascii_case(word))
 }
 
+fn is_named(name: &str, tag: &str) -> bool {
+    starts_with(name, tag)
+        && name
+            .get(tag.len()..)
+            .is_some_and(|after| after.starts_with(['>', '/', ' ', '\t', '\r', '\n']))
+}
+
 fn tag_at(rest: &str) -> Option<&'static str> {
     let name = rest.strip_prefix('<')?;
-    TAGS.into_iter().find(|tag| {
-        starts_with(name, tag)
-            && name
-                .get(tag.len()..)
-                .is_some_and(|after| after.starts_with(['>', '/', ' ', '\t', '\r', '\n']))
-    })
+    TAGS.into_iter().find(|tag| is_named(name, tag))
 }
 
 fn end_of_open(text: &str) -> Option<usize> {
@@ -49,10 +51,7 @@ fn end_of_open(text: &str) -> Option<usize> {
 fn ends(text: &str, tag: &str) -> Vec<usize> {
     text.match_indices("</")
         .map(|(at, _)| at)
-        .filter(|at| {
-            text.get(at + 2..)
-                .is_some_and(|name| starts_with(name, tag))
-        })
+        .filter(|at| text.get(at + 2..).is_some_and(|name| is_named(name, tag)))
         .collect()
 }
 
@@ -312,6 +311,8 @@ mod tests {
             "\n// see <script setup> docs\nconst a = ;\n",
             "\nlet s = \"<script>\", b = ;\n",
             "\n/* author: foo@flowers.com */\nconst a = ;\n",
+            "\n// Types come from @flow-typed packages.\nconst a = ;\n",
+            "\nconst A = () => <ScriptLoader>a</ScriptLoader>;\nconst a = ;\n",
         ] {
             for open in [
                 "<script>",

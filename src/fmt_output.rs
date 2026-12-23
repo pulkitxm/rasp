@@ -53,31 +53,59 @@ pub(crate) fn style(args: &[OsString]) -> Option<Style> {
     }
 }
 
-fn without_quiet(arg: &OsString) -> Option<OsString> {
-    let text = arg.to_str().unwrap_or_default();
-    if matches!(text, "--quiet" | "--silent") {
-        return None;
-    }
-    let letters = text
-        .strip_prefix('-')
-        .filter(|letters| !letters.is_empty() && letters.chars().all(|c| "hnqsv".contains(c)));
-    let Some(letters) = letters else {
-        return Some(arg.clone());
-    };
-    let kept: String = letters
-        .chars()
-        .filter(|c| !matches!(c, 'q' | 's'))
-        .collect();
-    (!kept.is_empty()).then(|| format!("-{kept}").into())
+const SHORT: &str = "hlnqsv";
+
+pub(crate) fn apart(args: Vec<OsString>) -> Vec<OsString> {
+    let mut only_paths = false;
+    args.into_iter()
+        .flat_map(|arg| {
+            only_paths |= arg == "--";
+            let letters = arg
+                .to_str()
+                .and_then(|text| text.strip_prefix('-'))
+                .filter(|letters| letters.len() > 1 && letters.chars().all(|c| SHORT.contains(c)));
+            match letters {
+                Some(letters) if !only_paths => {
+                    letters.chars().map(|c| format!("-{c}").into()).collect()
+                }
+                _ => vec![arg],
+            }
+        })
+        .collect()
 }
 
 pub(crate) fn for_ruff(args: &[OsString]) -> Option<Vec<OsString>> {
     let style = style(args)?;
-    let loud: Vec<OsString> = args.iter().filter_map(without_quiet).collect();
-    if style.is_ruff_json() {
-        return (loud.as_slice() != args).then_some(loud);
+    let mut loud: Vec<OsString> = args
+        .iter()
+        .filter(|arg| {
+            !["-q", "-s", "--quiet", "--silent"]
+                .iter()
+                .any(|quiet| arg == quiet)
+        })
+        .cloned()
+        .collect();
+    if !style.is_ruff_json() {
+        return Some(as_json(&loud));
     }
-    Some(as_json(&loud))
+    if loud.as_slice() == args {
+        return None;
+    }
+    if !names_a_format(args) {
+        let format = if style == Style::Lines {
+            "json-lines"
+        } else {
+            "json"
+        };
+        loud.insert(0, format!("{FLAG}={format}").into());
+    }
+    Some(loud)
+}
+
+fn names_a_format(args: &[OsString]) -> bool {
+    args.iter()
+        .filter_map(|arg| arg.to_str())
+        .any(|arg| arg.starts_with(FLAG))
 }
 
 fn as_json(args: &[OsString]) -> Vec<OsString> {
@@ -90,11 +118,7 @@ fn as_json(args: &[OsString]) -> Vec<OsString> {
             _ => arg.clone(),
         });
     }
-    if !replaced
-        .iter()
-        .filter_map(|arg| arg.to_str())
-        .any(|arg| arg.starts_with(FLAG))
-    {
+    if !names_a_format(&replaced) {
         replaced.insert(0, "--output-format=json".into());
     }
     replaced

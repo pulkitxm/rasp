@@ -150,7 +150,8 @@ impl Setup {
                 problem.line_no.max(1)
             ),
             Some(problem) => format!(
-                "could not be parsed: {}",
+                "could not be parsed at line {}: {}",
+                problem.line_no.max(1),
                 problem.description.trim_end_matches('.')
             ),
         }

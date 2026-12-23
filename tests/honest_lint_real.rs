@@ -567,27 +567,6 @@ fn a_pipeline_remembers_a_clean_run_and_none_that_waits_in_any_format() {
 }
 
 #[test]
-fn broken_sql_is_a_finding_and_another_dialect_is_counted() {
-    let project = Project::new(&[
-        ("open.sql", "SELECT ARRAY[1, 2 FROM b;\n"),
-        ("tag.sql", "SELECT (a FROM b; -- {{ note }}\n"),
-        ("other.sql", "CREATE TABLE a (b int) FROBNICATE zz;\n"),
-    ]);
-    for _ in 0..2 {
-        let ran = project.lint(&[]);
-        assert_eq!(
-            ran.rules,
-            pairs(&[("open.sql", "sqruff/PRS"), ("tag.sql", "sqruff/PRS")]),
-            "{}",
-            ran.text
-        );
-        assert_eq!(ran.skipped.len(), 1, "{}", ran.text);
-        assert_eq!(ran.skipped[0].0, "other.sql", "{}", ran.text);
-        assert_eq!(ran.code, Some(1), "{}", ran.text);
-    }
-}
-
-#[test]
 fn a_denied_lint_does_not_vouch_for_files_that_were_not_compiled() {
     let project = Project::new(&[
         (

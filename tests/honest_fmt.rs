@@ -360,3 +360,12 @@ fn front_matter_below_a_comment_keeps_its_lines() {
     assert_eq!(ran.code, Some(2), "{}", ran.text);
     assert!(ran.text.contains("at 4:11"), "{}", ran.text);
 }
+
+#[test]
+fn astro_code_in_markdown_keeps_the_lines_of_its_front_matter() {
+    let text = "```astro\n<!-- a -->\n---\nconst a = 1; // one\nconst b = 2;\n---\n```\n";
+    let project = Project::new(&[("a.md", text)]);
+    assert_eq!(project.fmt(&[]).code, Some(0));
+    let written = std::fs::read_to_string(project.root.join("a.md")).unwrap();
+    assert_eq!(written, text);
+}

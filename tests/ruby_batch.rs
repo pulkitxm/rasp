@@ -318,6 +318,7 @@ fn options_of_the_project_do_not_make_lint_stop_early_or_write() {
         "-F\n",
         "-A\n",
         "'--autocorrect'\n",
+        "--auto-gen-config\n",
         "-x\n",
         "--display-only-fail-level-offenses\n--fail-level F\n",
     ] {
@@ -331,5 +332,6 @@ fn options_of_the_project_do_not_make_lint_stop_early_or_write() {
             assert!(text.contains(rule), "{options}: {rule}: {text}");
         }
         assert_eq!(read(&root, "a.rb"), layout, "{options}: {text}");
+        assert!(!root.join(".rubocop_todo.yml").exists(), "{options}");
     }
 }

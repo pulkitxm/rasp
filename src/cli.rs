@@ -1358,9 +1358,10 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             _ = checked.insert(path);
         }
     }
-    crate::left_out::of_lint(std::mem::take(
-        &mut *left_out.lock().unwrap_or_else(PoisonError::into_inner),
-    ));
+    crate::left_out::of_lint(
+        std::mem::take(&mut *left_out.lock().unwrap_or_else(PoisonError::into_inner)),
+        &targets,
+    );
     external.sort();
     external.dedup();
     Ok(Scan {
@@ -2142,9 +2143,11 @@ fn languages(targets: &[PathBuf]) -> (bool, bool) {
     let mut scripts = false;
     let (present, missing): (Vec<PathBuf>, Vec<PathBuf>) =
         targets.iter().cloned().partition(|target| target.exists());
+    let is_installed = |path: &Path| path.iter().any(|name| name == "site-packages");
+    let wants_installed = targets.iter().any(|target| is_installed(target));
     for path in missing.into_iter().chain(tools::walk(&present)) {
         python |= python::is_python(&path);
-        scripts |= oxlint::is_lintable(&path);
+        scripts |= oxlint::is_lintable(&path) && (wants_installed || !is_installed(&path));
         if python && scripts {
             return (true, true);
         }
@@ -2247,7 +2250,7 @@ fn parse_offset(flag: &str, value: &str) -> Result<usize> {
 fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
     let mut flags = WebFlags::default();
     let mut rest = Vec::with_capacity(raw.len());
-    let mut args = raw.into_iter();
+    let mut args = fmt_output::apart(raw).into_iter();
     while let Some(arg) = args.next() {
         let Some(text) = arg.to_str().map(str::to_owned) else {
             rest.push(arg);

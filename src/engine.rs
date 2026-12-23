@@ -702,6 +702,9 @@ pub(crate) fn walk_by(
         };
         found.append(&mut walk.run());
     }
+    if chooses_files {
+        crate::left_out::were_named(starts);
+    }
     found
 }
 

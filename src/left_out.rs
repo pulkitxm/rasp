@@ -131,7 +131,7 @@ pub(crate) fn python_file(targets: &HashSet<&Path>, file: &Path) {
     let Some(parent) = file.parent() else {
         return;
     };
-    if !parent.iter().any(|name| is_left_out_by_ruff(Some(name))) {
+    if targets.contains(file) || !parent.iter().any(|name| is_left_out_by_ruff(Some(name))) {
         return;
     }
     let folder = parent
@@ -151,7 +151,19 @@ pub(crate) fn python_file(targets: &HashSet<&Path>, file: &Path) {
     }
 }
 
-pub(crate) fn of_lint(folders: BTreeSet<PathBuf>) {
+pub(crate) fn were_named(targets: &[PathBuf]) {
+    let mut folders = FOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
+    if !folders.is_empty() {
+        for target in targets {
+            _ = folders.remove(target);
+        }
+    }
+}
+
+pub(crate) fn of_lint(mut folders: BTreeSet<PathBuf>, targets: &[PathBuf]) {
+    for target in targets {
+        _ = folders.remove(target);
+    }
     *OF_LINT.lock().unwrap_or_else(PoisonError::into_inner) = Some(folders);
 }
 
