@@ -36,6 +36,7 @@ fn toolchains() -> Toolchains {
         &bin.join("rustup"),
         &format!(
             r#"#!/bin/sh
+echo "$*" >>'{state_text}/rustup-calls'
 [ "$RUSTUP_AUTO_INSTALL" = 0 ] || {{ echo "error: rasp let rustup install a toolchain" >&2; exit 3; }}
 case "$*" in
   "which rustfmt")
@@ -80,8 +81,15 @@ fn calls(toolchains: &Toolchains) -> String {
 }
 
 fn fmt(root: &Path, toolchains: &Toolchains, cache: &Path) -> (String, String) {
+    let printed = rasp(root, toolchains, cache, &["fmt", "src/lib.rs"]);
+    let text = std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
+    std::fs::write(root.join("src/lib.rs"), ORIGINAL).unwrap();
+    (text, printed)
+}
+
+fn rasp(root: &Path, toolchains: &Toolchains, cache: &Path, args: &[&str]) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "src/lib.rs"])
+        .args(args)
         .current_dir(root)
         .env(
             "PATH",
@@ -97,14 +105,11 @@ fn fmt(root: &Path, toolchains: &Toolchains, cache: &Path) -> (String, String) {
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
-    let printed = format!(
+    format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
-    );
-    let text = std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
-    std::fs::write(root.join("src/lib.rs"), ORIGINAL).unwrap();
-    (text, printed)
+    )
 }
 
 #[test]
@@ -153,4 +158,26 @@ fn without_any_rustfmt_the_file_fails_with_the_install_hint() {
         printed.contains("rustup component add rustfmt"),
         "{printed}"
     );
+}
+
+#[test]
+fn many_folders_ask_rustup_once_and_print_one_note() {
+    let toolchains = toolchains();
+    let cache = tempfile::tempdir().unwrap();
+    let (_dir, root) = project();
+    std::fs::remove_file(root.join("rust-toolchain.toml")).unwrap();
+    std::fs::remove_dir_all(root.join("src")).unwrap();
+    for folder in 10..50 {
+        let folder = root.join(format!("f{folder}"));
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("lib.rs"), ORIGINAL).unwrap();
+    }
+    for run in 1..=3 {
+        let printed = rasp(&root, &toolchains, cache.path(), &["fmt", "--check", "."]);
+        let notes = printed.matches("rustfmt from stable-test").count();
+        assert_eq!(notes, 1, "{printed}");
+        assert!(printed.contains("/f10 with rustfmt from"), "{printed}");
+        let asked = std::fs::read_to_string(toolchains.state.join("rustup-calls")).unwrap();
+        assert_eq!(asked.lines().count(), 3 * run, "{asked}");
+    }
 }

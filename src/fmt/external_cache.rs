@@ -147,6 +147,9 @@ fn sources(formatter: Formatter, config: &FmtConfig) -> Sources {
         Formatter::Ktlint => Some(Arc::new(|path| {
             Some(project_formatter::formats_kotlin(path).to_string())
         })),
+        Formatter::SwiftFormat => Some(Arc::new(|path| {
+            Some(tools::swift::left_alone(path).to_string())
+        })),
         Formatter::GoogleJavaFormat => {
             let style = config.java.style;
             Some(Arc::new(move |path| {
@@ -190,7 +193,11 @@ fn namespace(
     match formatter {
         Formatter::Shfmt => {
             key.tool(&tools::shell::SHFMT)?;
-            key.home(&[".config/shfmt/editorconfig"]);
+            key.home(&[
+                ".config/shfmt/editorconfig",
+                "Library/Application Support/shfmt/editorconfig",
+            ]);
+            key.app_data(&["shfmt/editorconfig"]);
         }
         Formatter::Gofmt => {}
         #[cfg(feature = "sql")]
@@ -238,7 +245,7 @@ fn namespace(
             key.env(&["DART_", "FLUTTER_", "PUB_"]);
         }
         Formatter::Rustfmt => {
-            tools::rust::format_identity(&mut key);
+            tools::rust::format_identity(&mut key, files);
             key.home(&[
                 "rustfmt.toml",
                 ".rustfmt.toml",
@@ -247,14 +254,7 @@ fn namespace(
                 "Library/Application Support/rustfmt/rustfmt.toml",
                 "Library/Application Support/rustfmt/.rustfmt.toml",
             ]);
-            if let Some(appdata) = std::env::var_os("APPDATA") {
-                key.file(PathBuf::from(&appdata).join("rustfmt").join("rustfmt.toml"));
-                key.file(
-                    PathBuf::from(&appdata)
-                        .join("rustfmt")
-                        .join(".rustfmt.toml"),
-                );
-            }
+            key.app_data(&["rustfmt/rustfmt.toml", "rustfmt/.rustfmt.toml"]);
             key.env(&["RUSTUP_", "RUSTFMT"]);
         }
         Formatter::SwiftFormat => {

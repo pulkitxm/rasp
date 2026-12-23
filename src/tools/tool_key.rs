@@ -76,13 +76,22 @@ impl Key {
             self.candidates
                 .extend(names.iter().map(|name| home.join(name)));
         }
-        if let Some(config) = std::env::var_os("XDG_CONFIG_HOME") {
+        let config = std::env::var_os("XDG_CONFIG_HOME");
+        self.parts.push(format!("{config:?}"));
+        if let Some(config) = config {
             self.candidates.extend(
                 names
                     .iter()
                     .filter_map(|name| name.strip_prefix(".config/"))
                     .map(|name| PathBuf::from(&config).join(name)),
             );
+        }
+    }
+
+    pub(crate) fn app_data(&mut self, names: &[&str]) {
+        if let Some(folder) = std::env::var_os("APPDATA") {
+            self.candidates
+                .extend(names.iter().map(|name| Path::new(&folder).join(name)));
         }
     }
 

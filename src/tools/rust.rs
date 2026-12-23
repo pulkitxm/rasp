@@ -167,20 +167,11 @@ fn resolve(dir: &Path) -> Resolved {
     let Some(rustup_binary) = program("RASP_RUSTUP", "rustup") else {
         return program("RASP_RUSTFMT", "rustfmt").ok_or_else(|| MISSING.to_owned());
     };
-    let scope = scope(dir);
-    if let Some(known) = RESOLVED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(&scope)
-    {
-        return known.clone();
-    }
-    let resolved = installed(&rustup_binary, dir, scope.as_deref());
     RESOLVED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .entry(scope)
-        .or_insert(resolved)
+        .entry(scope(dir))
+        .or_insert_with_key(|scope| installed(&rustup_binary, dir, scope.as_deref()))
         .clone()
 }
 
@@ -243,7 +234,11 @@ fn piped(mut command: Command, stdin: &str) -> Result<Output> {
     crate::child::output(&mut command, Some(stdin), crate::child::Limits::per_file(1))
 }
 
-pub(crate) fn format_identity(key: &mut Key) {
+pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) {
+    let dirs: BTreeSet<PathBuf> = files.iter().map(|file| file_dir(file)).collect();
+    for dir in dirs {
+        drop(resolve(&dir));
+    }
     if let Some(home) = rustup_home() {
         key.file(home.join("settings.toml"));
     }

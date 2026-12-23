@@ -37,6 +37,10 @@ impl Project {
     }
 
     fn formatted(&self, target: &str) -> Vec<&'static str> {
+        self.formatted_with(target, "home")
+    }
+
+    fn formatted_with(&self, target: &str, config_home: &str) -> Vec<&'static str> {
         let log = self.path("log");
         std::fs::write(&log, "").unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -45,7 +49,7 @@ impl Project {
             .env("RASP_CLANG_FORMAT", self.path("clang-format"))
             .env("RASP_SHFMT", self.path("shfmt"))
             .env("RASP_RUSTFMT", self.path("rustfmt"))
-            .env("XDG_CONFIG_HOME", self.path("home"))
+            .env("XDG_CONFIG_HOME", self.path(config_home))
             .env("RASP_CACHE_DIR", self.path("cache"))
             .env_remove("RASP_NO_CACHE")
             .output()
@@ -128,4 +132,6 @@ fn a_changed_global_shfmt_config_formats_every_script_again() {
     std::fs::create_dir_all(project.path("home/shfmt")).unwrap();
     std::fs::write(project.path("home/shfmt/editorconfig"), "root = true\n").unwrap();
     assert_eq!(project.formatted("."), ["left"]);
+    assert_eq!(project.formatted("."), [""; 0]);
+    assert_eq!(project.formatted_with(".", "other"), ["left"]);
 }
