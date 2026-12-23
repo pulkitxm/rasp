@@ -29,7 +29,7 @@ fn rewrites_tags(text: &str, formatted: &str) -> bool {
 
 fn holds_statements(line: &str) -> bool {
     let line = line.trim_start_matches('\u{feff}');
-    opens_tag(line)
+    (opens_tag(line) && !line.trim_start().starts_with("<%="))
         || marked(line).is_some_and(|marked| only_tags(&marked) && marked.contains(STATEMENT))
 }
 

@@ -146,6 +146,26 @@ fn a_tag_that_writes_its_own_lines_keeps_its_indent() {
 }
 
 #[test]
+fn a_long_tag_whose_later_lines_stay_in_place_is_not_joined_to_its_key() {
+    assert_left("a:\n  <%= foo(x,\n  y) %>\n");
+}
+
+#[test]
+fn a_long_output_tag_that_stays_in_place_does_not_stop_the_formatting() {
+    let source = "run: |\n  <%= foo(x,\n    y) %>\nb:   1\n";
+    for source in [source.to_owned(), source.replace('\n', "\r\n")] {
+        let (output, text) = rasp(&source, &[]);
+        assert!(output.status.success(), "{source:?} {output:?}");
+        assert_eq!(
+            text.replace('\r', ""),
+            "run: |\n  <%= foo(x,\n    y) %>\nb: 1\n"
+        );
+        let (output, _) = rasp(&text, &["--check"]);
+        assert!(output.status.success(), "{text:?} {output:?}");
+    }
+}
+
+#[test]
 fn broken_yaml_without_erb_is_an_error() {
     let (output, text) = rasp("a: b\n c: d\n", &[]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
