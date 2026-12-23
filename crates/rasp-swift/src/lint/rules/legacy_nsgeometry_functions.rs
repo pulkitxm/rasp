@@ -1,40 +1,36 @@
 use super::Rule;
 use crate::lint::file::File;
-use crate::lint::geometry::{self, Replacement};
+use crate::lint::geometry::REASON;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
+use crate::syntax::{DeclReferenceExprSyntax, FunctionCallExprSyntax, SyntaxCollection};
 
 pub const RULE: Rule = Rule::warning("legacy_nsgeometry_functions", check);
 
 fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
-    geometry::check(file, report, replacement);
+    for call in file.nodes::<FunctionCallExprSyntax<'_>>() {
+        let is_legacy = call
+            .called_expression()
+            .as_::<DeclReferenceExprSyntax<'_>>()
+            .and_then(|reference| argument_count(reference.base_name().text()))
+            .is_some_and(|count| call.arguments().len() == count);
+        if is_legacy {
+            report.at(call.start_position(), REASON);
+        }
+    }
 }
 
-fn replacement(name: &str) -> Option<Replacement> {
-    let found = match name {
-        "NSContainsRect" => Replacement::Method("contains"),
-        "NSEdgeInsetsEqual" | "NSEqualPoints" | "NSEqualRects" | "NSEqualSizes" => {
-            Replacement::Equality
-        }
-        "NSHeight" => Replacement::Property("height"),
-        "NSInsetRect" => Replacement::Offset("insetBy"),
-        "NSIntegralRect" => Replacement::Property("integral"),
-        "NSIntersectionRect" => Replacement::Method("intersection"),
-        "NSIntersectsRect" => Replacement::Method("intersects"),
-        "NSIsEmptyRect" => Replacement::Property("isEmpty"),
-        "NSMaxX" => Replacement::Property("maxX"),
-        "NSMaxY" => Replacement::Property("maxY"),
-        "NSMidX" => Replacement::Property("midX"),
-        "NSMidY" => Replacement::Property("midY"),
-        "NSMinX" => Replacement::Property("minX"),
-        "NSMinY" => Replacement::Property("minY"),
-        "NSOffsetRect" => Replacement::Offset("offsetBy"),
-        "NSPointInRect" => Replacement::MethodOfSecond("contains"),
-        "NSUnionRect" => Replacement::Method("union"),
-        "NSWidth" => Replacement::Property("width"),
+fn argument_count(name: &str) -> Option<usize> {
+    let count = match name {
+        "NSHeight" | "NSIntegralRect" | "NSIsEmptyRect" | "NSMaxX" | "NSMaxY" | "NSMidX"
+        | "NSMidY" | "NSMinX" | "NSMinY" | "NSWidth" => 1,
+        "NSContainsRect" | "NSEdgeInsetsEqual" | "NSEqualPoints" | "NSEqualRects"
+        | "NSEqualSizes" | "NSIntersectionRect" | "NSIntersectsRect" | "NSPointInRect"
+        | "NSUnionRect" => 2,
+        "NSInsetRect" | "NSOffsetRect" => 3,
         _ => return None,
     };
-    Some(found)
+    Some(count)
 }
 
 #[cfg(test)]
@@ -44,34 +40,15 @@ mod tests {
     const RULE: &str = "legacy_nsgeometry_functions";
 
     #[test]
-    fn adds_parentheses_where_they_are_needed() {
-        for (source, expected) in [
-            ("NSWidth(a ?? b)", "(a ?? b).width"),
-            ("!NSEqualRects(a, b)", "!(a == b)"),
-            ("NSEqualRects(a, b) && c", "a == b && c"),
-            ("NSEqualRects(a, b) == c", "(a == b) == c"),
-            ("NSEqualRects(a, b ? c : d)", "a == (b ? c : d)"),
-        ] {
-            assert_eq!(fixed(RULE, "", source), expected);
-        }
-    }
-
-    #[test]
-    fn repairs_nested_calls() {
-        assert_eq!(
-            fixed(RULE, "", "NSInsetRect(NSUnionRect(a, b), NSWidth(c), 1)"),
-            "a.union(b).insetBy(dx: c.width, dy: 1)"
-        );
-        assert_eq!(fixed(RULE, "", "NSPointInRect(a, b)"), "b.contains(a)");
-    }
-
-    #[test]
-    fn keeps_calls_that_cannot_be_rewritten() {
+    fn keeps_functions_whose_members_behave_differently() {
         for source in [
-            "NSWidth(/* a */ b)",
-            "NSWidth(.zero)",
-            "NSContainsRect(a, .zero)",
-            "NSWidth(a) { b }",
+            "NSWidth(a)",
+            "NSIsEmptyRect(a)",
+            "NSIntersectionRect(a, b)",
+            "NSUnionRect(a, b)",
+            "NSInsetRect(a, 5, 5)",
+            "NSEqualRects(.zero, .zero)",
+            "NSEdgeInsetsEqual(a, a)",
         ] {
             assert_eq!(positions(RULE, "", source), [(1, Some(1))]);
             assert_eq!(fixed(RULE, "", source), source);

@@ -6,7 +6,7 @@ use crate::lint::scopes::{is_declared_around, is_local_name};
 use crate::lint::swift_version;
 use crate::lint::visible_names::Declarations;
 use crate::syntax::{
-    ClosureExprSyntax, CodeBlockItemListSyntax, ConditionElementListSyntax,
+    CatchClauseSyntax, ClosureExprSyntax, CodeBlockItemListSyntax, ConditionElementListSyntax,
     DeclReferenceExprSyntax, ExtensionDeclSyntax, FunctionCallExprSyntax, GuardStmtSyntax,
     IdentifierPatternSyntax, IdentifierTypeSyntax, IfExprSyntax, Keyword, MemberAccessExprSyntax,
     OptionalBindingConditionSyntax, OptionalTypeSyntax, Syntax, SyntaxCollection, SyntaxKind,
@@ -105,6 +105,7 @@ impl Finder<'_> {
             && name != "init"
             && self.is_implicit_here()
             && !self.declarations.contains(name.trim_matches('`'))
+            && !is_bound_implicitly(*access, name.trim_matches('`'))
             && !self.is_unwrapped_optional()
     }
 
@@ -130,6 +131,19 @@ impl Finder<'_> {
             None => !self.checks_only_closures,
         }
     }
+}
+
+fn is_bound_implicitly(access: Syntax<'_>, name: &str) -> bool {
+    access.ancestors().any(|ancestor| match name {
+        "newValue" | "oldValue" => matches!(
+            ancestor.kind(),
+            SyntaxKind::AccessorBlock | SyntaxKind::AccessorDecl
+        ),
+        "error" => ancestor
+            .as_::<CatchClauseSyntax<'_>>()
+            .is_some_and(|clause| clause.catch_items().is_empty()),
+        _ => false,
+    })
 }
 
 fn is_type(node: Syntax<'_>) -> bool {
@@ -309,5 +323,16 @@ mod tests {
         assert_eq!(fix(source), source.replace("self.c()", "c()"));
         let optional = "class A { func f() { b { [weak self] in self.map { _ in 1 } } } }";
         assert_eq!(fix(optional), optional);
+    }
+
+    #[test]
+    fn keeps_self_before_an_implicit_binding() {
+        for source in [
+            "class A { var b: Int { get { 0 } set { run { [self] in self.newValue = newValue } } } }",
+            "class A { var b = 0 { didSet { run { [self] in self.oldValue = 1 } } } }",
+            "class A { func f() { do {} catch { run { [self] in self.error = error } } } }",
+        ] {
+            assert_eq!(fixed("redundant_self", source), source);
+        }
     }
 }

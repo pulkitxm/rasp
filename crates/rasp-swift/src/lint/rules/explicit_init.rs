@@ -1,12 +1,12 @@
 use super::Rule;
-use crate::lint::calls::starts_uppercase;
+use crate::lint::calls::{is_scalar_literal, starts_uppercase};
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::lint::scopes::variables_of;
 use crate::syntax::{
     DeclReferenceExprSyntax, ExprSyntax, FunctionCallExprSyntax, GenericSpecializationExprSyntax,
-    MemberAccessExprSyntax,
+    MemberAccessExprSyntax, SyntaxCollection, SyntaxKind,
 };
 
 pub const RULE: Rule = Rule::warning("explicit_init", check).opt_in();
@@ -37,7 +37,11 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
                             comment.end() <= removed.start && comment.text.starts_with("/*")
                         });
                 let variables = variables.get_or_insert_with(|| variables_of(file));
-                if keeps_comments && !variables.contains(file.text(*base).trim_matches('`')) {
+                if keeps_comments
+                    && !base.is::<MemberAccessExprSyntax<'_>>()
+                    && !passes_one_literal(call)
+                    && !variables.contains(file.text(*base).trim_matches('`'))
+                {
                     report.edit(position, removed, "");
                 }
             }
@@ -45,6 +49,18 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             _ => {}
         }
     }
+}
+
+fn passes_one_literal(call: FunctionCallExprSyntax<'_>) -> bool {
+    call.arguments().only().is_some_and(|argument| {
+        let value = argument.expression();
+        argument.label().is_none()
+            && (is_scalar_literal(value)
+                || matches!(
+                    value.kind(),
+                    SyntaxKind::ArrayExpr | SyntaxKind::DictionaryExpr
+                ))
+    })
 }
 
 fn is_type_name(file: &File<'_>, expression: ExprSyntax<'_>) -> bool {
@@ -100,5 +116,20 @@ mod tests {
         ] {
             assert_eq!(fixed("explicit_init", source), source);
         }
+    }
+
+    #[test]
+    fn keeps_init_where_the_type_name_alone_means_something_else() {
+        for source in [
+            "let a = Meters.init(5)",
+            "let b = Registry.Default.init()",
+            "let c = Set.init([1])",
+        ] {
+            assert_eq!(fixed("explicit_init", source), source);
+        }
+        assert_eq!(
+            fixed("explicit_init", "let a = Meters.init(five)"),
+            "let a = Meters(five)"
+        );
     }
 }

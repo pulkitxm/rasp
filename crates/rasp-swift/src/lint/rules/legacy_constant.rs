@@ -24,7 +24,7 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         }
     }
     for call in file.nodes::<FunctionCallExprSyntax<'_>>() {
-        let Some(constant) = pi(call) else {
+        let Some(has_same_value) = pi(call) else {
             continue;
         };
         let start = call.start_position();
@@ -33,12 +33,12 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             .arguments()
             .iter()
             .any(|argument| argument.label().is_some());
-        let Some(right) = call.right_paren().filter(|_| !has_label) else {
+        let Some(right) = call.right_paren().filter(|_| has_same_value && !has_label) else {
             continue;
         };
         let end = right.end_position_before_trailing_trivia();
         if call.trailing_closure().is_none() && file.comments_between(start, end).is_empty() {
-            report.edit(start, start..end, constant);
+            report.edit(start, start..end, "CGFloat.pi");
         }
     }
 }
@@ -56,14 +56,14 @@ fn can_be_member_access(reference: DeclReferenceExprSyntax<'_>) -> bool {
     )
 }
 
-fn pi(call: FunctionCallExprSyntax<'_>) -> Option<&'static str> {
+fn pi(call: FunctionCallExprSyntax<'_>) -> Option<bool> {
     let argument = call.arguments().only()?.expression();
     let argument = argument.as_::<DeclReferenceExprSyntax<'_>>()?;
     let called = call.called_expression();
     let called = called.as_::<DeclReferenceExprSyntax<'_>>()?;
     match (called.base_name().text(), argument.base_name().text()) {
-        ("CGFloat", "M_PI") => Some("CGFloat.pi"),
-        ("Float", "M_PI") => Some("Float.pi"),
+        ("CGFloat", "M_PI") => Some(true),
+        ("Float", "M_PI") => Some(false),
         _ => None,
     }
 }
@@ -100,6 +100,12 @@ mod tests {
             assert_eq!(positions(RULE, "", source).len(), 1);
             assert_eq!(fixed(RULE, "", source), source);
         }
+    }
+
+    #[test]
+    fn keeps_a_float_of_pi_which_has_another_value() {
+        assert_eq!(positions(RULE, "", "Float(M_PI)").len(), 1);
+        assert_eq!(fixed(RULE, "", "Float(M_PI)"), "Float(M_PI)");
     }
 
     #[test]

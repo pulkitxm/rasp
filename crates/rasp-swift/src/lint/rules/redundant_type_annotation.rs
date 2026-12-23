@@ -1,5 +1,6 @@
 use super::Rule;
 use crate::lint::attributes::has_attribute;
+use crate::lint::declarations::declares_type;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
@@ -72,9 +73,20 @@ fn check_annotation(
     let start = annotation.start_position();
     let end = annotation.end_position_before_trailing_trivia();
     report.at(start, REASON);
-    if file.comments_between(start, end).is_empty() {
+    let is_literal = checks_literals
+        && default_literal_type(value) == Some(type_name)
+        && !declares_type(file, |name| name.ends_with("LiteralType"));
+    if (is_literal || constructs(file, without_unwraps(value), type_name))
+        && file.comments_between(start, end).is_empty()
+    {
         report.edit(start, start..end, "");
     }
+}
+
+fn constructs(file: &File<'_>, value: ExprSyntax<'_>, type_name: &str) -> bool {
+    value
+        .as_::<FunctionCallExprSyntax<'_>>()
+        .is_some_and(|call| file.text(*call.called_expression()) == type_name)
 }
 
 fn declaration(binding: PatternBindingSyntax<'_>) -> Option<VariableDeclSyntax<'_>> {
@@ -152,6 +164,17 @@ mod tests {
         assert_eq!(
             fixed("redundant_type_annotation", "let a: /* why */ A = A()"),
             "let a: /* why */ A = A()"
+        );
+    }
+
+    #[test]
+    fn keeps_a_type_that_the_value_alone_may_not_give() {
+        for source in ["let s: Shape = Shape.unit", "let x: Cfg = Cfg.load()"] {
+            assert_eq!(fixed("redundant_type_annotation", source), source);
+        }
+        assert_eq!(
+            fixed("redundant_type_annotation", "let u: URL = URL(string: a)!"),
+            "let u = URL(string: a)!"
         );
     }
 }

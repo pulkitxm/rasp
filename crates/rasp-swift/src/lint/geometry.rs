@@ -1,26 +1,25 @@
 use super::file::File;
 use super::report::Report;
 use crate::syntax::{
-    BinaryOperatorExprSyntax, DeclReferenceExprSyntax, ExprSyntax, FunctionCallExprSyntax,
-    LabeledExprSyntax, MemberAccessExprSyntax, SequenceExprSyntax, SyntaxCollection, SyntaxKind,
+    DeclReferenceExprSyntax, ExprSyntax, FunctionCallExprSyntax, LabeledExprSyntax,
+    MemberAccessExprSyntax, SyntaxCollection, SyntaxKind,
 };
 
-const REASON: &str = "Struct extension properties and methods are preferred over legacy functions";
+pub const REASON: &str =
+    "Struct extension properties and methods are preferred over legacy functions";
 
 #[derive(Clone, Copy)]
 pub enum Replacement {
     Property(&'static str),
     Method(&'static str),
-    MethodOfSecond(&'static str),
     Offset(&'static str),
-    Equality,
 }
 
 impl Replacement {
     const fn argument_count(self) -> usize {
         match self {
             Self::Property(_) => 1,
-            Self::Method(_) | Self::MethodOfSecond(_) | Self::Equality => 2,
+            Self::Method(_) => 2,
             Self::Offset(_) => 3,
         }
     }
@@ -79,26 +78,6 @@ fn fix(
                 ", dy: ".to_owned(),
                 ")".to_owned(),
             ]
-        }
-        (Replacement::Equality, [left, right]) => {
-            let (open, close) = parentheses(can_hold_comparison(call));
-            let (left_open, left_close) = parentheses(is_operand(*left));
-            let (right_open, right_close) = parentheses(is_operand(*right));
-            vec![
-                format!("{open}{left_open}"),
-                format!("{left_close} == {right_open}"),
-                format!("{right_close}{close}"),
-            ]
-        }
-        (Replacement::MethodOfSecond(name), [argument, receiver])
-            if has_explicit_base(*receiver) && has_explicit_base(*argument) =>
-        {
-            let (open, close) = parentheses(is_postfix(*receiver));
-            let receiver = receiver.trimmed_description();
-            let argument = argument.trimmed_description();
-            let text = format!("{open}{receiver}{close}.{name}({argument})");
-            report.edit(start, start..end, text);
-            return;
         }
         _ => return,
     };
@@ -168,47 +147,4 @@ fn is_postfix(expression: ExprSyntax<'_>) -> bool {
             | SyntaxKind::SubscriptCallExpr
             | SyntaxKind::TupleExpr
     )
-}
-
-fn is_operand(expression: ExprSyntax<'_>) -> bool {
-    is_postfix(expression) || expression.kind() == SyntaxKind::PrefixOperatorExpr
-}
-
-fn can_hold_comparison(call: FunctionCallExprSyntax<'_>) -> bool {
-    let Some(parent) = call.parent() else {
-        return true;
-    };
-    match parent.kind() {
-        SyntaxKind::ExprList => parent
-            .parent()
-            .and_then(|parent| parent.as_::<SequenceExprSyntax<'_>>())
-            .is_none_or(has_only_loose_operators),
-        SyntaxKind::ForceUnwrapExpr
-        | SyntaxKind::FunctionCallExpr
-        | SyntaxKind::MemberAccessExpr
-        | SyntaxKind::OptionalChainingExpr
-        | SyntaxKind::PostfixOperatorExpr
-        | SyntaxKind::PrefixOperatorExpr
-        | SyntaxKind::SubscriptCallExpr => false,
-        _ => true,
-    }
-}
-
-fn has_only_loose_operators(sequence: SequenceExprSyntax<'_>) -> bool {
-    sequence
-        .elements()
-        .iter()
-        .skip(1)
-        .step_by(2)
-        .all(|element| {
-            element.as_::<BinaryOperatorExprSyntax<'_>>().map_or_else(
-                || {
-                    matches!(
-                        element.kind(),
-                        SyntaxKind::AssignmentExpr | SyntaxKind::UnresolvedTernaryExpr
-                    )
-                },
-                |binary| matches!(binary.operator().text(), "&&" | "||"),
-            )
-        })
 }

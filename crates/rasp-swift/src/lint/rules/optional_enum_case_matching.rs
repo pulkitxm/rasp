@@ -3,8 +3,9 @@ use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    ExprSyntax, ExpressionPatternSyntax, OptionalChainingExprSyntax, SwitchCaseItemSyntax,
-    SyntaxCollection, SyntaxKind, TupleExprSyntax,
+    ExprSyntax, ExpressionPatternSyntax, FunctionCallExprSyntax, MemberAccessExprSyntax,
+    OptionalChainingExprSyntax, SwitchCaseItemSyntax, Syntax, SyntaxCollection, SyntaxKind,
+    TupleExprSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("optional_enum_case_matching", check).opt_in();
@@ -46,6 +47,10 @@ fn check_optional(
         return;
     }
     let mark = optional.question_mark();
+    if names_a_case_of_optional(*optional.expression()) {
+        report.at(mark.start_position(), REASON);
+        return;
+    }
     let start = mark.start_position();
     report.at(start, REASON);
     let end = mark.end_position();
@@ -54,6 +59,20 @@ fn check_optional(
     } else {
         report.edit(start, start..end, "");
     }
+}
+
+fn names_a_case_of_optional(mut matched: Syntax<'_>) -> bool {
+    if let Some(call) = matched.as_::<FunctionCallExprSyntax<'_>>() {
+        matched = *call.called_expression();
+    }
+    matched
+        .as_::<MemberAccessExprSyntax<'_>>()
+        .is_some_and(|member| {
+            matches!(
+                member.decl_name().base_name().text().trim_matches('`'),
+                "none" | "some"
+            )
+        })
 }
 
 #[cfg(test)]
@@ -78,6 +97,19 @@ mod tests {
                 "switch a {\ncase (.b?, 1)\n  where c: 1\ndefault: 1\n}"
             ),
             "switch a {\ncase (.b, 1)\n  where c: 1\ndefault: 1\n}"
+        );
+    }
+
+    #[test]
+    fn keeps_the_cases_that_optional_has_too() {
+        let source = "switch k { case .none?: break; case .some?: break }";
+        assert_eq!(fixed("optional_enum_case_matching", source), source);
+        assert_eq!(
+            fixed(
+                "optional_enum_case_matching",
+                "switch k { case .a?: break }"
+            ),
+            "switch k { case .a: break }"
         );
     }
 }

@@ -3,9 +3,9 @@ use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    AvailabilityConditionSyntax, CodeBlockItemSyntax, CodeBlockSyntax, ExpressionStmtSyntax,
-    IfExprSyntax, Syntax, SyntaxCollection, SyntaxKind, TokenKind, TokenSyntax, TriviaPiece,
-    trivia_len,
+    AvailabilityConditionSyntax, CodeBlockItemListSyntax, CodeBlockItemSyntax, CodeBlockSyntax,
+    DeclSyntax, ExpressionStmtSyntax, IfExprSyntax, Syntax, SyntaxCollection, SyntaxKind,
+    TokenKind, TokenSyntax, TriviaPiece, trivia_len,
 };
 
 pub const RULE: Rule = Rule::warning("superfluous_else", check).opt_in();
@@ -30,7 +30,9 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         {
             continue;
         }
-        let is_fixable = is_statement(first_if) && first_if.start_position() >= unwrapped_end;
+        let is_fixable = is_statement(first_if)
+            && !is_alone_in_its_block(first_if)
+            && first_if.start_position() >= unwrapped_end;
         for branch in superfluous(first_if) {
             report.at(branch.keyword.start_position(), REASON);
             if !is_fixable {
@@ -38,7 +40,7 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             }
             match branch.body.as_::<CodeBlockSyntax<'_>>() {
                 Some(body) => {
-                    if unwrap_block(file, &branch, body, report) {
+                    if !declares_names(body) && unwrap_block(file, &branch, body, report) {
                         unwrapped_end = body.right_brace().end_position();
                     }
                 }
@@ -54,6 +56,21 @@ fn is_statement(expression: IfExprSyntax<'_>) -> bool {
             && statement
                 .parent()
                 .is_some_and(|item| item.is::<CodeBlockItemSyntax<'_>>())
+    })
+}
+
+fn is_alone_in_its_block(expression: IfExprSyntax<'_>) -> bool {
+    expression
+        .ancestors()
+        .find_map(|ancestor| ancestor.as_::<CodeBlockItemListSyntax<'_>>())
+        .is_some_and(|list| list.len() == 1)
+}
+
+fn declares_names(body: CodeBlockSyntax<'_>) -> bool {
+    body.statements().iter().any(|statement| {
+        let item = statement.item();
+        item.is::<DeclSyntax<'_>>()
+            || matches!(item.kind(), SyntaxKind::DeferStmt | SyntaxKind::GuardStmt)
     })
 }
 
@@ -273,6 +290,18 @@ mod tests {
             let source = in_function(lines);
             assert_eq!(positions(RULE, &source).len(), 1, "{source}");
             assert_eq!(fixed(RULE, &source), source);
+        }
+    }
+
+    #[test]
+    fn keeps_an_else_whose_names_or_value_would_change() {
+        for source in [
+            "func f() {\n    if b {\n        return\n    } else {\n        defer { u() }\n    }\n    g()\n}\n",
+            "func f() {\n    if b {\n        return\n    } else {\n        let a = 1\n    }\n    g()\n}\n",
+            "func f() {\n    if b {\n        return\n    } else {\n        guard c else { return }\n    }\n    g()\n}\n",
+            "func f() -> Int {\n    if b {\n        throw e\n    } else {\n        1\n    }\n}\n",
+        ] {
+            assert_eq!(fixed(RULE, source), source);
         }
     }
 }

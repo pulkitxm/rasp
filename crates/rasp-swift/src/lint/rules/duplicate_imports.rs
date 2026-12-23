@@ -45,18 +45,8 @@ impl<'a> Import<'a> {
     }
 
     fn is_replaced_by(&self, other: &Self) -> bool {
-        let words = |import: &Self| {
-            let attributes = import.node.attributes().trimmed_description();
-            (attributes, import.node.modifiers().trimmed_description())
-        };
-        let kind = |import: &Self| {
-            let specifier = import.node.import_kind_specifier();
-            specifier.map(|kind| kind.text())
-        };
-        let has_no_words = self.node.attributes().is_empty() && self.node.modifiers().is_empty();
-        self.clauses.starts_with(&other.clauses)
-            && (has_no_words || words(self) == words(other))
-            && (kind(other).is_none() || self.path == other.path && kind(self) == kind(other))
+        let words = |import: &Self| import.node.tokens().map(|token| token.text());
+        self.clauses.starts_with(&other.clauses) && words(self).eq(words(other))
     }
 }
 
@@ -253,6 +243,19 @@ mod tests {
         assert_eq!(
             positions(RULE, "", "import IOKit\nimport IOKit.other"),
             [(2, Some(1))]
+        );
+    }
+
+    #[test]
+    fn removes_only_an_import_that_repeats_another_word_for_word() {
+        let source = "import A\nimport B\nimport struct A.Thing\n";
+        assert_eq!(
+            crate::lint::testing::fixed("duplicate_imports", source),
+            source
+        );
+        assert_eq!(
+            crate::lint::testing::fixed("duplicate_imports", "import A\nimport A\n"),
+            "import A\n"
         );
     }
 }

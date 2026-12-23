@@ -1,4 +1,5 @@
 use super::Rule;
+use crate::lint::declarations::declares_function;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
@@ -34,7 +35,10 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         report.at(position, REASON);
         let start = target.end_position_before_trailing_trivia();
         let end = negation.end_position_before_trailing_trivia();
-        if file.comments_between(start, end).is_empty() && !runs_code(*target) {
+        if file.comments_between(start, end).is_empty()
+            && !runs_code(*target)
+            && !declares_function(file, "!")
+        {
             report.edit(position, start..end, ".toggle()");
         }
     }
@@ -70,5 +74,11 @@ mod tests {
         let source = "flags[next()] = !flags[next()]";
         assert_marked("toggle_bool", "", "↓flags[next()] = !flags[next()]");
         assert_eq!(fixed("toggle_bool", source), source);
+    }
+
+    #[test]
+    fn keeps_code_of_a_file_that_redeclares_the_operator() {
+        let source = "prefix func ! (a: F) -> F { a }\na = !a";
+        assert_eq!(crate::lint::testing::fixed("toggle_bool", source), source);
     }
 }

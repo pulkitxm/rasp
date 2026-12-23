@@ -1,20 +1,16 @@
 use super::Rule;
+use crate::lint::calls::is_plain_value;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    AwaitExprSyntax, BinaryOperatorExprSyntax, CodeBlockItemListSyntax, DeclReferenceExprSyntax,
-    ExprSyntax, IdentifierPatternSyntax, PatternBindingSyntax, ReturnStmtSyntax,
-    SequenceExprSyntax, SyntaxCollection, SyntaxKind, TryExprSyntax, TypeSyntax,
-    VariableDeclSyntax,
+    ClosureExprSyntax, CodeBlockItemListSyntax, DeclReferenceExprSyntax, IdentifierPatternSyntax,
+    PatternBindingSyntax, ReturnStmtSyntax, Syntax, SyntaxCollection, VariableDeclSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("direct_return", check).opt_in();
 
 const REASON: &str = "Directly return the expression instead of assigning it to a variable first";
-const TIGHT_OPERATORS: [&str; 12] = [
-    "+", "-", "*", "/", "%", "&+", "&-", "&*", "<<", ">>", "&", "|",
-];
 
 fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
     for statements in file.nodes::<CodeBlockItemListSyntax<'_>>() {
@@ -43,14 +39,18 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             continue;
         };
         report.at(binding.pattern().start_position(), REASON);
-        if let Some(value) = Value::new(file, variable, binding) {
-            if variable.bindings().len() == 1 {
-                value.replace_statement(file, variable, statement, returned, report);
-            } else {
-                value.replace_name(file, variable, returned, report);
-            }
+        if variable.bindings().len() == 1
+            && !is_in_closure(*variable)
+            && let Some(value) = Value::new(file, variable, binding)
+        {
+            value.replace_statement(file, variable, statement, returned, report);
         }
     }
+}
+
+fn is_in_closure(node: Syntax<'_>) -> bool {
+    node.ancestors()
+        .any(|ancestor| ancestor.is::<ClosureExprSyntax<'_>>())
 }
 
 fn is_named(binding: PatternBindingSyntax<'_>, name: &str) -> bool {
@@ -64,8 +64,6 @@ struct Value<'a> {
     binding: PatternBindingSyntax<'a>,
     start: usize,
     end: usize,
-    prefix: &'static str,
-    suffix: String,
 }
 
 impl<'a> Value<'a> {
@@ -81,29 +79,15 @@ impl<'a> Value<'a> {
         let is_plain = variable.attributes().is_empty()
             && variable.modifiers().is_empty()
             && binding.accessor_block().is_none()
+            && binding.type_annotation().is_none()
+            && is_plain_value(expression)
             && file
                 .comments_between(before, expression.start_position())
                 .is_empty();
-        if !is_plain {
-            return None;
-        }
-        let end = expression.end_position_before_trailing_trivia();
-        let Some(annotation) = binding.type_annotation() else {
-            return Some(Self {
-                binding,
-                start: expression.position(),
-                end,
-                prefix: "",
-                suffix: String::new(),
-            });
-        };
-        let (prefix, suffix) = cast(file, expression, annotation.type_())?;
-        Some(Self {
+        is_plain.then(|| Self {
             binding,
-            start: expression.start_position(),
-            end,
-            prefix,
-            suffix,
+            start: expression.position(),
+            end: expression.end_position_before_trailing_trivia(),
         })
     }
 
@@ -142,9 +126,9 @@ impl<'a> Value<'a> {
             variable.position().max(indent.len())
         };
         let keyword = &file.source[statement.start_position()..returned.start_position()];
-        let opening = format!("{leading}{keyword}{}", self.prefix);
+        let opening = format!("{leading}{keyword}");
         report.edit(self.position(), start..self.start, opening);
-        let mut closing = self.suffix.clone();
+        let mut closing = String::new();
         for comment in comments {
             closing.push(' ');
             closing.push_str(comment);
@@ -169,83 +153,6 @@ impl<'a> Value<'a> {
             report.edit(self.position(), end..semicolon.end_position(), "");
         }
     }
-
-    fn replace_name(
-        &self,
-        file: &File<'a>,
-        variable: VariableDeclSyntax<'a>,
-        returned: DeclReferenceExprSyntax<'a>,
-        report: &mut Report<'_, '_>,
-    ) {
-        let name = returned.base_name().text();
-        let following = variable
-            .bindings()
-            .iter()
-            .skip(self.binding.index_in_parent() + 1);
-        let is_used_beside = following
-            .into_iter()
-            .any(|binding| binding.tokens().any(|token| token.text() == name));
-        let removed = if self.binding.trailing_comma().is_some() {
-            self.binding.start_position()..self.binding.end_position()
-        } else {
-            let start = self
-                .binding
-                .previous_token()
-                .map_or(self.end, |comma| comma.position());
-            start..self.end
-        };
-        if !is_used_beside && file.comments_between(removed.start, removed.end).is_empty() {
-            report.edit(self.position(), removed, "");
-            let value = &file.source[self.start..self.end];
-            let text = format!("{}{value}{}", self.prefix, self.suffix);
-            let range = returned.start_position()..returned.end_position_before_trailing_trivia();
-            report.edit(self.position(), range, text);
-        }
-    }
-}
-
-fn cast(
-    file: &File<'_>,
-    value: ExprSyntax<'_>,
-    target: TypeSyntax<'_>,
-) -> Option<(&'static str, String)> {
-    let is_impossible = matches!(value.kind(), SyntaxKind::IfExpr | SyntaxKind::SwitchExpr)
-        || target.kind() == SyntaxKind::ImplicitlyUnwrappedOptionalType
-        || target.tokens().any(|token| token.text() == "some");
-    if is_impossible {
-        return None;
-    }
-    let target = file.text(*target);
-    Some(if binds_looser_than_a_cast(value) {
-        ("(", format!(") as {target}"))
-    } else {
-        ("", format!(" as {target}"))
-    })
-}
-
-fn binds_looser_than_a_cast(value: ExprSyntax<'_>) -> bool {
-    let mut inner = value;
-    loop {
-        if let Some(attempt) = inner.as_::<TryExprSyntax<'_>>() {
-            inner = attempt.expression();
-        } else if let Some(wait) = inner.as_::<AwaitExprSyntax<'_>>() {
-            inner = wait.expression();
-        } else {
-            break;
-        }
-    }
-    inner
-        .as_::<SequenceExprSyntax<'_>>()
-        .is_some_and(|sequence| {
-            sequence.elements().iter().any(|element| {
-                element.kind() == SyntaxKind::UnresolvedTernaryExpr
-                    || element
-                        .as_::<BinaryOperatorExprSyntax<'_>>()
-                        .is_some_and(|operator| {
-                            !TIGHT_OPERATORS.contains(&operator.operator().text())
-                        })
-            })
-        })
 }
 
 #[cfg(test)]
@@ -275,6 +182,25 @@ mod tests {
         assert_eq!(
             fixed("direct_return", "func f() { lazy var b = 1\n  return b }"),
             "func f() { lazy var b = 1\n  return b }"
+        );
+    }
+
+    #[test]
+    fn keeps_values_that_the_return_type_could_change() {
+        for source in [
+            "func f() -> P? { let x = make()\n  return x }",
+            "func f() -> CGFloat { let w: CGFloat = d\n  return w }",
+            "func f() -> Int { let a = next(), b = 1\n  return a }",
+            "let f = { let b = 1\n  return b }",
+        ] {
+            assert_eq!(fixed("direct_return", source), source);
+        }
+        assert_eq!(
+            fixed(
+                "direct_return",
+                "func f() -> Int { let b = a.c\n  return b }"
+            ),
+            "func f() -> Int {   return a.c }"
         );
     }
 }

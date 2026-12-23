@@ -1,14 +1,16 @@
 use super::Rule;
+use crate::lint::declarations::declares_type;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
     ArrayTypeSyntax, AsExprSyntax, AttributedTypeSyntax, DictionaryTypeSyntax,
     FunctionParameterSyntax, GenericArgumentClauseSyntax, GenericSpecializationExprSyntax,
-    IdentifierTypeSyntax, ImplicitlyUnwrappedOptionalTypeSyntax, IsExprSyntax,
+    IdentifierTypeSyntax, ImplicitlyUnwrappedOptionalTypeSyntax, IsExprSyntax, Keyword,
     MemberAccessExprSyntax, MemberTypeSyntax, MetatypeTypeSyntax, OptionalTypeSyntax,
-    ReturnClauseSyntax, SameTypeRequirementSyntax, Syntax, SyntaxCollection, SyntaxKind,
-    TupleTypeSyntax, TypeAnnotationSyntax, TypeInitializerClauseSyntax, TypeSyntax,
+    PatternBindingSyntax, ReturnClauseSyntax, SameTypeRequirementSyntax, Syntax, SyntaxCollection,
+    SyntaxKind, TupleTypeSyntax, TypeAnnotationSyntax, TypeInitializerClauseSyntax, TypeSyntax,
+    VariableDeclSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("syntactic_sugar", check);
@@ -221,11 +223,33 @@ fn fix<'a>(
     let loses_comments = edits
         .iter()
         .any(|(range, _)| !file.comments_between(range.start, range.end).is_empty());
-    if !loses_comments && !is_in_case_pattern(node) {
+    let changes_default = matches!(sugar, Sugar::Optional) && is_variable_without_value(node);
+    if !loses_comments && !is_in_case_pattern(node) && !changes_default && !redeclares_sugar(file) {
         for (range, text) in edits {
             report.edit(node.start_position(), range, text);
         }
     }
+}
+
+fn redeclares_sugar(file: &File<'_>) -> bool {
+    declares_type(file, |name| {
+        Sugar::named(name).is_some() || name == "ImplicitlyUnwrappedOptional"
+    })
+}
+
+fn is_variable_without_value(node: Syntax<'_>) -> bool {
+    let binding = node
+        .ancestors()
+        .find_map(|ancestor| ancestor.as_::<TypeAnnotationSyntax<'_>>())
+        .and_then(|annotation| annotation.parent())
+        .and_then(|parent| parent.as_::<PatternBindingSyntax<'_>>());
+    binding.is_some_and(|binding| {
+        binding.initializer().is_none()
+            && binding
+                .ancestors()
+                .find_map(|ancestor| ancestor.as_::<VariableDeclSyntax<'_>>())
+                .is_some_and(|variable| variable.binding_specifier().is_keyword(Keyword::Var))
+    })
 }
 
 fn is_in_case_pattern(node: Syntax<'_>) -> bool {
@@ -291,5 +315,28 @@ mod tests {
         ] {
             assert_eq!(fixed(RULE, "", source), source);
         }
+    }
+
+    #[test]
+    fn keeps_types_whose_short_spelling_means_something_else() {
+        for source in [
+            "struct S { var a: Optional<Int> }",
+            "@Once var x: Optional<Int>",
+            "struct A { struct Array<T> {}; let a: Array<Int> }",
+            "func f<Optional>(a: Optional<Int>) {}",
+        ] {
+            assert_eq!(
+                crate::lint::testing::fixed("syntactic_sugar", source),
+                source
+            );
+        }
+        assert_eq!(
+            crate::lint::testing::fixed("syntactic_sugar", "let a: Optional<Int> = 1"),
+            "let a: Int? = 1"
+        );
+        assert_eq!(
+            crate::lint::testing::fixed("syntactic_sugar", "var a: Array<Int>"),
+            "var a: [Int]"
+        );
     }
 }

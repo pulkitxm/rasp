@@ -1,4 +1,5 @@
 use super::Rule;
+use crate::lint::declarations::declares_function;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
@@ -17,7 +18,9 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             continue;
         };
         report_operators(file, condition, report);
-        split_element(file, condition, report);
+        if !declares_function(file, "&&") {
+            split_element(file, condition, report);
+        }
     }
 }
 
@@ -153,6 +156,15 @@ mod tests {
         assert_eq!(
             fixed("prefer_condition_list", "if a && b && f { } {}"),
             "if a, b, (f { }) {}"
+        );
+    }
+
+    #[test]
+    fn keeps_code_of_a_file_that_redeclares_the_operator() {
+        let source = "func && (a: F, b: F) -> F { a }\nif a && b {}";
+        assert_eq!(
+            crate::lint::testing::fixed("prefer_condition_list", source),
+            source
         );
     }
 }

@@ -19,62 +19,23 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         let Some(members) = accessed_members(closure) else {
             continue;
         };
-        if ignores_identity && members.is_empty() || !accepts_key_path(closure, restricts) {
+        if ignores_identity && members == 0 || !accepts_key_path(closure, restricts) {
             continue;
         }
-        let position = closure.start_position();
-        report.at(position, REASON);
-        if members.iter().any(|member| !is_plain(*member)) || is_base(*closure) {
-            continue;
-        }
-        let key_path = key_path(&members);
-        let end = closure.end_position_before_trailing_trivia();
-        match trailing_call(closure) {
-            Some(call) => {
-                let start = call
-                    .called_expression()
-                    .end_position_before_trailing_trivia();
-                let label = name(call).and_then(|name| argument_label(name.text()));
-                if call.arguments().is_empty() && file.comments_between(start, end).is_empty() {
-                    let label = label.map_or(String::new(), |label| format!("{label}: "));
-                    report.edit(position, start..end, format!("({label}{key_path})"));
-                }
-            }
-            None if file.comments_between(position, end).is_empty() => {
-                report.edit(position, position..end, key_path);
-            }
-            None => {}
-        }
+        report.at(closure.start_position(), REASON);
     }
 }
 
-fn accessed_members(closure: ClosureExprSyntax<'_>) -> Option<Vec<DeclReferenceExprSyntax<'_>>> {
+fn accessed_members(closure: ClosureExprSyntax<'_>) -> Option<usize> {
     let parameter = closure_parameter(closure)?;
     let mut expression = closure.statements().only()?.item();
-    let mut members = Vec::new();
+    let mut members = 0;
     while let Some(access) = expression.as_::<MemberAccessExprSyntax<'_>>() {
-        members.push(access.decl_name());
+        members += 1;
         expression = *access.base()?;
     }
-    members.reverse();
     let base = expression.as_::<DeclReferenceExprSyntax<'_>>()?;
     (base.base_name().text() == parameter).then_some(members)
-}
-
-fn is_plain(member: DeclReferenceExprSyntax<'_>) -> bool {
-    member.argument_names().is_none()
-        && member.module_selector().is_none()
-        && !matches!(member.base_name().text(), "init" | "Type")
-}
-
-fn key_path(members: &[DeclReferenceExprSyntax<'_>]) -> String {
-    if members.is_empty() {
-        return r"\.self".to_owned();
-    }
-    let names = members
-        .iter()
-        .map(|member| format!(".{}", member.base_name().text()));
-    std::iter::once(r"\".to_owned()).chain(names).collect()
 }
 
 fn accepts_key_path(closure: ClosureExprSyntax<'_>, restricts: bool) -> bool {
@@ -119,33 +80,18 @@ fn name(call: FunctionCallExprSyntax<'_>) -> Option<TokenSyntax<'_>> {
 
 fn is_standard(call: FunctionCallExprSyntax<'_>) -> bool {
     name(call).is_some_and(|name| {
-        argument_label(name.text()).is_some()
-            || matches!(
-                name.text(),
-                "allSatisfy" | "compactMap" | "filter" | "flatMap" | "map"
-            )
-    })
-}
-
-fn argument_label(function: &str) -> Option<&'static str> {
-    match function {
-        "contains" | "first" => Some("where"),
-        "drop" | "prefix" => Some("while"),
-        "partition" => Some("by"),
-        _ => None,
-    }
-}
-
-fn is_base(closure: Syntax<'_>) -> bool {
-    closure.parent().is_some_and(|parent| {
         matches!(
-            parent.kind(),
-            SyntaxKind::ForceUnwrapExpr
-                | SyntaxKind::MacroExpansionDecl
-                | SyntaxKind::MemberAccessExpr
-                | SyntaxKind::OptionalChainingExpr
-                | SyntaxKind::PostfixOperatorExpr
-                | SyntaxKind::SubscriptCallExpr
+            name.text(),
+            "allSatisfy"
+                | "compactMap"
+                | "contains"
+                | "drop"
+                | "filter"
+                | "first"
+                | "flatMap"
+                | "map"
+                | "partition"
+                | "prefix"
         )
     })
 }
@@ -155,22 +101,14 @@ mod tests {
     use crate::lint::testing::fixed;
 
     #[test]
-    fn keeps_code_that_a_key_path_cannot_replace() {
-        assert_eq!(
-            fixed("prefer_key_path", "a.map { $0.b(c:) }"),
-            "a.map { $0.b(c:) }"
-        );
-        assert_eq!(
-            fixed("prefer_key_path", "a.map { /* why */ $0.b }"),
-            "a.map { /* why */ $0.b }"
-        );
-    }
-
-    #[test]
-    fn adds_the_label_of_a_trailing_closure() {
-        assert_eq!(
-            fixed("prefer_key_path", "a.first { $0.b }"),
-            r#"a.first(where: \.b)"#
-        );
+    fn keeps_what_only_types_could_rewrite_safely() {
+        for source in [
+            "let f = { (s: String) in s.count }",
+            "let sink: (S) -> Void = { $0.n }",
+            "a.map { $0.hello }",
+            "a.first { $0.b }",
+        ] {
+            assert_eq!(fixed("prefer_key_path", source), source);
+        }
     }
 }

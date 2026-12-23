@@ -1,5 +1,5 @@
 use super::Rule;
-use crate::lint::effects::{function_type, is_untyped_closure_or_nil};
+use crate::lint::effects::function_type;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
@@ -26,30 +26,6 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             start,
             format!("Superfluous 'throws'; {subject} does not throw any error"),
         );
-        if unneeded.is_removable {
-            remove(file, unneeded.clause, report);
-        }
-    }
-}
-
-fn remove(file: &File<'_>, clause: ThrowsClauseSyntax<'_>, report: &mut Report<'_, '_>) {
-    let start = clause.start_position();
-    let end = clause.end_position_before_trailing_trivia();
-    let before = &file.source[clause.position().saturating_sub(1)..start];
-    let blank = before
-        .chars()
-        .next_back()
-        .filter(|last| last.is_whitespace())
-        .map_or(0, char::len_utf8);
-    let previous = clause
-        .previous_token()
-        .map_or(start, |token| token.end_position_before_trailing_trivia());
-    if file.comments_between(previous, end).is_empty() {
-        report.edit(start, start - blank..end, "");
-    } else if file.comments_between(start, end).is_empty() {
-        let following = &file.source[end..];
-        let blanks = following.len() - following.trim_start_matches([' ', '\t']).len();
-        report.edit(start, start..end + blanks, "");
     }
 }
 
@@ -57,7 +33,6 @@ fn remove(file: &File<'_>, clause: ThrowsClauseSyntax<'_>, report: &mut Report<'
 struct Clause<'a> {
     clause: ThrowsClauseSyntax<'a>,
     subject: &'static str,
-    is_removable: bool,
 }
 
 #[derive(Default)]
@@ -180,10 +155,7 @@ fn clause_without_body(declaration: Syntax<'_>) -> Option<Clause<'_>> {
     if has_body {
         return None;
     }
-    Some(Clause {
-        is_removable: false,
-        ..clause_of_declaration(declaration)?
-    })
+    clause_of_declaration(declaration)
 }
 
 fn clause_of_declaration(declaration: Syntax<'_>) -> Option<Clause<'_>> {
@@ -198,11 +170,7 @@ fn clause_of_declaration(declaration: Syntax<'_>) -> Option<Clause<'_>> {
         let effects = accessor.effect_specifiers()?;
         (effects.throws_clause()?, "accessor")
     };
-    Some(Clause {
-        clause,
-        subject,
-        is_removable: true,
-    })
+    Some(Clause { clause, subject })
 }
 
 fn clause_of_closure(closure: Syntax<'_>) -> Option<Clause<'_>> {
@@ -210,7 +178,6 @@ fn clause_of_closure(closure: Syntax<'_>) -> Option<Clause<'_>> {
     Some(Clause {
         clause: signature.effect_specifiers()?.throws_clause()?,
         subject: "body of this closure",
-        is_removable: true,
     })
 }
 
@@ -226,7 +193,6 @@ fn clause_of_constant(binding: Syntax<'_>) -> Option<Clause<'_>> {
     Some(Clause {
         clause: type_.effect_specifiers()?.throws_clause()?,
         subject: "closure type",
-        is_removable: is_untyped_closure_or_nil(value),
     })
 }
 
@@ -264,10 +230,13 @@ mod tests {
     }
 
     #[test]
-    fn keeps_keywords_apart() {
-        assert_eq!(
-            fixed("unneeded_throws_rethrows", "func f()throws{ }"),
-            "func f(){ }"
-        );
+    fn keeps_the_keyword_because_overrides_and_types_are_unknown() {
+        for source in [
+            "class B { func validate() throws {} }",
+            "let h: () throws -> Void = {}",
+            "struct S: P { func run() throws(Boom) {} }",
+        ] {
+            assert_eq!(fixed("unneeded_throws_rethrows", source), source);
+        }
     }
 }

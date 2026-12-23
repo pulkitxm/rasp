@@ -1,5 +1,4 @@
 use super::Rule;
-use crate::lint::access::level_modifier;
 use crate::lint::attributes::{has_modifier, has_private_modifier};
 use crate::lint::declarations::{is_type_member, members_with_conditional};
 use crate::lint::file::File;
@@ -8,7 +7,7 @@ use crate::lint::report::Report;
 use crate::lint::test_classes::TestParents;
 use crate::syntax::{
     DeclModifierListSyntax, DeclSyntax, FunctionDeclSyntax, IdentifierPatternSyntax, Keyword,
-    Syntax, SyntaxCollection, SyntaxKind, TokenSyntax, VariableDeclSyntax,
+    SyntaxCollection, SyntaxKind, TokenSyntax, VariableDeclSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("test_case_accessibility", check).opt_in();
@@ -22,7 +21,6 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         for member in members_with_conditional(class.member_block().members()) {
             if let Some(position) = position_to_report(member, &prefixes) {
                 report.at(position, REASON);
-                make_private(*member, position, report);
             }
         }
     }
@@ -88,29 +86,6 @@ fn named_type(
     ))
 }
 
-fn make_private(member: Syntax<'_>, position: usize, report: &mut Report<'_, '_>) {
-    let level = member
-        .child_as::<DeclModifierListSyntax<'_>>(MODIFIERS)
-        .and_then(level_modifier);
-    if let Some((_, modifier)) = level {
-        let start = modifier.start_position();
-        let end = modifier.end_position_before_trailing_trivia();
-        report.edit(position, start..end, "private");
-    } else {
-        let start = member
-            .as_::<FunctionDeclSyntax<'_>>()
-            .map_or(position, start_after_attributes);
-        report.edit(position, start..start, "private ");
-    }
-}
-
-fn start_after_attributes(function: FunctionDeclSyntax<'_>) -> usize {
-    function.modifiers().iter().next().map_or_else(
-        || function.func_keyword().start_position(),
-        |modifier| modifier.start_position(),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use crate::lint::testing::{fixed, positions, positions_with};
@@ -132,24 +107,12 @@ mod tests {
     }
 
     #[test]
-    fn an_explicit_level_is_replaced() {
-        assert_eq!(
-            fixed(
-                RULE,
-                "class A: XCTestCase {\n@objc public func b() {}\npublic let c = 1\n}\n"
-            ),
-            "class A: XCTestCase {\n@objc private func b() {}\nprivate let c = 1\n}\n"
-        );
-    }
-
-    #[test]
-    fn a_missing_level_is_added() {
-        assert_eq!(
-            fixed(
-                RULE,
-                "class A: XCTestCase {\n@objc func b() {}\nstatic let c = 1\n}\n"
-            ),
-            "class A: XCTestCase {\n@objc private func b() {}\nstatic private let c = 1\n}\n"
-        );
+    fn keeps_members_that_other_files_or_protocols_may_need() {
+        for source in [
+            "class A: XCTestCase {\n@objc public func b() {}\npublic let c = 1\n}\n",
+            "protocol P { func b() }\nclass A: XCTestCase, P {\nfunc b() {}\n}\n",
+        ] {
+            assert_eq!(fixed(RULE, source), source);
+        }
     }
 }

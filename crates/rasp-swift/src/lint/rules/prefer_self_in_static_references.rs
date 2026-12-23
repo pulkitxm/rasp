@@ -1,14 +1,15 @@
 use super::Rule;
+use crate::lint::attributes::has_modifier;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::lint::scopes::{is_conditional_member, is_declared_around, is_local_name};
 use crate::syntax::{
     ActorDeclSyntax, ClassDeclSyntax, DeclReferenceExprSyntax, EnumDeclSyntax, ExtensionDeclSyntax,
-    IdentifierTypeSyntax, MacroExpansionExprSyntax, MemberAccessExprSyntax, MemberTypeSyntax,
-    PatternBindingSyntax, ProtocolDeclSyntax, StructDeclSyntax, Syntax, SyntaxCollection,
-    SyntaxKind, TokenSyntax, TypeAliasDeclSyntax, TypeAnnotationSyntax, TypeSyntax,
-    VariableDeclSyntax,
+    IdentifierTypeSyntax, Keyword, MacroExpansionExprSyntax, MemberAccessExprSyntax,
+    MemberTypeSyntax, PatternBindingSyntax, ProtocolDeclSyntax, StructDeclSyntax, Syntax,
+    SyntaxCollection, SyntaxKind, TokenSyntax, TypeAliasDeclSyntax, TypeAnnotationSyntax,
+    TypeSyntax, VariableDeclSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("prefer_self_in_static_references", check).opt_in();
@@ -24,16 +25,17 @@ const TYPE_DECLARATIONS: [SyntaxKind; 4] = [
 struct Scope<'a> {
     name: Vec<&'a str>,
     is_class: bool,
+    is_fixable: bool,
 }
 
 fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
     let mut references = Vec::new();
     collect(*file.root, None, false, &mut references);
-    for (name, reference) in references {
+    for (name, reference, is_fixable) in references {
         let start = name.start_position();
         let end = reference.end_position_before_trailing_trivia();
         report.at(start, REASON);
-        if is_replaceable(name) && file.comments_between(start, end).is_empty() {
+        if is_fixable && is_replaceable(name) && file.comments_between(start, end).is_empty() {
             report.edit(start, start..end, "Self");
         }
     }
@@ -43,7 +45,7 @@ fn collect<'a>(
     node: Syntax<'a>,
     outer: Option<&Scope<'a>>,
     is_in_body: bool,
-    references: &mut Vec<(TokenSyntax<'a>, Syntax<'a>)>,
+    references: &mut Vec<(TokenSyntax<'a>, Syntax<'a>, bool)>,
 ) {
     if node.kind() == SyntaxKind::ActorDecl {
         return;
@@ -60,7 +62,9 @@ fn collect<'a>(
         if is_extended_type(node) || is_skipped(node, scope, is_in_body) {
             return;
         }
-        references.extend(reference(node, scope));
+        let is_fixable = scope.is_fixable;
+        references
+            .extend(reference(node, scope).map(|(name, reference)| (name, reference, is_fixable)));
     }
     for child in node.children() {
         collect(child, scope, is_in_body, references);
@@ -68,7 +72,9 @@ fn collect<'a>(
 }
 
 fn opened_scope(node: Syntax<'_>) -> Option<Option<Scope<'_>>> {
+    let mut is_fixable = true;
     let (name, members, is_class) = if let Some(class) = node.as_::<ClassDeclSyntax<'_>>() {
+        is_fixable = has_modifier(class.modifiers(), Keyword::Final);
         (vec![class.name().text()], class.member_block(), true)
     } else if let Some(declaration) = node.as_::<StructDeclSyntax<'_>>() {
         let name = declaration.name().text();
@@ -80,6 +86,7 @@ fn opened_scope(node: Syntax<'_>) -> Option<Option<Scope<'_>>> {
         let Some(name) = type_name(extension.extended_type()) else {
             return Some(None);
         };
+        is_fixable = false;
         (name, extension.member_block(), true)
     } else {
         return (node.kind() == SyntaxKind::ProtocolDecl).then_some(None);
@@ -87,7 +94,12 @@ fn opened_scope(node: Syntax<'_>) -> Option<Option<Scope<'_>>> {
     let is_shadowed = members.members().iter().any(|member| {
         declared_type(*member.decl()).is_some_and(|declared| name == [declared.text()])
     });
-    Some((!is_shadowed).then_some(Scope { name, is_class }))
+    let scope = Scope {
+        name,
+        is_class,
+        is_fixable,
+    };
+    Some((!is_shadowed).then_some(scope))
 }
 
 fn type_name(mut extended: TypeSyntax<'_>) -> Option<Vec<&str>> {
@@ -321,5 +333,22 @@ mod tests {
         ] {
             assert_eq!(fixed("prefer_self_in_static_references", source), source);
         }
+    }
+
+    #[test]
+    fn keeps_the_name_where_self_may_be_another_type() {
+        for source in [
+            "class B { static let a = 1; func f() -> Int { B.a } }",
+            r#"struct S {}; extension S { static let a = 1; func f() -> Int { S.a } }"#,
+        ] {
+            assert_eq!(fixed("prefer_self_in_static_references", source), source);
+        }
+        assert_eq!(
+            fixed(
+                "prefer_self_in_static_references",
+                "final class B { static let a = 1; func f() -> Int { B.a } }"
+            ),
+            "final class B { static let a = 1; func f() -> Int { Self.a } }"
+        );
     }
 }

@@ -1,6 +1,6 @@
 use crate::syntax::{
-    AttributedTypeSyntax, ClosureExprSyntax, ExprSyntax, FunctionTypeSyntax, OptionalTypeSyntax,
-    SyntaxCollection, SyntaxKind, TupleExprSyntax, TupleTypeSyntax, TypeSyntax,
+    AttributedTypeSyntax, FunctionTypeSyntax, OptionalTypeSyntax, SyntaxCollection,
+    TupleTypeSyntax, TypeSyntax,
 };
 
 pub fn function_type(
@@ -17,17 +17,4 @@ pub fn function_type(
         return type_.as_();
     };
     function_type(inner, allows_attributes)
-}
-
-pub fn is_untyped_closure_or_nil(value: ExprSyntax<'_>) -> bool {
-    if let Some(tuple) = value.as_::<TupleExprSyntax<'_>>() {
-        let only = tuple.elements().only();
-        return only.is_some_and(|element| is_untyped_closure_or_nil(element.expression()));
-    }
-    value.kind() == SyntaxKind::NilLiteralExpr
-        || value.as_::<ClosureExprSyntax<'_>>().is_some_and(|closure| {
-            closure
-                .signature()
-                .is_none_or(|signature| signature.effect_specifiers().is_none())
-        })
 }

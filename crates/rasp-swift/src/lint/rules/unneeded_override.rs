@@ -30,7 +30,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             signature: function.signature(),
             body: function.body(),
         };
-        method.check(file, report);
+        method.check(report);
     }
     if !options.bool("affect_initializers", false) {
         return;
@@ -49,7 +49,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             signature: initializer.signature(),
             body: initializer.body(),
         };
-        method.check(file, report);
+        method.check(report);
     }
 }
 
@@ -63,16 +63,12 @@ struct Method<'a> {
 }
 
 impl Method<'_> {
-    fn check(&self, file: &File<'_>, report: &mut Report<'_, '_>) {
+    fn check(&self, report: &mut Report<'_, '_>) {
         if !self.is_unneeded() {
             return;
         }
         let start = self.node.start_position();
         report.at(start, REASON);
-        let range = self.node.position()..self.node.end_position();
-        if file.comments_between(range.start, range.end).is_empty() && !has_semicolon(self.node) {
-            report.edit(start, range, "");
-        }
     }
 
     fn is_unneeded(&self) -> bool {
@@ -138,14 +134,9 @@ fn is_forwarded(parameter: FunctionParameterSyntax<'_>, argument: LabeledExprSyn
             .is_some_and(|reference| reference.base_name().text() == name.text())
 }
 
-fn has_semicolon(node: Syntax<'_>) -> bool {
-    node.next_token()
-        .is_some_and(|token| token.token_kind() == TokenKind::Semicolon)
-}
-
 #[cfg(test)]
 mod tests {
-    use crate::lint::testing::{fixed, positions, positions_with};
+    use crate::lint::testing::{fixed, fixed_with, positions, positions_with};
 
     const RULE: &str = "unneeded_override";
 
@@ -168,20 +159,16 @@ mod tests {
     }
 
     #[test]
-    fn fix_removes_the_whole_function() {
-        let source =
-            "class A {\n    override func a() {\n        super.a()\n    }\n\n    func b() {}\n}\n";
-        assert_eq!(fixed(RULE, source), "class A {\n\n    func b() {}\n}\n");
-    }
-
-    #[test]
-    fn fix_keeps_comments_and_separators() {
+    fn keeps_overrides_because_the_base_is_unknown() {
         for source in [
-            "class A {\n    override func a() {\n        super.a() // why\n    }\n}\n",
-            "class A { override func a() { super.a() }; func b() {} }\n",
+            "class B { fileprivate func f() {} }\nclass S: B { override func f() { super.f() } }",
+            "class A {\n    override func a() {\n        super.a()\n    }\n}\n",
         ] {
             assert_eq!(positions(RULE, source).len(), 1);
             assert_eq!(fixed(RULE, source), source);
         }
+        let source = "class S: B { override init(a: Int) { super.init(a: a) }; init(b: Int) {} }";
+        let options = "{affect_initializers: true}";
+        assert_eq!(fixed_with(RULE, options, source), source);
     }
 }

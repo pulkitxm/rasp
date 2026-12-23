@@ -15,9 +15,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         let is_final = has_modifier(class.modifiers(), Keyword::Final);
         if !is_open && !is_final && parents.has_child(class) {
             let position = class.name().start_position();
-            let keyword = class.class_keyword().start_position();
             report.at(position, "Test cases should be final");
-            report.edit(position, keyword..keyword, "final ");
         }
     }
 }
@@ -29,11 +27,9 @@ mod tests {
     const RULE: &str = "final_test_case";
 
     #[test]
-    fn the_modifier_is_added_before_the_keyword() {
-        assert_eq!(
-            fixed(RULE, "private\n// a\nclass B: XCTestCase {}\n"),
-            "private\n// a\nfinal class B: XCTestCase {}\n"
-        );
+    fn keeps_classes_that_may_have_subclasses() {
+        let source = "class B: XCTestCase {}\nclass C: B {}\n";
+        assert_eq!(fixed(RULE, source), source);
     }
 
     #[test]
