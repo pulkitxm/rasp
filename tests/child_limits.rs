@@ -256,6 +256,28 @@ fn a_pipeline_report_names_the_file_that_was_not_formatted() {
 }
 
 #[test]
+fn a_line_of_a_diff_is_not_a_file_that_was_not_formatted() {
+    let dir = project("[tasks.style]\nstep = \"fmt\"\nargs = [\"--diff\"]\n");
+    std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
+    let yaml = "a:   1\nb: |\n  failed to open the file\n";
+    std::fs::write(dir.path().join("a.yaml"), yaml).unwrap_or_else(|error| panic!("{error}"));
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["run", "style", "--report", "markdown=out.md"])
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let text = text(&output);
+    assert!(text.contains("failed to open the file"), "{text}");
+    assert!(!text.contains("incomplete"), "{text}");
+    let report = std::fs::read_to_string(dir.path().join("out.md"))
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert!(!report.contains("Not checked"), "{report}");
+}
+
+#[test]
 fn a_folder_that_its_own_tflint_config_leaves_unchecked_fails_the_run() {
     let dir = project("[limits]\ntimeout = 1\n");
     let module = dir.path().join("modules/net");

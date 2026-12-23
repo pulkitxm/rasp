@@ -147,6 +147,55 @@ fn a_macro_that_starts_with_else_keeps_its_if() {
 }
 
 #[test]
+fn a_call_without_a_semicolon_never_takes_the_next_statement() {
+    for call in [
+        "return LOG(x)",
+        "this->EMIT(x)",
+        "n::EMIT(x)",
+        "p->emit(x)",
+        "y = FOO(1)",
+        "*p = GET(q)",
+        "return DONE",
+        "y = a(x) + b(x)",
+        "LOG(x) LOG(y)",
+    ] {
+        let bare = format!("void f() {{\n  if (a)\n    {call}\n  c();\n}}\n");
+        let output = result(INSERT, &bare).unwrap();
+        assert!(!output.contains("if (a) {"), "{bare} became {output}");
+        for next in ["#ifdef X\n  c();\n#endif\n  d();", "  ++n;", "  ::c();"] {
+            let code = format!("void f() {{\n  if (a)\n    {call}\n{next}\n}}\n");
+            let output = result(INSERT, &code).unwrap_or_default();
+            assert!(!output.contains("if (a) {"), "{code} became {output}");
+        }
+        let braced = format!("void f() {{\n  if (a) {{\n    {call}\n  }}\n  c();\n}}\n");
+        keeps(REMOVE, &braced, "if (a) {");
+        let braced = format!("void f() {{\n  if (a) {{\n    {call}\n    c();\n  }}\n}}\n");
+        keeps(REMOVE, &braced, "if (a) {");
+    }
+}
+
+#[test]
+fn ordinary_statements_still_gain_and_lose_braces() {
+    for body in [
+        "return foo(b) and c;",
+        "x = foo(b) ? bar(c) : d(e);",
+        "x = y ? FOO : BAR;",
+        "s.a(b).c(d)->e(f);",
+        "x[a(b)] = c(d) * E;",
+        "return FOO;",
+        "static_cast<int>(b);",
+        "throw std::runtime_error(s);",
+        "auto g = [](int a) { return a; };",
+    ] {
+        let bare = format!("void f() {{\n  if (a)\n    {body}\n}}\n");
+        keeps(INSERT, &bare, "if (a) {");
+        let braced = format!("void f() {{\n  if (a) {{\n    {body}\n  }}\n}}\n");
+        let output = result(REMOVE, &braced).unwrap();
+        assert!(!output.contains("if (a) {"), "{braced} became {output}");
+    }
+}
+
+#[test]
 fn a_macro_that_ends_a_loop_keeps_the_braces_before_it() {
     let head = "#define UNTIL(c) while (!(c))\n";
     for (options, body, text) in [

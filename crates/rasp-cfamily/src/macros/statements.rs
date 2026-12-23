@@ -116,6 +116,7 @@ struct Reader<'n, 'a> {
     frame: usize,
     starts: bool,
     macro_at: Option<usize>,
+    name_at: Option<usize>,
     call_at: Option<usize>,
     ended_call: Option<usize>,
     is_attribute: bool,
@@ -173,7 +174,7 @@ impl<'a> Reader<'_, 'a> {
     fn open(&mut self, call: Option<usize>, is_attribute: bool) {
         let [before, earlier] = self.before;
         let is_control = matches!(before, "if" | "for" | "while" | "switch")
-            || matches!((earlier, before), ("if", "constexpr") | ("for", "co_await"))
+            || is_a_word(before) && matches!(earlier, "if" | "for" | "while")
             || self.loops.contains(before);
         self.brackets.push(if is_control {
             Bracket::Control
@@ -219,13 +220,24 @@ impl<'a> Reader<'_, 'a> {
         }
     }
 
+    fn inner_word(&mut self, at: usize, code: &'a str) {
+        if is_an_attribute(code) || is_a_keyword(code) || code == "else" {
+            return;
+        }
+        self.call_at = Some(at);
+        if self.names.defined.contains(code) || names_a_macro(code) {
+            self.name_at = Some(at);
+        }
+    }
+
     fn read(&mut self, at: usize, code: &'a str) {
         let name = self
             .macro_at
             .take()
             .filter(|_| matches!(code, "(" | ";") || !goes_on(code));
         let call = self.ended_call.take().filter(|_| !goes_on(code));
-        for place in [name, call].into_iter().flatten() {
+        let inner = self.name_at.take().filter(|_| !goes_on(code));
+        for place in [name, call, inner].into_iter().flatten() {
             self.note(place);
         }
         if self.names.open.contains(code) {
@@ -266,6 +278,7 @@ impl<'a> Reader<'_, 'a> {
             }
             ":" => self.colon(),
             _ if was_start && is_a_word(code) => self.word(at, code),
+            _ if is_a_word(code) && self.is_in_a_block() => self.inner_word(at, code),
             _ => {}
         }
         if code != "{"
@@ -291,6 +304,7 @@ impl Statements {
             frame: 0,
             starts: true,
             macro_at: None,
+            name_at: None,
             call_at: None,
             ended_call: None,
             is_attribute: false,

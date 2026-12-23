@@ -194,7 +194,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
             let diagnostics = parse_fmt(&captured.output, ctx.root, &node.dir);
             Ok(StepResult {
                 diagnostics,
-                failed: unformatted(&captured.output),
+                failed: unformatted(&captured),
                 ..StepResult::plain(captured.code, captured.output)
             })
         }
@@ -315,10 +315,14 @@ fn report(value: &Value, rebase: &mut Rebase, dir: &Path) -> Option<Vec<Diagnost
     )
 }
 
-fn unformatted(output: &str) -> Vec<ToolFailure> {
-    output
+fn unformatted(captured: &Captured) -> Vec<ToolFailure> {
+    if captured.code != Some(2) {
+        return Vec::new();
+    }
+    captured
+        .output
         .lines()
-        .filter_map(|line| line.trim_start().strip_prefix("failed "))
+        .filter_map(|line| line.strip_prefix("failed "))
         .map(|failure| ToolFailure {
             tool: "rasp fmt".to_owned(),
             problem: Problem::Unformatted,
