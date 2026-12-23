@@ -29,6 +29,12 @@ row are bugs of RuboCop, see the causes below.
 
 Other checks:
 
+- The 52 cops of rubocop-performance 1.27.0, each alone, on 40930 files of the source archives below and
+  with 2 sets of options, Ruby 3.1 and 3.4: 12193 results with offenses, 29040 lines of offenses and
+  corrections. 2 files differ, because the plugin stops with an error on them: `EncodingError` in
+  `Performance/StringIdentifierArgument` and `ClobberingError` in `Performance/DeletePrefix`.
+- 8 cops with the options of rubocop-rails-omakase 1.1.0 that differ from the defaults, on every fourth
+  of these files: 180925 lines, all identical.
 - The finished `rasp lint`, `rasp fmt` and `rasp lint --fix`, run on copies of the 39 projects, give the
   same result as RuboCop in every file that rasp takes for Ruby, apart from the files named above.
   rasp does not read scripts without an extension.
@@ -175,10 +181,10 @@ too, 6 of them are templates.
 For the first four, rasp runs an installed RuboCop when there is one that fits. Without one it follows the
 rest of the configuration and names what it left out. These gaps are the ones that remain then:
 
-- Cops of plugins such as rubocop-rails. The settings that these plugins change for RuboCop's own cops are followed.
+- Cops of plugins such as rubocop-rails, except rubocop-performance. The settings that these plugins change for RuboCop's own cops are followed.
 - The project index (`AllCops/UseProjectIndex`, off by default).
 - ERB in a `.rubocop.yml` that does more than read settings, and a remote configuration that is not in the cache.
-- A `Gemfile.lock` with another version of RuboCop.
+- A `Gemfile.lock` with another version of RuboCop or of rubocop-performance.
 - The options file `.rubocop` and the variable `RUBOCOP_OPTS`. rasp names the options that had no effect.
 - A file with syntax errors whose target version is Ruby 3.3 or later: RuboCop uses another parser there.
   The first error is the same in 158 of 174 files, the later ones mostly differ. The file is reported and
@@ -221,4 +227,4 @@ Still slower than linear: 10000 unused variables in one method (1.4 s), and thou
 
 ## Next
 
-Cops of plugins, which is not part of this work.
+Cops of plugins other than rubocop-performance.
