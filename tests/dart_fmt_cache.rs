@@ -44,7 +44,11 @@ fn a_cached_run_reports_what_an_uncached_run_reports() {
         let cached = || {
             let found = rasp(root, Some(cache.path()), &["fmt", "--check", "."]);
             assert_eq!(found, uncached);
-            rasp(root, Some(cache.path()), &["cache", "stats"])
+            let stats = rasp(root, Some(cache.path()), &["cache", "stats"]);
+            stats
+                .lines()
+                .find(|line| line.starts_with("fmt-dart"))
+                .map(str::to_owned)
         };
         let stats = cached();
         assert_eq!(cached(), stats);

@@ -309,7 +309,12 @@ fn main() {
             );
         }
     }
+    let memory = if most == 0 {
+        "memory was not measured on this system".to_owned()
+    } else {
+        format!("at most {most} kB of memory")
+    };
     println!(
-        "seed {seed}: {runs} files, {accepted} without a syntax error, slowest {slowest:?}, at most {most} kB of memory"
+        "seed {seed}: {runs} files, {accepted} without a syntax error, slowest {slowest:?}, {memory}"
     );
 }
