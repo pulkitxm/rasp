@@ -96,6 +96,23 @@ pub(super) struct Qualified {
     pub(super) warnings: Vec<String>,
 }
 
+impl Qualified {
+    pub(super) fn without_department(name: &str, cop: String) -> Self {
+        Self {
+            name: cop,
+            warnings: vec![no_department(name)],
+        }
+    }
+}
+
+fn no_department(name: &str) -> String {
+    format!("no department given for {name}.")
+}
+
+pub(super) fn is_base_name(name: &str) -> bool {
+    BY_NAME.contains_key(name)
+}
+
 pub(super) fn qualify(name: &str, path: &str) -> Result<Qualified, ConfigError> {
     let mut warnings = Vec::new();
     let badge = Badge::parse(name);
@@ -106,8 +123,8 @@ pub(super) fn qualify(name: &str, path: &str) -> Result<Qualified, ConfigError> 
             warnings,
         });
     }
-    if badge.department.is_none() && (BY_NAME.contains_key(name)) {
-        warnings.push(format!("no department given for {name}."));
+    if badge.department.is_none() && is_base_name(name) {
+        warnings.push(no_department(name));
     }
     let candidates = BY_NAME
         .get(badge.cop.as_str())

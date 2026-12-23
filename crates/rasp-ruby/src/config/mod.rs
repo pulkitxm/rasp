@@ -30,6 +30,9 @@ pub use registry::cop_names;
 pub use store::ConfigStore;
 pub use value::{Map, Regexp, Value};
 
+use crate::cops::Cops;
+use crate::directive::Registry;
+
 use loader::Context;
 pub(crate) use path::slashes;
 use path::{Patterns, expand, relative};
@@ -108,10 +111,6 @@ fn join_url(base: &str, url: &str) -> String {
     }
     let folder = base[origin..].rfind('/').map_or(origin, |at| origin + at);
     format!("{}/{url}", &base[..folder])
-}
-
-pub fn is_known_cop(name: &str) -> Result<bool, ConfigError> {
-    Ok(registry::is_department(name) || registry::is_cop(&registry::qualify(name, "")?.name))
 }
 
 #[must_use]
@@ -254,6 +253,8 @@ pub struct Config {
     gems: OnceLock<Option<Lockfile>>,
     warnings: Vec<String>,
     unsupported: Vec<Unsupported>,
+    extensions: Vec<String>,
+    registry: Cops,
 }
 
 impl Config {
@@ -263,6 +264,7 @@ impl Config {
         path: Option<String>,
         warnings: Vec<String>,
         unsupported: Vec<Unsupported>,
+        extensions: Vec<String>,
     ) -> Result<Self, ConfigError> {
         let base_dir = context.base_dir(path.as_deref());
         let target_ruby = context.lookup(&map, path.as_deref(), &base_dir).find()?;
@@ -302,6 +304,8 @@ impl Config {
             gems: OnceLock::new(),
             warnings,
             unsupported,
+            registry: Cops::with_extensions(&extensions),
+            extensions,
         })
     }
 
@@ -339,6 +343,26 @@ impl Config {
 
     pub fn unsupported(&self) -> &[Unsupported] {
         &self.unsupported
+    }
+
+    pub fn extensions(&self) -> &[String] {
+        &self.extensions
+    }
+
+    pub fn registry(&self) -> &Cops {
+        &self.registry
+    }
+
+    pub fn is_known_cop(&self, name: &str) -> Result<bool, ConfigError> {
+        Ok(is_department(name)
+            || self.registry.is_department(name)
+            || self.is_registered(name)
+            || registry::is_cop(&registry::qualify(name, "")?.name))
+    }
+
+    fn is_registered(&self, name: &str) -> bool {
+        let name = self.registry.qualified_cop_name(name);
+        self.registry.contains(&name)
     }
 
     pub fn options(&self) -> &Options {

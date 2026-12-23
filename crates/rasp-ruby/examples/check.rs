@@ -6,7 +6,7 @@ use std::{env, panic};
 use rasp_ruby::comment_config::CommentConfig;
 use rasp_ruby::config::{Config, ConfigStore, Environment, Options as ConfigOptions};
 use rasp_ruby::cop::{CopDef, Options, Status};
-use rasp_ruby::cops::{self, AllCops};
+use rasp_ruby::cops;
 use rasp_ruby::file::SourceFile;
 use rasp_ruby::parse::parse;
 use rasp_ruby::source::Source;
@@ -36,7 +36,7 @@ fn run(path: &str, config: &Config, defs: &[&'static CopDef]) -> Option<Vec<Stri
         return None;
     }
     let file = SourceFile::new(&src, Some(&parsed.tree), &parsed.tokens, &parsed.comments);
-    let comments = CommentConfig::new(&file, &AllCops, config);
+    let comments = CommentConfig::new(&file, config.registry(), config);
     let options = Options {
         autocorrect: true,
         ..Options::default()
@@ -95,7 +95,7 @@ fn main() {
         .for_pwd()
         .expect("config");
     let list = fs::read_to_string(&args[2]).expect("list");
-    let defs: Vec<_> = cops::ported()
+    let defs: Vec<_> = cops::ported_for(&config)
         .filter(|def| {
             args[4]
                 .split(',')

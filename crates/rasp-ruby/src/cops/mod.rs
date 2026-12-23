@@ -6,20 +6,62 @@ mod metrics;
 mod migration;
 mod names;
 mod naming;
+mod performance;
 mod security;
 pub(crate) mod shared;
 mod style;
 
+use crate::config::Config;
 use crate::cop::CopDef;
 use crate::directive::Registry;
 
-#[derive(Clone, Copy, Debug)]
-pub struct AllCops;
+struct Extension {
+    gem: &'static str,
+    cops: &'static [&'static CopDef],
+}
 
-impl Registry for AllCops {
-    fn names(&self) -> &[&'static str] {
-        names::NAMES
+const EXTENSIONS: &[Extension] = &[Extension {
+    gem: "rubocop-performance",
+    cops: performance::COPS,
+}];
+
+#[derive(Debug)]
+pub struct Cops {
+    names: Vec<&'static str>,
+}
+
+impl Cops {
+    #[must_use]
+    pub(crate) fn with_extensions(gems: &[String]) -> Self {
+        let extensions = loaded(gems).map(|cop| cop.name);
+        Self {
+            names: names::NAMES.iter().copied().chain(extensions).collect(),
+        }
     }
+
+    #[must_use]
+    pub fn contains(&self, name: &str) -> bool {
+        self.names.contains(&name)
+    }
+}
+
+impl Registry for Cops {
+    fn names(&self) -> &[&'static str] {
+        &self.names
+    }
+}
+
+fn loaded(gems: &[String]) -> impl Iterator<Item = &'static CopDef> {
+    EXTENSIONS
+        .iter()
+        .filter(|extension| gems.iter().any(|gem| gem == extension.gem))
+        .flat_map(|extension| extension.cops)
+        .copied()
+}
+
+#[must_use]
+pub(crate) fn is_built_in(gem: &str) -> bool {
+    EXTENSIONS.iter().any(|extension| extension.gem == gem)
 }
 
 pub fn ported() -> impl Iterator<Item = &'static CopDef> {
@@ -40,9 +82,8 @@ pub fn ported() -> impl Iterator<Item = &'static CopDef> {
     .filter(|cop| cop.ported)
 }
 
-#[must_use]
-pub fn names() -> &'static [&'static str] {
-    names::NAMES
+pub fn ported_for(config: &Config) -> impl Iterator<Item = &'static CopDef> {
+    ported().chain(loaded(config.extensions()))
 }
 
 pub fn unported() -> impl Iterator<Item = &'static str> {

@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet};
 
 use crate::comment_config::statement_scope_after;
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::AllCops;
 use crate::directive::{Directive, Registry as _};
 use crate::file::Comment;
 use crate::rewriter::Corrector;
@@ -93,10 +92,15 @@ fn closing_disable<'a>(
         && !closing.is_disable_next()
         && sorted_names(&closing) == sorted_names(directive);
     let is_reopened = |name: &String| {
-        let cop = AllCops.qualified_cop_name(name);
+        let cop = cx.all.registry().qualified_cop_name(name);
         ranges.is_reopened(&cop, directive, &closing)
     };
-    (is_closing && directive.cop_names(&AllCops).iter().all(is_reopened)).then_some(closing)
+    (is_closing
+        && directive
+            .cop_names(cx.all.registry())
+            .iter()
+            .all(is_reopened))
+    .then_some(closing)
 }
 
 fn push_replacement(directive: &Directive<'_>) -> (&'static str, String) {

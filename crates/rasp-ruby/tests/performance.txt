@@ -1,0 +1,2602 @@
+@@ Performance/AncestorsInclude
+# bad
+A.ancestors.include?(B)
+
+# good
+A <= B
+
+== offenses
+2:2 Use `<=` instead of `ancestors.include?`.
+== corrected
+# bad
+A <= B
+
+# good
+A <= B
+
+@@ Performance/ArraySemiInfiniteRangeSlice
+# bad
+array[..2]
+array[...2]
+array[2..]
+array[2...]
+array.slice(..2)
+
+# good
+array.take(3)
+array.take(2)
+array.drop(2)
+array.drop(2)
+array.take(3)
+
+== offenses
+2:0 Use `take` instead of `[]` with semi-infinite range.
+3:0 Use `take` instead of `[]` with semi-infinite range.
+4:0 Use `drop` instead of `[]` with semi-infinite range.
+5:0 Use `drop` instead of `[]` with semi-infinite range.
+6:0 Use `take` instead of `slice` with semi-infinite range.
+== corrected
+# bad
+array.take(3)
+array.take(2)
+array.drop(2)
+array.drop(2)
+array.take(3)
+
+# good
+array.take(3)
+array.take(2)
+array.drop(2)
+array.drop(2)
+array.take(3)
+
+@@ Performance/BigDecimalWithNumericArgument
+# bad
+BigDecimal(1.2, 3, exception: true)
+4.5.to_d(6, exception: true)
+
+# good
+BigDecimal('1.2', 3, exception: true)
+BigDecimal('4.5', 6, exception: true)
+
+# bad
+BigDecimal('1', 2)
+BigDecimal('4', 6)
+
+# good
+BigDecimal(1, 2)
+4.to_d(6)
+
+== offenses
+2:11 Convert float literal to string and pass it to `BigDecimal`.
+3:0 Convert float literal to string and pass it to `BigDecimal`.
+10:11 Convert string literal to integer and pass it to `BigDecimal`.
+11:11 Convert string literal to integer and pass it to `BigDecimal`.
+== corrected
+# bad
+BigDecimal('1.2', 3, exception: true)
+BigDecimal('4.5', 6, exception: true)
+
+# good
+BigDecimal('1.2', 3, exception: true)
+BigDecimal('4.5', 6, exception: true)
+
+# bad
+BigDecimal(1, 2)
+BigDecimal(4, 6)
+
+# good
+BigDecimal(1, 2)
+4.to_d(6)
+
+@@ Performance/BindCall
+# bad
+umethod.bind(obj).call(foo, bar)
+umethod.bind(obj).(foo, bar)
+
+# good
+umethod.bind_call(obj, foo, bar)
+
+== offenses
+2:8 Use `bind_call(obj, foo, bar)` instead of `bind(obj).call(foo, bar)`.
+3:8 Use `bind_call(obj, foo, bar)` instead of `bind(obj).call(foo, bar)`.
+== corrected
+# bad
+umethod.bind_call(obj, foo, bar)
+umethod.bind_call(obj, foo, bar)
+
+# good
+umethod.bind_call(obj, foo, bar)
+
+@@ Performance/BlockGivenWithExplicitBlock
+# bad
+def method(&block)
+  do_something if block_given?
+end
+
+# good
+def method(&block)
+  do_something if block
+end
+
+# good - block is reassigned
+def method(&block)
+  block ||= -> { do_something }
+  warn "Using default ..." unless block_given?
+  # ...
+end
+
+== offenses
+3:18 Check block argument explicitly instead of using `block_given?`.
+== corrected
+# bad
+def method(&block)
+  do_something if block
+end
+
+# good
+def method(&block)
+  do_something if block
+end
+
+# good - block is reassigned
+def method(&block)
+  block ||= -> { do_something }
+  warn "Using default ..." unless block_given?
+  # ...
+end
+
+@@ Performance/Caller
+# bad
+caller[1]
+caller.first
+caller_locations[1]
+caller_locations.first
+
+# good
+caller(2..2).first
+caller(1..1).first
+caller_locations(2..2).first
+caller_locations(1..1).first
+
+== offenses
+2:0 Use `caller(2..2).first` instead of `caller[1]`.
+3:0 Use `caller(1..1).first` instead of `caller.first`.
+4:0 Use `caller_locations(2..2).first` instead of `caller_locations[1]`.
+5:0 Use `caller_locations(1..1).first` instead of `caller_locations.first`.
+== corrected
+# bad
+caller(2..2).first
+caller(1..1).first
+caller_locations(2..2).first
+caller_locations(1..1).first
+
+# good
+caller(2..2).first
+caller(1..1).first
+caller_locations(2..2).first
+caller_locations(1..1).first
+
+@@ Performance/CaseWhenSplat
+# bad
+case foo
+when *condition
+  bar
+when baz
+  foobar
+end
+
+case foo
+when *[1, 2, 3, 4]
+  bar
+when 5
+  baz
+end
+
+# good
+case foo
+when baz
+  foobar
+when *condition
+  bar
+end
+
+case foo
+when 1, 2, 3, 4
+  bar
+when 5
+  baz
+end
+
+== offenses
+3:0 Reordering `when` conditions with a splat to the end of the `when` branches can improve performance.
+== corrected
+# bad
+case foo
+when baz
+  foobar
+when *condition
+  bar
+end
+
+case foo
+when *[1, 2, 3, 4]
+  bar
+when 5
+  baz
+end
+
+# good
+case foo
+when baz
+  foobar
+when *condition
+  bar
+end
+
+case foo
+when 1, 2, 3, 4
+  bar
+when 5
+  baz
+end
+
+@@ Performance/Casecmp
+# bad
+str.downcase == 'abc'
+str.upcase.eql? 'ABC'
+'abc' == str.downcase
+'ABC'.eql? str.upcase
+str.downcase == str.downcase
+
+# good
+str.casecmp('ABC').zero?
+'abc'.casecmp(str).zero?
+
+== offenses
+2:0 Use `str.casecmp('abc').zero?` instead of `str.downcase == 'abc'`.
+3:0 Use `str.casecmp('ABC').zero?` instead of `str.upcase.eql? 'ABC'`.
+4:0 Use `str.casecmp('abc').zero?` instead of `'abc' == str.downcase`.
+5:0 Use `str.casecmp('ABC').zero?` instead of `'ABC'.eql? str.upcase`.
+6:0 Use `str.casecmp(str).zero?` instead of `str.downcase == str.downcase`.
+== corrected
+# bad
+str.casecmp('abc').zero?
+str.casecmp('ABC').zero?
+str.casecmp('abc').zero?
+str.casecmp('ABC').zero?
+str.casecmp(str).zero?
+
+# good
+str.casecmp('ABC').zero?
+'abc'.casecmp(str).zero?
+
+@@ Performance/ChainArrayAllocation
+# bad
+array = ["a", "b", "c"]
+array.compact.flatten.map { |x| x.downcase }
+
+# good
+array = ["a", "b", "c"]
+array.compact!
+array.flatten!
+array.map! { |x| x.downcase }
+array
+
+== offenses
+3:14 Use unchained `compact` and `flatten!` (followed by `return array` if required) instead of chaining `compact...flatten`.
+3:22 Use unchained `flatten` and `map!` (followed by `return array` if required) instead of chaining `flatten...map`.
+
+@@ Performance/CollectionLiteralInLoop
+# bad
+users.select do |user|
+  %i[superadmin admin].include?(user.role)
+end
+
+# good
+admin_roles = %i[superadmin admin]
+users.select do |user|
+  admin_roles.include?(user.role)
+end
+
+# good
+ADMIN_ROLES = %i[superadmin admin]
+...
+users.select do |user|
+  ADMIN_ROLES.include?(user.role)
+end
+
+== offenses
+3:2 Avoid immutable Array literals in loops. It is better to extract it into a local variable or a constant.
+
+@@ Performance/CompareWithBlock
+# bad
+array.sort   { |a, b| a.foo <=> b.foo }
+array.sort!  { |a, b| a.foo <=> b.foo }
+array.max    { |a, b| a.foo <=> b.foo }
+array.min    { |a, b| a.foo <=> b.foo }
+array.minmax { |a, b| a.foo <=> b.foo }
+array.sort   { |a, b| a[:foo] <=> b[:foo] }
+
+# good
+array.sort_by(&:foo)
+array.sort_by!(&:foo)
+array.sort_by { |v| v.foo }
+array.sort_by do |var|
+  var.foo
+end
+array.max_by(&:foo)
+array.min_by(&:foo)
+array.minmax_by(&:foo)
+array.sort_by { |a| a[:foo] }
+
+== offenses
+2:6 Use `sort_by(&:foo)` instead of `sort { |a, b| a.foo <=> b.foo }`.
+3:6 Use `sort_by!(&:foo)` instead of `sort! { |a, b| a.foo <=> b.foo }`.
+4:6 Use `max_by(&:foo)` instead of `max { |a, b| a.foo <=> b.foo }`.
+5:6 Use `min_by(&:foo)` instead of `min { |a, b| a.foo <=> b.foo }`.
+6:6 Use `minmax_by(&:foo)` instead of `minmax { |a, b| a.foo <=> b.foo }`.
+7:6 Use `sort_by { |a| a[:foo] }` instead of `sort { |a, b| a[:foo] <=> b[:foo] }`.
+== corrected
+# bad
+array.sort_by(&:foo)
+array.sort_by!(&:foo)
+array.max_by(&:foo)
+array.min_by(&:foo)
+array.minmax_by(&:foo)
+array.sort_by { |a| a[:foo] }
+
+# good
+array.sort_by(&:foo)
+array.sort_by!(&:foo)
+array.sort_by { |v| v.foo }
+array.sort_by do |var|
+  var.foo
+end
+array.max_by(&:foo)
+array.min_by(&:foo)
+array.minmax_by(&:foo)
+array.sort_by { |a| a[:foo] }
+
+@@ Performance/ConcurrentMonotonicTime
+# bad
+Concurrent.monotonic_time
+
+# good
+Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+== offenses
+2:0 Use `Process.clock_gettime(Process::CLOCK_MONOTONIC)` instead of `Concurrent.monotonic_time`.
+== corrected
+# bad
+Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+# good
+Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+@@ Performance/ConstantRegexp
+# bad
+def tokens(pattern)
+  pattern.scan(TOKEN).reject { |token| token.match?(/\A#{SEPARATORS}\Z/) }
+end
+
+# good
+ALL_SEPARATORS = /\A#{SEPARATORS}\Z/
+def tokens(pattern)
+  pattern.scan(TOKEN).reject { |token| token.match?(ALL_SEPARATORS) }
+end
+
+# good
+def tokens(pattern)
+  pattern.scan(TOKEN).reject { |token| token.match?(/\A#{SEPARATORS}\Z/o) }
+end
+
+== offenses
+3:52 Extract this regexp into a constant, memoize it, or append an `/o` option to its options.
+== corrected
+# bad
+def tokens(pattern)
+  pattern.scan(TOKEN).reject { |token| token.match?(/\A#{SEPARATORS}\Z/o) }
+end
+
+# good
+ALL_SEPARATORS = /\A#{SEPARATORS}\Z/
+def tokens(pattern)
+  pattern.scan(TOKEN).reject { |token| token.match?(ALL_SEPARATORS) }
+end
+
+# good
+def tokens(pattern)
+  pattern.scan(TOKEN).reject { |token| token.match?(/\A#{SEPARATORS}\Z/o) }
+end
+
+@@ Performance/Count
+# bad
+[1, 2, 3].select { |e| e > 2 }.size
+[1, 2, 3].reject { |e| e > 2 }.size
+[1, 2, 3].select { |e| e > 2 }.length
+[1, 2, 3].reject { |e| e > 2 }.length
+[1, 2, 3].select { |e| e > 2 }.count { |e| e.odd? }
+[1, 2, 3].reject { |e| e > 2 }.count { |e| e.even? }
+array.select(&:value).count
+
+# good
+[1, 2, 3].count { |e| e > 2 }
+[1, 2, 3].count { |e| e < 2 }
+[1, 2, 3].count { |e| e > 2 && e.odd? }
+[1, 2, 3].count { |e| e < 2 && e.even? }
+Model.select('field AS field_one').count
+Model.select(:value).count
+
+== offenses
+2:10 Use `count` instead of `select...size`.
+3:10 Use `count` instead of `reject...size`.
+4:10 Use `count` instead of `select...length`.
+5:10 Use `count` instead of `reject...length`.
+8:6 Use `count` instead of `select...count`.
+== corrected
+# bad
+[1, 2, 3].count { |e| e > 2 }
+[1, 2, 3].count { |e| !(e > 2) }
+[1, 2, 3].count { |e| e > 2 }
+[1, 2, 3].count { |e| !(e > 2) }
+[1, 2, 3].select { |e| e > 2 }.count { |e| e.odd? }
+[1, 2, 3].reject { |e| e > 2 }.count { |e| e.even? }
+array.count(&:value)
+
+# good
+[1, 2, 3].count { |e| e > 2 }
+[1, 2, 3].count { |e| e < 2 }
+[1, 2, 3].count { |e| e > 2 && e.odd? }
+[1, 2, 3].count { |e| e < 2 && e.even? }
+Model.select('field AS field_one').count
+Model.select(:value).count
+
+@@ Performance/DeletePrefix
+# bad
+str.gsub(/\Aprefix/, '')
+str.gsub!(/\Aprefix/, '')
+
+str.sub(/\Aprefix/, '')
+str.sub!(/\Aprefix/, '')
+
+# good
+str.delete_prefix('prefix')
+str.delete_prefix!('prefix')
+
+# good
+str.gsub(/^prefix/, '')
+str.gsub!(/^prefix/, '')
+str.sub(/^prefix/, '')
+str.sub!(/^prefix/, '')
+
+# bad
+str.gsub(/^prefix/, '')
+str.gsub!(/^prefix/, '')
+str.sub(/^prefix/, '')
+str.sub!(/^prefix/, '')
+
+== offenses
+2:4 Use `delete_prefix` instead of `gsub`.
+3:4 Use `delete_prefix!` instead of `gsub!`.
+5:4 Use `delete_prefix` instead of `sub`.
+6:4 Use `delete_prefix!` instead of `sub!`.
+== corrected
+# bad
+str.delete_prefix('prefix')
+str.delete_prefix!('prefix')
+
+str.delete_prefix('prefix')
+str.delete_prefix!('prefix')
+
+# good
+str.delete_prefix('prefix')
+str.delete_prefix!('prefix')
+
+# good
+str.gsub(/^prefix/, '')
+str.gsub!(/^prefix/, '')
+str.sub(/^prefix/, '')
+str.sub!(/^prefix/, '')
+
+# bad
+str.gsub(/^prefix/, '')
+str.gsub!(/^prefix/, '')
+str.sub(/^prefix/, '')
+str.sub!(/^prefix/, '')
+
+@@ Performance/DeleteSuffix
+# bad
+str.gsub(/suffix\z/, '')
+str.gsub!(/suffix\z/, '')
+
+str.sub(/suffix\z/, '')
+str.sub!(/suffix\z/, '')
+
+# good
+str.delete_suffix('suffix')
+str.delete_suffix!('suffix')
+
+# good
+str.gsub(/suffix$/, '')
+str.gsub!(/suffix$/, '')
+str.sub(/suffix$/, '')
+str.sub!(/suffix$/, '')
+
+# bad
+str.gsub(/suffix$/, '')
+str.gsub!(/suffix$/, '')
+str.sub(/suffix$/, '')
+str.sub!(/suffix$/, '')
+
+== offenses
+2:4 Use `delete_suffix` instead of `gsub`.
+3:4 Use `delete_suffix!` instead of `gsub!`.
+5:4 Use `delete_suffix` instead of `sub`.
+6:4 Use `delete_suffix!` instead of `sub!`.
+== corrected
+# bad
+str.delete_suffix('suffix')
+str.delete_suffix!('suffix')
+
+str.delete_suffix('suffix')
+str.delete_suffix!('suffix')
+
+# good
+str.delete_suffix('suffix')
+str.delete_suffix!('suffix')
+
+# good
+str.gsub(/suffix$/, '')
+str.gsub!(/suffix$/, '')
+str.sub(/suffix$/, '')
+str.sub!(/suffix$/, '')
+
+# bad
+str.gsub(/suffix$/, '')
+str.gsub!(/suffix$/, '')
+str.sub(/suffix$/, '')
+str.sub!(/suffix$/, '')
+
+@@ Performance/Detect
+# bad
+[].select { |item| true }.first
+[].select { |item| true }.last
+[].find_all { |item| true }.first
+[].find_all { |item| true }.last
+[].filter { |item| true }.first
+[].filter { |item| true }.last
+[].filter { |item| true }[0]
+[].filter { |item| true }[-1]
+
+# good
+[].detect { |item| true }
+[].reverse.detect { |item| true }
+
+== offenses
+2:3 Use `find` instead of `select.first`.
+3:3 Use `reverse.find` instead of `select.last`.
+4:3 Use `find` instead of `find_all.first`.
+5:3 Use `reverse.find` instead of `find_all.last`.
+6:3 Use `find` instead of `filter.first`.
+7:3 Use `reverse.find` instead of `filter.last`.
+8:3 Use `find` instead of `filter[0]`.
+9:3 Use `reverse.find` instead of `filter[-1]`.
+== corrected
+# bad
+[].find { |item| true }
+[].reverse.find { |item| true }
+[].find { |item| true }
+[].reverse.find { |item| true }
+[].find { |item| true }
+[].reverse.find { |item| true }
+[].find { |item| true }
+[].reverse.find { |item| true }
+
+# good
+[].detect { |item| true }
+[].reverse.detect { |item| true }
+
+@@ Performance/DoubleStartEndWith
+# bad
+str.start_with?("a") || str.start_with?(Some::CONST)
+str.start_with?("a", "b") || str.start_with?("c")
+!str.start_with?(foo) && !str.start_with?(bar)
+str.end_with?(var1) || str.end_with?(var2)
+
+# good
+str.start_with?("a", Some::CONST)
+str.start_with?("a", "b", "c")
+!str.start_with?(foo, bar)
+str.end_with?(var1, var2)
+
+# good
+str.starts_with?("a", "b") || str.starts_with?("c")
+str.ends_with?(var1) || str.ends_with?(var2)
+
+str.starts_with?("a", "b", "c")
+str.ends_with?(var1, var2)
+
+# bad
+str.starts_with?("a", "b") || str.starts_with?("c")
+str.ends_with?(var1) || str.ends_with?(var2)
+
+# good
+str.starts_with?("a", "b", "c")
+str.ends_with?(var1, var2)
+
+== offenses
+2:0 Use `str.start_with?("a", Some::CONST)` instead of `str.start_with?("a") || str.start_with?(Some::CONST)`.
+3:0 Use `str.start_with?("a", "b", "c")` instead of `str.start_with?("a", "b") || str.start_with?("c")`.
+== corrected
+# bad
+str.start_with?("a", Some::CONST)
+str.start_with?("a", "b", "c")
+!str.start_with?(foo) && !str.start_with?(bar)
+str.end_with?(var1) || str.end_with?(var2)
+
+# good
+str.start_with?("a", Some::CONST)
+str.start_with?("a", "b", "c")
+!str.start_with?(foo, bar)
+str.end_with?(var1, var2)
+
+# good
+str.starts_with?("a", "b") || str.starts_with?("c")
+str.ends_with?(var1) || str.ends_with?(var2)
+
+str.starts_with?("a", "b", "c")
+str.ends_with?(var1, var2)
+
+# bad
+str.starts_with?("a", "b") || str.starts_with?("c")
+str.ends_with?(var1) || str.ends_with?(var2)
+
+# good
+str.starts_with?("a", "b", "c")
+str.ends_with?(var1, var2)
+
+@@ Performance/EndWith
+# bad
+'abc'.match?(/bc\Z/)
+/bc\Z/.match?('abc')
+'abc' =~ /bc\Z/
+/bc\Z/ =~ 'abc'
+'abc'.match(/bc\Z/)
+/bc\Z/.match('abc')
+
+# good
+'abc'.end_with?('bc')
+
+# good
+'abc'.match?(/bc$/)
+/bc$/.match?('abc')
+'abc' =~ /bc$/
+/bc$/ =~ 'abc'
+'abc'.match(/bc$/)
+/bc$/.match('abc')
+
+# bad
+'abc'.match?(/bc$/)
+/bc$/.match?('abc')
+'abc' =~ /bc$/
+/bc$/ =~ 'abc'
+'abc'.match(/bc$/)
+/bc$/.match('abc')
+
+== offenses
+
+@@ Performance/FixedSize
+# String methods
+# bad
+'foo'.size
+%q[bar].count
+%(qux).length
+
+# Symbol methods
+# bad
+:fred.size
+:'baz'.length
+
+# Array methods
+# bad
+[1, 2, thud].count
+%W(1, 2, bar).size
+
+# Hash methods
+# bad
+{ a: corge, b: grault }.length
+
+# good
+foo.size
+bar.count
+qux.length
+
+# good
+:"#{fred}".size
+CONST = :baz.length
+
+# good
+[1, 2, *thud].count
+garply = [1, 2, 3]
+garply.size
+
+# good
+{ a: corge, **grault }.length
+waldo = { a: corge, b: grault }
+waldo.size
+
+== offenses
+3:0 Do not compute the size of statically sized objects.
+4:0 Do not compute the size of statically sized objects.
+5:0 Do not compute the size of statically sized objects.
+9:0 Do not compute the size of statically sized objects.
+10:0 Do not compute the size of statically sized objects.
+14:0 Do not compute the size of statically sized objects.
+15:0 Do not compute the size of statically sized objects.
+19:0 Do not compute the size of statically sized objects.
+
+@@ Performance/FlatMap
+# bad
+[1, 2, 3, 4].map { |e| [e, e] }.flatten(1)
+[1, 2, 3, 4].collect { |e| [e, e] }.flatten(1)
+
+# good
+[1, 2, 3, 4].flat_map { |e| [e, e] }
+[1, 2, 3, 4].map { |e| [e, e] }.flatten
+[1, 2, 3, 4].collect { |e| [e, e] }.flatten
+
+== offenses
+2:13 Use `flat_map` instead of `map...flatten`.
+3:13 Use `flat_map` instead of `collect...flatten`.
+== corrected
+# bad
+[1, 2, 3, 4].flat_map { |e| [e, e] }
+[1, 2, 3, 4].flat_map { |e| [e, e] }
+
+# good
+[1, 2, 3, 4].flat_map { |e| [e, e] }
+[1, 2, 3, 4].map { |e| [e, e] }.flatten
+[1, 2, 3, 4].collect { |e| [e, e] }.flatten
+
+@@ Performance/InefficientHashSearch
+# bad
+{ a: 1, b: 2 }.keys.include?(:a)
+{ a: 1, b: 2 }.keys.include?(:z)
+h = { a: 1, b: 2 }; h.keys.include?(100)
+
+# good
+{ a: 1, b: 2 }.key?(:a)
+{ a: 1, b: 2 }.has_key?(:z)
+h = { a: 1, b: 2 }; h.key?(100)
+
+# bad
+{ a: 1, b: 2 }.values.include?(2)
+{ a: 1, b: 2 }.values.include?('garbage')
+h = { a: 1, b: 2 }; h.values.include?(nil)
+
+# good
+{ a: 1, b: 2 }.value?(2)
+{ a: 1, b: 2 }.has_value?('garbage')
+h = { a: 1, b: 2 }; h.value?(nil)
+
+== offenses
+2:0 Use `#key?` instead of `#keys.include?`.
+3:0 Use `#key?` instead of `#keys.include?`.
+4:20 Use `#key?` instead of `#keys.include?`.
+12:0 Use `#value?` instead of `#values.include?`.
+13:0 Use `#value?` instead of `#values.include?`.
+14:20 Use `#value?` instead of `#values.include?`.
+== corrected
+# bad
+{ a: 1, b: 2 }.key?(:a)
+{ a: 1, b: 2 }.key?(:z)
+h = { a: 1, b: 2 }; h.key?(100)
+
+# good
+{ a: 1, b: 2 }.key?(:a)
+{ a: 1, b: 2 }.has_key?(:z)
+h = { a: 1, b: 2 }; h.key?(100)
+
+# bad
+{ a: 1, b: 2 }.value?(2)
+{ a: 1, b: 2 }.value?('garbage')
+h = { a: 1, b: 2 }; h.value?(nil)
+
+# good
+{ a: 1, b: 2 }.value?(2)
+{ a: 1, b: 2 }.has_value?('garbage')
+h = { a: 1, b: 2 }; h.value?(nil)
+
+@@ Performance/IoReadlines
+# bad
+File.readlines('testfile').each { |l| puts l }
+IO.readlines('testfile', chomp: true).each { |l| puts l }
+
+conn.readlines(10).map { |l| l.size }
+file.readlines.find { |l| l.start_with?('#') }
+file.readlines.each { |l| puts l }
+
+# good
+File.open('testfile', 'r').each_line { |l| puts l }
+IO.open('testfile').each_line(chomp: true) { |l| puts l }
+
+conn.each_line(10).map { |l| l.size }
+file.each_line.find { |l| l.start_with?('#') }
+file.each_line { |l| puts l }
+
+== offenses
+2:5 Use `each_line` instead of `readlines.each`.
+3:3 Use `each_line` instead of `readlines.each`.
+5:5 Use `each_line.map` instead of `readlines.map`.
+6:5 Use `each_line.find` instead of `readlines.find`.
+7:5 Use `each_line` instead of `readlines.each`.
+== corrected
+# bad
+File.readlines('testfile').each { |l| puts l }
+IO.readlines('testfile', chomp: true).each { |l| puts l }
+
+conn.each_line(10).map { |l| l.size }
+file.each_line.find { |l| l.start_with?('#') }
+file.each_line { |l| puts l }
+
+# good
+File.open('testfile', 'r').each_line { |l| puts l }
+IO.open('testfile').each_line(chomp: true) { |l| puts l }
+
+conn.each_line(10).map { |l| l.size }
+file.each_line.find { |l| l.start_with?('#') }
+file.each_line { |l| puts l }
+
+@@ Performance/MapCompact
+# bad
+ary.map(&:foo).compact
+ary.collect(&:foo).compact
+
+# good
+ary.filter_map(&:foo)
+ary.map(&:foo).compact!
+ary.compact.map(&:foo)
+
+== offenses
+2:4 Use `filter_map` instead.
+3:4 Use `filter_map` instead.
+== corrected
+# bad
+ary.filter_map(&:foo)
+ary.filter_map(&:foo)
+
+# good
+ary.filter_map(&:foo)
+ary.map(&:foo).compact!
+ary.compact.map(&:foo)
+
+@@ Performance/MapMethodChain
+# bad
+array.map(&:foo).map(&:bar)
+
+# good
+array.map { |item| item.foo.bar }
+
+== offenses
+2:6 Use `map { |x| x.foo.bar }` instead of `map` method chain.
+
+@@ Performance/MethodObjectAsBlock
+# bad
+array.map(&method(:do_something))
+[1, 2, 3].each(&out.method(:puts))
+
+# good
+array.map { |x| do_something(x) }
+[1, 2, 3].each { |x| out.puts(x) }
+
+== offenses
+2:10 Use block explicitly instead of block-passing a method object.
+3:15 Use block explicitly instead of block-passing a method object.
+
+@@ Performance/OpenStruct
+# bad
+class MyClass
+  def my_method
+    OpenStruct.new(my_key1: 'my_value1', my_key2: 'my_value2')
+  end
+end
+
+# good
+class MyClass
+  MyStruct = Struct.new(:my_key1, :my_key2)
+  def my_method
+    MyStruct.new('my_value1', 'my_value2')
+  end
+end
+
+== offenses
+4:15 Consider using `Struct` over `OpenStruct` to optimize the performance.
+
+@@ Performance/RangeInclude
+# bad
+('a'..'z').include?('b') # => true
+('a'..'z').member?('b')  # => true
+
+# good
+('a'..'z').cover?('b') # => true
+
+== offenses
+2:11 Use `Range#cover?` instead of `Range#include?`.
+3:11 Use `Range#cover?` instead of `Range#member?`.
+== corrected
+# bad
+('a'..'z').cover?('b') # => true
+('a'..'z').cover?('b')  # => true
+
+# good
+('a'..'z').cover?('b') # => true
+
+@@ Performance/RedundantBlockCall
+# bad
+def method(&block)
+  block.call
+end
+def another(&func)
+  func.call 1, 2, 3
+end
+
+# good
+def method
+  yield
+end
+def another
+  yield 1, 2, 3
+end
+
+== offenses
+3:2 Use `yield` instead of `block.call`.
+6:2 Use `yield` instead of `func.call`.
+== corrected
+# bad
+def method(&block)
+  yield
+end
+def another(&func)
+  yield 1, 2, 3
+end
+
+# good
+def method
+  yield
+end
+def another
+  yield 1, 2, 3
+end
+
+@@ Performance/RedundantEqualityComparisonBlock
+# bad
+items.all? { |item| pattern === item }
+items.all? { |item| item == other }
+items.all? { |item| item.is_a?(Klass) }
+items.all? { |item| item.kind_of?(Klass) }
+
+# good
+items.all?(pattern)
+items.all?(Klass)
+
+# good
+items.all? { |item| item =~ pattern }
+items.all? { |item| item.match?(pattern) }
+
+# bad
+items.all? { |item| item =~ pattern }
+items.all? { |item| item.match?(pattern) }
+
+== offenses
+2:6 Use `all?(pattern)` instead of block.
+3:6 Use `all?(other)` instead of block.
+4:6 Use `all?(Klass)` instead of block.
+5:6 Use `all?(Klass)` instead of block.
+== corrected
+# bad
+items.all?(pattern)
+items.all?(other)
+items.all?(Klass)
+items.all?(Klass)
+
+# good
+items.all?(pattern)
+items.all?(Klass)
+
+# good
+items.all? { |item| item =~ pattern }
+items.all? { |item| item.match?(pattern) }
+
+# bad
+items.all? { |item| item =~ pattern }
+items.all? { |item| item.match?(pattern) }
+
+@@ Performance/RedundantMatch
+# bad
+do_something if str.match(/regex/)
+while regex.match('str')
+  do_something
+end
+
+# good
+method(str =~ /regex/)
+return value unless regex =~ 'str'
+
+== offenses
+2:16 Use `=~` in places where the `MatchData` returned by `#match` will not be used.
+3:6 Use `=~` in places where the `MatchData` returned by `#match` will not be used.
+== corrected
+# bad
+do_something if str =~ /regex/
+while regex.match('str')
+  do_something
+end
+
+# good
+method(str =~ /regex/)
+return value unless regex =~ 'str'
+
+@@ Performance/RedundantMerge
+# bad
+hash.merge!(a: 1)
+hash.merge!({'key' => 'value'})
+
+# good
+hash[:a] = 1
+hash['key'] = 'value'
+
+# bad
+hash.merge!(a: 1, b: 2)
+
+# good
+hash[:a] = 1
+hash[:b] = 2
+
+== offenses
+2:0 Use `hash[:a] = 1` instead of `hash.merge!(a: 1)`.
+3:0 Use `hash['key'] = 'value'` instead of `hash.merge!({'key' => 'value'})`.
+== corrected
+# bad
+hash[:a] = 1
+hash['key'] = 'value'
+
+# good
+hash[:a] = 1
+hash['key'] = 'value'
+
+# bad
+hash.merge!(a: 1, b: 2)
+
+# good
+hash[:a] = 1
+hash[:b] = 2
+
+@@ Performance/RedundantSortBlock
+# bad
+array.sort { |a, b| a <=> b }
+
+# good
+array.sort
+
+== offenses
+2:6 Use `sort` without block.
+== corrected
+# bad
+array.sort
+
+# good
+array.sort
+
+@@ Performance/RedundantSplitRegexpArgument
+# bad
+'a,b,c'.split(/,/)
+
+# good
+'a,b,c'.split(',')
+
+== offenses
+2:14 Use string as argument instead of regexp.
+== corrected
+# bad
+'a,b,c'.split(",")
+
+# good
+'a,b,c'.split(',')
+
+@@ Performance/RedundantStringChars
+# bad
+str.chars[0..2]
+str.chars.slice(0..2)
+str.chars.last
+
+# good
+str[0..2].chars
+
+# bad
+str.chars.first
+str.chars.first(2)
+
+# good
+str[0]
+str[0...2].chars
+str[-1]
+
+# bad
+str.chars.take(2)
+str.chars.length
+str.chars.size
+str.chars.empty?
+
+# good
+str[0...2].chars
+str.length
+str.size
+str.empty?
+
+# For example, if the receiver is an empty string, it will be incompatible.
+# If a negative value is specified for the receiver, `nil` is returned.
+str.chars.last(2) # Incompatible with `str[-2..-1].chars`.
+str.chars.drop(2) # Incompatible with `str[2..-1].chars`.
+
+== offenses
+2:4 Use `[0..2].chars` instead of `chars[0..2]`.
+3:4 Use `[0..2].chars` instead of `chars.slice(0..2)`.
+4:4 Use `[-1]` instead of `chars.last`.
+10:4 Use `[0]` instead of `chars.first`.
+11:4 Use `[0...2].chars` instead of `chars.first(2)`.
+19:4 Use `[0...2].chars` instead of `chars.take(2)`.
+20:4 Use `.length` instead of `chars.length`.
+21:4 Use `.size` instead of `chars.size`.
+22:4 Use `.empty?` instead of `chars.empty?`.
+== corrected
+# bad
+str[0..2].chars
+str[0..2].chars
+str[-1]
+
+# good
+str[0..2].chars
+
+# bad
+str[0]
+str[0...2].chars
+
+# good
+str[0]
+str[0...2].chars
+str[-1]
+
+# bad
+str[0...2].chars
+str.length
+str.size
+str.empty?
+
+# good
+str[0...2].chars
+str.length
+str.size
+str.empty?
+
+# For example, if the receiver is an empty string, it will be incompatible.
+# If a negative value is specified for the receiver, `nil` is returned.
+str.chars.last(2) # Incompatible with `str[-2..-1].chars`.
+str.chars.drop(2) # Incompatible with `str[2..-1].chars`.
+
+@@ Performance/RegexpMatch
+# bad
+def foo
+  if x =~ /re/
+    do_something
+  end
+end
+
+# bad
+def foo
+  if x !~ /re/
+    do_something
+  end
+end
+
+# bad
+def foo
+  if x.match(/re/)
+    do_something
+  end
+end
+
+# bad
+def foo
+  if /re/ === x
+    do_something
+  end
+end
+
+# good
+def foo
+  if x.match?(/re/)
+    do_something
+  end
+end
+
+# good
+def foo
+  if !x.match?(/re/)
+    do_something
+  end
+end
+
+# good
+def foo
+  if x =~ /re/
+    do_something(Regexp.last_match)
+  end
+end
+
+# good
+def foo
+  if x.match(/re/)
+    do_something($~)
+  end
+end
+
+# good
+def foo
+  if /re/ === x
+    do_something($~)
+  end
+end
+
+== offenses
+3:5 Use `match?` instead of `=~` when `MatchData` is not used.
+10:5 Use `!match?` instead of `!~` when `MatchData` is not used.
+17:5 Use `match?` instead of `match` when `MatchData` is not used.
+24:5 Use `match?` instead of `===` when `MatchData` is not used.
+== corrected
+# bad
+def foo
+  if /re/.match?(x)
+    do_something
+  end
+end
+
+# bad
+def foo
+  if !/re/.match?(x)
+    do_something
+  end
+end
+
+# bad
+def foo
+  if x.match?(/re/)
+    do_something
+  end
+end
+
+# bad
+def foo
+  if /re/.match?(x)
+    do_something
+  end
+end
+
+# good
+def foo
+  if x.match?(/re/)
+    do_something
+  end
+end
+
+# good
+def foo
+  if !x.match?(/re/)
+    do_something
+  end
+end
+
+# good
+def foo
+  if x =~ /re/
+    do_something(Regexp.last_match)
+  end
+end
+
+# good
+def foo
+  if x.match(/re/)
+    do_something($~)
+  end
+end
+
+# good
+def foo
+  if /re/ === x
+    do_something($~)
+  end
+end
+
+@@ Performance/ReverseEach
+# bad
+items.reverse.each
+
+# good
+items.reverse_each
+
+== offenses
+2:6 Use `reverse_each` instead of `reverse.each`.
+== corrected
+# bad
+items.reverse_each
+
+# good
+items.reverse_each
+
+@@ Performance/ReverseFirst
+# bad
+array.reverse.first(5)
+array.reverse.first
+
+# good
+array.last(5).reverse
+array.last
+
+== offenses
+2:6 Use `last(5).reverse` instead of `reverse.first(5)`.
+3:6 Use `last` instead of `reverse.first`.
+== corrected
+# bad
+array.last(5).reverse
+array.last
+
+# good
+array.last(5).reverse
+array.last
+
+@@ Performance/SelectMap
+# bad
+ary.select(&:foo).map(&:bar)
+ary.filter(&:foo).map(&:bar)
+
+# good
+ary.filter_map { |o| o.bar if o.foo }
+
+== offenses
+2:4 Use `filter_map` instead of `select.map`.
+3:4 Use `filter_map` instead of `filter.map`.
+
+@@ Performance/Size
+# bad
+[1, 2, 3].count
+(1..3).to_a.count
+Array[*1..3].count
+Array(1..3).count
+
+# bad
+{a: 1, b: 2, c: 3}.count
+[[:foo, :bar], [1, 2]].to_h.count
+Hash[*('a'..'z')].count
+Hash(key: :value).count
+
+# good
+[1, 2, 3].size
+(1..3).to_a.size
+Array[*1..3].size
+Array(1..3).size
+
+# good
+{a: 1, b: 2, c: 3}.size
+[[:foo, :bar], [1, 2]].to_h.size
+Hash[*('a'..'z')].size
+Hash(key: :value).size
+
+# good
+[1, 2, 3].count { |e| e > 2 }
+
+== offenses
+2:10 Use `size` instead of `count`.
+3:12 Use `size` instead of `count`.
+4:13 Use `size` instead of `count`.
+5:12 Use `size` instead of `count`.
+8:19 Use `size` instead of `count`.
+9:28 Use `size` instead of `count`.
+10:18 Use `size` instead of `count`.
+11:18 Use `size` instead of `count`.
+== corrected
+# bad
+[1, 2, 3].size
+(1..3).to_a.size
+Array[*1..3].size
+Array(1..3).size
+
+# bad
+{a: 1, b: 2, c: 3}.size
+[[:foo, :bar], [1, 2]].to_h.size
+Hash[*('a'..'z')].size
+Hash(key: :value).size
+
+# good
+[1, 2, 3].size
+(1..3).to_a.size
+Array[*1..3].size
+Array(1..3).size
+
+# good
+{a: 1, b: 2, c: 3}.size
+[[:foo, :bar], [1, 2]].to_h.size
+Hash[*('a'..'z')].size
+Hash(key: :value).size
+
+# good
+[1, 2, 3].count { |e| e > 2 }
+
+@@ Performance/SortReverse
+# bad
+array.sort { |a, b| b <=> a }
+
+# good
+array.sort.reverse
+
+== offenses
+2:6 Use `sort.reverse` instead.
+== corrected
+# bad
+array.sort.reverse
+
+# good
+array.sort.reverse
+
+@@ Performance/Squeeze
+# bad
+str.gsub(/a+/, 'a')
+str.gsub!(/a+/, 'a')
+
+# good
+str.squeeze('a')
+str.squeeze!('a')
+
+== offenses
+2:4 Use `squeeze` instead of `gsub`.
+3:4 Use `squeeze!` instead of `gsub!`.
+== corrected
+# bad
+str.squeeze('a')
+str.squeeze!('a')
+
+# good
+str.squeeze('a')
+str.squeeze!('a')
+
+@@ Performance/StartWith
+# bad
+'abc'.match?(/\Aab/)
+/\Aab/.match?('abc')
+'abc' =~ /\Aab/
+/\Aab/ =~ 'abc'
+'abc'.match(/\Aab/)
+/\Aab/.match('abc')
+
+# good
+'abc'.start_with?('ab')
+
+# good
+'abc'.match?(/^ab/)
+/^ab/.match?('abc')
+'abc' =~ /^ab/
+/^ab/ =~ 'abc'
+'abc'.match(/^ab/)
+/^ab/.match('abc')
+
+# bad
+'abc'.match?(/^ab/)
+/^ab/.match?('abc')
+'abc' =~ /^ab/
+/^ab/ =~ 'abc'
+'abc'.match(/^ab/)
+/^ab/.match('abc')
+
+== offenses
+2:0 Use `String#start_with?` instead of a regex match anchored to the beginning of the string.
+3:0 Use `String#start_with?` instead of a regex match anchored to the beginning of the string.
+4:0 Use `String#start_with?` instead of a regex match anchored to the beginning of the string.
+5:0 Use `String#start_with?` instead of a regex match anchored to the beginning of the string.
+6:0 Use `String#start_with?` instead of a regex match anchored to the beginning of the string.
+7:0 Use `String#start_with?` instead of a regex match anchored to the beginning of the string.
+== corrected
+# bad
+'abc'.start_with?('ab')
+'abc'.start_with?('ab')
+'abc'.start_with?('ab')
+'abc'.start_with?('ab')
+'abc'.start_with?('ab')
+'abc'.start_with?('ab')
+
+# good
+'abc'.start_with?('ab')
+
+# good
+'abc'.match?(/^ab/)
+/^ab/.match?('abc')
+'abc' =~ /^ab/
+/^ab/ =~ 'abc'
+'abc'.match(/^ab/)
+/^ab/.match('abc')
+
+# bad
+'abc'.match?(/^ab/)
+/^ab/.match?('abc')
+'abc' =~ /^ab/
+/^ab/ =~ 'abc'
+'abc'.match(/^ab/)
+/^ab/.match('abc')
+
+@@ Performance/StringBytesize
+# bad
+string_var.bytes.count
+"foobar".bytes.size
+
+# good
+string_var.bytesize
+"foobar".bytesize
+
+== offenses
+2:11 Use `String#bytesize` instead of calculating the size of the bytes array.
+3:9 Use `String#bytesize` instead of calculating the size of the bytes array.
+== corrected
+# bad
+string_var.bytesize
+"foobar".bytesize
+
+# good
+string_var.bytesize
+"foobar".bytesize
+
+@@ Performance/StringIdentifierArgument
+# bad
+send('do_something')
+attr_accessor 'do_something'
+instance_variable_get('@ivar')
+
+# good
+send(:do_something)
+attr_accessor :do_something
+instance_variable_get(:@ivar)
+
+# good - these methods don't support namespaced symbols
+const_get("#{module_path}::Base")
+const_source_location("#{module_path}::Base")
+const_defined?("#{module_path}::Base")
+
+# good - using a symbol when string interpolation is involved causes a performance regression.
+respond_to?("string_#{interpolation}")
+
+== offenses
+2:5 Use `:do_something` instead of `'do_something'`.
+3:14 Use `:do_something` instead of `'do_something'`.
+4:22 Use `:@ivar` instead of `'@ivar'`.
+== corrected
+# bad
+send(:do_something)
+attr_accessor :do_something
+instance_variable_get(:@ivar)
+
+# good
+send(:do_something)
+attr_accessor :do_something
+instance_variable_get(:@ivar)
+
+# good - these methods don't support namespaced symbols
+const_get("#{module_path}::Base")
+const_source_location("#{module_path}::Base")
+const_defined?("#{module_path}::Base")
+
+# good - using a symbol when string interpolation is involved causes a performance regression.
+respond_to?("string_#{interpolation}")
+
+@@ Performance/StringInclude
+# bad
+str.match?(/ab/)
+/ab/.match?(str)
+str =~ /ab/
+/ab/ =~ str
+str.match(/ab/)
+/ab/.match(str)
+/ab/ === str
+
+# good
+str.include?('ab')
+
+== offenses
+2:0 Use `String#include?` instead of a regex match with literal-only pattern.
+3:0 Use `String#include?` instead of a regex match with literal-only pattern.
+4:0 Use `String#include?` instead of a regex match with literal-only pattern.
+5:0 Use `String#include?` instead of a regex match with literal-only pattern.
+6:0 Use `String#include?` instead of a regex match with literal-only pattern.
+7:0 Use `String#include?` instead of a regex match with literal-only pattern.
+8:0 Use `String#include?` instead of a regex match with literal-only pattern.
+== corrected
+# bad
+str.include?('ab')
+str.include?('ab')
+str.include?('ab')
+str.include?('ab')
+str.include?('ab')
+str.include?('ab')
+str.include?('ab')
+
+# good
+str.include?('ab')
+
+@@ Performance/StringReplacement
+# bad
+'abc'.gsub('b', 'd')
+'abc'.gsub('a', '')
+'abc'.gsub(/a/, 'd')
+'abc'.gsub!('a', 'd')
+
+# good
+'abc'.gsub(/.*/, 'a')
+'abc'.gsub(/a+/, 'd')
+'abc'.tr('b', 'd')
+'a b c'.delete(' ')
+
+== offenses
+2:6 Use `tr` instead of `gsub`.
+3:6 Use `delete` instead of `gsub`.
+4:6 Use `tr` instead of `gsub`.
+5:6 Use `tr!` instead of `gsub!`.
+== corrected
+# bad
+'abc'.tr('b', 'd')
+'abc'.delete('a')
+'abc'.tr('a', 'd')
+'abc'.tr!('a', 'd')
+
+# good
+'abc'.gsub(/.*/, 'a')
+'abc'.gsub(/a+/, 'd')
+'abc'.tr('b', 'd')
+'a b c'.delete(' ')
+
+@@ Performance/Sum
+# bad
+[1, 2, 3].inject(:+)                        # Autocorrections for cases without initial value are unsafe
+[1, 2, 3].inject(&:+)                       # and will only be performed when using the `-A` option.
+[1, 2, 3].reduce { |acc, elem| acc + elem } # They can be prohibited completely using `SafeAutoCorrect: true`.
+[1, 2, 3].reduce(10, :+)
+[1, 2, 3].map { |elem| elem ** 2 }.sum
+[1, 2, 3].collect(&:count).sum(10)
+
+# good
+[1, 2, 3].sum
+[1, 2, 3].sum(10)
+[1, 2, 3].sum { |elem| elem ** 2 }
+[1, 2, 3].sum(10, &:count)
+
+# bad
+[1, 2, 3].reduce(10, :+)
+[1, 2, 3].map { |elem| elem ** 2 }.sum
+[1, 2, 3].collect(&:count).sum(10)
+
+# good
+[1, 2, 3].sum(10)
+[1, 2, 3].sum { |elem| elem ** 2 }
+[1, 2, 3].sum(10, &:count)
+
+== offenses
+2:10 Use `sum` instead of `inject(:+)`.
+3:10 Use `sum` instead of `inject(&:+)`.
+4:10 Use `sum` instead of `reduce { |acc, elem| acc + elem }`.
+5:10 Use `sum(10)` instead of `reduce(10, :+)`.
+6:10 Use `sum { ... }` instead of `map { ... }.sum`.
+7:10 Use `sum(10) { ... }` instead of `collect { ... }.sum(10)`.
+16:10 Use `sum(10)` instead of `reduce(10, :+)`.
+17:10 Use `sum { ... }` instead of `map { ... }.sum`.
+18:10 Use `sum(10) { ... }` instead of `collect { ... }.sum(10)`.
+== corrected
+# bad
+[1, 2, 3].sum                        # Autocorrections for cases without initial value are unsafe
+[1, 2, 3].sum                       # and will only be performed when using the `-A` option.
+[1, 2, 3].sum # They can be prohibited completely using `SafeAutoCorrect: true`.
+[1, 2, 3].sum(10)
+[1, 2, 3].sum { |elem| elem ** 2 }
+[1, 2, 3].sum(10, &:count)
+
+# good
+[1, 2, 3].sum
+[1, 2, 3].sum(10)
+[1, 2, 3].sum { |elem| elem ** 2 }
+[1, 2, 3].sum(10, &:count)
+
+# bad
+[1, 2, 3].sum(10)
+[1, 2, 3].sum { |elem| elem ** 2 }
+[1, 2, 3].sum(10, &:count)
+
+# good
+[1, 2, 3].sum(10)
+[1, 2, 3].sum { |elem| elem ** 2 }
+[1, 2, 3].sum(10, &:count)
+
+@@ Performance/TimesMap
+# bad
+9.times.map do |i|
+  i.to_s
+end
+
+# good
+Array.new(9) do |i|
+  i.to_s
+end
+
+== offenses
+2:0 Use `Array.new(9)` with a block instead of `.times.map`.
+== corrected
+# bad
+Array.new(9) do |i|
+  i.to_s
+end
+
+# good
+Array.new(9) do |i|
+  i.to_s
+end
+
+@@ Performance/UnfreezeString
+# bad
+''.dup          # when Ruby 3.2 or lower
+"something".dup # when Ruby 3.2 or lower
+String.new
+String.new('')
+String.new('something')
+
+# good
++'something'
++''
+
+== offenses
+2:0 Use unary plus to get an unfrozen string literal.
+3:0 Use unary plus to get an unfrozen string literal.
+4:0 Use unary plus to get an unfrozen string literal.
+5:0 Use unary plus to get an unfrozen string literal.
+6:0 Use unary plus to get an unfrozen string literal.
+== corrected
+# bad
++''          # when Ruby 3.2 or lower
++"something" # when Ruby 3.2 or lower
++''
++''
++'something'
+
+# good
++'something'
++''
+
+@@ Performance/UriDefaultParser
+# bad
+URI::Parser.new
+
+# good
+URI::DEFAULT_PARSER
+
+== offenses
+2:0 Use `URI::DEFAULT_PARSER` instead of `URI::Parser.new`.
+== corrected
+# bad
+URI::DEFAULT_PARSER
+
+# good
+URI::DEFAULT_PARSER
+
+@@ Performance/ZipWithoutBlock
+# bad
+[1, 2, 3].map { |id| [id] }
+
+# good
+[1, 2, 3].zip
+
+== offenses
+2:10 Use `zip` without a block argument instead.
+== corrected
+# bad
+[1, 2, 3].zip
+
+# good
+[1, 2, 3].zip
+
+@@ Performance/ArraySemiInfiniteRangeSlice
+a[..2]
+a[...2]
+a[2..]
+a&.slice(2...)
+"b"[2..]
+a[0..]
+
+== offenses
+1:0 Use `take` instead of `[]` with semi-infinite range.
+2:0 Use `take` instead of `[]` with semi-infinite range.
+3:0 Use `drop` instead of `[]` with semi-infinite range.
+4:0 Use `drop` instead of `slice` with semi-infinite range.
+== corrected
+a.take(3)
+a.take(2)
+a.drop(2)
+a.drop(2)
+"b"[2..]
+a[0..]
+
+@@ Performance/BigDecimalWithNumericArgument
+BigDecimal(1.5, 2, exception: false)
+"12".to_d
+4.5.to_d(2)
+BigDecimal("1")
+BigDecimal("1.5")
+
+== offenses
+1:11 Convert float literal to string and pass it to `BigDecimal`.
+2:0 Convert string literal to integer and pass it to `BigDecimal`.
+3:0 Convert float literal to string and pass it to `BigDecimal`.
+4:11 Convert string literal to integer and pass it to `BigDecimal`.
+== corrected
+BigDecimal('1.5', 2, exception: false)
+12.to_d
+BigDecimal('4.5', 2)
+BigDecimal(1)
+BigDecimal("1.5")
+
+@@ Performance/BindCall
+a.method(:b).bind(c).call
+A.instance_method(:b).bind(c).call(1, 2) { d }
+
+== offenses
+1:13 Use `bind_call(c)` instead of `bind(c).call()`.
+2:22 Use `bind_call(c, 1, 2)` instead of `bind(c).call(1, 2)`.
+== corrected
+a.method(:b).bind_call(c)
+A.instance_method(:b).bind_call(c, 1, 2) { d }
+
+@@ Performance/BlockGivenWithExplicitBlock
+def a(&block)
+  b if block_given?
+end
+def a(&block)
+  block ||= 1
+  b if block_given?
+end
+
+== offenses
+2:7 Check block argument explicitly instead of using `block_given?`.
+== corrected
+def a(&block)
+  b if block
+end
+def a(&block)
+  block ||= 1
+  b if block_given?
+end
+
+@@ Performance/Caller
+caller(3).first
+caller_locations(2)[1]
+caller[0]
+caller(1..1).first
+
+== offenses
+1:0 Use `caller(3..3).first` instead of `caller(3).first`.
+2:0 Use `caller_locations(3..3).first` instead of `caller_locations(2)[1]`.
+3:0 Use `caller(1..1).first` instead of `caller[0]`.
+== corrected
+caller(3..3).first
+caller_locations(3..3).first
+caller(1..1).first
+caller(1..1).first
+
+@@ Performance/CaseWhenSplat
+case a
+when *b then c
+when 1
+  # d
+  e
+when *[2, 3], *f, 4
+  g
+else h
+end
+
+== offenses
+2:0 Reordering `when` conditions with a splat to the end of the `when` branches can improve performance.
+6:0 Reordering `when` conditions with a splat to the end of the `when` branches can improve performance.
+== corrected
+case a
+when 1
+  # d
+  e
+when 4, *[2, 3], *f
+  g
+when *b then c
+else h
+end
+
+@@ Performance/Casecmp
+a.downcase == b.upcase
+"a" != a.downcase
+a.upcase.eql?("A")
+a.downcase == ("b")
+
+== offenses
+1:0 Use `a.casecmp(b).zero?` instead of `a.downcase == b.upcase`.
+2:0 Use `!a.casecmp("a").zero?` instead of `"a" != a.downcase`.
+3:0 Use `a.casecmp("A").zero?` instead of `a.upcase.eql?("A")`.
+4:0 Use `a.casecmp("b").zero?` instead of `a.downcase == ("b")`.
+== corrected
+a.casecmp(b).zero?
+!a.casecmp("a").zero?
+a.casecmp("A").zero?
+a.casecmp("b").zero?
+
+@@ Performance/ChainArrayAllocation
+[2, 3].compact.map { |a| a }
+a.first(2).uniq
+a.lazy.map { |b| b }.compact
+a.map(&:b).select { |c| c }
+a.product(b).flatten(1)
+
+== offenses
+1:15 Use unchained `compact` and `map!` (followed by `return array` if required) instead of chaining `compact...map`.
+2:11 Use unchained `first` and `uniq!` (followed by `return array` if required) instead of chaining `first...uniq`.
+5:13 Use unchained `product` and `flatten!` (followed by `return array` if required) instead of chaining `product...flatten`.
+
+@@ Performance/CollectionLiteralInLoop
+while a
+  [1, 2].include?(b)
+  [1, c].include?(b)
+  { d: 1 }.key?(b)
+end
+loop { [1].first }
+a.each { |b| [1, 2].map(&:c) }
+[1, 2].each { |b| b }
+
+== offenses
+2:2 Avoid immutable Array literals in loops. It is better to extract it into a local variable or a constant.
+4:2 Avoid immutable Hash literals in loops. It is better to extract it into a local variable or a constant.
+6:7 Avoid immutable Array literals in loops. It is better to extract it into a local variable or a constant.
+7:13 Avoid immutable Array literals in loops. It is better to extract it into a local variable or a constant.
+
+@@ Performance/CompareWithBlock
+a.sort { |b, c| b.d <=> c.d }
+a.max { |b, c| b[:d] <=> c[:d] }
+a.min { |b, c| b["d"] <=> c["d"] }
+a.minmax { |b, c| b.d <=> c.e }
+
+== offenses
+1:2 Use `sort_by(&:d)` instead of `sort { |b, c| b.d <=> c.d }`.
+2:2 Use `max_by { |a| a[:d] }` instead of `max { |b, c| b[:d] <=> c[:d] }`.
+3:2 Use `min_by { |a| a["d"] }` instead of `min { |b, c| b["d"] <=> c["d"] }`.
+== corrected
+a.sort_by(&:d)
+a.max_by { |a| a[:d] }
+a.min_by { |a| a["d"] }
+a.minmax { |b, c| b.d <=> c.e }
+
+@@ Performance/ConstantRegexp
+/a#{B}/
+/a#{Regexp.escape(B)}/x
+A = /#{B}/
+/#{b}/
+
+== offenses
+1:0 Extract this regexp into a constant, memoize it, or append an `/o` option to its options.
+2:0 Extract this regexp into a constant, memoize it, or append an `/o` option to its options.
+== corrected
+/a#{B}/o
+/a#{Regexp.escape(B)}/xo
+A = /#{B}/
+/#{b}/
+
+@@ Performance/Count
+a.select { |b| b.c }.size
+a.reject(&:b).count
+a.reject { |b| c; d }.length
+a.select(&b).size
+a&.filter { |b| b }&.count
+
+== offenses
+1:2 Use `count` instead of `select...size`.
+2:2 Use `count` instead of `reject...count`.
+3:2 Use `count` instead of `reject...length`.
+4:2 Use `count` instead of `select...size`.
+5:3 Use `count` instead of `filter...count`.
+== corrected
+a.count { |b| b.c }
+a.count { |element| !element.b }
+a.count { |b| c; !(d) }
+a.count(&b)
+a&.count { |b| b }
+
+@@ Performance/DeletePrefix
+a.gsub(/\Ab/, "")
+a&.sub!(/\A\n\x41/, "")
+a.sub(/^b/, "")
+
+== offenses
+1:2 Use `delete_prefix` instead of `gsub`.
+2:3 Use `delete_prefix!` instead of `sub!`.
+== corrected
+a.delete_prefix('b')
+a&.delete_prefix!("\nA")
+a.sub(/^b/, "")
+
+@@ Performance/DeleteSuffix
+a.gsub(/b\z/, "")
+a.sub(/'\z/, "")
+a.sub(/b$/, "")
+
+== offenses
+1:2 Use `delete_suffix` instead of `gsub`.
+2:2 Use `delete_suffix` instead of `sub`.
+== corrected
+a.delete_suffix('b')
+a.delete_suffix("'")
+a.sub(/b$/, "")
+
+@@ Performance/Detect
+a.select { |b| b }.first
+a.find_all(&:b)[-1]
+a.filter { |b| b }[0]
+a.select { |b| b }
+  .last
+a.lazy.select { |b| b }.first
+a.select { |b| b }.first(2)
+
+== offenses
+1:2 Use `find` instead of `select.first`.
+2:2 Use `reverse.find` instead of `find_all[-1]`.
+3:2 Use `find` instead of `filter[0]`.
+4:2 Use `reverse.find` instead of `select.last`.
+== corrected
+a.find { |b| b }
+a.reverse.find(&:b)
+a.find { |b| b }
+a.reverse.find { |b| b }
+a.lazy.select { |b| b }.first
+a.select { |b| b }.first(2)
+
+@@ Performance/DoubleStartEndWith
+a.start_with?("b") || a.start_with?(c, "d")
+!a.end_with?("b") && !a.end_with?("d")
+a.start_with?("b") || a.start_with?(c())
+
+== offenses
+2:0 Use `!a.end_with?("b", "d")` instead of `!a.end_with?("b") && !a.end_with?("d")`.
+== corrected
+a.start_with?("b") || a.start_with?(c, "d")
+!a.end_with?("b", "d")
+a.start_with?("b") || a.start_with?(c())
+
+@@ Performance/EndWith
+a =~ /b\z/
+/b\.\z/.match?(a)
+a.match(/b$/)
+a =~ /b\\\z/
+
+== offenses
+1:0 Use `String#end_with?` instead of a regex match anchored to the end of the string.
+2:0 Use `String#end_with?` instead of a regex match anchored to the end of the string.
+4:0 Use `String#end_with?` instead of a regex match anchored to the end of the string.
+== corrected
+a.end_with?('b')
+a.end_with?('b.')
+a.match(/b$/)
+a.end_with?('b\\')
+
+@@ Performance/FlatMap
+a.map { |b| [b, b] }.flatten(1)
+a.collect(&:b).flatten!(1)
+a.map { |b| b }.flatten
+a.map { |b| b }.flatten(2)
+
+== offenses
+1:2 Use `flat_map` instead of `map...flatten`.
+2:2 Use `flat_map` instead of `collect...flatten!`.
+== corrected
+a.flat_map { |b| [b, b] }
+a.flat_map(&:b)
+a.map { |b| b }.flatten
+a.map { |b| b }.flatten(2)
+
+@@ Performance/InefficientHashSearch
+a.keys.include?(1)
+a&.values&.include?(b)
+
+== offenses
+1:0 Use `#key?` instead of `#keys.include?`.
+2:0 Use `#value?` instead of `#values.include?`.
+== corrected
+a.key?(1)
+a&.value?(b)
+
+@@ Performance/IoReadlines
+File.readlines("a").each { |b| b }
+a.readlines(chomp: true).map { |b| b }
+a.readlines.size
+
+== offenses
+1:5 Use `each_line` instead of `readlines.each`.
+2:2 Use `each_line.map` instead of `readlines.map`.
+== corrected
+File.readlines("a").each { |b| b }
+a.each_line(chomp: true).map { |b| b }
+a.readlines.size
+
+@@ Performance/MapCompact
+a.map(&:b).compact
+a.map { |b| c }
+  .compact
+  .d
+a.map { |b| c }.compact.first
+
+== offenses
+1:2 Use `filter_map` instead.
+2:2 Use `filter_map` instead.
+5:2 Use `filter_map` instead.
+== corrected
+a.filter_map(&:b)
+a.filter_map { |b| c }
+  .d
+a.filter_map { |b| c }.first
+
+@@ Performance/MapMethodChain
+a.map(&:b).map(&:c)
+a.map(&:b).collect(&:c).map(&:d)
+
+== offenses
+1:2 Use `map { |x| x.b.c }` instead of `map` method chain.
+2:2 Use `map { |x| x.b.c.d }` instead of `map` method chain.
+
+@@ Performance/RedundantBlockCall
+def a(&block)
+  block.call(1)
+  block.call 2
+  block.call
+end
+def a(&block)
+  block.call(&b)
+end
+def a(&block)
+  block = 1
+  block.call
+end
+
+== offenses
+2:2 Use `yield` instead of `block.call`.
+3:2 Use `yield` instead of `block.call`.
+4:2 Use `yield` instead of `block.call`.
+== corrected
+def a(&block)
+  yield(1)
+  yield 2
+  yield
+end
+def a(&block)
+  block.call(&b)
+end
+def a(&block)
+  block = 1
+  block.call
+end
+
+@@ Performance/RedundantEqualityComparisonBlock
+a.all? { |b| b == 1 }
+a.any? { |b| C === b }
+a.none? { |b| b.is_a?(C) }
+a.one? { |b| b == b.c }
+a.any? { |b, c| b == 1 }
+
+== offenses
+1:2 Use `all?(1)` instead of block.
+2:2 Use `any?(C)` instead of block.
+3:2 Use `none?(C)` instead of block.
+== corrected
+a.all?(1)
+a.any?(C)
+a.none?(C)
+a.one? { |b| b == b.c }
+a.any? { |b, c| b == 1 }
+
+@@ Performance/RedundantMatch
+if a.match(/b/)
+  c
+end
+a.match(/b/)
+d = a.match(/b/)
+while "b".match(c || d)
+end
+
+== offenses
+1:3 Use `=~` in places where the `MatchData` returned by `#match` will not be used.
+4:0 Use `=~` in places where the `MatchData` returned by `#match` will not be used.
+6:6 Use `=~` in places where the `MatchData` returned by `#match` will not be used.
+== corrected
+if a =~ /b/
+  c
+end
+a =~ /b/
+d = a.match(/b/)
+while "b".match(c || d)
+end
+
+@@ Performance/RedundantMerge
+a.merge!(b: 1)
+a.merge!(:b => 1, "c" => 2)
+a.merge!(b: 1, c: 2) if d
+b = a.merge!(b: 1)
+a.b.merge!(c: 1, d: 2)
+d.each_with_object({}) { |e, f| f.merge!(e => 1) }
+
+== offenses
+1:0 Use `a[:b] = 1` instead of `a.merge!(b: 1)`.
+6:32 Use `f[e] = 1` instead of `f.merge!(e => 1)`.
+== corrected
+a[:b] = 1
+a.merge!(:b => 1, "c" => 2)
+a.merge!(b: 1, c: 2) if d
+b = a.merge!(b: 1)
+a.b.merge!(c: 1, d: 2)
+d.each_with_object({}) { |e, f| f[e] = 1 }
+
+@@ Performance/RedundantSortBlock
+a.sort { |b, c| b <=> c }
+a.sort { _1 <=> _2 }
+
+== offenses
+1:2 Use `sort` without block.
+2:2 Use `sort` without block.
+== corrected
+a.sort
+a.sort
+
+@@ Performance/RedundantSplitRegexpArgument
+a.split(/,/)
+a.split(/\./)
+a.split(/ /)
+a.split(/,/i)
+a.split(/\n/)
+a.split(/a+/)
+
+== offenses
+1:8 Use string as argument instead of regexp.
+2:8 Use string as argument instead of regexp.
+5:8 Use string as argument instead of regexp.
+== corrected
+a.split(",")
+a.split(".")
+a.split(/ /)
+a.split(/,/i)
+a.split("\n")
+a.split(/a+/)
+
+@@ Performance/RedundantStringChars
+a.chars[0..2]
+a.chars[1]
+a.chars.first
+a.chars.first(2)
+a.chars.take(2)
+a.chars.last
+a.chars.last(2)
+a.chars.slice(1, 2)
+a.chars.length
+
+== offenses
+1:2 Use `[0..2].chars` instead of `chars[0..2]`.
+2:2 Use `[1]` instead of `chars[1]`.
+3:2 Use `[0]` instead of `chars.first`.
+4:2 Use `[0...2].chars` instead of `chars.first(2)`.
+5:2 Use `[0...2].chars` instead of `chars.take(2)`.
+6:2 Use `[-1]` instead of `chars.last`.
+9:2 Use `.length` instead of `chars.length`.
+== corrected
+a[0..2].chars
+a[1]
+a[0]
+a[0...2].chars
+a[0...2].chars
+a[-1]
+a.chars.last(2)
+a.chars.slice(1, 2)
+a.length
+
+@@ Performance/RegexpMatch
+def a
+  if b =~ /c/
+    d
+  end
+  return if b.match(/c/)
+  e if b !~ /c/
+end
+def a
+  if b =~ /c/
+    d($1)
+  end
+end
+case
+when a =~ /b/ then c
+when a.match(b) then $~
+end
+if /(?<n>a)/ =~ b
+end
+if a === /b/
+end
+if /b/ === a
+end
+
+== offenses
+2:5 Use `match?` instead of `=~` when `MatchData` is not used.
+5:12 Use `match?` instead of `match` when `MatchData` is not used.
+6:7 Use `!match?` instead of `!~` when `MatchData` is not used.
+21:3 Use `match?` instead of `===` when `MatchData` is not used.
+== corrected
+def a
+  if /c/.match?(b)
+    d
+  end
+  return if b.match?(/c/)
+  e if !/c/.match?(b)
+end
+def a
+  if b =~ /c/
+    d($1)
+  end
+end
+case
+when a =~ /b/ then c
+when a.match(b) then $~
+end
+if /(?<n>a)/ =~ b
+end
+if a === /b/
+end
+if /b/.match?(a)
+end
+
+@@ Performance/ReverseEach
+a.reverse.each { |b| b }
+c = a.reverse.each { |b| b }
+
+== offenses
+1:2 Use `reverse_each` instead of `reverse.each`.
+== corrected
+a.reverse_each { |b| b }
+c = a.reverse.each { |b| b }
+
+@@ Performance/ReverseFirst
+a.reverse.first
+a&.reverse&.first(2)
+
+== offenses
+1:2 Use `last` instead of `reverse.first`.
+2:3 Use `last(2)&.reverse` instead of `reverse&.first(2)`.
+== corrected
+a.last
+a&.last(2)&.reverse
+
+@@ Performance/SelectMap
+a.select(&:b).map(&:c)
+a.filter { |b| b }.map { |c| c }
+
+== offenses
+1:2 Use `filter_map` instead of `select.map`.
+2:2 Use `filter_map` instead of `filter.map`.
+
+@@ Performance/Size
+[1].count
+a.to_a.count
+Array(1).count
+a.count
+{ a: 1 }.count
+[1].count { |b| b }
+
+== offenses
+1:4 Use `size` instead of `count`.
+2:7 Use `size` instead of `count`.
+3:9 Use `size` instead of `count`.
+5:9 Use `size` instead of `count`.
+== corrected
+[1].size
+a.to_a.size
+Array(1).size
+a.count
+{ a: 1 }.size
+[1].count { |b| b }
+
+@@ Performance/SortReverse
+a.sort { |b, c| c <=> b }
+a&.sort { _2 <=> _1 }
+
+== offenses
+1:2 Use `sort.reverse` instead.
+2:3 Use `sort&.reverse` instead.
+== corrected
+a.sort.reverse
+a&.sort&.reverse
+
+@@ Performance/Squeeze
+a.gsub(/b+/, "b")
+a&.gsub!(/\n+/, "\n")
+a.gsub(/bc+/, "bc")
+
+== offenses
+1:2 Use `squeeze` instead of `gsub`.
+2:3 Use `squeeze!` instead of `gsub!`.
+== corrected
+a.squeeze('b')
+a&.squeeze!("\n")
+a.gsub(/bc+/, "bc")
+
+@@ Performance/StartWith
+a =~ /\Ab/
+/\A\//.match?(a)
+a.match(/^b/)
+
+== offenses
+1:0 Use `String#start_with?` instead of a regex match anchored to the beginning of the string.
+2:0 Use `String#start_with?` instead of a regex match anchored to the beginning of the string.
+== corrected
+a.start_with?('b')
+a.start_with?('/')
+a.match(/^b/)
+
+@@ Performance/StringBytesize
+a.bytes.size
+"é".bytes.count
+
+== offenses
+1:2 Use `String#bytesize` instead of calculating the size of the bytes array.
+2:4 Use `String#bytesize` instead of calculating the size of the bytes array.
+== corrected
+a.bytesize
+"é".bytesize
+
+@@ Performance/StringIdentifierArgument
+send("a")
+b.send("a b")
+attr_reader "a", :b, "c"
+alias_method "a", "b"
+instance_variable_get("@a")
+b.respond_to?("a?")
+b.private("a")
+
+== offenses
+1:5 Use `:a` instead of `"a"`.
+3:12 Use `:a` instead of `"a"`.
+3:21 Use `:c` instead of `"c"`.
+4:13 Use `:a` instead of `"a"`.
+4:18 Use `:b` instead of `"b"`.
+5:22 Use `:@a` instead of `"@a"`.
+6:14 Use `:a?` instead of `"a?"`.
+== corrected
+send(:a)
+b.send("a b")
+attr_reader :a, :b, :c
+alias_method :a, :b
+instance_variable_get(:@a)
+b.respond_to?(:a?)
+b.private("a")
+
+@@ Performance/StringInclude
+a =~ /b/
+a !~ /b/
+a.match?(/b\.c/)
+/b/ === a
+a.match(/b+/)
+
+== offenses
+1:0 Use `String#include?` instead of a regex match with literal-only pattern.
+2:0 Use `!String#include?` instead of a regex match with literal-only pattern.
+3:0 Use `String#include?` instead of a regex match with literal-only pattern.
+4:0 Use `String#include?` instead of a regex match with literal-only pattern.
+== corrected
+a.include?('b')
+!a.include?('b')
+a.include?('b.c')
+a.include?('b')
+a.match(/b+/)
+
+@@ Performance/StringReplacement
+a.gsub("b", "c")
+a.gsub("b", "")
+a.gsub!(/b/, "c")
+a.gsub(/\n/, " ")
+a.gsub(Regexp.new("b"), "c")
+a.gsub("bc", "d")
+
+== offenses
+1:2 Use `tr` instead of `gsub`.
+2:2 Use `delete` instead of `gsub`.
+3:2 Use `tr!` instead of `gsub!`.
+4:2 Use `tr` instead of `gsub`.
+5:2 Use `tr` instead of `gsub`.
+== corrected
+a.tr("b", "c")
+a.delete("b")
+a.tr!('b', "c")
+a.tr("\n", " ")
+a.tr('b', "c")
+a.gsub("bc", "d")
+
+@@ Performance/Sum
+a.inject(:+)
+a.reduce(1, :+)
+a.inject(0, &:+)
+a.reduce { |b, c| b + c }
+a.inject(2) { |b, c| c + b }
+a.map { |b| b.c }.sum
+a.map(&:b).sum(1)
+
+== offenses
+1:2 Use `sum` instead of `inject(:+)`, unless calling `inject(:+)` on an empty array.
+2:2 Use `sum(1)` instead of `reduce(1, :+)`.
+3:2 Use `sum` instead of `inject(0, &:+)`.
+4:2 Use `sum` instead of `reduce { |b, c| b + c }`.
+5:2 Use `sum(2)` instead of `inject(2) { |b, c| c + b }`.
+6:2 Use `sum { ... }` instead of `map { ... }.sum`.
+7:2 Use `sum(1) { ... }` instead of `map { ... }.sum(1)`.
+== corrected
+a.sum
+a.sum(1)
+a.sum
+a.sum
+a.sum(2)
+a.sum { |b| b.c }
+a.sum(1, &:b)
+
+@@ Performance/TimesMap
+a.times.map { |b| b }
+3.times.map(&:b)
+a&.times&.map { |b| b }
+
+== offenses
+1:0 Use `Array.new(a)` with a block instead of `.times.map` only if `a` is always 0 or more.
+2:0 Use `Array.new(3)` with a block instead of `.times.map`.
+== corrected
+Array.new(a) { |b| b }
+Array.new(3, &:b)
+a&.times&.map { |b| b }
+
+@@ Performance/UnfreezeString
+"".dup
+String.new
+String.new("a")
+"a#{b}".dup.c
+
+== offenses
+1:0 Use unary plus to get an unfrozen string literal.
+2:0 Use unary plus to get an unfrozen string literal.
+3:0 Use unary plus to get an unfrozen string literal.
+4:0 Use unary plus to get an unfrozen string literal.
+== corrected
++""
++''
++"a"
+(+"a#{b}").c
+
+@@ Performance/UriDefaultParser
+URI::Parser.new
+::URI::Parser.new
+
+== offenses
+1:0 Use `URI::DEFAULT_PARSER` instead of `URI::Parser.new`.
+2:0 Use `::URI::DEFAULT_PARSER` instead of `::URI::Parser.new`.
+== corrected
+URI::DEFAULT_PARSER
+::URI::DEFAULT_PARSER
+
+@@ Performance/ZipWithoutBlock
+a.map { |b| [b] }
+a.map { |b| [b, 1] }
+
+== offenses
+1:2 Use `zip` without a block argument instead.
+== corrected
+a.zip
+a.map { |b| [b, 1] }
+

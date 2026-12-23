@@ -398,7 +398,7 @@ impl<'p> Parser<'p> {
                 self.at += 2;
                 "[]".to_owned()
             } else {
-                self.take(|c| c.is_alphanumeric() || "_+@*/?!<>=~|%^&-".contains(c))
+                self.take(|c| c.is_alphanumeric() || "_+@$*/?!<>=~|%^&-".contains(c))
                     .to_owned()
             }),
             '"' => {

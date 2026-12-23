@@ -11,9 +11,11 @@ use super::obsoletion::is_deprecated;
 use super::path::{
     basename, dirname, expand, find_upwards, glob, is_absolute, join, parents, relative,
 };
+use super::registry::Qualified;
 use super::target_ruby::{Lookup, smart_path};
 use super::validator::Validator;
 use super::value::{Map, Value};
+use crate::cops::is_built_in;
 use crate::ruby_regex::Regexp;
 
 use super::{Config, ConfigError, Options, Unsupported, fnmatch, registry, remote, yaml};
@@ -217,19 +219,28 @@ impl<'a> Loader<'a> {
     }
 
     fn finish(self, map: Map, path: Option<String>) -> Result<Config, ConfigError> {
-        let extensions = self.extensions.iter().map(|name| {
+        let foreign = self.extensions.iter().filter(|name| !is_built_in(name));
+        let foreign = foreign.map(|name| {
             if name.starts_with('.') || name.contains('/') {
                 Unsupported::RequiredFile(name.clone())
             } else {
                 Unsupported::Plugin(name.clone())
             }
         });
-        let unsupported = extensions
+        let unsupported = foreign
             .chain(self.unknown.into_iter().map(Unsupported::Cop))
             .chain(self.left_out)
             .chain(patterns(&map))
             .collect();
-        Config::new(self.context, map, path, self.warnings, unsupported)
+        let extensions = self.extensions.clone();
+        Config::new(
+            self.context,
+            map,
+            path,
+            self.warnings,
+            unsupported,
+            extensions,
+        )
     }
 
     fn smart_path(&self, file: &File) -> String {
@@ -289,6 +300,10 @@ impl<'a> Loader<'a> {
         };
         plugin.retain(|name, _| DEFAULTS.contains_key(name) || name == "inherit_mode");
         Some(plugin)
+    }
+
+    fn has_foreign_extensions(&self) -> bool {
+        self.extensions.iter().any(|name| !is_built_in(name))
     }
 
     fn leave_out(&mut self, item: Unsupported) {
@@ -504,8 +519,9 @@ impl<'a> Loader<'a> {
 
     fn add_namespaces(&mut self, map: &mut Map, path: &str) -> Result<(), ConfigError> {
         let names: Vec<String> = map.keys().cloned().collect();
+        let is_open = self.has_foreign_extensions();
         let foreign = |name: &str| {
-            !self.extensions.is_empty()
+            is_open
                 && name
                     .rfind('/')
                     .is_some_and(|at| !registry::is_department(&name[..at]))
@@ -514,7 +530,10 @@ impl<'a> Loader<'a> {
             .iter()
             .filter(|name| !is_deprecated(name) && !foreign(name));
         for name in names {
-            let qualified = registry::qualify(name, path)?;
+            let qualified = match self.extension_cop(name) {
+                Some(cop) => Qualified::without_department(name, cop),
+                None => registry::qualify(name, path)?,
+            };
             let smart = smart_path(path, &self.context.cwd);
             self.warnings.extend(
                 qualified
@@ -529,6 +548,17 @@ impl<'a> Loader<'a> {
             }
         }
         Ok(())
+    }
+
+    fn extension_cop(&self, name: &str) -> Option<String> {
+        if name.contains('/') || registry::is_base_name(name) {
+            return None;
+        }
+        let mut cops = self.defaults.keys().filter(|cop| {
+            cop.strip_suffix(name)
+                .is_some_and(|department| department.ends_with('/'))
+        });
+        cops.next().filter(|_| cops.next().is_none()).cloned()
     }
 
     fn check(&mut self, map: &mut Map, path: &str) -> Result<(), ConfigError> {
@@ -562,7 +592,7 @@ impl<'a> Loader<'a> {
         .run(
             self.context.options.ignore_unrecognized_cops
                 || !is_complete
-                || !self.extensions.is_empty(),
+                || self.has_foreign_extensions(),
         )?;
         self.warnings.extend(findings.warnings);
         for name in findings.unknown {

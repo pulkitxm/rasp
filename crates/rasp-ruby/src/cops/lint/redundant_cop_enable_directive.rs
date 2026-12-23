@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::{AllCops, names};
-use crate::directive::Directive;
+use crate::directive::{Directive, Registry};
 use crate::rewriter::Corrector;
 use crate::source::{Range, is_space};
 use crate::util::{Space, is_blank, with_surrounding_space};
@@ -24,7 +23,10 @@ fn is_self_closing(directive: &Directive<'_>) -> bool {
 }
 
 fn extra_enables<'a>(cx: &Cx<'a>) -> Vec<(Directive<'a>, Vec<String>)> {
-    let mut disabled: HashMap<String, usize> = names()
+    let mut disabled: HashMap<String, usize> = cx
+        .all
+        .registry()
+        .names()
         .iter()
         .filter(|name| !cx.all.status(name).is_true())
         .map(|&name| (name.to_owned(), 1))
@@ -45,7 +47,7 @@ fn extra_enables<'a>(cx: &Cx<'a>) -> Vec<(Directive<'a>, Vec<String>)> {
                 extra.push("all".to_owned());
             }
         } else {
-            for name in directive.cop_names(&AllCops) {
+            for name in directive.cop_names(cx.all.registry()) {
                 let count = disabled.entry(name.clone()).or_default();
                 if directive.is_disabled() {
                     *count += 1;
@@ -109,7 +111,7 @@ impl<'a> Cop<'a> for RedundantCopEnableDirective {
         for (directive, extra) in extra_enables(cx) {
             let extra: Vec<&str> = extra.iter().map(String::as_str).collect();
             for &cop in &extra {
-                let name = if directive.is_in_department(cop, &AllCops) {
+                let name = if directive.is_in_department(cop, cx.all.registry()) {
                     cop.split('/').next().unwrap_or(cop)
                 } else {
                     cop
@@ -121,7 +123,7 @@ impl<'a> Cop<'a> for RedundantCopEnableDirective {
                 let range = cx.range(begin, begin + name.chars().count());
                 let shown = if name == "all" { "all cops" } else { name };
                 cx.add(range, format!("Unnecessary enabling of {shown}."), |fix| {
-                    if directive.is_same_list(&extra, &AllCops) {
+                    if directive.is_same_list(&extra, cx.all.registry()) {
                         remove_directive(cx, fix, directive);
                     } else {
                         fix.remove(range_with_comma(directive.comment.range, range));
