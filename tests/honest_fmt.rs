@@ -70,7 +70,13 @@ impl Project {
     }
 }
 
-const LEFT_ALONE: &[(&[(&str, &str)], &str, &str)] = &[
+type LeftAlone = (
+    &'static [(&'static str, &'static str)],
+    &'static str,
+    &'static str,
+);
+
+const LEFT_ALONE: &[LeftAlone] = &[
     (
         &[
             (".prettierrc", "{ \"requirePragma\": true }\n"),
@@ -101,19 +107,8 @@ const LEFT_ALONE: &[(&[(&str, &str)], &str, &str)] = &[
         "is listed under `ignore` in the rustfmt config",
     ),
     (
-        &[
-            (".swiftformat", "--indent 2\n"),
-            ("a.swift", "let  a = 1\n"),
-        ],
-        "a.swift",
-        "is formatted by SwiftFormat",
-    ),
-    (
-        &[(
-            "a.fsh",
-            "#version 120\nvoid main() {\n  gl_FragColor = vec4(1.0);\n}\n",
-        )],
-        "a.fsh",
+        &[("a.sh", "#define PI 3.14\nfloat  f(float x);\n")],
+        "a.sh",
         "is a shader",
     ),
 ];

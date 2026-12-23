@@ -212,7 +212,7 @@ fn every_machine_format_names_the_files_of_every_language() {
         ("bad.py", "def f(:\n"),
         ("good.js", "const a = 1;\n"),
         ("ugly.py", "x  =  1\n"),
-        ("ugly.ts", "const a = {b:1}\n"),
+        ("ugly.ts", "const a = [ 1 ]\n"),
     ]);
     for format in ["github", "gitlab", "junit", "rdjson", "sarif"] {
         let output = fmt(dir.path(), &["--check", "--output-format", format]);

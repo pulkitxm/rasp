@@ -12,12 +12,12 @@ fn project() -> tempfile::TempDir {
             .unwrap()
             .success()
     );
-    for sub in ["generated", "legacy", "pkg", "only_named"] {
+    for sub in ["generated", "legacy", "pkg", "named"] {
         std::fs::create_dir_all(root.join(sub)).unwrap();
     }
     std::fs::write(
         root.join("rasp.toml"),
-        "[files]\nexclude = [\"generated/**\", \"only_named\"]\n",
+        "[files]\nexclude = [\"generated/**\", \"named\"]\n",
     )
     .unwrap();
     std::fs::write(
@@ -35,7 +35,7 @@ fn project() -> tempfile::TempDir {
         "legacy/leg.py",
         "pkg/local.py",
         "pkg/mod.py",
-        "only_named/kept.py",
+        "named/left.py",
     ] {
         std::fs::write(root.join(file), "import os\nx=1\n").unwrap();
     }
@@ -63,14 +63,9 @@ fn rasp(dir: &Path, args: &[&str]) -> (String, Option<i32>) {
     (text, output.status.code())
 }
 
-const KEPT: [&str; 5] = [
-    "keep_old.py",
-    "local.py",
-    "main.py",
-    "only_named/kept.py",
-    "pkg/mod.py",
-];
-const SKIPPED: [&str; 6] = [
+const KEPT: [&str; 4] = ["keep_old.py", "local.py", "main.py", "pkg/mod.py"];
+const SKIPPED: [&str; 7] = [
+    "named/",
     "generated/",
     "legacy/",
     "a_old.py",
@@ -93,7 +88,7 @@ fn fmt_skips_python_that_rasp_excludes() {
     let dir = project();
     let (text, code) = rasp(dir.path(), &["fmt", "--check"]);
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("5 files need formatting"), "{text}");
+    assert!(text.contains("4 files need formatting"), "{text}");
     assert_only_kept(&text);
 }
 
@@ -117,7 +112,7 @@ fn explicit_paths_skip_what_rasp_excludes() {
         "generated/gen.py",
         "pkg",
         "pkg/local.py",
-        "only_named/kept.py",
+        "named/left.py",
     ];
     for command in [
         &["fmt", "--check", "--force-exclude"][..],

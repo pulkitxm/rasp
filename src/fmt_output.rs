@@ -51,17 +51,14 @@ pub(crate) fn style(args: &[OsString]) -> Option<Style> {
 }
 
 pub(crate) fn as_json(args: &[OsString]) -> Vec<OsString> {
-    let mut replaced: Vec<OsString> = args
-        .iter()
-        .map(|arg| match arg.to_str() {
+    let mut replaced: Vec<OsString> = Vec::with_capacity(args.len());
+    for arg in args {
+        let follows = replaced.last().is_some_and(|last| last == FLAG);
+        replaced.push(match arg.to_str() {
+            _ if follows => "json".into(),
             Some(text) if text.starts_with("--output-format=") => "--output-format=json".into(),
             _ => arg.clone(),
-        })
-        .collect();
-    for at in 1..replaced.len() {
-        if replaced[at - 1] == FLAG {
-            replaced[at] = "json".into();
-        }
+        });
     }
     replaced
 }
@@ -130,9 +127,9 @@ fn entries(root: &Path, captured: Option<&Captured>, report: &Report) -> Vec<Val
     items
 }
 
-fn number(value: &Value) -> usize {
-    value
-        .as_u64()
+fn number(item: &Value, place: &str) -> usize {
+    item.pointer(place)
+        .and_then(Value::as_u64)
         .and_then(|number| usize::try_from(number).ok())
         .unwrap_or(1)
 }
@@ -152,10 +149,10 @@ fn diagnostic(root: &Path, item: &Value) -> Diagnostic {
         rule: format!("fmt/{}", item["code"].as_str().unwrap_or("error")),
         severity: Severity::Error,
         path,
-        line: number(&item["location"]["row"]),
-        column: number(&item["location"]["column"]),
-        end_line: number(&item["end_location"]["row"]),
-        end_column: number(&item["end_location"]["column"]),
+        line: number(item, "/location/row"),
+        column: number(item, "/location/column"),
+        end_line: number(item, "/end_location/row"),
+        end_column: number(item, "/end_location/column"),
         message: text(&item["message"]),
         source: None,
         fixable: item["code"] == "unformatted",

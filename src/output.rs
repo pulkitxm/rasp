@@ -710,7 +710,7 @@ impl Serialize for Gitlab<'_> {
     }
 }
 
-pub(crate) fn tell_skipped(skipped: &[crate::skipped::Skipped]) -> std::io::Result<()> {
+pub(crate) fn tell_skipped(skipped: &[Skipped]) -> std::io::Result<()> {
     if skipped.is_empty() {
         return Ok(());
     }

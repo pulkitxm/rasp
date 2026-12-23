@@ -485,19 +485,23 @@ fn dispatch<'a>(
     if let Err(EmbeddedError::Syntax(error) | EmbeddedError::Unformattable(error)) = &ir
         && is_block(request, language)
     {
-        _ = broken
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get_or_insert_with(|| BrokenBlock {
-                error: error.clone(),
-                address: text.as_ptr().addr(),
-            });
+        note_broken(broken, error, text);
     }
     match ir {
         Ok(embedded) => DispatchResponse::Formatted(embedded),
         Err(EmbeddedError::Syntax(error)) => DispatchResponse::SyntaxError(error),
         Err(EmbeddedError::Unformattable(_)) => DispatchResponse::PreserveOriginal,
     }
+}
+
+fn note_broken(broken: &Broken, error: &OxcDiagnostic, text: &str) {
+    _ = broken
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert_with(|| BrokenBlock {
+            error: error.clone(),
+            address: text.as_ptr().addr(),
+        });
 }
 
 fn breaks_template_tags(

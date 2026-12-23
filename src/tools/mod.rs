@@ -365,12 +365,12 @@ fn format_groups<K: Ord + Copy + Sync>(
     let mut groups: BTreeMap<K, Vec<usize>> = BTreeMap::new();
     let mut results: Vec<Result<String>> = Vec::with_capacity(files.len());
     for (at, (path, _)) in files.iter().enumerate() {
-        results.push(if let Some(group) = group(path) {
-            groups.entry(group).or_default().push(at);
-            Err(anyhow::anyhow!(NO_RESULT))
-        } else {
-            crate::fmt::LeftAlone::because(left_alone)
-        });
+        let Some(group) = group(path) else {
+            results.push(crate::fmt::LeftAlone::because(left_alone));
+            continue;
+        };
+        groups.entry(group).or_default().push(at);
+        results.push(Err(anyhow::anyhow!(NO_RESULT)));
     }
     for (group, members) in groups {
         let format = |files: &[(&Path, &str)]| format(files, group);
