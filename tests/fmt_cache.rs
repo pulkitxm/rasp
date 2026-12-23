@@ -249,7 +249,7 @@ fn a_known_file_that_needs_formatting_is_still_written() {
     }
     let cache = tempfile::tempdir().unwrap();
     for _ in 0..2 {
-        _ = fmt(dir.path(), Some(cache.path()), &["--check"]);
+        drop(fmt(dir.path(), Some(cache.path()), &["--check"]));
     }
     for run in ["first", "second"] {
         assert_eq!(
