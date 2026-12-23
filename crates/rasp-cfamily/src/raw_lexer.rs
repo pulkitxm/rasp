@@ -5,6 +5,7 @@ Translated to Rust and changed for rasp. */
 
 use crate::encoding::in_ranges;
 use crate::kinds::{Kind, LangOpts};
+use crate::numbers::saturate;
 
 static XID_START: [u32; 1408] = [
     0x0041, 0x005a, 0x0061, 0x007a, 0x00aa, 0x00aa, 0x00b5, 0x00b5, 0x00ba, 0x00ba, 0x00c0, 0x00d6,
@@ -229,10 +230,12 @@ const NAMED_CODE_POINT: u32 = 0xaa;
 
 static IDENTIFIER_CONTINUE: [bool; 256] = {
     let mut table = [false; 256];
+    let mut rest: &mut [bool] = &mut table;
     let mut byte = 0u8;
-    while byte < 128 {
-        table[byte as usize] = byte.is_ascii_alphanumeric() || byte == b'_';
-        byte += 1;
+    while let Some((place, after)) = rest.split_first_mut() {
+        *place = byte.is_ascii_alphanumeric() || byte == b'_';
+        rest = after;
+        byte = byte.wrapping_add(1);
     }
     table
 };
@@ -250,7 +253,7 @@ pub(crate) const fn is_whitespace(byte: u8) -> bool {
 }
 
 fn is_identifier_continue(byte: u8) -> bool {
-    IDENTIFIER_CONTINUE[usize::from(byte)]
+    IDENTIFIER_CONTINUE.get(usize::from(byte)) == Some(&true)
 }
 
 fn is_identifier_or_dollar(byte: u8) -> bool {
@@ -336,17 +339,17 @@ impl<'a> RawLexer<'a> {
         self.text.as_bytes().get(index).copied().unwrap_or(0)
     }
 
-    const fn form(&mut self, kind: Kind, end: usize) -> RawToken {
+    fn form(&mut self, kind: Kind, end: usize) -> RawToken {
         let start = self.pos;
         self.pos = end;
         RawToken {
             kind,
-            start: start as u32,
-            len: end.saturating_sub(start) as u32,
+            start: saturate(start),
+            len: saturate(end.saturating_sub(start)),
         }
     }
 
-    const fn end_of_file(&mut self) -> RawToken {
+    fn end_of_file(&mut self) -> RawToken {
         self.pos = self.text.len();
         self.form(Kind::Eof, self.pos)
     }
@@ -906,19 +909,19 @@ impl<'a> RawLexer<'a> {
     }
 
     fn has_standard_suffix(&self, start: usize) -> bool {
-        const MAX_LENGTH: usize = 3;
-        let mut buffer = [0; MAX_LENGTH];
+        let mut buffer = [0; 3];
         let mut chars = 0;
         let mut cur = start;
         loop {
             let (byte, size) = self.peek(cur);
             if !is_identifier_or_dollar(byte) {
-                return self.is_valid_string_suffix(&buffer[..chars]);
+                let suffix = buffer.get(..chars).unwrap_or_default();
+                return self.is_valid_string_suffix(suffix);
             }
-            if chars == MAX_LENGTH {
+            let Some(place) = buffer.get_mut(chars) else {
                 return false;
-            }
-            buffer[chars] = byte;
+            };
+            *place = byte;
             chars += 1;
             cur += size;
         }
@@ -1001,7 +1004,7 @@ impl<'a> RawLexer<'a> {
         }
         let (prefix, mut body) = rest.split_at(prefix_len);
         while let Some(paren) = body.iter().position(|&byte| byte == b')') {
-            body = &body[paren + 1..];
+            body = body.get(paren + 1..).unwrap_or_default();
             if body.starts_with(prefix) && body.get(prefix_len) == Some(&b'"') {
                 let suffix = end - body.len() + prefix_len + 1;
                 let end = self.ud_suffix(suffix, true);
@@ -1111,7 +1114,10 @@ mod tests {
                 return tokens;
             }
             let start = token.start as usize;
-            tokens.push((token.kind, &text[start..start + token.len as usize]));
+            tokens.push((
+                token.kind,
+                text.get(start..start + token.len as usize).unwrap(),
+            ));
         }
     }
 
@@ -1163,6 +1169,43 @@ mod tests {
                 (Kind::Unknown, "\\u0041"),
             ]
         );
+    }
+
+    #[test]
+    fn every_token_ends_between_characters() {
+        let pieces = [
+            "\u{e9}",
+            "\u{4e2d}",
+            "\u{1f600}",
+            "\u{301}",
+            "\\",
+            "\\\n",
+            "\"",
+            "'",
+            "1",
+            "a",
+            "/*",
+            "//",
+            "\n",
+            "R\"",
+            "(",
+            ")\"",
+            "\\u",
+            "\\N{",
+            "}",
+            "'",
+        ];
+        for first in pieces {
+            for second in pieces {
+                for third in pieces {
+                    for fourth in pieces {
+                        let text = [first, second, third, fourth].concat();
+                        let length: usize = cpp(&text).iter().map(|token| token.1.len()).sum();
+                        assert!(length <= text.len(), "{text:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
