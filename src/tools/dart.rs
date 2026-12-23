@@ -374,6 +374,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             crate::child::Limits::per_file(files.len()),
         )?;
         let text = analyzed(&output)?;
+        if !output.status.success() && !text.lines().any(|line| finding(root, line).is_some()) {
+            bail!("dart analyze failed: {}", super::reason(&output));
+        }
         found.extend(
             text.lines()
                 .filter(|line| seen.insert((*line).to_owned()))

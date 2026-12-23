@@ -199,3 +199,25 @@ fn the_results_of_a_package_serve_every_part_of_it() {
     }
     assert_eq!(runs(), before, "dart analyze ran again");
 }
+
+#[test]
+fn a_dart_analyze_that_fails_without_a_finding_is_no_clean_check() {
+    let project = Project::new();
+    project.dart("exit 3");
+    let shown = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "lib/a.dart"])
+            .current_dir(project.path("app"))
+            .env("RASP_DART", project.path("sdk/bin/dart"))
+            .env("RASP_CACHE_DIR", project.path("cache"))
+            .env_remove("RASP_NO_CACHE")
+            .output()
+            .unwrap();
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr).contains("dart analyze failed"),
+        )
+    };
+    assert_eq!(shown(), (Some(2), true));
+    assert_eq!(shown(), (Some(2), true));
+}
