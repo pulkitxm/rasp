@@ -364,7 +364,9 @@ mod checker {
                 })
                 .collect();
         crate::keep::guard(rel, text, &mut found.iter_mut().collect::<Vec<_>>());
-        super::prose::keep_names(rel, text, &mut found);
+        if !rel.is_empty() {
+            super::prose::keep_names(rel, text, &mut found);
+        }
         found
     }
 
@@ -580,7 +582,7 @@ mod checker {
             };
             let found = find(
                 "a.rs",
-                &format!("let {word} = 1;\nfn calculate() {{}}\n"),
+                &format!("// this is {word} one that they use\nfn calculate() {{}}\n"),
                 &resolved,
             );
             assert_eq!(found.len(), 1, "one typo");

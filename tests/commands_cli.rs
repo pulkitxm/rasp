@@ -64,7 +64,7 @@ fn spelling_project() -> tempfile::TempDir {
 #[test]
 fn spell_fix_rewrites_files_but_not_ignored_ones() {
     let dir = spelling_project();
-    let text = format!("{} is here\n", misspelled());
+    let text = format!("{} is what they use\n", misspelled());
     write(dir.path(), "s.md", &text);
     write(dir.path(), "ignored/t.md", &text);
     write(dir.path(), ".raspignore", "ignored/\n");
@@ -88,7 +88,7 @@ fn spell_fix_rewrites_files_but_not_ignored_ones() {
         "{}",
         fixed.both()
     );
-    assert_eq!(read(dir.path(), "s.md"), "the language is here\n");
+    assert_eq!(read(dir.path(), "s.md"), "the language is what they use\n");
     assert_eq!(read(dir.path(), "ignored/t.md"), text);
 }
 

@@ -797,6 +797,12 @@ into this, where the first comment has swallowed `#ifndef OP`:
 
 rasp formats none of these files.
 
+## Spelling: `--fix` changes prose, not code
+
+typos 1.53.0 writes every correction that has one choice, wherever the word stands: with `--write-changes` it renames a variable in the one file it reads, changes a key that a program looks up, breaks a link to a heading, and turns correct German, French or Spanish words into English ones.
+
+`rasp spell` reports the same words, but `--fix` only corrects plain words in comments, in paragraphs of Markdown and in `.txt` files, in lines that read as English. Every other finding stays and says why it was not fixed.
+
 ## Spelling: encrypted files are left alone
 
 typos 1.53.0 checks every text file, also `config/credentials.yml.enc` of a Rails app. The encrypted text can hold letters that look like a typo, and a corrected letter makes the file unreadable for good. For example, `typos --write-changes` puts an `a` in front of the letters `n` and `d` when they stand alone between two signs, because it reads them as the word `and`.

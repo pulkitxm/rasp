@@ -553,7 +553,7 @@ pub(crate) fn fingerprint(d: &Diagnostic) -> String {
         d.path.as_str(),
         &d.line.to_string(),
         &d.column.to_string(),
-        d.message.as_str(),
+        d.message.split(" (not fixed: ").next().unwrap_or(""),
     ] {
         hasher.update(part.as_bytes());
         hasher.update([0]);

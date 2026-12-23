@@ -44,7 +44,7 @@ fn misspelled() -> String {
 #[test]
 fn whole_files_that_a_program_compares_stay_as_they_are() {
     let word = misspelled();
-    let plain = format!("{word}  \nlast");
+    let plain = format!("they will {word} the cat  \nlast");
     let sums = format!("{HEX}  listed.txt\n");
     let files: Vec<(&str, String)> = vec![
         (
@@ -103,7 +103,10 @@ fn whole_files_that_a_program_compares_stay_as_they_are() {
         }
         assert_eq!(read(dir.path(), "SHA256SUMS"), sums);
     }
-    assert_eq!(read(dir.path(), "free.txt"), "receive\nlast\n");
+    assert_eq!(
+        read(dir.path(), "free.txt"),
+        "they will receive the cat\nlast\n"
+    );
 }
 
 #[test]
@@ -160,7 +163,7 @@ fn encoded_values_inside_a_file_are_kept_and_the_rest_is_fixed() {
     let teh = ["t", "eh"].concat();
     let random = format!("Zk3qX/{teh}/9aB+x1Yc7QvR2mN8wKp4");
     let before = format!(
-        "# {word}\nkey: |\n  -----BEGIN X KEY-----\n  MIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n  {teh}  \n  -----END X KEY-----\nvault: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n  6162\ntoken: {random}\nother: 1  \n"
+        "# they will {word} the cat\nkey: |\n  -----BEGIN X KEY-----\n  MIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n  {teh}  \n  -----END X KEY-----\nvault: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n  6162\ntoken: {random}\nother: 1  \n"
     );
     let dir = project(&[("a.yml", &before)]);
     drop(rasp(dir.path(), &["spell", "--fix"]));
@@ -174,7 +177,7 @@ fn encoded_values_inside_a_file_are_kept_and_the_rest_is_fixed() {
 #[test]
 fn a_suppressed_finding_is_not_fixed() {
     let word = misspelled();
-    let before = format!("a = \"{word}\"  # rasp-ignore\nb = 1  # rasp-ignore  \n");
+    let before = format!("a = 1  # they {word} the cat, rasp-ignore\nb = 1  # rasp-ignore  \n");
     let dir = project(&[("a.py", &before)]);
     drop(rasp(dir.path(), &["spell", "--fix"]));
     drop(rasp(dir.path(), &["check", "--fix"]));

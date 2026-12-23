@@ -120,7 +120,7 @@ pub(crate) fn guard(rel: &str, text: &str, found: &mut [&mut Finding]) {
             None if spans.opaque(text, fix.start, fix.end) => OPAQUE,
             None => continue,
         };
-        **finding = std::mem::replace(*finding, Finding::new(0, 0, "")).without_fix(reason);
+        finding.lose_fix(reason);
     }
 }
 

@@ -81,7 +81,7 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "spell",
             "title": "Check spelling",
-            "description": "Find misspelled words in code and prose. Set `fix: true` to write the unambiguous corrections.",
+            "description": "Find misspelled words in code and prose. Set `fix: true` to write the unambiguous corrections in comments and prose. Names, strings and code are only reported.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

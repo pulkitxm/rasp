@@ -14,8 +14,8 @@ const guide: CommandGuide = {
         "rasp starts from the same walk as [rasp check](/docs/commands/check/): everything git would track, minus `.gitignore`, `.raspignore` and `files.exclude` in `rasp.toml`, minus binary and encrypted files. It then applies typos' file policy, so hidden files such as `.github/` are skipped unless a `!` pattern in `.gitignore` brings them back, and the `ignore-*` keys in the `files` table of the typos config decide which ignore files count. Each file is split into words, and identifiers are split too, so `" +
           verb +
           "Order` is read as two words. Every word is looked up in typos' list of known misspellings for English.",
-        "A word in that list is reported with its correction. When there are several, rasp lists them and leaves the choice to you. When there is exactly one, `--fix` can write it, but only where a wrong guess cannot break anything: a plain word in a comment, in Markdown or in a `.txt`, `.rst` or `.adoc` file.",
-        "`--fix` never renames anything. A misspelled identifier, string, key, heading, code block, word in backticks, or word that the same file uses in its code is still reported, with the reason in brackets, such as `(not fixed: part of code)`. A name is used in other places too, so rename it with your editor. Text that does not read as English stays as it is, because many correct words of other languages look like English mistakes.",
+        "A word in that list is reported with its correction. When there are several, rasp lists them and leaves the choice to you. When there is exactly one, `--fix` can write it, but only where a wrong guess cannot break anything: a plain word in a comment, in a paragraph of Markdown or in a `.txt` file.",
+        "`--fix` never renames anything. A misspelling in a name, string, key, heading, table, link, code block or commented-out code is still reported, with the reason in brackets, such as `(not fixed: part of code)`. The same goes for a word that the file also uses in its code. A name is used in other places too, so rename it with your editor. A line that does not read as an English sentence stays as it is, because many correct words of other languages look like English mistakes.",
         "Because typos only knows common misspellings, it does not flag names, jargon or words in other languages. You do not need to maintain an allow list of project words.",
         "It checks every file typos would, whatever its size, up to 64 MiB. A larger file is skipped with one warning that names its size and the limit. The [max-file-size](/docs/rules/max-file-size/) budget of `rasp check` does not apply.",
       ],
@@ -116,7 +116,7 @@ const guide: CommandGuide = {
           ],
         },
         "To keep one line as it is, add a `rasp-ignore typos` comment on it, or `rasp-ignore-next-line typos` on the line above.",
-        "rasp also honors the project's typos config: `_typos.toml`, `typos.toml`, `.typos.toml` or `[tool.typos]` in `pyproject.toml`, with `extend-exclude`, `extend-words` and `extend-ignore-re`. It follows typos' file policy too, so hidden files and lock or certificate files are skipped and misspelled file names are reported, and an existing typos setup gives the same results under `rasp spell`.",
+        "rasp also honors the project's typos config: `_typos.toml`, `typos.toml`, `.typos.toml` or `[tool.typos]` in `pyproject.toml`, with `extend-exclude`, `extend-words` and `extend-ignore-re`. It follows typos' file policy too, so hidden files and lock or certificate files are skipped and misspelled file names are reported, and an existing typos setup gives the same findings under `rasp spell`.",
       ],
     },
     {
@@ -171,7 +171,7 @@ const guide: CommandGuide = {
             { command: "rasp spell", text: "Check the whole project." },
             {
               command: "rasp spell --fix",
-              text: "Fix every misspelling that has a single correction.",
+              text: "Fix the misspellings in comments and prose that have a single correction.",
             },
             {
               command: "rasp spell docs README.md",

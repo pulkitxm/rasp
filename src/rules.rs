@@ -467,14 +467,6 @@ static KEPT_IN_PROSE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
-pub(crate) fn kept_in_prose(text: &str) -> Vec<std::ops::Range<usize>> {
-    KEPT_IN_PROSE
-        .iter()
-        .flat_map(|re| re.find_iter(text))
-        .map(|found| found.range())
-        .collect()
-}
-
 fn between_words(text: &str, from: usize, start: usize, end: usize) -> bool {
     const QUOTES: [char; 5] = ['"', '\'', '`', '(', ')'];
     let before = text.get(from..start).unwrap_or("");

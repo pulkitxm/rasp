@@ -35,25 +35,35 @@ fn spell(dir: &Path) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+fn sentence() -> String {
+    format!("they use {} cat with it", the())
+}
+
 #[test]
 fn words_in_comments_and_prose_are_corrected() {
     let word = the();
+    let line = sentence();
     let files = [
-        (
-            "a.rs",
-            format!("// they feed {word} cat today\nfn a() {{}}\n"),
-        ),
-        ("b.py", format!("# they feed {word} cat\r\nx = 1\r\n")),
-        ("c d/e.md", format!("\u{feff}They feed {word} cat\u{2026}")),
-        (
-            "f.txt",
-            format!("they feed {word} cat, and ({word} dog) too\n"),
-        ),
-        ("g.yaml", format!("# they feed {word} cat\na: 1\n")),
-        ("h.sh", format!("# they feed {word} cat\nls\n")),
+        ("a.rs", format!("// {line}\nfn a() {{}}\n")),
+        ("b.py", format!("# {line}\r\nx = 1\r\n")),
+        ("c d/e.md", format!("\u{feff}{line}\u{2026}.")),
+        ("f.txt", format!("{line}, and ({word} dog) too")),
+        ("g.yaml", format!("# {line}\na: 1\n")),
+        ("h.sh", format!("# {line}\nls\n")),
         (
             "i.go",
-            format!("package a\n\n/* they feed\n   {word} cat that is here */\n"),
+            format!("package a\n\n/* they use\n   {word} cat with it */\n"),
+        ),
+        (
+            "j.md",
+            format!("- a point\n  ```\n  code\n  ```\n\n  {line}.\n\n> {line}.\n"),
+        ),
+        ("k.html", format!("<!-- {line} -->\n<p>a</p>\n")),
+        ("l.sql", format!("-- {line}\nselect 1;\n")),
+        ("m.css", format!("/* {line} */\na {{ color: red; }}\n")),
+        (
+            "n.md",
+            format!("\u{e9}\u{4e2d}\n\n{line}, e.g. per second.\n"),
         ),
     ];
     let (texts, report) = fixed(&files);
@@ -64,62 +74,153 @@ fn words_in_comments_and_prose_are_corrected() {
 
 #[test]
 fn a_name_a_value_and_code_keep_their_spelling_and_say_why() {
+    const CODE: &str = "part of code";
+    const VALUE: &str = "part of a value";
+    const NAME: &str = "it may be a name";
+    const UNKNOWN: &str = "rasp does not know this format";
     let word = the();
+    let line = sentence();
     let files = [
-        ("a.rs", format!("fn {word}() {{}}\n")),
-        ("b.py", format!("x = {{'{word}': 1}}\n")),
-        ("c.py", format!("\"\"\"They feed {word} cat.\"\"\"\n")),
-        ("d.json", format!("{{\"a\": \"feed {word} cat now\"}}\n")),
-        ("e.yaml", format!("a: feed {word} cat now\n")),
-        ("f.toml", format!("a = \"feed {word} cat now\"\n")),
+        ("a.rs", CODE, format!("fn {word}() {{}}\n")),
+        ("b.py", VALUE, format!("x = {{'{word}': 1}}\n")),
+        ("c.py", VALUE, format!("\"\"\"{line}.\"\"\"\n")),
+        ("d.json", VALUE, format!("{{\"a\": \"{line}\"}}\n")),
+        ("e.yaml", VALUE, format!("a: {line}\n")),
+        ("f.toml", VALUE, format!("a = \"{line}\"\n")),
+        ("g.html", CODE, format!("<p>{line}</p>\n")),
         (
-            "g.html",
-            format!("<p id=\"{word}\">feed {word} cat now</p>\n"),
+            "h.md",
+            CODE,
+            format!("They call `{word}` or [this]({word}) now.\n"),
         ),
-        ("h.md", format!("Call `{word}` or [this]({word}) now.\n")),
+        ("i.md", CODE, format!("Run this:\n\n```\n{line}\n```\n")),
+        ("j.md", CODE, format!("---\nslug: {line}\n---\nText.\n")),
+        ("k.md", CODE, format!("## {line}\n")),
+        ("l.md", CODE, format!("Text here:\n\n    {line}\n")),
+        ("m.md", CODE, format!("{line}\n=====\n")),
         (
-            "i.md",
-            format!("Run this:\n\n```\nfeed {word} cat now\n```\n"),
+            "n.md",
+            CODE,
+            format!("- ```\n  a\n  ```\n\n```\n{line}\n```\n"),
         ),
-        ("j.md", format!("---\nslug: feed {word} cat\n---\nText.\n")),
-        ("k.md", format!("## Feed {word} cat now\n")),
-        ("l.md", format!("Text here:\n\n    feed {word} cat now\n")),
+        ("o.md", CODE, format!("| a |\n|---|\n| {line} |\n")),
         (
-            "m.rs",
+            "p.md",
+            CODE,
+            format!("[they use\n{word} cat with it](a) now\n"),
+        ),
+        ("q.mdx", UNKNOWN, format!("{line}\n")),
+        (
+            "r.rst",
+            UNKNOWN,
+            format!(".. code-block:: sh\n\n   {line}\n"),
+        ),
+        ("s.adoc", UNKNOWN, format!("----\n{line}\n----\n")),
+        ("CMakeLists.txt", UNKNOWN, format!("message({line})\n")),
+        ("t.unknown", UNKNOWN, format!("{line}\n")),
+        (
+            "u.rs",
+            CODE,
+            format!("/// ```\n/// {line}\n/// ```\nfn a() {{}}\n"),
+        ),
+        (
+            "v.go",
+            CODE,
+            format!("package a\n\n// {line}\nimport \"C\"\n"),
+        ),
+        (
+            "w.go",
+            CODE,
+            format!("package a\n\n//\t{line}\nvar a = 1\n"),
+        ),
+        (
+            "x.ts",
+            CODE,
+            format!("/**\n * @example\n * {line}\n */\nlet a = 1;\n"),
+        ),
+        (
+            "y.ts",
+            CODE,
+            format!("// const {word} = this.value that they use\nlet a = 1;\n"),
+        ),
+        (
+            "z.ts",
+            CODE,
+            format!("/** @param {word} the cat they use */\nlet a = 1;\n"),
+        ),
+        (
+            "aa.sql",
+            CODE,
+            format!("-- select {word} from the table\nselect 1;\n"),
+        ),
+        (
+            "ab.yaml",
+            CODE,
+            format!("#   - {word} is what they use\na: 1\n"),
+        ),
+        (
+            "ac.yaml",
+            NAME,
+            format!("# {word}: the value that they use\na: 1\n"),
+        ),
+        (
+            "ad.rs",
+            NAME,
+            format!("// TODO({word}): use this when the api is ready\nfn a() {{}}\n"),
+        ),
+        (
+            "ae.rs",
+            NAME,
+            format!("// they set `{word}` here with it\nfn a() {{}}\n"),
+        ),
+        (
+            "af.rs",
+            NAME,
+            format!("// they use foo_{word} and {word}.cat with it\nfn a() {{}}\n"),
+        ),
+        (
+            "ag.rs",
+            NAME,
+            format!("// they use '{word} cat' with it\nfn a() {{}}\n"),
+        ),
+        (
+            "ah.py",
+            NAME,
+            format!("# they use this with {word} 2.2.5 but not 2.3\nx = 1\n"),
+        ),
+        (
+            "ai.py",
+            NAME,
             format!(
-                "/// ```\n/// feed({word}, cat, now)\n/// let {word} = 1 + 2;\n/// ```\nfn a() {{}}\n"
+                "# {} Wei is the one that they use\nx = 1\n",
+                ["Te", "h"].concat()
             ),
         ),
         (
-            "n.rs",
-            format!("// they set `{word}` here now\nfn a() {{}}\n"),
+            "aj.py",
+            NAME,
+            format!("# then multiply the p{} matrix with it\nx = 1\n", "n"),
         ),
+        ("ak.txt", NAME, format!("{word}\n")),
+        ("al.txt", CODE, format!("{line}\n----\n")),
+        ("am.sh", VALUE, format!("cat <<E\n# {line}\nE\n")),
         (
-            "o.ts",
-            format!("/** @param {word} the cat they feed */\nlet a = 1;\n"),
+            "an.md",
+            "it may not be English",
+            format!("die Katze {word} und mit from the Haus\n"),
         ),
-        (
-            "p.rs",
-            format!("// they feed foo_{word} and {word}.cat now\nfn a() {{}}\n"),
-        ),
-        ("q.txt", format!("{word}\n")),
-        ("r.sh", format!("cat <<E\n# they feed {word} cat\nE\n")),
-        (
-            "s.go",
-            format!("package a\n\n// int {word} = one two;\nimport \"C\"\n"),
-        ),
-        (
-            "u.py",
-            format!("# then multiply the p{} matrix by it\n", "n"),
-        ),
-        ("t.unknown", format!("they feed {word} cat now\n")),
     ];
-    let (texts, report) = fixed(&files);
-    for ((name, before), after) in files.iter().zip(texts) {
+    let texts = files
+        .each_ref()
+        .map(|(name, _, text)| (*name, text.clone()));
+    let (after, report) = fixed(&texts);
+    for ((name, reason, before), after) in files.iter().zip(after) {
         assert_eq!(&after, before, "{name}: {report}");
-        let mut lines = report.lines().filter(|line| line.starts_with(name));
+        let start = format!("{name}:");
+        let mut lines = report.lines().filter(|line| line.starts_with(&start));
+        let suffix = format!("(not fixed: {reason})");
         assert!(
-            lines.clone().count() > 0 && lines.all(|line| line.contains("(not fixed: ")),
+            lines.clone().count() > 0 && lines.all(|line| line.ends_with(&suffix)),
             "{name}: {report}"
         );
     }
@@ -128,11 +229,11 @@ fn a_name_a_value_and_code_keep_their_spelling_and_say_why() {
 #[test]
 fn another_language_is_not_turned_into_english() {
     let lines = [
-        "Correction pour certains appareils sur Android",
-        "Aktifkan terjemahan lokal beberapa string",
-        "Cambiar del tema oscuro al tema claro",
-        "Installation av appar som finns i listan",
-        "Lade die Dateien mit einem oder zwei Klicks",
+        "Correction pour certains appareils sur the Android",
+        "Aktifkan terjemahan lokal with beberapa string dari",
+        "Cambiar with the del tema oscuro al tema claro",
+        "Installation with av appar som finns i listan",
+        "Lade and die Dateien mit einem oder zwei Klicks",
         "L\u{f8}sningen er alternativ til denne siden",
     ];
     let files: Vec<(String, String)> = lines
@@ -160,14 +261,14 @@ fn another_language_is_not_turned_into_english() {
 #[test]
 fn a_comment_about_a_name_in_the_same_file_keeps_the_name() {
     let word = the();
-    let text = format!("// they feed {word} cat today\nfn feed({word}: u8) {{}}\n");
+    let text = format!("// {}\nfn feed({word}: u8) {{}}\n", sentence());
     let (texts, report) = fixed(&[("a.rs", text.clone())]);
     assert_eq!(texts, [text], "{report}");
 }
 
 #[test]
 fn a_very_long_line_is_left_alone() {
-    let line = format!("{} ", the()).repeat(3_000);
+    let line = format!("{} ", sentence()).repeat(3_000);
     let (texts, _) = fixed(&[("a.md", line.clone())]);
     assert_eq!(texts, [line]);
 }
