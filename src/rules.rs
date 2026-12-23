@@ -771,12 +771,28 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             at + c.len_utf8(),
             format!("invisible character U+{:04X}", u32::from(c)),
         );
-        out.push(if is_page || places.at(at) == Place::Value {
+        let place = places.at(at);
+        out.push(if is_page || place == Place::Value {
             finding.without_fix(keep::VALUE)
+        } else if holds_apart(ctx.text, at, place) {
+            finding.without_fix("not fixed: it keeps two characters apart")
         } else {
             finding.with_fix("")
         });
     }
+}
+
+fn holds_apart(text: &str, at: usize, place: Place) -> bool {
+    let (before, after) = text.split_at(at);
+    let may_be_code = after.starts_with(['\u{FEFF}', '\u{200C}', '\u{200D}']);
+    let before = before.chars().rev().find(|c| !is_invisible(*c));
+    let after = after.chars().find(|c| !is_invisible(*c));
+    let is_mark = |c: char| c.is_ascii_punctuation();
+    let is_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    before.zip(after).is_some_and(|(before, after)| {
+        is_mark(before) && is_mark(after)
+            || may_be_code && place == Place::Code && is_word(before) && is_word(after)
+    })
 }
 
 pub(crate) fn no_smart_quotes(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
@@ -941,20 +957,28 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             "missing final newline"
         };
         let finding = Finding::new(start, text.len(), message);
-        (finding, newline, chomping() == Some("+"))
+        let is_value = has_extension(ctx, TABLES) || chomping() == Some("+");
+        (finding, newline, is_value)
     } else {
         let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
         let finding = Finding::new(text.len(), text.len(), "missing final newline");
         let is_value = chomping().is_some_and(|chomping| chomping != "-");
         (finding, newline, is_value)
     };
-    let literals = Literals::find(ctx.path, text);
-    out.push(if is_value {
-        finding.without_fix(keep::VALUE)
-    } else if ctx.lang != Lang::Yaml && literals.keeps_end(text) {
-        finding.without_fix(literals.reason())
+    let kept = || {
+        let literals = Literals::find(ctx.path, text);
+        literals.keeps_end(text).then(|| literals.reason())
+    };
+    let reason = if is_value {
+        Some(keep::VALUE)
+    } else if ctx.lang == Lang::Yaml {
+        None
     } else {
-        finding.with_fix(replacement)
+        kept()
+    };
+    out.push(match reason {
+        Some(reason) => finding.without_fix(reason),
+        None => finding.with_fix(replacement),
     });
 }
 

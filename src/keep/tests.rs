@@ -404,6 +404,10 @@ fn blanks_that_are_part_of_a_value_are_kept() {
 #[test]
 fn blanks_that_mean_nothing_are_not_kept() {
     for (rel, text) in [
+        (
+            "a.go",
+            "var a = '`'~\nvar b = \"`\" // `\n/* ` */\nvar c = `\\`\n",
+        ),
         ("a.py", "x = \"\"\"a\"\"\"~\n"),
         ("a.py", "x = 1  # it's~\n"),
         ("a.js", "x = 1;~\n"),

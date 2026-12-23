@@ -164,6 +164,10 @@ const LISP: Grammar = Grammar {
 fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
     Some(match lang {
         Lang::Java | Lang::Swift => BRACED,
+        Lang::Go => Grammar {
+            long: const { &[raw("`", "`")] },
+            ..BRACED
+        },
         Lang::Kotlin => Grammar {
             long: RAW_TRIPLE,
             ..BRACED
@@ -709,7 +713,7 @@ impl Literals {
         if has_one_line_strings(lang, ext, text) {
             return Self { ranges, lost, rule };
         }
-        if lang.is_js_family() || matches!(lang, Lang::Go | Lang::Rust) {
+        if lang.is_js_family() || lang == Lang::Rust {
             ranges.extend(
                 comments::lex(text, lang)
                     .strings

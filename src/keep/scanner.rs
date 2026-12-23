@@ -53,6 +53,44 @@ const fn closing(open: u8) -> u8 {
     }
 }
 
+fn first_bytes(grammar: &Grammar) -> [bool; 256] {
+    let special: &[u8] = match grammar.dialect {
+        Dialect::Plain
+        | Dialect::Shell
+        | Dialect::Terraform
+        | Dialect::Nix
+        | Dialect::PowerShell => b"",
+        Dialect::Ruby => b"%?/$_",
+        Dialect::Perl => b"/$_abcdefghijklmnopqrstuvwxyz",
+        Dialect::Php => b"?",
+        Dialect::Awk | Dialect::Groovy => b"/",
+        Dialect::Sql | Dialect::Erlang => b"$",
+        Dialect::Cpp => b"R",
+        Dialect::Haskell | Dialect::Brackets => b"[",
+        Dialect::Ocaml => b"{",
+        Dialect::Elixir => b"?~",
+        Dialect::Racket => b"#",
+    };
+    let comments = grammar.line_comments.iter();
+    let blocks = grammar.block_comments.iter().map(|(open, _)| open);
+    let marks = comments.chain(blocks);
+    let marks = marks.chain(grammar.long.iter().map(|quote| &quote.open));
+    let mut found = [false; 256];
+    for byte in marks
+        .filter_map(|mark| mark.as_bytes().first())
+        .chain(special)
+        .chain(grammar.short)
+        .chain(grammar.chars.then_some(&b'\''))
+        .chain(grammar.heredocs.then_some(&b'<'))
+        .chain(&[b'\n', grammar.escape])
+    {
+        if let Some(found) = found.get_mut(usize::from(*byte)) {
+            *found = true;
+        }
+    }
+    found
+}
+
 impl Scanner<'_> {
     fn is(&self, dialect: Dialect) -> bool {
         self.grammar.dialect == dialect
@@ -83,8 +121,12 @@ impl Scanner<'_> {
         } else {
             0
         };
+        let starts = first_bytes(&self.grammar);
         while at < self.bytes.len() {
             at = self.next(at);
+            let rest = self.bytes.get(at..).unwrap_or(&[]);
+            let plain = |byte: &u8| !starts.get(usize::from(*byte)).is_some_and(|starts| *starts);
+            at += rest.iter().take_while(|byte| plain(byte)).count();
         }
     }
 
