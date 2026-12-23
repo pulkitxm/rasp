@@ -1,4 +1,4 @@
-use std::cell::LazyCell;
+use std::cell::{LazyCell, OnceCell};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -234,7 +234,7 @@ struct Prose<'a> {
     text: &'a str,
     lang: Lang,
     places: Places,
-    examples: Vec<bool>,
+    examples: OnceCell<Vec<bool>>,
     page: Page,
     unknown: bool,
     is_jsx: bool,
@@ -266,7 +266,7 @@ impl<'a> Prose<'a> {
         Self {
             text,
             lang,
-            examples: examples(text, &places.lexed().comments),
+            examples: OnceCell::new(),
             page: if lang == Lang::Markdown {
                 Page::read(text)
             } else {
@@ -330,8 +330,7 @@ impl<'a> Prose<'a> {
         let is_code = own_line.holds_code_marks() || is_comment && self.is_directive(&own, &line);
         if is_code {
             Some(CODE)
-        } else if !is_certain(line.word, fix)
-            || line.holds_a_name(is_common)
+        } else if line.holds_a_name(is_common)
             || line.is_about(fix)
             || self.goes_on_with_a_name(&own, start, &line, is_common)
             || is_comment && line.words() < FEWEST_WORDS
@@ -377,12 +376,15 @@ impl<'a> Prose<'a> {
         let comment = comments.get(index)?;
         let body = self.text.get(comment.start..comment.end)?;
         let is_code = self.comments_are_code
-            || *self.examples.get(index)?
             || body.len() > LARGEST_COMMENT
             || self.is_markup() && !body.starts_with("<!--")
             || starts_a_directive(body)
             || !self.margin(comment.start)?.trim_start().is_empty()
-            || self.continues_a_line(comment.start);
+            || self.continues_a_line(comment.start)
+            || *self
+                .examples
+                .get_or_init(|| examples(self.text, comments))
+                .get(index)?;
         (!is_code).then_some(comment.start..comment.end)
     }
 
@@ -792,7 +794,12 @@ pub(super) fn fix_only_prose(rel: &str, text: &str, found: &mut [Finding]) {
     for finding in found.iter_mut() {
         let Some(fix) = &finding.fix else { continue };
         *slips.entry(word(finding)).or_default() += 1;
-        if let Some(reason) = prose.reason(fix.start, fix.end, &fix.replacement) {
+        let reason = if is_certain(&word(finding), &fix.replacement) {
+            prose.reason(fix.start, fix.end, &fix.replacement)
+        } else {
+            Some(NAME)
+        };
+        if let Some(reason) = reason {
             if reason == CODE {
                 _ = names.insert(word(finding));
             }
