@@ -502,7 +502,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         if simple_block
             && !self
                 .statements
-                .may_be_several(&(body..self.tokens.position()))
+                .may_be_several(&(body..self.tokens.position() + 1))
             && self.can_remove_braces(&RemovableBlock {
                 l_brace: tok,
                 index,

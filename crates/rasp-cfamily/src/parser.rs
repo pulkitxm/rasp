@@ -16,7 +16,7 @@ mod tokens;
 use std::cell::Cell;
 use std::mem;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::kinds::{Kind, LangOpts};
 use crate::line::{RunLine, SharedLines, UnwrappedLine};
@@ -93,6 +93,7 @@ pub struct UnwrappedLineParser<'a, 's> {
     declaration_scopes: Vec<bool>,
     tokens: TokenSource<'a>,
     statements: Statements,
+    called_macros: FxHashSet<&'a str>,
     all_tokens: Vec<Tok<'a>>,
     nested_too_deep: Vec<bool>,
     nested_lambdas: Vec<bool>,
@@ -153,6 +154,7 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             target: Target::Lines,
             declaration_scopes: Vec::new(),
             statements: Statements::default(),
+            called_macros: FxHashSet::default(),
             tokens: TokenSource::new(arenas, tokens.clone()),
             all_tokens: tokens,
             nested_too_deep: Vec::new(),
@@ -177,6 +179,12 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
     #[must_use]
     pub fn with_statements(mut self, statements: Statements) -> Self {
         self.statements = statements;
+        self
+    }
+
+    #[must_use]
+    pub fn with_called_macros(mut self, names: FxHashSet<&'a str>) -> Self {
+        self.called_macros = names;
         self
     }
 

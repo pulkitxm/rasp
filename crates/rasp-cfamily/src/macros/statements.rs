@@ -122,6 +122,7 @@ struct Reader<'n, 'a> {
     is_attribute: bool,
     before: [&'a str; 2],
     last: usize,
+    ended: Option<usize>,
     saw_do: bool,
     found: Statements,
 }
@@ -250,6 +251,19 @@ impl<'a> Reader<'_, 'a> {
         if continues {
             self.found.continued.push((self.last, at));
         }
+        if code == "else"
+            && !matches!(self.before[0], ";" | "}")
+            && let Some(ended) = self.ended
+        {
+            self.found.continued.push((ended, at));
+        }
+        if matches!(code, "if" | "for" | "while" | "switch" | "do" | "else")
+            || self.loops.contains(code)
+        {
+            self.ended = None;
+        } else if matches!(code, ";" | "}") {
+            self.ended = Some(at);
+        }
         self.last = at;
         let was_start = std::mem::take(&mut self.starts);
         let call_at = self.call_at.take();
@@ -310,6 +324,7 @@ impl Statements {
             is_attribute: false,
             before: [""; 2],
             last: 0,
+            ended: None,
             saw_do: false,
             found: Self {
                 frames: vec![Frame::default()],
@@ -340,7 +355,7 @@ impl Statements {
     fn is_continued(&self, range: &Range<usize>) -> bool {
         let after = self
             .continued
-            .partition_point(|&(last, _)| last <= range.end);
+            .partition_point(|&(last, _)| last < range.end);
         after
             .checked_sub(1)
             .and_then(|at| self.continued.get(at))
