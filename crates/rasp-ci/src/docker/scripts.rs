@@ -83,7 +83,11 @@ impl<'f> State<'f> {
         }
         let ancestors = std::iter::successors(Some(self), |state| finals.get(state.parent?));
         let mut names = PROXIES.to_vec();
-        names.extend(ancestors.flat_map(|state| &state.variables));
+        let mut read = 0;
+        for state in ancestors {
+            read += 1 + state.variables.len();
+            names.extend(&state.variables);
+        }
         names.sort_unstable();
         names.dedup();
         let shell = shell.split_ascii_whitespace().next().unwrap_or_default();
@@ -91,7 +95,7 @@ impl<'f> State<'f> {
             .iter()
             .map(|name| EXPORT.len() + name.len() + VALUE.len());
         let size = "#!\n".len() + shell.len() + exports.sum::<usize>() + text.len();
-        room.0 = room.0.saturating_sub(size);
+        room.0 = room.0.saturating_sub(size + read);
         if room.0 == 0 {
             return Read::Skipped;
         }

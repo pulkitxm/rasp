@@ -65,6 +65,7 @@ The comparison reruns actionlint on such a file up to 40 times. It accepts the f
 - `libyaml-safer` was tried first as the YAML parser and dropped. It panics when a block scalar ends the file without a line break, which 73 of the workflows do. The scanner and parser that actionlint itself uses are ported instead.
 - actionlint is no longer an external tool, so `RASP_ACTIONLINT` has no effect, and rasp says so when it is set. shellcheck stays a managed download until the shell linter is ready, and rasp gives it all scripts of a run in batches.
 - YAML nested more than 200 levels deep is refused with an error.
+- The end column can differ by one in lines with zero-width spaces.
 - The `ignore` patterns of `actionlint.yaml` use the syntax of Go, and patterns that Go refuses are refused, apart from patterns nested about 1,000 levels deep, where rasp counts only the groups. The compiled patterns of one file may take 256 MiB together, and rasp refuses the file when they need more. `parity/patterns.go` writes random patterns with the answers of Go, and the ignored test `random_go_patterns_match_the_same_texts` in `src/actions/project.rs` compares them.
 
 ### Run it
@@ -92,9 +93,9 @@ Last run, 2026-12-23:
 | Randomly mutated Dockerfiles of them, seeds 701 and 702          | 2,000 | not counted | 1,999     | 0                | 1         |
 | Random instructions made from Dockerfile syntax, seeds 21 and 22 | 8,000 | not counted | 7,988     | 9                | 3         |
 | Random `$((` and `((` scripts, rule names only, seeds 31 and 32  | 8,000 | not counted | 7,998     | 0                | 2         |
-| Random valid bash scripts, rule names only, seeds 43 and 44      | 6,000 | not counted | 5,875     | 0                | 37        |
+| Random valid bash scripts, rule names only, seeds 43 and 44      | 6,000 | not counted | 5,872     | 0                | 35        |
 
-hadolint cannot read 88 of the random bash scripts, so they are not compared. Of the 37 that differ, 34 have only extra rules, because hadolint stops at an unusual test and rasp-ci reads on, and 3 miss a rule.
+hadolint cannot read 93 of the random bash scripts, so they are not compared. Of the 35 that differ, 32 have only extra rules, because hadolint stops at an unusual test and rasp-ci reads on, and 3 miss a rule.
 
 The first run on the 1,114 files had one difference: a dot inside a variable, as in `FROM ${A:-host.io/b}`, was taken for the name of a registry. It is fixed.
 

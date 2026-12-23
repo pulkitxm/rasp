@@ -1723,6 +1723,8 @@ fn commands_of_coprocesses_and_tests_are_found() {
         "coproc x-y { sudo ls; }",
         "coproc \"x y\" { sudo ls; }",
         "coproc time sudo ls",
+        "time ! sudo ls",
+        "time -p ! { sudo ls; }",
         "coproc a=1 sudo ls",
         "coproc time -p sudo ls",
         "coproc $x ( sudo ls )",

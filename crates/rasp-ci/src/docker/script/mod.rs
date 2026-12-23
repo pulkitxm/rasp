@@ -350,18 +350,23 @@ impl<'a> Reader<'a> {
         }
     }
 
+    fn negations(&mut self) -> Step<()> {
+        while self.keyword("!") {
+            self.advance(1);
+            self.skip_blanks();
+            if !self.command_follows() || self.peek() == Some('\n') {
+                return Err(Halt::Fatal);
+            }
+        }
+        Ok(())
+    }
+
     fn pipeline(&mut self) -> Step<()> {
         let first = self.commands.len();
         let mut stages = 1;
         loop {
             self.skip_blanks();
-            while self.keyword("!") {
-                self.advance(1);
-                self.skip_blanks();
-                if !self.command_follows() || self.peek() == Some('\n') {
-                    return Err(Halt::Fatal);
-                }
-            }
+            self.negations()?;
             let read = self.nested(Self::command);
             if stages > 1 && read == Err(Halt::Early) {
                 self.piped = true;

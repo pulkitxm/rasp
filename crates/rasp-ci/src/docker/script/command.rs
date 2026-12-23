@@ -78,6 +78,7 @@ impl Reader<'_> {
         if !self.command_follows() || self.peek() == Some('\n') {
             return Ok(());
         }
+        self.negations()?;
         self.commands.push(Command {
             name: String::from("time"),
             own: String::from("time"),

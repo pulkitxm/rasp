@@ -20,7 +20,7 @@ pip install %s;npm install %s;x=%s;export y=%s;printf %s;true;test -f %s;[ -f %s
 [[ -n %s && ! -d y ]];apk add %s;yum install %s;useradd %s;ln -s /bin/bash /bin/sh
 set -o pipefail;tee %s;exec %s;a=1 b=2 sudo %s;eval %s;x+=(%s);arr=(%s b);gem install %s
 go install %s;zypper install %s;dnf install -y %s;env sudo %s;xargs sudo;. %s;((x++));let x=1
-exit 1;time sudo %s;! sudo %s;[ a = b -o c = d ];[[ $x =~ ^a(b|c)+$ ]];[[ a < b ]];coproc sudo %s
+exit 1;time sudo %s;time ! sudo %s;! sudo %s;[ a = b -o c = d ];[[ $x =~ ^a(b|c)+$ ]];[[ a < b ]];coproc sudo %s
 """.replace("\n", ";")
     .strip(";")
     .split(";")

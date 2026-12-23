@@ -228,13 +228,13 @@ fn a_shellcheck_that_always_hangs_or_fails_is_given_up_soon() {
 fn many_scripts_that_crash_shellcheck_do_not_hide_the_others() {
     let script = EMBEDDED.replacen(
         "found=\n",
-        "found=\nif grep -qs 'UNQUOTED [0-9]$' -- \"$@\"; then kill -SEGV $$; fi\n",
+        "found=\nif grep -qs 'UNQUOTED 1\\?[0-9]$' -- \"$@\"; then kill -SEGV $$; fi\n",
         1,
     );
     let value = lint_steps(30, &script);
     let found = value["diagnostics"].as_array().map_or(0, Vec::len);
     let failed = value["failed"].as_array().map_or(0, Vec::len);
-    assert_eq!((found, failed), (20, 10), "{value}");
+    assert_eq!((found, failed), (10, 20), "{value}");
 }
 
 #[test]
