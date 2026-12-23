@@ -89,7 +89,7 @@ fn is_comment_on_own_line(tree: &Tree, node: Node) -> bool {
         && tree
             .leaves_before(node)
             .take_while(|leaf| tree.is_white_space(*leaf))
-            .any(|leaf| tree.text_contains(leaf, '\n'))
+            .any(|leaf| tree.has_line_break(leaf))
 }
 
 fn move_comments(tree: &mut Tree, modifiers: Node, emitter: &mut Emitter) -> Flow {

@@ -119,7 +119,7 @@ impl FunctionLiteralRule {
         list: Node,
         emitter: &mut Emitter,
     ) -> Flow {
-        let multiline = tree.text_contains(list, '\n');
+        let multiline = tree.has_line_break(list);
         let parameters = tree
             .children(list)
             .filter(|child| tree.kind(*child) == VALUE_PARAMETER)
@@ -204,7 +204,7 @@ impl FunctionLiteralRule {
         block: Node,
         emitter: &mut Emitter,
     ) -> Flow {
-        if !tree.text_contains(block, '\n') {
+        if !tree.has_line_break(block) {
             let rbrace = tree
                 .siblings(block)
                 .find(|sibling| tree.kind(*sibling) == RBRACE);

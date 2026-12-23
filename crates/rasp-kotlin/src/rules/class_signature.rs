@@ -292,7 +292,7 @@ impl Settings {
     ) -> Flow {
         let child = tree.first(super_type).or_crash()?;
         let space = space_before(tree, child);
-        let wrap = tree.text_contains(list, '\n')
+        let wrap = tree.has_line_break(list)
             || (self.single_line_length(tree, class, false)? > self.max_line_length
                 && tree.has_no_max_line_length_suppression(class));
         if wrap {

@@ -17,7 +17,7 @@ fn has_braces(tree: &Tree, arrow: Node) -> bool {
 
 fn is_multiline(tree: &Tree, arrow: Node) -> bool {
     tree.siblings(arrow)
-        .any(|sibling| tree.text_contains(sibling, '\n'))
+        .any(|sibling| tree.has_line_break(sibling))
 }
 
 fn without_margins(text: &str) -> String {

@@ -152,7 +152,7 @@ pub(super) fn has_annotated_parameter(tree: &Tree, list: Node) -> bool {
 }
 
 pub(super) fn has_multiline_parameter(tree: &Tree, list: Node) -> bool {
-    parameters(tree, list).any(|parameter| tree.text_contains(parameter, '\n'))
+    parameters(tree, list).any(|parameter| tree.has_line_break(parameter))
 }
 
 fn needs_line_break(
@@ -497,7 +497,7 @@ impl Settings {
             || has_multiline_parameter(tree, list)
             || (self.official && has_annotated_parameter(tree, list));
         if self.max_line_length == MAX_LINE_LENGTH_OFF {
-            let multiline = force || signature.iter().any(|node| tree.text_contains(*node, '\n'));
+            let multiline = force || signature.iter().any(|node| tree.has_line_break(*node));
             for edit in self.parameter_edits(tree, function, list, multiline)? {
                 edit.apply(tree, emitter);
             }

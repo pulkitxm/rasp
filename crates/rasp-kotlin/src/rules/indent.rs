@@ -281,7 +281,7 @@ impl IndentationRule {
             .parent(node)
             .filter(|parent| tree.kind(*parent) == CLASS)
             .and_then(|class| tree.find_child(class, PRIMARY_CONSTRUCTOR))
-            .is_some_and(|constructor| tree.text_contains(constructor, '\n'));
+            .is_some_and(|constructor| tree.has_line_break(constructor));
         if multiline_constructor {
             self.open(Span::of(tree, node).activated())?;
         }
@@ -372,7 +372,7 @@ impl IndentationRule {
             .and_then(|literal| tree.find_child(literal, VALUE_PARAMETER_LIST))
             .is_some_and(|parameters| {
                 tree.siblings_before(parameters)
-                    .any(|sibling| tree.text_contains(sibling, '\n'))
+                    .any(|sibling| tree.has_line_break(sibling))
             });
         if on_new_line {
             return self.step.repeat(if self.is_official() { 1 } else { 2 });
@@ -692,7 +692,7 @@ impl IndentationRule {
     }
 
     fn visit_white_space(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
-        if !tree.text_contains(node, '\n') {
+        if !tree.has_line_break(node) {
             return Ok(());
         }
         self.activate();
@@ -851,8 +851,7 @@ fn keeps_position_zero(tree: &Tree, node: Node, next: Option<Node>) -> bool {
     };
     let at_position_zero = tree.leaf_text(node).ends_with('\n');
     if tree.is_part_of_comment(next) {
-        return at_position_zero
-            || (tree.kind(next) == BLOCK_COMMENT && tree.text_contains(next, '\n'));
+        return at_position_zero || (tree.kind(next) == BLOCK_COMMENT && tree.has_line_break(next));
     }
     at_position_zero && tree.kind(next) == OPEN_QUOTE && tree.leaf_text(next) == RAW_QUOTES
 }

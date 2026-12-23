@@ -25,7 +25,7 @@ impl Rule for NoSingleLineBlockCommentRule {
     }
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
-        if tree.kind(node) != BLOCK_COMMENT || tree.text_contains(node, '\n') {
+        if tree.kind(node) != BLOCK_COMMENT || tree.has_line_break(node) {
             return Ok(());
         }
         let end = space_after_or_self(tree, node);

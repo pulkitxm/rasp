@@ -25,7 +25,7 @@ fn is_preceded_by_comment(tree: &Tree, entry: Node) -> bool {
             tree.siblings_before(comment)
                 .find(|sibling| tree.is_white_space(*sibling))
         })
-        .is_some_and(|space| tree.text_contains(space, '\n'))
+        .is_some_and(|space| tree.has_line_break(space))
 }
 
 fn add_blank_line_before(tree: &mut Tree, entry: Node, emitter: &mut Emitter) -> Flow {
@@ -88,9 +88,9 @@ impl Rule for BlankLineBetweenWhenConditions {
             .filter(|child| tree.kind(*child) == WHEN_ENTRY)
             .collect();
         let add = self.add_blank_lines
-            && entries.iter().any(|entry| {
-                tree.text_contains(*entry, '\n') || is_preceded_by_comment(tree, *entry)
-            });
+            && entries
+                .iter()
+                .any(|entry| tree.has_line_break(*entry) || is_preceded_by_comment(tree, *entry));
         for entry in entries.into_iter().skip(1) {
             if add {
                 add_blank_line_before(tree, entry, emitter)?;

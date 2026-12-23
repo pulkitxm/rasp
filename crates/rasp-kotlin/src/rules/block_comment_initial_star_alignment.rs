@@ -14,7 +14,7 @@ impl Rule for BlockCommentInitialStarAlignmentRule {
     }
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
-        if tree.kind(node) != BLOCK_COMMENT || !tree.text_contains(node, '\n') {
+        if tree.kind(node) != BLOCK_COMMENT || !tree.has_line_break(node) {
             return Ok(());
         }
         let expected = tree.indent_without_newline(node) + " *";

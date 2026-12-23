@@ -17,7 +17,7 @@ fn is_annotated(tree: &Tree, entry: Node) -> bool {
 }
 
 fn needs_wrapping(tree: &Tree, body: Node) -> bool {
-    tree.text_contains(body, '\n')
+    tree.has_line_break(body)
         || tree.children(body).any(|child| {
             (tree.kind(child) == ENUM_ENTRY && is_annotated(tree, child))
                 || tree

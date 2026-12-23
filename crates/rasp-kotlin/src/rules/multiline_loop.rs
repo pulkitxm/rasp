@@ -27,7 +27,7 @@ impl Rule for MultilineLoopRule {
             && tree.kind(body) != BLOCK
             && tree
                 .parent(node)
-                .is_some_and(|parent| tree.text_contains(parent, '\n'))
+                .is_some_and(|parent| tree.has_line_break(parent))
             && emitter.emit(tree.start(body), "Missing { ... }")
         {
             wrap_in_block(tree, node, &self.indent, &[RPAR, DO_KEYWORD]);

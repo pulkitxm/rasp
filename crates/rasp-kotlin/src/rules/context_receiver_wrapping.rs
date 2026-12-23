@@ -63,7 +63,7 @@ impl ContextWrapping {
     }
 
     fn exceeds_line(&self, tree: &Tree, node: Node, measured: Node) -> bool {
-        !tree.text_contains(measured, '\n')
+        !tree.has_line_break(measured)
             && indent_length(tree, node) + tree.len(measured) > self.max_line_length
             && tree.has_no_max_line_length_suppression(node)
     }

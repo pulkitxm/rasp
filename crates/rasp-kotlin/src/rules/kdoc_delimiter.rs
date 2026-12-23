@@ -28,7 +28,7 @@ fn after_last_newline(text: &str) -> &str {
 
 fn is_multiline(tree: &Tree, node: Node) -> bool {
     tree.find_parent(node, KDOC)
-        .is_some_and(|kdoc| tree.text_contains(kdoc, '\n'))
+        .is_some_and(|kdoc| tree.has_line_break(kdoc))
 }
 
 fn is_blank_section(tree: &Tree, section: Node) -> bool {

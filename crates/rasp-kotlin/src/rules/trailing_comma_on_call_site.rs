@@ -29,7 +29,7 @@ fn closes_list(tree: &Tree, node: Node, parent: Node) -> bool {
 
 fn is_multiline(tree: &Tree, list: Node) -> bool {
     if tree.kind(list) != VALUE_ARGUMENT_LIST {
-        return tree.text_contains(list, '\n');
+        return tree.has_line_break(list);
     }
     tree.find_child(list, VALUE_ARGUMENT)
         .is_some_and(|argument| {

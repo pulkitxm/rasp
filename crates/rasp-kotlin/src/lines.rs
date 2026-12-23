@@ -121,7 +121,7 @@ impl Tree {
 
     pub(crate) fn line_opening(&self, node: Node) -> Option<Node> {
         self.find_opening(node, &self.lines.openings, |leaf| {
-            self.text_contains(leaf, '\n') && !self.is_part_of_comment(leaf)
+            self.has_line_break(leaf) && !self.is_part_of_comment(leaf)
         })
     }
 
@@ -166,7 +166,7 @@ impl Tree {
             && self.is_leaf_element(begin)
             && !self.is_empty(begin)
             && self.kind(begin) != EOL_COMMENT
-            && !self.text_contains(begin, '\n')
+            && !self.has_line_break(begin)
             && self.line_opening(node) == self.line_break_before(node);
         if !is_direct {
             let leaves = self.leaves_on_line(node).take_while(|leaf| match until {
@@ -195,7 +195,7 @@ impl Tree {
             if length > limit {
                 return Ok(true);
             }
-            if self.text_contains(leaf, '\n') && !self.is_part_of_comment(leaf) {
+            if self.has_line_break(leaf) && !self.is_part_of_comment(leaf) {
                 break;
             }
             let ends = !keep_comment

@@ -271,6 +271,10 @@ impl Run<'_> {
 
     fn visit_node(&mut self, node: Node, live: Mask, phase: Phase) -> Result<bool, Broken> {
         let mut waiting = live & self.interests.of(self.tree.kind(node), phase);
+        if waiting == 0 {
+            return Ok(true);
+        }
+        let started = self.tree.version();
         while waiting != 0 {
             let index = waiting.trailing_zeros() as usize;
             waiting &= waiting - 1;
@@ -301,7 +305,7 @@ impl Run<'_> {
                 self.emitter.idle = false;
                 self.retire(phase, index);
             }
-            if self.replaced(node) {
+            if self.tree.version() != started && self.replaced(node) {
                 return Ok(false);
             }
         }
@@ -318,11 +322,13 @@ impl Run<'_> {
             return Ok(false);
         }
         let mut complete = true;
+        let started = self.tree.version();
         let start = self.waiting.len();
         self.waiting.extend(self.tree.children(node));
         for index in start..self.waiting.len() {
             let child = self.waiting[index];
-            complete &= !self.replaced(child) && self.visit(child)?;
+            let is_gone = self.tree.version() != started && self.replaced(child);
+            complete &= !is_gone && self.visit(child)?;
         }
         self.waiting.truncate(start);
         if !complete {
@@ -600,7 +606,7 @@ fn semicolon_before(tree: &Tree, accessor: Node) -> Option<AccessorSemicolon> {
     let mut split = false;
     let mut before = tree.prev(accessor)?;
     while tree.is_white_space(before) || COMMENTS.contains(tree.kind(before)) {
-        split |= tree.text_contains(before, '\n');
+        split |= tree.has_line_break(before);
         before = tree.prev(before)?;
     }
     if tree.kind(before) == PROPERTY_ACCESSOR {

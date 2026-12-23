@@ -81,7 +81,7 @@ fn is_multiline(tree: &Tree, node: Node) -> Flow<bool> {
             destructuring_end(tree, node)?,
         ),
         VALUE_PARAMETER_LIST if !tree.has_child(node, VALUE_PARAMETER) => return Ok(false),
-        _ => return Ok(tree.text_contains(node, '\n')),
+        _ => return Ok(tree.has_line_break(node)),
     };
     Ok(tree.has_newline_in_closed_range(from, to))
 }

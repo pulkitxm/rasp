@@ -26,7 +26,7 @@ fn fix_space_before_assignment(tree: &mut Tree, assignment: Node, emitter: &mut 
 
 fn fix_space_after_assignment(tree: &mut Tree, assignment: Node, emitter: &mut Emitter) {
     let is_expected = tree.next_leaf(assignment).is_some_and(|leaf| {
-        tree.is_white_space(leaf) && (tree.leaf_text(leaf) == " " || tree.text_contains(leaf, '\n'))
+        tree.is_white_space(leaf) && (tree.leaf_text(leaf) == " " || tree.has_line_break(leaf))
     });
     if !is_expected
         && emitter.emit(
