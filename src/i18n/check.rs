@@ -278,6 +278,7 @@ impl<'a> Sink<'a> {
                         .and_then(|source| source.columns(&pending.key, separator))
                         .unwrap_or((1, 1))
                 });
+                let source = source.map(Line::shown);
                 Some(Diagnostic {
                     rule: format!("i18n/{}", pending.rule),
                     severity,
@@ -287,7 +288,7 @@ impl<'a> Sink<'a> {
                     end_line: line,
                     end_column: end_column.max(column.max(1)),
                     message: pending.message,
-                    source: source.map(Line::shown),
+                    source,
                     fixable: false,
                 })
             })
