@@ -14,14 +14,30 @@ const STACK_OF_A_LETTER: usize = 300;
 const STACK_OF_A_LETTER_IF_LARGE: usize = 100;
 const AT_ONCE: usize = 255;
 
+pub(crate) fn levels_on(levels: usize, stack: usize) -> usize {
+    let mebibytes = stack.min(stack::SMALLEST) >> 20;
+    (levels * mebibytes) >> (stack::SMALLEST >> 20).trailing_zeros()
+}
+
+pub(crate) fn fmt_levels() -> usize {
+    levels_on(depth::MAX_NESTING, stack::smallest_in_use())
+}
+
+pub(crate) fn overflows_the_formatter(script: &[u8], jsx: bool) -> bool {
+    let stack = stack::smallest_in_use();
+    may_overflow(script) || stack < stack::SMALLEST && is_script_too_deep(script, jsx, stack >> 1)
+}
+
 pub(crate) fn script_too_deep(script: &[u8], jsx: bool) -> Option<String> {
-    is_script_too_deep(script, jsx, stack::smallest_in_use()).then(|| reason(MAX_NESTING))
+    let stack = stack::smallest_in_use();
+    is_script_too_deep(script, jsx, stack).then(|| reason(MAX_NESTING, stack))
 }
 
 fn is_script_too_deep(script: &[u8], jsx: bool, stack: usize) -> bool {
-    script.len() > MAX_NESTING
-        && bytes_between_words(script) > MAX_NESTING
-        && (nesting(script, jsx, stack) > MAX_NESTING || has_brackets_for(script, stack))
+    let most = levels_on(MAX_NESTING, stack);
+    script.len() > most
+        && bytes_between_words(script) > most
+        && (nesting(script, jsx, stack) > most || has_brackets_for(script, stack))
 }
 
 fn bytes_between_words(text: &[u8]) -> usize {
@@ -60,33 +76,44 @@ fn has_brackets_for(text: &[u8], stack: usize) -> bool {
 }
 
 pub(crate) fn python_too_deep(source: &str) -> Option<String> {
-    let too_deep = source.len() > MAX_PYTHON_NESTING
-        && bytes_between_words(source.as_bytes()) > MAX_PYTHON_NESTING
-        && (depth::nesting(source, depth::Syntax::Python) > MAX_PYTHON_NESTING
+    let stack = stack::smallest_in_use();
+    let most = levels_on(MAX_PYTHON_NESTING, stack);
+    let too_deep = source.len() > most
+        && bytes_between_words(source.as_bytes()) > most
+        && (depth::nesting(source, depth::Syntax::Python) > most
             || may_overflow(source.as_bytes()));
-    too_deep.then(|| reason(MAX_PYTHON_NESTING))
+    too_deep.then(|| reason(MAX_PYTHON_NESTING, stack))
 }
 
-fn reason(levels: usize) -> String {
-    format!("nested more than {levels} levels deep")
+fn reason(levels: usize, stack: usize) -> String {
+    let under = if stack < stack::SMALLEST {
+        " under this memory limit"
+    } else {
+        ""
+    };
+    format!(
+        "nested more than {} levels deep{under}",
+        levels_on(levels, stack)
+    )
 }
 
 fn nesting(script: &[u8], jsx: bool, stack: usize) -> usize {
-    let patterns = patterns(script);
+    let most = levels_on(MAX_NESTING, stack);
+    let patterns = patterns(script, most);
     if patterns == Patterns::None {
         let start = script
             .get(..start_of_the_rest(script, stack))
             .unwrap_or(script);
-        let (deepest, open) = depth::script(start, jsx, patterns, MAX_NESTING);
-        if open <= HARMLESS_NESTING {
+        let (deepest, open) = depth::script(start, jsx, patterns, most);
+        if open <= levels_on(HARMLESS_NESTING, stack) {
             return deepest;
         }
     }
-    depth::script(script, jsx, patterns, MAX_NESTING).0
+    depth::script(script, jsx, patterns, most).0
 }
 
-fn patterns(script: &[u8]) -> Patterns {
-    let many = |found: usize| found > MAX_NESTING;
+fn patterns(script: &[u8], most: usize) -> Patterns {
+    let many = |found: usize| found > most;
     let literal = memchr::memchr_iter(b'(', script).count();
     let literals = many(literal);
     let escaped = |code: &[u8]| memmem::find_iter(script, code).count();
@@ -101,7 +128,8 @@ fn patterns(script: &[u8]) -> Patterns {
 }
 
 fn start_of_the_rest(script: &[u8], available: usize) -> usize {
-    if script.len().saturating_mul(STACK_OF_A_BRACKET) <= STACK_OF_THE_REST {
+    let rest = levels_on(STACK_OF_THE_REST, available);
+    if script.len().saturating_mul(STACK_OF_A_BRACKET) <= rest {
         return 0;
     }
     let letter = if available > stack::SMALLEST {
@@ -113,7 +141,7 @@ fn start_of_the_rest(script: &[u8], available: usize) -> usize {
     let mut stack = 0;
     for part in script.rchunks(AT_ONCE) {
         stack += most_stack(part, letter);
-        if stack > STACK_OF_THE_REST {
+        if stack > rest {
             break;
         }
         start -= part.len();

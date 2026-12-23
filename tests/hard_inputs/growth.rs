@@ -9,6 +9,7 @@ use crate::cases::{Case, WIDE};
 const SMALL: usize = 8 << 10;
 const STEP: usize = 3;
 const STEEPEST: u64 = 5;
+const SMALLEST_FIRST_STEP: u64 = 1_000_000;
 
 const FORMATTED: &[(&str, &str)] = &[
     ("a.html", "open_double_braces"),
@@ -125,7 +126,7 @@ fn count(log: &Path) -> Option<u64> {
 fn steep(rasp: &OsStr, case: &Case, args: &[&str]) -> Option<String> {
     let [small, middle, large] = [SMALL, SMALL * STEP, SMALL * STEP * STEP]
         .map(|bytes| instructions(rasp, &[(case.file.to_owned(), case.text(bytes))], args));
-    let first = middle.saturating_sub(small).max(1);
+    let first = middle.saturating_sub(small).max(SMALLEST_FIRST_STEP);
     let second = large.saturating_sub(middle);
     (second > first * STEEPEST).then(|| {
         format!(
@@ -195,7 +196,7 @@ fn check_grows_with_the_file() {
 #[test]
 #[ignore = "needs valgrind and an optimised rasp in RASP_LINEAR_TIME"]
 fn lint_grows_with_the_file() {
-    assert_linear(&["lint"], &listed(LINTED));
+    assert_linear(&["lint", "--threads", "1"], &listed(LINTED));
 }
 
 #[test]

@@ -431,7 +431,7 @@ fn is_fragment(code: &str) -> bool {
         return false;
     }
     let code = &*ruff_python_trivia::textwrap::dedent(code);
-    if depth::nesting(code, depth::Syntax::Python) > depth::MAX_NESTING {
+    if depth::nesting(code, depth::Syntax::Python) > crate::nesting::fmt_levels() {
         return false;
     }
     ruff_python_parser::parse_module(code).is_ok_and(|parsed| {
@@ -643,13 +643,14 @@ fn candidates<T>(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct TooDeep(bool);
 
-fn too_deep(bytes: Option<Vec<u8>>) -> Computed<TooDeep> {
+fn too_deep(bytes: Option<Vec<u8>>, most: usize) -> Computed<TooDeep> {
     let Some(bytes) = bytes else {
         return Computed::skip(TooDeep(false));
     };
-    Computed::keep(TooDeep(std::str::from_utf8(&bytes).is_ok_and(|text| {
-        depth::nesting(text, depth::Syntax::Python) > depth::MAX_NESTING
-    })))
+    Computed::keep(TooDeep(
+        std::str::from_utf8(&bytes)
+            .is_ok_and(|text| depth::nesting(text, depth::Syntax::Python) > most),
+    ))
 }
 
 pub(crate) fn formattable(
@@ -665,10 +666,11 @@ pub(crate) fn formattable(
         })?,
     };
     candidates.retain(|path| path.extension().is_none_or(|ext| ext != "toml"));
+    let most = crate::fmt::on_large_stacks(crate::nesting::fmt_levels)?;
     let results = ResultCache::open(
         root,
         "python-depth",
-        crate::cache::namespace("python-depth", &[&depth::MAX_NESTING.to_string()]),
+        crate::cache::namespace("python-depth", &[&most.to_string()]),
     );
     let deep = crate::fmt::on_large_stacks(|| {
         candidates
@@ -678,7 +680,7 @@ pub(crate) fn formattable(
                     .is_some_and(|ext| ext == "py" || ext == "pyi")
                     && results
                         .get_or_compute(path, &crate::engine::relative(root, path), |bytes| {
-                            Some(too_deep(bytes))
+                            Some(too_deep(bytes, most))
                         })
                         .is_some_and(|TooDeep(deep)| deep)
             })

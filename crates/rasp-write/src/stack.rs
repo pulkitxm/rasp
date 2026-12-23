@@ -1,9 +1,11 @@
 use std::io;
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, RwLock};
 use std::thread::{Builder, available_parallelism, scope};
 
 pub const SMALLEST: usize = 64 << 20;
+pub const TIGHT: usize = 16 << 20;
+const MEBIBYTE: usize = 1 << 20;
 #[cfg(target_pointer_width = "64")]
 const LARGE: [usize; 2] = [4 << 30, 1 << 30];
 #[cfg(not(target_pointer_width = "64"))]
@@ -18,25 +20,63 @@ static LARGEST: LazyLock<usize> = LazyLock::new(|| {
         let thread = Builder::new().stack_size(*size).spawn(|| {});
         thread.is_ok_and(|thread| thread.join().is_ok())
     };
-    if is_limited() {
+    if *IS_LIMITED {
         SMALLEST
     } else {
         LARGE.into_iter().find(starts).unwrap_or(SMALLEST)
     }
 });
 
-#[cfg(target_os = "linux")]
-fn is_limited() -> bool {
-    let read = |file| std::fs::read_to_string(file).unwrap_or_default();
-    has_limit(
+static IS_LIMITED: LazyLock<bool> = LazyLock::new(|| {
+    cfg!(target_os = "linux")
+        && has_limit(
+            &read("/proc/self/limits"),
+            &read("/proc/sys/vm/overcommit_memory"),
+        )
+});
+
+fn read(file: &str) -> String {
+    std::fs::read_to_string(file).unwrap_or_default()
+}
+
+fn room() -> Option<usize> {
+    let meminfo = read("/proc/meminfo");
+    let overcommit = read("/proc/sys/vm/overcommit_memory");
+    room_in(
         &read("/proc/self/limits"),
-        &read("/proc/sys/vm/overcommit_memory"),
+        &read("/proc/self/status"),
+        (overcommit.trim() == "2").then_some(meminfo.as_str()),
     )
 }
 
-#[cfg(not(target_os = "linux"))]
-const fn is_limited() -> bool {
-    false
+fn room_in(limits: &str, status: &str, strict: Option<&str>) -> Option<usize> {
+    let number = |text: &str, name: &str| {
+        let value = text.lines().find_map(|line| line.strip_prefix(name))?;
+        value.split_whitespace().next()?.parse::<usize>().ok()
+    };
+    let used = |name| number(status, name).map(|kibibytes| kibibytes.saturating_mul(1024));
+    let under = |limit, in_use| Some(number(limits, limit)?.saturating_sub(used(in_use)?));
+    let committed = strict.and_then(|meminfo| {
+        let limit = number(meminfo, "CommitLimit:")?;
+        let left = limit.saturating_sub(number(meminfo, "Committed_AS:")?);
+        Some(left.saturating_mul(1024))
+    });
+    [
+        under("Max address space", "VmSize:"),
+        under("Max data size", "VmData:"),
+        committed,
+    ]
+    .into_iter()
+    .flatten()
+    .min()
+}
+
+fn fit(threads: usize, budget: usize) -> (usize, usize) {
+    if budget >= SMALLEST {
+        (threads.min(budget / SMALLEST), SMALLEST)
+    } else {
+        (1, budget.max(TIGHT) / MEBIBYTE * MEBIBYTE)
+    }
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -58,11 +98,15 @@ pub fn smallest_in_use() -> usize {
     size(0).min(SMALLEST_IN_USE.load(Ordering::Relaxed))
 }
 
+fn threads_or_cores(threads: usize) -> usize {
+    if threads == 0 { *CORES } else { threads }
+}
+
 static CORES: LazyLock<usize> = LazyLock::new(|| available_parallelism().map_or(1, usize::from));
 
 #[must_use]
 pub fn size(threads: usize) -> usize {
-    let threads = if threads == 0 { *CORES } else { threads };
+    let threads = threads_or_cores(threads);
     let size = LARGE
         .into_iter()
         .filter(|size| *size <= *LARGEST)
@@ -70,6 +114,44 @@ pub fn size(threads: usize) -> usize {
         .unwrap_or(SMALLEST);
     _ = SMALLEST_IN_USE.fetch_min(size, Ordering::Relaxed);
     size
+}
+
+pub fn start<T, E>(
+    threads: usize,
+    mut start: impl FnMut(usize, usize) -> Result<T, E>,
+) -> Result<T, E> {
+    let threads = threads_or_cores(threads);
+    let (mut threads, mut stack) = match room().filter(|_| *IS_LIMITED) {
+        Some(room) => fit(threads, room / 2),
+        None => (threads, size(threads)),
+    };
+    loop {
+        _ = SMALLEST_IN_USE.fetch_min(stack, Ordering::Relaxed);
+        match start(threads, stack) {
+            Ok(started) => return Ok(started),
+            Err(_) if threads > 1 => threads /= 2,
+            Err(_) if stack > TIGHT => stack = TIGHT,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+pub fn probe(threads: usize, stack: usize) -> io::Result<()> {
+    if !*IS_LIMITED {
+        return Ok(());
+    }
+    let gate = RwLock::new(());
+    let closed = gate.write();
+    scope(|scope| {
+        let started = (0..threads).try_for_each(|_| {
+            Builder::new()
+                .stack_size(stack)
+                .spawn_scoped(scope, || drop(gate.read()))
+                .map(drop)
+        });
+        drop(closed);
+        started
+    })
 }
 
 pub fn run<T: Send>(run: impl FnOnce() -> T + Send) -> io::Result<T> {
@@ -80,9 +162,10 @@ pub fn run<T: Send>(run: impl FnOnce() -> T + Send) -> io::Result<T> {
 }
 
 fn run_once(run: &mut (dyn FnMut() + Send)) -> io::Result<()> {
+    let stack = start(1, |_, stack| probe(1, stack).map(|()| stack))?;
     scope(|scope| {
         Builder::new()
-            .stack_size(size(1))
+            .stack_size(stack)
             .spawn_scoped(scope, run)?
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
@@ -92,7 +175,43 @@ fn run_once(run: &mut (dyn FnMut() + Send)) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SMALLEST, has_limit, size};
+    use super::{SMALLEST, TIGHT, fit, has_limit, room_in, size};
+
+    #[test]
+    fn a_tight_limit_gives_fewer_threads_before_smaller_stacks() {
+        assert_eq!(fit(64, 1 << 40), (64, SMALLEST));
+        assert_eq!(fit(64, 5 * SMALLEST), (5, SMALLEST));
+        assert_eq!(fit(4, SMALLEST), (1, SMALLEST));
+        assert_eq!(fit(4, SMALLEST - 1), (1, SMALLEST - (1 << 20)));
+        assert_eq!(fit(4, 0), (1, TIGHT));
+    }
+
+    #[test]
+    fn a_start_that_fails_is_tried_with_less() {
+        let mut tried = Vec::new();
+        let started = super::start(4, |threads, stack| {
+            tried.push((threads, stack));
+            if stack > TIGHT { Err("no") } else { Ok(stack) }
+        });
+        assert_eq!(started, Ok(TIGHT));
+        assert_eq!(tried.first().map(|(threads, _)| *threads), Some(4));
+        assert_eq!(tried.last(), Some(&(1, TIGHT)));
+        assert_eq!(super::start(2, |_, _| Err::<(), _>("never")), Err("never"));
+    }
+
+    #[test]
+    fn room_is_what_the_tightest_limit_leaves() {
+        let limits = "Max data size             unlimited            unlimited            bytes\n\
+                      Max address space         2097152000           unlimited            bytes\n";
+        let status = "VmSize:\t  102400 kB\nVmData:\t    1024 kB\n";
+        let meminfo = "CommitLimit:    1048576 kB\nCommitted_AS:    524288 kB\n";
+        assert_eq!(
+            room_in(limits, status, None),
+            Some(2_097_152_000 - (100 << 20))
+        );
+        assert_eq!(room_in(limits, status, Some(meminfo)), Some(512 << 20));
+        assert_eq!(room_in("", status, None), None);
+    }
 
     #[test]
     fn code_that_needs_more_than_the_smallest_stack_runs() {

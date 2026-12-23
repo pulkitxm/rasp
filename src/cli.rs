@@ -2233,7 +2233,7 @@ fn without_too_deep(
                 err,
                 "error: Failed to format {}: nested more than {} levels deep, too deep to format",
                 path.strip_prefix(&cwd).unwrap_or(path).display(),
-                fmt::depth::MAX_NESTING
+                crate::nesting::fmt_levels()
             )?;
         }
     }

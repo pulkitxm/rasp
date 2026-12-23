@@ -143,7 +143,11 @@ impl JsonReporter {
 }
 
 /// <https://github.com/fregante/eslint-formatters/tree/ae1fd9748596447d1fd09625c33d9e7ba9a3d06d/packages/eslint-formatter-json>
-fn format_json(diagnostics: &mut Vec<Error>) -> String {
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "the handler writes into a String, which cannot fail"
+)]
+pub fn format_json(diagnostics: &mut Vec<Error>) -> String {
     let handler = JSONReportHandler::new();
     let mut output = String::from("[");
     // `lines` knows a source by its address, so every source lives until the end.

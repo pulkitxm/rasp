@@ -271,12 +271,13 @@ fn worker_threads() -> usize {
 }
 
 static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
-    let threads = worker_threads();
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .stack_size(rasp_write::stack::size(threads))
-        .build()
-        .map_err(|error| error.to_string())
+    rasp_write::stack::start(worker_threads(), |threads, stack| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .stack_size(stack)
+            .build()
+    })
+    .map_err(|error| error.to_string())
 });
 
 pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
@@ -288,8 +289,8 @@ pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Resul
 
 pub(crate) fn no_large_stacks(error: &str) -> anyhow::Error {
     anyhow::anyhow!(
-        "cannot start threads with {} MiB stacks: {error}",
-        rasp_write::stack::SMALLEST >> 20
+        "cannot start a thread with a {} MiB stack: {error}",
+        rasp_write::stack::TIGHT >> 20
     )
 }
 
@@ -297,7 +298,7 @@ pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result
     rasp_write::stack::run(work).with_context(|| {
         format!(
             "cannot start a formatter thread with a {} MiB stack",
-            rasp_write::stack::SMALLEST >> 20
+            rasp_write::stack::TIGHT >> 20
         )
     })
 }
@@ -350,16 +351,14 @@ pub(crate) fn format_text(
     if is_xml(path, text) || is_machine_description(path, text) {
         return Ok(text.to_owned());
     }
+    let most = crate::nesting::fmt_levels();
     if depth_syntax(kind, path).is_some_and(|syntax| {
-        depth::nesting(text, syntax) > depth::MAX_NESTING
+        depth::nesting(text, syntax) > most
             || !matches!(kind.group(), Group::Json)
-                && matches!(syntax, depth::Syntax::Script { .. })
-                && crate::nesting::may_overflow(text.as_bytes())
+                && matches!(syntax, depth::Syntax::Script { jsx }
+                    if crate::nesting::overflows_the_formatter(text.as_bytes(), jsx))
     }) {
-        bail!(
-            "nested more than {} levels deep, too deep to format",
-            depth::MAX_NESTING
-        );
+        bail!("nested more than {most} levels deep, too deep to format");
     }
     match kind {
         #[cfg(feature = "python")]

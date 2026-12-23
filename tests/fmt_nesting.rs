@@ -402,12 +402,12 @@ fn lint_reports_scripts_that_are_nested_too_deep_and_lints_the_rest() {
 
 #[test]
 #[cfg(target_os = "linux")]
-fn rasp_stops_with_an_error_when_large_stacks_cannot_be_allocated() {
-    let (_dir, root) = project(&[
-        ("a.json", "{\"a\":1}\n".to_owned()),
-        ("a.js", "debugger;\n".to_owned()),
-    ]);
+fn fewer_threads_run_when_the_address_space_cannot_hold_all_of_them() {
     for command in ["fmt .", "lint --threads 64"] {
+        let (_dir, root) = project(&[
+            ("a.json", "{\"a\":1}\n".to_owned()),
+            ("a.js", "debugger;\n".to_owned()),
+        ]);
         let output = Command::new("sh")
             .arg("-c")
             .arg(format!(r#"ulimit -v 2000000 && exec "$0" {command}"#))
@@ -416,17 +416,45 @@ fn rasp_stops_with_an_error_when_large_stacks_cannot_be_allocated() {
             .current_dir(&root)
             .output()
             .unwrap();
-        let text = printed(&output);
-        assert_eq!(output.status.code(), Some(2), "{command}: {text}");
-        assert!(
-            text.contains("cannot start threads with 64 MiB stacks"),
-            "{command}: {text}"
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{command}: {}",
+            printed(&output)
         );
     }
-    assert_eq!(
-        std::fs::read_to_string(root.join("a.json")).unwrap(),
-        "{\"a\":1}\n"
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn the_tightest_address_space_that_works_uses_small_stacks_and_names_deep_files() {
+    let deep = format!("x = {}1{};\n", "[".repeat(15_000), "]".repeat(15_000));
+    let (_dir, root) = project(&[
+        ("a.js", "debugger;\n".to_owned()),
+        ("deep.js", deep.clone()),
+    ]);
+    let lint = |kibibytes: usize| {
+        Command::new("sh")
+            .arg("-c")
+            .arg(format!(
+                r#"ulimit -v {kibibytes} && exec "$0" lint --threads 1"#
+            ))
+            .arg(env!("CARGO_BIN_EXE_rasp"))
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    let first = (1..400)
+        .map(|step| (step * 8) << 10)
+        .find(|&limit| lint(limit).status.code() == Some(1))
+        .expect("no limit up to 3 GB was enough");
+    let text = printed(&lint(first));
+    assert!(
+        text.contains("levels deep under this memory limit, too deep to lint"),
+        "ulimit -v {first}: {text}"
     );
+    assert!(text.contains("debugger"), "ulimit -v {first}: {text}");
+    assert_eq!(std::fs::read_to_string(root.join("deep.js")).unwrap(), deep);
 }
 
 #[test]
