@@ -414,7 +414,8 @@ fn follow(commands: Vec<Vec<String>>, parsed: &mut Parsed, depth: u8) {
         let lead = command
             .iter()
             .take_while(|word| LEADING.contains(&word.as_str()));
-        let command = command.split_off(lead.count());
+        let lead = lead.count();
+        let command = command.split_off(lead);
         match command.first().map_or("", String::as_str) {
             "(" | ")" => {}
             "cd" => places.enter(command.get(1).map_or("~", String::as_str)),
@@ -428,6 +429,9 @@ fn follow(commands: Vec<Vec<String>>, parsed: &mut Parsed, depth: u8) {
                 if seen.insert(run.clone()) {
                     let mut found = Parsed::default();
                     command_into(&run.1, &mut found, depth);
+                    if lead > 0 {
+                        found = found.with_optional_binaries();
+                    }
                     found.move_into(&run.0, branches);
                     parsed.extend(found);
                 }
@@ -599,9 +603,11 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
         }
         "c8" | "nyc" => {
             parsed.binaries.push(binary.to_owned());
-            if let Some(start) = args
+            for (start, _) in args
                 .iter()
-                .position(|arg| starts_files(arg) || arg == "npx")
+                .enumerate()
+                .filter(|(_, arg)| starts_files(arg) || *arg == "npx")
+                .take(2)
             {
                 command_into(args.get(start..).unwrap_or(&[]), parsed, depth + 1);
             }

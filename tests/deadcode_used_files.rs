@@ -656,6 +656,8 @@ fn every_way_to_start_a_script_keeps_it() {
         "c8 --reporter lcov node tools/a.js",
         "c8 mocha tools",
         "nyc mocha tools/a.js",
+        "nyc --require tsx mocha tools/a.js",
+        "if [ -f x ]; then otherwise; fi; node tools/a.js",
         "node --test b.js tools/a.js",
         "node --test 'tools/a*.js'",
         "bun ./tools/a",
@@ -714,6 +716,7 @@ fn every_way_to_start_a_script_keeps_it() {
         for binary in [
             "cd tools && node a.js",
             ".txt",
+            "otherwise",
             "1",
             "N",
             "N+2",
