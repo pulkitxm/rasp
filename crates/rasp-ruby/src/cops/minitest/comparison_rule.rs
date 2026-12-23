@@ -1,5 +1,5 @@
 use super::last_match::LastMatch;
-use super::preference::{Preference, is_bare_hash, is_movable};
+use super::preference::{Preference, are_swappable, is_bare_hash, is_movable};
 use crate::ast::Node;
 use crate::cop::{Cop, Cx};
 use crate::kind::Kind;
@@ -43,6 +43,10 @@ fn comparison(node: Node<'_>) -> Option<Comparison<'_>> {
     })
 }
 
+fn is_never_nil(value: Node<'_>) -> bool {
+    value.is_literal() && !value.is(Kind::Nil)
+}
+
 impl ComparisonRule {
     fn has_operator(&self, method: &str, operator: &str) -> bool {
         self.operators
@@ -60,6 +64,10 @@ impl ComparisonRule {
             Some(last_match) => {
                 (first.is(Kind::Regexp) || second.is(Kind::Regexp))
                     && !last_match.is_read_after(node, cx)
+                    && (are_swappable(first, second) || !cx.keeps_code())
+            }
+            None if self.preferred == "assert_equal" && cx.keeps_code() => {
+                is_never_nil(first) || is_never_nil(second)
             }
             None => {
                 self.preferred != "assert_equal" || !(first.is(Kind::Nil) || second.is(Kind::Nil))

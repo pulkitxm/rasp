@@ -10,6 +10,7 @@ use crate::kind::Kind;
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Class],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(TestMethodName::default()),
     ..CopDef::new("Minitest/TestMethodName")
 };
@@ -74,7 +75,7 @@ impl<'a> Cop<'a> for TestMethodName<'a> {
                 && !method.each_node().any(depends_on_name);
             let message = "Test method name should start with `test_` prefix.";
             cx.add(place, message, |fix| {
-                if is_renamable && !cx.keeps_code() {
+                if is_renamable {
                     fix.replace(place, &better);
                 }
             });

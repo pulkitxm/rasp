@@ -30,7 +30,7 @@ impl InDeltaRule {
             && !holds_heredoc_text(node, node.range())
             && !loses_comment(cx, node.range(), None);
         cx.add(node, format!("Prefer using `{preferred}`."), |fix| {
-            if is_equivalent && !cx.keeps_code() {
+            if is_equivalent {
                 fix.replace(node, &preferred);
             }
         });

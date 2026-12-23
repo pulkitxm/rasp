@@ -7,6 +7,7 @@ pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send],
     methods: &["refute", "refute_operator", "assert_operator"],
     autocorrect: true,
+    may_change_code: true,
     make: |_| {
         Box::new(ComparisonRule {
             preferred: "refute_match",

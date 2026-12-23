@@ -123,7 +123,7 @@ const ENUMERABLE_METHODS: &[&str] = &[
     "zip",
 ];
 
-const LOOPS: &[&str] = &[
+pub(super) const LOOPS: &[&str] = &[
     "downto",
     "each",
     "each_char",

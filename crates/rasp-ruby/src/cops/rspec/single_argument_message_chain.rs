@@ -49,6 +49,22 @@ fn replacement(argument: Node<'_>) -> Option<(String, String)> {
     }
 }
 
+fn is_method_name(name: Node<'_>) -> bool {
+    match name.kind() {
+        Kind::Sym => !name.sym(0).unwrap_or_default().contains('.'),
+        Kind::Str => !has_dot(name),
+        _ => false,
+    }
+}
+
+fn is_equivalent(argument: Node<'_>) -> bool {
+    if argument.is(Kind::Hash) {
+        let key = argument.node(0).and_then(Node::key);
+        return key.is_some_and(is_method_name);
+    }
+    is_method_name(argument)
+}
+
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let argument = only_argument(node).filter(|argument| is_single_message(*argument))?;
     let method = node.method_name();
@@ -61,6 +77,9 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let message =
         format!("Use `{recommended}` instead of calling `{method}` with a single argument.");
     cx.add(selector, message, |fix| {
+        if cx.keeps_code() && !is_equivalent(argument) {
+            return;
+        }
         let Some((name, suffix)) = replacement(argument) else {
             return;
         };

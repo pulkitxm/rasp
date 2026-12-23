@@ -114,6 +114,16 @@ pub(super) fn loses_comment(cx: &Cx<'_>, replaced: Range<'_>, kept: Option<Range
             .any(|comment| !kept.is_some_and(|kept| kept.contains(comment.range)))
 }
 
+pub(super) fn are_swappable(first: Node<'_>, second: Node<'_>) -> bool {
+    let runs_code = |node: Node<'_>| {
+        node.each_node().any(|inner| {
+            inner.is_dispatch()
+                || inner.is_any(&[Kind::Yield, Kind::Super, Kind::Zsuper, Kind::Xstr])
+        })
+    };
+    !(runs_code(first) && runs_code(second))
+}
+
 pub(super) fn is_bare_hash(argument: Node<'_>) -> bool {
     argument.is(Kind::Hash) && !argument.is_braces()
 }

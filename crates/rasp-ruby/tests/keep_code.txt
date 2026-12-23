@@ -366,3 +366,160 @@ end
 assert_equal 0.0005, rate
 @@ Minitest/RefuteInDelta
 refute_equal 1.0, rate
+@@ RSpec/RedundantAround
+around { |example| Retry.new(example, 3).run }
+@@ RSpec/RedundantAround
+around { Bundler.run }
+@@ RSpec/RedundantAround
+around(:each, :slow) do
+  Retry.new(_1).run
+end
+@@ RSpec/MultipleSubjects
+describe 'x' do
+  if a
+    subject { 1 }
+  else
+    subject { 2 }
+  end
+end
+@@ RSpec/MultipleSubjects
+describe 'x' do
+  subject(:foo) { 1 }
+  if a
+    subject { 2 }
+  end
+end
+@@ RSpec/ReturnFromStub
+allow(foo).to receive(:bar).and_wrap_original { 5 }
+@@ RSpec/ReturnFromStub
+allow(foo).to receive(:bar).and_raise(E) { 5 }
+@@ RSpec/ReturnFromStub
+expect(foo).to receive(:bar) { 1 }.never
+@@ RSpec/ReturnFromStub
+expect(foo).not_to receive(:bar) do
+  1
+end
+@@ RSpec/Yield
+allow(foo).to receive(:each) { |&block| block.call(@now) }
+@@ RSpec/ReceiveNever
+expect(foo).to receive(:bar).and_return(1).never
+@@ RSpec/RedundantPredicateMatcher
+expect(foo).to be_start_with('x', 'a')
+@@ RSpec/RedundantPredicateMatcher
+expect(foo).to be_start_with(/x/)
+@@ RSpec/RedundantPredicateMatcher
+expect(foo).to be_include(Integer)
+@@ RSpec/RedundantPredicateMatcher
+expect(foo).to be_match(/a/, 3)
+@@ RSpec/RedundantPredicateMatcher
+expect(foo).to be_respond_to(:a, true)
+@@ RSpec/SharedExamples
+RSpec.shared_context :logged_in do
+end
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain('foo.bar' => 1)
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain(['foo.bar'])
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain(b => 1)
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain("foo#{bar}")
+@@ RSpec/MetadataStyle
+it 'x', skip: false, 'skip': true do
+end
+@@ RSpec/MetadataStyle
+it 'x', b: true, **c do
+end
+@@ RSpec/SortMetadata
+it 'x', b: 1, a: 2, a: 3 do
+end
+@@ RSpec/SortMetadata
+it 'x', b: foo, a: bar do
+end
+@@ RSpec/ImplicitSubject
+it 'x' do
+  subject = 1
+  puts subject
+  is_expected.to eq(1)
+end
+@@ RSpec/ChangeByZero
+expect { foo }.to change { a.bar }.by(0)
+@@ RSpec/ScatteredSetup
+describe 'x' do
+  after { a }
+  after { b }
+end
+@@ RSpec/HooksBeforeExamples
+describe 'x' do
+  it { a }
+  before { b }
+end
+@@ RSpec/LetBeforeExamples
+describe 'x' do
+  it { a }
+  let(:b) { 1 }
+end
+@@ RSpec/ScatteredLet
+describe 'x' do
+  let(:a) { 1 }
+  include_context 'b'
+  let(:b) { 1 }
+end
+@@ RSpec/EmptyHook
+describe 'x' do
+  around { |example| }
+end
+@@ RSpec/BeEmpty
+expect(foo).to match_array([])
+@@ Minitest/GlobalExpectations
+Box.new(1).instance_eval { v.must_equal 1 }
+@@ Minitest/GlobalExpectations
+it 'x' do
+  box.instance_eval { v.must_equal 1 }
+end
+@@ Minitest/GlobalExpectations
+class Checker
+  def check(x)
+    x.must_equal(1)
+  end
+end
+@@ Minitest/GlobalExpectations
+it 'x' do
+  Class.new { -> { a }.must_raise B }
+end
+@@ Minitest/AssertIncludes
+assert include?(1)
+@@ Minitest/AssertEmpty
+assert empty?
+@@ Minitest/RefuteEmpty
+refute empty?
+@@ Minitest/AssertPredicate
+assert a.valid?
+@@ Minitest/RefutePredicate
+refute empty?
+@@ Minitest/AssertEqual
+assert a == b
+@@ Minitest/AssertMatch
+assert a =~ /#{b}/
+@@ Minitest/AssertKindOf
+assert a.b.is_a?(foo(1))
+@@ Minitest/RefuteMatch
+refute a.match?(/a/)
+@@ Minitest/AssertEmptyLiteral
+assert_equal [], a
+@@ Minitest/ReturnInTestMethod
+class FooTest < Minitest::Test
+  def test_a
+    return if b
+    assert c
+  end
+end
+@@ Sorbet/VoidCheckedTests
+sig { void.checked(:tests) }
+def foo; end
+@@ Sorbet/ForbidSigWithoutRuntime
+class A
+  extend T::Sig
+  T::Sig::WithoutRuntime.sig { void }
+  def foo; end
+end

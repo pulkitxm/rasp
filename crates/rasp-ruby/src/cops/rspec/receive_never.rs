@@ -1,6 +1,6 @@
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::rspec::call::{has_stub, is_own, is_static_call, range_from_dot};
+use crate::cops::rspec::call::{has_stub, is_own, is_plain_stub, is_static_call, range_from_dot};
 use crate::kind::Kind;
 
 pub static COP: CopDef = CopDef {
@@ -38,6 +38,9 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         selector,
         "Use `not_to receive` instead of `never`.",
         |fix| {
+            if cx.keeps_code() && !node.receiver().is_some_and(is_plain_stub) {
+                return;
+            }
             let runner = node
                 .parent()
                 .filter(|parent| is_expectation(*parent) && node.end_pos() == selector.end_pos())

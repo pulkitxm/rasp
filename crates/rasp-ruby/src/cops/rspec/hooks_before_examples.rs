@@ -7,6 +7,7 @@ use crate::kind::Kind;
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Block],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(HooksBeforeExamples),
     ..CopDef::new("RSpec/HooksBeforeExamples")
 };

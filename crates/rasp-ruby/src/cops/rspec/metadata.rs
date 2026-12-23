@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::ast::Node;
 use crate::cop::Cx;
 use crate::cops::rspec::language::{EXAMPLES, HOOKS, Language, SPEC_GROUPS, is_rspec};
@@ -22,6 +24,26 @@ impl<'a> Metadata<'a> {
             symbols,
             hash,
         }
+    }
+}
+
+impl Metadata<'_> {
+    #[must_use]
+    pub fn names_are_unique(&self) -> bool {
+        let pairs = self.hash.map(Node::pairs).unwrap_or_default();
+        let has_only_pairs = self
+            .hash
+            .is_none_or(|hash| hash.child_nodes().all(|child| child.is(Kind::Pair)));
+        let keys = pairs.iter().filter_map(|pair| pair.key());
+        let mut names = HashSet::new();
+        has_only_pairs
+            && self
+                .symbols
+                .iter()
+                .copied()
+                .filter(|symbol| symbol.is(Kind::Sym))
+                .chain(keys)
+                .all(|name| name.is(Kind::Sym) && names.insert(name.sym(0)))
     }
 }
 

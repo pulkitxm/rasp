@@ -200,3 +200,102 @@ xs.map { |x| x.a }.select { |x| x.is_a?(Integer) }
 xs.to_a.grep(Integer)
 [1, :a].grep(Integer)
 xs.map { |x| x.a }.grep(Integer)
+@@ RSpec/RedundantAround
+describe 'x' do
+  around(&:run)
+  around { |example| example.run }
+  around { _1.run }
+  it { a }
+end
+==
+describe 'x' do
+  
+  
+  
+  it { a }
+end
+@@ RSpec/MultipleSubjects
+describe 'x' do
+  subject(:a) { 1 }
+  subject { 2 }
+  subject(:b) { 3 }
+end
+==
+describe 'x' do
+  let(:a) { 1 }
+  subject(:b) { 3 }
+end
+@@ RSpec/ReturnFromStub
+allow(foo).to receive(:a).with(1).twice { 1 }
+allow(foo).to receive(:b).with(1) do
+  :c
+end
+==
+allow(foo).to receive(:a).with(1).twice.and_return(1)
+allow(foo).to receive(:b).with(1).and_return(:c)
+@@ RSpec/ReceiveNever
+expect(foo).to receive(:bar).with(1).never
+==
+expect(foo).not_to receive(:bar).with(1)
+@@ RSpec/RedundantPredicateMatcher
+expect(foo).to be_start_with('x')
+expect(foo).to be_include(1)
+expect(foo).to be_respond_to(:a)
+expect(foo).to be_exist
+==
+expect(foo).to start_with('x')
+expect(foo).to include(1)
+expect(foo).to respond_to(:a)
+expect(foo).to be_exist
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain(:bar)
+allow(foo).to receive_message_chain(bar: 1)
+==
+allow(foo).to receive(:bar)
+allow(foo).to receive(:bar).and_return(1)
+@@ RSpec/MetadataStyle
+it 'x', b: true, a: 1 do
+end
+==
+it 'x', :b, a: 1 do
+end
+@@ RSpec/SortMetadata
+it 'x', :d, :c, b: foo, a: 2 do
+end
+==
+it 'x', :c, :d, a: 2, b: foo do
+end
+@@ Minitest/GlobalExpectations
+it 'x' do
+  a.must_equal 1
+  b.each { |c| c.must_equal 1 }
+  -> { a }.must_raise B
+end
+==
+it 'x' do
+  _(a).must_equal 1
+  b.each { |c| _(c).must_equal 1 }
+  _ { a }.must_raise B
+end
+@@ Minitest/AssertIncludes
+assert a.include?(1)
+==
+assert_includes a, 1
+@@ Minitest/AssertPredicate
+assert a.empty?
+==
+assert_predicate a, :empty?
+@@ Minitest/AssertEqual
+assert 1 == a
+assert a == 'b'
+==
+assert_equal 1, a
+assert_equal a, 'b'
+@@ Minitest/AssertMatch
+assert a =~ /b/
+==
+assert_match /b/, a
+@@ Minitest/AssertInstanceOf
+assert a.b.instance_of?(Foo)
+==
+assert_instance_of Foo, a.b

@@ -39,8 +39,18 @@ fn is_replaceable(symbols: &[Node<'_>], hash: Option<Node<'_>>) -> bool {
     })
 }
 
+fn has_one_call(hash: Node<'_>) -> bool {
+    let calls = hash.pairs().into_iter().filter(|pair| {
+        let mut values = pair.each_node();
+        values.any(|value| value.is_any(&[Kind::Send, Kind::Csend, Kind::Yield]))
+    });
+    calls.count() < 2
+}
+
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) {
     for metadata in metadata_of(cx, node) {
+        let is_equivalent = !cx.keeps_code()
+            || (metadata.names_are_unique() && metadata.hash.is_none_or(has_one_call));
         let symbols = trailing_symbols(metadata.owner, metadata.symbols);
         let pairs = metadata.hash.map(Node::pairs).unwrap_or_default();
         if symbols.is_sorted_by_key(|symbol| symbol_order(*symbol))
@@ -54,7 +64,9 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) {
         };
         let range = first.range().with_end(last.end_pos());
         cx.add(range, "Sort metadata alphabetically.", |fix| {
-            if !is_replaceable(&symbols, metadata.hash) || all.iter().any(|item| has_heredoc(*item))
+            if !is_equivalent
+                || !is_replaceable(&symbols, metadata.hash)
+                || all.iter().any(|item| has_heredoc(*item))
             {
                 return;
             }

@@ -31,10 +31,25 @@ fn only_runs(node: Node<'_>) -> bool {
         })
 }
 
+fn runs_example(node: Node<'_>) -> bool {
+    let Some(runner) = node.body().and_then(Node::receiver) else {
+        return node.is(Kind::Send);
+    };
+    let parameter = match node.kind() {
+        Kind::Numblock => Some("_1"),
+        Kind::Itblock => Some("it"),
+        _ => match node.arguments()[..] {
+            [argument] if argument.is(Kind::Arg) => argument.sym(0),
+            _ => None,
+        },
+    };
+    runner.is(Kind::Lvar) && runner.sym(0) == parameter
+}
+
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) {
     if only_runs(node) {
         cx.add(node, "Remove redundant `around` hook.", |fix| {
-            if is_statement(node) {
+            if is_statement(node) && (runs_example(node) || !cx.keeps_code()) {
                 fix.remove(node);
             }
         });

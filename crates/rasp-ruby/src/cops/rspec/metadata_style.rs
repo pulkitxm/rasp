@@ -79,26 +79,31 @@ fn use_pair<'a>(fix: &mut Corrector<'a>, call: Node<'a>, symbol: Node<'a>) -> Op
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) {
     let style = cx.style();
     let message = format!("Use {style} style for metadata.");
-    for Metadata {
-        owner,
-        symbols,
-        hash,
-    } in metadata_of(cx, node)
-    {
+    for metadata in metadata_of(cx, node) {
+        let is_equivalent = !cx.keeps_code() || metadata.names_are_unique();
+        let Metadata {
+            owner,
+            symbols,
+            hash,
+        } = metadata;
         if style == "hash" {
             for symbol in symbols
                 .into_iter()
                 .filter(|argument| argument.is(Kind::Sym))
             {
                 cx.add(symbol, message.clone(), |fix| {
-                    use_pair(fix, owner, symbol);
+                    if is_equivalent {
+                        use_pair(fix, owner, symbol);
+                    }
                 });
             }
         } else {
             let flags = hash.map(Node::pairs).unwrap_or_default();
             for pair in flags.into_iter().filter(|pair| is_true_flag(*pair)) {
                 cx.add(pair, message.clone(), |fix| {
-                    use_symbol(fix, pair);
+                    if is_equivalent {
+                        use_symbol(fix, pair);
+                    }
                 });
             }
         }

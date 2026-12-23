@@ -9,6 +9,7 @@ pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send],
     methods: &["by"],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(ChangeByZero),
     ..CopDef::new("RSpec/ChangeByZero")
 };

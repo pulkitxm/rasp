@@ -6,6 +6,7 @@ use crate::kind::Kind;
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Return],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(ReturnInTestMethod),
     ..CopDef::new("Minitest/ReturnInTestMethod")
 };

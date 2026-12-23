@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::rspec::language::Language;
@@ -8,11 +10,19 @@ use crate::kind::Kind;
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Block],
     autocorrect: true,
-    make: |_| Box::new(LeadingSubject),
+    make: |_| Box::new(LeadingSubject::default()),
     ..CopDef::new("RSpec/LeadingSubject")
 };
 
-struct LeadingSubject;
+#[derive(Default)]
+struct LeadingSubject<'a> {
+    groups: HashMap<u32, Group<'a>>,
+}
+
+struct Group<'a> {
+    statements: Vec<Node<'a>>,
+    first_offender: usize,
+}
 
 fn is_offending(language: &Language, node: Node<'_>) -> bool {
     language.is_let(node)
@@ -56,36 +66,59 @@ fn crossed<'a, 'b>(language: &Language, before: &'b [Node<'a>]) -> &'b [Node<'a>
     &after_subject[first.unwrap_or(after_subject.len())..]
 }
 
-fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
-    let language = Language::of(cx);
-    if !language.is_subject(node) || !is_inside_example_group(language, node) {
-        return None;
-    }
-    let group = node.ancestors().find(|outer| outer.is_any_block())?;
-    let siblings = body_statements(group);
-    let position = siblings.iter().position(|sibling| sibling.same(node));
-    let before = &siblings[..position.unwrap_or(siblings.len())];
-    let offender = before
-        .iter()
-        .find(|sibling| is_offending(language, **sibling))?;
-    let message = format!(
-        "Declare `subject` above any other `{}` declarations.",
-        offender.method_name()
-    );
-    cx.add(node, message, |fix| {
-        let crossed = crossed(language, before);
-        if position.is_some()
-            && let Some(target) = crossed.first()
-            && (!cx.keeps_code() || is_independent(language, node, crossed))
-        {
-            move_before(cx, fix, node, *target);
+impl<'a> Group<'a> {
+    fn new(language: &Language, group: Node<'a>) -> Self {
+        let statements = body_statements(group);
+        let first_offender = statements
+            .iter()
+            .position(|statement| is_offending(language, *statement));
+        Self {
+            statements,
+            first_offender: first_offender.unwrap_or(usize::MAX),
         }
-    });
-    Some(())
+    }
+
+    fn position(&self, node: Node<'a>) -> Option<usize> {
+        let place = self
+            .statements
+            .partition_point(|statement| statement.begin_pos() < node.begin_pos());
+        let found = self.statements.get(place)?;
+        found.same(node).then_some(place)
+    }
 }
 
-impl<'a> Cop<'a> for LeadingSubject {
+impl<'a> LeadingSubject<'a> {
+    fn check(&mut self, node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
+        let language = Language::of(cx);
+        if !language.is_subject(node) || !is_inside_example_group(language, node) {
+            return None;
+        }
+        let block = node.ancestors().find(|outer| outer.is_any_block())?;
+        let group = self
+            .groups
+            .entry(block.id())
+            .or_insert_with(|| Group::new(language, block));
+        let position = group.position(node);
+        let before = &group.statements[..position.unwrap_or(group.statements.len())];
+        let message = format!(
+            "Declare `subject` above any other `{}` declarations.",
+            before.get(group.first_offender)?.method_name()
+        );
+        cx.add(node, message, |fix| {
+            let crossed = crossed(language, before);
+            if position.is_some()
+                && let Some(target) = crossed.first()
+                && (!cx.keeps_code() || is_independent(language, node, crossed))
+            {
+                move_before(cx, fix, node, *target);
+            }
+        });
+        Some(())
+    }
+}
+
+impl<'a> Cop<'a> for LeadingSubject<'a> {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
-        check(node, cx);
+        self.check(node, cx);
     }
 }

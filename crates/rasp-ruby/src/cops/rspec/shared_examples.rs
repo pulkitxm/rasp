@@ -9,6 +9,7 @@ use crate::util::{inspect, str_text};
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(SharedExamples),
     ..CopDef::new("RSpec/SharedExamples")
 };

@@ -21,10 +21,21 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) {
         return;
     }
     let mut subjects = find_in_scope(language, node, |inner| language.is_subject(inner));
-    _ = subjects.pop();
+    let Some(last) = subjects.pop() else {
+        return;
+    };
+    let is_replaced = |subject: Node<'_>| {
+        let body = subject.parent();
+        body == node.body()
+            && body == last.parent()
+            && body.is_some_and(|body| body.is(Kind::Begin))
+    };
     for subject in subjects {
         let message = "Do not set more than one subject per example group";
         cx.add(subject, message, |fix| {
+            if cx.keeps_code() && !is_replaced(subject) {
+                return;
+            }
             let Some(call) = subject.send_node().filter(|call| call.is_method("subject")) else {
                 return;
             };

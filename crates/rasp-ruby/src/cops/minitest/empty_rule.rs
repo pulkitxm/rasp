@@ -18,7 +18,7 @@ impl EmptyRule {
             replaced: call.range(),
             arguments: receiver_source(call).to_owned(),
             message: message_argument(node),
-            is_equivalent: call.is(Kind::Send),
+            is_equivalent: call.is(Kind::Send) && (call.receiver().is_some() || !cx.keeps_code()),
         }
         .report(node, cx)
     }

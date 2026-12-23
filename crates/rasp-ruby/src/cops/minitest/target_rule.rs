@@ -1,4 +1,6 @@
-use super::preference::{Preference, is_bare_hash, is_movable, message_argument, receiver_source};
+use super::preference::{
+    Preference, are_swappable, is_bare_hash, is_movable, message_argument, receiver_source,
+};
 use crate::ast::Node;
 use crate::cop::{Cop, Cx};
 use crate::kind::Kind;
@@ -10,6 +12,15 @@ pub(super) struct TargetRule {
 }
 
 impl TargetRule {
+    fn is_same(&self, call: Node<'_>, argument: Node<'_>) -> bool {
+        if self.is_inverse {
+            return call
+                .receiver()
+                .is_none_or(|receiver| are_swappable(receiver, argument));
+        }
+        call.receiver().is_some()
+    }
+
     fn check<'a>(&self, node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         let call = node.first_argument()?;
         if !call.is_call() || !call.is_method_in(self.targets) {
@@ -27,6 +38,7 @@ impl TargetRule {
             arguments: arguments.join(", "),
             message,
             is_equivalent: call.is(Kind::Send)
+                && (self.is_same(call, argument) || !cx.keeps_code())
                 && call.arguments().len() == 1
                 && is_movable(argument, message)
                 && !(self.is_inverse && is_bare_hash(argument)),

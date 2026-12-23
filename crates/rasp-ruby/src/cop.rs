@@ -105,6 +105,7 @@ pub struct CopDef {
     pub min_ruby: u16,
     pub max_ruby: u16,
     pub autocorrect: bool,
+    pub may_change_code: bool,
     pub incompatible: &'static [&'static str],
     pub validate: fn(&CopConfig) -> Result<(), String>,
     pub make: for<'a> fn(&Cx<'a>) -> BoxCop<'a>,
@@ -129,6 +130,7 @@ impl CopDef {
             min_ruby: 0,
             max_ruby: u16::MAX,
             autocorrect: false,
+            may_change_code: false,
             incompatible: &[],
             validate: |_| Ok(()),
             make: make_nothing,
@@ -354,7 +356,9 @@ impl<'a> Cx<'a> {
             Status::Disabled
         };
         if enabled && let Some((corrector, fix)) = fix {
-            fix(corrector);
+            if !(self.def.may_change_code && self.keeps_code()) {
+                fix(corrector);
+            }
             if corrector.error().is_some() || self.aborted.get() {
                 self.abort();
                 return false;

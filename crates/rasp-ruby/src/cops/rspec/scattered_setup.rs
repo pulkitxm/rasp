@@ -14,6 +14,7 @@ use crate::util::by_whole_lines;
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Block],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(ScatteredSetup),
     ..CopDef::new("RSpec/ScatteredSetup")
 };

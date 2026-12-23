@@ -8,6 +8,7 @@ use crate::kind::Kind;
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Block],
     autocorrect: true,
+    may_change_code: true,
     incompatible: &["RSpec/ScatteredLet"],
     make: |_| Box::new(LetBeforeExamples),
     ..CopDef::new("RSpec/LetBeforeExamples")
