@@ -281,7 +281,11 @@ impl Markdown {
         let text = line.trim();
         let indent = columns(line);
         if text.is_empty() {
-            if self.lines.last().is_none_or(|line| !line.is_empty()) {
+            if self
+                .lines
+                .last()
+                .is_none_or(|line| !line.is_empty() && !starts_heading(line))
+            {
                 self.lines.push(String::new());
             }
             self.in_paragraph = false;

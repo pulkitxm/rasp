@@ -1672,6 +1672,10 @@ mod tests {
             ("/// a b c\nfn f() {}", "/// a b\n/// c\nfn f() {}"),
             ("/** a b */\nfn f() {}", "/// a b\nfn f() {}"),
             ("///a\nfn f() {}", "/// a\nfn f() {}"),
+            (
+                "/// # a\n///\n// b\n/// c\nfn f() {}",
+                "/// # a\n// b\n/// c\nfn f() {}",
+            ),
             ("#[doc = \"a\\nb\"]\nfn f() {}", "///a\n///b\nfn f() {}"),
             ("/* a b */\nfn f() {}", "// a\n// b\nfn f() {}"),
             (
