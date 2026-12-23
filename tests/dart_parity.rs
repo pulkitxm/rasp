@@ -1256,3 +1256,64 @@ fn a_file_the_server_refuses_does_not_keep_the_others_from_their_fixes() {
     let shown = String::from_utf8_lossy(&output.stderr).into_owned();
     assert!(shown.contains("no fixes for b"), "{output:?}");
 }
+
+#[cfg(unix)]
+#[test]
+fn lint_fix_with_nothing_left_to_fix_is_remembered_for_the_same_files_only() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = tree(&[
+        PUBSPEC,
+        (
+            "analysis_options.yaml",
+            "linter:\n  rules:\n    - always_declare_return_types\n    - unnecessary_new\n",
+        ),
+        ("lib/a.dart", "class B {}\n\nB b = new B();\n"),
+        ("lib/b.dart", "class Base {\n  foo() => 1;\n}\n"),
+        (
+            "lib/c.dart",
+            "import 'b.dart';\n\nclass C extends Base {\n  String foo() => 'x';\n}\n",
+        ),
+    ]);
+    let outside = tempfile::tempdir().unwrap();
+    let log = outside.path().join("runs");
+    let logging = outside.path().join("sdk/bin/dart");
+    std::fs::create_dir_all(logging.parent().unwrap()).unwrap();
+    let script = format!(
+        "#!/bin/sh\necho \"$1\" >> '{}'\nexec '{}' \"$@\"\n",
+        log.display(),
+        dart.display()
+    );
+    std::fs::write(&logging, script).unwrap();
+    std::fs::write(outside.path().join("sdk/version"), "1\n").unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(&logging, mode).unwrap();
+    let fix = |path: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--fix", path])
+            .current_dir(&root)
+            .env("RASP_DART", &logging)
+            .env("RASP_CACHE_DIR", outside.path().join("cache"))
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        assert!(output.status.code().is_some_and(|code| code < 2));
+    };
+    let read = || std::fs::read_to_string(root.join("lib/a.dart")).unwrap();
+    let runs = || std::fs::read_to_string(&log).unwrap().lines().count();
+    fix(".");
+    let before = runs();
+    fix(".");
+    assert_eq!(runs(), before);
+    fix("lib/a.dart");
+    assert_eq!(read(), "class B {}\n\nB b = B();\n");
+    fix("lib/a.dart");
+    let before = runs();
+    fix("lib/a.dart");
+    assert_eq!(runs(), before);
+    std::fs::write(root.join("lib/a.dart"), "class B {}\n\nB b = new B();\n").unwrap();
+    fix("lib/a.dart");
+    assert_eq!(read(), "class B {}\n\nB b = B();\n");
+}

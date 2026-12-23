@@ -77,6 +77,7 @@ impl Project {
             .current_dir(root)
             .env("RASP_DART", self.path("sdk/bin/dart"))
             .env("RASP_CACHE_DIR", self.path("cache"))
+            .env("PUB_CACHE", self.path(""))
             .env_remove("RASP_NO_CACHE")
             .env_remove("GITHUB_ACTIONS")
             .output()
@@ -130,6 +131,12 @@ fn dart_analyze_is_not_cached_when_it_may_read_more_than_rasp_knows() {
         ("app/lib/a.dart", "import '../../elsewhere/x.dart';\n"),
         ("app/lib/a.dart", "import 'file:///x.dart';\n"),
         ("near/lib/near.dart", "import '../../elsewhere/x.dart';\n"),
+        ("app/lib/a.dart", "part 'a.inc';\n"),
+        (
+            "app/lib/a.dart",
+            "@A<int>()\nimport '../../elsewhere/x.dart';\n",
+        ),
+        ("app/pubspec.yaml", "name: a\nname: b\n"),
         ("app/analysis_options.yaml", "analyzer:\n  plugins: [x]\n"),
         ("app/.dart_tool/package_config.json", "broken"),
         ("shared.yaml", "analyzer:\n  plugins: [x]\n"),
@@ -138,6 +145,8 @@ fn dart_analyze_is_not_cached_when_it_may_read_more_than_rasp_knows() {
         ("app/base.yaml", "include: a\ninclude: b\n"),
     ] {
         let project = Project::new();
+        assert!(project.lint());
+        assert!(!project.lint());
         project.write(rel, text);
         assert!(project.lint());
         assert!(project.lint(), "{rel}: {text}");
@@ -220,4 +229,107 @@ fn a_dart_analyze_that_fails_without_a_finding_is_no_clean_check() {
     };
     assert_eq!(shown(), (Some(2), true));
     assert_eq!(shown(), (Some(2), true));
+}
+
+#[test]
+fn a_file_the_pubspec_names_is_part_of_what_dart_analyze_reads() {
+    let project = Project::new();
+    for (entry, file) in [
+        ("[assets/logo.png]", "app/assets/2.0x/logo.png"),
+        ("[my dir/a.png]", "app/my dir/a.png"),
+        ("[\"assets/my file.png\"] # note", "app/assets/my file.png"),
+        ("[{path: \"caf\\u00e9.png\"}]", "app/caf\u{e9}.png"),
+    ] {
+        project.write(
+            "app/pubspec.yaml",
+            &format!("name: app\nflutter:\n  assets: {entry}\n"),
+        );
+        project.write(file, "");
+        assert!(project.lint(), "{entry}");
+        assert!(!project.lint(), "{entry} is known");
+        std::fs::remove_file(project.path(file)).unwrap();
+        assert!(project.lint(), "{file} is gone");
+    }
+}
+
+#[test]
+fn a_finding_above_the_linted_folder_is_shown_every_time() {
+    let project = Project::new();
+    project.dart(&format!(
+        "echo 'WARNING|STATIC_WARNING|OLD_RULE|{}|1|1|1|old'",
+        project.path("app/pubspec.yaml").display()
+    ));
+    for _ in 0..2 {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "."])
+            .current_dir(project.path("app/lib"))
+            .env("RASP_DART", project.path("sdk/bin/dart"))
+            .env("RASP_CACHE_DIR", project.path("cache"))
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert_eq!(shown.matches("dart/old_rule").count(), 1, "{output:?}");
+    }
+}
+
+#[test]
+fn a_dependency_outside_the_pub_cache_counts_by_its_content() {
+    let project = Project::new();
+    let config = r#"{"configVersion":2,"packages":[{"name":"far","rootUri":"../../x/hosted/far","packageUri":"lib/"}]}"#;
+    project.write("app/.dart_tool/package_config.json", config);
+    let source = project.path("x/hosted/far/lib/far.dart");
+    project.write("x/hosted/far/lib/far.dart", "int far = 1;\n");
+    let time = std::fs::metadata(&source).unwrap().modified().unwrap();
+    assert!(project.lint());
+    assert!(!project.lint());
+    std::fs::write(&source, "int far = 2;\n").unwrap();
+    let file = std::fs::File::options().write(true).open(&source).unwrap();
+    file.set_modified(time).unwrap();
+    assert!(project.lint());
+}
+
+#[test]
+fn the_links_flutter_makes_for_its_plugins_do_not_stop_the_cache() {
+    let project = Project::new();
+    let links = project.path("app/linux/flutter/ephemeral/.plugin_symlinks");
+    std::fs::create_dir_all(&links).unwrap();
+    std::os::unix::fs::symlink(project.path("near"), links.join("near")).unwrap();
+    assert!(project.lint());
+    assert!(!project.lint());
+    project.write(
+        "app/lib/a.dart",
+        "import '../linux/flutter/ephemeral/.plugin_symlinks/near/lib/near.dart';\n",
+    );
+    assert!(project.lint());
+    assert!(project.lint());
+}
+
+#[test]
+fn options_that_include_themselves_in_many_spellings_are_read_once() {
+    let project = Project::new();
+    let include = "include: [x/../analysis_options.yaml, y/../analysis_options.yaml, z/../analysis_options.yaml]\n";
+    project.write("app/analysis_options.yaml", include);
+    for dir in ["x", "y", "z"] {
+        std::fs::create_dir(project.path("app").join(dir)).unwrap();
+    }
+    assert!(project.lint());
+    assert!(!project.lint());
+}
+
+#[test]
+fn only_the_library_of_a_dependency_counts() {
+    let project = Project::new();
+    project.write(
+        "near/test/a_test.dart",
+        "import '../../elsewhere/x.dart';\n",
+    );
+    assert!(project.lint());
+    assert!(!project.lint());
+    project.write("near/test/a_test.dart", "int changed = 1;\n");
+    assert!(!project.lint());
+    std::fs::remove_dir_all(project.path("near/lib")).unwrap();
+    assert!(project.lint());
+    assert!(!project.lint());
 }

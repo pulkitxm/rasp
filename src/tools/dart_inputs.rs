@@ -2,9 +2,11 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use memchr::memmem::{find, find_iter};
+use memchr::memmem::find;
 use serde::Deserialize;
+use serde_yaml_ng::Value;
 
+use super::cargo_units::without_dots;
 use super::dart_directives::uris;
 use super::tool_key::Key;
 
@@ -15,6 +17,8 @@ pub(super) const CONFIGS: &[&str] = &[
     ".dart_tool/package_graph.json",
     ".jiri_root",
 ];
+
+const UNREAD: &str = ".plugin_symlinks";
 
 #[derive(Deserialize)]
 struct PackageConfig {
@@ -61,7 +65,7 @@ fn walk(dir: &Path) -> Option<Vec<Walked>> {
     let entries = ignore::WalkBuilder::new(dir)
         .standard_filters(false)
         .sort_by_file_name(Ord::cmp)
-        .filter_entry(|entry| entry.file_name() != ".git")
+        .filter_entry(|entry| entry.file_name() != ".git" && entry.file_name() != UNREAD)
         .build();
     for entry in entries {
         let entry = entry.ok()?;
@@ -86,14 +90,20 @@ fn walk(dir: &Path) -> Option<Vec<Walked>> {
     Some(found)
 }
 
-fn climbs_past(depth: usize, uri: &str) -> bool {
+fn is_outside(depth: usize, uri: &str) -> bool {
+    if uri.starts_with("dart:") {
+        return false;
+    }
     let Ok(uri) = percent_encoding::percent_decode_str(uri).decode_utf8() else {
         return true;
     };
-    if uri.starts_with("dart:") || uri.starts_with("package:") {
-        return false;
+    if !uri.ends_with(".dart") || uri.contains(['\\', '$']) || uri.contains(UNREAD) {
+        return true;
     }
-    if uri.contains([':', '\\']) || uri.starts_with('/') {
+    if let Some(uri) = uri.strip_prefix("package:") {
+        return uri.split('/').any(|part| part == "..");
+    }
+    if uri.contains(':') || uri.starts_with('/') {
         return true;
     }
     let mut left = depth;
@@ -111,14 +121,8 @@ fn climbs_past(depth: usize, uri: &str) -> bool {
 fn leaves(root: &Path, file: &Path) -> Option<bool> {
     let depth = file.parent()?.strip_prefix(root).ok()?.components().count();
     let bytes = std::fs::read(file).ok()?;
-    let up = |line: &[u8]| find_iter(line, b"../").count() > depth;
-    let mut lines = bytes.split(|byte| *byte == b'\n');
-    Some(
-        uris(&String::from_utf8_lossy(&bytes))
-            .iter()
-            .any(|uri| climbs_past(depth, uri))
-            || lines.any(|line| find(line, b"@docImport").is_some() && up(line)),
-    )
+    let uris = uris(&String::from_utf8_lossy(&bytes));
+    Some(uris.iter().any(|uri| is_outside(depth, uri)))
 }
 
 fn dependencies(config: &Path) -> Option<Vec<Dependency>> {
@@ -139,8 +143,6 @@ fn dependencies(config: &Path) -> Option<Vec<Dependency>> {
 }
 
 fn included(options: &Path, packages: &[Dependency]) -> Option<Vec<PathBuf>> {
-    use serde_yaml_ng::Value;
-
     let Ok(text) = std::fs::read_to_string(options) else {
         return Some(Vec::new());
     };
@@ -175,6 +177,7 @@ fn included(options: &Path, packages: &[Dependency]) -> Option<Vec<PathBuf>> {
 fn options(key: &mut Key, mut queue: Vec<PathBuf>, packages: &[Dependency]) -> Option<()> {
     let mut known = BTreeSet::new();
     while let Some(options) = queue.pop() {
+        let options = without_dots(&options);
         if known.insert(options.clone()) {
             let bytes = std::fs::read(&options).unwrap_or_default();
             if find(&bytes, b"plugins").is_some() {
@@ -187,10 +190,16 @@ fn options(key: &mut Key, mut queue: Vec<PathBuf>, packages: &[Dependency]) -> O
     Some(())
 }
 
-fn is_published(package: &Path) -> bool {
-    package
-        .components()
-        .any(|part| part.as_os_str() == "hosted")
+fn published() -> Option<PathBuf> {
+    let named = std::env::var_os("PUB_CACHE").filter(|dir| !dir.is_empty());
+    let cache = named.map(PathBuf::from).or_else(|| {
+        if cfg!(windows) {
+            Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Pub/Cache"))
+        } else {
+            Some(std::env::home_dir()?.join(".pub-cache"))
+        }
+    })?;
+    Some(cache.join("hosted"))
 }
 
 fn listed(files: &[Walked]) -> String {
@@ -201,26 +210,50 @@ fn listed(files: &[Walked]) -> String {
     lines.join("\n")
 }
 
+fn scalars<'v>(value: &'v Value, is_asset: bool, found: &mut BTreeSet<(&'v str, bool)>) {
+    match value {
+        Value::String(text) => _ = found.insert((text, is_asset)),
+        Value::Sequence(items) => {
+            for item in items {
+                scalars(item, is_asset, found);
+            }
+        }
+        Value::Mapping(map) => {
+            for (name, item) in map {
+                scalars(item, is_asset || name.as_str() == Some("assets"), found);
+            }
+        }
+        Value::Tagged(tagged) => scalars(&tagged.value, is_asset, found),
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
+fn has_variant(asset: &Path) -> bool {
+    let (Some(dir), Some(name)) = (asset.parent(), asset.file_name()) else {
+        return false;
+    };
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .any(|entry| entry.path().join(name).is_file())
+    })
+}
+
 fn named_paths(pubspec: &Path) -> Option<String> {
     let dir = pubspec.parent()?;
-    let text = String::from_utf8_lossy(&std::fs::read(pubspec).ok()?).into_owned();
+    let value: Value = serde_yaml_ng::from_slice(&std::fs::read(pubspec).ok()?).ok()?;
     let mut names = BTreeSet::new();
-    for line in text.lines() {
-        let line = line.trim().trim_start_matches("- ");
-        let value = line.split_once(": ").map_or(line, |(_, value)| value);
-        _ = names.insert(value.trim().trim_matches(['\'', '"']));
-        names.extend(line.split([':', '{', '}', '[', ']', ',', '"', '\'', ' ']));
-    }
+    scalars(&value, false, &mut names);
     let stated: Vec<String> = names
         .into_iter()
-        .filter(|name| !name.is_empty())
-        .map(|name| {
+        .map(|(name, is_asset)| {
             let path = dir.join(name);
+            let missing = path.ancestors().take_while(|path| !path.exists()).count();
+            let is_found = missing == 0 || is_asset && has_variant(&path);
             let holds_package = path.join("pubspec.yaml").is_file();
             format!(
-                "{name}:{}:{}:{holds_package}",
-                path.is_dir(),
-                path.is_file()
+                "{name}:{missing}:{is_found}:{}:{holds_package}",
+                path.is_dir()
             )
         })
         .collect();
@@ -272,15 +305,25 @@ pub(super) fn add(key: &mut Key, targets: &[PathBuf]) -> Option<()> {
         packages.extend(dependencies(&config)?);
     }
     options(key, settings, &packages)?;
-    let roots: BTreeSet<PathBuf> = packages.into_iter().map(|package| package.root).collect();
-    for root in roots {
-        if targets.iter().any(|target| root.starts_with(target)) {
+    let published = published();
+    for package in packages {
+        if targets
+            .iter()
+            .any(|target| package.root.starts_with(target))
+        {
             continue;
         }
-        if is_published(&root) {
-            key.part(Some(listed(&walk(&root)?)))?;
+        key.file(package.root.join("pubspec.yaml"));
+        let library = package.library;
+        if !library.is_dir() {
+            key.part(Some(format!("no {}", library.display())))?;
+        } else if published
+            .as_ref()
+            .is_some_and(|dir| library.starts_with(dir))
+        {
+            key.part(Some(listed(&walk(&library)?)))?;
         } else {
-            drop(sources(key, &root)?);
+            drop(sources(key, &library)?);
         }
     }
     Some(())
@@ -314,6 +357,14 @@ mod tests {
             ("a.dart", "import '\\x2e./c.dart';\n", true),
             ("a.dart", "import 'file:///c.dart';\n", true),
             ("a.dart", "import '/c.dart';\n", true),
+            ("a.dart", "import 'b.txt';\n", true),
+            ("a.dart", "import 'package:a/../../b.dart';\n", true),
+            ("a.dart", "@A<int>()\nimport '../../../c.dart';\n", true),
+            (
+                "a.dart",
+                "/// @docImport '%2e%2e/../../c.dart';\nlibrary;\n",
+                true,
+            ),
             (
                 "a.dart",
                 "import 'dart:io';\nimport 'package:a/a.dart';\n",

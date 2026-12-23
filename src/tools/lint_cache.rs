@@ -194,14 +194,19 @@ impl Prepared {
                 if let Some(slot) = by_path.get_mut(&item.path) {
                     slot.push(item);
                 }
-            } else if self.dart.is_some() {
-                let dir = Path::new(&item.path).parent();
-                let of_dir = by_path
-                    .iter_mut()
-                    .filter(|(path, _)| dir.is_some_and(|dir| Path::new(path).starts_with(dir)));
-                of_dir.for_each(|(_, slot)| slot.push(item));
             } else {
-                return;
+                let shared = root.join(&item.path);
+                let below = shared.parent().filter(|_| self.dart.is_some());
+                let mut is_kept = false;
+                for (path, slot) in &mut by_path {
+                    if below.is_some_and(|dir| root.join(path).starts_with(dir)) {
+                        slot.push(item);
+                        is_kept = true;
+                    }
+                }
+                if !is_kept {
+                    return;
+                }
             }
         }
         for (rel, pending) in self.pending {
@@ -217,7 +222,17 @@ impl Prepared {
 }
 
 pub(crate) fn prepare_fix(root: &Path, files: &[PathBuf]) -> Prepared {
-    prepare_as(root, "fix", Linter::Dart, files.to_vec(), "fix")
+    let asked: Vec<String> = files
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .collect();
+    prepare_as(
+        root,
+        "fix",
+        Linter::Dart,
+        files.to_vec(),
+        &format!("{asked:?}"),
+    )
 }
 
 pub(crate) fn prepare(

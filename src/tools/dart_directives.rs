@@ -1,3 +1,7 @@
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Directive {
     Part(String),
@@ -124,52 +128,50 @@ pub(super) fn directives(text: &str) -> Vec<Directive> {
     }
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+fn keywords() -> Regex {
+    Regex::new(r"\b(?:import|export|part|library|docImport)\b").expect("keyword pattern compiles")
+}
+
 pub(super) fn uris(text: &str) -> Vec<String> {
-    let mut found: Vec<String> = Vec::new();
-    let mut rest = text.trim_start_matches('\u{feff}');
-    let mut goes_on = false;
-    let mut depth = 0_usize;
-    let mut starts = true;
+    static KEYWORDS: LazyLock<Regex> = LazyLock::new(keywords);
+    let mut found = Vec::new();
+    for keyword in KEYWORDS.find_iter(text) {
+        let tail = text.get(keyword.end()..).unwrap_or_default();
+        if keyword.as_str() == "docImport" && string(tail.trim_start()).is_none() {
+            found.push(String::new());
+            continue;
+        }
+        let mut rest = after_trivia(tail);
+        while let ("of" | "augment" | "library", after) = word(rest) {
+            rest = after_trivia(after);
+        }
+        if string(rest).is_some() {
+            strings_until_semicolon(rest, &mut found);
+        }
+    }
+    found
+}
+
+fn strings_until_semicolon(text: &str, found: &mut Vec<String>) {
+    let mut rest = text;
+    let mut open: Option<String> = None;
     loop {
         rest = after_trivia(rest);
         if let Some((uri, after)) = string(rest) {
-            match found.last_mut().filter(|_| goes_on) {
-                Some(last) => last.push_str(&uri),
-                None => found.push(uri),
-            }
-            (rest, goes_on) = (after, true);
+            open.get_or_insert_default().push_str(&uri);
+            rest = after;
             continue;
         }
-        goes_on = false;
-        let (name, after) = word(rest);
-        if starts
-            && !rest.starts_with('@')
-            && !matches!(name, "part" | "library" | "import" | "export" | "augment")
-        {
-            return found;
-        }
-        if starts && let Some(annotation) = rest.strip_prefix('@') {
-            rest = after_trivia(word(annotation).1);
-            if rest.starts_with('(') {
-                rest = self::after(rest, ')');
-            }
-            continue;
-        }
-        if !name.is_empty() {
-            (rest, starts) = (after, false);
-            continue;
-        }
+        found.extend(open.take());
         let mut chars = rest.chars();
-        let Some(next) = chars.next() else {
-            return found;
-        };
+        if matches!(chars.next(), None | Some(';')) {
+            return;
+        }
         rest = chars.as_str();
-        depth = match next {
-            '(' => depth + 1,
-            ')' => depth.saturating_sub(1),
-            _ => depth,
-        };
-        starts = next == ';' && depth == 0;
     }
 }
 
@@ -182,9 +184,24 @@ mod tests {
     fn every_uri_of_the_directives_is_read() {
         for (text, expected) in [
             ("", vec![]),
-            ("var a = 'b';\nimport 'c.dart';", vec![]),
+            ("var a = 'b';\nimport 'c.dart';", vec!["c.dart"]),
+            ("@A<int>()\nimport 'c.dart';", vec!["c.dart"]),
             (
-                "// import 'no.dart';\n@A('no')\nlibrary a.b;\nimport 'a.dart'\n  if (dart.library.io) \"b.dart\" as c show D, E;\nexport '../' /* x */ r'f.dart';\npart of 'g.dart';\nvoid h() => print('i');",
+                ";;@A . b ()\nexport 'c.dart'; void f() {}\npart 'd.dart';",
+                vec!["c.dart", "d.dart"],
+            ),
+            ("/// @docImport 'a.dart';\nlibrary;", vec!["a.dart"]),
+            ("/// @docImport\n/// 'a.dart';\nlibrary;", vec![""]),
+            (
+                "var part = 'b'; var parts = ['c']; final important = 'd';",
+                vec![],
+            ),
+            (
+                "import augment 'a.dart'; augment library 'b.dart';",
+                vec!["a.dart", "b.dart"],
+            ),
+            (
+                "@A('no')\nlibrary a.b;\nimport 'a.dart'\n  if (dart.library.io) \"b.dart\" as c show D, E;\nexport '../' /* x */ r'f.dart';\npart of 'g.dart';\nvoid h() => print('i');",
                 vec!["a.dart", "b.dart", "../f.dart", "g.dart"],
             ),
             ("import 'a.dart'", vec!["a.dart"]),
