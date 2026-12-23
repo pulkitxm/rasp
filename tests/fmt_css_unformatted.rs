@@ -1308,6 +1308,32 @@ fn important_stays_glued_to_a_less_variable() {
 }
 
 #[test]
+fn a_raw_custom_property_is_printed_like_a_value() {
+    for name in ["a.css", "a.less"] {
+        check(
+            name,
+            "a{--x:( a , b )}
+a{--x: ( a b );--y:a( a , b )  c}
+",
+        );
+    }
+    for name in ["a.css", "a.scss", "a.less"] {
+        check(
+            name,
+            "a{--x:/* c */}
+a{--x: /* c *//* d */}
+a{--x:a
+
+ /* c */
+
+ /* d */
+}
+",
+        );
+    }
+}
+
+#[test]
 fn a_string_behind_an_escaped_comma_has_a_space() {
     check(
         "a.css",

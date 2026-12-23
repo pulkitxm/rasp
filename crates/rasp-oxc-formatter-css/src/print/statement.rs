@@ -546,7 +546,19 @@ pub(super) fn write_declaration_until<'a>(
             // Text the typed grammar could not read (`--z: */;`, `--x: 1px !foo;`, // Scss `--x: // (\n);`):
             // verbatim in every variant (DIVERGENCES.md#custom-property-raw-verbatim).
             let has_line_comment = value_text.contains('\n') && value_text.contains("//");
-            if value_text.contains('{') && !value_text.contains("/*") && !has_line_comment {
+            let bound = tail_end_of(decl.span().end, true, f);
+            let value_bound = decl.important.as_ref().map_or(bound, |mark| mark.span.start);
+            let is_scss = f.options().variant == CssVariant::Scss;
+            if !value_text.contains(['{', '!'])
+                && (!is_scss || !value_text.contains("//"))
+                && value_tree::write_value(
+                    Span::new(value_start, value_bound),
+                    Place::Declaration,
+                    Some(prop),
+                    f,
+                )
+            {
+            } else if value_text.contains('{') && !value_text.contains("/*") && !has_line_comment {
                 value::flush_value_comments(value_start, f);
                 let normalized = normalize_custom_property_braces(value_text);
                 write!(f, text(f.allocator().alloc_str(&normalized)));
@@ -580,11 +592,8 @@ pub(super) fn write_declaration_until<'a>(
 
             // The `;` position bounds wrapped trailing comments.
             // Only when such comments exist (keeps simple declarations on the single-component fast path).
-            let decl_end_pre = decl.span().end;
-            let bound = tail_end.unwrap_or_else(|| {
-                let semi = end_with_semicolon(decl_end_pre, f);
-                if semi > decl_end_pre { semi - 1 } else { decl_end_pre }
-            });
+            let bound =
+                tail_end.unwrap_or_else(|| tail_end_of(decl.span().end, is_custom_property, f));
             let is_nested =
                 matches!(values.last(), Some(ComponentValue::SassNestingDeclaration(_)));
             let follows_an_empty_line = after_line_comment && ctx.is_grid();
@@ -606,7 +615,7 @@ pub(super) fn write_declaration_until<'a>(
                 {
                     write_space_before_semicolon(decl.span().end, is_custom_property, f);
                 }
-                write_terminator_tail_comments(decl.span().end, f);
+                write_tail_comments(decl.span().end, is_custom_property, f);
                 return;
             }
             // A single interpolated component is exempt,
@@ -647,7 +656,32 @@ pub(super) fn write_declaration_until<'a>(
             write_space_before_semicolon(decl.span().end, is_custom_property, f);
         }
     }
-    write_terminator_tail_comments(decl.span().end, f);
+    write_tail_comments(decl.span().end, is_custom_property, f);
+}
+
+fn tail_end_of(end: u32, is_custom_property: bool, f: &CssFormatter<'_, '_>) -> u32 {
+    let semicolon = end_with_semicolon(end, f);
+    if semicolon > end {
+        return semicolon - 1;
+    }
+    if !is_custom_property {
+        return end;
+    }
+    let source = f.context().source_text();
+    let mut tail = end;
+    let comments = f.context().comments();
+    for comment in comments.iter_remaining().skip_while(|comment| comment.span.start < end) {
+        if comment.inline || !source.bytes_range(tail, comment.span.start).trim_ascii().is_empty() {
+            break;
+        }
+        tail = comment.span.end;
+    }
+    if source.as_str()[tail as usize..].trim_ascii_start().starts_with('}') { tail } else { end }
+}
+
+fn write_tail_comments(end: u32, is_custom_property: bool, f: &mut CssFormatter<'_, '_>) {
+    let bound = tail_end_of(end, is_custom_property, f);
+    value::flush_trailing_value_comments(bound, f);
 }
 
 pub(super) fn write_space_before_semicolon(

@@ -41,7 +41,7 @@ background:url(data:x);
 ";
     let want = "```css
 color: red;
---a: b:c;
+--a: b: c;
 filter: progid:DXImageTransform.Microsoft.gradient(enabled=false);
 background: url(data:x);
 ```
