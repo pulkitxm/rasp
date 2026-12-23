@@ -171,7 +171,7 @@ pub struct Comments<'a> {
     /// Whether any comment is a suppression comment, see [`Self::is_suppression_comment`].
     has_suppressions: bool,
     /// Whether the nodes being printed are specifiers, see [`Self::comments_around_separator`].
-    pub in_specifiers: bool,
+    in_specifiers: bool,
     /// Indices of comments that have printed in front of earlier ones, see [`Self::note_printed_ahead`].
     printed_ahead: Option<(usize, usize)>,
     /// Where the unprinted view ends, for [`Self::view_limit`] and [`Self::printed_ahead`].
@@ -1308,6 +1308,11 @@ impl Comments<'_> {
                 is_at_start
             })
             .any(|comment| self.is_type_cast_comment_followed_by_paren(comment))
+    }
+
+    /// See [`Self::comments_around_separator`].
+    pub fn set_in_specifiers(&mut self, in_specifiers: bool) {
+        self.in_specifiers = in_specifiers;
     }
 
     pub fn note_moved_to_front(&mut self, comment: &Comment) {
