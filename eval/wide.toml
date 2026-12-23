@@ -198,14 +198,14 @@ issue = 794
 repo = "meta/zstd"
 class = "tool failure"
 command = "lint"
-reason = "the .inl files hold only array values, and the files that include them need headers that the build generates"
+reason = "the .inl files hold only array values, and the files that include them need the include path of lib/ and the Emscripten SDK"
 issue = 794
 
 [[known]]
 repo = "meta/zstd"
 class = "tool failure"
 command = "lint (second run)"
-reason = "the .inl files hold only array values, and the files that include them need headers that the build generates"
+reason = "the .inl files hold only array values, and the files that include them need the include path of lib/ and the Emscripten SDK"
 issue = 794
 
 [[known]]
