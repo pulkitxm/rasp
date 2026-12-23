@@ -46,7 +46,7 @@ const guide: CommandGuide = {
     {
       title: "What rasp lint caches",
       blocks: [
-        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, actionlint and lychee per file, so a repeat run starts those tools only for files that changed. A stored result is used only while nothing it depends on has changed:",
+        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, actionlint, lychee and sqruff per file, so a repeat run uses those tools only for files that changed. A stored result is used only while nothing it depends on has changed:",
         {
           list: [
             "the tool itself: its path, size and modification time, and for ktlint the Java it runs on, so an upgrade starts over;",
@@ -71,7 +71,7 @@ const guide: CommandGuide = {
         {
           code: cacheStats,
         },
-        "The `fmt` line counts files that a formatter built into rasp checked. For a file that needs formatting rasp keeps the number of added and removed lines, so the next `rasp fmt --check` reports it without formatting it again. `rasp fmt` and `rasp fmt --diff` need the new text and do format it. Files that could not be formatted are not kept. Go and SQL files get their own lines, `fmt-gofmt` and `fmt-sqruff`. Files an external formatter handles, such as shfmt or rustfmt, get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
+        "The `fmt` line counts files that a formatter built into rasp checked. For a file that needs formatting rasp keeps the number of added and removed lines, so the next `rasp fmt --check` reports it without formatting it again. `rasp fmt` and `rasp fmt --diff` need the new text and do format it. Files that could not be formatted are not kept, except SQL files that sqruff cannot parse, which are reported again on every run. Go and SQL files get their own lines, `fmt-gofmt` and `fmt-sqruff`. Files an external formatter handles, such as shfmt or rustfmt, get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
         {
           code: cacheStale,
         },

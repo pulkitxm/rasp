@@ -21,22 +21,31 @@ pub(super) fn settings(path: &Path) -> Result<Settings> {
 
 pub(crate) fn settings_hash(path: &Path) -> Option<u128> {
     let mut text = String::new();
-    describe(&settings(path).ok()?, &mut text);
+    describe(&Value::Map(settings(path).ok()?), &mut text);
     Some(twox_hash::XxHash3_128::oneshot(text.as_bytes()))
 }
 
-fn describe(settings: &Settings, text: &mut String) {
-    let mut entries: Vec<_> = settings.iter().collect();
-    entries.sort_unstable_by_key(|(name, _)| *name);
-    text.push('{');
-    for (name, value) in entries {
-        _ = write!(text, "{name:?}:");
-        match value {
-            Value::Map(map) => describe(map, text),
-            value => _ = write!(text, "{value:?},"),
+fn describe(value: &Value, text: &mut String) {
+    match value {
+        Value::Map(map) => {
+            let mut entries: Vec<_> = map.iter().collect();
+            entries.sort_unstable_by_key(|(name, _)| *name);
+            text.push('{');
+            for (name, value) in entries {
+                _ = write!(text, "{name:?}:");
+                describe(value, text);
+            }
+            text.push('}');
         }
+        Value::Array(values) => {
+            text.push('[');
+            for value in values {
+                describe(value, text);
+            }
+            text.push(']');
+        }
+        value => _ = write!(text, "{value:?},"),
     }
-    text.push('}');
 }
 
 pub(super) fn core<'a>(settings: &'a Settings, key: &str) -> Option<&'a Value> {
@@ -349,10 +358,7 @@ mod tests {
             .map(|name| (name.to_string(), Value::Int(name)))
             .collect();
         let mut text = String::new();
-        describe(
-            &Settings::from([("core".to_owned(), Value::Map(nested))]),
-            &mut text,
-        );
+        describe(&Value::Array(vec![Value::Map(nested)]), &mut text);
         text
     }
 

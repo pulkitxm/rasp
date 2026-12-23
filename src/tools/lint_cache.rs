@@ -155,16 +155,18 @@ pub(crate) struct Prepared {
     pending: Vec<(String, PathBuf, Pending)>,
     known: BTreeSet<String>,
     results: Option<ResultCache>,
+    settings: SettingsKeys,
 }
 
 impl Prepared {
-    pub(crate) const fn uncached(files: Vec<PathBuf>) -> Self {
+    pub(crate) fn uncached(files: Vec<PathBuf>) -> Self {
         Self {
             hits: Vec::new(),
             misses: files,
             pending: Vec::new(),
             known: BTreeSet::new(),
             results: None,
+            settings: SettingsKeys::default(),
         }
     }
 
@@ -189,13 +191,16 @@ impl Prepared {
                 slot.push(item);
             }
         }
+        let now = SettingsKeys::default();
         for (rel, file, pending) in self.pending {
             if fresh.failed.iter().any(|failure| failure.path == rel) {
                 continue;
             }
             let found = by_path.remove(&rel).unwrap_or_default();
             let deps = fresh.deps.get(&rel).map_or(&[][..], Vec::as_slice);
-            results.store_unchanged(&file, pending, &CachedRef { found, deps });
+            if self.settings.still_hold(&now, &file) {
+                results.store_unchanged(&file, pending, &CachedRef { found, deps });
+            }
         }
         drop(results.save());
     }
@@ -228,11 +233,11 @@ pub(crate) fn prepare(
     for file in &files {
         let rel = crate::engine::relative(root, file);
         _ = known.insert(rel.clone());
-        let Some(key) = keys.key(file, &rel) else {
+        let Some(settings) = keys.of(file) else {
             misses.push(file.clone());
             continue;
         };
-        match results.lookup(file, &key, |cached: &Cached| {
+        match results.lookup(file, (&rel, settings), |cached: &Cached| {
             cached.deps.iter().all(Dependency::holds)
         }) {
             Lookup::Hit(cached) => hits.extend(cached.found),
@@ -254,6 +259,7 @@ pub(crate) fn prepare(
         pending,
         known,
         results: Some(results),
+        settings: keys,
     }
 }
 

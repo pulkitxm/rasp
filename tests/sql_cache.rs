@@ -1,6 +1,6 @@
 #![cfg(feature = "sql")]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use regex::Regex;
@@ -24,21 +24,26 @@ fn write(root: &Path, rel: &str, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-fn project() -> tempfile::TempDir {
+fn project() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    let root = dir.path().join("project");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join("home")).unwrap();
     for (rel, text) in FILES {
-        write(dir.path(), rel, text);
+        write(&root, rel, text);
     }
-    dir
+    (dir, root)
 }
 
 fn rasp(root: &Path, cache: Option<&Path>, args: &[&str]) -> String {
+    let home = root.parent().unwrap().join("home");
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
         .args(args)
         .current_dir(root)
         .env("NO_COLOR", "1")
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", &home)
         .env_remove("GITHUB_ACTIONS");
     _ = match cache {
         Some(dir) => command
@@ -78,20 +83,24 @@ fn same(root: &Path, cache: &Path, step: &str) -> String {
 
 #[test]
 fn sql_files_are_known_until_they_or_their_settings_change() {
-    let dir = project();
-    let root = dir.path();
+    let (dir, root) = project();
+    let root = &root;
     let cache = tempfile::tempdir().unwrap();
     let cache = cache.path();
     let start = same(root, cache, "start");
     assert!(start.contains("could not be parsed"), "{start}");
-    let stats = rasp(root, Some(cache), &["cache", "stats"]);
-    assert!(stats.contains("fmt-sqruff  7 files"), "{stats}");
-    assert!(stats.contains("lint-sqruff 6 files"), "{stats}");
+    let kept = || {
+        let stats = rasp(root, Some(cache), &["cache", "stats"]);
+        assert!(stats.contains("fmt-sqruff  7 files"), "{stats}");
+        assert!(stats.contains("lint-sqruff 6 files"), "{stats}");
+    };
+    kept();
 
     let policy = "[sqruff:rules:capitalisation.keywords]\ncapitalisation_policy = lower\n";
     write(root, "with space/.sqruff", policy);
     let nested = same(root, cache, "settings of a folder");
     assert_ne!(nested, start);
+    kept();
     write(root, ".sqruff", policy);
     let all = same(root, cache, "settings of the project");
     assert!(all.contains("clean.sql"), "{all}");
@@ -101,6 +110,13 @@ fn sql_files_are_known_until_they_or_their_settings_change() {
     std::fs::remove_file(root.join(".sqruff")).unwrap();
     std::fs::remove_file(root.join("with space/.sqruff")).unwrap();
     assert_eq!(same(root, cache, "no settings"), start);
+    for place in ["home/.sqruff", ".sqruff"] {
+        write(dir.path(), place, policy);
+        assert_eq!(same(root, cache, place), all);
+        std::fs::remove_file(dir.path().join(place)).unwrap();
+        assert_eq!(same(root, cache, "no settings again"), start);
+    }
+    kept();
 
     write(root, "clean.sql", "SELECT a from b;\n");
     let edited = same(root, cache, "edited with the same size");
@@ -109,18 +125,18 @@ fn sql_files_are_known_until_they_or_their_settings_change() {
 
 #[test]
 fn a_known_sql_file_is_written_as_without_the_cache() {
-    let known = project();
-    let fresh = project();
+    let (_known, known) = project();
+    let (_fresh, fresh) = project();
     let cache = tempfile::tempdir().unwrap();
-    drop(rasp(known.path(), Some(cache.path()), &["fmt", "--check"]));
+    drop(rasp(&known, Some(cache.path()), &["fmt", "--check"]));
     assert_eq!(
-        rasp(known.path(), Some(cache.path()), &["fmt"]),
-        rasp(fresh.path(), None, &["fmt"])
+        rasp(&known, Some(cache.path()), &["fmt"]),
+        rasp(&fresh, None, &["fmt"])
     );
     for (rel, _) in FILES {
         assert_eq!(
-            std::fs::read(known.path().join(rel)).unwrap(),
-            std::fs::read(fresh.path().join(rel)).unwrap(),
+            std::fs::read(known.join(rel)).unwrap(),
+            std::fs::read(fresh.join(rel)).unwrap(),
             "{rel}"
         );
     }

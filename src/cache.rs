@@ -416,6 +416,7 @@ pub(crate) struct Pending {
     rel: String,
     stamp: Stamp,
     content: u128,
+    namespace: u128,
     bytes: Vec<u8>,
 }
 
@@ -531,13 +532,13 @@ impl ResultCache {
     fn hit<T>(
         &self,
         hash: u64,
-        rel: &str,
+        (rel, namespace): (&str, u128),
         stamp: Stamp,
         read: impl FnOnce(&Entry<'_>) -> Option<(T, u128)>,
     ) -> Option<(T, u128)> {
         let now = now_secs();
         let (found, moved) = self.known(hash, rel, |entry| {
-            if entry.namespace != self.namespace {
+            if entry.namespace != namespace {
                 return None;
             }
             let (value, content) = read(&entry)?;
@@ -559,22 +560,33 @@ impl ResultCache {
         Some(found)
     }
 
-    pub(crate) fn lookup<T, V>(&self, path: &Path, rel: &str, valid: V) -> Lookup<T>
+    pub(crate) fn lookup<T, V>(
+        &self,
+        path: &Path,
+        place: (&str, Option<u128>),
+        valid: V,
+    ) -> Lookup<T>
     where
         T: DeserializeOwned,
         V: Fn(&T) -> bool,
     {
         std::fs::metadata(path).map_or(Lookup::Miss(None), |meta| {
-            self.lookup_known(path, rel, &FileState::of(path, &meta), valid)
+            self.lookup_known(path, place, &FileState::of(path, &meta), valid)
         })
     }
 
-    fn lookup_known<T, V>(&self, path: &Path, rel: &str, state: &FileState, valid: V) -> Lookup<T>
+    fn lookup_known<T, V>(
+        &self,
+        path: &Path,
+        place: (&str, Option<u128>),
+        state: &FileState,
+        valid: V,
+    ) -> Lookup<T>
     where
         T: DeserializeOwned,
         V: Fn(&T) -> bool,
     {
-        match self.find((path, state), rel, valid, None) {
+        match self.find((path, state), place, valid, None) {
             Lookup::Hit((value, _)) => Lookup::Hit(value),
             Lookup::Miss(pending) => Lookup::Miss(pending),
         }
@@ -583,13 +595,13 @@ impl ResultCache {
     pub(crate) fn lookup_covering<T: DeserializeOwned>(
         &self,
         path: &Path,
-        rel: &str,
+        place: (&str, Option<u128>),
         covers: Covers<'_, T>,
     ) -> Lookup<(T, u128)> {
         std::fs::metadata(path).map_or(Lookup::Miss(None), |meta| {
             self.find(
                 (path, &FileState::of(path, &meta)),
-                rel,
+                place,
                 |_| true,
                 Some(covers),
             )
@@ -621,6 +633,7 @@ impl ResultCache {
             rel: rel.to_owned(),
             stamp: Stamp::UNKNOWN,
             content,
+            namespace: self.namespace,
             bytes: Vec::new(),
         }))
     }
@@ -628,7 +641,7 @@ impl ResultCache {
     fn find<T, V>(
         &self,
         (path, state): (&Path, &FileState),
-        rel: &str,
+        (rel, settings): (&str, Option<u128>),
         valid: V,
         covers: Option<Covers<'_, T>>,
     ) -> Lookup<(T, u128)>
@@ -640,9 +653,11 @@ impl ResultCache {
             return Lookup::Miss(None);
         }
         let hash = table::hash(rel);
+        let namespace = settings.map_or(self.namespace, |settings| self.namespace ^ settings);
+        let place = (rel, namespace);
         let stamp = state.stamp;
         if stamp.known()
-            && let Some(found) = self.hit(hash, rel, stamp, |entry| {
+            && let Some(found) = self.hit(hash, place, stamp, |entry| {
                 (entry.stamp == stamp)
                     .then(|| decoded(entry).filter(&valid))
                     .flatten()
@@ -655,7 +670,7 @@ impl ResultCache {
             return Lookup::Miss(None);
         };
         let content = content(&bytes);
-        let found = self.hit(hash, rel, stamp, |entry| {
+        let found = self.hit(hash, place, stamp, |entry| {
             if entry.content != content && covers.is_none() {
                 return None;
             }
@@ -674,6 +689,7 @@ impl ResultCache {
             rel: rel.to_owned(),
             stamp,
             content,
+            namespace,
             bytes,
         }))
     }
@@ -694,7 +710,7 @@ impl ResultCache {
             Fresh {
                 stamp: pending.stamp,
                 content: pending.content,
-                namespace: self.namespace,
+                namespace: pending.namespace,
                 payload: payload.into(),
                 used: now_secs(),
             },
@@ -721,7 +737,7 @@ impl ResultCache {
         V: Fn(&T) -> bool,
         F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
     {
-        self.settle(path, self.lookup(path, rel, valid), compute)
+        self.settle(path, self.lookup(path, (rel, None), valid), compute)
     }
 
     pub(crate) fn get_or_compute_known<T, F>(

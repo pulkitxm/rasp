@@ -67,8 +67,8 @@ impl Caches {
         let found = self
             .get(tool)
             .and_then(|results| {
-                let key = self.settings.key(path, rel)?;
-                Some(results.lookup_covering(path, &key, &Settled::covers))
+                let settings = self.settings.of(path)?;
+                Some(results.lookup_covering(path, (rel, settings), &Settled::covers))
             })
             .unwrap_or(Lookup::Miss(None));
         match found {
@@ -93,8 +93,18 @@ impl Caches {
         })
     }
 
-    pub(super) fn store(&self, tool: Formatter, pending: Option<Pending>, settled: &Settled) {
-        if let (Some(results), Some(pending)) = (self.get(tool), pending) {
+    pub(super) fn store(
+        &self,
+        tool: Formatter,
+        path: &Path,
+        pending: Option<Pending>,
+        settled: &Settled,
+    ) {
+        if let (Some(results), Some(pending)) = (self.get(tool), pending)
+            && self
+                .settings
+                .still_hold(&tools::SettingsKeys::default(), path)
+        {
             results.store(pending, settled);
         }
     }
