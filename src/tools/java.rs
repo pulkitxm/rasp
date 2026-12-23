@@ -636,14 +636,17 @@ fn run_halves(
 ) -> Result<Linted> {
     let stopped = match run(sources) {
         Ok(linted) => return Ok(linted),
-        Err(error) => error.downcast::<crate::child::Stopped>()?,
+        Err(error) => match error.downcast::<Crashed>() {
+            Ok(crashed) => crashed.to_string(),
+            Err(other) => other.downcast::<crate::child::Stopped>()?.to_string(),
+        },
     };
     let mut linted = Linted::default();
     if let [path] = sources {
         linted.failed.push(FileFailure {
             tool,
             path: path.clone(),
-            reason: stopped.to_string(),
+            reason: stopped,
         });
         return Ok(linted);
     }
@@ -653,6 +656,24 @@ fn run_halves(
         linted.failed.extend(half.failed);
     }
     Ok(linted)
+}
+
+#[derive(Debug)]
+struct Crashed(&'static str);
+
+impl std::fmt::Display for Crashed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "java ran into {}", self.0)
+    }
+}
+
+impl std::error::Error for Crashed {}
+
+fn crashed(stderr: &str) -> Option<Crashed> {
+    ["java.lang.StackOverflowError", "java.lang.OutOfMemoryError"]
+        .into_iter()
+        .find(|error| stderr.contains(error))
+        .map(Crashed)
 }
 
 fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
@@ -743,7 +764,10 @@ struct Unparsable {
 fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
     let path = stderr
         .lines()
-        .find_map(|line| line.split_once("Exception was thrown while processing "))
+        .find_map(|line| {
+            line.split_once("Exception was thrown while processing ")
+                .or_else(|| line.split_once("Error was thrown while processing "))
+        })
         .map(|(_, path)| path.trim().replace('\\', "/"))?;
     let index = sources.iter().position(|source| *source == path)?;
     let reason = stderr
@@ -751,11 +775,14 @@ fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
         .rev()
         .filter(|line| line.starts_with("Caused by: "))
         .find_map(|line| line.split_once("Exception: "))
-        .map_or("it could not be parsed", |(_, reason)| reason.trim());
-    Some(Unparsable {
-        index,
-        reason: reason.to_owned(),
-    })
+        .map_or_else(
+            || {
+                crashed(stderr)
+                    .map_or_else(|| "it could not be parsed".to_owned(), |c| c.to_string())
+            },
+            |(_, reason)| reason.trim().to_owned(),
+        );
+    Some(Unparsable { index, reason })
 }
 
 fn run_checkstyle(
@@ -823,6 +850,11 @@ fn checkstyle_until_stopped(
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stopped = stopped_on(&stderr, sources);
     let finished = matched || stdout.contains("Audit done.");
+    if stopped.is_none()
+        && let Some(crash) = crashed(&stderr)
+    {
+        return Err(crash.into());
+    }
     if stopped.is_none() && (!finished || stderr.contains("CheckstyleException")) {
         bail!("checkstyle failed: {}", super::reason(&output));
     }
@@ -857,9 +889,18 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         root,
         crate::child::Limits::per_batch(sources.len()),
     )?;
+    let crash = crashed(&String::from_utf8_lossy(&output.stderr));
     let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
+        if let Some(crash) = crash {
+            return Err(crash.into());
+        }
         bail!("pmd failed: {}", super::reason(&output));
     };
+    if report.processing_errors.is_empty()
+        && let Some(crash) = crash
+    {
+        return Err(crash.into());
+    }
     let mut found = Vec::new();
     if let Some(error) = report.configuration_errors.first() {
         bail!("pmd configuration error: {}", error.message);

@@ -10,7 +10,13 @@ case "$*" in *-version*) exit 0 ;; esac
 echo "$*" >> "$LOG"
 case "$*" in *Slow.java*) sleep 30 ;; esac
 for file in "$@"; do
-  case "$file" in *.java) echo "[WARN] $file:1:1: Found. [Rule]" ;; esac
+  case "$file" in
+  *Deep.java)
+    echo "java.lang.Error: Error was thrown while processing Deep.java" >&2
+    echo "Caused by: java.lang.StackOverflowError" >&2
+    exit 1 ;;
+  *.java) echo "[WARN] $file:1:1: Found. [Rule]" ;;
+  esac
 done
 echo "Audit done."
 "#;
@@ -87,6 +93,22 @@ fn one_hanging_file_in_a_full_batch_is_found_without_waiting_for_every_file() {
     let (value, _) = lint(&files);
     assert_eq!(linted(&value).len(), 80, "{value}");
     assert_eq!(value["failed"].as_array().unwrap().len(), 1, "{value}");
+}
+
+#[test]
+fn a_file_that_overflows_the_stack_of_checkstyle_is_not_reported_as_clean() {
+    let (value, _) = lint(&[
+        ("A.java", "class A {}\n"),
+        ("Deep.java", "class Deep {}\n"),
+        ("Z.java", "class Z {}\n"),
+    ]);
+    assert_eq!(linted(&value), ["A.java", "Z.java"], "{value}");
+    assert_eq!(value["summary"]["complete"], false, "{value}");
+    assert_eq!(
+        value["failed"][0]["message"],
+        "checkstyle could not lint Deep.java: java ran into java.lang.StackOverflowError",
+        "{value}"
+    );
 }
 
 #[test]
