@@ -82,6 +82,14 @@ fn nested(depth: usize) -> Vec<(&'static str, String)> {
             "casts_before.ts",
             format!("x = {}a;\n", "<B>".repeat(depth)),
         ),
+        (
+            "lists.ts",
+            format!("type A = {};\n", wrap("B<C, ", "D", ">")),
+        ),
+        (
+            "unions.ts",
+            format!("type A = {};\n", wrap("B<C | ", "D", ">")),
+        ),
         ("arrays.ts", format!("x = {};\n", wrap("[", "1", "]"))),
         ("data.json", wrap("[", "", "]") + "\n"),
         ("page.html", wrap("<div>", "x", "</div>") + "\n"),
