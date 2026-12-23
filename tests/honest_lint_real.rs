@@ -567,7 +567,7 @@ fn a_pipeline_remembers_a_clean_run_and_none_that_waits_in_any_format() {
 }
 
 #[test]
-fn broken_sql_is_a_finding_and_another_dialect_is_counted() {
+fn broken_sql_is_a_finding_and_another_dialect_fails_the_lint() {
     let project = Project::new(&[
         ("open.sql", "SELECT ARRAY[1, 2 FROM b;\n"),
         ("tag.sql", "SELECT (a FROM b; -- {{ note }}\n"),
@@ -577,13 +577,18 @@ fn broken_sql_is_a_finding_and_another_dialect_is_counted() {
         let ran = project.lint(&[]);
         assert_eq!(
             ran.rules,
-            pairs(&[("open.sql", "sqruff/PRS"), ("tag.sql", "sqruff/PRS")]),
+            pairs(&[("open.sql", "sqruff/????"), ("tag.sql", "sqruff/????")]),
             "{}",
             ran.text
         );
-        assert_eq!(ran.skipped.len(), 1, "{}", ran.text);
-        assert_eq!(ran.skipped[0].0, "other.sql", "{}", ran.text);
-        assert_eq!(ran.code, Some(1), "{}", ran.text);
+        assert!(
+            ran.text.contains(
+                "sqruff could not lint other.sql: it could not be parsed as ansi SQL at line 1"
+            ),
+            "{}",
+            ran.text
+        );
+        assert_eq!(ran.code, Some(2), "{}", ran.text);
     }
 }
 

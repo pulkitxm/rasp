@@ -450,14 +450,16 @@ fn text_that_a_linter_cannot_decode_is_counted() {
 
 #[cfg(feature = "sql")]
 #[test]
-fn sql_that_sqruff_reads_only_in_part_is_named() {
-    let project = Project::new(&[("a.sql", b"SELEC a FORM b;\n")]);
-    let ran = project.lint(None);
-    assert_eq!(ran.skipped().len(), 1, "{}", ran.text);
-    assert!(ran.skipped()[0].1.starts_with("is not ANSI SQL (1:"));
-    assert_eq!(ran.code, Some(0), "{}", ran.text);
-    let project = Project::new(&[("a.sql", b"select from where ((;\n")]);
-    let ran = project.lint(None);
-    assert!(ran.rules().contains(&"sqruff/PRS"), "{}", ran.text);
-    assert_eq!(ran.code, Some(1), "{}", ran.text);
+fn sql_that_sqruff_reads_only_in_part_is_named_and_fails_the_lint() {
+    for text in [&b"SELECX a FORM b;\n"[..], b"select from where ((;\n"] {
+        let project = Project::new(&[("a.sql", text)]);
+        let ran = project.lint(None);
+        assert!(
+            ran.text
+                .contains("could not lint a.sql: it could not be parsed"),
+            "{}",
+            ran.text
+        );
+        assert_eq!(ran.code, Some(2), "{}", ran.text);
+    }
 }
