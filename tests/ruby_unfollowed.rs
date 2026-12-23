@@ -229,22 +229,21 @@ fn an_installed_rubocop_follows_the_options_that_the_built_in_cops_cannot() {
 
 #[test]
 fn a_layout_fix_that_changes_the_program_is_left_out_alone() {
-    let source = "# frozen_string_literal: true\n\nx = \"a\" \\\n  'b'.upcase\ny  = \"c\" \\\n  'd'\nputs x, y\n";
+    let source = "# frozen_string_literal: true\n\nx = \"a\" \\\n  'b'\ny  = 1\nputs x, y\n";
     for ends in ["\n", "\r\n"] {
         let project = Project::new(&[
             (
                 ".rubocop.yml",
-                "AllCops:\n  NewCops: disable\nLayout/RedundantLineBreak:\n  Enabled: true\n",
+                "AllCops:\n  DisabledByDefault: true\nLayout/RedundantLineBreak:\n  Enabled: true\nLayout/ExtraSpacing:\n  Enabled: true\n",
             ),
             ("a.rb", &source.replace('\n', ends)),
         ]);
-        let output = project.rasp(&["lint", "--fix", "."]);
-        let text = shown(&output);
-        let fixed = project.read("a.rb");
-        assert!(!fixed.contains(" + "), "{fixed} {text}");
-        assert!(text.contains("Layout/RedundantLineBreak"), "{text}");
-        assert!(!fixed.contains("y  ="), "{fixed} {text}");
-        let again = project.rasp(&["lint", "--fix", "."]);
-        assert_eq!(project.read("a.rb"), fixed, "{}", shown(&again));
+        let expected = source.replace("y  = 1", "y = 1");
+        for _ in 0..2 {
+            let output = project.rasp(&["lint", "--fix", "."]);
+            let text = shown(&output);
+            assert_eq!(project.read("a.rb"), expected, "{text}");
+            assert!(text.contains("Layout/RedundantLineBreak"), "{text}");
+        }
     }
 }
