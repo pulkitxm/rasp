@@ -1176,6 +1176,38 @@ b {{
 }
 
 #[test]
+fn a_comment_before_the_end_of_a_variable_is_settled_at_once() {
+    check_prints(
+        "a.scss",
+        "$l: b // c
+, // d
+;
+$l: b // c
+, d // e
+, // f
+;
+a {
+  $heading-divider-padding-bottom: string.unquote('calc(5px + 0.1em)')  // it's
+  !default;
+}
+",
+        "$l: b,; // c
+// d
+$l:
+  b,
+  // c
+  d; // e
+// f
+a {
+  $heading-divider-padding-bottom: string.unquote(
+    \"calc(5px + 0.1em)\"
+  ) !default; // it's
+}
+",
+    );
+}
+
+#[test]
 fn a_string_behind_an_escaped_comma_has_a_space() {
     check(
         "a.css",

@@ -275,7 +275,6 @@ pub(super) fn write_statement<'a>(stmt: &Statement<'a>, f: &mut CssFormatter<'_,
         }
         Statement::SassVariableDeclaration(decl) => {
             scss::write_sass_variable_declaration(decl, f);
-            write!(f, ";");
         }
         Statement::PostcssSimpleVarDeclaration(decl) => {
             postcss_simple_vars::write_postcss_simple_var_declaration(decl, f);

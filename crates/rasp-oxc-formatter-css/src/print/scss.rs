@@ -19,7 +19,9 @@ use oxc_formatter_core::{
 use oxc_span::Span;
 
 use crate::{
-    comments::{self, BlockCommentAfter, FormatCommentBeforeContent, FormatLineCommentSuffix},
+    comments::{
+        self, BlockCommentAfter, CssComment, FormatCommentBeforeContent, FormatLineCommentSuffix,
+    },
     context::CssFormatContext,
     format::to_span,
     print::{
@@ -57,11 +59,27 @@ pub(super) fn write_sass_variable_declaration<'a>(
     {
         write!(f, " !important");
         statement::write_space_before_semicolon(decl.span().end, false, f);
-        statement::write_terminator_tail_comments(decl.span().end, f);
+        write_semicolon(decl.span().end, None, f);
         return;
     }
+    let last_entry = match &decl.value {
+        ComponentValue::SassList(list) if list.comma_spans.is_some() => list.elements.last(),
+        _ => None,
+    };
+    let commented_comma = last_entry.map(|entry| to_span(entry.span())).filter(|entry| {
+        decl.flags.is_empty()
+            && f.context()
+                .comments()
+                .iter_before(decl.span().end)
+                .any(|comment| comment.inline && comment.span.start >= entry.end)
+    });
     let value_end = decl.flags.first().map_or_else(
-        || statement::params_region_end(None, decl.span().end, f),
+        || {
+            commented_comma.map_or_else(
+                || statement::params_region_end(None, decl.span().end, f),
+                |entry| entry.end,
+            )
+        },
         |flag| {
             let flag_start = flag.span().start;
             let value_end = decl.value.span().end;
@@ -86,14 +104,25 @@ pub(super) fn write_sass_variable_declaration<'a>(
         } else {
             write_top_level_value(&decl.value, ctx, f);
         }
+    } else if commented_comma.is_some()
+        && matches!(&decl.value, ComponentValue::SassList(list) if is_single_item_list(list))
+    {
+        write!(f, ",");
     }
 
-    for flag in decl.flags {
+    let end = statement::params_region_end(None, decl.span().end, f);
+    let mut last_comment = None;
+    for (i, flag) in decl.flags.iter().enumerate() {
         let span = to_span(flag.span());
         let pending = f.context().comments().take_before(span.start);
         let is_single = pending.iter().filter(|comment| comment.inline).count() == 1;
         for &comment in pending {
-            if comment.inline && is_single {
+            let is_last = i + 1 == decl.flags.len()
+                && pending.len() == 1
+                && f.context().comments().iter_before(end).next().is_none();
+            if comment.inline && is_last {
+                last_comment = Some(comment);
+            } else if comment.inline && is_single {
                 write!(f, FormatLineCommentSuffix::new(comment).with_leading_space());
             } else if comment.inline {
                 write!(f, " ");
@@ -106,7 +135,48 @@ pub(super) fn write_sass_variable_declaration<'a>(
         write!(f, space());
         write!(f, text(source.text_for(&span)));
     }
-    statement::write_terminator_tail_comments(decl.span().end, f);
+    if commented_comma.is_some() {
+        write_semicolon_before_comments(decl.span().end, f);
+    } else {
+        write_semicolon(decl.span().end, last_comment, f);
+    }
+}
+
+fn write_semicolon(end: u32, comment: Option<CssComment>, f: &mut CssFormatter<'_, '_>) {
+    statement::write_terminator_tail_comments(end, f);
+    write!(f, ";");
+    if let Some(comment) = comment {
+        write!(f, space());
+        comments::write_comment_text(comment, f);
+        write!(f, expand_parent());
+    }
+}
+
+fn write_semicolon_before_comments(mut end: u32, f: &mut CssFormatter<'_, '_>) {
+    let source = f.context().source_text();
+    let mut comments = f.context().comments().take_before(end).to_vec();
+    let mut rest = Vec::new();
+    for comment in f.context().comments().iter_remaining() {
+        if !source.bytes_range(end, comment.span.start).trim_ascii().is_empty() {
+            break;
+        }
+        end = comment.span.end;
+        rest.push(comment);
+    }
+    if source.as_str()[end as usize..].trim_ascii_start().starts_with(';') {
+        f.context().comments().take_before(end);
+        comments.append(&mut rest);
+    }
+    write!(f, ";");
+    for (i, comment) in comments.into_iter().enumerate() {
+        if i == 0 {
+            write!(f, space());
+        } else {
+            write!(f, hard_line_break());
+        }
+        comments::write_comment_text(comment, f);
+    }
+    write!(f, expand_parent());
 }
 
 /// `("a",)` / `$x: "a",`: a single element followed by a comma is a one-element LIST in Sass,
