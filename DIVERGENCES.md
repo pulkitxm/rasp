@@ -1759,8 +1759,11 @@ type Id =
 ```jsx
 page = (
   <p>
-    <code title= // from the shop
-      "Offers">name</code>
+    <code
+      title="Offers" // from the shop
+    >
+      name
+    </code>
   </p>
 );
 ```

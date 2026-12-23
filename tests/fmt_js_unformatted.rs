@@ -734,7 +734,7 @@ fn a_comment_behind_static_stays_in_front_of_the_member_name() {
 #[test]
 fn a_file_stays_as_it_is_when_a_moved_comment_would_split_a_member() {
     for text in [
-        COMMENT_THAT_MOVES_AHEAD_OF_AN_OPTIONAL_MARK.to_string(),
+        COMMENT_THAT_MOVES_AHEAD_OF_AN_OPTIONAL_MARK.to_owned(),
         COMMENT_THAT_MOVES_AHEAD_OF_AN_OPTIONAL_MARK.replace('\n', "\r\n"),
     ] {
         let output = run(
