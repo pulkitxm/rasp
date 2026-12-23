@@ -14,42 +14,142 @@ const NAME: &str = "not fixed: it may be a name";
 const CODE: &str = "not fixed: part of code";
 const OUTSIDE: &str = "not fixed: not in a plain paragraph";
 const FOREIGN: &str = "not fixed: it may not be English";
+const THE: &str = "the";
 const ENGLISH: &[&str] = &[
-    "and", "have", "our", "some", "were", "because", "been", "between", "both", "cannot", "could",
-    "does", "doesn't", "each", "every", "from", "how", "into", "its", "not", "only", "should",
-    "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "those",
-    "through", "used", "using", "what", "when", "where", "whether", "which", "while", "with",
-    "within", "without", "would", "you", "your",
+    "because", "been", "between", "both", "cannot", "could", "didn't", "does", "doesn't", "don't",
+    "each", "every", "how", "into", "isn't", "its", "only", "our", "should", "some", "than",
+    "that", "their", "them", "there", "these", "they", "this", "those", "through", "using", "were",
+    "what", "whether", "which", "with", "without", "would", "you", "your",
 ];
+const SMALL: &[&str] = &[
+    "a", "an", "are", "at", "be", "but", "by", "can", "has", "have", "is", "it", "of", "on", "so",
+    "to", "used", "was", "we", "will",
+];
+const NOUNS: &[&str] = &[
+    "argument",
+    "attribute",
+    "class",
+    "column",
+    "command",
+    "directive",
+    "field",
+    "file",
+    "flag",
+    "function",
+    "key",
+    "method",
+    "module",
+    "option",
+    "package",
+    "parameter",
+    "property",
+    "setting",
+    "table",
+    "tag",
+    "type",
+    "variable",
+];
+const CALLS: &[&str] = &[
+    "call", "called", "git", "install", "named", "run", "sudo", "use",
+];
+const REAL_WORDS: &[&str] = &["collapser", "darcula", "filetime", "precess", "seeked"];
 const OTHERS: &[&str] = &[
-    "ab", "af", "als", "att", "au", "auf", "aus", "aux", "av", "avec", "bei", "che", "con", "cu",
-    "cun", "dan", "dans", "dari", "das", "de", "dei", "del", "della", "dem", "den", "der", "des",
-    "det", "di", "du", "een", "ein", "eine", "el", "em", "er", "es", "est", "et", "het", "ich",
-    "ik", "il", "ist", "je", "jest", "la", "las", "le", "les", "lo", "los", "met", "mit", "na",
-    "ne", "nicht", "nie", "nous", "och", "oder", "og", "ou", "para", "pas", "por", "pour", "que",
-    "qui", "sie", "som", "su", "sul", "sur", "till", "um", "uma", "un", "una", "und", "une",
-    "untuk", "van", "vom", "von", "voor", "vous", "wat", "wir", "yang", "za", "ze", "zu", "zum",
-    "zur",
+    "ab", "af", "als", "att", "au", "auf", "aus", "aux", "av", "avec", "bei", "bij", "che", "con",
+    "cu", "cun", "dan", "dans", "dari", "das", "de", "dei", "del", "della", "dem", "den", "der",
+    "des", "det", "di", "du", "een", "ein", "eine", "el", "em", "er", "es", "est", "et", "het",
+    "ich", "ik", "il", "ist", "je", "jest", "la", "las", "le", "les", "lo", "los", "met", "maar",
+    "mit", "na", "niet", "ne", "nicht", "nie", "nous", "och", "oder", "og", "ou", "para", "pas",
+    "por", "pour", "que", "qui", "sie", "som", "su", "sul", "sur", "till", "um", "uma", "un",
+    "una", "und", "une", "untuk", "van", "vom", "von", "voor", "vous", "wat", "wir", "yang", "za",
+    "ze", "zu", "zum", "zur",
 ];
 const CODE_WORDS: &[&str] = &[
-    "class", "const", "def", "echo", "export", "from", "func", "import", "include", "insert",
-    "let", "return", "select", "var", "exported", "global", "globals", "create",
+    "alter",
+    "and",
+    "begin",
+    "changeset",
+    "class",
+    "const",
+    "create",
+    "def",
+    "delete",
+    "drop",
+    "echo",
+    "elif",
+    "else",
+    "end",
+    "endif",
+    "export",
+    "exported",
+    "extern",
+    "from",
+    "func",
+    "global",
+    "globals",
+    "import",
+    "include",
+    "insert",
+    "jshint",
+    "jslint",
+    "let",
+    "noinspection",
+    "raise",
+    "return",
+    "rollback",
+    "select",
+    "shellcheck",
+    "sudo",
+    "update",
+    "var",
+    "where",
+    "while",
 ];
 const SWITCHES: &[&str] = &[
     "ignore", "disable", "nolint", "noqa", "eslint", "pylint", "spell", "typos:",
 ];
 const EXAMPLES: &[&str] = &[
-    "@example", "@code", "\\code", "<pre", "<code", ">>>", "Output:",
+    "```",
+    "~~~",
+    "::\n",
+    "::\r\n",
+    "@example",
+    "@code",
+    "\\code",
+    "<pre",
+    "<code",
+    "<samp",
+    "<tt>",
+    "<screen",
+    "<programlisting",
+    "verbatim",
+    "\\dot",
+    "\\msc",
+    "@startuml",
+    "htmlonly",
+    "|[",
+    "{@snippet",
+    "{@literal",
+    "\\f[",
+    ">>>",
+    "Output:",
+    "Example:",
+    "Usage:",
+    ".EXAMPLE",
 ];
 const FEWEST_WORDS: usize = 3;
-const SHORTEST_WORD: usize = 4;
-const CODE_INDENT: usize = 4;
+const SHORTEST_WORD: usize = 5;
+const LONGEST_CHANGE: usize = 3;
+const TAB: usize = 8;
+const BOM: char = '\u{feff}';
+const DEEPEST: usize = 100;
 const LONGEST_LINE: usize = 1000;
 const LARGEST_DOCUMENT: usize = 256 << 10;
+const LARGEST_COMMENT: usize = 16 << 10;
 const MOST_MARKS: usize = 8000;
 const MOST_MARKS_IN_A_LINE: usize = 200;
 const TEMPLATES: &[&str] = &[
-    "$$", "\\[", "\\begin{", "{%", "{{", "\n<code", ":::", "\n;;;",
+    "$$", "\\[", "\\begin{", "{%", "{{", "<%", "\n<code", "\n<Code", "\n<samp", "\n<pre", "\n.. ",
+    "--8<--", ":::", "\n;;;",
 ];
 const LABELS: &[&str] = &[
     "todo", "note", "fixme", "hack", "warning", "bug", "xxx", "nb",
@@ -65,7 +165,7 @@ struct Prose<'a> {
     text: &'a str,
     lang: Lang,
     places: Places,
-    fenced: Vec<bool>,
+    examples: Vec<bool>,
     page: Page,
     unknown: bool,
     is_jsx: bool,
@@ -76,6 +176,7 @@ struct Prose<'a> {
 struct Page {
     paragraphs: Vec<Range<usize>>,
     code: Vec<Range<usize>>,
+    start: usize,
 }
 
 struct Line<'a> {
@@ -87,6 +188,7 @@ struct Line<'a> {
 impl<'a> Prose<'a> {
     fn new(rel: &'a str, text: &'a str) -> Self {
         let lang = Lang::detect(rel);
+        let name = rel.to_ascii_lowercase();
         let places = Places::new(&FileCtx {
             path: rel,
             text,
@@ -95,18 +197,25 @@ impl<'a> Prose<'a> {
         Self {
             text,
             lang,
-            fenced: fenced(text, &places.lexed().comments),
+            examples: examples(text, &places.lexed().comments),
             page: if lang == Lang::Markdown {
                 Page::read(text)
             } else {
                 Page::default()
             },
-            unknown: lang == Lang::Text || rel.to_ascii_lowercase().ends_with(".mdx"),
-            is_jsx: ["jsx", "tsx"].iter().any(|jsx| {
-                let extension = std::path::Path::new(rel).extension();
-                extension.is_some_and(|ext| ext.eq_ignore_ascii_case(jsx))
-            }),
+            unknown: lang == Lang::Text
+                || [".mdx", "justfile"].iter().any(|end| name.ends_with(end)),
+            is_jsx: ["jsx", "tsx"].iter().any(|end| name.ends_with(end)),
             comments_are_code: match lang {
+                _ if ["<!-->", "<!--->", "--!>"]
+                    .iter()
+                    .any(|odd| text.contains(odd)) =>
+                {
+                    true
+                }
+                Lang::JavaScript | Lang::TypeScript => {
+                    text.matches('`').count() % 2 == 1 || text.contains("String.raw")
+                }
                 Lang::Go => text.contains("\"C\"") || text.contains("func Example"),
                 Lang::Python => text.contains("# /// "),
                 _ => false,
@@ -145,11 +254,12 @@ impl<'a> Prose<'a> {
         ) else {
             return Some(NAME);
         };
-        let is_code =
-            own_line.holds_code_marks() || is_comment && self.is_directive(own.start, &line);
+        let is_common = [&[THE], ENGLISH, SMALL].iter().any(|list| is_in(list, fix));
+        let is_code = own_line.holds_code_marks() || is_comment && self.is_directive(&own, &line);
         if is_code {
             Some(CODE)
-        } else if line.holds_a_name(is_in(ENGLISH, fix))
+        } else if !is_certain(line.word, fix)
+            || line.holds_a_name(is_common)
             || is_comment && line.words() < FEWEST_WORDS
         {
             Some(NAME)
@@ -164,13 +274,22 @@ impl<'a> Prose<'a> {
         let index = after.checked_sub(1)?;
         let comment = comments.get(index)?;
         let before = self.text.get(comment.start..at)?;
+        let body = self.text.get(comment.start..comment.end)?;
         let is_code = self.comments_are_code
-            || *self.fenced.get(index)?
-            || before.len() > LARGEST_DOCUMENT
-            || EXAMPLES.iter().any(|example| before.contains(example))
+            || *self.examples.get(index)?
+            || before.len() > LARGEST_COMMENT
+            || self.is_markup() && !body.starts_with("<!--")
+            || starts_a_directive(body)
             || !self.margin(comment.start)?.trim_start().is_empty()
             || self.continues_a_line(comment.start);
         (!is_code).then_some(comment.start..comment.end)
+    }
+
+    const fn is_markup(&self) -> bool {
+        matches!(
+            self.lang,
+            Lang::Html | Lang::Vue | Lang::Svelte | Lang::Astro | Lang::Markdown
+        )
     }
 
     fn continues_a_line(&self, at: usize) -> bool {
@@ -180,7 +299,10 @@ impl<'a> Prose<'a> {
             .unwrap_or("")
             .trim_end_matches([' ', '\t']);
         let above = above.strip_suffix('\n').unwrap_or("").trim_end();
-        above.ends_with('\\') || self.is_jsx && above.ends_with('>') && !above.ends_with("=>")
+        let is_code = above.is_empty()
+            || above.ends_with("=>")
+            || above.ends_with([';', '{', '}', ',', '(', ')', '[', ']', ':', '/']);
+        above.ends_with('\\') || self.is_jsx && !is_code
     }
 
     fn margin(&self, at: usize) -> Option<&str> {
@@ -188,46 +310,71 @@ impl<'a> Prose<'a> {
         self.text.get(begin.map_or(0, |begin| begin + 1)..at)
     }
 
-    fn is_directive(&self, comment: usize, line: &Line<'_>) -> bool {
+    fn is_directive(&self, comment: &Range<usize>, line: &Line<'_>) -> bool {
         let unmarked = line.before.trim_start().trim_start_matches(MARKERS);
         let is_marked = unmarked.len() < line.before.trim_start().len();
-        let body = unmarked.trim_start();
-        let indent = |text: &str| -> usize {
-            let blanks = text.chars().take_while(|c| c.is_whitespace());
-            blanks
-                .map(|c| if c == '\t' { CODE_INDENT } else { 1 })
-                .sum()
-        };
         let is_indented = if is_marked {
-            !(1..CODE_INDENT).contains(&indent(unmarked))
+            indent(unmarked) != 1
         } else {
-            indent(line.before) >= self.margin(comment).map_or(0, indent) + 3 + CODE_INDENT
+            let body = self.text.get(comment.clone()).unwrap_or("");
+            let own = indent(line.before);
+            let margin = self.margin(comment.start).map_or(0, indent);
+            own >= margin + TAB || smallest_indent(body) != Some(own)
         };
+        let body = unmarked.trim_start();
         let starts_with_a_word = body
             .chars()
             .next()
             .is_none_or(|c| c.is_alphabetic() || c == '(');
-        let first = body.split_whitespace().next().unwrap_or(line.word);
-        let is_label = |word: &str| {
-            let label = word.trim_end_matches(':');
-            let label = label.split('(').next().unwrap_or(label);
-            is_in(LABELS, label)
-        };
         let has_a_key = body
             .split_whitespace()
             .take(2)
             .any(|word| word.contains(':') && !is_label(word));
-        let is_switch = || {
-            let lower = format!("{} {}", line.before, line.after).to_ascii_lowercase();
-            SWITCHES.iter().any(|switch| lower.contains(switch))
-        };
         is_indented
             || !starts_with_a_word
             || has_a_key
-            || self.lang == Lang::Yaml && unmarked.len() + 2 < line.before.trim_start().len()
-            || CODE_WORDS.contains(&first)
-            || is_switch()
+            || is_a_command(body.split_whitespace().next().unwrap_or(line.word))
+            || is_switch(line.before)
+            || is_switch(line.after)
     }
+}
+
+fn is_label(word: &str) -> bool {
+    let label = word.trim_end_matches(':');
+    is_in(LABELS, label.split('(').next().unwrap_or(label))
+}
+
+fn is_a_command(word: &str) -> bool {
+    let is_loud = word.len() > 1 && word.bytes().all(|byte| byte.is_ascii_uppercase());
+    CODE_WORDS.contains(&word) || is_loud && !is_label(word)
+}
+
+fn is_switch(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    SWITCHES.iter().any(|switch| lower.contains(switch))
+}
+
+fn starts_a_directive(comment: &str) -> bool {
+    let body = comment.trim_start_matches(MARKERS);
+    let first = body.trim_start().lines().next().unwrap_or("");
+    body.starts_with(|c: char| !c.is_whitespace())
+        || is_switch(first)
+        || first.split_whitespace().next().is_some_and(is_a_command)
+}
+
+fn indent(text: &str) -> usize {
+    text.chars()
+        .take_while(|c| c.is_whitespace())
+        .map(|c| if c == '\t' { TAB } else { 1 })
+        .sum()
+}
+
+fn smallest_indent(comment: &str) -> Option<usize> {
+    let lines = comment.lines().skip(1).map(|line| (line, line.trim()));
+    lines
+        .filter(|(_, body)| !body.is_empty() && !body.starts_with(MARKERS))
+        .map(|(line, _)| indent(line))
+        .min()
 }
 
 impl<'a> Line<'a> {
@@ -264,9 +411,14 @@ impl<'a> Line<'a> {
             || OPENERS.iter().any(|opener| self.before.contains(opener));
         let previous = self.before.split_whitespace().next_back().unwrap_or("");
         let next = self.after.trim_start_matches(CLOSERS).trim_start();
+        let after = next
+            .split(|c: char| !c.is_alphabetic())
+            .next()
+            .unwrap_or("");
         !self.stands_alone()
-            || !self.is_plain(next, is_common)
+            || !self.is_plain(next)
             || is_quoted
+            || !is_common && (CALLS.contains(&previous) || is_a_kind(previous) || is_a_kind(after))
             || previous.starts_with('-') && previous.contains(char::is_alphanumeric)
             || next.starts_with(|c: char| c.is_ascii_digit() || c == '-')
     }
@@ -282,12 +434,11 @@ impl<'a> Line<'a> {
         starts && (rest.is_empty() || rest.starts_with(' ') || rest.starts_with("*/"))
     }
 
-    fn is_plain(&self, next: &str, is_common: bool) -> bool {
+    fn is_plain(&self, next: &str) -> bool {
         let mut letters = self.word.chars();
         let is_title = letters.next().is_some_and(char::is_uppercase);
         let said = self.before.trim_end().trim_end_matches(MARKERS).trim_end();
         letters.all(char::is_lowercase)
-            && (is_common || !is_title && self.word.len() >= SHORTEST_WORD)
             && (!is_title
                 || (said.is_empty() || said.ends_with(['.', '!', '?']))
                     && !next.starts_with(char::is_uppercase))
@@ -301,46 +452,84 @@ impl<'a> Line<'a> {
         {
             return false;
         }
-        let mut words = sides
+        let words: HashSet<String> = sides
             .into_iter()
             .flat_map(|side| side.split(|c: char| !c.is_ascii_alphabetic() && c != '\''))
-            .filter(|word| !word.is_empty());
-        let is_foreign = words.clone().any(|word| is_in(OTHERS, word));
-        let starts_english = words
-            .clone()
-            .next()
-            .is_some_and(|word| is_in(ENGLISH, word));
-        !is_foreign && (starts_english || words.any(|word| ENGLISH.contains(&word)))
+            .map(str::to_ascii_lowercase)
+            .collect();
+        let known = |list: &[&str]| {
+            words
+                .iter()
+                .filter(|word| list.contains(&word.as_str()))
+                .count()
+        };
+        let clear = known(ENGLISH) + 2 * known(&[THE]);
+        let small = known(SMALL);
+        known(OTHERS) == 0 && (clear > 1 || clear == 1 && small > 1)
     }
+}
+
+fn is_a_kind(word: &str) -> bool {
+    NOUNS.contains(&word)
+        || word
+            .strip_suffix('s')
+            .is_some_and(|one| NOUNS.contains(&one))
+}
+
+fn is_certain(word: &str, fix: &str) -> bool {
+    let (word, fix) = (word.to_lowercase(), fix.to_lowercase());
+    let sorted = |text: &str| {
+        let mut letters: Vec<char> = text.chars().collect();
+        letters.sort_unstable();
+        letters
+    };
+    let is_swapped = sorted(&word) == sorted(&fix);
+    let same = |a: &mut dyn Iterator<Item = char>, b: &mut dyn Iterator<Item = char>| {
+        a.zip(b).take_while(|(a, b)| a == b).count()
+    };
+    let (long, other) = (word.chars().count(), fix.chars().count());
+    let start = same(&mut word.chars(), &mut fix.chars());
+    let end = same(&mut word.chars().rev(), &mut fix.chars().rev()).min(long.min(other) - start);
+    let changed = long.max(other) - start - end;
+    let is_doubled = word
+        .strip_prefix(fix.as_str())
+        .is_some_and(|rest| fix.ends_with(rest));
+    let is_another_form = start == long || start == other && !is_doubled;
+    let is_variant = word.contains("eable") && fix.contains("able") && !fix.contains("eable");
+    !REAL_WORDS.iter().any(|real| word.starts_with(real))
+        && !is_variant
+        && !is_another_form
+        && start > 0
+        && (is_swapped || long >= SHORTEST_WORD && changed <= LONGEST_CHANGE)
 }
 
 fn is_in(words: &[&str], word: &str) -> bool {
     words.iter().any(|known| known.eq_ignore_ascii_case(word))
 }
 
-fn fenced(text: &str, comments: &[Comment]) -> Vec<bool> {
+fn examples(text: &str, comments: &[Comment]) -> Vec<bool> {
     let mut found = vec![false; comments.len()];
-    let mut first = 0;
-    let mut last_end = 0;
-    let mut holds_a_fence = false;
+    let mut group = 0..0;
+    let mut holds_one = false;
     for (index, comment) in comments.iter().enumerate() {
-        let between = text.get(last_end..comment.start).unwrap_or("");
+        let last_end = index.checked_sub(1).and_then(|last| comments.get(last));
+        let between = text
+            .get(last_end.map_or(0, |last| last.end)..comment.start)
+            .unwrap_or("");
         let follows = between.matches('\n').count() <= 2
             && (between.trim().is_empty() || between.trim_start().starts_with("#["));
         if !follows {
-            mark(&mut found, first..index, holds_a_fence);
-            first = index;
-            holds_a_fence = false;
+            mark(&mut found, group, holds_one);
+            group = index..index;
+            holds_one = false;
         }
         let body = text.get(comment.start..comment.end).unwrap_or("");
-        holds_a_fence = holds_a_fence
-            || body.contains("```")
-            || body.contains("~~~")
+        holds_one = holds_one
             || body.trim_end().ends_with("::")
-            || body.contains("::\n");
-        last_end = comment.end;
+            || EXAMPLES.iter().any(|example| body.contains(example));
+        group.end = index + 1;
     }
-    mark(&mut found, first..comments.len(), holds_a_fence);
+    mark(&mut found, group, holds_one);
     found
 }
 
@@ -362,9 +551,45 @@ fn is_tame(text: &str) -> bool {
     text.len() <= LARGEST_DOCUMENT
         && marks(text) <= MOST_MARKS
         && text.lines().all(|line| {
-            let lists = line.matches("- ").count() + line.matches(". ").count();
-            marks(line) + lists <= MOST_MARKS_IN_A_LINE
+            let lists = ["- ", "+ ", ". ", ") "]
+                .iter()
+                .map(|mark| line.matches(mark).count());
+            marks(line) + lists.sum::<usize>() <= MOST_MARKS_IN_A_LINE && indent(line) <= DEEPEST
         })
+}
+
+fn front_matter(root: &Node) -> usize {
+    let first = root.children().and_then(|children| children.first());
+    let Some(Node::Yaml(_) | Node::Toml(_)) = first else {
+        return 0;
+    };
+    let position = first.and_then(Node::position);
+    position.map_or(0, |position| position.end.offset)
+}
+
+fn starts_with_a_key(text: &str) -> bool {
+    text.split_once(':').is_some_and(|(key, rest)| {
+        !key.is_empty()
+            && key
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+            && rest.starts_with([' ', '\n', '\r'])
+    })
+}
+
+fn holds_loose_keys(body: &str) -> bool {
+    let mut is_first = true;
+    let mut lines = body.lines().peekable();
+    while let Some(line) = lines.next() {
+        let is_rule = matches!(line.trim(), "---" | "+++");
+        if is_rule && lines.peek().is_some_and(|next| starts_with_a_key(next))
+            || is_first && starts_with_a_key(line)
+        {
+            return true;
+        }
+        is_first = is_first && line.trim().is_empty();
+    }
+    false
 }
 
 impl Page {
@@ -376,6 +601,7 @@ impl Page {
             && let Ok(root) = markdown::to_mdast(text, &options)
         {
             page.collect(&root, true);
+            page.start = front_matter(&root);
         }
         page.code.sort_unstable_by_key(|span| span.start);
         page.paragraphs.sort_unstable_by_key(|span| span.start);
@@ -386,6 +612,7 @@ impl Page {
     }
 
     fn is_a_template(&self, text: &str) -> bool {
+        let body = text.trim_start_matches(BOM);
         let ends = self.code.iter().map(|span| span.end);
         let starts = self.code.iter().map(|span| span.start);
         std::iter::once(0)
@@ -393,8 +620,10 @@ impl Page {
             .zip(starts.chain([text.len()]))
             .filter_map(|(from, to)| text.get(from..to))
             .any(|part| TEMPLATES.iter().any(|template| part.contains(template)))
-            || text.starts_with(";;;")
-            || text.starts_with("---") && text.contains("\n...\n")
+            || body.starts_with(";;;")
+            || body.starts_with("<%")
+            || body.starts_with(".. ")
+            || holds_loose_keys(text.get(self.start..).unwrap_or("").trim_start_matches(BOM))
     }
 
     fn collect(&mut self, node: &Node, is_plain: bool) {

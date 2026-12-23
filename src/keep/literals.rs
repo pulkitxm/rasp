@@ -934,7 +934,7 @@ fn copied_rows(text: &str) -> Vec<Range<usize>> {
 }
 
 static MAKE_ASSIGNMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?m)^ *(?:(?:export|override|private) +)*[^\s:#=]+ *(?:\+|\?|::?:?|!)?= *[^\n]*$|^[^\t\n#][^\n:=]*:[^\n=]*[?+:]?=[^\n]*$|^ *define\b(?s:.*?)(?:^ *endef\b|\z)")
+    Regex::new(r"(?m)^ *(?:(?:export|override|private) +)*[^\s:#=]+ *(?:\+|\?|::?:?|!)?= *[^\n]*$|^[^\t\n#][^\n:=]*:[^\n=]*[?+:]?=[^\n]*$|^ *(?:(?:export|override|private) +)*define\b(?s:.*?)(?:^ *endef\b|\z)")
         .ok()
 });
 

@@ -57,7 +57,7 @@ fn words_in_comments_and_prose_are_corrected() {
         ("h.sh", format!("# {line}\nls\n")),
         (
             "i.go",
-            format!("package a\n\n/* they use\n   {word} cat with it */\n"),
+            format!("package a\n\n/* they use\n   {word} cat with that */\n"),
         ),
         (
             "j.md",
@@ -91,6 +91,8 @@ fn a_heading_and_a_template_in_a_code_block_do_not_keep_the_text() {
 const CODE: &str = "part of code";
 const VALUE: &str = "part of a value";
 const NAME: &str = "it may be a name";
+const FOREIGN: &str = "it may not be English";
+const MIGRATION: &str = "a database migration, which is compared by checksum";
 const OUTSIDE: &str = "not in a plain paragraph";
 const UNKNOWN: &str = "rasp does not know this format";
 
@@ -428,4 +430,73 @@ fn the_reason_does_not_change_the_fingerprint_of_a_finding() {
     assert!(fixable.0.is_string());
     assert_eq!(fixable.0, kept.0);
     assert_ne!(fixable.1, kept.1);
+}
+
+#[test]
+fn a_correction_that_may_be_wrong_is_not_written() {
+    let files = [
+        ("a.py", NAME, "# vi skal have adresse her\n"),
+        ("b.py", FOREIGN, "# geen adress data from server ophalen\n"),
+        ("c.py", FOREIGN, "# si responsable not null alors sauver\n"),
+        ("d.py", NAME, "# these are lax about the nd suffix\n"),
+        ("e.py", NAME, "# the changing filetimes that they need\n"),
+        ("f.py", NAME, "# the package recieve is what they need\n"),
+        ("g.py", NAME, "# files that they opened can't be seeked\n"),
+        ("h.py", NAME, "# the matrix to precess to the right place\n"),
+        (
+            "i.py",
+            CODE,
+            "# where recieve is not that which they need\n",
+        ),
+        ("j.py", CODE, "# BEGIN recieve that is what they need\n"),
+        ("k.py", CODE, "# Output:\n# they recieve the data\n"),
+        ("l.js", CODE, "/*global\n  should, recieve, that, the\n*/\n"),
+        (
+            "m.sql",
+            CODE,
+            "/*!50106 CREATE EVENT e DO\n  they recieve the data\n*/;\n",
+        ),
+        (
+            "n.md",
+            OUTSIDE,
+            "Title: Why they recieve the data\nSlug: a\n\nText.\n",
+        ),
+        (
+            "o.md",
+            OUTSIDE,
+            "Text.\n\n---\nlayout: a\nabout: they recieve the data\n---\n",
+        ),
+        ("p.md", OUTSIDE, ".. toctree::\n   they recieve the data\n"),
+        ("q.sh", VALUE, "cat <<$'E'\n# they recieve the data\nE\n"),
+        ("r.sh", VALUE, "cat << \"\"\n# they recieve the data\n\n"),
+        ("s.sh", VALUE, "cat <<@@@\n# they recieve the data\n@@@\n"),
+        (
+            "t.yaml",
+            VALUE,
+            "a: 'b' # it's here\nc: 'b\n  # they recieve the data'\n",
+        ),
+        ("u.yaml", VALUE, "don't: | # b\n  # they recieve the data\n"),
+        (
+            "Makefile",
+            VALUE,
+            "override define A\n# they recieve the data\nendef\n",
+        ),
+        (
+            "justfile",
+            UNKNOWN,
+            "x := '''\n  # they recieve the data\n'''\n",
+        ),
+        (
+            "R__a.sql",
+            MIGRATION,
+            "-- they recieve the data\nselect 1;\n",
+        ),
+        (
+            "v.vue",
+            CODE,
+            "<template>\n// they recieve the data\n</template>\n",
+        ),
+        ("w.html", CODE, "<!-->\nthey recieve the data\n"),
+    ];
+    assert_kept(&files.map(|(name, reason, text)| (name, reason, text.to_owned())));
 }

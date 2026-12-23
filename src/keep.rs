@@ -418,6 +418,7 @@ fn is_migration(folders: &[&str], name: &str) -> bool {
         folder.contains("migration") || folder == "migrate" || folder == "drizzle"
     });
     versioned
+        || stem.starts_with("R__")
         || below
             && (stem.starts_with(|c: char| c.is_ascii_digit())
                 || stem == "migration"

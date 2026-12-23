@@ -722,6 +722,10 @@ impl Scanner<'_> {
         while self.bytes.get(i) == Some(&b' ') {
             i += 1;
         }
+        let is_expanded = self.is(Dialect::Shell)
+            && self.bytes.get(i) == Some(&b'$')
+            && matches!(self.bytes.get(i + 1), Some(b'\'' | b'"'));
+        i += usize::from(is_expanded);
         let mark = self.bytes.get(i).copied();
         let quoted = mark.filter(|byte| matches!(byte, b'\'' | b'"' | b'`'));
         i += usize::from(quoted.is_some() || mark == Some(b'\\'));
@@ -731,7 +735,7 @@ impl Scanner<'_> {
                 let shell = self.is(Dialect::Shell);
                 let stops = |c: char| {
                     let symbol = c == '-' && self.is(Dialect::Terraform)
-                        || shell && matches!(c, '-' | '.' | '!' | '%' | '+' | '$');
+                        || shell && matches!(c, '-' | '.' | '!' | '%' | '+' | '$' | '@');
                     !(c.is_alphanumeric() || c == '_' || symbol)
                 };
                 rest.split(stops).next().unwrap_or("")
@@ -743,10 +747,13 @@ impl Scanner<'_> {
             },
         );
         let names = |c: char| c.is_alphabetic() || matches!(c, '_' | '!' | '%' | '+');
-        let blank_ends = quoted.is_some() && self.is(Dialect::Perl);
+        let blank_ends = quoted.is_some_and(|mark| {
+            self.is(Dialect::Perl)
+                || self.is(Dialect::Shell) && rest.as_bytes().first() == Some(&mark)
+        });
         let odd_name = || {
             self.is(Dialect::Shell)
-                && word.starts_with(['-', '$'])
+                && word.starts_with(['-', '$', '@', '.'])
                 && !self.in_arithmetic(at)
                 && self.has_line(word)
         };
