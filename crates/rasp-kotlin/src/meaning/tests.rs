@@ -60,6 +60,11 @@ fn a_comment_stays_with_its_code() {
         MOVED,
         &[
             (
+                "val a /* x */ : Int /* y */ = 1\n",
+                "val a: Int /* y */ = /* x */ 1\n",
+            ),
+            ("val a /* x */ by b\n", "val a by b /* x */\n"),
+            (
                 "// a\nval a = 1\n\n// b\nval b = 2\n",
                 "// b\nval a = 1\n\n// a\nval b = 2\n",
             ),
@@ -126,6 +131,11 @@ fn a_comment_is_not_lost_with_the_code_around_it() {
 #[test]
 fn a_comment_may_pass_punctuation() {
     accepted(&[
+        ("val a // x\n    : Int = 1\n", "val a: Int = // x\n    1\n"),
+        (
+            "val a // x\n    : A</* y */ B>\n",
+            "val a: A</* y */ B> // x\n",
+        ),
         ("val a // x\n    = 1\n", "val a = // x\n    1\n"),
         (
             "class A // x\n{\n    val a = 1\n}\n",
@@ -214,6 +224,10 @@ fn a_suppression_stays_with_its_code() {
         (lines, &file),
         (&top, &file),
         (&unnamed, &everything),
+        (
+            "@A\n/* ktlint-disable op-spacing */ // x\nfun a() = 1\n",
+            "@file:Suppress(\"ktlint:standard:op-spacing\")\n\n@A // x\nfun a() = 1\n",
+        ),
     ]);
 }
 

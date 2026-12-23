@@ -4,18 +4,19 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::budget::{Budget, Limit};
 use crate::kind::{
-    ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, ANNOTATION_TARGET, BLOCK, BY_KEYWORD,
-    CALL_EXPRESSION, CATCH, CLASS, CLASS_BODY, CLASS_INITIALIZER, CLOSING_QUOTE, COLON, COMMA,
-    COMMENTS, CONSTRUCTOR_CALLEE, DOT, DOT_QUALIFIED_EXPRESSION, EOL_COMMENT, EQ, EXPECT_KEYWORD,
-    FILE, FILE_ANNOTATION_LIST, FINALLY, FOR_KEYWORD, FUN, FUNCTION_LITERAL, IDENTIFIER,
-    IMPORT_ALIAS, IMPORT_DIRECTIVE, IMPORT_LIST, KDOC, LABEL, LABEL_QUALIFIER, LABELED_EXPRESSION,
-    LAMBDA_ARGUMENT, LBRACE, LITERAL_STRING_TEMPLATE_ENTRY, LONG_STRING_TEMPLATE_ENTRY,
-    LONG_TEMPLATE_ENTRY_END, LONG_TEMPLATE_ENTRY_START, LPAR, MODIFIER_LIST, MUL,
-    OBJECT_DECLARATION, OPEN_QUOTE, OPERATION_REFERENCE, PACKAGE_DIRECTIVE, PERCEQ,
-    PRIMARY_CONSTRUCTOR, PROPERTY_ACCESSOR, RBRACE, REFERENCE_EXPRESSION, RETURN, RETURN_KEYWORD,
-    RPAR, SAFE_ACCESS, SCRIPT, SECONDARY_CONSTRUCTOR, SEMICOLON, SHORT_STRING_TEMPLATE_ENTRY,
-    SHORT_TEMPLATE_ENTRY_START, STRING_TEMPLATE, SUPER_TYPE_CALL_ENTRY, SUPER_TYPE_LIST, THROW,
-    TRY, TYPE_REFERENCE, VALUE_ARGUMENT, VALUE_ARGUMENT_LIST, WHEN, WHITE_SPACE,
+    ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, ANNOTATION_TARGET, BLOCK, BLOCK_COMMENT,
+    BY_KEYWORD, CALL_EXPRESSION, CATCH, CLASS, CLASS_BODY, CLASS_INITIALIZER, CLOSING_QUOTE, COLON,
+    COMMA, COMMENTS, CONSTRUCTOR_CALLEE, DOT, DOT_QUALIFIED_EXPRESSION, EOL_COMMENT, EQ,
+    EXPECT_KEYWORD, FILE, FILE_ANNOTATION_LIST, FINALLY, FOR_KEYWORD, FUN, FUNCTION_LITERAL,
+    IDENTIFIER, IMPORT_ALIAS, IMPORT_DIRECTIVE, IMPORT_LIST, KDOC, LABEL, LABEL_QUALIFIER,
+    LABELED_EXPRESSION, LAMBDA_ARGUMENT, LBRACE, LITERAL_STRING_TEMPLATE_ENTRY,
+    LONG_STRING_TEMPLATE_ENTRY, LONG_TEMPLATE_ENTRY_END, LONG_TEMPLATE_ENTRY_START, LPAR,
+    MODIFIER_LIST, MUL, OBJECT_DECLARATION, OPEN_QUOTE, OPERATION_REFERENCE, PACKAGE_DIRECTIVE,
+    PERCEQ, PRIMARY_CONSTRUCTOR, PROPERTY, PROPERTY_ACCESSOR, RBRACE, REFERENCE_EXPRESSION, RETURN,
+    RETURN_KEYWORD, RPAR, SAFE_ACCESS, SCRIPT, SECONDARY_CONSTRUCTOR, SEMICOLON,
+    SHORT_STRING_TEMPLATE_ENTRY, SHORT_TEMPLATE_ENTRY_START, STRING_TEMPLATE,
+    SUPER_TYPE_CALL_ENTRY, SUPER_TYPE_LIST, THROW, TRY, TYPE_REFERENCE, VALUE_ARGUMENT,
+    VALUE_ARGUMENT_LIST, WHEN, WHITE_SPACE,
 };
 use crate::protection::{ALL_RULES, Source, Suppression, keeps_suppressions};
 use crate::rules::ktlint_suppression::is_plain_directive;
@@ -113,6 +114,10 @@ fn comment_content(text: &str) -> &str {
         let text = text.strip_prefix("/*").unwrap_or(text);
         text.strip_suffix("*/").unwrap_or(text)
     })
+}
+
+fn is_block_directive(tree: &Tree, node: Node) -> bool {
+    tree.kind(node) == BLOCK_COMMENT && is_plain_directive(comment_content(&tree.text(node)))
 }
 
 fn hash_words(text: &str) -> u64 {
@@ -363,6 +368,26 @@ impl Meaning {
             self.code.push(part.code);
             self.comments.extend(part.comments);
         }
+    }
+
+    fn property(&mut self, tree: &Tree, node: Node) {
+        self.code.push(hash(PROPERTY.name()));
+        let mut name_end = None;
+        for child in tree.children(node) {
+            let first = self.comments.len();
+            self.visit(tree, child);
+            match tree.kind(child) {
+                IDENTIFIER => name_end = Some(self.leaves),
+                WHITE_SPACE | COLON | TYPE_REFERENCE | EQ => {}
+                kind if COMMENTS.contains(kind) => {
+                    for comment in self.comments.iter_mut().skip(first) {
+                        comment.before = name_end.unwrap_or(comment.before);
+                    }
+                }
+                _ => name_end = None,
+            }
+        }
+        self.code.push(0);
     }
 
     fn string(&mut self, tree: &Tree, node: Node) {
@@ -699,7 +724,12 @@ impl Meaning {
             WHITE_SPACE => {
                 if tree.text_contains(node, '\n') {
                     self.line = self.leaves;
-                    self.modifiers.last_on_line = None;
+                    if !tree
+                        .next_leaf(node)
+                        .is_some_and(|next| is_block_directive(tree, next))
+                    {
+                        self.modifiers.last_on_line = None;
+                    }
                 }
             }
             RBRACE => self.leaves += usize::from(ends_scope(tree, node)),
@@ -727,6 +757,7 @@ impl Meaning {
             STRING_TEMPLATE => self.string(tree, node),
             LONG_STRING_TEMPLATE_ENTRY | SHORT_STRING_TEMPLATE_ENTRY => self.template(tree, node),
             RETURN => self.returns(tree, node),
+            PROPERTY => self.property(tree, node),
             FUN => {
                 self.code.push(hash("FUN"));
                 self.function(tree, node);

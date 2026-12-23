@@ -454,7 +454,7 @@ fn styled_samples() -> (tempfile::TempDir, PathBuf, Vec<String>) {
     (dir, root, files)
 }
 
-const RULES_THAT_CAN_BREAK_CODE: [&str; 16] = [
+const RULES_THAT_CAN_BREAK_CODE: [&str; 19] = [
     "standard:string-template-indent",
     "standard:function-expression-body",
     "standard:multiline-expression-wrapping",
@@ -470,6 +470,9 @@ const RULES_THAT_CAN_BREAK_CODE: [&str; 16] = [
     "standard:string-template",
     "standard:curly-spacing",
     "standard:function-start-of-body-spacing",
+    "standard:modifier-order",
+    "standard:annotation-ordering",
+    "standard:colon-spacing",
     "standard:when-entry-bracing",
 ];
 
@@ -497,6 +500,16 @@ fn formats_without_a_rule(
     sets.push(vec![
         "standard:curly-spacing",
         "standard:function-start-of-body-spacing",
+    ]);
+    sets.push(vec![
+        "standard:curly-spacing",
+        "standard:function-start-of-body-spacing",
+        "standard:colon-spacing",
+    ]);
+    sets.push(vec!["standard:annotation", "standard:annotation-ordering"]);
+    sets.push(vec![
+        "standard:modifier-order",
+        "standard:annotation-ordering",
     ]);
     let mut copies = Vec::new();
     for (at, rules) in sets.iter().enumerate() {
@@ -685,7 +698,7 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
             kept_strings,
             without_a_rule
         ),
-        (84, 80, 12, 8, 6, 114),
+        (76, 72, 12, 8, 6, 146),
         "{printed}"
     );
 }
