@@ -18,6 +18,8 @@ pub struct Suppression {
 
 type Range = (usize, usize);
 
+const WHOLE_FILE: Range = (0, usize::MAX);
+
 #[derive(Default)]
 struct Rule {
     directives: HashSet<usize>,
@@ -25,6 +27,7 @@ struct Rule {
     expressions: HashMap<usize, Vec<usize>>,
     annotated: Vec<Range>,
     protected: Vec<Range>,
+    is_left_open: bool,
 }
 
 impl Rule {
@@ -34,6 +37,7 @@ impl Rule {
             Source::Directive { at } => {
                 self.directives.insert(at);
                 self.protected.push(range);
+                self.is_left_open |= suppression.end == usize::MAX;
                 return;
             }
             Source::Declaration => _ = self.declarations.insert(range),
@@ -112,6 +116,9 @@ fn is_known(suppression: &Suppression, before: &Rules) -> bool {
         .get(suppression.rule.as_str())
         .is_some_and(|rule| match suppression.source {
             Source::Directive { at } => rule.directives.contains(&at),
+            Source::Declaration if range == WHOLE_FILE && suppression.rule == ALL_RULES => {
+                rule.declarations.contains(&range) || rule.is_left_open
+            }
             Source::Declaration => {
                 rule.declarations.contains(&range) || rule.has_directive_inside(range)
             }
