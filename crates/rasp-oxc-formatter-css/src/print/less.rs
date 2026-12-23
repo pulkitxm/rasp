@@ -328,6 +328,8 @@ pub(super) fn write_less_mixin_call_statement<'a>(
             write!(f, hard_line_break());
         }
         value::write_trailing_important(important, f);
+    } else if is_raw_call(raw) && !ends_with_line_comment {
+        write!(f, ";");
     }
     // A comment before the `;` is outside the call's span: unclaimed, the statement would drop it
     write_terminator_tail_comments(span.end, f);

@@ -472,7 +472,7 @@ fn a_grid_that_is_too_long_is_settled_at_once() {
 }
 
 #[test]
-fn a_spaced_mixin_call_ends_with_one_semicolon() {
+fn a_spaced_mixin_call_settles_at_once() {
     check_prints(
         "a.less",
         "a { .m (\"a\") }
@@ -1344,6 +1344,17 @@ fn the_semicolon_stays_out_of_the_comment_of_a_custom_property() {
   !important;
   --z: url(//a);
 }
+",
+    );
+}
+
+#[test]
+fn a_mixin_call_with_a_string_behind_a_space_ends_in_two_semicolons() {
+    check(
+        "a.less",
+        "a{.m (\"a\");.n (1);.o ('b' , 1.50);c:d}
+#ns > .m (\"a\");
+a{.m (\"a\") !important;.m(\"a\");}
 ",
     );
 }
