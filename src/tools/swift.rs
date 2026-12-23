@@ -112,15 +112,22 @@ fn swiftformat_config(path: &Path) -> Option<PathBuf> {
     find(".swiftformat").filter(|_| find(".swift-format").is_none())
 }
 
+pub(crate) fn left_to_swiftformat(path: &Path) -> bool {
+    let Some(config) = swiftformat_config(path) else {
+        return false;
+    };
+    _ = NOTES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(format!(
+            "left the Swift files under {} as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
+            config.parent().unwrap_or(&config).display()
+        ));
+    true
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    if let Some(config) = swiftformat_config(path) {
-        _ = NOTES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(format!(
-                "left the Swift files under {} as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
-                config.parent().unwrap_or(&config).display()
-            ));
+    if left_to_swiftformat(path) {
         return Ok(text.to_owned());
     }
     if !text.starts_with("#!") {

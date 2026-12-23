@@ -630,6 +630,9 @@ pub(crate) fn format_file(
     range: Option<Span>,
 ) -> Result<Option<String>> {
     let Some(kind) = Kind::detect(rel) else {
+        if let Some(missing) = crate::tools::toolchain::unavailable(path, rel) {
+            bail!(missing.reason());
+        }
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
@@ -749,13 +752,16 @@ pub(crate) fn run(
             !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
+    let mut unavailable = Vec::new();
     let files: Vec<_> = crate::tools::in_scope(request.root, selected, None)?
         .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
-            Kind::detect(&rel)
-                .filter(|kind| kind.native())
-                .map(|kind| (path, rel, kind))
+            let Some(kind) = Kind::detect(&rel) else {
+                unavailable.extend(crate::tools::toolchain::unavailable(&path, &rel));
+                return None;
+            };
+            kind.native().then_some((path, rel, kind))
         })
         .collect();
     let total = files.len();
@@ -853,6 +859,7 @@ pub(crate) fn run(
         }
         report.files += 1;
     }
+    crate::tools::toolchain::report(unavailable, mode.write, &mut report);
     report.changed.sort_by(|a, b| a.path.cmp(&b.path));
     report.failed.sort_by(|a, b| a.path.cmp(&b.path));
     report.sources.sort();
