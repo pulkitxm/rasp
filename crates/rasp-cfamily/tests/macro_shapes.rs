@@ -270,6 +270,30 @@ fn a_macro_that_quotes_is_seen_when_its_name_is_put_together() {
             "#define F_n(x) #x\n#define CAT(a, b) a##b\n#define CALL(f, x) f(x)\nauto a = CALL(CAT(F_, n), c+d);\n",
             "c+d)",
         ),
+        (
+            "#define S(x) #x\n#define ID(x) x\n#define G() S\nauto a = ID(G())(a+b);\n",
+            "(a+b)",
+        ),
+        (
+            "#define S(x) #x\n#define ID(x) x\n#define G() S\n#define M ID(G())\nauto a = M(a+b);\n",
+            "M(a+b)",
+        ),
+        (
+            "#define S(x) #x\n#define ID(x) x\n#define G() S\n#define K(x) ID(G())(x)\nauto a = K(a+b);\n",
+            "K(a+b)",
+        ),
+        (
+            "#define S(x) #x\n#define PROBE() ~, S\n#define SECOND(a, b, ...) b\n#define CHECK(...) SECOND(__VA_ARGS__, 0)\nauto a = CHECK(PROBE())(a+b);\n",
+            "(a+b)",
+        ),
+        (
+            "#define S(x, ...) #__VA_OPT__(x)\nauto a = S(a+b, c+d);\n",
+            "S(a+b, c+d)",
+        ),
+        (
+            "#define ST(x) #x\n#define F(x, ...) __VA_OPT__(S)##T(x)\nauto a = F(a+b, 1);\n",
+            "F(a+b, 1)",
+        ),
     ] {
         keeps("", code, text);
     }
@@ -277,6 +301,15 @@ fn a_macro_that_quotes_is_seen_when_its_name_is_put_together() {
     keeps("", &code, "int CAT(a, b) = c + d;");
     let code = "#define S(x) #x\n#define NAME(t, x) other_##t(x)\nint a = NAME(b,c+d);\n";
     keeps("", code, "NAME(b, c + d)");
+}
+
+#[test]
+fn a_paste_that_makes_no_quoting_macro_leaves_other_macros_alone() {
+    let code = "#define LOG(x) f(#x)\n#define OP_LABEL(name) case name:\n#define ENTRY(name) &&OP_##name,\n#define OPS(V) V(A) V(B)\n#define LIMIT 4*1024\nvoid *table[] = {OPS(ENTRY)};\n";
+    keeps("", code, "#define LIMIT 4 * 1024\n");
+    let code =
+        "#define S(x) #x\n#define M S\n#define T(l, x) log(l, M(x))\nvoid f() { T(a+b, c+d); }\n";
+    keeps("", code, "T(a + b, c+d)");
 }
 
 #[test]

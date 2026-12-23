@@ -235,7 +235,9 @@ impl<'a> Source<'a> {
                 }
                 let piece = |at: usize| {
                     let code = self.code(at);
-                    definition.parameter(code).is_none().then_some(code)
+                    let is_open = definition.is_variadic && code == ")"
+                        || definition.parameter(code).is_some();
+                    (!is_open).then_some(code)
                 };
                 let mut pieces = vec![piece(at)];
                 while self.code(at + 1) == "##" && at + 2 < definition.body.end {
@@ -263,6 +265,14 @@ impl<'a> Source<'a> {
                 {
                     let quoted = quoting.macros.entry(definition.name).or_default();
                     quoted.as_written.insert(parameter);
+                    if self.code(at + 1) == "__VA_OPT__"
+                        && let Some(close) = self.partner(at + 2)
+                    {
+                        let inner = at + 3..close.min(definition.body.end);
+                        quoted
+                            .expanded
+                            .extend(inner.filter_map(|at| definition.parameter(self.code(at))));
+                    }
                 }
             }
         }
@@ -273,27 +283,16 @@ impl<'a> Source<'a> {
         let pastes = self.pastes();
         let mut made = Made::new(&pastes);
         let mut whole = std::mem::take(&mut made.of_any_name);
-        let naming_a_macro = self
-            .definitions
-            .iter()
-            .flat_map(|definition| made.by(definition.name));
-        let of_any_name = pastes.iter().filter(|paste| paste.is_open());
-        quoting.pasting = self.with_users(
-            of_any_name
-                .map(|paste| paste.owner)
-                .chain(naming_a_macro)
-                .collect(),
-        );
-        let mut pasting: Vec<usize> = quoting
+        quoting.pasting = self.pasting(&quoting, &pastes, &made);
+        let mut pasting = Vec::new();
+        for &at in quoting
             .pasting
             .iter()
             .filter_map(|name| uses.places.get(name))
             .flatten()
-            .filter_map(|&at| uses.owners.get(at).copied())
-            .collect();
-        for name in self.macros_around(&quoting.pasting, &uses) {
-            quoting.calls.insert(name);
-            pasting.extend(uses.owners.get(name));
+        {
+            pasting.extend(uses.owners.get(at));
+            self.hand_on(at, &uses, &mut quoting.calls, &mut pasting);
         }
         let mut changed: Vec<&str> = quoting.macros.keys().copied().collect();
         let mut is_passed_on = false;
@@ -306,20 +305,26 @@ impl<'a> Source<'a> {
                 .flatten()
             {
                 let owner = uses.owners.get(at).copied().unwrap_or(usize::MAX);
-                if self.code(at + 1) == "(" {
+                let is_called = self.code(at + 1) == "(";
+                let mut is_the_result = true;
+                if is_called {
                     readers.push(owner);
-                    continue;
+                    let quoted = quoting.macros.get(self.code(at));
+                    if !quoted.is_some_and(|quoted| quoted.is_whole) {
+                        continue;
+                    }
+                    is_the_result = self.hand_on(at, &uses, &mut quoting.calls, &mut readers);
                 }
-                whole.extend(
-                    self.definitions
-                        .get(owner)
-                        .map(|definition| definition.name),
-                );
+                let owner = self.definitions.get(owner).filter(|_| is_the_result);
+                whole.extend(owner.map(|definition| definition.name));
                 if !std::mem::replace(&mut is_passed_on, true) {
                     readers.extend(self.calls_of_parameters(&mut quoting.calls));
                 }
+                if is_called {
+                    continue;
+                }
                 let mut opener = uses.openers.get(at).copied().unwrap_or(usize::MAX);
-                while let Some(name) = opener.checked_sub(1).filter(|&name| self.is_name(name)) {
+                while let Some(name) = self.caller(opener) {
                     if !quoting.calls.insert(name) {
                         break;
                     }
@@ -355,21 +360,76 @@ impl<'a> Source<'a> {
         quoting
     }
 
-    fn macros_around(&self, names: &FxHashSet<&'a str>, uses: &Uses<'a>) -> FxHashSet<usize> {
-        let mut around = FxHashSet::default();
-        let places = names.iter().filter_map(|name| uses.places.get(name));
-        for &at in places.flatten() {
-            let mut opener = uses.openers.get(at).copied().unwrap_or(usize::MAX);
-            while let Some(name) = opener.checked_sub(1)
-                && opener != usize::MAX
-            {
-                if self.by_name.contains_key(self.code(name)) && !around.insert(name) {
-                    break;
-                }
-                opener = uses.openers.get(opener).copied().unwrap_or(usize::MAX);
+    fn pasting(
+        &self,
+        quoting: &Quoting<'a>,
+        pastes: &[Paste<'a>],
+        made: &Made<'_, 'a>,
+    ) -> FxHashSet<&'a str> {
+        let users = self.users();
+        let mut leading = FxHashSet::default();
+        let mut pasting = FxHashSet::default();
+        let of_any_name = pastes.iter().filter(|paste| paste.is_open());
+        let mut queue: Vec<(&str, bool)> = of_any_name.map(|paste| (paste.owner, true)).collect();
+        queue.extend(quoting.macros.keys().map(|name| (*name, false)));
+        while let Some((name, is_pasting)) = queue.pop() {
+            let is_new = leading.insert(name);
+            if is_new {
+                queue.extend(made.by(name).into_iter().map(|owner| (owner, true)));
+            }
+            if is_pasting && pasting.insert(name) || is_new {
+                let users = users.get(name).into_iter().flatten();
+                queue
+                    .extend(users.filter_map(|&index| {
+                        Some((self.definitions.get(index)?.name, is_pasting))
+                    }));
             }
         }
-        around
+        pasting
+    }
+
+    fn hand_on(
+        &self,
+        at: usize,
+        uses: &Uses<'a>,
+        calls: &mut FxHashSet<usize>,
+        owners: &mut Vec<usize>,
+    ) -> bool {
+        let mut inner = at;
+        while self.ends_an_argument(inner) {
+            let Some(&opener) = uses.openers.get(inner).filter(|at| **at != usize::MAX) else {
+                return true;
+            };
+            inner = opener;
+            if let Some(name) = self.caller(opener) {
+                if !self.by_name.contains_key(self.code(name)) {
+                    return false;
+                }
+                if calls.insert(name) {
+                    owners.extend(uses.owners.get(name));
+                }
+                inner = name;
+            }
+        }
+        false
+    }
+
+    fn caller(&self, opener: usize) -> Option<usize> {
+        let mut before = opener.checked_sub(1)?;
+        while self.code(before) == ")" {
+            before = self.partner(before)?.checked_sub(1)?;
+        }
+        self.is_name(before).then_some(before)
+    }
+
+    fn ends_an_argument(&self, at: usize) -> bool {
+        let mut next = if self.code(at) == "(" { at } else { at + 1 };
+        while self.code(next) == "("
+            && let Some(close) = self.partner(next)
+        {
+            next = close + 1;
+        }
+        matches!(self.code(next), "" | ")" | "," | "(" | "#" | "##") || self.is_name(next)
     }
 
     fn calls_of_parameters(&self, calls: &mut FxHashSet<usize>) -> Vec<usize> {
