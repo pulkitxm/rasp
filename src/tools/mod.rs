@@ -138,7 +138,16 @@ pub(crate) fn left_unchecked(linter: Linter, error: &anyhow::Error) -> bool {
         && !is_untidied(error)
 }
 
-pub(crate) fn is_untidied(error: &anyhow::Error) -> bool {
+pub(crate) fn is_about(error: &anyhow::Error, root: &Path, files: &[PathBuf]) -> bool {
+    !is_untidied(error)
+        || error.downcast_ref::<FileFailure>().is_some_and(|failure| {
+            files
+                .iter()
+                .any(|file| engine::relative(root, file) == failure.path)
+        })
+}
+
+fn is_untidied(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<FileFailure>()
         .is_some_and(|failure| failure.tool == golang::TIDY)

@@ -110,8 +110,15 @@ def compare(path, baseline, candidate):
 
 
 def matches(known, name, failure):
-    return known.get("repo", name) == name and all(
-        known.get(key) == failure.get(key) for key in ("class", "command", "rule")
+    return (
+        known.get("repo", name) == name
+        and all(
+            known.get(key) == failure.get(key) for key in ("class", "command", "rule")
+        )
+        and all(
+            known.get("message", "") in message
+            for message in failure.get("messages", [""])
+        )
     )
 
 
@@ -198,6 +205,13 @@ def detail(result, failure):
     return command.get("stderr_tail", "")[-300:]
 
 
+def messages(result, failure):
+    if failure["class"] != "tool failure":
+        return {}
+    command = result["stability"]["commands"][failure["command"]]
+    return {"messages": [entry["message"] for entry in command["tool_failures"]]}
+
+
 def check(repo, baseline, downloads=False):
     path = run.clone(repo)
     try:
@@ -206,7 +220,7 @@ def check(repo, baseline, downloads=False):
                 print(f"{repo['name']}: {note}", flush=True)
         result = sweep.sweep_repo(repo["name"], path, {"commit": repo["commit"]})
         failures = [
-            {**failure, "detail": detail(result, failure)}
+            {**failure, "detail": detail(result, failure), **messages(result, failure)}
             for failure in result["failures"]
         ]
         return failures + compare(path, baseline, run.rasp_binary())

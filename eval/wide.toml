@@ -2,262 +2,306 @@
 repo = "junegunn/fzf"
 class = "tool failure"
 command = "lint"
+message = "rubocop could not lint"
 reason = "RuboCop itself refuses .rubocop.yml, which sets Minitest cops without loading rubocop-minitest; rasp names the gem to list and runs every other cop"
 
 [[known]]
 repo = "junegunn/fzf"
 class = "tool failure"
 command = "lint (second run)"
+message = "rubocop could not lint"
 reason = "RuboCop itself refuses .rubocop.yml, which sets Minitest cops without loading rubocop-minitest; rasp names the gem to list and runs every other cop"
 
 [[known]]
 repo = "fatedier/frp"
 class = "tool failure"
 command = "lint"
+message = "go vet could not lint"
 reason = "web/frpc and web/frps embed a dist folder that a frontend build creates, so go vet cannot load them; rasp names them and what imports them"
 
 [[known]]
 repo = "fatedier/frp"
 class = "tool failure"
 command = "lint (second run)"
+message = "go vet could not lint"
 reason = "web/frpc and web/frps embed a dist folder that a frontend build creates, so go vet cannot load them; rasp names them and what imports them"
 
 [[known]]
 repo = "astral-sh/uv"
 class = "tool failure"
 command = "lint"
+message = "clippy could not lint"
 reason = "cargo refuses test/packages/deptry_reproducer/Cargo.toml, a fixture that is neither a member of the workspace above it nor excluded from it"
 
 [[known]]
 repo = "astral-sh/uv"
 class = "tool failure"
 command = "lint (second run)"
+message = "clippy could not lint"
 reason = "cargo refuses test/packages/deptry_reproducer/Cargo.toml, a fixture that is neither a member of the workspace above it nor excluded from it"
 
 [[known]]
 repo = "denoland/deno"
 class = "tool failure"
 command = "lint"
+message = "clippy could not lint"
 reason = "cargo refuses ext/console/Cargo.toml and libs/npm/fuzz/Cargo.toml, which are neither members of the workspace above them nor excluded from it"
 
 [[known]]
 repo = "denoland/deno"
 class = "tool failure"
 command = "lint (second run)"
+message = "clippy could not lint"
 reason = "cargo refuses ext/console/Cargo.toml and libs/npm/fuzz/Cargo.toml, which are neither members of the workspace above them nor excluded from it"
 
 [[known]]
 repo = "github-linguist/linguist"
 class = "tool failure"
 command = "lint"
+message = "clippy could not lint"
 reason = "cargo refuses samples/TOML/Cargo.toml, a language sample without a crate beside it"
 
 [[known]]
 repo = "github-linguist/linguist"
 class = "tool failure"
 command = "lint (second run)"
+message = "clippy could not lint"
 reason = "cargo refuses samples/TOML/Cargo.toml, a language sample without a crate beside it"
 
 [[known]]
 repo = "lollipopkit/ServerBox"
 class = "tool failure"
 command = "lint"
+message = "clippy could not lint"
 reason = "the root workspace needs packages/cmd_rules, a git submodule that is not checked out"
 
 [[known]]
 repo = "lollipopkit/ServerBox"
 class = "tool failure"
 command = "lint (second run)"
+message = "clippy could not lint"
 reason = "the root workspace needs packages/cmd_rules, a git submodule that is not checked out"
 
 [[known]]
 repo = "mudler/LocalAI"
 class = "tool failure"
 command = "lint"
+message = "clippy could not lint"
 reason = "backend/rust/kokoros needs sources/Kokoros, which its Makefile clones"
 
 [[known]]
 repo = "mudler/LocalAI"
 class = "tool failure"
 command = "lint (second run)"
+message = "clippy could not lint"
 reason = "backend/rust/kokoros needs sources/Kokoros, which its Makefile clones"
 
 [[known]]
 repo = "rustdesk/rustdesk"
 class = "tool failure"
 command = "lint"
+message = "clippy could not lint"
 reason = "the root workspace needs libs/hbb_common, a git submodule that is not checked out"
 
 [[known]]
 repo = "rustdesk/rustdesk"
 class = "tool failure"
 command = "lint (second run)"
+message = "clippy could not lint"
 reason = "the root workspace needs libs/hbb_common, a git submodule that is not checked out"
 
 [[known]]
 repo = "ruvnet/RuView"
 class = "tool failure"
 command = "lint"
+message = "clippy could not lint"
 reason = "v2 needs crates of vendor/rufield, a git submodule that is not checked out, and one crate depends on a folder of its author's computer"
 
 [[known]]
 repo = "ruvnet/RuView"
 class = "tool failure"
 command = "lint (second run)"
+message = "clippy could not lint"
 reason = "v2 needs crates of vendor/rufield, a git submodule that is not checked out, and one crate depends on a folder of its author's computer"
 
 [[known]]
 repo = "topjohnwu/Magisk"
 class = "tool failure"
 command = "lint"
+message = "clippy could not lint"
 reason = "native/src uses cargo features of nightly Rust without pinning a nightly toolchain, so stable cargo refuses its manifests"
 
 [[known]]
 repo = "topjohnwu/Magisk"
 class = "tool failure"
 command = "lint (second run)"
+message = "clippy could not lint"
 reason = "native/src uses cargo features of nightly Rust without pinning a nightly toolchain, so stable cargo refuses its manifests"
 
 [[known]]
 repo = "Homebrew/brew"
 class = "tool failure"
 command = "lint"
+message = "rubocop could not lint"
 reason = "its own cops need the environment that brew style sets, so RuboCop alone cannot load Library/Homebrew/.rubocop.yml; rasp names the configs and checks the syntax"
 
 [[known]]
 repo = "Homebrew/brew"
 class = "tool failure"
 command = "lint (second run)"
+message = "rubocop could not lint"
 reason = "its own cops need the environment that brew style sets, so RuboCop alone cannot load Library/Homebrew/.rubocop.yml; rasp names the configs and checks the syntax"
 
 [[known]]
 repo = "rogchap/wombat"
 class = "tool failure"
 command = "lint"
+message = "go vet could not lint"
 reason = "go.sum has no entry for a package that internal/app imports and main.go embeds a file that a frontend build creates, so go vet cannot load them; rasp names both"
 
 [[known]]
 repo = "rogchap/wombat"
 class = "tool failure"
 command = "lint (second run)"
+message = "go vet could not lint"
 reason = "go.sum has no entry for a package that internal/app imports and main.go embeds a file that a frontend build creates, so go vet cannot load them; rasp names both"
 
 [[known]]
 repo = "zsh-users/zsh-autosuggestions"
 class = "tool failure"
 command = "lint"
+message = "rubocop could not lint"
 reason = "RuboCop itself refuses .rubocop.yml, which sets a cop that has moved to another department"
 
 [[known]]
 repo = "zsh-users/zsh-autosuggestions"
 class = "tool failure"
 command = "lint (second run)"
+message = "rubocop could not lint"
 reason = "RuboCop itself refuses .rubocop.yml, which sets a cop that has moved to another department"
 
 [[known]]
 repo = "bannedbook/fanqiang"
 class = "tool failure"
 command = "lint"
+message = "go vet could not lint"
 reason = "fqnews2/libcore/go.mod does not list everything its packages need, so Go refuses it until go mod tidy has run"
 
 [[known]]
 repo = "bannedbook/fanqiang"
 class = "tool failure"
 command = "lint (second run)"
+message = "go vet could not lint"
 reason = "fqnews2/libcore/go.mod does not list everything its packages need, so Go refuses it until go mod tidy has run"
 
 [[known]]
 repo = "gohugoio/hugo"
 class = "tool failure"
 command = "lint"
+message = "go vet could not lint"
 reason = "internal/warpc/genwebp/go.mod has no module line, so Go refuses it"
 
 [[known]]
 repo = "gohugoio/hugo"
 class = "tool failure"
 command = "lint (second run)"
+message = "go vet could not lint"
 reason = "internal/warpc/genwebp/go.mod has no module line, so Go refuses it"
 
 [[known]]
 repo = "golang/go"
 class = "tool failure"
 command = "lint"
+message = "go vet could not lint"
 reason = "its modules need the Go version under development, which cannot be downloaded"
 
 [[known]]
 repo = "golang/go"
 class = "tool failure"
 command = "lint (second run)"
+message = "go vet could not lint"
 reason = "its modules need the Go version under development, which cannot be downloaded"
 
 [[known]]
 repo = "MHSanaei/3x-ui"
 class = "tool failure"
 command = "lint"
+message = "go vet could not lint"
 reason = "its Go code embeds internal/web/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
 
 [[known]]
 repo = "MHSanaei/3x-ui"
 class = "tool failure"
 command = "lint (second run)"
+message = "go vet could not lint"
 reason = "its Go code embeds internal/web/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
 
 [[known]]
 repo = "QuantumNous/new-api"
 class = "tool failure"
 command = "lint"
+message = "go vet could not lint"
 reason = "its Go code embeds web/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
 
 [[known]]
 repo = "QuantumNous/new-api"
 class = "tool failure"
 command = "lint (second run)"
+message = "go vet could not lint"
 reason = "its Go code embeds web/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
 
 [[known]]
 repo = "tiny-craft/tiny-rdm"
 class = "tool failure"
 command = "lint"
+message = "go vet could not lint"
 reason = "its Go code embeds frontend/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
 
 [[known]]
 repo = "tiny-craft/tiny-rdm"
 class = "tool failure"
 command = "lint (second run)"
+message = "go vet could not lint"
 reason = "its Go code embeds frontend/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
 
 [[known]]
 repo = "tw93/Mole"
 class = "tool failure"
 command = "lint"
+message = "go vet could not lint"
 reason = "the tests of cmd/analyze only compile on macOS, so go vet cannot check that package on Linux; rasp names it"
 
 [[known]]
 repo = "tw93/Mole"
 class = "tool failure"
 command = "lint (second run)"
+message = "go vet could not lint"
 reason = "the tests of cmd/analyze only compile on macOS, so go vet cannot check that package on Linux; rasp names it"
 
 [[known]]
 repo = "unionlabs/union"
 class = "tool failure"
 command = "lint"
+message = "clippy could not lint"
 reason = "11 of its manifests inherit dependencies that the workspace manifest does not have, so cargo refuses them"
 
 [[known]]
 repo = "unionlabs/union"
 class = "tool failure"
 command = "lint (second run)"
+message = "clippy could not lint"
 reason = "11 of its manifests inherit dependencies that the workspace manifest does not have, so cargo refuses them"
 
 [[known]]
 repo = "syncthing/syncthing"
 class = "tool failure"
 command = "lint"
+message = "go vet could not lint"
 reason = "lib/api/auto does not compile before the build script has written its generated file; rasp names it and what imports it"
 
 [[known]]
 repo = "syncthing/syncthing"
 class = "tool failure"
 command = "lint (second run)"
+message = "go vet could not lint"
 reason = "lib/api/auto does not compile before the build script has written its generated file; rasp names it and what imports it"

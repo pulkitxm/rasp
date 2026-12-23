@@ -1727,14 +1727,15 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
 
 impl External {
     fn settle(&self, setup: &Setup) -> Result<u8> {
-        let requested: BTreeSet<tools::Linter> = lint_targets(setup)
+        let mut named = lint_targets(setup);
+        named.retain(|target| target.is_file());
+        let requested: BTreeSet<tools::Linter> = named
             .iter()
-            .filter(|target| target.is_file())
             .filter_map(|target| tools::linter(target))
             .collect();
         let (fatal, skipped): (Vec<_>, Vec<_>) =
             self.failures.iter().partition(|(linter, error)| {
-                (requested.contains(linter) && !tools::is_untidied(error))
+                (requested.contains(linter) && tools::is_about(error, &setup.root, &named))
                     || error.is::<engine::Unsaved>()
                     || tools::is_refused_fix(error)
                     || error

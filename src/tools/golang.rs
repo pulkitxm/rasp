@@ -114,6 +114,7 @@ impl Module<'_> {
 
 const COMPILE: &str = "govet/compile";
 pub(super) const TIDY: &str = "go mod tidy";
+const PROGRESS: [&str; 3] = ["go: downloading ", "go: finding ", "go: found "];
 
 #[derive(Default)]
 struct VetOutput {
@@ -336,14 +337,13 @@ fn tidy(target: &Module<'_>) -> Result<Option<Found>> {
         } else {
             ""
         };
+        let told = |line: &&str| !PROGRESS.iter().any(|start| line.starts_with(start));
+        let explains = |line: &&str| line.trim_start_matches("go: ").contains(": ");
         let reason = stderr
             .lines()
             .find(|line| line.contains("GOPROXY=off"))
-            .or_else(|| {
-                stderr
-                    .lines()
-                    .find(|line| !line.starts_with("go: downloading "))
-            })
+            .or_else(|| stderr.lines().filter(told).find(explains))
+            .or_else(|| stderr.lines().find(told))
             .map_or_else(|| super::reason(&output), |line| line.trim().to_owned());
         bail!("{reason}{hint}");
     }

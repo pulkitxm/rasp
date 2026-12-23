@@ -755,92 +755,192 @@ fn configured<'a>(
     groups
 }
 
+type Crashes = BTreeMap<String, BTreeSet<String>>;
+
+#[derive(Default)]
 struct Inspected {
     found: Vec<Found>,
-    whole: bool,
-    none: bool,
-    stopped: Option<String>,
-    output: Output,
+    failed: Option<String>,
+    missing: Option<String>,
+    crashes: Crashes,
+    ran: bool,
 }
 
-impl Inspected {
-    fn failure(&self, root: &Path) -> String {
+struct Run {
+    output: Output,
+    answer: Option<Report>,
+}
+
+impl Run {
+    fn new(dir: &Path, files: &[&PathBuf], partial: Option<&Partial>) -> Result<Self> {
+        let report = tempfile::NamedTempFile::new()?.into_temp_path();
+        let mut args = vec![
+            "--format=json".to_owned(),
+            format!("--out={}", report.display()),
+            "--force-exclusion".to_owned(),
+        ];
+        args.extend(files.iter().map(|p| argument(dir, p)));
+        let limits = crate::child::Limits::per_file(files.len());
+        let output = match partial {
+            Some(partial) => partial.run(&args, dir, limits)?,
+            None => run(&args, None, dir, None, limits)?,
+        };
+        let answer = serde_json::from_slice(&std::fs::read(&report)?).ok();
+        Ok(Self { output, answer })
+    }
+
+    fn is_whole(&self) -> bool {
+        self.answer
+            .as_ref()
+            .is_some_and(|Report { summary, .. }| summary.inspected == summary.target)
+    }
+
+    fn stopped(&self, dir: &Path) -> Option<String> {
+        if self.is_whole() {
+            return None;
+        }
         let stderr = String::from_utf8_lossy(&self.output.stderr);
-        match &self.stopped {
-            Some(stopped) if after_new_cops(&stderr).is_empty() => stopped.clone(),
-            _ => failure(root, &self.output),
+        match &self.answer {
+            Some(Report { summary, .. }) if after_new_cops(&stderr).is_empty() => {
+                let Summary { target, inspected } = summary;
+                Some(format!(
+                    "RuboCop stopped after {inspected} of {target} files"
+                ))
+            }
+            _ => Some(failure(dir, &self.output)),
         }
     }
-}
 
-fn inspect(
-    root: &Path,
-    dir: &Path,
-    files: &[&PathBuf],
-    partial: Option<&Partial>,
-) -> Result<Inspected> {
-    let report = tempfile::NamedTempFile::new()?.into_temp_path();
-    let mut args = vec![
-        "--format=json".to_owned(),
-        format!("--out={}", report.display()),
-        "--force-exclusion".to_owned(),
-    ];
-    args.extend(files.iter().map(|p| argument(dir, p)));
-    let limits = crate::child::Limits::per_file(files.len());
-    let output = match partial {
-        Some(partial) => partial.run(&args, dir, limits)?,
-        None => run(&args, None, dir, None, limits)?,
-    };
-    let answer: Option<Report> = serde_json::from_slice(&std::fs::read(&report)?).ok();
-    let whole = answer
-        .as_ref()
-        .is_some_and(|Report { summary, .. }| summary.inspected == summary.target);
-    let none = answer
-        .as_ref()
-        .is_some_and(|Report { summary, .. }| summary.target == 0);
-    let stopped = answer.as_ref().map(|Report { summary, .. }| {
-        let Summary { target, inspected } = summary;
-        format!("RuboCop stopped after {inspected} of {target} files")
-    });
-    let missing = partial.and_then(Partial::missing);
-    let mut found = Vec::new();
-    for file in answer.into_iter().flat_map(|answer| answer.files) {
-        let path = crate::engine::relative(root, &dir.join(&file.path));
-        let ran = |offense: &Offense| {
-            missing
-                .as_ref()
-                .is_none_or(|missing| missing.checked(&offense.cop_name))
+    fn inspected(self, root: &Path, dir: &Path, missing: Option<&Missing>) -> Inspected {
+        let checked = |cop: &str| missing.is_none_or(|missing| missing.checked(cop));
+        let stderr = String::from_utf8_lossy(&self.output.stderr);
+        let mut inspected = Inspected {
+            failed: self.stopped(dir),
+            crashes: crashes(&stderr, root, dir, checked),
+            ..Inspected::default()
         };
-        let offenses = file.offenses.into_iter().filter(ran);
-        found.extend(offenses.map(|offense| offense.found(path.clone())));
+        let Some(answer) = self.answer else {
+            return inspected;
+        };
+        inspected.ran = true;
+        inspected.missing = missing
+            .filter(|_| answer.summary.target > 0)
+            .map(|missing| missing.reason(dir));
+        for file in answer.files {
+            let path = crate::engine::relative(root, &dir.join(&file.path));
+            let offenses = file.offenses.into_iter();
+            let offenses = offenses.filter(|offense| checked(&offense.cop_name));
+            let found = offenses.map(|offense| offense.found(path.clone()));
+            inspected.found.extend(found);
+        }
+        inspected
     }
-    Ok(Inspected {
-        found,
-        whole,
-        none,
-        stopped,
-        output,
-    })
 }
 
-fn inspect_group(
-    root: &Path,
-    dir: &Path,
-    files: &[&PathBuf],
-    plain: Option<Inspected>,
-) -> Result<(Inspected, Option<Missing>)> {
+fn crashes(stderr: &str, root: &Path, dir: &Path, checked: impl Fn(&str) -> bool) -> Crashes {
+    let mut crashes = Crashes::new();
+    for line in stderr.lines() {
+        let told = line
+            .split_once("An error occurred while ")
+            .and_then(|(_, crash)| crash.split_once(" cop was inspecting "));
+        if let Some((cop, place)) = told.filter(|(cop, _)| checked(cop)) {
+            let file = crate::engine::relative(root, &dir.join(crashed_file(place)));
+            _ = crashes.entry(cop.to_owned()).or_default().insert(file);
+        }
+    }
+    crashes
+}
+
+fn crashed_file(place: &str) -> &str {
+    let place = place.split('\u{1b}').next().unwrap_or(place);
+    let mut file = place.strip_suffix('.').unwrap_or(place);
+    for _ in 0..2 {
+        match file.rsplit_once(':') {
+            Some((before, number)) if number.parse::<usize>().is_ok() => file = before,
+            _ => break,
+        }
+    }
+    file
+}
+
+fn inspect_group(root: &Path, dir: &Path, files: &[&PathBuf], plain: Option<Run>) -> Inspected {
     if let Some(plain) = plain
-        && (plain.whole || !partial::lacks_a_gem(&plain.output))
+        && (plain.is_whole() || !partial::lacks_a_gem(&plain.output))
     {
-        return Ok((plain, None));
+        return plain.inspected(root, dir, None);
     }
-    let partial = Partial::new()?;
-    let inspected = inspect(root, dir, files, Some(&partial))?;
-    let missing = partial.missing().filter(|_| !inspected.none);
-    Ok((inspected, missing))
+    let run = Partial::new().and_then(|partial| {
+        let run = Run::new(dir, files, Some(&partial))?;
+        Ok((run, partial.missing()))
+    });
+    match run {
+        Ok((run, missing)) => run.inspected(root, dir, missing.as_ref()),
+        Err(error) => unable(&error),
+    }
 }
 
-type Reasons = BTreeMap<Option<String>, String>;
+fn unable(error: &anyhow::Error) -> Inspected {
+    Inspected {
+        failed: Some(format!("{error:#}")),
+        ..Inspected::default()
+    }
+}
+
+struct Group {
+    config: Option<String>,
+    span: String,
+    inspected: Inspected,
+}
+
+fn span(root: &Path, files: &[&PathBuf]) -> String {
+    let named = |file: Option<&&PathBuf>| {
+        file.map_or_else(String::new, |file| crate::engine::relative(root, file))
+    };
+    match files {
+        [file] => named(Some(file)),
+        files => format!(
+            "{} files from {} to {}",
+            files.len(),
+            named(files.first()),
+            named(files.last())
+        ),
+    }
+}
+
+fn some_of(names: &BTreeSet<String>) -> String {
+    let shown: Vec<&str> = names.iter().take(3).map(String::as_str).collect();
+    let more = match names.len() - shown.len() {
+        0 => String::new(),
+        1 => " and 1 more file".to_owned(),
+        more => format!(" and {more} more files"),
+    };
+    format!("{}{more}", shown.join(", "))
+}
+
+fn left_out(groups: &mut [Group]) -> BTreeMap<String, BTreeSet<Option<String>>> {
+    let mut runs: BTreeMap<Option<String>, usize> = BTreeMap::new();
+    let mut failed: BTreeMap<(Option<String>, String), Vec<&str>> = BTreeMap::new();
+    let mut left: BTreeMap<String, BTreeSet<Option<String>>> = BTreeMap::new();
+    for group in groups {
+        *runs.entry(group.config.clone()).or_default() += 1;
+        if let Some(reason) = group.inspected.failed.take() {
+            let key = (group.config.clone(), reason);
+            failed.entry(key).or_default().push(&group.span);
+        }
+        if let Some(reason) = group.inspected.missing.take() {
+            _ = left.entry(reason).or_default().insert(group.config.clone());
+        }
+    }
+    for ((config, reason), spans) in failed {
+        let reason = if runs.get(&config) == Some(&spans.len()) {
+            reason
+        } else {
+            format!("{reason}; this is about {}", spans.join(", "))
+        };
+        _ = left.entry(reason).or_default().insert(config);
+    }
+    left
+}
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut linted = Linted::default();
@@ -852,71 +952,80 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .iter()
         .flat_map(|(dir, files)| files.chunks(256).map(|chunk| (*dir, chunk)))
         .collect();
-    let parts: Vec<(Vec<Found>, Reasons)> = chunks
+    let mut groups: Vec<Group> = chunks
         .par_iter()
-        .map(|(dir, chunk)| lint_chunk(root, dir, chunk))
-        .collect::<Result<_>>()?;
-    let mut reasons = Reasons::new();
-    for (found, left) in parts {
-        linted.found.extend(found);
-        for (config, reason) in left {
-            _ = reasons.entry(config).or_insert(reason);
-        }
-    }
-    if let (1, Some(reason)) = (reasons.len(), reasons.get(&None))
-        && linted.found.is_empty()
+        .flat_map(|(dir, chunk)| lint_chunk(root, dir, chunk))
+        .collect();
+    let left = left_out(&mut groups);
+    if let Some((reason, configs)) = left.first_key_value()
+        && left.len() == 1
+        && configs.contains(&None)
+        && groups.iter().all(|group| !group.inspected.ran)
     {
         bail!("rubocop {reason}");
     }
-    let mut configs: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (config, reason) in reasons {
-        let config = config.unwrap_or_else(|| "your RuboCop config".to_owned());
-        configs.entry(reason).or_default().push(config);
+    let mut crashes = Crashes::new();
+    for group in groups {
+        linted.found.extend(group.inspected.found);
+        for (cop, files) in group.inspected.crashes {
+            crashes.entry(cop).or_default().extend(files);
+        }
     }
+    let failure = |path, reason| FileFailure {
+        tool: Linter::Rubocop.tool(),
+        path,
+        reason,
+    };
     linted
         .failed
-        .extend(configs.into_iter().map(|(reason, configs)| FileFailure {
-            tool: Linter::Rubocop.tool(),
-            path: configs.join(", "),
-            reason,
+        .extend(left.into_iter().map(|(reason, configs)| {
+            let named =
+                |config: Option<String>| config.unwrap_or_else(|| "your RuboCop config".to_owned());
+            let configs: Vec<String> = configs.into_iter().map(named).collect();
+            failure(configs.join(", "), reason)
+        }));
+    linted
+        .failed
+        .extend(crashes.into_iter().map(|(cop, files)| {
+            let reason = format!("RuboCop itself failed in {cop}, so that cop did not finish");
+            failure(some_of(&files), reason)
         }));
     Ok(linted)
 }
 
-fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<(Vec<Found>, Reasons)> {
+fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Vec<Group> {
     let all: Vec<_> = chunk.iter().collect();
-    let plain = inspect(root, dir, &all, None)?;
-    if plain.whole {
-        return Ok((plain.found, Reasons::new()));
-    }
-    let gem = partial::lacks_a_gem(&plain.output);
+    let plain = Run::new(dir, &all, None);
     let groups = configured(root, dir, chunk);
-    let parts: Vec<_> = if groups.len() == 1 {
-        vec![inspect_group(root, dir, &all, Some(plain))]
-    } else {
-        groups
-            .par_iter()
-            .map(|(_, group)| {
-                let plain = (!gem)
-                    .then(|| inspect(root, dir, group, None))
-                    .transpose()?;
-                inspect_group(root, dir, group, plain)
-            })
-            .collect()
-    };
-    let mut found = Vec::new();
-    let mut reasons = Reasons::new();
-    for (config, part) in groups.into_keys().zip(parts) {
-        let (inspected, missing) = part?;
-        let reason = if inspected.whole {
-            missing.map(|missing| missing.reason(dir))
-        } else {
-            Some(inspected.failure(dir))
-        };
-        found.extend(inspected.found);
-        reasons.extend(reason.map(|reason| (config, reason)));
+    let gem = plain
+        .as_ref()
+        .is_ok_and(|plain| partial::lacks_a_gem(&plain.output));
+    match plain {
+        Ok(plain) if groups.len() < 2 || plain.is_whole() => vec![Group {
+            config: groups.into_keys().next().flatten(),
+            span: span(root, &all),
+            inspected: inspect_group(root, dir, &all, Some(plain)),
+        }],
+        plain => {
+            let stopped = plain.err();
+            let inspect = |files: &[&PathBuf]| match &stopped {
+                Some(error) => unable(error),
+                None if gem => inspect_group(root, dir, files, None),
+                None => match Run::new(dir, files, None) {
+                    Ok(plain) => inspect_group(root, dir, files, Some(plain)),
+                    Err(error) => unable(&error),
+                },
+            };
+            groups
+                .into_par_iter()
+                .map(|(config, files)| Group {
+                    config,
+                    span: span(root, &files),
+                    inspected: inspect(&files),
+                })
+                .collect()
+        }
     }
-    Ok((found, reasons))
 }
 
 impl Offense {

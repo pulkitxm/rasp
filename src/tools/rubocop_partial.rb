@@ -84,8 +84,8 @@ module Partial
       return if missing.include?(name)
 
       missing << name
-      gems << name if name.start_with?('rubocop')
-      like_rails if name == 'rubocop-rails'
+      gems << name if name.start_with?('rubocop-') || own_cops(name)
+      like_rails if name == 'rubocop-rails' && !unlisted.include?(name)
       File.write(File.join(__dir__, 'missing'), JSON.generate(report))
     end
 
