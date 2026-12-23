@@ -195,13 +195,13 @@ impl Setup {
         Ok((linted?, trail))
     }
 
-    pub(super) fn reads(&self, path: &Path, source: &str) -> Result<bool> {
+    pub(super) fn unread_line(&self, path: &Path, source: &str) -> Result<Option<usize>> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
         Ok(match self.parse(path, text, &Tables::default()) {
-            Ok(parsed) => extended::is_read(&parsed),
+            Ok(parsed) => extended::unread_line(&parsed),
             Err(error) => {
                 drop(error.downcast::<Left>()?);
-                false
+                Some(usize::MAX)
             }
         })
     }

@@ -87,44 +87,43 @@ impl Reader<'_> {
             dialect::choices(path, text)
         };
         let chosen = |dialect| config::choose_dialect(settings.clone(), dialect);
-        let is_read = |settings: &Settings| -> Result<bool> {
-            Setup::of(settings.clone(), text, used_for)?.reads(path, text)
-        };
         for choice in &choices {
             if let Ok(result) = attempt(chosen(choice.dialect))? {
                 dialect::remember(path, choice.clone());
                 return Ok((result, None));
             }
         }
-        let mut more = Vec::with_capacity(choices.len() + 1);
-        for choice in &choices {
-            more.push((Some(choice), chosen(choice.dialect)));
-        }
-        more.push((None, settings.clone()));
-        for (at, (choice, settings)) in more.into_iter().enumerate() {
-            let settings = config::read_more(settings);
-            if at > 0 && !is_read(&settings)? {
-                continue;
-            }
-            match attempt(settings)? {
-                Ok(result) => {
-                    if let Some(choice) = choice {
-                        dialect::remember(path, choice.clone());
-                    }
-                    return Ok((result, None));
-                }
-                Err((_, found)) if at == 0 => reason = found,
-                Err(_) => {}
-            }
-        }
         let hint = template::hint(text);
+        let mut furthest: Option<((bool, usize), Settings)> = None;
+        let mut read_more = |settings: Settings, is_a_guess: bool| -> Result<Option<T>> {
+            let settings = config::read_more(settings);
+            let setup = Setup::of(settings.clone(), text, used_for)?;
+            let Some(line) = setup.unread_line(path, text)? else {
+                return Ok(attempt(settings)?.ok());
+            };
+            let is_refused = line == usize::MAX;
+            if is_refused && is_a_guess {
+                return Ok(None);
+            }
+            let reached = (!is_a_guess, line);
+            if furthest.as_ref().is_none_or(|(most, _)| reached > *most) {
+                furthest = Some((reached, settings));
+            }
+            Ok(None)
+        };
+        for choice in &choices {
+            if let Some(result) = read_more(chosen(choice.dialect), false)? {
+                dialect::remember(path, choice.clone());
+                return Ok((result, None));
+            }
+        }
+        if let Some(result) = read_more(settings.clone(), !is_set && choices.is_empty())? {
+            return Ok((result, None));
+        }
         if !is_set && hint.is_none() {
             let mut readers = Vec::new();
             for dialect in dialect::others(&choices) {
-                let settings = config::read_more(chosen(dialect));
-                if is_read(&settings)?
-                    && let Ok(result) = attempt(settings)?
-                {
+                if let Some(result) = read_more(chosen(dialect), true)? {
                     readers.push((dialect, result));
                 }
             }
@@ -132,6 +131,11 @@ impl Reader<'_> {
                 dialect::remember(path, choice);
                 return Ok((result, None));
             }
+        }
+        if let Some((_, settings)) = furthest
+            && let Err((_, found)) = attempt(settings)?
+        {
+            reason = found;
         }
         dialect::remember_failure(path, choices.into_iter().next());
         let reason = match hint {

@@ -825,7 +825,7 @@ fn a_file_that_no_dialect_reads_keeps_its_findings() {
     for name in ["postgres", "mysql", "plain"] {
         let file = format!("{name}/a.sql");
         for text in [
-            "CREATE TABLE t (\n    \"a\"\"b\" jsonb not null\n);\nALTER TABLE t ALTER COLUMN x DROP NOT NULL;\n",
+            "CREATE TABLE t (\n    \"a\"\"b\" jsonb not null\n);\nALTER TABLE t ALTER COLUMN x DROP NOT;\n",
             "ALTER TABLE t ALTER COLUMN created_by DROP NOT NULL;\nselect A, b FROM (;\n",
         ] {
             let dir = project(&[(&file, text)]);
@@ -1267,7 +1267,7 @@ fn a_dialect_keeps_the_settings_of_the_config_that_sets_it() {
 
 #[test]
 fn equal_files_get_equal_answers_in_a_dialect_that_lacks_keywords() {
-    let grant = "GRANT ALL ON SCHEMA s TO u;\n";
+    let grant = "GRANT ALL ON SCHEMA s TO u;\nSELECT a FROM (;\n";
     let names: Vec<_> = (0..16).map(|at| format!("{at}.sql")).collect();
     let mut files = vec![("rasp.toml", "[sql]\ndialect = \"bigquery\"\n")];
     files.extend(names.iter().map(|name| (name.as_str(), grant)));
@@ -1286,7 +1286,10 @@ fn equal_files_get_equal_answers_in_a_dialect_that_lacks_keywords() {
 #[test]
 fn a_dialect_that_rasp_does_not_choose_says_why() {
     let dir = project(&[
-        ("mssql/a.sql", "sp_rename 'dbo.a', 'b';\nGO\n"),
+        (
+            "mssql/a.sql",
+            "SELECT [a] FROM [t];\nrename_it 'dbo.a', 'b';\nGO\n",
+        ),
         (
             "postgres/b.sql",
             "SELECT \"a\"\"b\"\nFROM t\nWHERE c @> d;\n",
