@@ -43,8 +43,8 @@ const guide: CommandGuide = {
                 "`shellcheck/SC2086`",
               ],
               [
-                "Makefiles, GitLab CI files, `.circleci/*.yml`, `action.yml`",
-                "rasp's shell linter, on the scripts in them",
+                "Scripts in Makefiles, `package.json`, Markdown, GitLab CI files, `.circleci/*.yml` and `action.yml`",
+                "rasp's shell linter",
                 "compiled in",
                 "`shellcheck/SC2086`",
               ],
@@ -126,6 +126,42 @@ const guide: CommandGuide = {
           },
         },
         "Managed tools are the official release binaries. rasp downloads each one the first time it is needed, checks it against a SHA-256 built into rasp, and caches it under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Toolchain linters run from your own install. See [Languages](/docs/languages/) for what each tool reads and how to point rasp at your own binaries.",
+        { h3: "Shell scripts in other files" },
+        "The shell linter also checks scripts that are part of another file, and reports each finding at its line and column in that file:",
+        {
+          table: {
+            head: ["Files", "What is checked", "Shell"],
+            rows: [
+              [
+                "`Makefile`, `makefile`, `GNUmakefile`, `*.mk`",
+                "Every recipe line, or the whole recipe with `.ONESHELL`",
+                "`sh`, or what `SHELL` names",
+              ],
+              ["`package.json`", "Every entry of `scripts`", "`sh`"],
+              [
+                "`.gitlab-ci.yml`, `*.gitlab-ci.yml`, YAML files under `.gitlab-ci/`, `.gitlab-ci.d/` and `.gitlab/ci/`",
+                "`before_script` and `script` of a job as one script, and `after_script`, with `extends`, `default`, `!reference` and anchors followed inside the file",
+                "`bash`",
+              ],
+              [
+                "`.circleci/*.yml`",
+                "Every `run` step of jobs, commands and orbs in the file",
+                "`bash`, or what `shell` names",
+              ],
+              [
+                "`action.yml`",
+                "Every `run` step of a composite action",
+                "What `shell` names",
+              ],
+              [
+                "Markdown",
+                "Code blocks that are whole scripts, so their first line is a shebang such as `#!/bin/sh`",
+                "What the shebang names",
+              ],
+            ],
+          },
+        },
+        'What a template puts in, such as `$(CC)`, `${{ inputs.name }}` or `<< parameters.name >>`, is unknown to rasp. It reports nothing about that text, and it leaves out a script that it can only read when it knows that text. Scripts for other shells, such as PowerShell, are not checked. `--fix` never changes these files. A `.shellcheckrc` and `# shellcheck disable=SC2086` comments work as they do in a shell script. To turn the check off for some files, set `shellcheck = "off"` for them in `[[overrides]]`.',
       ],
     },
     {

@@ -126,7 +126,7 @@ fn makefiles_packages_pages_and_composite_actions_are_checked_where_they_stand()
                 "a b/Makefile:4:13 SC2086",
                 "action.yml:4:15 SC2086",
                 "docs/a.md:7:6 SC2086",
-                "web/package.json:3:33 SC2086",
+                "web/package.json:3:30 SC2086",
             ],
             "{output}"
         );

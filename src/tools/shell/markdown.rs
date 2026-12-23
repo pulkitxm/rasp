@@ -20,7 +20,13 @@ pub(super) fn steps(source: &str) -> Vec<Step> {
         {
             let spaces = line.len() - line.trim_start_matches([' ', '\t']).len();
             let cut = spaces.min(fence.indent);
-            script.push(line.get(cut..).unwrap_or_default(), at + cut);
+            let text = line.get(cut..).unwrap_or_default();
+            if let Some(text) = text.strip_suffix("\r\n") {
+                script.push(text, at + cut);
+                script.push("\n", at + line.len() - 1);
+            } else {
+                script.push(text, at + cut);
+            }
         }
         if let Some(shell) = shell(&script.value) {
             let text = script.value.clone();
@@ -113,7 +119,7 @@ mod tests {
     fn an_open_block_ends_with_the_file() {
         assert_eq!(
             texts("```\r\n#! /bin/ksh\r\na"),
-            [("ksh", "#! /bin/ksh\r\na".to_owned())]
+            [("ksh", "#! /bin/ksh\na".to_owned())]
         );
     }
 
