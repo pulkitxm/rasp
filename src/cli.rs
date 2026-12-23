@@ -10,7 +10,7 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::agents::{self, hook};
 use crate::config;
-use crate::diagnostic::{Diagnostic, Severity};
+use crate::diagnostic::Severity;
 use crate::engine::{self, Request};
 use crate::files::{self, FilesArgs};
 use crate::fmt;
@@ -1433,12 +1433,10 @@ fn project_engines(cwd: &Path) -> usize {
     usize::from(python) + usize::from(scripts) + usize::from(external)
 }
 
-type Linted = (Vec<Diagnostic>, Vec<engine::ToolFailure>);
-
 struct Reports {
     code: u8,
     external: Option<engine::Outcome>,
-    python: Option<Linted>,
+    python: Option<engine::Found>,
     json: String,
 }
 

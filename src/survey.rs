@@ -197,7 +197,7 @@ impl Surveys {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{Languages, Survey, Surveys};
+    use super::{Survey, Surveys};
 
     fn tree(files: &[(&str, &str)]) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
@@ -256,8 +256,10 @@ mod tests {
         assert!(found(root, &[], true).is_empty());
     }
 
+    #[cfg(all(feature = "python", feature = "js"))]
     #[test]
     fn languages_are_only_answered_when_the_survey_can_know() {
+        use super::Languages;
         let of = |files: &[(&str, &str)], vendored| {
             let dir = tree(files);
             Survey::take(&[dir.path().to_path_buf()], vendored).languages()

@@ -149,6 +149,8 @@ impl std::fmt::Display for Unsaved {
 
 impl std::error::Error for Unsaved {}
 
+pub(crate) type Found = (Vec<Diagnostic>, Vec<ToolFailure>);
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ToolFailure {
     pub(crate) tool: String,

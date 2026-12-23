@@ -134,9 +134,23 @@ pub fn run(args: Args) -> Result<ExitStatus> {
     run_command(args)
 }
 
-struct Sink<'a> {
-    findings: &'a mut Option<Vec<Finding>>,
+struct Hooks<'a> {
+    findings: Option<&'a mut Option<Vec<Finding>>>,
     before_fixing: &'a mut dyn FnMut() -> Result<()>,
+}
+
+pub fn run_with(args: Args, before_fixing: &mut dyn FnMut() -> Result<()>) -> Result<ExitStatus> {
+    set_up(&args)?;
+    match args.command {
+        Command::Check(command) => {
+            let hooks = Hooks {
+                findings: None,
+                before_fixing,
+            };
+            check_with(command, args.global_options, hooks)
+        }
+        command => run_command(Args { command, ..args }),
+    }
 }
 
 pub fn lint(
@@ -151,11 +165,11 @@ pub fn lint(
     let mut findings = None;
     let status = match command {
         Command::Check(args) => {
-            let sink = Sink {
-                findings: &mut findings,
+            let hooks = Hooks {
+                findings: Some(&mut findings),
                 before_fixing,
             };
-            check_into(args, global_options, Some(sink))?
+            check_with(args, global_options, hooks)?
         }
         command => run_command(Args {
             command,
@@ -274,13 +288,17 @@ fn server(args: ServerCommand) -> Result<ExitStatus> {
 }
 
 pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<ExitStatus> {
-    check_into(args, global_options, None)
+    let hooks = Hooks {
+        findings: None,
+        before_fixing: &mut || Ok(()),
+    };
+    check_with(args, global_options, hooks)
 }
 
-fn check_into(
+fn check_with(
     args: CheckCommand,
     global_options: GlobalConfigArgs,
-    sink: Option<Sink<'_>>,
+    hooks: Hooks<'_>,
 ) -> Result<ExitStatus> {
     let (cli, config_arguments) = args.partition(global_options)?;
 
@@ -299,7 +317,7 @@ fn check_into(
         }
         _ => Box::new(BufWriter::new(io::stdout())),
     };
-    if sink.is_some() {
+    if hooks.findings.is_some() {
         colored::control::set_override(false);
     }
     let stderr_writer = Box::new(BufWriter::new(io::stderr()));
@@ -347,15 +365,9 @@ fn check_into(
     } else {
         FixMode::Generate
     };
-    let findings = match sink {
-        Some(sink) => {
-            if fix_mode.is_apply() {
-                (sink.before_fixing)()?;
-            }
-            Some(sink.findings)
-        }
-        None => None,
-    };
+    if fix_mode.is_apply() {
+        (hooks.before_fixing)()?;
+    }
 
     let cache = !cli.no_cache;
     let noqa = !cli.ignore_noqa;
@@ -513,7 +525,7 @@ fn check_into(
     } else {
         writer
     };
-    if let Some(findings) = findings {
+    if let Some(findings) = hooks.findings {
         if config_arguments.log_level > LogLevel::Silent
             && printer_flags.intersects(PrinterFlags::SHOW_VIOLATIONS)
         {

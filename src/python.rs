@@ -24,7 +24,7 @@ use ruff_workspace::{FormatterSettings, Settings};
 use crate::cache::{Computed, ResultCache};
 use crate::config::Config;
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::engine::ToolFailure;
+use crate::engine::Found;
 use crate::fmt::depth;
 use crate::ruff_capture::CHILD;
 
@@ -805,6 +805,10 @@ impl Invocation {
         parse(self.mode, user_args, &self.overrides)
     }
 
+    fn relays(&self) -> bool {
+        self.notebook_stdout && std::env::var_os(CHILD).is_none()
+    }
+
     fn names_no_notebook(&self) -> bool {
         !self.files.is_empty()
             && self
@@ -815,7 +819,7 @@ impl Invocation {
 }
 
 pub(crate) fn run(invocation: Invocation) -> Result<u8> {
-    if invocation.notebook_stdout && std::env::var_os(CHILD).is_none() {
+    if invocation.relays() {
         return relay(invocation.mode, &invocation.user_args);
     }
     if cfg!(windows) && invocation.mode == Mode::Format && !invocation.stdin {
@@ -827,36 +831,30 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
 }
 
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
-    keeping_notebooks(invocation, |mode, args| {
-        Ok(code(match mode {
-            Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(args))??,
-            Mode::Check => ruff::run(args)?,
-        }))
-    })
+    match invocation.mode {
+        Mode::Format => {
+            crate::child::watch_signals();
+            let before = notebooks(&invocation)?;
+            let status = crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??;
+            keep_notebook_order(before)?;
+            Ok(code(status))
+        }
+        Mode::Check => keeping_notebooks(invocation, ruff::run_with).map(code),
+    }
 }
 
-pub(crate) type Linted = (u8, Option<(Vec<Diagnostic>, Vec<ToolFailure>)>);
-
-pub(crate) fn lint(invocation: Invocation, root: &Path) -> Result<Linted> {
-    if invocation.notebook_stdout {
+pub(crate) fn lint(invocation: Invocation, root: &Path) -> Result<(u8, Option<Found>)> {
+    if invocation.relays() {
         return lint_notebook_stdin(&invocation, root);
     }
-    crate::child::watch_signals();
-    let mut before = Vec::new();
-    let (selection, overrides) = (&invocation.selection, &invocation.overrides);
-    let writes = invocation.writes && !invocation.names_no_notebook();
-    let (status, found) = ruff::lint(invocation.args, &mut || {
-        if writes {
-            before = notebooks_in(selection, overrides)?;
-        }
-        Ok(())
-    })?;
-    keep_notebook_order(before)?;
-    let found = found.map(|found| (findings(found, root), Vec::new()));
-    Ok((code(status), found))
+    let (status, found) = keeping_notebooks(invocation, ruff::lint)?;
+    Ok((
+        code(status),
+        found.map(|found| (findings(found, root), Vec::new())),
+    ))
 }
 
-fn lint_notebook_stdin(invocation: &Invocation, root: &Path) -> Result<Linted> {
+fn lint_notebook_stdin(invocation: &Invocation, root: &Path) -> Result<(u8, Option<Found>)> {
     let report = tempfile::NamedTempFile::new()?;
     let mut args: Vec<OsString> = ["--output-format", "json", "--output-file"]
         .into_iter()
@@ -864,9 +862,32 @@ fn lint_notebook_stdin(invocation: &Invocation, root: &Path) -> Result<Linted> {
         .collect();
     args.push(report.path().as_os_str().to_owned());
     args.extend(invocation.user_args.iter().cloned());
-    let code = run(invocation.with_args(&args)?)?;
+    let code = relay(invocation.mode, &args)?;
     let json = std::fs::read_to_string(report.path())?;
     Ok((code, crate::pipeline::parse_lint(&json, root, root)))
+}
+
+fn keeping_notebooks<T>(
+    invocation: Invocation,
+    check: impl FnOnce(Args, &mut dyn FnMut() -> Result<()>) -> Result<T>,
+) -> Result<T> {
+    crate::child::watch_signals();
+    let searches = invocation.writes && !invocation.names_no_notebook();
+    let Invocation {
+        args,
+        selection,
+        overrides,
+        ..
+    } = invocation;
+    let mut before = Vec::new();
+    let done = check(args, &mut || {
+        if searches {
+            before = notebooks_in(&selection, &overrides)?;
+        }
+        Ok(())
+    })?;
+    keep_notebook_order(before)?;
+    Ok(done)
 }
 
 fn findings(found: Vec<ruff::Finding>, root: &Path) -> Vec<Diagnostic> {
@@ -891,17 +912,6 @@ fn findings(found: Vec<ruff::Finding>, root: &Path) -> Vec<Diagnostic> {
             }
         })
         .collect()
-}
-
-fn keeping_notebooks<T>(
-    invocation: Invocation,
-    run: impl FnOnce(Mode, Args) -> Result<T>,
-) -> Result<T> {
-    crate::child::watch_signals();
-    let before = notebooks(&invocation)?;
-    let done = run(invocation.mode, invocation.args)?;
-    keep_notebook_order(before)?;
-    Ok(done)
 }
 
 fn keep_notebook_order(before: Vec<Notebook>) -> Result<()> {
