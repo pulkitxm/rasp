@@ -15,7 +15,7 @@ const guide: CommandGuide = {
           verb +
           "Order` is read as two words. Every word is looked up in typos' list of known misspellings for English.",
         "A word in that list is reported with its correction. When there are several, rasp lists them and leaves the choice to you. When there is exactly one, `--fix` can write it, but only where a wrong guess cannot break anything: a plain word in a comment, in Markdown or in a `.txt`, `.rst` or `.adoc` file.",
-        "`--fix` never renames anything. A misspelled identifier, string, key, heading, code block, word in backticks, or word that the same file uses in its code is still reported, with the reason in brackets, such as `(not fixed: part of code)`. A name is used in other places too, so rename it with your editor. Text that does not read as English stays as it is, so the German `ein` does not become `in`.",
+        "`--fix` never renames anything. A misspelled identifier, string, key, heading, code block, word in backticks, or word that the same file uses in its code is still reported, with the reason in brackets, such as `(not fixed: part of code)`. A name is used in other places too, so rename it with your editor. Text that does not read as English stays as it is, because many correct words of other languages look like English mistakes.",
         "Because typos only knows common misspellings, it does not flag names, jargon or words in other languages. You do not need to maintain an allow list of project words.",
         "It checks every file typos would, whatever its size, up to 64 MiB. A larger file is skipped with one warning that names its size and the limit. The [max-file-size](/docs/rules/max-file-size/) budget of `rasp check` does not apply.",
       ],
