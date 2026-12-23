@@ -1310,6 +1310,9 @@ mod tests {
             ("windows/pyvenv.cfg", "home = C:/Python\n"),
             ("windows/Scripts/python.exe", ""),
             ("windows/tool.py", "z = 3\n"),
+            ("committed/pyvenv.cfg", "home = /usr/bin\n"),
+            ("committed/lib/python3.13/site-packages/a.py", "a = 1\n"),
+            ("committed/share/data.json", "{}\n"),
         ] {
             let file = root.join(path);
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();

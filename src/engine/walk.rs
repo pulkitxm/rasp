@@ -23,9 +23,18 @@ const VIRTUALENV_PARTS: &[&str] = &[
 
 pub(super) fn is_virtualenv(dir: &Path) -> bool {
     dir.join(VIRTUALENV).is_file()
-        && VIRTUALENV_PARTS
+        && (VIRTUALENV_PARTS
             .iter()
             .any(|part| dir.join(part).symlink_metadata().is_ok())
+            || holds_site_packages(&dir.join("lib")))
+}
+
+fn holds_site_packages(lib: &Path) -> bool {
+    std::fs::read_dir(lib).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| entry.path().join("site-packages").is_dir())
+    })
 }
 const RASPIGNORE: &str = ".raspignore";
 const DOT_IGNORE: &str = ".ignore";
