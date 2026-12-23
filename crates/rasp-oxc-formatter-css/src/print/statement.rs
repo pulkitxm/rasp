@@ -477,7 +477,8 @@ pub(super) fn write_declaration_until<'a>(
         } else if decl.value_is_raw && is_custom_property {
             // Text the typed grammar could not read (`--z: */;`, `--x: 1px !foo;`, // Scss `--x: // (\n);`):
             // verbatim in every variant (DIVERGENCES.md#custom-property-raw-verbatim).
-            if value_text.contains('{') && !value_text.contains("/*") {
+            let has_line_comment = value_text.contains('\n') && value_text.contains("//");
+            if value_text.contains('{') && !value_text.contains("/*") && !has_line_comment {
                 value::flush_value_comments(value_start, f);
                 let normalized = normalize_custom_property_braces(value_text);
                 write!(f, text(f.allocator().alloc_str(&normalized)));

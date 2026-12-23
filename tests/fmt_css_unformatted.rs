@@ -684,3 +684,18 @@ $n: 1px // e
 ",
     );
 }
+
+#[test]
+fn a_line_comment_in_an_interpolation_keeps_its_line() {
+    check_prints(
+        "a.scss",
+        "a { --a:#{$b // c
+}; }
+",
+        "a {
+  --a: #{$b // c
+};
+}
+",
+    );
+}
