@@ -371,6 +371,7 @@ pub(crate) struct Resolver {
     own_editorconfigs: Mutex<HashMap<PathBuf, Option<Arc<EditorConfig>>>>,
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
+    left: Mutex<Option<String>>,
     external: FmtConfig,
 }
 
@@ -420,6 +421,7 @@ impl Resolver {
             own_editorconfigs: Mutex::new(HashMap::new()),
             ignores,
             notes: Mutex::new(notes.into_iter().collect()),
+            left: Mutex::new(None),
             external: fmt.clone(),
         })
     }
@@ -451,6 +453,19 @@ impl Resolver {
                 more.into_iter()
                     .map(|note| format!("{}: {note}", origin.display())),
             );
+    }
+
+    pub(crate) fn leave(&self, rel: &str, reason: &str) {
+        *self.left.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(super::stable::unchecked(reason));
+        self.warn(super::stable::left(rel, reason));
+    }
+
+    pub(crate) fn unchecked(&self) -> Option<String> {
+        self.left
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub(crate) fn warn(&self, note: String) {

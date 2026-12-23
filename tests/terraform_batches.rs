@@ -170,3 +170,42 @@ fn arguments_for_terraform_in_the_environment_do_not_hide_changes() {
         }
     }
 }
+
+const NEVER_SETTLES: &str = r#"#!/bin/sh
+if [ "$3" = - ]; then cat; echo '#x'; exit 0; fi
+for file in *.tf; do echo '#x' >> "$file"; done
+"#;
+
+#[test]
+fn warnings_come_in_the_order_of_the_files_with_and_without_the_cache() {
+    let tools = tempfile::tempdir().unwrap();
+    let terraform = tools.path().join("terraform");
+    std::fs::write(&terraform, NEVER_SETTLES).unwrap();
+    std::fs::set_permissions(&terraform, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("a.tf"), "a = 1\n").unwrap();
+    std::fs::write(project.path().join("b.tf"), b"b = \"\xff\"\n").unwrap();
+    std::fs::write(project.path().join("c.tf"), "c = 1\n").unwrap();
+    for run in ["cold", "warm"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--check"])
+            .current_dir(project.path())
+            .env("RASP_TERRAFORM", &terraform)
+            .env("RASP_CACHE_DIR", cache.path())
+            .env_remove("RASP_NO_CACHE")
+            .output()
+            .unwrap();
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let places: Vec<_> = ["a.tf", "b.tf", "c.tf"]
+            .iter()
+            .map(|name| shown.find(name))
+            .collect();
+        assert!(places.iter().all(Option::is_some), "{run}: {shown}");
+        assert!(places.is_sorted(), "{run}: {shown}");
+    }
+}
