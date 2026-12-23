@@ -393,7 +393,7 @@ pub(super) fn write_declaration<'a>(decl: &Declaration<'a>, f: &mut CssFormatter
 
 fn is_selector_with_call(after_colon: &str) -> bool {
     !after_colon.starts_with(|c: char| c.is_ascii_whitespace())
-        && ["}(", "`("].iter().any(|call| after_colon.contains(call))
+        && ["}(", "`(", "(*"].iter().any(|call| after_colon.contains(call))
 }
 
 /// [`write_declaration`] whose trailing comments wrap up to `tail_end` instead of its `;`

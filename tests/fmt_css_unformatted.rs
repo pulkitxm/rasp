@@ -1374,6 +1374,17 @@ a:lang(\\*-Latn,fr){b: c}
 }
 
 #[test]
+fn a_range_of_languages_is_a_selector() {
+    check_kept(
+        "a.scss",
+        "a:lang(*-Latn) {
+  b: c;
+}
+",
+    );
+}
+
+#[test]
 fn a_string_behind_an_escaped_comma_has_a_space() {
     check(
         "a.css",
