@@ -1,4 +1,4 @@
-#![cfg(all(feature = "markup", feature = "js"))]
+#![cfg(all(feature = "markup", feature = "js", feature = "sql"))]
 
 use std::io::Write as _;
 use std::path::Path;
@@ -55,6 +55,7 @@ fn command(root: &Path, args: &[&str]) -> Command {
         .args(args)
         .current_dir(root)
         .env("RASP_CACHE_DIR", root.join(".git/cache"))
+        .env("RASP_RUBOCOP", "rubocop")
         .env_remove("GITHUB_ACTIONS")
         .env_remove("RASP_STRICT");
     command
@@ -204,10 +205,15 @@ fn standard_input_left_as_written_fails_a_strict_run() {
 
 #[test]
 fn standard_input_that_is_no_text_and_left_out_on_purpose_passes_a_strict_run() {
-    let dir = project(&[(".prettierignore", b"zero.yml\n")]);
-    for name in ["zero.yml", "package-lock.json"] {
-        let output = piped(dir.path(), &["--strict"], name, b"a: 1\0\xe9");
-        assert_eq!(output.status.code(), Some(0), "{name} {}", text(&output));
-        assert_eq!(output.stdout, b"a: 1\0\xe9", "{name}");
+    let dir = project(&[
+        (".prettierignore", b"zero.yml\n"),
+        (".sqruffignore", b"zero.sql\n"),
+    ]);
+    for name in ["zero.yml", "zero.sql", "package-lock.json"] {
+        for bytes in [&b"a: 1\0"[..], b"a: 1\0\xe9"] {
+            let output = piped(dir.path(), &["--strict"], name, bytes);
+            assert_eq!(output.status.code(), Some(0), "{name} {}", text(&output));
+            assert_eq!(output.stdout, bytes, "{name}");
+        }
     }
 }

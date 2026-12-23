@@ -2873,12 +2873,18 @@ fn format_stdin(
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
-    let listed = resolver.ignored(&absolute);
+    let ignored = resolver.ignored(&absolute)
+        || tools::in_scope(
+            root,
+            vec![absolute.clone()],
+            Some(&String::from_utf8_lossy(&bytes)),
+        )?
+        .is_empty();
     if let Some(reason) = fmt::not_text(&rel, &bytes) {
         if !flags.dry() {
             std::io::stdout().lock().write_all(&bytes)?;
         }
-        if listed || engine::skip_by_name(&rel) {
+        if ignored || engine::skip_by_name(&rel) {
             return Ok(0);
         }
         if level >= LogLevel::Warn {
@@ -2892,7 +2898,6 @@ fn format_stdin(
         return Ok(if fails { 2 } else { 0 });
     }
     let text = String::from_utf8(bytes)?;
-    let ignored = listed || tools::in_scope(root, vec![absolute.clone()], Some(&text))?.is_empty();
     let mut skipped = crate::skipped::reported(root);
     let formatted = if ignored {
         None

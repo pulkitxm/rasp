@@ -755,10 +755,11 @@ pub(crate) fn not_text(rel: &str, bytes: &[u8]) -> Option<&'static str> {
     let Ok(text) = std::str::from_utf8(bytes) else {
         return Some("could not be read as UTF-8 text");
     };
+    let kind = Kind::detect(rel)?;
     if engine::is_binary(bytes) {
         return Some("contains a NUL byte");
     }
-    matches!(Kind::detect(rel), Some(Kind::External(tool)) if crate::tools::is_encoded(tool, text))
+    matches!(kind, Kind::External(tool) if crate::tools::is_encoded(tool, text))
         .then_some("names another encoding than UTF-8")
 }
 
