@@ -710,8 +710,20 @@ impl Serialize for Gitlab<'_> {
     }
 }
 
+pub(crate) fn tell_skipped(skipped: &[crate::skipped::Skipped]) -> std::io::Result<()> {
+    if skipped.is_empty() {
+        return Ok(());
+    }
+    writeln!(
+        std::io::stderr().lock(),
+        "{}",
+        crate::skipped::line(skipped)
+    )
+}
+
 fn gitlab(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
     serde_json::to_writer_pretty(&mut *out, &Gitlab(outcome))?;
+    tell_skipped(&outcome.skipped)?;
     writeln!(out)?;
     Ok(())
 }

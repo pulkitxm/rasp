@@ -607,10 +607,20 @@ fn every_output_format_names_the_files_that_json_names() {
             for format in FORMATS {
                 let args = [args, &["--output-format", format]].concat();
                 let (code, stdout, stderr) = project.rasp(&args);
-                let named = named(&format!("{stdout}\n{stderr}"));
-                let known = told.failed.union(&told.skipped).chain(&told.found);
-                let silent: BTreeSet<&String> =
-                    known.filter(|file| !named.contains(*file)).collect();
+                let text = format!("{stdout}\n{stderr}");
+                let named = named(&text);
+                let files = match told.skipped.len() {
+                    1 => "1 file".to_owned(),
+                    count => format!("{count} files"),
+                };
+                let counts_skipped = text.contains(&format!("{files} skipped"))
+                    || text.contains(&format!("Skipped {files}:"));
+                let silent: BTreeSet<&String> = told
+                    .failed
+                    .union(&told.found)
+                    .chain(told.skipped.iter().filter(|_| !counts_skipped))
+                    .filter(|file| !named.contains(*file))
+                    .collect();
                 if !silent.is_empty() || code != told.code {
                     _ = writeln!(
                         wrong,

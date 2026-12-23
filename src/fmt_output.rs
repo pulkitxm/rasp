@@ -195,9 +195,13 @@ pub(crate) fn write(
     style: Style,
 ) -> Result<u8> {
     let items = entries(root, captured, report);
-    let mut err = std::io::stderr().lock();
     for failed in &report.failed {
-        writeln!(err, "error: {}: {}", failed.path, failed.message)?;
+        writeln!(
+            std::io::stderr(),
+            "error: {}: {}",
+            failed.path,
+            failed.message
+        )?;
     }
     let mut out = std::io::stdout().lock();
     if style == Style::Array {
@@ -214,15 +218,16 @@ pub(crate) fn write(
             .filter(|item| item["code"] != "skipped")
             .map(|item| diagnostic(root, item))
             .collect();
+        let skipped: Vec<Skipped> = report
+            .skipped
+            .iter()
+            .map(|file| Skipped::new(&file.path, file.reason.clone()))
+            .collect();
         if let Style::Rendered(format) = style {
             let outcome = Outcome {
                 files_checked: files,
                 duration: report.duration,
-                skipped: report
-                    .skipped
-                    .iter()
-                    .map(|file| Skipped::new(&file.path, file.reason.clone()))
-                    .collect(),
+                skipped,
                 diagnostics,
                 ..Outcome::default()
             };
@@ -230,6 +235,7 @@ pub(crate) fn write(
         } else {
             serde_json::to_writer_pretty(&mut out, &reviewdog(&diagnostics))?;
             writeln!(out)?;
+            output::tell_skipped(&skipped)?;
         }
     }
     Ok(if report.failed.is_empty() {
