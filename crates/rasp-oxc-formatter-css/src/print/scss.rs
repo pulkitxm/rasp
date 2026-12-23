@@ -561,11 +561,12 @@ pub(super) fn write_broken_tail(
     outermost: bool,
     f: &mut CssFormatter<'_, '_>,
 ) {
-    // The parser reads the comma of `#{$a}-5%,` as a part of the value
-    let is_in_value = source_comma.is_none()
-        && f.context().source_text().slice_range(0, r_paren).trim_ascii_end().ends_with(',');
-    let trailing = !is_in_value && f.options().allow_trailing_comma();
     let tail = f.context().comments().take_before(r_paren);
+    // The parser reads the comma of `#{$a}-5%,` as a part of the value
+    let end = tail.first().map_or(r_paren, |comment| comment.span.start);
+    let is_in_value = source_comma.is_none()
+        && f.context().source_text().slice_range(0, end).trim_ascii_end().ends_with(',');
+    let trailing = !is_in_value && f.options().allow_trailing_comma();
     let before_comma = tail.partition_point(|c| c.span.end <= source_comma.unwrap_or(r_paren));
     let trails_item = outermost && tail.len() == before_comma + 1;
     let attached = &tail[..if trails_item { tail.len() } else { before_comma }];

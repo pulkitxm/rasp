@@ -927,7 +927,9 @@ fn each_header(code: &str) -> Each<'_> {
     let comma = scan
         .commas
         .iter()
-        .rfind(|comma| **comma > after && **comma < end && !scan.type_commas.contains(comma))
+        .rfind(|comma| {
+            **comma > after && **comma < end && scan.type_commas.binary_search(comma).is_err()
+        })
         .copied();
     each.index = comma.and_then(|at| code.get(at + 1..end)).map(trim);
     let end = comma.unwrap_or(end);

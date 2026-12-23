@@ -711,34 +711,6 @@ $sizes: (
 );
 ```
 
-## SCSS: a map in a map has the same indentation inside a directive
-
-Prettier 3.10.3 indents a map inside a map two levels further when the declaration stands in a block such as `@if` or `@each`. rasp indents it the same everywhere. This is only about layout.
-
-With the source:
-
-```scss
-@if $a {
-  $m: (
-    a: (
-      b: c,
-    ),
-  );
-}
-```
-
-Prettier prints the following, and rasp prints the source:
-
-```text
-@if $a {
-  $m: (
-    a: (
-        b: c,
-      ),
-  );
-}
-```
-
 ## SCSS: a comment in a media query with an interpolation is kept
 
 Prettier 3.10.3 removes a comment from the list of an `@media` rule that holds `#{}`. rasp keeps it.
@@ -1313,7 +1285,17 @@ Prettier prints the following, and rasp prints the source:
 {total}
 ```
 
-rasp also keeps other code that the plugin loses: the key of a renamed value with a default (`{#each list as { a: b = 1 }}`), all parts of `<svelte:element this="{a}{b}">`, the comments in `<svelte:options>`, and a text after `<!-- prettier-ignore -->` that stands before a script. An attribute with a double quote in its value, such as `generics='T extends "a" | "b"'`, keeps its single quotes, as the plugin would print double quotes inside double quotes. The value of an empty block, such as `{#await task then value}{/await}`, stays. A block that holds only a space, such as `{#if a} {/if}`, keeps one space where the plugin prints two, and so does the text after a block element. A comment inside a pattern, such as `{#each a as { b /* c */ }}`, or in a `{@debug}` tag stays, where the plugin removes it. With `svelteSortOrder: "none"` a page that holds only a script is formatted, where the plugin prints an empty file. After a nested script or style with `<!-- prettier-ignore -->`, the next element is formatted, which the plugin leaves as written.
+rasp also keeps other code that the plugin loses or changes:
+
+- the key of a renamed value with a default (`{#each list as { a: b = 1 }}`)
+- all parts of `<svelte:element this="{a}{b}">`
+- the value of an empty block, such as `{#await task then value}{/await}`
+- a comment in `<svelte:options>`, in a pattern such as `{#each a as { b /* c */ }}` and in a `{@debug}` tag
+- a text after `<!-- prettier-ignore -->` that stands before a script
+- the single quotes of an attribute with a double quote in its value, such as `generics='T extends "a" | "b"'`, which the plugin puts between double quotes
+- a page that holds only a script, which the plugin empties with `svelteSortOrder: "none"`
+
+After a nested script or style with `<!-- prettier-ignore -->`, rasp formats the next element, which the plugin leaves as written.
 
 ## Svelte: an ignored text at the end of its parent gets no blank line
 
@@ -1400,7 +1382,7 @@ In Less 4, `./` divides everywhere and `/` divides only in parentheses. Prettier
 
 Less reads `(@a)--1px` as `@a` minus `-1px`, and `(@a) --1px` as a list of two values. Prettier 3.10.3 adds the space after a parenthesis or a call. rasp adds none.
 
-## SCSS: a space after a minus that decides the value stays
+## CSS, SCSS and Less: a space after a minus that decides the value stays
 
 Sass 1 divides in `1 / - 2`, which gives `-0.5`, and it reads `1 / -2` as two numbers with a slash between them. Sass 2 reads both as two numbers. Every version reads `- -$a` as a number and `--$a` as a name. Prettier 3.10.3 removes the space after the minus in these cases. rasp keeps it between two numbers written out around a slash, also where parentheses would divide anyway, between two minus signs, and before a name: `- m.$a` subtracts `m.$a` from nothing, and `-m.$a` looks for a module called `-m`. Everywhere else it removes it, as in `- 2deg` and `$a / - 2`.
 
@@ -1729,7 +1711,7 @@ When a page has `<style define:vars={{ color }}>`, the compiler of Astro 6 and o
 
 ## Astro: an end tag holds a name and nothing else
 
-In `<b>Price</b⏎<Icon name="right" />` the end tag has no `>`, so everything up to the next `>` belongs to it. Astro 7 stops the build with an error. Prettier drops `<Icon name="right" />` and reports nothing. For a project with Astro 7 rasp reports the end tag as a syntax error and leaves the file alone. Astro 6 and older ignore what stands in an end tag, and rasp keeps it there as written.
+In `<b>Price</b⏎<Icon name="right" />` the end tag has no `>`, so everything up to the next `>` belongs to it. Astro 7 stops the build with an error. Prettier refuses such a page too. rasp does the same for a project with Astro 7. Astro 6 and older ignore what stands in an end tag and build the page, so there rasp formats the page and keeps the end tag as written.
 
 ## Astro: an export an older compiler misreads
 
@@ -1894,10 +1876,10 @@ if (
 
 Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
 
-## SCSS and Less: the code in `#{}` has one layout
+## SCSS and Less: an operation in `#{}` has one layout
 
-Prettier 3.10.3 prints the same interpolation differently from place to place. In a selector or a media query it copies the source, with line breaks and spaces such as `#{ $i }`, and it starts a new line before each operator of a long sum. In a value it prints `#{$i}`. rasp prints `#{$i}` and `#{$a + $b}` everywhere. It breaks a long list of media queries after its commas, also when one of them holds an interpolation, where Prettier leaves one long line.
+Prettier 3.10.3 prints the same interpolation differently from place to place. In a value it prints `#{$a + $b}`, in a media query it copies the source, and in a selector it starts a new line before each operator of a long sum. rasp prints `#{$a + $b}` in all of them, and keeps it on one line in a selector and in a media query. It breaks a long list of media queries after its commas, also when one of them holds an interpolation, where Prettier leaves one long line.
 
-## Less: a mixin guard stays on one line
+## Less: the conditions of a mixin guard stay on one line
 
-Prettier 3.10.3 puts `when`, every condition and every `and` of a long mixin guard on a line of its own. rasp keeps the guard on one line, however long it is.
+Prettier 3.10.3 puts `when`, every condition and every `and` of a long mixin guard on a line of its own. rasp breaks the line once, before `when`, and keeps the conditions together.

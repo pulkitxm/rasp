@@ -2105,7 +2105,6 @@ enum Separator {
     Hard,
 }
 
-/// Math-operator-ish raw token (`+`, `-`, `*`, `%`, `/`) parsed as a fallback token.
 /// The gaps around the `+` that starts a percentage (`$a+50%`), which the parser reads as a sign
 fn plus_percentage_gaps(
     prev: &ComponentValue<'_>,
@@ -2126,6 +2125,7 @@ fn starts_with_a_name(value: &ComponentValue<'_>, source: SourceText<'_>) -> boo
     text.starts_with(|c: char| c.is_alphabetic() || matches!(c, '_' | '\\'))
 }
 
+/// Math-operator-ish raw token (`+`, `-`, `*`, `%`, `/`) parsed as a fallback token.
 fn math_op_token(value: &ComponentValue<'_>) -> bool {
     if let ComponentValue::TokenWithSpan(token) = value {
         matches!(
