@@ -19,15 +19,25 @@ pub(super) fn leaves_as_written<E>(text: &str, format: impl Fn(&str) -> Result<S
 }
 
 fn rewrites_tags(text: &str, formatted: &str) -> bool {
-    text.contains("<%")
-        && (tag_lines(text).ne(tag_lines(formatted)) || tags(text).ne(tags(formatted)))
+    text != formatted
+        && text.contains("<%")
+        && (text.lines().any(holds_statements)
+            || tag_lines(text).ne(tag_lines(formatted))
+            || tags(text).ne(tags(formatted)))
 }
 
-fn tags(text: &str) -> impl Iterator<Item = String> {
-    text.split("<%")
-        .skip(1)
-        .filter_map(|rest| rest.split_once("%>"))
-        .map(|(tag, _)| tag.replace('\r', ""))
+fn holds_statements(line: &str) -> bool {
+    let line = line.trim_start_matches('\u{feff}');
+    opens_tag(line)
+        || marked(line).is_some_and(|marked| only_tags(&marked) && marked.contains(STATEMENT))
+}
+
+fn tags(mut text: &str) -> impl Iterator<Item = String> {
+    std::iter::from_fn(move || {
+        let (tag, rest) = text.split_once("<%")?.1.split_once("%>")?;
+        text = rest;
+        Some(tag.replace('\r', ""))
+    })
 }
 
 fn tag_lines(text: &str) -> impl Iterator<Item = &str> {

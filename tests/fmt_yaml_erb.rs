@@ -53,6 +53,8 @@ fn ruby_inside_a_tag_is_never_rewritten() {
     for source in [
         "a: [<%= \"x,y\" %>]\n",
         "key: <%= foo(\"a\n      b\") %>\nb:    1\n",
+        "a: [<%= \"x,y\" + \"<%\" %>]\n",
+        "<% if x %>\n- - a\n  - b\n- c\n<% end %>\n",
     ] {
         assert_left(source);
     }
@@ -160,4 +162,34 @@ fn an_output_line_that_stays_in_place_does_not_stop_the_formatting() {
         text,
         "env: { A: 1 }\nrun: |\n  cat <<EOF\n  <%= body %>\n  EOF\n"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_deeply_nested_template_from_stdin_fits_a_small_stack() {
+    use std::io::Write as _;
+    let project = tempfile::tempdir().unwrap();
+    let source: String = (0..250)
+        .map(|depth| format!("{}k:\n", "  ".repeat(depth)))
+        .chain([format!("{}b: <%= x %>\n", "  ".repeat(250))])
+        .collect();
+    let mut child = Command::new("sh")
+        .args(["-c", "ulimit -s 1024 && exec \"$0\" \"$@\""])
+        .arg(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--no-cache", "--stdin-filepath", "database.yml"])
+        .current_dir(project.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(source.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), source);
 }

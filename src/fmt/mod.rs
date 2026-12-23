@@ -652,8 +652,8 @@ pub(crate) fn format_file(
         stable::settle(text, |text| {
             format_text(path, kind, text, &settings.options)
         })
+        .map(|settled| left_for_template(kind, text, &settings.options, settled))
     })??;
-    let settled = left_for_template(kind, text, &settings.options, settled);
     Ok(Some(settled_text(
         resolver, path, rel, text, settled, range,
     )))
