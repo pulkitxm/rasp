@@ -7188,6 +7188,33 @@ f((a) =>
  (c) => { c  });
 ";
 
+const LINE_COMMENTS_IN_FRONT_OF_TEMPLATES: &str = "class A {
+  private url: string = // the API
+    `https://${host}/api`;
+}
+class A {
+  url // the API
+    = `https://${host}/api`;
+}
+function f(a = // c
+ `a${ b  }`) {}
+const { a = // c
+ `a${ b  }` } = d;
+enum A { a = // c
+ `a${ b  }` }
+x = { a: // c
+ `a${ b  }` };
+class A { a = // prettier-ignore
+ `a${ b  }` }
+function f(a = /* c */ `a${ b  }`) {}
+function f(a = // c
+ `a`) {}
+function f(a = // c
+ g(`a${ b  }`)) {}
+let a = // c
+ `a${ b  }`;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -9190,6 +9217,11 @@ fn a_comment_in_front_of_jsx_in_a_chain_of_arrows_breaks_like_prettier() {
 #[test]
 fn an_ignored_link_in_the_last_argument_stays_as_it_is_where_it_is_hugged() {
     assert_matches_prettier("a.js", IGNORED_LINKS_OF_THE_LAST_ARGUMENT);
+}
+
+#[test]
+fn a_line_comment_stays_in_front_of_a_template() {
+    assert_matches_prettier("a.ts", LINE_COMMENTS_IN_FRONT_OF_TEMPLATES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

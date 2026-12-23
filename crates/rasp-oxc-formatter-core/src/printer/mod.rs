@@ -204,8 +204,9 @@ impl<'a> Printer<'a> {
             }
 
             FormatElement::LineSuffixBoundary => {
-                const HARD_BREAK: &FormatElement = &FormatElement::Line(LineMode::Hard);
-                self.flush_line_suffixes(queue, stack, indent_stack, Some(HARD_BREAK));
+                if self.state.line_suffixes.has_pending() {
+                    self.break_behind_line_suffixes(queue, stack, indent_stack);
+                }
             }
 
             FormatElement::LineCommentEnd => {
@@ -437,6 +438,22 @@ impl<'a> Printer<'a> {
         let result = measure.fits(&mut AllPredicate);
         measure.finish();
         result
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn break_behind_line_suffixes(
+        &mut self,
+        queue: &mut PrintQueue<'a>,
+        stack: &mut PrintCallStack,
+        indent_stack: &mut PrintIndentStack,
+    ) {
+        const HARD_BREAK: &FormatElement = &FormatElement::Line(LineMode::Hard);
+        // The space in front of the boundary stays: `a =  // c⏎`
+        if self.state.pending_space {
+            self.flush_pending_indention_and_space();
+        }
+        self.flush_line_suffixes(queue, stack, indent_stack, Some(HARD_BREAK));
     }
 
     fn flush_line_suffixes(

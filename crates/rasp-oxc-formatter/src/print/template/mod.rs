@@ -232,7 +232,7 @@ impl<'a, 'b> Iterator for TemplateExpressionIterator<'a, 'b> {
 
 impl<'a> Format<'a, JsFormatContext<'a>> for TemplateLike<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, "`");
+        write!(f, [line_suffix_boundary(), "`"]);
 
         let quasis = self.quasis();
         let mut indention = TemplateElementIndention::default();
