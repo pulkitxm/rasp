@@ -31,6 +31,12 @@ pub(crate) struct Formattable {
 pub(crate) struct Blocks;
 
 impl Blocks {
+    pub(crate) const fn skip(&mut self, _: &Path, _: &[Unreadable]) {}
+
+    pub(crate) const fn check(&self, _: &Path, _: &str) -> Result<()> {
+        Ok(())
+    }
+
     pub(crate) fn format(
         &self,
         _: &Path,
@@ -45,14 +51,16 @@ impl Blocks {
     }
 }
 
-pub(crate) const fn has_blocks(_: &str) -> bool {
-    false
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct Discovered {
     pub(crate) blocks: Blocks,
     pub(crate) others: Option<Others>,
+}
+
+impl Discovered {
+    pub(crate) fn failed(_: &anyhow::Error) -> Self {
+        Self::default()
+    }
 }
 
 #[derive(Debug)]

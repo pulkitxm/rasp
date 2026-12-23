@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
 use ruff::args::Args;
@@ -497,14 +497,43 @@ impl HiddenFences {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Blocks(HashMap<PathBuf, FormatterSettings>);
+pub(crate) struct Blocks {
+    settings: HashMap<PathBuf, FormatterSettings>,
+    unreadable: Vec<(Unreadable, String)>,
+    failure: Option<String>,
+}
 
 impl Blocks {
     fn settings(&self, path: &Path) -> Option<&FormatterSettings> {
-        if self.0.is_empty() {
+        if self.settings.is_empty() {
             return None;
         }
-        self.0.get(&path.canonicalize().ok()?)
+        self.settings.get(&path.canonicalize().ok()?)
+    }
+
+    pub(crate) fn skip(&mut self, root: &Path, unreadable: &[Unreadable]) {
+        self.unreadable = unreadable
+            .iter()
+            .map(|config| (config.clone(), config.cause(root)))
+            .collect();
+    }
+
+    fn unread(&self, path: &Path) -> Option<&str> {
+        self.unreadable
+            .iter()
+            .find(|(config, _)| config.covers(path))
+            .map(|(_, cause)| cause)
+            .or(self.failure.as_ref())
+            .map(String::as_str)
+    }
+
+    pub(crate) fn check(&self, path: &Path, text: &str) -> Result<()> {
+        match self.unread(path) {
+            Some(cause) if has_blocks(text) => {
+                bail!("its Python blocks were not formatted, because {cause}")
+            }
+            _ => Ok(()),
+        }
     }
 
     pub(crate) fn format(
@@ -528,6 +557,9 @@ impl Blocks {
     }
 
     pub(crate) fn key(&self, path: &Path) -> String {
+        if let Some(cause) = self.unread(path) {
+            return cause.to_owned();
+        }
         self.settings(path)
             .map_or_else(String::new, |settings| format!("{settings:?}"))
     }
@@ -591,7 +623,7 @@ impl Fence {
     }
 }
 
-pub(crate) fn has_blocks(markdown: &str) -> bool {
+fn has_blocks(markdown: &str) -> bool {
     let mut on = true;
     let mut lines = markdown
         .trim_start_matches('\u{feff}')
@@ -619,6 +651,20 @@ pub(crate) struct Discovered {
     pub(crate) others: Option<Others>,
 }
 
+impl Discovered {
+    pub(crate) fn failed(error: &anyhow::Error) -> Self {
+        let error = format!("{error:#}");
+        let reason = error.lines().next().unwrap_or_default();
+        Self {
+            blocks: Blocks {
+                failure: Some(format!("ruff could not run: {reason}")),
+                ..Blocks::default()
+            },
+            others: None,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Others {
     user_args: Vec<OsString>,
@@ -641,12 +687,13 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
             .any(|part| Path::new(part.as_os_str()).extension() == Some(OsStr::new("md")))
     });
     Ok(Discovered {
-        blocks: Blocks(
-            markdown
+        blocks: Blocks {
+            settings: markdown
                 .into_iter()
                 .filter_map(|(path, settings)| Some((path.canonicalize().ok()?, settings?)))
                 .collect(),
-        ),
+            ..Blocks::default()
+        },
         others: (!below_markdown_dir).then(|| Others {
             user_args: user_args.to_vec(),
             paths: others.into_iter().map(|(path, _)| path).collect(),

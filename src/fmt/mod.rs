@@ -985,10 +985,11 @@ fn format_with_blocks(
     options: &Options,
     mode: &Mode,
 ) -> Result<String> {
-    let formatted = format_text(path, kind, text, options)?;
     if !matches!(kind.group(), Group::Markdown) {
-        return Ok(formatted);
+        return format_text(path, kind, text, options);
     }
+    mode.python_blocks.check(path, text)?;
+    let formatted = format_text(path, kind, text, options)?;
     Ok(mode
         .python_blocks
         .format(path, &formatted, verbatim_lines)

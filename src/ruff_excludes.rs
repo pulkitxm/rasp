@@ -149,12 +149,19 @@ impl Unreadable {
         path.starts_with(&self.dir)
     }
 
-    pub(crate) fn message(&self, root: &Path, undone: &str) -> String {
+    pub(crate) fn cause(&self, root: &Path) -> String {
         format!(
-            "the Python files under {} were not {undone}, because ruff cannot read {}: {}",
-            engine::relative(root, &self.dir),
+            "ruff cannot read {}: {}",
             engine::relative(root, &self.config),
             self.reason.lines().next().unwrap_or_default(),
+        )
+    }
+
+    pub(crate) fn message(&self, root: &Path, undone: &str) -> String {
+        format!(
+            "the Python files under {} were not {undone}, because {}",
+            engine::relative(root, &self.dir),
+            self.cause(root),
         )
     }
 }

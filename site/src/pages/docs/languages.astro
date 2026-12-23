@@ -248,7 +248,7 @@ const sections: Section[] = [
       {
         code: '[rules]\n"shellcheck/SC2034" = "off"\n"hadolint/DL3008" = "warn"\nactionlint = "warn"\n\n[[overrides]]\nfiles = ["legacy/**"]\nrules = { clippy = "off" }',
       },
-      "ruff and oxlint keep their own configuration: `ruff.toml` or `[lint.python]`, and `.oxlintrc.json` or `oxlint.config.ts`.",
+      "ruff and oxlint keep their own configuration: `ruff.toml` or `[lint.python]`, and `.oxlintrc.json` or `oxlint.config.ts`. When ruff cannot read its configuration, `rasp fmt` leaves the Markdown files with Python blocks below it alone, names each one and exits `2`.",
     ],
   },
   {

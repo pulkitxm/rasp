@@ -132,12 +132,12 @@ fn a_named_markdown_file_with_python_blocks_is_not_clean_when_ruff_cannot_read_a
     ] {
         std::fs::write(project.path().join(name), text).unwrap();
         let output = rasp(project.path(), &["fmt", name]);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(code), "{name}: {stderr}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(code), "{name}: {stdout}");
         assert_eq!(
-            stderr.contains("pyproject.toml"),
+            stdout.contains("pyproject.toml") && stdout.contains(&format!("failed {name}  ")),
             code == 2,
-            "{name}: {stderr}"
+            "{name}: {stdout}"
         );
     }
 }
@@ -180,9 +180,102 @@ fn the_python_blocks_of_markdown_are_the_ones_that_ruff_formats() {
         assert_eq!(output.status.code(), Some(0), "{name}");
         let formatted = std::fs::read_to_string(healthy.path().join(name)).unwrap();
         let output = rasp(broken.path(), &["fmt", name]);
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
         let changed = formatted.contains("x = 1");
         let reported = output.status.code() == Some(2);
-        assert_eq!(reported, changed, "{name}: {formatted}{stderr}");
+        assert_eq!(reported, changed, "{name}: {formatted}{stdout}");
     }
+}
+
+const BLOCK: &str = "```py\nx = 1\n```\n";
+
+fn nested(root_config: &str, nested_config: &str) -> tempfile::TempDir {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    std::fs::create_dir_all(root.join("bad dir")).unwrap();
+    for (name, text) in [
+        ("pyproject.toml", root_config),
+        ("good.py", "x = 1\n"),
+        ("doc.md", BLOCK),
+        ("plain.md", "# A\n"),
+        ("bad dir/pyproject.toml", nested_config),
+        ("bad dir/doc.md", BLOCK),
+        ("bad dir/plain.md", "# A\n"),
+    ] {
+        std::fs::write(root.join(name), text).unwrap();
+    }
+    for args in [&["init", "-q"][..], &["add", "doc.md", "plain.md"]] {
+        let done = Command::new("git").args(args).current_dir(root).status();
+        assert!(done.unwrap().success());
+    }
+    project
+}
+
+#[test]
+fn every_markdown_file_that_ruff_did_not_look_at_is_told() {
+    let broken = "[tool.ruff]\nline-length = \"x\"\n";
+    let inner = nested("", broken);
+    let outer = nested(broken, "");
+    for (project, args, told) in [
+        (&inner, &["."][..], &["bad dir/doc.md"][..]),
+        (&inner, &["bad dir"], &["bad dir/doc.md"]),
+        (&inner, &["bad dir/doc.md"], &["bad dir/doc.md"]),
+        (&inner, &["good.py", "bad dir/doc.md"], &["bad dir/doc.md"]),
+        (&inner, &["--staged"], &[]),
+        (&inner, &["bad dir/plain.md", "good.py"], &[]),
+        (&outer, &["--staged"], &["doc.md"]),
+        (
+            &outer,
+            &["doc.md", "bad dir/doc.md"],
+            &["doc.md", "bad dir/doc.md"],
+        ),
+        (&outer, &["plain.md"], &[]),
+    ] {
+        for mode in [&["fmt"][..], &["fmt", "--check"], &["fmt", "--diff"]] {
+            let output = rasp(project.path(), &[mode, args].concat());
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let shown = format!("{mode:?} {args:?}: {stdout}{stderr}");
+            let code = if told.is_empty() { 0 } else { 2 };
+            assert_eq!(output.status.code(), Some(code), "{shown}");
+            for name in told {
+                let line =
+                    format!("failed {name}  its Python blocks were not formatted, because ruff ");
+                assert_eq!(stdout.matches(&line).count(), 1, "{shown}");
+            }
+            assert_eq!(
+                stdout.matches("Python blocks").count(),
+                told.len(),
+                "{shown}"
+            );
+        }
+    }
+    std::fs::write(
+        outer.path().join("rasp.toml"),
+        "[files]\nexclude = [\"doc.md\"]\n",
+    )
+    .unwrap();
+    let output = rasp(outer.path(), &["fmt", "--check", "doc.md"]);
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[test]
+fn a_repaired_config_formats_the_blocks_of_a_file_that_was_told() {
+    let project = nested("[tool.ruff]\nline-length = \"x\"\n", "");
+    let doc = project.path().join("doc.md");
+    std::fs::write(&doc, "```py\nx=1\n```\n").unwrap();
+    let output = rasp(project.path(), &["fmt", "doc.md"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(std::fs::read_to_string(&doc).unwrap(), "```py\nx=1\n```\n");
+    std::fs::write(project.path().join("pyproject.toml"), "").unwrap();
+    let output = rasp(project.path(), &["fmt", "doc.md"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(std::fs::read_to_string(&doc).unwrap(), BLOCK);
+    std::fs::write(
+        project.path().join("pyproject.toml"),
+        "[tool.ruff]\nline-length = \"x\"\n",
+    )
+    .unwrap();
+    let output = rasp(project.path(), &["fmt", "--check", "doc.md"]);
+    assert_eq!(output.status.code(), Some(2));
 }

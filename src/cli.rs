@@ -2323,15 +2323,13 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             .paths
             .iter()
             .all(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "md"));
-    let (discovered, unread) = if stdin || only_plain_files {
-        (python::Discovered::default(), None)
+    let python::Discovered { mut blocks, others } = if stdin || only_plain_files {
+        python::Discovered::default()
     } else {
-        match python::discovered(&prepared.ruff_args, &prepared.overrides) {
-            Ok(discovered) => (discovered, None),
-            Err(error) => (python::Discovered::default(), Some(error)),
-        }
+        python::discovered(&prepared.ruff_args, &prepared.overrides)
+            .unwrap_or_else(|error| python::Discovered::failed(&error))
     };
-    let python::Discovered { blocks, others } = discovered;
+    blocks.skip(&prepared.root, &prepared.unreadable);
     let range = flags.span()?;
     let mut codes = Vec::new();
     prepared.unreadable.retain(|config| config.holds_python);
@@ -2358,15 +2356,21 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
                 }
                 Err(error) => {
                     codes.push(2);
-                    let failed = python_failed(&error, &flags)?;
-                    ruff = summarized.then_some(failed);
+                    if flags.level() >= LogLevel::Error {
+                        writeln!(std::io::stderr().lock(), "error: {error:#}")?;
+                    }
+                    ruff = summarized.then_some(Ruff {
+                        captured: None,
+                        others: Some(output::Others {
+                            changed: 0,
+                            failed: 1,
+                            files: 1,
+                            duration: std::time::Duration::ZERO,
+                        }),
+                    });
                 }
             }
         }
-    } else if let Some(error) = unread.filter(|_| has_python_blocks(&prepared.paths)) {
-        codes.push(2);
-        let failed = python_failed(&error, &flags)?;
-        ruff = (!flags.diff).then_some(failed);
     }
     if native {
         codes.push(format_web(&prepared, &flags, range, ruff.as_ref(), blocks)?);
@@ -2384,29 +2388,6 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn python_failed(error: &anyhow::Error, flags: &WebFlags) -> Result<Ruff> {
-    if flags.level() >= LogLevel::Error {
-        writeln!(std::io::stderr().lock(), "error: {error:#}")?;
-    }
-    Ok(Ruff {
-        captured: None,
-        others: Some(output::Others {
-            changed: 0,
-            failed: 1,
-            files: 1,
-            duration: std::time::Duration::ZERO,
-        }),
-    })
-}
-
-fn has_python_blocks(paths: &[PathBuf]) -> bool {
-    paths
-        .iter()
-        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
-        .filter_map(|path| std::fs::read_to_string(path).ok())
-        .any(|text| python::has_blocks(&text))
 }
 
 fn format_python(
