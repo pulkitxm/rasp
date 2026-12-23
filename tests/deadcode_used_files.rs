@@ -718,6 +718,8 @@ fn every_way_to_start_a_script_keeps_it() {
         "nyc -r tsx -r ts-node mocha tools/a.js",
         "read -r A <<< \\\"$(date)\\\"\\nsh <<E\\ncd tools\\nnode a.js\\nE",
         "echo x >> \\\"my log.txt\\\"\\nsh <<E\\nnode tools/a\\nE",
+        "case $1 in a) { cd lib && ls; } ;; esac; X=`cd tools; node a.js`",
+        "if cd lib; then ls; fi; (cd tools; node a)",
         "release-it --hook \\\"tsx tools/a.js\\\"",
         "node ./node_modules/.bin/tsx tools/a.js",
         "firebase emulators:exec \\\"node tools/a.js\\\"",
@@ -935,6 +937,19 @@ fn long_comments_pages_and_configs_take_little_time() {
         "{{\"name\":\"t\",\"scripts\":{{\"x\":\"{nested}\",\"y\":\"[ x ];{folders}{starts}\"}}}}"
     );
     ends_soon(&[("package.json", &manifest)]);
+}
+
+#[test]
+fn a_folder_entered_after_a_branch_may_be_in_either_one() {
+    let script = "if test -d x; then cd left; else cd right; fi; cd tools; node a";
+    let manifest = format!("{{\"name\":\"t\",\"scripts\":{{\"x\":\"{script}\"}}}}");
+    let files = [
+        ("package.json", manifest.as_str()),
+        ("left/tools/a.js", EMPTY),
+        ("right/tools/a.js", EMPTY),
+        ("other/tools/a.js", EMPTY),
+    ];
+    assert_eq!(unused(&files), ["files other/tools/a.js"]);
 }
 
 #[test]

@@ -454,7 +454,7 @@ fn enter(folder: &mut String, target: &str) {
 
 const QUOTED: &str = "$(";
 
-const FOLDERS: usize = 8;
+const FOLDERS: usize = 12;
 
 struct Outside {
     folder: String,
@@ -520,9 +520,19 @@ impl Places {
     fn enter(&mut self, target: &str) {
         enter(&mut self.folder, target);
         enter(&mut self.unbranched, target);
-        for folder in [&self.folder, &self.unbranched] {
-            if !folder.is_empty() && !self.reached.contains(folder) {
-                self.reached.push(folder.clone());
+        let mut entered = if self.reached.len() * 3 < FOLDERS {
+            self.reached.clone()
+        } else {
+            Vec::new()
+        };
+        entered.push(String::new());
+        for folder in &mut entered {
+            enter(folder, target);
+        }
+        entered.extend([self.folder.clone(), self.unbranched.clone()]);
+        for folder in entered {
+            if !folder.is_empty() && !self.reached.contains(&folder) {
+                self.reached.push(folder);
             }
         }
         let extra = self.reached.len().saturating_sub(FOLDERS);
