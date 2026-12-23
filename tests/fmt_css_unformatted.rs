@@ -1841,3 +1841,44 @@ fn a_less_interpolation_in_a_custom_property_is_no_block() {
 ",
     );
 }
+
+#[test]
+fn an_address_in_parentheses_keeps_the_value_as_written() {
+    check(
+        "a.scss",
+        "$a: (b: url(http://c), d:   e);
+$a: f(url(//c.d),1.0   \"x\");
+$a: url(http://c)   d;
+@include a(url(http://c),1.50);
+a { b: image-set(url(//a.b)   1x,
+    c 2x); }
+@if   f(url(http://c),d) { a { b: c } }
+",
+    );
+    check(
+        "a.less",
+        "a { b: image-set(url(//a.b)   1x, c   2x); }
+",
+    );
+    check(
+        "a.css",
+        "a { b: image-set(url(//a.b)   1x, c   2x); }
+",
+    );
+}
+
+#[test]
+fn a_filter_in_a_variable_stays_as_it_is() {
+    check(
+        "a.scss",
+        "$f: progid:DXImageTransform.Microsoft.Alpha(Opacity=50);
+",
+    );
+    check_prints(
+        "a.less",
+        "@f:progid:DXImageTransform.Microsoft.Alpha(Opacity=50);
+",
+        "@f: progid:DXImageTransform.Microsoft.Alpha(Opacity=50);
+",
+    );
+}

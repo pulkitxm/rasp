@@ -22,7 +22,7 @@ use crate::{
     comments::write_whole_text,
     format::byte_set,
     print::{
-        CssFormatter, format_with, selector::SelectorListStyle, selector_text, trim,
+        CssFormatter, format_with, selector::SelectorListStyle, selector_text, statement, trim,
         value,
     },
 };
@@ -2219,6 +2219,25 @@ pub(super) fn important_start(value: &str) -> Option<u32> {
         .then_some(offset(before.len()))
 }
 
+/// `image-set(url(//a.b) 1x)`: Prettier reads the `//` in parentheses as a comment
+/// that hides the `)`, and prints a value that it cannot read as written.
+fn holds_a_nested_address(value: &str) -> bool {
+    if !value.contains("//") {
+        return false;
+    }
+    let mut end = 0;
+    let mut depth = 0i32;
+    statement::opaque_parts(value, false).any(|part| {
+        for byte in value[end..part.start].bytes() {
+            depth += i32::from(byte == b'(') - i32::from(byte == b')');
+        }
+        end = part.end;
+        depth > 0
+            && value.as_bytes()[part.start].eq_ignore_ascii_case(&b'u')
+            && value[part].contains("//")
+    })
+}
+
 pub(super) fn write_value<'a>(
     span: Span,
     place: Place,
@@ -2248,6 +2267,11 @@ pub(super) fn write_value<'a>(
         }
         f.context().comments().take_before(span.end);
         write!(f, text(source));
+        return true;
+    }
+    if source.starts_with("progid:") || holds_a_nested_address(source) {
+        f.context().comments().take_before(span.end);
+        write_whole_text(source, f);
         return true;
     }
     let Some(node) =
@@ -2294,6 +2318,15 @@ pub(super) fn write_at_rule_value<'a>(
         write_single(source, f);
         return true;
     }
+    if holds_a_nested_address(source) {
+        f.context().comments().take_before(span.end);
+        write!(f, space());
+        write_whole_text(source, f);
+        if scope == AtRuleScope::Control {
+            write!(f, space());
+        }
+        return true;
+    }
     let source: &'a str = match join_split_tokens(source, is_expression) {
         Some(joined) => f.allocator().alloc_str(&joined),
         None => source,
@@ -2325,6 +2358,12 @@ pub(super) fn write_plain_params(span: Span, f: &mut CssFormatter<'_, '_>) -> bo
         return false;
     }
     let source = trim(f.context().source_text().text_for(&span));
+    if holds_a_nested_address(source) {
+        f.context().comments().take_before(span.end);
+        write!(f, space());
+        write_whole_text(source, f);
+        return true;
+    }
     let Some(node) = parse_params(source, span, f) else {
         return false;
     };
