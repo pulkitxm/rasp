@@ -32,6 +32,10 @@ impl Content {
         }
     }
 
+    fn is_but_for_ids(&self, staged: &[u8], top: &Path, file: &str) -> bool {
+        self.is_but_for(staged, without_ids) && has_ident(top, file)
+    }
+
     fn is_but_for(&self, staged: &[u8], plain: impl Fn(&[u8]) -> Vec<u8>) -> bool {
         match self {
             Self::Text(text) => plain(text) == plain(staged),
@@ -193,9 +197,9 @@ impl Unstaged {
         for kept in &mut self.kept {
             let staged = staged(&self.top, &kept.file);
             let is_staged = staged.as_ref().is_some_and(|staged| {
-                kept.staged
-                    .as_ref()
-                    .is_some_and(|content| content.is(staged))
+                kept.staged.as_ref().is_some_and(|content| {
+                    content.is(staged) || content.is_but_for_ids(staged, &self.top, &kept.file)
+                })
             });
             if !is_staged && !is_unsteady(&self.top, &kept.file, staged.as_deref()) {
                 saved.push(kept.file.clone());
@@ -213,8 +217,7 @@ impl Unstaged {
                 let is_known = kept.staged.as_ref() != Some(&now)
                     && staged(&self.top, &kept.file).is_some_and(|staged| {
                         now.is_but_for(&staged, unix_lines)
-                            || (now.is_but_for(&staged, without_ids)
-                                && has_ident(&self.top, &kept.file))
+                            || now.is_but_for_ids(&staged, &self.top, &kept.file)
                     });
                 is_known.then(|| (kept.file.clone(), now))
             })

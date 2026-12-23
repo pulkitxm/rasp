@@ -606,7 +606,7 @@ fn a_fix_in_a_file_with_an_id_is_not_taken_for_a_save() {
         "*.txt ident\n",
     );
     let dir = dir.path();
-    let text = ["$Id$\n", &lines()].concat();
+    let text = ["$Id$ $$Id$$\n", &lines()].concat();
     put(dir, "a.txt", &text);
     commit_all(dir);
     put(dir, "a.txt", &text.replace("line 2\n", "line two\n"));

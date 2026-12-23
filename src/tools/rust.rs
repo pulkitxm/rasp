@@ -358,6 +358,7 @@ struct Fixes {
     suggestions: Vec<(String, rustfix::Suggestion)>,
     broken: BTreeSet<(String, String)>,
     read: BTreeMap<String, String>,
+    unfinished: Option<String>,
 }
 
 impl Fixes {
@@ -578,12 +579,16 @@ fn clippy(
             fixes: Vec::new(),
         });
     }
-    if !output.status.success() && found.is_empty() {
-        bail!(
+    if !output.status.success() && !found.iter().any(|item| item.severity == Severity::Error) {
+        let failed = format!(
             "cargo clippy failed in {}: {}",
             workspace.display(),
             super::reason(&output)
         );
+        if found.is_empty() {
+            bail!(failed);
+        }
+        fixes.unfinished = Some(failed);
     }
     Ok(found)
 }
@@ -632,6 +637,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
             continue;
         }
         let known = offered.broken.clone();
+        let was_finished = offered.unfinished.is_none();
         for _ in 0..FIX_PASSES {
             let applied = apply(root, &workspace, &wanted, offered);
             left.extend(applied.left);
@@ -640,7 +646,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
             offered = Fixes::default();
             while !edits.is_empty() {
                 offered = Fixes::of(root, &wanted);
-                if let Err(error) = clippy(&cargo, root, &workspace, online, &mut offered) {
+                let ran = clippy(&cargo, root, &workspace, online, &mut offered);
+                let unfinished = offered.unfinished.take().filter(|_| was_finished);
+                if let Some(error) = ran.err().or_else(|| unfinished.map(anyhow::Error::msg)) {
                     all.fail(error);
                     undo(root, edits, &mut left);
                     continue 'workspaces;

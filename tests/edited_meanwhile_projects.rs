@@ -466,10 +466,32 @@ fn a_file_that_is_used_through_a_link_is_not_removed() {
             "real.js",
             vec![("real.js", "console.log(1);\n")],
         ),
+        (
+            "used.js",
+            "node_modules/k/k.js",
+            vec![
+                (".gitignore", "node_modules\n"),
+                ("index.js", "import \"./used.js\";\n"),
+                ("node_modules/k/k.js", "console.log(1);\n"),
+            ],
+        ),
+        (
+            "packages/a/used.js",
+            "../../shared/x.js",
+            vec![
+                ("shared/x.js", "console.log(1);\n"),
+                ("packages/a/index.js", "import \"./used.js\";\n"),
+            ],
+        ),
     ] {
         let dir = project(&files);
+        let root = if link.starts_with("packages") {
+            dir.path().join("packages/a")
+        } else {
+            dir.path().to_path_buf()
+        };
         write(
-            dir.path(),
+            &root,
             &[
                 ("package.json", package),
                 ("unused.js", "export const a = 1;\n"),
@@ -477,11 +499,11 @@ fn a_file_that_is_used_through_a_link_is_not_removed() {
         );
         symlink(target, dir.path().join(link)).unwrap();
         let args = ["deadcode", "--fix", "--allow-remove-files"];
-        let output = pause::rasp(dir.path(), &args, None);
+        let output = pause::rasp(&root, &args, None);
         let said = said(&output);
         assert!(dir.path().join(link).is_symlink(), "{said}");
         assert!(dir.path().join(link).exists(), "{said}");
-        assert!(!dir.path().join("unused.js").exists(), "{said}");
+        assert!(!root.join("unused.js").exists(), "{said}");
     }
 }
 
