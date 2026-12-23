@@ -118,6 +118,7 @@ A script that cannot be read is reported even when `# shellcheck disable=all` st
 Rare differences are open in odd code that no file of the projects has:
 
 - `m[{a,b}]=1` is valid for an associative array. The official tool checks the script, and rasp says that it cannot read it.
+- When a function runs `declare -g x=1` while its caller hides `x`, rasp takes the new value for the next `$x` in that function. The shell still shows the hidden one. The official tool does the same when the caller has a local `x`, but not in `f() { x=$1; declare -g x=1; echo $x; }; x=2 f "$1"`. `declare -g x+=b` behind a local starts from the local in both tools, and the shell starts from the global.
 - `let i=i+1; # next` is formatted by shfmt to `let i=i+1 # next`, which shfmt cannot read again. rasp leaves the file as it was, with a message.
 
 Flaws of the official tool found on the way:
