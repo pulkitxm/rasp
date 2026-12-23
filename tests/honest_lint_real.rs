@@ -1058,3 +1058,40 @@ fn only_files_that_cgo_leaves_out_are_blamed_on_cgo() {
         ]
     );
 }
+
+#[test]
+fn firmware_whose_tests_cannot_be_built_is_linted() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            &format!("{}[profile.dev]\npanic = \"abort\"\n", package("one")),
+        ),
+        (
+            "src/main.rs",
+            "#![no_std]\n#![no_main]\nmod led;\n\n#[panic_handler]\nfn halt(_: &core::panic::PanicInfo) -> ! {\n    led::on();\n    loop {}\n}\n",
+        ),
+        ("src/led.rs", "pub const fn on() {}\n"),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(ran.failed, [""; 0], "{}", ran.text);
+    assert_eq!(ran.skipped, [], "{}", ran.text);
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
+}
+
+#[test]
+fn terraform_files_whose_config_cannot_load_do_not_count_as_linted() {
+    let variable = "variable \"a\" {\n  type = string\n}\n";
+    let project = Project::new(&[
+        ("good/main.tf", variable),
+        ("own/main.tf", variable),
+        (
+            "own/.tflint.hcl",
+            "plugin \"not-there\" {\n  enabled = true\n}\n",
+        ),
+    ]);
+    let ran = project.lint(&[]);
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
+    assert_eq!(ran.failed.len(), 1, "{}", ran.text);
+    assert!(ran.failed[0].contains("own/.tflint.hcl"), "{}", ran.text);
+    assert!(ran.text.contains("\"filesChecked\": 1,"), "{}", ran.text);
+}

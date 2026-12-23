@@ -412,6 +412,7 @@ struct Fixes {
     suggestions: Vec<(String, rustfix::Suggestion)>,
     broken: BTreeSet<(String, String)>,
     without_place: BTreeSet<(PathBuf, String)>,
+    has_no_harness: bool,
     trouble: Option<Trouble>,
     compiled: Compiled,
 }
@@ -522,6 +523,8 @@ fn stale_lockfile(root: &Path, lock: &Path) -> Found {
     }
 }
 
+const NO_TEST_HARNESS: [&str; 2] = ["can't find crate for `test`", "(which `test` depends on)"];
+
 fn suggestion(line: &str) -> Option<rustfix::Suggestion> {
     let Suggested { message } = serde_json::from_str(line).ok()?;
     rustfix::collect_suggestions(
@@ -609,6 +612,12 @@ fn clippy(
             .as_ref()
             .map_or("rustc", |code| code.code.as_str());
         let is_broken = message.level == "error" && (code == "rustc" || compile_error(code));
+        let said = message.rendered.as_ref().unwrap_or(&message.text);
+        if is_broken && NO_TEST_HARNESS.iter().any(|sign| said.contains(sign)) {
+            fixes.compiled.stop_at(line, false);
+            fixes.has_no_harness = true;
+            continue;
+        }
         let span = message.spans.iter().find(|span| span.is_primary);
         if span.is_none() && (!is_broken || message.text.starts_with("aborting due to ")) {
             continue;
@@ -652,7 +661,8 @@ fn clippy(
             fixes: Vec::new(),
         });
     }
-    let has_error = !fixes.without_place.is_empty()
+    let has_error = fixes.has_no_harness
+        || !fixes.without_place.is_empty()
         || found.iter().any(|item| item.severity == Severity::Error);
     fixes.trouble = trouble::of(&output, has_error, online);
     if !output.status.success() {

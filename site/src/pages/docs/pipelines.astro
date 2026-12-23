@@ -630,7 +630,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       file passed to <code>--config</code>);
     </li>
     <li>
-      the values of the <code>pass_env</code> variables;
+      the values of the <code>pass_env</code> variables, and of variables that
+      choose what a compiler builds, such as <code>GOOS</code>,{" "}
+      <code>CGO_ENABLED</code> and <code>RUSTFLAGS</code>;
     </li>
     <li>the keys of every dependency;</li>
     <li>
