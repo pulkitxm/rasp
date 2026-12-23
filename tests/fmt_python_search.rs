@@ -65,6 +65,10 @@ fn fmt(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
     )
 }
 
+fn is_config(rel: &str) -> bool {
+    Path::new(rel).extension().is_some_and(|ext| ext == "toml")
+}
+
 fn texts(root: &Path) -> Vec<String> {
     FILES
         .iter()
@@ -79,13 +83,13 @@ fn a_whole_project_is_formatted_like_each_of_its_files() {
     assert_eq!(fmt(whole.path(), &[]).0, Some(0));
     for (rel, _) in FILES {
         let formatted = !matches!(*rel, "quiet/left.py" | "hidden/gone/c.py");
-        if formatted && !rel.ends_with(".toml") && !rel.ends_with("/.md") {
+        if formatted && !is_config(rel) && !rel.ends_with("/.md") {
             assert_eq!(fmt(single.path(), &[rel]).0, Some(0), "{rel}");
         }
     }
     let (whole, single) = (texts(whole.path()), texts(single.path()));
     for (((rel, before), whole), single) in FILES.iter().zip(&whole).zip(&single) {
-        if !rel.ends_with(".toml") {
+        if !is_config(rel) {
             assert_eq!(whole, single, "{rel}");
         }
         if matches!(*rel, "quiet/left.py" | "hidden/gone/c.py") {

@@ -292,8 +292,9 @@ fn a_python_name_that_is_not_utf8_leaves_the_other_findings() {
     std::fs::write(root.join(raw), "import sys\n").unwrap();
     let report = report(&root, &[]);
     assert_eq!(engine(&report, "ruff")["ran"], true);
-    let unused = |rule: &&str| *rule == "ruff/F401";
-    assert_eq!(rules(&report).iter().filter(unused).count(), 2);
+    let mut found = rules(&report);
+    found.retain(|rule| rule == "ruff/F401");
+    assert_eq!(found.len(), 2);
 }
 
 #[cfg(unix)]

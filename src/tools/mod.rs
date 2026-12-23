@@ -1041,7 +1041,9 @@ fn with_readable_names(root: &Path, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
     files.retain(|file| {
         file.to_str().is_some()
             || match linter(file) {
-                None | Some(Linter::Sqruff) => true,
+                None => true,
+                #[cfg(feature = "sql")]
+                Some(Linter::Sqruff) => true,
                 Some(linter) => readable(root, file, linter.tool()),
             }
     });
