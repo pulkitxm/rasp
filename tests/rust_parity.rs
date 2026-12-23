@@ -747,3 +747,112 @@ fn lint_reuses_a_target_the_project_already_has() {
         .count();
     assert_eq!(builds, 0, "no second build in the cache");
 }
+
+const BROKEN_FILES: &[(&str, &str)] = &[
+    (
+        "good/Cargo.toml",
+        "[package]\nname = \"good\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    ),
+    (
+        "good/src/lib.rs",
+        "pub fn one() -> i32 {\n    return 1;\n}\n",
+    ),
+    (
+        "bad/Cargo.toml",
+        "[package]\nname = \"bad\"\nversion = \"0.1.0\"\nedition = \"2099\"\n",
+    ),
+    (
+        "bad/src/lib.rs",
+        "pub fn two() -> i32 {\n    return 2;\n}\n",
+    ),
+];
+
+#[test]
+fn lint_says_when_cargo_cannot_read_a_manifest() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with("broken", BROKEN_FILES);
+    let output = rasp(&root, &["lint", "--output-format", "json", "."]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stdout.contains("\"complete\": false")
+            && stderr.contains("clippy could not lint bad/Cargo.toml"),
+        "a crate clippy never checked is not reported as clean: {stdout}{stderr}"
+    );
+    assert!(
+        stdout.contains("good/src/lib.rs"),
+        "the other crate is still linted: {stdout}{stderr}"
+    );
+}
+
+#[test]
+fn lint_says_when_a_build_script_stops_clippy() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with("stopped", SPLIT_FILES);
+    std::fs::write(
+        root.join("alpha/build.rs"),
+        "fn main() { panic!(\"no\") }\n",
+    )
+    .unwrap();
+    let output = rasp(&root, &["lint", "--output-format", "json", "."]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stdout.contains("\"complete\": false")
+            && stderr.contains("clippy could not lint Cargo.toml"),
+        "a crate clippy never checked is not reported as clean: {stdout}{stderr}"
+    );
+    assert!(
+        stdout.contains("beta/src/lib.rs"),
+        "the findings of the other crate stay: {stdout}{stderr}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn lint_asks_cargo_about_a_workspace_once() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with("once", SPLIT_FILES);
+    let outside = tempfile::tempdir().unwrap();
+    let log = outside.path().join("log");
+    let wrapper = outside.path().join("cargo");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\necho \"$1\" >> '{}'\nexec cargo \"$@\"\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for name in ["three", "four", "five"] {
+        std::fs::write(root.join(format!("beta/src/{name}.rs")), "").unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "."])
+        .current_dir(&root)
+        .env("RASP_CARGO", &wrapper)
+        .env("CARGO_BUILD_JOBS", "1")
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    let calls = std::fs::read_to_string(&log).unwrap();
+    let asked = calls
+        .lines()
+        .filter(|call| ["metadata", "locate-project"].contains(call))
+        .count();
+    assert_eq!(
+        asked,
+        1,
+        "{calls}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
