@@ -23,6 +23,7 @@ pub use check::check;
 pub use keyword::Keyword;
 pub use number::Number;
 pub use parser::parse;
+pub(crate) use text::escape_of;
 pub use text::string_value;
 pub use token::{Cursor, Span, TokenId, TokenKind, Tokens};
 

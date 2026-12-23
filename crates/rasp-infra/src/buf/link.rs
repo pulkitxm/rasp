@@ -7,12 +7,12 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::features::Features;
+use super::features::{Features, Visibility};
 use super::locate::{is_scalar, scalar_of};
 use super::names::{append, scope_of};
 use super::option::{OptionUse, Options, collect};
 use super::table::Table;
-use super::unit::{Edition, Member, Unit, canonical, generic_map};
+use super::unit::{Member, Unit, canonical, generic_map};
 use crate::limit;
 use crate::proto::tree::{Expr, FieldExpr, Path, Type as TypeExpr, TypeList};
 use crate::proto::{Keyword, Span, Tokens};
@@ -563,7 +563,11 @@ impl<'a> Linker<'_, 'a> {
         };
         match ty.visibility {
             Some(keyword) => keyword == Keyword::Export,
-            None => unit.edition < Edition::Edition2024 || ty.parent.is_none(),
+            None => match unit.visibility {
+                Visibility::ExportAll => true,
+                Visibility::ExportTop => ty.parent.is_none(),
+                Visibility::LocalAll | Visibility::Strict => false,
+            },
         }
     }
 

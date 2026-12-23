@@ -4,6 +4,8 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+use std::ops::Range;
+
 pub(super) struct Escape {
     pub(super) length: usize,
     pub(super) valid: bool,
@@ -125,6 +127,20 @@ pub fn string_value(literal: &str) -> Vec<u8> {
         }
     }
     value
+}
+
+pub(crate) fn escape_of(literal: &str, byte: u8) -> Option<Range<usize>> {
+    let mut from = 0;
+    loop {
+        let rest = literal.get(from..)?;
+        let start = from + rest.find('\\')?;
+        let Escape { length, value, .. } = scan_escape(literal.get(start + 1..)?);
+        let end = start + 1 + length;
+        if matches!(value, Value::Byte(found) if found == byte) {
+            return Some(start..end);
+        }
+        from = end;
+    }
 }
 
 #[cfg(test)]

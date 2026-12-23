@@ -9,6 +9,7 @@ mod ranges;
 mod shape;
 mod style;
 mod support;
+mod visibility;
 
 pub(super) use ranges::{Numbers, fields, is_set};
 
@@ -101,6 +102,7 @@ pub(super) fn verify<'a>(
     }
     verifier.types();
     verifier.extensions_allowed();
+    verifier.visibility();
     verifier.style();
     verifier.limits_of_options();
     verifier.feature_support();

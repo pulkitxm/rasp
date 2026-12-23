@@ -159,6 +159,7 @@ impl<'v> Verifier<'v, '_> {
             return;
         }
         for slot in &message.slots {
+            self.unicode(slot);
             let Some(mark) = first_mark(slot) else {
                 continue;
             };

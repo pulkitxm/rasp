@@ -142,7 +142,7 @@ These have no note:
 
 - `breaking` is read only to check its names and paths. `buf breaking` itself is not part of this.
 - A map with a key of type `bytes` in CEL gives a value where cel-go gives an error.
-- `json_name` of enum values with `pb.enumvalue.json`, exports of files with `STRICT` visibility, and string values that are not UTF-8.
+- `json_name` of enum values with `pb.enumvalue.json`.
 - Inputs that make protocompile report an internal error.
 
 ### Differences on purpose
@@ -150,6 +150,7 @@ These have no note:
 - Each `.proto` file is checked with the nearest `buf.yaml` or `buf.work.yaml` above it, as `buf lint` does in that folder. An old `buf.yaml` inside a module of an outer workspace belongs to that workspace, as in buf.
 - A broken module does not stop the others. buf ends at the first module that does not compile, so rasp has more findings there.
 - buf names one of several unknown rules in `ignore_only` at random, and reports an import cycle from a file that changes from run to run. rasp always names the first. Cycles of more than 500 files are shortened.
+- After a list with several texts in an option, buf does not look for texts that are not UTF-8, and it can end with an internal error. rasp reports each of them.
 - For a field whose type does not exist, buf adds "expected message type, found message type" with an empty name when the field is `lazy`, `packed` or `DELIMITED`. rasp reports only that the type does not exist.
 - A repository with its own copy of `cpp_features.proto`, `java_features.proto` or `go_features.proto` in another folder defines the numbers in it twice. buf reports that in its embedded file, which is not in the repository. rasp names the files that need the embedded file as not checked, with the same reason.
 - buf crashes with `assigning invalid type int32` for an example value of an enum or a wrapper type inside `repeated.items` or `map.values`. rasp checks the value.
