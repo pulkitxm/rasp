@@ -637,7 +637,7 @@ fn biome_spaces_delimiters_and_leaves_out_the_last_newline() {
         format("a.json", "{\"a\":1}\n").as_deref(),
         Some("{ \"a\": 1 }")
     );
-    assert!(format("a.css", "// x\na{b:c}\n").is_some());
+    assert!(format("a.css", "// x\na{b:c;}\n").is_some());
     assert_eq!(resolver.notes(), Vec::<String>::new());
     std::fs::write(project.root().join("big.js"), "a = 1;".repeat(10)).unwrap();
     assert_eq!(format("big.js", "a=1\n"), None);
@@ -655,8 +655,8 @@ fn biome_formats_the_first_script_of_a_component() {
     for (path, text, expected) in [
         (
             "a.vue",
-            "<template><a   /></template>\n<script setup lang=\"ts\" generic=\"T extends A<B>\">\n  const a:T=\"x\"\n</script>\n<style>\na{b:c}\n</style>\n",
-            "<template><a   /></template>\n<script setup lang=\"ts\" generic=\"T extends A<B>\">\nconst a: T = 'x';\n</script>\n<style>\na{b:c}\n</style>\n",
+            "<template><a   /></template>\n<script setup lang=\"ts\" generic=\"T extends A<B>\">\n  const a:T=\"x\"\n</script>\n<style>\na{b:c;}\n</style>\n",
+            "<template><a   /></template>\n<script setup lang=\"ts\" generic=\"T extends A<B>\">\nconst a: T = 'x';\n</script>\n<style>\na{b:c;}\n</style>\n",
         ),
         (
             "a.svelte",

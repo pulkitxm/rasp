@@ -24,7 +24,7 @@ static SVELTE_SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
     compile(r#"(?is)<script((?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?)>(?:\r?\n)?(.*?)</script>"#)
 });
 static OF_SCRIPT: LazyLock<Regex> =
-    LazyLock::new(|| compile(r"(?i)module|ecmascript|javascript|typescript|babel|jsx"));
+    LazyLock::new(|| compile("(?i)module|ecmascript|javascript|typescript|babel|jsx"));
 static FRONT_MATTER: LazyLock<Regex> =
     LazyLock::new(|| compile(r"(?sm)\A\s*---[ \t]*\r?\n(.*?)^---[ \t]*\r?$"));
 static LANG: LazyLock<Regex> = LazyLock::new(|| compile(r#"(?is)\slang\s*=\s*["']?([\w-]+)"#));
