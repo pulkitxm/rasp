@@ -254,8 +254,7 @@ fn files_that_the_configuration_leaves_out_stay_as_written() {
 #[test]
 fn an_exclude_of_a_shared_config_counts_from_the_folder_of_the_project() {
     let config = "inherit_from: config/shared.yml\n";
-    let shared =
-        "AllCops:\n  NewCops: disable\n  SuggestExtensions: false\n  Exclude:\n    - db/*schema.rb\n";
+    let shared = "AllCops:\n  NewCops: disable\n  SuggestExtensions: false\n  Exclude:\n    - db/*schema.rb\n";
     let files = [
         (".rubocop.yml", config),
         ("Gemfile", ""),
