@@ -33,6 +33,11 @@ pub(crate) fn note_unread(path: &Path, reason: &str) {
 
 pub(crate) fn has_unchecked() -> bool {
     HAS_UNCHECKED.load(Ordering::Relaxed)
+        || UNCHECKED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|(path, _)| may_be_wanted(path))
 }
 
 pub(crate) fn mark_unchecked() {
@@ -40,11 +45,6 @@ pub(crate) fn mark_unchecked() {
 }
 
 pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
-    if !may_be_wanted(path) {
-        report(path, reason);
-        return;
-    }
-    mark_unchecked();
     UNCHECKED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -71,6 +71,7 @@ pub(crate) fn failures() -> Vec<crate::engine::ToolFailure> {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .iter()
+        .filter(|(path, _)| may_be_wanted(path))
         .map(|(path, reason)| crate::engine::ToolFailure {
             tool: "rasp".to_owned(),
             problem: crate::engine::Problem::FileFailed,
