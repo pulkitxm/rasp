@@ -1730,7 +1730,7 @@ impl External {
         let requested: BTreeSet<tools::Linter> = lint_targets(setup)
             .iter()
             .filter(|target| target.is_file())
-            .filter_map(|target| tools::linter(target))
+            .flat_map(|target| tools::linters(target))
             .collect();
         let (fatal, skipped): (Vec<_>, Vec<_>) =
             self.failures.iter().partition(|(linter, error)| {

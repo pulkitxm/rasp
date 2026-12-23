@@ -1,3 +1,5 @@
+#![cfg(feature = "js")]
+
 use std::path::Path;
 use std::process::Command;
 
@@ -110,7 +112,7 @@ fn makefiles_packages_pages_and_composite_actions_are_checked_where_they_stand()
     let makefile = "all: a\n\t@echo $$HOME $@ $(X)\n\t$(Q)for i in $$LIST; do \\\n\t  rm \"$$i\" $$i; \\\n\tdone\n";
     let action = "runs:\n  using: composite\n  steps:\n    - run: cd $DIR && ls \"${{ inputs.a }}\"\n      shell: bash\n";
     let package = "{\n  \"scripts\": {\n    \"build\": \"rm -r \\\"$OUT\\\" $OUT\"\n  }\n}\n";
-    let page = "# Ä\n\n- b\n\n  ```sh\n  #!/bin/sh\n  ls $1\n  ```\n\n```sh\n$ ls $1\n```\n";
+    let page = "# Ä\n\n- b\n\n  ```sh\n  #!/bin/sh\n  ls $1\n  ```\n\n```sh\n$ ls $1\n```\n\n1. ```sh\n   #!/bin/bash\n   ls $1\n   ```\n";
     for ending in ["\n", "\r\n"] {
         let dir = repo(&[
             ("a b/Makefile", &makefile.replace('\n', ending)),
@@ -126,6 +128,7 @@ fn makefiles_packages_pages_and_composite_actions_are_checked_where_they_stand()
                 "a b/Makefile:4:13 SC2086",
                 "action.yml:4:15 SC2086",
                 "docs/a.md:7:6 SC2086",
+                "docs/a.md:16:7 SC2086",
                 "web/package.json:3:30 SC2086",
             ],
             "{output}"
@@ -135,7 +138,7 @@ fn makefiles_packages_pages_and_composite_actions_are_checked_where_they_stand()
 
 #[test]
 fn settings_and_directives_apply_and_fixes_leave_the_file_alone() {
-    let text = "a:\n  script:\n    - |\n      # shellcheck disable=SC2086\n      echo $x\n      echo `b` $y\n";
+    let text = "a:\n  script:\n    - |\n      # shellcheck disable=SC2086\n      echo $x\n      echo $y\n  after_script:\n    - echo `b` $y\n";
     let dir = repo(&[
         (".gitlab-ci.yml", text),
         (".shellcheckrc", "disable=SC2046\n"),
@@ -143,7 +146,7 @@ fn settings_and_directives_apply_and_fixes_leave_the_file_alone() {
     let (found, output, _) = lint(dir.path(), &["--fix", "."]);
     assert_eq!(
         found,
-        [".gitlab-ci.yml:6:12 SC2006", ".gitlab-ci.yml:6:16 SC2086"],
+        [".gitlab-ci.yml:8:12 SC2006", ".gitlab-ci.yml:8:16 SC2086"],
         "{output}"
     );
     let after = std::fs::read_to_string(dir.path().join(".gitlab-ci.yml")).unwrap();
@@ -163,5 +166,120 @@ fn a_file_that_cannot_be_read_is_not_reported_as_clean() {
         let dir = repo(&[(".gitlab-ci.yml", text)]);
         let (_, output, code) = lint(dir.path(), &["."]);
         assert_eq!(code, Some(0), "{text:?} {output}");
+    }
+}
+
+#[test]
+fn a_page_keeps_its_link_check() {
+    let page =
+        "# A\n\n[x](missing.md)\n\n```c\n#include <stdio.h>\n```\n\n```sh\n#!/bin/sh\nls $1\n```\n";
+    let dir = repo(&[("README.md", page)]);
+    for target in [".", "README.md"] {
+        let (found, output, code) = lint(dir.path(), &[target]);
+        assert_eq!(found, ["README.md:11:4 SC2086"], "{output}");
+        assert!(output.contains("links/missing-file"), "{output}");
+        assert_eq!(code, Some(1), "{output}");
+    }
+}
+
+#[test]
+fn lines_that_look_like_c_do_not_hide_a_file() {
+    let dir = repo(&[
+        (".gitlab-ci.yml", "#ifdef X\na:\n  script: ls $x\n"),
+        ("Makefile", "all:\n\tls $$x\n#define FOO 1\n"),
+    ]);
+    let (found, output, _) = lint(dir.path(), &["."]);
+    assert_eq!(
+        found,
+        [".gitlab-ci.yml:3:14 SC2086", "Makefile:2:5 SC2086"],
+        "{output}"
+    );
+}
+
+#[test]
+fn a_rule_that_is_off_also_silences_a_broken_file() {
+    let off = "[[overrides]]\nfiles = [\"fix/**\"]\nrules = { shellcheck = \"off\" }\n";
+    let files = [
+        ("fix/.gitlab-ci.yml", "a: [b\n"),
+        ("fix/Makefile", "a:\n\tls $$x\n"),
+    ];
+    for (config, complete) in [("", false), (off, true)] {
+        let dir = repo(&[files[0], files[1], ("rasp.toml", config)]);
+        let (found, output, code) = lint(dir.path(), &["."]);
+        assert_eq!(found.is_empty(), complete, "{output}");
+        assert_eq!(!output.contains("incomplete"), complete, "{output}");
+        assert_eq!(code, Some(0), "{output}");
+        let (_, output, code) = lint(dir.path(), &["fix/.gitlab-ci.yml"]);
+        assert_eq!(code, Some(if complete { 0 } else { 2 }), "{output}");
+    }
+}
+
+#[test]
+fn packages_and_actions_that_nothing_can_run_are_passed_over() {
+    let dir = repo(&[
+        ("package.json", "{ \"scripts\": {"),
+        ("a/action.yml", "{{ range }}\na: [\n"),
+    ]);
+    for target in [".", "package.json"] {
+        let (found, output, code) = lint(dir.path(), &[target]);
+        assert!(
+            found.is_empty() && !output.contains("incomplete"),
+            "{output}"
+        );
+        assert_eq!(code, Some(0), "{output}");
+    }
+}
+
+#[test]
+fn unknown_text_and_the_way_a_step_runs_are_respected() {
+    let action = "runs:\n  steps:\n    - shell: sh\n      run: ${{ inputs.a }} ( ; ls $x\n    - shell: sh\n      run: ls $x ( ; b\n    - shell: sh\n      run: |\n        x=1\n        [ \"${{ inputs.a }}\" = a ]\n";
+    let circle = "jobs:\n  a:\n    steps:\n      - run: echo 'export A=$B' >> $BASH_ENV\n";
+    let make = "SHELL := bash\n.SHELLFLAGS := -eu -o pipefail -c\na:\n\tcd foo; ls\n\tcd foo\n";
+    let package = "{\"scripts\": {\"a\": \"echo \\ud83d\\ude80 $x\", \"b\": \"cd foo\", \"c\": \"cd foo; ls\"}}\n";
+    let dir = repo(&[
+        ("action.yml", action),
+        (".circleci/config.yml", circle),
+        ("Makefile", make),
+        ("package.json", package),
+    ]);
+    let (found, output, _) = lint(dir.path(), &["."]);
+    let of = |name: &str| -> Vec<&str> {
+        let lines = found.iter().filter_map(|line| line.strip_prefix(name));
+        lines.collect()
+    };
+    let action = of("action.yml:");
+    assert!(action.iter().all(|line| line.starts_with("6:")), "{output}");
+    assert!(
+        action.iter().any(|line| line.ends_with("SC1088")),
+        "{output}"
+    );
+    assert_eq!(of(".circleci/config.yml:"), ["4:36 SC2086"], "{output}");
+    assert!(of("Makefile:").is_empty(), "{output}");
+    assert_eq!(
+        of("package.json:"),
+        ["1:38 SC2086", "1:64 SC2164"],
+        "{output}"
+    );
+}
+
+#[test]
+fn a_fix_from_inside_the_folder_leaves_the_file_alone() {
+    let circle = "jobs:\n  a:\n    steps:\n      - run: echo `ls` \"$x\"\n";
+    let gitlab = "a:\n  script: echo `ls` \"$x\"\n";
+    for (folder, name, text, place) in [
+        (".circleci", "config.yml", circle, "config.yml:4:19 "),
+        (".gitlab-ci", "all.yml", gitlab, "all.yml:2:16 "),
+        (".gitlab/ci", "b.yaml", gitlab, "b.yaml:2:16 "),
+    ] {
+        let path = format!("{folder}/{name}");
+        let dir = repo(&[(&path, text)]);
+        for args in [&["."][..], &[name], &["--fix", "."], &["--fix", name]] {
+            let (found, output, code) = lint(&dir.path().join(folder), args);
+            let want = [format!("{place}SC2006"), format!("{place}SC2046")];
+            assert_eq!(found, want, "{output}");
+            assert_eq!(code, Some(1), "{output}");
+            let after = std::fs::read_to_string(dir.path().join(&path)).unwrap();
+            assert_eq!(after, text, "{args:?}");
+        }
     }
 }

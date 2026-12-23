@@ -1,7 +1,5 @@
-use super::embedded::Step;
+use super::embedded::{Step, known};
 use super::text::Text;
-
-const SHELLS: [&str; 4] = ["sh", "bash", "dash", "ksh"];
 
 pub(super) fn steps(source: &str) -> Vec<Step> {
     let mut found = Vec::new();
@@ -25,26 +23,13 @@ pub(super) fn steps(source: &str) -> Vec<Step> {
                 script.push(text, at + cut);
             }
         }
-        if let Some(shell) = shell(&script.value) {
-            let text = script.value.clone();
-            found.push(Step::new(
-                (script, &text, Vec::new()),
-                (shell, ""),
-                Vec::new(),
-            ));
+        let first = script.value.lines().next();
+        let shell = first.filter(|line| line.starts_with("#!")).and_then(known);
+        if let Some((shell, _)) = shell {
+            found.push(Step::new(script, Vec::new(), (shell, ""), Vec::new()));
         }
     }
     found
-}
-
-fn shell(script: &str) -> Option<&'static str> {
-    let first = script.lines().next()?.strip_prefix("#!")?;
-    let mut words = first.split_ascii_whitespace();
-    let mut program = words.next()?.rsplit('/').next()?;
-    if program == "env" {
-        program = words.find(|word| *word != "-S")?.rsplit('/').next()?;
-    }
-    SHELLS.into_iter().find(|shell| *shell == program)
 }
 
 struct Lines<'a> {
@@ -63,6 +48,18 @@ impl<'a> Iterator for Lines<'a> {
     }
 }
 
+fn after_list_marker(text: &str) -> Option<&str> {
+    let digits = text.trim_start_matches(|c: char| c.is_ascii_digit());
+    let marks = if digits.len() == text.len() {
+        ['-', '*', '+'].as_slice()
+    } else {
+        &['.', ')']
+    };
+    let item = digits.strip_prefix(marks)?;
+    let text = item.trim_start_matches([' ', '\t']);
+    (text.len() < item.len()).then_some(text)
+}
+
 struct Fence {
     mark: char,
     length: usize,
@@ -71,7 +68,10 @@ struct Fence {
 
 impl Fence {
     fn opened_by(line: &str) -> Option<Self> {
-        let text = line.trim_start_matches([' ', '\t']);
+        let mut text = line.trim_start_matches([' ', '\t']);
+        while let Some(item) = after_list_marker(text) {
+            text = item;
+        }
         let mark = text
             .chars()
             .next()

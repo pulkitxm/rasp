@@ -459,6 +459,14 @@ pub(crate) fn format_all(
         .collect())
 }
 
+pub(crate) fn linters(path: &Path) -> impl Iterator<Item = Linter> {
+    let first = linter(path);
+    let scripts = first == Some(Linter::Lychee) && shell::has_scripts(path);
+    first
+        .into_iter()
+        .chain(scripts.then_some(Linter::Shellcheck))
+}
+
 pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if actions::is_workflow(path) {
         return Some(Linter::Actionlint);
@@ -468,6 +476,9 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
         && std::fs::read_to_string(path).is_ok_and(|text| docker::is_image(path, &text))
     {
         return Some(Linter::Hadolint);
+    }
+    if links::is_markdown(name) {
+        return Some(Linter::Lychee);
     }
     if shell::is_shell(name) || shell::has_scripts(path) {
         return Some(Linter::Shellcheck);
@@ -495,9 +506,6 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     }
     if ruby::is_ruby(name) {
         return Some(Linter::Rubocop);
-    }
-    if links::is_markdown(name) {
-        return Some(Linter::Lychee);
     }
     if cfamily::is_c_family(name) {
         return Some(Linter::ClangTidy);
@@ -584,7 +592,7 @@ fn collect(
 ) -> Vec<Found> {
     let mut by_linter: BTreeMap<Linter, Vec<PathBuf>> = BTreeMap::new();
     for file in files {
-        if let Some(linter) = linter(file) {
+        for linter in linters(file) {
             by_linter.entry(linter).or_default().push(file.clone());
         }
     }
@@ -1052,6 +1060,13 @@ pub(crate) fn lint(
             found = collect(root, config, files, options, jobs, &mut failures);
         }
     }
+    failures.retain(|(linter, error)| {
+        let rule = format!("{}/", linter.tool());
+        let file = error.downcast_ref::<FileFailure>();
+        file.is_none_or(|file| {
+            !configured(config, &rule) || plan.engine_level(&rule, &file.path) != Severity::Off
+        })
+    });
     let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
     for (linter, error) in unfixed {
         if error.is::<engine::Unsaved>() || error.is::<FileFailure>() || is_refused_fix(&error) {

@@ -1,10 +1,12 @@
+use std::collections::HashMap;
 use std::ops::Range;
+use std::rc::Rc;
 
 use super::embedded::{Kind, Step, known};
 use super::text::Text;
-use super::yaml::{Value, read, unquoted};
+use super::yaml::{Refused, Value, read, unquoted};
 
-const SETUP: &str = "set -eo pipefail\n";
+const SETUP: &str = "#!/bin/bash -eo pipefail\n";
 const FOR_LATER_STEPS: u16 = 2016;
 const IN_ANOTHER_JOB: u16 = 2034;
 const NOT_JOBS: [&str; 10] = [
@@ -19,16 +21,57 @@ const NOT_JOBS: [&str; 10] = [
     "stages",
     "variables",
 ];
+const POWERSHELL_VERBS: [&str; 34] = [
+    "Add",
+    "Clear",
+    "Compress",
+    "Convert",
+    "ConvertFrom",
+    "ConvertTo",
+    "Copy",
+    "Disable",
+    "Enable",
+    "Expand",
+    "Export",
+    "ForEach",
+    "Get",
+    "Import",
+    "Install",
+    "Invoke",
+    "Join",
+    "Move",
+    "New",
+    "Out",
+    "Read",
+    "Remove",
+    "Rename",
+    "Resolve",
+    "Select",
+    "Set",
+    "Sort",
+    "Start",
+    "Stop",
+    "Test",
+    "Update",
+    "Wait",
+    "Where",
+    "Write",
+];
 const DEEPEST: usize = 20;
 const MOST_TEXT: usize = 32 << 20;
 
 pub(super) fn steps(kind: Kind, source: &str) -> Result<Vec<Step>, String> {
-    let documents = read(source)?;
+    let documents = match read(source) {
+        Err(Refused::Invalid(_)) if matches!(kind, Kind::Package | Kind::Action) => Vec::new(),
+        documents => documents?,
+    };
     let mut found = Vec::new();
     let mut left = MOST_TEXT;
     for document in &documents {
+        let entries = document.entries().iter();
         let mut pipeline = Pipeline {
             document,
+            names: entries.map(|(name, value)| (&**name, value)).collect(),
             found: &mut found,
             left: &mut left,
         };
@@ -36,7 +79,8 @@ pub(super) fn steps(kind: Kind, source: &str) -> Result<Vec<Step>, String> {
             Kind::CircleCi => pipeline.circleci(document, 0),
             Kind::Action => pipeline.action(),
             Kind::Package => pipeline.package(),
-            _ => pipeline.gitlab(),
+            Kind::GitLab => pipeline.gitlab(),
+            Kind::Make | Kind::Markdown => Some(()),
         }
         .ok_or("its jobs repeat too much text to check them all")?;
     }
@@ -45,6 +89,7 @@ pub(super) fn steps(kind: Kind, source: &str) -> Result<Vec<Step>, String> {
 
 struct Pipeline<'a> {
     document: &'a Value,
+    names: HashMap<&'a str, &'a Rc<Value>>,
     found: &'a mut Vec<Step>,
     left: &'a mut usize,
 }
@@ -75,10 +120,10 @@ impl<'a> Pipeline<'a> {
                 }
             }
             Value::Reference(names) => {
-                let start = self.document;
-                let target = names
-                    .iter()
-                    .try_fold(start, |at, name| Some(&**at.get(name)?));
+                let target = names.split_first().and_then(|(first, names)| {
+                    let start = *self.names.get(first.as_str())?;
+                    names.iter().try_fold(start, |at, name| at.get(name))
+                });
                 if let Some(target) = target {
                     self.gather(target, out, depth + 1)?;
                 }
@@ -101,7 +146,7 @@ impl<'a> Pipeline<'a> {
             };
             let single = matches!(**parents, Value::Text(_)).then_some(parents);
             for name in single.into_iter().chain(parents.items()) {
-                let parent = name.text().and_then(|name| self.document.get(&name.value));
+                let parent = name.text().and_then(|name| self.names.get(&*name.value));
                 match parent {
                     Some(parent) if depth < DEEPEST => open.push((parent, depth + 1)),
                     _ => whole = false,
@@ -117,25 +162,49 @@ impl<'a> Pipeline<'a> {
 
     fn gitlab(&mut self) -> Option<()> {
         let document = self.document;
+        let default = document.get("default");
+        let shared = ["before_script", "after_script", "tags", "image"].map(|key| {
+            let value = default.and_then(|default| default.get(key));
+            (key, value.or_else(|| document.get(key)))
+        });
         let shared = |key| {
-            let default = document.get("default").and_then(|default| default.get(key));
-            default.or_else(|| document.get(key)).map(|value| &**value)
+            let (_, value) = shared.iter().find(|(name, _)| *name == key)?;
+            value.map(|value| &**value)
         };
+        let mut is_shared_used = false;
         for (name, job) in document.entries() {
             if NOT_JOBS.contains(&name.as_str()) || self.on_windows(name, job, shared)? {
                 continue;
             }
-            if let Some(script) = job.get("script") {
+            if job
+                .get("script")
+                .or_else(|| job.get("before_script"))
+                .is_some()
+            {
                 let before = match self.inherited(job, "before_script")? {
                     Inherited::Is(before) => Some(before),
-                    Inherited::Absent if takes_defaults(job) => shared("before_script"),
+                    Inherited::Absent if takes_defaults(job) => {
+                        is_shared_used = true;
+                        shared("before_script")
+                    }
                     _ => None,
                 };
-                self.gitlab_step(before.into_iter().chain([&**script]))?;
+                let script = match self.inherited(job, "script")? {
+                    Inherited::Is(script) => Some(script),
+                    _ => None,
+                };
+                self.gitlab_step(before.into_iter().chain(script))?;
             }
             if let Some(after) = job.get("after_script") {
                 self.gitlab_step([&**after])?;
             }
+        }
+        let default = default.map_or(document, |default| &**default);
+        if self.on_windows("", default, shared)? {
+            return Some(());
+        }
+        if !is_shared_used {
+            self.gitlab_step(shared("before_script"))?;
         }
         self.gitlab_step(shared("after_script"))
     }
@@ -169,7 +238,7 @@ impl<'a> Pipeline<'a> {
             has_image |= key == "image";
             let name = value.get("name").map(|name| &**name);
             let items = value.items().iter().map(|item| &**item);
-            if [value].into_iter().chain(name).chain(items).any(is_windows) {
+            if items.chain(name).chain([value]).any(is_windows) {
                 return Some(true);
             }
         }
@@ -188,15 +257,15 @@ impl<'a> Pipeline<'a> {
             let shell = step.get("shell").and_then(|shell| shell.text());
             let shell = shell.and_then(|shell| match shell.value.trim() {
                 "bash" => Some(("bash", SETUP)),
-                "sh" => Some(("sh", "set -e\n")),
+                "sh" => Some(("sh", "#!/bin/sh -e\n")),
                 command => known(command),
             });
             let script = step.get("run").and_then(|run| run.text());
             if let Some((script, shell)) = script.zip(shell) {
                 self.spend(script.value.len() + 1)?;
-                let (text, filled) = filled(&script.value, "${{", "}}", |_| true);
-                let step = Step::new((script.clone(), &text, filled), shell, Vec::new());
-                self.found.push(step);
+                let (script, filled) = masked(script.clone(), ("${{", "}}"), |_| true);
+                self.found
+                    .push(Step::new(script, filled, shell, Vec::new()));
             }
         }
         Some(())
@@ -207,8 +276,8 @@ impl<'a> Pipeline<'a> {
         for (_, script) in scripts.map_or(&[][..], |scripts| scripts.entries()) {
             if let Some(script) = script.text() {
                 self.spend(script.value.len() + 1)?;
-                let step = (script.clone(), script.value.as_str(), Vec::new());
-                self.found.push(Step::new(step, ("sh", ""), Vec::new()));
+                let step = Step::new(script.clone(), Vec::new(), ("sh", ""), Vec::new());
+                self.found.push(step);
             }
         }
         Some(())
@@ -263,10 +332,7 @@ impl<'a> Pipeline<'a> {
             };
             self.spend(text.value.len() + 1)?;
             let shell = step.get("shell").map(|shell| &**shell).or(outer);
-            let shell = match shell {
-                None => Some(("bash", SETUP)),
-                Some(shell) => shell.text().and_then(|shell| known(&shell.value)),
-            };
+            let shell = shell.map_or(Some(("bash", SETUP)), |shell| known(&shell.text()?.value));
             let Some((shell, setup)) = shell else {
                 continue;
             };
@@ -307,44 +373,50 @@ fn names_windows(name: &str) -> bool {
 }
 
 fn gitlab_script(source: Text) -> Step {
-    let (text, filled) = filled(&source.value, "$[[", "]]", |_| true);
-    let never = [IN_ANOTHER_JOB].into_iter().collect();
-    Step::new((source, &text, filled), ("bash", SETUP), never)
+    let (source, filled) = masked(source, ("$[[", "]]"), |_| true);
+    Step::new(source, filled, ("bash", SETUP), vec![IN_ANOTHER_JOB])
 }
 
 fn circleci_script(source: &Text, shell: &'static str, setup: &str) -> Step {
     let escaped = |rest: &str| rest.starts_with("\\<<").then(|| (1, String::new()));
     let source = unquoted(source, escaped);
-    let (text, filled) = filled(&source.value, "<<", ">>", is_parameter);
-    let later = text.lines().any(|line| line.contains("BASH_ENV"));
+    let (source, filled) = masked(source, ("<<", ">>"), is_parameter);
+    let later = source.value.contains("BASH_ENV");
     let never = later.then_some(FOR_LATER_STEPS).into_iter().collect();
-    Step::new((source, &text, filled), (shell, setup), never)
+    Step::new(source, filled, (shell, setup), never)
 }
 
-fn filled(
-    text: &str,
-    open: &str,
-    close: &str,
+fn masked(
+    mut source: Text,
+    (open, close): (&str, &str),
     is_value: impl Fn(&str) -> bool,
-) -> (String, Vec<Range<usize>>) {
-    let mut out = String::with_capacity(text.len());
+) -> (Text, Vec<Range<usize>>) {
     let mut ranges = Vec::new();
-    let mut rest = text;
-    while let Some((before, after)) = rest.split_once(open) {
-        out.push_str(before);
-        let inner = after.split_once(close).map(|(inner, _)| inner);
-        if let Some(inner) = inner.filter(|inner| is_value(inner)) {
-            let len = open.len() + inner.len() + close.len();
-            ranges.push(out.len()..out.len() + len);
-            out.extend(std::iter::repeat_n('_', len));
-            rest = after.get(inner.len() + close.len()..).unwrap_or_default();
-        } else {
-            out.push_str(open);
-            rest = after;
+    let mut closes = source
+        .value
+        .match_indices(close)
+        .map(|(at, _)| at)
+        .peekable();
+    let mut done = 0;
+    for (at, _) in source.value.match_indices(open) {
+        let inner = at + open.len();
+        while closes.next_if(|end| *end < inner).is_some() {}
+        let Some(end) = closes.peek() else {
+            break;
+        };
+        if at >= done && source.value.get(inner..*end).is_some_and(&is_value) {
+            done = end + close.len();
+            ranges.push(at..done);
         }
     }
-    out.push_str(rest);
-    (out, ranges)
+    let mut out = String::with_capacity(source.value.len());
+    for range in &ranges {
+        out.push_str(source.value.get(out.len()..range.start).unwrap_or_default());
+        out.extend(std::iter::repeat_n('_', range.len()));
+    }
+    out.push_str(source.value.get(out.len()..).unwrap_or_default());
+    source.value = out;
+    (source, ranges)
 }
 
 fn is_parameter(text: &str) -> bool {
@@ -359,19 +431,22 @@ fn is_powershell(text: &str) -> bool {
     text.lines().map(str::trim_start).any(|line| {
         let first = line.split_ascii_whitespace().next().unwrap_or_default();
         let is_verb = first.split_once('-').is_some_and(|(verb, noun)| {
-            verb.starts_with(|c: char| c.is_ascii_uppercase())
+            POWERSHELL_VERBS.contains(&verb)
                 && noun.starts_with(|c: char| c.is_ascii_uppercase())
-                && verb.chars().chain(noun.chars()).all(char::is_alphabetic)
+                && noun.chars().all(char::is_alphanumeric)
         });
-        let sets = first.starts_with('$') && line.contains(" = ");
+        let mut words = line.split_ascii_whitespace();
+        let sets = first.starts_with('$') && matches!(words.nth(1), Some("=" | "+="));
         let drive = first.as_bytes().get(1..3) == Some(b":\\") || first.starts_with(".\\");
-        is_verb || sets || drive || line.starts_with("& ") || line.to_lowercase().contains("$env:")
+        let calls = line.strip_prefix("& ");
+        let calls = calls.is_some_and(|name| name.starts_with(['"', '\'', '$', '.']));
+        is_verb || sets || drive || calls || line.to_lowercase().contains("$env:")
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, steps};
+    use super::{Kind, SETUP, Text, is_parameter, is_powershell, masked, steps};
 
     fn texts(kind: Kind, source: &str) -> Vec<String> {
         let steps = steps(kind, source).unwrap();
@@ -436,14 +511,15 @@ trigger:
         assert_eq!(
             texts(Kind::GitLab, source),
             [
-                "set -eo pipefail\na\nb\nc\nd\ne\nf\n",
-                "set -eo pipefail\ng\n",
-                "set -eo pipefail\nh\n",
-                "set -eo pipefail\na\ng\ni\n",
-                "set -eo pipefail\nj\nk\n",
-                "set -eo pipefail\nm\n",
-                "set -eo pipefail\nn\n",
-                "set -eo pipefail\nl\n",
+                "#!/bin/bash -eo pipefail\na\nb\nc\nd\ne\nf\n",
+                "#!/bin/bash -eo pipefail\ng\n",
+                "#!/bin/bash -eo pipefail\nh\n",
+                "#!/bin/bash -eo pipefail\na\ng\ni\n",
+                "#!/bin/bash -eo pipefail\nj\n",
+                "#!/bin/bash -eo pipefail\nj\nk\n",
+                "#!/bin/bash -eo pipefail\nm\n",
+                "#!/bin/bash -eo pipefail\nn\n",
+                "#!/bin/bash -eo pipefail\nl\n",
             ]
         );
     }
@@ -490,9 +566,9 @@ jobs:
             texts(Kind::CircleCi, source),
             [
                 "e",
-                &format!("set -eo pipefail\nc {} <<EOF", "_".repeat(24)),
-                "set -e\nd",
-                "set -eo pipefail\na",
+                &format!("#!/bin/bash -eo pipefail\nc {} <<EOF", "_".repeat(24)),
+                "#!/bin/sh -e\nd",
+                "#!/bin/bash -eo pipefail\na",
             ]
         );
     }
@@ -516,8 +592,8 @@ runs:
         assert_eq!(
             texts(Kind::Action, source),
             [
-                format!("set -eo pipefail\na {}", "_".repeat(15)),
-                "set -e\nc".to_owned(),
+                format!("#!/bin/bash -eo pipefail\na {}", "_".repeat(15)),
+                "#!/bin/sh -e\nc".to_owned(),
                 "e".to_owned(),
             ]
         );
@@ -529,6 +605,78 @@ runs:
         assert_eq!(texts(Kind::Package, source), ["c \"$D\" && e"]);
         assert!(texts(Kind::Package, "[]").is_empty());
         assert!(texts(Kind::Package, "").is_empty());
+        for kind in [Kind::Package, Kind::Action] {
+            assert!(texts(kind, "{\"scripts\": {").is_empty());
+            assert!(steps(kind, &"[".repeat(200_000)).is_err());
+        }
+        assert!(steps(Kind::GitLab, "{\"a\": {").is_err());
+    }
+
+    #[test]
+    fn a_gitlab_setup_is_checked_when_the_script_is_elsewhere() {
+        for (source, want) in [
+            (
+                ".base:\n  script: a\nb:\n  extends: .base\n  before_script: c\n",
+                &["a\n", "c\na\n"][..],
+            ),
+            ("b:\n  extends: .x\n  before_script: c\n", &["c\n"]),
+            (
+                "default:\n  before_script: c\nb:\n  extends: .x\n",
+                &["c\n"],
+            ),
+            (
+                "before_script: c\nafter_script: d\ndefault:\n  tags: [windows]\n",
+                &[],
+            ),
+            (
+                "default:\n  before_script: c\nb:\n  script: a\n",
+                &["c\na\n"],
+            ),
+        ] {
+            let want: Vec<_> = want.iter().map(|text| format!("{SETUP}{text}")).collect();
+            assert_eq!(texts(Kind::GitLab, source), want, "{source}");
+        }
+    }
+
+    #[test]
+    fn powershell_is_told_from_sh() {
+        for text in [
+            "$x = 1",
+            "$x += 1",
+            "Get-Item x",
+            "& 'C:\\a b.exe'",
+            "C:\\a.exe",
+            "echo $env:A",
+        ] {
+            assert!(is_powershell(text), "{text}");
+        }
+        for text in [
+            "$SUDO sed -i 's/a = b/c/' f",
+            "cat <<E\nPre-Release x\nE",
+            "a \\\n& wait",
+            "X-Y a",
+        ] {
+            assert!(!is_powershell(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn only_whole_references_are_masked() {
+        let masked = |text: &str| {
+            let mut source = Text::default();
+            source.push(text, 0);
+            let (text, ranges) = masked(source, ("<<", ">>"), is_parameter);
+            (text.value, ranges)
+        };
+        let name = "<< matrix.a >>";
+        let hidden = "_".repeat(name.len());
+        let (text, ranges) = masked(&format!("a << b; {name}{name} >> c << d"));
+        assert_eq!(text, format!("a << b; {hidden}{hidden} >> c << d"));
+        assert_eq!(ranges, [8..22, 22..36]);
+        let many = format!("{} >>", "a << b;\n".repeat(1 << 20));
+        let started = std::time::Instant::now();
+        assert_eq!(masked(&many).0, many);
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
     }
 
     #[test]

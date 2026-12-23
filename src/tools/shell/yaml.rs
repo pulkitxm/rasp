@@ -25,6 +25,7 @@ impl Value {
     pub(super) fn get(&self, key: &str) -> Option<&Rc<Self>> {
         self.entries()
             .iter()
+            .rev()
             .find_map(|(name, value)| (name == key).then_some(value))
     }
 
@@ -66,14 +67,29 @@ impl Value {
     }
 }
 
-pub(super) fn read(source: &str) -> Result<Vec<Rc<Value>>, String> {
+#[derive(Debug)]
+pub(super) enum Refused {
+    Invalid(String),
+    TooDeep,
+}
+
+impl From<Refused> for String {
+    fn from(refused: Refused) -> Self {
+        match refused {
+            Refused::Invalid(error) => format!("not valid YAML: {error}"),
+            Refused::TooDeep => format!("nested more than {MAX_NESTING} levels deep"),
+        }
+    }
+}
+
+pub(super) fn read(source: &str) -> Result<Vec<Rc<Value>>, Refused> {
     if nesting(source, Syntax::Yaml) > MAX_NESTING {
-        return Err(format!("nested more than {MAX_NESTING} levels deep"));
+        return Err(Refused::TooDeep);
     }
     let allocator = Allocator::new();
     let root = Parser::new(&allocator, source)
         .parse()
-        .map_err(|error| format!("not valid YAML: {error}"))?;
+        .map_err(|error| Refused::Invalid(error.to_string()))?;
     let documents = root.children.iter();
     let contents = documents.filter_map(|document| document.body.content.as_deref());
     let read = |node| {
@@ -103,7 +119,7 @@ impl Reader<'_> {
                     names.map(|text| text.value.clone()).collect(),
                 ))
             }
-            (Some(tag), _) if !tag.starts_with("!!") => Rc::new(Value::Other),
+            (Some(tag), _) if tag != "!" && !tag.starts_with("!!") => Rc::new(Value::Other),
             (_, content) => content,
         };
         if let Some(anchor) = &node.props.anchor {
@@ -132,15 +148,16 @@ impl Reader<'_> {
     fn content(&mut self, node: &Node<'_>) -> Rc<Value> {
         let source = self.source;
         Rc::new(match &node.content {
-            Content::Plain(scalar) => Value::Text(folded(source, scalar.span)),
+            Content::Plain(scalar) => Value::Text(folded(source, scalar.span, false)),
             Content::QuoteSingle(scalar) => {
-                let inner = folded(source, inside(scalar.span));
+                let inner = folded(source, inside(scalar.span), false);
                 Value::Text(unquoted(&inner, |rest| {
                     rest.starts_with("''").then(|| (2, "'".to_owned()))
                 }))
             }
             Content::QuoteDouble(scalar) => {
-                Value::Text(unquoted(&folded(source, inside(scalar.span)), escape))
+                let inner = folded(source, inside(scalar.span), true);
+                Value::Text(unquoted(&inner, escape))
             }
             Content::BlockLiteral(block) => Value::Text(literal(source, block)),
             Content::BlockFolded(block) => Value::Text(joined(&literal(source, block))),
@@ -189,7 +206,7 @@ fn lines(source: &str, start: usize, end: usize) -> impl Iterator<Item = (usize,
     })
 }
 
-fn folded(source: &str, span: Span) -> Text {
+fn folded(source: &str, span: Span, escapes: bool) -> Text {
     let mut out = Text::default();
     let (start, end) = (span.start as usize, span.end as usize);
     let last = source
@@ -199,12 +216,12 @@ fn folded(source: &str, span: Span) -> Text {
         .count();
     let mut blank = 0;
     for (count, (at, line)) in lines(source, start, end).enumerate() {
-        let mut text = line;
-        let mut from = at;
-        if count > 0 {
-            text = text.trim_start_matches([' ', '\t']);
-            from = at + line.len() - text.len();
-        }
+        let mut text = if count > 0 {
+            line.trim_start_matches([' ', '\t'])
+        } else {
+            line
+        };
+        let from = at + line.len() - text.len();
         if count < last {
             text = text.trim_end_matches([' ', '\t']);
         }
@@ -213,13 +230,13 @@ fn folded(source: &str, span: Span) -> Text {
             continue;
         }
         if count > 0 {
-            let escaped = out.value.len() - out.value.trim_end_matches('\\').len();
+            let slashes = out.value.len() - out.value.trim_end_matches('\\').len();
             let breaks = if blank > 0 {
                 "\n".repeat(blank)
             } else {
                 " ".to_owned()
             };
-            if escaped % 2 == 0 {
+            if !escapes || slashes % 2 == 0 {
                 out.push(&breaks, at.saturating_sub(1));
             } else {
                 out.push("\n", at.saturating_sub(1));
@@ -255,8 +272,17 @@ fn escape(rest: &str) -> Option<(usize, String)> {
         _ => 0,
     };
     if digits > 0 {
-        let code = u32::from_str_radix(rest.get(2..2 + digits)?, 16).ok()?;
-        return Some((2 + digits, char::from_u32(code)?.to_string()));
+        let number = |text: &str| u32::from_str_radix(text.get(2..2 + digits)?, 16).ok();
+        let code = number(rest)?;
+        let next = rest
+            .get(2 + digits..)
+            .filter(|next| next.starts_with("\\u"));
+        if let (0xd800..0xdc00, Some(low @ 0xdc00..0xe000)) = (code, next.and_then(number)) {
+            let whole = 0x1_0000 + ((code - 0xd800) << 10) + (low - 0xdc00);
+            return Some((2 * (2 + digits), char::from_u32(whole)?.to_string()));
+        }
+        let char = char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER);
+        return Some((2 + digits, char.to_string()));
     }
     let char = match next {
         '\n' => return Some((2, String::new())),
@@ -344,6 +370,7 @@ mod tests {
         for (source, value) in [
             ("- a b\n", "a b"),
             ("- a\n  b\n\n  c\n", "a b\nc"),
+            ("- ! 'a'\n", "a"),
             ("- 'it''s'\n", "it's"),
             ("- 'a\n  b'\n", "a b"),
             ("- \"a\\tb\\n\\\"\\x41\\u00e9\\\\\"\n", "a\tb\n\"A\u{e9}\\"),
@@ -354,6 +381,10 @@ mod tests {
             ("- >\n  a\n  b\n\n  c\n", "a b\nc\n"),
             ("- >\n  a\n    b\n  c\n", "a\n  b\nc\n"),
             ("- |\r\n  a\r\n  b\r\n", "a\nb\n"),
+            ("- a \\\n  b\n", "a \\ b"),
+            ("- 'a \\\n  b'\n", "a \\ b"),
+            ("- \"\\ud83d\\ude80!\"\n", "\u{1f680}!"),
+            ("- \"\\ud83d a \\ude80\"\n", "\u{fffd} a \u{fffd}"),
         ] {
             let found = items(source);
             assert_eq!(found.first().unwrap().0, value, "{source:?}");

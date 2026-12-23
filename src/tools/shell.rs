@@ -164,6 +164,7 @@ pub(super) fn same_language(path: &Path, before: &str, after: &str) -> bool {
 
 struct Script {
     rel: String,
+    kind: Option<embedded::Kind>,
     bytes: Vec<u8>,
 }
 
@@ -212,7 +213,7 @@ fn check(
     config: Option<&(PathBuf, Arc<Config>)>,
 ) -> Result<Vec<Found>, String> {
     let text = script.text();
-    if is_shader(&text) {
+    if script.kind.is_none() && is_shader(&text) {
         return Ok(Vec::new());
     }
     let settings = config.map(|(_, config)| config.as_ref());
@@ -226,7 +227,7 @@ fn check(
         source: Some(&source),
         ..LintOptions::default()
     };
-    if let Some(kind) = embedded::kind(Path::new(&script.rel)) {
+    if let Some(kind) = script.kind {
         return check_steps(script, &text, kind, options);
     }
     let findings = rasp_shell::lint(Path::new(&script.rel), &text, options)?;
@@ -260,7 +261,7 @@ fn check_steps(
             ..options
         };
         let findings = rasp_shell::lint(Path::new(&script.rel), &step.text, options)?;
-        let unreadable = |finding: &Finding| finding.code == 1072;
+        let unreadable = |finding: &Finding| NOT_READ.contains(&finding.code);
         if step.has_unknown_text() && findings.iter().any(unreadable) {
             continue;
         }
@@ -278,6 +279,8 @@ fn check_steps(
     all.dedup_by(|a, b| (a.line, a.column, &a.rule) == (b.line, b.column, &b.rule));
     Ok(all)
 }
+
+const NOT_READ: [u16; 4] = [1070, 1072, 1088, 1089];
 
 struct Lines(Vec<usize>);
 
@@ -339,7 +342,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             continue;
         }
         match read.and_then(|bytes| Ok((bytes, configs.of(file)?))) {
-            Ok((bytes, config)) => scripts.push((Script { rel, bytes }, config)),
+            Ok((bytes, config)) => {
+                let kind = embedded::kind(file);
+                scripts.push((Script { rel, kind, bytes }, config));
+            }
             Err(reason) => linted.failed.push(FileFailure {
                 tool: LINTER,
                 path: rel,
