@@ -726,27 +726,19 @@ fn not_text_note(root: &Path, path: &str) -> Option<String> {
     Some(format!("{path} {reason}, so it was left unformatted"))
 }
 
-pub(crate) fn run(
-    request: &Request<'_>,
-    resolver: &Resolver,
-    mode: &Mode,
-    progress: &(dyn Fn(usize) + Sync),
-) -> Result<Report> {
-    let started = Instant::now();
+fn selected(request: &Request<'_>, resolver: &Resolver) -> Result<Files> {
     let selected = engine::select_files(request)?;
-    let sizes: Vec<Option<u64>> = selected
-        .par_iter()
-        .map(|path| {
-            (!resolver.ignored(path)).then(|| std::fs::metadata(path).map_or(0, |meta| meta.len()))
-        })
-        .collect();
+    let size = |path: &PathBuf| {
+        (!resolver.ignored(path)).then(|| std::fs::metadata(path).map_or(0, |meta| meta.len()))
+    };
+    let sizes: Vec<Option<u64>> = on_large_stacks(|| selected.par_iter().map(size).collect())?;
     let selected = selected
         .into_iter()
         .zip(sizes)
         .filter(|(path, size)| size.is_some_and(|size| !crate::skipped::too_large(path, size)))
         .map(|(path, _)| path)
         .collect();
-    let files: Vec<_> = crate::tools::in_scope(request.root, selected, None)?
+    Ok(crate::tools::in_scope(request.root, selected, None)?
         .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
@@ -754,7 +746,26 @@ pub(crate) fn run(
                 .filter(|kind| kind.native())
                 .map(|kind| (path, rel, kind))
         })
-        .collect();
+        .filter(|(path, _, kind)| match kind {
+            Kind::External(crate::tools::Formatter::Ktlint) => {
+                crate::tools::readable(request.root, path, "ktlint")
+            }
+            Kind::External(crate::tools::Formatter::GoogleJavaFormat) => {
+                crate::tools::readable(request.root, path, "google-java-format")
+            }
+            _ => true,
+        })
+        .collect())
+}
+
+pub(crate) fn run(
+    request: &Request<'_>,
+    resolver: &Resolver,
+    mode: &Mode,
+    progress: &(dyn Fn(usize) + Sync),
+) -> Result<Report> {
+    let started = Instant::now();
+    let files = selected(request, resolver)?;
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);

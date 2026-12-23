@@ -561,6 +561,12 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
             markdown.then(|| settings.formatter.clone()),
         ))
     });
+    let settled = paths.iter().all(|file| {
+        file.as_ref().is_ok_and(|file| {
+            let mut folders = file.path().ancestors().skip(1);
+            !folders.any(|dir| dir.extension() == Some(OsStr::new("md")))
+        })
+    });
     paths.retain(|file| {
         !file.as_ref().is_ok_and(|file| {
             let name = file.path().file_name();
@@ -570,10 +576,6 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
     let (markdown, others): (Vec<_>, Vec<_>) = found
         .into_iter()
         .partition(|(_, settings)| settings.is_some());
-    let below_markdown_dir = others.iter().any(|(path, _)| {
-        path.components()
-            .any(|part| Path::new(part.as_os_str()).extension() == Some(OsStr::new("md")))
-    });
     Ok(Discovered {
         blocks: Blocks(
             markdown
@@ -581,7 +583,7 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
                 .filter_map(|(path, settings)| Some((path.canonicalize().ok()?, settings?)))
                 .collect(),
         ),
-        others: (!below_markdown_dir).then(|| Others {
+        others: settled.then(|| Others {
             user_args: user_args.to_vec(),
             paths: others.into_iter().map(|(path, _)| path).collect(),
             found: ruff::Found { paths, resolver },
@@ -925,13 +927,12 @@ fn notebooks(invocation: &Invocation) -> Result<Vec<Notebook>> {
         return Ok(Vec::new());
     }
     let notebook = |path: &Path| path.extension().is_some_and(|ext| ext == "ipynb");
-    let paths = match ruff::found_files(notebook) {
-        Some(paths) => paths,
-        None => {
-            let (paths, _) = search(&invocation.selection, &invocation.overrides, &mut None)?;
-            let files = paths.into_iter().flatten().map(ResolvedFile::into_path);
-            files.filter(|path| notebook(path)).collect()
-        }
+    let paths = if let Some(paths) = ruff::found_files(notebook) {
+        paths
+    } else {
+        let (paths, _) = search(&invocation.selection, &invocation.overrides, &mut None)?;
+        let files = paths.into_iter().flatten().map(ResolvedFile::into_path);
+        files.filter(|path| notebook(path)).collect()
     };
     Ok(paths
         .into_iter()

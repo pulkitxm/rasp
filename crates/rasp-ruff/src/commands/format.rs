@@ -44,7 +44,9 @@ use ruff_workspace::script::{ScriptSettingsError, script};
 use ruff_workspace::{FormatterSettings, Settings};
 
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
-use crate::cache::{Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode};
+use crate::cache::{
+    Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode, format_cache_key,
+};
 use crate::{ExitStatus, resolve_default_files};
 
 #[derive(Debug, Copy, Clone, is_macro::Is)]
@@ -147,7 +149,11 @@ pub(crate) fn format(
         #[cfg(debug_assertions)]
         crate::warn_user!("Detected debug build without --no-cache.");
 
-        Some(PackageCacheMap::init(&package_roots, &resolver))
+        Some(PackageCacheMap::init(
+            &package_roots,
+            &resolver,
+            format_cache_key,
+        ))
     };
 
     let start = Instant::now();

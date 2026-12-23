@@ -31,6 +31,13 @@ fn project(stem: &[u8]) -> tempfile::TempDir {
     dir
 }
 
+fn is_time(word: &str) -> bool {
+    word.strip_suffix('s').is_some_and(|number| {
+        let number = number.trim_end_matches(['m', '\u{b5}']);
+        number.starts_with(|first: char| first.is_ascii_digit()) && number.parse::<f64>().is_ok()
+    })
+}
+
 fn rasp(root: &Path, cache: &Path, args: &[&str]) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
@@ -43,9 +50,10 @@ fn rasp(root: &Path, cache: &Path, args: &[&str]) -> String {
         .unwrap();
     let mut lines: Vec<String> = String::from_utf8_lossy(&output.stdout)
         .lines()
-        .filter(|line| !line.contains(" warnings, ") && !line.contains(" warning, "))
-        .filter(|line| !line.contains(" in "))
-        .map(str::to_owned)
+        .map(|line| {
+            let words = line.split(' ').filter(|word| !is_time(word));
+            words.collect::<Vec<_>>().join(" ")
+        })
         .collect();
     lines.sort_unstable();
     format!("{:?}\n{}", output.status.code(), lines.join("\n"))
@@ -185,4 +193,27 @@ fn dead_code_is_the_same_whatever_the_bytes_of_the_names() {
     });
     assert!(results[0].contains(".ts"), "{}", results[0]);
     assert_eq!(results[0], results[1]);
+}
+
+#[test]
+fn a_kotlin_file_with_such_a_name_is_reported_by_fmt() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    let file = dir.path().join(name(b"n\xff", "kt"));
+    std::fs::write(&file, "fun  a() = 1\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--check"])
+        .current_dir(dir.path())
+        .env("HOME", cache.path())
+        .env("RASP_JAVA", "/bin/false")
+        .env("RASP_KTLINT", "/bin/false")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("ktlint cannot be given a path that is not valid UTF-8"),
+        "{stderr}"
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), b"fun  a() = 1\n");
 }

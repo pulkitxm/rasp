@@ -741,7 +741,8 @@ pub(crate) fn select_files(request: &Request<'_>) -> Result<Vec<PathBuf>> {
     };
     let whole_tree = request.paths.iter().all(|path| path == request.root);
     if request.only.is_none() && whole_tree && !request.walked.is_empty() {
-        return kept_files(request.root, request.walked.to_vec(), request.config);
+        let files = request.walked.iter().filter(|entry| !entry.is_dir);
+        return kept_files(request.root, files.cloned().collect(), request.config);
     }
     let mut files = collect_within(request.root, &request.paths, &within, request.config)?;
     if let Some(only) = &request.only {

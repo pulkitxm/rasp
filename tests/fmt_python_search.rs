@@ -109,3 +109,80 @@ fn ruff_does_not_search_the_project_a_second_time() {
     assert_eq!(searches(&["--check", "-v"]), 0);
     assert_eq!(searches(&["-v", "--diff"]), 0);
 }
+
+fn cached(root: &Path, cache: &Path, args: &[&str]) -> (Option<i32>, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("fmt")
+        .args(args)
+        .current_dir(root)
+        .env("NO_COLOR", "1")
+        .env("RUFF_CACHE_DIR", cache)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    (output.status.code(), text)
+}
+
+fn cache_files(cache: &Path) -> Vec<std::ffi::OsString> {
+    let mut found = Vec::new();
+    let mut dirs = vec![cache.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            if entry.path().is_dir() {
+                dirs.push(entry.path());
+            } else if entry.file_name().to_string_lossy().parse::<u64>().is_ok() {
+                found.push(entry.file_name());
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn a_whole_run_and_a_named_file_share_ruffs_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::write(dir.path().join("a.py"), "x = 1\n").unwrap();
+    std::fs::write(dir.path().join("b.py"), "x = 1\n").unwrap();
+    assert_eq!(cached(dir.path(), cache.path(), &["--check"]).0, Some(0));
+    let whole = cache_files(cache.path());
+    assert_eq!(whole.len(), 1);
+    assert_eq!(
+        cached(dir.path(), cache.path(), &["--check", "a.py"]).0,
+        Some(0)
+    );
+    assert_eq!(cache_files(cache.path()), whole);
+}
+
+#[test]
+fn a_folder_named_like_markdown_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join("notes.md")).unwrap();
+    std::fs::write(dir.path().join("a.py"), UGLY).unwrap();
+    std::fs::write(dir.path().join("notes.md/ruff.toml"), "indent-width = 2\n").unwrap();
+    std::fs::write(dir.path().join("notes.md/b.py"), UGLY).unwrap();
+    std::fs::write(dir.path().join("notes.md/c.md"), "# c\n").unwrap();
+    let (code, stdout, stderr) = fmt(dir.path(), &["--check"]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("a.py"), "{stdout}{stderr}");
+    assert!(!stdout.contains("b.py"), "{stdout}{stderr}");
+}
+
+#[test]
+fn one_file_that_is_too_deep_leaves_the_others_formatted() {
+    let dir = project();
+    let deep = format!("x = {}{}\n", "(".repeat(3_000), ")".repeat(3_000));
+    std::fs::write(dir.path().join("deep.py"), &deep).unwrap();
+    let (code, stdout, stderr) = fmt(dir.path(), &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains("deep.py"), "{stdout}{stderr}");
+    let whole = project();
+    assert_eq!(fmt(whole.path(), &[]).0, Some(0));
+    assert_eq!(texts(dir.path()), texts(whole.path()));
+    let left = std::fs::read_to_string(dir.path().join("deep.py")).unwrap();
+    assert_eq!(left, deep);
+}

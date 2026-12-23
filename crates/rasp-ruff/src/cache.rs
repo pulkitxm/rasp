@@ -135,10 +135,10 @@ impl Cache {
     ///
     /// Finally `settings` is used to ensure we don't open a cache for different
     /// settings. It also defines the directory where to store the cache.
-    fn open(package_root: PathBuf, settings: &Settings) -> Self {
+    fn open(package_root: PathBuf, settings: &Settings, key: u64) -> Self {
         debug_assert!(package_root.is_absolute(), "package root not canonicalized");
 
-        let key = format!("{}", cache_key(&package_root, settings));
+        let key = key.to_string();
         let path = PathBuf::from_iter([&settings.cache_dir, Path::new(VERSION), Path::new(&key)]);
 
         let serialized = match fs::read(&path) {
@@ -411,10 +411,23 @@ struct FileCacheData {
 
 /// Returns a hash key based on the `package_root`, `settings` and the crate
 /// version.
-fn cache_key(package_root: &Path, settings: &Settings) -> u64 {
+pub(crate) fn cache_key(package_root: &Path, settings: &Settings) -> u64 {
     let mut hasher = CacheKeyHasher::new();
     package_root.cache_key(&mut hasher);
     settings.cache_key(&mut hasher);
+
+    hasher.finish()
+}
+
+/// Like `cache_key`, without the settings that only choose the files, and never equal to the key
+/// of the linter, which can run at the same time.
+pub(crate) fn format_cache_key(package_root: &Path, settings: &Settings) -> u64 {
+    let mut hasher = CacheKeyHasher::new();
+    "format".cache_key(&mut hasher);
+    package_root.cache_key(&mut hasher);
+    settings.preview.cache_key(&mut hasher);
+    settings.linter.cache_key(&mut hasher);
+    settings.formatter.cache_key(&mut hasher);
 
     hasher.finish()
 }
@@ -472,6 +485,7 @@ impl<'a> PackageCacheMap<'a> {
     pub(crate) fn init(
         package_roots: &FxHashMap<&'a Path, Option<PackageRoot<'a>>>,
         resolver: &Resolver,
+        key: fn(&Path, &Settings) -> u64,
     ) -> Self {
         fn init_cache(path: &Path) {
             if let Err(e) = init(path) {
@@ -493,7 +507,11 @@ impl<'a> PackageCacheMap<'a> {
                 .par_bridge()
                 .map(|cache_root| {
                     let settings = resolver.resolve(cache_root);
-                    let cache = Cache::open(cache_root.to_path_buf(), settings);
+                    let cache = Cache::open(
+                        cache_root.to_path_buf(),
+                        settings,
+                        key(cache_root, settings),
+                    );
                     (cache_root, cache)
                 })
                 .collect(),

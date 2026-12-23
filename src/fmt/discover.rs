@@ -704,10 +704,14 @@ impl Resolver {
     }
 }
 
+const LISTED_AT_MOST: usize = 1_000;
+
 fn present(dir: &Path, names: Vec<&'static str>) -> Vec<&'static str> {
-    let listed: Result<Vec<OsString>, _> = std::fs::read_dir(dir)
-        .and_then(|entries| entries.map(|entry| Ok(entry?.file_name())).collect());
-    let Ok(listed) = listed else {
+    let listed: Result<Vec<OsString>, _> = std::fs::read_dir(dir).and_then(|entries| {
+        let entries = entries.take(LISTED_AT_MOST);
+        entries.map(|entry| Ok(entry?.file_name())).collect()
+    });
+    let Some(listed) = listed.ok().filter(|listed| listed.len() < LISTED_AT_MOST) else {
         return names;
     };
     names
@@ -1465,7 +1469,7 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::present;
+    use super::{LISTED_AT_MOST, present};
 
     #[test]
     fn a_folder_is_asked_only_for_the_names_it_holds() {
@@ -1479,5 +1483,9 @@ mod tests {
             ["package.json", ".prettierrc"]
         );
         assert_eq!(present(&dir.path().join("gone"), names()), names());
+        for index in 0..LISTED_AT_MOST {
+            std::fs::write(dir.path().join(index.to_string()), "").unwrap();
+        }
+        assert_eq!(present(dir.path(), names()), names());
     }
 }

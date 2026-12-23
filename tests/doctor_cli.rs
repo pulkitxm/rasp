@@ -283,6 +283,19 @@ fn python_runs_through_ruff_with_report_only_codes_at_warn() {
     assert_eq!(finding(&report, "ruff/BLE001")["severity"], "warn");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_python_name_that_is_not_utf8_leaves_the_other_findings() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let (_dir, root) = project(&[("scripts/seed.py", "import os\n")]);
+    let raw = std::ffi::OsStr::from_bytes(b"n\xff.py");
+    std::fs::write(root.join(raw), "import sys\n").unwrap();
+    let report = report(&root, &[]);
+    assert_eq!(engine(&report, "ruff")["ran"], true);
+    let unused = |rule: &&str| *rule == "ruff/F401";
+    assert_eq!(rules(&report).iter().filter(unused).count(), 2);
+}
+
 #[cfg(unix)]
 #[test]
 fn swift_runs_the_managed_swiftlint_with_the_doctor_config() {

@@ -1039,18 +1039,22 @@ fn run_fixers(
 
 fn with_readable_names(root: &Path, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
     files.retain(|file| {
-        let tool = match linter(file) {
-            None | Some(Linter::Sqruff) => return true,
-            Some(linter) => linter.tool(),
-        };
-        let readable = file.strip_prefix(root).unwrap_or(file).to_str().is_some();
-        if !readable {
-            let reason = format!("{tool} cannot be given a path that is not valid UTF-8");
-            crate::skipped::report(file, &reason);
-        }
-        readable
+        file.to_str().is_some()
+            || match linter(file) {
+                None | Some(Linter::Sqruff) => true,
+                Some(linter) => readable(root, file, linter.tool()),
+            }
     });
     files
+}
+
+pub(crate) fn readable(root: &Path, file: &Path, tool: impl std::fmt::Display) -> bool {
+    let readable = file.strip_prefix(root).unwrap_or(file).to_str().is_some();
+    if !readable {
+        let reason = format!("{tool} cannot be given a path that is not valid UTF-8");
+        crate::skipped::report(file, &reason);
+    }
+    readable
 }
 
 pub(crate) fn lint(

@@ -1175,22 +1175,19 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
             skip_value = false;
             continue;
         }
-        let Some(text) = arg.to_str() else {
-            targets.push(cwd.join(arg));
-            continue;
-        };
+        let text = arg.to_string_lossy();
         if text == "--" {
             continue;
         }
         if text.starts_with('-') {
             skip_value = !text.contains('=')
-                && (FORMAT_FLAGS.contains(&text)
-                    || python::flag_takes_value(text)
-                        .or_else(|| oxlint::flag_takes_value(text))
+                && (FORMAT_FLAGS.contains(&text.as_ref())
+                    || python::flag_takes_value(&text)
+                        .or_else(|| oxlint::flag_takes_value(&text))
                         .unwrap_or(false));
             continue;
         }
-        targets.push(cwd.join(text));
+        targets.push(cwd.join(arg));
     }
     if targets.is_empty() {
         targets.push(cwd.to_path_buf());

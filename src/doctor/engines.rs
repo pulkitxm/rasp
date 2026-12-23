@@ -115,7 +115,11 @@ impl Files {
         for path in &all {
             match path.extension().and_then(|ext| ext.to_str()) {
                 Some("py" | "pyi") => files.python.push(path.clone()),
-                Some("swift") => files.swift.push(path.clone()),
+                Some("swift") => {
+                    if crate::tools::readable(root, path, "swiftlint") {
+                        files.swift.push(path.clone());
+                    }
+                }
                 _ if crate::oxlint::is_lintable(path) => files.scripts += 1,
                 _ => {}
             }
@@ -372,7 +376,11 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Dia
             .arg("--config")
             .arg(&config)
             .args(["--output-format", "json", "--exit-zero", "--no-cache"])
-            .args(chunk.iter().map(|path| crate::engine::relative(root, path)))
+            .args(
+                chunk
+                    .iter()
+                    .map(|path| path.strip_prefix(root).unwrap_or(path)),
+            )
             .current_dir(root)
             .stdin(std::process::Stdio::null())
             .output()?;
