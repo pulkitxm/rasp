@@ -5519,6 +5519,100 @@ class A { a:
   | E  <D> = b; }
 ";
 
+const IGNORE_COMMENTS_BEFORE_SEMICOLONS: &str = "type   A = B  <C> // prettier-ignore
+;
+type   A = B  <C>; // prettier-ignore
+type   A = B  <C> // prettier-ignore
+export   type   A = B  <C> // prettier-ignore
+;
+let   a = b  .c // prettier-ignore
+;
+let   a = b  .c /* prettier-ignore */;
+type   A = B  <C> /* prettier-ignore */;
+type   A = B  <C> /* prettier-ignore */ /* c */;
+type   A = B  <C> /* c */ /* prettier-ignore */; // d
+import   A =   B.C /* prettier-ignore */;
+declare   let a :  b  /* prettier-ignore */;
+export   =   b  .c /* prettier-ignore */;
+export   default   b  .c /* prettier-ignore */;
+export   *   from \"a\" /* prettier-ignore */;
+declare   function f(  ): b  .c /* prettier-ignore */;
+abstract class A { m(  ): b  .c /* prettier-ignore */; }
+return_:   b  .c /* prettier-ignore */;
+declare   function f(  ): b  .c // prettier-ignore
+;
+export   =   b  .c // prettier-ignore
+;
+import   A =   B.C // prettier-ignore
+;
+import   A =   require( \"a\" ) /* prettier-ignore */;
+export   as   namespace   A /* prettier-ignore */;
+declare   module   \"a\" /* prettier-ignore */;
+type   A =
+  | B
+  | C  <D> /* prettier-ignore */;
+type   A =
+  | B
+  | C  <D> // prettier-ignore
+;
+export   type   A = B  <C> /* prettier-ignore */;
+export declare   function f(  ): b  .c /* prettier-ignore */;
+type   A = {
+a:  b } /* prettier-ignore */;
+type A =
+  | B
+  | C  <D> // prettier-ignore
+;
+type A = | B
+  | C  <D> // prettier-ignore
+;
+type A = B
+  | C  <D> // prettier-ignore
+;
+type A = B
+  | C  <D> /* prettier-ignore */
+;
+type A = B | C  <D> // prettier-ignore
+;
+type A = {
+  a:  b } // prettier-ignore
+;
+type A =
+ // prettier-ignore
+ | B
+  | C  <D>
+;
+type A = Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb | Ccccccccccccccccccccccccccccccccccccccccccccc  <D> /* prettier-ignore */
+;
+type A = Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb | null /* prettier-ignore */
+;
+type A = null | { a:  b
+} // prettier-ignore
+;
+export type A = B | C  <D> // prettier-ignore
+;
+type A = B  <C>; // prettier-ignore
+(a)();
+(a, b)();
+type A = B  <C> // prettier-ignore
+;(a, b)();
+type A = (keyof  B // prettier-ignore
+)[];
+(a, b)();
+type A = B<C> // c
+;(a, b)();
+type A = (keyof  B // c
+)[];
+(a, b)();
+let a = b  .c; // prettier-ignore
+(a, b)();
+export type A = (keyof  B // prettier-ignore
+)[];
+(a, b)();
+type A = B  <C>;
+(a, b)();
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7163,6 +7257,11 @@ fn an_ignore_comment_below_a_type_is_obeyed() {
 #[test]
 fn an_ignore_comment_above_a_union_ignores_its_first_member() {
     assert_matches_prettier("a.ts", IGNORE_COMMENTS_ABOVE_UNIONS);
+}
+
+#[test]
+fn an_ignore_comment_before_a_semicolon_ignores_what_it_trails() {
+    assert_matches_prettier("a.ts", IGNORE_COMMENTS_BEFORE_SEMICOLONS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

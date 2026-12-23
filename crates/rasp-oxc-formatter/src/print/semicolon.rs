@@ -383,7 +383,12 @@ pub fn write_suppressed_statement<'a>(
     f: &mut JsFormatter<'_, 'a>,
 ) -> bool {
     let span = statement_span(stmt.as_ref());
-    if !f.comments().is_node_suppressed(span, || suppressed_statement_content_end(stmt.as_ref(), f))
+    // Where the `;` is a part of the statement, a comment in front of it trails what stands before the comment
+    let content_end = || {
+        let is_terminated = !prints_source_terminator(stmt.as_ref());
+        is_terminated.then(|| suppressed_statement_content_end(stmt.as_ref(), f)).flatten()
+    };
+    if !f.comments().is_node_suppressed(span, content_end)
         && !has_suppression_comment_before_else(stmt.as_ref(), f)
     {
         return false;

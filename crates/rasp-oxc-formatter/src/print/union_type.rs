@@ -528,11 +528,16 @@ fn owns_comments_in_parentheses(union: &AstNode<'_, '_, TSUnionType<'_>>) -> boo
 
 /// Whether an alias-level union owns the break and indentation under the `=`,
 /// Prettier's `isUnionType(rightNode) && !shouldHugUnionType(rightNode)`.
-/// A suppressed one prints verbatim, a hugged one (`X | null`) inline,
-/// and `AssignmentLike` lays both out like any other type.
+/// A suppressed one prints verbatim ([`is_ignored_alias_union`]), a hugged one (`X | null`) inline.
 pub fn alias_union_owns_break(ty: &AstNode<'_, '_, TSType<'_>>, f: &JsFormatter<'_, '_>) -> bool {
     matches!(ty.as_kind(), AstNodeKind::TSUnionType(union)
         if union_prints_itself(ty, f.comments()) && !alias_union_hugs(&union, f))
+}
+
+/// An ignored union that would not hug breaks behind the `=` as a whole.
+pub fn is_ignored_alias_union(ty: &AstNode<'_, '_, TSType<'_>>, f: &JsFormatter<'_, '_>) -> bool {
+    matches!(ty.as_kind(), AstNodeKind::TSUnionType(union)
+        if !union_prints_itself(ty, f.comments()) && !alias_union_hugs(&union, f))
 }
 
 /// The member of `type A = | "VALUE"`, a single-member union that is not parenthesized or nested.

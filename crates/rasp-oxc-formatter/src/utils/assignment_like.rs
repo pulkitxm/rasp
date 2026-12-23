@@ -20,7 +20,7 @@ use crate::{
     },
     print::{
         BinaryLikeExpression, FormatTypeAnnotation, alias_union_breaks_after_operator,
-        alias_union_owns_break, comments_leading_member, embed_hug,
+        alias_union_owns_break, comments_leading_member, embed_hug, is_ignored_alias_union,
         is_line_ending_trailing_jsdoc_comment, type_alias_left_end, write_static,
     },
     utils::{
@@ -411,7 +411,16 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                 write!(f, [with_assignment_layout(&property.value().unwrap(), Some(layout))]);
             }
             Self::TSTypeAliasDeclaration(declaration) => {
-                write!(f, [declaration.type_annotation()]);
+                let annotation = declaration.type_annotation();
+                write!(f, [annotation]);
+                // The comments behind an ignored union print later but break the group around it
+                let is_broken = f
+                    .comments()
+                    .all_comments_in_range(annotation.span().end, declaration.span.end)
+                    .any(|comment| comment.is_line() || comment.preceded_by_newline());
+                if is_broken && is_ignored_alias_union(&annotation, f) {
+                    write!(f, expand_parent());
+                }
             }
         }
     }
@@ -882,6 +891,9 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                             .any(is_line_ending_trailing_jsdoc_comment),
                         comments,
                     )
+                }
+                TSType::TSUnionType(_) if is_ignored_alias_union(&decl.type_annotation(), f) => {
+                    true
                 }
                 // For a single-member `TSIntersectionType`,
                 // we need to check for leading own-line comments before the type inside the `TSIntersectionType`.
