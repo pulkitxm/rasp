@@ -112,6 +112,9 @@ impl FormattedSnippet {
 
 #[expect(clippy::missing_errors_doc, reason = "this code has no comments")]
 pub fn format(text: &str, config: &Config) -> Result<String, Error> {
+    if u32::try_from(text.len()).is_err() {
+        return Err("the file is too large to format".to_owned().into());
+    }
     bug::run_limited(text.len(), || {
         let mut current = format_checked(text, config)?;
         if current == text {

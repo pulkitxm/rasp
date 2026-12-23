@@ -1,4 +1,8 @@
 #![cfg(test)]
+#![expect(
+    clippy::arithmetic_side_effects,
+    reason = "the numbers of this test are small"
+)]
 
 use rasp_rustfmt::{Config, declared_modules, format};
 

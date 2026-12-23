@@ -1577,7 +1577,7 @@ fn format_tuple_struct(
             .tab_spaces()
             .checked_sub(1)
             .unwrap_or_else(|| {
-                bug::report();
+                bug::refuse("`tab_spaces` is 0");
                 0
             });
         result.push('\n');

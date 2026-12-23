@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use rasp_rustfmt::{Config, format};
+use rasp_rustfmt::{Channel, Config, format};
 
 fn check(name: &str, text: &str) {
     match format(text, &Config::default()) {
@@ -92,4 +92,31 @@ fn broken_input_is_refused_and_never_crashes() {
             });
         }
     });
+}
+
+#[test]
+fn extreme_options_never_crash() {
+    const HUGE: &str = "tab_spaces = 9223372036854775807\n";
+    let sample = "struct A<B, C>(B, C)\nwhere\n    B: D;\n\nenum E<const N: usize, M: Fn(u8)> {\n    A(u8),\n    B { c: u8 },\n}\n\nimpl<T> A<T, T>\nwhere\n    T: Clone,\n{\n    fn f(&self) {\n\t\tlet a = match b {\n            c => \"d\\\n   e\",\n        };\n        a;\n    }\n}\n\nmacro_rules! m {\n    ($a:expr) => {\n        g(\n\t\t\t$a,\n            \"b\n c\",\n        )\n    };\n}\n";
+    for (options, text) in [
+        (HUGE.to_owned(), sample),
+        (format!("{HUGE}hard_tabs = true\n"), sample),
+        (format!("{HUGE}indent_style = \"Visual\"\n"), sample),
+        ("tab_spaces = 65536\n".to_owned(), sample),
+        (
+            "tab_spaces = 0\nhard_tabs = true\n".to_owned(),
+            "fn f() { a; }\n",
+        ),
+        ("tab_spaces = 0\n".to_owned(), sample),
+        ("max_width = 5\n".to_owned(), "enum Enum<usize,M:u8>{A}\n"),
+        ("max_width = 0\n".to_owned(), sample),
+    ] {
+        let config = Config::from_toml(&options, Some("2021"), Channel::Nightly).unwrap();
+        if let Err(error) = format(text, &config) {
+            assert!(
+                !error.message.contains("the formatter failed"),
+                "{options}: {error}"
+            );
+        }
+    }
 }

@@ -833,6 +833,7 @@ const LIMITS: &[&str] = &[
 ];
 
 const RUSTFMT_PANICS_TOO: &[&str] = &[
+    "`tab_spaces` is 0",
     "`tab_spaces` is 0 and `hard_tabs` is on",
     "the maximum width is too small for the generics of an enum",
     "the options ask for too much blank space",
