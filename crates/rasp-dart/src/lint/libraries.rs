@@ -41,7 +41,19 @@ pub(super) struct Unit {
     exports: Vec<Link>,
     parts: Vec<String>,
     owner: Option<Owner>,
-    aliases: HashMap<String, Option<String>>,
+    private_types: HashMap<String, PrivateType>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum PrivateType {
+    Class,
+    Alias(Option<String>),
+}
+
+#[derive(Debug, Default)]
+struct PrivateTypes {
+    known: HashMap<String, PrivateType>,
+    are_all_known: bool,
 }
 
 type Owners = HashMap<PathBuf, PathBuf>;
@@ -49,7 +61,8 @@ type Owners = HashMap<PathBuf, PathBuf>;
 #[derive(Debug, Default)]
 pub struct Libraries {
     units: Cached<Option<Arc<Unit>>>,
-    owners: Cached<Arc<Owners>>,
+    owners: Cached<Arc<Owners>, (Scope, PathBuf)>,
+    private_types: Cached<Arc<PrivateTypes>, (Scope, PathBuf)>,
     exporting: Mutex<HashMap<Scope, HashMap<PathBuf, Answer>>>,
     #[cfg(test)]
     reads: std::sync::atomic::AtomicUsize,
@@ -182,7 +195,7 @@ impl Reader<'_> {
         ends_name && starts_name
     }
 
-    fn alias(&mut self) -> Option<(String, Option<String>)> {
+    fn alias(&mut self) -> Option<(String, PrivateType)> {
         use TokenKind as Kind;
         self.at += 1;
         let start = self.at;
@@ -208,7 +221,21 @@ impl Reader<'_> {
         };
         let is_type = matches!(self.kind(last), Kind::Identifier | Kind::Gt);
         let aliased = name.filter(|_| equals.is_some() && is_type);
-        Some((named, aliased.map(|name| self.text(name).to_owned())))
+        let aliased = aliased.map(|name| self.text(name).to_owned());
+        Some((named, PrivateType::Alias(aliased)))
+    }
+
+    fn class(&self) -> Option<(String, PrivateType)> {
+        let name = match self.kind(self.at) {
+            TokenKind::KwClass | TokenKind::KwEnum | TokenKind::KwMixin => self.at + 1,
+            TokenKind::KwExtension if self.text(self.at + 1) == "type" => {
+                self.at + 2 + usize::from(self.kind(self.at + 2) == TokenKind::KwConst)
+            }
+            _ => return None,
+        };
+        let name = self.text(name);
+        name.starts_with('_')
+            .then(|| (name.to_owned(), PrivateType::Class))
     }
 
     fn unit(mut self) -> Unit {
@@ -233,9 +260,10 @@ impl Reader<'_> {
                     });
                 }
                 TokenKind::KwTypedef if self.text(self.at + 1) != PRINT => {
-                    unit.aliases.extend(self.alias());
+                    unit.private_types.extend(self.alias());
                 }
                 kind => {
+                    unit.private_types.extend(self.class());
                     unit.declares_print |= !in_value && self.declares_print();
                     in_value = match kind {
                         TokenKind::Eq | TokenKind::Arrow => true,
@@ -284,7 +312,8 @@ impl Libraries {
         }
         let path = path.canonicalize().ok()?;
         for folder in path.ancestors().skip(1) {
-            let owners = cached(&self.owners, folder, || {
+            let key = (settings.scope().clone(), folder.to_path_buf());
+            let owners = cached(&self.owners, &key, || {
                 Arc::new(self.owners_in(folder, settings))
             });
             if let Some(library) = owners.get(&path) {
@@ -297,12 +326,12 @@ impl Libraries {
         None
     }
 
-    pub(super) fn alias(
+    pub(super) fn private_type(
         &self,
         path: &Path,
         name: &str,
         settings: &Settings,
-    ) -> Option<Option<String>> {
+    ) -> Option<PrivateType> {
         let mut library = path.to_path_buf();
         let mut visited = HashSet::new();
         while visited.insert(library.clone())
@@ -310,22 +339,40 @@ impl Libraries {
         {
             library = self.library_of(&library, owner, settings)?;
         }
-        visited.clear();
-        let mut open = vec![library];
+        let key = (settings.scope().clone(), library);
+        let types = cached(&self.private_types, &key, || {
+            Arc::new(self.private_types_of(&key.1, settings))
+        });
+        match types.known.get(name) {
+            None if types.are_all_known => Some(PrivateType::Class),
+            known => known.cloned(),
+        }
+    }
+
+    fn private_types_of(&self, library: &Path, settings: &Settings) -> PrivateTypes {
+        let mut types = PrivateTypes {
+            known: HashMap::new(),
+            are_all_known: true,
+        };
+        let mut visited = HashSet::new();
+        let mut open = vec![library.to_path_buf()];
         while let Some(path) = open.pop() {
-            let Some(unit) = self.unit(&path).filter(|_| visited.insert(path.clone())) else {
+            if !visited.insert(path.clone()) {
+                continue;
+            }
+            let Some(unit) = self.unit(&path) else {
+                types.are_all_known = false;
                 continue;
             };
-            if let Some(alias) = unit.aliases.get(name) {
-                return Some(alias.clone());
-            }
+            types.known.extend(unit.private_types.clone());
             for part in &unit.parts {
-                if let Place::File(part) = settings.place(part, &path) {
-                    open.push(part);
+                match settings.place(part, &path) {
+                    Place::File(part) => open.push(part),
+                    Place::Nowhere | Place::Unknown => types.are_all_known = false,
                 }
             }
         }
-        None
+        types
     }
 
     fn owners_in(&self, folder: &Path, settings: &Settings) -> Owners {
@@ -354,14 +401,23 @@ impl Libraries {
         owners
     }
 
-    fn declares_print(&self, path: &Path, unit: &Unit, settings: &Settings) -> bool {
-        unit.declares_print
-            || unit.parts.iter().any(|part| {
-                let Place::File(part) = settings.place(part, path) else {
-                    return false;
-                };
-                self.unit(&part).is_some_and(|part| part.declares_print)
+    fn declares_print(&self, path: &Path, unit: &Unit, settings: &Settings) -> Answer {
+        if unit.declares_print {
+            return Answer::Yes;
+        }
+        unit.parts
+            .iter()
+            .map(|part| match settings.place(part, path) {
+                Place::Nowhere => Answer::No,
+                Place::Unknown => Answer::Unknown,
+                Place::File(part) => match self.unit(&part) {
+                    Some(part) if part.declares_print => Answer::Yes,
+                    Some(_) => Answer::No,
+                    None => Answer::Unknown,
+                },
             })
+            .max()
+            .unwrap_or(Answer::No)
     }
 
     pub(super) fn imports_print(
@@ -376,6 +432,7 @@ impl Libraries {
             return Ok(Answer::Unknown);
         };
         let mut units = vec![(path.clone(), unit.clone())];
+        let mut answer;
         if let Some(owner) = &unit.owner {
             let library = self.library_of(path, owner, settings);
             let Some((library, unit)) =
@@ -383,14 +440,14 @@ impl Libraries {
             else {
                 return Ok(Answer::Unknown);
             };
-            if self.declares_print(&library, &unit, settings) {
-                return Ok(Answer::Yes);
-            }
+            answer = self.declares_print(&library, &unit, settings);
             units.push((library, unit));
-        } else if self.declares_print(path, &unit, settings) {
-            return Ok(Answer::Yes);
+        } else {
+            answer = self.declares_print(path, &unit, settings);
         }
-        let mut answer = Answer::No;
+        if answer == Answer::Yes {
+            return Ok(answer);
+        }
         for (path, unit) in &units {
             for import in unit.imports.iter().filter(|import| !import.has_prefix) {
                 match self.answer(import, path, settings, deadline)? {
@@ -424,10 +481,10 @@ impl Libraries {
         let Some(unit) = self.unit(path) else {
             return (Answer::Unknown, Vec::new());
         };
-        if self.declares_print(path, &unit, settings) {
-            return (Answer::Yes, Vec::new());
+        let mut answer = self.declares_print(path, &unit, settings);
+        if answer == Answer::Yes {
+            return (answer, Vec::new());
         }
-        let mut answer = Answer::No;
         let mut exported = Vec::new();
         for export in unit.exports.iter().filter(|export| export.shows_print) {
             match settings.place(&export.uri, path) {
@@ -509,8 +566,10 @@ impl Libraries {
             .extend(answers);
     }
 
-    pub fn may_export_print(&self, path: &Path, settings: &Settings) -> bool {
-        self.exports_print(path.to_path_buf(), settings, None) != Ok(Answer::No)
+    pub fn exports_that_may_hold_print(&self, path: &Path) -> Option<Vec<String>> {
+        let unit = self.unit(path).filter(|unit| !unit.declares_print)?;
+        let exports = unit.exports.iter().filter(|export| export.shows_print);
+        Some(exports.map(|export| export.uri.clone()).collect())
     }
 }
 
@@ -648,6 +707,81 @@ mod tests {
                         .unwrap();
                 assert_eq!(linted.findings.len(), usize::from(name == "a"), "{name}");
             }
+        }
+    }
+
+    #[test]
+    fn a_part_that_cannot_be_read_is_unknown() {
+        let library = "part 'b.dart';\n\nclass C {\n  final _F f;\n  C(this.f);\n}\n\nf() {\n  print(1);\n}\n";
+        let private = "library_private_types_in_public_api";
+        for (part, findings, uncertain) in [
+            (Some("part of 'a.dart';\nclass _F {}\n"), 3, vec![]),
+            (Some("part of 'a.dart';\nenum _F { a }\n"), 3, vec![]),
+            (
+                Some("part of 'a.dart';\nextension type const _F(int a) {}\n"),
+                3,
+                vec![],
+            ),
+            (
+                Some("part of 'a.dart';\ntypedef _F = void Function();\n"),
+                2,
+                vec![],
+            ),
+            (
+                Some("part of 'a.dart';\nvar a = 'b;\n"),
+                1,
+                vec!["avoid_print", private],
+            ),
+            (None, 2, vec![private]),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let options = format!("linter: {{rules: [avoid_print, {private}]}}\n");
+            write(dir.path(), &[("analysis_options.yaml", &options)]);
+            if let Some(part) = part {
+                write(dir.path(), &[("b.dart", part)]);
+            }
+            let path = dir.path().join("a.dart");
+            write(dir.path(), &[("a.dart", library)]);
+            let settings = ConfigCache::default().settings(&path).unwrap();
+            let libraries = Libraries::default();
+            let linted =
+                crate::lint::lint(library, &path, &settings.options, &settings, &libraries)
+                    .unwrap();
+            assert_eq!(linted.findings.len(), findings, "{part:?}");
+            assert_eq!(Vec::from_iter(linted.uncertain), uncertain, "{part:?}");
+        }
+    }
+
+    #[test]
+    fn a_rule_does_not_change_what_another_rule_finds() {
+        for rules in [
+            "avoid_print, library_private_types_in_public_api",
+            "library_private_types_in_public_api",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let options = format!("linter: {{rules: [{rules}]}}\n");
+            let library =
+                "part 'package:app/b.dart';\n\nclass C {\n  final _F f;\n  C(this.f);\n}\n";
+            write(
+                dir.path(),
+                &[
+                    ("pubspec.yaml", "name: app\n"),
+                    ("analysis_options.yaml", &options),
+                    ("lib/a.dart", library),
+                    (
+                        "lib/b.dart",
+                        "part of 'a.dart';\ntypedef _F = void Function(int);\n",
+                    ),
+                ],
+            );
+            let path = dir.path().join("lib/a.dart");
+            let settings = ConfigCache::default().settings(&path).unwrap();
+            let libraries = Libraries::default();
+            let linted =
+                crate::lint::lint(library, &path, &settings.options, &settings, &libraries)
+                    .unwrap();
+            let lines: Vec<usize> = linted.findings.iter().map(|finding| finding.line).collect();
+            assert_eq!(lines, [4], "{rules}");
         }
     }
 

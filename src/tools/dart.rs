@@ -5,7 +5,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use rasp_dart::config::{ConfigCache, Note, Settings};
+use rasp_dart::config::{ConfigCache, Exclusion, Note, Settings};
 use rasp_dart::lint::Libraries;
 use rasp_dart::{Error, Options};
 
@@ -71,7 +71,13 @@ fn position(text: &str, offset: usize) -> (usize, usize) {
 static CONFIG: LazyLock<ConfigCache> = LazyLock::new(ConfigCache::default);
 static NOTES: LazyLock<Mutex<BTreeSet<Note>>> = LazyLock::new(Mutex::default);
 static LIBRARIES: LazyLock<Libraries> = LazyLock::new(Libraries::default);
-static UNCHECKED: LazyLock<Mutex<BTreeSet<&str>>> = LazyLock::new(Mutex::default);
+static UNCHECKED: LazyLock<Mutex<Unchecked>> = LazyLock::new(Mutex::default);
+
+#[derive(Default)]
+struct Unchecked {
+    in_places: BTreeSet<&'static str>,
+    of_a_package: BTreeSet<&'static str>,
+}
 
 fn settings(path: &Path) -> Result<Arc<Settings>, String> {
     let settings = CONFIG.settings(path)?;
@@ -96,16 +102,18 @@ pub(crate) fn take_notes() -> Vec<String> {
     let notes = std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner));
     let mut includes: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     let mut damaged = Vec::new();
-    let mut locks = Vec::new();
+    let mut projects = Vec::new();
     let mut uncertain = Vec::new();
+    let mut excluded = Vec::new();
     for note in notes {
         match note {
             Note::MissingInclude { include, file } => {
                 includes.entry(include).or_default().push(file);
             }
             Note::DamagedPackages { file } => damaged.push(file),
-            Note::DamagedLock { file } => locks.push(file),
+            Note::DamagedProject { file } => projects.push(file),
             Note::UncertainStyle { file } => uncertain.push(file),
+            Note::UncertainExclusion { file } => excluded.push(file),
         }
     }
     let all = |files: &[PathBuf]| match files {
@@ -133,10 +141,10 @@ pub(crate) fn take_notes() -> Vec<String> {
             all(&damaged)
         ));
     }
-    if !locks.is_empty() {
+    if !projects.is_empty() {
         notes.push(format!(
-            "{} cannot be read, so the versions of the lint packages for Dart files come from pubspec.yaml",
-            all(&locks)
+            "{} cannot be read, so rasp may not know the language version of Dart files and the versions of their lint packages",
+            all(&projects)
         ));
     }
     if !uncertain.is_empty() {
@@ -145,12 +153,27 @@ pub(crate) fn take_notes() -> Vec<String> {
             all(&uncertain)
         ));
     }
+    if !excluded.is_empty() {
+        notes.push(format!(
+            "{} includes a package that leaves out some Dart files only in some of its versions, so rasp did not check them; run `dart pub get` to use the right version",
+            all(&excluded)
+        ));
+    }
     let unchecked = std::mem::take(&mut *UNCHECKED.lock().unwrap_or_else(PoisonError::into_inner));
-    if !unchecked.is_empty() {
-        let rules: Vec<String> = unchecked.iter().map(|rule| format!("`{rule}`")).collect();
+    let named = |rules: &BTreeSet<&str>| {
+        let rules: Vec<String> = rules.iter().map(|rule| format!("`{rule}`")).collect();
+        rules.join(", ")
+    };
+    if !unchecked.of_a_package.is_empty() {
+        notes.push(format!(
+            "Dart files were not checked with {}, because a lint package turns that on only in some of the versions that pubspec.yaml allows; run `dart pub get` to use the right version",
+            named(&unchecked.of_a_package)
+        ));
+    }
+    if !unchecked.in_places.is_empty() {
         notes.push(format!(
             "some places in Dart files were not checked with {}, because that needs a package or type that rasp cannot read there; run `dart pub get` and `dart analyze` to check them",
-            rules.join(", ")
+            named(&unchecked.in_places)
         ));
     }
     notes
@@ -366,8 +389,16 @@ fn analyzed(output: &Output) -> Result<String> {
 
 fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
     let settings = settings(file)?;
-    if settings.is_excluded(file) {
-        return Ok(Vec::new());
+    match settings.exclusion(file) {
+        Exclusion::No => {}
+        Exclusion::Yes => return Ok(Vec::new()),
+        Exclusion::Unknown(note) => {
+            _ = NOTES
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(note);
+            return Ok(Vec::new());
+        }
     }
     let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
     let (options, limit) = limited(&settings.options);
@@ -396,10 +427,11 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
             });
         }
     };
-    UNCHECKED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .extend(linted.uncertain.iter().chain(&settings.uncertain_rules));
+    {
+        let mut unchecked = UNCHECKED.lock().unwrap_or_else(PoisonError::into_inner);
+        unchecked.in_places.extend(&linted.uncertain);
+        unchecked.of_a_package.extend(&settings.uncertain_rules);
+    }
     Ok(linted
         .findings
         .into_iter()

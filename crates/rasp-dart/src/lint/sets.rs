@@ -5,7 +5,7 @@ use serde_yaml_ng::{Mapping, Value};
 
 use crate::constraint::{Constraint, PackageVersion};
 
-type Release = (
+type Published = (
     String,
     HashMap<String, String>,
     HashMap<String, Option<usize>>,
@@ -24,7 +24,7 @@ struct Content {
 struct Data {
     #[cfg(test)]
     rules: Vec<String>,
-    packages: HashMap<String, Vec<Release>>,
+    packages: HashMap<String, Vec<Published>>,
     files: Vec<Content>,
 }
 
@@ -32,91 +32,100 @@ static DATA: LazyLock<Data> =
     LazyLock::new(|| serde_json::from_str(include_str!("sets.json")).unwrap_or_default());
 
 #[derive(Clone, Copy, Debug)]
+pub(crate) struct Release {
+    all: &'static [Published],
+    index: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct LintSet {
-    releases: &'static [Release],
-    release: usize,
+    release: Release,
     content: usize,
 }
 
-fn package_file(uri: &str) -> Option<(&str, &str)> {
-    uri.strip_prefix("package:")?.split_once('/')
+pub(crate) fn is_known(package: &str) -> bool {
+    DATA.packages.contains_key(package)
 }
 
-pub(crate) fn find(package: &str, file: &str, constraint: &Constraint) -> Vec<LintSet> {
-    let Some(releases) = DATA.packages.get(package) else {
-        return Vec::new();
-    };
-    let mut known = HashSet::new();
-    (0..releases.len())
-        .rev()
-        .filter(|&index| {
-            PackageVersion::parse(&releases[index].0)
-                .is_some_and(|version| constraint.allows(&version))
-        })
-        .filter_map(|release| LintSet::new(releases, release, file))
-        .filter(|set| known.insert(set.identity(package)))
-        .collect()
+pub(crate) fn kinds(package: &str, is_allowed: impl Fn(Release) -> bool) -> Vec<Vec<Release>> {
+    let all = DATA.packages.get(package).map_or(&[][..], Vec::as_slice);
+    let mut files = BTreeMap::new();
+    let mut known = HashMap::new();
+    let mut kinds: Vec<Vec<Release>> = Vec::new();
+    let mut contents = Vec::new();
+    for (_, needs, changed) in all {
+        files.extend(changed);
+        let needs: BTreeMap<_, _> = needs.iter().collect();
+        contents.push((files.clone(), needs));
+    }
+    for (index, content) in contents.iter().enumerate().rev() {
+        let release = Release { all, index };
+        if !is_allowed(release) {
+            continue;
+        }
+        let kind = *known.entry(content).or_insert(kinds.len());
+        match kinds.get_mut(kind) {
+            Some(releases) => releases.push(release),
+            None => kinds.push(vec![release]),
+        }
+    }
+    kinds
 }
 
-impl LintSet {
-    fn new(releases: &'static [Release], release: usize, file: &str) -> Option<Self> {
-        let content = releases[..=release]
+pub(crate) fn reach(package: &str) -> (HashSet<&'static str>, bool) {
+    let mut rules = HashSet::new();
+    let mut has_style = false;
+    let releases = DATA.packages.get(package).into_iter().flatten();
+    let contents = releases.flat_map(|(_, _, files)| files.values().flatten());
+    for &content in contents.collect::<HashSet<_>>() {
+        let mut next = DATA.files.get(content);
+        while let Some(content) = next {
+            has_style |= content.rest.contains_key("formatter");
+            rules.extend(content.entries.split_whitespace().map(|entry| {
+                let name = entry.trim_start_matches(['-', '!']);
+                name.split_once('=').map_or(name, |(name, _)| name)
+            }));
+            next = content.base.and_then(|base| DATA.files.get(base));
+        }
+    }
+    (rules, has_style)
+}
+
+impl Release {
+    pub(crate) fn is_allowed(self, constraint: &Constraint) -> bool {
+        PackageVersion::parse(&self.all[self.index].0)
+            .is_some_and(|version| constraint.allows(&version))
+    }
+
+    pub(crate) fn needs(self, package: &str) -> Option<Constraint> {
+        Constraint::parse(self.all[self.index].1.get(package)?)
+    }
+
+    pub(crate) fn file(self, file: &str) -> Option<LintSet> {
+        let content = self.all[..=self.index]
             .iter()
             .rev()
             .find_map(|(_, _, changed)| changed.get(file))?;
-        content.map(|content| Self {
-            releases,
-            release,
+        content.map(|content| LintSet {
+            release: self,
             content,
         })
     }
+}
 
+impl LintSet {
     pub(crate) fn beside(self, file: &str) -> Option<Self> {
-        Self::new(self.releases, self.release, file)
+        self.release.file(file)
     }
 
     pub(crate) fn is_from(self, package: &str) -> bool {
         DATA.packages
             .get(package)
-            .is_some_and(|releases| std::ptr::eq(releases.as_slice(), self.releases))
-    }
-
-    pub(crate) fn needs(self, package: &str) -> Option<Constraint> {
-        Constraint::parse(self.releases[self.release].1.get(package)?)
+            .is_some_and(|releases| std::ptr::eq(releases.as_slice(), self.release.all))
     }
 
     fn rest(self) -> Option<&'static Mapping> {
         DATA.files.get(self.content).map(|content| &content.rest)
-    }
-
-    fn includes(self) -> impl Iterator<Item = (&'static str, &'static str)> {
-        self.rest()
-            .and_then(|rest| rest.get("include"))
-            .and_then(Value::as_sequence)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .filter_map(package_file)
-    }
-
-    fn identity(self, package: &str) -> Vec<String> {
-        let mut identity = Vec::new();
-        let mut open = vec![self];
-        while let Some(set) = open.pop() {
-            let content = set.content.to_string();
-            if identity.contains(&content) {
-                continue;
-            }
-            identity.push(content);
-            for (name, file) in set.includes() {
-                if name == package {
-                    open.extend(set.beside(file));
-                } else {
-                    identity.extend(set.releases[set.release].1.get(name).cloned());
-                }
-            }
-        }
-        identity
     }
 
     pub(crate) fn options(self) -> Mapping {
@@ -183,30 +192,43 @@ mod tests {
 
     use super::*;
 
+    fn package_file(uri: &str) -> Option<(&str, &str)> {
+        uri.strip_prefix("package:")?.split_once('/')
+    }
+
     #[test]
     fn every_include_of_a_set_is_known() {
         assert_eq!(DATA.packages.len(), 13);
-        let any = Constraint::default();
         let mut broken = BTreeSet::new();
         for (package, releases) in &DATA.packages {
             let files: HashSet<&String> = releases
                 .iter()
                 .flat_map(|(_, _, files)| files.keys())
                 .collect();
-            for set in files.iter().flat_map(|file| find(package, file, &any)) {
-                for (name, file) in set.includes() {
+            let all = kinds(package, |_| true).into_iter().flatten();
+            for set in
+                all.flat_map(|release| files.iter().filter_map(move |file| release.file(file)))
+            {
+                let includes = set.rest().and_then(|rest| rest.get("include"));
+                let includes = includes.and_then(Value::as_sequence).into_iter().flatten();
+                let includes = includes.filter_map(Value::as_str).filter_map(package_file);
+                for (name, file) in includes {
                     let is_found = if set.is_from(name) {
                         set.beside(file).is_some()
                     } else {
-                        !find(name, file, &set.needs(name).unwrap_or_default()).is_empty()
+                        let needed = set.release.needs(name).unwrap_or_default();
+                        kinds(name, |release| release.is_allowed(&needed))
+                            .iter()
+                            .flatten()
+                            .any(|release| release.file(file).is_some())
                     };
                     if !is_found {
-                        let version = &set.releases[set.release].0;
+                        let version = &set.release.all[set.release.index].0;
                         _ = broken.insert(format!("{package} {version}"));
                     }
                 }
             }
         }
-        assert_eq!(broken, BTreeSet::from(["lint 0.1.1".to_owned()]));
+        assert_eq!(Vec::from_iter(broken), ["lint 0.1.0", "lint 0.1.1"]);
     }
 }

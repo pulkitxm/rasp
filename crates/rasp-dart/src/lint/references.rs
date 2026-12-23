@@ -536,7 +536,7 @@ impl Linter<'_> {
         }
     }
 
-    fn is_uncertain(&mut self, rule: &'static str) {
+    pub(super) fn is_uncertain(&mut self, rule: &'static str) {
         if self.is_enabled(rule) {
             _ = self.uncertain.insert(rule);
         }

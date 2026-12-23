@@ -1,3 +1,4 @@
+use super::libraries::PrivateType;
 use super::references::is_private;
 use super::{Linter, scope};
 use crate::ast::{Node, NodeId, NodeList};
@@ -278,50 +279,50 @@ impl Linter<'_> {
             self.public_parameters(Some(suffix.formal_parameters));
             return;
         }
-        if ty.is_none()
-            && let Some(name) = name
-            && self
-                .formal_type(node)
-                .is_some_and(|ty| self.is_private_class(ty))
+        if let Some(name) = name.filter(|_| ty.is_none())
+            && let Some(ty) = self.formal_type(node)
         {
-            self.report_token(
-                "library_private_types_in_public_api",
-                name,
-                "Invalid use of a private type in a public API.",
-            );
+            const RULE: &str = "library_private_types_in_public_api";
+            match self.is_private_class(ty) {
+                Some(true) => {
+                    self.report_token(RULE, name, "Invalid use of a private type in a public API.")
+                }
+                Some(false) => {}
+                None => self.is_uncertain(RULE),
+            }
         }
     }
 
-    fn is_private_class(&self, ty: NodeId) -> bool {
+    fn is_private_class(&self, ty: NodeId) -> Option<bool> {
         let Node::NamedType(ty) = self.ast.node(ty) else {
-            return false;
+            return Some(false);
         };
         let mut name = self.ast.lexeme(ty.name).to_owned();
         for _ in 0..MOST_ALIASES {
             if !is_private(&name) {
-                return false;
+                return Some(false);
             }
-            name = match self.alias(&name) {
-                Some(Some(aliased)) => aliased,
-                Some(None) => return false,
-                None => return true,
+            name = match self.private_type(&name)? {
+                PrivateType::Alias(Some(aliased)) => aliased,
+                PrivateType::Alias(None) => return Some(false),
+                PrivateType::Class => return Some(true),
             };
         }
-        false
+        Some(false)
     }
 
-    fn alias(&self, name: &str) -> Option<Option<String>> {
+    fn private_type(&self, name: &str) -> Option<PrivateType> {
         let ast = self.ast;
         let Some(declaration) = scope::top_level(ast, name) else {
-            return self.libraries.alias(self.path, name, self.settings);
+            return self.libraries.private_type(self.path, name, self.settings);
         };
-        match ast.node(declaration) {
-            Node::GenericTypeAlias(alias) => Some(match ast.node(alias.ty) {
+        Some(match ast.node(declaration) {
+            Node::GenericTypeAlias(alias) => PrivateType::Alias(match ast.node(alias.ty) {
                 Node::NamedType(aliased) => Some(ast.lexeme(aliased.name).to_owned()),
                 _ => None,
             }),
-            Node::FunctionTypeAlias(_) => Some(None),
-            _ => None,
-        }
+            Node::FunctionTypeAlias(_) => PrivateType::Alias(None),
+            _ => PrivateType::Class,
+        })
     }
 }

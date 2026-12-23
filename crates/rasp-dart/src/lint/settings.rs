@@ -113,6 +113,7 @@ fn action_name(action: &Value) -> Option<String> {
 #[derive(Debug)]
 pub(crate) struct Excluded {
     directory: PathBuf,
+    globs: Vec<String>,
     patterns: Vec<Regex>,
 }
 
@@ -169,6 +170,12 @@ pub(crate) fn pattern(glob: &str) -> Option<Regex> {
     Regex::new(&regex).ok()
 }
 
+impl PartialEq for Excluded {
+    fn eq(&self, other: &Self) -> bool {
+        self.directory == other.directory && self.globs == other.globs
+    }
+}
+
 impl Excluded {
     pub(crate) fn new(directory: &Path, options: &Mapping) -> Self {
         let globs = options
@@ -178,9 +185,11 @@ impl Excluded {
             .into_iter()
             .flatten()
             .filter_map(Value::as_str);
+        let globs: Vec<String> = globs.map(str::to_owned).collect();
         Self {
             directory: directory.to_path_buf(),
-            patterns: globs.filter_map(pattern).collect(),
+            patterns: globs.iter().filter_map(|glob| pattern(glob)).collect(),
+            globs,
         }
     }
 

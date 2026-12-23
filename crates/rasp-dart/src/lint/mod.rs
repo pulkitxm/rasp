@@ -94,6 +94,7 @@ pub fn lint(
     settings: &Settings,
     libraries: &Libraries,
 ) -> Result<Linted> {
+    let path = &std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     crate::on_large_stack(|| {
         let ast = parse(source, options)?;
         let mut linter = Linter {
