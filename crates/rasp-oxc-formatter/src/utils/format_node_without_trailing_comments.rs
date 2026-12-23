@@ -2,10 +2,8 @@ use oxc_span::GetSpan;
 
 use crate::{
     Format,
-    formatter::{
-        JsFormatContext, JsFormatter, JsFormatterExt as _, trivia::format_leading_comments,
-    },
-    utils::{suppressed::FormatSuppressedNode, typecast::cast_target_end},
+    formatter::{JsFormatContext, JsFormatter, JsFormatterExt as _},
+    utils::typecast::cast_target_end,
 };
 
 /// Generic wrapper for formatting a node without its trailing comments.
@@ -27,8 +25,26 @@ where
             .unwrap_or(self.0.span().end);
 
         if f.comments().has_trailing_suppression_comment(node_end) {
-            format_leading_comments(self.0.span()).fmt(f);
-            FormatSuppressedNode(self.0.span()).fmt(f);
+            // Only the node knows whether its verbatim text needs parentheses.
+            // A comment in front of the source `)` prints inside of them:
+            // behind them, it would not suppress the node the next time.
+            let run_end = f
+                .comments()
+                .end_of_line_comments_after(node_end)
+                .last()
+                .map_or(node_end, |comment| comment.span.end);
+            let end = if f.source_text().next_non_whitespace_byte_is(run_end, b')') {
+                run_end
+            } else {
+                node_end
+            };
+            let comments = f.context_mut().comments_mut();
+            let previous_mark = comments.mark_suppressed(Some(self.0.span().start));
+            let previous_limit = comments.limit_comments_up_to(end);
+            self.0.fmt(f);
+            let comments = f.context_mut().comments_mut();
+            comments.restore_view_limit(previous_limit);
+            comments.mark_suppressed(previous_mark);
             return;
         }
 

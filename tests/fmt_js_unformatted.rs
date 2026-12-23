@@ -1739,6 +1739,22 @@ fn a_number_key_is_quoted_only_when_its_name_stays_the_same() {
     );
 }
 
+#[test]
+fn a_suppressed_operand_keeps_the_parentheses_that_it_needs() {
+    for source in [
+        "(a ? b  :  c // prettier-ignore\n)(m);\n",
+        "(await  d // prettier-ignore\n)();\n",
+        "new (a().b // prettier-ignore\n)(c);\n",
+        "(a  ||  b // prettier-ignore\n).c;\n",
+        "type A = (B  &  C // prettier-ignore\n)[];\n",
+        "type A = (() =>  B // prettier-ignore\n)[];\n",
+        "type A = (keyof  B // prettier-ignore\n)[];\n",
+    ] {
+        assert_keeps("a.ts", source);
+    }
+    assert_matches_prettier("a.ts", "(() =>  a() // prettier-ignore\n)();\n");
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
