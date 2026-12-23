@@ -340,12 +340,26 @@ fn layout<'a>(
         first_non_static_member_ancestor = first_non_static_member_ancestor.parent();
     }
 
+    // The parentheses of a type cast end the chain: `/** @type {T} */ (a.b.c).d = e`
+    let is_in_type_cast = || {
+        let end = first_non_static_member_ancestor.span();
+        std::iter::successors(Some(member), |node| Some(node.parent()))
+            .take_while(|node| node.span() != end)
+            .any(|node| is_cast_target(node.span(), f))
+    };
+
     match first_non_static_member_ancestor {
         AstNodes::NewExpression(expr) if expr.callee.span().contains_inclusive(member.span()) => {
-            StaticMemberLayout::NoBreak
+            if is_in_type_cast() {
+                StaticMemberLayout::BreakAfterObject
+            } else {
+                StaticMemberLayout::NoBreak
+            }
         }
         AstNodes::AssignmentExpression(assignment) => {
-            if matches!(assignment.left, AssignmentTarget::AssignmentTargetIdentifier(_)) {
+            if matches!(assignment.left, AssignmentTarget::AssignmentTargetIdentifier(_))
+                || is_in_type_cast()
+            {
                 StaticMemberLayout::BreakAfterObject
             } else {
                 StaticMemberLayout::NoBreak

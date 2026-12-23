@@ -3972,6 +3972,11 @@ subscribe(() => (buffer = closing = null));
 a = b = theClosingSubscriberOfTheWindowedOperatorOfTheStreamOfTheSource = theValue;
 ";
 
+const TYPE_CASTS_WITH_LONG_MEMBERS: &str = "/** @type {JavascriptModuleBuildInformation} */ (parser.state.module.buildInformation.ofTheWholeModule.andMore).usesRequire = true;
+new (/** @type {JavascriptModuleBuildInformation} */ (parser.state.module.buildInformation.ofTheWholeModule.andMore))(b);
+/** @type {JavascriptModuleBuildInformation} */ (parser.state.module.buildInformation).usesRequire = true;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5215,6 +5220,11 @@ fn comments_behind_a_callee_in_parentheses_keep_their_lines() {
 #[test]
 fn two_assignments_in_an_arrow_body_break_together() {
     assert_matches_prettier("a.js", ASSIGNMENTS_IN_AN_ARROW_BODY);
+}
+
+#[test]
+fn long_members_break_inside_a_type_cast() {
+    assert_matches_prettier("a.js", TYPE_CASTS_WITH_LONG_MEMBERS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
