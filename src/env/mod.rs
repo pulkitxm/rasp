@@ -535,9 +535,13 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
     let outcome = Outcome {
         diagnostics,
         files_checked,
+        failed: crate::skipped::failures("env"),
         duration: started.elapsed(),
         ..Outcome::default()
     };
+    for failure in &outcome.failed {
+        writeln!(std::io::stderr().lock(), "rasp: {}", failure.message)?;
+    }
     finish(&outcome, &root, args.format, args.quiet, args.deny_warnings)
 }
 
