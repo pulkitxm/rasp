@@ -359,6 +359,7 @@ fn workspaces(files: &[PathBuf]) -> Workspaces {
         let Some(output) = program("RASP_CARGO", "cargo").and_then(|cargo| {
             Command::new(cargo)
                 .args(["locate-project", "--workspace", "--message-format=plain"])
+                .env("CARGO_TERM_COLOR", "never")
                 .arg("--manifest-path")
                 .arg(&manifest)
                 .output()
@@ -552,6 +553,7 @@ fn run_clippy(cargo: &Path, root: &Path, workspace: &Path, online: bool) -> Resu
             "--keep-going",
             "--message-format=json",
         ])
+        .env("CARGO_TERM_COLOR", "never")
         .current_dir(workspace);
     if locked {
         _ = command.arg("--locked");
@@ -957,11 +959,20 @@ fn placed(root: &Path, workspace: &Path, name: &str) -> String {
 }
 
 fn cargo_error(stderr: &str) -> Option<String> {
+    let compiled = stderr
+        .lines()
+        .any(|line| line.starts_with("error: could not compile"));
     let lines: Vec<&str> = stderr
         .lines()
         .skip_while(|line| {
-            line.strip_prefix("error: ")
-                .is_none_or(|text| text.starts_with("could not compile"))
+            line.strip_prefix("error: ").is_none_or(|text| {
+                (text.starts_with("could not compile") && text.contains(" due to "))
+                    || (compiled
+                        && text.starts_with("process didn't exit successfully: ")
+                        && [" status: 1)", " code: 1)"]
+                            .iter()
+                            .any(|end| text.trim_end().ends_with(end)))
+            })
         })
         .collect();
     (!lines.is_empty()).then(|| super::message::message(&lines.join("\n")))
@@ -1114,7 +1125,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
 
 #[cfg(test)]
 mod tests {
-    use super::{lockfile_refused, relative_inside};
+    use super::{cargo_error, lockfile_refused, relative_inside};
 
     #[test]
     fn a_target_dir_is_inside_the_root_however_either_path_is_spelled() {
@@ -1151,6 +1162,32 @@ mod tests {
             None
         );
         assert_eq!(relative_inside(&plain, &plain), None);
+    }
+
+    #[test]
+    fn the_line_of_a_compiler_wrapper_is_not_an_error_of_cargo() {
+        let wrapper =
+            "error: process didn't exit successfully: `rustc --crate-name a` (exit status: 1)";
+        let compile = "error: could not compile `a` (lib) due to 1 previous error";
+        let build = "error: failed to run custom build command for `b v0.1.0`";
+        assert_eq!(cargo_error(&format!("{wrapper}\n{compile}\n")), None);
+        assert_eq!(
+            cargo_error(&format!("{wrapper}\n{compile}\n{build}\n")).as_deref(),
+            Some(build)
+        );
+        assert_eq!(cargo_error(wrapper).as_deref(), Some(wrapper));
+        for crash in ["signal: 9, SIGKILL: kill", "exit status: 101"] {
+            let crash = format!("error: process didn't exit successfully: `rustc` ({crash})");
+            let text =
+                format!("{wrapper}\n{compile}\n{crash}\nerror: could not compile `b` (lib)\n");
+            assert_eq!(cargo_error(&text), Some(crash));
+        }
+        let stopped = "error: could not compile `b` (lib)\n\nCaused by:\n  process didn't exit successfully: `rustc` (signal: 9, SIGKILL: kill)\n";
+        let told = cargo_error(&format!("{compile}\n{stopped}")).unwrap();
+        assert!(
+            told.starts_with("error: could not compile `b` (lib)"),
+            "{told}"
+        );
     }
 
     #[test]
