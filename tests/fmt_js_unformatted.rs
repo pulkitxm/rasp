@@ -4,6 +4,12 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+const COMMENTS_AROUND_AN_EMPTY_LAST_ARGUMENT: &str = "x.reduce((a, b) => { c; d }, /* one */ {});
+x.reduce((a, b) => { c; d }, /* two */ []);
+x.reduce((a, b) => { c; d }, {} /* three */);
+x.reduce((a, b) => { c; d }, /* four */ e);
+";
+
 const BLOCK_COMMENTS_AROUND_A_UNION: &str = "export type A = /**
  * one
  */ | \"b\" /**
@@ -1489,6 +1495,11 @@ fn comments_behind_a_commented_union_member_are_indented_with_it() {
 #[test]
 fn a_line_comment_behind_the_equals_sign_of_a_type_gets_its_own_line() {
     assert_matches_prettier("types.ts", LINE_COMMENTS_BEHIND_A_TYPE_NAME);
+}
+
+#[test]
+fn a_comment_makes_an_empty_last_argument_breakable() {
+    assert_matches_prettier("a.js", COMMENTS_AROUND_AN_EMPTY_LAST_ARGUMENT);
 }
 
 #[test]

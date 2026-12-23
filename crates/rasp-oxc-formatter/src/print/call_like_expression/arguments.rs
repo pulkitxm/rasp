@@ -392,6 +392,17 @@ fn should_group_first_argument(
 
     let first_span = first.span();
 
+    // An empty object or array with a comment is one that can break itself
+    if matches!(second, Expression::ObjectExpression(_) | Expression::ArrayExpression(_))
+        && !is_cast_target(second.span(), f)
+        && (f.comments().has_comment_in_range(first_span.end, second.span().start)
+            || f.source_text()
+                .next_byte_skipping(second.span().end, |byte| byte.is_ascii_whitespace())
+                == Some(b'/'))
+    {
+        return false;
+    }
+
     // Don't group if there are comments around the first argument:
     // - Before the first argument
     // - After the first argument (next non-whitespace is not a comma)
