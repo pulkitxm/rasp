@@ -414,12 +414,16 @@ fn fix_reads_tool_names_from_the_lock_file() {
             "{\n  \"lockfileVersion\": 1,\n  \"packages\": {\n    \"@acme/tools\": [\"@acme/tools@1.0.0\", \"\", { \"bin\": { \"stylish-check\": \"cli.js\" } }, \"a\"],\n    \"left-pad\": [\"left-pad@1.0.0\", \"\", {}, \"b\"],\n  }\n}\n",
         ),
     ] {
-        assert_eq!(
-            dependencies_after_fix(Some(lock), &[], "stylish-check .", &names),
-            ["@acme/tools"],
-            "{}",
-            lock.0
-        );
+        let windows = lock.1.replace('\n', "\r\n");
+        for text in [lock.1, &windows] {
+            assert_eq!(
+                dependencies_after_fix(Some((lock.0, text)), &[], "stylish-check .", &names),
+                ["@acme/tools"],
+                "{} {}",
+                lock.0,
+                text.contains('\r')
+            );
+        }
     }
 }
 
