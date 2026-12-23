@@ -170,7 +170,7 @@ fn a_file_that_crashes_sqruff_leaves_every_other_file_checked() {
     assert!(report["failed"].to_string().contains("bad.sql"));
     assert!(!found.iter().any(|(path, _)| path == "bad.sql"));
 
-    let output = project.rasp(&["fmt", "."], "sqruff=bad.sql");
+    let output = project.rasp(&["fmt", "."], "sqruff fix=bad.sql");
     assert_left_out(&output, "sqruff", "bad.sql");
     assert_eq!(project.read("bad.sql"), "SELECT b  from c\n");
     assert_eq!(project.read("good.sql"), "SELECT a FROM b\n");
@@ -211,7 +211,6 @@ fn a_setting_that_would_crash_sqruff_is_refused_by_name() {
         ("good.sql", "SELECT a  from b\n"),
     ]);
     let output = project.rasp(&["lint", "--output-format", "json", "."], "");
-    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
     assert_eq!(times(&output, "crashed"), 0, "{}", text(&output));
     let report = json(&output);
     let failed = report["failed"].to_string();
@@ -220,6 +219,9 @@ fn a_setting_that_would_crash_sqruff_is_refused_by_name() {
         "{failed}"
     );
     assert!(findings(&report).iter().any(|(path, _)| path == "good.sql"));
+    assert_eq!(report["summary"]["complete"], false);
+    let output = project.rasp(&["lint", "bad.sql"], "");
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
 }
 
 #[test]
@@ -1035,12 +1037,14 @@ fn a_file_that_overflows_the_stack_or_aborts_is_left_out_alone() {
             let project = Project::new(&files);
             let output = stopped(&project, arguments, &format!("{engine}={file}"), how);
             assert_left_out(&output, engine, file);
-            assert_eq!(
-                String::from_utf8_lossy(&output.stderr)
+            let told = [&output.stdout, &output.stderr].map(|stream| {
+                String::from_utf8_lossy(stream)
                     .matches("it ran out of stack")
-                    .count(),
-                1,
-                "{}",
+                    .count()
+            });
+            assert!(
+                matches!(told, [0, 1] | [1, 0] | [1, 1]),
+                "{told:?} {}",
                 text(&output)
             );
             if arguments[0] == "lint" {

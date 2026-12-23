@@ -25,6 +25,7 @@ const MOST_ROUNDS: usize = 5;
 
 static RESTARTS: AtomicBool = AtomicBool::new(false);
 static STUCK: AtomicBool = AtomicBool::new(false);
+static HOLDS_A_SIGNAL: AtomicBool = AtomicBool::new(false);
 static LEADING: AtomicBool = AtomicBool::new(false);
 static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
@@ -151,6 +152,12 @@ fn blame(work: &Work, reason: &str) {
         });
 }
 
+#[cfg(unix)]
+fn aborted() {
+    HOLDS_A_SIGNAL.store(true, Ordering::Release);
+    stopped_from_outside(&rasp_crash::open(), "it ran out of stack or memory");
+}
+
 fn stopped_from_outside(open: &[Work], reason: &str) {
     if LEADING.swap(true, Ordering::AcqRel) {
         return;
@@ -196,7 +203,9 @@ fn stopped_from_outside(open: &[Work], reason: &str) {
 
 fn leave(again: Option<(Vec<Suspect>, usize)>, what: &str) -> ! {
     end_soon(LONGEST_EXIT);
-    crate::child::watch_signals();
+    if !HOLDS_A_SIGNAL.load(Ordering::Acquire) {
+        crate::child::watch_signals();
+    }
     let _printed = std::io::stdout().lock();
     let written = rasp_write::wait_and_block();
     crate::child::end_all();
@@ -295,7 +304,8 @@ fn save(state: &[u8]) -> std::io::Result<tempfile::TempDir> {
         let folder = tempfile::Builder::new()
             .prefix("rasp-crash-")
             .tempdir_in(place)?;
-        if !crate::child::note_signals_in(folder.path()) {
+        if !HOLDS_A_SIGNAL.load(Ordering::Acquire) && !crate::child::note_signals_in(folder.path())
+        {
             return Err(std::io::Error::other("rasp cannot watch for signals"));
         }
         std::fs::write(folder.path().join(STATE_FILE), state)?;

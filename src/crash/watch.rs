@@ -117,10 +117,7 @@ mod aborts {
                 .spawn(move || {
                     _ = ready.send(());
                     if told.read_exact(&mut [0]).is_ok() {
-                        crate::crash::stopped_from_outside(
-                            &rasp_crash::open(),
-                            "it ran out of stack or memory",
-                        );
+                        crate::crash::aborted();
                     }
                     let _open = (drain, full);
                     crate::crash::stay_here();
