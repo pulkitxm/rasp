@@ -185,6 +185,8 @@ def detail(result, failure):
         )[:300]
     if failure["class"] == "orphan":
         return ", ".join(command["orphans"][:3])
+    if failure["class"] in ("high memory", "memory limit") and "heaviest" in command:
+        return "{mb} MB in {command}".format(**command["heaviest"])[:300]
     return command.get("stderr_tail", "")[-300:]
 
 

@@ -40,6 +40,17 @@ class CollectTest(unittest.TestCase):
             sweep.TIMEOUT_S, sweep.GRACE_S = saved
 
 
+class DetailTest(unittest.TestCase):
+    def test_high_memory_names_the_heaviest_process(self):
+        heaviest = {"mb": 3000.5, "command": "clang-format a.h"}
+        lint = {"heaviest": heaviest, "stderr_tail": "warning: other"}
+        failure = {"class": "high memory", "command": "lint"}
+        self.assertEqual(
+            gate.detail({"stability": {"commands": {"lint": lint}}}, failure),
+            "3000.5 MB in clang-format a.h",
+        )
+
+
 class LostFindingsTest(unittest.TestCase):
     def test_a_finding_the_new_build_misses_is_lost(self):
         before = collections.Counter(
