@@ -26,8 +26,11 @@ const SPACES: &str = "                                                          
 
 pub(crate) fn doc_line_parts(comment: &str) -> impl Iterator<Item = &str> {
     doc_lines(comment).into_iter().flat_map(|line| {
-        let indent = SPACES.get(..columns(line)).unwrap_or(SPACES);
-        [indent, line.trim_start_matches([' ', '\t'])]
+        let indent = columns(line);
+        std::iter::repeat_n(SPACES, indent >> 6).chain([
+            SPACES.get(..indent & 63).unwrap_or_default(),
+            line.trim_start_matches([' ', '\t']),
+        ])
     })
 }
 
@@ -260,6 +263,7 @@ struct Markdown {
     in_paragraph: bool,
     in_quote: bool,
     list: Option<usize>,
+    content: usize,
 }
 
 impl Markdown {
@@ -296,6 +300,15 @@ impl Markdown {
         if indent == 0 && !self.in_paragraph && !starts_item(text, false) {
             self.list = None;
         }
+        if !self.in_paragraph {
+            self.content = self.content.min(indent);
+            if indent >= self.content.plus(4) {
+                let base = self.list.unwrap_or_default();
+                self.lines
+                    .push(format!("{:1$}{text}", "", indent.saturating_sub(base)));
+                return;
+            }
+        }
         let quoted = text.strip_prefix('>').map(str::trim);
         if let Some(quoted) = quoted.filter(|quoted| {
             self.in_paragraph && self.in_quote && !quoted.is_empty() && !starts_block(quoted, true)
@@ -305,8 +318,7 @@ impl Markdown {
             let base = *self.list.get_or_insert(indent);
             self.start(indent.saturating_sub(base), text);
             self.in_paragraph = true;
-        } else if indent >= 4 && !self.in_paragraph && self.list.is_none() {
-            self.lines.push(line.trim_end().to_owned());
+            self.content = indent.plus(item_width(text));
         } else if self.in_paragraph && !starts_block(text, true) {
             self.append(text);
         } else {
@@ -345,8 +357,22 @@ fn starts_item(text: &str, interrupts: bool) -> bool {
     mark.is_some_and(|rest| rest.is_empty() && !interrupts || rest.starts_with([' ', '\t']))
 }
 
+fn item_width(text: &str) -> usize {
+    let after = text.trim_start_matches(|c: char| !c.is_whitespace());
+    let spaces = indent_of(after);
+    let mark = text.len().saturating_sub(after.len());
+    mark.plus(if spaces > 4 { 1 } else { spaces.max(1) })
+}
+
+fn underlines(text: &str) -> bool {
+    ["=", "-"]
+        .iter()
+        .any(|mark| text.trim_start_matches(mark).is_empty())
+}
+
 fn starts_block(text: &str, interrupts: bool) -> bool {
     text.starts_with(['>', '|'])
+        || interrupts && underlines(text)
         || starts_heading(text)
         || starts_html(text, interrupts)
         || !interrupts && text.starts_with('[') && text.contains("]:")
@@ -394,6 +420,19 @@ fn starts_html(text: &str, interrupts: bool) -> bool {
         )
 }
 
+fn raw_end(line: &str) -> Option<&'static str> {
+    let line = line.trim_start().to_ascii_lowercase();
+    [
+        ("<pre", "</pre>"),
+        ("<script", "</script>"),
+        ("<style", "</style>"),
+        ("<textarea", "</textarea>"),
+    ]
+    .iter()
+    .find(|(start, end)| line.starts_with(start) && !line.contains(end))
+    .map(|(_, end)| *end)
+}
+
 fn fence_of(line: &str) -> Option<(&str, &str)> {
     let line = line.trim_start();
     let mark = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
@@ -413,8 +452,16 @@ fn canonical_markdown(text: &str, reads_code: bool) -> String {
     let shared = shared_indent(text.lines());
     let mut markdown = Markdown::default();
     let mut open: Option<Fence<'_>> = None;
+    let mut raw: Option<&str> = None;
     for line in text.lines() {
         let line = line.get(shared..).unwrap_or_default();
+        if let Some(end) = raw {
+            markdown.lines.push(line.trim_end().to_owned());
+            if line.to_ascii_lowercase().contains(end) {
+                raw = None;
+            }
+            continue;
+        }
         let fence = fence_of(line);
         if let Some(block) = &mut open {
             if fence.is_some_and(|(mark, info)| mark.starts_with(block.mark) && info.is_empty()) {
@@ -440,6 +487,10 @@ fn canonical_markdown(text: &str, reads_code: bool) -> String {
                 is_rust: is_rust(info),
                 code: Vec::new(),
             });
+        } else if let Some(end) = raw_end(line) {
+            markdown.lines.push(line.trim_end().to_owned());
+            markdown.in_paragraph = false;
+            raw = Some(end);
         } else {
             markdown.line(line);
         }

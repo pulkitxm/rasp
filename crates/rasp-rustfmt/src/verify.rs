@@ -5,7 +5,7 @@ use crate::config::{
     Config, FloatLiteralTrailingZero, HexLiteralCase, ImportGranularity, StyleEdition,
 };
 use crate::docs::{Reading, canonical_docs, doc_line_parts, doc_style};
-use crate::joins::{Exact, Joins, joined_at, reads_tokens};
+use crate::joins::{Exact, Joins, joined_at, reads_tokens, touches};
 use crate::syntax::lexer::{
     Cursor, DocStyle, FrontmatterAllowed, LiteralKind, TokenKind, strip_shebang,
 };
@@ -22,7 +22,6 @@ use Node::{Group, Leaf};
 pub(crate) struct Source<'a> {
     pub(crate) nodes: Vec<Node<'a>>,
     comments: Vec<Comment<'a>>,
-    operators: Vec<&'static str>,
     exact: Vec<Exact<'a>>,
 }
 
@@ -89,10 +88,10 @@ impl Allowed {
 
 pub(crate) fn changed_token(before: &str, after: &str, config: &Config) -> Option<String> {
     let allowed = Allowed::new(config);
-    let before = canonical_text(before, allowed);
+    let before_text = canonical_text(before, allowed);
     let after = after.replace("\r\n", "\n");
-    let after = canonical_text(&after, allowed);
-    let (Some(mut before), Some(mut after)) = (read(&before), read(&after)) else {
+    let after_text = canonical_text(&after, allowed);
+    let (Some(mut before), Some(mut after)) = (read(&before_text), read(&after_text)) else {
         return Some("unbalanced delimiters".to_owned());
     };
     let changed_comment = changed_comment(&before, &after, allowed);
@@ -100,22 +99,18 @@ pub(crate) fn changed_token(before: &str, after: &str, config: &Config) -> Optio
         if allowed.wildcards || allowed.impl_items || allowed.loop_semicolons {
             loosen(&mut source.nodes, allowed);
         }
-        if allowed.wildcards {
-            source.operators.retain(|operator| *operator != "..");
-        }
         if allowed.impl_items {
-            source.operators.sort_unstable();
             source.exact.sort_by_cached_key(|exact| exact.tokens());
         }
     }
     let exact = first_difference(&exact_tokens(&before), &exact_tokens(&after));
-    let operators = first_difference(&before.operators, &after.operators);
-    let mut before_tokens = Vec::new();
-    let mut after_tokens = Vec::new();
-    flatten(&normalize(before.nodes, Place::Other), &mut before_tokens);
-    flatten(&normalize(after.nodes, Place::Other), &mut after_tokens);
+    let before_tokens = normal_tokens(before.nodes);
+    let after_tokens = normal_tokens(after.nodes);
     first_difference(&before_tokens, &after_tokens)
-        .or(operators)
+        .or_else(|| {
+            let joins = Joins::new(&before_text, &before_tokens);
+            joins.changed(&Joins::new(&after_text, &after_tokens))
+        })
         .or(exact)
         .or(changed_comment)
 }
@@ -147,10 +142,9 @@ fn exact_tokens<'a>(source: &Source<'a>) -> Vec<&'a str> {
 pub(crate) fn digest(code: &str) -> Option<String> {
     let source = read(code)?;
     let mut parts = vec![prose(&[source.comment_texts()])];
-    parts.extend(source.operators.iter().map(|&operator| operator.to_owned()));
     parts.extend(exact_tokens(&source).into_iter().map(str::to_owned));
-    let mut tokens = Vec::new();
-    flatten(&normalize(source.nodes, Place::Other), &mut tokens);
+    let tokens = normal_tokens(source.nodes);
+    parts.extend(Joins::new(code, &tokens).operators());
     Some(format!("{}\n{}", tokens.join(" "), parts.join(" ")))
 }
 
@@ -433,6 +427,12 @@ fn first_difference<T: AsRef<str> + PartialEq>(before: &[T], after: &[T]) -> Opt
     Some(changed.as_ref().to_owned())
 }
 
+fn normal_tokens(nodes: Vec<Node<'_>>) -> Vec<&str> {
+    let mut tokens = Vec::new();
+    flatten(&normalize(nodes, Place::Other), &mut tokens);
+    tokens
+}
+
 fn flatten<'a>(nodes: &[Node<'a>], out: &mut Vec<&'a str>) {
     for node in nodes {
         match node {
@@ -440,7 +440,11 @@ fn flatten<'a>(nodes: &[Node<'a>], out: &mut Vec<&'a str>) {
             Group(open, inner) => {
                 out.push(open);
                 flatten(inner, out);
-                out.push("end");
+                out.push(match *open {
+                    "(" => ")",
+                    "[" => "]",
+                    _ => "}",
+                });
             }
         }
     }
@@ -450,7 +454,6 @@ struct Open<'a> {
     delimiter: &'a str,
     nodes: Vec<Node<'a>>,
     start: usize,
-    joins: Joins,
     last_group: &'a str,
 }
 
@@ -458,10 +461,8 @@ struct Reader<'a> {
     text: &'a str,
     stack: Vec<Open<'a>>,
     comments: Vec<Comment<'a>>,
-    operators: Vec<&'static str>,
     exact: Vec<Exact<'a>>,
     count: usize,
-    joined_until: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -476,7 +477,6 @@ impl<'a> Reader<'a> {
             delimiter,
             nodes: Vec::new(),
             start,
-            joins: Joins::default(),
             last_group: "",
         });
     }
@@ -518,40 +518,23 @@ impl<'a> Reader<'a> {
         self.push(Group("[", words.chain(lines).collect()))
     }
 
-    fn join(&mut self, token: &str, at: usize) -> Option<()> {
-        if at < self.joined_until {
-            return Some(());
-        }
-        let rest = self.text.get(at..)?;
-        let above = self.stack.len().checked_sub(2);
-        let arms = above.and_then(|above| Some(self.stack.get(above)?.nodes.as_slice()));
-        let is_macro_rules = matches!(arms, Some([.., Leaf("macro_rules"), Leaf("!"), Leaf(_)]));
-        let is_macro = matches!(arms, Some([.., Leaf("macro"), Leaf(_)]));
-        let open = self.stack.last_mut()?;
-        let Some(joined) = joined_at(rest) else {
-            open.joins.single(token, &open.nodes);
-            return Some(());
-        };
-        self.joined_until = at.plus(joined.len());
-        let is_operator = open.joins.is_operator(joined, rest, &open.nodes);
-        if joined == "=>" && (is_macro_rules || is_macro) {
+    fn matcher(&mut self) -> Option<()> {
+        let above = self.stack.len().checked_sub(2)?;
+        let is_macro = matches!(
+            self.stack.get(above)?.nodes.as_slice(),
+            [.., Leaf("macro_rules"), Leaf("!"), Leaf(_)]
+                | [.., Leaf("macro_rules"), Leaf("!"), Leaf("$"), Leaf(_)]
+                | [.., Leaf("macro"), Leaf(_)]
+        );
+        let open = self.stack.last()?;
+        if is_macro && matches!(open.nodes.as_slice(), [.., Group(..), Leaf("=")]) {
             self.exact.push(Exact {
                 text: open.last_group,
                 keeps_spaces: false,
             });
-        } else if is_operator && !(joined == "->" && returns_nothing(rest)) {
-            self.operators.push(joined);
         }
         Some(())
     }
-}
-
-fn returns_nothing(rest: &str) -> bool {
-    let mut next = tokens(rest)
-        .filter(|(kind, _)| !is_trivia(*kind))
-        .skip(2)
-        .map(|(_, token)| token);
-    next.next() == Some("(") && next.next() == Some(")")
 }
 
 pub(crate) fn read(text: &str) -> Option<Source<'_>> {
@@ -561,10 +544,8 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
         text: rest,
         stack: Vec::new(),
         comments: Vec::new(),
-        operators: Vec::new(),
         exact: Vec::new(),
         count: 0,
-        joined_until: 0,
     };
     reader.open("", 0);
     if !first.is_empty() {
@@ -634,13 +615,12 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
                 }
             }
             TokenKind::Literal { .. } | TokenKind::Ident | TokenKind::RawIdent => {
-                if text == "if" {
-                    reader.stack.last_mut()?.joins.leave_parameters();
-                }
                 reader.push(Leaf(text))?;
             }
             _ => {
-                reader.join(text, at)?;
+                if kind == TokenKind::Gt {
+                    _ = reader.matcher();
+                }
                 reader.push(Leaf(text))?;
             }
         }
@@ -651,7 +631,6 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
     reader.stack.is_empty().then_some(Source {
         nodes,
         comments: reader.comments,
-        operators: reader.operators,
         exact: reader.exact,
     })
 }
@@ -930,9 +909,10 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                 pipes = pipes.plus(1);
             }
             Leaf("::") if is_leaf(next, "<") || is_group(next, "(") => {}
-            Leaf("+")
+            Leaf(plus @ "+")
                 if next.is_none()
                     || is_one_of(next, &[",", ">", "=", ";", ":", "where"])
+                        && !matches!(next, Some(Leaf(equals @ "=")) if touches(plus, equals))
                     || is_group(next, "{") => {}
             Leaf(":") if is_one_of(next, &[",", ">", "=", "where"]) || is_group(next, "{") => {}
             Leaf("where")
@@ -1602,6 +1582,21 @@ mod tests {
             ),
             ("fn f() { stringify!(((a))) }", "fn f() { stringify!((a)) }"),
             ("fn f() { quote!(a, b,) }", "fn f() { quote!(a, b) }"),
+            ("fn f() { a & &&b }", "fn f() { a && &b }"),
+            ("fn f() { a < <B>::C }", "fn f() { a <<B>::C }"),
+            ("fn f() { a | b || c }", "fn f() { a | b | |c }"),
+            (
+                "fn f() { match a { b => B {} & &c, d => e } }",
+                "fn f() { match a { b => B {} && c, d => e } }",
+            ),
+            (
+                "macro_rules! m { ($n:ident) => { macro_rules! $n { (a,) => {} } } }",
+                "macro_rules! m { ($n:ident) => { macro_rules! $n { (a) => {} } } }",
+            ),
+            (
+                "///                                                                      a\nfn f() {}",
+                "///                                                                 a\nfn f() {}",
+            ),
         ] {
             let config = Config::default();
             assert_eq!(changed_token(before, before, &config), None, "{before}");
@@ -1654,6 +1649,44 @@ mod tests {
                 "fn f() { stringify!(a,\n    b) }",
                 "fn f() { stringify!(a, b) }",
             ),
+            (
+                "fn f() { g(|x| { x < 3 }, a >= b); }",
+                "fn f() { g(|x| x < 3, a >= b); }",
+            ),
+            (
+                "fn f() { S { a: |x| { x < 1 }, b: c >> 2 }; }",
+                "fn f() { S { a: |x| x < 1, b: c >> 2 }; }",
+            ),
+            (
+                "fn f() { while i < n { i += 1; }; if a >= b { g(); } }",
+                "fn f() { while i < n { i += 1; } if a >= b { g(); } }",
+            ),
+            (
+                "fn f() { while i < n {}; x >>= 1; }",
+                "fn f() { while i < n {} x >>= 1; }",
+            ),
+            (
+                "fn f() { match x { 1 => 1 << 2, _ => { Foo::<T>::x() } } }",
+                "fn f() { match x { 1 => 1 << 2, _ => Foo::<T>::x() } }",
+            ),
+            (
+                "fn f() { match x { A => {}, & &B => {} } }",
+                "fn f() { match x { A => {} &&B => {} } }",
+            ),
+            (
+                "fn f() { match x { &A => {} & &B => {} } }",
+                "fn f() { match x { &A => {} &&B => {} } }",
+            ),
+            (
+                "fn f() { match x { A => b, & &B => {} } }",
+                "fn f() { match x { A => b, &&B => {} } }",
+            ),
+            (
+                "fn f() { for<'a> | | -> u8 { 1 }; }",
+                "fn f() { for<'a> || -> u8 { 1 }; }",
+            ),
+            ("fn f() { {} | | x }", "fn f() { {} || x }"),
+            ("fn f() { |a||b| c }", "fn f() { |a| |b| c }"),
         ] {
             let config = Config::default();
             assert_eq!(changed_token(before, after, &config), None, "{before}");
@@ -1704,6 +1737,15 @@ mod tests {
             ),
             ("/// a - b\nfn f() {}", "/// a\n/// - b\nfn f() {}"),
             ("/// a,b\nfn f() {}", "/// a, b\nfn f() {}"),
+            (
+                "/// * a\n///\n///       b   c d\nfn f() {}",
+                "/// * a\n///\n///       b   c\n/// d\nfn f() {}",
+            ),
+            (
+                "/// <pre>\n///  a b\n///  c\n/// </pre>\nfn f() {}",
+                "/// <pre>\n///  a\n/// b  c\n/// </pre>\nfn f() {}",
+            ),
+            ("/// a = b\nfn f() {}", "/// a\n/// =\n/// b\nfn f() {}"),
             ("/// a\nfn f() {}\nfn g() {}", "fn f() {}\n/// a\nfn g() {}"),
             (
                 "/// ```\n/// a && b;\n/// ```\nfn f() {}",

@@ -237,6 +237,9 @@ fn keep_meaning(
     if !may_change || rewritten == orig || changed_token(orig, &rewritten, config).is_none() {
         return Ok(rewritten);
     }
+    if !config.rewrites_comments() {
+        return Ok(orig.to_owned());
+    }
     let plain = config.without_comment_options();
     let rewritten = identify_comment(orig, block_style, shape, &plain, is_doc_comment)?;
     Ok(if changed_token(orig, &rewritten, config).is_none() {

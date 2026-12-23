@@ -383,7 +383,7 @@ fn unstable_options_match_nightly_rustfmt() {
             &rustfmt,
             &NIGHTLY,
             "[toolchain]\nchannel = \"nightly\"\n",
-            60,
+            40,
         );
     }
 }

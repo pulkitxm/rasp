@@ -257,7 +257,7 @@ Both fail for a file that is not UTF-8, such as Latin-1 or UTF-16. rasp leaves i
 
 ## Tests
 
-`tests/rustfmt_parity.rs` formats about 2,500 files of rasp's dependencies with rasp and with the official rustfmt, stable and nightly, under five stable and two nightly option sets. Under the nightly option sets, 32 files keep a comment that rustfmt changes, see `DIVERGENCES.md`; the test allows 60, because the files depend on the machine. `tests/rust_fmt.rs` runs `rasp fmt` with an empty `PATH`. `crates/rasp-rustfmt/tests` covers the refusals and the hostile inputs.
+`tests/rustfmt_parity.rs` formats about 2,500 files of rasp's dependencies with rasp and with the official rustfmt, stable and nightly, under five stable and two nightly option sets. Under the nightly option sets, 32 files keep a comment that rustfmt changes, see `DIVERGENCES.md`; the test allows 40, because the files depend on the machine. `tests/rust_fmt.rs` runs `rasp fmt` with an empty `PATH`. `crates/rasp-rustfmt/tests` covers the refusals and the hostile inputs.
 
 ## Clippy lints that need no compiler
 
