@@ -336,3 +336,15 @@ fn a_block_of_only_spaces_in_preformatted_code_keeps_its_name_and_text() {
         check("{}", source, source);
     }
 }
+
+#[test]
+fn an_end_tag_in_an_expression_does_not_end_a_textarea() {
+    for source in [
+        "<textarea>{\"</textarea>\" + a}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}</textarea>\n<p>rest of the page</p>\n",
+        "<textarea>{\"</textarea>\" + a} and {b}</textarea>\n<p>rest of the page</p>\n",
+        "<textarea>{a}{\"</textarea>\"}{b}</textarea>\n<p>rest of the page</p>\n",
+        "<textarea>{a /* </textarea> */}</textarea>\n<p>rest of the page</p>\n",
+    ] {
+        check("{}", source, source);
+    }
+}
