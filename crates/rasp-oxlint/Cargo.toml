@@ -17,7 +17,6 @@ test = false
 doctest = false
 
 [dependencies]
-memchr = { version = "2.8.2" }
 oxc_allocator = { version = "=0.163.0", features = ["fixed_size", "pool"] }
 oxc_ast = { version = "=0.163.0" }
 oxc_ast_visit = { version = "=0.163.0", features = ["serialize"] }
@@ -34,6 +33,7 @@ bpaf = { version = "0.9.26", features = ["autocomplete", "bright-color", "derive
 cow-utils = { version = "0.1.3" }
 ignore = { version = "0.4.30", features = ["simd-accel"] }
 tracing = { version = "0.1.44" }
+memchr = { version = "2.8.2" }
 rayon = { version = "1.12.0" }
 rustc-hash = { version = "2" }
 schemars = { package = "oxc-schemars", version = "0.9.1" }

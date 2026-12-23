@@ -952,6 +952,12 @@ impl<'b> Script<'b> {
         self.deepest = self.deepest.max(groups(text));
     }
 
+    fn string_until(&mut self, end: usize) {
+        if self.patterns == Patterns::LiteralsAndStrings {
+            self.measure(self.index, end);
+        }
+    }
+
     const fn code(close: u8, head: bool) -> Frame {
         Frame::Code {
             close,
@@ -1313,18 +1319,13 @@ impl<'b> Script<'b> {
                     self.end_statement();
                 }
                 let end = skip_quoted(self.bytes, self.index);
-                if self.patterns == Patterns::LiteralsAndStrings {
-                    self.measure(self.index, end);
-                }
+                self.string_until(end);
                 self.index = end;
                 self.operand();
             }
             b'`' => {
                 self.index += 1;
-                if self.patterns == Patterns::LiteralsAndStrings {
-                    let end = find(self.bytes, self.index, b"`").unwrap_or(self.bytes.len());
-                    self.measure(self.index, end);
-                }
+                self.string_until(find(self.bytes, self.index, b"`").unwrap_or(self.bytes.len()));
                 self.push(Frame::Template);
             }
             b'(' | b'[' | b'{' => {
