@@ -417,8 +417,8 @@ files are formatted, linted and fixed. `rasp fmt`, `rasp fmt --check`,
 `rasp lint` and `rasp lint --fix` end with exit code 2. The same holds for a file
 that takes longer or needs more memory than `[limits]` allows. A config that
 makes sqruff panic costs the files of its folder and of the folders below it.
-When no such process can start, for example because of a limit on processes,
-sqruff runs inside rasp and a crash ends the run.
+When no such process can start, for example because of a limit on processes, the
+SQL files are named with that reason and the run ends with exit code 2.
 
 ## LT06 leaves Oracle functions alone
 

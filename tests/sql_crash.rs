@@ -175,6 +175,8 @@ fn a_config_that_crashes_sqruff_costs_its_folder() {
             ("ignored/c.sql", UNFORMATTED),
             ("sub2/d.sql", UNFORMATTED),
             ("sub/left out.sql", UNFORMATTED),
+            ("sub/left out too.sql", UNFORMATTED),
+            ("sub/.sqlfluffignore", "left out too.sql\n"),
             (".sqruffignore", "ignored/\nleft out.sql\n"),
         ];
         for args in [&["fmt"][..], &["lint", "--fix"]] {
@@ -248,6 +250,61 @@ fn a_file_past_the_memory_limit_is_named_and_fails_the_run() {
             "{args:?}: {text}"
         );
         assert_eq!(read(dir.path(), "a.sql"), long);
+    }
+}
+
+#[cfg(unix)]
+fn ends_within_a_minute(command: &mut Command) -> Output {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed() > std::time::Duration::from_secs(60) {
+            child.kill().unwrap();
+            panic!("still running: {:?}", child.wait_with_output());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    child.wait_with_output().unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn sql_leaves_room_for_other_tools_under_a_small_memory_budget() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = project(&[("a.sql", UNFORMATTED), ("b.sh", "echo   1\n")]);
+    limited(dir.path(), "total_memory = 100");
+    let tools = tempfile::tempdir().unwrap();
+    let shfmt = tools.path().join("shfmt");
+    std::fs::write(&shfmt, "#!/bin/sh\nexec cat\n").unwrap();
+    std::fs::set_permissions(&shfmt, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output =
+        ends_within_a_minute(rasp(dir.path(), &["fmt", "--check"]).env("RASP_SHFMT", &shfmt));
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("a.sql"), "{text}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn sqruff_never_runs_inside_rasp_when_its_processes_cannot_start() {
+    let dir = project(&[("a.sql", CRASHES_SQRUFF), ("b.sql", UNFORMATTED)]);
+    for args in ["fmt", "fmt --check", "lint", "lint --fix"] {
+        let mut command = Command::new("sh");
+        _ = command
+            .current_dir(dir.path())
+            .args(["-c", &format!("ulimit -n 6; exec \"$0\" {args}")])
+            .arg(env!("CARGO_BIN_EXE_rasp"))
+            .env("NO_COLOR", "1")
+            .env("RASP_NO_CACHE", "1");
+        let output = ends_within_a_minute(&mut command);
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(2), "{args}: {text}");
+        assert_eq!(read(dir.path(), "b.sql"), UNFORMATTED, "{args}: {text}");
     }
 }
 

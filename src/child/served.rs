@@ -3,19 +3,15 @@ use std::io::{BufReader, ErrorKind};
 use std::process::{ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use super::{
-    GRACE, Limits, MEMORY_EVERY, MIB, RUNNING, Reason, Running, SLOTS, Stopped, memory_only, pause,
-    record, release,
-};
+use super::{GRACE, Limits, MEMORY_EVERY, MIB, Reason, Stopped, memory_only, pause};
 use crate::process_tree::ProcessTree;
 
 type Tree = Arc<Mutex<ProcessTree>>;
 
 pub(crate) struct Served {
     tool: &'static str,
-    slot: u64,
     pid: u32,
     tree: Tree,
     requests: Option<ChildStdin>,
@@ -25,8 +21,6 @@ pub(crate) struct Served {
 }
 
 struct Watched {
-    tool: &'static str,
-    pid: u32,
     tree: Tree,
     limits: Limits,
     since: Instant,
@@ -40,10 +34,19 @@ impl Watched {
     }
 }
 
-static WATCHED: Mutex<BTreeMap<u64, Watched>> = Mutex::new(BTreeMap::new());
+impl Limits {
+    pub(crate) const fn to_start() -> Self {
+        Self {
+            time: Some(Duration::from_secs(60)),
+            memory: None,
+        }
+    }
+}
+
+static WATCHED: Mutex<BTreeMap<u32, Watched>> = Mutex::new(BTreeMap::new());
 static ASKED: Condvar = Condvar::new();
 
-fn watched() -> MutexGuard<'static, BTreeMap<u64, Watched>> {
+fn watched() -> MutexGuard<'static, BTreeMap<u32, Watched>> {
     WATCHED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -64,22 +67,8 @@ impl Served {
             tree.kill();
             return Err(ErrorKind::BrokenPipe.into());
         };
-        let slot = SLOTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let running = Running {
-            pid: None,
-            tool: tool.to_owned(),
-            filter: false,
-            rss: 0,
-        };
-        drop(
-            RUNNING
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(slot, running),
-        );
         Ok(Self {
             tool,
-            slot,
             pid: tree.id(),
             tree: Arc::new(Mutex::new(tree)),
             requests: Some(requests),
@@ -102,10 +91,8 @@ impl Served {
             let mut all = watched();
             let idle = all.is_empty();
             drop(all.insert(
-                self.slot,
+                self.pid,
                 Watched {
-                    tool: self.tool,
-                    pid: self.pid,
                     tree: Arc::clone(&self.tree),
                     limits,
                     since: Instant::now(),
@@ -118,7 +105,7 @@ impl Served {
             }
         }
         let talked = talk(requests, &mut self.replies);
-        let stopped = watched().remove(&self.slot).and_then(|asked| asked.stopped);
+        let stopped = watched().remove(&self.pid).and_then(|asked| asked.stopped);
         match stopped {
             Some(reason) => {
                 self.killed = true;
@@ -153,9 +140,8 @@ impl Served {
         };
         drop(tree);
         if self.killed {
-            self.profile.remove();
+            Profile::remove(&self.profile);
         }
-        release(self.slot);
         ended
     }
 }
@@ -165,12 +151,12 @@ fn keep_watch() -> bool {
     *WATCHING.get_or_init(|| {
         thread::Builder::new()
             .name("rasp-limits".to_owned())
-            .spawn(watch)
+            .spawn(|| watch())
             .is_ok()
     })
 }
 
-fn watch() {
+fn watch() -> ! {
     loop {
         let mut all = watched();
         while all.is_empty() {
@@ -185,11 +171,11 @@ fn watch() {
                 }
             }
         }
-        let long: Vec<(u64, u32)> = all
+        let long: Vec<sysinfo::Pid> = all
             .iter()
-            .filter(|(_, asked)| asked.stopped.is_none())
+            .filter(|(_, asked)| asked.stopped.is_none() && asked.limits.memory.is_some())
             .filter(|(_, asked)| asked.since.elapsed() >= MEMORY_EVERY)
-            .map(|(slot, asked)| (*slot, asked.pid))
+            .map(|(pid, _)| sysinfo::Pid::from_u32(*pid))
             .collect();
         drop(all);
         stop_the_large(&long);
@@ -197,31 +183,22 @@ fn watch() {
     }
 }
 
-fn stop_the_large(long: &[(u64, u32)]) {
+fn stop_the_large(long: &[sysinfo::Pid]) {
     if long.is_empty() {
         return;
     }
-    let pids: Vec<sysinfo::Pid> = long
-        .iter()
-        .map(|(_, pid)| sysinfo::Pid::from_u32(*pid))
-        .collect();
     let mut system = sysinfo::System::new();
     _ = system.refresh_processes_specifics(
-        sysinfo::ProcessesToUpdate::Some(&pids),
+        sysinfo::ProcessesToUpdate::Some(long),
         true,
         memory_only(),
     );
     let mut all = watched();
-    for ((slot, _), pid) in long.iter().zip(pids) {
-        let rss = system.process(pid).map_or(0, sysinfo::Process::memory);
-        let Some(asked) = all.get_mut(slot) else {
-            continue;
-        };
-        record(*slot, asked.tool, rss);
-        if let Some(limit) = asked
-            .limits
-            .memory
-            .filter(|limit| rss > limit.saturating_mul(MIB))
+    for pid in long {
+        let used = system.process(*pid).map_or(0, sysinfo::Process::memory);
+        if let Some(asked) = all.get_mut(&pid.as_u32())
+            && let Some(limit) = asked.limits.memory
+            && used > limit.saturating_mul(MIB)
         {
             asked.stop(Reason::Memory(limit));
         }
@@ -238,7 +215,7 @@ impl Profile {
         Self
     }
 
-    const fn remove(&self) {}
+    const fn remove(_: &Self) {}
 }
 
 #[cfg(coverage)]
@@ -261,8 +238,8 @@ impl Profile {
         })())
     }
 
-    fn remove(&self) {
-        let Some((folder, own)) = &self.0 else {
+    fn remove(profile: &Self) {
+        let Some((folder, own)) = &profile.0 else {
             return;
         };
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {

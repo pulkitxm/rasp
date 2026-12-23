@@ -443,6 +443,7 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     the same <code>timeout</code> and <code>memory</code> for each file. A SQL
     file that passes a limit or crashes sqruff is named, stays as it was and
     makes <code>rasp fmt</code> and <code>rasp lint</code> end with exit code 2.
+    These processes do not count towards <code>total_memory</code>.
     When rasp itself is interrupted or terminated, it stops these processes
     and their children first.
   </p>

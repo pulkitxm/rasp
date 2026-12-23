@@ -150,8 +150,6 @@ const LEAST: u64 = 600 * MIB;
 
 const LEAST_JAVA: u64 = 2300 * MIB;
 
-pub(crate) const SQRUFF: &str = "sqruff";
-
 const GRACE: Duration = Duration::from_secs(2);
 
 const ADMIT_EVERY: Duration = Duration::from_millis(20);
@@ -656,11 +654,7 @@ fn fits(
         return true;
     }
     let estimate = |tool: &str| {
-        let least = match tool {
-            "java" => LEAST_JAVA,
-            SQRUFF => 0,
-            _ => LEAST,
-        };
+        let least = if tool == "java" { LEAST_JAVA } else { LEAST };
         peaks.get(tool).copied().unwrap_or(0).max(least)
     };
     let reserved = live

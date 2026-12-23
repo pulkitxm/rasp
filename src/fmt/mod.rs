@@ -634,9 +634,7 @@ pub(crate) fn format_file(
     };
     if let Kind::External(formatter) = kind {
         let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
-        return Ok(Some(settled_text(
-            resolver, path, rel, text, settled, range,
-        )));
+        return settled_text(resolver, path, rel, text, settled, range).map(Some);
     }
     let settings = resolver.resolve(path, kind.group())?;
     if settings.skip {
@@ -650,24 +648,15 @@ pub(crate) fn format_file(
             format_text(path, kind, text, &settings.options)
         })
     })??;
-    Ok(Some(settled_text(
-        resolver, path, rel, text, settled, range,
-    )))
+    settled_text(resolver, path, rel, text, settled, range).map(Some)
 }
 
-fn formatted_range(
-    path: &Path,
-    text: &str,
-    formatted: &str,
-    span: Span,
-) -> std::result::Result<String, &'static str> {
+fn formatted_range(path: &Path, text: &str, formatted: &str, span: Span) -> Result<Option<String>> {
     let spliced = splice_range(text, formatted, span);
-    if crate::tools::keeps_code(path, text, &spliced) {
-        Ok(spliced)
-    } else {
-        Err("needs more than the chosen lines to be formatted")
-    }
+    Ok(crate::tools::keeps_code(path, text, &spliced)?.then_some(spliced))
 }
+
+const NEEDS_MORE_LINES: &str = "needs more than the chosen lines to be formatted";
 
 fn settled_text(
     resolver: &Resolver,
@@ -676,14 +665,14 @@ fn settled_text(
     text: &str,
     settled: Settled,
     range: Option<Span>,
-) -> String {
-    match settled {
+) -> Result<String> {
+    Ok(match settled {
         Settled::Clean => text.to_owned(),
         Settled::Becomes {
             text: formatted, ..
         } => match range {
-            Some(span) => formatted_range(path, text, &formatted, span).unwrap_or_else(|reason| {
-                resolver.leave(rel, reason);
+            Some(span) => formatted_range(path, text, &formatted, span)?.unwrap_or_else(|| {
+                resolver.leave(rel, NEEDS_MORE_LINES);
                 text.to_owned()
             }),
             None => formatted,
@@ -696,7 +685,7 @@ fn settled_text(
             resolver.leave(rel, &reason);
             text.to_owned()
         }
-    }
+    })
 }
 
 fn settle_external(
@@ -1189,8 +1178,9 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
     let formatted = match mode.range {
         None => formatted.to_owned(),
         Some(span) => match formatted_range(path, text, formatted, span) {
-            Ok(formatted) => formatted,
-            Err(reason) => return kept(rel, reason, mode),
+            Ok(Some(formatted)) => formatted,
+            Ok(None) => return kept(rel, NEEDS_MORE_LINES, mode),
+            Err(error) => return FileOutcome::external_error(rel, &error),
         },
     };
     if formatted == text {

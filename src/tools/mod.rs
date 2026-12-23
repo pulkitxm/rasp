@@ -324,13 +324,17 @@ pub(crate) const fn is_lost_file(_: &anyhow::Error) -> bool {
 }
 
 #[cfg(feature = "sql")]
-pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
-    !sql::is_sql(&path.to_string_lossy()) || sql::keeps_code(path, before, after)
+pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
+    if sql::is_sql(&path.to_string_lossy()) {
+        sql::keeps_code(path, before, after)
+    } else {
+        Ok(true)
+    }
 }
 
 #[cfg(not(feature = "sql"))]
-pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str) -> bool {
-    true
+pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str) -> Result<bool> {
+    Ok(true)
 }
 
 pub(crate) fn format(

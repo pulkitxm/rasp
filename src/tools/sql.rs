@@ -14,7 +14,6 @@ use self::limits::Limits;
 use self::threads::side_by_side;
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Fixed, Found};
-use crate::child::SQRUFF;
 use crate::diagnostic::Severity;
 use crate::fmt::Left;
 
@@ -30,6 +29,8 @@ mod rules;
 mod threads;
 mod trail;
 mod withheld;
+
+const SQRUFF: &str = "sqruff";
 
 pub(crate) fn is_sql(name: &str) -> bool {
     name.rsplit_once('.')
@@ -91,12 +92,13 @@ fn format_file(path: &Path, text: &str) -> Result<Rewritten> {
     Setup::of(settings, text, Use::Format)?.fix(path, text)
 }
 
-pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
+pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
     let after = after.to_owned();
-    matches!(
-        apart::run(Work::Keeps { after }, path, before),
-        Reply::Keeps(true)
-    )
+    match apart::run(Work::Keeps { after }, path, before) {
+        Reply::Keeps(kept) => Ok(kept),
+        Reply::Failed(reason) | Reply::Crashed(reason) => bail!("{reason}"),
+        _ => bail!(NO_ANSWER),
+    }
 }
 
 #[derive(Debug)]
@@ -148,24 +150,26 @@ fn verdicts(root: &Path, files: &[&Path], stdin: Option<&str>) -> Result<Vec<Ver
         folders.entry(file.parent()).or_default().push(place);
     }
     let ignore = read_ignore_file(root)?;
+    let mut readable = HashSet::new();
     for places in folders.values() {
         let of_folder: Vec<_> = places
             .iter()
             .filter_map(|place| files.get(*place).copied())
             .collect();
-        let known = ask_for_verdicts(root, &of_folder, stdin)?.unwrap_or_else(|| {
-            let ignored = |file: &&Path| ignore.is_ignored(file);
-            of_folder
+        let known = match ask_for_verdicts(root, &of_folder, stdin)? {
+            Some(known) => known,
+            None => of_folder
                 .iter()
                 .map(|file| {
-                    if ignored(file) {
+                    check_ignore_files(root, file, &mut readable)?;
+                    Ok(if is_left_out(root, &ignore, file) {
                         Verdict::Out
                     } else {
                         Verdict::In
-                    }
+                    })
                 })
-                .collect()
-        });
+                .collect::<Result<_>>()?,
+        };
         for (place, verdict) in places.iter().zip(known) {
             if let Some(slot) = verdicts.get_mut(*place) {
                 *slot = verdict;
@@ -203,7 +207,7 @@ fn within_limits(root: &Path, files: &[PathBuf], stdin: Option<&str>) -> Result<
     let mut verdicts = Vec::with_capacity(files.len());
     for file in files {
         check_ignore_files(root, file, &mut readable)?;
-        if ignore.is_ignored(file) || ignored(root, &ignore, file) {
+        if is_left_out(root, &ignore, file) {
             verdicts.push(Verdict::Out);
             continue;
         }
@@ -245,7 +249,10 @@ fn check_ignore_files(root: &Path, file: &Path, readable: &mut HashSet<PathBuf>)
     Ok(())
 }
 
-fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
+fn is_left_out(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
+    if ignore.is_ignored(file) {
+        return true;
+    }
     let options = PathDiscoveryOptions {
         working_path: Some(root.to_string_lossy().into_owned()),
         target_file_exts: &[".sql".to_owned()],

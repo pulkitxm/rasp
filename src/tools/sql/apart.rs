@@ -1,12 +1,14 @@
 use std::io::{BufRead as _, Error, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError, mpsc};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::child::{Limits, SQRUFF, Served, Stopped};
+use super::SQRUFF;
+use crate::child::{Limits, Served, Stopped};
 use crate::tools::Found;
 
 pub(crate) const HELPER: &str = "--sql-helper";
@@ -117,27 +119,50 @@ struct Answered {
 
 static IDLE: Mutex<Vec<Served>> = Mutex::new(Vec::new());
 static STARTING: Mutex<()> = Mutex::new(());
+static WORKING: AtomicUsize = AtomicUsize::new(0);
 static ANSWERING: AtomicU64 = AtomicU64::new(0);
 
 fn idle() -> std::sync::MutexGuard<'static, Vec<Served>> {
     IDLE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn start() -> Option<Served> {
+fn start() -> Result<Served, String> {
+    let told = |error: Error| error.to_string();
     let one_at_a_time = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut command = crate::child::rasp_for_all_threads().ok()?;
-    let mut helper = Served::start(command.arg(HELPER), SQRUFF).ok()?;
+    let mut command = crate::child::rasp_for_all_threads().map_err(told)?;
+    let mut helper = Served::start(command.arg(HELPER), SQRUFF).map_err(told)?;
     drop(one_at_a_time);
-    let greeted = helper.ask(Limits::per_file(1), |_, replies| {
+    let greeted = helper.ask(Limits::to_start(), |_, replies| {
         let mut greeting = String::new();
         _ = replies.read_line(&mut greeting)?;
         Ok(greeting == READY)
     });
-    if matches!(greeted, Ok(Ok(true))) {
-        return Some(helper);
-    }
+    let reason = match greeted {
+        Ok(Ok(true)) => return Ok(helper),
+        Ok(Ok(false)) => "its process gave no answer".to_owned(),
+        Ok(Err(error)) => told(error),
+        Err(stopped) => stopped.to_string(),
+    };
     drop(helper.end());
-    None
+    Err(reason)
+}
+
+fn start_or_wait() -> Result<Served, String> {
+    loop {
+        match start() {
+            Ok(helper) => return Ok(helper),
+            Err(reason) => {
+                let working = WORKING.load(Ordering::Acquire) > 0;
+                if let Some(helper) = idle().pop() {
+                    return Ok(helper);
+                }
+                if !working {
+                    return Err(reason);
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 fn new_id() -> u64 {
@@ -201,19 +226,42 @@ pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
     if cfg!(test) {
         return super::answer(&request);
     }
+    answer_apart(&request, limits)
+}
+
+struct Working;
+
+impl Working {
+    fn start() -> Self {
+        _ = WORKING.fetch_add(1, Ordering::AcqRel);
+        Self
+    }
+}
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        _ = WORKING.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn answer_apart(request: &Request, limits: Limits) -> Reply {
     let used = idle().pop();
     if let Some(mut helper) = used {
-        match ask(&mut helper, &request, limits) {
+        let _working = Working::start();
+        match ask(&mut helper, request, limits) {
             Outcome::Stopped(stopped) if !stopped.ran_out_of_time() => drop(helper.end()),
             Outcome::Ended => drop(helper.end()),
             outcome => return finish(helper, outcome),
         }
     }
-    let Some(mut helper) = start() else {
-        return super::answer(&request);
-    };
-    let outcome = ask(&mut helper, &request, limits);
-    finish(helper, outcome)
+    match start_or_wait() {
+        Ok(mut helper) => {
+            let _working = Working::start();
+            let outcome = ask(&mut helper, request, limits);
+            finish(helper, outcome)
+        }
+        Err(reason) => Reply::Crashed(format!("sqruff could not start: {reason}")),
+    }
 }
 
 fn finish(helper: Served, outcome: Outcome) -> Reply {
@@ -230,10 +278,11 @@ fn finish(helper: Served, outcome: Outcome) -> Reply {
             drop(helper.end());
             panic
         }
-        Outcome::Ended => helper.end().map_or_else(
-            |error| error.to_string(),
-            |status| format!("it ended with {status}"),
-        ),
+        Outcome::Ended => match helper.end() {
+            Ok(status) if status.success() => "it gave no answer that rasp can read".to_owned(),
+            Ok(status) => format!("it ended with {status}"),
+            Err(error) => error.to_string(),
+        },
     };
     Reply::Crashed(format!("sqruff crashed: {}", reason.trim_end_matches('.')))
 }
