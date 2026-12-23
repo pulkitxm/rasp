@@ -68,14 +68,28 @@ fn format_as_or_satisfies_expression<'a>(
         // A suppression comment must stay visible to the type it targets:
         // leave what stands behind the operator to the type's leading pass instead of consuming it
         // (the break decision below still applies, keeping own-line ones own-line)
-        // At the end of the line it targets the expression: `a as // c⏎ B`
-        let targets_expression = |c: &Comment| c.is_line() && !c.preceded_by_newline();
-        let has_suppression_comment = comments[before_operator_count..]
+        // Those at the end of the line go to the expression, to Prettier: `a as // c⏎ B`
+        let trailing_count = f
+            .context()
+            .comments()
+            .runs(&comments[before_operator_count..])
+            .next()
+            .filter(|run| {
+                run.last().is_some_and(|last| last.is_line() || last.followed_by_newline())
+                    && !run.first().is_some_and(Comment::preceded_by_newline)
+                    && !run.iter().any(Comment::is_multiline_block)
+            })
+            .map_or(0, <[Comment]>::len);
+        let has_suppression_comment = f
+            .context()
+            .comments()
+            .has_suppression_in(&comments[before_operator_count + trailing_count..]);
+        let ignores_expression = |c: &Comment| c.is_line() && !c.preceded_by_newline();
+        if comments[..before_operator_count]
             .iter()
-            .any(|c| f.context().comments().is_suppression_comment(c) && !targets_expression(c));
-        if comments
-            .iter()
-            .any(|c| f.context().comments().is_suppression_comment(c) && targets_expression(c))
+            .filter(|c| ignores_expression(c))
+            .chain(&comments[before_operator_count..before_operator_count + trailing_count])
+            .any(|c| f.context().comments().is_suppression_comment(c))
         {
             let start = expression.span().start;
             f.context_mut().comments_mut().mark_suppressed(Some(start));
@@ -92,7 +106,9 @@ fn format_as_or_satisfies_expression<'a>(
         // this site then breaks only for a riding line comment before the operator.
         let is_union = union_prints_itself(type_annotation.as_ref(), f.comments());
 
-        let after_operator_comments = &comments[before_operator_count..];
+        let trailing_count = if pre_moved.is_empty() { trailing_count } else { 0 };
+        let (trailing_comments, after_operator_comments) =
+            comments[before_operator_count..].split_at(trailing_count);
         // The run still on the operator's line;
         // a line-ending multiline block is promoted out of it (printed own-line above the type).
         // With unprinted pre-operator comments pending, nothing glues: everything leads the type in source order.
@@ -120,6 +136,7 @@ fn format_as_or_satisfies_expression<'a>(
         // the expression must not claim the after-operator comments (it would pull them backward across the operator)
         write!(f, [FormatNodeWithoutTrailingComments(expression)]);
         write!(f, [FormatTrailingComments::Comments(&comments[..pre_glued_count])]);
+        write!(f, [FormatTrailingComments::Comments(trailing_comments)]);
         write!(f, [space(), token(operation)]);
         if !has_suppression_comment {
             write!(f, [FormatTrailingComments::Comments(&after_operator_comments[..glued_count])]);

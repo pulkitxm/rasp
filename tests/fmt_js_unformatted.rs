@@ -7056,6 +7056,57 @@ type A
 = B  <C>;
 ";
 
+const COMMENTS_AT_THE_END_OF_THE_LINE_OF_AS: &str = "x = a  .b as // c
+ | B  | C;
+x = a  .b as /* c */
+ B  .C[];
+x = a  .b as /* c */ // d
+ B  .C;
+x = a  .b as /* c */ // d
+ // e
+ B  .C;
+x = a  .b as
+ // e
+ B  .C;
+x = a  .b as /* c
+ */
+ B  .C;
+x = a  .b as /* c */ B  .C;
+x = (a  .b // c
+ ) as B  .C;
+f(a  .b as // c
+ B  .C, d);
+x = a as // c
+ const;
+x = a satisfies // c
+ { a: b };
+x = a as /* c */
+ { a: b };
+x = a /* c */ as // d
+ B;
+const x = { a: b } as // c
+ const;
+x = a  .b as // prettier-ignore
+ // c
+ B  .C;
+x = <T>a  .b as // prettier-ignore
+ B  .C;
+return_((a as // c
+ B)!);
+(a as // c
+ B) = c;
+x = a  .b as /* prettier-ignore */
+ B  .C;
+x = a  .b as /* c */
+ B  .C;
+x = a  .b as // prettier-ignore
+ B  .C;
+x = a  .b as /* prettier-ignore */ B  .C;
+x = a  .b as // c
+ B  .C;
+x = a  .b /* c */ as B  .C;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8959,18 +9010,10 @@ fn a_comment_around_an_equals_sign_belongs_to_the_side_prettier_gives_it_to() {
 
 #[test]
 fn an_ignore_comment_at_the_end_of_the_line_of_as_ignores_the_left_side() {
-    for (text, expected) in [
-        (
-            "x = (a  || b // prettier-ignore\n) as C;\n",
-            "x = (a  || b) as // prettier-ignore\n  C;\n",
-        ),
-        (
-            "x = a  .b satisfies // prettier-ignore\n C  .D;\n",
-            "x = a  .b satisfies // prettier-ignore\n  C.D;\n",
-        ),
-    ] {
-        assert_formats_to("a.ts", text, expected);
-    }
+    assert_matches_prettier(
+        "a.ts",
+        "x = (a  || b // prettier-ignore\n) as C;\nx = a  .b satisfies // prettier-ignore\n C  .D;\n",
+    );
 }
 
 #[test]
@@ -9051,6 +9094,11 @@ fn an_arrow_ignored_in_its_head_keeps_the_semicolon_in_front_of_its_parenthesis(
 #[test]
 fn a_block_comment_that_ends_its_line_leads_the_right_side() {
     assert_matches_prettier("a.ts", BLOCK_COMMENTS_THAT_LEAD_THE_RIGHT_SIDE);
+}
+
+#[test]
+fn a_comment_at_the_end_of_the_line_of_as_stays_at_the_expression() {
+    assert_matches_prettier("a.ts", COMMENTS_AT_THE_END_OF_THE_LINE_OF_AS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
