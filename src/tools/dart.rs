@@ -247,23 +247,31 @@ pub(super) fn package(file: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> super::Fixed {
+    let mut fixed = super::Fixed::default();
     if !available() {
-        return Ok(0);
+        return fixed;
     }
     let files = in_scope(root, files);
-    let ready = super::lint_cache::prepare_fix(root, &files);
-    if ready.misses.is_empty() {
-        return Ok(0);
+    let cached = super::lint_cache::prepare_fix(root, &files);
+    if cached.misses.is_empty() {
+        return fixed;
     }
-    let mut fixed = Ok(0);
+    let files = super::dart_packages::resolved(root, files, &mut fixed);
     for (roots, files) in runs(targets(root, &files)) {
         let limits = crate::child::Limits::per_file(files.len());
-        let run = super::dart_fix::fix(root, &roots, &files, limits).context("dart fix failed");
-        fixed = fixed.and_then(|before| Ok(before + run?));
+        if let Err(error) = super::dart_fix::fix(root, &roots, &files, limits, &mut fixed) {
+            let stopped = error.downcast_ref::<crate::child::Stopped>();
+            let hangs = stopped.is_some_and(crate::child::Stopped::ran_out_of_time);
+            let named = super::dart_packages::first_of(root, &roots, "package");
+            fixed.fail(error.context(format!("dart fix failed in {named}")));
+            if hangs {
+                break;
+            }
+        }
     }
-    if matches!(fixed, Ok(0)) {
-        ready.finish(root, &super::lint_cache::Linted::default());
+    if fixed.is_empty() {
+        cached.finish(root, &super::lint_cache::Linted::default());
     }
     fixed
 }
