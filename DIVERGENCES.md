@@ -1492,7 +1492,7 @@ uniform vec4 u_params[2]
 #define u_time u_params[0].x
 ```
 
-rasp neither formats nor lints a file without a `#!` line that starts with a C comment, or that has a line starting with `#include <`, `#include "`, `#define`, `#ifdef` or `#ifndef` before any here-document and whose first line of code reads as shader code. A script that writes such lines, as in a quoted `sed` expression, is checked.
+rasp neither formats nor lints a file without a `#!` line that starts with a C comment, or that has a line starting with `#include <`, `#include "`, `#define`, `#ifdef` or `#ifndef` before any here-document and no line that only a shell script has, such as `fi`, `echo hello`, `name=value`, a `$variable` or a `# comment`. A script that writes such lines, as in a quoted `sed` expression, is checked.
 
 ## HTML: expressions of a Fluid template stay as written
 

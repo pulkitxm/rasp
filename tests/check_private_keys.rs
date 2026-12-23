@@ -222,6 +222,32 @@ fn a_key_in_pieces_is_found_and_hidden() {
                 slashed.replace("\\/", "%2F")
             ),
         ),
+        (
+            "eight.php",
+            format!(
+                "<?php\n$key = '{start}' .\n  '{}' .\n  '{close}';\n",
+                pieces(&key, 8).join("' .\n  '")
+            ),
+        ),
+        (
+            "Thirteen.java",
+            format!(
+                "String key = \"{start}\" + System.lineSeparator() +\n    \"{}\" + System.lineSeparator() +\n    \"{close}\";\n",
+                pieces(&key, 13).join("\" + System.lineSeparator() +\n    \"")
+            ),
+        ),
+        (
+            "seventeen.sh",
+            format!(
+                "echo '{start}' >k\necho '{}' >>k\necho '{close}' >>k\n",
+                pieces(&key, 17).join("' >>k\necho '")
+            ),
+        ),
+        (
+            "cut.log",
+            format!("{start}\n{}\n", pieces(&key, 38).join("\n")),
+        ),
+        ("fields.txt", wrapped("EC ", 12, " ")),
     ];
     for (file, text) in &files {
         std::fs::write(dir.path().join(file), text).unwrap();
@@ -317,6 +343,27 @@ fn code_after_a_header_is_no_key() {
             format!("KeyFile: \"{}\\n-----END PRIVATE KEY-----\",\n", header("")),
         ),
         ("last.txt", header("")),
+        (
+            "Keys.java",
+            format!(
+                "String start = \"{}\";\nPKCS8EncodedKeySpec one = new PKCS8EncodedKeySpec(der);\nX509EncodedKeySpec two = new X509EncodedKeySpec(der);\nString end = \"-----END PRIVATE KEY-----\";\n",
+                header("")
+            ),
+        ),
+        (
+            "names.go",
+            format!(
+                "strings.HasPrefix(pem, \"{}\")\nkey, err := ParsePrivateKeyPKCS8PEM(pem)\nother, err := ParsePKCS1PrivateKeyPEM(pem)\nthird, err := X509Certificate2FromPEM(pem)\n// -----END PRIVATE KEY-----\n",
+                header("")
+            ),
+        ),
+        (
+            "sample.env",
+            format!(
+                "KEY=\"{}\nREPLACE_WITH_Base64_KEY_1\nREPLACE_WITH_Base64_KEY_2\nREPLACE_WITH_Base64_KEY_3\n-----END PRIVATE KEY-----\"\n",
+                header("")
+            ),
+        ),
     ];
     for (file, text) in &files {
         std::fs::write(dir.path().join(file), text).unwrap();

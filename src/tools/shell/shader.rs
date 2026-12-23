@@ -10,21 +10,47 @@ const DIRECTIVES: &[&str] = &[
     "#ifndef ",
 ];
 
-static SHADER_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+const DIRECTIVE_NAMES: &[&str] = &[
+    "define",
+    "elif",
+    "else",
+    "endif",
+    "error",
+    "extension",
+    "if",
+    "ifdef",
+    "ifndef",
+    "import",
+    "include",
+    "line",
+    "pragma",
+    "undef",
+    "version",
+    "warning",
+];
+
+const SHADER_INPUTS: &[&str] = &["$input", "$output", "$raw"];
+
+static HERE_DOCUMENT: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"(?:^|\s)<<-?["'\\]?[A-Za-z_]"#).ok());
+
+static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"^(?:(?:uniform|varying|attribute|in|out|inout|const|static|shared|groupshared|inline|typedef",
-        r"|precision|layout|struct|cbuffer|void|flat|smooth|centroid|invariant|highp|mediump|lowp",
-        r"|(?:float|half|double|u?int|bool)(?:[1-4](?:x[1-4])?)?|[biud]?vec[234]|mat[234](?:x[234])?",
-        r"|[iu]?(?:sampler|image)[1-9C]\w*|Sampler\w*|(?:RW)?(?:Texture|Buffer|StructuredBuffer)\w*)",
-        r"(?:\s+[\w<]|\s*[(<]|$)",
-        r"|[A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)+\s*(?:\((?:\s*\w[^)]*[),]|$)|\[[^\]]*\]\s*[;=])",
-        r"|[A-Z]\w*\s+[A-Za-z_]\w*\s*[;(]",
-        r"|[A-Z_][A-Z0-9_]*\(\s*\w",
-        r"|\[{1,2}\w",
-        r"|[A-Za-z_][\w.\[\]]*\s+[-+*/]?=\s)",
+        r"^(?:fi|done|esac)\s*(?:$|[;&|<>)])|;;$|(?:^|;\s*)then$|;\s*do$",
+        r#"|\$[\w{(@#?*"'!]"#,
+        r"|^(?:if|elif|while|until)\s+[^(\s]|^function\s+\w",
+        r#"|^\[{1,2}\s+(?:-[a-z]\s|["!])"#,
+        r"|^[A-Za-z_]\w*\+?=[^\s=][^;,]*$",
+        r"|>\s*/dev/null|[0-9]>&[0-9]",
+        r"|^(?:alias|awk|cat|cd|chmod|cp|curl|declare|echo|eval|exec|exit|export|find|git|grep",
+        r"|local|make|mkdir|mv|printf|python3?|readonly|rm|sed|set|shift|source|sudo|test|touch",
+        r"|trap|unset|wget|\.)\s+[^=(\s]",
     ))
     .ok()
 });
+
+static C_CODE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"^\$|;$|\w\([^)\s]|//|/\*|^\{$").ok());
 
 pub(super) fn is_shader(text: &str) -> bool {
     let text = text.trim_start_matches('\u{feff}');
@@ -32,37 +58,67 @@ pub(super) fn is_shader(text: &str) -> bool {
         return false;
     }
     let start = text.trim_start();
-    start.starts_with("//")
-        || start.starts_with("/*")
-        || text
-            .lines()
-            .take_while(|line| !line.contains("<<"))
-            .any(|line| DIRECTIVES.iter().any(|name| line.starts_with(name)))
-            && first_code(text).is_none_or(|code| {
-                SHADER_CODE
-                    .as_ref()
-                    .is_some_and(|shader| shader.is_match(code))
-            })
+    if start.starts_with("//") || start.starts_with("/*") {
+        return true;
+    }
+    let directive = text
+        .lines()
+        .take_while(|line| line.starts_with('#') || !matches(&HERE_DOCUMENT, line))
+        .any(|line| DIRECTIVES.iter().any(|name| line.starts_with(name)));
+    if !directive {
+        return false;
+    }
+    let code = code_lines(text);
+    !code.iter().any(|line| is_script(line))
+        && (code.is_empty() || code.iter().any(|line| matches(&C_CODE, line)))
 }
 
-fn first_code(text: &str) -> Option<&str> {
+fn matches(pattern: &LazyLock<Option<Regex>>, line: &str) -> bool {
+    pattern
+        .as_ref()
+        .is_some_and(|pattern| pattern.is_match(line))
+}
+
+fn is_script(line: &str) -> bool {
+    line.starts_with('#')
+        || !SHADER_INPUTS.iter().any(|name| line.starts_with(name))
+            && (matches(&SCRIPT_CODE, line) || matches(&HERE_DOCUMENT, line))
+}
+
+fn is_shell_comment(line: &str) -> bool {
+    line.strip_prefix('#').is_some_and(|comment| {
+        let word = comment.trim_start();
+        let name: &str = word
+            .split(|c: char| !c.is_ascii_lowercase())
+            .next()
+            .unwrap_or_default();
+        word.starts_with("shellcheck")
+            || !word.is_empty() && word.len() < comment.len() && !DIRECTIVE_NAMES.contains(&name)
+    })
+}
+
+fn code_lines(text: &str) -> Vec<&str> {
+    let mut code = Vec::new();
     let mut lines = text.lines().map(str::trim);
     while let Some(line) = lines.next() {
-        if line.starts_with('#') {
-            let mut last = line;
-            while last.ends_with('\\') {
-                last = lines.next()?;
+        if is_shell_comment(line) {
+            code.push(line);
+        } else if line.starts_with('#') {
+            let mut last = Some(line);
+            while last.is_some_and(|last| last.ends_with('\\')) {
+                last = lines.next();
             }
         } else if line.starts_with("/*") {
-            let mut last = line;
-            while !last.contains("*/") {
-                last = lines.next()?;
+            let mut last = Some(line);
+            while last.is_some_and(|last| !last.contains("*/")) {
+                last = lines.next();
             }
-        } else if !line.starts_with("//") && !matches!(line, "" | "{" | "}") {
-            return Some(line);
+        } else if !line.is_empty() && !line.starts_with("//") {
+            let end = line.find(" //").unwrap_or(line.len());
+            code.push(line.get(..end).unwrap_or(line).trim_end());
         }
     }
-    None
+    code
 }
 
 #[cfg(test)]
@@ -99,6 +155,19 @@ mod tests {
             "#define A 1\nMaterial shade(\n  vec3 a)\n{\n",
             "#define A 1\ncolor.rgb *= u_tint.rgb;\n",
             "\u{feff}#ifndef COMMON_SH\n#define COMMON_SH\nuniform vec4 u_color;\n",
+            "$input v_texcoord0,   v_color0\n\n#include \"common.sh\"\n\nuniform vec4 u_tint;\n",
+            "#include \"a.sh\"\nLight  sun = u_sun;\n",
+            "#include \"a.sh\"\nmaterial_t  m = x;\n",
+            "#define A 1\nreturn   A;\n",
+            "#define A 1\ndiscard;\n",
+            "#define A 1\nx  <<= 1;\n",
+            "#define A 1\nFOO()\nfloat  y;\n",
+            "#define A 1\nBEGIN_X\nvec4  x;\n",
+            "#define A 1\nSAMPLER2D (s_tex, 0);\n",
+            "#define N (1 << 2)\nuniform uint u_n;\n",
+            "uniform  uint u_n;\n#define N  (1 << 2)\n",
+            "#define A 1\nif (A > 0)\n{\n  x = y;\n}\n",
+            "#define A 1\nfloat x = 1.0; // costs $x\n",
         ] {
             assert!(is_shader(text), "{text:?}");
         }
@@ -127,6 +196,12 @@ mod tests {
             "#define the steps\nfunction build () {\n  make\n}\n",
             "#define the steps\nfunction build\n{\n  make\n}\n",
             "\u{feff}#define the steps\nmake all\n",
+            "#define the dir\nlayout us\n",
+            "#define the dir\nstatic build\nstruct build\n",
+            "#define the dir\nout () {\n  Rscript \"$1\"\n}\n",
+            "#define the dir\n# shellcheck shell=bash\nXvfb display;\n",
+            "#shellcheck shell=bash\n#define the dir\nGET url;\n",
+            "#define the dir\n# Say hello.\nhello;\n",
         ] {
             assert!(!is_shader(text), "{text:?}");
         }

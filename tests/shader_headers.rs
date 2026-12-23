@@ -11,6 +11,14 @@ const SHADERS: &[(&str, &str)] = &[
         "#ifndef COMMON_SH\n#define COMMON_SH\nuniform vec4 u_color;\n\n#endif\n\n",
     ),
     (
+        "shaders/fs_tint.sh",
+        "$input v_texcoord0,   v_color0\n\n#include \"common.sh\"\n\nuniform vec4 u_tint;\n",
+    ),
+    (
+        "shaders/sky.sh",
+        "#include \"common.sh\"\n\nLight  sun = u_sun;\nBEGIN_X\nvec4  x;\n",
+    ),
+    (
         "shaders/noise.sh",
         "\n// Value noise.\nuniform vec4 u_seed;\n",
     ),

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -9,12 +10,24 @@ static HEADER: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static LINE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new("^(?s:.{0,300}?)[A-Za-z0-9+/]{40}").ok());
-static FIELD: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"[A-Za-z][A-Za-z-]*: [^\r\n\\]*").ok());
+static FIELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        "Proc-Type: ?4,ENCRYPTED|DEK-Info: ?[A-Za-z0-9-]+,[0-9A-Fa-f]+",
+        r"|[A-Za-z][A-Za-z-]*: [^\r\n\\]*"
+    ))
+    .ok()
+});
+static PIECE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+/]{8,}").ok());
 const FENCE: &str = "-----";
 const READ: usize = 8192;
 const SHORTEST_KEY: usize = 60;
-const SHORTEST_PIECE: usize = 16;
+const LONG_PIECE: usize = 16;
+const LONG_PIECES: usize = 48;
+const EVEN_PIECES: usize = 44;
+const EVEN_WIDTHS: Range<usize> = 8..40;
+const FIRST_GAP: usize = 300;
+const GAP: usize = 80;
+const KEY_STARTS: [&str; 2] = ["b3BlbnNz", "MC4CAQAw"];
 
 pub(super) struct Block<'a> {
     pub(super) header: Range<usize>,
@@ -48,7 +61,8 @@ impl Block<'_> {
             .get(..self.body.floor_char_boundary(READ))
             .unwrap_or(self.body);
         LINE.as_ref().is_some_and(|line| line.is_match(start))
-            || self.closed && (is_all_key(start) || holds_pieces(start))
+            || is_random(&key_at_start(start), SHORTEST_KEY)
+            || self.closed && holds_pieces(start)
     }
 }
 
@@ -56,9 +70,37 @@ const fn is_key_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '+' | '/')
 }
 
-fn is_all_key(body: &str) -> bool {
+fn starts_like_a_key(text: &str) -> bool {
+    KEY_STARTS.iter().any(|start| text.starts_with(start))
+}
+
+fn changes(text: &str) -> usize {
+    let kind = |c: u8| {
+        (
+            c.is_ascii_digit(),
+            c.is_ascii_uppercase(),
+            c.is_ascii_lowercase(),
+        )
+    };
+    text.bytes()
+        .zip(text.bytes().skip(1))
+        .filter(|(one, next)| kind(*one) != kind(*next))
+        .count()
+}
+
+fn is_random(key: &str, shortest: usize) -> bool {
+    let share = |kind: fn(&u8) -> bool| key.bytes().filter(kind).count();
+    key.len() >= shortest
+        && (starts_like_a_key(key)
+            || share(u8::is_ascii_digit) * 30 >= key.len()
+                && share(u8::is_ascii_uppercase) * 8 >= key.len()
+                && share(u8::is_ascii_lowercase) * 8 >= key.len()
+                && changes(key) * 100 >= (key.len() - 1) * 44)
+}
+
+fn key_at_start(body: &str) -> String {
     let Some(field) = FIELD.as_ref() else {
-        return false;
+        return String::new();
     };
     let rest = field.replace_all(body, "");
     let mut key = String::new();
@@ -69,26 +111,45 @@ fn is_all_key(body: &str) -> bool {
             '=' | '"' | '\'' | '`' | ',' | ';' | '|' | '>' | '*' | '#' | '&' | '_' | '%' => {}
             _ if is_key_char(c) => key.push(c),
             _ if c.is_whitespace() => {}
-            _ => return false,
+            _ => break,
         }
     }
-    let share = |kind: fn(&char) -> bool| key.chars().filter(kind).count();
-    key.len() >= SHORTEST_KEY
-        && share(char::is_ascii_digit) * 30 >= key.len()
-        && share(char::is_ascii_uppercase) * 8 >= key.len()
-        && share(char::is_ascii_lowercase) * 8 >= key.len()
+    key
 }
 
 fn holds_pieces(body: &str) -> bool {
-    let is_random = |piece: &&str| {
-        piece.len() >= SHORTEST_PIECE
-            && piece.contains(|c: char| c.is_ascii_digit())
-            && piece.contains(|c: char| c.is_ascii_uppercase())
-            && piece.contains(|c: char| c.is_ascii_lowercase())
+    let Some(piece) = PIECE.as_ref() else {
+        return false;
     };
-    body.split(|c| !is_key_char(c))
-        .filter(is_random)
-        .map(str::len)
-        .sum::<usize>()
-        >= SHORTEST_KEY
+    let pieces: Vec<_> = piece
+        .find_iter(body)
+        .map(|piece| (piece.start(), piece.as_str()))
+        .collect();
+    let is_long = |piece: &str| {
+        piece.len() >= LONG_PIECE
+            && (starts_like_a_key(piece)
+                || piece.contains(|c: char| c.is_ascii_uppercase())
+                    && piece.contains(|c: char| c.is_ascii_lowercase())
+                    && changes(piece) * 5 >= (piece.len() - 1) * 2)
+    };
+    is_random(&joined(&pieces, is_long), LONG_PIECES)
+        || EVEN_WIDTHS
+            .into_iter()
+            .any(|width| is_random(&joined(&pieces, |piece| piece.len() == width), EVEN_PIECES))
+}
+
+fn joined(pieces: &[(usize, &str)], belongs: impl Fn(&str) -> bool) -> String {
+    let mut seen = HashSet::new();
+    let mut key = String::new();
+    let mut reach = FIRST_GAP;
+    for (start, piece) in pieces.iter().filter(|(_, piece)| belongs(piece)) {
+        if *start > reach {
+            break;
+        }
+        reach = start + piece.len() + GAP;
+        if seen.insert(*piece) {
+            key.push_str(piece);
+        }
+    }
+    key
 }
