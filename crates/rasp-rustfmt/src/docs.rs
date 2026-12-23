@@ -38,10 +38,14 @@ pub(crate) fn doc_line_parts(comment: &str) -> impl Iterator<Item = &str> {
 
 fn doc_lines(comment: &str) -> Vec<&str> {
     let text = comment.get(3..).unwrap_or_default();
-    if comment.starts_with("//") {
+    let text = text
+        .strip_suffix("*/")
+        .filter(|_| comment.starts_with("/*"))
+        .unwrap_or(text);
+    if !text.contains('\n') {
         return vec![trim_line(text)];
     }
-    let mut lines: Vec<&str> = text.strip_suffix("*/").unwrap_or(text).lines().collect();
+    let mut lines: Vec<&str> = text.lines().collect();
     if lines.len() > 1 {
         let is_stars = |line: &&str| line.bytes().all(|byte| byte == b'*');
         if lines.first().is_some_and(is_stars) {
@@ -54,22 +58,27 @@ fn doc_lines(comment: &str) -> Vec<&str> {
     let is_text = |line: &&str| !line.trim_start().starts_with('*');
     let skipped = usize::from(lines.first().is_some_and(is_text));
     let below = lines.get(skipped..).unwrap_or_default();
-    if let Some(indent) = indent_of_stars(below) {
-        let is_plain = lines.first().is_some_and(|line| indent_of(line) < 4);
-        for line in lines.iter_mut().skip(skipped.min(usize::from(is_plain))) {
-            let rest = line.strip_prefix(indent).unwrap_or(line);
+    let indent = indent_of_stars(below);
+    for line in &mut lines {
+        if let Some(rest) = indent.and_then(|indent| line.strip_prefix(indent)) {
             *line = rest
                 .strip_prefix('*')
-                .filter(|text| {
-                    rest.len() < line.len().plus(usize::from(indent.is_empty()))
-                        && (text.is_empty() || text.starts_with([' ', '*']))
-                })
+                .filter(|text| text.is_empty() || text.starts_with([' ', '*']))
                 .unwrap_or(rest);
         }
-    } else {
-        let shared = shared_indent(lines.iter().copied());
-        for line in &mut lines {
-            *line = line.get(shared..).unwrap_or_default();
+    }
+    let shared = shared_indent(lines.iter().copied());
+    for line in &mut lines {
+        *line = line.get(shared..).unwrap_or_default();
+    }
+    if let Some((first, below)) = lines.split_first_mut()
+        && indent.is_some()
+        && indent_of(first) == 0
+        && !first.is_empty()
+        && is_one_space_deeper(below)
+    {
+        for line in below {
+            *line = line.strip_prefix(' ').unwrap_or(line);
         }
     }
     for line in &mut lines {
@@ -88,14 +97,32 @@ fn indent_of_stars<'a>(lines: &[&'a str]) -> Option<&'a str> {
     let is_blank = |line: &&str| line.trim().is_empty();
     let first = lines.iter().position(|line| !is_blank(line))?;
     let last = lines.iter().rposition(|line| !is_blank(line))?;
-    let mut indents = lines.get(first..=last)?.iter().map(|line| {
-        let (indent, rest) = line.split_at_checked(indent_of(line))?;
-        rest.starts_with('*').then_some(indent)
-    });
-    let indent = indents.next()??;
-    indents
-        .all(|other| other.is_some_and(|other| other.len() == indent.len()))
+    let lines = lines.get(first..=last)?;
+    let indent = lines
+        .first()
+        .map(|line| line.split_at_checked(indent_of(line)))??
+        .0;
+    lines
+        .iter()
+        .all(|line| {
+            let rest = line.get(indent.len()..).unwrap_or_default();
+            indent_of(line) == indent.len() && rest.starts_with('*')
+                || rest.len() == 1 && is_blank(line)
+        })
         .then_some(indent)
+}
+
+fn is_one_space_deeper(lines: &[&str]) -> bool {
+    let mut in_code = false;
+    lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .all(|line| {
+            let is_fence = fence_of(line).is_some();
+            let is_shifted = line.starts_with(' ') && (in_code || indent_of(line) == 1);
+            in_code ^= is_fence;
+            is_shifted
+        })
 }
 
 fn expanded(line: &str) -> String {

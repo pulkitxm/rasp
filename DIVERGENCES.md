@@ -1487,7 +1487,7 @@ rustfmt 1.11.0 moves the stars of a block doc comment below each other:
 fn f() {}
 ```
 
-rustdoc removes stars only when all of them are in the same column. So this list turns into a paragraph once the stars are aligned. rustfmt also removes two spaces at the end of a line in such a comment, which are a line break in Markdown. rasp keeps a block doc comment as it was written when the text that rustdoc reads would change. With `hard_tabs = true` and a `tab_spaces` other than 4, that includes indented lines, because Markdown counts a tab as 4 columns.
+rustdoc removes stars only when the same indent stands before all of them. So this list turns into a paragraph once the stars are aligned. rustfmt also removes two spaces at the end of a line in such a comment, which are a line break in Markdown. rasp keeps a block doc comment as it was written when the text that rustdoc reads would change. With `hard_tabs = true` and a `tab_spaces` other than 4, that includes indented lines, because Markdown counts a tab as 4 columns.
 
 ## Rust: a comment keeps its meaning under nightly options
 

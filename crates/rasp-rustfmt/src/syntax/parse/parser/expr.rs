@@ -531,10 +531,8 @@ impl Parser {
                 break;
             } else if self.check(token::OpenParen) {
                 self.parse_expr_fn_call(lo, expr)?
-            } else if self.check(token::OpenBracket) {
-                self.parse_expr_index(lo, expr)?
             } else {
-                break;
+                self.parse_expr_index(lo, expr)?
             };
         }
         if !attrs.is_empty() {

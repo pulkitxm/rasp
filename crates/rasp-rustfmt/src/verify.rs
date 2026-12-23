@@ -1636,6 +1636,18 @@ mod tests {
                 "/**\n\t* one\n * - two\n */\nfn f() {}",
                 "/**\n * one\n * - two\n */\nfn f() {}",
             ),
+            (
+                "/** Adds.\n  *\n  *    let x = 1;\n  */\nfn f() {}",
+                "/** Adds.\n *\n *    let x = 1;\n */\nfn f() {}",
+            ),
+            (
+                "/** 1. a\n  *   - b\n  */\nfn f() {}",
+                "/** 1. a\n *   - b\n */\nfn f() {}",
+            ),
+            (
+                "/**\n * a\n  \n * b\n */\nfn f() {}",
+                "/**\n * a\n\n * b\n */\nfn f() {}",
+            ),
             ("fn f() { a < <B>::C }", "fn f() { a <<B>::C }"),
             ("fn f() { a | b || c }", "fn f() { a | b | |c }"),
             (
@@ -1692,6 +1704,10 @@ mod tests {
             (
                 "/** a\n  * b\n  */\nfn f() {}",
                 "/** a\n * b\n */\nfn f() {}",
+            ),
+            (
+                "/** a\n  * ```\n  * b(\n  *     c)\n  * ```\n  */\nfn f() {}",
+                "/** a\n * ```\n * b(\n *     c)\n * ```\n */\nfn f() {}",
             ),
             (
                 "/**\n    a\n      b\n*/\nfn f() {}",

@@ -35,10 +35,6 @@ impl Marks {
     pub(crate) fn of(mut self, text: &str) -> Self {
         self.base = text.as_ptr().addr();
         self.is_parsed = true;
-        self.splits.sort_unstable();
-        self.leading_pipes.sort_unstable();
-        self.macros.sort_unstable_by_key(|range| range.start);
-        self.macros.dedup_by(|inner, outer| inner.end <= outer.end);
         self
     }
 

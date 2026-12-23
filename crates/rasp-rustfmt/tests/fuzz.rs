@@ -950,7 +950,7 @@ fn mutated_files_never_break_the_formatter() {
     );
     assert!(
         totals.reports.is_empty(),
-        "{} failures\n{}",
+        "{} failures; RASP_FUZZ_SEED repeats one, with RASP_FUZZ_SECONDS if that was set\n{}",
         totals.reports.len(),
         totals.reports.join("\n")
     );

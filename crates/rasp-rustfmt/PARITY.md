@@ -211,10 +211,11 @@ Other differences:
 
 - The file is formatted again until a run changes nothing.
 - The tokens and comments before and after must be the same, apart from the changes rustfmt makes on purpose, such as sorted imports and trailing commas.
-- Joined operators are compared too: `a && b` and `a & &b` have the same characters and another meaning.
+- Joined operators are compared too: `a && b` and `a & &b` have the same characters and another meaning. When a joint differs, the parser decides: it splits `&&` only where the grammar reads two tokens, as in `a(& &b)`. Tokens of a macro that are no list of expressions are judged by the tokens around them.
 - A doc comment is compared in its place, as the `#[doc]` attribute it stands for, with the spaces inside its text. Plain comments keep their order, and only those between sorted imports, modules or members may move. Under the nightly options that rewrite comments, the Markdown blocks are compared, and the Rust code in them by its tokens.
 - The pattern of a macro arm and the arguments of `stringify!`, `concat!` and `quote!` keep every token.
-- Memory, stack depth and work are bounded. 88 hostile inputs, such as 20,000 nested brackets, end within 1.4 seconds with a message and without a crash. 100,000 inputs made by breaking 13,240 real files gave 25,922 formatted files and 74,078 messages, without a crash. The slowest took less than 0.1 seconds. For three of them the message is an internal error, where rustfmt panics too.
+- Memory, stack depth and work are bounded. The formatter runs on a stack of 64 MiB for every file size. A chain such as `a.b.c` or `a + b + c` with more than 16,384 links, and brackets nested too deeply, are refused with a message.
+- A panic would end the whole run, because the release build stops at the first one. The arithmetic of the crate is checked by clippy, and the tests fail on every internal error. A fuzz run of 10 minutes broke 5,835 real files in 852,527 ways: 327,967 were formatted, 524,560 refused, none crashed or changed in a second run, and the slowest took 1.1 seconds. `RASP_FUZZ_SECONDS=600 cargo test -p rasp-rustfmt --test fuzz` repeats it.
 
 ## Speed and size
 
