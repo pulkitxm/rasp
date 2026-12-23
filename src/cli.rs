@@ -680,6 +680,19 @@ fn selection(
     changed: Option<&str>,
     affected: Option<&str>,
 ) -> Result<Option<HashSet<PathBuf>>> {
+    let selected = selected(root, staged, changed, affected)?;
+    if let Some(files) = &selected {
+        crate::skipped::want_only(files);
+    }
+    Ok(selected)
+}
+
+fn selected(
+    root: &Path,
+    staged: bool,
+    changed: Option<&str>,
+    affected: Option<&str>,
+) -> Result<Option<HashSet<PathBuf>>> {
     let scoped = match affected {
         Some(base) => match workspaces::affected_files(root, base)? {
             Some(files) => Some(files),
@@ -1105,6 +1118,9 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let setup = setup(raw, Gone::Lint)?;
     if setup.exits_zero() {
         crate::keep::forgive();
+    }
+    if ["-q", "--quiet"].iter().any(|flag| setup.flag(flag)) {
+        crate::skipped::name_unread();
     }
     let (ruff_args, script_args) = engine_args(&setup.extras.rest);
     let ruff_rest = json_for(&ruff_args, "--output-format");
@@ -1797,6 +1813,7 @@ impl External {
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
+                    || tools::is_refused_fix(error)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
@@ -2792,14 +2809,14 @@ fn format_stdin(
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
-    let ignored =
-        resolver.ignored(&absolute) || tools::in_scope(root, vec![absolute.clone()])?.is_empty();
     let text = match String::from_utf8(bytes) {
         Ok(text) => text,
         Err(error) => {
             if !flags.dry() {
                 std::io::stdout().lock().write_all(error.as_bytes())?;
             }
+            let ignored = resolver.ignored(&absolute)
+                || tools::in_scope(root, vec![absolute], None)?.is_empty();
             if ignored || !fmt::has_formatter(&rel) {
                 return Ok(0);
             }
@@ -2814,6 +2831,8 @@ fn format_stdin(
             return Ok(2);
         }
     };
+    let ignored = resolver.ignored(&absolute)
+        || tools::in_scope(root, vec![absolute.clone()], Some(&text))?.is_empty();
     let formatted = if ignored {
         None
     } else {

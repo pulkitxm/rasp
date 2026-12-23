@@ -980,6 +980,7 @@ fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
         } else if path.is_dir() {
             let walker = ignore::WalkBuilder::new(path)
                 .standard_filters(false)
+                .add_custom_ignore_filename(".raspignore")
                 .build();
             let mut found: Vec<PathBuf> = walker
                 .flatten()

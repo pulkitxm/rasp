@@ -340,7 +340,6 @@ mod checker {
             .iter()
             .flat_map(|pattern| pattern.find_iter(text).map(|found| found.range()))
             .collect();
-        let spans = std::cell::LazyCell::new(|| crate::keep::Spans::find(text));
         let mut found: Vec<Finding> =
             typos::check_bytes(raw, policy.tokenizer, &resolved.spelling())
                 .filter(|typo| {
@@ -350,7 +349,6 @@ mod checker {
                         .iter()
                         .any(|range| range.contains(&first) || range.contains(&last))
                 })
-                .filter(|typo| !spans.sealed(typo.byte_offset, typo.byte_offset + typo.typo.len()))
                 .filter_map(|typo| {
                     let start = typo.byte_offset;
                     let end = start + typo.typo.len();

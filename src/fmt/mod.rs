@@ -40,6 +40,7 @@ pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config}
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
+pub(crate) use self::stable::Left;
 use self::stable::{Passes, Settled};
 use crate::engine::{self, Request};
 use crate::keep::Keep;
@@ -598,8 +599,7 @@ enum FileOutcome {
     Config(ConfigError),
     NotText(String),
     Unparsed(String, Parser),
-    Unsettled(String),
-    Stopped(String, String),
+    Left(String, String),
 }
 
 impl FileOutcome {
@@ -609,7 +609,7 @@ impl FileOutcome {
         }
         error.downcast_ref::<crate::child::Stopped>().map_or_else(
             || Self::Failed(Failed::external(rel, error)),
-            |stopped| Self::Stopped(rel.to_owned(), stopped.to_string()),
+            |stopped| Self::Left(rel.to_owned(), stopped.to_string()),
         )
     }
 }
@@ -623,17 +623,6 @@ pub(crate) const NOT_UTF8: &str = "could not be read as UTF-8 text";
 pub(crate) fn left_unformatted(reason: &str) -> String {
     format!("{reason}, so it was left unformatted")
 }
-
-#[derive(Debug)]
-pub(crate) struct Left(String);
-
-impl std::fmt::Display for Left {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&left_unformatted(&self.0))
-    }
-}
-
-impl std::error::Error for Left {}
 
 fn unsupported(parser: Parser) -> String {
     format!(
@@ -673,7 +662,7 @@ pub(crate) fn format_file(
     };
     if let Kind::External(formatter) = kind {
         let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
-        return settled_text(text, settled, range).map(Some);
+        return settled_text(path, text, settled, range).map(Some);
     }
     let settings = resolver.resolve(path, kind.group())?;
     if settings.skip || Keep::skips_layout(rel, text).is_some() {
@@ -687,19 +676,35 @@ pub(crate) fn format_file(
             format_text(path, kind, text, &settings.options)
         })
     })??;
-    settled_text(text, settled, range).map(Some)
+    settled_text(path, text, settled, range).map(Some)
 }
 
-fn settled_text(text: &str, settled: Settled, range: Option<Span>) -> Result<String> {
+fn formatted_range(
+    path: &Path,
+    text: &str,
+    formatted: &str,
+    span: Span,
+) -> std::result::Result<String, &'static str> {
+    let spliced = splice_range(text, formatted, span);
+    if crate::tools::keeps_code(path, text, &spliced) {
+        Ok(spliced)
+    } else {
+        Err("needs more than the chosen lines to be formatted")
+    }
+}
+
+fn settled_text(path: &Path, text: &str, settled: Settled, range: Option<Span>) -> Result<String> {
     Ok(match settled {
         Settled::Clean => text.to_owned(),
         Settled::Becomes {
             text: formatted, ..
         } => match range {
-            Some(span) => splice_range(text, &formatted, span),
+            Some(span) => formatted_range(path, text, &formatted, span)
+                .map_err(|reason| Left(reason.to_owned()))?,
             None => formatted,
         },
         Settled::Never => bail!(Left(stable::unsettled())),
+        Settled::Left(reason) => bail!(Left(reason)),
     })
 }
 
@@ -712,10 +717,10 @@ fn settle_external(
     config: &crate::config::FmtConfig,
 ) -> Result<Settled> {
     let format = |text: &str| crate::tools::format(tool, path, text, config);
-    let first = format(text)?;
-    if first == text {
-        return Ok(Settled::Clean);
-    }
+    let first = match stable::first(text, format)? {
+        Ok(first) => first,
+        Err(settled) => return Ok(settled),
+    };
     let caches = external_cache::Caches::open(root, vec![(tool, path.to_path_buf())], config);
     match caches.lookup_text(tool, rel, text) {
         external_cache::Cached::Known(settled) => Ok(settled),
@@ -763,7 +768,7 @@ fn files_to_format(
         .into_iter()
         .filter(|path| !resolver.ignored(path))
         .collect();
-    Ok(crate::tools::in_scope(request.root, selected)?
+    Ok(crate::tools::in_scope(request.root, selected, None)?
         .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
@@ -859,14 +864,11 @@ pub(crate) fn run(
                 };
                 report.failed.push(Failed::left(path, reason));
             }
-            FileOutcome::Stopped(path, reason) => {
-                report.failed.push(Failed::left(path, &reason));
-            }
             FileOutcome::Unparsed(path, parser) => {
                 report.failed.push(Failed::left(path, &unsupported(parser)));
             }
-            FileOutcome::Unsettled(path) => {
-                report.failed.push(Failed::left(path, &stable::unsettled()));
+            FileOutcome::Left(path, reason) => {
+                report.failed.push(Failed::left(path, &reason));
             }
             FileOutcome::Clean | FileOutcome::Kept => {}
             FileOutcome::Changed(changed) => report.changed.push(changed),
@@ -1209,13 +1211,17 @@ fn format_batch(
 fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) -> FileOutcome {
     let formatted = match settled {
         Settled::Clean => return FileOutcome::Clean,
-        Settled::Never => return FileOutcome::Unsettled(rel.to_owned()),
+        Settled::Never => return FileOutcome::Left(rel.to_owned(), stable::unsettled()),
+        Settled::Left(reason) => return FileOutcome::Left(rel.to_owned(), reason.clone()),
         Settled::Becomes { text, .. } => text,
     };
-    let formatted = mode.range.map_or_else(
-        || formatted.to_owned(),
-        |span| splice_range(text, formatted, span),
-    );
+    let formatted = match mode.range {
+        None => formatted.to_owned(),
+        Some(span) => match formatted_range(path, text, formatted, span) {
+            Ok(formatted) => formatted,
+            Err(reason) => return FileOutcome::Left(rel.to_owned(), reason.to_owned()),
+        },
+    };
     if formatted == text {
         FileOutcome::Clean
     } else {

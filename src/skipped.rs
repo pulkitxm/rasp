@@ -1,20 +1,34 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 const MIB: u64 = 1024 * 1024;
 const MAX_MIB: u64 = 10;
 pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 
 static REPORTED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static UNCHECKED: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+static WANTED: OnceLock<HashSet<PathBuf>> = OnceLock::new();
 static HAS_UNCHECKED: AtomicBool = AtomicBool::new(false);
+static NAMES_UNREAD: AtomicBool = AtomicBool::new(false);
 static MUST_READ_ALL: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn must_read_all() {
     MUST_READ_ALL.store(true, Ordering::Relaxed);
+}
+
+pub(crate) fn name_unread() {
+    NAMES_UNREAD.store(true, Ordering::Relaxed);
+}
+
+pub(crate) fn note_unread(path: &Path, reason: &str) {
+    mark_unchecked();
+    if NAMES_UNREAD.load(Ordering::Relaxed) {
+        report(path, &reason);
+    }
 }
 
 pub(crate) fn has_unchecked() -> bool {
@@ -26,8 +40,46 @@ pub(crate) fn mark_unchecked() {
 }
 
 pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
+    if !may_be_wanted(path) {
+        report(path, reason);
+        return;
+    }
     mark_unchecked();
+    UNCHECKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push((path.to_path_buf(), reason.to_string()));
     report(path, reason);
+}
+
+pub(crate) fn want_only(files: &HashSet<PathBuf>) {
+    drop(WANTED.set(files.clone()));
+}
+
+fn may_be_wanted(path: &Path) -> bool {
+    WANTED.get().is_none_or(|wanted| {
+        let real = path.canonicalize();
+        let real = real.as_deref().unwrap_or(path);
+        wanted
+            .iter()
+            .any(|file| file.starts_with(real) || file.starts_with(path))
+    })
+}
+
+pub(crate) fn failures() -> Vec<crate::engine::ToolFailure> {
+    let mut failed: Vec<_> = UNCHECKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .map(|(path, reason)| crate::engine::ToolFailure {
+            tool: "rasp".to_owned(),
+            problem: crate::engine::Problem::FileFailed,
+            message: format!("{}: {reason}", shown(path)),
+        })
+        .collect();
+    failed.sort_by(|a, b| a.message.cmp(&b.message));
+    failed.dedup_by(|a, b| a.message == b.message);
+    failed
 }
 
 pub(crate) fn settle(code: ExitCode) -> ExitCode {

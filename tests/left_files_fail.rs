@@ -481,3 +481,75 @@ fn a_large_minified_file_passes() {
     ]);
     expect(dir.path(), &["fmt", "--check"], 0, "bundle.js");
 }
+
+#[test]
+fn a_quiet_lint_names_a_script_that_it_could_not_read() {
+    let dir = project(&[("bad.js", b"const a = '\xe9';\n")]);
+    for arguments in [&["lint", "-q"][..], &["lint", "-q", "-e"], &["lint"]] {
+        expect(dir.path(), arguments, 2, "bad.js");
+    }
+}
+
+#[test]
+fn a_python_file_that_raspignore_lists_may_have_a_syntax_error() {
+    let dir = project(&[
+        ("pyproject.toml", b"[project]\nname = \"a\"\n"),
+        ("a.py", b"print(1)\n"),
+        ("tests/old.py", b"print \"x\"\n"),
+    ]);
+    expect(dir.path(), &["deadcode"], 2, "old.py");
+    std::fs::write(dir.path().join(".raspignore"), "tests/old.py\n").unwrap();
+    expect(dir.path(), &["deadcode"], 0, "");
+}
+
+#[test]
+fn a_typo_inside_a_key_is_reported_and_kept() {
+    let line = "MCAGA1\u{55}\u{45}AxMZQ0EgQ2VydCBTaWduaW5nIEF1dGhvcml0eTEhMB8GCSqGSIb3DQEJ";
+    let text = format!("-----BEGIN CERTIFICATE-----\n{line}\n-----END CERTIFICATE-----\n");
+    let dir = project(&[("a.txt", text.as_bytes())]);
+    let output = run(dir.path(), &["spell", "--fix"], b"");
+    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+    let after = std::fs::read_to_string(dir.path().join("a.txt")).unwrap();
+    assert_eq!(after, text);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_is_closed_fails_only_the_runs_that_need_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = project(&[("a.js", b"const a = 1;\n"), ("shut/b.js", b"b();\n")]);
+    std::fs::remove_dir(dir.path().join(".git")).unwrap();
+    let git = |arguments: &[&str]| {
+        let status = Command::new("git")
+            .args(arguments)
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        assert!(status.success(), "{arguments:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "a.js"]);
+    let shut = dir.path().join("shut");
+    let set = |mode| {
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set(0o000);
+    if std::fs::read_dir(&shut).is_err() {
+        for command in ["lint", "fmt", "check", "spell"] {
+            let mut staged = vec![command, "--staged"];
+            let mut whole = vec![command];
+            if command == "fmt" {
+                staged.push("--check");
+                whole.push("--check");
+            }
+            expect(dir.path(), &staged, 0, "");
+            expect(dir.path(), &whole, 2, "shut");
+        }
+        let output = run(dir.path(), &["check", "--format", "json"], b"");
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["summary"]["complete"], false, "{report}");
+        assert!(report["failed"].to_string().contains("shut"), "{report}");
+    }
+    set(0o755);
+}

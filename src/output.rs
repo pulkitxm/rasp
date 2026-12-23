@@ -231,6 +231,8 @@ struct JsonReport<'a> {
 }
 
 fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()> {
+    let mut failed = outcome.failed.clone();
+    failed.extend(crate::skipped::failures());
     let report = JsonReport {
         version: env!("CARGO_PKG_VERSION"),
         root: crate::slash::path(Path::new(root)),
@@ -241,9 +243,9 @@ fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()>
             "warnings": outcome.count(Severity::Warn),
             "fixable": outcome.diagnostics.iter().filter(|d| d.fixable).count(),
             "fixesApplied": outcome.fixes_applied,
-            "complete": outcome.failed.is_empty(),
+            "complete": failed.is_empty() && !crate::skipped::has_unchecked(),
         }),
-        failed: &outcome.failed,
+        failed: &failed,
         diagnostics: &outcome.diagnostics,
     };
     serde_json::to_writer_pretty(&mut *out, &report)?;

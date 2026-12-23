@@ -37,9 +37,9 @@ use crate::{
 
 use super::LintServiceOptions;
 
-static ON_UNREAD_FILE: OnceLock<fn()> = OnceLock::new();
+static ON_UNREAD_FILE: OnceLock<fn(&Path, &str)> = OnceLock::new();
 
-pub fn on_unread_file(hook: fn()) {
+pub fn on_unread_file(hook: fn(&Path, &str)) {
     _ = ON_UNREAD_FILE.set(hook);
 }
 
@@ -633,7 +633,7 @@ impl Runtime {
     /// Create the diagnostic for a file which cannot be opened, with `reason` for the failure.
     fn open_file_error(path: &Path, reason: impl Display) -> Error {
         if let Some(hook) = ON_UNREAD_FILE.get() {
-            hook();
+            hook(path, &reason.to_string());
         }
         OxcDiagnostic::error(format!(
             "Failed to open file {} with error \"{reason}\"",
