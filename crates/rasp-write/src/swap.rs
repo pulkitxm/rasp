@@ -232,33 +232,60 @@ impl Swap<'_> {
         Swapped::Displaced(self.keep(edit, CHANGED))
     }
 
-    fn keep(&self, mut edit: TempPath, why: &str) -> io::Error {
-        let mut long = self.target.file_name().unwrap_or_default().to_owned();
-        long.push(".rasp-kept");
-        let own = parent(&edit).to_path_buf();
-        let places = [parent(self.target), &own].map(|folder| {
-            [long.as_os_str(), OsStr::new("rasp-kept")].map(|name| (folder, name.to_owned()))
-        });
-        for (folder, name) in places.into_iter().flatten() {
-            for number in 1..=KEPT {
-                let mut name = name.clone();
-                if number > 1 {
-                    name.push(format!("-{number}"));
-                }
-                let place = folder.join(name);
-                match edit.persist_noclobber(&place) {
-                    Ok(()) => return kept(&place, why),
-                    Err(refused) => {
-                        edit = refused.path;
-                        edit.disable_cleanup(true);
-                        if refused.error.kind() != ErrorKind::AlreadyExists {
-                            break;
-                        }
+    fn keep(&self, edit: TempPath, why: &str) -> io::Error {
+        keep(self.target, edit, why)
+    }
+}
+
+pub(crate) fn keep(target: &Path, mut edit: TempPath, why: &str) -> io::Error {
+    let mut long = target.file_name().unwrap_or_default().to_owned();
+    long.push(".rasp-kept");
+    let own = parent(&edit).to_path_buf();
+    let places = [parent(target), &own].map(|folder| {
+        [long.as_os_str(), OsStr::new("rasp-kept")].map(|name| (folder, name.to_owned()))
+    });
+    for (folder, name) in places.into_iter().flatten() {
+        for number in 1..=KEPT {
+            let mut name = name.clone();
+            if number > 1 {
+                name.push(format!("-{number}"));
+            }
+            let place = folder.join(name);
+            match edit.persist_noclobber(&place) {
+                Ok(()) => return kept(&place, why),
+                Err(refused) => {
+                    edit = refused.path;
+                    edit.disable_cleanup(true);
+                    if refused.error.kind() != ErrorKind::AlreadyExists {
+                        break;
                     }
                 }
             }
         }
-        kept(&edit, why)
+    }
+    kept(&edit, why)
+}
+
+pub(crate) fn take_out(path: &Path, read: &[u8], pause: &dyn Fn(Point)) -> io::Result<()> {
+    let is_read = |path: &Path| platform::open_alone(path).map(|file| holds(&file, read));
+    if !is_read(path)? {
+        return Err(io::Error::other(CHANGED));
+    }
+    pause(Point::Checked);
+    let mut out = beside(parent(path), |_| {})?.into_temp_path();
+    platform::patient(|| std::fs::rename(path, &out))?;
+    out.disable_cleanup(true);
+    if std::fs::symlink_metadata(&out)?.is_symlink() || is_read(&out).unwrap_or(false) {
+        platform::discard(&out);
+        return Ok(());
+    }
+    match out.persist_noclobber(path) {
+        Ok(()) => Err(io::Error::other(CHANGED)),
+        Err(refused) => {
+            let mut out = refused.path;
+            out.disable_cleanup(true);
+            Err(keep(path, out, CHANGED))
+        }
     }
 }
 
@@ -294,7 +321,7 @@ mod tests {
 
     use tempfile::{TempDir, TempPath};
 
-    use super::{Exchange, Swap, Swapped};
+    use super::{Exchange, Swap, Swapped, take_out};
     use crate::pause::Point;
     use crate::platform::{self, Seen, exchange};
     use crate::room::Rooms;
@@ -697,5 +724,14 @@ mod tests {
             };
             assert_eq!(fs::read_to_string(&path).unwrap(), text);
         }
+    }
+
+    #[test]
+    fn a_file_that_is_edited_right_before_it_is_removed_stays() {
+        let (folder, path) = file();
+        let removed = take_out(&path, OLD.as_bytes(), &|_| save_beside(&path, EDIT));
+        assert_eq!(removed.unwrap_err().to_string(), super::CHANGED);
+        assert_eq!(fs::read_to_string(&path).unwrap(), EDIT);
+        assert_eq!(names(&folder), ["a.txt"]);
     }
 }

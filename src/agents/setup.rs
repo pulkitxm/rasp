@@ -149,14 +149,15 @@ impl Plan {
                 if !root.join(&file).exists() {
                     return Ok(());
                 }
-                if read_text(root, &file)?.replace("\r\n", "\n") != content {
+                let text = read_text(root, &file)?;
+                if text.replace("\r\n", "\n") != content {
                     self.kept.push(format!(
                         "{file}: kept, because it is not the file this version of rasp writes; delete it if you no longer want it"
                     ));
                     return Ok(());
                 }
                 self.changes.push(format!("{file}: removed"));
-                self.push(root, file, None, None, false)
+                self.push(root, file, Some(text), None, false)
             }
         }
     }
@@ -194,7 +195,9 @@ impl Plan {
         for edit in &self.edits {
             let path = root.join(&edit.file);
             let Some(text) = &edit.text else {
-                std::fs::remove_file(&path)
+                edit.before
+                    .as_ref()
+                    .map_or(Ok(()), |before| crate::write::remove(&path, before))
                     .with_context(|| format!("cannot remove {}", path.display()))?;
                 remove_empty_parents(root, &path);
                 continue;

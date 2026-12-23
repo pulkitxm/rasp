@@ -84,6 +84,7 @@ const sections: Section[] = [
       {
         code: "error: a hook changed lines on or right next to your unstaged edits; src/math.ts is as you left it and only the staged version has the changes of the hook, commit again to use it",
       },
+      "You can keep typing while the hooks run. A save on other lines than your unstaged edits is merged with them. When the two touch the same lines, your unstaged edits come back in place, and rasp names the file under `rasp-kept` in the git directory that holds the other text. rasp never deletes that file.",
       "If rasp is killed while the commands run, your files are still in the `rasp-unstaged` folder of the git directory, under the same paths. rasp refuses to run hooks while that folder exists, so nothing is lost by accident: move the files back and delete the folder. Each worktree has its own folder.",
     ],
   },

@@ -396,3 +396,15 @@ fn a_file_without_the_archive_mark_is_saved() {
     rasp_write::update(&path, "a long original text", "new").unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
 }
+
+#[test]
+fn only_the_text_that_was_read_is_removed() {
+    let (directory, path) = file("a.txt");
+    let error = rasp_write::remove(&path, "another text").unwrap_err();
+    assert!(error.to_string().contains("changed while"), "{error}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "a long original text");
+    rasp_write::remove(&path, "a long original text").unwrap();
+    assert!(names(directory.path()).is_empty());
+    let error = rasp_write::remove(&path, "a long original text").unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+}

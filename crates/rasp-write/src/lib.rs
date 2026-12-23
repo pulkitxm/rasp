@@ -101,6 +101,17 @@ pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -
     put(&Rooms::default(), path, read, contents.as_ref())
 }
 
+pub fn remove(path: &Path, read: impl AsRef<[u8]>) -> io::Result<()> {
+    let _writing = writing();
+    let _turn = Turn::take(path.to_path_buf());
+    swap::take_out(path, read.as_ref(), &pause::at)
+}
+
+#[must_use]
+pub fn changed() -> io::Error {
+    io::Error::other(CHANGED)
+}
+
 fn put(rooms: &Rooms, path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::Result<()> {
     let _writing = writing();
     for tries in 1..=TRIES {

@@ -106,7 +106,7 @@ fn write(root: &Path, relative: &str, content: &str, created: &mut Vec<String>) 
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    crate::write::replace(&path, content)
+    crate::write::create_new(&path, content)
         .with_context(|| format!("cannot write {}", path.display()))?;
     created.push(relative.to_owned());
     Ok(())
@@ -610,7 +610,13 @@ pub(crate) fn package(
             &registration.path,
             Some(&registration.read),
             &registration.text,
-        )?;
+        )
+        .with_context(|| {
+            format!(
+                "{full_name} is created, but {dir} could not be added to {}; add it there yourself",
+                registration.label
+            )
+        })?;
     }
     let mut out = std::io::stdout().lock();
     writeln!(out, "created {full_name} in {dir}")?;

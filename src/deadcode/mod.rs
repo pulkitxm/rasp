@@ -290,6 +290,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         only_exports: args.exports,
                         only_files: args.files,
                     };
+                    let since = std::time::SystemTime::now();
                     let analysis = js::analyze(&root, &options)?;
                     let mut issues = analysis.issues;
                     for issue in &mut issues {
@@ -299,7 +300,9 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                     }
                     if args.fix {
                         let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
-                        let applied = analysis.fixes.apply(&types, args.allow_remove_files)?;
+                        let applied = analysis
+                            .fixes
+                            .apply(&types, args.allow_remove_files.then_some(since))?;
                         writeln!(
                             err,
                             "rasp deadcode: removed {} exports, {} dependencies and {} files",

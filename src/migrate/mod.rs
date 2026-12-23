@@ -9,7 +9,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 use clap::Subcommand;
 
 #[derive(Debug, Subcommand)]
@@ -141,20 +141,20 @@ impl Files {
     }
 
     fn save(&self) -> Result<()> {
+        let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
         for (path, text) in &self.changed {
-            let found = self.found.borrow().get(path).cloned().flatten();
             if let Some(text) = text {
-                crate::write::amend(path, found.as_deref(), text)
+                crate::write::amend(path, found(path).as_deref(), text)
                     .with_context(|| format!("cannot write {}", self.shown(path)))?;
-            } else if found.is_none() || on_disk(path)? == found {
-                std::fs::remove_file(path)
-                    .with_context(|| format!("cannot remove {}", self.shown(path)))?;
-            } else {
-                bail!(
-                    "{} changed while rasp was running, so it was not removed; run rasp again",
-                    self.shown(path)
-                );
             }
+        }
+        for (path, _) in self.changed.iter().filter(|(_, text)| text.is_none()) {
+            found(path)
+                .map_or_else(
+                    || std::fs::remove_file(path),
+                    |found| crate::write::remove(path, &found),
+                )
+                .with_context(|| format!("cannot remove {}", self.shown(path)))?;
         }
         Ok(())
     }

@@ -3,7 +3,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use serde_json::json;
 
 use super::config::{GIT_HOOKS, Hooks};
@@ -101,7 +101,14 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
         let path = dir.join(name);
         if path.exists() && !managed(&path) {
             if force {
-                std::fs::rename(&path, backup_of(&path))?;
+                let backup = backup_of(&path);
+                if backup.exists() {
+                    bail!(
+                        "{} already holds an older hook of yours; move it away and run rasp again",
+                        shown(&top, &backup)
+                    );
+                }
+                std::fs::rename(&path, backup)?;
                 writeln!(
                     out,
                     "moved the existing {name} hook to {}",
@@ -112,8 +119,21 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
                 continue;
             }
         }
-        crate::write::replace(&path, script(name))
-            .with_context(|| format!("cannot write {}", path.display()))?;
+        let read = match std::fs::read(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            read => Some(read?),
+        };
+        if read.is_some() && !managed(&path) {
+            bail!(
+                "{} was written while rasp was running; run rasp again",
+                shown(&top, &path)
+            );
+        }
+        read.map_or_else(
+            || crate::write::create_new(&path, script(name)),
+            |read| crate::write::update(&path, read, script(name)),
+        )
+        .with_context(|| format!("cannot write {}", path.display()))?;
         make_executable(&path)?;
         writeln!(out, "installed {name} -> {}", shown(&top, &path))?;
     }

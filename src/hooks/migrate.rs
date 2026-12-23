@@ -1025,8 +1025,7 @@ fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Res
     }
     let mut text = serde_json::to_string_pretty(&package)?;
     text.push('\n');
-    crate::write::amend(&path, Some(&read), &text)?;
-    Ok(())
+    crate::write::amend(&path, Some(&read), &text).context("cannot write package.json")
 }
 
 fn shown(top: &Path, path: &Path) -> String {
@@ -1090,7 +1089,8 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
             text.push('\n');
         }
         text.push_str(&rendered);
-        crate::write::amend(&target, read.as_deref(), &text)?;
+        crate::write::amend(&target, read.as_deref(), &text)
+            .with_context(|| format!("cannot write {}", shown(&top, &target)))?;
         writeln!(
             out,
             "imported {} into {}",
@@ -1116,6 +1116,12 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     }
     out.write_all(notes.as_bytes())?;
     if remove_sources {
+        if render(&collect(&top)?.hooks)? != rendered {
+            bail!(
+                "the old hooks changed while rasp was running, so they were not removed; copy the change to {} and remove them yourself",
+                shown(&top, &target)
+            );
+        }
         cleanup(&top, &migration.sources, &mut out)?;
     } else {
         writeln!(

@@ -1,7 +1,9 @@
 use std::io;
 use std::path::Path;
 
-pub(crate) use rasp_write::Writers;
+pub(crate) use rasp_write::{Writers, changed};
+
+const MARK: &str = "\u{feff}";
 
 pub(crate) fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     crate::child::watch_signals();
@@ -23,21 +25,35 @@ pub(crate) fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<
 }
 
 pub(crate) fn amend(path: &Path, read: Option<&str>, contents: &str) -> io::Result<()> {
-    const MARK: &str = "\u{feff}";
     let Some(read) = read else {
         return create_new(path, contents);
     };
     crate::child::watch_signals();
+    marked(path, read)?.map_or_else(
+        || rasp_write::update(path, read, contents),
+        |now| {
+            let contents = [MARK, contents.trim_start_matches(MARK)].concat();
+            rasp_write::update(path, now, contents)
+        },
+    )
+}
+
+pub(crate) fn remove(path: &Path, read: &str) -> io::Result<()> {
+    let now = marked(path, read)?;
+    take_away(path, now.as_deref().unwrap_or(read.as_bytes()))
+}
+
+pub(crate) fn take_away(path: &Path, read: impl AsRef<[u8]>) -> io::Result<()> {
+    crate::child::watch_signals();
+    rasp_write::remove(path, read)
+}
+
+fn marked(path: &Path, read: &str) -> io::Result<Option<Vec<u8>>> {
     let now = std::fs::read(path)?;
     let is_marked = now
         .strip_prefix(MARK.as_bytes())
         .is_some_and(|text| text == read.as_bytes());
-    if is_marked {
-        let marked = [MARK, contents.trim_start_matches(MARK)].concat();
-        rasp_write::update(path, now, marked)
-    } else {
-        rasp_write::update(path, read, contents)
-    }
+    Ok(is_marked.then_some(now))
 }
 
 pub(crate) fn writers() -> Writers {

@@ -268,3 +268,61 @@ fn unstaged_work_comes_back_when_the_fixes_cannot_be_staged() {
     );
     nothing_left(dir);
 }
+
+#[test]
+fn a_save_while_a_hook_runs_is_never_lost() {
+    let typed = "line 9 typed while the hook ran\n";
+    for run in ["exit 1", "true"] {
+        let dir = project("sh ./hook.sh", &[], "");
+        let dir = dir.path();
+        put(dir, "a.txt", &lines());
+        commit_all(dir);
+        let staged = lines().replace("line 2\n", "line two\n");
+        put(dir, "a.txt", &staged);
+        stage(dir, "a.txt");
+        let unstaged = staged.replace("line 9\n", "line nine\n");
+        put(dir, "a.txt", &unstaged);
+        let saved = staged.replace("line 9\n", typed);
+        put(dir, "typed.txt", &saved);
+        put(dir, "hook.sh", &format!("cp typed.txt a.txt\n{run}\n"));
+        let out = hook(dir);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{stderr}");
+        assert_eq!(get(dir, "a.txt"), unstaged, "{stderr}");
+        if run == "true" {
+            assert!(
+                stderr.contains("the staged version has the changes"),
+                "{stderr}"
+            );
+            assert_eq!(git(dir, &["show", ":a.txt"]), saved);
+        } else {
+            assert!(stderr.contains("rasp-kept"), "{stderr}");
+            assert_eq!(get(dir, ".git/rasp-kept/1/a.txt"), saved, "{stderr}");
+            assert_eq!(git(dir, &["show", ":a.txt"]), staged);
+        }
+    }
+}
+
+#[test]
+fn a_save_far_from_the_unstaged_work_is_joined_with_it() {
+    let dir = project("sh ./hook.sh", &[], "");
+    let dir = dir.path();
+    put(dir, "a.txt", &lines());
+    commit_all(dir);
+    let staged = lines().replace("line 2\n", "line two\n");
+    put(dir, "a.txt", &staged);
+    stage(dir, "a.txt");
+    put(dir, "a.txt", &staged.replace("line 9\n", "line nine\n"));
+    put(dir, "typed.txt", &staged.replace("line 5\n", "line five\n"));
+    put(dir, "hook.sh", "cp typed.txt a.txt\nexit 1\n");
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert_eq!(
+        get(dir, "a.txt"),
+        staged
+            .replace("line 9\n", "line nine\n")
+            .replace("line 5\n", "line five\n")
+    );
+    nothing_left(dir);
+}

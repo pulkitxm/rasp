@@ -4,7 +4,8 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use anyhow::{Context as _, Result, bail};
 
@@ -51,7 +52,11 @@ impl Plan {
         self.kept.retain(|section| shown(section));
     }
 
-    pub(crate) fn apply(&self, types: &BTreeSet<String>, remove_files: bool) -> Result<Applied> {
+    pub(crate) fn apply(
+        &self,
+        types: &BTreeSet<String>,
+        remove_files_of: Option<SystemTime>,
+    ) -> Result<Applied> {
         let wants = |key: &str| types.is_empty() || types.contains(key);
         let mut applied = Applied {
             kept: self.kept.iter().filter(|section| wants(section)).count(),
@@ -158,13 +163,25 @@ impl Plan {
                     .with_context(|| format!("cannot write {}", path.display()))?;
             }
         }
-        if remove_files && wants("files") {
-            for file in &self.files {
-                if std::fs::remove_file(file).is_ok() {
-                    applied.files += 1;
-                }
+        let mut left = Vec::new();
+        for file in self.files.iter().filter(|_| wants("files")) {
+            let Some(since) = remove_files_of else { break };
+            match remove(file, since) {
+                Ok(()) => applied.files += 1,
+                Err(error) => left.push(format!("{} ({error})", file.display())),
             }
+        }
+        if !left.is_empty() {
+            bail!("cannot remove {}", left.join(", "));
         }
         Ok(applied)
     }
+}
+
+fn remove(file: &Path, since: SystemTime) -> std::io::Result<()> {
+    let changed = std::fs::metadata(file)?.modified()?;
+    if (since..=SystemTime::now()).contains(&changed) {
+        return Err(crate::write::changed());
+    }
+    crate::write::take_away(file, std::fs::read(file)?)
 }

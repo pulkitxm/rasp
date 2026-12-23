@@ -818,7 +818,16 @@ fn run_commands(
     } else {
         restage_files(ctx.top, &restage, &dirty)
     };
-    let apart = aside.map_or_else(|| Ok(Vec::new()), Unstaged::put_back)?;
+    let unstaged::Back { apart, others } =
+        aside.map_or_else(|| Ok(unstaged::Back::default()), Unstaged::put_back)?;
+    if !others.is_empty() {
+        writeln!(
+            std::io::stderr(),
+            "{} files with unstaged edits changed while the hooks ran, and your unstaged edits are back in place; the other text of {}",
+            style.yellow("warning:"),
+            others.join(", ")
+        )?;
+    }
     if !failed && !apart.is_empty() {
         writeln!(
             std::io::stderr(),

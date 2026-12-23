@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -606,6 +607,10 @@ impl Edit {
     }
 }
 
+fn is_edited(error: &std::io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::Other | ErrorKind::NotFound)
+}
+
 type Edits = BTreeMap<String, Edit>;
 
 #[derive(Default)]
@@ -624,6 +629,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
         .collect();
     let mut fixed = BTreeSet::new();
     let mut left = BTreeSet::new();
+    let mut stuck = Vec::new();
     for workspace in workspaces(files) {
         let mut offered = Fixes::of(root, &wanted);
         drop(clippy(&cargo, root, &workspace, online, &mut offered)?);
@@ -642,9 +648,12 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
                     break;
                 }
                 for path in culprits(&edits, &new) {
-                    let back = edits.remove(&path).map(|edit| edit.take_back(root, &path));
-                    if back.is_some_and(|back| back.is_err()) {
-                        _ = left.insert(path.clone());
+                    match edits.remove(&path).map(|edit| edit.take_back(root, &path)) {
+                        None | Some(Ok(())) => {}
+                        Some(Err(error)) if is_edited(&error) => {
+                            _ = left.insert(path.clone());
+                        }
+                        Some(Err(error)) => stuck.push(format!("{path} ({error})")),
                     }
                     _ = wanted.remove(&path);
                 }
@@ -652,10 +661,16 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
             fixed.extend(edits.into_keys());
         }
     }
+    if !stuck.is_empty() {
+        bail!(
+            "a fix of clippy that does not compile could not be taken out of {}; run cargo clippy and correct it there",
+            stuck.join(", ")
+        );
+    }
     if !left.is_empty() {
         let left: Vec<String> = left.into_iter().collect();
         bail!(
-            "{} changed while rasp was running, so the fixes of clippy were not saved there; run rasp again",
+            "{} changed while rasp was running, so not every fix of clippy is there; run rasp again",
             left.join(", ")
         );
     }

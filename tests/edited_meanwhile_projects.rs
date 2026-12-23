@@ -131,7 +131,134 @@ fn an_edit_right_before_the_swap_survives_every_command_that_changes_a_project()
         assert_eq!(fs::read_to_string(&path).unwrap(), edit, "{said}");
         assert!(!output.status.success(), "{said}");
         assert!(said.contains("changed while"), "{said}");
+        let name = path.file_name().unwrap().to_str().unwrap();
+        assert!(said.contains(name), "{said}");
     }
+}
+
+const DEAD: &[(&str, &str)] = &[
+    (
+        "package.json",
+        "{ \"name\": \"shop\", \"version\": \"1.0.0\", \"main\": \"index.js\" }\n",
+    ),
+    ("index.js", "console.log(1);\n"),
+    ("dead.js", "console.log(2);\n"),
+];
+
+const REMOVALS: [Case; 4] = [
+    Case {
+        args: &["deadcode", "--fix", "--allow-remove-files"],
+        files: DEAD,
+        target: "dead.js",
+    },
+    Case {
+        args: &["hooks", "migrate", "--remove-sources"],
+        files: &[
+            ("rasp.toml", "preset = \"strict\"\n"),
+            (
+                "lefthook.yml",
+                "pre-push:\n  jobs:\n    - name: test\n      run: cargo test\n",
+            ),
+        ],
+        target: "lefthook.yml",
+    },
+    Case {
+        args: &["config", "migrate", "--remove-sources"],
+        files: &[
+            (
+                ".eslintrc.json",
+                "{ \"rules\": { \"no-debugger\": \"error\" } }\n",
+            ),
+            (".oxlintrc.json", "{}\n"),
+        ],
+        target: ".eslintrc.json",
+    },
+    Case {
+        args: &["i18n", "split", "messages/en.json", "--remove"],
+        files: &[
+            (
+                "messages/en.json",
+                "{\n  \"a\": {\n    \"b\": \"c\"\n  }\n}\n",
+            ),
+            ("src/a.ts", "t('a.b');\n"),
+        ],
+        target: "messages/en.json",
+    },
+];
+
+#[test]
+fn an_edited_file_is_never_removed() {
+    for case in &REMOVALS {
+        let dir = project(case.files);
+        let path = dir.path().join(case.target);
+        let edit = fs::read_to_string(&path)
+            .unwrap()
+            .replace("cargo test", "cargo test --all")
+            .replace("error", "warn")
+            .replace("\"c\"", "\"d\"")
+            .replace("log(2)", "log(3)");
+        let output = pause::rasp(
+            dir.path(),
+            case.args,
+            Some(&|| fs::write(&path, &edit).unwrap()),
+        );
+        let said = format!("{:?}: {}", case.args, said(&output));
+        assert_eq!(
+            fs::read_to_string(&path).unwrap_or_default(),
+            edit,
+            "{said}"
+        );
+        assert!(!output.status.success(), "{said}");
+        assert!(said.contains("changed while"), "{said}");
+    }
+}
+
+#[test]
+fn a_file_that_nobody_edits_is_removed() {
+    for case in &REMOVALS {
+        let dir = project(case.files);
+        let output = pause::rasp(dir.path(), case.args, None);
+        let said = format!("{:?}: {}", case.args, said(&output));
+        assert!(!dir.path().join(case.target).exists(), "{said}");
+        assert!(output.status.success(), "{said}");
+    }
+}
+
+#[test]
+fn agent_files_that_somebody_edits_are_not_removed() {
+    let dir = project(&[]);
+    let added = pause::rasp(dir.path(), &["init", "--agents", "claude"], None);
+    assert!(added.status.success(), "{}", said(&added));
+    let skill = dir.path().join(".claude/skills/rasp/SKILL.md");
+    let edit = "my own words\n";
+    let output = pause::rasp(
+        dir.path(),
+        &["init", "--agents", "claude", "--undo"],
+        Some(&|| fs::write(&skill, edit).unwrap()),
+    );
+    let said = said(&output);
+    assert_eq!(
+        fs::read_to_string(&skill).unwrap_or_default(),
+        edit,
+        "{said}"
+    );
+    assert!(!output.status.success(), "{said}");
+}
+
+#[test]
+fn an_old_config_stays_until_the_new_one_is_saved() {
+    let old = "{ \"rules\": { \"no-debugger\": \"error\" } }\n";
+    let dir = project(&[(".eslintrc.json", old), (".oxlintrc.json", "{}\n")]);
+    let new = dir.path().join(".oxlintrc.json");
+    let output = pause::rasp(
+        dir.path(),
+        &["config", "migrate", "--remove-sources"],
+        Some(&|| fs::write(&new, "{ \"rules\": {} }\n").unwrap()),
+    );
+    let said = said(&output);
+    assert!(!output.status.success(), "{said}");
+    let kept = fs::read_to_string(dir.path().join(".eslintrc.json"));
+    assert_eq!(kept.unwrap_or_default(), old, "{said}");
 }
 
 #[test]
@@ -193,4 +320,54 @@ fn an_edit_while_clippy_runs_survives_its_fixes() {
         assert!(!output.status.success(), "{said}");
         assert!(said.contains("src/lib.rs changed while"), "{said}");
     }
+}
+
+#[cfg(unix)]
+fn with_tool(dir: &Path, name: &str, script: &str) -> std::process::Output {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let tool = dir.join("tool.sh");
+    fs::write(&tool, format!("#!/bin/sh\n{script}")).unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix", "."])
+        .current_dir(dir)
+        .env(name, &tool)
+        .env("USERS", dir)
+        .env("RASP_NO_CACHE", "1")
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn an_edit_while_swiftlint_fixes_survives() {
+    let dir = project(&[("App/a.swift", "let a = 1 ;\n")]);
+    let script = "case \" $* \" in *\" --fix \"*) ;; *) echo '[]'; exit 0 ;; esac\n\
+                  echo 'let mine = 2' > \"$USERS/App/a.swift\"\n\
+                  echo 'let a = 1' > App/a.swift\n";
+    let output = with_tool(dir.path(), "RASP_SWIFTLINT", script);
+    let said = said(&output);
+    let text = fs::read_to_string(dir.path().join("App/a.swift")).unwrap();
+    assert_eq!(text, "let mine = 2\n", "{said}");
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains("changed while"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fix_that_was_not_saved_because_of_an_edit_is_reported() {
+    let dir = project(&[("a.sh", "#!/bin/sh\necho $1\n")]);
+    let found = r#"{"comments":[{"file":"a.sh","line":2,"endLine":2,"column":6,"endColumn":8,"level":"style","code":2250,"message":"Prefer braces","fix":{"replacements":[{"line":2,"endLine":2,"column":6,"endColumn":8,"insertionPoint":"beforeStart","precedence":1,"replacement":"${1}"}]}}]}"#;
+    let script = format!("echo 'echo mine' >> \"$USERS/a.sh\"\ncat <<'END'\n{found}\nEND\n");
+    let output = with_tool(dir.path(), "RASP_SHELLCHECK", &script);
+    let said = said(&output);
+    let text = fs::read_to_string(dir.path().join("a.sh")).unwrap();
+    assert!(
+        text.contains("echo mine") && text.contains("echo $1"),
+        "{said}"
+    );
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains("changed while"), "{said}");
 }
