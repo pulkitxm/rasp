@@ -119,7 +119,7 @@ impl Key {
                     _ => Vec::new(),
                 };
                 for reference in references {
-                    if reference.contains("://") {
+                    if reference.contains("://") || reference.contains(['*', '?', '[', '{']) {
                         return None;
                     }
                     if reference.starts_with("package:") {

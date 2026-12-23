@@ -72,6 +72,14 @@ pub(crate) fn unread(path: &Path, error: &std::io::Error) {
     }
 }
 
+pub(crate) fn is_closed(path: &Path, error: &std::io::Error) -> bool {
+    let closed = error.kind() == std::io::ErrorKind::PermissionDenied;
+    if closed {
+        unread(path, error);
+    }
+    closed
+}
+
 pub(crate) fn take_unread() -> Vec<(PathBuf, String)> {
     std::mem::take(&mut *UNREAD.lock().unwrap_or_else(PoisonError::into_inner))
         .into_iter()
@@ -112,19 +120,23 @@ fn is_wanted(path: &Path) -> bool {
         .unwrap_or_else(PoisonError::into_inner)
         .as_ref()
         .is_none_or(|only| only.iter().any(|file| file.starts_with(path)));
-    selected && !is_excluded(path) && !is_in_raspignore(path)
+    selected && !is_excluded(path)
 }
 
 fn is_excluded(path: &Path) -> bool {
-    EXCLUDED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+    let configs = EXCLUDED.lock().unwrap_or_else(PoisonError::into_inner);
+    if configs.is_empty() {
+        return false;
+    }
+    let by_config = configs
         .iter()
         .filter(|(root, _)| path.starts_with(root))
         .any(|(root, globs)| {
             let rel = crate::engine::relative(root, path);
             globs.is_match(&rel) || globs.is_match(format!("{rel}/any-file-of-this-folder"))
-        })
+        });
+    drop(configs);
+    by_config || is_in_raspignore(path)
 }
 
 fn is_in_raspignore(path: &Path) -> bool {

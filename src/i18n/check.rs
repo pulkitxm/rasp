@@ -385,7 +385,12 @@ pub(crate) fn load(
             let doc = match doc {
                 Ok(doc) => doc,
                 Err(error) => {
-                    errors.push((file.rel.clone(), 1, format!("{error:#}")));
+                    let closed = error
+                        .downcast_ref()
+                        .is_some_and(|error| crate::skipped::is_closed(&file.path, error));
+                    if !closed {
+                        errors.push((file.rel.clone(), 1, format!("{error:#}")));
+                    }
                     continue;
                 }
             };

@@ -384,6 +384,7 @@ fn merged(tables: impl DoubleEndedIterator<Item = toml::Table>) -> toml::Table {
 pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     let Layers { root, files } = layers(start, explicit)?;
     let Some(origin) = files.first().map(|(origin, _)| origin.clone()) else {
+        crate::skipped::exclude(&root, GlobSet::empty());
         return Ok(Loaded {
             config: Config::default(),
             root,

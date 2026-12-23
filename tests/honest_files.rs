@@ -616,6 +616,87 @@ mod closed {
         assert_eq!(check.code, Some(2), "{}", check.both());
     }
 
+    #[test]
+    fn deadcode_removes_nothing_when_code_that_may_use_it_is_closed() {
+        let script = Project::new(&[
+            (
+                "package.json",
+                br#"{ "name": "a", "main": "a.js", "dependencies": { "left-pad": "1" } }"#,
+            ),
+            (
+                "a.js",
+                b"import \"./b.js\";\nimport { k } from \"./d.js\";\nk();\n",
+            ),
+            (
+                "b.js",
+                b"import { d } from \"./d.js\";\nimport \"left-pad\";\nd();\n",
+            ),
+            ("d.js", b"export const d = () => 1;\nexport const k = d;\n"),
+        ]);
+        let rust = Project::new(&[
+            (
+                "Cargo.toml",
+                b"[package]\nname = \"a\"\nversion = \"0.1.0\"\n\n[dependencies]\nserde = \"1\"\n",
+            ),
+            ("src/main.rs", b"mod b;\nfn main() {}\n"),
+            ("src/b.rs", b"use serde::de::IgnoredAny;\n"),
+        ]);
+        for (project, closed, kept) in [
+            (&script, "b.js", ["package.json", "d.js"]),
+            (&rust, "src/b.rs", ["Cargo.toml", "src/main.rs"]),
+        ] {
+            let file = project.root().join(closed);
+            let read = || kept.map(|name| std::fs::read(project.root().join(name)).unwrap());
+            let before = read();
+            if !close(&file) {
+                return;
+            }
+            let ran = project.rasp(&["deadcode", "--fix"]);
+            let json = project.rasp(&["deadcode", "--reporter", "json"]);
+            open(&file);
+            assert_eq!(ran.code, Some(2), "{}", ran.both());
+            assert!(ran.stderr.contains("removed nothing"), "{}", ran.both());
+            assert_eq!(read(), before, "{}", ran.both());
+            assert_eq!(json.code, Some(2), "{}", json.both());
+            assert!(
+                json.json()["failed"][0].as_str().unwrap().contains(closed),
+                "{}",
+                json.both()
+            );
+        }
+    }
+
+    #[test]
+    fn a_closed_manifest_or_locale_is_named() {
+        let project = Project::new(&[
+            ("package.json", br#"{ "name": "a", "main": "a.js" }"#),
+            ("a.js", b"console.log(1);\n"),
+            ("locales/en.json", b"{ \"a\": \"x\" }\n"),
+            ("locales/de.json", b"{}\n"),
+        ]);
+        let files = ["package.json", "locales/de.json"].map(|name| project.root().join(name));
+        if !files.iter().all(|file| close(file)) {
+            return;
+        }
+        let deadcode = project.rasp(&["deadcode"]);
+        let i18n = project.rasp(&["i18n", "check", "--format", "json"]);
+        for file in &files {
+            open(file);
+        }
+        assert_eq!(deadcode.code, Some(2), "{}", deadcode.both());
+        assert!(
+            deadcode.stderr.contains("cannot read package.json"),
+            "{}",
+            deadcode.both()
+        );
+        assert_eq!(i18n.code, Some(2), "{}", i18n.both());
+        assert!(
+            i18n.json()["failed"].to_string().contains("de.json"),
+            "{}",
+            i18n.both()
+        );
+    }
+
     #[cfg(feature = "python")]
     #[test]
     fn a_closed_python_file_is_one_failure() {

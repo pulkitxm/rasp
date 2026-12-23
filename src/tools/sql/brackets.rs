@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 const EFFORT_PER_BYTE: usize = 64;
 const NOTE_WORDS: [&[u8]; 6] = [b"prompt", b"pro", b"remark", b"rem", b"host", b"define"];
-const LISTS_OF_STATEMENTS: [&[u8]; 2] = [b"rule", b"macro"];
+const DOCUMENT_WORDS: [&[u8]; 2] = [b"doc", b"document"];
 const NOTE_SIGNS: &[u8] = br"\.:@!";
 
 pub(super) fn never_closed(text: &str) -> bool {
@@ -13,7 +13,6 @@ struct Readings<'a> {
     text: &'a [u8],
     open: BTreeMap<usize, usize>,
     effort: usize,
-    lists_statements: bool,
 }
 
 impl<'a> Readings<'a> {
@@ -22,13 +21,6 @@ impl<'a> Readings<'a> {
             text,
             open: BTreeMap::from([(0, 0)]),
             effort: text.len().saturating_mul(EFFORT_PER_BYTE),
-            lists_statements: text
-                .split(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_')
-                .any(|word| {
-                    LISTS_OF_STATEMENTS
-                        .iter()
-                        .any(|list| word.eq_ignore_ascii_case(list))
-                }),
         }
     }
 
@@ -40,9 +32,7 @@ impl<'a> Readings<'a> {
             if self.effort == 0 {
                 return false;
             }
-            if self.starts_note(at) {
-                self.reach(self.end_of_line(at), depth);
-            }
+            self.note(at, depth);
             if !self.step(at, *byte, depth) {
                 return false;
             }
@@ -55,7 +45,6 @@ impl<'a> Readings<'a> {
             b'\'' | b'"' | b'`' => return self.string(at, byte, depth),
             b'(' => self.reach(at + 1, depth + 1),
             b')' => self.reach(at + 1, depth.saturating_sub(1)),
-            b';' if depth > 0 && !self.lists_statements => {}
             b';' => {
                 if let Some(data) = self.end_of_data(at) {
                     self.reach(data, depth);
@@ -63,7 +52,7 @@ impl<'a> Readings<'a> {
                 self.reach(at + 1, depth);
             }
             b'-' if self.at(at).starts_with(b"--") => {
-                self.reach(self.end_of_line(at), depth);
+                self.skip_line(at, depth);
                 if self
                     .text
                     .get(at + 2)
@@ -82,11 +71,17 @@ impl<'a> Readings<'a> {
                 }
             }
             b'/' if self.at(at).starts_with(b"//") => {
-                self.reach(self.end_of_line(at), depth);
+                self.skip_line(at, depth);
                 self.reach(at + 1, depth);
             }
             b'#' | b'\\' => {
-                self.reach(self.end_of_line(at), depth);
+                self.skip_line(at, depth);
+                self.reach(at + 1, depth);
+            }
+            b'{' => {
+                if let Some(end) = self.find(at + 1, b"}") {
+                    self.reach(end, depth);
+                }
                 self.reach(at + 1, depth);
             }
             b'[' => {
@@ -104,6 +99,11 @@ impl<'a> Readings<'a> {
             _ => self.reach(at + 1, depth),
         }
         true
+    }
+
+    fn skip_line(&mut self, at: usize, depth: usize) {
+        let end = self.end_of_line(at);
+        self.reach(end, depth);
     }
 
     fn string(&mut self, at: usize, quote: u8, depth: usize) -> bool {
@@ -143,9 +143,11 @@ impl<'a> Readings<'a> {
         found.map(|found| from + found + end.len())
     }
 
-    fn end_of_line(&self, at: usize) -> usize {
+    fn end_of_line(&mut self, at: usize) -> usize {
         let rest = self.at(at);
-        at + memchr::memchr2(b'\n', b'\r', rest).unwrap_or(rest.len())
+        let length = memchr::memchr2(b'\n', b'\r', rest).unwrap_or(rest.len());
+        self.spend(length);
+        at + length
     }
 
     fn quoted(&mut self, from: usize, end: u8, escapes: bool) -> Option<usize> {
@@ -223,35 +225,62 @@ impl<'a> Readings<'a> {
         }
     }
 
-    fn starts_note(&self, at: usize) -> bool {
-        let line = self.at(at);
+    fn note(&mut self, at: usize, depth: usize) {
+        let word = self
+            .at(at)
+            .iter()
+            .take_while(|byte| byte.is_ascii_alphabetic())
+            .count();
+        let end = at + word;
+        self.spend(word);
+        let is = |known: &&[u8]| {
+            self.text
+                .get(at..end)
+                .is_some_and(|word| word.eq_ignore_ascii_case(known))
+        };
+        let sign = self
+            .at(at)
+            .first()
+            .is_some_and(|byte| NOTE_SIGNS.contains(byte));
+        let (note, document, data) = (
+            sign || NOTE_WORDS.iter().any(is),
+            DOCUMENT_WORDS.iter().any(is),
+            is(&b"format".as_slice()),
+        );
+        if data {
+            let line = self.end_of_line(end);
+            let name = self.text.get(end..line).unwrap_or_default().trim_ascii();
+            if !name.is_empty() && name.iter().all(u8::is_ascii_alphanumeric) {
+                self.reach(self.text.len(), depth);
+            }
+        }
+        if (note || document) && self.starts_line(at) {
+            self.skip_line(at, depth);
+            if document {
+                let end = self.find(at, b"\n#").unwrap_or(self.text.len());
+                self.reach(end, depth);
+            }
+        }
+    }
+
+    fn starts_line(&mut self, at: usize) -> bool {
         let before = self.text.get(..at).unwrap_or_default();
         let indent = before
             .iter()
             .rev()
             .take_while(|byte| matches!(byte, b' ' | b'\t'))
             .count();
-        let first = before
-            .len()
-            .checked_sub(indent + 1)
-            .and_then(|end| before.get(end))
-            .is_none_or(|byte| matches!(byte, b'\n' | b'\r'));
-        first
-            && (line.first().is_some_and(|byte| NOTE_SIGNS.contains(byte))
-                || NOTE_WORDS.iter().any(|word| {
-                    line.get(..word.len())
-                        .is_some_and(|start| start.eq_ignore_ascii_case(word))
-                        && line.get(word.len()).is_none_or(u8::is_ascii_whitespace)
-                }))
+        self.spend(indent);
+        before
+            .get(..at - indent)
+            .and_then(<[u8]>::last)
+            .is_none_or(|byte| matches!(byte, b'\n' | b'\r'))
     }
 
     fn end_of_data(&mut self, at: usize) -> Option<usize> {
         let before = self.text.get(at.saturating_sub(4096)..at)?;
-        let statement = memchr::memrchr(b';', before)
-            .and_then(|end| before.get(end..))
-            .unwrap_or(before)
-            .to_ascii_lowercase();
-        _ = memchr::memmem::find(&statement, b"stdin")?;
+        self.spend(before.len());
+        _ = memchr::memmem::find(&before.to_ascii_lowercase(), b"stdin")?;
         Some(self.find(at, b"\n\\.").unwrap_or(self.text.len()))
     }
 }
@@ -265,7 +294,6 @@ mod tests {
         for text in [
             "select from where ((;",
             "select a from b where (c = 1;\nselect ')';",
-            "select a from b where (c = 1;\nselect a) from b;",
             "select (a -- )\n;",
             "select (a /* ) */;",
             "select ($$ ) $$;",
@@ -310,6 +338,11 @@ mod tests {
             "select a) from b;",
             "create rule r as on insert to t do also (select 1; select 2);",
             "CREATE MACRO m AS (select 1; select 2;);",
+            "for (int i = 0; i < n; i++) {}",
+            "{ note one ( ; } select 1;",
+            "DOC\n  Run this script (as SYS;\n#\nselect 1;",
+            "INSERT INTO t FORMAT CSV\n1,\"a\",:(\n",
+            "COPY t FROM STDIN WITH (FORMAT csv, DELIMITER ';');\n1;sad :(;2\n\\.\nselect 1;",
             "'",
             "$",
             "[",

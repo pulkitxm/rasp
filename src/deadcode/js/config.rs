@@ -147,7 +147,7 @@ fn scope(value: &Json) -> Scope {
 }
 
 fn read_value(path: &Path) -> Result<Option<Json>> {
-    let source = crate::engine::read_text(path)
+    let source = crate::deadcode::read_text(path)
         .with_context(|| format!("cannot read {}", path.display()))?;
     let is_json = path
         .extension()
@@ -187,7 +187,7 @@ pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
     {
         if found.is_none() {
             let manifest = root.join("package.json");
-            if let Ok(source) = crate::engine::read_text(&manifest)
+            if let Ok(source) = crate::deadcode::read_text(&manifest)
                 && let Ok(value) = serde_json::from_str::<Json>(&source)
                 && let Some(knip) = value.get("knip")
             {
