@@ -3181,6 +3181,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "notify"
+version = "9.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e881f5cf1b314c98756a76a7e169f7108228ab74654c749b1c7bcf9127ce257f"
+dependencies = [
+ "bitflags 2.13.2",
+ "inotify",
+ "kqueue",
+ "libc",
+ "log",
+ "mio",
+ "notify-types",
+ "objc2-core-foundation",
+ "objc2-core-services",
+ "walkdir",
+ "windows-sys 0.101.0",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "notify-debouncer-mini"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ce20d2a4f7b6929982f96f746c979fbb7450194350c88694b398aec6b73eae2"
+dependencies = [
+ "log",
+ "notify 9.0.1",
+ "notify-types",
+]
+
+[[package]]
 name = "notify-types"
 version = "2.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4484,6 +4515,7 @@ dependencies = [
  "mimalloc",
  "nix 0.32.0",
  "normpath",
+ "notify-debouncer-mini",
  "nu-ansi-term",
  "oxc_allocator",
  "oxc_ast",
@@ -4867,7 +4899,7 @@ dependencies = [
  "itertools 0.15.0",
  "jiff",
  "log",
- "notify",
+ "notify 8.2.2",
  "path-absolutize 4.0.1",
  "rasp-write",
  "rayon",
@@ -7950,6 +7982,12 @@ dependencies = [
  "libc",
  "rustix",
 ]
+
+[[package]]
+name = "xxhash-rust"
+version = "0.8.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "yansi"

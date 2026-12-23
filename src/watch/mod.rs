@@ -1,0 +1,533 @@
+mod depends;
+mod findings;
+mod handover;
+mod job;
+mod report;
+mod runs;
+mod stop;
+mod tree;
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result, bail};
+use clap::Args;
+use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch};
+
+pub(crate) use self::handover::{expand, read};
+
+use self::findings::{Difference, Engine, Failure, Findings};
+use self::job::{Job, Outcome, Running};
+use self::report::{Screen, Summary};
+use self::runs::{Answer, Runner, Target};
+use self::tree::{Delta, Tree};
+use crate::config;
+use crate::style::plural;
+
+const QUIET: Duration = Duration::from_millis(40);
+const LONGEST_BURST: Duration = Duration::from_secs(1);
+const A_FEW: usize = 3;
+const MOST_FIX_ROUNDS: usize = 3;
+
+#[derive(Debug, Args)]
+pub(crate) struct WatchArgs {
+    #[arg(help = "Files or directories to watch, defaults to the project root")]
+    paths: Vec<PathBuf>,
+    #[arg(long, help = "Apply safe fixes to the files that change")]
+    fix: bool,
+    #[arg(long, help = "Format the files that change")]
+    fmt: bool,
+    #[arg(
+        long,
+        help = "Exit with 1 on Ctrl-C when findings remain, or with 2 when a check could not finish"
+    )]
+    exit_code: bool,
+    #[arg(
+        long,
+        value_enum,
+        value_delimiter = ',',
+        value_name = "CHECKS",
+        help = "Run only these checks, defaults to all of them"
+    )]
+    only: Vec<Engine>,
+}
+
+impl WatchArgs {
+    fn runs(&self, engine: Engine) -> bool {
+        self.only.is_empty() || self.only.contains(&engine)
+    }
+
+    const fn writes(&self) -> bool {
+        self.fix || self.fmt
+    }
+}
+
+enum Message {
+    Disk(DebounceEventResult),
+    Done(Option<Outcome>),
+    Stop,
+}
+
+enum End {
+    Stopped,
+    Moved,
+}
+
+#[derive(Debug, Default)]
+struct Batch {
+    paths: BTreeSet<PathBuf>,
+    lost: bool,
+}
+
+impl Batch {
+    fn take(&mut self, result: DebounceEventResult) {
+        match result {
+            Ok(DebouncedEventBatch::Events(events)) => {
+                self.paths
+                    .extend(events.into_iter().map(|event| event.path));
+            }
+            Ok(_) => self.lost = true,
+            Err(error) => {
+                self.lost = true;
+                self.paths.extend(error.paths);
+            }
+        }
+    }
+}
+
+struct Session<'a> {
+    args: &'a WatchArgs,
+    cwd: PathBuf,
+    named: Vec<PathBuf>,
+    tree: Tree,
+    findings: Findings,
+    written: BTreeMap<PathBuf, u128>,
+    pending: Job,
+    running: Option<Running>,
+    send: Sender<Message>,
+    waiting: VecDeque<Message>,
+    screen: Screen,
+}
+
+pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
+    let (send, receive) = channel();
+    let stop = send.clone();
+    stop::on_request(move || drop(stop.send(Message::Stop)))?;
+    loop {
+        let mut session = Session::open(args, send.clone())?;
+        let end = session.follow(&receive);
+        session.end_job(&receive);
+        match end? {
+            End::Moved => {}
+            End::Stopped => return Ok(session.exit_code()),
+        }
+    }
+}
+
+impl<'a> Session<'a> {
+    fn open(args: &'a WatchArgs, send: Sender<Message>) -> Result<Self> {
+        let cwd = std::env::current_dir()?.canonicalize()?;
+        let loaded = config::load(&cwd, None)?;
+        let root = loaded.root.canonicalize().unwrap_or(loaded.root);
+        let mut canonical = crate::canonical::Canonical::default();
+        let named = args
+            .paths
+            .iter()
+            .map(|path| {
+                canonical
+                    .path(&cwd.join(path))
+                    .with_context(|| format!("no such path {}", path.display()))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if let Some(outside) = named.iter().find(|path| !path.starts_with(&root)) {
+            bail!(
+                "{} is outside the project at {}",
+                crate::skipped::shown(outside),
+                dunce::simplified(&root).display()
+            );
+        }
+        let starts = if named.is_empty() {
+            vec![root.clone()]
+        } else {
+            named.clone()
+        };
+        let events = send.clone();
+        let tree = Tree::open(root, starts, loaded.config, move |event| {
+            drop(events.send(Message::Disk(event)));
+        })?;
+        Ok(Self {
+            args,
+            cwd,
+            named,
+            tree,
+            findings: Findings::default(),
+            written: BTreeMap::new(),
+            pending: Job::default(),
+            running: None,
+            send,
+            waiting: VecDeque::new(),
+            screen: Screen::new(),
+        })
+    }
+
+    fn follow(&mut self, receive: &Receiver<Message>) -> Result<End> {
+        self.screen.say(&format!(
+            "watching {}, Ctrl-C stops",
+            plural(self.tree.len(), "file")
+        ))?;
+        self.first_run()?;
+        loop {
+            if stop::requested() {
+                return Ok(End::Stopped);
+            }
+            let message = match self.waiting.pop_front() {
+                Some(message) => message,
+                None => receive.recv()?,
+            };
+            match message {
+                Message::Stop => return Ok(End::Stopped),
+                Message::Done(outcome) => self.finish_job(outcome)?,
+                Message::Disk(event) => {
+                    let mut batch = Batch::default();
+                    batch.take(event);
+                    self.settle(&mut batch, receive);
+                    if self.has_moved(&batch)? {
+                        return Ok(End::Moved);
+                    }
+                    self.changed(&batch)?;
+                }
+            }
+            self.start_job();
+        }
+    }
+
+    fn settle(&mut self, batch: &mut Batch, receive: &Receiver<Message>) {
+        let started = Instant::now();
+        loop {
+            let many = batch.lost || batch.paths.len() > A_FEW;
+            let wait = if many && started.elapsed() < LONGEST_BURST {
+                QUIET
+            } else {
+                Duration::ZERO
+            };
+            match receive.recv_timeout(wait) {
+                Ok(Message::Disk(event)) => batch.take(event),
+                Ok(other) => {
+                    let stops = matches!(other, Message::Stop);
+                    self.waiting.push_back(other);
+                    if stops {
+                        return;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    }
+
+    fn has_moved(&mut self, batch: &Batch) -> Result<bool> {
+        let touched = batch.lost
+            || batch.paths.iter().any(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        config::is_config_name(name, cfg!(not(target_os = "linux")))
+                    })
+            });
+        if !touched {
+            return Ok(false);
+        }
+        let Ok(loaded) = config::load(&self.cwd, None) else {
+            return Ok(false);
+        };
+        let root = loaded.root.canonicalize().unwrap_or(loaded.root);
+        if root != self.tree.root {
+            self.screen.say(&format!(
+                "the project root is now {}",
+                dunce::simplified(&root).display()
+            ))?;
+            return Ok(true);
+        }
+        self.tree.config = loaded.config;
+        Ok(false)
+    }
+
+    fn runner(&self) -> Runner<'_> {
+        Runner {
+            root: &self.tree.root,
+            cancelled: &stop::STOPPED,
+        }
+    }
+
+    fn apply(&mut self, answers: Vec<Answer>, skip: &BTreeSet<String>, to: &mut Difference) {
+        let nothing = BTreeSet::new();
+        for answer in answers {
+            let skip = if answer.source.engine == Engine::Deadcode {
+                &nothing
+            } else {
+                skip
+            };
+            self.findings.replace(
+                &answer.source,
+                &answer.covered,
+                skip,
+                answer.found,
+                answer.failed,
+                to,
+            );
+        }
+    }
+
+    fn first_run(&mut self) -> Result<()> {
+        let started = Instant::now();
+        if self.args.runs(Engine::Check) && self.tree.len() > 0 {
+            let Some(answer) =
+                self.runner()
+                    .report(Engine::Check, Target::Everything(&self.named), false)
+            else {
+                return Ok(());
+            };
+            let mut difference = Difference::default();
+            self.apply(vec![answer], &BTreeSet::new(), &mut difference);
+            self.show_first(
+                difference,
+                format!("checked {}", plural(self.tree.len(), "file")),
+                started.elapsed(),
+            )?;
+        }
+        self.pending.everything = true;
+        if self.args.runs(Engine::Lint) || self.args.runs(Engine::Deadcode) {
+            self.screen
+                .say("running the checks that need the whole project")?;
+        }
+        self.start_job();
+        Ok(())
+    }
+
+    fn show_first(&self, difference: Difference, what: String, took: Duration) -> Result<()> {
+        let summary = Summary {
+            failures: difference.failures,
+            first: true,
+            what,
+            took,
+            ..Summary::default()
+        };
+        self.screen.show(&summary, &self.findings)
+    }
+
+    fn show(&self, mut difference: Difference, what: String, took: Duration) -> Result<()> {
+        let summary = Summary {
+            failures: std::mem::take(&mut difference.failures),
+            changes: difference.changes(),
+            first: false,
+            what,
+            took,
+        };
+        self.screen.show(&summary, &self.findings)
+    }
+
+    fn changed(&mut self, batch: &Batch) -> Result<()> {
+        let started = Instant::now();
+        let mut delta = self.tree.update(&batch.paths, batch.lost)?;
+        if delta.is_empty() {
+            return Ok(());
+        }
+        let mut difference = Difference::default();
+        for path in &delta.removed {
+            _ = self.written.remove(path);
+            let name = self.tree.relative(path);
+            self.findings.forget_file(&name, &mut difference);
+        }
+        let present: BTreeSet<PathBuf> = delta
+            .present()
+            .into_iter()
+            .filter(|path| self.tree.is_watched(path))
+            .collect();
+        let foreign: BTreeSet<PathBuf> = present
+            .iter()
+            .filter(|path| {
+                self.written
+                    .get(*path)
+                    .is_none_or(|own| self.tree.content(path) != Some(*own))
+            })
+            .cloned()
+            .collect();
+        if self.args.writes() && !foreign.is_empty() {
+            let Some(failed) = self.write(&foreign, &mut delta) else {
+                return Ok(());
+            };
+            difference.failures.extend(failed);
+        }
+        let Some(answers) = self.check_now(&present, &delta) else {
+            return Ok(());
+        };
+        self.apply(answers, &BTreeSet::new(), &mut difference);
+        let what = describe(present.len(), delta.removed.len());
+        if let Some(running) = &mut self.running {
+            running.touched.extend(
+                delta
+                    .every()
+                    .map(|path| crate::engine::relative(&self.tree.root, path)),
+            );
+        }
+        self.pending.add(delta, foreign);
+        self.show(difference, what, started.elapsed())
+    }
+
+    fn write(&mut self, files: &BTreeSet<PathBuf>, delta: &mut Delta) -> Option<Vec<Failure>> {
+        let mut failed: Vec<Failure> = Vec::new();
+        let mut left = files.clone();
+        for _ in 0..MOST_FIX_ROUNDS {
+            let before = self.contents(&left);
+            failed = job::write(
+                self.runner(),
+                self.args,
+                &left,
+                &depends::linted_at_once(&left),
+            )?;
+            self.tree.reread(&left);
+            left = self
+                .contents(&left)
+                .into_iter()
+                .filter(|(path, now)| before.get(path) != Some(now))
+                .map(|(path, _)| path)
+                .collect();
+            for path in &left {
+                if let Some(now) = self.tree.content(path) {
+                    _ = self.written.insert(path.clone(), now);
+                }
+            }
+            if left.is_empty() {
+                break;
+            }
+        }
+        delta.changed.retain(|path| path.exists());
+        Some(failed)
+    }
+
+    fn contents(&self, files: &BTreeSet<PathBuf>) -> BTreeMap<PathBuf, Option<u128>> {
+        files
+            .iter()
+            .map(|path| (path.clone(), self.tree.content(path)))
+            .collect()
+    }
+
+    fn check_now(&self, present: &BTreeSet<PathBuf>, delta: &Delta) -> Option<Vec<Answer>> {
+        let check = if self.args.runs(Engine::Check) {
+            depends::with_lockfiles(present, delta)
+        } else {
+            BTreeSet::new()
+        };
+        let lint = if self.args.runs(Engine::Lint) {
+            depends::linted_at_once(present)
+        } else {
+            BTreeSet::new()
+        };
+        let runner = self.runner();
+        job::side_by_side(vec![(Engine::Check, check), (Engine::Lint, lint)], runner)
+    }
+
+    fn start_job(&mut self) {
+        if stop::requested() || self.pending.is_empty() {
+            return;
+        }
+        if let Some(running) = &mut self.running {
+            running.give_way();
+            return;
+        }
+        let send = self.send.clone();
+        let job = std::mem::take(&mut self.pending);
+        self.running = Some(Running::start(
+            job,
+            &self.tree,
+            &self.named,
+            self.args,
+            move |outcome| drop(send.send(Message::Done(outcome))),
+        ));
+    }
+
+    fn finish_job(&mut self, outcome: Option<Outcome>) -> Result<()> {
+        let Some(running) = self.running.take() else {
+            return Ok(());
+        };
+        let touched = running.touched.clone();
+        let Some(outcome) = outcome else {
+            let later = std::mem::take(&mut self.pending);
+            self.pending = running.join();
+            self.pending.restarts += 1;
+            self.pending.follow(later);
+            return Ok(());
+        };
+        let job = running.join();
+        if outcome.is_empty() {
+            return Ok(());
+        }
+        let mut difference = Difference::default();
+        difference.failures.extend(outcome.failed);
+        self.apply(outcome.answers, &touched, &mut difference);
+        if let Some(units) = &outcome.units {
+            self.findings.keep_units(units, &mut difference);
+        }
+        for (path, content) in outcome.written {
+            _ = self.written.insert(path, content);
+        }
+        if job.everything {
+            self.show_first(difference, outcome.what, outcome.took)
+        } else {
+            self.show(difference, outcome.what, outcome.took)
+        }
+    }
+
+    fn end_job(&mut self, receive: &Receiver<Message>) {
+        let Some(running) = self.running.take() else {
+            return;
+        };
+        running.cancel();
+        while let Ok(message) = receive.recv() {
+            match message {
+                Message::Done(_) => break,
+                Message::Stop => self.waiting.push_back(Message::Stop),
+                Message::Disk(_) => {}
+            }
+        }
+        drop(running.join());
+        if self
+            .waiting
+            .iter()
+            .any(|message| matches!(message, Message::Stop))
+        {
+            drop(self.send.send(Message::Stop));
+        }
+    }
+
+    fn exit_code(&self) -> ExitCode {
+        if !self.args.exit_code {
+            return ExitCode::SUCCESS;
+        }
+        if !self.findings.unchecked().is_empty() {
+            return ExitCode::from(2);
+        }
+        ExitCode::from(u8::from(!self.findings.remaining().is_empty()))
+    }
+}
+
+fn describe(checked: usize, removed: usize) -> String {
+    match (checked, removed) {
+        (0, removed) => format!("removed {}", plural(removed, "file")),
+        (checked, 0) => format!("checked {}", plural(checked, "file")),
+        (checked, removed) => format!(
+            "checked {}, removed {}",
+            plural(checked, "file"),
+            plural(removed, "file")
+        ),
+    }
+}
+
+fn is_inside(starts: &[PathBuf], root: &Path, name: &str) -> bool {
+    starts.is_empty()
+        || starts
+            .iter()
+            .any(|start| root.join(name).starts_with(start))
+}
