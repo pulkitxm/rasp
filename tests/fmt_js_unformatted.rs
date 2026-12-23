@@ -3977,6 +3977,38 @@ new (/** @type {JavascriptModuleBuildInformation} */ (parser.state.module.buildI
 /** @type {JavascriptModuleBuildInformation} */ (parser.state.module.buildInformation).usesRequire = true;
 ";
 
+const COMMENTS_AROUND_NEW_WITHOUT_ARGUMENTS: &str = "a = /* c1
+ x */  new B
+// c2
+();
+a = /* c1 */ new B
+// c2
+();
+a = new // c1
+ B
+// c2
+();
+a = new B
+// c1
+/* c2 */
+();
+a = new B.c // c0
+// c1
+();
+a = new B<C>
+// c1
+();
+a
+/* c1
+ x */  = new B
+// c2
+();
+new (a()
+// c1
+) // c2
+();
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5225,6 +5257,11 @@ fn two_assignments_in_an_arrow_body_break_together() {
 #[test]
 fn long_members_break_inside_a_type_cast() {
     assert_matches_prettier("a.js", TYPE_CASTS_WITH_LONG_MEMBERS);
+}
+
+#[test]
+fn comments_around_new_without_arguments_match_prettier() {
+    assert_matches_prettier("a.ts", COMMENTS_AROUND_NEW_WITHOUT_ARGUMENTS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

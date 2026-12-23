@@ -1028,11 +1028,17 @@ fn should_break_after_operator<'a>(
             matches!(assignment.right, Expression::AssignmentExpression(_))
                 && !is_cast_target(assignment.right.span(), f)
         }
-        // `a =⏎ new B⏎ // c⏎ ()`
-        Expression::NewExpression(new) if new.arguments.is_empty() => comments
-            .comments_before_character(new.callee.span().end, b'(')
-            .iter()
-            .any(|comment| comment.preceded_by_newline() && comment.span.end < new.span.end),
+        // `a =⏎ new B⏎ // c⏎ ()`, but not if the line ends earlier: `a = /* b⏎ */ new B⏎// c⏎()`
+        Expression::NewExpression(new) if new.arguments.is_empty() => {
+            let callee_end = new.callee.span().end;
+            comments
+                .comments_before_character(callee_end, b'(')
+                .iter()
+                .any(|comment| comment.preceded_by_newline() && comment.span.end < new.span.end)
+                && !comments
+                    .comments_before_iter(callee_end)
+                    .any(|comment| comment.is_line() || comment.is_multiline_block())
+        }
         Expression::BinaryExpression(_)
         | Expression::PrivateInExpression(_)
         | Expression::SequenceExpression(_) => true,
