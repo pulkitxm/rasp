@@ -68,8 +68,11 @@ fn may_declare(declaring: &Path, text: &str, name: &str, file: &Path) -> bool {
                 .any(|between| {
                     between.components().all(|part| {
                         let part = part.as_os_str().to_string_lossy();
-                        text.contains(&format!("mod {part}"))
-                            || text.contains(&format!("mod r#{part}"))
+                        text.split("mod ").skip(1).any(|rest| {
+                            rest.trim_start_matches("r#")
+                                .strip_prefix(&*part)
+                                .is_some_and(|rest| rest.trim_start().starts_with('{'))
+                        })
                     })
                 })
         })

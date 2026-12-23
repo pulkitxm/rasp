@@ -23,8 +23,8 @@ struct Profile {
 }
 
 enum Role {
+    Tested,
     Program,
-    Example,
     Test,
     Other,
 }
@@ -84,6 +84,8 @@ impl Stopped {
 
 pub(super) const NOT_COMPILED: &str = "in a package that does not compile";
 pub(super) const NOT_REACHED: &str = "not reached, because clippy stopped at an error before";
+pub(super) const NO_TESTS: &str =
+    "without its test code, because clippy stopped at an error before";
 pub(super) const NOT_STARTED: &str = "not linted, because cargo clippy could not start";
 pub(super) const AS_TEXT: &str = "only read as text by an include_str! or include_bytes!";
 pub(super) const NO_HARNESS: &str =
@@ -272,23 +274,40 @@ impl Compiled {
     }
 
     fn is_excused(&self, target: &PathBuf) -> bool {
-        self.lacking.has(target) || self.lacking.is_dependency()
+        self.lacking.has(target) || self.lacking.excuses_all()
+    }
+
+    pub(super) fn is_tested(&self, target: &PathBuf) -> bool {
+        self.tested.contains(target)
+    }
+
+    fn untested(&self, file: &PathBuf) -> Option<bool> {
+        let targets = self.read_by.get(file)?;
+        if targets.iter().any(|target| self.tested.contains(target)) {
+            return None;
+        }
+        let is_excused = targets.iter().any(|target| self.is_excused(target));
+        let is_awaited = || {
+            self.packages
+                .iter()
+                .flat_map(|package| &package.targets)
+                .any(|(role, target)| matches!(role, Role::Tested) && targets.contains(target))
+        };
+        let is_missed = is_excused || is_awaited();
+        (is_missed && std::fs::read_to_string(file).is_ok_and(|text| has_tests(&text)))
+            .then_some(is_excused)
     }
 
     pub(super) fn is_untested(&self, file: &Path) -> bool {
-        let file = resolved(file);
-        self.read_by.get(&file).is_some_and(|targets| {
-            targets.iter().any(|target| self.is_excused(target))
-                && !targets.iter().any(|target| self.tested.contains(target))
-        }) && std::fs::read_to_string(&file).is_ok_and(|text| has_tests(&text))
+        self.untested(&resolved(file)) == Some(true)
     }
 
     fn is_complete(&self, package: &Package) -> bool {
         package.targets.iter().all(|(role, target)| {
             let is_tested = self.tested.contains(target) || self.is_excused(target);
             let is_done = match role {
-                Role::Program => is_tested && self.built.contains(target),
-                Role::Example => self.built.contains(target),
+                Role::Tested => is_tested && self.built.contains(target),
+                Role::Program => self.built.contains(target),
                 Role::Test => is_tested,
                 Role::Other => true,
             };
@@ -306,26 +325,38 @@ impl Compiled {
         let stopped = self.stopped_by_a_lint();
         let names: HashSet<&str> = stopped.iter().map(|stopped| &*stopped.name).collect();
         let roots: HashSet<&PathBuf> = stopped.iter().map(|stopped| &stopped.source).collect();
-        let proven: Vec<PathBuf> = targets
+        let mut units: HashMap<PathBuf, usize> = HashMap::new();
+        let mut proven = Vec::new();
+        for info in targets
             .iter()
             .flat_map(|target| fresh_dep_infos(target, &names, since))
             .filter_map(|info| std::fs::read_to_string(info).ok())
-            .map(|text| {
-                sources(&text)
-                    .map(|file| resolved(&workspace.join(file)))
-                    .collect::<Vec<_>>()
-            })
-            .filter(|files| files.iter().any(|file| roots.contains(file)))
-            .flatten()
-            .collect();
-        self.files.extend(proven);
+        {
+            let files: Vec<PathBuf> = sources(&info)
+                .map(|file| resolved(&workspace.join(file)))
+                .collect();
+            if let Some(root) = files.iter().find(|file| roots.contains(file)).cloned() {
+                *units.entry(root.clone()).or_default() += 1;
+                proven.extend(files.into_iter().map(|file| (file, root.clone())));
+            }
+        }
+        self.tested.extend(
+            units
+                .into_iter()
+                .filter(|(_, count)| *count > 1)
+                .map(|(root, _)| root),
+        );
+        for (file, root) in proven {
+            self.read_by.entry(file.clone()).or_default().push(root);
+            _ = self.files.insert(file);
+        }
     }
 
     pub(super) fn has(&self, file: &Path) -> bool {
         self.files.contains(&resolved(file))
     }
 
-    pub(super) fn refuse(&mut self, packages: &[super::Targets], lacking: Lacking) {
+    pub(super) fn refuse(&mut self, packages: &[super::Package], lacking: Lacking) {
         self.refused = true;
         self.lacking = lacking;
         self.packages = packages
@@ -337,12 +368,12 @@ impl Compiled {
                         .required_features
                         .iter()
                         .all(|feature| enabled.contains(&**feature));
-                    if !is_enabled || target.is(&["custom-build"]) {
+                    if !is_enabled || target.is(&["custom-build", "bench"]) {
                         Role::Other
-                    } else if target.is(&["example"]) {
-                        Role::Example
-                    } else if target.is(&["test", "bench"]) {
-                        Role::Test
+                    } else if target.is(&["test"]) {
+                        if target.test { Role::Test } else { Role::Other }
+                    } else if target.is_program() && target.test {
+                        Role::Tested
                     } else {
                         Role::Program
                     }
@@ -364,7 +395,10 @@ impl Compiled {
         if self.as_text.contains(&file) {
             return Some(AS_TEXT);
         }
-        if self.files.contains(&file) || (!self.refused && (self.unsure || self.files.is_empty())) {
+        if self.files.contains(&file) {
+            return (self.untested(&file) == Some(false)).then_some(NO_TESTS);
+        }
+        if !self.refused && (self.unsure || self.files.is_empty()) {
             return None;
         }
         if !self.refused {

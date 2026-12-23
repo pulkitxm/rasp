@@ -446,49 +446,93 @@ fn annotate_rest(dir: &Path, files: &[String], annotations: &mut Vec<Annotation>
     }
 }
 
-fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted> {
-    let Module {
-        dir,
-        build_adds_imports,
-    } = module;
-    let mut linted = Linted::default();
-    let folder = Some(crate::engine::relative(root, dir))
-        .filter(|folder| !folder.is_empty())
-        .unwrap_or_else(|| "the project".to_owned());
-    let failure = |path: String, reason: String| FileFailure {
+type Unresolved = BTreeMap<String, usize>;
+
+fn is_certain(dir: &Path, found: &Annotation, unresolved: &Unresolved) -> bool {
+    !unresolved.contains_key(&found.path)
+        || std::fs::read_to_string(dir.join(&found.path))
+            .is_ok_and(|text| stands_without_imports(&found.message, &text))
+}
+
+impl Module {
+    fn name(&self, root: &Path) -> String {
+        Some(crate::engine::relative(root, &self.dir))
+            .filter(|folder| !folder.is_empty())
+            .unwrap_or_else(|| "the project".to_owned())
+    }
+
+    fn unresolved(&self, annotations: &[Annotation]) -> Unresolved {
+        annotations
+            .iter()
+            .filter(|found| self.build_adds_imports && found.message == NO_IMPORT)
+            .map(|found| (found.path.clone(), found.start_line))
+            .collect()
+    }
+
+    fn refuse(&self, root: &Path, files: Vec<String>, reason: String, linted: &mut Linted) {
+        if let Some(why) = out_of_reach(&reason) {
+            linted
+                .skipped
+                .extend(files.iter().map(|file| Skipped::new(file, why)));
+        } else {
+            linted.unlinted.extend(files);
+            linted.failed.push(failure(self.name(root), reason));
+        }
+    }
+
+    fn unread(
+        &self,
+        root: &Path,
+        wanted: &[String],
+        (file, cause): (String, String),
+        annotations: &[Annotation],
+        linted: &mut Linted,
+    ) {
+        let unresolved = self.unresolved(annotations);
+        let needed = crate::engine::relative(root, &self.dir.join(&cause));
+        let file = crate::engine::relative(root, &self.dir.join(&file));
+        let error = annotations
+            .iter()
+            .find(|found| found.path == cause && is_certain(&self.dir, found, &unresolved));
+        if unresolved.contains_key(&cause) && error.is_none() {
+            linted.skipped.push(Skipped::new(
+                &file,
+                format!("waiting for an import that the build adds to {needed}"),
+            ));
+        } else if wanted.contains(&needed) {
+            linted.skipped.push(Skipped::new(
+                &file,
+                format!("not reached, because it imports a file with an error ({needed})"),
+            ));
+        } else if let Some(error) = error {
+            linted.failed.push(failure(
+                file,
+                format!(
+                    "it needs {needed}, which has an error in line {}: {}",
+                    error.start_line, error.message
+                ),
+            ));
+        }
+    }
+}
+
+const fn failure(path: String, reason: String) -> FileFailure {
+    FileFailure {
         tool: "buf",
         path,
         reason,
-    };
+    }
+}
+
+fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted> {
+    let dir = &module.dir;
+    let mut linted = Linted::default();
     let mut annotations = match annotate(dir, &[], wanted.len())? {
         Ok(annotations) => annotations,
         Err(reason) => {
-            match out_of_reach(&reason) {
-                Some(why) => linted
-                    .skipped
-                    .extend(wanted.iter().map(|file| Skipped::new(file, why))),
-                None => {
-                    linted.unlinted.extend(wanted.iter().cloned());
-                    linted.failed.push(failure(folder, reason));
-                }
-            }
+            module.refuse(root, wanted.to_vec(), reason, &mut linted);
             return Ok(linted);
         }
-    };
-    let waits = |annotations: &[Annotation]| -> BTreeMap<String, usize> {
-        if !*build_adds_imports {
-            return BTreeMap::new();
-        }
-        annotations
-            .iter()
-            .filter(|found| found.message == NO_IMPORT)
-            .map(|found| (found.path.clone(), found.start_line))
-            .collect()
-    };
-    let is_certain = |found: &Annotation, unresolved: &BTreeMap<String, usize>| {
-        !unresolved.contains_key(&found.path)
-            || std::fs::read_to_string(dir.join(&found.path))
-                .is_ok_and(|text| stands_without_imports(&found.message, &text))
     };
     if !broken_files(&annotations).is_empty() {
         let files: Vec<String> = wanted
@@ -499,55 +543,18 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
         if let Some((reason, files)) = rest.refused {
             let files = files
                 .iter()
-                .map(|file| crate::engine::relative(root, &dir.join(file)));
-            if let Some(why) = out_of_reach(&reason) {
-                linted
-                    .skipped
-                    .extend(files.map(|file| Skipped::new(&file, why)));
-            } else {
-                linted.unlinted.extend(files);
-                linted.failed.push(failure(folder.clone(), reason));
-            }
+                .map(|file| crate::engine::relative(root, &dir.join(file)))
+                .collect();
+            module.refuse(root, files, reason, &mut linted);
         }
-        let unresolved = waits(&annotations);
-        for (file, cause) in rest.unread {
-            let needed = crate::engine::relative(root, &dir.join(&cause));
-            let file = crate::engine::relative(root, &dir.join(&file));
-            if unresolved.contains_key(&cause)
-                && !annotations
-                    .iter()
-                    .any(|found| found.path == cause && is_certain(found, &unresolved))
-            {
-                linted.skipped.push(Skipped::new(
-                    &file,
-                    format!("waiting for an import that the build adds to {needed}"),
-                ));
-                continue;
-            }
-            if wanted.contains(&needed) {
-                linted.skipped.push(Skipped::new(
-                    &file,
-                    format!("not reached, because it imports a file with an error ({needed})"),
-                ));
-            }
-            let error = annotations
-                .iter()
-                .find(|found| found.path == cause && is_certain(found, &unresolved));
-            if let Some(error) = error.filter(|_| !wanted.contains(&needed)) {
-                linted.failed.push(failure(
-                    file,
-                    format!(
-                        "it needs {needed}, which has an error in line {}: {}",
-                        error.start_line, error.message
-                    ),
-                ));
-            }
+        for unread in rest.unread {
+            module.unread(root, wanted, unread, &annotations, &mut linted);
         }
     }
-    let unresolved = waits(&annotations);
+    let unresolved = module.unresolved(&annotations);
     for annotation in &annotations {
         let path = crate::engine::relative(root, &dir.join(&annotation.path));
-        if !wanted.contains(&path) || !is_certain(annotation, &unresolved) {
+        if !wanted.contains(&path) || !is_certain(dir, annotation, &unresolved) {
             continue;
         }
         linted.found.push(Found {
@@ -568,7 +575,8 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
             linted.skipped.push(Skipped::new(
                 &path,
                 format!(
-                    "waiting for an import that its build adds (line {line} names a file that is not in {folder})"
+                    "waiting for an import that its build adds (line {line} names a file that is not in {})",
+                    module.name(root)
                 ),
             ));
         }

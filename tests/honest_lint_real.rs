@@ -1421,7 +1421,7 @@ fn a_program_without_a_harness_does_not_hide_errors_in_other_tests() {
 #[test]
 fn a_fix_keeps_an_import_that_only_tests_use() {
     let unit = "use super::*;\n#[test]\nfn a() {\n    assert_eq!(max(on(), 2), 2);\n}\n";
-    let library = format!("#![no_std]\nuse core::cmp::max;\n{}", &LOGIC[10..]);
+    let library = LOGIC.replacen('\n', "\nuse core::cmp::max;\n", 1);
     let project = logic_and_firmware(unit, "\n");
     std::fs::write(project.root.join("src/lib.rs"), &library).unwrap();
     drop(project.lint(&["--fix"]));
@@ -1489,6 +1489,134 @@ fn a_development_dependency_that_needs_std_only_costs_the_tests() {
     assert_eq!(
         ran.skipped,
         pairs(&[("src/unit.rs", NO_HARNESS), ("tests/host.rs", NO_HARNESS)]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
+}
+
+#[test]
+fn targets_without_tests_are_complete_without_them() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"app\", \"bad\"]\nresolver = \"2\"\n",
+        ),
+        (
+            "app/Cargo.toml",
+            &format!(
+                "{}[features]\nextra = []\n[lib]\ntest = false\nbench = false\n[[test]]\nname = \"slow\"\ntest = false\n",
+                package("app")
+            ),
+        ),
+        (
+            "app/src/lib.rs",
+            "#[cfg(feature = \"extra\")]\npub mod extra;\n",
+        ),
+        ("app/src/extra.rs", "\n"),
+        ("app/tests/slow.rs", "\n"),
+        ("bad/Cargo.toml", &package("bad")),
+        ("bad/src/lib.rs", "pub const N: u32 = \"\";\n"),
+    ]);
+    let ran = project.lint(&["app"]);
+    assert_eq!(ran.failed, [""; 0], "{}", ran.text);
+    let reason = "not compiled by any target of its package here";
+    assert_eq!(
+        ran.skipped,
+        pairs(&[("app/src/extra.rs", reason), ("app/tests/slow.rs", reason)]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
+}
+
+#[test]
+fn test_code_behind_a_broken_dependency_is_never_all_well_and_never_harmed() {
+    let library = "use std::cmp::max;\npub const N: u32 = 1;\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn a() {\n        assert_eq!(max(N, kit::N), 1);\n    }\n}\n";
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"app\", \"kit\"]\nresolver = \"2\"\n",
+        ),
+        (
+            "app/Cargo.toml",
+            &format!(
+                "{}[dev-dependencies]\nkit = {{ path = \"../kit\" }}\n",
+                package("app")
+            ),
+        ),
+        ("app/src/lib.rs", library),
+        ("kit/Cargo.toml", &package("kit")),
+        (
+            "kit/src/lib.rs",
+            "#![deny(clippy::approx_constant)]\npub const N: u32 = 1;\npub const P: f64 = 3.14;\n",
+        ),
+    ]);
+    drop(project.lint(&["--fix"]));
+    let path = project.root.join("app/src/lib.rs");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), library);
+    std::fs::write(&path, library.replace("use std::cmp::max;\n", "")).unwrap();
+    let ran = project.lint(&["app"]);
+    assert_eq!(
+        ran.skipped,
+        pairs(&[(
+            "app/src/lib.rs",
+            "without its test code, because clippy stopped at an error before"
+        )]),
+        "{}",
+        ran.text
+    );
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
+}
+
+#[test]
+fn a_fix_still_removes_an_import_next_to_a_denied_lint_elsewhere() {
+    let project = Project::new(&[
+        ("Cargo.toml", &package("one")),
+        (
+            "src/lib.rs",
+            "#![deny(clippy::approx_constant)]\nuse std::cmp::max;\npub const P: f64 = 3.14;\n",
+        ),
+    ]);
+    drop(project.lint(&["--fix"]));
+    let after = std::fs::read_to_string(project.root.join("src/lib.rs")).unwrap();
+    assert!(!after.contains("max"), "{after}");
+}
+
+#[test]
+fn a_feature_that_only_tests_switch_on_does_not_fail_firmware() {
+    let Some(project) = firmware(&[
+        ("fw/src/lib.rs", LOGIC),
+        ("fw/src/unit.rs", "#[test]\nfn a() {}\n"),
+        (
+            "kit/src/lib.rs",
+            "#![no_std]\n#[cfg(feature = \"std\")]\nextern crate std;\npub const N: u32 = 1;\n",
+        ),
+    ]) else {
+        return;
+    };
+    let write = |name: &str, text: &str| std::fs::write(project.root.join(name), text).unwrap();
+    write(
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"fw\", \"kit\"]\nresolver = \"2\"\n",
+    );
+    write(
+        "kit/Cargo.toml",
+        &format!("{}[features]\nstd = []\n", package("kit")),
+    );
+    write(
+        "fw/Cargo.toml",
+        &format!(
+            "{}[dependencies]\nkit = {{ path = \"../kit\" }}\n[dev-dependencies]\nkit = {{ path = \"../kit\", features = [\"std\"] }}\n",
+            package("fw")
+        ),
+    );
+    let ran = project.lint(&[]);
+    assert_eq!(ran.failed, [""; 0], "{}", ran.text);
+    assert_eq!(ran.rules, [], "{}", ran.text);
+    assert_eq!(
+        ran.skipped,
+        pairs(&[("fw/src/unit.rs", NO_HARNESS)]),
         "{}",
         ran.text
     );

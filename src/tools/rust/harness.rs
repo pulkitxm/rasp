@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use super::compiled::resolved;
-use super::{Event, Message, Metadata};
+use super::{Event, Message, Metadata, Target};
 
 const MISSING: [&str; 2] = ["can't find crate for `test`", "can't find crate for `std`"];
 const THROUGH_TEST: &str = "(which `test` depends on)";
@@ -10,7 +10,7 @@ const THROUGH_TEST: &str = "(which `test` depends on)";
 #[derive(Default)]
 pub(super) struct Lacking {
     targets: HashSet<PathBuf>,
-    is_dependency: bool,
+    excuses_all: bool,
 }
 
 fn needs_what_the_target_lacks(message: &Message) -> bool {
@@ -50,12 +50,16 @@ impl Lacking {
             .flat_map(|package| &package.targets)
             .map(|target| resolved(&target.src_path))
             .collect();
-        lacking.is_dependency = !lacking.targets.is_subset(&members);
+        lacking.excuses_all = !lacking.targets.is_subset(&members);
         lacking
     }
 
-    pub(super) const fn is_dependency(&self) -> bool {
-        self.is_dependency
+    pub(super) const fn excuse_every_test(&mut self) {
+        self.excuses_all = true;
+    }
+
+    pub(super) const fn excuses_all(&self) -> bool {
+        self.excuses_all
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -83,15 +87,19 @@ impl Lacking {
 }
 
 pub(super) fn selection(known: &Metadata) -> Vec<&'static str> {
-    let has_library = known
-        .packages
-        .iter()
-        .flat_map(|package| &package.targets)
-        .any(|target| target.is_library());
-    let library = has_library.then_some("--lib");
-    ["--workspace", "--bins", "--examples"]
+    let has = |wanted: fn(&Target) -> bool| {
+        known
+            .packages
+            .iter()
+            .flat_map(|package| &package.targets)
+            .any(wanted)
+    };
+    let library = has(Target::is_library).then_some("--lib");
+    let examples = has(|target| target.is(&["example"])).then_some("--examples");
+    ["--workspace", "--bins"]
         .into_iter()
         .chain(library)
+        .chain(examples)
         .collect()
 }
 
