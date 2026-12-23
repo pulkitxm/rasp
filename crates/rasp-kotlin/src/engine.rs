@@ -18,6 +18,8 @@ use crate::tree::{Node, Tree, utf16_len};
 const MAX_FORMAT_RUNS: usize = 3;
 const MAX_SETTLE_RUNS: usize = 10;
 const MAX_TREE_DEPTH: usize = 20_000;
+
+const DEEP: usize = 500;
 const MOST_CRASHED_RULES: usize = 4;
 const MOST_ROUNDS: usize = 5;
 const RISKY: &[&str] = &[
@@ -437,12 +439,17 @@ impl<'a> Session<'a> {
         let text = normalize(source);
         let mut tree = parse(&text, is_script(path));
         let locator = Locator::new(&text);
+        let depth = tree.depth();
+        if depth > DEEP {
+            stack::release();
+        }
         if tree.has_errors()
             && let Some(error) = tree
                 .descendants(tree.root())
                 .find(|node| tree.kind(*node) == ERROR_ELEMENT)
         {
             if tree.error_message(error) == Some(TOO_COMPLEX) {
+                stack::release();
                 return Err(broken(TOO_COMPLEX));
             }
             let (line, column) = locator.locate(tree.start(error));
@@ -457,7 +464,7 @@ impl<'a> Session<'a> {
                 ),
             });
         }
-        if tree.deeper_than(MAX_TREE_DEPTH) {
+        if depth > MAX_TREE_DEPTH {
             return Err(broken("The code is nested too deeply to format"));
         }
         tree.refresh_offsets();

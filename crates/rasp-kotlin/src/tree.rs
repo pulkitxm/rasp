@@ -171,15 +171,14 @@ impl Tree {
     }
 
     #[must_use]
-    pub fn deeper_than(&self, limit: usize) -> bool {
+    pub fn depth(&self) -> usize {
+        let mut deepest = 0;
         let mut depth = 0;
         let mut node = self.root;
         loop {
             if let Some(first) = self.first(node) {
                 depth += 1;
-                if depth > limit {
-                    return true;
-                }
+                deepest = deepest.max(depth);
                 node = first;
                 continue;
             }
@@ -189,7 +188,7 @@ impl Tree {
                     break;
                 }
                 let Some(parent) = self.parent(node) else {
-                    return false;
+                    return deepest;
                 };
                 depth -= 1;
                 node = parent;

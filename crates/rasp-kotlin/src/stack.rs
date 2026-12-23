@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, PoisonError};
@@ -7,6 +8,14 @@ const STACK_SIZE: usize = 256 << 20;
 type Job = Box<dyn FnOnce() + Send>;
 
 static IDLE: Mutex<Vec<Sender<Job>>> = Mutex::new(Vec::new());
+
+thread_local! {
+    static RELEASED: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn release() {
+    RELEASED.set(true);
+}
 
 fn idle() -> std::sync::MutexGuard<'static, Vec<Sender<Job>>> {
     IDLE.lock().unwrap_or_else(PoisonError::into_inner)
@@ -29,18 +38,21 @@ pub fn run<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Resu
     };
     let (done, result) = channel();
     let job = Box::new(move || {
-        _ = done.send(catch_unwind(AssertUnwindSafe(work)));
+        let outcome = catch_unwind(AssertUnwindSafe(work));
+        _ = done.send((outcome, RELEASED.get()));
     });
     let stopped = || "The formatter stopped unexpectedly".to_owned();
     worker.send(job).map_err(|_| stopped())?;
-    let outcome = result.recv().map_err(|_| stopped())?;
-    idle().push(worker);
+    let (outcome, is_released) = result.recv().map_err(|_| stopped())?;
+    if !is_released {
+        idle().push(worker);
+    }
     outcome.map_err(|_| stopped())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::run;
+    use super::{release, run};
 
     fn worker() -> std::thread::ThreadId {
         run(|| std::thread::current().id()).unwrap()
@@ -51,6 +63,20 @@ mod tests {
         let result: Result<(), String> = run(|| std::panic::resume_unwind(Box::new("a")));
         assert_eq!(result.unwrap_err(), "The formatter stopped unexpectedly");
         assert_eq!(run(|| 1), Ok(1));
+    }
+
+    #[test]
+    fn a_thread_that_needed_much_stack_is_not_used_again() {
+        let started: std::collections::HashSet<_> = (0..50)
+            .map(|_| {
+                run(|| {
+                    release();
+                    std::thread::current().id()
+                })
+                .unwrap()
+            })
+            .collect();
+        assert_eq!(started.len(), 50);
     }
 
     #[test]
