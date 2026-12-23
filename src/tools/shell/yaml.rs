@@ -472,7 +472,7 @@ job:
             let link = |at| format!("- &a{} [*a{at}]\n", at + 1);
             "- &a0 [b]\n".to_owned() + &(0..links).map(link).collect::<String>()
         };
-        _ = read(&chain(900)).unwrap();
+        assert_eq!(read(&chain(900)).unwrap().len(), 1);
         assert!(matches!(read(&chain(5_000)), Err(Refused::TooDeep)));
         let same = "- &a [b]\n".to_owned() + &"- &a [*a]\n".repeat(5_000);
         assert!(matches!(read(&same), Err(Refused::TooDeep)));

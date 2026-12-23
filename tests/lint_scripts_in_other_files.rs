@@ -353,7 +353,7 @@ fn many_files_are_checked_in_order() {
     let (found, output, _) = lint(dir.path(), &["."]);
     let want: Vec<String> = names
         .iter()
-        .map(|name| format!("{name}:1:27 SC2086"))
+        .map(|name| format!("{name}:1:25 SC2086"))
         .collect();
     assert_eq!(found, want, "{output}");
 }
