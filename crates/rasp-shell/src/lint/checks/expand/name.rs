@@ -1,7 +1,7 @@
 use super::super::super::flow::plain;
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{closes_test, is_name};
-use super::flat::{Unit, continued, ends_in_class, flat, has_glob};
+use super::flat::{Unit, continued, ends_in_class, flat, may_match_files};
 use super::{Lint, Severity, mark, word_span};
 use crate::ast::{CallExpr, Command, Word, WordPart};
 use crate::token::Token;
@@ -102,7 +102,7 @@ fn called(lint: &mut Lint<'_, '_>, id: Id, call: &CallExpr) {
     }
     let negated =
         matches!(name.parts.first(), Some(WordPart::Glob(glob)) if glob.op == Token::GlobExcl);
-    if has_glob(name) && !negated {
+    if may_match_files(name) && !negated {
         mark(
             lint,
             2211,

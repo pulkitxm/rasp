@@ -225,6 +225,10 @@ impl Reader {
 
     pub(super) fn bare(&mut self, start: usize, stop: usize) -> Vec<usize> {
         let mut bare = Vec::new();
+        if self.reads_again {
+            return bare;
+        }
+        self.reads_again = true;
         let outer = std::mem::replace(&mut self.at, start);
         _ = self.attempt(|reader| {
             while reader.at < stop
@@ -240,6 +244,7 @@ impl Reader {
             Err::<(), _>(reader.fail())
         });
         self.at = outer;
+        self.reads_again = false;
         bare
     }
 

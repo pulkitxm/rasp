@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::super::tree::{Id, Tree};
 use super::super::words::literal;
 use super::commands::{Cmd, stmt_span};
@@ -12,7 +14,6 @@ use crate::walk::Node;
 
 pub(super) fn check(lint: &mut Lint<'_, '_>, id: Id, exits: bool) {
     match lint.tree.node(id) {
-        Node::Command(Command::Subshell(_)) => subshell(lint, id),
         Node::Stmt(stmt) if exits && stmt.negated && !stmt.background => ignored(lint, id),
         Node::List(_) if !exits => returns(lint, id),
         _ => {}
@@ -32,23 +33,55 @@ fn stmts(tree: &Tree<'_>, list: Id) -> Vec<Id> {
         .collect()
 }
 
-fn only_tests(tree: &Tree<'_>, list: Id) -> bool {
-    let found = stmts(tree, list);
-    !found.is_empty() && found.iter().all(|id| tests(tree, *id))
+pub(super) fn subshells(lint: &mut Lint<'_, '_>) {
+    let tree = lint.tree;
+    let mut tested = HashSet::new();
+    let mut assigned = tree.len();
+    let mut found = Vec::new();
+    for id in (0..tree.len()).rev() {
+        if assigns(tree, id) {
+            assigned = id;
+        }
+        match tree.node(id) {
+            Node::List(_) if tree.after(id) <= assigned && only_tests(tree, id, &tested) => {
+                _ = tested.insert(id);
+            }
+            Node::Command(Command::Subshell(_)) => {
+                let inside = list_in(tree, id).filter(|inside| tested.contains(inside));
+                found.extend(inside.map(|inside| (id, inside)));
+            }
+            _ => {}
+        }
+    }
+    for (id, inside) in found {
+        subshell(lint, id, inside);
+    }
 }
 
-fn tests(tree: &Tree<'_>, stmt: Id) -> bool {
+fn list_in(tree: &Tree<'_>, id: Id) -> Option<Id> {
+    tree.children(id)
+        .find(|id| matches!(tree.node(*id), Node::List(_)))
+}
+
+fn only_tests(tree: &Tree<'_>, list: Id, tested: &HashSet<Id>) -> bool {
+    let found = stmts(tree, list);
+    !found.is_empty() && found.iter().all(|id| tests(tree, *id, tested))
+}
+
+fn tests(tree: &Tree<'_>, stmt: Id, tested: &HashSet<Id>) -> bool {
     if matches!(tree.node(stmt), Node::Stmt(stmt) if stmt.background) {
         return false;
     }
     match command_of(tree, stmt) {
         Some((id, Command::Binary(binary))) if matches!(binary.op, Token::AndAnd | Token::OrOr) => {
-            stmts(tree, id).iter().take(2).all(|id| tests(tree, *id))
+            stmts(tree, id)
+                .iter()
+                .take(2)
+                .all(|id| tests(tree, *id, tested))
         }
-        Some((id, Command::Block(_) | Command::Subshell(_))) => tree
-            .children(id)
-            .find(|id| matches!(tree.node(*id), Node::List(_)))
-            .is_some_and(|inner| only_tests(tree, inner)),
+        Some((id, Command::Block(_) | Command::Subshell(_))) => {
+            list_in(tree, id).is_some_and(|inner| tested.contains(&inner))
+        }
         _ => is_test(tree, stmt),
     }
 }
@@ -76,18 +109,12 @@ fn assigns(tree: &Tree<'_>, id: Id) -> bool {
     }
 }
 
-fn subshell(lint: &mut Lint<'_, '_>, id: Id) {
+fn subshell(lint: &mut Lint<'_, '_>, id: Id, inside: Id) {
     let tree = lint.tree;
-    let Some(inside) = tree
-        .children(id)
-        .find(|id| matches!(tree.node(*id), Node::List(_)))
-    else {
-        return;
-    };
     let annotated = stmts(tree, inside)
         .first()
         .is_some_and(|first| lint.directives.annotates(tree.span(*first).0));
-    if annotated || !only_tests(tree, inside) || tree.within(inside).any(|id| assigns(tree, id)) {
+    if annotated {
         return;
     }
     let Some(parent) = tree.parent(id) else {

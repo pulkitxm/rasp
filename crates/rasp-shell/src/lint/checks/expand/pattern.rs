@@ -2,7 +2,7 @@ use super::super::super::tree::Id;
 use super::super::super::words::{is_field, param_name};
 use super::array::brace_parts;
 use super::concat::holds_array;
-use super::flat::{assigned_text, continued, expands_to_files, has_glob};
+use super::flat::{assigned_text, continued, expands_to_files, may_match_files};
 use super::{Lint, Severity, continues, mark, word_span};
 use crate::ast::{Command, Loop, ParamExp, TestExpr, WordPart};
 use crate::lint::fix::Edit;
@@ -15,7 +15,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         match tree.node(id) {
             Node::CaseItem(_) => {
                 for (pattern, word) in tree.words(id) {
-                    if word.parts.iter().any(is_expansion) && !has_glob(word) {
+                    if word.parts.iter().any(is_expansion) && !may_match_files(word) {
                         mark(
                             lint,
                             2254,
@@ -113,7 +113,7 @@ fn looped(lint: &mut Lint<'_, '_>, id: Id) {
         .children(id)
         .find(|id| matches!(tree.node(*id), Node::List("in")));
     for (word_id, word) in items.into_iter().flat_map(|items| tree.words(items)) {
-        if !has_glob(word) {
+        if !may_match_files(word) {
             continue;
         }
         let braces = brace_parts(word);

@@ -45,6 +45,7 @@ const STRAY_KEYWORD: u16 = 1010;
 const EXTENDED: [u16; 5] = [2317, 2319, 2320, 2324, 2329];
 const INLINE_NESTING: u32 = 24;
 const INLINE_BYTES: usize = 32 << 10;
+const STEPS_IN_A_LEVEL: u32 = 12;
 const STACK: usize = 64 << 20;
 const NESTING: u32 = 400;
 const DEEP_STACK: usize = 1 << 30;
@@ -161,7 +162,7 @@ pub fn lint(path: &Path, text: &str, options: LintOptions<'_>) -> Result<Vec<Fin
         }
     }
     outcome.map_err(|failure| match failure {
-        Failure::TooDeep => format!("nesting is deeper than {} levels", parser::MAX_NESTING),
+        Failure::TooDeep => "nesting is too deep to check".to_owned(),
         Failure::Other(reason) => reason,
     })
 }
@@ -261,7 +262,7 @@ fn run(
         },
         max_nesting,
     );
-    if reading.too_deep && max_nesting < parser::MAX_NESTING {
+    if reading.too_deep {
         return Err(Failure::TooDeep);
     }
     let mut notes = options.config.map_or_else(Vec::new, |config| {
@@ -367,7 +368,9 @@ fn script(
         let flow = if analysis == Analysis::Off {
             Flow::without_analysis(&tree)
         } else {
-            flow::analyse(&tree, analysis, checks::last_stays(&tree, header.shell))
+            let last_stays = checks::last_stays(&tree, header.shell);
+            flow::analyse(&tree, analysis, last_stays, max_nesting * STEPS_IN_A_LEVEL)
+                .ok_or(Failure::TooDeep)?
         };
         editable = ending::editable(&tree, &flow, text.len());
         let mut lint = Lint {

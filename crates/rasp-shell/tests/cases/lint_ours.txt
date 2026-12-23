@@ -95,3 +95,30 @@ x=$a
 g
 ---
 2086 2:12-2:14 info
+=== a local variable set in one branch only|t.sh|2086
+#!/bin/bash
+N=1
+k() {
+ N=$1
+ if a; then
+  local N=2
+ fi
+ echo $N
+}
+k a
+echo $N
+---
+2086 8:7-8:9 info
+2086 11:6-11:8 info
+=== a local variable in one branch and a safe global one|t.sh|2086
+#!/bin/bash
+N=$1
+k() {
+ N=3
+ if a; then
+  local N=2
+ fi
+ echo $N
+}
+k
+---

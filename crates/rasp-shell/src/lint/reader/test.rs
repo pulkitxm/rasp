@@ -1,6 +1,6 @@
 use super::command::SWALLOWED;
 use super::word::{Word, ends_word};
-use super::{Fail, Reader, Res, is_name, is_name_start, is_space};
+use super::{Fail, MAX_DEPTH, Reader, Res, is_name, is_name_start, is_space};
 use crate::lexer::MASK;
 use crate::lint::names;
 
@@ -97,8 +97,10 @@ impl Reader {
     }
 
     fn alternatives(&mut self, double: bool) -> Res<()> {
-        for terms in 1.. {
-            self.too_deep |= terms > self.max_depth;
+        let mut terms = 0;
+        loop {
+            terms += 1;
+            self.too_deep |= terms > self.max_depth && self.max_depth < MAX_DEPTH;
             self.negated(double)?;
             self.space_after_operand(double)?;
             let start = self.at;
@@ -129,7 +131,6 @@ impl Reader {
                 self.plain_sign(start, stop);
             }
         }
-        Ok(())
     }
 
     fn sees_join(&self) -> bool {

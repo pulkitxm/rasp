@@ -72,6 +72,10 @@ struct State {
 }
 
 impl State {
+    const fn is_open(&self) -> bool {
+        self.live || self.lost && !self.ended
+    }
+
     fn slot(&mut self, at: usize) -> &mut Pages<u16> {
         if self.locals.get(at).is_some() {
             &mut self.locals
@@ -93,12 +97,14 @@ struct Frame {
     outer: State,
     prefixed: BTreeMap<usize, u16>,
     needs: RefCell<Needs>,
+    refused: BTreeSet<u32>,
     returned: Option<State>,
 }
 
 struct Seen {
     live: bool,
     needs: Needs,
+    refused: BTreeSet<u32>,
     result: State,
 }
 
@@ -122,6 +128,9 @@ struct Engine<'t, 'a> {
     left: Option<State>,
     memo: HashMap<u32, Vec<Seen>>,
     steps: usize,
+    depth: u32,
+    max_depth: u32,
+    too_deep: bool,
     guessing: bool,
     sources: bool,
     scope: Id,
@@ -183,7 +192,12 @@ pub(super) fn has_braces(text: &str) -> bool {
         .is_some_and(|(inner, _)| inner.contains(',') || inner.contains(".."))
 }
 
-pub(super) fn analyse<'a>(tree: &Tree<'a>, analysis: Analysis, last_stays: bool) -> Flow<'a> {
+pub(super) fn analyse<'a>(
+    tree: &Tree<'a>,
+    analysis: Analysis,
+    last_stays: bool,
+    max_depth: u32,
+) -> Option<Flow<'a>> {
     let mut names = HashMap::new();
     for &name in NUMERIC {
         let next = names.len();
@@ -234,6 +248,9 @@ pub(super) fn analyse<'a>(tree: &Tree<'a>, analysis: Analysis, last_stays: bool)
         left: None,
         memo: HashMap::new(),
         steps: 0,
+        depth: 0,
+        max_depth,
+        too_deep: false,
         guessing: false,
         sources: analysis == Analysis::Full,
         scope: 0,
@@ -245,7 +262,7 @@ pub(super) fn analyse<'a>(tree: &Tree<'a>, analysis: Analysis, last_stays: bool)
     engine.run();
     let mut flow = engine.flow;
     flow.names = engine.names;
-    flow
+    (!engine.too_deep).then_some(flow)
 }
 
 impl Flow<'_> {
@@ -356,13 +373,13 @@ impl<'a> Engine<'_, 'a> {
     }
 
     fn merge(&mut self, into: &mut State, other: State) {
-        if !other.live {
-            if !into.live && other.lost {
+        if !other.is_open() {
+            if !into.is_open() && other.lost {
                 *into = other;
             }
             return;
         }
-        if !into.live {
+        if !into.is_open() {
             *into = other;
             return;
         }
@@ -372,9 +389,10 @@ impl<'a> Engine<'_, 'a> {
         let locals: Vec<(usize, u16)> = locals
             .into_iter()
             .map(|at| {
-                let outside = || self.shared(&State::default(), at);
-                let [a, b] =
-                    [&*into, &other].map(|state| state.locals.get(at).unwrap_or_else(outside));
+                let [a, b] = [&*into, &other].map(|state| {
+                    let own = state.locals.get(at);
+                    own.unwrap_or_else(|| self.shared(state, at))
+                });
                 (at, join(a, b))
             })
             .collect();
@@ -493,7 +511,7 @@ impl<'a> Engine<'_, 'a> {
     }
 
     fn put(&self, state: &mut State, name: &str, value: u16) {
-        let Some(at) = self.names.get(name).copied().filter(|_| state.live) else {
+        let Some(at) = self.names.get(name).copied().filter(|_| state.is_open()) else {
             return;
         };
         if value & NUMBER != 0 {
@@ -526,7 +544,9 @@ impl<'a> Engine<'_, 'a> {
         let returned = self.returned();
         let scope = std::mem::replace(&mut self.scope, id);
         let shell = self.shell.replace(state.clone());
-        self.children(id, &mut state.clone());
+        let mut inner = state.clone();
+        inner.ended &= !inner.lost;
+        self.children(id, &mut inner);
         self.shell = shell;
         self.scope = scope;
         self.left = left;
@@ -537,9 +557,16 @@ impl<'a> Engine<'_, 'a> {
 
     fn visit(&mut self, id: Id, state: &mut State) {
         self.steps += 1;
-        if self.steps > MAX_STEPS {
+        self.too_deep |= self.depth == self.max_depth;
+        if self.steps > MAX_STEPS || self.too_deep {
             return;
         }
+        self.depth += 1;
+        self.look_into(id, state);
+        self.depth -= 1;
+    }
+
+    fn look_into(&mut self, id: Id, state: &mut State) {
         if !self.guessing && matches!(self.tree.node(id), Node::Stmt(_)) {
             let seen = if state.live {
                 &mut self.flow.reached
@@ -736,7 +763,7 @@ impl<'a> Engine<'_, 'a> {
             Command::Subshell(_) | Command::Coproc(_) => self.isolated(id, state),
             Command::Binary(cmd) => self.binary(id, cmd.op, state),
             Command::Func(func) => {
-                for name in func_names(func).filter(|_| !state.lost) {
+                for name in func_names(func).filter(|_| !state.lost || !state.ended) {
                     let set = self.set(vec![id]);
                     if let Some(at) = self.names.get(name) {
                         state.funcs.insert(*at, set);
@@ -923,7 +950,7 @@ impl<'a> Engine<'_, 'a> {
     }
 
     fn set_flag(&self, state: &mut State, name: &str, flag: u16) {
-        if let Some(at) = self.names.get(name).filter(|_| state.live) {
+        if let Some(at) = self.names.get(name).filter(|_| state.is_open()) {
             let number = self.scoped(state, *at) & NUMBER;
             let readonly = self.scoped(state, *at) & READONLY;
             state
@@ -933,21 +960,21 @@ impl<'a> Engine<'_, 'a> {
     }
 
     fn make_readonly(&self, state: &mut State, name: &str) {
-        if let Some(at) = self.names.get(name).filter(|_| state.live) {
+        if let Some(at) = self.names.get(name).filter(|_| state.is_open()) {
             let old = self.scoped(state, *at);
             state.slot(*at).insert(*at, old | READONLY);
         }
     }
 
     fn drop_flags(&self, state: &mut State, name: &str, flags: u16) {
-        if let Some(at) = self.names.get(name).filter(|_| state.live) {
+        if let Some(at) = self.names.get(name).filter(|_| state.is_open()) {
             let old = self.scoped(state, *at);
             state.slot(*at).insert(*at, old & !flags);
         }
     }
 
     fn make_local(&self, state: &mut State, name: &str) {
-        if let Some(at) = self.names.get(name).filter(|_| state.live)
+        if let Some(at) = self.names.get(name).filter(|_| state.is_open())
             && !self.frames.is_empty()
             && state.locals.get(*at).is_none()
         {
@@ -1210,14 +1237,15 @@ impl<'a> Engine<'_, 'a> {
     }
 
     fn call(&mut self, set: u32, prefixed: BTreeMap<usize, u16>, state: &mut State) {
-        let lost = state.lost;
-        if (!state.live && !lost && !self.guessing)
-            || self.frames.len() > 60
-            || self.frames.iter().any(|frame| frame.func == set)
-        {
+        let closed = state.lost && state.ended;
+        if (!state.live && !state.lost && !self.guessing) || self.frames.len() > 60 {
             return;
         }
-        let live = state.live || lost;
+        if self.is_running(set) {
+            self.refuse(set);
+            return;
+        }
+        let live = state.live || state.lost;
         let shell = self.shell.take();
         let start = State {
             live,
@@ -1228,32 +1256,42 @@ impl<'a> Engine<'_, 'a> {
             outer: std::mem::take(state),
             prefixed,
             needs: RefCell::default(),
+            refused: BTreeSet::new(),
             returned: None,
         });
         let known = self.memo.get(&set).and_then(|seen| {
-            seen.iter()
-                .find(|seen| seen.live == live && self.fits(&start, &seen.needs))
-                .map(|seen| {
-                    self.pass_on(&start, &seen.needs);
-                    seen.result.clone()
-                })
+            let seen = seen.iter().find(|seen| {
+                seen.live == live
+                    && seen.refused.iter().all(|set| self.is_running(*set))
+                    && self.fits(&start, &seen.needs)
+            })?;
+            self.pass_on(&start, &seen.needs);
+            Some((seen.result.clone(), seen.refused.clone()))
         });
-        let result = known.clone().unwrap_or_else(|| self.run_all(set, &start));
+        let is_known = known.is_some();
+        let result = if let Some((result, refused)) = known {
+            for set in refused {
+                self.refuse(set);
+            }
+            result
+        } else {
+            self.run_all(set, &start)
+        };
         self.shell = shell;
         let Some(frame) = self.frames.pop() else {
             return;
         };
         *state = frame.outer;
-        if result.ended && !lost {
+        if result.ended && !closed {
             *state = State {
                 live: false,
                 ended: true,
                 lost: true,
                 ..self.shell.clone().unwrap_or_default()
             };
-        } else if !lost {
+        } else if !closed {
             for (at, value) in result.vars.iter() {
-                if !self.is_local(state, at) {
+                if !frame.prefixed.contains_key(&at) && !self.is_local(state, at) {
                     state.vars.insert(at, value);
                 }
             }
@@ -1261,12 +1299,24 @@ impl<'a> Engine<'_, 'a> {
                 state.funcs.insert(at, set);
             }
         }
-        if known.is_none() {
+        if !is_known {
             self.memo.entry(set).or_default().push(Seen {
                 live,
                 needs: frame.needs.into_inner(),
+                refused: frame.refused,
                 result,
             });
+        }
+    }
+
+    fn is_running(&self, set: u32) -> bool {
+        self.frames.iter().any(|frame| frame.func == set)
+    }
+
+    fn refuse(&mut self, set: u32) {
+        let inside = self.frames.iter_mut().rev();
+        for frame in inside.take_while(|frame| frame.func != set) {
+            _ = frame.refused.insert(set);
         }
     }
 
