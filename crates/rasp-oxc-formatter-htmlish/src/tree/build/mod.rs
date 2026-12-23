@@ -231,7 +231,13 @@ impl Builder<'_> {
             // An ICU expression ends in its `}` as written, whatever its last case holds
             let ends_in_text_like = self.tree.is_icu(id)
                 || facts.last_child.map_or_else(
-                    || facts.text_like || self.tree.is_interpolation(id),
+                    || {
+                        facts.text_like
+                            || self.tree.is_interpolation(id)
+                            || (self.tree.rules.empty_element_ends_as_text
+                                && matches!(self.tree.kind(id), NodeKind::Element(_))
+                                && !facts.self_closing)
+                    },
                     |last| self.tree[last].ends_in_text_like,
                 );
             let ends_in_pre = self.tree.is_unclosed(id)
