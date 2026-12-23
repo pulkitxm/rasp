@@ -1261,6 +1261,29 @@ mod tests {
         );
     }
 
+    #[test]
+    fn ignore_comments_are_found_by_line_in_any_order() {
+        let text = "// rasp-ignore-next-line rule-a rasp-ignore rule-b\n\
+                    x // rasp-ignore rule-c\n\
+                    y // rasp-ignore rule-a // rasp-ignore rule-d\n\
+                    z\n\
+                    // rasp-ignore-next-line\n\
+                    w\n";
+        let index = crate::diagnostic::LineIndex::new(text);
+        let suppressed = super::suppressions(text, &index);
+        let rules = ["rule-a", "rule-b", "rule-c", "rule-d"];
+        let silenced: Vec<String> = (0..=7)
+            .map(|line| {
+                rules
+                    .iter()
+                    .filter(|rule| super::is_suppressed(&suppressed, line, rule))
+                    .map(|rule| rule.trim_start_matches("rule-"))
+                    .collect()
+            })
+            .collect();
+        assert_eq!(silenced, ["", "b", "abc", "ad", "", "", "abcd", ""]);
+    }
+
     #[cfg(windows)]
     #[test]
     fn a_tool_path_without_the_verbatim_prefix_is_relative_to_a_verbatim_root() {
