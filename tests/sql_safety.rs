@@ -1452,6 +1452,7 @@ fn a_text_with_a_wrong_escape_character_does_not_end_the_run() {
     let dir = project(&[
         (".sqruff", &config("postgres", "")),
         ("a.sql", "SELECT U&'a' UESCAPE x;\n"),
+        ("c.sql", "SELECT U&'a' UESCAPE"),
         ("b.sql", "SELECT  U&'a' UESCAPE '!';\n"),
     ]);
     let output = rasp(dir.path(), &["fmt", "."]);
@@ -1540,5 +1541,29 @@ fn a_byte_order_mark_does_not_hide_a_setting() {
     let text = "\u{feff}-- sqlfluff:rules:capitalisation.keywords:capitalisation_policy:upper\nselect a from t;\n";
     for made in formatted("postgres", "", text) {
         assert_eq!(made, text.replace("select a from", "SELECT a FROM"));
+    }
+}
+
+#[test]
+fn a_statement_with_noqa_keeps_its_lines_or_is_laid_out_well() {
+    let kept = [
+        "CREATE TABLE users (id int, -- noqa: CP05\n    name text,\n    email text,\n    age int\n);\n",
+        "SELECT u.id\nFROM users AS u\nWHERE u.id = 1 -- noqa: RF01\n    AND u.name = 'x'\n    AND u.email = 'y'\n    AND u.age = 3;\n",
+        "SELECT a, -- noqa: CP02\n    b,\n    c,\n    d\nFROM t;\n",
+        "SELECT a, -- noqa\n    b,\n    c,\n    d\nFROM t;\n",
+        "SELECT\n    x,\n    -- noqa: disable=all\n    a,   b,   c,\n    dd,  ee, ff,\n    -- noqa: enable=all\n    y\nFROM t;\n",
+    ];
+    let other = "SELECT a, b FROM t;\n";
+    for text in kept {
+        for made in formatted("postgres", "all", &format!("{text}{other}")) {
+            assert_eq!(made, format!("{text}SELECT\n    a,\n    b\nFROM t;\n"));
+        }
+    }
+    let text = "SELECT\n    a, -- noqa: CP02\n  b,\n    noqa_flag, c\nFROM t;\n";
+    for made in formatted("postgres", "all", text) {
+        assert_eq!(
+            made,
+            "SELECT\n    a, -- noqa: CP02\n    b,\n    noqa_flag,\n    c\nFROM t;\n"
+        );
     }
 }

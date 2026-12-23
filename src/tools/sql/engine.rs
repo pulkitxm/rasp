@@ -1,18 +1,15 @@
 use std::collections::HashSet;
-use std::ops::Range;
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib::core::linter::common::{ParsedString, RenderedFile};
 use sqruff_lib::core::linter::core::Linter;
-use sqruff_lib::core::rules::noqa::IgnoreMask;
 use sqruff_lib::core::rules::{ErasedRule, LintPhase, crawl};
 use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::errors::{SQLBaseError, SQLParseError};
 use sqruff_lib_core::helpers::ToMatchable;
-use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::linter::compute_anchor_edit_info;
 use sqruff_lib_core::parser::Parser;
 use sqruff_lib_core::parser::context::ParseContext;
@@ -23,11 +20,11 @@ use sqruff_lib_core::parser::segments::{ErasedSegment, Tables};
 use sqruff_lib_core::templaters::TemplatedFile;
 
 use super::fixed::UNPARSABLE;
+use super::noqa::{KeptStatements, Noqa};
 use super::rules::{explains_its_changes, has_a_place};
 use super::trail::{Fixes, Round, Trail};
 
 const PASSES_AFTER_MAIN: usize = 2;
-const ONLY_EMPTY_LINES: &[&str] = &["LT12", "LT13", "LT15"];
 const ALWAYS_APART: &[&str] = &[",", ";", "(", ")", "=", "<", ">", "<=", ">=", "<>", "!="];
 
 pub(super) fn completed(mut dialect: Dialect) -> Dialect {
@@ -141,18 +138,16 @@ fn wrong_escape(tokens: &[ErasedSegment]) -> Option<ErasedSegment> {
             })
             && letters.as_str() == "'"
     };
-    code.windows(3).find_map(|parts| match parts {
-        [text, word, escape]
-            if text
-                .raw()
-                .get(..3)
-                .is_some_and(|start| start.eq_ignore_ascii_case("u&'"))
-                && word.raw().eq_ignore_ascii_case("uescape")
-                && !is_character(escape.raw()) =>
-        {
-            Some((*escape).clone())
-        }
-        _ => None,
+    code.windows(2).enumerate().find_map(|(at, parts)| {
+        let [text, word] = parts else {
+            return None;
+        };
+        let start = text.raw().get(..3)?;
+        let escape = code.get(at + 2);
+        (start.eq_ignore_ascii_case("u&'")
+            && word.raw().eq_ignore_ascii_case("uescape")
+            && !escape.is_some_and(|escape| is_character(escape.raw())))
+        .then(|| (*word).clone())
     })
 }
 
@@ -164,65 +159,6 @@ pub(super) fn is_one_token(dialect: &Dialect, text: &str) -> bool {
             let mut code = tokens.iter().filter(|token| token.is_code());
             code.next().is_some_and(|token| token.raw() == text) && code.next().is_none()
         })
-}
-
-fn has_noqa(text: &str) -> bool {
-    memchr::memmem::find(text.as_bytes(), b"noqa").is_some()
-}
-
-fn lines_with_noqa(text: &str) -> Vec<Range<usize>> {
-    if !has_noqa(text) {
-        return Vec::new();
-    }
-    let mut start = 0;
-    let mut lines = Vec::new();
-    for line in text.split_inclusive('\n') {
-        let end = start + line.len();
-        if has_noqa(line) {
-            lines.push(start..start + line.trim_end_matches(['\r', '\n']).len());
-        }
-        start = end;
-    }
-    lines
-}
-
-fn splits_or_joins(fix: &LintFix, lines: &[Range<usize>]) -> bool {
-    let count = |parts: &[ErasedSegment]| -> usize {
-        parts
-            .iter()
-            .map(|part| part.raw().matches('\n').count())
-            .sum()
-    };
-    let changes_lines = match fix {
-        LintFix::Delete { anchor } => anchor.raw().contains('\n'),
-        LintFix::Replace { anchor, edit, .. } => count(std::slice::from_ref(anchor)) != count(edit),
-        LintFix::CreateBefore { edit, .. } | LintFix::CreateAfter { edit, .. } => count(edit) > 0,
-    };
-    changes_lines
-        && fix.anchor().get_position_marker().is_none_or(|marker| {
-            let place = &marker.source_slice;
-            lines
-                .iter()
-                .any(|line| place.start <= line.end && line.start <= place.end)
-        })
-}
-
-fn mask(linter: &Linter, tree: &ErasedSegment, text: &str) -> Result<Option<IgnoreMask>> {
-    if !has_noqa(text) {
-        return Ok(None);
-    }
-    let core = |key: &str| linter.config().get(key, "core");
-    let except = core("disable_noqa_except")
-        .as_string()
-        .filter(|value| !value.is_empty());
-    if core("disable_noqa").as_bool().unwrap_or(false) && except.is_none() {
-        return Ok(None);
-    }
-    let rules = linter
-        .get_rulepack()
-        .map_err(|error| anyhow!("{}", error.value))?;
-    let rules = Linter::allowed_rule_ref_map(rules.reference_map(), except);
-    Ok(Some(IgnoreMask::from_tree(tree, &rules).0))
 }
 
 fn parser<'a>(config: &FluffConfig, dialect: &'a Dialect) -> Parser<'a> {
@@ -247,8 +183,7 @@ pub(super) struct Fixer<'a> {
 struct Version {
     tree: ErasedSegment,
     file: TemplatedFile,
-    mask: Option<IgnoreMask>,
-    whole_lines: Vec<Range<usize>>,
+    noqa: Option<Noqa>,
 }
 
 struct Applied {
@@ -259,18 +194,8 @@ struct Applied {
 
 impl Version {
     fn new(linter: &Linter, tree: ErasedSegment, file: TemplatedFile) -> Result<Self> {
-        let mask = mask(linter, &tree, &file.source_str)?;
-        let whole_lines = if mask.is_some() {
-            lines_with_noqa(&file.source_str)
-        } else {
-            Vec::new()
-        };
-        Ok(Self {
-            tree,
-            file,
-            mask,
-            whole_lines,
-        })
+        let noqa = Noqa::of(linter, &tree, &file.source_str)?;
+        Ok(Self { tree, file, noqa })
     }
 }
 
@@ -278,13 +203,30 @@ impl Fixer<'_> {
     pub(super) fn fix(
         &self,
         tables: &Tables,
-        tree: ErasedSegment,
+        tree: &ErasedSegment,
         file: &TemplatedFile,
         trail: &mut Trail<'_>,
     ) -> Result<ErasedSegment> {
-        let mut versions: HashSet<String> = HashSet::from([tree.raw().to_string()]);
+        let mut kept = KeptStatements::default();
+        loop {
+            let mut attempt = trail.clone();
+            let version = Version::new(self.linter, tree.clone(), file.clone())?;
+            if let Some(tree) = self.try_to_fix(tables, version, &mut attempt, &mut kept)? {
+                *trail = attempt;
+                return Ok(tree);
+            }
+        }
+    }
+
+    fn try_to_fix(
+        &self,
+        tables: &Tables,
+        mut version: Version,
+        trail: &mut Trail<'_>,
+        kept: &mut KeptStatements,
+    ) -> Result<Option<ErasedSegment>> {
+        let mut versions: HashSet<String> = HashSet::from([version.tree.raw().to_string()]);
         let mut judged = vec![0; self.rules.len()];
-        let mut version = Version::new(self.linter, tree, file.clone())?;
         for phase in [LintPhase::Main, LintPhase::Post] {
             let passes = match phase {
                 LintPhase::Main => self.passes,
@@ -300,7 +242,7 @@ impl Fixer<'_> {
                         continue;
                     }
                     *judged = versions.len();
-                    let next = self.apply(rule, tables, &version, is_first, trail);
+                    let next = self.apply(rule, tables, &version, trail, kept);
                     let Some(Applied {
                         tree,
                         keeps_places,
@@ -324,12 +266,15 @@ impl Fixer<'_> {
                         Version::new(self.linter, tree, file)?
                     };
                 }
+                if kept.has_grown() {
+                    return Ok(None);
+                }
                 if versions.len() == before {
                     break;
                 }
             }
         }
-        Ok(version.tree)
+        Ok(Some(version.tree))
     }
 
     fn apply(
@@ -337,15 +282,10 @@ impl Fixer<'_> {
         rule: &ErasedRule,
         tables: &Tables,
         version: &Version,
-        is_first: bool,
         trail: &mut Trail<'_>,
+        kept: &mut KeptStatements,
     ) -> Option<Applied> {
-        let Version {
-            tree,
-            file,
-            mask,
-            whole_lines,
-        } = version;
+        let Version { tree, file, noqa } = version;
         let mut edits = Fixes::default();
         let mut explained = explains_its_changes(rule.code()).then(Fixes::default);
         let changes_case = rule.code().starts_with("CP");
@@ -358,14 +298,9 @@ impl Fixer<'_> {
             tree.clone(),
             config,
             &mut |result| {
-                let is_masked = |mask: &IgnoreMask| mask.is_masked(&result, Some(rule), is_first);
-                if mask.as_ref().is_some_and(is_masked)
-                    || (!whole_lines.is_empty()
-                        && !ONLY_EMPTY_LINES.contains(&rule.code())
-                        && result
-                            .fixes
-                            .iter()
-                            .any(|fix| splits_or_joins(fix, whole_lines)))
+                if noqa
+                    .as_ref()
+                    .is_some_and(|noqa| !noqa.allows(rule, &result, kept))
                 {
                     return;
                 }

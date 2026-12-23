@@ -21,7 +21,7 @@ pub(super) struct Allowed<'a> {
     pub(super) keywords: Option<&'a HashSet<String>>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Difference {
     line: usize,
     before: Option<String>,

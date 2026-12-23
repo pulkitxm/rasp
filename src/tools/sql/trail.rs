@@ -19,6 +19,7 @@ pub(super) struct Round<'a> {
     pub(super) fixes: Fixes,
 }
 
+#[derive(Clone)]
 pub(super) struct Trail<'a> {
     source: &'a str,
     dialect: &'a Dialect,

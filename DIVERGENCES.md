@@ -599,7 +599,14 @@ the option.
 `-- noqa` covers one line. When sqruff 0.44.0 splits such a line, the comment
 stays behind its last part, and the next run changes the parts it no longer
 covers. rasp neither splits a line with a `noqa` comment nor joins it with
-another one. The layout finding of such a line is still reported.
+another one. A statement whose layout needs such a split keeps all its lines and
+their indentation, and `rasp lint` still reports it. All other statements are
+laid out as usual.
+
+rasp also leaves out a fix that would change a line on which `noqa`, or a range
+from `noqa: disable=` to `noqa: enable=`, turns the rule off. sqruff looks only
+at the line of the finding, so it splits the lines of a protected list when the
+`SELECT` stands in front of the range.
 
 ## SQL: LT09 adds no empty line before FROM
 

@@ -22,6 +22,7 @@ mod lexer;
 mod limits;
 mod literals;
 mod names;
+mod noqa;
 mod pieces;
 mod rows;
 mod rules;
