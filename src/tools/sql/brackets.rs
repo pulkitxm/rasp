@@ -133,7 +133,7 @@ impl<'a> Readings<'a> {
     }
 
     const fn spend(&mut self, bytes: usize) {
-        self.effort = self.effort.saturating_sub(bytes);
+        self.effort = self.effort.saturating_sub(bytes + 1);
     }
 
     fn find(&mut self, from: usize, end: &[u8]) -> Option<usize> {
@@ -355,7 +355,7 @@ mod tests {
     #[test]
     fn a_large_file_takes_little_time() {
         let started = std::time::Instant::now();
-        for part in ["$a$", "'\\", "[", "/*", "(", "q'(", "#", "$a$b$"] {
+        for part in ["$a$", "'\\", "\"", "[", "/*", "(", "q'(", "#", "$a$b$"] {
             _ = never_closed(&part.repeat(200_000));
         }
         assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
