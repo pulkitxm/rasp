@@ -58,7 +58,7 @@ pub struct Locations {
 impl LabelType {
     fn parse(name: &str) -> Result<Self, String> {
         match name {
-            "text" | "" => Ok(Self::Text),
+            "" | "text" => Ok(Self::Text),
             "url" => Ok(Self::Url),
             "semver" => Ok(Self::Semver),
             "hash" => Ok(Self::Hash),
@@ -76,7 +76,7 @@ impl Threshold {
             "error" => Ok(Self::Severity(Severity::Error)),
             "warning" => Ok(Self::Severity(Severity::Warning)),
             "info" => Ok(Self::Severity(Severity::Info)),
-            "style" | "ignore" => Ok(Self::Severity(Severity::Style)),
+            "ignore" | "style" => Ok(Self::Severity(Severity::Style)),
             "none" => Ok(Self::Never),
             _ => Err(format!("unknown failure threshold {name:?}")),
         }

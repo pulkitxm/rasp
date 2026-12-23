@@ -138,7 +138,7 @@ fn users(sources: &Sources<'_>, reports: &mut Reports) {
         let values = stage_values(inside.get(..offset).unwrap_or_default());
         let resolved = resolved(unquoted(user), &values);
         let name = resolved.split(':').next().unwrap_or_default();
-        if !sources.stages.is_empty() && matches!(unquoted(name), "root" | "0") {
+        if !sources.stages.is_empty() && matches!(unquoted(name), "0" | "root") {
             reports.push(("DL3002", line));
         }
         let before = sources

@@ -323,8 +323,21 @@ impl Shellcheck<'_> {
             return Answers::broken(jobs.len(), None);
         }
         let clock = &session.clock;
-        if jobs.iter().any(|job| clock.is_over(job)) {
-            return self.run_each(jobs, session);
+        let over: Vec<bool> = jobs.iter().map(|job| clock.is_over(job)).collect();
+        if over.iter().all(|over| *over) {
+            return Answers {
+                answers: vec![Err(Unread::OutOfTime); jobs.len()],
+                cause: None,
+            };
+        }
+        if over.contains(&true) {
+            let mut rest = jobs;
+            let parts = over.chunk_by(|a, b| a == b).map(|same| {
+                let (part, behind) = rest.split_at(same.len());
+                rest = behind;
+                part
+            });
+            return self.run_parts(parts.collect(), session);
         }
         let left = jobs.iter().filter_map(|job| clock.left(job)).max();
         let limits = Limits::per_batch(jobs.len());
@@ -347,7 +360,11 @@ impl Shellcheck<'_> {
             return Answers::broken(jobs.len(), Some(error));
         }
         if jobs.len() > 1 {
-            return self.run_each(jobs, session);
+            let mut parts: Vec<_> = jobs.chunk_by(|a, b| a.files == b.files).collect();
+            if parts.len() == 1 {
+                parts = jobs.iter().map(std::slice::from_ref).collect();
+            }
+            return self.run_parts(parts, session);
         }
         let ran_out = error
             .downcast_ref::<Stopped>()
@@ -363,20 +380,15 @@ impl Shellcheck<'_> {
         }
     }
 
-    fn run_each(&self, jobs: &[Job<'_>], session: &Session<'_>) -> Answers {
-        let alone = jobs.iter().map(std::slice::from_ref).collect();
+    fn run_parts(&self, parts: Vec<&[Job<'_>]>, session: &Session<'_>) -> Answers {
+        let sizes: Vec<usize> = parts.iter().map(|part| part.len()).collect();
         let mut all = Answers::default();
-        for ended in run_bounded(alone, cores().div_ceil(2), |job: &[Job<'_>]| {
-            if job.iter().any(|job| session.clock.is_over(job)) {
-                return Answers {
-                    answers: vec![Err(Unread::OutOfTime)],
-                    cause: None,
-                };
-            }
-            self.run_apart(job, session)
-        }) {
+        let ends = run_bounded(parts, cores().div_ceil(2), |part| {
+            self.run_apart(part, session)
+        });
+        for (ended, size) in ends.into_iter().zip(sizes) {
             let ended = ended.unwrap_or_else(|_| {
-                Answers::broken(1, Some(anyhow::anyhow!("shellcheck panicked")))
+                Answers::broken(size, Some(anyhow::anyhow!("shellcheck panicked")))
             });
             all.answers.extend(ended.answers);
             all.cause = all.cause.or(ended.cause);

@@ -10,7 +10,7 @@ The sources are:
 - **README**: the [README of hadolint](https://github.com/hadolint/hadolint#readme), which documents its configuration file, environment variables and comments. It is the manual of the program and holds none of its source code.
 - **Help**: the `--help` text and the manual of the program that a rule is about, such as `pip install --help`.
 
-Lists of words whose order does not matter are sorted, so their order carries nothing over from another project. The order matters where a longer word must come before its beginning: in the tables of `mounts.rs` and `parser.rs` and for the operators in `script/`.
+Tables and lists of words whose order does not matter are sorted, so their order carries nothing over from another project. The order matters for the operators in `script/`, where a longer one must come before its beginning. The arms of a `match` that lead to different results follow the meaning, for example the levels from error to style.
 
 ## Deleted lists
 

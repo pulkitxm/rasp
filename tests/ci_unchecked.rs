@@ -2,6 +2,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 #[cfg(unix)]
+use std::process::Stdio;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 const QUIET: &str = if cfg!(windows) {
@@ -212,11 +214,21 @@ fn a_file_that_cannot_be_parsed_fails_the_run_even_without_its_rule() {
         }
         for level in [
             "[rules]\nhadolint = \"off\"\nactionlint = \"off\"\n",
+            "[rules]\nhadolint = \"off\"\nactionlint = \"off\"\n\"hadolint/DL3059\" = \"off\"\n\"actionlint/events\" = \"off\"\n",
             "[[overrides]]\nfiles = [\"**/*\"]\n[overrides.rules]\nhadolint = \"off\"\nactionlint = \"off\"\n",
         ] {
             std::fs::write(project.root.join("rasp.toml"), level).unwrap();
             let run = project.lint(QUIET, &[]);
             assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
+        }
+        for level in [
+            "[rules]\nhadolint = \"off\"\nactionlint = \"off\"\n\"hadolint/DL3007\" = \"error\"\n\"actionlint/events\" = \"error\"\n",
+            "[rules]\nhadolint = \"warn\"\nactionlint = \"warn\"\n",
+            "[rules]\n\"hadolint/DL1000\" = \"warn\"\n\"actionlint/syntax-check\" = \"warn\"\n",
+        ] {
+            std::fs::write(project.root.join("rasp.toml"), level).unwrap();
+            let run = project.lint(QUIET, &[]);
+            assert_eq!(run.code, Some(1), "{level}{}{}", run.stdout, run.stderr);
         }
     }
 }
@@ -333,10 +345,10 @@ fn many_runs(count: usize) -> String {
 #[cfg(unix)]
 #[test]
 fn the_scripts_of_one_file_share_a_time_limit() {
-    let small = many_runs(100).replace("make", "echo");
+    let small = many_runs(300).replace("make", "echo");
     let project = Project::new(&[
         ("rasp.toml", "[limits]\ntimeout = 1\n"),
-        ("Dockerfile", &many_runs(64 * 80)),
+        ("Dockerfile", &many_runs(5100)),
         ("b/Dockerfile", &small),
         ("c/Dockerfile", "FROM debian:12\nRUN make 1\n"),
     ]);
@@ -386,8 +398,73 @@ fn a_pipe_that_is_named_like_a_dockerfile_is_not_read() {
             .unwrap()
             .success()
     );
+    let mut run = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("lint")
+        .current_dir(&project.root)
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
     let started = Instant::now();
-    let run = project.lint(QUIET, &[]);
-    assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
-    assert!(started.elapsed() < Duration::from_secs(20));
+    while run.try_wait().unwrap().is_none() {
+        if started.elapsed() > Duration::from_secs(20) {
+            run.kill().unwrap();
+            panic!("rasp reads the pipe");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(run.wait().unwrap().code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_does_not_pay_for_the_scripts_of_another() {
+    let runs = |numbers: &mut dyn Iterator<Item = usize>, word: &str| {
+        let mut source = String::from("FROM debian:12\n");
+        for number in numbers {
+            writeln!(source, "RUN echo {number:05} {word}").unwrap();
+        }
+        source
+    };
+    let slow = runs(&mut (5..645).step_by(64), "slow");
+    let hanging = runs(&mut (0..1), "hang");
+    for (first, quick, start) in [(&slow, 1270, "true"), (&hanging, 60, "sleep 0.2")] {
+        let project = Project::new(&[
+            ("rasp.toml", "[limits]\ntimeout = 1\n"),
+            ("a/Dockerfile", first),
+            ("b/Dockerfile", &runs(&mut (0..quick), "quick")),
+        ]);
+        let shellcheck = format!(
+            "{start}\nfor file; do\n  [ -f \"$file\" ] || continue\n  while read -r line || [ -n \"$line\" ]; do\n    case $line in *slow*) sleep 0.9 ;; *hang*) sleep 30 ;; esac\n  done < \"$file\"\ndone\necho '[]'\n"
+        );
+        let run = project.lint(&shellcheck, &[]);
+        assert_eq!(run.code, Some(2), "{}", run.stderr);
+        assert!(run.stderr.contains("a/Dockerfile"), "{}", run.stderr);
+        assert!(!run.stderr.contains("b/Dockerfile"), "{}", run.stderr);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_file_with_another_name_is_checked() {
+    for (link, target, text) in [
+        ("Dockerfile", "docker/image", "FROM debian:12\nRUNS make\n"),
+        (".github/workflows/b.yml", "ci/b.yml", "on: push\njobs: [\n"),
+    ] {
+        let project = Project::new(&[(target, text), (".github/workflows/.keep", "")]);
+        std::os::unix::fs::symlink(project.root.join(target), project.root.join(link)).unwrap();
+        for args in [&[][..], &[link]] {
+            let run = project.lint(QUIET, args);
+            assert_eq!(run.code, Some(1), "{}{}", run.stdout, run.stderr);
+            assert!(run.stdout.contains(link), "{}", run.stdout);
+        }
+        std::fs::write(project.root.join(target), "").unwrap();
+        assert!(
+            project
+                .root
+                .join(link)
+                .symlink_metadata()
+                .unwrap()
+                .is_symlink()
+        );
+    }
 }

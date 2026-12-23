@@ -179,7 +179,7 @@ fn unknown_to_hadolint(text: &str) -> bool {
         "-C",
         "-d",
     ];
-    const DNF: [&str; 13] = [
+    const DNF: [&str; 15] = [
         "--advisories",
         "--advisory",
         "--bz",
@@ -190,6 +190,8 @@ fn unknown_to_hadolint(text: &str) -> bool {
         "--disableexcludepkgs",
         "--disableexcludes",
         "--excludepkgs",
+        "--releasever-major",
+        "--releasever-minor",
         "--rpmverbosity",
         "--sec-severity",
         "--secseverity",

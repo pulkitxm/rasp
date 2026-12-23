@@ -1464,7 +1464,7 @@ When a value is joined to its letter, as in `dnf install -y -d1 bash` or `apt-ge
 
 ## Dockerfile: `--` ends the options
 
-`pip install -- flask==3.1.0` installs one package with a version. hadolint 2.16.1 takes the `--` for a package without one, and rasp does not. The same is true for the other package managers.
+`pip install -- flask==3.1.0` installs one package with a version. hadolint 2.16.1 takes the `--` for a package without one, and rasp does not. The same is true for the other package managers, except that hadolint reports nothing for `gem install -- a:1` and `composer require -- a/b:1.0`, and neither does rasp.
 
 ## Dockerfile: `ADD` unpacks some archives and not others
 

@@ -43,7 +43,7 @@ fn image_rules(image: &Image, aliases: &[&str], trusted: &[String]) -> Vec<&'sta
         if aliases.contains(&alias) {
             rules.push("DL3024");
         }
-        if matches!(alias, "scratch" | "context") {
+        if matches!(alias, "context" | "scratch") {
             rules.push("DL3063");
         }
     }

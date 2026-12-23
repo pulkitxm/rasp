@@ -454,12 +454,12 @@ fn heredoc_body(cursor: &mut Cursor<'_>, delimiter: &str) -> Option<String> {
 
 fn copy(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
     const FLAGS: [(&str, Value); 6] = [
-        ("--from=", Value::Text),
-        ("--chown=", Value::Text),
         ("--chmod=", Value::Text),
+        ("--chown=", Value::Text),
+        ("--exclude=", Value::Repeated),
+        ("--from=", Value::Text),
         ("--link", Value::Switch),
         ("--parents", Value::Switch),
-        ("--exclude=", Value::Repeated),
     ];
     let from = transfer_flags(cursor, &FLAGS)?;
     transfer(cursor, from, true).map(Kind::Copy)
@@ -467,12 +467,12 @@ fn copy(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
 
 fn add(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
     const FLAGS: [(&str, Value); 7] = [
-        ("--chown=", Value::Text),
-        ("--chmod=", Value::Text),
-        ("--link", Value::Switch),
         ("--checksum=", Value::Text),
-        ("--keep-git-dir", Value::Switch),
+        ("--chmod=", Value::Text),
+        ("--chown=", Value::Text),
         ("--exclude=", Value::Repeated),
+        ("--keep-git-dir", Value::Switch),
+        ("--link", Value::Switch),
         ("--unpack", Value::Switch),
     ];
     let from = transfer_flags(cursor, &FLAGS)?;
@@ -800,9 +800,9 @@ fn healthcheck(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
 fn healthcheck_flags(cursor: &mut Cursor<'_>) -> Parsed<bool> {
     const DURATIONS: [&str; 4] = [
         "--interval=",
-        "--timeout=",
-        "--start-period=",
         "--start-interval=",
+        "--start-period=",
+        "--timeout=",
     ];
     let mut seen: Vec<&str> = Vec::new();
     let mut refused = false;

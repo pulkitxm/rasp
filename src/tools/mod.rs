@@ -478,6 +478,10 @@ pub(crate) fn format_all(
         .collect())
 }
 
+pub(crate) fn is_built_in(path: &Path) -> bool {
+    linter(path).is_some_and(Linter::is_built_in)
+}
+
 pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if actions::is_workflow(path) {
         return Some(Linter::Actionlint);
@@ -548,26 +552,27 @@ fn is_turned_off(root: &Path, config: &Config, plan: &Plan, file: &Path) -> bool
     else {
         return false;
     };
-    let mut rules = config
-        .rules
-        .keys()
-        .chain(config.overrides.iter().flat_map(|o| o.rules.keys()));
+    let path = engine::relative(root, file);
+    let is_off = |rule: &str| plan.engine_level(rule, &path) == Severity::Off;
     named(config, tool)
-        && plan.engine_level(tool, &engine::relative(root, file)) == Severity::Off
-        && !rules.any(|rule| {
-            rule.split_once('/')
-                .is_some_and(|(family, _)| family == tool)
-        })
+        && is_off(tool)
+        && config
+            .rules
+            .keys()
+            .chain(config.overrides.iter().flat_map(|o| o.rules.keys()))
+            .filter(|rule| {
+                rule.split_once('/')
+                    .is_some_and(|(family, _)| family == tool)
+            })
+            .all(|rule| is_off(rule))
 }
 
 impl Found {
-    fn unparsed_by(&self) -> Option<&'static str> {
+    fn is_unparsed(&self) -> bool {
         match self.rule.as_str() {
-            "hadolint/DL1000" => Some("hadolint"),
-            "actionlint/syntax-check" if self.message.starts_with("could not parse as YAML: ") => {
-                Some("actionlint")
-            }
-            _ => None,
+            "hadolint/DL1000" => true,
+            "actionlint/syntax-check" => self.message.starts_with("could not parse as YAML: "),
+            _ => false,
         }
     }
 }
@@ -1134,17 +1139,11 @@ pub(crate) fn lint(
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
     for mut item in found {
         item.rule = reported_rule(config, item.rule);
-        let mut severity = if configured(config, &item.rule) {
+        let severity = if configured(config, &item.rule) && !item.is_unparsed() {
             plan.engine_level(&item.rule, &item.path)
         } else {
             item.severity
         };
-        if severity == Severity::Off
-            && let Some(tool) = item.unparsed_by()
-            && !(named(config, tool) && plan.engine_level(tool, &item.path) == Severity::Off)
-        {
-            severity = item.severity;
-        }
         if severity == Severity::Off {
             continue;
         }

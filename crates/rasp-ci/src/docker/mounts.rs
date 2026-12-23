@@ -14,19 +14,20 @@ const SHARING: &[&str] = &["locked", "private", "shared"];
 const RELABEL: &[&str] = &["private", "shared"];
 
 const OPTIONS: [(&str, &str, Shape, &[&str]); 21] = [
+    ("Z", "relabel", Shape::Flag, &["bind"]),
+    ("destination", "target", Shape::Text, TYPES),
+    ("dst", "target", Shape::Text, TYPES),
     ("env", "env", Shape::Text, &["secret", "ssh"]),
     ("from", "from", Shape::Text, &["bind", "cache"]),
     ("gid", "gid", Shape::Text, &["cache", "secret", "ssh"]),
     ("id", "id", Shape::Text, &["cache", "secret", "ssh"]),
     ("mode", "mode", Shape::Text, &["cache", "secret", "ssh"]),
     ("readonly", "access", Shape::Switch, &["bind", "cache"]),
-    ("ro", "access", Shape::Switch, &["bind", "cache"]),
     ("readwrite", "access", Shape::Switch, &["bind", "cache"]),
-    ("rw", "access", Shape::Switch, &["bind", "cache"]),
     ("relabel", "relabel", Shape::OneOf(RELABEL), &["bind"]),
-    ("Z", "relabel", Shape::Flag, &["bind"]),
-    ("z", "relabel", Shape::Flag, &["bind"]),
     ("required", "required", Shape::Switch, &["secret", "ssh"]),
+    ("ro", "access", Shape::Switch, &["bind", "cache"]),
+    ("rw", "access", Shape::Switch, &["bind", "cache"]),
     ("sharing", "sharing", Shape::OneOf(SHARING), &["cache"]),
     ("size", "size", Shape::Text, &["tmpfs"]),
     (
@@ -42,9 +43,8 @@ const OPTIONS: [(&str, &str, Shape, &[&str]); 21] = [
         &["bind", "cache", "secret", "ssh"],
     ),
     ("target", "target", Shape::Text, TYPES),
-    ("dst", "target", Shape::Text, TYPES),
-    ("destination", "target", Shape::Text, TYPES),
     ("uid", "uid", Shape::Text, &["cache", "secret", "ssh"]),
+    ("z", "relabel", Shape::Flag, &["bind"]),
 ];
 
 pub(super) fn run_flags(cursor: &mut Cursor<'_>) -> Parsed<RunFlags> {

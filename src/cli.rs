@@ -1215,7 +1215,17 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
             continue;
         }
         let path = if linted || resolve {
-            canonical.path(&path).unwrap_or(path)
+            let real = canonical.path(&path).unwrap_or_else(|_| path.clone());
+            if real != path && tools::is_built_in(&path) && !tools::is_built_in(&real) {
+                match (path.parent(), path.file_name()) {
+                    (Some(folder), Some(name)) => canonical
+                        .path(folder)
+                        .map_or_else(|_| path.clone(), |folder| folder.join(name)),
+                    _ => path,
+                }
+            } else {
+                real
+            }
         } else {
             path
         };
