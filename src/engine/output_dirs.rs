@@ -7,6 +7,7 @@ use globset::GlobSet;
 use serde_json::Value;
 
 use super::{OUTPUT_DIRS, read_text, relative, tracked};
+use crate::lang::Lang;
 
 static SKIPPED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 static NAMED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
@@ -41,7 +42,7 @@ pub(super) fn is_source(dir: &Path, name: &str) -> bool {
 
 fn full(path: &Path) -> Option<PathBuf> {
     let path = std::path::absolute(path).ok()?;
-    Some(dunce::simplified(&path).to_path_buf())
+    Some(normalized(dunce::simplified(&path)))
 }
 
 pub(super) fn note_skip(dir: &Path) {
@@ -79,6 +80,7 @@ fn every_skip(root: &Path, excludes: &GlobSet) -> Vec<Skipped> {
     let skipped = locked(&SKIPPED).clone();
     skipped
         .into_iter()
+        .filter(|dir| dir.is_dir())
         .filter_map(|dir| {
             let rel = relative(root, &dir);
             if excludes.is_match(&rel) || excludes.is_match(format!("{rel}/rasp-probe")) {
@@ -143,14 +145,24 @@ fn folders_above(dir: &Path) -> Vec<PathBuf> {
     let Some(dir) = full(dir) else {
         return Vec::new();
     };
-    let mut above = Vec::new();
-    for folder in dir.ancestors().skip(1) {
-        above.push(folder.to_path_buf());
-        if folder.join(".git").exists() {
-            break;
-        }
-    }
+    let above: Vec<&Path> = dir.ancestors().skip(1).collect();
+    let kept = above
+        .iter()
+        .position(|folder| folder.join(".git").exists())
+        .map_or_else(
+            || {
+                let here = std::env::current_dir().ok().and_then(|here| full(&here));
+                let within =
+                    |folder: &&&Path| here.as_ref().is_some_and(|here| folder.starts_with(here));
+                above.iter().take_while(within).count().max(1)
+            },
+            |at| at + 1,
+        );
     above
+        .into_iter()
+        .take(kept)
+        .map(Path::to_path_buf)
+        .collect()
 }
 
 fn subfolders(folder: &Path) -> Vec<PathBuf> {
@@ -417,18 +429,22 @@ fn script_outputs(script: &str) -> Vec<&str> {
 }
 
 fn redirect_targets(makefile: &str) -> Vec<&str> {
-    let mut words = makefile.split_whitespace();
     let mut targets = Vec::new();
-    while let Some(word) = words.next() {
-        let target = word.strip_prefix('>').and_then(|rest| {
-            let rest = rest.trim_start_matches('>');
-            if rest.is_empty() {
-                words.next()
-            } else {
-                Some(rest)
-            }
-        });
-        targets.extend(target.map(|target| target.trim_matches(['"', '\'', ';'])));
+    for recipe in makefile.lines().filter(|line| line.starts_with('\t')) {
+        let mut words = recipe
+            .split_whitespace()
+            .take_while(|word| !word.starts_with('#'));
+        while let Some(word) = words.next() {
+            let target = word.strip_prefix('>').and_then(|rest| {
+                let rest = rest.trim_start_matches('>');
+                if rest.is_empty() {
+                    words.next()
+                } else {
+                    Some(rest)
+                }
+            });
+            targets.extend(target.map(|target| target.trim_matches(['"', '\'', ';'])));
+        }
     }
     targets
 }
@@ -539,27 +555,60 @@ fn find_declared_output(dir: &Path, name: &str) -> Option<Why> {
 fn manifest_naming(dir: &Path, parent: &Path) -> Option<PathBuf> {
     let real = dunce::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let own_package = dir.join(PACKAGE_JSON).is_file() && dir.join("src").is_dir();
-    let names = |path: &Path| {
-        [dir, real.as_path()]
-            .iter()
-            .any(|dir| path == *dir || !own_package && path.starts_with(dir))
-    };
     let mut folders = folders_above(dir);
     folders.extend(
         subfolders(parent)
             .into_iter()
             .filter(|folder| folder != dir),
     );
-    folders.iter().find_map(|folder| {
-        declared_in(folder)
-            .outputs
-            .iter()
-            .find(|(path, _)| names(path))
-            .map(|(_, by)| by.clone())
+    let mut inside = None;
+    let mut named = BTreeSet::new();
+    for folder in &folders {
+        for (path, by) in &declared_in(folder).outputs {
+            let Some(below) = [dir, real.as_path()]
+                .iter()
+                .find_map(|dir| path.strip_prefix(dir).ok())
+            else {
+                continue;
+            };
+            if below.as_os_str().is_empty() || !own_package && is_built_into(below) {
+                return Some(by.clone());
+            }
+            if !own_package {
+                _ = named.insert(dir.join(below));
+                _ = inside.get_or_insert_with(|| by.clone());
+            }
+        }
+    }
+    inside.filter(|_| !holds_hand_written_code(dir, &named))
+}
+
+fn is_built_into(below: &Path) -> bool {
+    let name = below.to_string_lossy();
+    below.components().count() == 1
+        && (is_declaration(&name)
+            || below
+                .extension()
+                .and_then(|end| end.to_str())
+                .is_some_and(|end| EMITTED.contains(&end)))
+}
+
+fn holds_hand_written_code(dir: &Path, named: &BTreeSet<PathBuf>) -> bool {
+    let files = files_in(dir);
+    files.iter().any(|name| {
+        !named.contains(&dir.join(name)) && matches!(origin(dir, name, &files), Origin::HandWritten)
     })
 }
 
-const FILES_LOOKED_AT: usize = 200;
+fn files_in(dir: &Path) -> BTreeSet<String> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| !kind.is_dir()))
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect()
+}
 
 const NOT_THE_FOLDER_ITSELF: &[&str] = &[
     "__fixtures__",
@@ -573,10 +622,9 @@ const NOT_THE_FOLDER_ITSELF: &[&str] = &[
     "vendor",
 ];
 
-const HAND_WRITTEN: &[&str] = &[
-    "astro", "bash", "c", "cc", "cpp", "cs", "cts", "dart", "ex", "exs", "go", "h", "hpp", "java",
-    "jsx", "kt", "kts", "less", "lua", "m", "mm", "mts", "php", "py", "rb", "rs", "sass", "scala",
-    "scss", "sh", "sql", "svelte", "swift", "tf", "ts", "tsx", "vue", "zig", "zsh",
+const OTHER_CODE: &[&str] = &[
+    "dart", "ex", "exs", "gql", "graphql", "less", "lua", "m", "mm", "pl", "pm", "proto", "r",
+    "sass", "scala", "zig",
 ];
 
 const EMITTED: &[&str] = &["cjs", "css", "js", "mjs"];
@@ -595,65 +643,59 @@ fn holds_compiled_files(dir: &Path) -> bool {
         return false;
     }
     let mut pending = vec![dir.to_path_buf()];
-    let mut compiled = 0;
+    let mut compiled = false;
     while let Some(folder) = pending.pop() {
-        let mut files = BTreeSet::new();
-        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            match entry.file_type() {
-                Ok(kind) if !kind.is_dir() => _ = files.insert(name),
-                Ok(_)
-                    if !OUTPUT_DIRS.contains(&name.as_str())
-                        && !NOT_THE_FOLDER_ITSELF.contains(&name.as_str()) =>
-                {
-                    pending.push(entry.path());
-                }
-                _ => {}
-            }
-        }
+        pending.extend(subfolders(&folder).into_iter().filter(|inner| {
+            inner.file_name().is_some_and(|name| {
+                let name = name.to_string_lossy();
+                !OUTPUT_DIRS.contains(&name.as_ref())
+                    && !NOT_THE_FOLDER_ITSELF.contains(&name.as_ref())
+            })
+        }));
+        let files = files_in(&folder);
         for name in &files {
             match origin(&folder, name, &files) {
-                Origin::Compiled => compiled += 1,
+                Origin::Compiled => compiled = true,
                 Origin::HandWritten => return false,
                 Origin::Unknown => {}
             }
-            if compiled >= FILES_LOOKED_AT {
-                return true;
-            }
         }
     }
-    compiled > 0
+    compiled
+}
+
+fn is_declaration(name: &str) -> bool {
+    [".d.ts", ".d.mts", ".d.cts"]
+        .iter()
+        .any(|end| name.ends_with(end))
 }
 
 fn origin(folder: &Path, name: &str, files: &BTreeSet<String>) -> Origin {
-    let Some((stem, end)) = name.rsplit_once('.') else {
-        return Origin::Unknown;
-    };
-    let end = end.to_ascii_lowercase();
+    let end = name
+        .rsplit_once('.')
+        .map_or_else(String::new, |(_, end)| end.to_ascii_lowercase());
     let emitted = EMITTED.contains(&end.as_str());
-    if !emitted && !HAND_WRITTEN.contains(&end.as_str()) {
+    let code = emitted
+        || OTHER_CODE.contains(&end.as_str())
+        || !matches!(
+            Lang::detect(name),
+            Lang::Json | Lang::Jsonc | Lang::Markdown | Lang::Text | Lang::Toml | Lang::Yaml
+        );
+    if !code {
         return Origin::Unknown;
     }
     if files.contains(&format!("{name}.map")) {
         return Origin::Compiled;
     }
-    if [".d.ts", ".d.mts", ".d.cts"]
-        .iter()
-        .any(|end| name.ends_with(end))
-    {
+    if is_declaration(name) {
         return Origin::Unknown;
     }
     if !emitted {
         return Origin::HandWritten;
     }
-    let plain = stem.strip_suffix(".min");
-    let paired = plain.map_or_else(
-        || files.contains(&format!("{stem}.min.{end}")),
-        |plain| files.contains(&format!("{plain}.{end}")),
-    );
-    if paired || is_emitted(&folder.join(name)) {
+    if is_emitted(&folder.join(name)) {
         Origin::Compiled
-    } else if plain.is_some() {
+    } else if name.to_ascii_lowercase().ends_with(&format!(".min.{end}")) {
         Origin::Unknown
     } else {
         Origin::HandWritten
@@ -742,7 +784,9 @@ mod tests {
     #[test]
     fn a_makefile_names_its_output_by_a_redirect() {
         assert_eq!(
-            redirect_targets("x:\n\tbuild a > dist/a.yaml\n\tb >>\"out/b\"; c 2>/dev/null\n"),
+            redirect_targets(
+                "# >>> build >>>\nx:\n\tbuild a > dist/a.yaml\n\tb >>\"out/b\"; c 2>/dev/null # d > build\n"
+            ),
             ["dist/a.yaml", "out/b"]
         );
     }

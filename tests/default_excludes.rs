@@ -552,7 +552,7 @@ fn compiled_files_make_a_tracked_folder_output() {
             &["dist/a.js"][..],
             "(() => {\n/******/ \tvar m = {};\n})();\n",
         ),
-        (&["dist/a.js", "dist/a.min.js"][..], "a();\n"),
+        (&["dist/a.js"][..], "a();\n//# sourceMappingURL=a.js.map\n"),
         (
             &["dist/a.js"][..],
             "\"use strict\";\nvar __defProp = Object.defineProperty;\n",
@@ -766,4 +766,132 @@ fn a_named_pipe_in_a_tracked_folder_does_not_hang() {
     let status = Command::new("mkfifo").arg(root.join("build/x.js")).status();
     assert!(status.unwrap().success());
     assert_only(root, &[], &["build/ci.go"]);
+}
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    tree(dir.path(), &[]);
+    for (rel, text) in files {
+        write(dir.path(), rel, text);
+    }
+    git_add(dir.path(), &["."]);
+    dir
+}
+
+fn said(dir: &Path, args: &[&str]) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(dir)
+        .env("RASP_CACHE_DIR", dir.join(".git").join("rasp-cache"))
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[test]
+fn a_path_declared_inside_a_folder_leaves_hand_written_code_checked() {
+    for (manifest, text, declared) in [
+        (
+            "tsconfig.json",
+            r#"{"compilerOptions":{"outDir":"build/types"}}"#,
+            "build/types/a.d.ts",
+        ),
+        (
+            "Makefile",
+            "v:\n\tgit describe > build/VERSION\n",
+            "build/VERSION",
+        ),
+        (
+            "package.json",
+            r#"{"files":["build/icon.png"]}"#,
+            "build/icon.png",
+        ),
+    ] {
+        let dir = project(&[
+            (manifest, text),
+            (declared, "x\n"),
+            ("build/notarize.js", MARKED),
+        ]);
+        let checked = checked(dir.path(), &[]);
+        assert!(
+            checked.contains("build/notarize.js"),
+            "{manifest}: {checked:?}"
+        );
+    }
+}
+
+#[test]
+fn one_hand_written_file_keeps_a_folder_of_compiled_ones() {
+    let compiled = "a();\n//# sourceMappingURL=a.js.map\n";
+    for (name, text) in [
+        ("build/helpers.js", "go();\n"),
+        ("build/installer.ps1", "Get-Item .\n"),
+        ("build/api.proto", "syntax = \"proto3\";\n"),
+        ("build/run.pl", "print 1;\n"),
+        ("build/index.html", "<p></p>\n"),
+    ] {
+        let dir = project(&[
+            ("build/a.js", compiled),
+            ("build/helpers.min.js", "go()\n"),
+            (name, text),
+        ]);
+        let shown = said(dir.path(), &["check"]);
+        assert!(!shown.contains("skipped build"), "{name}: {shown}");
+    }
+    let mut files: Vec<(String, &str)> = (0..220)
+        .map(|n| (format!("build/a{n:03}.js"), compiled))
+        .collect();
+    files.push(("build/zz/hand.sh".to_owned(), MARKED));
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    assert_only(project(&files).path(), &[], &["build/zz/hand.sh"]);
+}
+
+#[test]
+fn an_output_folder_named_with_config_dir_is_skipped() {
+    let dir = project(&[
+        (
+            "tsconfig.base.json",
+            r#"{"compilerOptions":{"outDir":"${configDir}/dist"}}"#,
+        ),
+        ("a/tsconfig.json", r#"{"extends":"../tsconfig.base.json"}"#),
+        ("a/dist/index.js", MARKED),
+        ("index.js", MARKED),
+    ]);
+    assert_only(dir.path(), &[], &["index.js"]);
+}
+
+#[test]
+fn a_folder_named_on_the_command_line_is_not_called_skipped() {
+    let dir = project(&[
+        ("package.json", r#"{"files":["build"]}"#),
+        ("build/a.sh", "echo   1\n"),
+    ]);
+    let shown = said(dir.path(), &["fmt", "--check", "build"]);
+    assert!(
+        shown.contains("build/a.sh") && !shown.contains("skipped build"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn manifests_above_a_project_without_git_are_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "Cargo.toml",
+        "[package]\nname = \"a\"\n[[bin]]\nname = \"x\"\npath = \"project/dist/x.rs\"\n",
+    );
+    write(root, "project/dist/x.rs", MARKED);
+    write(root, "project/dist/y.js", MARKED);
+    write(root, "project/a.js", MARKED);
+    assert_only(&root.join("project"), &[], &["a.js"]);
 }

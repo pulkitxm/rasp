@@ -78,9 +78,23 @@ fn load(path: &Path, seen: &mut HashSet<PathBuf>) -> Options {
     options
 }
 
+fn in_config_dir(dir: &Path, path: String) -> String {
+    match path.split_once("${configDir}") {
+        Some((_, rest)) => absolute(dir, rest.trim_start_matches(['/', '\\'])),
+        None => path,
+    }
+}
+
 pub(crate) fn outputs(config: &Path) -> Vec<PathBuf> {
+    let Some(dir) = config.parent() else {
+        return Vec::new();
+    };
     let options = load(config, &mut HashSet::new());
-    options.out.into_iter().map(PathBuf::from).collect()
+    options
+        .out
+        .into_iter()
+        .map(|out| PathBuf::from(in_config_dir(dir, out)))
+        .collect()
 }
 
 pub(crate) fn included(root: &Path, dir: &Path) -> Option<Patterns> {
@@ -120,13 +134,7 @@ pub(crate) fn included(root: &Path, dir: &Path) -> Option<Patterns> {
 
 pub(crate) fn folders(dir: &Path) -> Option<(String, Option<String>)> {
     let options = load(&dir.join("tsconfig.json"), &mut HashSet::new());
-    let rel = |path: String| {
-        let path = match path.split_once("${configDir}") {
-            Some((_, rest)) => absolute(dir, rest.trim_start_matches(['/', '\\'])),
-            None => path,
-        };
-        super::rel_path(dir, Path::new(&path))
-    };
+    let rel = |path: String| super::rel_path(dir, Path::new(&in_config_dir(dir, path)));
     let out = rel(options.out?);
     let inside = !out.is_empty() && !Path::new(&out).is_absolute();
     inside.then(|| {

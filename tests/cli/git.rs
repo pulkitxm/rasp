@@ -480,6 +480,7 @@ fn a_staged_file_that_is_gone_fails_the_check_only_when_it_would_be_checked() {
         }
         repo.write("app/a.md", BAD);
         repo.git(&["add", "-A"]);
+        repo.write("package.json", "{ \"files\": [\"dist\"] }\n");
         repo.write(".raspignore", "gen/\n");
         repo.write("mine/.gitignore", "*\n");
         repo.write(".ignore", "dot/\n");

@@ -629,6 +629,12 @@ pub(crate) fn walk_by(
                 continue;
             }
         }
+        let asked_for = |dir: &Path| {
+            scope
+                .targets
+                .iter()
+                .any(|target| target.starts_with(dir) && target.is_dir())
+        };
         let walk = Walk {
             start,
             rules,
@@ -636,7 +642,7 @@ pub(crate) fn walk_by(
             wants: &|path| scope.holds(path),
             enters: &|dir| {
                 let pruned = is_pruned_name(start, dir, vendored);
-                if pruned {
+                if pruned && !asked_for(dir) {
                     output_dirs::note_skip(dir);
                 }
                 !pruned
