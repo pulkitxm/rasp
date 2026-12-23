@@ -100,9 +100,9 @@ fn is_plain_escape(after: &[u8]) -> bool {
     }
 }
 
-fn tokenize(source: &str, variant: CssVariant) -> Option<SmallVec<[Token; 24]>> {
+fn tokenize(source: &str, variant: CssVariant, tokens: &mut SmallVec<[Token; 24]>) -> Option<()> {
     let bytes = source.as_bytes();
-    let mut tokens: SmallVec<[Token; 24]> = SmallVec::with_capacity(source.len() / 4);
+    tokens.reserve(source.len() / 4);
     let mut comments = [false; 2];
     let mut depth = 0i32;
     let mut in_url = false;
@@ -215,15 +215,22 @@ fn tokenize(source: &str, variant: CssVariant) -> Option<SmallVec<[Token; 24]>> 
         start = end;
     }
     if comments[1] {
-        move_line_comments_after_commas(source, &mut tokens);
+        move_line_comments_after_commas(source, tokens);
     }
-    if comments != [false; 2] && !has_only_known_comments(source, &tokens) {
+    if comments != [false; 2] && !has_only_known_comments(source, tokens) {
         return None;
     }
-    Some(tokens)
+    Some(())
 }
 
 fn hides_a_url(word: &str, before: &str) -> bool {
+    let ends_in_url = word
+        .len()
+        .checked_sub("url".len())
+        .is_some_and(|from| word.as_bytes()[from..].eq_ignore_ascii_case(b"url"));
+    if !ends_in_url {
+        return false;
+    }
     let is_operator = |c: char| matches!(c, '/' | '%' | '=' | '<' | '>' | '&' | '*');
     let name = word.rsplit(is_operator).next().unwrap_or(word).trim_start_matches('-');
     name.eq_ignore_ascii_case("url") && (word != "url" || before.ends_with('-'))
@@ -512,10 +519,10 @@ struct Frame<'a> {
     call: Option<Call<'a>>,
 }
 
-struct Parser<'a> {
+struct Parser<'a, 't> {
     source: &'a str,
     allocator: &'a Allocator,
-    tokens: SmallVec<[Token; 24]>,
+    tokens: &'t [Token],
     position: usize,
     nodes: SmallVec<[Node<'a>; 16]>,
     frames: SmallVec<[Frame<'a>; 4]>,
@@ -525,7 +532,7 @@ struct Parser<'a> {
     scope: AtRuleScope,
 }
 
-impl<'a> Parser<'a> {
+impl<'a> Parser<'a, '_> {
     fn kind_at(&self, position: usize) -> Option<TokenKind> {
         self.tokens.get(position).map(|token| token.kind)
     }
@@ -875,7 +882,8 @@ fn parse<'a>(
     scope: AtRuleScope,
     allocator: &'a Allocator,
 ) -> Option<Node<'a>> {
-    let tokens = tokenize(source, variant)?;
+    let mut tokens = SmallVec::new();
+    tokenize(source, variant, &mut tokens)?;
     if tokens.is_empty() {
         return None;
     }
@@ -884,7 +892,7 @@ fn parse<'a>(
     let mut parser = Parser {
         source,
         allocator,
-        tokens,
+        tokens: &tokens,
         position: 0,
         nodes: SmallVec::new(),
         frames,
