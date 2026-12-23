@@ -165,13 +165,11 @@ impl<'a> Format<'a, JsFormatContext<'a>>
                 specifiers_iter.peek().map(AsRef::as_ref),
                 Some(ImportDeclarationSpecifier::ImportSpecifier(_))
             )
-            && f.comments().comments_before_character(declaration.span.start, b'}').is_empty()
-            && f.comments()
-                .comments_behind_last_specifier(
-                    declaration.span.start,
-                    declaration.source.span.start,
-                )
-                .is_empty()
+            && f.comments().keeps_single_specifier_on_line(
+                declaration.span.start,
+                self[0].span(),
+                Some(declaration.source.span.start),
+            )
         {
             write!(
                 f,

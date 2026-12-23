@@ -184,10 +184,7 @@ fn format_export_specifiers_block<'a>(
         }
         write!(f, [export_kind, "{"]);
     } else if specifiers.len() == 1
-        && f.comments().comments_before_character(span.start, b'}').is_empty()
-        && source_start.is_none_or(|source_start| {
-            f.comments().comments_behind_last_specifier(span.start, source_start).is_empty()
-        })
+        && f.comments().keeps_single_specifier_on_line(span.start, specifiers[0].span, source_start)
     {
         let space = maybe_space(needs_space).memoized();
         write!(f, [export_kind, "{", space, specifiers.first(), space]);

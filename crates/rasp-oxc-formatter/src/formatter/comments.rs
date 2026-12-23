@@ -748,6 +748,23 @@ impl<'a> Comments<'a> {
         self.moved_ends.filter(|(end, _)| *end == node_end).map(|(_, end)| end)
     }
 
+    /// Whether no comment belongs to the only specifier of an import or export as a whole.
+    /// One between its words belongs to one of them, unless a line break is next to it.
+    pub fn keeps_single_specifier_on_line(
+        &self,
+        start: u32,
+        specifier: Span,
+        source_start: Option<u32>,
+    ) -> bool {
+        self.comments_before_character(start, b'}').iter().all(|comment| {
+            specifier.contains_inclusive(comment.span)
+                && !comment.preceded_by_newline()
+                && !comment.followed_by_newline()
+        }) && source_start.is_none_or(|source_start| {
+            self.comments_behind_last_specifier(specifier.end, source_start).is_empty()
+        })
+    }
+
     /// The comments from `start` to the module source of an import or export that trail its last specifier:
     /// all up to the last one that ends its line or has a token behind it (Prettier's `handleImportSpecifierComments`).
     pub(crate) fn comments_behind_last_specifier(
