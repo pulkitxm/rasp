@@ -29,7 +29,7 @@ The files of the second set below on 4 cores, three runs each, with an empty ras
 | `rasp fmt --check`                                | 155 to 189 s | 402 to 435 s |
 | `clang-format`, 4 processes, 32 files per process | 61 to 66 s   | 240 to 259 s |
 
-rasp does more passes than clang-format: it formats a changed file again until nothing changes and compares the code before and after. These numbers come from the state before files with many `#if` branches became faster. `src/sysdep.c` of emacs, with 288 combinations of branches, took more than a minute of CPU time and now takes 2.3 to 2.6 s. One run of clang-format takes 3.2 s.
+rasp does more passes than clang-format: it formats a changed file again until nothing changes and compares the code before and after. These numbers come from the state before files with many `#if` branches became faster. `src/sysdep.c` of emacs, with 288 combinations of branches, took more than a minute of CPU time and now takes 1.4 s. One run of clang-format takes 3.2 s.
 
 ## Files left out
 
@@ -74,8 +74,9 @@ Two more, found by hand:
 - With `NumericLiteralCase`, numbers in the file names of includes and of `__has_include` stay as they are, and so do the suffixes `I8` to `I64` when digit separators are added.
 - The text of `_Pragma("...")` is never split into two strings.
 - Two equal includes in a row become one only when they name a header. Files such as `x.def` can be included twice for a reason.
-- With `KeepFormFeed`, which the GNU style sets, clang-format copies a form feed before a comment into every line of that comment. Each copy makes the next run move the comment by one more column. rasp keeps the form feed where it is and leaves the comment alone.
-- In a few files clang-format moves the text inside comments on every run. When two runs in a row change nothing else, rasp writes the text from before them.
+- With `KeepFormFeed`, which the GNU style sets, clang-format copies a form feed before a comment into every line of that comment. Each copy makes the next run move the comment by one more column. rasp writes the form feed once, where it was.
+- In a few files clang-format moves the text inside comments by some spaces on every run, for ever. When 16 runs in a row change nothing else, rasp writes the text from before them.
+- An unclosed call inside a call of the same macro of the `Macros` option, as in `T(T(a);`, makes clang-format run for ever. rasp formats it.
 - Code that is nested so deep that it needs more than 64 MB of stack is reported and left as it is. clang-format crashes on it.
 - An Objective-C interface with a `MacroBlockEnd` macro and no `MacroBlockBegin` macro makes clang-format run for ever. rasp formats it.
 

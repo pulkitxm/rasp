@@ -466,6 +466,7 @@ fn run_cpp_passes(style: &FormatStyle, expanded: &FormatStyle, runner: &mut Runn
 
     if style.fix_namespace_comments
         && (runner.holds("namespace", 1)
+            || style.macros.iter().any(|text| text.contains("namespace"))
             || style
                 .namespace_macros
                 .iter()
@@ -475,7 +476,7 @@ fn run_cpp_passes(style: &FormatStyle, expanded: &FormatStyle, runner: &mut Runn
     }
 
     if style.sort_using_declarations != SortUsingDeclarationsOptions::Never
-        && runner.holds("using", 2)
+        && (runner.holds("using", 2) || style.macros.iter().any(|text| text.contains("using")))
     {
         runner.run(|env| process(env, expanded, false, &mut UsingDeclarationsSorter));
     }

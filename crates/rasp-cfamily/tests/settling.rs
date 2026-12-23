@@ -4,9 +4,12 @@ use common::formatted;
 use rasp_cfamily::budget::Limits;
 
 fn settled(config: &str, code: &str) -> String {
-    let limits = Limits::default();
-    let text = formatted(config, "x.c", code, limits).unwrap();
-    assert_eq!(formatted(config, "x.c", &text, limits).unwrap(), text);
+    let limits = Limits {
+        time: Some(std::time::Duration::from_secs(20)),
+        ..Limits::default()
+    };
+    let text = formatted(config, "x.cc", code, limits).unwrap();
+    assert_eq!(formatted(config, "x.cc", &text, limits).unwrap(), text);
     text
 }
 
@@ -36,4 +39,24 @@ fn a_comment_that_settles_after_some_runs_is_followed_to_its_place() {
     let comment = "/**2) 1. barbaz quite_long_word_here 1. ** + 1. 2) x: x: *\n   foo\n* x: barbaz foo 1. ** lock\n *\n * # b barbaz ** @param x:\n* */\nint a;\n";
     let text = settled("BasedOnStyle: LLVM\nColumnLimit: 40\n", comment);
     assert_ne!(text, comment);
+}
+
+#[test]
+fn a_namespace_from_a_macro_of_the_style_is_closed_with_its_name() {
+    let config = "BasedOnStyle: LLVM\nMacros: ['BEG=namespace q {']\n";
+    for start in ["// the namespace q\n", ""] {
+        let code = format!("{start}BEG\nint a;\nint b;\nint c;\n}}\n");
+        let text = settled(config, &code);
+        assert!(text.ends_with("} // namespace q\n"), "{text}");
+    }
+}
+
+#[test]
+fn an_unclosed_call_inside_a_call_of_the_same_macro_ends() {
+    let config = "BasedOnStyle: LLVM\nMacros: ['T(x)=x']\n";
+    for code in ["T(T(a);\n", "T(T(a){\n", "T(T(a), T(b);\nint  c;\n"] {
+        let text = settled(config, code);
+        let letters = |text: &str| text.replace(char::is_whitespace, "");
+        assert_eq!(letters(&text), letters(code));
+    }
 }

@@ -87,7 +87,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             return;
         }
         if self.has_repeated_tokens {
-            self.remove_repeated_tokens();
+            remove_repeated_tokens(&mut self.line, &mut FxHashSet::default());
         }
         let closes_whitesmiths_block = self.line.matching_opening_block_line_index.is_some()
             && self.style.break_before_braces == BraceBreakingStyle::Whitesmiths;
@@ -117,15 +117,6 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         self.format_tok.previous.set(None);
     }
 
-    fn remove_repeated_tokens(&mut self) {
-        let mut seen = FxHashSet::default();
-        let mut nodes = mem::take(&mut self.line.tokens);
-        nodes.reverse();
-        nodes.retain(|node| seen.insert(token_key(node.tok)));
-        nodes.reverse();
-        self.line.tokens = nodes;
-    }
-
     fn finish_expanded_line(&mut self) {
         let line = self.take_line();
         let mut reconstruct = self
@@ -138,7 +129,10 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             self.reconstruct = Some(reconstruct);
             return;
         }
-        let reconstructed = reconstruct.take_result();
+        let mut reconstructed = reconstruct.take_result();
+        if self.has_repeated_tokens {
+            remove_repeated_tokens(&mut reconstructed, &mut FxHashSet::default());
+        }
         let mut expanded = mem::take(&mut self.current_expanded_lines);
         match reconstructed.tokens.first() {
             Some(first) => {
@@ -454,6 +448,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                 break;
             }
         }
+        self.has_repeated_tokens = true;
         self.line.tokens.truncate(1);
         self.tokens.set_position(position);
         self.format_tok = tok;
@@ -478,4 +473,16 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             self.at_end_of_pp_line = false;
         }
     }
+}
+
+fn remove_repeated_tokens(line: &mut UnwrappedLine<'_>, seen: &mut FxHashSet<usize>) {
+    line.tokens.reverse();
+    line.tokens.retain_mut(|node| {
+        for child in node.children.iter_mut().rev() {
+            remove_repeated_tokens(child, seen);
+        }
+        node.children.retain(|child| !child.tokens.is_empty());
+        seen.insert(token_key(node.tok))
+    });
+    line.tokens.reverse();
 }
