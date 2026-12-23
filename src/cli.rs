@@ -2332,8 +2332,14 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let python::Discovered { mut blocks, others } = if stdin || only_plain_files {
         python::Discovered::default()
     } else {
-        python::discovered(&prepared.ruff_args, &prepared.overrides)
-            .unwrap_or_else(|error| python::Discovered::failed(&error))
+        python::discovered(&prepared.ruff_args, &prepared.overrides).unwrap_or_else(|error| {
+            python::Discovered::each(
+                &error,
+                &prepared.paths,
+                &prepared.ruff_args,
+                &prepared.overrides,
+            )
+        })
     };
     blocks.skip(&prepared.root, &prepared.unreadable);
     let range = flags.span()?;

@@ -58,7 +58,7 @@ pub(crate) struct Discovered {
 }
 
 impl Discovered {
-    pub(crate) fn failed(_: &anyhow::Error) -> Self {
+    pub(crate) fn each(_: &anyhow::Error, _: &[PathBuf], _: &[OsString], _: &[String]) -> Self {
         Self::default()
     }
 }

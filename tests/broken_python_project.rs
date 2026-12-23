@@ -78,7 +78,13 @@ fn a_named_markdown_file_with_python_blocks_is_not_clean_when_ruff_cannot_read_a
         ("quotes.md", "```py\nx = \"a\"\n```\n".to_owned(), 2),
         ("simple.md", "```py\nx = 1\n```\n".to_owned(), 2),
         ("broken.md", "```py\nx = = 1\n```\n".to_owned(), 2),
-        ("mark.md", "\u{feff}```py\nx = 1\n```\n".to_owned(), 2),
+        (
+            "mark.md",
+            "\u{feff}# A\n\n```py\nx = 1\n```\n".to_owned(),
+            2,
+        ),
+        ("other.markdown", BLOCK.to_owned(), 0),
+        ("other.MD", BLOCK.to_owned(), 0),
         ("braces.md", "```{python}\nx = 1\n```\n".to_owned(), 2),
         (
             "title.md",
@@ -169,6 +175,12 @@ fn the_python_blocks_of_markdown_are_the_ones_that_ruff_formats() {
             "short.md",
             "````python\nx=1\ny = \"\"\"\n```\n\"\"\"\n````\n",
         ),
+        ("mark.md", "\u{feff}```python\nx=1\n```\n"),
+        (
+            "markoff.md",
+            "\u{feff}<!-- fmt: off -->\n\n```python\nx=1\n```\n",
+        ),
+        ("other.markdown", "```python\nx=1\n```\n"),
         ("mixed.md", "```python\nx=1\ny = \"\"\"\n~~~\n\"\"\"\n```\n"),
         ("inline.md", "```python``` text\n"),
         ("shell.md", "```sh\nx=1\n```\n"),
@@ -201,6 +213,7 @@ fn nested(root_config: &str, nested_config: &str) -> tempfile::TempDir {
         ("bad dir/pyproject.toml", nested_config),
         ("bad dir/doc.md", BLOCK),
         ("bad dir/plain.md", "# A\n"),
+        ("bad dir/other.markdown", BLOCK),
     ] {
         std::fs::write(root.join(name), text).unwrap();
     }
@@ -278,4 +291,17 @@ fn a_repaired_config_formats_the_blocks_of_a_file_that_was_told() {
     .unwrap();
     let output = rasp(project.path(), &["fmt", "--check", "doc.md"]);
     assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn a_named_markdown_file_beside_a_broken_config_is_formatted_whole() {
+    let project = nested("", "[tool.ruff]\nline-length = \"x\"\n");
+    let doc = project.path().join("doc.md");
+    std::fs::write(&doc, "```py\nx=1\n```\n").unwrap();
+    let output = rasp(project.path(), &["fmt", "doc.md", "bad dir/doc.md"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(2), "{stdout}");
+    assert_eq!(std::fs::read_to_string(&doc).unwrap(), BLOCK, "{stdout}");
+    assert_eq!(stdout.matches("failed ").count(), 1, "{stdout}");
+    assert!(stdout.contains("failed bad dir/doc.md  "), "{stdout}");
 }
