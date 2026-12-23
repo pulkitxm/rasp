@@ -103,6 +103,13 @@ fn lint_fix_leaves_what_could_change_a_script() {
         "#!/bin/sh\nmain() {\n\ttrue;. ./lib.sh\n\techo \"`hi`\"\n}\nmain\n",
         "#!/bin/sh\nmain() {\n\tX=1 . ./lib.sh\n\techo \"`hi`\"\n}\nmain\n",
         "#!/bin/sh\nmain() {\n\teval '.' ./lib.sh\n\techo \"`hi`\"\n}\nmain\n",
+        "#!/bin/sh\nif [ -n \"$N\" ]; then\n\tx=`[[ a =~ b ]] || echo n`\n\techo \"$x\"\nfi\n",
+        "#!/bin/bash\nif [ -n \"$N\" ]; then\n\tx=`echo \"${N^^}\"`\n\techo \"$x\"\nfi\n",
+        "#!/bin/bash\n# shellcheck enable=require-variable-braces\nprog=a\necho $\"Start `date` $prog: \"\n",
+        "#!/bin/sh\ntail -n 2 \"$0\"\nexit 0\nuse `make install` to\ninstall\n",
+        "#!/bin/sh\nx=`echo }{`\necho \"$x\"\n",
+        "#!/bin/bash\ny=`>o fi`\necho \"$y\"\n",
+        "# shellcheck shell=sh enable=require-variable-braces\nx=a\necho \"$x[1]\" \"$x:h\"\n",
         "#!/bin/bash\nx=`\ndie\n`\necho \"$x\"\n",
         "#!/bin/ksh\nx=`echo }`\necho \"$x\"\n",
         "#!/bin/mksh\nf() { echo \"`hi`\"; }\nalias hi='echo hello'\nf\n",
@@ -299,4 +306,26 @@ fn a_script_that_names_its_folder_is_still_fixed() {
     let output = command(dir.path(), &["lint", "--fix"]).output().unwrap();
     let after = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
     assert_eq!(after, script.replace("`date`", "$(date)"), "{output:?}");
+}
+
+#[test]
+fn a_key_with_brackets_is_linted() {
+    for line in [
+        "m[\"]]\"]=1",
+        "m[']]']+=1",
+        "m=([\"]]\"]=1)",
+        "m[\"a]]b\"]=1",
+    ] {
+        let dir = project(&[(
+            "a.sh",
+            &format!("#!/bin/bash\ndeclare -A m\n{line}\necho $1 \"${{m[*]}}\"\n"),
+        )]);
+        let output = command(dir.path(), &["lint"]).output().unwrap();
+        let shown = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            shown.contains("SC2086"),
+            "{line}: {shown} {}",
+            errors(&output)
+        );
+    }
 }

@@ -223,9 +223,9 @@ fn index_end(text: &str) -> Option<usize> {
         match c {
             '\\' => _ = chars.next(),
             '[' => open += 1,
+            _ if open == 0 => return None,
             ']' if open == 1 => return Some(at + 1),
             ']' => open -= 1,
-            _ if open == 0 => return None,
             _ => {}
         }
     }

@@ -45,7 +45,7 @@ fn official_findings(tool: &Path, file: &Path) -> Option<BTreeSet<Place>> {
 }
 
 fn our_findings(file: &Path) -> Result<BTreeSet<Place>, String> {
-    let bytes = std::fs::read(file).expect("a script");
+    let bytes = std::fs::read(file).map_err(|error| error.to_string())?;
     let found = lint(file, &decode(&bytes), LintOptions::default())?;
     let places = found.into_iter().map(|found| {
         let level = match found.severity {

@@ -115,7 +115,10 @@ These differences are open:
 
 2,000 of the scripts of up to 30,000 bytes, chosen at random, were also compared with Windows line ends. One differs, in SC2086.
 
-Rare differences are open in odd code that no file of the projects has.
+Rare differences are open in odd code that no file of the projects has:
+
+- `m[{a,b}]=1` is valid for an associative array. The official tool checks the script, and rasp says that it cannot read it.
+- `let i=i+1; # next` is formatted by shfmt to `let i=i+1 # next`, which shfmt cannot read again. rasp leaves the file as it was, with a message.
 
 Flaws of the official tool found on the way:
 

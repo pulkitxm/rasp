@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+mod fixes;
+
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -6,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 
 use anyhow::{Result, anyhow};
+use fixes::SafeFixes;
 use rasp_shell::{
     Config, Finding, Formatter, Lang, LintOptions, Options, Severity as Level, Style,
 };
@@ -206,7 +209,7 @@ fn check(
     };
     let findings = rasp_shell::lint(Path::new(&script.rel), &text, options)?;
     let source = std::str::from_utf8(&script.bytes).ok();
-    let early = source.is_some_and(|text| reads_substitutions_early(&script.rel, text));
+    let safe = source.map(|text| SafeFixes::new(&script.rel, text));
     Ok(findings
         .into_iter()
         .map(|finding| {
@@ -214,24 +217,13 @@ fn check(
                 Some((path, _)) if finding.in_config => crate::engine::relative(root, path),
                 _ => script.rel.clone(),
             };
-            found(path, finding, source, early)
+            let keeps = safe.as_ref().is_some_and(|safe| safe.allows(&finding));
+            found(path, finding, keeps)
         })
         .collect())
 }
 
-fn found(path: String, finding: Finding, source: Option<&str>, early: bool) -> Found {
-    let code = finding.code;
-    let keeps = !finding.fix.is_empty()
-        && source.is_some_and(|text| {
-            let fixed = text.get(finding.start..finding.end);
-            let after_dollar = ends_with_dollar(text.get(..finding.start).unwrap_or_default());
-            fixed.is_some_and(|fixed| match code {
-                _ if after_dollar => false,
-                2250 => stays_one_variable(fixed, text.get(finding.end..).unwrap_or_default()),
-                2006 => !early && moves_out_of_backquotes(fixed),
-                _ => false,
-            })
-        });
+fn found(path: String, finding: Finding, keeps: bool) -> Found {
     let edits = finding.fix.iter().filter(|_| keeps);
     let fixes = edits.map(|edit| Fix {
         start: edit.start,
@@ -252,81 +244,6 @@ fn found(path: String, finding: Finding, source: Option<&str>, early: bool) -> F
         message: finding.message,
         fixes: fixes.collect(),
     }
-}
-
-fn reads_substitutions_early(path: &str, text: &str) -> bool {
-    let mut head = text
-        .lines()
-        .take_while(|line| line.is_empty() || line.starts_with(['#', '\u{feff}']));
-    path.ends_with("ksh")
-        || head.any(|line| line.contains("ksh"))
-        || text.contains("alias")
-        || text.lines().any(reads_another_file)
-}
-
-fn ends_with_dollar(before: &str) -> bool {
-    let mut before = before;
-    while let Some(rest) = before
-        .strip_suffix("\\\n")
-        .or_else(|| before.strip_suffix("\\\r\n"))
-    {
-        before = rest;
-    }
-    before.ends_with('$')
-}
-
-fn stays_one_variable(variable: &str, after: &str) -> bool {
-    let joins = |c: char| c.is_alphanumeric() || c == '_';
-    variable.is_ascii()
-        && !variable.contains('\\')
-        && !after.starts_with(['{', ',', '}'])
-        && !after.starts_with("\\\n")
-        && !after.starts_with("\\\r")
-        && !after
-            .strip_prefix('"')
-            .is_some_and(|after| after.starts_with(joins))
-}
-
-fn reads_another_file(line: &str) -> bool {
-    let starts = |c: char| c.is_whitespace() || ";&|()`\"'\\{!".contains(c);
-    let sources = |(at, _): (usize, &str)| {
-        let before = line.get(..at).unwrap_or_default();
-        let after = line.get(at + 1..).unwrap_or_default();
-        let file = after.trim_start_matches(['"', '\'']);
-        let operand = file.trim_start();
-        (before.is_empty() || before.ends_with(starts))
-            && !before.trim_end().ends_with("find")
-            && (file.starts_with('\\') || operand.len() < file.len() && !operand.is_empty())
-            && !operand.starts_with([';', '&', '|', ')'])
-    };
-    !line.trim_start().starts_with('#')
-        && (line.match_indices('.').any(sources) || line.split(starts).any(|word| word == "source"))
-}
-
-const ONLY_IN_BACKQUOTES: [&str; 9] = [
-    "case", "coproc", "end", "foreach", "function", "in", "repeat", "select", "time",
-];
-
-fn moves_out_of_backquotes(text: &str) -> bool {
-    let Some(inner) = text
-        .strip_prefix('`')
-        .and_then(|text| text.strip_suffix('`'))
-    else {
-        return false;
-    };
-    let bare = inner.replace("$(", "");
-    !bare.contains('(')
-        && !inner.contains(['\\', '#', '`'])
-        && inner.matches('{').count() == inner.matches('}').count()
-        && !inner.contains("|&")
-        && !inner.contains("LINENO")
-        && !inner.contains("<<")
-        && !inner.contains('\n')
-        && !inner
-            .split(|c: char| !c.is_alphanumeric() && c != '_')
-            .any(|word| ONLY_IN_BACKQUOTES.contains(&word))
-        && rasp_shell::same_script(inner, inner)
-        && rasp_shell::same_script(text, &format!("$({inner})"))
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
