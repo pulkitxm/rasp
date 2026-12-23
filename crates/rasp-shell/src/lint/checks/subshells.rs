@@ -11,7 +11,7 @@ use crate::walk::Node;
 
 struct Set<'v> {
     used: &'v Use<'v>,
-    scopes: Vec<Id>,
+    scope: Option<Id>,
 }
 
 pub(super) fn run(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
@@ -27,20 +27,23 @@ pub(super) fn run(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
         .filter(|(_, used)| !matches!(used.name.as_ref(), "IFS" | "_"))
         .collect();
     events.sort_by_key(|(_, used)| used.order);
+    let scopes = scopes(tree, last_stays);
     let mut state: HashMap<&str, Set<'_>> = HashMap::new();
     for (sets, used) in events {
-        let scopes = scopes(tree, used.at, last_stays);
+        let scope = scopes.get(used.at).copied().flatten();
         let known = state.get(used.name.as_ref());
         if sets {
-            if known.is_none_or(|known| known.scopes != scopes) {
-                drop(state.insert(used.name.as_ref(), Set { used, scopes }));
+            if known.is_none_or(|known| known.scope != scope) {
+                _ = state.insert(used.name.as_ref(), Set { used, scope });
             }
             continue;
         }
         let Some(known) = known else {
             continue;
         };
-        if known.scopes.iter().all(|scope| scopes.contains(scope))
+        if known
+            .scope
+            .is_none_or(|scope| is_within(tree, used.at, scope))
             || !same_function(tree, used.at, known.used.at)
         {
             continue;
@@ -66,7 +69,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
 fn same_function(tree: &Tree<'_>, reads: Id, sets: Id) -> bool {
     tree.ancestors(reads)
         .find(|id| matches!(tree.node(*id), Node::Command(Command::Func(_))))
-        .is_none_or(|func| tree.ancestors(sets).any(|id| id == func))
+        .is_none_or(|func| sets != func && is_within(tree, sets, func))
 }
 
 fn has_lastpipe(tree: &Tree<'_>) -> bool {
@@ -78,11 +81,18 @@ fn has_lastpipe(tree: &Tree<'_>) -> bool {
     })
 }
 
-fn scopes(tree: &Tree<'_>, id: Id, last_stays: bool) -> Vec<Id> {
-    std::iter::once(id)
-        .chain(tree.ancestors(id))
-        .filter(|id| is_scope(tree, *id, last_stays))
-        .collect()
+fn is_within(tree: &Tree<'_>, id: Id, outer: Id) -> bool {
+    (outer..tree.after(outer)).contains(&id)
+}
+
+fn scopes(tree: &Tree<'_>, last_stays: bool) -> Vec<Option<Id>> {
+    let mut scopes: Vec<Option<Id>> = Vec::with_capacity(tree.len());
+    for id in 0..tree.len() {
+        let above = || scopes.get(tree.parent(id)?).copied().flatten();
+        let scope = is_scope(tree, id, last_stays).then_some(id).or_else(above);
+        scopes.push(scope);
+    }
+    scopes
 }
 
 fn is_scope(tree: &Tree<'_>, id: Id, last_stays: bool) -> bool {
