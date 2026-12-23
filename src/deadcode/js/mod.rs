@@ -1227,7 +1227,7 @@ fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
     let mut files = Vec::new();
     let mut packages = Vec::new();
     let Ok(import) = regex::Regex::new(
-        r#"(?m)^\s*(?:import\b[^"'\n]*|\}\s*from\s*)["']([^"']+)["']|^<<<\s*(\S+?\.\w+)"#,
+        r#"(?m)^\s*(?:import\b[^"'\n(]*|\}\s*from\s*)["']([^"']+)["']|^<<<\s*(\S+?\.\w+)|\bimport\(\s*["']((?:\.|@/)[^"']+)["']"#,
     ) else {
         return (files, packages);
     };
@@ -1243,7 +1243,7 @@ fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
             continue;
         };
         for found in import.captures_iter(&text) {
-            let Some(value) = found.get(1).or_else(|| found.get(2)).map(|m| m.as_str()) else {
+            let Some(value) = found.iter().skip(1).flatten().next().map(|m| m.as_str()) else {
                 continue;
             };
             let from = path.parent().unwrap_or(dir);
@@ -1399,9 +1399,10 @@ fn config_words(path: &Path, text: &str) -> Vec<String> {
         let mut runs = Vec::new();
         yaml_runs(
             &serde_yaml_ng::from_str(text).unwrap_or_default(),
+            None,
             &mut runs,
         );
-        return runs.iter().flat_map(|run| tokens(run)).collect();
+        return runs.iter().flat_map(|(_, run)| tokens(run)).collect();
     }
     let value = json5::from_str::<Json>(text)
         .ok()
@@ -1660,27 +1661,49 @@ fn workflow_scripts(root: &Path) -> Vec<String> {
         let Ok(value) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text) else {
             continue;
         };
-        yaml_runs(&value, &mut out);
+        let mut runs = Runs::new();
+        yaml_runs(&value, None, &mut runs);
+        out.extend(commands(runs));
     }
     out
 }
 
-fn yaml_runs(value: &serde_yaml_ng::Value, out: &mut Vec<String>) {
+type Runs = Vec<(Option<String>, String)>;
+
+fn yaml_runs(value: &serde_yaml_ng::Value, folder: Option<&str>, out: &mut Runs) {
+    const FOLDER: &str = "working-directory";
     match value {
         serde_yaml_ng::Value::Mapping(map) => {
+            let folder = map
+                .get(FOLDER)
+                .or_else(|| map.get("defaults")?.get("run")?.get(FOLDER))
+                .and_then(serde_yaml_ng::Value::as_str)
+                .or(folder);
             for (k, v) in map {
                 if k.as_str() == Some("run")
                     && let Some(s) = v.as_str()
                 {
-                    out.push(s.to_owned());
+                    out.push((folder.map(str::to_owned), s.to_owned()));
                 } else {
-                    yaml_runs(v, out);
+                    yaml_runs(v, folder, out);
                 }
             }
         }
-        serde_yaml_ng::Value::Sequence(items) => items.iter().for_each(|v| yaml_runs(v, out)),
+        serde_yaml_ng::Value::Sequence(items) => {
+            for item in items {
+                yaml_runs(item, folder, out);
+            }
+        }
         _ => {}
     }
+}
+
+fn commands(runs: Runs) -> impl Iterator<Item = String> {
+    runs.into_iter().map(|(folder, run)| {
+        folder
+            .filter(|folder| !folder.contains(['\'', '\n']))
+            .map_or_else(|| run.clone(), |folder| format!("cd '{folder}'\n{run}"))
+    })
 }
 
 const COMPILERS: &[&str] = &[
@@ -1720,7 +1743,9 @@ fn hook_scripts(root: &Path) -> Vec<String> {
         if let Ok(text) = crate::engine::read_text(root.join(name))
             && let Ok(value) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text)
         {
-            yaml_runs(&value, &mut out);
+            let mut runs = Runs::new();
+            yaml_runs(&value, None, &mut runs);
+            out.extend(commands(runs));
         }
     }
     out
