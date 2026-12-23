@@ -35,22 +35,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // The tree-derived comment (layout decisions ask before printing) is the one left to print:
         // a parent that prints a comment before the union by other means than its generated `fmt` breaks this
         let pending = f.context().comments().comments_before(self.span.start);
-        debug_assert_eq!(
-            first_member_comment(self, f)
-                .filter(|_| self.types.len() > 1)
-                .map(|comment| comment.span),
-            pending[comments_before_first_pipe(self, pending, f).len()..]
-                .last()
-                .filter(|comment| {
-                    self.types.len() > 1
-                        && comment.kind == CommentKind::SingleLineBlock
-                        && !comment.followed_by_newline()
-                        && f.source_text().all_bytes_match(comment.span.end, self.span.start, |b| {
-                            b.is_ascii_whitespace() || b == b'('
-                        })
-                })
-                .map(|comment| comment.span),
-            "the union's first member comment from the tree disagrees with the comments left to print"
+        debug_assert!(
+            types.len() <= 1 || pending.ends_with(first_member_comments(self, f)),
+            "the union's first member comments from the tree disagree with the comments left to print"
         );
         // ```ts
         // {
@@ -332,8 +319,6 @@ fn comments_inside_parentheses<'a>(
     inside
 }
 
-/// The start of the last `)` known to close around `union`, or its own end when there is none.
-/// Before a `[` or `?` every `)` does; elsewhere one may belong to a parent (`(x: keyof (A | B)) => C`).
 fn last_closing_paren(union: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<'_, '_>) -> u32 {
     let mut end = union.span.end;
     let mut parent = union.parent();
@@ -543,10 +528,6 @@ pub fn should_hug_type(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<
         return false;
     }
 
-    // `({ a: string } | null /* comment */)[]`
-    //                        ^^^^^^^^^^^^^
-    // The hugged layout prints no comments before the kept `)`,
-    // and behind it a comment of several lines cuts the type off before a `[` or `?`
     if !node.needs_parentheses(f) {
         return true;
     }
@@ -627,19 +608,6 @@ fn leading_comments<'a>(
         gap_end = comment.span.start;
     }
     &before[first..]
-}
-
-/// The comment the union prints behind its leading `|`, as its first member's:
-/// its last leading comment, a single-line block on its line, inside kept parentheses.
-/// A `(` in between is one the union drops (DIVERGENCES.md#union-hug-comment-before-dropped-paren).
-/// `TSUnionType::write` asserts in debug builds that it is the comment left for it to print.
-fn first_member_comment<'a>(
-    node: &AstNode<'_, '_, TSUnionType<'_>>,
-    f: &JsFormatter<'_, 'a>,
-) -> Option<&'a Comment> {
-    first_member_comments(node, f).last().filter(|comment| {
-        comment.kind == CommentKind::SingleLineBlock && !comment.followed_by_newline()
-    })
 }
 
 /// Position-based variant of the generated `fmt`'s `is_span_suppressed`
@@ -759,6 +727,21 @@ fn should_indent_alias_union<'a>(
     )
 }
 
+fn has_comment_before_member<'a>(
+    member: &AstNode<'_, 'a, TSType<'a>>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool {
+    let start = member.span().start;
+    let comments = f.context().comments().comments_before(start);
+    let keeps_parentheses =
+        union_prints_itself(member.as_ref(), f.comments()) && member.needs_parentheses(f);
+    if keeps_parentheses {
+        outer_leading_comments_len(comments, start, true, f) > 0
+    } else {
+        !comments.is_empty()
+    }
+}
+
 fn format_union_types<'a>(
     node: &AstNode<'_, 'a, ArenaVec<'a, TSType<'a>>>,
     mut suppressed_node_span: Span,
@@ -768,8 +751,7 @@ fn format_union_types<'a>(
     let mut node_iter = node.iter().peekable();
     while let Some(element) = node_iter.next() {
         let element_span = element.span();
-        let has_leading_comment =
-            !should_hug && f.comments().has_comment_before(element_span.start);
+        let has_leading_comment = !should_hug && has_comment_before_member(&element, f);
         if suppressed_node_span == element_span
             || f.comments().has_trailing_suppression_comment(element_span.end)
         {

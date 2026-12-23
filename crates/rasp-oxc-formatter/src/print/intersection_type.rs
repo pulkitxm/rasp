@@ -92,7 +92,6 @@ fn format_intersection_types<'a>(
     }
 }
 
-/// The union that `ty` is without the one-member unions and intersections around it
 pub fn union_operand<'b, 'a>(mut ty: &'b TSType<'a>) -> Option<&'b TSUnionType<'a>> {
     loop {
         let types = match ty {

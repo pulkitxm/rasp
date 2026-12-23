@@ -389,8 +389,6 @@ impl<'a> Comments<'a> {
         self.comment_run_before_closing_paren(self.comments_after(pos), pos)
     }
 
-    /// The start of the `)` after `pos` with only whitespace and comments between (a lexical byte scan, see the module doc):
-    /// the first one, or with `last` the last of a run of them.
     pub(crate) fn closing_paren_after(&self, pos: u32, last: bool) -> Option<u32> {
         let source_end = u32::try_from(self.source_text.len()).unwrap();
         gap_segments(self.all_comments_after(pos), pos, source_end)

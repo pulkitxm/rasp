@@ -384,6 +384,38 @@ type A4 = C
 & (/* a */ A | B);
 ";
 
+const COMMENT_BEHIND_A_MEMBER: &str = "type A1 = Z | (/* a */ A | B)
+// b
+ | Y;
+type A2 = Z | /* a */ (A | B)
+// b
+ | Y;
+type A3 = Z | /* a */ A
+// b
+ | Y;
+";
+
+const BEHIND_A_KEPT_PARENTHESIS: &str = "foo(a // x
+) /* y */;
+foo(a // x
+) // y
+;
+x = foo(a // x
+) /* y */ + b;
+const f = (a // x
+) /* y */ => a;
+";
+
+#[test]
+fn a_comment_behind_a_member_lines_up_with_the_pipes() {
+    assert_matches_prettier("behind.ts", COMMENT_BEHIND_A_MEMBER);
+}
+
+#[test]
+fn a_comment_behind_a_kept_parenthesis_stays_on_its_line() {
+    assert_matches_prettier("calls.js", BEHIND_A_KEPT_PARENTHESIS);
+}
+
 #[test]
 fn a_block_comment_after_a_line_comment_is_printed_once_before_the_union() {
     assert_matches_prettier("found.ts", FUZZ_FIND);
