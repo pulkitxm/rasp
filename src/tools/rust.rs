@@ -332,7 +332,8 @@ fn keeps_line_endings(rustfmt: &Path, dir: &Path) -> bool {
         .entry(dir.to_path_buf())
         .or_insert_with(|| {
             Command::new(rustfmt)
-                .args(["--print-config", "current", "."])
+                .args(["--print-config", "current"])
+                .arg(dir.join("lib.rs"))
                 .env("RUSTUP_AUTO_INSTALL", "0")
                 .current_dir(dir)
                 .output()
