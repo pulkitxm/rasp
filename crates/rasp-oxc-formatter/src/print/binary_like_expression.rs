@@ -203,20 +203,22 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
         f.context().is_embedded_root(parent)
     }
 
-    fn should_inline_logical_expression(&self) -> bool {
+    fn should_inline_logical_expression(&self, f: &JsFormatter<'_, '_>) -> bool {
         let Self::LogicalExpression(logical) = self else {
             return false;
         };
-        Self::can_inline_logical_expr(logical)
+        Self::can_inline_logical_expr(logical, f)
     }
 
-    pub fn can_inline_logical_expr(logical: &LogicalExpression) -> bool {
-        match &logical.right {
+    /// The parentheses of a type cast hide what they hold: `a || /** @type {T} */ ({ b })`
+    pub fn can_inline_logical_expr(logical: &LogicalExpression, f: &JsFormatter<'_, '_>) -> bool {
+        let can_inline = match &logical.right {
             Expression::ObjectExpression(object) => !object.properties.is_empty(),
             Expression::ArrayExpression(array) => !array.elements.is_empty(),
             Expression::JSXElement(_) | Expression::JSXFragment(_) => true,
             _ => false,
-        }
+        };
+        can_inline && !is_cast_target(logical.right.span(), f)
     }
 
     /// This function checks whether the chain of logical/binary expressions **should not** be indented
@@ -350,7 +352,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLikeExpression<'a, '_> {
 
 impl<'a> BinaryLikeExpression<'a, '_> {
     fn fmt_indented(&self, should_indent_if_inlines: bool, f: &mut JsFormatter<'_, 'a>) {
-        let inline_logical_expression = self.should_inline_logical_expression();
+        let inline_logical_expression = self.should_inline_logical_expression(f);
 
         // is_inside_condition is always false here (we returned early if true)
         let parts = split_into_left_and_right_sides(*self, false, f);
@@ -360,7 +362,7 @@ impl<'a> BinaryLikeExpression<'a, '_> {
             && parts.iter().all(|part| match part {
                 BinaryLeftOrRightSide::Left { .. } => true,
                 BinaryLeftOrRightSide::Right { parent, .. } => {
-                    parent.should_inline_logical_expression()
+                    parent.should_inline_logical_expression(f)
                 }
             });
 
@@ -580,7 +582,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                     if binary_like_expression.is_vue_filter(f) {
                         return write!(f, [soft_line_break_or_space(), "| ", &right]);
                     }
-                    if binary_like_expression.should_inline_logical_expression() {
+                    if binary_like_expression.should_inline_logical_expression(f) {
                         write!(f, [space(), binary_like_expression.operator(), space()]);
 
                         if !right.is_jsx()

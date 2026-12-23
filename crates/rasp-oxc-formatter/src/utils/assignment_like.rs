@@ -1043,7 +1043,7 @@ fn should_break_after_operator<'a>(
         | Expression::PrivateInExpression(_)
         | Expression::SequenceExpression(_) => true,
         Expression::LogicalExpression(logical) => {
-            !BinaryLikeExpression::can_inline_logical_expr(logical)
+            !BinaryLikeExpression::can_inline_logical_expr(logical, f)
         }
         Expression::ConditionalExpression(conditional) if f.options().experimental_ternaries => {
             breaks_after_operator(conditional, f)
@@ -1053,7 +1053,7 @@ fn should_break_after_operator<'a>(
             test if is_cast_target(test.span(), f) => false,
             Expression::BinaryExpression(_) | Expression::PrivateInExpression(_) => true,
             Expression::LogicalExpression(logical) => {
-                !BinaryLikeExpression::can_inline_logical_expr(logical)
+                !BinaryLikeExpression::can_inline_logical_expr(logical, f)
             }
             _ => false,
         },

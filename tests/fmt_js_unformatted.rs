@@ -4009,6 +4009,17 @@ new (a()
 ();
 ";
 
+const TYPE_CASTS_BEHIND_A_LOGICAL_OPERATOR: &str = "const state =
+   this.state_ ||
+   /** @type {?} */ ({
+       layer: this,
+managed: managed === undefined ? true : managed,
+    });
+state = this.state_ && /** @type {?} */ ({ layer: this, managed: managed === undefined ? true : managed });
+x = a || /** @type {T} */ ([b, c, dddddddddddddddddddddddddddddd, eeeeeeeeeeeeeeeeeeeeeeeeeeee]);
+if (a || /** @type {T} */ ({ b, c, dddddddddddddddddddddddddddddd, eeeeeeeeeeeeeeeeeeeeeeeeeeee })) f;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5262,6 +5273,11 @@ fn long_members_break_inside_a_type_cast() {
 #[test]
 fn comments_around_new_without_arguments_match_prettier() {
     assert_matches_prettier("a.ts", COMMENTS_AROUND_NEW_WITHOUT_ARGUMENTS);
+}
+
+#[test]
+fn a_type_cast_behind_a_logical_operator_goes_on_its_own_line() {
+    assert_matches_prettier("a.js", TYPE_CASTS_BEHIND_A_LOGICAL_OPERATOR);
 }
 
 fn assert_keeps(name: &str, source: &str) {
