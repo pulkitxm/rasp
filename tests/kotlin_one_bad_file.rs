@@ -157,7 +157,7 @@ fn a_fix_over_the_limit_is_named_although_the_lint_is_not() {
         ]);
         let (code, text) = project.rasp(&["lint", "--fix", "."]);
         let is_fixed = project.read("Main.kt") != source.as_bytes();
-        let is_named = text.contains("Kotlin fixes left Main.kt as it was: ktlint used more than");
+        let is_named = text.contains("could not fix its files: Main.kt: ktlint used more than");
         assert!(is_fixed != is_named, "{memory} {code:?}: {text}");
         assert_eq!(code == Some(2), is_named, "{memory} {code:?}: {text}");
         if is_fixed {
