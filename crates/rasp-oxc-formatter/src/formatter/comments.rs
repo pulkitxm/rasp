@@ -1141,6 +1141,14 @@ impl<'a> Comments<'a> {
             .is_some_and(|comment| !comment.preceded_by_newline())
     }
 
+    /// Whether a comment stands between the `(` behind `start` and the `)` that ends at `end`.
+    pub fn has_comment_in_empty_parentheses(&self, start: u32, end: u32) -> bool {
+        self.all_comments_in_range(start, end).as_slice().last().is_some_and(|last| {
+            let open = self.position_after_character(start, b'(');
+            open <= last.span.start
+        })
+    }
+
     /// Position-based variant of [`Self::comments_before`].
     pub fn all_comments_before(&self, pos: u32) -> &'a [Comment] {
         &self.inner[..self.inner.partition_point(|comment| comment.span.end <= pos)]

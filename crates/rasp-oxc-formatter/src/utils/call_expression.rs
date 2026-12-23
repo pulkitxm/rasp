@@ -55,14 +55,14 @@ pub fn has_dangling_comment(expression: &Expression<'_>, comments: &Comments<'_>
             || !comments.has_any_comment_in_range(parameters.span.start, parameters.span.end)
     };
     let (start, end) = match expression {
-        Expression::CallExpression(call) if call.arguments.is_empty() => (
-            call.type_arguments.as_ref().map_or(call.callee.span().end, |it| it.span.end),
-            call.span.end,
-        ),
-        Expression::NewExpression(new) if new.arguments.is_empty() => (
-            new.type_arguments.as_ref().map_or(new.callee.span().end, |it| it.span.end),
-            new.span.end,
-        ),
+        Expression::CallExpression(call) if call.arguments.is_empty() => {
+            let end = call.type_arguments.as_ref().map_or(call.callee.span().end, |it| it.span.end);
+            return comments.has_comment_in_empty_parentheses(end, call.span.end);
+        }
+        Expression::NewExpression(new) if new.arguments.is_empty() => {
+            let end = new.type_arguments.as_ref().map_or(new.callee.span().end, |it| it.span.end);
+            return comments.has_comment_in_empty_parentheses(end, new.span.end);
+        }
         Expression::ObjectExpression(object) if object.properties.is_empty() => {
             (object.span.start, object.span.end)
         }

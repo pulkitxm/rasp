@@ -3566,6 +3566,18 @@ class A { f(a /* c1 */): T // c2
 ; }
 ";
 
+const COMMENTS_IN_FRONT_OF_EMPTY_PARENTHESES: &str = "x = !a /* c */();
+x = typeof a /* c */();
+x = !new B /* c */();
+x = !a // c
+();
+x = !a(/* c */);
+x = !a(b /* c */);
+x = !a.b /* c */(b);
+x = !a /* c */ /* d */(b /* e */);
+x = !(a() /* c */);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4660,6 +4672,11 @@ fn a_comment_in_front_of_the_parameters_of_a_typed_method_goes_behind_its_type_p
 #[test]
 fn comments_at_the_end_of_a_method_without_a_body_stay_in_order() {
     assert_matches_prettier("a.ts", COMMENTS_AT_THE_END_OF_A_METHOD_WITHOUT_A_BODY);
+}
+
+#[test]
+fn a_comment_in_front_of_empty_parentheses_adds_none_around_an_operand() {
+    assert_matches_prettier("a.js", COMMENTS_IN_FRONT_OF_EMPTY_PARENTHESES);
 }
 
 fn assert_keeps(name: &str, source: &str) {
