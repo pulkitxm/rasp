@@ -342,15 +342,24 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     let (own, shared): (Vec<&str>, Vec<&str>) = modules.into_iter().partition(|dir| {
         options.config.is_none() && !dir.is_empty() && root.join(dir).join(CONFIG).is_file()
     });
-    let mut linted = if shared.is_empty() {
-        Linted::default()
-    } else {
-        let config = config_file(root, options)?;
-        if let Some(config) = &config {
-            init_plugins(root, config, None)?;
+    let mut linted = Linted::default();
+    if !shared.is_empty() {
+        let checked = config_file(root, options).and_then(|config| {
+            if let Some(config) = &config {
+                init_plugins(root, config, None)?;
+            }
+            lint_modules(root, config.as_deref(), None, &selected, &shared)
+        });
+        match checked {
+            Ok(modules) => linted.append(modules),
+            Err(error) if !super::hit_a_limit(&error) => return Err(error),
+            Err(error) => linted.failed.extend(
+                shared
+                    .iter()
+                    .map(|dir| FileFailure::new(TFLINT.name, dir, &error)),
+            ),
         }
-        lint_modules(root, config.as_deref(), None, &selected, &shared)?
-    };
+    }
     let ready: Vec<Result<PathBuf>> = own
         .iter()
         .map(|dir| {

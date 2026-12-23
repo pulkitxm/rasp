@@ -38,6 +38,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use anyhow::{Result, bail};
@@ -158,6 +159,13 @@ impl std::fmt::Display for FixFailure {
 }
 
 impl std::error::Error for FixFailure {}
+
+pub(crate) fn leaves_unchecked(error: &anyhow::Error) -> bool {
+    hit_a_limit(error)
+        || error
+            .downcast_ref::<FileFailure>()
+            .is_some_and(|failure| failure.tool == Linter::Ktlint.tool())
+}
 
 pub(crate) fn hit_a_limit(error: &anyhow::Error) -> bool {
     error.is::<crate::child::Stopped>()
@@ -747,6 +755,8 @@ where
     done.into_iter().map(|(_, result)| result).collect()
 }
 
+const GIVES_UP_AFTER: usize = 8;
+
 fn lint_or_split(
     tool: &'static str,
     rels: &[String],
@@ -762,13 +772,27 @@ fn lint_or_split(
         return Ok(linted);
     }
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let is_any_done = AtomicBool::new(false);
+    let stops = AtomicUsize::new(0);
     let alone = run_bounded(rels.iter().collect(), cores.div_ceil(2), |rel| {
-        run(std::slice::from_ref(rel))
+        if !is_any_done.load(Ordering::Relaxed) && stops.load(Ordering::Relaxed) >= GIVES_UP_AFTER {
+            return None;
+        }
+        let result = run(std::slice::from_ref(rel));
+        match &result {
+            Ok(_) => is_any_done.store(true, Ordering::Relaxed),
+            Err(error) if error.is::<crate::child::Stopped>() => {
+                _ = stops.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(_) => {}
+        }
+        Some(result)
     });
     for (rel, result) in rels.iter().zip(alone) {
-        match unpanicked(tool, result) {
-            Ok(one) => linted.append(one),
-            Err(error) => linted.failed.push(FileFailure::new(tool, rel, &error)),
+        match unpanicked(tool, result.map(Option::transpose)) {
+            Ok(Some(one)) => linted.append(one),
+            Ok(None) => linted.failed.push(FileFailure::new(tool, rel, &error)),
+            Err(one) => linted.failed.push(FileFailure::new(tool, rel, &one)),
         }
     }
     Ok(linted)
@@ -791,14 +815,9 @@ fn gather(
                 is_any_done = true;
                 linted.append(one);
             }
+            Err(error) if error.is::<managed::NotInstalled>() => return Err(error),
             Err(error) => errors.push((path, error)),
         }
-    }
-    if let Some(missing) = errors
-        .iter()
-        .position(|(_, error)| error.is::<managed::NotInstalled>())
-    {
-        return Err(errors.swap_remove(missing).1);
     }
     let is_stopped = errors.iter().any(|(_, error)| hit_a_limit(error));
     if !is_any_done && !is_stopped && !errors.is_empty() {
@@ -864,12 +883,36 @@ fn fix_or_split<T>(
     };
     match files {
         [file] if ends_one_file(&error) => fixed.fail(error.context(name(file))),
-        [_, _, ..] if ends_one_file(&error) => {
-            for file in files {
-                fix_or_split(std::slice::from_ref(file), name, run, fixed);
-            }
-        }
+        [_, _, ..] if ends_one_file(&error) => fix_one_at_a_time(files, name, run, fixed, error),
         _ => fixed.fail(error),
+    }
+}
+
+fn fix_one_at_a_time<T>(
+    files: &[T],
+    name: &dyn Fn(&T) -> String,
+    run: FixRun<'_, T>,
+    fixed: &mut Fixed,
+    batch: anyhow::Error,
+) {
+    let mut stops = 0;
+    for (index, file) in files.iter().enumerate() {
+        if index == stops && stops >= GIVES_UP_AFTER {
+            let rest: Vec<String> = files.iter().skip(index).map(name).collect();
+            fixed.fail(batch.context(first_of(&rest)));
+            return;
+        }
+        let Err(error) = run(std::slice::from_ref(file), fixed) else {
+            continue;
+        };
+        if error.is::<crate::child::Stopped>() {
+            stops += 1;
+        }
+        fixed.fail(if ends_one_file(&error) {
+            error.context(name(file))
+        } else {
+            error
+        });
     }
 }
 
@@ -1399,6 +1442,88 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn stopped() -> anyhow::Error {
+        crate::child::Stopped::nested_too_deeply("tool")
+    }
+
+    fn names(count: usize) -> Vec<String> {
+        (0..count).map(|index| format!("{index:03}")).collect()
+    }
+
+    fn most_runs_of_a_tool_that_always_stops() -> usize {
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        1 + super::GIVES_UP_AFTER + cores.div_ceil(2)
+    }
+
+    #[test]
+    fn a_tool_that_stops_on_every_file_is_not_run_for_each_of_them() {
+        let runs = AtomicUsize::new(0);
+        let linted = super::lint_or_split("tool", &names(100), |_| {
+            _ = runs.fetch_add(1, Ordering::Relaxed);
+            Err(stopped())
+        })
+        .unwrap();
+        assert!(runs.load(Ordering::Relaxed) <= most_runs_of_a_tool_that_always_stops());
+        let named: Vec<&str> = linted
+            .failed
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect();
+        assert_eq!(named, names(100));
+        assert!(linted.failed.iter().all(|file| file.stopped));
+    }
+
+    #[test]
+    fn every_file_is_tried_when_the_tool_works_on_one() {
+        let runs = AtomicUsize::new(0);
+        let linted = super::lint_or_split("tool", &names(40), |rels| {
+            _ = runs.fetch_add(1, Ordering::Relaxed);
+            match rels {
+                [rel] if rel == "000" => Ok(super::lint_cache::Linted::default()),
+                _ => Err(stopped()),
+            }
+        })
+        .unwrap();
+        assert_eq!(runs.load(Ordering::Relaxed), 41);
+        assert_eq!(linted.failed.len(), 39);
+    }
+
+    #[test]
+    fn a_fixer_that_stops_on_every_file_is_not_run_for_each_of_them() {
+        let runs = AtomicUsize::new(0);
+        let mut fixed = super::Fixed::default();
+        let run = |_: &[String], _: &mut super::Fixed| {
+            _ = runs.fetch_add(1, Ordering::Relaxed);
+            Err(stopped())
+        };
+        super::fix_or_split(&names(100), &|name| name.clone(), &run, &mut fixed);
+        assert_eq!(runs.load(Ordering::Relaxed), 1 + super::GIVES_UP_AFTER);
+        assert_eq!(fixed.failures.len(), super::GIVES_UP_AFTER + 1);
+        let last = fixed.failures.last().unwrap();
+        assert!(super::hit_a_limit(last), "{last:#}");
+        assert!(
+            format!("{last:#}").starts_with("008 and 91 more: "),
+            "{last:#}"
+        );
+    }
+
+    #[test]
+    fn no_batch_is_run_after_a_tool_could_not_be_installed() {
+        let ran = AtomicUsize::new(0);
+        let runs = names(3).into_iter().map(|name| {
+            _ = ran.fetch_add(1, Ordering::Relaxed);
+            let missing = super::managed::NotInstalled {
+                tool: "mago",
+                version: "1",
+            };
+            (name, Err(anyhow::anyhow!("no network").context(missing)))
+        });
+        assert!(super::gather("mago", runs).is_err());
+        assert_eq!(ran.load(Ordering::Relaxed), 1);
+    }
+
     #[test]
     fn a_tool_missing_for_one_batch_fails_the_run() {
         let missing = super::managed::NotInstalled {

@@ -136,6 +136,18 @@ const HADOLINT: Tool = Tool {
     settings: "",
 };
 
+const TFLINT: Tool = Tool {
+    variable: "RASP_TFLINT",
+    extension: "tf",
+    script: r#"
+case "$*" in
+  *--chdir=own*) echo '{"issues":[{"rule":{"name":"x","severity":"error"},"message":"bad","range":{"filename":"own/main.tf","start":{"line":1,"column":1},"end":{"line":1,"column":2}}}],"errors":[]}' ;;
+  *) sleep 30 ;;
+esac
+"#,
+    settings: "",
+};
+
 const BREAKS: &str =
     r#"case "$PWD/ $*" in *Slow[./]*) sleep 30 ;; *Bad[./]*) echo broken >&2; exit 70 ;; esac"#;
 
@@ -387,6 +399,24 @@ fn a_project_that_stops_buf_fails_the_lint() {
     let text = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(text.contains("buf could not lint the project: "), "{text}");
+}
+
+#[test]
+fn a_stopped_tflint_names_its_folder_and_lints_the_other_modules() {
+    let files = &["shared/main.tf", "own/main.tf", "own/.tflint.hcl"];
+    let output = Project::with_a_broken_file(&TFLINT, "", files).rasp(&["lint", "."]);
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("tflint could not lint shared: "), "{text}");
+    assert!(text.contains(" timed out after "), "{text}");
+    assert!(
+        text.contains("own/main.tf") && text.contains("tflint/x"),
+        "{text}"
+    );
 }
 
 #[test]
