@@ -45,13 +45,12 @@ pub(crate) fn same_meaning(before: &Ast, after: &Ast) -> Result<()> {
             "formatting would change the syntax tree".into(),
         ));
     }
-    if !same_remarks(&remarks(before), &remarks(after)) {
-        return Err(Error::Unexpected(
-            "formatting would change the comments".into(),
-        ));
-    }
-    Ok(())
+    same_remarks(&remarks(before), &remarks(after))
+        .map_err(|reason| Error::Unexpected(reason.into()))
 }
+
+const CHANGED_COMMENTS: &str = "formatting would change the comments";
+const MOVED_IGNORE: &str = "formatting would move an `// ignore:` or `// coverage:ignore-line` comment to another line; put it on the line above the code it is about";
 
 fn tree_hash(ast: &Ast) -> u64 {
     let mut hasher = DefaultHasher::new();
@@ -151,27 +150,38 @@ impl Remark {
     }
 }
 
-fn same_remarks(before: &[Remark], after: &[Remark]) -> bool {
+fn same_remarks(before: &[Remark], after: &[Remark]) -> std::result::Result<(), &'static str> {
     let mut before = before.iter();
     for found in after {
         let Some(first) = before.next() else {
-            return false;
+            return Err(CHANGED_COMMENTS);
         };
         let mut text = first.text.clone();
         let mut last = first;
         while last.joins_next && text != found.text {
             let Some(next) = before.next() else {
-                return false;
+                return Err(CHANGED_COMMENTS);
             };
             text.push(' ');
             text.push_str(&next.text);
             last = next;
         }
-        if text != found.text || !first.may_become(found) {
-            return false;
+        if text != found.text {
+            return Err(CHANGED_COMMENTS);
+        }
+        if !first.may_become(found) {
+            let stays_between = first.position == found.position && first.line == found.line;
+            return Err(if first.line_bound && stays_between {
+                MOVED_IGNORE
+            } else {
+                CHANGED_COMMENTS
+            });
         }
     }
-    before.next().is_none()
+    match before.next() {
+        None => Ok(()),
+        Some(_) => Err(CHANGED_COMMENTS),
+    }
 }
 
 fn optional_punctuation(ast: &Ast) -> Vec<bool> {
@@ -378,7 +388,7 @@ mod tests {
 
     #[test]
     fn an_ignore_comment_keeps_the_line_that_it_is_about() {
-        rejects(&[
+        for (before, after) in [
             (
                 "void f() { // ignore: y\n  a();\n}\n",
                 "void f() {\n  // ignore: y\n  a();\n}\n",
@@ -392,7 +402,13 @@ mod tests {
                 "void f() { // coverage:ignore-line\n  a();\n}\n",
                 "void f() {\n  // coverage:ignore-line\n  a();\n}\n",
             ),
-        ]);
+        ] {
+            let found = compare(before, after);
+            assert!(
+                matches!(&found, Err(Error::Unexpected(reason)) if reason == super::MOVED_IGNORE),
+                "{before:?}: {found:?}"
+            );
+        }
         accepts(&[
             (
                 "var x = 1; // ignore: y\nvar z = 2;\n",
@@ -455,7 +471,7 @@ mod tests {
     fn a_statement_gets_the_same_check_as_a_file() {
         assert_eq!(
             format_statement("if (a) { // ignore: y\n b(); }", &Options::default()),
-            Err(changed_comments())
+            Err(Error::Unexpected(super::MOVED_IGNORE.into()))
         );
         assert_eq!(
             format_statement("// c\nif (a) {\n  b(); // d\n}", &Options::default()).as_deref(),
