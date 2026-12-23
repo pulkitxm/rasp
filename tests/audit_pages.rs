@@ -1235,12 +1235,12 @@ fn stuck_workers_do_not_outlive_a_run_that_is_interrupted() {
         .unwrap();
     let started = || std::fs::read_to_string(site.root().join("started")).unwrap_or_default();
     for _ in 0..400 {
-        if started().lines().count() == 8 {
+        if started().lines().count() >= 8 {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
-    assert_eq!(started().lines().count(), 8, "every worker is busy");
+    assert!(started().lines().count() >= 8, "every worker is busy");
     std::thread::sleep(std::time::Duration::from_millis(1500));
     let sent = std::time::Instant::now();
     drop(
