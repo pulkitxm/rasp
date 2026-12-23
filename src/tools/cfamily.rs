@@ -145,7 +145,7 @@ const DEFAULT_CHECKS: &str = "clang-diagnostic-*,bugprone-*,-bugprone-easily-swa
 )]
 static DIAGNOSTIC: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(
-        r"^(.+?):(\d+):(\d+): (warning|error): (.*) \[([^\]]+?)(?:,-warnings-as-errors)?\]$",
+        r"^(.+?):(\d+):(\d+): (warning|error): (.*) \[([^\]]+?)(,-warnings-as-errors)?\]$",
     )
     .expect("valid clang-tidy pattern")
 });
@@ -248,26 +248,13 @@ fn may_be_cpp(file: &Path) -> bool {
         && std::fs::read(file).is_ok_and(|bytes| reads_as_cpp(&String::from_utf8_lossy(&bytes)))
 }
 
-fn errors(run: &Run) -> HashSet<(&str, usize, usize, &str)> {
-    run.found
-        .iter()
-        .filter(|found| found.severity == Severity::Error)
-        .map(|found| {
-            (
-                found.path.as_str(),
-                found.line,
-                found.column,
-                found.message.as_str(),
-            )
-        })
-        .collect()
-}
-
-fn compile_errors(run: &Run) -> usize {
-    run.found
-        .iter()
-        .filter(|found| found.rule == COMPILE_ERROR)
-        .count()
+fn keeps_cpp(c: &Run, cpp: &Run) -> bool {
+    if cpp.failure.is_some() {
+        return false;
+    }
+    c.failure.is_some()
+        || c.missing.iter().any(|name| !cpp.missing.contains(name))
+        || (cpp.compile_errors < c.compile_errors && cpp.errors.is_subset(&c.errors))
 }
 
 fn tidy_in_its_language(
@@ -280,23 +267,29 @@ fn tidy_in_its_language(
     let rel = crate::engine::relative(root, file);
     let tail = file_tail(file, tail);
     let mut run = tidy(root, &rel, base, &tail, extra)?;
-    if tail.is_empty() || compile_errors(&run) == 0 || !may_be_cpp(file) {
+    let refused = run
+        .failure
+        .as_ref()
+        .is_some_and(|reason| reason.ends_with("not allowed with 'C'"));
+    let retry = if refused {
+        file.extension().is_some_and(|ext| ext == "h")
+    } else {
+        run.compile_errors > 0 && may_be_cpp(file)
+    };
+    if tail.is_empty() || !retry {
         return Ok(run);
     }
     let mut as_cpp = tail;
     as_cpp.extend(["-x".to_owned(), "c++-header".to_owned()]);
     let mut cpp = tidy(root, &rel, base, &as_cpp, extra)?;
-    if cpp.failure.is_none()
-        && compile_errors(&cpp) < compile_errors(&run)
-        && errors(&cpp).is_subset(&errors(&run))
-    {
+    if keeps_cpp(&run, &cpp) {
         cpp.stderr.push_str(&run.stderr);
         cpp.missing.append(&mut run.missing);
         return Ok(cpp);
     }
     run.stderr.push_str(&cpp.stderr);
     run.missing.append(&mut cpp.missing);
-    run.failure = cpp.failure;
+    run.failure = cpp.failure.or(run.failure);
     Ok(run)
 }
 
@@ -323,16 +316,23 @@ fn without_comments(text: &str) -> std::borrow::Cow<'_, str> {
 )]
 static CPP_ONLY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(
-        r#"^\s*(?:namespace\b|template\s*<|class\s+\w|using\s+\w|(?:public|private|protected)\s*:|extern\s+"C"|#\s*include\s*<[a-z_]+>)|\bstd::"#,
+        r#"^\s*(?:namespace\b|template\s*<|class\s+\w|using\s+\w|(?:public|private|protected)\s*:|extern\s+"C"|#\s*include\s*<[a-z_]+>)|\bstd::|\benum\s+(?:class|struct)\b|\b(?:constexpr|explicit|noexcept|nullptr|virtual)\b"#,
     )
     .expect("valid C++ pattern")
 });
 
-const C_LINKAGE_MACROS: [&str; 4] = ["_BEGIN_DECLS", "BEGIN_C", "EXTERN_C_BEGIN", "_BEGIN_CDECLS"];
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static C_LINKAGE_MACRO: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?:_BEGIN_DECLS|BEGIN_C(?:_?DECLS)?|EXTERN_C_BEGIN)\b")
+        .expect("valid C linkage pattern")
+});
 
 fn reads_as_cpp(text: &str) -> bool {
     let code = without_comments(text.trim_start_matches('\u{feff}'));
-    if C_LINKAGE_MACROS.iter().any(|name| code.contains(name)) {
+    if C_LINKAGE_MACRO.is_match(&code) {
         return false;
     }
     let names_cpp = |line: &str| line.contains("cplusplus") || line.contains("c_plusplus");
@@ -464,12 +464,7 @@ fn lint_cached(
     let mut misses = Vec::new();
     for (at, file) in files.iter().enumerate() {
         let rel = crate::engine::relative(root, file);
-        let key = format!(
-            "{rel}\n{}\n{}",
-            file_tail(file, tail).join(" "),
-            !tail.is_empty() && may_be_cpp(file)
-        );
-        match results.lookup(file, &key, |cached: &Cached| {
+        match results.lookup(file, &rel, |cached: &Cached| {
             stamps.digest(&cached.deps, &cached.bases, &cached.missing) == cached.digest
         }) {
             Lookup::Hit(cached) => merged.add(at, cached.found),
@@ -623,6 +618,8 @@ struct Run {
     stderr: String,
     failure: Option<String>,
     missing: Vec<String>,
+    errors: HashSet<(String, usize, usize, String)>,
+    compile_errors: usize,
 }
 
 fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[String]) -> Result<Run> {
@@ -653,12 +650,15 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
                 stderr: String::new(),
                 failure: Some(stopped.to_string()),
                 missing: Vec::new(),
+                errors: HashSet::new(),
+                compile_errors: 0,
             });
         }
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     let mut found = Vec::new();
+    let mut errors = HashSet::new();
     for line in stdout.lines() {
         let Some(caps) = DIAGNOSTIC.captures(line) else {
             continue;
@@ -680,19 +680,25 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
                 part => file.push(part),
             }
         }
+        let severity = if caps.get(4).is_some_and(|m| m.as_str() == "error") {
+            Severity::Error
+        } else {
+            Severity::Warn
+        };
+        let path = crate::engine::relative(root, &file);
+        let message = caps.get(5).map_or("", |m| m.as_str()).to_owned();
+        if severity == Severity::Error && caps.get(7).is_none() {
+            _ = errors.insert((path.clone(), line, column, message.clone()));
+        }
         found.push(Found {
             rule: format!("clang-tidy/{}", caps.get(6).map_or("", |m| m.as_str())),
-            severity: if caps.get(4).is_some_and(|m| m.as_str() == "error") {
-                Severity::Error
-            } else {
-                Severity::Warn
-            },
-            path: crate::engine::relative(root, &file),
+            severity,
+            path,
             line,
             column,
             end_line: line,
             end_column: column,
-            message: caps.get(5).map_or("", |m| m.as_str()).to_owned(),
+            message,
             fixes: Vec::new(),
         });
     }
@@ -710,17 +716,19 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
                 },
             )
     });
-    let missing = found
-        .iter()
-        .filter(|item| item.rule == COMPILE_ERROR)
+    let compile_errors = || found.iter().filter(|item| item.rule == COMPILE_ERROR);
+    let missing = compile_errors()
         .filter_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
         .map(|name| name.as_str().to_owned())
         .collect();
+    let compile_errors = compile_errors().count();
     Ok(Run {
         found,
         stderr,
         failure,
         missing,
+        errors,
+        compile_errors,
     })
 }
 
@@ -981,6 +989,9 @@ mod tests {
             "int size(const std::string &s);\n",
             "\u{feff}namespace demo {}\n",
             "#define ANY \"*/*\"\nnamespace demo {}\n",
+            "#define BEGIN_CLASS_MAP(x)\nnamespace demo {}\n",
+            "enum class Color { Red };\n",
+            "constexpr int size = 1;\n",
         ] {
             assert!(reads_as_cpp(text), "{text}");
         }

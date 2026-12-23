@@ -630,24 +630,123 @@ fn headers_are_linted_in_the_language_of_their_project() {
     for cached in [true, true, false] {
         let value = lint_json(&root, &tidy, cached);
         assert_eq!(value["summary"]["complete"], true, "{value}");
-        let found: BTreeSet<(&str, u64, &str)> = value["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|d| {
-                (
-                    d["path"].as_str().unwrap(),
-                    d["line"].as_u64().unwrap(),
-                    d["rule"].as_str().unwrap(),
-                )
-            })
-            .collect();
         let want: BTreeSet<(&str, u64, &str)> = files
             .iter()
             .map(|(rel, _, line)| (*rel, *line, "clang-tidy/bugprone-sizeof-expression"))
             .collect();
-        assert_eq!(found, want, "cached {cached}: {value}");
+        assert_eq!(found_lines(&value), want, "cached {cached}: {value}");
     }
+}
+
+fn found_lines(value: &serde_json::Value) -> BTreeSet<(&str, u64, &str)> {
+    value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            (
+                d["path"].as_str().unwrap(),
+                d["line"].as_u64().unwrap(),
+                d["rule"].as_str().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_cpp_header_keeps_its_findings_when_warnings_are_errors() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        "WarningsAsErrors: '*'\nChecks: 'clang-diagnostic-*,bugprone-*'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("vec.h"),
+        "namespace demo {\ninline int size(int *p) { return sizeof(p) / sizeof(int *); }\n}\n",
+    )
+    .unwrap();
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(
+        found_lines(&value),
+        [("vec.h", 2, "clang-tidy/bugprone-sizeof-expression")].into(),
+        "{value}"
+    );
+}
+
+#[test]
+fn flags_that_c_does_not_allow_make_every_header_cpp() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        "ExtraArgs: ['-std=c++20']\nChecks: 'clang-diagnostic-*,bugprone-*'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("vec.h"),
+        "struct Vec {\n  int size(int *p) { return sizeof(p) / sizeof(int *); }\n};\n",
+    )
+    .unwrap();
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+        assert_eq!(
+            found_lines(&value),
+            [("vec.h", 2, "clang-tidy/bugprone-sizeof-expression")].into(),
+            "cached {cached}: {value}"
+        );
+    }
+}
+
+#[test]
+fn a_header_read_twice_notices_what_appears_and_changes_around_it() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let write = |rel: &str, text: &str| std::fs::write(root.join(rel), text).unwrap();
+    std::fs::create_dir(root.join("parts")).unwrap();
+    write(
+        "vec.h",
+        "#pragma once\n#include <cstddef>\n#include \"parts/dep.h\"\nnamespace demo {}\n",
+    );
+    let check = |step: &str, want: &[(&str, u64)]| {
+        for cached in [true, true, false] {
+            let value = lint_json(&root, &tidy, cached);
+            let found: BTreeSet<(&str, u64)> = value["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|d| d["rule"] == "clang-tidy/clang-diagnostic-error")
+                .map(|d| (d["path"].as_str().unwrap(), d["line"].as_u64().unwrap()))
+                .collect();
+            assert_eq!(
+                found,
+                want.iter().copied().collect(),
+                "{step}, cached {cached}: {value}"
+            );
+        }
+    };
+    check("the include is missing", &[("vec.h", 3)]);
+    write("parts/dep.h", "#pragma once\nnamespace part {}\n");
+    check("the include appears", &[]);
+    write("parts/dep.h", "#pragma once\nnamespace part { broken }\n");
+    check("the include breaks", &[("parts/dep.h", 2)]);
+    write("parts/dep.h", "#pragma once\nnamespace part {}\n");
+    check("the include is mended", &[]);
+    write("vec.c", "int one(void) { return 1; }\n");
+    check("a C file of the same name appears", &[("vec.h", 2)]);
+    std::fs::remove_file(root.join("vec.c")).unwrap();
+    check("the C file is gone", &[]);
 }
 
 #[test]
