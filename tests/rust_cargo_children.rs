@@ -368,7 +368,7 @@ mod stopped {
 
     const NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
-    const PARKED_CARGO: &str = "@echo off\r\nif \"%~1\"==\"clippy\" (\r\n  echo parked>>\"%PARKED%\"\r\n  ping -n 120 127.0.0.1 >nul\r\n)\r\ncargo %*\r\n";
+    const PARKED_CARGO: &str = "@echo off\r\nif \"%~1\"==\"clippy\" (\r\n  echo lock>\"%LOCK%\"\r\n  echo parked>>\"%PARKED%\"\r\n  ping -n 120 127.0.0.1 >nul\r\n)\r\ncargo %*\r\n";
 
     const CTRL_BREAK: &str = "param([uint32]$group)\r\nAdd-Type -Namespace Win32 -Name Signal -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern bool GenerateConsoleCtrlEvent(uint kind, uint group);'\r\n[Win32.Signal]::GenerateConsoleCtrlEvent(1, $group)\r\n";
 
@@ -404,6 +404,7 @@ mod stopped {
             .rasp(&["lint", "--fix", "."])
             .env("RASP_CARGO", &cargo)
             .env("PARKED", &parked)
+            .env("LOCK", dunce::simplified(&project.root).join("Cargo.lock"))
             .creation_flags(NEW_PROCESS_GROUP)
             .stdout(Stdio::null())
             .stderr(Stdio::null())

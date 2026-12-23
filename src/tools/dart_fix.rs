@@ -465,7 +465,8 @@ impl LeftOut {
                 "{named} {was} not fixed, because dart would also change {both}, which rasp was not asked to fix; run rasp on both"
             );
         }
-        let broken = crate::engine::relative(root, Path::new(&self.broken));
+        let top = key(&shown(root));
+        let broken = crate::engine::relative(Path::new(&top), Path::new(&self.broken));
         format!(
             "{named} {was} not fixed, because that would add a compile error to {broken}; none of the fixes in {them} were applied"
         )
@@ -726,6 +727,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let members = Members::under(root);
     for (roots, files) in runs(targets(root, &files)) {
         fix_together(root, &roots, &members, &files, &mut fixed);
+    }
+    if fixed.files > 0 {
+        members.note_unresolved(root, &files, &mut fixed);
     }
     if fixed.is_empty() {
         cached.finish(root, &super::lint_cache::Linted::default());

@@ -709,7 +709,7 @@ fn a_fix_that_would_break_another_package_is_taken_back() {
     for package in ["a", "b"] {
         let got = Command::new(&dart)
             .args(["pub", "get", "--offline"])
-            .current_dir(root.join(package))
+            .current_dir(dunce::simplified(&root.join(package)))
             .output()
             .unwrap();
         assert!(got.status.success(), "{got:?}");
@@ -723,6 +723,40 @@ fn a_fix_that_would_break_another_package_is_taken_back() {
     );
     assert!(
         said.contains("a/lib/a.dart was not fixed, because that would add a compile error to b/lib/b.dart; none of the fixes in that file were applied"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_fix_says_which_dependent_it_could_not_check() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = tree(&[
+        ("a/pubspec.yaml", "name: a\nenvironment:\n  sdk: ^3.10.0\n"),
+        (
+            "a/analysis_options.yaml",
+            "linter:\n  rules:\n    - unnecessary_new\n",
+        ),
+        ("a/lib/a.dart", "Object made() => new Object();\n"),
+        (
+            "b/pubspec.yaml",
+            "name: b\nenvironment:\n  sdk: ^3.10.0\ndependencies:\n  a:\n    path: ../a\n",
+        ),
+        (
+            "b/lib/b.dart",
+            "import 'package:a/a.dart';\n\nfinal value = made();\n",
+        ),
+    ]);
+    let output = rasp(&root, &dart, &["lint", "--fix", "a"]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        std::fs::read_to_string(root.join("a/lib/a.dart")).unwrap(),
+        "Object made() => Object();\n",
+        "{said}"
+    );
+    assert!(
+        said.contains("the fixes were not checked against b: run dart pub get there first"),
         "{said}"
     );
 }
