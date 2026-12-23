@@ -160,6 +160,7 @@ fn a_call_without_a_semicolon_never_takes_the_next_statement() {
         "return DONE",
         "y = a(x) + b(x)",
         "LOG(x) LOG(y)",
+        "log(x) ++y;\n    ++*z",
     ] {
         let bare = format!("void f() {{\n  if (a)\n    {call}\n  c();\n}}\n");
         let output = result(INSERT, &bare).unwrap();
@@ -187,6 +188,8 @@ fn ordinary_statements_still_gain_and_lose_braces() {
         "return FOO;",
         "static_cast<int>(b);",
         "throw std::runtime_error(s);",
+        "a.count()++;",
+        "m.at(k)--;",
         "auto g = [](int a) { return a; };",
     ] {
         let bare = format!("void f() {{\n  if (a)\n    {body}\n}}\n");
@@ -229,6 +232,10 @@ fn a_macro_that_quotes_is_seen_when_its_name_is_put_together() {
             "#define S(x) #x\n#define X(x) S(x)\n#define CAT(a, b) a##b\n#define MK_A(n) n-rc\nauto a = X(CAT(MK_, A)(3));\n",
             "n-rc",
         ),
+        (
+            "#define s1(x) #x\n#define eat(x) \"\"\n#define IF_1(t, f) t\n#define IF(c) IF_##c\nauto a = IF(1)(s1, eat)(a+b);\n",
+            "(a+b)",
+        ),
     ] {
         keeps("", code, text);
     }
@@ -236,6 +243,12 @@ fn a_macro_that_quotes_is_seen_when_its_name_is_put_together() {
     keeps("", &code, "int CAT(a, b) = c + d;");
     let code = "#define S(x) #x\n#define NAME(t, x) other_##t(x)\nint a = NAME(b,c+d);\n";
     keeps("", code, "NAME(b, c + d)");
+}
+
+#[test]
+fn a_name_put_together_for_a_class_does_not_keep_the_spaces_of_other_macros() {
+    let code = "#define NAME(x) #x\n#define CLASS(a, b) a##_##b##_Test\n#define TEST(a, b) struct CLASS(a, b) { CLASS(a, b)(int x=1); }\n";
+    keeps("", code, "CLASS(a, b)(int x = 1);");
 }
 
 #[test]
@@ -363,6 +376,10 @@ fn many_macros_that_quote_are_read_once() {
     let mut code = String::new();
     for index in 0..count {
         let _ = writeln!(code, "#define Q{index}(x) #x");
+    }
+    for index in 0..count {
+        code.push_str(&format!("#define A{index}(a, b) a##_mid{index}_##b(a)\n"));
+        code.push_str(&format!("#define q_mid{index}_r(x) #x\n"));
     }
     code.push_str("#define ALL(p)");
     for index in 0..count {

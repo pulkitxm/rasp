@@ -301,7 +301,9 @@ fn problem(names: &[String], sources: &[String]) -> Result<Option<(usize, String
             Some("rasp refuses its own output")
         } else if once != twice {
             Some("a second run changed the file again")
-        } else if markers(source).any(|marker| !once.contains(marker)) {
+        } else if markers(source)
+            .any(|marker| !once.contains(marker) && !joined(once).contains(marker))
+        {
             Some("a comment is gone")
         } else {
             None
@@ -319,6 +321,14 @@ fn problem(names: &[String], sources: &[String]) -> Result<Option<(usize, String
         }
     }
     Ok(None)
+}
+
+fn joined(text: &str) -> String {
+    let text: String = text
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '\\')
+        .collect();
+    text.replace("\"\"", "")
 }
 
 fn markers(source: &str) -> impl Iterator<Item = &str> {
@@ -452,6 +462,9 @@ languages! {
     python "py" ("  # " "\n") ("(" ")");
     notebook "ipynb" ("" "") ("[" "]");
     sql "sql" ("/* " " */") ("(" ")");
+    c "c" ("/* " " */") ("{" "}");
+    cpp "cpp" ("/* " " */") ("namespace a {" "}");
+    header "h" ("/* " " */") ("(" ")");
 }
 
 #[test]

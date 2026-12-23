@@ -124,6 +124,7 @@ struct Reader<'n, 'a> {
     last: usize,
     ended: Option<usize>,
     saw_do: bool,
+    is_stepped: bool,
     found: Statements,
 }
 
@@ -231,7 +232,28 @@ impl<'a> Reader<'_, 'a> {
         }
     }
 
+    fn pass(&mut self, at: usize, code: &'a str) {
+        self.last = at;
+        if code != "{"
+            && let Some(frame) = self.found.frames.get_mut(self.frame)
+        {
+            frame.last = Some(at);
+            frame.is_ended = matches!(code, ";" | "}" | ":");
+        }
+        self.before = [code, self.before[0]];
+    }
+
     fn read(&mut self, at: usize, code: &'a str) {
+        let is_pending =
+            self.macro_at.is_some() || self.name_at.is_some() || self.ended_call.is_some();
+        if is_pending && matches!(code, "++" | "--") {
+            self.is_stepped = true;
+            self.pass(at, code);
+            return;
+        }
+        let is_stepped = std::mem::take(&mut self.is_stepped);
+        let goes_on =
+            |code: &str| goes_on(code) && !(is_stepped && matches!(code, "*" | "&" | "(" | "::"));
         let name = self
             .macro_at
             .take()
@@ -264,7 +286,6 @@ impl<'a> Reader<'_, 'a> {
         } else if matches!(code, ";" | "}") {
             self.ended = Some(at);
         }
-        self.last = at;
         let was_start = std::mem::take(&mut self.starts);
         let call_at = self.call_at.take();
         let is_attribute = std::mem::take(&mut self.is_attribute);
@@ -295,13 +316,7 @@ impl<'a> Reader<'_, 'a> {
             _ if is_a_word(code) && self.is_in_a_block() => self.inner_word(at, code),
             _ => {}
         }
-        if code != "{"
-            && let Some(frame) = self.found.frames.get_mut(self.frame)
-        {
-            frame.last = Some(at);
-            frame.is_ended = matches!(code, ";" | "}" | ":");
-        }
-        self.before = [code, self.before[0]];
+        self.pass(at, code);
     }
 }
 
@@ -326,6 +341,7 @@ impl Statements {
             last: 0,
             ended: None,
             saw_do: false,
+            is_stepped: false,
             found: Self {
                 frames: vec![Frame::default()],
                 ..Self::default()
