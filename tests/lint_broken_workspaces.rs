@@ -25,6 +25,7 @@ fn lint(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
         .args(args)
         .current_dir(root)
         .env("NO_COLOR", "1")
+        .env("CARGO_TERM_COLOR", "always")
         .env_remove("CARGO_TARGET_DIR")
         .output()
         .unwrap();
