@@ -1559,6 +1559,14 @@ tail words<b>two</b>
 
 Text that follows a block element on its line and has to wrap gets a space at the start of its first line from prettier-plugin-svelte 4.2.0, which a second run removes again. rasp prints what the second run prints.
 
+## Svelte: a string in a `style:` directive stays as written
+
+prettier-plugin-svelte 4.2.0 wraps the value of a `style:` directive like text. In `style:background-image="url('data:image/svg+xml,...')"` this puts line breaks into the string, and the browser then ignores the whole value. rasp keeps a value that holds a quote as written, and wraps the others as the plugin does.
+
+## Svelte: a space between words around a script or a style stays
+
+prettier-plugin-svelte 4.2.0 moves the script of `Hello <script>let x = 1;</script>world` out of the text and drops the space, so the page shows `Helloworld`. rasp keeps the space.
+
 ## Less: the dot of a division stays
 
 In Less 4, `./` divides everywhere and `/` divides only in parentheses. Prettier 3.10.3 takes the dot in `3./2` for the end of a number and drops it, so `.box(3./2)` passes `3/2` instead of `1.5`. rasp keeps the dot.

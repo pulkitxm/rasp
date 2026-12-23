@@ -348,3 +348,34 @@ fn an_end_tag_in_an_expression_does_not_end_a_textarea() {
         check("{}", source, source);
     }
 }
+
+#[test]
+fn a_string_in_a_style_directive_keeps_its_spaces_and_stays_on_one_line() {
+    for source in [
+        "<p\n  style:background-image=\"url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2210%22%3E%3C/svg%3E')\"\n>\n  x\n</p>\n",
+        "<p style:content=\"'a   b'\">x</p>\n",
+        "<p style:content='\"a   b\"'>x</p>\n",
+        "<p style:content=\"'a   b {c}   d'\">x</p>\n",
+    ] {
+        check("{}", source, source);
+    }
+}
+
+#[test]
+fn a_space_between_words_around_a_script_or_a_style_stays() {
+    check(
+        "{}",
+        "Hello <script>let x = 1</script>world\n",
+        "<script>\n  let x = 1;\n</script>\n\nHello world\n",
+    );
+    check(
+        "{}",
+        "Hello <script>let x = 1</script> <style>p { color:red }</style>world\n",
+        "<script>\n  let x = 1;\n</script>\n\nHello world\n\n<style>\n  p {\n    color: red;\n  }\n</style>\n",
+    );
+    check(
+        "{}",
+        "back<script>let x = 1</script>ground\n",
+        "<script>\n  let x = 1;\n</script>\n\nbackground\n",
+    );
+}

@@ -1441,6 +1441,10 @@ impl<'a> Printer<'a, '_> {
         } else {
             "\""
         };
+        let holds_a_string = chunks
+            .iter()
+            .any(|chunk| matches!(chunk, Chunk::Text(text) if text.contains(['"', '\''])));
+        let fills_lines = name.starts_with("style:") && !holds_a_string;
         let mut docs = vec![Doc::Text(name), Doc::Text("="), Doc::Text(quote)];
         let last = chunks.len().saturating_sub(1);
         for (index, chunk) in chunks.iter().enumerate() {
@@ -1452,7 +1456,7 @@ impl<'a> Printer<'a, '_> {
                     };
                     docs.extend([Doc::Text("{"), self.js(code, js), Doc::Text("}")]);
                 }
-                Chunk::Text(text) if name.starts_with("style:") => docs.push(if is_blank(text) {
+                Chunk::Text(text) if fills_lines => docs.push(if is_blank(text) {
                     whitespace(text)
                 } else {
                     Doc::Fill(words(text))
@@ -1643,7 +1647,13 @@ fn merge_text<'a>(allocator: &'a Allocator, nodes: &mut Vec<Node<'a>>) {
                     ..
                 }),
             ) => {
-                let text = format!("{}{next}", current.trim_end_matches(is_space));
+                let runs_into_next = !next.is_empty() && !next.starts_with(is_space);
+                let before = if runs_into_next {
+                    current
+                } else {
+                    current.trim_end_matches(is_space)
+                };
+                let text = format!("{before}{next}");
                 let text: &'a str = allocator.alloc_str(&text);
                 Some((text, *end))
             }
