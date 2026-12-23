@@ -194,8 +194,11 @@ const LAYOUT: &[Expected] = &[
     },
     Expected {
         key: "keyword_line_position",
-        what: "a word",
-        fits: |value| value.as_string().is_some(),
+        what: "leading, trailing or alone",
+        fits: |value| {
+            let place = value.as_string().and_then(|value| value.split(':').next());
+            place.is_some_and(|place| ["leading", "trailing", "alone", "strict"].contains(&place))
+        },
     },
     Expected {
         key: "keyword_line_position_exclusions",
@@ -262,6 +265,7 @@ const OPTIONS_OF_RULES: &[Expected] = &[
     word("extended_capitalisation_policy"),
     word("quoted_identifiers_policy"),
     word("select_clause_trailing_comma"),
+    word("single_table_references"),
     word("single_target_policy"),
     word("unquoted_identifiers_policy"),
     word("wildcard_policy"),

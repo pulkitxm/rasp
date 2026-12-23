@@ -190,8 +190,26 @@ fn fix_file(file: &Path, text: &str) -> Result<Fixed> {
     if Limits::new(&settings, Use::Fix)?.require(text).is_err() {
         return Ok(Fixed::Text(text.to_owned()));
     }
-    Setup::of(settings, text, Use::Fix)?.fix(file, text)
+    let setup = Setup::of(settings, text, Use::Fix)?;
+    let mut fixed = setup.fix(file, text)?;
+    let mut before = text.to_owned();
+    for _ in 1..MOST_RUNS {
+        let Fixed::Text(after) = &fixed else {
+            break;
+        };
+        if *after == before {
+            break;
+        }
+        let Fixed::Text(again) = setup.fix(file, after)? else {
+            break;
+        };
+        before.clone_from(after);
+        fixed = Fixed::Text(again);
+    }
+    Ok(fixed)
 }
+
+const MOST_RUNS: usize = 5;
 
 const LARGE_FILE: &str = "sqruff/large_file_skip_fail";
 

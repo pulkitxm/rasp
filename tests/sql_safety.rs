@@ -808,40 +808,41 @@ fn a_remainder_of_brackets_is_no_placeholder() {
 }
 
 #[test]
-fn a_wrong_value_of_a_rule_is_an_error_and_no_crash() {
-    for (rule, setting) in [
-        ("layout.long_lines", "ignore_comment_lines = foo"),
-        ("capitalisation.keywords", "ignore_words = 1"),
-        ("capitalisation.keywords", "ignore_words_regex = ["),
+fn a_wrong_value_of_an_option_is_an_error_and_no_crash() {
+    for (section, setting) in [
+        ("rules:layout.long_lines", "ignore_comment_lines = foo"),
+        ("rules:capitalisation.keywords", "ignore_words = 1"),
+        ("rules:capitalisation.keywords", "ignore_words_regex = ["),
         (
-            "references.special_chars",
+            "rules:references.special_chars",
             "additional_allowed_characters = 1",
         ),
         (
-            "convention.quoted_literals",
+            "rules:convention.quoted_literals",
             "preferred_quoted_literal_style = both",
         ),
         (
-            "convention.casting_style",
+            "rules:convention.casting_style",
             "preferred_type_casting_style = foo",
         ),
-        ("convention.count_rows", "prefer_count_1 = foo"),
-        ("structure.subquery", "forbid_subquery_in = foo"),
+        ("rules:convention.count_rows", "prefer_count_1 = foo"),
+        ("rules:structure.subquery", "forbid_subquery_in = foo"),
         (
-            "ambiguous.column_references",
+            "rules:ambiguous.column_references",
             "group_by_and_order_by_style = foo",
         ),
-        ("aliasing.table", "aliasing = foo"),
+        ("rules:aliasing.table", "aliasing = foo"),
+        ("rules", "single_table_references = 1"),
+        ("layout:type:where_clause", "keyword_line_position = foo"),
     ] {
-        let config = format!(
-            "{}\n[sqruff:rules:{rule}]\n{setting}\n",
-            config("postgres", "all")
-        );
+        let settings = format!("[sqruff:{section}]\n{setting}\n");
+        let config = format!("{}\n{settings}", config("postgres", "all"));
         let dir = project(&[(".sqruff", &config), ("a.sql", "SELECT 1;\n")]);
         for args in [["fmt", "."].as_slice(), &["lint"], &["lint", "--fix"]] {
             let output = rasp(dir.path(), args);
             let key = setting.split(' ').next().unwrap();
-            let expected = format!("the config of sqruff sets {key} in {rule} to ");
+            let name = section.rsplit(':').next().unwrap();
+            let expected = format!("the config of sqruff sets {key} in {name} to ");
             let code = output.status.code();
             assert_eq!(
                 code,
@@ -863,5 +864,19 @@ fn a_moved_comment_does_not_swallow_distinct() {
     for text in formatted("ansi", "core\nmax_line_length = 25", text) {
         assert!(text.contains("SELECT DISTINCT\n"), "{text}");
         assert!(text.starts_with("-- a comment\n"), "{text}");
+    }
+}
+
+#[test]
+fn a_second_fix_changes_nothing() {
+    for (dialect, text) in [
+        ("doris", "select(SELECT\n1 fromo where'b'\n)\n"),
+        (
+            "materialize",
+            "Select V in(select 1 from s\n/*\n*/a where\tb),case when\"Q\"then(L)when(n)then m(/**/)end\n",
+        ),
+    ] {
+        let once = fixed(dialect, "all", text);
+        assert_eq!(fixed(dialect, "all", &once), once);
     }
 }

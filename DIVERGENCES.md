@@ -533,6 +533,24 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
   and does not rewrite a cast that is followed by `[`, `.` or `:`, nor from or to
   `CONVERT`.
 
+`rasp lint --fix` also repeats the fixes until they change nothing more, so a
+second run finds nothing left to do. sqruff 0.44.0 needs two runs for some
+files with `rules = all`.
+
+## SQL: an odd statement or option does not end the run
+
+Some rules of sqruff 0.44.0 panic, for example `ST08` on
+
+```sql
+SELECT DISTINCT
+( a) FROM t;
+```
+
+rasp hands these rules a statement without the blanks or comments they cannot
+handle: `CP05`, `CV10`, `LT05`, `LT08`, `LT10`, `ST02` and `ST08`. An option
+with a value that sqruff does not know, such as `aliasing = foo`, is an error
+that names the option.
+
 ## ClickHouse engines and types keep their case
 
 ClickHouse reads the names of engines and types letter by letter, but CP01 of
