@@ -33,6 +33,10 @@ use crate::{
 use super::FormatWrite;
 
 pub fn export_default_needs_wrapping_parens(expression: &Expression<'_>) -> bool {
+    // It has parentheses of its own
+    if matches!(expression, Expression::SequenceExpression(_)) {
+        return false;
+    }
     let mut current = expression;
     let mut depth = 0;
     let mut parent_is_postfix = false;

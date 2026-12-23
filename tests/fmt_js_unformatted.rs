@@ -6110,6 +6110,9 @@ import { a  as b } /* prettier-ignore */ from \"d\";
 export { a  as b } /* prettier-ignore */ from \"d\";
 ";
 
+const SEQUENCES_BEHIND_EXPORT_DEFAULT: &str = "export default ((function ( ) {}  .a), b);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7901,6 +7904,11 @@ fn an_ignore_comment_behind_a_decorator_ignores_it() {
 #[test]
 fn an_ignore_comment_in_the_parentheses_of_an_optional_chain_stays_there() {
     assert_matches_prettier("a.ts", "(a  ?.b /* prettier-ignore */).d;\n");
+}
+
+#[test]
+fn several_expressions_behind_export_default_have_one_pair_of_parentheses() {
+    assert_matches_prettier("a.js", SEQUENCES_BEHIND_EXPORT_DEFAULT);
 }
 
 fn assert_keeps(name: &str, source: &str) {
