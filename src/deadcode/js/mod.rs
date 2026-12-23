@@ -2829,6 +2829,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 .include_entry_exports
                 .unwrap_or(options.include_entry_exports);
         if !is_entry && !used.all {
+            let mut shared: HashMap<(u32, u32), usize> = HashMap::new();
+            for range in node.module.exports.iter().filter_map(|export| export.fix) {
+                *shared.entry(range).or_default() += 1;
+            }
             for export in &node.module.exports {
                 let usage = used.names.get(&export.name);
                 if export.public {
@@ -2904,12 +2908,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                         kind,
                         name: export.name.clone(),
                         range,
-                        together: node
-                            .module
-                            .exports
-                            .iter()
-                            .filter(|other| other.fix == export.fix)
-                            .count(),
+                        together: shared.get(&range).copied().unwrap_or(1),
                     });
                 }
                 issues.push(Issue {

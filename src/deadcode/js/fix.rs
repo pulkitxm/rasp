@@ -21,6 +21,15 @@ pub(crate) struct Removal {
     pub(crate) together: usize,
 }
 
+impl Removal {
+    const fn key(&self) -> &'static str {
+        match self.kind {
+            Kind::Types | Kind::NsTypes => "types",
+            _ => "exports",
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Plan {
     pub(crate) unused: Vec<PathBuf>,
@@ -56,14 +65,14 @@ fn is_module(source: &str) -> bool {
     SYNTAX.as_ref().is_none_or(|regex| regex.is_match(source))
 }
 
-fn without_empty_exports(mut out: String, specifiers: &[usize]) -> Result<String> {
+fn without_empty_exports(path: &Path, mut out: String, specifiers: &[usize]) -> Result<String> {
     let empty = regex::Regex::new(r"(?m)^\s*export\s+(type\s+)?\{\s*,?\s*\};?[ \t]*\n?")?;
     let dangling = regex::Regex::new(r"(export\s+(?:type\s+)?\{[^}]*?),(\s*)\}")?;
     for at in specifiers {
         out = tidied(&out, *at, &empty, "").unwrap_or(out);
         out = tidied(&out, *at, &dangling, "$1$2}").unwrap_or(out);
     }
-    if !is_module(&out) {
+    if !super::parse::is_component(path) && !is_module(&out) {
         if !out.ends_with('\n') {
             out.push('\n');
         }
@@ -73,6 +82,12 @@ fn without_empty_exports(mut out: String, specifiers: &[usize]) -> Result<String
 }
 
 impl Plan {
+    pub(crate) fn limit(&mut self, types: &BTreeSet<String>) {
+        let wants = |key: &str| types.is_empty() || types.contains(key);
+        self.exports.retain(|removal| wants(removal.key()));
+        self.dependencies.retain(|(_, section, _)| wants(section));
+    }
+
     pub(crate) fn retain(&mut self, issues: &[Issue], root: &Path) {
         let kinds: BTreeSet<Kind> = issues.iter().map(|i| i.kind).collect();
         let files: BTreeSet<(Kind, &str)> =
@@ -99,11 +114,7 @@ impl Plan {
         if wants("exports") || wants("types") {
             let mut by_file: BTreeMap<&PathBuf, BTreeMap<(u32, u32), Vec<usize>>> = BTreeMap::new();
             for removal in self.exports.iter().filter(|one| !is_excluded(&one.path)) {
-                let key = match removal.kind {
-                    Kind::Types | Kind::NsTypes => "types",
-                    _ => "exports",
-                };
-                if wants(key) {
+                if wants(removal.key()) {
                     by_file
                         .entry(&removal.path)
                         .or_default()
@@ -126,7 +137,8 @@ impl Plan {
                 applied.shared += shared.values().map(Vec::len).sum::<usize>();
                 let mut out = source.clone();
                 let mut specifiers = Vec::new();
-                for (start, end) in whole.into_keys().rev() {
+                let mut previous = None;
+                for ((start, end), names) in whole.into_iter().rev() {
                     let (start, mut end) = (start as usize, end as usize);
                     let tail = out.get(end..).unwrap_or("");
                     let is_specifier = out
@@ -142,16 +154,21 @@ impl Plan {
                     }
                     if let (Some(head), Some(rest)) = (out.get(..start), out.get(end..)) {
                         out = format!("{head}{rest}");
-                        applied.exports += 1;
+                        applied.exports += names.len();
                         for later in &mut specifiers {
                             *later -= end - start;
                         }
-                        if is_specifier {
+                        let follows = previous.is_some_and(|previous: usize| {
+                            let between = out.get(start..previous - (end - start));
+                            !between.is_some_and(|text| text.contains('}'))
+                        });
+                        previous = is_specifier.then_some(start);
+                        if is_specifier && !follows {
                             specifiers.push(start);
                         }
                     }
                 }
-                let out = without_empty_exports(out, &specifiers)?;
+                let out = without_empty_exports(path, out, &specifiers)?;
                 if out != source {
                     crate::write::replace(path, out)
                         .with_context(|| format!("cannot write {}", path.display()))?;

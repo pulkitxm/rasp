@@ -371,7 +371,7 @@ impl Package {
             Regex::new(r#"\binclude!\s*[(\[{]\s*"[^".]*\.rs"\s*[)\]}]"#).ok()
         });
         static HIDING: std::sync::LazyLock<Option<Regex>> = std::sync::LazyLock::new(|| {
-            Regex::new(r"\binclude(?:_[a-z]+)?!|#\s*\[\s*path\s*=").ok()
+            Regex::new(r#"\binclude(?:_[a-z]+)?!|#\s*\[\s*path\s*=|"(?:\.\./){2,}[^"]*\.md""#).ok()
         });
         static HARMLESS: std::sync::LazyLock<Option<Regex>> =
             std::sync::LazyLock::new(|| Regex::new(r"\binclude_(?:str|bytes)!").ok());
@@ -425,6 +425,15 @@ impl Package {
         self.imported.contains(part) && !self.declared.contains(part)
     }
 
+    fn may_have_another_name(&self, name: &str) -> bool {
+        let parts: Vec<&str> = name.split(['-', '_']).collect();
+        (0..parts.len()).any(|start| {
+            (start + 1..=parts.len())
+                .filter_map(|end| parts.get(start..end))
+                .any(|part| self.is_unknown(&part.join("_")))
+        })
+    }
+
     fn reason(&self, name: &str, entry: &toml_edit::Item) -> Option<&'static str> {
         let table = entry.as_table_like();
         let shared = self.shared.get(name).filter(|_| {
@@ -443,7 +452,7 @@ impl Package {
             Some("the package includes code that rasp does not read")
         } else if self.words.contains(&name.replace(['-', '_'], "")) {
             Some("its name appears in the code")
-        } else if name.split(['-', '_']).any(|part| self.is_unknown(part)) {
+        } else if self.may_have_another_name(name) {
             Some("the code uses a crate with a similar name")
         } else if name.ends_with("-sys") || name.ends_with("-src") {
             Some("it may be there only to be linked")

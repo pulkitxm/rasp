@@ -1172,7 +1172,9 @@ fn migrated_hooks_keep_their_meaning_and_name_what_they_lose() {
             "lefthook.yml",
             "remotes: []\npre-commit:\n  exclude_tags: [a]\n  commands:\n    lint:\n      run: \
              npx eslint --max-warnings 0 src && npm test\n      only: main\n      env:\n        A: 1\n    \
-             show:\n      run: prettier src\n    pipe:\n      run: eslint src | tee log\n",
+             show:\n      run: prettier src\n    pipe:\n      run: eslint src | tee log\n    \
+             many:\n      run: |\n        npx eslint {staged_files}\n        npx prettier --check {staged_files}\n  \
+             scripts:\n    a.sh:\n      stage_fixed: true\n",
         ),
         (
             ".husky/pre-push",
@@ -1189,6 +1191,8 @@ fn migrated_hooks_keep_their_meaning_and_name_what_they_lose() {
     for expected in [
         "\"rasp lint src && npm test\"",
         "\"prettier src\"",
+        "rasp lint {staged_files}\nrasp fmt --check {staged_files}",
+        "`stage_fixed` of lefthook pre-commit `a.sh` was dropped",
         "\"eslint src | tee log\"",
         "\"rasp lint lib\"",
         "\"biome migrate\"",

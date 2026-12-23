@@ -265,12 +265,24 @@ fn tell_kept(err: &mut dyn std::io::Write, kept: &js::mentions::Kept) -> Result<
             crate::skipped::shown(file)
         )?;
     }
-    if kept.exports + kept.dependencies > 0 {
+    if let Some((name, path)) = kept.exports.first() {
         writeln!(
             err,
-            "rasp deadcode: kept {} and {} that files left in place name",
-            plural(kept.exports, "export"),
-            quantity(kept.dependencies, "dependency", "dependencies")
+            "rasp deadcode: kept {}, because files left in place name them, such as {name} of {}; remove them by hand when nothing needs them",
+            plural(kept.exports.len(), "unused export"),
+            crate::skipped::shown(path)
+        )?;
+    }
+    if let Some((name, path)) = kept.dependencies.first() {
+        writeln!(
+            err,
+            "rasp deadcode: kept {}, because other files name them, such as {name} in {}; remove them by hand when nothing needs them",
+            quantity(
+                kept.dependencies.len(),
+                "unused dependency",
+                "unused dependencies"
+            ),
+            crate::skipped::shown(path)
         )?;
     }
     Ok(())

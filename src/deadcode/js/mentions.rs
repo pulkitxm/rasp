@@ -8,7 +8,7 @@ use regex::Regex;
 use serde_json::Value as Json;
 
 use super::super::glob::{Glob, compile};
-use super::fix::Plan;
+use super::fix::{Plan, Removal};
 use super::{is_script, rel_path};
 use crate::skipped::is_excluded;
 
@@ -110,6 +110,17 @@ const CHECKERS: &[&str] = &[
     "rasp.toml",
     "tsconfig",
 ];
+const COVERERS: &[&str] = &[
+    ".babelrc",
+    ".nycrc",
+    "babel.",
+    "jest.",
+    "nyc.",
+    "playwright.",
+    "postcss.",
+    "tailwind.",
+    "vitest.",
+];
 const PROSE: &[&str] = &["adoc", "log", "map", "markdown", "md", "rst", "svg", "txt"];
 const EXTENSIONS: &[&str] = &[
     "js", "ts", "jsx", "tsx", "mjs", "cjs", "mts", "cts", "vue", "svelte", "astro", "json",
@@ -119,8 +130,8 @@ const EXTENSIONS: &[&str] = &[
 pub(crate) struct Kept {
     pub(crate) named: Vec<(PathBuf, PathBuf)>,
     pub(crate) apart: Vec<PathBuf>,
-    pub(crate) exports: usize,
-    pub(crate) dependencies: usize,
+    pub(crate) exports: Vec<(String, PathBuf)>,
+    pub(crate) dependencies: Vec<(String, PathBuf)>,
 }
 
 struct Target {
@@ -177,6 +188,7 @@ pub(crate) fn keep_what_is_named(
 ) -> Kept {
     let removes_files = removes_files && (types.is_empty() || types.contains("files"));
     let mut result = Kept::default();
+    plan.limit(types);
     if !removes_files {
         plan.files.clear();
     }
@@ -239,27 +251,39 @@ pub(crate) fn keep_what_is_named(
             .collect()
     };
     let (touched, whole) = (reached(true), reached(false));
-    let exports = plan.exports.len();
-    plan.exports.retain(|removal| {
-        let path = removal.path.as_path();
-        let is_used = if removal.name == "default" {
-            touched.contains(path)
-        } else {
-            words.contains(removal.name.as_str())
-        };
-        !is_used && !whole.contains(path)
-    });
-    result.exports = exports - plan.exports.len();
-    let before = plan.dependencies.len();
-    let needed: HashSet<&str> = staying
-        .iter()
-        .flat_map(|text| &text.dependencies)
-        .filter_map(|at| dependencies.get(*at))
-        .map(|dependency| dependency.package.as_str())
+    let (free, used) =
+        std::mem::take(&mut plan.exports)
+            .into_iter()
+            .partition(|removal: &Removal| {
+                let path = removal.path.as_path();
+                let is_used = if removal.name == "default" {
+                    touched.contains(path)
+                } else {
+                    words.contains(removal.name.as_str())
+                };
+                !is_used && !whole.contains(path)
+            });
+    plan.exports = free;
+    result.exports = Vec::from_iter(used)
+        .into_iter()
+        .map(|removal: Removal| (removal.name, removal.path))
         .collect();
+    let mut needed: BTreeMap<&str, &PathBuf> = BTreeMap::new();
+    for text in &staying {
+        let names = text
+            .dependencies
+            .iter()
+            .filter_map(|at| dependencies.get(*at));
+        for dependency in names {
+            _ = needed.entry(&dependency.package).or_insert(&text.path);
+        }
+    }
     plan.dependencies
-        .retain(|(_, _, name)| !needed.contains(name.as_str()));
-    result.dependencies = before - plan.dependencies.len();
+        .retain(|(_, _, name)| !needed.contains_key(name.as_str()));
+    result.dependencies = needed
+        .into_iter()
+        .map(|(name, path)| (name.to_owned(), path.clone()))
+        .collect();
     result
 }
 
@@ -272,11 +296,7 @@ fn dependency(manifest: &Path, name: &str) -> Dependency {
         .and_then(|text| serde_json::from_str::<Json>(&text).ok());
     let commands = installed
         .as_ref()
-        .and_then(|manifest| manifest.get("bin"))
-        .and_then(Json::as_object)
-        .into_iter()
-        .flat_map(serde_json::Map::keys)
-        .cloned();
+        .map_or_default(|manifest| super::binaries::binary_names(name, manifest.get("bin")));
     let short = name.rsplit('/').next().unwrap_or(name);
     let scope = name.trim_start_matches('@').split('/').next();
     let scope = scope.filter(|_| short == "cli").map(str::to_owned);
@@ -459,9 +479,16 @@ fn parts(path: &Path, body: &str) -> Parts {
     let commands = if is_script(path) {
         Vec::new()
     } else {
+        let is_data = path
+            .extension()
+            .is_some_and(|ext| matches!(ext.to_str(), Some("json" | "toml")));
         commands(body.lines())
             .into_iter()
-            .filter(|command| runs(command, RUNNERS) || command.contains(RULES))
+            .filter(|command| {
+                runs(command, RUNNERS)
+                    || command.contains(RULES)
+                    || (!is_data && command.contains('*') && names_a_program(command))
+            })
             .collect()
     };
     Parts {
@@ -531,6 +558,8 @@ fn globs(path: &Path, body: &str) -> Vec<String> {
             .extension()
             .is_some_and(|ext| matches!(ext.to_str(), Some("json" | "toml")));
     let is_checker = CHECKERS.iter().any(|start| name.starts_with(start));
+    let covers = COVERERS.iter().any(|start| name.starts_with(start));
+    let loads_all = is_builder || (is_script(path) && !covers);
     let Some(quoted) = QUOTED.as_ref().filter(|_| is_config && !is_checker) else {
         return Vec::new();
     };
@@ -539,7 +568,7 @@ fn globs(path: &Path, body: &str) -> Vec<String> {
         .filter_map(|found| found.get(1))
         .map(|glob| glob.as_str().to_owned())
         .filter(|glob| {
-            glob.contains('/') && (is_builder || RUN_BY_NAME.iter().any(|word| glob.contains(word)))
+            glob.contains('/') && (loads_all || RUN_BY_NAME.iter().any(|word| glob.contains(word)))
         })
         .collect()
 }
@@ -560,6 +589,12 @@ fn published(manifest: &Json) -> Vec<String> {
         .filter(|entry| !entry.is_empty() && !entry.starts_with('!'))
         .flat_map(|entry| [entry.to_owned(), format!("{entry}/**")])
         .collect()
+}
+
+fn names_a_program(command: &str) -> bool {
+    words(command).any(|word| {
+        !word.contains('*') && !word.ends_with(':') && word.starts_with(char::is_alphabetic)
+    })
 }
 
 fn runs(command: &str, programs: &[&str]) -> bool {
@@ -595,7 +630,11 @@ fn search(
     let folder = path.parent().unwrap_or(top);
     let mut found = BTreeSet::new();
     let is_code = is_script(path);
-    let loads = is_code && loads_by_name(&parts.body);
+    let loads = is_code
+        && (loads_by_name(&parts.body)
+            || ["autoload", "readdir"]
+                .iter()
+                .any(|word| parts.body.contains(word)));
     for (text, is_exact) in [(&parts.body, false), (&parts.exact, true)] {
         let mut seen: HashSet<(&str, bool)> = HashSet::new();
         let mut odd: BTreeSet<usize> = BTreeSet::new();
@@ -615,7 +654,14 @@ fn search(
                 let last = token.rsplit('/').next().unwrap_or(token).to_lowercase();
                 odd.extend(index.odd.get(last.as_str()).into_iter().flatten());
             }
-            add_named(top, folder, token, is_exact, index, &mut found);
+            add_named(
+                top,
+                folder,
+                token,
+                (is_exact, is_exact || is_code),
+                index,
+                &mut found,
+            );
             if is_folder {
                 add_folder(token, false, index, &mut found);
             }
@@ -678,8 +724,9 @@ fn has(text: &str, package: &str, only_quoted: bool) -> bool {
         let is_installed = text
             .get(..at)
             .is_some_and(|text| text.ends_with("node_modules/") || text.ends_with(".bin/"));
-        (is_installed || before.is_none_or(|c| c.is_whitespace() || quote(c) || c == '='))
-            && after.is_none_or(|c| c.is_whitespace() || quote(c) || matches!(c, '/' | '@' | ','))
+        (is_installed
+            || before.is_none_or(|c| c.is_whitespace() || quote(c) || "=[(,:".contains(c)))
+            && after.is_none_or(|c| c.is_whitespace() || quote(c) || "/@,;:)]".contains(c))
     })
 }
 
@@ -696,7 +743,7 @@ fn add_named(
     top: &Path,
     folder: &Path,
     token: &str,
-    is_exact: bool,
+    (is_exact, is_strict): (bool, bool),
     index: &Index<'_>,
     found: &mut BTreeSet<usize>,
 ) {
@@ -728,7 +775,12 @@ fn add_named(
         && let Some(real) = resolved(top, folder, token)
     {
         let real = rel_path(top, &real).to_lowercase();
-        let same = |at: &usize| index.targets.get(*at).is_some_and(|t| t.lower == real);
+        let tail = format!("/{}", lower.trim_start_matches("./"));
+        let same = |at: &usize| {
+            index.targets.get(*at).is_some_and(|target| {
+                target.lower == real || (!is_strict && target.lower.ends_with(&tail))
+            })
+        };
         found.extend(candidates.into_iter().filter(same));
         return;
     }

@@ -101,7 +101,7 @@ fn may_match_below(pattern: &str, folder: &str) -> bool {
         let Some(step) = steps.next() else {
             return false;
         };
-        if step.contains("**") || step.contains('{') {
+        if step.contains(['*', '{']) {
             return true;
         }
         if !Glob::new(step).is_ok_and(|glob| glob.compile_matcher().is_match(part)) {

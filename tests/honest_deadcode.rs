@@ -905,6 +905,14 @@ fn a_crate_that_may_be_in_use_is_not_removed() {
         ),
         ("xml-rs = \"1\"\n", "use xml::a;\n"),
         ("libz-sys = \"1\"\n", ""),
+        (
+            "new_debug_unreachable = \"1\"\n",
+            "use debug_unreachable::a;\n",
+        ),
+        (
+            "log = \"1\"\n",
+            "#![doc = include_str!(\"../../README.md\")]\n",
+        ),
         ("log = \"1\"\n", "tonic::include_proto!(\"pb\");\n"),
         ("log = \"1\"\n", "#[path = \"../../m.rs\"]\nmod m;\n"),
         (
@@ -1005,6 +1013,26 @@ fn every_way_to_name_a_file_keeps_it() {
         ),
         ("t/run.js", "x.sh", "eslint --rulesdir t src\n"),
         ("src/w/index.js", "Procfile", "x: node src/w\n"),
+        (
+            "src/r/a.js",
+            "src/a.js",
+            "glob.sync(\"./src/r/*.js\").forEach(load);\n",
+        ),
+        (
+            "src/r/a.js",
+            "src/a.js",
+            "glob.sync(path.join(__dirname, \"r/**/*.js\")).map(load);\n",
+        ),
+        (
+            "src/r/a.js",
+            "src/a.js",
+            "app.register(autoload, { dir: join(here, \"r\") });\n",
+        ),
+        (
+            "jobs/a.js",
+            "Dockerfile",
+            "RUN for f in jobs/*.js; do node $f; done\n",
+        ),
         ("src/worker.ts", "Procfile", "x: node dist/worker.js\n"),
         (
             "t/gen.js",
@@ -1306,4 +1334,73 @@ fn a_test_runner_keeps_only_tests_and_a_missing_base_fails_the_fix() {
     ]);
     let (code, out, err) = project.deadcode(FIX);
     assert_eq!(code, Some(2), "{out}{err}");
+}
+
+#[test]
+fn the_same_path_in_another_package_stays() {
+    let project = Project::new(&[
+        ("package.json", PLAIN.1.as_bytes()),
+        ("src/a.js", b"\n"),
+        ("s/build.js", b"export {};\n"),
+        ("app/package.json", PLAIN.1.as_bytes()),
+        ("app/src/a.js", b"\n"),
+        ("app/s/build.js", b"export {};\n"),
+        ("Makefile", b"x:\n\tcd app && node s/build.js\n"),
+    ]);
+    std::fs::create_dir_all(project.0.path().join(".git")).unwrap();
+    let (_, out, err) = project.deadcode(FIX);
+    assert!(project.has("app/s/build.js"), "{out}{err}");
+}
+
+#[test]
+fn a_component_never_gets_an_export_in_its_markup() {
+    for (name, text, expected) in [
+        (
+            "src/B.astro",
+            "---\nexport const unused = 1;\n---\n<p>hi</p>\n",
+            "---\nconst unused = 1;\n---\n<p>hi</p>\n",
+        ),
+        (
+            "src/B.vue",
+            "<script>\nexport const unused = 1;\n</script>\n<template><p>hi</p></template>\n",
+            "<script>\nconst unused = 1;\n</script>\n<template><p>hi</p></template>\n",
+        ),
+    ] {
+        let main = format!(
+            "import B from \"./{}\";\n\nB;\n",
+            name.trim_start_matches("src/")
+        );
+        let (project, said) = fixed(&[PLAIN, ("src/a.js", &main), (name, text)], &["--fix"]);
+        let now = std::fs::read_to_string(project.0.path().join(name)).unwrap();
+        assert_eq!(now, expected, "{said}");
+    }
+}
+
+#[test]
+fn many_exports_in_one_file_stay_fast() {
+    let plain: String = (0..40_000)
+        .flat_map(|at| {
+            [
+                "export const a".to_owned(),
+                at.to_string(),
+                " = 1;\n".to_owned(),
+            ]
+        })
+        .collect();
+    let names: Vec<String> = (0..20_000).map(|at| format!("b{at}")).collect();
+    let all = names.join(", ");
+    let listed = format!("let {all};\nexport {{ {all} }};\n");
+    let started = std::time::Instant::now();
+    let (project, said) = fixed(
+        &[
+            PLAIN,
+            ("src/a.js", "import \"./b.js\";\nimport \"./c.js\";\n"),
+            ("src/b.js", &plain),
+            ("src/c.js", &listed),
+        ],
+        &["--fix"],
+    );
+    let now = std::fs::read_to_string(project.0.path().join("src/c.js")).unwrap();
+    assert_eq!(now, format!("let {all};\nexport {{}};\n"), "{}", said.len());
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
 }
