@@ -80,7 +80,15 @@ impl<'s> Parsed<'s> {
                 message: "this doc comment cannot be formatted".to_owned(),
             });
         }
-        Ok(output.replacements(&ranges, line_separator(self.source)))
+        output
+            .replacements(&ranges, line_separator(self.source))
+            .ok_or_else(|| {
+                let form_feed = self.source.rfind('\u{c}').unwrap_or_default();
+                SyntaxError {
+                    offset: u32::try_from(form_feed).unwrap_or(u32::MAX),
+                    message: "the form feed at the end of this file cannot be formatted".to_owned(),
+                }
+            })
     }
 
     fn imports(&self) -> Range<u32> {

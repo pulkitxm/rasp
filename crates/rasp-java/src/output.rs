@@ -229,7 +229,7 @@ impl<'i> Output<'i> {
     }
 
     #[must_use]
-    pub fn replacements(&self, wanted: &[TokRange], separator: &str) -> Vec<Replacement> {
+    pub fn replacements(&self, wanted: &[TokRange], separator: &str) -> Option<Vec<Replacement>> {
         let by_tok = self.lines_by_tok();
         let mut breakable: Vec<TokRange> = wanted
             .iter()
@@ -259,18 +259,24 @@ impl<'i> Output<'i> {
         range: TokRange,
         by_tok: &[(usize, usize)],
         separator: &str,
-    ) -> Replacement {
+    ) -> Option<Replacement> {
         let source = self.input.source;
         let first = self.input.first_numbered(self.token(range.0));
         let last = self.input.last_numbered(self.token(range.1 - 1));
         let from = source[..position(&first)]
             .trim_end_matches(is_guava_whitespace)
             .len();
-        let mut line = by_tok[first.index.unwrap_or(0) as usize].0;
+        let line_of = |tok: &Tok| {
+            by_tok
+                .get(tok.index? as usize)
+                .copied()
+                .filter(|lines| lines.1 > 0)
+        };
+        let mut line = line_of(&first)?.0;
         while line > 0 && self.line(line - 1).is_empty() {
             line -= 1;
         }
-        let end = by_tok[last.index.unwrap_or(0) as usize].1;
+        let end = line_of(&last)?.1;
         let mut text = String::new();
         while line < end {
             if line < self.line_count() {
@@ -315,9 +321,9 @@ impl<'i> Output<'i> {
             text.push_str(separator);
             line += 1;
         }
-        Replacement {
+        Some(Replacement {
             range: from..to,
             text,
-        }
+        })
     }
 }
