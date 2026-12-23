@@ -12,7 +12,8 @@ use crate::kind::{
     PACKAGE_DIRECTIVE, PERCEQ, PRIMARY_CONSTRUCTOR, RBRACE, REFERENCE_EXPRESSION, RETURN,
     RETURN_KEYWORD, RPAR, SCRIPT, SECONDARY_CONSTRUCTOR, SEMICOLON, SHORT_STRING_TEMPLATE_ENTRY,
     SHORT_TEMPLATE_ENTRY_START, STRING_TEMPLATE, SUPER_EXPRESSION, SUPER_TYPE_CALL_ENTRY,
-    SUPER_TYPE_LIST, THROW, TYPE_REFERENCE, VALUE_ARGUMENT, VALUE_ARGUMENT_LIST, WHITE_SPACE,
+    SUPER_TYPE_LIST, THROW, TYPE_PARAMETER, TYPE_PROJECTION, TYPE_REFERENCE, VALUE_ARGUMENT,
+    VALUE_ARGUMENT_LIST, VALUE_PARAMETER, WHITE_SPACE,
 };
 use crate::rules::ktlint_suppression::is_plain_directive;
 use crate::tree::{Node, Tree};
@@ -76,6 +77,16 @@ fn is_suppress(tree: &Tree, entry: Node) -> bool {
             matches!(
                 &*tree.text(name),
                 "Suppress" | "SuppressWarnings" | "kotlin.Suppress"
+            )
+        })
+}
+
+fn protects_the_next_element(tree: &Tree, comment: Node) -> bool {
+    tree.is_kind(tree.prev_code_sibling(comment), COMMA)
+        && tree.next_code_sibling(comment).is_some_and(|next| {
+            matches!(
+                tree.kind(next),
+                VALUE_ARGUMENT | VALUE_PARAMETER | TYPE_PARAMETER | TYPE_PROJECTION
             )
         })
 }
@@ -426,6 +437,9 @@ impl Meaning {
         };
         if is_ignored {
             return;
+        }
+        if protects_the_next_element(tree, node) {
+            self.suppressions.push("directive after a comma".to_owned());
         }
         if rules.trim().is_empty() {
             self.ktlint_rules.insert(rule_name("ktlint"));

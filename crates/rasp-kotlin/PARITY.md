@@ -265,7 +265,7 @@ These are bugs of the official tool. The numbers above compare one run of both t
 10. Files that need more than one official run to settle. The built-in formatter gives the settled text at once.
 11. An `indent_size` that is not a whole number above 0 crashes the official tool for every file, and so does an invalid count in one of the four options that end in `_greater_or_equal_than`. The built-in one names the option and the value in its message.
 12. `string-template-indent` reports the same finding many times. `rasp lint` gives each finding once.
-13. The internal rule that turns `ktlint-disable` comments into annotations can write `@Suppress` twice on one expression or declaration, which does not compile. It can also write it before the first operand of a longer expression, delete a directive in front of a class member without a new annotation, or delete the comments inside an `@Suppress` that is already there. Found in 4 files. rasp leaves such a file as it was and says why, because the code next to a directive that stays would lose its protection.
+13. The internal rule that turns `ktlint-disable` comments into annotations can write `@Suppress` twice on one expression or declaration, which does not compile. It can also write it before the first operand of a longer expression, delete a directive in front of a class member without a new annotation, put it on the next argument when the comment follows a comma, or delete the comments inside an `@Suppress` that is already there. Found in 4 files. rasp leaves such a file as it was and says why, because the code next to a directive that stays would lose its protection.
 14. `string-template-indent` turns the tabs inside a string before `.trimIndent()` into spaces, so the string has another value. Found in 3 of 6,333 files.
 15. `annotation` moves a value to the line below its `return`: `return (@Suppress("A") (a as B))`. The function then returns nothing. Found in 1 file.
 16. An `else` with an annotated block, `else @Suppress("A") { f() }`, gets braces around the annotation and the block, and the block is now a lambda that is never called. Found in 1 file.
@@ -288,7 +288,6 @@ When the result of all rules would change what a file means, rasp turns these ru
 Two effects of the official rules lose something and are the same in rasp:
 
 - The annotation that replaces a `ktlint-disable` comment covers the whole statement or declaration. Code next to the comment that was reported before is then suppressed too. The annotation is visible in the diff.
-- A `ktlint-disable` comment after the comma of a parameter or argument becomes an annotation on the next one, as in ktlint. The code before the comma is then formatted. The annotation is visible in the diff.
 - `indent` gives every line of a KDoc text without leading asterisks the same indent, so a code sample in such a comment loses its inner indent.
 
 ## Checks of the whole project

@@ -185,6 +185,8 @@ fn a_directive_without_a_replacement_is_not_lost() {
         "class A {\n    /* ktlint-disable paren-spacing */\n    val x = foo( 1)\n    /* ktlint-enable paren-spacing */\n    val y = foo( 1)\n}\n",
         "class A {\n    /* ktlint-disable */\n    val x = foo( 1)\n    /* ktlint-enable */\n    val y = foo( 1)\n}\n",
         "fun f(): Int { /* ktlint-disable paren-spacing */ return foo( 1) }\n",
+        "class A(\n    val b: Int = foo( 1), // ktlint-disable paren-spacing\n    val c: Int,\n)\n",
+        "val a = foo(\n    bar( 1), // ktlint-disable paren-spacing\n    2,\n)\n",
     ] {
         refused(source, SUPPRESSES);
     }
