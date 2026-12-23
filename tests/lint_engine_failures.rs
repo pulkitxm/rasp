@@ -300,7 +300,7 @@ fi
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &clean)]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(stderr.contains("go mod tidy could not lint"), "{stderr}");
-    std::fs::create_dir(root.join("sub")).unwrap();
+    std::fs::create_dir_all(root.join("sub")).unwrap();
     std::os::unix::fs::symlink(&root, root.join("sub/link")).unwrap();
     for (from, path, wanted) in [
         (".", "go.mod", 2),
