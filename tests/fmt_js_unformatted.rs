@@ -2301,6 +2301,32 @@ finally { c }
 try { a } /* c */ finally { c }
 ";
 
+const COMMENTS_BEHIND_THE_LAST_PARAMETER: &str = "class A { f( // c
+a) { b; } }
+class A { constructor( // c
+a) { b; } }
+interface A { f( // c
+a): void }
+class A { constructor(a?: string/* c */ ); }
+class A { constructor(a?: string/* c */ ) }
+class A { f(a?: string/* c */ ); }
+class A { f(a?: string/* c */ ): void; }
+class A { constructor(a?: string/* c */, b: c /* d */ ); }
+class A { constructor(a /* c */ ); }
+class A { constructor(a /* c */ ) {} }
+declare function f(a /* c */ );
+declare function f(a /* c */ ): void;
+interface A { f(a /* c */ ) }
+interface A { new (a /* c */ ) }
+interface A { (a /* c */ ) }
+abstract class A { abstract f(a /* c */ ); }
+class A { constructor(a /* c */ ) /* d */ ; }
+class A { constructor(a, // c
+); }
+class A { f(a): void // c
+; }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3199,6 +3225,11 @@ fn a_line_comment_in_the_head_of_a_loop_goes_behind_it() {
 #[test]
 fn a_line_break_behind_a_comment_in_front_of_else_stays() {
     assert_matches_prettier("a.ts", COMMENTS_IN_FRONT_OF_ELSE);
+}
+
+#[test]
+fn a_comment_behind_the_last_parameter_of_a_method_without_a_body_trails_it() {
+    assert_matches_prettier("a.ts", COMMENTS_BEHIND_THE_LAST_PARAMETER);
 }
 
 #[test]

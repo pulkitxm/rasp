@@ -161,13 +161,35 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
             write!(f, "?");
         }
 
-        format_grouped_parameters_with_return_type_for_method(
-            value.type_parameters(),
-            value.this_param.as_deref(),
-            &value.params(),
-            value.return_type(),
-            f,
-        );
+        let parameters = value.params();
+        let signature = format_with(|f| {
+            format_grouped_parameters_with_return_type_for_method(
+                value.type_parameters(),
+                value.this_param.as_deref(),
+                &parameters,
+                value.return_type(),
+                f,
+            );
+        });
+        let last_parameter_end = parameters
+            .rest
+            .as_ref()
+            .map(|rest| rest.span.end)
+            .or_else(|| parameters.items.last().map(|parameter| parameter.span.end));
+        // Without a body and a type behind it, a comment on the line of the last parameter trails the method
+        if value.body.is_none()
+            && value.return_type.is_none()
+            && let Some(end) = last_parameter_end
+            && let comments = f.comments().comments_in_range(end, parameters.span.end)
+            && !comments.is_empty()
+            && !comments
+                .iter()
+                .any(|comment| comment.preceded_by_newline() || comment.followed_by_newline())
+        {
+            format_content_without_comments_after(&signature, end, f);
+        } else {
+            write!(f, signature);
+        }
 
         if let Some(body) = &value.body() {
             write!(f, body);
