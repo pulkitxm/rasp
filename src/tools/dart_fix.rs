@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::Fixed;
 use super::dart::{in_scope, runs, targets};
 use super::dart_directives::{Directive, directives};
+use super::dart_packages::Members;
 use crate::child::Limits;
 use crate::engine::Unsaved;
 
@@ -449,6 +450,11 @@ impl LeftOut {
             })
         };
         let named = super::dart_packages::first_of(root, &self.files, "file");
+        let them = if self.files.len() == 1 {
+            "that file"
+        } else {
+            "those files"
+        };
         let (was, both) = if self.files.len() == 1 {
             ("was", "its library or part")
         } else {
@@ -460,7 +466,9 @@ impl LeftOut {
             );
         }
         let broken = crate::engine::relative(root, Path::new(&self.broken));
-        format!("{named} {was} not fixed, because that would add a compile error to {broken}")
+        format!(
+            "{named} {was} not fixed, because that would add a compile error to {broken}; none of the fixes in {them} were applied"
+        )
     }
 }
 
@@ -641,7 +649,13 @@ struct Outcome {
     fixed: Fixed,
 }
 
-fn converse(root: &Path, roots: &[PathBuf], mut texts: Texts, outcome: &mut Outcome) -> Result<()> {
+fn converse(
+    root: &Path,
+    roots: &[PathBuf],
+    members: &Members,
+    mut texts: Texts,
+    outcome: &mut Outcome,
+) -> Result<()> {
     let dart = super::dart::sdk()?;
     let mut command = Command::new(dart);
     _ = command
@@ -652,14 +666,18 @@ fn converse(root: &Path, roots: &[PathBuf], mut texts: Texts, outcome: &mut Outc
             "--suppress-analytics",
         ])
         .current_dir(root);
-    let limits = Limits::per_file(texts.len());
     let files: Vec<PathBuf> = texts.values().map(|text| text.path.clone()).collect();
     let groups = groups(&files);
+    let mut analyzed = members.that_use(&files);
+    let limits = Limits::per_file(texts.len() + analyzed.len());
+    analyzed.extend(roots.iter().cloned());
+    analyzed.sort_unstable();
+    analyzed.dedup();
     crate::child::converse(&mut command, limits, |requests, answers| {
         let mut server = Server::new(requests, answers);
         server.connect()?;
         outcome.started = true;
-        server.start(&texts, roots)?;
+        server.start(&texts, &analyzed)?;
         let (mut drafts, before) = propose(&mut server, &groups, &mut texts)?;
         loop {
             for left_out in verify(&mut server, &mut drafts, &texts, &before)? {
@@ -705,8 +723,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
         .filter(|file| file.to_str().is_some())
         .collect();
     let files = super::dart_packages::resolved(root, files, &mut fixed);
+    let members = Members::under(root);
     for (roots, files) in runs(targets(root, &files)) {
-        fix_together(root, &roots, &files, &mut fixed);
+        fix_together(root, &roots, &members, &files, &mut fixed);
     }
     if fixed.is_empty() {
         cached.finish(root, &super::lint_cache::Linted::default());
@@ -714,7 +733,13 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     fixed
 }
 
-fn fix_together(root: &Path, roots: &[PathBuf], files: &[PathBuf], fixed: &mut Fixed) {
+fn fix_together(
+    root: &Path,
+    roots: &[PathBuf],
+    members: &Members,
+    files: &[PathBuf],
+    fixed: &mut Fixed,
+) {
     let mut texts = Texts::new();
     for file in files {
         match Text::read(file) {
@@ -730,7 +755,7 @@ fn fix_together(root: &Path, roots: &[PathBuf], files: &[PathBuf], fixed: &mut F
         started: false,
         fixed: Fixed::default(),
     };
-    let Err(error) = converse(root, roots, texts, &mut outcome) else {
+    let Err(error) = converse(root, roots, members, texts, &mut outcome) else {
         fixed.extend(outcome.fixed);
         return;
     };
@@ -754,7 +779,7 @@ fn fix_together(root: &Path, roots: &[PathBuf], files: &[PathBuf], fixed: &mut F
     let second = first.split_off(&middle);
     for half in [first, second] {
         let (roots, files): (Vec<_>, Vec<_>) = half.into_iter().unzip();
-        fix_together(root, &roots, &files.concat(), fixed);
+        fix_together(root, &roots, members, &files.concat(), fixed);
     }
 }
 

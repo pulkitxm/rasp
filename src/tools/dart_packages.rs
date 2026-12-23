@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -9,6 +9,59 @@ struct Pubspec {
     name: String,
     dependencies: Option<serde_yaml_ng::Mapping>,
     dev_dependencies: Option<serde_yaml_ng::Mapping>,
+    dependency_overrides: Option<serde_yaml_ng::Mapping>,
+}
+
+fn pubspec(package: &Path) -> Option<Pubspec> {
+    let text = crate::engine::read_text(package.join("pubspec.yaml")).ok()?;
+    serde_yaml_ng::from_str(&text).ok()
+}
+
+pub(super) struct Members(Vec<(PathBuf, Pubspec)>);
+
+impl Members {
+    pub(super) fn under(root: &Path) -> Self {
+        let found = ignore::WalkBuilder::new(root)
+            .require_git(false)
+            .build()
+            .flatten()
+            .filter(|entry| entry.file_name() == "pubspec.yaml")
+            .filter_map(|entry| {
+                let dir = entry.path().parent()?;
+                Some((dir.to_path_buf(), pubspec(dir)?))
+            })
+            .collect();
+        Self(found)
+    }
+
+    pub(super) fn that_use(&self, files: &[PathBuf]) -> Vec<PathBuf> {
+        let mut used: BTreeSet<String> = files
+            .iter()
+            .filter_map(|file| super::dart::package(file))
+            .filter_map(|package| pubspec(&package))
+            .map(|pubspec| pubspec.name)
+            .collect();
+        let mut users = BTreeSet::new();
+        loop {
+            let before = users.len();
+            for (dir, pubspec) in &self.0 {
+                let uses = [
+                    &pubspec.dependencies,
+                    &pubspec.dev_dependencies,
+                    &pubspec.dependency_overrides,
+                ]
+                .into_iter()
+                .flatten()
+                .any(|named| used.iter().any(|name| named.contains_key(name.as_str())));
+                if uses && users.insert(dir.clone()) {
+                    _ = used.insert(pubspec.name.clone());
+                }
+            }
+            if users.len() == before {
+                return users.into_iter().collect();
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]

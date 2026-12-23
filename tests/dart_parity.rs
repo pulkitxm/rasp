@@ -685,6 +685,49 @@ fn a_fix_that_would_stop_the_file_from_compiling_is_not_written() {
 }
 
 #[test]
+fn a_fix_that_would_break_another_package_is_taken_back() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let answer = "final int? answer = 42;\n";
+    let (_dir, root) = tree(&[
+        ("a/pubspec.yaml", "name: a\nenvironment:\n  sdk: ^3.10.0\n"),
+        (
+            "a/analysis_options.yaml",
+            "linter:\n  rules:\n    - unnecessary_nullable_for_final_variable_declarations\n",
+        ),
+        ("a/lib/a.dart", answer),
+        (
+            "b/pubspec.yaml",
+            "name: b\nenvironment:\n  sdk: ^3.10.0\ndependencies:\n  a:\n    path: ../a\n",
+        ),
+        (
+            "b/lib/b.dart",
+            "import 'package:a/a.dart';\n\nfinal values = [answer];\n\nvoid more() => values.add(null);\n",
+        ),
+    ]);
+    for package in ["a", "b"] {
+        let got = Command::new(&dart)
+            .args(["pub", "get", "--offline"])
+            .current_dir(root.join(package))
+            .output()
+            .unwrap();
+        assert!(got.status.success(), "{got:?}");
+    }
+    let output = rasp(&root, &dart, &["lint", "--fix", "a"]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        std::fs::read_to_string(root.join("a/lib/a.dart")).unwrap(),
+        answer,
+        "{said}"
+    );
+    assert!(
+        said.contains("a/lib/a.dart was not fixed, because that would add a compile error to b/lib/b.dart; none of the fixes in that file were applied"),
+        "{said}"
+    );
+}
+
+#[test]
 fn lint_fix_keeps_every_byte_that_no_fix_asks_for() {
     let Some(dart) = official() else {
         return;
