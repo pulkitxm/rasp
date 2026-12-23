@@ -6,6 +6,7 @@ use anyhow::{Result, anyhow};
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
+use super::missing::Absent;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
@@ -202,6 +203,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     }
     vet_without_types(root, &outside, &mut linted);
     let go = go_binary();
+    let mut without_go = Vec::new();
     for (dir, sources) in modules {
         let manifest = dir.join("go.mod");
         if is_template(Path::new(&crate::engine::relative(root, &dir))) || has_template(&manifest) {
@@ -218,7 +220,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             lint_module(&module, root, &sources, &mut linted);
         } else {
             vet_without_types(root, &sources, &mut linted);
+            without_go.extend(sources.iter().map(|file| file.to_path_buf()));
+            without_go.extend(files.iter().filter(|file| **file == manifest).cloned());
         }
+    }
+    if !without_go.is_empty() {
+        linted.absent.push(Absent::go(without_go));
     }
     let explained: HashSet<_> = linted
         .found
@@ -328,6 +335,18 @@ fn lint_module(module: &Module<'_>, root: &Path, sources: &[&PathBuf], linted: &
         let skipped = skip(root, file, why);
         (!with_error.contains(&skipped.path)).then_some(skipped)
     }));
+    let needs_newer_go: Vec<PathBuf> = linted
+        .skipped
+        .extract_if(.., |file| file.reason == Missing::Toolchain.reason())
+        .map(|file| root.join(file.path))
+        .collect();
+    if let Some(line) = vetted.missing.get(&Missing::Toolchain)
+        && !needs_newer_go.is_empty()
+    {
+        linted
+            .absent
+            .push(Absent::newer_go(&manifest, line, needs_newer_go));
+    }
     for (missing, line) in &vetted.missing {
         note_missing(&manifest, *missing, line);
     }

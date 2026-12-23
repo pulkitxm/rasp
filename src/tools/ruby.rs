@@ -643,9 +643,6 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    if !available() {
-        return Ok(Vec::new());
-    }
     let mut found = Vec::new();
     for chunk in files.chunks(256) {
         let report = tempfile::NamedTempFile::new()?.into_temp_path();

@@ -251,6 +251,15 @@ pub(crate) enum Engine {
     Pmd,
 }
 
+impl JavaLint {
+    pub(super) const fn families(&self) -> &'static [&'static str] {
+        match self.engine {
+            Engine::Checkstyle => &["checkstyle"],
+            Engine::Pmd => &["pmd"],
+        }
+    }
+}
+
 fn run_java(
     tool: &str,
     args: &[String],
@@ -582,9 +591,6 @@ fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
-    if super::kotlin::java().is_none() {
-        return Ok(Linted::default());
-    }
     let rules = rules(root, options)?;
     let chunks: Vec<Vec<String>> = files
         .chunks(256)

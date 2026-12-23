@@ -220,12 +220,11 @@ pub(crate) fn advice(path: &Path) -> &'static str {
     }
 }
 
-pub(crate) const WITHOUT_RUNTIME: &str = "not linted without its runtime";
 pub(crate) const WAITS_FILE: &str = "RASP_WAITS_FILE";
 
 impl Skipped {
     pub(crate) fn waits(&self) -> bool {
-        self.reason.starts_with("waiting for ") || self.reason == WITHOUT_RUNTIME
+        self.reason.starts_with("waiting for ")
     }
 }
 

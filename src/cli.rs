@@ -1865,6 +1865,7 @@ impl External {
         for (linter, failure) in &self.failures {
             let said = first_line(&format!("{failure:#}"));
             let named = failure.is::<tools::FileFailure>()
+                || failure.is::<tools::missing::MissingProgram>()
                 || failure.is::<tools::FixFailure>()
                 || failure.is::<engine::Unsaved>()
                 || tools::is_refused_fix(failure)

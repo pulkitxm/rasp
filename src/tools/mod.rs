@@ -13,6 +13,7 @@ mod links;
 mod lint_cache;
 pub(crate) mod managed;
 mod message;
+pub(crate) mod missing;
 mod mirror;
 pub(crate) mod php;
 pub(crate) mod project_formatter;
@@ -50,7 +51,8 @@ use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
 use crate::skipped::Skipped;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
 pub(crate) enum Formatter {
     Shfmt,
     Gofmt,
@@ -109,6 +111,28 @@ impl Linter {
             Self::Tflint => "tflint",
             #[cfg(feature = "sql")]
             Self::Sqruff => "sqruff",
+        }
+    }
+
+    fn families(self, config: &Config) -> &'static [&'static str] {
+        match self {
+            Self::Shellcheck => &["shellcheck"],
+            Self::Hadolint => &["hadolint"],
+            Self::Actionlint => &["actionlint"],
+            Self::Govet => &["govet", "gomod"],
+            Self::Swiftlint => &["swiftlint"],
+            Self::Ktlint => &["ktlint"],
+            Self::Dart => &["dart"],
+            Self::Clippy => &["clippy", "rustc", "cargo"],
+            Self::Buf => &["buf"],
+            Self::Mago => &["mago"],
+            Self::Rubocop => &["rubocop"],
+            Self::Lychee => &["lychee"],
+            Self::ClangTidy => &["clang-tidy"],
+            Self::Java => config.lint.java.families(),
+            Self::Tflint => &["tflint"],
+            #[cfg(feature = "sql")]
+            Self::Sqruff => &["sqruff"],
         }
     }
 }
@@ -294,25 +318,6 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
         return Some(Formatter::SwiftFormat);
     }
     shell::is_shell(name).then_some(Formatter::Shfmt)
-}
-
-pub(crate) fn missing_formatter(name: &str) -> Option<String> {
-    let (needed, install) = if ruby::is_ruby(name) {
-        (RUBOCOP.name, RUBOCOP.install)
-    } else if rust::is_rust(name) {
-        ("rustfmt", "install Rust with rustup or set RASP_RUSTFMT")
-    } else if dart::is_dart(name) {
-        (DART.name, DART.install)
-    } else if kotlin::is_kotlin(name) {
-        (JAVA.name, JAVA.install)
-    } else if swift::is_swift(name) {
-        ("swift-format", "install Swift or set RASP_SWIFT_FORMAT")
-    } else {
-        return None;
-    };
-    formatter(name)
-        .is_none()
-        .then(|| format!("needs {needed}, which is not installed ({install})"))
 }
 
 fn not_emptied(text: &str, formatted: String) -> Result<String> {
@@ -598,15 +603,64 @@ struct Collected {
     unlinted: BTreeSet<String>,
 }
 
+impl Collected {
+    fn skip(&mut self, root: &Path, files: &[PathBuf], reason: &str) {
+        self.skipped.extend(
+            files
+                .iter()
+                .map(|file| Skipped::new(&engine::relative(root, file), reason)),
+        );
+    }
+
+    fn wanted(
+        &mut self,
+        root: &Path,
+        linter: Linter,
+        config: &Config,
+        plan: &Plan,
+        files: Vec<PathBuf>,
+    ) -> Vec<PathBuf> {
+        let main = linter.families(config).first().copied().unwrap_or_default();
+        let (off, wanted): (Vec<_>, Vec<_>) = files
+            .into_iter()
+            .partition(|file| plan.turns_off(main, Some(&engine::relative(root, file))));
+        self.skip(root, &off, crate::skipped::TURNED_OFF);
+        wanted
+    }
+
+    fn absent(
+        &mut self,
+        root: &Path,
+        linter: Linter,
+        config: &Config,
+        plan: &Plan,
+        mut absent: missing::Absent,
+    ) {
+        absent.files = self.wanted(root, linter, config, plan, absent.files);
+        if absent.files.is_empty() {
+            return;
+        }
+        self.skip(root, &absent.files, &absent.skipped_as);
+        let tool = match linter {
+            Linter::Java => config.lint.java.families().first().copied(),
+            _ => None,
+        };
+        let tool = tool.unwrap_or_else(|| linter.tool());
+        self.failures
+            .push((linter, missing::MissingProgram::new(&absent, tool).into()));
+    }
+}
+
 fn collect(
     root: &Path,
     config: &Config,
+    plan: &Plan,
     files: &[PathBuf],
     options: LintOptions,
     jobs: usize,
 ) -> Collected {
     let mut collected = Collected::default();
-    let by_linter = selected(root, files, &mut collected.skipped);
+    let by_linter = selected(root, config, plan, files, &mut collected);
     let mut prepared = BTreeMap::new();
     let mut left_out: BTreeMap<Linter, Vec<Skipped>> = BTreeMap::new();
     let mut work = Vec::new();
@@ -636,7 +690,15 @@ fn collect(
         run_linter(linter, root, config, &files, options, track)
     });
     for ((linter, files), result) in engines.into_iter().zip(results) {
-        if !matches!(result, Ok(Ok(_))) {
+        if let Ok(Err(error)) = &result
+            && let Some(missing) = error.downcast_ref::<managed::NotInstalled>()
+        {
+            let files = collected.wanted(root, linter, config, plan, files);
+            if files.is_empty() {
+                continue;
+            }
+            collected.skip(root, &files, &missing::skipped_as(missing.tool));
+        } else if !matches!(result, Ok(Ok(_))) {
             collected
                 .unlinted
                 .extend(files.iter().map(|file| engine::relative(root, file)));
@@ -648,6 +710,9 @@ fn collect(
                     .extend(left_out.remove(&linter).into_iter().flatten());
                 if let Some(ready) = prepared.remove(&linter) {
                     ready.finish(&linted);
+                }
+                for absent in std::mem::take(&mut linted.absent) {
+                    collected.absent(root, linter, config, plan, absent);
                 }
                 collected.found.extend(linted.found);
                 collected.skipped.extend(linted.skipped);
@@ -714,8 +779,10 @@ const UNREAD: &str = "unread";
 
 fn selected(
     root: &Path,
+    config: &Config,
+    plan: &Plan,
     files: &[PathBuf],
-    skipped: &mut Vec<Skipped>,
+    collected: &mut Collected,
 ) -> BTreeMap<Linter, Vec<PathBuf>> {
     let mut by_linter: BTreeMap<Linter, Vec<PathBuf>> = BTreeMap::new();
     for file in files {
@@ -724,16 +791,29 @@ fn selected(
         }
     }
     by_linter.retain(|linter, files| {
-        if requirement(*linter).is_some_and(|(needed, _)| !needed.is_met()) {
-            skipped.extend(files.iter().map(|file| {
-                Skipped::new(
-                    &engine::relative(root, file),
-                    crate::skipped::WITHOUT_RUNTIME,
-                )
-            }));
+        if linter
+            .families(config)
+            .iter()
+            .all(|family| plan.turns_off(family, None))
+        {
+            collected.skip(root, files, crate::skipped::TURNED_OFF);
             return false;
         }
-        true
+        let Some(program) = missing::for_linter(*linter).filter(|_| *linter != Linter::Govet)
+        else {
+            return true;
+        };
+        let mut files = std::mem::take(files);
+        if *linter == Linter::Clippy {
+            let (packaged, outside) = files.into_iter().partition(|file| rust::in_package(file));
+            files = packaged;
+            collected
+                .skipped
+                .extend(rust::outside_a_package(root, &outside));
+        }
+        let absent = missing::Absent::new(program, files);
+        collected.absent(root, *linter, config, plan, absent);
+        false
     });
     by_linter
 }
@@ -956,94 +1036,6 @@ fn run_linter(
 
 type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Fixed;
 
-struct Requirement {
-    name: &'static str,
-    install: &'static str,
-    fallback: Option<&'static str>,
-    available: fn() -> bool,
-}
-
-impl Requirement {
-    fn is_met(&self) -> bool {
-        self.fallback.is_some() || (self.available)()
-    }
-}
-
-const JAVA: Requirement = Requirement {
-    name: "Java",
-    install: "install a JDK or set JAVA_HOME or RASP_JAVA",
-    fallback: None,
-    available: kotlin::available,
-};
-
-const DART: Requirement = Requirement {
-    name: "the Dart SDK",
-    install: "install it or set RASP_DART",
-    fallback: None,
-    available: dart::available,
-};
-
-const RUBOCOP: Requirement = Requirement {
-    name: "RuboCop",
-    install: "run `gem install rubocop`",
-    fallback: None,
-    available: ruby::available,
-};
-
-const GO: Requirement = Requirement {
-    name: "Go",
-    install: "install Go or set RASP_GO",
-    fallback: Some("were only checked for what vet finds without types"),
-    available: golang::available,
-};
-
-const CARGO: Requirement = Requirement {
-    name: "cargo",
-    install: "install Rust with rustup or set RASP_CARGO",
-    fallback: None,
-    available: rust::available,
-};
-
-const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static str)> {
-    match linter {
-        Linter::Ktlint => Some((&JAVA, "Kotlin")),
-        Linter::Java => Some((&JAVA, "Java")),
-        Linter::Dart => Some((&DART, "Dart")),
-        Linter::Rubocop => Some((&RUBOCOP, "Ruby")),
-        Linter::Govet => Some((&GO, "Go")),
-        Linter::Clippy => Some((&CARGO, "Rust")),
-        _ => None,
-    }
-}
-
-fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
-    let mut skipped: BTreeMap<&'static str, (&'static Requirement, BTreeSet<&'static str>)> =
-        BTreeMap::new();
-    for engine in files.iter().filter_map(|file| linter(file)) {
-        if let Some((needed, language)) = requirement(engine)
-            && !(needed.available)()
-        {
-            skipped
-                .entry(needed.name)
-                .or_insert_with(|| (needed, BTreeSet::new()))
-                .1
-                .extend([language]);
-        }
-    }
-    skipped
-        .into_iter()
-        .map(|(name, (needed, languages))| {
-            let languages: Vec<&str> = languages.into_iter().collect();
-            format!(
-                "{name} is not installed, so {} files {}; {}",
-                languages.join(" and "),
-                needed.fallback.unwrap_or("were not linted"),
-                needed.install
-            )
-        })
-        .collect()
-}
-
 fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
     files
         .par_iter()
@@ -1098,6 +1090,8 @@ fn write_fixes(
 
 fn run_fixers(
     root: &Path,
+    config: &Config,
+    plan: &Plan,
     files: &[PathBuf],
     online: bool,
     unfixed: &mut Vec<EngineFailure>,
@@ -1127,7 +1121,11 @@ fn run_fixers(
     let mut notes = Vec::new();
     for &(fixer, run) in fixers {
         let sources = sources(fixer);
-        if sources.is_empty() {
+        let is_off = || {
+            let mut families = fixer.families(config).iter();
+            families.all(|family| plan.turns_off(family, None))
+        };
+        if sources.is_empty() || missing::for_linter(fixer).is_some() || is_off() {
             continue;
         }
         let result = run(root, &sources);
@@ -1152,14 +1150,14 @@ pub(crate) fn lint(
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
     if fix {
-        (outcome.files_fixed, warnings) = run_fixers(root, files, options.online, &mut unfixed);
+        (outcome.files_fixed, warnings) = run_fixers(root, config, &plan, files, options.online, &mut unfixed);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
         std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
     );
     let before = if fix { digests(files) } else { HashMap::new() };
-    let mut collected = collect(root, config, files, options, jobs);
+    let mut collected = collect(root, config, &plan, files, options, jobs);
     if fix {
         write_fixes(
             root,
@@ -1170,7 +1168,7 @@ pub(crate) fn lint(
         );
         if outcome.files_fixed > 0 {
             drop(take_lint_notes());
-            collected = collect(root, config, files, options, jobs);
+            collected = collect(root, config, &plan, files, options, jobs);
         }
     }
     let Collected {
@@ -1188,7 +1186,7 @@ pub(crate) fn lint(
         if broken.contains(&linter) {
             continue;
         }
-        let error = if error.is::<managed::NotInstalled>() {
+        let error = if missing::is_missing(&error) {
             error
         } else {
             anyhow::Error::new(FixFailure {
@@ -1251,11 +1249,9 @@ pub(crate) fn lint(
         .iter()
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
-    let missing = missing_runtimes(files);
-    if !missing.is_empty() || outcome.skipped.iter().any(Skipped::waits) {
+    if outcome.skipped.iter().any(Skipped::waits) {
         crate::skipped::tell_that_it_waits();
     }
-    warnings.extend(missing);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
     warnings.extend(take_lint_notes());
@@ -1452,7 +1448,14 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
         crate::style::plural(found.len(), "ecosystem")
     ));
     for (name, uses) in TOOLCHAINS.iter().filter(|(name, _)| found.contains(name)) {
-        writeln!(out, "{name}: uses {uses}")?;
+        match missing::for_ecosystem(name) {
+            Some(needed) => writeln!(
+                out,
+                "{name}: needs {uses}; {} is not installed, so its files cannot be checked: {}",
+                needed.name, needed.install
+            )?,
+            None => writeln!(out, "{name}: uses {uses}")?,
+        }
     }
     for eco in ECOSYSTEMS.iter().filter(|eco| found.contains(&eco.name)) {
         for tool in eco.tools.iter().filter(|tool| tool.native()) {

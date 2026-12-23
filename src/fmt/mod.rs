@@ -546,7 +546,7 @@ pub(crate) struct Changed {
 pub(crate) struct Failed {
     pub(crate) path: String,
     pub(crate) message: String,
-    pub(crate) missing: Option<&'static str>,
+    pub(crate) missing: Option<(engine::Problem, &'static str)>,
     pub(crate) unread: bool,
 }
 
@@ -557,7 +557,7 @@ impl Failed {
             message: problem(error),
             missing: error
                 .downcast_ref::<crate::tools::managed::NotInstalled>()
-                .map(|missing| missing.tool),
+                .map(|missing| (engine::Problem::NotInstalled, missing.tool)),
             unread: false,
         }
     }
@@ -748,8 +748,17 @@ pub(crate) fn format_file(
     range: Option<Span>,
 ) -> Result<Option<String>> {
     let Some(kind) = Kind::detect(rel) else {
+        if let Some(missing) = crate::tools::missing::formatter(path) {
+            if resolver.external().off.contains(&missing.formatter) {
+                return Ok(None);
+            }
+            bail!("{missing}");
+        }
         bail!("no formatter handles {rel}");
     };
+    if is_off(resolver, kind) {
+        return Ok(None);
+    }
     if let Kind::External(formatter) = kind {
         let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
         return Ok(Some(settled_text(
@@ -880,12 +889,25 @@ pub(crate) fn run(
         let rel = engine::relative(request.root, &path);
         match Kind::detect(&rel) {
             Some(kind) if !engine::skip_by_name(&rel) => {
-                if kind.native() {
+                if is_off(resolver, kind) {
+                    skipped.push(Skipped::new(&rel, crate::skipped::TURNED_OFF));
+                } else if kind.native() {
                     files.push((path, rel, kind));
                 }
             }
             _ => match unformattable(named.contains(&path), &path, &rel) {
                 Some(Unformattable::Skipped(file)) => skipped.push(file),
+                Some(Unformattable::Missing(missing))
+                    if resolver.external().off.contains(&missing.formatter) =>
+                {
+                    skipped.push(Skipped::new(&rel, crate::skipped::TURNED_OFF));
+                }
+                Some(Unformattable::Missing(missing)) => unhandled.push(Failed {
+                    path: rel,
+                    message: missing.to_string(),
+                    missing: Some((engine::Problem::Missing, missing.program)),
+                    unread: false,
+                }),
                 Some(Unformattable::Unknown) if mode.unknown == Unknown::Ignored => {
                     skipped.push(Skipped::by_design(&rel, "has no formatter in rasp"));
                 }
@@ -967,8 +989,13 @@ pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
     format!("{path} {reason}, so it was left unformatted")
 }
 
+fn is_off(resolver: &Resolver, kind: Kind) -> bool {
+    matches!(kind, Kind::External(tool) if resolver.external().off.contains(&tool))
+}
+
 enum Unformattable {
     Skipped(Skipped),
+    Missing(crate::tools::missing::MissingFormatter),
     Unknown,
 }
 
@@ -984,7 +1011,7 @@ fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
             })
         });
     }
-    let missing = crate::tools::missing_formatter(rel);
+    let missing = crate::tools::missing::formatter(path);
     if missing.is_none() && !asked {
         return None;
     }
@@ -998,9 +1025,7 @@ fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
             crate::skipped::unread(path, &error);
             None
         }
-        _ => Some(missing.map_or(Unformattable::Unknown, |reason| {
-            Unformattable::Skipped(Skipped::new(rel, reason))
-        })),
+        _ => Some(missing.map_or(Unformattable::Unknown, Unformattable::Missing)),
     }
 }
 

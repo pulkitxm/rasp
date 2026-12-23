@@ -135,6 +135,8 @@ pub(crate) struct FmtConfig {
     #[serde(default)]
     pub(crate) overrides: Vec<FmtOverride>,
     #[serde(default)]
+    pub(crate) off: Vec<crate::tools::Formatter>,
+    #[serde(default)]
     pub(crate) strict: bool,
     #[serde(flatten)]
     pub(crate) options: FmtOptions,

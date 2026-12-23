@@ -1,0 +1,221 @@
+use std::path::{Path, PathBuf};
+
+use super::{Formatter, Linter, dart, golang, kotlin, managed, project_formatter, ruby, rust, swift};
+use crate::style::plural;
+
+pub(super) struct Program {
+    pub(super) name: &'static str,
+    pub(super) install: &'static str,
+    available: fn() -> bool,
+}
+
+const JAVA: Program = Program {
+    name: "Java",
+    install: "install a JDK or set JAVA_HOME or RASP_JAVA",
+    available: kotlin::available,
+};
+
+const DART: Program = Program {
+    name: "the Dart SDK",
+    install: "install it or set RASP_DART",
+    available: dart::available,
+};
+
+const RUBOCOP: Program = Program {
+    name: "RuboCop",
+    install: "run `gem install rubocop` or set RASP_RUBOCOP",
+    available: ruby::available,
+};
+
+const GO: Program = Program {
+    name: "Go",
+    install: "install Go or set RASP_GO",
+    available: golang::available,
+};
+
+const CARGO: Program = Program {
+    name: "cargo",
+    install: "install Rust with rustup or set RASP_CARGO",
+    available: rust::available,
+};
+
+const RUSTFMT: Program = Program {
+    name: "rustfmt",
+    install: "install Rust with rustup or set RASP_RUSTFMT",
+    available: rust::can_format,
+};
+
+const SWIFT_FORMAT: Program = Program {
+    name: "swift-format",
+    install: "install Swift or set RASP_SWIFT_FORMAT",
+    available: swift::can_format,
+};
+
+pub(super) fn for_linter(linter: Linter) -> Option<&'static Program> {
+    let needed = match linter {
+        Linter::Ktlint | Linter::Java => &JAVA,
+        Linter::Dart => &DART,
+        Linter::Rubocop => &RUBOCOP,
+        Linter::Govet => &GO,
+        Linter::Clippy => &CARGO,
+        _ => return None,
+    };
+    (!(needed.available)()).then_some(needed)
+}
+
+pub(crate) struct MissingFormatter {
+    pub(crate) formatter: Formatter,
+    pub(crate) program: &'static str,
+    install: &'static str,
+}
+
+impl std::fmt::Display for MissingFormatter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.formatter == Formatter::Ktlint {
+            write!(f, "ktlint needs ")?;
+            write!(f, "{}, which is not installed; {}", self.program, self.install)
+        } else {
+            write!(f, "{} is not installed; {}", self.program, self.install)
+        }
+    }
+}
+
+pub(crate) fn formatter(path: &Path) -> Option<MissingFormatter> {
+    let name = path.file_name()?.to_str()?;
+    let (formatter, needed) = if ruby::is_ruby(name) {
+        (Formatter::Rubocop, &RUBOCOP)
+    } else if rust::is_rust(name) {
+        (Formatter::Rustfmt, &RUSTFMT)
+    } else if dart::is_dart(name) {
+        (Formatter::Dart, &DART)
+    } else if kotlin::is_kotlin(name) {
+        (Formatter::Ktlint, &JAVA)
+    } else if swift::is_swift(name) {
+        (Formatter::SwiftFormat, &SWIFT_FORMAT)
+    } else {
+        return None;
+    };
+    if (needed.available)()
+        || (kotlin::is_kotlin(name) && !project_formatter::formats_kotlin(path))
+        || (swift::is_swift(name) && swift::leaves_alone(path))
+        || (rust::is_rust(name) && rust::ignored_by_config(path))
+    {
+        return None;
+    }
+    Some(MissingFormatter {
+        formatter,
+        program: needed.name,
+        install: needed.install,
+    })
+}
+
+pub(super) fn skipped_as(program: &str) -> String {
+    format!("not linted without {program}")
+}
+
+pub(super) fn for_ecosystem(name: &str) -> Option<&'static Program> {
+    let needed = match name {
+        "go" => &GO,
+        "swift" => &SWIFT_FORMAT,
+        "kotlin" | "java" => &JAVA,
+        "dart" => &DART,
+        "rust" => &CARGO,
+        "ruby" => &RUBOCOP,
+        _ => return None,
+    };
+    (!(needed.available)()).then_some(needed)
+}
+
+#[derive(Debug)]
+pub(crate) struct Absent {
+    pub(crate) program: &'static str,
+    what: String,
+    done: &'static str,
+    install: String,
+    pub(super) skipped_as: String,
+    pub(super) files: Vec<PathBuf>,
+}
+
+impl Absent {
+    pub(super) fn new(program: &Program, files: Vec<PathBuf>) -> Self {
+        Self {
+            program: program.name,
+            what: format!("{} is not installed", program.name),
+            done: "did not lint",
+            install: program.install.to_owned(),
+            skipped_as: skipped_as(program.name),
+            files,
+        }
+    }
+
+    pub(super) fn go(files: Vec<PathBuf>) -> Self {
+        Self {
+            done: "only ran the checks that need no types on",
+            skipped_as: "only partly linted without Go".to_owned(),
+            ..Self::new(&GO, files)
+        }
+    }
+
+    pub(super) fn newer_go(manifest: &str, line: &str, files: Vec<PathBuf>) -> Self {
+        Self {
+            program: "the Go version of the project",
+            what: format!("{manifest} needs a newer Go than the one here ({line})"),
+            install: "install that Go or pass --online".to_owned(),
+            skipped_as: "not linted without a newer Go".to_owned(),
+            ..Self::new(&GO, files)
+        }
+    }
+
+    pub(super) fn part_of_rust(
+        program: &'static str,
+        what: String,
+        install: &str,
+        files: Vec<PathBuf>,
+    ) -> Self {
+        Self {
+            program,
+            what,
+            install: install.to_owned(),
+            skipped_as: skipped_as(program),
+            ..Self::new(&CARGO, files)
+        }
+    }
+
+    pub(super) fn message(&self, tool: &str) -> String {
+        format!(
+            "{}, so {} {} {}; {}",
+            self.what,
+            tool,
+            self.done,
+            plural(self.files.len(), "file"),
+            self.install
+        )
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct MissingProgram {
+    pub(crate) program: &'static str,
+    message: String,
+}
+
+impl MissingProgram {
+    pub(super) fn new(absent: &Absent, tool: &str) -> Self {
+        Self {
+            program: absent.program,
+            message: absent.message(tool),
+        }
+    }
+}
+
+impl std::fmt::Display for MissingProgram {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for MissingProgram {}
+
+pub(super) fn is_missing(error: &anyhow::Error) -> bool {
+    error.is::<MissingProgram>() || error.is::<managed::NotInstalled>()
+}

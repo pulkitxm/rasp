@@ -632,13 +632,18 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
 }
 
 fn exit(report: &Report) -> Result<ExitCode> {
-    let failed = |engine: &&engines::EngineRun| engine.status == engines::Status::Failed;
+    let failed = |engine: &&engines::EngineRun| {
+        matches!(
+            engine.status,
+            engines::Status::Failed | engines::Status::Unavailable
+        )
+    };
     if report.engines.iter().any(|engine| failed(&engine)) {
         let mut err = std::io::stderr().lock();
         for engine in report.engines.iter().filter(failed) {
             writeln!(
                 err,
-                "rasp doctor: {} failed: {}",
+                "rasp doctor: {} did not run: {}",
                 engine.name,
                 engine.reason.as_deref().unwrap_or("unknown error")
             )?;

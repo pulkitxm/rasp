@@ -466,9 +466,6 @@ fn corrected(files: &[PathBuf]) -> Result<Fixed> {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    if !available() {
-        return Ok(Vec::new());
-    }
     let mut found = Vec::new();
     for report in run(root, files)? {
         let path = crate::engine::relative(root, &root.join(&report.file));

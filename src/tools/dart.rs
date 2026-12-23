@@ -285,9 +285,6 @@ fn analyzed(output: &Output) -> Result<String> {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    if !available() {
-        return Ok(Vec::new());
-    }
     let files = in_scope(root, files);
     let wanted: BTreeSet<String> = files
         .iter()

@@ -101,6 +101,10 @@ pub(crate) fn take_notes() -> BTreeSet<String> {
     )
 }
 
+pub(super) fn leaves_alone(path: &Path) -> bool {
+    swiftformat_config(path).is_some()
+}
+
 fn swiftformat_config(path: &Path) -> Option<PathBuf> {
     let path = std::path::absolute(path).ok()?;
     let find = |name: &str| {

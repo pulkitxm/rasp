@@ -126,6 +126,7 @@ pub(crate) struct Outcome {
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Problem {
     NotInstalled,
+    Missing,
     Failed,
     FileFailed,
     Unread,
@@ -165,11 +166,17 @@ pub(crate) struct ToolFailure {
 
 impl ToolFailure {
     pub(crate) fn new(tool: &str, error: &anyhow::Error) -> Self {
-        let missing = error.downcast_ref::<crate::tools::managed::NotInstalled>();
+        let missing = error
+            .downcast_ref::<crate::tools::managed::NotInstalled>()
+            .map(|missing| (Problem::NotInstalled, missing.tool))
+            .or_else(|| {
+                let missing = error.downcast_ref::<crate::tools::missing::MissingProgram>()?;
+                Some((Problem::Missing, missing.program))
+            });
         Self {
-            tool: missing.map_or(tool, |missing| missing.tool).to_owned(),
-            problem: if missing.is_some() {
-                Problem::NotInstalled
+            tool: missing.map_or(tool, |(_, missing)| missing).to_owned(),
+            problem: if let Some((problem, _)) = missing {
+                problem
             } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
                 Problem::FileFailed
             } else if error.is::<crate::tools::FixFailure>() || crate::tools::is_refused_fix(error)
@@ -185,30 +192,56 @@ impl ToolFailure {
     }
 }
 
+impl Problem {
+    const ALL: [Self; 7] = [
+        Self::Missing,
+        Self::NotInstalled,
+        Self::Failed,
+        Self::FileFailed,
+        Self::Unread,
+        Self::FixFailed,
+        Self::Unsaved,
+    ];
+
+    const fn phrase(self, tools: usize) -> &'static str {
+        match self {
+            Self::Missing if tools == 1 => "is not installed",
+            Self::Missing => "are not installed",
+            Self::NotInstalled => "could not be installed",
+            Self::Failed => "could not run",
+            Self::FileFailed => "could not lint every file",
+            Self::Unread => "could not read every file",
+            Self::FixFailed => "could not fix every file",
+            Self::Unsaved => "could not save every fix",
+        }
+    }
+}
+
 pub(crate) fn describe(failures: &[ToolFailure]) -> String {
-    let mut parts = Vec::new();
-    for (problem, phrase) in [
-        (Problem::NotInstalled, "could not be installed"),
-        (Problem::Failed, "could not run"),
-        (Problem::FileFailed, "could not lint every file"),
-        (Problem::Unread, "could not read every file"),
-        (Problem::FixFailed, "could not fix every file"),
-        (Problem::Unsaved, "could not save every fix"),
-    ] {
-        let mut tools: Vec<&str> = failures
+    say_problems(
+        failures
             .iter()
-            .filter(|failure| failure.problem == problem)
-            .map(|failure| failure.tool.as_str())
+            .map(|failure| (failure.problem, failure.tool.as_str())),
+    )
+}
+
+pub(crate) fn say_problems<'a>(problems: impl Iterator<Item = (Problem, &'a str)>) -> String {
+    let problems: Vec<(Problem, &str)> = problems.collect();
+    let mut parts = Vec::new();
+    for problem in Problem::ALL {
+        let tools: BTreeSet<&str> = problems
+            .iter()
+            .filter(|(found, _)| *found == problem)
+            .map(|(_, tool)| *tool)
             .collect();
-        tools.sort_unstable();
-        tools.dedup();
+        let tools: Vec<&str> = tools.into_iter().collect();
         if let Some((last, rest)) = tools.split_last() {
             let names = if rest.is_empty() {
                 (*last).to_owned()
             } else {
                 format!("{} and {last}", rest.join(", "))
             };
-            parts.push(format!("{names} {phrase}"));
+            parts.push(format!("{names} {}", problem.phrase(tools.len())));
         }
     }
     parts.join("; ")
@@ -415,6 +448,36 @@ impl Plan {
             }
         }
         level
+    }
+}
+
+impl Plan {
+    pub(crate) fn turns_off(&self, tool: &str, path: Option<&str>) -> bool {
+        let inside = |rule: &String| {
+            rule.strip_prefix(tool)
+                .is_some_and(|rest| rest.starts_with('/'))
+        };
+        let says = |rules: &BTreeMap<String, Severity>| {
+            if rules
+                .iter()
+                .any(|(rule, level)| *level != Severity::Off && inside(rule))
+            {
+                return Some(false);
+            }
+            rules.get(tool).map(|level| *level == Severity::Off)
+        };
+        let base = says(&self.engine_levels).unwrap_or(false);
+        let mut overrides = self
+            .overrides
+            .iter()
+            .filter_map(|o| Some((&o.files, says(&o.rules)?)));
+        match path {
+            Some(path) => overrides
+                .filter(|(files, _)| files.is_match(path))
+                .last()
+                .map_or(base, |(_, off)| off),
+            None => base && overrides.all(|(_, off)| off),
+        }
     }
 }
 

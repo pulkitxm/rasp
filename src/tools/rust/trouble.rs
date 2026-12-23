@@ -146,10 +146,27 @@ impl Trouble {
     pub(super) const fn waiting_for(&self) -> Option<&'static str> {
         match self {
             Self::NotDownloaded => Some("waiting for `cargo fetch`"),
-            Self::NoClippy => Some("waiting for `rustup component add clippy`"),
-            Self::NoToolchain => Some("waiting for its Rust toolchain"),
             Self::NoBuild(NoBuild { why, .. }) => Some(why),
-            Self::Failed(_) => None,
+            Self::NoClippy | Self::NoToolchain | Self::Failed(_) => None,
+        }
+    }
+
+    pub(super) fn missing(
+        &self,
+        manifest: &str,
+    ) -> Option<(&'static str, String, &'static str)> {
+        match self {
+            Self::NoClippy => Some((
+                "clippy",
+                format!("the toolchain of {manifest} has no clippy"),
+                "run `rustup component add clippy`",
+            )),
+            Self::NoToolchain => Some((
+                "the Rust toolchain",
+                format!("the Rust toolchain of {manifest} is not installed"),
+                "run `rustup toolchain install` in its folder",
+            )),
+            _ => None,
         }
     }
 
@@ -158,13 +175,7 @@ impl Trouble {
             Self::NotDownloaded => Some(format!(
                 "cargo clippy could not load the crates that {manifest} needs, so its Rust files were not fully linted; rasp lint runs cargo offline, so run `cargo fetch` first or pass --online"
             )),
-            Self::NoClippy => Some(format!(
-                "cargo has no clippy, so rasp did not lint the Rust files of {manifest}; run `rustup component add clippy`"
-            )),
-            Self::NoToolchain => Some(format!(
-                "the Rust toolchain of {manifest} is not installed, so rasp did not lint its Rust files; run `rustup toolchain install` in that folder"
-            )),
-            Self::NoBuild(_) | Self::Failed(_) => None,
+            _ => None,
         }
     }
 }

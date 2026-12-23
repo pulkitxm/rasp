@@ -734,16 +734,9 @@ pub(crate) fn fmt_report(
     if !report.skipped.is_empty() {
         _ = write!(line, ", {} skipped", plural(report.skipped.len(), "file"));
     }
-    let mut missing: Vec<&str> = report.failed.iter().filter_map(|f| f.missing).collect();
-    missing.sort_unstable();
-    missing.dedup();
-    if let Some((last, rest)) = missing.split_last() {
-        let names = if rest.is_empty() {
-            (*last).to_owned()
-        } else {
-            format!("{} and {last}", rest.join(", "))
-        };
-        _ = write!(line, " because {names} could not be installed");
+    let missing = crate::engine::say_problems(report.failed.iter().filter_map(|f| f.missing));
+    if !missing.is_empty() {
+        _ = write!(line, " because {missing}");
     }
     writeln!(out, "{line}")?;
     writeln!(

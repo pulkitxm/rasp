@@ -9,6 +9,7 @@ use ignore::gitignore::GitignoreBuilder;
 use serde::Deserialize;
 
 use super::lint_cache::Linted;
+use super::missing::Absent;
 use super::tool_key::Key;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
@@ -267,7 +268,7 @@ pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
     Some(())
 }
 
-fn ignored_by_config(path: &Path) -> bool {
+pub(super) fn ignored_by_config(path: &Path) -> bool {
     let Ok(path) = std::path::absolute(path) else {
         return false;
     };
@@ -980,7 +981,7 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linted> {
     let mut linted = Linted::default();
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
-        return Ok(linted);
+        bail!("cargo is not installed");
     };
     let mut packages: HashMap<PathBuf, Vec<&PathBuf>> = HashMap::new();
     let mut known: HashMap<&Path, Option<PathBuf>> = HashMap::new();
@@ -1028,13 +1029,24 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             &mut linted,
         )?;
     }
-    linted.skipped.extend(outside.into_iter().map(|file| {
+    linted.skipped.extend(outside_a_package(root, &outside));
+    Ok(linted)
+}
+
+pub(super) fn in_package(file: &Path) -> bool {
+    manifest_of(file).is_some()
+}
+
+pub(super) fn outside_a_package(
+    root: &Path,
+    files: &[impl AsRef<Path>],
+) -> impl Iterator<Item = Skipped> {
+    files.iter().map(|file| {
         Skipped::new(
-            &crate::engine::relative(root, file),
+            &crate::engine::relative(root, file.as_ref()),
             "outside a cargo package, so not linted",
         )
-    }));
-    Ok(linted)
+    })
 }
 
 fn settle(
@@ -1044,6 +1056,13 @@ fn settle(
     sources: &[&PathBuf],
     linted: &mut Linted,
 ) {
+    if let Some((program, what, install)) = trouble.missing(manifest) {
+        let files = sources.iter().map(|file| file.to_path_buf()).collect();
+        linted
+            .absent
+            .push(Absent::part_of_rust(program, what, install, files));
+        return;
+    }
     if let Some(note) = trouble.note(manifest) {
         super::note(note);
     }
