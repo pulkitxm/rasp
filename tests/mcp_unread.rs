@@ -91,6 +91,7 @@ fn every_tool_names_the_files_it_left_out_and_keeps_to_its_schema() {
         ("deadcode", json!({})),
         ("i18n_check", json!({})),
         ("i18n_missing", json!({})),
+        ("i18n_apply", json!({ "translations": {} })),
     ];
     let mut answers = answers(project.path(), &calls);
     let listed = answers.remove(0);
@@ -145,9 +146,13 @@ fn every_tool_names_what_it_cannot_read() {
         ("deadcode", "shut.js"),
         ("i18n_check", "locales"),
         ("i18n_missing", "locales"),
+        ("i18n_apply", "locales"),
         ("check", "shut.js"),
     ];
-    let requests = calls.map(|(name, _)| (name, json!({})));
+    let requests = calls.map(|(name, _)| match name {
+        "i18n_apply" => (name, json!({ "translations": {} })),
+        _ => (name, json!({})),
+    });
     let answers = answers(project.path(), &requests);
     set("locales", 0o755);
     for ((name, path), answer) in calls.iter().zip(answers.iter().skip(1)) {

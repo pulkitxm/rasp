@@ -286,9 +286,10 @@ fn tools() -> Value {
                     "written": { "type": "integer" },
                     "files": { "type": "array", "items": { "type": "string" } },
                     "rejected": { "type": "array", "items": { "type": "object" } },
-                    "skipped": { "type": "array", "items": { "type": "object" } }
+                    "skipped": { "type": "array", "items": { "type": "object" } },
+                    "failed": failed_schema("Locale files that could not be read, so nothing in them was applied")
                 },
-                "required": ["written", "files", "rejected", "skipped"]
+                "required": ["written", "files", "rejected", "skipped", "failed"]
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
         }
@@ -613,6 +614,7 @@ fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         )
     })?;
     let dry_run = bool_arg(args, "dry_run")?;
+    let _checking = one_check();
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     let report = i18n::check::run(&root, &config, false).map_err(|e| fail(&e))?;
     let scope = i18n::translate::Scope {
@@ -628,7 +630,11 @@ fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             .map_err(|e| fail(&e))?;
     let mut applied = applied;
     applied.skipped.clear();
-    serde_json::to_value(applied).map_err(|e| fail(&anyhow!(e)))
+    let mut result = serde_json::to_value(applied).map_err(|e| fail(&anyhow!(e)))?;
+    if let Some(result) = result.as_object_mut() {
+        drop(result.insert("failed".to_owned(), json!(crate::skipped::unread_so_far())));
+    }
+    Ok(result)
 }
 
 fn resources() -> Value {
@@ -810,6 +816,7 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
 }
 
 fn tool_context() -> ToolResult {
+    let _checking = one_check();
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = project()?;
     let summary = context::gather(&root, &config).map_err(|e| fail(&e))?;
