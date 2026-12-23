@@ -1029,15 +1029,18 @@ fn should_break_after_operator<'a>(
                 && !is_cast_target(assignment.right.span(), f)
         }
         // `a =⏎ new B⏎ // c⏎ ()`, but not if the line ends earlier: `a = /* b⏎ */ new B⏎// c⏎()`
-        Expression::NewExpression(new) if new.arguments.is_empty() => {
+        Expression::NewExpression(new) if !is_left_short && new.arguments.is_empty() => {
             let callee_end = new.callee.span().end;
-            comments
-                .comments_before_character(callee_end, b'(')
-                .iter()
-                .any(|comment| comment.preceded_by_newline() && comment.span.end < new.span.end)
-                && !comments
-                    .comments_before_iter(callee_end)
-                    .any(|comment| comment.is_line() || comment.is_multiline_block())
+            let behind_callee = comments.comments_before_character(callee_end, b'(');
+            !comments
+                .comments_before_iter(callee_end)
+                .any(|comment| comment.is_line() || comment.is_multiline_block())
+                && behind_callee
+                    .iter()
+                    .find(|comment| comment.preceded_by_newline() || comment.is_multiline_block())
+                    .is_some_and(|comment| {
+                        comment.preceded_by_newline() && comment.span.end < new.span.end
+                    })
         }
         Expression::BinaryExpression(_)
         | Expression::PrivateInExpression(_)

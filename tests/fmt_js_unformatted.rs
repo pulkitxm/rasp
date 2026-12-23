@@ -4122,6 +4122,24 @@ class A { a /* 1 */
 b + c; }
 ";
 
+const NEW_BEHIND_A_SHORT_KEY: &str = "x = { b: new B
+// 1
+(), c };
+const a = new (b/* 7
+ x */ )
+// 4
+();
+a = new B /* c */
+// 4
+();
+b = new B
+/* c */
+();
+x = { bbbbbb: new B
+// 1
+(), c };
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5405,6 +5423,11 @@ fn a_block_comment_in_front_of_a_typed_function_body_trails_the_parameters() {
 #[test]
 fn comments_around_the_equals_sign_of_a_property_stay_together() {
     assert_matches_prettier("a.js", COMMENTS_AROUND_THE_EQUALS_SIGN_OF_A_PROPERTY);
+}
+
+#[test]
+fn new_behind_a_short_key_stays_on_its_line() {
+    assert_matches_prettier("a.js", NEW_BEHIND_A_SHORT_KEY);
 }
 
 fn assert_keeps(name: &str, source: &str) {
