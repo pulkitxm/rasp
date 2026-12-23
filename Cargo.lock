@@ -4710,6 +4710,7 @@ name = "rasp-oxc-formatter-css"
 version = "0.1.6"
 dependencies = [
  "cow-utils",
+ "memchr",
  "oxc-css-parser",
  "oxc_allocator",
  "oxc_diagnostics",
@@ -4971,7 +4972,6 @@ version = "0.1.6"
 dependencies = [
  "nix 0.32.0",
  "tempfile",
- "winapi-util",
  "winsafe",
  "xattr",
 ]
