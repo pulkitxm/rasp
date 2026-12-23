@@ -160,6 +160,9 @@ pub struct Comments<'a> {
     /// Did the comment printed last lead a node? Then a line break ends it already.
     has_printed_leading: bool,
     has_type_casts: bool,
+    /// See [`Self::comments_around_separator`]: where the node with the separator ends,
+    /// and where the comments end that print behind it.
+    moved_ends: Option<(u32, u32)>,
 }
 
 // Construction and the printed cursor / view state
@@ -176,6 +179,7 @@ impl<'a> Comments<'a> {
             skipped: None,
             has_printed_leading: false,
             has_type_casts: false,
+            moved_ends: None,
         };
         result.has_type_casts = comments.iter().any(|comment| {
             let next = source_text.next_non_whitespace_byte(comment.span.end);
@@ -623,6 +627,68 @@ impl<'a> Comments<'a> {
         }
 
         self.without_comments_that_end_a_type(&comments[..trailing_count], preceding_span.end)
+    }
+
+    /// The comments on their own lines in front of the `;` or `,` behind a node, and those that end the line of it:
+    /// ```js
+    /// a()
+    /// // own line
+    /// ; // end of line
+    /// b;
+    /// ```
+    /// The separator moves up to the node, and Prettier takes the second kind with it.
+    pub fn comments_around_separator(
+        &self,
+        enclosing_span: Span,
+        following_span_start: u32,
+    ) -> Option<(&'a [Comment], &'a [Comment])> {
+        let comments = self.unprinted_comments();
+        if !comments.first()?.preceded_by_newline()
+            || following_span_start == 0
+            || following_span_start >= enclosing_span.end
+        {
+            return None;
+        }
+        let gap = |index: usize| {
+            let end = comments.get(index + 1)?.span.start;
+            Some(self.source_text.bytes_range(comments[index].span.end, end).trim_ascii())
+        };
+        let mut last = 0;
+        while comments[last].followed_by_newline() && gap(last)?.is_empty() {
+            last += 1;
+        }
+        if !comments[last].followed_by_newline() || !matches!(gap(last)?, b";" | b",") {
+            return None;
+        }
+        let (own_line, rest) = comments.split_at(last + 1);
+        let mut count = 0;
+        loop {
+            let comment = rest.get(count)?;
+            if comment.preceded_by_newline()
+                || comment.span.end > following_span_start
+                || self.is_type_cast_comment(comment)
+                || self.is_suppression_comment(comment)
+            {
+                return None;
+            }
+            count += 1;
+            if comment.followed_by_newline() {
+                return Some((own_line, &rest[..count]));
+            }
+            if !gap(last + count)?.is_empty() {
+                return None;
+            }
+        }
+    }
+
+    /// Notes that the comments up to `comments_end` have printed behind the node that ends at `node_end`.
+    pub fn set_moved_ends(&mut self, node_end: u32, comments_end: u32) {
+        self.moved_ends = Some((node_end, comments_end));
+    }
+
+    /// Where the comments end that have printed behind the node that ends at `node_end`.
+    pub fn moved_comments_end(&self, node_end: u32) -> Option<u32> {
+        self.moved_ends.filter(|(end, _)| *end == node_end).map(|(_, end)| end)
     }
 
     /// `[`, `is` and `extends` cannot follow a line break in a type,

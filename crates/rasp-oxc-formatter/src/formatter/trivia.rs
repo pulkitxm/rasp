@@ -261,6 +261,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         fn format_trailing_comments_impl<'a>(
             comments: impl IntoIterator<Item = &'a Comment>,
+            is_out_of_order: bool,
+            follows_empty_line: bool,
             f: &mut JsFormatter<'_, 'a>,
         ) {
             let mut total_lines_before = 0;
@@ -272,9 +274,15 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                     || f.comments().is_behind_printed_line_comment(comment.span.start),
                     Comment::is_line,
                 );
-                f.context_mut().comments_mut().increment_printed_count(comment);
+                if !is_out_of_order {
+                    f.context_mut().comments_mut().increment_printed_count(comment);
+                }
 
-                let lines_before = f.lines_before_comment(comment);
+                let lines_before = if follows_empty_line && previous_comment.is_none() {
+                    2
+                } else {
+                    f.lines_before_comment(comment)
+                };
                 total_lines_before += lines_before;
 
                 let should_nestle = previous_comment.is_some_and(|previous_comment| {
@@ -343,18 +351,41 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                     *following_span_start,
                 );
 
-                if comments.is_empty() {
-                    return;
+                if !comments.is_empty() {
+                    return format_trailing_comments_impl(comments, false, false, f);
                 }
 
-                format_trailing_comments_impl(comments, f);
+                if let Some((own_line, end_of_line)) = f
+                    .context()
+                    .comments()
+                    .comments_around_separator(*enclosing_span, *following_span_start)
+                {
+                    format_trailing_comments_impl(end_of_line, true, false, f);
+                    let source_text = f.source_text();
+                    let end = if source_text.as_bytes().get(enclosing_span.start as usize)
+                        == Some(&b'[')
+                    {
+                        source_text.next_comma(preceding_span.end)
+                    } else {
+                        preceding_span.end
+                    };
+                    let follows_empty_line = source_text.is_next_line_empty(end);
+                    format_trailing_comments_impl(own_line, false, follows_empty_line, f);
+                    let comments = f.context_mut().comments_mut();
+                    for comment in end_of_line {
+                        comments.increment_printed_count(comment);
+                    }
+                    if let Some(last) = own_line.last() {
+                        comments.set_moved_ends(preceding_span.end, last.span.end);
+                    }
+                }
             }
             Self::Comments(comments) => {
                 if comments.is_empty() {
                     return;
                 }
 
-                format_trailing_comments_impl(*comments, f);
+                format_trailing_comments_impl(*comments, false, false, f);
             }
         }
     }

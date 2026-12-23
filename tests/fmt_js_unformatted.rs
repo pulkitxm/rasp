@@ -4,6 +4,32 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+const COMMENTS_AROUND_A_SEPARATOR: &str = "a()
+/* one */
+// two
+; // three
+b;
+c()
+
+// four
+; /* five */ // six
+
+d;
+x = { e: true
+/** seven */
+, // eight
+
+f: [g
+// nine
+, // ten
+
+h] };
+class I { j = 1
+/* eleven */
+; // twelve
+k }
+";
+
 const CASTS_BEHIND_NEW: &str = "let sheet = new (cache.sheet.constructor as { new (options: SheetOptions): StyleSheet })({ key, nonce: a.b });
 const textTrackCue = new (self.TextTrackCue satisfies any)(cue.startTime, cue.endTime, cue.text);
 new (a as b)();
@@ -1382,6 +1408,11 @@ fn an_await_behind_new_does_not_break_in_its_parentheses() {
 #[test]
 fn the_parameters_of_a_function_in_a_constructor_call_may_break() {
     assert_matches_prettier("functions.js", FUNCTIONS_IN_A_CONSTRUCTOR_CALL);
+}
+
+#[test]
+fn a_comment_behind_a_separator_passes_those_in_front_of_it() {
+    assert_matches_prettier("separators.js", COMMENTS_AROUND_A_SEPARATOR);
 }
 
 #[test]

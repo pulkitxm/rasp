@@ -195,6 +195,9 @@ where
     fn is_next_line_empty(&self) -> bool {
         self.previous_ends.is_some_and(|(end, content_end)| {
             let source_text = self.fmt.source_text();
+            if let Some(end) = self.fmt.comments().moved_comments_end(end) {
+                return source_text.lines_after(end) > 1;
+            }
             if self.is_array {
                 return source_text.is_next_line_empty(source_text.next_comma(end));
             }
