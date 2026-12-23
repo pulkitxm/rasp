@@ -394,7 +394,7 @@ const sections: Section[] = [
           ],
         },
       },
-      "Anything else is kept as the original command. Run `rasp hooks run pre-commit` after migrating to make sure each one still works.",
+      "Anything else is kept as the original command. An option that rasp does not know also keeps the whole command, and an option it knows but cannot carry over is named in a `note:` line. A husky script whose lines depend on each other, for example through `cd` or `export`, stays one script. A pre-commit hook with a filter or a language that rasp cannot express keeps running through pre-commit. Run `rasp hooks run pre-commit` after migrating to make sure each one still works.",
     ],
   },
   {

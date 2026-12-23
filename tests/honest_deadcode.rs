@@ -926,6 +926,7 @@ fn a_crate_that_may_be_in_use_is_not_removed() {
             ("Cargo.toml", workspace.as_bytes()),
             ("b/Cargo.toml", manifest.as_bytes()),
             ("b/src/lib.rs", code.as_bytes()),
+            ("README.md", b"```\nuse log::info;\n```\n"),
             (
                 "m/src/lib.rs",
                 b"macro_rules! lazy { () => { ::once_cell::sync::Lazy::new() } }\n",
@@ -1553,4 +1554,19 @@ fn a_dead_folder_next_to_ordinary_code_is_still_removed() {
         FIX,
     );
     assert!(!project.has("src/old/a.js"), "{said}");
+}
+
+#[test]
+fn a_script_that_is_called_test_names_no_folder() {
+    let manifest = "{ \"name\": \"a\", \"private\": true, \"main\": \"src/a.js\", \"scripts\": { \"x\": \"npm run test\" } }\n";
+    let (project, said) = fixed(
+        &[
+            ("package.json", manifest),
+            (".prettierrc", "overrides:\n  - files: [\"*.js\"]\n"),
+            ("src/a.js", "\n"),
+            ("test/old/x.js", "\n"),
+        ],
+        FIX,
+    );
+    assert!(!project.has("test/old/x.js"), "{said}");
 }

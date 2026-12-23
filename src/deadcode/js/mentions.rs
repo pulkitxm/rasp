@@ -563,7 +563,9 @@ fn parts(path: &Path, body: &str) -> Parts {
     {
         return manifest_parts(&manifest);
     }
-    let commands = if is_script(path) {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let is_checker = CHECKERS.iter().any(|start| name.starts_with(start));
+    let commands = if is_script(path) || is_checker {
         Vec::new()
     } else {
         let is_data = path
@@ -1086,7 +1088,10 @@ fn add_arguments(command: &str, index: &Index<'_>, found: &mut BTreeSet<usize>) 
         } else if has_runner
             || takes_folder
             || (finds && !SOURCE_FOLDERS.contains(&word))
-            || (!is_checker && TEST_FOLDERS.contains(&word.trim_end_matches('/')))
+            || (!is_checker
+                && word
+                    .strip_suffix('/')
+                    .is_some_and(|word| TEST_FOLDERS.contains(&word)))
         {
             add_folder(word, only_tests && !takes_folder, index, found);
         }

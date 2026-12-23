@@ -376,6 +376,23 @@ fn macro_paths(root: &Path) -> BTreeSet<String> {
         .collect()
 }
 
+fn pages_above(dir: &Path, code: &str) -> String {
+    static PAGE: std::sync::LazyLock<Option<Regex>> =
+        std::sync::LazyLock::new(|| Regex::new(r#""(?:\.\./){2,}([^"]*\.md)""#).ok());
+    let names: BTreeSet<&str> = PAGE
+        .as_ref()
+        .into_iter()
+        .flat_map(|regex| regex.captures_iter(code))
+        .filter_map(|found| found.get(1))
+        .map(|name| name.as_str())
+        .collect();
+    let pages = names
+        .into_iter()
+        .flat_map(|name| dir.ancestors().skip(1).map(move |above| above.join(name)))
+        .filter_map(|path| crate::engine::read_text(path).ok());
+    pages.collect::<Vec<_>>().join("\n")
+}
+
 struct Package {
     words: BTreeSet<String>,
     imported: BTreeSet<String>,
@@ -391,7 +408,7 @@ impl Package {
             Regex::new(r#"\binclude!\s*[(\[{]\s*"[^".]*\.rs"\s*[)\]}]"#).ok()
         });
         static HIDING: std::sync::LazyLock<Option<Regex>> = std::sync::LazyLock::new(|| {
-            Regex::new(r#"\binclude(?:_[a-z]+)?!|#\s*\[\s*path\s*=|"(?:\.\./){2,}[^"]*\.md""#).ok()
+            Regex::new(r"\binclude(?:_[a-z]+)?!|#\s*\[\s*path\s*=").ok()
         });
         static HARMLESS: std::sync::LazyLock<Option<Regex>> =
             std::sync::LazyLock::new(|| Regex::new(r"\binclude_(?:str|bytes)!").ok());
@@ -415,6 +432,7 @@ impl Package {
             .collect();
         if code.contains(".md\"") {
             code.push_str(&sources(dir, &[], &["md"], false));
+            code.push_str(&pages_above(dir, &code));
         }
         let others = sources(dir, &[], GENERATES_CODE, false);
         let paths = PATH_START.as_ref().into_iter();
