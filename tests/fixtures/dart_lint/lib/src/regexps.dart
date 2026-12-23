@@ -1,0 +1,25 @@
+var valid = [
+  RegExp('[(]'),
+  RegExp(r'(a)\1{2,3}?'),
+  RegExp(r'a{,2}]}'),
+  RegExp(r'(?<name>a)\k<name>'),
+  RegExp(r'\u{1F600}', unicode: true),
+  RegExp('($valid'),
+  new RegExp(r'^\d+$'),
+];
+var invalid = [
+  RegExp('('),
+  RegExp(')'),
+  RegExp('*a'),
+  RegExp('é[b-a]'),
+  RegExp(r'a{3,2}'),
+  RegExp('[a'),
+  RegExp(r'(?<=a)*'),
+  RegExp(r'\k<name>(?<other>a)'),
+  RegExp(r'a}', unicode: true),
+  RegExp(r'\a', unicode: true),
+  RegExp('[😀-😎]'),
+  RegExp('[😀-😎]', unicode: true),
+  RegExp('a' '('),
+  new RegExp('('),
+];

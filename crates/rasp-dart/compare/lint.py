@@ -17,15 +17,54 @@ def rules():
     return re.findall(r'"(\w+)"', listed[1])
 
 
-def prepare(corpus, root):
+def dependencies(folder):
+    imports = re.compile(
+        r"""^\s*(?:import|export|part)\s+['"](?:package:(\w+)/|(dart:ui))""", re.M
+    )
+    found = set()
+    for path in (folder / "lib").rglob("*.dart"):
+        if path.is_file():
+            for package, engine in imports.findall(path.read_text(errors="replace")):
+                found.add(package or engine)
+    return found
+
+
+def installed(corpus, packages):
+    names = {}
+    for package in packages:
+        pubspec = corpus / package / "pubspec.yaml"
+        if pubspec.is_file():
+            name = re.search(
+                r"^name:\s*[\"']?(\w+)", pubspec.read_text(errors="replace"), re.M
+            )
+            if name:
+                names[name[1]] = package
+    needs = {name: dependencies(corpus / package) for name, package in names.items()}
+    while missing := [name for name in needs if not needs[name] <= needs.keys()]:
+        for name in missing:
+            del needs[name]
+    return sorted(names[name] for name in needs)
+
+
+def prepare(corpus, packages, root, folders):
     if root.exists():
         shutil.rmtree(root)
-    shutil.copytree(
-        corpus,
-        root,
-        symlinks=True,
-        ignore=shutil.ignore_patterns("analysis_options.yaml"),
-    )
+    root.mkdir()
+    for package in packages:
+        shutil.copytree(
+            corpus / package,
+            root / package,
+            symlinks=True,
+            ignore=lambda folder, names: [
+                name
+                for name in names
+                if name == "analysis_options.yaml"
+                or folder == str(corpus / package)
+                and folders
+                and (corpus / package / name).is_dir()
+                and name not in folders
+            ],
+        )
     configure(root)
     lines = "".join(f"    - {rule}\n" for rule in rules())
     for folder in root.iterdir():
@@ -60,6 +99,11 @@ def main():
     parser.add_argument("--compare", default="target/release/examples/lint_compare")
     parser.add_argument("--jobs", type=int, default=max(1, os.cpu_count() // 2))
     parser.add_argument("--batch", type=int, default=20)
+    parser.add_argument(
+        "--installed",
+        action="store_true",
+        help="only the lib folders of packages whose imports are all in the corpus",
+    )
     options = parser.parse_args()
     version = subprocess.run(
         [options.dart, "--version"], capture_output=True, text=True
@@ -67,7 +111,12 @@ def main():
     if version.returncode:
         sys.exit("the comparison did not run: there is no Dart SDK")
     print(version.stdout.strip())
-    packages = sorted(folder.name for folder in options.corpus.iterdir())
+    packages = sorted(
+        folder.name for folder in options.corpus.iterdir() if folder.is_dir()
+    )
+    if options.installed:
+        packages = installed(options.corpus, packages)
+        print(f"{len(packages)} packages with all their imports")
     made_with = {
         "dart": version.stdout.strip(),
         "rules": rules(),
@@ -77,7 +126,7 @@ def main():
     root = (options.work / "lint").resolve()
     found = options.work / "analyzed.json"
     if not found.is_file():
-        prepare(options.corpus, root)
+        prepare(options.corpus, packages, root, ["lib"] if options.installed else None)
         folders = sorted(str(folder) for folder in root.iterdir() if folder.is_dir())
         batches = [
             folders[at : at + options.batch]

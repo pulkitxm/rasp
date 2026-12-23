@@ -262,7 +262,41 @@ fn constraint(name: &str, source: &Value) -> Option<Constraint> {
     }
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct Project {
+    pub(crate) folder: Option<PathBuf>,
+    pubspec: Arc<Pubspec>,
+}
+
+impl Project {
+    pub(crate) fn name(&self) -> Option<&str> {
+        self.pubspec.name.as_deref()
+    }
+
+    pub(crate) fn is_named(&self, package: &str) -> bool {
+        self.name() == Some(package)
+    }
+
+    pub(crate) fn lists(&self, package: &str) -> bool {
+        self.pubspec.lists(package, true)
+            || self.pubspec.overrides.constraints.contains_key(package)
+    }
+
+    pub(crate) fn depends_on(&self, package: &str, in_development: bool) -> Option<bool> {
+        if self.pubspec.is_damaged {
+            return None;
+        }
+        let is_listed = self.pubspec.lists(package, in_development);
+        Some(self.name().is_none_or(|name| name == package) || is_listed)
+    }
+}
+
 impl Pubspec {
+    fn lists(&self, package: &str, in_development: bool) -> bool {
+        self.dependencies.constraints.contains_key(package)
+            || in_development && self.dev_dependencies.constraints.contains_key(package)
+    }
+
     fn new(directory: &Path, pubspec: &Value, overrides: &Value) -> Self {
         let text = |key: &str| pubspec.get(key).and_then(Value::as_str);
         let own = |key: &str| overrides.get(key).or_else(|| pubspec.get(key));
@@ -422,6 +456,35 @@ fn members_like(directory: &Path, glob: &str) -> Option<Vec<PathBuf>> {
 }
 
 impl Projects {
+    pub(crate) fn project_of(&self, file: &Path) -> Project {
+        file.ancestors()
+            .skip(1)
+            .filter_map(|folder| Some((folder, self.pubspec(folder).ok()?)))
+            .find(|(_, pubspec)| pubspec.exists)
+            .map_or_else(Project::default, |(folder, pubspec)| Project {
+                folder: Some(folder.to_path_buf()),
+                pubspec,
+            })
+    }
+
+    pub(crate) fn library_of(&self, file: &Path) -> Option<(String, PathBuf)> {
+        let Project { folder, pubspec } = self.project_of(file);
+        let folder = folder?;
+        let is_in_workspace = pubspec.is_member
+            || folder.ancestors().any(|folder| {
+                !self
+                    .pubspec(folder)
+                    .is_ok_and(|found| found.members.is_empty())
+            });
+        let is_plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+        let name = pubspec
+            .name
+            .as_ref()
+            .filter(|name| !name.is_empty() && name.chars().all(is_plain))?;
+        let is_clear = !is_in_workspace && !pubspec.is_damaged && !pubspec.are_overrides_damaged;
+        is_clear.then(|| (name.to_string(), folder.join("lib")))
+    }
+
     pub(crate) fn pubspec(&self, directory: &Path) -> Result<Arc<Pubspec>, String> {
         cached(&self.pubspecs, directory, || {
             let Some(content) = read(&directory.join("pubspec.yaml"))? else {

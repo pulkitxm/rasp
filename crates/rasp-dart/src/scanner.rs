@@ -69,7 +69,7 @@ struct Scanner<'a> {
     in_header: bool,
 }
 
-const fn position(at: usize) -> u32 {
+pub(crate) const fn position(at: usize) -> u32 {
     at as u32
 }
 

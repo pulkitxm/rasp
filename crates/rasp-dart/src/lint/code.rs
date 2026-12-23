@@ -1,7 +1,10 @@
 use super::Linter;
 use super::names::is_just_underscores;
 use crate::ast::{Node, NodeId};
+use crate::options::Version;
 use crate::token::{TokenId, TokenKind};
+
+const PATTERNS: Version = Version::new(3, 0);
 
 impl Linter<'_> {
     fn braces(&mut self, place: &str, statement: NodeId) {
@@ -14,6 +17,19 @@ impl Linter<'_> {
         }
     }
 
+    fn is_whole_case(&self, node: NodeId) -> bool {
+        let ast = self.ast;
+        let case = ast.parent(node).map(|parent| ast.node(parent));
+        let Some(Node::SwitchPatternCase(case)) = case else {
+            return false;
+        };
+        let statements = ast.list(case.statements);
+        statements.last() == Some(&node)
+            && statements
+                .iter()
+                .all(|&statement| matches!(ast.node(statement), Node::EmptyStatement(_)))
+    }
+
     pub(super) fn statements(&mut self, node: NodeId) {
         let ast = self.ast;
         match ast.node(node) {
@@ -21,7 +37,7 @@ impl Linter<'_> {
             Node::ForStatement(statement) => self.braces("a for", statement.body),
             Node::WhileStatement(statement) => self.braces("a while", statement.body),
             Node::IfStatement(_) => self.if_statement(node),
-            Node::EmptyStatement(_) => {
+            Node::EmptyStatement(_) if !self.is_whole_case(node) => {
                 self.report_node("empty_statements", node, "Unnecessary empty statement.")
             }
             Node::CatchClause(clause) => {
@@ -39,6 +55,9 @@ impl Linter<'_> {
             Node::BreakStatement(statement) => {
                 let target = self.jump_target(node, statement.label, true);
                 self.jump(node, "break", target);
+                if statement.label.is_none() {
+                    self.last_break(node);
+                }
             }
             Node::ContinueStatement(statement) => {
                 let target = self.jump_target(node, statement.label, false);
@@ -77,13 +96,6 @@ impl Linter<'_> {
                 "Empty statements are not allowed in an 'else' clause.",
             );
         }
-    }
-
-    fn unparenthesized(&self, mut node: NodeId) -> NodeId {
-        while let Node::ParenthesizedExpression(inner) = self.ast.node(node) {
-            node = inner.expression;
-        }
-        node
     }
 
     fn assignment_target(&self, statement: NodeId) -> Option<NodeId> {
@@ -277,7 +289,10 @@ impl Linter<'_> {
             }
             Node::ConditionalExpression(_) => self.conditional(node),
             Node::IsExpression(is) if is.not_operator.is_none() => self.negated_is(node),
-            Node::ThrowExpression(throw) => self.rethrow(node, throw.expression),
+            Node::ThrowExpression(throw) => {
+                self.rethrow(node, throw.expression);
+                self.throw_in_finally(node);
+            }
             _ => {}
         }
     }
@@ -301,7 +316,7 @@ impl Linter<'_> {
         }
     }
 
-    fn is_const_context(&self, node: NodeId) -> bool {
+    pub(super) fn is_const_context(&self, node: NodeId) -> bool {
         let ast = self.ast;
         let is_const = |keyword: Option<TokenId>| {
             keyword.is_some_and(|keyword| ast.kind(keyword) == TokenKind::KwConst)
@@ -397,7 +412,7 @@ impl Linter<'_> {
         }
     }
 
-    fn same_code(&self, left: NodeId, right: NodeId) -> bool {
+    pub(super) fn same_code(&self, left: NodeId, right: NodeId) -> bool {
         let ast = self.ast;
         let (mut a, mut b) = (ast.begin(left), ast.begin(right));
         let (last_a, last_b) = (ast.end(left), ast.end(right));
@@ -495,6 +510,44 @@ impl Linter<'_> {
                 return;
             }
             next = ast.parent(ancestor);
+        }
+    }
+
+    fn throw_in_finally(&mut self, node: NodeId) {
+        const RULE: &str = "throw_in_finally";
+        let ast = self.ast;
+        if !self.is_enabled(RULE) {
+            return;
+        }
+        let mut child = node;
+        while let Some(parent) = ast.parent(child) {
+            match ast.node(parent) {
+                Node::BlockFunctionBody(_) | Node::ExpressionFunctionBody(_) => return,
+                Node::TryStatement(statement) => {
+                    if statement.finally_block == Some(child) {
+                        self.report_node(RULE, node, "Use of 'throw' in 'finally' block.");
+                    }
+                    return;
+                }
+                _ => child = parent,
+            }
+        }
+    }
+
+    fn last_break(&mut self, node: NodeId) {
+        let ast = self.ast;
+        let statements = match ast.parent(node).map(|parent| ast.node(parent)) {
+            Some(Node::SwitchCase(member)) => member.statements,
+            Some(Node::SwitchPatternCase(member)) => member.statements,
+            Some(Node::SwitchDefault(member)) => member.statements,
+            _ => return,
+        };
+        let statements = ast.list(statements);
+        if self.language_version >= PATTERNS
+            && statements.len() > 1
+            && statements.last() == Some(&node)
+        {
+            self.report_node("unnecessary_breaks", node, "Unnecessary 'break' statement.");
         }
     }
 }

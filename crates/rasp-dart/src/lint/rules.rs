@@ -14,61 +14,136 @@ use crate::{Error, Result};
 const NODES_PER_CHECK: u32 = 256;
 
 pub const RULES: &[&str] = &[
+    "always_declare_return_types",
+    "always_put_required_named_parameters_first",
+    "always_use_package_imports",
+    "avoid_bool_literals_in_conditional_expressions",
+    "avoid_catches_without_on_clauses",
+    "avoid_catching_errors",
     "avoid_empty_else",
+    "avoid_escaping_inner_quotes",
+    "avoid_field_initializers_in_const_classes",
+    "avoid_final_parameters",
     "avoid_init_to_null",
+    "avoid_js_rounded_ints",
+    "avoid_multiple_declarations_per_line",
+    "avoid_positional_boolean_parameters",
     "avoid_print",
+    "avoid_private_typedef_functions",
     "avoid_relative_lib_imports",
     "avoid_return_types_on_setters",
+    "avoid_returning_this",
+    "avoid_setters_without_getters",
     "avoid_shadowing_type_parameters",
     "avoid_single_cascade_in_expression_statements",
+    "avoid_types_as_parameter_names",
+    "avoid_unused_constructor_parameters",
+    "avoid_void_async",
     "camel_case_extensions",
     "camel_case_types",
+    "combinators_ordering",
+    "conditional_uri_does_not_exist",
     "constant_identifier_names",
     "control_flow_in_finally",
     "curly_braces_in_flow_control_structures",
     "dangling_library_doc_comments",
+    "depend_on_referenced_packages",
+    "deprecated_consistency",
+    "directives_ordering",
+    "document_ignores",
     "empty_catches",
     "empty_constructor_bodies",
+    "empty_container_bodies",
     "empty_statements",
+    "eol_at_end_of_file",
     "file_names",
+    "flutter_style_todos",
     "hash_and_equals",
+    "implementation_imports",
+    "join_return_with_assignment",
+    "leading_newlines_in_multiline_strings",
+    "library_annotations",
+    "library_names",
     "library_prefixes",
     "library_private_types_in_public_api",
+    "lines_longer_than_80_chars",
+    "literal_only_boolean_expressions",
+    "missing_code_block_language_in_doc_comment",
+    "missing_whitespace_between_adjacent_strings",
+    "no_adjacent_strings_in_list",
     "no_leading_underscores_for_library_prefixes",
     "no_leading_underscores_for_local_identifiers",
+    "no_literal_bool_comparisons",
+    "no_self_assignments",
     "no_wildcard_variable_uses",
     "non_constant_identifier_names",
+    "one_member_abstracts",
+    "parameter_assignments",
     "prefer_adjacent_string_concatenation",
+    "prefer_asserts_in_initializer_lists",
+    "prefer_asserts_with_message",
     "prefer_conditional_assignment",
+    "prefer_const_declarations",
+    "prefer_constructors_over_static_methods",
+    "prefer_final_in_for_each",
+    "prefer_final_locals",
     "prefer_for_elements_to_map_fromiterable",
     "prefer_function_declarations_over_variables",
     "prefer_generic_function_type_aliases",
+    "prefer_if_elements_to_conditional_expressions",
     "prefer_if_null_operators",
     "prefer_initializing_formals",
     "prefer_inlined_adds",
+    "prefer_interpolation_to_compose_strings",
     "prefer_is_not_operator",
+    "prefer_null_aware_method_calls",
+    "prefer_single_quotes",
     "prefer_spread_collections",
     "prefer_typing_uninitialized_variables",
+    "prefer_void_to_null",
     "provide_deprecation_message",
+    "public_member_api_docs",
     "recursive_getters",
+    "require_trailing_commas",
+    "simple_directive_paths",
     "slash_for_doc_comments",
+    "sort_constructors_first",
+    "sort_unnamed_constructors_first",
+    "test_types_in_equals",
+    "throw_in_finally",
+    "type_annotate_public_apis",
     "type_init_formals",
     "unintended_html_in_doc_comment",
     "unnecessary_brace_in_string_interps",
+    "unnecessary_breaks",
     "unnecessary_const",
+    "unnecessary_const_in_enum_constructor",
     "unnecessary_constructor_name",
     "unnecessary_getters_setters",
     "unnecessary_late",
+    "unnecessary_library_directive",
     "unnecessary_library_name",
     "unnecessary_new",
     "unnecessary_null_in_if_null_operators",
+    "unnecessary_overrides",
+    "unnecessary_parenthesis",
+    "unnecessary_primary_constructor_body",
+    "unnecessary_raw_strings",
     "unnecessary_string_escapes",
     "unnecessary_this",
+    "unnecessary_type_name_in_constructor",
     "unnecessary_underscores",
+    "use_enums",
     "use_function_type_syntax_for_parameters",
+    "use_is_even_rather_than_modulo",
     "use_null_aware_elements",
+    "use_raw_strings",
     "use_rethrow_when_possible",
+    "use_setters_to_change_properties",
+    "use_string_buffers",
     "use_string_in_part_of_directives",
+    "use_to_and_as_if_applicable",
+    "valid_regexps",
 ];
 
 pub(super) fn directives(ast: &Ast) -> impl Iterator<Item = NodeId> + '_ {
@@ -83,7 +158,12 @@ impl Linter<'_> {
     pub(super) fn run(&mut self) -> Result<()> {
         let root = self.ast.root;
         self.unit(root);
+        self.whole_file();
+        self.quotes();
+        self.imported_files();
+        self.library_annotations();
         self.private_types()?;
+        self.public_api()?;
         let mut stack = vec![root];
         let mut visited = 0_u32;
         while let Some(node) = stack.pop() {
@@ -99,6 +179,13 @@ impl Linter<'_> {
             self.statements(node);
             self.expressions(node);
             self.references(node)?;
+            self.layout(node);
+            self.regexp(node)?;
+            self.locals(node);
+            self.constructors(node)?;
+            self.members(node)?;
+            self.repeated_override(node)?;
+            self.style(node)?;
         }
         Ok(())
     }
@@ -141,7 +228,7 @@ impl Linter<'_> {
         self.dangling_documentation(root);
     }
 
-    fn library_of_part(&self) -> Option<PathBuf> {
+    pub(super) fn library_of_part(&self) -> Option<PathBuf> {
         let ast = self.ast;
         let part = directives(ast).find_map(|directive| match ast.node(directive) {
             Node::PartOfDirective(part) => Some(part),
@@ -230,6 +317,8 @@ impl Linter<'_> {
                 "Angle brackets will be interpreted as HTML.",
             );
         }
+        self.code_blocks(&doc);
+        self.documented_wildcards(node, &doc);
         let is_checked = match ast.node(node) {
             Node::ImportDirective(_) | Node::ExportDirective(_) | Node::PartDirective(_) => {
                 directives(ast).next() == Some(node)
@@ -302,20 +391,6 @@ impl Linter<'_> {
         }
     }
 
-    pub(super) fn variable_names(&self, list: NodeId) -> Vec<TokenId> {
-        let Node::VariableDeclarationList(list) = self.ast.node(list) else {
-            return Vec::new();
-        };
-        self.ast
-            .list(list.variables)
-            .iter()
-            .filter_map(|&variable| match self.ast.node(variable) {
-                Node::VariableDeclaration(variable) => Some(variable.name),
-                _ => None,
-            })
-            .collect()
-    }
-
     fn is_const_list(&self, list: &VariableDeclarationList) -> bool {
         list.keyword
             .is_some_and(|keyword| self.ast.kind(keyword) == TokenKind::KwConst)
@@ -360,7 +435,16 @@ impl Linter<'_> {
                 let exception = self.catch_name(clause.exception_parameter);
                 self.lower_camel_case(VARIABLE, exception, true);
                 self.local_name(exception);
-                self.local_name(self.catch_name(clause.stack_trace_parameter));
+                let stack = self.catch_name(clause.stack_trace_parameter);
+                self.lower_camel_case(VARIABLE, stack, true);
+                self.local_name(stack);
+            }
+            Node::PrimaryConstructorDeclaration(primary) => {
+                let is_extension_type = ast.parent(node).is_some_and(|parent| {
+                    matches!(ast.node(parent), Node::ExtensionTypeDeclaration(_))
+                });
+                let name = primary.constructor_name.map(|name| ast.end(name));
+                self.lower_camel_case(VARIABLE, name, !is_extension_type);
             }
             Node::ConstructorDeclaration(constructor) => {
                 self.lower_camel_case(VARIABLE, constructor.name, true);
@@ -471,13 +555,15 @@ impl Linter<'_> {
 
     fn parameter_names(&mut self, list: NodeId, parameters: NodeList) {
         let ast = self.ast;
-        let mut is_local = !ast.parent(list).is_some_and(|parent| {
-            matches!(ast.node(parent), Node::PrimaryConstructorDeclaration(_))
-        });
+        let mut is_local = !ast
+            .parent(list)
+            .and_then(|parent| ast.parent(parent))
+            .is_some_and(|owner| matches!(ast.node(owner), Node::ExtensionTypeDeclaration(_)));
         for &parameter in ast.list(parameters) {
             match ast.node(parameter) {
                 Node::RegularFormalParameter(node) => {
                     self.lower_camel_case("non_constant_identifier_names", node.name, true);
+                    is_local = is_local && !self.is_declaring(parameter);
                     if is_local && !node.kind.is_named() {
                         self.local_name(node.name);
                     }

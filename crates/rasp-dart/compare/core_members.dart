@@ -4,14 +4,19 @@ Iterable<String> publicNames(ClassMirror type) => type.declarations.values
     .where((member) => !member.isPrivate)
     .where(
       (member) => switch (member) {
-        MethodMirror() =>
-          !member.isStatic && !member.isConstructor && !member.isOperator,
+        MethodMirror() => !member.isStatic && !member.isConstructor,
         VariableMirror() => !member.isStatic,
         _ => false,
       },
     )
-    .map((member) => MirrorSystem.getName(member.simpleName))
-    .map((name) => name.replaceAll('=', ''));
+    .map((member) {
+      final name = MirrorSystem.getName(member.simpleName);
+      final isVoid =
+          member is MethodMirror &&
+          !member.isSetter &&
+          member.returnType == currentMirrorSystem().voidType;
+      return isVoid ? '$name:void' : name;
+    });
 
 Set<String> members(ClassMirror type, [Set<ClassMirror>? visited]) {
   final original = type.originalDeclaration as ClassMirror;

@@ -28,6 +28,7 @@ pub enum Error {
     TimedOut,
     TooLarge,
     OverMemory { needed: u64, limit: u64 },
+    TooManyRounds,
 }
 
 impl Error {
@@ -72,6 +73,7 @@ impl fmt::Display for Error {
                 f,
                 "it needs about {needed} MiB of memory, more than the {limit} MiB limit (`[limits] memory`)"
             ),
+            Self::TooManyRounds => f.write_str("its fixes need too many rounds"),
         }
     }
 }

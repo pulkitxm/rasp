@@ -1,5 +1,6 @@
 use super::Linter;
 use crate::ast::{Node, NodeId};
+use crate::scanner::position;
 use crate::token::TokenId;
 
 const RULE: &str = "unnecessary_string_escapes";
@@ -23,7 +24,7 @@ fn quote(lexeme: &str) -> Option<Quote> {
     })
 }
 
-fn after_blank_first_line(contents: &str) -> usize {
+pub(super) fn after_blank_first_line(contents: &str) -> usize {
     let bytes = contents.as_bytes();
     let mut at = 0;
     loop {
@@ -111,7 +112,7 @@ impl Linter<'_> {
             at += 1;
         }
         for place in found {
-            let start = u32::try_from(offset + place).unwrap_or(u32::MAX);
+            let start = position(offset + place);
             self.report(
                 RULE,
                 start,

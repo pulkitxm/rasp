@@ -1738,9 +1738,7 @@ impl External {
         let (fatal, skipped): (Vec<_>, Vec<_>) =
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
-                    || error
-                        .downcast_ref::<tools::FileFailure>()
-                        .is_some_and(|file| file.tool == tools::DART_RULES)
+                    || (*linter == tools::Linter::Dart && error.is::<tools::FileFailure>())
                     || error.is::<engine::Unsaved>()
                     || tools::is_refused_fix(error)
                     || error
@@ -1763,7 +1761,7 @@ impl External {
             writeln!(
                 err,
                 "warning: {} could not run, so its files were not linted: {}",
-                linter.tool(),
+                linter.runner(),
                 first_line(&format!("{failure:#}"))
             )?;
         }

@@ -28,7 +28,6 @@ pub(crate) mod terraform;
 pub(crate) mod tool_key;
 
 pub(crate) use self::cfamily::CppLint;
-pub(crate) use self::dart::BUILT_IN_RULES as DART_RULES;
 pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
@@ -108,6 +107,13 @@ impl Linter {
             Self::Tflint => "tflint",
             #[cfg(feature = "sql")]
             Self::Sqruff => "sqruff",
+        }
+    }
+
+    pub(crate) fn runner(self) -> &'static str {
+        match self {
+            Self::Dart if !dart::available() => "rasp",
+            _ => self.tool(),
         }
     }
 }
@@ -625,7 +631,7 @@ fn collect(
                 linter,
                 anyhow::anyhow!(
                     "{} panicked: {}",
-                    linter.tool(),
+                    linter.runner(),
                     panic_message(panic.as_ref())
                 ),
             )),
@@ -1050,7 +1056,7 @@ pub(crate) fn lint(
             error
         } else {
             anyhow::Error::new(FixFailure {
-                tool: linter.tool(),
+                tool: linter.runner(),
                 reason: format!("{error:#}"),
             })
         };
@@ -1094,7 +1100,7 @@ pub(crate) fn lint(
     outcome.duration = started.elapsed();
     outcome.failed = failures
         .iter()
-        .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
+        .map(|(linter, error)| ToolFailure::new(linter.runner(), error))
         .collect();
     warnings.extend(missing_runtimes(files));
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));

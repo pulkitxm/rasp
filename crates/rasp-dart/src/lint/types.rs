@@ -1,7 +1,6 @@
 use super::Linter;
-use super::libraries::CORE_TYPES;
-use super::references::Field;
-use super::scope::Declaration;
+use super::declarations::Field;
+use super::scope::{self, Declaration};
 use crate::ast::{FormalParameterList, GenericFunctionType, Node, NodeId, RecordTypeAnnotation};
 use crate::token::TokenId;
 
@@ -58,12 +57,21 @@ impl Linter<'_> {
                 ast.node(declaration),
                 Node::GenericTypeAlias(_) | Node::FunctionTypeAlias(_)
             ),
-            None => CORE_TYPES.contains_key(name) || matches!(name, DYNAMIC | "void" | "Never"),
+            None => matches!(name, DYNAMIC | "void" | "Never") || self.core_type(name).is_some(),
             _ => false,
         }
     }
 
-    fn expanded(&self, mut ty: NodeId) -> (NodeId, bool) {
+    pub(super) fn is_alias(&self, ty: NodeId) -> bool {
+        let ast = self.ast;
+        matches!(ast.node(ty), Node::NamedType(named)
+            if named.import_prefix.is_none()
+                && matches!(self.resolve(ty, ast.lexeme(named.name)),
+                    Some(Declaration::TopLevel(declaration, _))
+                        if matches!(ast.node(declaration), Node::GenericTypeAlias(_))))
+    }
+
+    pub(super) fn expanded(&self, mut ty: NodeId) -> (NodeId, bool) {
         let ast = self.ast;
         let mut is_nullable = false;
         for _ in 0..MOST_ALIASES {
@@ -78,7 +86,7 @@ impl Linter<'_> {
                 _ => break,
             };
             is_nullable |= named.question.is_some();
-            if named.import_prefix.is_some() || named.type_arguments.is_some() {
+            if named.import_prefix.is_some() {
                 break;
             }
             let Some(Declaration::TopLevel(declaration, _)) =
@@ -86,20 +94,57 @@ impl Linter<'_> {
             else {
                 break;
             };
-            match ast.node(declaration) {
-                Node::GenericTypeAlias(alias) if alias.type_parameters.is_none() => ty = alias.ty,
-                _ => break,
+            let Node::GenericTypeAlias(alias) = ast.node(declaration) else {
+                break;
+            };
+            if alias.type_parameters.is_none() {
+                if named.type_arguments.is_some() {
+                    break;
+                }
+                ty = alias.ty;
+                continue;
             }
+            let (aliased, is_optional) = self.expanded_alias(declaration, alias.ty);
+            let next = match self.parameter_position(declaration, aliased) {
+                Some(place) => self.type_arguments_of(ty).get(place).copied(),
+                None => Some(aliased).filter(|&aliased| !self.has_type_parameter(aliased)),
+            };
+            let Some(next) = next else {
+                break;
+            };
+            is_nullable |= is_optional;
+            ty = next;
         }
         (ty, is_nullable)
     }
 
-    fn is_plain(&self, ty: NodeId, name: &str) -> bool {
+    fn expanded_alias(&self, alias: NodeId, aliased: NodeId) -> (NodeId, bool) {
+        if let Some(&known) = self.aliases.borrow().get(&alias) {
+            return known;
+        }
+        _ = self.aliases.borrow_mut().insert(alias, (aliased, false));
+        let found = self.expanded(aliased);
+        _ = self.aliases.borrow_mut().insert(alias, found);
+        found
+    }
+
+    fn parameter_position(&self, alias: NodeId, ty: NodeId) -> Option<usize> {
+        let Node::NamedType(named) = self.ast.node(ty) else {
+            return None;
+        };
+        match self.resolve(ty, self.ast.lexeme(named.name))? {
+            Declaration::TypeParameter(parameter) => self.position_of(alias, parameter),
+            _ => None,
+        }
+    }
+
+    pub(super) fn is_plain(&self, ty: NodeId, name: &str) -> bool {
         matches!(self.ast.node(ty), Node::NamedType(named)
             if named.import_prefix.is_none()
                 && named.type_arguments.is_none()
                 && self.ast.lexeme(named.name) == name)
             && self.resolve(ty, name).is_none()
+            && !self.is_replaced(name)
     }
 
     pub(super) fn is_dynamic(&self, ty: Option<Type>) -> Option<bool> {
@@ -152,14 +197,14 @@ impl Linter<'_> {
                 let name = self.ast.lexeme(named.name);
                 let is_core = named.import_prefix.is_none()
                     && self.resolve(ty, name).is_none()
-                    && (CORE_TYPES.contains_key(name) || matches!(name, "void" | "Never"));
+                    && (matches!(name, "void" | "Never") || self.core_type(name).is_some());
                 !is_core
             }
             _ => false,
         }
     }
 
-    fn is_kind(&self, ty: Type, is_this: impl Fn(NodeId, bool) -> bool) -> Option<bool> {
+    pub(super) fn is_kind(&self, ty: Type, is_this: impl Fn(NodeId, bool) -> bool) -> Option<bool> {
         let mut ty = match ty {
             Type::Written(ty) => ty,
             Type::Core(name) => return Some(name == DYNAMIC),
@@ -191,6 +236,16 @@ impl Linter<'_> {
     pub(super) fn same_type(&self, left: Type, right: Type) -> Option<bool> {
         self.type_steps.set(MOST_TYPE_STEPS);
         self.same(left, right)
+    }
+
+    pub(super) fn same_parameter_lists(&self, left: NodeId, right: NodeId) -> Option<bool> {
+        self.type_steps.set(MOST_TYPE_STEPS);
+        match (self.ast.node(left), self.ast.node(right)) {
+            (Node::FormalParameterList(left), Node::FormalParameterList(right)) => {
+                self.same_parameters(left, right)
+            }
+            _ => None,
+        }
     }
 
     fn same(&self, left: Type, right: Type) -> Option<bool> {
@@ -520,20 +575,15 @@ impl Linter<'_> {
         }
     }
 
-    fn has_type_parameter(&self, ty: NodeId) -> bool {
+    pub(super) fn has_type_parameter(&self, ty: NodeId) -> bool {
         let ast = self.ast;
-        let mut token = ast.begin(ty);
-        let end = ast.end(ty);
-        loop {
-            let resolved = self.resolve(ty, ast.lexeme(token));
-            if matches!(resolved, Some(Declaration::TypeParameter(_))) {
-                return true;
-            }
-            if token == end {
-                return false;
-            }
-            token = ast.next(token);
-        }
+        let mut is_found = false;
+        scope::walk(ast, ty, &mut |node| {
+            is_found |= matches!(ast.node(node), Node::NamedType(named)
+                if matches!(self.resolve(node, ast.lexeme(named.name)),
+                    Some(Declaration::TypeParameter(_))));
+        });
+        is_found
     }
 
     fn represented_type(&self, constructor: NodeId, name: TokenId) -> Option<NodeId> {
@@ -551,27 +601,15 @@ impl Linter<'_> {
             .ty
     }
 
-    fn field(&self, constructor: NodeId, name: TokenId) -> Option<Field> {
-        let ast = self.ast;
-        let body = match ast.node(constructor) {
-            Node::PrimaryConstructorDeclaration(_) => match ast.node(ast.parent(constructor)?) {
-                Node::ClassDeclaration(class) => class.body,
-                Node::EnumDeclaration(declaration) => declaration.body,
-                _ => return None,
-            },
-            _ => ast.parent(constructor)?,
+    pub(super) fn field(&self, constructor: NodeId, name: TokenId) -> Option<Field> {
+        let owner = match self.ast.node(constructor) {
+            Node::PrimaryConstructorDeclaration(_) => self.ast.parent(constructor),
+            _ => self.owner(constructor),
         };
-        let members = match ast.node(body) {
-            Node::BlockClassBody(body) => body.members,
-            Node::BlockEnumBody(body) => body.members,
-            _ => return None,
-        };
-        self.fields(members)
-            .into_iter()
-            .find(|field| ast.lexeme(field.name) == ast.lexeme(name))
+        self.field_named(owner?, self.ast.lexeme(name))
     }
 
-    fn superclass(&self, constructor: NodeId) -> Option<NodeId> {
+    pub(super) fn superclass(&self, constructor: NodeId) -> Option<NodeId> {
         let ast = self.ast;
         let class = match ast.node(constructor) {
             Node::PrimaryConstructorDeclaration(_) => ast.parent(constructor)?,
@@ -596,7 +634,7 @@ impl Linter<'_> {
             || self.top_level(ast.lexeme(superclass.name)).is_none() && !self.has_parts()
     }
 
-    fn super_parameter(
+    pub(super) fn super_parameter(
         &self,
         constructor: NodeId,
         list: NodeId,
@@ -607,8 +645,8 @@ impl Linter<'_> {
         let Node::NamedType(superclass) = ast.node(self.superclass(constructor)?) else {
             return None;
         };
-        let superclass = self.top_level(ast.lexeme(superclass.name))?;
-        let Node::ClassDeclaration(superclass) = ast.node(superclass) else {
+        let class = self.top_level(ast.lexeme(superclass.name))?;
+        let Node::ClassDeclaration(superclass) = ast.node(class) else {
             return None;
         };
         let initializers = match ast.node(constructor) {
@@ -632,10 +670,6 @@ impl Linter<'_> {
                 .filter(|name| *name != "new")
                 == called
         };
-        let members = match ast.node(superclass.body) {
-            Node::BlockClassBody(body) => ast.list(body.members),
-            _ => &[],
-        };
         let primary = match ast.node(superclass.name_part) {
             Node::PrimaryConstructorDeclaration(primary) => {
                 let name = primary.constructor_name.map(|name| ast.node(name));
@@ -648,38 +682,17 @@ impl Linter<'_> {
             _ => None,
         };
         let parameters = primary.or_else(|| {
+            let members = self.members_named(class, called.unwrap_or("new"));
             members.iter().find_map(|&member| match ast.node(member) {
-                Node::ConstructorDeclaration(constructor) if is_called(constructor.name) => {
-                    Some(constructor.parameters)
-                }
+                Node::ConstructorDeclaration(constructor) => Some(constructor.parameters),
                 _ => None,
             })
         })?;
-        let (Node::FormalParameterList(from), Node::FormalParameterList(to)) =
-            (ast.node(list), ast.node(parameters))
-        else {
-            return None;
-        };
         if self.is_named_parameter(node) {
-            return ast.list(to.parameters).iter().copied().find(|&parameter| {
-                self.is_named_parameter(parameter)
-                    && self
-                        .parameter_name(parameter)
-                        .is_some_and(|found| ast.lexeme(found) == ast.lexeme(name))
-            });
+            return self
+                .parameter_named(parameters, ast.lexeme(name))
+                .filter(|&parameter| self.is_named_parameter(parameter));
         }
-        let index = ast
-            .list(from.parameters)
-            .iter()
-            .filter(|&&parameter| {
-                matches!(ast.node(parameter), Node::SuperFormalParameter(_))
-                    && !self.is_named_parameter(parameter)
-            })
-            .position(|&parameter| parameter == node)?;
-        ast.list(to.parameters)
-            .iter()
-            .copied()
-            .filter(|&parameter| !self.is_named_parameter(parameter))
-            .nth(index)
+        self.parameter_of_super(list, node, parameters)
     }
 }

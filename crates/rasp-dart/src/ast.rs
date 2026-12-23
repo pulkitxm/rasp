@@ -1,6 +1,8 @@
 use std::num::NonZeroU32;
+use std::sync::OnceLock;
 
 use crate::options::Features;
+use crate::scanner::position;
 use crate::token::{Comment, LanguageVersionComment, Token, TokenId, TokenKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -570,6 +572,7 @@ pub struct Ast {
     pub(crate) parents: Vec<Option<NodeId>>,
     pub(crate) spans: Vec<(TokenId, TokenId)>,
     pub(crate) height: usize,
+    pub(crate) wide_chars: OnceLock<Vec<(u32, u32)>>,
 }
 
 impl Ast {
@@ -645,13 +648,24 @@ impl Ast {
     }
 
     pub fn column(&self, offset: u32) -> usize {
-        let line = self.line(offset);
-        let start = self.line_starts[line - 1] as usize;
-        self.source[start..offset as usize]
-            .chars()
-            .map(char::len_utf16)
-            .sum::<usize>()
-            + 1
+        let start = self.line_starts[self.line(offset) - 1];
+        let units = |offset: u32| offset - self.bytes_without_units(offset);
+        (units(offset) - units(start) + 1) as usize
+    }
+
+    fn bytes_without_units(&self, offset: u32) -> u32 {
+        let wide = self.wide_chars.get_or_init(|| {
+            let mut total = 0;
+            let chars = self.source.char_indices().filter(|(_, c)| !c.is_ascii());
+            chars
+                .map(|(at, c)| {
+                    total += position(c.len_utf8() - c.len_utf16());
+                    (position(at), total)
+                })
+                .collect()
+        });
+        let before = wide.partition_point(|&(at, _)| at < offset);
+        before.checked_sub(1).map_or(0, |last| wide[last].1)
     }
 
     pub fn metadata(&self, id: NodeId) -> NodeList {
@@ -766,6 +780,7 @@ impl AstBuilder {
         let mut ast = Ast {
             source: scanned.source,
             line_starts: scanned.line_starts,
+            wide_chars: OnceLock::new(),
             tokens: scanned.tokens,
             comments: scanned.comments,
             language_version: scanned.language_version,

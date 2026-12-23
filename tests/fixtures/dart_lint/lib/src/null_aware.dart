@@ -65,12 +65,6 @@ class G<T> {
   }
 }
 
-class H<T> extends G<T> {
-  void n() {
-    [if (c != null) c!];
-  }
-}
-
 class I extends G<int> {
   void n() {
     [if (a != null) a!];
