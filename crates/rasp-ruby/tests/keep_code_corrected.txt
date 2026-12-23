@@ -19,9 +19,9 @@ x.chars[-1]
 ==
 x[-1]
 @@ Performance/Caller
-x = caller(2)[1]
+x = caller.first
 ==
-x = caller(3..3).first
+x = caller(1..1).first
 @@ Performance/BigDecimalWithNumericArgument
 BigDecimal("10")
 ==
@@ -34,10 +34,6 @@ send(:ping)
 a.public_send("ping")
 ==
 a.public_send(:ping)
-@@ Performance/ConstantRegexp
-x =~ /#{A::B}x/
-==
-x =~ /#{A::B}x/o
 @@ Performance/RegexpMatch
 if a + b =~ /c/
   d
@@ -47,25 +43,27 @@ if /c/.match?(a + b)
   d
 end
 @@ Performance/RegexpMatch
-if a[0] =~ re
+if a.match(/b/)
   d
 end
 ==
-if a[0]&.match?(re)
+if a.match?(/b/)
   d
 end
-@@ Performance/RegexpMatch
-if a =~ /b/
-  c
-elsif b =~ /(d)/
-  x = $1
-end
+@@ Performance/CompareWithBlock
+a.max { |b, c| b[:d] <=> c[:d] }
 ==
-if /b/.match?(a)
-  c
-elsif b =~ /(d)/
-  x = $1
+a.max_by { |a| a[:d] }
+@@ Performance/DeletePrefix
+def f(a)
+  a.sub(/\Ab/, "")
 end
+x = $1
+==
+def f(a)
+  a.delete_prefix('b')
+end
+x = $1
 @@ Performance/RedundantBlockCall
 def f(&block)
   a { |b| block.call(b) }
@@ -86,18 +84,18 @@ def f(s)
 end
 @@ Performance/ReverseEach
 def f(a)
-  a.reverse.each { |b| p b }
+  a.map(&:c).reverse.each { |b| p b }
   nil
 end
 ==
 def f(a)
-  a.reverse_each { |b| p b }
+  a.map(&:c).reverse_each { |b| p b }
   nil
 end
 @@ Performance/DoubleStartEndWith
-s.start_with?("a") || s.start_with?("b")
+@s.start_with?("a") || @s.start_with?("b")
 ==
-s.start_with?("a", "b")
+@s.start_with?("a", "b")
 @@ Performance/BlockGivenWithExplicitBlock
 def f(&block)
   a if block_given?
@@ -114,25 +112,6 @@ a.map { |b|
 a.flat_map { |b|
   c # why
 }
-@@ Performance/RedundantMerge
-@h.merge!(a: 1, c: <<~X)
-  b
-X
-==
-@h[:a] = 1
-@h[:c] = <<~X
-  b
-X
-@@ Performance/RedundantMerge
-@h.merge!(a: <<~X, c: 1)
-  b
-X
-@g.merge!(a: 1)
-==
-@h.merge!(a: <<~X, c: 1)
-  b
-X
-@g[:a] = 1
 @@ Standard/BlockSingleLineBraces
 zed do |x| x end
 foo do x; rescue; 2 end
@@ -143,3 +122,39 @@ zed { |x| x }
 foo do x; rescue; 2 end
 foo do x; ensure 2 end
 foo { x rescue 2 }
+@@ Performance/Squeeze
+def initialize(a)
+  a.gsub!(/b+/, "b")
+end
+==
+def initialize(a)
+  a.squeeze!('b')
+end
+@@ Performance/Squeeze
+a.each { |b| b.gsub!(/c+/, "c") }
+2.times { b.gsub!(/c+/, "c") }
+for d in a do d.gsub!(/c+/, "c") end
+case
+when a then b.gsub!(/c+/, "c")
+end
+nil
+==
+a.each { |b| b.squeeze!('c') }
+2.times { b.squeeze!('c') }
+for d in a do d.squeeze!('c') end
+case
+when a then b.squeeze!('c')
+end
+nil
+@@ Performance/RedundantMatch
+if /b/.match(a)
+  c
+end
+==
+if /b/ =~ a
+  c
+end
+@@ Performance/BigDecimalWithNumericArgument
+BigDecimal(1.25)
+==
+BigDecimal('1.25')

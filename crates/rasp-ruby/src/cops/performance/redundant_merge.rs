@@ -1,4 +1,4 @@
-use crate::ast::{LocKey, Node};
+use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
 use crate::source::Range;
@@ -57,36 +57,6 @@ fn leading_spaces(node: Node<'_>) -> &str {
     &line[..line.len() - line.trim_start().len()]
 }
 
-fn holds_statements(node: Node<'_>) -> bool {
-    node.parent().is_none_or(|parent| match parent.kind() {
-        Kind::If => !parent.is_ternary(),
-        Kind::Def | Kind::Defs => parent.loc(LocKey::End).is_some(),
-        Kind::Rescue => parent
-            .node(1)
-            .is_some_and(|handler| handler.first_line() > node.last_line()),
-        kind => {
-            parent.is_any_block()
-                || matches!(
-                    kind,
-                    Kind::Begin
-                        | Kind::Kwbegin
-                        | Kind::While
-                        | Kind::Until
-                        | Kind::For
-                        | Kind::When
-                        | Kind::InPattern
-                        | Kind::Case
-                        | Kind::CaseMatch
-                        | Kind::Resbody
-                        | Kind::Ensure
-                        | Kind::Class
-                        | Kind::Sclass
-                        | Kind::Module
-                )
-        }
-    })
-}
-
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let [hash] = node.arguments()[..] else {
         return None;
@@ -112,20 +82,13 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         assignments.join("; "),
         node.source()
     );
-    let has_heredoc = |node: &Node<'_>| node.descendants().any(Node::is_heredoc);
-    let has_text = has_heredoc(&node)
-        || node
-            .descendants()
-            .any(|child| child.is_any_str() && child.is_multiline());
+    let has_text = node
+        .descendants()
+        .any(|child| child.is_heredoc() || (child.is_any_str() && child.is_multiline()));
     let parent = node.parent().filter(|_| count > 1);
     let modifier = parent.filter(|parent| {
         parent.is_any(&[Kind::If, Kind::While, Kind::Until]) && parent.is_modifier_form()
     });
-    let loses_heredoc = has_heredoc(&node)
-        && (node.is_multiline()
-            || modifier.is_some()
-            || pairs[..pairs.len() - 1].iter().any(has_heredoc));
-    let is_fixable = !loses_heredoc && (count == 1 || holds_statements(node));
     let assigned = |padding: &str| {
         let joined = assignments.join("\n");
         if has_text {
@@ -135,7 +98,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         }
     };
     cx.add(node, message, |fix| {
-        if !is_fixable {
+        if cx.keeps_code() {
             return;
         }
         let leading = leading_spaces(node);

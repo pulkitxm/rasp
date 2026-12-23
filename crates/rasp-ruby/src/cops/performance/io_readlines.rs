@@ -1,4 +1,4 @@
-use super::{ENUMERABLE_METHODS, is_result_used, sources};
+use super::{ENUMERABLE_METHODS, sources};
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
@@ -43,8 +43,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         |fix| {
             let dot = node.loc_dot().map(Range::begin_pos);
             let end = if is_each { Some(node.end_pos()) } else { dot };
-            let changes_result = cx.keeps_code() && is_each && is_result_used(node);
-            if let Some(end) = end.filter(|_| is_corrected && !changes_result) {
+            if let Some(end) = end.filter(|_| is_corrected && !cx.keeps_code()) {
                 let arguments = read.arguments();
                 let text = if arguments.is_empty() {
                     "each_line".to_owned()

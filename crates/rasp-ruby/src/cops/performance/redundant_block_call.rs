@@ -1,4 +1,4 @@
-use super::{is_shadowed, sources};
+use super::{is_bound_by_a_match, is_shadowed, sources};
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
@@ -15,6 +15,14 @@ crate::patterns! {
 }
 
 struct RedundantBlockCall;
+
+fn is_rescued(call: Node<'_>, method: Node<'_>) -> bool {
+    call.ancestors()
+        .take_while(|ancestor| !ancestor.same(method))
+        .filter(|ancestor| ancestor.is(Kind::Rescue))
+        .flat_map(Node::child_nodes)
+        .any(|part| part.is(Kind::Resbody) && part.node(0).is_some())
+}
 
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let block = node.arguments().last().copied();
@@ -45,8 +53,10 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     if calls.iter().any(passes_block) {
         return None;
     }
+    let is_bound = cx.keeps_code() && !calls.is_empty() && is_bound_by_a_match(name, node);
     for call in calls.into_iter().filter(|call| !call.is_block_literal()) {
-        let is_other = cx.keeps_code() && is_shadowed(name, call, node);
+        let is_other = is_bound
+            || cx.keeps_code() && (is_shadowed(name, call, node) || is_rescued(call, node));
         cx.add(
             call,
             format!("Use `yield` instead of `{name}.call`."),

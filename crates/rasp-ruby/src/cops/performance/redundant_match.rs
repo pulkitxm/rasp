@@ -56,7 +56,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let message = "Use `=~` in places where the `MatchData` returned by `#match` will not be used.";
     let assigns = receiver.is(Kind::Regexp) && regexp_captures(receiver).named > 0;
     cx.add(node, message, |fix| {
-        if cx.keeps_code() && assigns {
+        if cx.keeps_code() && (assigns || !receiver.is(Kind::Regexp)) {
             return;
         }
         if receiver.is(Kind::Regexp) || argument.is(Kind::Regexp) {

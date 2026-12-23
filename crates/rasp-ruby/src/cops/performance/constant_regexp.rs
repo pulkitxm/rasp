@@ -16,22 +16,6 @@ crate::patterns! {
 
 struct ConstantRegexp;
 
-fn is_fixed(constant: Node<'_>) -> bool {
-    constant.node(0).is_none_or(|base| match base.kind() {
-        Kind::Cbase => true,
-        Kind::Const => is_fixed(base),
-        _ => false,
-    })
-}
-
-fn has_fixed_parts(regexp: Node<'_>) -> bool {
-    let mut constants = regexp.descendants().filter(|part| {
-        let is_base = |parent: Node<'_>| parent.is(Kind::Const);
-        part.is(Kind::Const) && !part.parent().is_some_and(is_base)
-    });
-    constants.all(is_fixed)
-}
-
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let is_constant = |part: Node<'_>| {
         let value = part.node(0);
@@ -48,7 +32,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
             node,
             "Extract this regexp into a constant, memoize it, or append an `/o` option to its options.",
             |fix| {
-                if !cx.keeps_code() || has_fixed_parts(node) {
+                if !cx.keeps_code() {
                     fix.insert_after(node, "o");
                 }
             },

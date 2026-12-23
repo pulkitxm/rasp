@@ -399,9 +399,13 @@ pub(crate) fn needs_rubocop(files: &[PathBuf]) -> bool {
         })
 }
 
-fn is_skipped(config: &Config, path: &Path) -> bool {
-    let is_visible_script = || is_script(path) && !config.is_in_hidden_folder(path);
+fn is_skipped(config: &Config, path: &Path, is_script: impl Fn() -> bool) -> bool {
+    let is_visible_script = || is_script() && !config.is_in_hidden_folder(path);
     config.file_excluded(path) || !(config.file_to_include(path) || is_visible_script())
+}
+
+fn is_file_skipped(config: &Config, path: &Path) -> bool {
+    is_skipped(config, path, || is_script(path))
 }
 
 fn explain(path: &Path, text: &str, error: Error) -> anyhow::Error {
@@ -455,7 +459,7 @@ fn unreadable_on_purpose(path: &Path, text: &str, config: &Config) -> Option<Str
 }
 
 fn format_built_in(path: &Path, text: &str, config: &Config) -> Result<String> {
-    if is_skipped(config, path) {
+    if is_skipped(config, path, || is_script_text(path, text)) {
         return Ok(text.to_owned());
     }
     let request = Request {
@@ -719,7 +723,7 @@ fn split(root: &Path, files: &[PathBuf]) -> Split {
         .filter(|file| {
             at_root
                 .as_deref()
-                .is_none_or(|config| !is_skipped(config, file))
+                .is_none_or(|config| !is_file_skipped(config, file))
         })
         .map(|file| (file, configs.choose(file)))
         .collect();
@@ -731,7 +735,8 @@ fn split(root: &Path, files: &[PathBuf]) -> Split {
     };
     for (file, engine) in engines {
         match engine {
-            Ok(Engine::BuiltIn(config)) if config.is_standard() && is_skipped(&config, file) => {}
+            Ok(Engine::BuiltIn(config))
+                if config.is_standard() && is_file_skipped(&config, file) => {}
             Ok(Engine::BuiltIn(config)) => split.built_in.push((file.clone(), config)),
             Ok(Engine::Installed(fallback)) => split.installed.push((file.clone(), fallback)),
             Ok(Engine::Left(error)) => {

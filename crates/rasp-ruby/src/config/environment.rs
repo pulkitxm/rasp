@@ -51,18 +51,24 @@ impl Environment {
     }
 
     pub(super) fn config_path(&self, dir: &str, cwd: &str, root: Option<&str>) -> Option<String> {
-        find_upwards(DOTFILE, dir, root)
-            .next()
-            .or_else(|| {
-                let dir = join(root?, ".config");
-                existing(join(&dir, DOTFILE)).or_else(|| existing(join(&dir, "rubocop/config.yml")))
-            })
-            .or_else(|| find_upwards(standard::FILE, dir, None).next())
-            .or_else(|| existing(join(&self.home()?, DOTFILE)))
-            .or_else(|| {
-                let dir = self.get("XDG_CONFIG_HOME").unwrap_or("~/.config");
-                existing(join(&self.expand(dir, cwd), "rubocop/config.yml"))
-            })
+        let own = find_upwards(DOTFILE, dir, root).next();
+        let standard = find_upwards(standard::FILE, dir, None).next();
+        let depth = |path: &String| dirname(path).len();
+        own.filter(|own| {
+            standard
+                .as_ref()
+                .is_none_or(|other| depth(own) >= depth(other))
+        })
+        .or_else(|| {
+            let dir = join(root?, ".config");
+            existing(join(&dir, DOTFILE)).or_else(|| existing(join(&dir, "rubocop/config.yml")))
+        })
+        .or(standard)
+        .or_else(|| existing(join(&self.home()?, DOTFILE)))
+        .or_else(|| {
+            let dir = self.get("XDG_CONFIG_HOME").unwrap_or("~/.config");
+            existing(join(&self.expand(dir, cwd), "rubocop/config.yml"))
+        })
     }
 
     pub(super) fn cache_root(&self, cwd: &str, root: Option<&str>) -> Option<String> {

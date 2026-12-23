@@ -18,7 +18,9 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let range = sort.send.loc_selector()?.join(node.loc_end()?);
     let better = format!("sort{dot}reverse");
     cx.add(range, format!("Use `{better}` instead."), |fix| {
-        fix.replace(range, &better);
+        if !cx.keeps_code() {
+            fix.replace(range, &better);
+        }
     });
     Some(())
 }
