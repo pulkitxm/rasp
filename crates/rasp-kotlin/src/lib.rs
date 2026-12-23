@@ -11,6 +11,7 @@ mod meaning;
 mod offsets;
 pub mod parser;
 mod rules;
+mod stack;
 mod suppression;
 pub mod tree;
 

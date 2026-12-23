@@ -11,13 +11,13 @@ use crate::kind::{COMMENTS, ERROR_ELEMENT, FILE, Kind, KindSet, PROPERTY_ACCESSO
 use crate::meaning::difference;
 use crate::parser::{TOO_COMPLEX, parse};
 use crate::rules::{self, Definition};
+use crate::stack;
 use crate::suppression::Suppressions;
 use crate::tree::{Node, Tree, utf16_len};
 
 const MAX_FORMAT_RUNS: usize = 3;
 const MAX_SETTLE_RUNS: usize = 10;
 const MAX_TREE_DEPTH: usize = 20_000;
-const STACK_SIZE: usize = 256 << 20;
 const MOST_CRASHED_RULES: usize = 4;
 const MOST_ROUNDS: usize = 5;
 const RISKY: &[&str] = &[
@@ -769,17 +769,6 @@ fn unless_limited(result: Result<String, Failure>) -> Result<Option<String>, Fai
     }
 }
 
-fn with_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Failure> {
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .stack_size(STACK_SIZE)
-            .spawn_scoped(scope, work)
-            .map_err(|error| broken(&error.to_string()))?
-            .join()
-            .map_err(|_| broken("The formatter stopped unexpectedly"))
-    })
-}
-
 fn without_crashed(config: &Config, rule: &str) -> Config {
     config.without_rule(&format!("ktlint_{}", rule.replace(':', "_")))
 }
@@ -852,7 +841,9 @@ pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failu
     };
     config.budget = Budget::new(config.limits);
     config.careful = true;
-    with_stack(|| format_until_stable(source, path, &config))?
+    let (source, path) = (source.to_owned(), path.to_owned());
+    stack::run(move || format_until_stable(&source, &path, &config))
+        .unwrap_or_else(|stopped| Err(broken(&stopped)))
 }
 
 fn lint_safely(source: &str, path: &str, mut config: Config) -> (Vec<Finding>, Option<Failure>) {
@@ -881,23 +872,14 @@ fn lint_safely(source: &str, path: &str, mut config: Config) -> (Vec<Finding>, O
 pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<Failure>) {
     let mut config = config.clone();
     config.budget = Budget::new(config.limits);
-    with_stack(|| lint_safely(source, path, config))
-        .unwrap_or_else(|failure| (Vec::new(), Some(failure)))
+    let (source, path) = (source.to_owned(), path.to_owned());
+    stack::run(move || lint_safely(&source, &path, config))
+        .unwrap_or_else(|stopped| (Vec::new(), Some(broken(&stopped))))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_crash_becomes_a_failure_of_one_file() {
-        let result: Result<(), Failure> = with_stack(|| std::panic::resume_unwind(Box::new("a")));
-        assert_eq!(
-            result.unwrap_err().message,
-            "The formatter stopped unexpectedly"
-        );
-        assert_eq!(with_stack(|| 1).unwrap(), 1);
-    }
 
     #[test]
     fn the_kinds_of_a_rule_are_all_it_looks_at() {
