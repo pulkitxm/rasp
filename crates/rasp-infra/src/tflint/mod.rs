@@ -6,6 +6,7 @@ mod functions;
 mod json;
 mod json_reader;
 mod module;
+mod own;
 mod pool;
 mod rules;
 mod source;
@@ -20,6 +21,7 @@ use annotation::Annotations;
 use config::Config;
 pub use module::normal;
 use module::{Calls, Store};
+pub use own::{Outline, Project};
 use pool::Pool;
 
 use crate::Error;
@@ -43,6 +45,13 @@ pub struct Finding {
     pub end_line: usize,
     pub end_column: usize,
     pub message: String,
+    pub cut: Option<Box<Cut>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Cut {
+    pub start: usize,
+    pub end: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +93,7 @@ fn nowhere(message: String) -> Finding {
         end_line: 1,
         end_column: 1,
         message,
+        cut: None,
     }
 }
 
@@ -112,6 +122,15 @@ pub fn lint(
     modules: &[PathBuf],
     config: Option<(&Path, &str)>,
 ) -> Result<Report, Error> {
+    Project::new(root).lint(modules, config)
+}
+
+fn lint_in(
+    project: &Project,
+    modules: &[PathBuf],
+    config: Option<(&Path, &str)>,
+) -> Result<Report, Error> {
+    let root = project.root();
     let shared = config
         .map(|(path, text)| {
             let shown = slashed(path.strip_prefix(root).unwrap_or(path));
@@ -137,7 +156,7 @@ pub fn lint(
         };
         if let Some((shown, config)) = own.as_ref().or(shared.as_ref()) {
             note(shown, config, &mut report);
-            inspect(root, &dir, (shown, config), &mut report);
+            inspect(project, &dir, (shown, config), &mut report);
         }
     }
     Ok(report)
@@ -202,8 +221,8 @@ fn note(shown: &str, config: &Config, report: &mut Report) {
     }
 }
 
-fn inspect(root: &Path, dir: &Path, (shown, config): (&str, &Config), report: &mut Report) {
-    let checked = check(root, dir, config).map_err(|mut errors| {
+fn inspect(project: &Project, dir: &Path, (shown, config): (&str, &Config), report: &mut Report) {
+    let checked = check(project, dir, config).map_err(|mut errors| {
         for error in &mut errors {
             if error.path.is_empty() {
                 shown.clone_into(&mut error.path);
@@ -225,7 +244,8 @@ fn inspect(root: &Path, dir: &Path, (shown, config): (&str, &Config), report: &m
     report.findings.append(&mut findings);
 }
 
-fn check(root: &Path, dir: &Path, config: &Config) -> Result<Vec<Finding>, Vec<Finding>> {
+fn check(project: &Project, dir: &Path, config: &Config) -> Result<Vec<Finding>, Vec<Finding>> {
+    let root = project.root();
     let (sources, files, modules) = (Pool::default(), Pool::default(), Pool::default());
     let store = Store {
         sources: &sources,
@@ -248,10 +268,11 @@ fn check(root: &Path, dir: &Path, config: &Config) -> Result<Vec<Finding>, Vec<F
     let given = module::given(root, dir, config, module)?;
     let scope = module.scope(&given, root.join(dir), ".".to_owned());
     let calls = Calls::new(root, config.calls, store, dir);
-    fail(calls.run(module, &scope))?;
+    let loaded = calls.run(module, &scope)?;
     fail(module.check_versions(&scope))?;
     let directory = slashed(dir);
     let mut findings = rules::run(module, config, &scope, &directory);
+    findings.extend(own::run(project, module, dir, &loaded));
     let annotations: HashMap<&str, &Annotations> = files
         .iter()
         .map(|file| file.source.path.as_str())
@@ -261,5 +282,6 @@ fn check(root: &Path, dir: &Path, config: &Config) -> Result<Vec<Finding>, Vec<F
         let ignored = annotations.get(finding.path.as_str());
         !config.is_ignorable(finding.rule) || !ignored.is_some_and(|known| known.ignores(finding))
     });
+    own::cuts(project, module, dir, &mut findings);
     Ok(findings)
 }

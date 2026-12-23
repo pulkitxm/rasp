@@ -147,6 +147,7 @@ impl Source {
             end_line,
             end_column,
             message,
+            cut: None,
         }
     }
 

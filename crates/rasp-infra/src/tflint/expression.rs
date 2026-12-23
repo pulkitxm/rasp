@@ -1,4 +1,4 @@
-use crate::hcl::ast::{Expr, ExprKind, For, Link, Part, Step};
+use crate::hcl::ast::{Expr, ExprKind, For, Link, Operator, Part, Step};
 use crate::limit;
 use crate::text::Span;
 
@@ -79,72 +79,152 @@ fn part_children<'e, 'a>(parts: &'e [Part<'a>], visit: Visit<'_, 'e, 'a>) {
     }
 }
 
-pub(super) fn free<'a>(expr: &Expr<'a>, bound: &mut Vec<&'a str>, found: &mut Vec<Traversal<'a>>) {
-    if limit::step() {
-        return;
-    }
-    if let Some((next, rest)) = traversal(expr) {
-        if !bound.contains(&next.root) {
-            found.push(next);
+#[derive(Debug)]
+pub(super) struct Reference<'e, 'a> {
+    pub(super) expr: &'e Expr<'a>,
+    pub(super) root: &'a str,
+    pub(super) base: Span,
+    pub(super) steps: &'e [Link<'a>],
+    pub(super) guarded: bool,
+}
+
+type Meet<'v, 'e, 'a> = &'v mut dyn FnMut(Reference<'e, 'a>);
+
+pub(super) struct Visitor<'v, 'e, 'a> {
+    pub(super) bound: Vec<&'a str>,
+    pub(super) guarded: bool,
+    pub(super) meet: Meet<'v, 'e, 'a>,
+}
+
+impl<'v, 'e, 'a> Visitor<'v, 'e, 'a> {
+    pub(super) fn new(meet: Meet<'v, 'e, 'a>) -> Self {
+        Self {
+            bound: Vec::new(),
+            guarded: false,
+            meet,
         }
-        indexes(rest, &mut |inner| free(inner, bound, found));
-        return;
     }
-    match &expr.kind {
-        ExprKind::For(for_expr) => {
-            free(&for_expr.collection, bound, found);
-            let outer = bound.len();
-            bound.extend(for_expr.key_name.map(|name| name.text));
-            bound.push(for_expr.value_name.text);
-            results(for_expr, &mut |inner| free(inner, bound, found));
-            bound.truncate(outer);
+
+    pub(super) fn visit(&mut self, expr: &'e Expr<'a>) {
+        if limit::step() {
+            return;
         }
-        ExprKind::Template(template) => free_parts(&template.parts, bound, found),
-        ExprKind::Object(items) => {
-            for (key, value) in items {
-                if !matches!(key.kind, ExprKind::Variable(_)) {
-                    free(key, bound, found);
+        let (base, steps) = match &expr.kind {
+            ExprKind::Variable(_) => (expr, &[][..]),
+            ExprKind::Access(access) => (&access.base, &access.steps[..]),
+            _ => return self.inner(expr),
+        };
+        let ExprKind::Variable(root) = &base.kind else {
+            return self.inner(expr);
+        };
+        if !self.bound.contains(root) {
+            (self.meet)(Reference {
+                expr,
+                root,
+                base: base.span,
+                steps,
+                guarded: self.guarded,
+            });
+        }
+        indexes(steps, &mut |inner| self.visit(inner));
+    }
+
+    fn guard(&mut self, inner: impl FnOnce(&mut Self)) {
+        let outer = std::mem::replace(&mut self.guarded, true);
+        inner(self);
+        self.guarded = outer;
+    }
+
+    fn bind(&mut self, names: (Option<&'a str>, &'a str), inner: impl FnOnce(&mut Self)) {
+        let outer = self.bound.len();
+        self.bound.extend(names.0);
+        self.bound.push(names.1);
+        self.guard(inner);
+        self.bound.truncate(outer);
+    }
+
+    fn inner(&mut self, expr: &'e Expr<'a>) {
+        match &expr.kind {
+            ExprKind::For(for_expr) => {
+                self.visit(&for_expr.collection);
+                let names = (
+                    for_expr.key_name.map(|name| name.text),
+                    for_expr.value_name.text,
+                );
+                self.bind(names, |visitor| {
+                    results(for_expr, &mut |inner| visitor.visit(inner));
+                });
+            }
+            ExprKind::Template(template) => self.parts(&template.parts),
+            ExprKind::Object(items) => {
+                for (key, value) in items {
+                    if !matches!(key.kind, ExprKind::Variable(_)) {
+                        self.visit(key);
+                    }
+                    self.visit(value);
                 }
-                free(value, bound, found);
+            }
+            ExprKind::Conditional(parts) => {
+                let [condition, then, otherwise] = &**parts;
+                self.visit(condition);
+                self.guard(|visitor| {
+                    visitor.visit(then);
+                    visitor.visit(otherwise);
+                });
+            }
+            ExprKind::Binary(chain) => {
+                self.visit(&chain.first);
+                let outer = self.guarded;
+                for (operator, right) in &chain.rest {
+                    self.guarded |= matches!(operator, Operator::And | Operator::Or);
+                    self.visit(right);
+                }
+                self.guarded = outer;
+            }
+            ExprKind::Call(call) if matches!(call.name.text, "try" | "can") => {
+                self.guard(|visitor| call.arguments.iter().for_each(|item| visitor.visit(item)));
+            }
+            _ => children(expr, &mut |inner| self.visit(inner)),
+        }
+    }
+
+    pub(super) fn parts(&mut self, parts: &'e [Part<'a>]) {
+        for part in parts {
+            match part {
+                Part::Literal(_) => {}
+                Part::Interpolation(value) => self.visit(value),
+                Part::If {
+                    condition,
+                    then,
+                    otherwise,
+                } => {
+                    self.visit(condition);
+                    self.guard(|visitor| {
+                        visitor.parts(then);
+                        visitor.parts(otherwise);
+                    });
+                }
+                Part::For {
+                    key,
+                    value,
+                    collection,
+                    body,
+                } => {
+                    self.visit(collection);
+                    let names = (key.map(|name| name.text), value.text);
+                    self.bind(names, |visitor| visitor.parts(body));
+                }
             }
         }
-        _ => children(expr, &mut |inner| free(inner, bound, found)),
     }
 }
 
-pub(super) fn free_parts<'a>(
-    parts: &[Part<'a>],
-    bound: &mut Vec<&'a str>,
-    found: &mut Vec<Traversal<'a>>,
-) {
-    for part in parts {
-        match part {
-            Part::Literal(_) => {}
-            Part::Interpolation(value) => free(value, bound, found),
-            Part::If {
-                condition,
-                then,
-                otherwise,
-            } => {
-                free(condition, bound, found);
-                free_parts(then, bound, found);
-                free_parts(otherwise, bound, found);
-            }
-            Part::For {
-                key,
-                value,
-                collection,
-                body,
-            } => {
-                free(collection, bound, found);
-                let outer = bound.len();
-                bound.extend(key.map(|name| name.text));
-                bound.push(value.text);
-                free_parts(body, bound, found);
-                bound.truncate(outer);
-            }
-        }
-    }
+pub(super) fn free<'a>(expr: &Expr<'a>, found: &mut Vec<Traversal<'a>>) {
+    Visitor::new(&mut |next| found.extend(traversal(next.expr).map(|(next, _)| next))).visit(expr);
+}
+
+pub(super) fn free_parts<'a>(parts: &[Part<'a>], found: &mut Vec<Traversal<'a>>) {
+    Visitor::new(&mut |next| found.extend(traversal(next.expr).map(|(next, _)| next))).parts(parts);
 }
 
 pub(super) fn start(expr: &Expr<'_>) -> Span {

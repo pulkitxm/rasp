@@ -4632,6 +4632,7 @@ dependencies = [
  "regex",
  "serde_json",
  "serde_yaml_ng",
+ "strsim",
  "unicode-ident",
  "unicode-segmentation",
  "unicode-width",

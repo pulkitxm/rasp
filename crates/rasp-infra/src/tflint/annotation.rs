@@ -10,6 +10,15 @@ pub(super) struct Annotations {
     lines: Vec<(usize, Vec<String>)>,
 }
 
+fn own_names(tail: &str) -> impl Iterator<Item = String> {
+    let line = tail.split(['\n', '#']).next().unwrap_or_default();
+    let line = line.split("*/").next().unwrap_or_default();
+    line.split(',')
+        .map(str::trim)
+        .filter(|name| name.starts_with("terraform/"))
+        .map(str::to_owned)
+}
+
 fn names(text: &str, marker: &str) -> Option<Vec<String>> {
     let (_, tail) = text.split_once(marker)?;
     let end = tail.find(['\n', '*', '/', '#']).unwrap_or(tail.len());
@@ -18,6 +27,7 @@ fn names(text: &str, marker: &str) -> Option<Vec<String>> {
         .unwrap_or_default()
         .split(',')
         .map(|name| name.trim().to_owned())
+        .chain(own_names(tail))
         .collect();
     (end > 0).then_some(names)
 }
