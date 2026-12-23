@@ -129,7 +129,7 @@ impl Reader<'_> {
             return Ok((result, None));
         }
         if is_a_guess && sign == Sign::Syntax && hint.is_none() {
-            for choice in dialect::others(text, &choices) {
+            for choice in dialect::others(path, text, &choices) {
                 if let Some(result) = read_more(Some(&choice))? {
                     dialect::remember(path, choice);
                     return Ok((result, None));

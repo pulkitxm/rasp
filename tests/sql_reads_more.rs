@@ -468,6 +468,22 @@ fn commands_of_psql_are_no_sign_of_mysql() {
 }
 
 #[test]
+fn an_unrelated_dialect_needs_a_file_of_the_project_that_shows_it() {
+    let broken = "INSERT INTO users (id, name) VALUES\n(1, 'ann'),\n(2 'bob');\n";
+    let trailing = "INSERT INTO users (id, name) VALUES\n(1, 'ann',),\n(2, 'bob');\n";
+    for text in [broken, trailing] {
+        let dir = project(&[("x/q.sql", text), ("x/r.sql", "SELECT a FROM t;\n")]);
+        assert_eq!(unread(dir.path()).len(), 1, "{text}");
+    }
+    let spark = "CREATE TABLE t (a INT) USING parquet;\n";
+    let partition = "ALTER TABLE t ADD PARTITION (p = 1);\n";
+    let dir = project(&[("x/a.sql", partition)]);
+    assert_eq!(unread(dir.path()).len(), 1);
+    let dir = project(&[("x/a.sql", partition), ("y/b.sql", spark)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+}
+
+#[test]
 fn a_driver_keeps_ansi_but_no_unrelated_dialect() {
     let pom = "<artifactId>mysql-connector-j</artifactId>\n";
     let other = "CREATE TABLE t (a INT, b LONG VARBINARY, PRIMARY KEY (a));\n";
