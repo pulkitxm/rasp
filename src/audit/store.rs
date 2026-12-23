@@ -23,9 +23,11 @@ const KEEP_FOR: Duration = Duration::from_hours(24 * 30);
 pub(crate) struct Record {
     pub(crate) saved: u64,
     #[serde(skip)]
-    pub(crate) changed: bool,
+    pub(crate) touched: bool,
+    #[serde(skip)]
+    pub(crate) rebuilt: bool,
     pub(crate) files: Option<BTreeMap<String, Option<String>>>,
-    pub(crate) elsewhere: BTreeMap<String, String>,
+    pub(crate) elsewhere: Option<BTreeMap<String, String>>,
     pub(crate) result: TargetResult,
     pub(crate) samples: Vec<Measurement>,
     pub(crate) audits: Audits,
@@ -35,7 +37,7 @@ impl Record {
     pub(crate) fn without_files(self) -> Self {
         Self {
             files: None,
-            elsewhere: BTreeMap::new(),
+            elsewhere: None,
             ..self
         }
     }
@@ -104,7 +106,7 @@ pub(crate) fn changed_since(folder: &Folder, address: &str, moment: SystemTime) 
     folder
         .file(address)
         .and_then(|file| std::fs::metadata(file).ok()?.modified().ok())
-        .is_some_and(|changed| changed + FILE_CLOCK_LAG >= moment)
+        .is_some_and(|changed| changed >= moment - FILE_CLOCK_LAG)
 }
 
 impl Store {
@@ -151,14 +153,14 @@ impl Store {
         let age = Duration::from_secs(now().saturating_sub(record.saved));
         let usable = match (&record.files, folder) {
             (Some(files), Some(folder)) => {
-                !files.is_empty()
-                    && age < KEEP_FOR
+                age < KEEP_FOR
                     && files
                         .iter()
                         .all(|(file, print)| file_print(folder, file) == *print)
                     && record
                         .elsewhere
                         .iter()
+                        .flatten()
                         .all(|(url, print)| self.print_of(url).as_ref() == Some(print))
             }
             (None, None) => age < RESUME_FOR,

@@ -17,12 +17,16 @@ script="$here/script/$(printf '%s' "$path" | tr -d /)"
 [ -f "$script" ] || script="$here/script/steady"
 step=$(sed -n "${try}p" "$script")
 [ -n "$step" ] || step=$(tail -n 1 "$script")
-performance=1 accessibility=1 practices=1 seo=1 lcp=1000 size=10 network=network-requests final="$url"
+performance=1 accessibility=1 practices=1 seo=1 lcp=1000 size=10 network=network-requests final="$url" extra=
+grep -q 'http://127.0.0.1:1/' "$here/dist${path}index.html" 2>/dev/null &&
+  extra=',{"url":"http://127.0.0.1:1/x.js","resourceType":"Script","transferSize":0}'
 for value in $step; do
 case "$value" in
   die) echo "Chrome went away" >&2; exit 1 ;;
   wait) sleep 20 ;;
+  pause) sleep 0.1 ;;
   login) final="${url%"$path"}/login/" ;;
+  touch) touch "$here/dist${path}index.html" ;;
   rebuild) echo '<p>new</p>' >> "$here/dist${path}index.html" ;;
   *) eval "$value" ;;
 esac
@@ -32,7 +36,7 @@ tr -d '\n' <<JSON
 "categories":{"performance":{"score":$performance,"auditRefs":[]},"accessibility":{"score":$accessibility,"auditRefs":[]},
 "best-practices":{"score":$practices,"auditRefs":[]},"seo":{"score":$seo,"auditRefs":[]}},
 "audits":{"largest-contentful-paint":{"numericValue":$lcp},
-"$network":{"details":{"items":[{"url":"$url","resourceType":"Document","transferSize":2048},{"url":"${url%"$path"}/logo.png","resourceType":"Image","transferSize":$size}]}}}}}
+"$network":{"details":{"items":[{"url":"$url","resourceType":"Document","transferSize":2048},{"url":"${url%"$path"}/logo.png","resourceType":"Image","transferSize":$size}$extra]}}}}}
 JSON
 echo
 done
@@ -539,27 +543,73 @@ fn a_page_that_never_gets_a_score_is_measured_twice_and_then_known() {
 fn a_page_rebuilt_while_it_is_measured_is_not_judged_on_two_builds() {
     let budgets = "performance = 0.95\nseo = 0.95\nlcp = 2500";
     let worse = "performance=0.96 seo=0.9 lcp=3500";
-    let rebuilt_first = ["performance=0.94 rebuild", worse];
-    let rebuilt_second = [
-        "performance=0.94",
-        "performance=0.96 seo=0.9 lcp=3500 rebuild",
-    ];
-    for steps in [rebuilt_first, rebuilt_second] {
-        let site = Site::new(&config(1, budgets), &[("/a/", &steps)]);
+    let site = Site::new(
+        &config(1, budgets),
+        &[("/a/", &["performance=0.94 rebuild pause", worse])],
+    );
+    let step = site.step(&[]);
+    assert_eq!((step.code, step.runs), (Some(1), 2), "{step:?}");
+    assert_eq!(
+        step.failures(),
+        [
+            "SEO score 90 is below the budget 95",
+            "LCP 3500 ms is over the budget 2500 ms"
+        ]
+    );
+    assert!(
+        step.told.contains("changed after its first measurement"),
+        "{step:?}"
+    );
+    assert!(step.result("/a/").get("measured_again").is_none());
+    site.script("/a/", &["performance=1"]);
+    assert_eq!(site.step(&[]).runs, 1, "one build is still to be confirmed");
+}
+
+#[test]
+fn a_page_rebuilt_during_the_second_measurement_keeps_its_failure() {
+    let slow = ["performance=0.94", "performance=1 rebuild"];
+    for external in ["", "<script src=\"http://127.0.0.1:1/x.js\"></script>"] {
+        let site = Site::new(&config(1, "performance = 0.95"), &[("/a/", &slow)]);
+        site.write("dist/a/index.html", &format!("{PAGE}{external}"));
         let step = site.step(&[]);
         assert_eq!((step.code, step.runs), (Some(1), 2), "{step:?}");
-        assert_eq!(
-            step.failures(),
-            [
-                "SEO score 90 is below the budget 95",
-                "LCP 3500 ms is over the budget 2500 ms"
-            ]
-        );
-        assert!(step.told.contains("changed while it was measured"));
-        assert!(step.result("/a/").get("measured_again").is_none());
+        assert_eq!(step.failures(), [BELOW]);
+        assert!(step.told.contains("could not be measured again"));
         site.script("/a/", &["performance=1"]);
-        assert_ne!(site.step(&[]).runs, 0, "one build is still to be confirmed");
+        let next = site.step(&[]);
+        assert_eq!((next.code, next.runs), (Some(0), 1), "{next:?}");
     }
+}
+
+#[test]
+fn a_new_time_of_the_same_content_does_not_drop_a_measurement() {
+    let hours = std::time::Duration::from_secs(7200);
+    for (steps, future) in [
+        (["performance=0.5 touch", "performance=1"], false),
+        (["performance=0.5", "performance=1 touch"], false),
+        (["performance=0.5", "performance=1"], true),
+    ] {
+        let site = Site::new(&config(1, "performance = 0.95"), &[("/a/", &steps)]);
+        if future {
+            let page = site.root().join("dist/a/index.html");
+            let page = std::fs::File::options().write(true).open(page).unwrap();
+            page.set_modified(std::time::SystemTime::now() + hours)
+                .unwrap();
+        }
+        let step = site.step(&["--update-baseline"]);
+        assert_eq!((step.code, step.runs), (Some(1), 2), "{step:?}");
+        assert_eq!(step.performance("/a/"), 0.75);
+        assert!(site.read(".rasp/audit/baseline.json").contains("0.75"));
+    }
+}
+
+#[test]
+fn a_rebuilt_page_without_the_value_that_failed_does_not_pass() {
+    let slow = ["lcp=9000 rebuild", "lcp=null"];
+    let site = Site::new(&config(1, "lcp = 2500"), &[("/a/", &slow)]);
+    let step = site.step(&[]);
+    assert_eq!((step.code, step.runs), (Some(1), 2), "{step:?}");
+    assert_eq!(step.failures(), ["LCP 9000 ms is over the budget 2500 ms"]);
 }
 
 #[test]

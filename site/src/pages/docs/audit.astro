@@ -318,7 +318,8 @@ const S = {
       <strong>Unchanged pages are skipped.</strong> rasp remembers the files
       each page loaded, also those from other servers, which it asks for again
       once per run. When none of them changed, and the settings, Lighthouse and
-      Chrome are the same, it uses the last result, for up to 30 days.{" "}
+      Chrome are the same, it uses the last result, for up to 30 days. A page
+      with a file that rasp cannot read again is audited every time.{" "}
       <code>--no-cache</code> audits everything again and keeps the new results.
       Live URLs are always audited again.
     </li>
@@ -382,8 +383,9 @@ const S = {
   <p>
     When the second measurement crashes, ends on another page or has no value
     for what failed, the failure stays, the progress output says why, and the
-    next run tries again. Budgets and baselines of a group or of the whole site
-    are checked after all pages and do not measure a page again.
+    next run tries again. When the page is rebuilt between the two, only the
+    second one counts. Budgets and baselines of a group or of the whole site are
+    checked after all pages and do not measure a page again.
   </p>
 
   <h2>Run it in a pipeline</h2>

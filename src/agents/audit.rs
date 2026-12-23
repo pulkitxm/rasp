@@ -196,7 +196,10 @@ fn worst(result: &Value) -> Value {
         .into_iter()
         .flatten()
         .filter_map(|(category, score)| {
-            Some((category.clone(), json!((score.as_f64()? * 100.0).round())))
+            Some((
+                category.clone(),
+                json!((score.as_f64()? * 1000.0).round() / 10.0),
+            ))
         })
         .collect();
     json!({
@@ -320,7 +323,7 @@ mod tests {
         let pages: Vec<String> = (0..5000).map(|n| format!("/blog/post-{n}/")).collect();
         let results: Vec<_> = pages
             .iter()
-            .map(|page| json!({ "target": page, "form_factor": "mobile", "median": { "scores": { "seo": 0.5 } } }))
+            .map(|page| json!({ "target": page, "form_factor": "mobile", "median": { "scores": { "seo": 0.955 } } }))
             .collect();
         let causes: Vec<_> = (0..50)
             .map(|n| json!({ "element": "x".repeat(5000), "pages": n, "examples": pages }))
@@ -335,7 +338,7 @@ mod tests {
         assert_eq!(shown["pages"], 5000);
         assert_eq!(shown["problems"][0]["page_count"], 5000);
         assert_eq!(shown["problems"][0]["more_causes"], 50);
-        assert_eq!(shown["worst"][0]["scores"]["seo"], 50.0);
+        assert_eq!(shown["worst"][0]["scores"]["seo"], 95.5);
         assert_eq!(shown["omitted"], 4980 + 35);
         assert_eq!(shown["left_out"], 2);
     }

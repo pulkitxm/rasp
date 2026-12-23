@@ -91,6 +91,11 @@ fn measure(
     worker: &mut Option<Worker>,
 ) -> Result<(Record, Vec<String>)> {
     let started = SystemTime::now();
+    let own = |folder| {
+        let url = url::Url::parse(&job.url).ok()?;
+        file_print(folder, url.path())
+    };
+    let own_before = job.folder.as_ref().and_then(own);
     let mut runs: Vec<Run> = Vec::new();
     let mut retried = Vec::new();
     while runs.len() < settings.runs {
@@ -128,20 +133,18 @@ fn measure(
     if job.folder.is_none() {
         elsewhere.clear();
     }
-    let prints: Option<BTreeMap<String, String>> = elsewhere
+    let elsewhere: Option<BTreeMap<String, String>> = elsewhere
         .into_iter()
         .map(|url| settings.store.print_of(&url).map(|print| (url, print)))
         .collect();
-    let mut changed = false;
+    let rebuilt = job.folder.as_ref().and_then(own) != own_before;
+    let mut touched = rebuilt;
     let files = job.folder.as_ref().map(|folder| {
         requested.extend(ALWAYS_READ.map(|path| format!("{}{path}", folder.mount)));
         requested.extend(url::Url::parse(&job.url).map(|url| url.path().to_owned()));
-        changed = requested
+        touched |= requested
             .iter()
             .any(|address| changed_since(folder, address, started));
-        if changed || prints.is_none() {
-            return BTreeMap::new();
-        }
         requested
             .iter()
             .map(|address| (address.clone(), file_print(folder, address)))
@@ -149,9 +152,10 @@ fn measure(
     });
     let record = Record {
         saved: 0,
-        changed,
+        touched,
+        rebuilt,
         files,
-        elsewhere: prints.unwrap_or_default(),
+        elsewhere,
         audits: typical.audits,
         result: TargetResult {
             target: job.target.clone(),
@@ -176,30 +180,10 @@ fn add_new(known: &mut Vec<String>, more: impl IntoIterator<Item = String>) {
     }
 }
 
-type Files = BTreeMap<String, Option<String>>;
-
-fn union(mut first: Files, second: Files) -> Option<Files> {
-    for (key, value) in second {
-        if first.get(&key).is_some_and(|known| *known != value) {
-            return None;
-        }
-        drop(first.insert(key, value));
-    }
-    Some(first)
-}
-
 fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
     let mut samples = first.samples;
     samples.extend(second.samples);
     let median = lighthouse::median(&samples);
-    let mut elsewhere = first.elsewhere;
-    elsewhere.extend(second.elsewhere);
-    let files = first.files.zip(second.files).map(|(a, b)| {
-        if a.is_empty() || b.is_empty() {
-            return BTreeMap::new();
-        }
-        union(a, b).unwrap_or_default()
-    });
     let distance =
         |result: &TargetResult| (performance(&result.median) - performance(&median)).abs();
     let (mut one, two) = (first.result, second.result);
@@ -215,9 +199,16 @@ fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
     audits.extend(second.audits);
     Record {
         saved: 0,
-        changed: second.changed,
-        files,
-        elsewhere,
+        touched: first.touched || second.touched,
+        rebuilt: false,
+        files: first
+            .files
+            .zip(second.files)
+            .map(|(a, b)| a.into_iter().chain(b).collect()),
+        elsewhere: first
+            .elsewhere
+            .zip(second.elsewhere)
+            .map(|(a, b)| a.into_iter().chain(b).collect()),
         audits,
         result: TargetResult {
             runs: samples.len(),
@@ -243,7 +234,7 @@ fn unsure(job: &Job, settings: &Settings<'_>, result: &TargetResult) -> Vec<Find
 }
 
 fn changed_after(job: &Job, record: &Record) -> bool {
-    record.changed
+    record.rebuilt
         || job.folder.as_ref().is_some_and(|folder| {
             record
                 .files
@@ -282,23 +273,30 @@ fn measure_again(
     because: Vec<String>,
 ) -> Result<(Record, Vec<String>)> {
     let (second, retried) = measure(job, settings, worker)?;
+    if let Some(reason) = cannot_confirm(job, settings, &because, &first.result, &second.result) {
+        bail!(reason);
+    }
     if changed_after(job, first) {
+        if second.touched {
+            bail!("it changed at the same time");
+        }
         progress(&format!(
-            "rasp audit: {} changed while it was measured, so only its last measurement counts",
+            "rasp audit: {} changed after its first measurement, so only the second one counts",
             job.label()
         ));
         return Ok((second, retried));
-    }
-    if let Some(reason) = cannot_confirm(job, settings, &because, &first.result, &second.result) {
-        bail!(reason);
     }
     Ok((combined(first.clone(), second, because), retried))
 }
 
 fn save(job: &Job, store: Option<&Store>, record: &Record) {
-    if let Some(store) = store
-        && let Err(error) = store.save(&job.key(store), record.clone())
-    {
+    let Some(store) = store else {
+        return;
+    };
+    if record.touched || record.elsewhere.is_none() {
+        return store.forget(&job.key(store));
+    }
+    if let Err(error) = store.save(&job.key(store), record.clone()) {
         progress(&format!(
             "rasp audit: cannot keep the result of {}: {error:#}",
             job.target
@@ -756,6 +754,7 @@ mod tests {
                 ..TargetResult::default()
             },
             samples,
+            elsewhere: Some(BTreeMap::new()),
             ..Record::default()
         }
     }
@@ -780,20 +779,19 @@ mod tests {
     }
 
     #[test]
-    fn a_page_that_changed_between_two_measurements_is_not_kept() {
-        let files = |a: &[(&str, &str)], b: &[(&str, &str)]| {
-            combined(record(&[0.5], a), record(&[1.0], b), Vec::new()).files
+    fn two_measurements_are_kept_only_when_both_may_be() {
+        let kept = |change: fn(&mut Record), second: bool| {
+            let mut pair = [record(&[0.5], &[]), record(&[1.0], &[])];
+            change(&mut pair[usize::from(second)]);
+            let [first, second] = pair;
+            let both = combined(first, second, Vec::new());
+            !both.touched && both.elsewhere.is_some()
         };
-        let (old, new) = ([("/", "one")], [("/", "two")]);
-        assert_eq!(files(&old, &old).unwrap().len(), 1);
-        assert_eq!(files(&old, &new).unwrap().len(), 0, "another content");
-        assert_eq!(files(&[], &new).unwrap().len(), 0, "changed in the first");
-        assert_eq!(files(&old, &[]).unwrap().len(), 0, "changed in the second");
-        let live = |scores: &[f64]| Record {
-            files: None,
-            ..record(scores, &[])
-        };
-        assert_eq!(combined(live(&[0.5]), live(&[1.0]), Vec::new()).files, None);
+        for second in [false, true] {
+            assert!(kept(|_| {}, second));
+            assert!(!kept(|record| record.touched = true, second));
+            assert!(!kept(|record| record.elsewhere = None, second));
+        }
     }
 
     #[test]
