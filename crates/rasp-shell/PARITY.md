@@ -136,3 +136,16 @@ The official fixes are meant to be read by a person, and most of them change wha
 Proof: 18,600 generated scripts and 1,399 scripts of the projects, with all optional checks on. Scripts that install, build, test or configure something were left out, and the sandbox had no network. The fixes changed 15,636 of them. Each of those ran before and after with bash, dash, mksh, zsh and ksh93. 74 of these 78,180 runs did not end within 3 seconds and are not counted, which leaves 78,106. The output, the exit code and the files were compared. No generated script changed. Three scripts of the projects gave another result, because they print random numbers or names of temporary files. In 43 scripts only the error text differed. One run of a generated script gave another result each time, also before the fix. The ones that were read had two commands of one pipeline that wrote at the same time, or a shell that quoted the changed line. Numbers in the error text, such as line numbers, were not compared. The generator was extended after each review that found a gap, so it covers the gaps that are known.
 
 A script that does not parse after the fixes stays as it was, with a message.
+
+## Speed
+
+1,000 scripts chosen at random from the 29,053 that the official linter can finish: 143,696 lines, 4.2 MB. Release build with thin LTO, no cache, a machine with 4 cores. Seconds, the median of 11 runs, and one run for ShellCheck:
+
+| Command                                            | 1 thread | 4 threads |
+| -------------------------------------------------- | -------: | --------: |
+| `rasp lint .`                                      |    1.091 |     0.426 |
+| `rasp fmt --check .`                               |    0.434 |     0.159 |
+| `shfmt -l .`                                       |    0.188 |     0.171 |
+| `xargs -n 10 -P <threads> shellcheck -f gcc <list` |     73.1 |      19.8 |
+
+Both rasp commands together take 1/48 of the time of both official tools with one thread and 1/34 with four. shfmt alone is faster than `rasp fmt` with one thread, because rasp formats the result again to be sure that it is stable and means the same.
