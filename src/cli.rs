@@ -1642,7 +1642,7 @@ fn merged_lint(
         Format::Pretty => {
             output::findings(&mut out, &outcome, Style::stdout())?;
             output::counts(&mut out, &outcome, Style::stdout())?;
-            output::skipped(&mut out, &outcome, Style::stdout())?;
+            output::skipped(&mut out, &outcome, &root, Style::stdout())?;
             crate::footer::say(format!("Linted {}", plural(outcome.files_checked, "file")));
         }
         _ => output::render(&mut out, format, &outcome, &root)?,
@@ -1721,15 +1721,21 @@ fn lint_to_file(
         ..engine::Outcome::default()
     };
     let target = setup.cwd.join(path);
+    let root = setup.root.to_string_lossy();
     let mut report = Vec::new();
     if matches!(format, Format::Pretty) {
-        output::pretty(&mut report, &outcome, Style { color: false })?;
+        output::pretty(&mut report, &outcome, &root, Style { color: false })?;
     } else {
-        output::render(&mut report, format, &outcome, &setup.root.to_string_lossy())?;
+        output::render(&mut report, format, &outcome, &root)?;
     }
     crate::write::replace(&target, report)
         .with_context(|| format!("cannot write {}", path.display()))?;
-    output::summary(&mut std::io::stdout().lock(), &outcome, Style::stdout())?;
+    output::summary(
+        &mut std::io::stdout().lock(),
+        &outcome,
+        &root,
+        Style::stdout(),
+    )?;
     Ok(ExitCode::from(code))
 }
 
@@ -2601,6 +2607,7 @@ fn format_web(
             dry,
             Style::stdout(),
         )?;
+        output::left_out(&mut out, &prepared.root.to_string_lossy(), Style::stdout())?;
     }
     Ok(if report.failed.is_empty() {
         u8::from(dry && !report.changed.is_empty())

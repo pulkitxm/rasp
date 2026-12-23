@@ -32,13 +32,13 @@ pub(crate) fn render(
     root: &str,
 ) -> Result<()> {
     match format {
-        Format::Pretty => pretty(out, outcome, Style::stdout()),
+        Format::Pretty => pretty(out, outcome, root, Style::stdout()),
         Format::Compact => compact(out, outcome),
         Format::Json => json_report(out, outcome, root),
         Format::Sarif => sarif(out, outcome),
         Format::Github => {
             github(out, outcome, root)?;
-            pretty(out, outcome, Style { color: false })
+            pretty(out, outcome, root, Style { color: false })
         }
         Format::Junit => junit(out, outcome),
         Format::Gitlab => gitlab(out, outcome),
@@ -71,9 +71,14 @@ fn severity_word(style: Style, severity: Severity) -> String {
     }
 }
 
-pub(crate) fn pretty(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
+pub(crate) fn pretty(
+    out: &mut dyn Write,
+    outcome: &Outcome,
+    root: &str,
+    style: Style,
+) -> Result<()> {
     findings(out, outcome, style)?;
-    summary(out, outcome, style)
+    summary(out, outcome, root, style)
 }
 
 pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
@@ -129,7 +134,12 @@ pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> 
     Ok(())
 }
 
-pub(crate) fn summary(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
+pub(crate) fn summary(
+    out: &mut dyn Write,
+    outcome: &Outcome,
+    root: &str,
+    style: Style,
+) -> Result<()> {
     counts(out, outcome, style)?;
     writeln!(
         out,
@@ -140,16 +150,28 @@ pub(crate) fn summary(out: &mut dyn Write, outcome: &Outcome, style: Style) -> R
             outcome.duration
         )
     )?;
-    skipped(out, outcome, style)
+    skipped(out, outcome, root, style)
 }
 
-pub(crate) fn skipped(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
+pub(crate) fn skipped(
+    out: &mut dyn Write,
+    outcome: &Outcome,
+    root: &str,
+    style: Style,
+) -> Result<()> {
     if !outcome.skipped.is_empty() {
         writeln!(
             out,
             "{}",
             style.dim(&crate::skipped::line(&outcome.skipped))
         )?;
+    }
+    left_out(out, root, style)
+}
+
+pub(crate) fn left_out(out: &mut dyn Write, root: &str, style: Style) -> Result<()> {
+    if let Some(line) = crate::left_out::line(Path::new(root)) {
+        writeln!(out, "{}", style.dim(&line))?;
     }
     Ok(())
 }

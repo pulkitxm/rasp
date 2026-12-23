@@ -212,11 +212,7 @@ fn python_and_javascript_skip_the_same_exclude_patterns() {
         .filter_map(|file| file.strip_suffix(".js"))
         .collect();
     assert_eq!(python, javascript, "{text}");
-    assert_eq!(
-        python,
-        ["deep/x/other", "keep"],
-        "{text}"
-    );
+    assert_eq!(python, ["deep/x/other", "keep"], "{text}");
 }
 
 #[test]

@@ -46,7 +46,7 @@ fn describe(folders: &[String]) -> Option<String> {
     };
     (!folders.is_empty()).then(|| {
         format!(
-            "Left out {} by default: {named}{more}",
+            "Left out {} by default: {named}{more}; name a folder to include it",
             plural(folders.len(), "folder")
         )
     })
@@ -59,16 +59,21 @@ mod tests {
     #[test]
     fn the_line_names_three_folders_and_counts_the_rest() {
         let line = |names: &[&str]| {
-            describe(&names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>())
+            describe(
+                &names
+                    .iter()
+                    .map(|name| (*name).to_owned())
+                    .collect::<Vec<_>>(),
+            )
         };
         assert_eq!(line(&[]), None);
         assert_eq!(
             line(&["vendor"]).unwrap(),
-            "Left out 1 folder by default: vendor"
+            "Left out 1 folder by default: vendor; name a folder to include it"
         );
         assert_eq!(
             line(&["a/dist", "b/dist", "c/dist", "vendor", "x/out"]).unwrap(),
-            "Left out 5 folders by default: a/dist, b/dist, c/dist and 2 more"
+            "Left out 5 folders by default: a/dist, b/dist, c/dist and 2 more; name a folder to include it"
         );
     }
 }
