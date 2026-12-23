@@ -5354,6 +5354,171 @@ abstract class A { abstract  a( );
  }
 ";
 
+const IGNORE_COMMENTS_ABOVE_UNIONS: &str = "type A =
+ // prettier-ignore
+ | B  <D>
+  | C  <D>
+;
+type A =
+/* prettier-ignore */ | B  <D>
+  | C  <D>
+;
+type A =
+/* prettier-ignore */ B  <D>
+  | C  <D>
+;
+type A =
+/* prettier-ignore */
+B  <D>
+  | C  <D>
+;
+type A = |
+// prettier-ignore
+B  <D>
+  | C  <D>
+;
+type A = | // prettier-ignore
+B  <D>
+  | C  <D>
+;
+type A =
+ // c
+ // prettier-ignore
+ | B  <D>
+  | C  <D>
+;
+type A =
+ // prettier-ignore
+ // c
+ | B  <D>
+  | C  <D>
+;
+let a:
+ // prettier-ignore
+ | B  <D>
+  | C  <D>
+;
+function f(a:
+ // prettier-ignore
+ | B  <D>
+  | C  <D>
+) {}
+interface A { a:
+ // prettier-ignore
+ | B  <D>
+  | C  <D>
+}
+type A = F<
+ // prettier-ignore
+ | B  <D>
+  | C  <D>
+>;
+type A = [
+ // prettier-ignore
+ | B  <D>
+  | C  <D>
+];
+type A = (
+ // prettier-ignore
+ | B  <D>
+  | C  <D>
+)[];
+type A = X &
+ // prettier-ignore
+ (| B  <D>
+  | C  <D>)
+;
+type A = X extends Y ?
+ // prettier-ignore
+ | B  <D>
+  | C  <D> :
+ // prettier-ignore
+ | B  <D>
+  | C  <D>\x20
+;
+type A =
+ // prettier-ignore
+ | B  <D>
+;
+type A =
+ // prettier-ignore
+ | { a:  b }
+ | null
+;
+x = a as
+ // prettier-ignore
+ | B  <D>
+  | C  <D>
+;
+type A =
+ // prettier-ignore
+ | Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  <D>
+  | Ccccccccccccccccccccccccccccccccc  <D> | Ddddddddddddddddddddddddddddddddddd  <D>
+;
+export type A =
+ // prettier-ignore
+ | B  <D>
+  | C  <D>
+;
+type A =
+ // prettier-ignore
+ | (B  | D)
+  | C  <D>
+;
+type A = () =>
+ // prettier-ignore
+ | B  <D>
+  | C  <D>
+;
+type A =
+ // prettier-ignore
+ | B  <D>
+  | C  <D> extends X ? 1 : 2;
+type A = { [a in
+ // prettier-ignore
+ | \"b\" \x20
+  | C  <D>]: e };
+type A =
+ // prettier-ignore
+ | (B  <D>)[]
+  | C  <D>
+;
+type A =
+ | B  <D>
+ // prettier-ignore
+  | C  <D>
+  | E  <D>
+;
+type A =
+ // prettier-ignore
+ | B  <D> // c
+  | C  <D> // d
+  | E  <D>
+;
+type A =
+ // prettier-ignore
+ | \"a\"
+ /* b */
+  | \"b\"
+;
+type A<B =
+ // prettier-ignore
+ | C  <D>
+  | E  <D>> = F;
+type A = keyof (
+ // prettier-ignore
+ | C  <D>
+  | E  <D>);
+function f():
+ // prettier-ignore
+ | C  <D>
+  | E  <D> {}
+class A { a:
+ // prettier-ignore
+ | C  <D>
+  | E  <D> = b; }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -6993,6 +7158,11 @@ fn an_ignore_comment_below_an_expression_is_obeyed() {
 #[test]
 fn an_ignore_comment_below_a_type_is_obeyed() {
     assert_matches_prettier("a.ts", IGNORE_COMMENTS_BELOW_TYPES);
+}
+
+#[test]
+fn an_ignore_comment_above_a_union_ignores_its_first_member() {
+    assert_matches_prettier("a.ts", IGNORE_COMMENTS_ABOVE_UNIONS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

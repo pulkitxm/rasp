@@ -1355,10 +1355,16 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                         // No `line_suffix_boundary` here: it would fail the left side's fit measurement
                         // and expand its type arguments (`let a: Foo<X, Y> = // c`).
                         if !right_leading_run.is_empty() {
-                            if right_leading_run
-                                .iter()
-                                .any(|comment| f.comments().is_suppression_comment(comment))
-                                && let Some(start) = self.right_start()
+                            // On a line of its own it suppresses the first member of a union
+                            let is_union = matches!(
+                                self,
+                                AssignmentLike::TSTypeAliasDeclaration(alias)
+                                    if matches!(alias.type_annotation, TSType::TSUnionType(_))
+                            );
+                            if right_leading_run.iter().any(|comment| {
+                                f.comments().is_suppression_comment(comment)
+                                    && !(is_union && comment.preceded_by_newline())
+                            }) && let Some(start) = self.right_start()
                             {
                                 f.context_mut().comments_mut().mark_suppressed(Some(start));
                             }

@@ -1311,7 +1311,21 @@ impl<'a> Comments<'a> {
     /// (`A = 1, // prettier-ignore`); the check every generated `fmt` runs.
     #[inline]
     pub fn is_span_suppressed(&self, span: Span) -> bool {
-        self.is_suppressed(span.start) || self.has_trailing_suppression_comment(span.end)
+        self.is_suppressed(span.start) || self.has_suppression_comment_behind(span)
+    }
+
+    pub fn has_suppressions(&self) -> bool {
+        self.has_suppressions
+    }
+
+    /// [`Self::is_span_suppressed`] for a union: one in front of it on a line of its own suppresses its first member.
+    pub fn is_union_suppressed(&self, span: Span) -> bool {
+        self.has_suppressions
+            && (self.suppressed_start == Some(span.start)
+                || self.comments_before_iter(span.start).any(|comment| {
+                    self.is_suppression_comment(comment) && !comment.preceded_by_newline()
+                })
+                || self.has_suppression_comment_behind(span))
     }
 
     /// [`Self::is_span_suppressed`], plus the shape a formatter-owned terminator adds: a trailing comment after the content

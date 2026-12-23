@@ -32,6 +32,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // On a line of its own in front of the union it covers the first member, like Prettier;
         // one inside, after a `|`, covers that member (`format_union_types`).
         let types = self.types();
+        let is_first_suppressed = f.comments().has_suppressions()
+            && leading_comments(self, f).iter().any(|comment| {
+                f.comments().is_suppression_comment(comment) && comment.preceded_by_newline()
+            });
+        let suppressed_first = types
+            .first()
+            .filter(|_| is_first_suppressed)
+            .map_or_else(Span::default, |first| first.span());
         let is_alias_level = matches!(self.parent(), AstNodes::TSTypeAliasDeclaration(_));
         // The tree-derived comment (layout decisions ask before printing) is the one left to print,
         // unless a type alias has printed all of them: `type A // c⏎ = /* d */ B | C;`
@@ -54,7 +62,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         let hugs =
             if is_alias_level { alias_union_hugs(self, f) } else { should_hug_type(self, f) };
         if hugs {
-            return format_union_types(&self.types(), Span::default(), true, f);
+            return format_union_types(&self.types(), suppressed_first, true, f);
         }
 
         // Find the head of the nested union type chain.
@@ -80,7 +88,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                     comments.iter().any(|comment| f.comments().is_suppression_comment(comment));
                 (comments, if is_suppressed { member.span() } else { Span::default() })
             } else {
-                (f.context().comments().comments_before(self.span().start), Span::default())
+                (f.context().comments().comments_before(self.span().start), suppressed_first)
             };
         let mut union_type_at_top = self;
         while let AstNodes::TSUnionType(parent) = union_type_at_top.parent()
@@ -494,15 +502,17 @@ pub fn first_member_comment<'a>(
 /// (`AssignmentLike`'s operator line run is among the leading comments, its mark is not needed).
 fn is_suppressed(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<'_, '_>) -> bool {
     let comments = f.comments();
-    leading_comments(node, f).iter().any(|comment| comments.is_suppression_comment(comment))
-        || comments.has_any_trailing_suppression_comment(node.span.end)
+    leading_comments(node, f)
+        .iter()
+        .any(|comment| comments.is_suppression_comment(comment) && !comment.preceded_by_newline())
+        || comments.has_trailing_suppression_comment(node.span.end)
 }
 
 /// Whether `ty` is a union that runs this printer.
 /// A suppressed one prints verbatim through the generic path,
 /// and its parent lays it out like any other type (`AssignmentLike`, the cast site).
 pub fn union_prints_itself(ty: &TSType<'_>, comments: &Comments) -> bool {
-    matches!(ty, TSType::TSUnionType(union) if !comments.is_span_suppressed(union.span))
+    matches!(ty, TSType::TSUnionType(union) if !comments.is_union_suppressed(union.span))
 }
 
 /// Whether the comments behind the last member, in the parentheses of the union, belong to the whole union:

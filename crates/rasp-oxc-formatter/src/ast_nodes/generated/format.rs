@@ -7,7 +7,7 @@ use oxc_formatter_core::Format;
 use oxc_span::GetSpan;
 
 use crate::{
-    ast_nodes::AstNode,
+    ast_nodes::{AstNode, AstNodes},
     formatter::{
         JsFormatContext, JsFormatter, JsFormatterExt as _,
         trivia::{format_leading_comments, format_trailing_comments},
@@ -5920,7 +5920,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSConditionalType<'
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSUnionType<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        let is_suppressed = f.comments().is_union_suppressed(self.span())
+            || matches!(self.parent(), AstNodes::TSConditionalType(_))
+                && f.comments().is_suppressed(self.span().start);
         if is_suppressed {
             write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
             self.format_trailing_comments(f);
