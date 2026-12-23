@@ -69,11 +69,16 @@ fn scan(bytes: &[u8], from: usize, set: &[bool; 256]) -> usize {
         .map_or(bytes.len(), |length| from + length)
 }
 
-fn scan_word(bytes: &[u8], from: usize) -> usize {
+fn scan_word(bytes: &[u8], from: usize, has_line_comments: bool) -> usize {
     let mut i = from;
     while i < bytes.len()
         && !WORD_END[bytes[i] as usize]
-        && !(bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*'))
+        && !(bytes[i] == b'/'
+            && match bytes.get(i + 1) {
+                Some(b'*') => true,
+                Some(b'/') => has_line_comments,
+                _ => false,
+            })
     {
         i += 1;
     }
@@ -174,7 +179,7 @@ fn tokenize(source: &str, variant: CssVariant) -> Option<SmallVec<[Token; 24]>> 
                 let mut end = if is_number {
                     scan(bytes, start + 1, &NUMBER_END)
                 } else {
-                    scan_word(bytes, start + 1)
+                    scan_word(bytes, start + 1, variant != CssVariant::Css && !in_url)
                 };
                 if is_number
                     && bytes[end - 1].eq_ignore_ascii_case(&b'e')
@@ -1534,7 +1539,12 @@ fn arrange<'a>(
             continue;
         }
         if matches!(node.kind, Kind::Comment { is_line: true }) {
-            entries.separate(if is_block_pair { Separator::Hard } else { Separator::DedentedHard });
+            let is_entry = above.is_some_and(|above| above.node.is_paren());
+            entries.separate(if is_entry && !is_block_pair {
+                Separator::DedentedHard
+            } else {
+                Separator::Hard
+            });
             continue;
         }
         let is_comparison = |node: &Node<'_>| node.is_word_of(&["==", "!=", "<", ">", "<=", ">="]);

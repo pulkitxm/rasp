@@ -655,3 +655,20 @@ a { b:c /* d */ e; f: g/* h */, i j; }
 ",
     );
 }
+
+#[test]
+fn a_line_comment_behind_a_word_is_a_comment() {
+    check_prints(
+        "a.scss",
+        "$a:f(g(b//l
+) /* c */);
+",
+        "$a: f(
+  g(
+      b //l
+    )
+    /* c */
+);
+",
+    );
+}
