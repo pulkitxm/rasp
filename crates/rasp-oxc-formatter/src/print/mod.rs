@@ -226,35 +226,33 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, Object
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ObjectProperty<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write_comments_of_property_value(&self.key, self.value.span().start, f);
+        write_comments_of_property_value(self.span, self.key.span(), self.value.span(), f);
         write!(f, AssignmentLike::ObjectProperty(self));
     }
 }
 
 fn write_comments_of_property_value(
-    key: &PropertyKey<'_>,
-    value_start: u32,
+    property: Span,
+    key: Span,
+    value: Span,
     f: &mut JsFormatter<'_, '_>,
 ) {
-    let comments = f.context().comments().comments_before(value_start);
-    if comments.is_empty() {
-        return;
-    }
-    let key_end = key.span().end;
+    let comments = f.context().comments().comments_before(property.end);
     let count = comments
         .iter()
         .take_while(|comment| {
-            comment.span.start >= key_end
+            !key.contains_inclusive(comment.span)
+                && !value.contains_inclusive(comment.span)
                 && !comment.preceded_by_newline()
                 && !f.comments().is_suppression_comment(comment)
                 && !f.comments().is_type_cast_comment(comment)
                 && !comment.is_pure()
                 && !comment.is_no_side_effects()
         })
-        .collect::<Vec<_>>()
-        .iter()
-        .rposition(|comment| comment.followed_by_newline())
-        .map_or(0, |last| last + 1);
+        .enumerate()
+        .filter(|(_, comment)| comment.followed_by_newline())
+        .last()
+        .map_or(0, |(last, _)| last + 1);
     write!(f, FormatLeadingComments::Comments(&comments[..count]));
 }
 
@@ -467,7 +465,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AssignmentTargetPropertyIdentifier<
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AssignmentTargetPropertyProperty<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write_comments_of_property_value(&self.name, self.binding.span().start, f);
+        write_comments_of_property_value(self.span, self.name.span(), self.binding.span(), f);
         AssignmentLike::AssignmentTargetPropertyProperty(self).fmt(f);
     }
 }
@@ -1276,7 +1274,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ObjectPattern<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, BindingProperty<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write_comments_of_property_value(&self.key, self.value.span().start, f);
+        write_comments_of_property_value(self.span, self.key.span(), self.value.span(), f);
         AssignmentLike::BindingProperty(self).fmt(f);
     }
 }
@@ -1564,44 +1562,37 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeOperator<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let element_type = self.element_type();
-        if let AstNodeKind::TSUnionType(union) = element_type.as_kind()
-            && union.needs_parentheses(f)
-        {
-            // The union prints the comments in front of the `[`
-            let element_type = FormatBeforeSameLineToken {
-                node: &element_type,
-                next_start: self.span.end - 1,
-                keeps_comments_in_parentheses: true,
-            };
-            if element_type.hidden_comments_start(f).is_none() {
-                write!(f, [element_type, "[]"]);
-                return;
-            }
-            write!(f, element_type);
+        // A union in parentheses prints the comments in front of the `[`
+        let is_parenthesized_union = matches!(
+            element_type.as_kind(),
+            AstNodeKind::TSUnionType(union) if union.needs_parentheses(f)
+        );
+        let before_bracket = FormatBeforeSameLineToken {
+            node: &element_type,
+            next_start: self.span.end - 1,
+            keeps_comments_in_parentheses: is_parenthesized_union,
+        };
+        // Prettier moves the comments behind the type, where they are safe,
+        // when the first one is behind the `[` and ends its line or has its own
+        let (before, behind) = f.comments().split_at_token_before(self.span.end - 1);
+        let moves_behind = !is_parenthesized_union
+            && before.is_empty()
+            && behind
+                .first()
+                .is_some_and(|comment| comment.is_line() || comment.preceded_by_newline());
+        if !moves_behind && before_bracket.hidden_comments_start(f).is_some() {
+            write!(f, before_bracket);
             let comments = f.context().comments().comments_before(self.span.end);
             let line_break =
                 comments.last().is_some_and(Comment::is_line).then_some(hard_line_break());
             let comments =
                 FormatDanglingComments::Comments { comments, indent: DanglingIndentMode::None };
             write!(f, ["[", comments, line_break, "]"]);
-            return;
-        }
-        write!(f, FormatNodeWithoutTrailingComments(&element_type));
-        let comments = f.context().comments().comments_before(self.span.end);
-        // A `[` on a later line than the element type does not continue the type.
-        // A comment on a line of its own, or behind a line comment, prints behind the type.
-        if comments
-            .iter()
-            .take_while(|comment| comment.is_block() && !comment.preceded_by_newline())
-            .any(Comment::is_multiline_block)
-        {
-            write!(f, "[");
-            for (index, comment) in comments.iter().enumerate() {
-                let follows_block = index > 0 && comments[index - 1].is_block();
-                write!(f, [maybe_space(follows_block), FormatCommentBeforeContent::new(comment)]);
-            }
-            write!(f, "]");
+        } else if is_parenthesized_union {
+            write!(f, [element_type, "[]"]);
         } else {
+            write!(f, FormatNodeWithoutTrailingComments(&element_type));
+            let comments = f.context().comments().comments_before(self.span.end);
             write!(f, [FormatTrailingComments::Comments(comments), "[]"]);
         }
     }

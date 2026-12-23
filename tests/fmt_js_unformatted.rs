@@ -650,15 +650,11 @@ fn a_comment_before_the_semicolon_of_a_suppressed_body_prints() {
 #[test]
 fn a_comment_at_the_end_of_a_tag_does_not_become_text() {
     assert_matches_prettier("tags.jsx", COMMENTS_AT_THE_END_OF_TAGS);
-    assert_formats_to(
-        "closing.jsx",
-        "a = <b>c</b // d\n>;\n",
-        "a = (\n  <b>\n    c\n  </b // d\n  >\n);\n",
-    );
+    assert_matches_prettier("closing.jsx", "a = <b>c</b // d\n>;\n");
     assert_formats_to(
         "text.jsx",
         "a = <b><c>é</c\n/* d */\n>e</b>;\n",
-        "a = (\n  <b>\n    <c>é</c /* d */>e\n  </b>\n);\n",
+        "a = (\n  <b>\n    <c>é</c\n    /* d */\n    >e\n  </b>\n);\n",
     );
 }
 
@@ -709,36 +705,51 @@ fn a_comment_in_a_suppressed_type_cast_prints_once() {
     );
 }
 
+const COMMENT_THAT_MOVES_AHEAD_OF_AN_OPTIONAL_MARK: &str =
+    "type H<T> = T extends [...(infer U)[], (infer V /* a\n b */ )?] ? U : never;\n";
+
 #[test]
-fn a_file_stays_as_it_is_when_a_moved_comment_would_split_a_member() {
-    for (name, text) in [
+fn a_comment_behind_static_stays_in_front_of_the_member_name() {
+    for (name, text, expected) in [
         (
             "static.ts",
             "class A { static/* a\n b */ readonly c = 1 }\n",
+            "class A {\n  static /* a\n b */ readonly c = 1;\n}\n",
         ),
         (
             "async.ts",
-            "class A { private static /* é */ /* a\r\n b */ async c() {} }\r\n",
+            "class A { private static /* é */ /* a\n b */ async c() {} }\n",
+            "class A {\n  private static /* é */ /* a\n b */ async c() {}\n}\n",
         ),
         (
             "line.ts",
             "class A { static // é\n/* a */\nreadonly c = 1 }\n",
+            "class A {\n  static // é\n  /* a */\n  readonly c = 1;\n}\n",
         ),
-        ("array.ts", "type A = (keyof B /* a\n b */)[\"c\"]"),
+    ] {
+        assert_formats_to(name, text, expected);
+    }
+}
+
+#[test]
+fn a_file_stays_as_it_is_when_a_moved_comment_would_split_a_member() {
+    for text in [
+        COMMENT_THAT_MOVES_AHEAD_OF_AN_OPTIONAL_MARK.to_string(),
+        COMMENT_THAT_MOVES_AHEAD_OF_AN_OPTIONAL_MARK.replace('\n', "\r\n"),
     ] {
         let output = run(
             Path::new(env!("CARGO_BIN_EXE_rasp")),
             &["fmt"],
             "{}",
-            name,
-            text,
+            "optional.ts",
+            &text,
         );
         let errors = String::from_utf8_lossy(&output.stderr);
-        assert!(!output.status.success(), "{name}");
-        assert!(output.stdout.is_empty(), "{name}");
+        assert!(!output.status.success(), "{text}");
+        assert!(output.stdout.is_empty(), "{text}");
         assert!(
             errors.contains("moving the comment would change the code"),
-            "{name}: {errors}"
+            "{text}: {errors}"
         );
     }
 }
@@ -828,5 +839,28 @@ fn a_chain_of_two_calls_prints_as_in_the_second_run_of_prettier() {
             source,
         );
         assert_eq!(actual, second);
+    }
+}
+
+#[test]
+fn a_comment_beside_the_equals_of_an_attribute_stays_in_the_tag() {
+    for (name, text, expected) in [
+        (
+            "value.jsx",
+            "x = <p>\n  <b a= // é\n    \"v\">t</b>\n</p>;\n",
+            "x = (\n  <p>\n    <b\n      a=\"v\" // é\n    >\n      t\n    </b>\n  </p>\n);\n",
+        ),
+        (
+            "name.tsx",
+            "x = <p>\n  <b a // c\n    =\"v\">t</b>\n</p>;\n",
+            "x = (\n  <p>\n    <b\n      a=\"v\" // c\n    >\n      t\n    </b>\n  </p>\n);\n",
+        ),
+        (
+            "closed.jsx",
+            "x = <p>\n  <b a= // c\n    \"v\" />\n  <i />\n</p>;\n",
+            "x = (\n  <p>\n    <b\n      a=\"v\" // c\n    />\n    <i />\n  </p>\n);\n",
+        ),
+    ] {
+        assert_formats_to(name, text, expected);
     }
 }

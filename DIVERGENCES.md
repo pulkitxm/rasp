@@ -310,7 +310,7 @@ res
   });
 ```
 
-The object now starts with a line break, so a second run of Prettier joins the chain again. rasp prints that result at once:
+The object now starts with a line break, so a second run of Prettier joins the chain again. `rasp fmt` formats until the result stops changing, so one run writes that last result:
 
 ```text
 res.status(401).json({
@@ -374,7 +374,7 @@ two */[];
 
 rasp leaves the comment where it is. The same goes for such a comment behind the `[` of `A[B]` or `a[b]`, the `is` of a type predicate and the `extends` of a conditional type.
 
-## TypeScript: a file stays as it is when a comment would split a class member
+## TypeScript: a comment does not split a class member
 
 With the source:
 
@@ -394,7 +394,11 @@ two */ b = 1;
 }
 ```
 
-rasp reports the comment and does not write the file. It does the same wherever a moved comment of several lines would change the number of statements or members.
+rasp leaves the comment in front of `readonly`.
+
+## JavaScript and TypeScript: a file stays as it is when a comment would change the code
+
+rasp counts the statements and members again when a comment of several lines could move to where a line break ends one of them. If the count differs, it reports the comment and does not write the file. In a Markdown code block or a script of a Vue, Svelte, Astro or HTML file, it leaves that part as written and formats the rest.
 
 ## JavaScript: a `#__PURE__` comment stays with its value
 
@@ -1742,12 +1746,49 @@ type Id // from the API
   = Brand<string>;
 ```
 
-Prettier 3.10.3 needs two runs. The first one prints `type Id = // from the API` with the type below it, and the second one moves the comment to a line of its own. rasp prints that at once:
+Prettier 3.10.3 needs two runs. The first one prints `type Id = // from the API` with the type below it, and the second one moves the comment to a line of its own. One run of `rasp fmt` writes the second result:
 
 ```ts
 type Id =
   // from the API
   Brand<string>;
+```
+
+## JSX: a line comment behind the `=` of an attribute stays in the tag
+
+```jsx
+page = (
+  <p>
+    <code title= // from the shop
+      "Offers">name</code>
+  </p>
+);
+```
+
+Prettier 3.10.3 moves the comment behind the `>`, where it is text that the page shows:
+
+```text
+page = (
+  <p>
+    <code title="Offers"> // from the shop
+      name
+    </code>
+  </p>
+);
+```
+
+rasp keeps it in the tag:
+
+```jsx
+page = (
+  <p>
+    <code
+      title="Offers" // from the shop
+    >
+      name
+    </code>
+  </p>
+);
 ```
 
 ## JSX: a comment at the end of a nested closing tag stays in the tag

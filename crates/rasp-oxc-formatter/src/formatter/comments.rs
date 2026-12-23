@@ -634,6 +634,7 @@ impl<'a> Comments<'a> {
             let gap =
                 self.source_text.bytes_range(end, end.max(comment.span.start)).trim_ascii_end();
             if [&b"extends"[..], b"is", b"["].iter().any(|token| gap.ends_with(token))
+                && !(gap.ends_with(b"is") && self.follows_asserts(preceding_end))
                 && comments[index..].iter().any(Comment::is_multiline_block)
             {
                 return &comments[..index];
@@ -641,6 +642,13 @@ impl<'a> Comments<'a> {
             end = comment.span.end;
         }
         comments
+    }
+
+    /// `asserts a /* c */ is B` parses with a line break in front of `is`.
+    fn follows_asserts(&self, name_end: u32) -> bool {
+        let before = self.source_text.bytes_range(0, name_end);
+        let name_start = before.iter().rposition(u8::is_ascii_whitespace).unwrap_or(0);
+        before[..name_start].trim_ascii_end().ends_with(b"asserts")
     }
 
     /// The comments from `start` to the module source of an import or export that trail its last specifier:
@@ -667,12 +675,17 @@ impl<'a> Comments<'a> {
         &[]
     }
 
+    pub fn has_semicolon_in_place_between(&self, start: u32, end: u32) -> bool {
+        self.semicolon_in_place.is_some_and(|semicolon| (start..end).contains(&semicolon))
+    }
+
     /// Is the comment printed last a line comment behind its node, with only closing punctuation between it and `position`?
     pub(crate) fn is_behind_printed_line_comment(&self, position: u32) -> bool {
         !self.has_printed_leading
             && self.printed_comments().last().is_some_and(|comment| {
                 comment.is_line()
                     && comment.span.end <= position
+                    && !self.has_semicolon_in_place_between(comment.span.end, position)
                     && self.source_text.all_bytes_match(comment.span.end, position, |b| {
                         b.is_ascii_whitespace() || matches!(b, b';' | b',')
                     })
