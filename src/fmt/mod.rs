@@ -599,16 +599,6 @@ impl FileOutcome {
     }
 }
 
-pub(crate) fn line_changes(before: &str, after: &str) -> (usize, usize) {
-    let diff = similar::TextDiff::from_lines(before, after);
-    diff.iter_all_changes()
-        .fold((0, 0), |(added, removed), change| match change.tag() {
-            similar::ChangeTag::Insert => (added + 1, removed),
-            similar::ChangeTag::Delete => (added, removed + 1),
-            similar::ChangeTag::Equal => (added, removed),
-        })
-}
-
 pub(crate) fn unified_diff(rel: &str, before: &str, after: &str) -> String {
     similar::TextDiff::from_lines(before, after)
         .unified_diff()
@@ -1174,7 +1164,7 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
 }
 
 fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
-    let (added, removed) = line_changes(text, formatted);
+    let changes = rasp_diff::count(text, formatted);
     if mode.write
         && let Err(error) = engine::overwrite(path, text, formatted)
     {
@@ -1186,8 +1176,8 @@ fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> 
     }
     FileOutcome::Changed(Changed {
         path: rel.to_owned(),
-        added,
-        removed,
+        added: changes.added,
+        removed: changes.removed,
         diff: mode.diff.then(|| unified_diff(rel, text, formatted)),
     })
 }

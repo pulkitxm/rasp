@@ -4523,6 +4523,7 @@ dependencies = [
  "process-wrap",
  "proptest",
  "quick-xml",
+ "rasp-diff",
  "rasp-go",
  "rasp-grep",
  "rasp-markup-fmt",
@@ -4588,6 +4589,15 @@ dependencies = [
  "win32job",
  "winapi-util",
  "zip",
+]
+
+[[package]]
+name = "rasp-diff"
+version = "0.1.6"
+dependencies = [
+ "memchr",
+ "rustc-hash",
+ "similar 3.3.0",
 ]
 
 [[package]]
