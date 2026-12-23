@@ -7,8 +7,8 @@ use oxc_css_parser::ast::{
 };
 use oxc_formatter_core::{
     builders::{
-        group, hard_line_break, indent, soft_line_break_or_space, soft_line_indent_or_space, space,
-        text,
+        block_indent, group, hard_line_break, indent, soft_line_break_or_space,
+        soft_line_indent_or_space, space, text,
     },
     write,
 };
@@ -17,18 +17,19 @@ use oxc_span::Span;
 use crate::{
     comments::{
         self, BlockCommentAfter, FormatCommentBeforeContent, comment_is_own_line,
-        last_line_has_inline_comment,
+        last_line_has_inline_comment, write_whole_text,
     },
     format::to_span,
     print::{
         CssFormatter, format_with, has_comments_between,
         scss::{top_level_value_breaks_hard, write_top_level_list_element},
-        selector,
+        selector::{self, SelectorListStyle},
+        selector_text,
         statement::{
             end_with_semicolon, params_region_end, write_block, write_terminator_tail_comments,
             write_verbatim_prelude_rule,
         },
-        trim_end,
+        trim, trim_end,
         value::{self, ValueContext},
         value_tree::{self, Place},
     },
@@ -565,9 +566,8 @@ fn write_less_detached_ruleset<'a>(
 }
 
 /// Statement-position `&:extend(.a, .b)`.
-/// Prints the SAME pseudo-args layout as the selector-position form
-/// (inline when it fits; on overflow the parens take their own lines and the selectors break one per line).
-/// NOTE: Prettier ALWAYS breaks multiple selectors.
+/// Several selectors always stand on lines of their own.
+/// Prettier fails on a comment between the parentheses: the text stays as it stands.
 pub(super) fn write_less_extend_rule<'a>(rule: &LessExtendRule<'a>, f: &mut CssFormatter<'_, 'a>) {
     write!(f, "&");
     if let Some(suffix) = &rule.nesting_selector.suffix {
@@ -575,6 +575,27 @@ pub(super) fn write_less_extend_rule<'a>(rule: &LessExtendRule<'a>, f: &mut CssF
     }
     // The parser takes `extend` only as written
     write!(f, ":extend");
+    let (from, end) = (to_span(rule.nesting_selector.span()).end, rule.span.end - 1);
+    let source = f.context().source_text().slice_range(from, end);
+    let selector = source.split_once('(').map_or("", |(_, selector)| selector);
+    if f.context().comments().iter_before(end).next().is_some() {
+        f.context().comments().take_before(end);
+        write!(f, "(");
+        write_whole_text(selector, f);
+        write!(f, ")");
+        return;
+    }
+    if let Some(selectors) = selector_text::parse(trim(selector), f.allocator()) {
+        let list = format_with(|f: &mut CssFormatter<'_, 'a>| {
+            selector_text::write_parsed_list(selectors, SelectorListStyle::Hard, f);
+        });
+        if selectors.len() > 1 {
+            write!(f, ["(", block_indent(&list), ")"]);
+        } else {
+            write!(f, ["(", list, ")"]);
+        }
+        return;
+    }
     selector::write_pseudo_args_group(
         |f| write_less_extend_list(&rule.extend, rule.span.end - 1, f),
         f,

@@ -1982,3 +1982,22 @@ $total: 100==($some-long-variable-name-number-one + $another-long-variable-name-
 ",
     );
 }
+
+#[test]
+fn several_selectors_of_an_extend_stand_on_their_own_lines() {
+    check("a.less", ".c { &:extend(.d all,.e , .f > .g); &:extend(.d); }
+.c { &:extend(.ddddddddddddddddddddddddddddddddddd .fffffffffffffffffffffffffffffffff .gggggggggggggg all); }
+");
+    check_prints(
+        "a.less",
+        ".c { &:extend(/* a */ .d, .e all); &:extend(.d, // b
+ .e); }
+",
+        ".c {
+  &:extend(/* a */ .d, .e all);
+  &:extend(.d, // b
+ .e);
+}
+",
+    );
+}
