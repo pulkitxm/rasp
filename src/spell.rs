@@ -18,6 +18,8 @@ pub(crate) fn run(
 
 #[cfg(feature = "spell")]
 mod dictionary;
+#[cfg(feature = "spell")]
+mod prose;
 
 #[cfg(feature = "spell")]
 mod checker {
@@ -362,6 +364,7 @@ mod checker {
                 })
                 .collect();
         crate::keep::guard(rel, text, &mut found.iter_mut().collect::<Vec<_>>());
+        super::prose::keep_names(rel, text, &mut found);
         found
     }
 

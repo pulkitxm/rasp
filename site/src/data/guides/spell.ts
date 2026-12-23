@@ -14,7 +14,8 @@ const guide: CommandGuide = {
         "rasp starts from the same walk as [rasp check](/docs/commands/check/): everything git would track, minus `.gitignore`, `.raspignore` and `files.exclude` in `rasp.toml`, minus binary and encrypted files. It then applies typos' file policy, so hidden files such as `.github/` are skipped unless a `!` pattern in `.gitignore` brings them back, and the `ignore-*` keys in the `files` table of the typos config decide which ignore files count. Each file is split into words, and identifiers are split too, so `" +
           verb +
           "Order` is read as two words. Every word is looked up in typos' list of known misspellings for English.",
-        "A word in that list is reported with its correction. When there is exactly one correction, the finding is fixable and `--fix` rewrites it in place. When there are several, rasp lists them and leaves the choice to you.",
+        "A word in that list is reported with its correction. When there are several, rasp lists them and leaves the choice to you. When there is exactly one, `--fix` can write it, but only where a wrong guess cannot break anything: a plain word in a comment, in Markdown or in a `.txt`, `.rst` or `.adoc` file.",
+        "`--fix` never renames anything. A misspelled identifier, string, key, heading, code block, word in backticks, or word that the same file uses in its code is still reported, with the reason in brackets, such as `(not fixed: part of code)`. A name is used in other places too, so rename it with your editor. Text that does not read as English stays as it is, so the German `ein` does not become `in`.",
         "Because typos only knows common misspellings, it does not flag names, jargon or words in other languages. You do not need to maintain an allow list of project words.",
         "It checks every file typos would, whatever its size, up to 64 MiB. A larger file is skipped with one warning that names its size and the limit. The [max-file-size](/docs/rules/max-file-size/) budget of `rasp check` does not apply.",
       ],
@@ -25,7 +26,7 @@ const guide: CommandGuide = {
         {
           list: [
             "In CI or a pre-commit hook, to stop typos in identifiers, user-facing strings and docs before they spread.",
-            "Once over an old codebase with `--fix`, to clean up the unambiguous ones in one pass.",
+            "Once over an old codebase with `--fix`, to clean up its comments and docs in one pass.",
           ],
         },
         "It is not a grammar or prose checker, and it does not learn your vocabulary. For words typos does not know, it says nothing.",
@@ -68,7 +69,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Replace every misspelling that has exactly one correction. It does not touch [the files a fix leaves alone](/docs/commands/check/#what-a-fix-leaves-alone).",
+              text: "Replace the misspellings in comments and prose that have exactly one correction. Names, strings and code are reported only. It does not touch [the files a fix leaves alone](/docs/commands/check/#what-a-fix-leaves-alone).",
             },
             {
               flag: "--format <FORMAT>",

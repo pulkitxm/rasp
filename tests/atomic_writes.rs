@@ -30,7 +30,7 @@ const CASES: &[Case] = &[
     Case {
         args: &["spell", "--fix"],
         name: "a.txt",
-        line: concat!("recie", "ve it"),
+        line: concat!("they will recie", "ve it"),
     },
     Case {
         args: &["fmt"],

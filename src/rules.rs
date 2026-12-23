@@ -330,14 +330,14 @@ pub(crate) fn no_comments(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Fi
 const EM_DASH: &str = "\u{2014}";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Place {
+pub(crate) enum Place {
     Comment,
     Prose,
     Code,
     Value,
 }
 
-struct Places {
+pub(crate) struct Places {
     lexed: comments::Lexed,
     literals: Option<Literals>,
     yaml_blocks: Vec<std::ops::Range<usize>>,
@@ -345,7 +345,7 @@ struct Places {
 }
 
 impl Places {
-    fn new(ctx: &FileCtx<'_>) -> Self {
+    pub(crate) fn new(ctx: &FileCtx<'_>) -> Self {
         let extension = std::path::Path::new(ctx.path).extension();
         let outside = match ctx.lang {
             Lang::Markdown => Place::Prose,
@@ -377,7 +377,11 @@ impl Places {
         }
     }
 
-    fn at(&self, at: usize) -> Place {
+    pub(crate) const fn lexed(&self) -> &comments::Lexed {
+        &self.lexed
+    }
+
+    pub(crate) fn at(&self, at: usize) -> Place {
         let after = self.yaml_blocks.partition_point(|block| block.start <= at);
         let in_block = self
             .yaml_blocks
@@ -462,6 +466,14 @@ static KEPT_IN_PROSE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     )
     .ok()
 });
+
+pub(crate) fn kept_in_prose(text: &str) -> Vec<std::ops::Range<usize>> {
+    KEPT_IN_PROSE
+        .iter()
+        .flat_map(|re| re.find_iter(text))
+        .map(|found| found.range())
+        .collect()
+}
 
 fn between_words(text: &str, from: usize, start: usize, end: usize) -> bool {
     const QUOTES: [char; 5] = ['"', '\'', '`', '(', ')'];
