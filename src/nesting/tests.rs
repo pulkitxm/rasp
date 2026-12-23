@@ -39,7 +39,7 @@ fn deep_scripts_are_found_wherever_the_depth_starts() {
             true,
         ),
         (
-            format!("x = /{};\n{filler}", groups(MAX_NESTING / 2, "/")),
+            format!("x = /{};\n{filler}", groups(HARMLESS_NESTING, "/")),
             false,
         ),
         (
