@@ -1267,9 +1267,8 @@ fn gone_protos(setup: &Setup, is_selected: bool, targets: &[PathBuf]) -> Result<
     }
     let mut gone = tools::proto::gone(&setup.root, options, targets, setup.config.files.vendored);
     gone.retain(|file| {
-        deleted
-            .as_ref()
-            .is_none_or(|deleted| deleted.contains(file))
+        let is_deleted = |deleted: &HashSet<PathBuf>| deleted.contains(file);
+        tools::proto::is_unread(file) || deleted.as_ref().is_none_or(is_deleted)
     });
     Ok(gone)
 }

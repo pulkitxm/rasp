@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -74,39 +74,61 @@ const DOWNLOADED: &[&str] = &[
     "node_modules",
 ];
 
-pub(crate) fn infra_digest(dir: &Path, files: &[PathBuf]) -> Result<Option<String>> {
-    let ends = |path: &Path, all: &[&str]| {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        all.iter().any(|end| name.ends_with(end))
-    };
-    let kinds: Vec<&[&str]> = [TERRAFORM, PROTOBUF]
-        .into_iter()
-        .filter(|kind| files.iter().any(|file| ends(file, &kind[..1])))
-        .collect();
-    if kinds.is_empty() {
-        return Ok(None);
+#[derive(Debug, Default)]
+pub(crate) struct Around {
+    commits: HashMap<PathBuf, Option<Result<String, ()>>>,
+    digests: HashMap<(PathBuf, usize), String>,
+}
+
+impl Around {
+    pub(crate) fn commit(&mut self, loaded: &crate::config::Loaded) -> Option<Result<String, ()>> {
+        let options = &loaded.config.lint.protobuf;
+        let read = || {
+            let commit = crate::tools::proto::compared_commit(&loaded.root, options)?;
+            Some(commit.map_err(|_| ()))
+        };
+        let known = self.commits.entry(loaded.root.clone());
+        known.or_insert_with(read).clone()
     }
-    let root = crate::config::load(dir, None)?.root;
+
+    pub(crate) fn digest(&mut self, root: &Path, files: &[PathBuf]) -> Option<String> {
+        let mut digest = String::new();
+        for (at, names) in [TERRAFORM, PROTOBUF].into_iter().enumerate() {
+            if files.iter().any(|file| ends(file, names)) {
+                let known = self.digests.entry((root.to_path_buf(), at));
+                digest.push_str(known.or_insert_with(|| digest_of(root, names)));
+            }
+        }
+        (!digest.is_empty()).then_some(digest)
+    }
+}
+
+fn ends(path: &Path, names: &[&str]) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    names.iter().any(|end| name.ends_with(end))
+}
+
+fn digest_of(root: &Path, names: &[&str]) -> String {
     let is_kept = |entry: &ignore::DirEntry| {
         let is_dir = entry.file_type().is_some_and(|kind| kind.is_dir());
         !is_dir || !DOWNLOADED.iter().any(|name| entry.file_name() == *name)
     };
-    let mut found: Vec<PathBuf> = ignore::WalkBuilder::new(&root)
+    let mut found: Vec<PathBuf> = ignore::WalkBuilder::new(root)
         .standard_filters(false)
         .filter_entry(is_kept)
         .build()
         .filter_map(Result::ok)
         .map(ignore::DirEntry::into_path)
-        .filter(|path| kinds.iter().any(|kind| ends(path, kind)) && path.is_file())
+        .filter(|path| ends(path, names) && path.is_file())
         .collect();
     found.sort();
     let mut hasher = Sha256::new();
     for path in found {
-        hasher.update(crate::engine::relative(&root, &path));
+        hasher.update(crate::engine::relative(root, &path));
         hasher.update([0]);
         hasher.update(Sha256::digest(std::fs::read(&path).unwrap_or_default()));
     }
-    Ok(Some(hex(&hasher.finalize())))
+    hex(&hasher.finalize())
 }
 
 fn walk(dir: &Path, honor_ignore: bool) -> Vec<(String, PathBuf)> {

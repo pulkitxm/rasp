@@ -1201,6 +1201,8 @@ def check_breaking(entry, work, tools):
                 if message.startswith(
                     f"buf could not lint {name}: it cannot be compared"
                 )
+                or " timed out after " in message
+                or " of memory" in message
             ]
             if official["reason"] or stops:
                 both = official["reason"] and stops

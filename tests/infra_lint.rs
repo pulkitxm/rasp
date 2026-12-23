@@ -1260,7 +1260,7 @@ fn a_task_with_a_script_runs_again_when_the_branch_moves() {
     git(root, &["checkout", "-q", "-b", "feature"]);
     std::fs::write(root.join("a/v1/user.proto"), SMALL_USERS).unwrap();
     commit(root);
-    let config = "[tasks.ci]\nrun = \"true\"\ncache = true\n";
+    let config = "[tasks.ci]\nrun = \"echo rasp\"\ncache = true\n";
     std::fs::write(root.join("rasp.toml"), against("other") + config).unwrap();
     git(root, &["branch", "-q", "other", "main"]);
     let run = || tasks(root, &["ci"]);
@@ -1304,6 +1304,7 @@ fn a_local_that_another_file_may_use_stays() {
         ),
         ("env/main.tf.tpl", "x = local.used\n"),
         ("env/main.tftpl", "x = local.used\n"),
+        ("env/main.tftpl", "x = local /* a */ . # b\n used\n"),
         (
             "env/main.tf.json",
             r#"{"output": {"x": {"value": "${\u006cocal.used}"}}}"#,
@@ -1389,7 +1390,7 @@ fn a_file_whose_name_is_a_folder_now_is_deleted() {
     ]);
     let file = project.path().join("a/v1/b.proto");
     std::fs::remove_file(&file).unwrap();
-    std::fs::create_dir(&file).unwrap();
+    std::fs::create_dir_all(&file).unwrap();
     let run = compare(project.path(), &["."]);
     assert_eq!(run.found, ["a/v1/b.proto:1 buf/FILE_NO_DELETE"]);
 }
@@ -1420,6 +1421,55 @@ fn a_cached_lint_step_sees_the_whole_project() {
         std::fs::write(&path, format!("{text}\n")).unwrap();
         assert_eq!(plan(), [false, false, true], "{file}");
         assert_eq!(plan(), [true; 3], "{file}");
+    }
+}
+
+#[test]
+fn a_selection_of_deleted_files_needs_the_commit() {
+    let project = committed(&[
+        ("rasp.toml", &against("nope")),
+        ("package.json", r#"{"name": "all", "workspaces": ["pk/*"]}"#),
+        ("pk/a/package.json", r#"{"name": "a"}"#),
+        ("pk/a/a/v1/user.proto", USERS),
+        ("pk/a/a/v1/team.proto", TEAMS),
+    ]);
+    git(project.path(), &["rm", "-q", "pk/a/a/v1/team.proto"]);
+    for args in [
+        &["--staged"][..],
+        &["--changed", "HEAD"],
+        &["--affected", "HEAD"],
+    ] {
+        let run = compare(project.path(), args);
+        assert_eq!(run.code, Some(2), "{args:?}: {}", run.stderr);
+        assert!(
+            run.failed[0].contains("`nope` is not a commit"),
+            "{:?}",
+            run.failed
+        );
+    }
+    std::fs::write(project.path().join("rasp.toml"), against("HEAD")).unwrap();
+    for args in [&["--staged"][..], &["--affected", "HEAD"]] {
+        let run = compare(project.path(), args);
+        let gone = "pk/a/a/v1/team.proto:1 buf/FILE_NO_DELETE";
+        assert!(
+            run.found.iter().any(|found| found == gone),
+            "{:?}",
+            run.found
+        );
+    }
+}
+
+#[test]
+fn a_file_full_of_open_comments_is_searched_quickly() {
+    let main = format!("{VERSIONS}locals {{\n  used = 1\n}}\n");
+    for part in ["local/*", "# local /* x\n", "local.\n", "source/*"] {
+        let text = part.repeat(1 << 18);
+        let project = project(&[("main.tf", &main), ("env/a.tofu", &text)]);
+        let started = std::time::Instant::now();
+        let run = lint(project.path(), &["."], &[]);
+        assert_eq!(run.found.len(), 1, "{:?}", run.found);
+        let seconds = started.elapsed().as_secs();
+        assert!(seconds < 20, "{part:?} took {seconds} seconds");
     }
 }
 

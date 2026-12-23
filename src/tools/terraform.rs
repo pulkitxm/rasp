@@ -111,7 +111,7 @@ const fn lost(path: String, reason: String) -> FileFailure {
 
 struct Project<'a> {
     root: &'a Path,
-    whole: tflint::Project,
+    whole: &'a tflint::Project,
     config: Option<(PathBuf, String)>,
     config_name: String,
     unread: Option<FileFailure>,
@@ -122,6 +122,7 @@ struct Project<'a> {
 
 fn open<'a>(
     root: &'a Path,
+    whole: &'a tflint::Project,
     files: &[PathBuf],
     options: &TerraformLint,
 ) -> (Project<'a>, Vec<String>) {
@@ -157,7 +158,7 @@ fn open<'a>(
         .collect();
     let project = Project {
         root,
-        whole: tflint::Project::new(root),
+        whole,
         config_name: config
             .as_ref()
             .map_or_default(|(path, _)| crate::engine::relative(root, path)),
@@ -204,10 +205,12 @@ pub(crate) fn fix(
 ) -> Fixed {
     let mut fixed = BTreeSet::new();
     let mut result = Fixed::default();
-    let mut files = files.to_vec();
+    let mut whole = tflint::Project::new(root);
+    let mut left = files.to_vec();
+    let mut is_fresh = true;
     loop {
-        let before = super::digests(&files);
-        let (project, folders) = open(root, &files, options);
+        let before = super::digests(&left);
+        let (project, folders) = open(root, &whole, &left, options);
         let runs = super::run_bounded(folders, cores(), |folder| project.folder(&folder));
         let mut found = Vec::new();
         for run in runs {
@@ -222,10 +225,17 @@ pub(crate) fn fix(
         let mut outcome = crate::engine::Outcome::default();
         super::write_fixes(root, &mut found, &before, &mut outcome, &mut Vec::new());
         if outcome.files_fixed == 0 {
-            break;
+            if is_fresh {
+                break;
+            }
+            whole = tflint::Project::new(root);
+            left = files.to_vec();
+            is_fresh = true;
+            continue;
         }
+        is_fresh = false;
         let folders: BTreeSet<&str> = changed.iter().map(|path| folder_of(path)).collect();
-        files.retain(|file| folders.contains(folder_of(&crate::engine::relative(root, file))));
+        left.retain(|file| folders.contains(folder_of(&crate::engine::relative(root, file))));
         fixed.extend(changed);
     }
     result.files = fixed.len();
@@ -238,7 +248,8 @@ pub(crate) fn lint(
     options: &TerraformLint,
     wanted: &[&str],
 ) -> Result<Linted> {
-    let (project, folders) = open(root, files, options);
+    let whole = tflint::Project::new(root);
+    let (project, folders) = open(root, &whole, files, options);
     let runs = super::run_bounded(folders, cores(), |folder| project.folder(&folder));
     let mut linted = Linted::default();
     let mut plugins: BTreeMap<String, Plugins> = BTreeMap::new();

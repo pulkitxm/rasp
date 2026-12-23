@@ -12,6 +12,7 @@ use crate::tflint::pool::Pool;
 
 const SKIPPED: &[&str] = &[".git", ".terraform", ".terragrunt-cache", "node_modules"];
 const MAX_LINE: usize = 4096;
+const MAX_SPACE: usize = 1024;
 const MAX_FILE: u64 = 1 << 22;
 
 type Names = HashSet<String>;
@@ -150,11 +151,12 @@ fn is_commented(before: &[u8]) -> bool {
 }
 
 pub(super) fn sources(text: &str) -> impl Iterator<Item = Cow<'_, str>> {
-    text.match_indices("source").filter_map(|(at, word)| {
-        _ = limit::step();
+    let words = text.match_indices("source");
+    let words = words.take_while(|_| !limit::step());
+    words.filter_map(|(at, word)| {
         let rest = text.get(at + word.len()..)?;
-        let rest = after_space(rest.strip_prefix('"').unwrap_or(rest));
-        let rest = after_space(rest.strip_prefix(['=', ':'])?);
+        let rest = after_space(rest.strip_prefix('"').unwrap_or(rest))?;
+        let rest = after_space(rest.strip_prefix(['=', ':'])?)?;
         let (source, _) = rest.strip_prefix('"')?.split_once('"')?;
         (!is_commented(text.as_bytes().get(..at)?)).then(|| unescape(source))
     })
@@ -196,33 +198,48 @@ pub(super) fn is_below_modules(dir: &Path) -> bool {
     has_part(above, |name| name == "modules") && !is_example(dir)
 }
 
-fn after_space(text: &str) -> &str {
-    let mut rest = text;
+fn start_of(text: &str, length: usize) -> &str {
+    let end = text.len().min(length);
+    text.get(..text.floor_char_boundary(end)).unwrap_or(text)
+}
+
+fn after_space(text: &str) -> Option<&str> {
+    let near = start_of(text, MAX_SPACE);
+    let mut rest = near;
     loop {
         rest = rest.trim_start();
         let after = if rest.starts_with('#') || rest.starts_with("//") {
             rest.split_once('\n')
         } else if rest.starts_with("/*") {
             rest.split_once("*/")
-        } else {
+        } else if rest.is_empty() && near.len() < text.len() {
             None
+        } else {
+            return text.get(near.len() - rest.len()..);
         };
-        let Some((_, after)) = after else {
-            return rest;
-        };
-        rest = after;
+        (_, rest) = after?;
     }
 }
 
-fn locals_in(text: &str) -> impl Iterator<Item = &str> {
-    text.match_indices("local").filter_map(|(at, word)| {
-        _ = limit::step();
-        let rest = after_space(text.get(at + word.len()..)?).strip_prefix('.')?;
-        let rest = after_space(rest);
+enum Used<'t> {
+    Name(&'t str),
+    Unclear,
+}
+
+fn locals_in(text: &str) -> impl Iterator<Item = Used<'_>> {
+    let words = text.match_indices("local");
+    let words = words.take_while(|_| !limit::step());
+    words.filter_map(|(at, word)| {
+        let Some(rest) = after_space(text.get(at + word.len()..)?) else {
+            return Some(Used::Unclear);
+        };
+        let Some(rest) = after_space(rest.strip_prefix('.')?) else {
+            return Some(Used::Unclear);
+        };
         let end = rest
             .find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-'))
             .unwrap_or(rest.len());
-        rest.get(..end)
+        rest.get(..end).map(Used::Name)
     })
 }
 
@@ -270,7 +287,11 @@ fn scan(root: &Path) -> Option<Facts> {
         } else {
             Cow::Borrowed(&*text)
         };
-        for name in locals_in(&text) {
+        for used in locals_in(&text) {
+            let Used::Name(name) = used else {
+                facts.unsure = true;
+                continue;
+            };
             if !is_module {
                 _ = facts.named.insert(name.to_owned());
             } else if let Some(folders) = facts.locals.get_mut(name) {

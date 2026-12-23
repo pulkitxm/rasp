@@ -125,7 +125,7 @@ pub(super) fn parse_number(text: &str) -> Option<f64> {
     let digits = text.trim_start_matches(['-', '+']);
     let first = digits.bytes().next()?;
     if first.is_ascii_digit() || first == b'.' || matches!(digits, "inf" | "Inf") {
-        let Some((digits, exponent)) = text.split_once('p') else {
+        let Some((digits, exponent)) = text.split_once(['p', 'P']) else {
             return text.parse().ok();
         };
         if digits.contains(['e', 'E']) {

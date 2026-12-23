@@ -915,6 +915,15 @@ output "bad" {
 }
 
 #[test]
+fn the_end_of_a_name_in_depends_on_is_not_checked() -> Outcome {
+    let main = "module \"m\" {\n  source = \"./m\"\n}\noutput \"x\" {\n  value      = 1\n  depends_on = [module.m.nope]\n}\n";
+    let child = "output \"id\" {\n  value = 1\n}\n";
+    let files = [("main.tf", main), ("m/main.tf", child)];
+    assert_eq!(check("depends", &files)?, none());
+    Ok(())
+}
+
+#[test]
 fn an_override_file_changes_what_terraform_checks() -> Outcome {
     let child = "variable \"name\" {\n  type = number\n}\n";
     let test = |name: &str, main: &str, other: &str| {
@@ -947,7 +956,7 @@ fn an_override_file_changes_what_terraform_checks() -> Outcome {
 fn numbers_and_lists_are_named_right() -> Outcome {
     let child = "variable \"n\" {\n  type = number\n}\nvariable \"l\" {\n  type = list(any)\n}\n";
     let wrong = call("  n = \"1p\"\n  l = { a = 1 }\n");
-    let right = call("  n = \"1p2\"\n  l = [1]\n");
+    let right = call("  n = \"1P2\"\n  l = [1]\n");
     let run = |name, main: &str| check(name, &[("main.tf", main), ("m/main.tf", child)]);
     assert_eq!(run("numbers", &right)?, none());
     assert_eq!(

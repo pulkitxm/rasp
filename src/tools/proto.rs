@@ -240,6 +240,10 @@ fn top_of(target: &Path, files: &[PathBuf]) -> PathBuf {
         .unwrap_or_else(|| start.to_path_buf())
 }
 
+pub(crate) fn is_unread(file: &Path) -> bool {
+    file.file_name().is_some_and(|name| name == NO_FILE)
+}
+
 pub(crate) fn gone(
     root: &Path,
     options: &ProtobufLint,
@@ -278,10 +282,8 @@ pub(crate) fn gone(
     output
 }
 
-pub(crate) fn compared_commit(dir: &Path) -> Option<Result<String>> {
-    let loaded = crate::config::load(dir, None).ok()?;
-    let reference = loaded.config.lint.protobuf.against()?;
-    Some(proto_base::commit(&loaded.root, reference))
+pub(crate) fn compared_commit(root: &Path, options: &ProtobufLint) -> Option<Result<String>> {
+    Some(proto_base::commit(root, options.against()?))
 }
 
 struct Task<'t> {
@@ -327,18 +329,18 @@ pub(crate) fn lint(
     let (others, own): (Vec<PathBuf>, Vec<PathBuf>) =
         targets.partition(|target| is_outside(root, target));
     let mut chosen: BTreeMap<&PathBuf, Vec<PathBuf>> = BTreeMap::new();
-    let mut linked = HashSet::new();
+    let mut behind = HashSet::new();
     for file in outside {
         let around = others.iter().filter(|target| file.starts_with(target));
         match around.max_by_key(|target| target.components().count()) {
             Some(target) => chosen.entry(target).or_default().push(file),
-            None => _ = linked.insert(file),
+            None => _ = behind.insert(file),
         }
     }
-    if !linked.is_empty() {
-        let links = links_to(&linked, &own);
+    if !behind.is_empty() {
+        let links = links_to(&behind, &own);
         inside.extend(if links.is_empty() {
-            linked.into_iter().collect()
+            behind.into_iter().collect()
         } else {
             links
         });

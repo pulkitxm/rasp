@@ -194,6 +194,7 @@ fn node_key(
     keys: &[Option<String>],
     loaded: &Loaded,
     base: Option<&String>,
+    around: &mut cache::Around,
 ) -> Result<Option<String>> {
     let Some(node) = graph.nodes.get(index) else {
         return Ok(None);
@@ -210,8 +211,13 @@ fn node_key(
         return Ok(None);
     };
     let mut extra: Vec<String> = base.into_iter().cloned().collect();
-    let may_lint = node.spec.step == Some(config::Step::Lint) || node.spec.run.is_some();
-    if may_lint && let Some(commit) = crate::tools::proto::compared_commit(&node.dir) {
+    let names_rasp = |run: &String| run.contains("rasp");
+    let is_lint = node.spec.step == Some(config::Step::Lint);
+    let lints = is_lint || node.spec.run.as_ref().is_some_and(names_rasp);
+    let project = lints
+        .then(|| crate::config::load(&node.dir, None).ok())
+        .flatten();
+    if let Some(commit) = project.as_ref().and_then(|loaded| around.commit(loaded)) {
         let Ok(commit) = commit else { return Ok(None) };
         extra.push(commit);
     }
@@ -219,12 +225,9 @@ fn node_key(
         String::new()
     } else {
         let (hash, files) = cache::hash_inputs(&node.dir, &inputs, &node.spec.outputs)?;
-        if may_lint {
+        if let Some(project) = &project {
             extra.extend(crate::tools::terraform::outside_digest(&node.dir, &files));
-        }
-        let run = node.spec.run.as_deref();
-        if may_lint && run.is_none_or(|run| run.contains("rasp")) {
-            extra.extend(cache::infra_digest(&node.dir, &files)?);
+            extra.extend(around.digest(&project.root, &files));
         }
         hash
     };
@@ -240,9 +243,10 @@ fn node_key(
 fn compute_keys(graph: &Graph, loaded: &Loaded) -> Result<Keys> {
     let base = affected_base(graph, loaded);
     let mut keys: Vec<Option<String>> = vec![None; graph.nodes.len()];
+    let mut around = cache::Around::default();
     for level in &graph.levels {
         for index in level {
-            let key = node_key(graph, *index, &keys, loaded, base.as_ref())?;
+            let key = node_key(graph, *index, &keys, loaded, base.as_ref(), &mut around)?;
             if let Some(slot) = keys.get_mut(*index) {
                 *slot = key;
             }
@@ -461,6 +465,7 @@ struct Scheduler<'a> {
     printer: Printer,
     keys: Vec<Option<String>>,
     outcomes: Vec<Option<Outcome>>,
+    around: cache::Around,
     started: Vec<bool>,
     stopped: bool,
     running: usize,
@@ -569,7 +574,15 @@ impl Scheduler<'_> {
             return Ok(Next::Wait);
         }
         let key = if self.use_cache {
-            node_key(graph, index, &self.keys, self.loaded, self.base.as_ref())?
+            let base = self.base.as_ref();
+            node_key(
+                graph,
+                index,
+                &self.keys,
+                self.loaded,
+                base,
+                &mut self.around,
+            )?
         } else {
             None
         };
@@ -579,6 +592,9 @@ impl Scheduler<'_> {
         if let Some(key) = &key
             && let Some(outcome) = self.cached(node, key, out)?
         {
+            if !node.spec.outputs.is_empty() {
+                self.around = cache::Around::default();
+            }
             self.finish(out, index, outcome)?;
             return Ok(Next::Done);
         }
@@ -594,6 +610,10 @@ impl Scheduler<'_> {
         let Some(node) = self.graph.nodes.get(message.index) else {
             return Ok(());
         };
+        let only_reads = node.spec.step == Some(config::Step::Lint) && node.spec.args.is_empty();
+        if !only_reads {
+            self.around = cache::Around::default();
+        }
         let finished = message.result.unwrap_or_else(|error| Finished {
             success: false,
             code: None,
@@ -745,6 +765,7 @@ pub(crate) fn run(args: &RunArgs) -> Result<ExitCode> {
         },
         keys: vec![None; graph.nodes.len()],
         outcomes: vec![None; graph.nodes.len()],
+        around: cache::Around::default(),
         started: vec![false; graph.nodes.len()],
         stopped: false,
         running: 0,

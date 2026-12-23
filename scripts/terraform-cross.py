@@ -405,15 +405,22 @@ def check(seed, work, tools):
         shutil.rmtree(folder, ignore_errors=True)
         Case(seed).write(folder, stage)
         want, others = official(folder, tools, ["init", "-backend=false"])
-        if not want and not others:
+        is_whole = not want and not others
+        if is_whole:
             want, others = official(folder, tools, ["validate"])
         got = ours(folder, tools)
         if got is None:
             results.append((stage, folder.name, None, None, others))
             continue
         only = STAGES[stage]
+        others += [] if is_whole else ["init"]
+        got = {
+            row: text
+            for row, text in got.items()
+            if row[3] == only or (row not in want and not others)
+        }
         want = {row for row in want if row[3] == only}
-        got = {row: text for row, text in got.items() if row[3] == only}
+        others = [other for other in others if other != "init"]
         results.append((stage, folder.name, set(want), got, others))
     return results
 
