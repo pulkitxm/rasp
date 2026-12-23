@@ -420,7 +420,13 @@ impl<'m, 'a> Module<'m, 'a> {
         }
         for unit in self.all("module") {
             if let Some((file, attribute)) = unit.get("version") {
-                let value = Self::evaluate(unit, "version", scope);
+                let mut evaluator = Evaluator::new(Some(scope));
+                let value = evaluator.eval_in(file, &attribute.value);
+                let problems = evaluator.problems.into_iter();
+                findings.extend(
+                    problems.map(|found| self.error(found.file, found.span, found.message)),
+                );
+                let value = value.unwrap_or(UNKNOWN);
                 self.check_version(file, attribute, &value, &mut findings);
             }
         }
@@ -1136,8 +1142,8 @@ pub(super) fn repeat<'a>(
     attribute: &Attribute<'a>,
     evaluator: &mut Evaluator<'_, 'a>,
 ) -> Vec<Instance> {
-    let before = evaluator.problems.len();
     _ = evaluator.resolve(file, &attribute.value);
+    let before = evaluator.problems.len();
     let value = evaluator.eval(&attribute.value);
     let failed = evaluator.problems.len() > before;
     if attribute.name.text == "count" {
@@ -1163,6 +1169,7 @@ pub(super) fn repeat<'a>(
         Value::Unknown(kind) if !matches!(kind, Type::Bool | Type::Number | Type::Text) => {
             Vec::new()
         }
+        Value::Object(_) | Value::List(_) if failed => Vec::new(),
         Value::Object(items) => Rc::unwrap_or_clone(items)
             .into_iter()
             .take(limit)

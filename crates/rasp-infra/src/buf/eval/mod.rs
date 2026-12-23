@@ -325,6 +325,13 @@ impl<'v, 'a> Evaluator<'v, 'a> {
                 return;
             }
             let written = component.extension(tokens);
+            if written.is_none() && component.ident(tokens).is_none() {
+                if is_last {
+                    self.whole(option, current);
+                    return;
+                }
+                continue;
+            }
             if let Some(path) = written {
                 self.adopt(option, path.span(tokens));
             }
@@ -383,6 +390,28 @@ impl<'v, 'a> Evaluator<'v, 'a> {
                 return;
             };
             current = message;
+        }
+    }
+
+    fn whole(&mut self, option: &OptionUse<'_>, current: &mut Message) {
+        let Some(value) = option.value else { return };
+        let Expr::Dict(dict) = value else {
+            _ = self.mismatch(value);
+            if let Expr::Array(array) = value {
+                for element in &array.elements {
+                    _ = self.mismatch(&element.value);
+                }
+            }
+            return;
+        };
+        let goal = Goal {
+            member: current.ty,
+            ty: Found::Symbol(current.ty),
+            option,
+            text: false,
+        };
+        for field in &dict.fields {
+            self.entry(goal, current, &field.value, 0);
         }
     }
 

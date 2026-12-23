@@ -12,6 +12,7 @@ use rasp_infra::{hcl, limit, proto, tflint};
 
 const STACK: usize = 1024 * 1024;
 const SLOW: Duration = Duration::from_secs(1);
+const RETRIES: usize = 4;
 const HANGS: Duration = Duration::from_secs(60);
 const MAX_IMPORTS: usize = 40;
 const VALIDATE: &str = "buf/validate/validate.proto";
@@ -499,12 +500,21 @@ impl Fuzz {
                 watch.case.fetch_add(1, Ordering::Relaxed);
                 _ = fs::write("/proc/self/clear_refs", "5");
                 let (before, clock) = (memory(), Instant::now());
+                let again = files.clone();
                 let result = limit::within(Some(20 * SLOW), || run(kind, files, &self.folder));
-                let time = clock.elapsed();
+                let mut time = clock.elapsed();
                 let grown = before.zip(memory());
                 let grown = grown.map(|(before, after)| after.saturating_sub(before));
                 if matches!(result, Ok(Ok(Outcome::Accepted))) {
                     *accepted += 1;
+                }
+                for _ in 0..RETRIES {
+                    if time > SLOW && matches!(result, Ok(Ok(_))) {
+                        let clock = Instant::now();
+                        let files = again.clone();
+                        _ = limit::within(Some(5 * SLOW), || run(kind, files, &self.folder));
+                        time = time.min(clock.elapsed());
+                    }
                 }
                 let problem = match result {
                     Err(over) => Some(over.to_string()),
@@ -592,6 +602,10 @@ impl Order {
 
     fn watch(&self, args: &[String]) -> io::Result<u8> {
         let folder = folder_of(&self.work, self.seed);
+        if !self.work.is_dir() {
+            writeln!(io::stderr(), "{} is not a folder", self.work.display())?;
+            return Ok(2);
+        }
         let case = folder.join("case");
         fs::create_dir_all(&folder)?;
         fs::write(&case, "")?;

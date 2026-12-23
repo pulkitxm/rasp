@@ -78,6 +78,12 @@ fn in_hidden_dir(file: &str) -> bool {
         .is_some_and(|(dir, _)| dir.split('/').any(|part| part.starts_with('.')))
 }
 
+fn is_downloaded(file: &str) -> bool {
+    folder_of(file)
+        .split('/')
+        .any(|part| matches!(part, ".terraform" | ".terragrunt-cache"))
+}
+
 fn folder_of(file: &str) -> &str {
     file.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
@@ -132,7 +138,9 @@ fn open<'a>(
     let (hidden, selected): (BTreeSet<String>, BTreeSet<String>) = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
-        .partition(|file| in_hidden_dir(file) && !has_config(folder_of(file)));
+        .partition(|file| {
+            in_hidden_dir(file) && (is_downloaded(file) || !has_config(folder_of(file)))
+        });
     for file in hidden {
         note(format!(
             "{file} is not linted: tflint skips folders whose name starts with a dot"
@@ -295,7 +303,7 @@ impl Project<'_> {
             Ok(Ok(report)) => report,
             Ok(Err(error)) => {
                 run.broken = true;
-                let name = self.config_name.clone();
+                let name = shown(&self.config_name).to_owned();
                 run.linted.lost.push(lost(name, error.to_string()));
                 return run;
             }

@@ -982,6 +982,28 @@ fn a_hidden_folder_with_its_own_config_is_linted() {
             .all(|found| found.starts_with(".ci/tf/main.tf:1 tflint/")),
         "{shown}"
     );
+    std::fs::write(
+        project.path().join("rasp.toml"),
+        "[lint.terraform]\nconfig = \"shared.hcl\"\n",
+    )
+    .unwrap();
+    std::fs::write(project.path().join("shared.hcl"), "").unwrap();
+    let run = lint(project.path(), &[".ci/tf"], &[]);
+    assert!(run.found.is_empty(), "{:?}", run.found);
+    assert!(run.stderr.contains(".ci/tf/main.tf is not linted"));
+}
+
+#[test]
+fn downloaded_modules_are_not_linted() {
+    let project = project(&[
+        ("main.tf", VERSIONS),
+        (".terraform/modules/a/main.tf", "variable \"a\" {}\n"),
+        (".terraform/modules/a/.tflint.hcl", "config {}\n"),
+        (".terragrunt-cache/b/main.tf", "variable \"a\" {}\n"),
+        (".terragrunt-cache/b/.tflint.hcl", "config {}\n"),
+    ]);
+    let run = lint(project.path(), &["."], &[]);
+    assert!(run.found.is_empty(), "{:?}", run.found);
 }
 
 #[cfg(unix)]
@@ -995,7 +1017,7 @@ fn a_config_that_cannot_be_read_stops_only_the_folders_that_use_it() {
     std::fs::write(project.path().join(".tflint.hcl"), b"\xff\xfe").unwrap();
     let own = lint(project.path(), &["own"], &[]);
     assert!(own.failed.is_empty(), "{:?}", own.failed);
-    assert_eq!(own.code, Some(1), "{}", own.stderr);
+    assert_eq!(own.found.len(), 3, "{:?}", own.found);
     let all = lint(project.path(), &["."], &[]);
     assert_eq!(all.code, Some(2));
     assert_eq!(all.failed.len(), 1, "{:?}", all.failed);

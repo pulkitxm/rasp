@@ -174,7 +174,13 @@ impl Evaluator<'_, '_> {
         })
     }
 
-    fn entry(&mut self, goal: Goal<'_>, message: &mut Message, field: &FieldExpr, depth: usize) {
+    pub(super) fn entry(
+        &mut self,
+        goal: Goal<'_>,
+        message: &mut Message,
+        field: &FieldExpr,
+        depth: usize,
+    ) {
         let tokens = self.tokens();
         let (Some(member), Some(key), Some(value)) = (
             self.keyed(goal, message.ty, field),

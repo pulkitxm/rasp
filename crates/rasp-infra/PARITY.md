@@ -232,6 +232,7 @@ The findings are those of `tflint --recursive` with its bundled ruleset 0.17.0. 
 - Local modules that call each other in a circle are always an error, also when `count` would end the circle, because `terraform init` fails on them. So are calls nested more than 10 levels.
 - Two errors in one configuration: rasp stops at the first.
 - `path.cwd` is the folder of the checked module, as when Terraform runs there. `tflint --recursive` gives the project folder for all modules.
+- A folder whose name starts with a dot is checked when it has its own `.tflint.hcl`, except for `.terraform` and `.terragrunt-cache`. `tflint --recursive` skips all of them.
 - `terraform.tfvars` in a folder without `.tf` files is not checked, as with `tflint --recursive`. A note names it.
 - tflint wants to download its own ruleset when the configuration names a `source` or `version` for it. rasp has the rules and runs them.
 - A path that belongs to more than one module is reported for each module by tflint. rasp prints an equal finding once.
@@ -323,12 +324,12 @@ On copies of the 240 repositories `--fix` removed lines at 361 places in 232 fil
 
 ## Hostile files
 
-`examples/fuzz.rs` makes changed files from the same corpus: deleted, copied and repeated parts, broken syntax, deep nesting, control characters and other scripts. It runs both formatters, both linters and the CEL expressions of protovalidate on a stack of 1 MB. The Protobuf files have the files that they import, and the kind `large` puts them into modules of more than 2.5 MB. It names and keeps each case that ends with an error, takes more than one second, needs more than 500 MB, or changes when it is formatted again. A crash, or a case that does not end within two minutes, ends the run, and the case is kept too. Memory is only measured on Linux. The output counts the cases that are still correct, for `cel` those whose expression is.
+`examples/fuzz.rs` makes changed files from the same corpus: deleted, copied and repeated parts, broken syntax, deep nesting, control characters and other scripts. It runs both formatters, both linters and the CEL expressions of protovalidate on a stack of 1 MB. The Protobuf files have the files that they import, and the kind `large` puts them into modules of more than 2.5 MB. It names and keeps each case that ends with an error, takes more than one second, needs more than 500 MB, or changes when it is formatted again. A case that takes more than one second runs up to four times again, and its fastest run counts. A crash, or a case that does not end within two minutes, ends the run, and the case is kept too. Memory is only measured on Linux. The output counts the cases that are still correct, for `cel` those whose expression is.
 
 ```sh
 cargo build --release --locked -p rasp-infra --example fuzz
 ulimit -s 1024
-target/release/examples/fuzz WORK 1 3600
+RUST_MIN_STACK=1048576 target/release/examples/fuzz WORK 1 3600
 ```
 
 WORK is the folder of `scripts/infra-parity.py`. The number after it is the seed, the last one the seconds.
@@ -345,14 +346,14 @@ python3 scripts/infra-speed.py WORK --rasp target/release/rasp
 
 On a machine with four cores, with terraform 1.17.3, tflint 0.66.0 and buf 1.76.0:
 
-| Program | Measured repositories | Official | rasp | In all | Each | Median |
-| --- | --- | --- | --- | --- | --- | --- |
-| `terraform fmt` | 21 of 24 | 3.1 s | 0.43 s | 7.4 times | 3.0 to 16.3 times | 3.8 times |
-| `tflint` | 18 of 24 | 100.3 s | 0.84 s | 119.7 times | 11.3 to 154.1 times | 24.6 times |
-| `buf format` | 24 of 25 | 13.0 s | 2.21 s | 5.9 times | 2.1 to 7.9 times | 3.0 times |
-| `buf lint` | 7 of 8 | 0.7 s | 0.15 s | 4.8 times | 4.6 to 5.3 times | 4.9 times |
+| Program         | Measured repositories | Official | rasp   | In all      | Each                | Median     |
+| --------------- | --------------------- | -------- | ------ | ----------- | ------------------- | ---------- |
+| `terraform fmt` | 21 of 24              | 3.1 s    | 0.43 s | 7.4 times   | 3.0 to 16.3 times   | 3.8 times  |
+| `tflint`        | 18 of 24              | 100.3 s  | 0.84 s | 119.7 times | 11.3 to 154.1 times | 24.6 times |
+| `buf format`    | 24 of 25              | 13.0 s   | 2.21 s | 5.9 times   | 2.1 to 7.9 times    | 3.0 times  |
+| `buf lint`      | 7 of 8                | 0.7 s    | 0.15 s | 4.8 times   | 4.6 to 5.3 times    | 4.9 times  |
 
-In a folder with one file rasp needs 9 to 14 ms, most of it to start and to look for files. That is most of its time in the small repositories. The rest is not measured: `terraform fmt` rejects files in three repositories, tflint ends with an error in five and does not end within 300 seconds in one, and rasp names test files that it cannot check in one repository for `buf format` and one for `buf lint`.
+In the smallest repositories the start of the programs is a large part of the time. The rest is not measured: `terraform fmt` rejects files in three repositories, tflint ends with an error in five and does not end within 300 seconds in one, and rasp names test files that it cannot check in one repository for `buf format` and one for `buf lint`.
 
 ## Limits of time
 

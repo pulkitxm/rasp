@@ -35,6 +35,7 @@ pub(super) struct Scope<'m, 'a> {
     pub(super) locals: HashMap<&'a str, (usize, &'m Expr<'a>)>,
     calls: HashMap<&'a str, Vec<(usize, &'m Attribute<'a>)>>,
     known: RefCell<HashMap<&'a str, Value>>,
+    failed: RefCell<HashMap<&'a str, Problem>>,
     todo: RefCell<HashMap<&'a str, Vec<usize>>>,
     held: Cell<usize>,
 }
@@ -45,6 +46,20 @@ impl<'m, 'a> Scope<'m, 'a> {
         let todo = self.todo.get_mut().entry(attribute.name.text).or_default();
         todo.push(same.len());
         same.push((file, attribute));
+    }
+
+    fn fail(&self, name: &'a str, problem: Option<&Problem>) {
+        let mut failed = self.failed.borrow_mut();
+        let first = problem.cloned().or_else(|| {
+            let needs = self.needs(name);
+            needs
+                .iter()
+                .rev()
+                .find_map(|need| failed.get(need).cloned())
+        });
+        if let Some(first) = first {
+            _ = failed.insert(name, first);
+        }
     }
 
     fn needs(&self, name: &str) -> Vec<&'a str> {
@@ -74,7 +89,7 @@ impl<'m, 'a> Scope<'m, 'a> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Problem {
     pub(super) file: usize,
     pub(super) span: Span,
@@ -92,6 +107,7 @@ pub(super) struct Evaluator<'m, 'a> {
     file: usize,
     cache: HashMap<&'a str, Option<Value>>,
     active: HashSet<&'a str>,
+    circles: usize,
     called: bool,
     reports: bool,
     depth: usize,
@@ -210,6 +226,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             file: 0,
             cache: HashMap::new(),
             active: HashSet::new(),
+            circles: 0,
             called: false,
             reports: false,
             depth: 0,
@@ -236,9 +253,9 @@ impl<'m, 'a> Evaluator<'m, 'a> {
 
     pub(super) fn eval_in(&mut self, file: usize, expr: &Expr<'a>) -> Option<Value> {
         let before = self.problems.len();
-        _ = self.resolve(file, expr);
+        let is_resolved = self.resolve(file, expr);
         let value = self.eval(expr);
-        (self.problems.len() == before).then_some(value)
+        (is_resolved && self.problems.len() == before).then_some(value)
     }
 
     pub(super) fn quiet(&mut self, file: usize, expr: &Expr<'a>) -> Option<Value> {
@@ -311,6 +328,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             ("local", Some(name)) => match scope.locals.get(name) {
                 None => format!("the local value `{name}` is not declared"),
                 Some(_) if self.active.contains(&name) => {
+                    self.circles += 1;
                     format!("`local.{name}` depends on itself")
                 }
                 Some(_) => return self.local(scope, name).is_some(),
@@ -398,6 +416,11 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         if let Some(value) = scope.known.borrow().get(name) {
             return Some(value.clone());
         }
+        if let Some(problem) = scope.failed.borrow().get(name) {
+            self.problems.push(problem.clone());
+            _ = self.cache.insert(name, None);
+            return None;
+        }
         if self.active.contains(&name) {
             return None;
         }
@@ -450,7 +473,12 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             Some(value) if self.problems.len() == before && !self.cut => {
                 _ = scope.known.borrow_mut().insert(name, value.clone());
             }
-            _ => _ = self.cache.insert(name, value.clone()),
+            _ => {
+                if value.is_none() && !self.cut && self.circles == 0 {
+                    scope.fail(name, self.problems.get(before));
+                }
+                _ = self.cache.insert(name, value.clone());
+            }
         }
         self.cut |= cut;
         value

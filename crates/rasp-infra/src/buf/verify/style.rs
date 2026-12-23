@@ -191,10 +191,11 @@ impl Verifier<'_, '_> {
             return;
         }
         let parent = member.parent.and_then(|parent| unit.types.get(parent));
-        let kind = if parent.is_some_and(|parent| parent.is_enum) {
-            MemberKind::EnumValue
-        } else {
-            member.kind
+        let kind = match member.kind {
+            MemberKind::Field if parent.is_some_and(|parent| parent.is_enum) => {
+                MemberKind::EnumValue
+            }
+            kind => kind,
         };
         let noun = match kind {
             MemberKind::EnumValue => {

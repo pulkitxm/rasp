@@ -78,12 +78,26 @@ fn unwrapped(path: &str) -> String {
 }
 
 fn feature_of(name: &str) -> &str {
-    let inner = |open, close| name.strip_prefix(open)?.strip_suffix(close);
-    inner('(', ')')
-        .or_else(|| inner('[', ']'))
+    name.strip_prefix('(')
+        .and_then(|name| name.strip_suffix(')'))
         .map(|name| name.strip_prefix('.').unwrap_or(name))
         .and_then(|name| name.strip_prefix("google.protobuf.FeatureSet."))
         .unwrap_or(name)
+}
+
+fn key_of(tokens: &Tokens<'_>, key: &Expr) -> Option<String> {
+    let (key, bracketed) = match key {
+        Expr::Array(array) if array.elements.len() == 1 => (&array.elements.first()?.value, true),
+        key => (key, false),
+    };
+    let Expr::Path(path) = key else { return None };
+    let name = canonical(tokens, *path);
+    if bracketed {
+        name.strip_prefix("google.protobuf.FeatureSet.")
+            .map(str::to_owned)
+    } else {
+        Some(name)
+    }
 }
 
 fn each<'a>(
@@ -103,11 +117,11 @@ fn each<'a>(
         && let Expr::Dict(dict) = value
     {
         for field in &dict.fields {
-            if let (Some(key), Some(value)) = (&field.value.key, &field.value.value) {
-                let name = feature_of(tokens.slice(key.span(tokens)));
-                if let Some(value) = named(tokens, name, value) {
-                    set(name, value);
-                }
+            if let (Some(key), Some(value)) = (&field.value.key, &field.value.value)
+                && let Some(name) = key_of(tokens, key)
+                && let Some(value) = named(tokens, &name, value)
+            {
+                set(&name, value);
             }
         }
     }
