@@ -242,3 +242,79 @@ if ready
 else
   wait
 end
+@@ Style/IfWithSemicolon
+unless a; b else if c then d else e end end
+==
+if a
+  if c then d else e end
+else
+  b
+end
+@@ Style/IfWithSemicolon
+if a; b else unless c then d else e end end
+==
+if a
+  b
+elsif c
+  e
+else
+  d
+end
+@@ Style/UnlessElse
+unless a
+  b
+else c end
+unless d
+  e
+else
+  f
+end
+==
+unless a
+  b
+else c end
+if d
+  f
+else
+  e
+end
+@@ Style/NegatedIfElseCondition
+if !a
+  b
+else c end
+if !d; e else f end
+==
+if !a
+  b
+else c end
+if d; f else e end
+@@ Style/UnlessElse,Style/MultilineIfThen
+unless a? then
+  b
+else c
+  d
+end
+unless a? then
+  b
+else
+  d
+end
+==
+unless a?
+  b
+else c
+  d
+end
+if a?
+  d
+else
+  b
+end
+@@ Style/NegatedIfElseCondition,Style/UnlessElse
+if !a;b;else c end
+unless a;b;else c end
+if !a then b else c end
+==
+if !a;b;else c end
+unless a;b;else c end
+if a then c else b end

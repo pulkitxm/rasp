@@ -2,6 +2,7 @@ pub mod allowed_methods;
 pub mod allowed_pattern;
 pub mod allowed_receivers;
 pub mod annotation_comment;
+pub mod branch_swap;
 pub mod code_length;
 pub mod comments_help;
 pub mod condition_corrector;

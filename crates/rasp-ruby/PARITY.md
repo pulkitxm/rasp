@@ -72,6 +72,10 @@ Other checks:
   another text. 81 are extra: 80 in that project and the other text.
 - `rasp fmt` on 264 projects from the same place: 8161 files changed, each with the same Prism syntax tree as before when
   strings are compared by value, and none changed by a second run.
+- `python3 scripts/ruby-behavior.py target/debug/rasp --seed 1` writes 4000 Ruby programs with
+  conditions, loops, rescues and blocks. It corrects half of them with the default configuration and
+  `NewCops: enable`, and the others with 20 random selections of cops. Then it runs both versions with 24
+  sets of values. With the seeds 1 to 8, 24330 programs are corrected, and all of them still do the same.
 - `rasp lint --fix` on 263 of these projects: 9949 files changed, each still valid for Prism, and none
   changed by a second run. The run on google-api-client passed the limit of 100 s and was not compared.
 - 929 snippets with the recorded offenses and corrections of 584 cops are part of the tests of this crate.
