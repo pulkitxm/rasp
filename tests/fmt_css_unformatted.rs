@@ -2001,3 +2001,12 @@ fn several_selectors_of_an_extend_stand_on_their_own_lines() {
 ",
     );
 }
+
+#[test]
+fn a_space_behind_an_escape_breaks_the_list() {
+    check(
+        "a.css",
+        "a{font-family:\\5FAE\\8F6F \\96C5\\9ED1 , Arial;b:\\5FAE x;c:\\5FAE, x}
+",
+    );
+}

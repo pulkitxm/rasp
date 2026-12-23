@@ -555,6 +555,13 @@ impl<'a> Node<'a> {
         self.is_word() && words.contains(&self.text)
     }
 
+    /// `\5FAE x`: one word, and two for Prettier.
+    fn has_a_space_behind_an_escape(&self) -> bool {
+        matches!(self.kind, Kind::Word | Kind::Number { .. })
+            && memchr::memchr_iter(b' ', self.text.as_bytes())
+                .any(|space| ends_with_an_escape(&self.text.as_bytes()[..space]))
+    }
+
     fn is_any_word(&self) -> bool {
         matches!(self.kind, Kind::Word | Kind::AtWord)
     }
@@ -1458,7 +1465,9 @@ fn write_list<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let above = Above::new(node, None);
-    let is_hard = groups.iter().any(|group| matches!(group.kind, Kind::Group(_)))
+    let is_hard = groups
+        .iter()
+        .any(|group| matches!(group.kind, Kind::Group(_)) || group.has_a_space_behind_an_escape())
         && match root.place {
             Place::Declaration => !root.property.is_some_and(|name| name.starts_with("--")),
             Place::LessVariable => true,
