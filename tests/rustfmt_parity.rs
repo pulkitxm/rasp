@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -192,15 +192,16 @@ fn rewrites_a_string(before: &str, after: &str, reason: &str) -> bool {
 }
 
 fn differs_only_in_kept_strings(source: &str, got: &str, expected: &str) -> bool {
-    let only_indented = got
-        .lines()
-        .map(str::trim)
-        .eq(expected.lines().map(str::trim));
-    only_indented
-        && got
-            .split('"')
-            .zip(expected.split('"'))
-            .all(|(got, expected)| got == expected || source.contains(&format!("\"{got}\"")))
+    let written: HashSet<&str> = source.lines().collect();
+    let keeps_a_string = got
+        .split('"')
+        .map(|text| format!("\"{text}\""))
+        .any(|text| text.contains('\n') && source.contains(&text) && !expected.contains(&text));
+    keeps_a_string
+        && got.lines().count() == expected.lines().count()
+        && got.lines().zip(expected.lines()).all(|(got, expected)| {
+            got == expected || got.trim() == expected.trim() && written.contains(got)
+        })
 }
 
 fn rasp_fmt(root: &Path) -> (BTreeMap<String, String>, String) {
