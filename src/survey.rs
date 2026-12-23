@@ -81,7 +81,10 @@ impl ignore::ParallelVisitor for Visitor<'_> {
                 };
                 if !kind.is_some_and(|kind| kind.is_dir()) {
                     self.seen.files.push(found);
-                } else if python::is_python(&found.path) || oxlint::is_lintable(&found.path) {
+                } else if python::is_python(&found.path)
+                    || oxlint::is_lintable(&found.path)
+                    || engine::has_vendored_name(&found.path)
+                {
                     self.seen.named_dirs.push(found);
                 }
             }
@@ -159,6 +162,10 @@ impl Survey {
 
     pub(crate) fn files(&self) -> &[Entry] {
         &self.files
+    }
+
+    pub(crate) fn named_dirs(&self) -> &[Entry] {
+        &self.named_dirs
     }
 
     pub(crate) fn languages(&self) -> Option<Languages> {

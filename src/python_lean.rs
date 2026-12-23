@@ -104,6 +104,7 @@ pub(crate) fn overrides(
     _: &Path,
     _: &[PathBuf],
     _: &[OsString],
+    _: &crate::survey::Surveys,
 ) -> Result<(Vec<String>, Vec<Unreadable>)> {
     Ok((Vec::new(), Vec::new()))
 }

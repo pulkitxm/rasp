@@ -376,10 +376,9 @@ impl Cache {
         &self,
         path: RelativePathBuf,
         key: &FileCacheKey,
-        yes: bool,
         recalled: Option<Recalled>,
     ) {
-        self.update(path, key, ChangeData::Linted(yes, recalled));
+        self.update(path, key, ChangeData::Linted(recalled));
     }
 
     pub(crate) fn set_formatted(&self, path: RelativePathBuf, key: &FileCacheKey) {
@@ -436,21 +435,15 @@ pub(crate) struct FileCache {
 }
 
 impl FileCache {
-    /// Return whether or not the file in the cache was linted and found to have no diagnostics.
-    pub(crate) fn linted(&self) -> bool {
-        self.data.linted
-    }
-
-    pub(crate) fn recalled(&self) -> Option<&Recalled> {
-        self.data.recalled.as_ref()
+    pub(crate) fn linted(&self) -> Option<&Recalled> {
+        self.data.linted.as_ref()
     }
 }
 
 #[derive(Debug, Default, rkyv::Deserialize, rkyv::Serialize, rkyv::Archive)]
 struct FileCacheData {
-    linted: bool,
+    linted: Option<Recalled>,
     formatted: bool,
-    recalled: Option<Recalled>,
 }
 
 /// Returns a hash key based on the `package_root`, `settings` and the crate
@@ -516,7 +509,6 @@ impl<'a> PackageCacheMap<'a> {
     pub(crate) fn init(
         package_roots: &FxHashMap<&'a Path, Option<PackageRoot<'a>>>,
         resolver: &Resolver,
-        recalls: bool,
     ) -> Self {
         fn init_cache(path: &Path) {
             if let Err(e) = init(path) {
@@ -528,10 +520,16 @@ impl<'a> PackageCacheMap<'a> {
             init_cache(&settings.cache_dir);
         }
 
+        let directory = std::env::current_dir().ok();
         let surroundings: AllSurroundings = Arc::new(
             resolver
                 .settings()
-                .map(|settings| (address(settings), Surroundings::new(settings, recalls)))
+                .map(|settings| {
+                    (
+                        address(settings),
+                        Surroundings::new(settings, directory.as_ref()),
+                    )
+                })
                 .collect(),
         );
 
@@ -584,16 +582,15 @@ struct Change {
 
 #[derive(Debug)]
 enum ChangeData {
-    Linted(bool, Option<Recalled>),
+    Linted(Option<Recalled>),
     Formatted,
 }
 
 impl ChangeData {
     fn apply(self, data: &mut FileCacheData) {
         match self {
-            ChangeData::Linted(yes, recalled) => {
-                data.linted = yes;
-                data.recalled = recalled;
+            ChangeData::Linted(recalled) => {
+                data.linted = recalled;
             }
             ChangeData::Formatted => {
                 data.formatted = true;

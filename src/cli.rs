@@ -915,8 +915,9 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
             .collect();
         staged_on_disk(&root, &loaded.config, &named, gone)?;
     }
+    let surveys = Surveys::default();
     let (overrides, mut unreadable) =
-        python::overrides(&loaded.config, &root, &scope, &extras.rest)?;
+        python::overrides(&loaded.config, &root, &scope, &extras.rest, &surveys)?;
     if !unreadable.is_empty()
         && let Some(selected) = selection(
             &root,
@@ -938,7 +939,7 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
         config: loaded.config,
         overrides,
         unreadable,
-        surveys: Surveys::default(),
+        surveys,
     })
 }
 

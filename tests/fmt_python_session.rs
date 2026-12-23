@@ -1,0 +1,157 @@
+#![cfg(feature = "python")]
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    for (rel, body) in files {
+        let path = dir.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+    dir
+}
+
+fn rasp(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(root)
+        .env("RASP_CACHE_DIR", root.join(".cache"))
+        .env("NO_COLOR", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap()
+}
+
+fn said(output: &Output) -> String {
+    let text = |bytes: &[u8]| -> String {
+        String::from_utf8_lossy(bytes)
+            .lines()
+            .filter(|line| !line.contains("debug build") && !line.starts_with("Scanned"))
+            .map(|line| format!("{line}\n"))
+            .collect()
+    };
+    format!(
+        "{:?}\n{}{}",
+        output.status.code(),
+        text(&output.stdout),
+        text(&output.stderr)
+    )
+}
+
+fn deep() -> String {
+    format!("x = {}{}\n", "[".repeat(1100), "]".repeat(1100))
+}
+
+const TREE: &[(&str, &str)] = &[
+    ("bom.py", "\u{feff}x  = 1\n"),
+    ("crlf.py", "x  = 1\r\ny = 2\r\n"),
+    ("empty.py", ""),
+    ("no newline.py", "x = 1"),
+    ("clean.py", "x = 1\n"),
+    ("folder with space/stub.pyi", "def f( ) -> None: ...\n"),
+    ("emoji.py", "x = '\u{1f600}'\n"),
+    ("broken.py", "def f(:\n"),
+    ("nested/ruff.toml", "line-length = 20\n"),
+    ("nested/long.py", "value = call(first, second)\n"),
+    ("page.md", "```python\nx  = 1\n```\n"),
+    ("notes.md/inside.py", "x  = 1\n"),
+    ("other.ts", "export const a = {b:1}\n"),
+];
+
+#[test]
+fn a_second_check_says_what_the_first_said() {
+    let dir = project(TREE);
+    let uncached = said(&rasp(dir.path(), &["fmt", "--check", "--no-cache"]));
+    assert!(uncached.starts_with("Some(2)"), "{uncached}");
+    for name in [
+        "bom.py",
+        "crlf.py",
+        "no newline.py",
+        "stub.pyi",
+        "emoji.py",
+        "long.py",
+    ] {
+        assert!(uncached.contains(name), "{name}: {uncached}");
+    }
+    for _ in 0..3 {
+        assert_eq!(said(&rasp(dir.path(), &["fmt", "--check"])), uncached);
+    }
+}
+
+#[test]
+fn a_second_fmt_changes_nothing() {
+    let dir = project(TREE);
+    _ = rasp(dir.path(), &["fmt"]);
+    let read = || -> Vec<Vec<u8>> {
+        TREE.iter()
+            .map(|(name, _)| std::fs::read(dir.path().join(name)).unwrap())
+            .collect()
+    };
+    let once = read();
+    assert_eq!(once[1], b"x = 1\r\ny = 2\r\n");
+    assert_eq!(once[7], b"def f(:\n");
+    assert_eq!(once[9], b"value = call(\n    first, second\n)\n");
+    assert_eq!(once[11], b"x = 1\n");
+    let second = said(&rasp(dir.path(), &["fmt"]));
+    assert_eq!(read(), once);
+    assert!(second.contains("broken.py"), "{second}");
+}
+
+#[test]
+fn a_file_too_deep_to_format_is_named_on_every_run() {
+    let dir = project(&[
+        ("deep.py", &deep()),
+        ("ok.py", "y = 1\n"),
+        ("page.md", "```python\nx = 1\n```\n"),
+    ]);
+    for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", "--check"]] {
+        let run = rasp(dir.path(), args);
+        assert_eq!(run.status.code(), Some(2), "{run:?}");
+        assert!(said(&run).contains("deep.py"), "{run:?}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("deep.py")).unwrap(),
+        deep()
+    );
+}
+
+#[test]
+fn a_file_too_deep_to_format_is_named_after_ruff_called_it_clean() {
+    let dir = project(&[("deep.py", &deep()), ("ok.py", "y = 1\n")]);
+    let lint = rasp(dir.path(), &["lint"]);
+    let run = rasp(dir.path(), &["fmt", "--check"]);
+    assert_eq!(run.status.code(), Some(2), "{lint:?}\n{run:?}");
+    assert!(said(&run).contains("deep.py"), "{run:?}");
+}
+
+#[test]
+fn a_changed_nested_config_reformats_an_unchanged_file() {
+    let dir = project(&[
+        ("pkg/__init__.py", ""),
+        ("pkg/sub/__init__.py", ""),
+        ("pkg/sub/ruff.toml", "line-length = 80\n"),
+        ("pkg/sub/a.py", "value = call(first, second)\n"),
+    ]);
+    let check = || rasp(dir.path(), &["fmt", "--check"]).status.code();
+    assert_eq!(check(), Some(0));
+    std::fs::write(dir.path().join("pkg/sub/ruff.toml"), "line-length = 20\n").unwrap();
+    assert_eq!(check(), Some(1));
+}
+
+#[test]
+fn a_broken_config_in_a_folder_nobody_checks_is_not_an_error() {
+    let dir = project(&[
+        ("a.py", "x = 1\n"),
+        ("node_modules/tool/ruff.toml", "nonsense = 1\n"),
+        ("vendor/tool/ruff.toml", "nonsense = 1\n"),
+        (".venv/lib/pyproject.toml", "[tool.ruff]\nnonsense = 1\n"),
+    ]);
+    for args in [&["fmt", "--check"][..], &["lint"]] {
+        let run = rasp(dir.path(), args);
+        assert_eq!(run.status.code(), Some(0), "{run:?}");
+        assert!(!said(&run).contains("nonsense"), "{run:?}");
+    }
+}

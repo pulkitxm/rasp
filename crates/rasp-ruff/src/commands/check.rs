@@ -74,7 +74,7 @@ pub(crate) fn check(
 
     // Load the caches.
     let caches = if cache.is_enabled() {
-        Some(PackageCacheMap::init(&package_roots, &resolver, recalls))
+        Some(PackageCacheMap::init(&package_roots, &resolver))
     } else {
         None
     };
@@ -117,6 +117,7 @@ pub(crate) fn check(
                     noqa,
                     fix_mode,
                     unsafe_fixes,
+                    recalls,
                 )
                 .map_err(|e| {
                     (Some(path.to_path_buf()), {
@@ -208,6 +209,7 @@ fn lint_path(
     noqa: flags::Noqa,
     fix_mode: flags::FixMode,
     unsafe_fixes: UnsafeFixes,
+    recalls: bool,
 ) -> Result<Diagnostics> {
     let result = catch_unwind(|| {
         crate::diagnostics::lint_path(
@@ -220,6 +222,7 @@ fn lint_path(
             noqa,
             fix_mode,
             unsafe_fixes,
+            recalls,
         )
     });
 

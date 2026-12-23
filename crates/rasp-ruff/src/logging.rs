@@ -15,6 +15,7 @@ pub(crate) fn warnings() -> usize {
 }
 
 pub(crate) fn set_up_logging(level: LogLevel) -> Result<()> {
+    let shown = level > LogLevel::Quiet;
     fern::Dispatch::new()
         .format(|out, message, record| match record.level() {
             Level::Error => out.finish(format_args!(
@@ -40,16 +41,18 @@ pub(crate) fn set_up_logging(level: LogLevel) -> Result<()> {
         .level(match level {
             LogLevel::Default => LevelFilter::Info,
             LogLevel::Verbose => LevelFilter::Debug,
-            LogLevel::Quiet | LogLevel::Silent => LevelFilter::Off,
+            LogLevel::Quiet | LogLevel::Silent => LevelFilter::Warn,
         })
         .level_for("globset", LevelFilter::Warn)
         .level_for("ty_python_semantic", LevelFilter::Warn)
         .level_for("salsa", LevelFilter::Warn)
-        .chain(fern::Output::call(|record| {
+        .chain(fern::Output::call(move |record| {
             if record.level() <= Level::Warn {
                 WARNINGS.set(WARNINGS.get() + 1);
             }
-            writeln!(io::stderr().lock(), "{}", record.args()).ok();
+            if shown {
+                writeln!(io::stderr().lock(), "{}", record.args()).ok();
+            }
         }))
         .apply()?;
     Ok(())

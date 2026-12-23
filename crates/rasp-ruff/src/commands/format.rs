@@ -110,7 +110,7 @@ pub(crate) fn format(
         #[cfg(debug_assertions)]
         crate::warn_user!("Detected debug build without --no-cache.");
 
-        Some(PackageCacheMap::init(&package_roots, resolver, false))
+        Some(PackageCacheMap::init(&package_roots, resolver))
     };
 
     let start = Instant::now();

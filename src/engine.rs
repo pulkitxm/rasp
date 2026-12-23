@@ -502,7 +502,7 @@ fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
     is_pruned_name(start, dir, vendored) || dir.join(walk::VIRTUALENV).is_file()
 }
 
-fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
+pub(crate) fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
     dir.file_name().is_some_and(|name| {
         let name = name.to_string_lossy();
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
@@ -543,9 +543,12 @@ pub(crate) fn may_be_ignored(top: &Path, file: &Path, vendored: bool) -> bool {
 }
 
 pub(crate) fn is_vendored(dir: &Path) -> bool {
+    has_vendored_name(dir) && !is_jvm_package(dir)
+}
+
+pub(crate) fn has_vendored_name(dir: &Path) -> bool {
     dir.file_name()
         .is_some_and(|name| VENDORED.contains(&name.to_string_lossy().as_ref()))
-        && !is_jvm_package(dir)
 }
 
 fn in_source_tree(start: &Path, dir: &Path) -> bool {

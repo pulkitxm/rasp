@@ -112,6 +112,7 @@ pub(crate) fn overrides(
     root: &Path,
     targets: &[PathBuf],
     user_args: &[OsString],
+    surveys: &crate::survey::Surveys,
 ) -> Result<(Vec<String>, Vec<Unreadable>)> {
     let mut notes = Vec::new();
     let mut python = crate::fmt::Options::from_rasp(&config.fmt.options, &mut notes);
@@ -162,7 +163,8 @@ pub(crate) fn overrides(
     if !config.lint.python.is_empty() {
         values.push(ruff_sections(&config.lint.python).to_string());
     }
-    let excluded = crate::ruff_excludes::excluded(root, config, targets, !fixed_config(user_args))?;
+    let excluded =
+        crate::ruff_excludes::excluded(root, config, targets, !fixed_config(user_args), surveys)?;
     if !excluded.globs.is_empty() {
         let globs = toml::Value::Array(
             excluded

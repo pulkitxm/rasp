@@ -11,7 +11,9 @@ use colored::Colorize;
 use log::{debug, warn};
 use ruff_db::diagnostic::Diagnostic;
 use ruff_linter::codes::Rule;
-use ruff_linter::linter::{FixTable, FixerResult, LinterResult, ParseSource, lint_fix, lint_only};
+use ruff_linter::linter::{
+    FixTable, FixerResult, LinterResult, ParseSource, lint_fix, lint_only, parse_unchecked_source,
+};
 use ruff_linter::package::PackageRoot;
 use ruff_linter::packaging::detect_package_root;
 use ruff_linter::settings::types::UnsafeFixes;
@@ -28,8 +30,9 @@ use ruff_workspace::script::script;
 use rustc_hash::FxHashMap;
 
 use crate::args::ConfigArguments;
-use crate::cache::{Cache, FileCacheKey, ScriptCacheMode};
+use crate::cache::{Cache, FileCache, FileCacheKey, ScriptCacheMode};
 use crate::findings::Finding;
+use crate::recall;
 
 /// A collection of [`Diagnostic`]s and additional information needed to render them.
 ///
@@ -196,6 +199,7 @@ pub(crate) fn lint_path(
     noqa: flags::Noqa,
     fix_mode: flags::FixMode,
     unsafe_fixes: UnsafeFixes,
+    recalls: bool,
 ) -> Result<Diagnostics> {
     let settings = &project.settings.linter;
     let source_type = settings.extension.get_source_type(path);
@@ -209,21 +213,22 @@ pub(crate) fn lint_path(
 
             let cache_key = FileCacheKey::from_path(path, script_mode, &project.settings, cache)
                 .context("Failed to create cache key")?;
-            if let Some(cached) = cache.get(relative_path, &cache_key) {
-                if cached.linted() {
-                    return Ok(Diagnostics::default());
-                }
-                let recalled = cached.recalled().filter(|_| fix_mode.is_generate());
-                if let Some(findings) = recalled.and_then(|recalled| {
+            let recalled = cache
+                .get(relative_path, &cache_key)
+                .and_then(FileCache::linted)
+                .filter(|recalled| {
+                    recalled.findings.is_empty() || (recalls && fix_mode.is_generate())
+                })
+                .filter(|recalled| {
                     cache
                         .surroundings(&project.settings)
-                        .recall(package, recalled)
-                }) {
-                    return Ok(Diagnostics {
-                        recalled: findings,
-                        ..Diagnostics::default()
-                    });
-                }
+                        .still_holds(package, recalled)
+                });
+            if let Some(recalled) = recalled {
+                return Ok(Diagnostics {
+                    recalled: recalled.findings.clone(),
+                    ..Diagnostics::default()
+                });
             }
 
             // Stash the file metadata for later so when we update the cache it reflects the prerun
@@ -323,6 +328,7 @@ pub(crate) fn lint_path(
         }
     };
     caching = caching.filter(|_| script_mode.allows(script.as_ref()));
+    let outer_package = package;
     let package = script.as_ref().map_or(package, |script| {
         script.package_root(path, &project.settings.linter, package, package_roots)
     });
@@ -330,6 +336,11 @@ pub(crate) fn lint_path(
         &script.settings(&project.settings).linter
     });
 
+    let parse = |source_kind: &SourceKind| {
+        let target_version = settings.resolve_target_version(path).parser_version();
+        parse_unchecked_source(source_kind, source_type, target_version)
+    };
+    let mut modules = None;
     let warnings = crate::logging::warnings();
     // Lint the file.
     let (result, transformed, fixed) =
@@ -386,6 +397,10 @@ pub(crate) fn lint_path(
                 (result, transformed, fixed)
             }
         } else {
+            let parsed = parse(&source_kind);
+            modules = caching
+                .is_some()
+                .then(|| recall::imported(path, package, &parsed));
             let result = lint_only(
                 path,
                 package,
@@ -393,7 +408,7 @@ pub(crate) fn lint_path(
                 noqa,
                 &source_kind,
                 source_type,
-                ParseSource::None,
+                ParseSource::Precomputed(parsed),
             );
             let transformed = source_kind;
             let fixed = FixTable::default();
@@ -422,23 +437,20 @@ pub(crate) fn lint_path(
             flags::FixMode::Apply | flags::FixMode::Diff => fixed.is_empty(),
         };
 
-        let linted = diagnostics.inner.is_empty() && use_fixes;
-        let remembers = !linted
-            && fix_mode.is_generate()
-            && script.is_none()
-            && warnings == crate::logging::warnings();
-        let recalled = if remembers {
+        let whole = use_fixes && (fix_mode.is_generate() || diagnostics.inner.is_empty());
+        let recalled = if whole && warnings == crate::logging::warnings() {
+            let modules =
+                modules.unwrap_or_else(|| recall::imported(path, package, &parse(&transformed)));
             cache.surroundings(&project.settings).remember(
                 path,
-                package,
-                transformed.source_code(),
-                source_type,
+                outer_package,
+                modules,
                 &diagnostics,
             )
         } else {
             None
         };
-        cache.set_linted(relative_path.to_owned(), &key, linted, recalled);
+        cache.set_linted(relative_path.to_owned(), &key, recalled);
     }
 
     Ok(Diagnostics {
