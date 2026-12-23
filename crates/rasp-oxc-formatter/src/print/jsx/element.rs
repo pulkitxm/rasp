@@ -58,12 +58,10 @@ impl<'a> AnyJsxTagWithChildren<'a, '_> {
 
     /// The parent has to hold them, not a node further out: `a || (<A /> // c⏎)`, not `(a || <A /> // c⏎)`.
     /// Those on their own lines lead what follows in the parent: `(<A />⏎ // c⏎) || b`.
-    fn takes_comments_behind(&self, comments: &[Comment], f: &JsFormatter<'_, 'a>) -> bool {
+    fn takes_comments_behind(&self, comments: &[Comment]) -> bool {
         let span = self.span();
         let parent = self.parent();
-        if comments.last().is_some_and(|last| last.span.end > parent.span().end)
-            || comments.iter().any(|comment| f.comments().is_suppression_comment(comment))
-        {
+        if comments.last().is_some_and(|last| last.span.end > parent.span().end) {
             return false;
         }
         if !comments.iter().any(Comment::preceded_by_newline) {
@@ -114,12 +112,12 @@ impl<'a> AnyJsxTagWithChildren<'a, '_> {
             f.context().comments().comments_before_character(self.span().end, b'}')
         } else if let Some(comments) =
             f.context().comments().comments_before_closing_paren(self.span().end)
-            && self.takes_comments_behind(comments, f)
+            && self.takes_comments_behind(comments)
         {
             // With those behind the parentheses: `((<a /> /* b */) /* c */)`, `{(<a /> /* b */) /* c */}`
             let all = f.context().comments().comments_behind_parentheses(comments[0].span.start);
             let ends_line = comments.last().is_some_and(Comment::is_line);
-            if !(ends_line && self.has_following_node()) && self.takes_comments_behind(all, f) {
+            if !(ends_line && self.has_following_node()) && self.takes_comments_behind(all) {
                 FormatTrailingComments::Comments(all).fmt(f);
             } else {
                 FormatTrailingComments::Comments(comments).fmt(f);
