@@ -2239,56 +2239,21 @@ fn python_only(
     Some(python::parse(mode, &args, overrides).unwrap_or_else(|error| error.exit()))
 }
 
-fn without_too_deep(
-    invocation: python::Invocation,
-    prepared: &Prepared,
-    level: LogLevel,
-    others: Option<python::Others>,
-) -> Result<(Option<python::Invocation>, u8, PythonFiles)> {
-    let found = python::formattable(
-        &prepared.root,
-        &invocation.user_args,
-        &prepared.overrides,
-        others,
-    )?;
-    let counted = PythonFiles {
-        formattable: found.files.len(),
-        too_deep: found.too_deep.len(),
-    };
-    if found.too_deep.is_empty() {
-        let any = !found.files.is_empty();
-        return Ok((any.then_some(invocation), 0, counted));
+fn say_too_deep(paths: &[PathBuf], level: LogLevel) -> Result<()> {
+    if paths.is_empty() || level < LogLevel::Error {
+        return Ok(());
     }
-    if level >= LogLevel::Error {
-        let cwd = std::env::current_dir()?;
-        let mut err = std::io::stderr().lock();
-        for path in &found.too_deep {
-            writeln!(
-                err,
-                "error: Failed to format {}: nested more than {} levels deep, too deep to format",
-                path.strip_prefix(&cwd).unwrap_or(path).display(),
-                fmt::depth::MAX_NESTING
-            )?;
-        }
+    let cwd = std::env::current_dir()?;
+    let mut err = std::io::stderr().lock();
+    for path in paths {
+        writeln!(
+            err,
+            "error: Failed to format {}: nested more than {} levels deep, too deep to format",
+            path.strip_prefix(&cwd).unwrap_or(path).display(),
+            fmt::depth::MAX_NESTING
+        )?;
     }
-    if found.files.is_empty() {
-        return Ok((None, 2, counted));
-    }
-    let args: Vec<OsString> = invocation
-        .user_args
-        .iter()
-        .filter(|arg| {
-            !invocation
-                .files
-                .iter()
-                .any(|file| file.as_os_str() == arg.as_os_str())
-        })
-        .cloned()
-        .chain(found.files.iter().map(|file| file.as_os_str().to_owned()))
-        .collect();
-    let invocation = python::parse(python::Mode::Format, &args, &prepared.overrides)
-        .unwrap_or_else(|error| error.exit());
-    Ok((Some(invocation), 2, counted))
+    Ok(())
 }
 
 struct Ruff {
@@ -2301,35 +2266,29 @@ enum Native {
     Report(fmt::Report),
 }
 
-#[derive(Debug, Clone, Copy)]
-struct PythonFiles {
-    formattable: usize,
-    too_deep: usize,
-}
-
 fn python_tally(
-    files: PythonFiles,
     captured: Option<&ruff_capture::Captured>,
+    too_deep: usize,
 ) -> Option<output::Others> {
     let Some(captured) = captured else {
-        return (files.too_deep > 0).then_some(output::Others {
+        return (too_deep > 0).then_some(output::Others {
             changed: 0,
-            failed: files.too_deep,
-            files: files.too_deep,
+            failed: too_deep,
+            files: too_deep,
             duration: std::time::Duration::ZERO,
         });
     };
     let tally = captured.tally?;
     let accounted = tally.changed + tally.unchanged;
     let failed = if captured.code >= 2 {
-        files.formattable.saturating_sub(accounted).max(1)
+        captured.files.saturating_sub(accounted).max(1)
     } else {
         0
     };
     Some(output::Others {
         changed: tally.changed,
-        failed: failed + files.too_deep,
-        files: accounted + failed + files.too_deep,
+        failed: failed + too_deep,
+        files: accounted + failed + too_deep,
         duration: captured.duration,
     })
 }
@@ -2361,11 +2320,6 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             .paths
             .iter()
             .all(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "md"));
-    let python::Discovered { blocks, others } = if stdin || only_plain_files {
-        python::Discovered::default()
-    } else {
-        python::discovered(&prepared.ruff_args, &prepared.overrides).unwrap_or_default()
-    };
     let range = flags.span()?;
     let mut codes = Vec::new();
     prepared.unreadable.retain(|config| config.holds_python);
@@ -2375,43 +2329,75 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
         codes.push(2);
     }
-    let mut native = true;
+    let python = prepared
+        .invocation
+        .take()
+        .and_then(|invocation| python_targets(invocation, &flags, &rest, &prepared.overrides));
+    let native = python
+        .as_ref()
+        .is_none_or(|python| !python.stdin && python.range.is_none());
+    let summarized = native && !flags.diff;
+    let whole = python
+        .as_ref()
+        .is_some_and(|python| python.user_args == prepared.ruff_args);
+    let mut run = None;
+    match python {
+        Some(python) if python.stdin => codes.push(python::run(python)?),
+        Some(python) => {
+            let terse = summarized && (flags.list_different || flags.level() < LogLevel::Log);
+            run = Some(ruff_capture::Run::start(python, summarized, terse));
+        }
+        None => {}
+    }
+    let found = run.as_ref().map(|run| match run {
+        Ok(run) => run.find().map(|found| (run, found)),
+        Err(error) => Err(anyhow::anyhow!("{error:#}")),
+    });
+    let blocks = if stdin || only_plain_files {
+        python::Blocks::default()
+    } else {
+        match &found {
+            Some(Ok((_, found))) if whole => found.blocks(),
+            _ => python::blocks(&prepared.ruff_args, &prepared.overrides).unwrap_or_default(),
+        }
+    };
     let mut ruff = None;
-    if let Some(invocation) = prepared.invocation.take()
-        && let Some(invocation) = python_targets(invocation, &flags, &rest, &prepared.overrides)
-    {
-        native = !invocation.stdin && invocation.range.is_none();
-        if invocation.stdin {
-            codes.push(python::run(invocation)?);
-        } else {
-            let summarized = native && !flags.diff;
-            match format_python(invocation, &prepared, others, &flags, summarized) {
-                Ok((code, python)) => {
-                    codes.push(code);
-                    ruff = python;
-                }
-                Err(error) => {
+    if let Some(found) = found {
+        match found.and_then(|(run, found)| run.format(found)) {
+            Ok((captured, too_deep)) => {
+                say_too_deep(&too_deep, flags.level())?;
+                if !too_deep.is_empty() {
                     codes.push(2);
-                    if flags.level() >= LogLevel::Error {
-                        writeln!(std::io::stderr().lock(), "error: {error:#}")?;
-                    }
-                    ruff = summarized.then_some(Ruff {
-                        captured: None,
-                        others: Some(output::Others {
-                            changed: 0,
-                            failed: 1,
-                            files: 1,
-                            duration: std::time::Duration::ZERO,
-                        }),
-                    });
                 }
+                codes.extend(captured.as_ref().map(|captured| captured.code));
+                if summarized {
+                    ruff = Some(Ruff {
+                        others: python_tally(captured.as_ref(), too_deep.len()),
+                        captured,
+                    });
+                } else if let Some(captured) = captured {
+                    captured.print(false)?;
+                }
+            }
+            Err(error) => {
+                codes.push(2);
+                if flags.level() >= LogLevel::Error {
+                    writeln!(std::io::stderr().lock(), "error: {error:#}")?;
+                }
+                ruff = summarized.then_some(Ruff {
+                    captured: None,
+                    others: Some(output::Others {
+                        changed: 0,
+                        failed: 1,
+                        files: 1,
+                        duration: std::time::Duration::ZERO,
+                    }),
+                });
             }
         }
     }
     if native {
         codes.push(format_web(&prepared, &flags, range, ruff.as_ref(), blocks)?);
-    } else if let Some(captured) = ruff.as_ref().and_then(|ruff| ruff.captured.as_ref()) {
-        captured.print(false)?;
     }
     Ok(combine(&codes))
 }
@@ -2424,39 +2410,6 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn format_python(
-    invocation: python::Invocation,
-    prepared: &Prepared,
-    others: Option<python::Others>,
-    flags: &WebFlags,
-    summarized: bool,
-) -> Result<(u8, Option<Ruff>)> {
-    let terse = flags.list_different || flags.level() < LogLevel::Log;
-    let (invocation, code, files) = without_too_deep(invocation, prepared, flags.level(), others)?;
-    let invocation = invocation.map(|invocation| {
-        python::without_markdown(invocation, &prepared.overrides)
-            .unwrap_or_else(|error| error.exit())
-    });
-    let mut codes = vec![code];
-    let captured = match invocation {
-        Some(invocation) if summarized => {
-            let captured = ruff_capture::run_captured(&invocation, terse)?;
-            codes.push(captured.code);
-            Some(captured)
-        }
-        Some(invocation) => {
-            codes.push(python::run(invocation)?);
-            None
-        }
-        None => None,
-    };
-    let ruff = summarized.then(|| Ruff {
-        others: python_tally(files, captured.as_ref()),
-        captured,
-    });
-    Ok((codes.into_iter().max().unwrap_or(0), ruff))
 }
 
 fn format_web(

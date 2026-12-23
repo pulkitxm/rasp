@@ -22,11 +22,6 @@ pub(crate) struct Invocation {
     pub(crate) standalone: bool,
 }
 
-pub(crate) struct Formattable {
-    pub(crate) files: Vec<PathBuf>,
-    pub(crate) too_deep: Vec<PathBuf>,
-}
-
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Blocks;
 
@@ -45,39 +40,39 @@ impl Blocks {
     }
 }
 
-#[derive(Debug, Default)]
-pub(crate) struct Discovered {
-    pub(crate) blocks: Blocks,
-    pub(crate) others: Option<Others>,
+pub(crate) const fn blocks(_: &[OsString], _: &[String]) -> Result<Blocks> {
+    Ok(Blocks)
 }
 
-#[derive(Debug)]
-pub(crate) struct Others;
+pub(crate) struct Session;
 
-pub(crate) const fn discovered(_: &[OsString], _: &[String]) -> Result<Discovered> {
-    Ok(Discovered {
-        blocks: Blocks,
-        others: None,
-    })
+pub(crate) struct Found<'a>(std::marker::PhantomData<&'a Session>);
+
+#[derive(Default)]
+pub(crate) struct Formatted {
+    pub(crate) code: u8,
+    pub(crate) attempted: usize,
+    pub(crate) too_deep: Vec<PathBuf>,
 }
 
-pub(crate) const fn without_markdown(
-    invocation: Invocation,
-    _: &[String],
-) -> Result<Invocation, clap::Error> {
-    Ok(invocation)
+impl Session {
+    pub(crate) const fn start(_: Invocation) -> Result<Self> {
+        Ok(Self)
+    }
+
+    pub(crate) const fn find(&self) -> Result<Found<'_>> {
+        Ok(Found(std::marker::PhantomData))
+    }
 }
 
-pub(crate) const fn formattable(
-    _: &Path,
-    _: &[OsString],
-    _: &[String],
-    _: Option<Others>,
-) -> Result<Formattable> {
-    Ok(Formattable {
-        files: Vec::new(),
-        too_deep: Vec::new(),
-    })
+impl Found<'_> {
+    pub(crate) const fn blocks(&self) -> Blocks {
+        Blocks
+    }
+
+    pub(crate) fn format(self, _: &mut (dyn std::io::Write + Send)) -> Result<Formatted> {
+        Ok(Formatted::default())
+    }
 }
 
 pub(crate) const fn flag_takes_value(_: &str) -> Option<bool> {

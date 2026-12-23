@@ -25,6 +25,7 @@ use crate::args::{
 };
 pub use crate::findings::{Finding, Position};
 use crate::printer::{Flags as PrinterFlags, Printer};
+pub use crate::session::{DepthLimit, Formatted, Found, Project};
 
 pub mod args;
 mod cache;
@@ -33,10 +34,11 @@ mod diagnostics;
 mod findings;
 mod printer;
 pub mod resolve;
+mod session;
 mod stdin;
 mod version;
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub enum ExitStatus {
     /// Linting was successful and there were no linting errors.
     Success,
@@ -147,7 +149,7 @@ pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {
     }
 }
 
-fn set_up(args: &Args) -> Result<()> {
+pub fn set_up(args: &Args) -> Result<()> {
     // Set color before so all outputs are properly colored
     let color = TerminalColor::resolve(args.global_options.color);
     colored::control::set_override(color.should_colorize(&io::stdout()));
@@ -238,7 +240,9 @@ fn format(args: FormatCommand, global_options: GlobalConfigArgs) -> Result<ExitS
     if is_stdin(&cli.files, cli.stdin_filename.as_deref()) {
         commands::format_stdin::format_stdin(&cli, &config_arguments, &root_project)
     } else {
-        commands::format::format(cli, &config_arguments, &root_project)
+        let project = Project::new(cli, config_arguments, root_project);
+        let formatted = project.find()?.format(&DepthLimit::none(), &mut stdout())?;
+        Ok(formatted.status)
     }
 }
 

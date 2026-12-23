@@ -42,9 +42,10 @@ use ruff_workspace::resolver::{
 use ruff_workspace::script::{ScriptSettingsError, script};
 use ruff_workspace::{FormatterSettings, Settings};
 
+use crate::ExitStatus;
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::cache::{Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode};
-use crate::{ExitStatus, resolve_default_files};
+use crate::session::{DepthLimit, Formatted};
 
 #[derive(Debug, Copy, Clone, is_macro::Is)]
 pub(crate) enum FormatMode {
@@ -70,19 +71,19 @@ impl FormatMode {
 
 /// Format a set of files, and return the exit status.
 pub(crate) fn format(
-    cli: FormatArguments,
+    cli: &FormatArguments,
     config_arguments: &ConfigArguments,
-    root_project: &RootProject,
-) -> Result<ExitStatus> {
-    let mode = FormatMode::from_cli(&cli);
-    let files = resolve_default_files(cli.files, false);
-    let (paths, resolver) = project_files_in_path(&files, root_project, config_arguments)?;
-
-    let output_format = root_project.project.settings.output_format;
+    paths: Vec<Result<ResolvedFile, ignore::Error>>,
+    resolver: &Resolver<'_>,
+    output_format: OutputFormat,
+    limit: &DepthLimit,
+    out: &mut (dyn Write + Send),
+) -> Result<Formatted> {
+    let mode = FormatMode::from_cli(cli);
 
     if paths.is_empty() {
         warn_user_once!("No Python files found under the given path(s)");
-        return Ok(ExitStatus::Success);
+        return Ok(Formatted::nothing());
     }
 
     if cli.range.is_some() && paths.len() > 1 {
@@ -111,7 +112,7 @@ pub(crate) fn format(
         #[cfg(debug_assertions)]
         crate::warn_user!("Detected debug build without --no-cache.");
 
-        Some(PackageCacheMap::init(&package_roots, &resolver))
+        Some(PackageCacheMap::init(&package_roots, resolver))
     };
 
     let start = Instant::now();
@@ -160,6 +161,7 @@ pub(crate) fn format(
                                 mode,
                                 cli.range,
                                 cache,
+                                limit,
                             )
                         }) {
                             Ok(inner) => inner.map(|result| FormatPathResult {
@@ -191,6 +193,13 @@ pub(crate) fn format(
     // Store the caches.
     caches.persist()?;
 
+    let too_deep = limit.take();
+    let ignored = errors
+        .iter()
+        .filter(|error| matches!(error, FormatCommandError::Ignore(_)))
+        .count();
+    let attempted = results.len() + errors.len() - ignored - too_deep.len();
+
     // Report on any errors.
     //
     // We only convert errors to `Diagnostic`s in `Check` mode, otherwise we fall back on printing
@@ -205,7 +214,7 @@ pub(crate) fn format(
 
     let results = FormatResults::new(results.as_slice(), mode);
     if config_arguments.log_level > LogLevel::Silent && !mode.is_write() {
-        let mut writer = BufWriter::new(stdout().lock());
+        let mut writer = BufWriter::new(&mut *out);
         if mode.is_check() {
             results.write_changed(&mut writer, output_format, &errors)?;
         } else {
@@ -220,34 +229,21 @@ pub(crate) fn format(
             // Allow piping the diff to e.g. a file by writing the summary to stderr
             results.write_summary(&mut stderr().lock())?;
         } else if output_format.is_human_readable() {
-            results.write_summary(&mut stdout().lock())?;
+            results.write_summary(out)?;
         }
     }
 
-    match mode {
-        FormatMode::Write => {
-            if errors.is_empty() {
-                if cli.exit_non_zero_on_format && results.any_formatted() {
-                    Ok(ExitStatus::Failure)
-                } else {
-                    Ok(ExitStatus::Success)
-                }
-            } else {
-                Ok(ExitStatus::Error)
-            }
-        }
-        FormatMode::Check | FormatMode::Diff => {
-            if errors.is_empty() {
-                if results.any_formatted() {
-                    Ok(ExitStatus::Failure)
-                } else {
-                    Ok(ExitStatus::Success)
-                }
-            } else {
-                Ok(ExitStatus::Error)
-            }
-        }
-    }
+    let status = match mode {
+        _ if !errors.is_empty() => ExitStatus::Error,
+        FormatMode::Write if !cli.exit_non_zero_on_format => ExitStatus::Success,
+        _ if results.any_formatted() => ExitStatus::Failure,
+        _ => ExitStatus::Success,
+    };
+    Ok(Formatted {
+        status,
+        attempted,
+        too_deep,
+    })
 }
 
 /// Format the file at the given [`Path`].
@@ -260,6 +256,7 @@ pub(crate) fn format_path(
     mode: FormatMode,
     range: Option<FormatRange>,
     cache: Option<&Cache>,
+    limit: &DepthLimit,
 ) -> Result<FormatResult, FormatCommandError> {
     let script_mode = ScriptCacheMode::new(project.settings.preview, source_type, overrides);
     if let Some(cache) = cache {
@@ -283,6 +280,10 @@ pub(crate) fn format_path(
             return Err(FormatCommandError::Read(Some(path.to_path_buf()), err));
         }
     };
+
+    if limit.refuses(path, unformatted.source_code()) {
+        return Ok(FormatResult::Skipped);
+    }
 
     let script = script(
         project,
@@ -640,7 +641,7 @@ impl<'a> FormatResults<'a> {
     }
 
     /// Write a summary of the formatting results to the given writer.
-    fn write_summary(&self, f: &mut impl Write) -> io::Result<()> {
+    fn write_summary(&self, f: &mut (impl Write + ?Sized)) -> io::Result<()> {
         // Compute the number of changed and unchanged files.
         let mut changed = 0u32;
         let mut unchanged = 0u32;

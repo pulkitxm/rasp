@@ -19,7 +19,7 @@ use tempfile::NamedTempFile;
 use ruff_cache::{CacheKey, CacheKeyHasher};
 use ruff_linter::package::PackageRoot;
 use ruff_linter::settings::types::PreviewMode;
-use ruff_linter::{VERSION, warn_user};
+use ruff_linter::warn_user;
 use ruff_macros::CacheKey;
 use ruff_python_ast::SourceType;
 use ruff_workspace::Settings;
@@ -27,6 +27,8 @@ use ruff_workspace::resolver::Resolver;
 use ruff_workspace::script::{Script, should_read_script_metadata};
 
 use crate::args::ConfigArguments;
+
+const OWN_CACHE: &str = concat!("rasp-", env!("CARGO_PKG_VERSION"));
 
 /// [`Path`] that is relative to the package root in [`PackageCache`].
 pub(crate) type RelativePath = Path;
@@ -139,7 +141,7 @@ impl Cache {
         debug_assert!(package_root.is_absolute(), "package root not canonicalized");
 
         let key = format!("{}", cache_key(&package_root, settings));
-        let path = PathBuf::from_iter([&settings.cache_dir, Path::new(VERSION), Path::new(&key)]);
+        let path = PathBuf::from_iter([&settings.cache_dir, Path::new(OWN_CACHE), Path::new(&key)]);
 
         let serialized = match fs::read(&path) {
             Ok(serialized) => serialized,
@@ -422,7 +424,7 @@ fn cache_key(package_root: &Path, settings: &Settings) -> u64 {
 /// Initialize the cache at the specified `Path`.
 fn init(path: &Path) -> Result<()> {
     // Create the cache directories.
-    fs::create_dir_all(path.join(VERSION))?;
+    fs::create_dir_all(path.join(OWN_CACHE))?;
 
     // Add the CACHEDIR.TAG.
     cachedir::ensure_tag(path)?;
