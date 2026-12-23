@@ -178,7 +178,9 @@ fn parse_root<'a>(
     // and because every span, `blanks` and `fm.raw` then share one offset space.
     // The printer slices the blanked copy too, so that such a body line prints as the parser read it (`   <div>`),
     // not as the delimiter again.
-    let front_matter = parse_page_front_matter(unblanked).or_else(|| open_front_matter(unblanked));
+    let front_matter = draft_front_matter(unblanked)
+        .or_else(|| parse_page_front_matter(unblanked))
+        .or_else(|| open_front_matter(unblanked));
     let mut source: &'a str = match &front_matter {
         Some(fm) => allocator.alloc_str(&blank_front_matter(unblanked, fm.raw.len())),
         None => unblanked,
@@ -255,6 +257,34 @@ fn write_document<'a>(parsed: &ParsedMarkdown<'a>, f: &mut MarkdownFormatter<'_,
         }
     }
     print::write_root(parsed.root, f);
+}
+
+fn draft_front_matter(source: &str) -> Option<FrontMatter<'_>> {
+    let start = "---\n".len();
+    let mut end = start;
+    for line in source.strip_prefix("---\n")?.split_inclusive('\n') {
+        let line_end = line.trim_end();
+        if line_end == "---" {
+            return None;
+        }
+        if is_draft_section(line_end) {
+            return Some(FrontMatter {
+                raw: &source[..end + line_end.len()],
+                value: &source[start..end.saturating_sub(1).max(start)],
+                start_delimiter: "---",
+                end_delimiter: line_end,
+                explicit_language: None,
+            });
+        }
+        end += line.len();
+    }
+    None
+}
+
+fn is_draft_section(line: &str) -> bool {
+    line.strip_prefix("--- ").is_some_and(|name| {
+        matches!(name, "abstract" | "middle" | "back") || name.starts_with("note_")
+    })
 }
 
 fn open_front_matter(source: &str) -> Option<FrontMatter<'_>> {
