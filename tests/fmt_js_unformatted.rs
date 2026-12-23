@@ -1969,6 +1969,33 @@ fn a_line_comment_in_front_of_other_comments_of_a_tag_stays_in_the_tag() {
 }
 
 #[test]
+fn a_comment_in_a_suppressed_arrow_body_prints_once() {
+    assert_keeps(
+        "a.ts",
+        "const a = /* prettier-ignore */ async b => c => ({ d } /* e */);
+f((b) =>
+  // prettier-ignore
+  ({ c } /* d */),
+);
+export function h(// c
+ a: b): // prettier-ignore
+c;
+",
+    );
+    assert_formats_to(
+        "a.js",
+        "const a = b => // prettier-ignore
+ ({ c } /* d */
+);
+",
+        "const a = (b) =>
+  // prettier-ignore
+  ({ c }); /* d */
+",
+    );
+}
+
+#[test]
 fn a_chain_of_two_calls_prints_as_in_the_second_run_of_prettier() {
     let options = r#"{"endOfLine":"auto"}"#;
     let first = format_stdin(&prettier(), &[], options, "chain.ts", SHORT_CHAINS);

@@ -257,13 +257,17 @@ impl<'a> Format<'a, JsFormatContext<'a>> for StatementTerminator {
 
 /// Prints the comments that [`trailing_comments_to_move_behind_semicolon`] returned,
 /// and the own-line comments in the dropped parentheses, which trail the content too.
+/// The verbatim text of suppressed content has already printed the comments in it.
 pub fn write_comments_behind_semicolon<'a>(
     trailing_comments: &'a [Comment],
     content_end: u32,
     node_end: u32,
     f: &mut JsFormatter<'_, 'a>,
 ) {
-    write!(f, FormatTrailingComments::Comments(trailing_comments));
+    let printed_end = f.comments().printed_comments().last().map_or(0, |last| last.span.end);
+    let printed_count =
+        trailing_comments.partition_point(|comment| comment.span.end <= printed_end);
+    write!(f, FormatTrailingComments::Comments(&trailing_comments[printed_count..]));
     let end = f.comments().end_including_source_parens(content_end, node_end);
     let comments = f.context().comments().comments_before(end);
     write!(f, FormatTrailingComments::Comments(comments));

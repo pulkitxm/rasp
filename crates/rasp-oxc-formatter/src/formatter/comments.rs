@@ -297,6 +297,14 @@ impl<'a> Comments<'a> {
         self.printed_count += self.comments_before_iter(pos).count();
     }
 
+    /// Like [`Self::skip_comments_before`] for text that has printed as written, with the comments in it
+    /// that the view hides: `a = /* prettier-ignore */ b => ({ c } /* d */);`
+    pub fn skip_comments_in_verbatim_text(&mut self, end: u32) {
+        self.printed_count +=
+            self.inner[self.printed_count..].partition_point(|comment| comment.span.end <= end);
+        self.restore_view_limit(self.view_limit);
+    }
+
     /// Temporarily limits the unprinted comments view to only those before the given position.
     /// Returns the previous view limit to allow restoration.
     ///
@@ -317,14 +325,10 @@ impl<'a> Comments<'a> {
 
     /// Restores the view limit to a previously saved value.
     /// This is typically used after temporarily limiting the view with `limit_comments_up_to`.
-    /// Comments printed since [`Self::take_view_limit`] can lie past the saved limit, which is raised to them.
+    /// Verbatim text can hold comments past the saved limit, which is raised to them.
     #[inline]
     pub fn restore_view_limit(&mut self, limit: Option<usize>) {
         self.view_limit = limit.map(|limit| limit.max(self.printed_count));
-    }
-
-    pub fn take_view_limit(&mut self) -> Option<usize> {
-        self.view_limit.take()
     }
 
     /// Saves the current comment processing state for later restoration.
