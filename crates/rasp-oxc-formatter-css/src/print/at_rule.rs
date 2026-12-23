@@ -31,7 +31,7 @@ use crate::{
     context::CssFormatContext,
     format::to_span,
     print::{
-        CssFormatter, format_with, is_glued, media_text, scss,
+        CssFormatter, format_with, is_glued, less, media_text, scss,
         selector::{self, SelectorListStyle},
         selector_text, statement, trim,
         value::{self, ValueContext},
@@ -109,11 +109,8 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
 
     if f.options().variant == crate::options::CssVariant::Less
         && at_rule.block.is_none()
-        && let Some(value) = source
-            .slice_range(name_span.end, region_end)
-            .trim_ascii_start()
-            .strip_prefix(':')
-            .map(str::trim_ascii)
+        && let region = source.slice_range(name_span.end, region_end)
+        && let Some(value) = region.trim_ascii_start().strip_prefix(':').map(str::trim_ascii)
     {
         let comments = f.context().comments().iter_before(region_end).count();
         if value.is_empty() || comments == 1 && value.starts_with("/*") && value.ends_with("*/") {
@@ -122,6 +119,20 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
             if !value.is_empty() {
                 write!(f, space());
             }
+            write!(f, ";");
+            return;
+        }
+        let count = |bracket: char| value.matches(bracket).count();
+        if comments == 0
+            && !value.starts_with('{')
+            && count('(') == count(')')
+            && count('{') == count('}')
+        {
+            let gap = region.len() - region.trim_ascii_end().len();
+            let end = region_end - u32::try_from(gap).unwrap_or(0);
+            let span = Span::new(end - u32::try_from(value.len()).unwrap_or(0), end);
+            write!(f, [":", space()]);
+            less::write_raw_value(span, f);
             write!(f, ";");
             return;
         }

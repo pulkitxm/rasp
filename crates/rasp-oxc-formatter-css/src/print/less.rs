@@ -171,6 +171,13 @@ fn start_of_last_comments(end: u32, f: &CssFormatter<'_, '_>) -> u32 {
     start.filter(|_| is_last).unwrap_or(end)
 }
 
+pub(super) fn write_raw_value(span: Span, f: &mut CssFormatter<'_, '_>) {
+    let settles = settles_as_a_value(f.context().source_text().text_for(&span));
+    if !settles || !value_tree::write_value(span, Place::LessVariable, None, f) {
+        value::write_verbatim_value(span, f);
+    }
+}
+
 fn settles_as_a_value(raw: &str) -> bool {
     let is_sign_alone = raw.starts_with(['+', '-']) && raw[1..].starts_with([' ', '\t', '\n']);
     let calls_a_mixin = raw.match_indices('\n').any(|(at, _)| {

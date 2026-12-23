@@ -1535,3 +1535,14 @@ fn a_selector_after_a_comment_stays_as_it_is_in_supports() {
 ",
     );
 }
+
+#[test]
+fn a_raw_less_variable_without_a_semicolon_is_printed_like_a_value() {
+    check(
+        "a.less",
+        "a{@a: x  ==}
+b{@b: calc(@c -   @d * 2)? }
+@e: rgba(1,2,3,0.70)(26px,18px)
+",
+    );
+}
