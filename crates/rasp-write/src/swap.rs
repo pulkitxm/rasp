@@ -565,7 +565,7 @@ mod tests {
     #[test]
     fn a_kept_text_gets_a_short_name_when_the_long_one_does_not_fit() {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("a".repeat(250));
+        let path = folder.path().canonicalize().unwrap().join("a".repeat(250));
         fs::write(&path, OLD).unwrap();
         let swapped = CASES[0].swap(&path, |point| match point {
             Point::Checked => fs::write(&path, "first").unwrap(),

@@ -194,6 +194,9 @@ fn create(
     while let Ok(target) = std::fs::read_link(&path) {
         path = parent(&path).join(target);
     }
+    if let (Ok(folder), Some(name)) = (std::fs::canonicalize(parent(&path)), path.file_name()) {
+        path = folder.join(name);
+    }
     clear(parent(&path));
     let mut staged = beside(parent(&path), |options| permit(options, 0o666))?;
     staged.write_all(contents)?;

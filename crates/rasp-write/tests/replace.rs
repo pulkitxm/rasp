@@ -42,6 +42,21 @@ fn a_missing_file_is_created() {
 }
 
 #[test]
+fn a_file_with_a_very_long_path_is_created_and_saved() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut folder = directory.path().to_path_buf();
+    folder.extend(std::iter::repeat_n("a folder with a long name, ä", 12));
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("a.txt");
+    assert!(path.as_os_str().len() > 300);
+    rasp_write::create_new(&path, "one").unwrap();
+    rasp_write::update(&path, "one", "two").unwrap();
+    rasp_write::replace(&path, "three").unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "three");
+    assert_eq!(names(&folder), ["a.txt"]);
+}
+
+#[test]
 fn a_second_hard_link_keeps_the_old_text() {
     let (directory, path) = file("a.txt");
     let link = directory.path().join("b.txt");
