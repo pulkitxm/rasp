@@ -122,7 +122,7 @@ fn excluded_by_rubocop(path: &Path) -> bool {
                     .map_or((pattern, false), |folder| (folder, true));
                 !named.contains(['*', '?', '[', '{', '<'])
                     && if whole_folder {
-                        rel.starts_with(named)
+                        rel != Path::new(named) && rel.starts_with(named)
                     } else {
                         rel == Path::new(named)
                     }

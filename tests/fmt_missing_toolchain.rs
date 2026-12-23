@@ -162,7 +162,7 @@ fn files_the_tool_would_leave_alone_need_no_toolchain() {
     write("off/a.rs", b"fn  a( ){}\n");
     write(
         ".rubocop.yml",
-        b"AllCops:\n  Exclude:\n    - \"ex/**/*\"\n    - db/schema.rb\n    - \"one/**\"\n",
+        b"AllCops:\n  Exclude:\n    - \"ex/**/*\"\n    - db/schema.rb\n    - \"one/**\"\n    - \"two.rb/**/*\"\n",
     );
     write("ex/deep/a.rb", b"x  =  1\n");
     write("db/schema.rb", b"x  =  1\n");
@@ -185,6 +185,7 @@ fn files_the_tool_would_leave_alone_need_no_toolchain() {
         "one/deep/a.rb",
         "ex/.hidden/a.rb",
         "config.ru",
+        "two.rb",
         "sub/inherits.rb",
     ];
     write("sub/.rubocop.yml", b"inherit_from: shared.yml\n");
