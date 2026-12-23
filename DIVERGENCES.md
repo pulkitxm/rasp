@@ -1593,7 +1593,7 @@ type Id =
 
 ## TypeScript: a comment before a long union goes behind the first `|` in one run
 
-```ts
+```text
 type Status = // from the API
   /* v2 */ (FirstVeryLongTypeName | SecondVeryLongTypeName | ThirdVeryLongTypeName);
 ```
@@ -1613,8 +1613,11 @@ In `A // a` followed by `& // b` and a union in parentheses, Prettier prints `//
 ## TypeScript: a comment of several lines at the end of `(X | null)` stays in the parentheses
 
 ```ts
-type Rows = (Row | null /* missing
-  rows */)[];
+type Rows = (
+  | Row
+  | null /* missing
+  rows */
+)[];
 ```
 
 Prettier 3.10.3 moves the comment behind the `)`. The `[]` then stands on a new line, and TypeScript ends the type before it: the second run of Prettier prints `type Rows = Row | null;` and `[];`. rasp keeps the comment inside and puts every member on its own line.
