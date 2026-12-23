@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
@@ -7,8 +7,9 @@ use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
 use serde::Deserialize;
 
-use super::Found;
+use super::lint_cache::Linted;
 use super::tool_key::Key;
+use super::{FileFailure, Found, Linter};
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_rust(name: &str) -> bool {
@@ -323,21 +324,39 @@ fn drops_a_comment(before: &str, after: &str) -> bool {
     comments(after) < comments(before) && letters(after) < letters(before)
 }
 
-fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    files
-        .iter()
-        .filter_map(|file| manifest(file))
-        .filter_map(|manifest| {
-            let output = Command::new(program("RASP_CARGO", "cargo")?)
+#[derive(Default)]
+struct Workspaces {
+    roots: BTreeSet<PathBuf>,
+    broken: BTreeMap<String, PathBuf>,
+}
+
+fn workspaces(files: &[PathBuf]) -> Workspaces {
+    let manifests: BTreeSet<PathBuf> = files.iter().filter_map(|file| manifest(file)).collect();
+    let mut workspaces = Workspaces::default();
+    for manifest in manifests {
+        let Some(output) = program("RASP_CARGO", "cargo").and_then(|cargo| {
+            Command::new(cargo)
                 .args(["locate-project", "--workspace", "--message-format=plain"])
                 .arg("--manifest-path")
                 .arg(&manifest)
                 .output()
-                .ok()?;
-            let path = String::from_utf8(output.stdout).ok()?;
-            Some(PathBuf::from(path.trim()).parent()?.to_path_buf())
-        })
-        .collect()
+                .ok()
+        }) else {
+            continue;
+        };
+        if !output.status.success() {
+            _ = workspaces
+                .broken
+                .entry(super::reason(&output))
+                .or_insert(manifest);
+            continue;
+        }
+        let root = String::from_utf8_lossy(&output.stdout);
+        if let Some(root) = Path::new(root.trim()).parent() {
+            _ = workspaces.roots.insert(root.to_path_buf());
+        }
+    }
+    workspaces
 }
 
 #[derive(Deserialize)]
@@ -345,7 +364,36 @@ struct Event {
     reason: String,
     #[serde(default)]
     package_id: String,
+    manifest_path: Option<PathBuf>,
+    target: Option<Target>,
+    profile: Option<Profile>,
+    #[serde(default)]
+    filenames: Vec<PathBuf>,
     message: Option<Message>,
+}
+
+#[derive(Deserialize)]
+struct Target {
+    kind: Vec<String>,
+    src_path: PathBuf,
+    test: bool,
+    #[serde(default, rename = "required-features")]
+    required_features: Vec<String>,
+}
+
+impl Target {
+    fn is_needed_by(&self, same_package: bool) -> bool {
+        self.kind.iter().all(|kind| match kind.as_str() {
+            "test" | "example" | "bench" => false,
+            "bin" => same_package,
+            _ => true,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct Profile {
+    test: bool,
 }
 
 #[derive(Deserialize)]
@@ -357,6 +405,7 @@ struct Suggested {
 struct Fixes {
     suggestions: Vec<(String, rustfix::Suggestion)>,
     broken: BTreeSet<(String, String)>,
+    failed: bool,
 }
 
 #[derive(Deserialize)]
@@ -467,13 +516,7 @@ fn compile_error(code: &str) -> bool {
         .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-fn clippy(
-    cargo: &Path,
-    root: &Path,
-    workspace: &Path,
-    online: bool,
-    fixes: &mut Fixes,
-) -> Result<Vec<Found>> {
+fn run_clippy(cargo: &Path, root: &Path, workspace: &Path, online: bool) -> Result<Option<Output>> {
     let lock = workspace.join("Cargo.lock");
     let had_lock = lock.is_file();
     let locked = had_lock && !ignored(root, &lock);
@@ -506,34 +549,87 @@ fn clippy(
         && !output.status.success()
         && lockfile_refused(&String::from_utf8_lossy(&output.stderr))
     {
-        return Ok(vec![stale_lockfile(root, &lock)]);
+        return Ok(None);
     }
+    Ok(Some(output))
+}
+
+fn clippy(
+    cargo: &Path,
+    root: &Path,
+    workspace: &Path,
+    online: bool,
+    fixes: &mut Fixes,
+) -> Result<Clippy> {
+    let Some(output) = run_clippy(cargo, root, workspace, online)? else {
+        return Ok(Clippy {
+            found: vec![stale_lockfile(root, &workspace.join("Cargo.lock"))],
+            broken: None,
+            errors: Vec::new(),
+            built: None,
+        });
+    };
     let mut found = Vec::new();
+    let mut unplaced = None;
     let mut seen = BTreeSet::new();
+    let mut built = Built::default();
+    let mut errors = Vec::new();
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let Ok(Event {
             reason,
             package_id,
-            message: Some(message),
+            manifest_path,
+            target,
+            profile,
+            filenames,
+            message,
         }) = serde_json::from_str::<Event>(line)
         else {
+            continue;
+        };
+        if !output.status.success()
+            && reason == "compiler-artifact"
+            && let (Some(target), Some(profile)) = (&target, profile)
+        {
+            built.add(workspace, target, &profile, &filenames);
+        }
+        let Some(message) = message else {
             continue;
         };
         if reason != "compiler-message" || !matches!(message.level.as_str(), "error" | "warning") {
             continue;
         }
-        if !seen.insert(message.rendered.clone().unwrap_or_else(|| line.to_owned())) {
-            continue;
-        }
-        let Some(span) = message.spans.iter().find(|span| span.is_primary) else {
-            continue;
-        };
-        let path = crate::engine::relative(root, &workspace.join(&span.file_name));
+        let span = message.spans.iter().find(|span| span.is_primary);
         let code = message
             .code
             .as_ref()
             .map_or("rustc", |code| code.code.as_str());
-        if message.level == "error" && (code == "rustc" || compile_error(code)) {
+        let compile = code == "rustc" || compile_error(code);
+        if message.level == "error"
+            && let (Some(span), Some(manifest), Some(target)) = (span, &manifest_path, &target)
+        {
+            errors.push(BuildError {
+                package: real(manifest),
+                target: real(&target.src_path),
+                stops_package: target.is_needed_by(true),
+                stops_others: target.is_needed_by(false),
+                compile,
+                path: placed(root, workspace, &span.file_name),
+                line: span.line_start,
+                message: message.text.clone(),
+            });
+        }
+        if !seen.insert(message.rendered.clone().unwrap_or_else(|| line.to_owned())) {
+            continue;
+        }
+        let Some(span) = span else {
+            if message.level == "error" && !message.text.starts_with("aborting due to") {
+                _ = unplaced.get_or_insert(message.text);
+            }
+            continue;
+        };
+        let path = placed(root, workspace, &span.file_name);
+        if message.level == "error" && compile {
             _ = fixes.broken.insert((package_id.clone(), path.clone()));
         }
         if let Ok(Suggested { message }) = serde_json::from_str(line)
@@ -564,14 +660,300 @@ fn clippy(
             fixes: Vec::new(),
         });
     }
-    if !output.status.success() && found.is_empty() {
-        bail!(
-            "cargo clippy failed in {}: {}",
-            workspace.display(),
-            super::reason(&output)
-        );
+    let broken = if output.status.success() {
+        None
+    } else {
+        unplaced
+            .or_else(|| cargo_error(&String::from_utf8_lossy(&output.stderr)))
+            .or_else(|| {
+                found
+                    .iter()
+                    .all(|item| item.severity != Severity::Error)
+                    .then(|| super::reason(&output))
+            })
+    };
+    fixes.failed = broken.is_some();
+    Ok(Clippy {
+        found,
+        broken,
+        errors,
+        built: (!output.status.success()).then_some(built),
+    })
+}
+
+struct Clippy {
+    found: Vec<Found>,
+    broken: Option<String>,
+    errors: Vec<BuildError>,
+    built: Option<Built>,
+}
+
+struct BuildError {
+    package: PathBuf,
+    target: PathBuf,
+    stops_package: bool,
+    stops_others: bool,
+    compile: bool,
+    path: String,
+    line: usize,
+    message: String,
+}
+
+fn real(path: &Path) -> PathBuf {
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+#[derive(Default)]
+struct Built {
+    targets: BTreeSet<PathBuf>,
+    sources: BTreeSet<PathBuf>,
+    untested_sources: BTreeSet<PathBuf>,
+}
+
+impl Built {
+    fn add(&mut self, workspace: &Path, target: &Target, profile: &Profile, files: &[PathBuf]) {
+        let sources = if profile.test || !target.test {
+            _ = self.targets.insert(real(&target.src_path));
+            &mut self.sources
+        } else {
+            &mut self.untested_sources
+        };
+        for file in files {
+            let list = sources_of(file).and_then(|list| std::fs::read_to_string(list).ok());
+            sources.extend(
+                list.iter()
+                    .flat_map(|list| list.lines())
+                    .filter_map(|line| line.strip_suffix(':'))
+                    .map(|path| real(&workspace.join(path.replace("\\ ", " ")))),
+            );
+        }
     }
-    Ok(found)
+
+    fn checked(&self, file: &Path) -> bool {
+        self.sources.contains(file)
+            || (self.untested_sources.contains(file) && !mentions(file, "test"))
+    }
+}
+
+fn mentions(file: &Path, word: &str) -> bool {
+    let inside = |c: char| c.is_alphanumeric() || c == '_';
+    crate::engine::read_text(file).is_ok_and(|text| {
+        text.match_indices(word).any(|(at, _)| {
+            let (before, rest) = text.split_at(at);
+            let after = rest.strip_prefix(word).unwrap_or_default();
+            !before.ends_with(inside) && !after.starts_with(inside)
+        })
+    })
+}
+
+fn sources_of(artifact: &Path) -> Option<PathBuf> {
+    let name = artifact.file_stem()?.to_str()?;
+    let name = name.strip_prefix("lib").unwrap_or(name);
+    Some(artifact.with_file_name(format!("{name}.d")))
+}
+
+#[derive(Deserialize)]
+struct Members {
+    packages: Vec<Package>,
+}
+
+#[derive(Deserialize)]
+struct Package {
+    manifest_path: PathBuf,
+    dependencies: Vec<Dependency>,
+    features: BTreeMap<String, Vec<String>>,
+    targets: Vec<Target>,
+}
+
+#[derive(Deserialize)]
+struct Dependency {
+    path: Option<PathBuf>,
+}
+
+impl Package {
+    fn needs(&self) -> impl Iterator<Item = PathBuf> {
+        self.dependencies
+            .iter()
+            .filter_map(|dependency| Some(real(&dependency.path.as_ref()?.join("Cargo.toml"))))
+    }
+
+    fn builds(&self, target: &Target) -> bool {
+        if target.kind == ["test"] && !target.test {
+            return false;
+        }
+        let mut on = BTreeSet::new();
+        let mut open = vec!["default"];
+        while let Some(feature) = open.pop() {
+            if on.insert(feature) {
+                open.extend(
+                    self.features
+                        .get(feature)
+                        .into_iter()
+                        .flatten()
+                        .map(String::as_str),
+                );
+            }
+        }
+        target
+            .required_features
+            .iter()
+            .all(|feature| on.contains(feature.as_str()))
+    }
+
+    fn targets_of(&self, file: &Path) -> Vec<&Target> {
+        let own: Vec<&Target> = self
+            .targets
+            .iter()
+            .filter(|target| real(&target.src_path) == file)
+            .collect();
+        if !own.is_empty() {
+            return own;
+        }
+        self.targets
+            .iter()
+            .filter(|target| {
+                let source = real(&target.src_path);
+                source
+                    .parent()
+                    .and_then(|dir| file.strip_prefix(dir).ok()?.iter().next())
+                    .and_then(|first| Path::new(first).file_stem()?.to_str())
+                    .is_some_and(|name| mentions(&source, name))
+            })
+            .collect()
+    }
+}
+
+fn members(cargo: &Path, workspace: &Path) -> BTreeMap<PathBuf, Package> {
+    Command::new(cargo)
+        .args(["metadata", "--no-deps", "--offline", "--format-version=1"])
+        .current_dir(workspace)
+        .output()
+        .ok()
+        .and_then(|output| serde_json::from_slice::<Members>(&output.stdout).ok())
+        .into_iter()
+        .flat_map(|members| members.packages)
+        .map(|package| (real(&package.manifest_path), package))
+        .collect()
+}
+
+fn cause<'run>(
+    package: &Path,
+    members: &BTreeMap<PathBuf, Package>,
+    errors: &'run [BuildError],
+) -> Option<&'run BuildError> {
+    let mut seen = BTreeSet::from([package.to_path_buf()]);
+    let mut open = vec![package.to_path_buf()];
+    while let Some(next) = open.pop() {
+        if let Some(error) = errors.iter().find(|error| {
+            error.package == next
+                && (error.stops_others || (error.stops_package && next == package))
+        }) {
+            return Some(error);
+        }
+        let needs = members.get(&next).into_iter().flat_map(Package::needs);
+        open.extend(needs.filter(|need| seen.insert(need.clone())));
+    }
+    let others = |error: &&BuildError| !members.contains_key(&error.package);
+    errors.iter().find(others).or_else(|| errors.first())
+}
+
+fn unchecked_files(
+    cargo: &Path,
+    root: &Path,
+    workspace: &Path,
+    wanted: &BTreeSet<String>,
+    run: &Clippy,
+) -> Vec<FileFailure> {
+    let Some(built) = run.built.as_ref().filter(|_| run.broken.is_none()) else {
+        return Vec::new();
+    };
+    let members = members(cargo, workspace);
+    let mut stopped: BTreeMap<(&str, usize), (&BuildError, BTreeSet<PathBuf>)> = BTreeMap::new();
+    for path in wanted {
+        let file = real(&root.join(path));
+        if built.checked(&file) {
+            continue;
+        }
+        let Some(manifest) = manifest(&root.join(path)) else {
+            continue;
+        };
+        let package = real(&manifest);
+        let Some(member) = members.get(&package) else {
+            continue;
+        };
+        let error = member.targets_of(&file).into_iter().find_map(|target| {
+            let source = real(&target.src_path);
+            let mut own = run
+                .errors
+                .iter()
+                .filter(|error| error.target == source)
+                .peekable();
+            let waits =
+                own.peek().is_none() && member.builds(target) && !built.targets.contains(&source);
+            own.find(|error| error.compile).or_else(|| {
+                waits
+                    .then(|| cause(&package, &members, &run.errors))
+                    .flatten()
+            })
+        });
+        let Some(error) = error else {
+            continue;
+        };
+        let shown = run
+            .errors
+            .iter()
+            .any(|other| other.target == error.target && wanted.contains(&other.path));
+        if error.package != package || !shown {
+            let (_, manifests) = stopped
+                .entry((&error.path, error.line))
+                .or_insert_with(|| (error, BTreeSet::new()));
+            _ = manifests.insert(manifest);
+        }
+    }
+    stopped
+        .into_values()
+        .filter_map(|(error, manifests)| {
+            let others = match manifests.len() {
+                1 => String::new(),
+                count => format!(", which also stopped {} more", count - 1),
+            };
+            Some(FileFailure {
+                tool: Linter::Clippy.tool(),
+                path: crate::engine::relative(root, manifests.first()?),
+                reason: format!(
+                    "{}, line {}: {}{others}",
+                    error.path, error.line, error.message
+                ),
+            })
+        })
+        .collect()
+}
+
+fn placed(root: &Path, workspace: &Path, name: &str) -> String {
+    crate::engine::relative(root, &without_parents(&workspace.join(name)))
+}
+
+fn without_parents(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        if part == Component::ParentDir {
+            _ = plain.pop();
+        } else {
+            plain.push(part);
+        }
+    }
+    plain
+}
+
+fn cargo_error(stderr: &str) -> Option<String> {
+    let lines: Vec<&str> = stderr
+        .lines()
+        .skip_while(|line| {
+            line.strip_prefix("error: ")
+                .is_none_or(|text| text.starts_with("could not compile"))
+        })
+        .collect();
+    (!lines.is_empty()).then(|| super::message::message(&lines.join("\n")))
 }
 
 pub(crate) fn available() -> bool {
@@ -591,10 +973,11 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
         .map(|file| crate::engine::relative(root, file))
         .collect();
     let mut fixed = BTreeSet::new();
-    for workspace in workspaces(files) {
+    for workspace in workspaces(files).roots {
         let mut offered = Fixes::default();
         drop(clippy(&cargo, root, &workspace, online, &mut offered)?);
         let known = offered.broken.clone();
+        let failed = offered.failed;
         for _ in 0..FIX_PASSES {
             let mut edits = apply(root, &workspace, &wanted, offered)?;
             offered = Fixes::default();
@@ -602,7 +985,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
                 offered = Fixes::default();
                 drop(clippy(&cargo, root, &workspace, online, &mut offered)?);
                 let new = &offered.broken - &known;
-                if new.is_empty() {
+                if new.is_empty() && (failed || !offered.failed) {
                     break;
                 }
                 for path in culprits(&edits, &new) {
@@ -647,8 +1030,7 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
             .solutions
             .iter()
             .flat_map(|solution| &solution.replacements)
-            .map(|replacement| workspace.join(&replacement.snippet.file_name))
-            .map(|path| crate::engine::relative(root, &path))
+            .map(|replacement| placed(root, workspace, &replacement.snippet.file_name))
             .collect();
         if paths.len() > 1 {
             continue;
@@ -678,23 +1060,45 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
     Ok(edits)
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linted> {
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
-        return Ok(Vec::new());
+        return Ok(Linted::default());
     };
     let wanted: BTreeSet<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let mut found = Vec::new();
-    for workspace in workspaces(files) {
-        found.extend(
-            clippy(&cargo, root, &workspace, online, &mut Fixes::default())?
-                .into_iter()
-                .filter(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path)),
-        );
+    let mut linted = Linted::default();
+    let mut places = BTreeSet::new();
+    let Workspaces { roots, broken } = workspaces(files);
+    linted
+        .failed
+        .extend(broken.into_iter().map(|(reason, manifest)| FileFailure {
+            tool: Linter::Clippy.tool(),
+            path: crate::engine::relative(root, &manifest),
+            reason,
+        }));
+    for workspace in roots {
+        let run = clippy(&cargo, root, &workspace, online, &mut Fixes::default())?;
+        linted
+            .failed
+            .extend(unchecked_files(&cargo, root, &workspace, &wanted, &run));
+        linted.found.extend(run.found.into_iter().filter(|item| {
+            (item.rule == "cargo/lockfile" || wanted.contains(&item.path))
+                && places.insert((
+                    item.path.clone(),
+                    (item.line, item.column),
+                    item.rule.clone(),
+                    item.message.clone(),
+                ))
+        }));
+        linted.failed.extend(run.broken.map(|reason| FileFailure {
+            tool: Linter::Clippy.tool(),
+            path: crate::engine::relative(root, &workspace.join("Cargo.toml")),
+            reason,
+        }));
     }
-    Ok(found)
+    Ok(linted)
 }
 
 #[cfg(test)]
