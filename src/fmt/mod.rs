@@ -733,12 +733,18 @@ pub(crate) fn run(
     progress: &(dyn Fn(usize) + Sync),
 ) -> Result<Report> {
     let started = Instant::now();
-    let selected = engine::select_files(request)?
-        .into_iter()
-        .filter(|path| !resolver.ignored(path))
-        .filter(|path| {
-            !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+    let selected = engine::select_files(request)?;
+    let sizes: Vec<Option<u64>> = selected
+        .par_iter()
+        .map(|path| {
+            (!resolver.ignored(path)).then(|| std::fs::metadata(path).map_or(0, |meta| meta.len()))
         })
+        .collect();
+    let selected = selected
+        .into_iter()
+        .zip(sizes)
+        .filter(|(path, size)| size.is_some_and(|size| !crate::skipped::too_large(path, size)))
+        .map(|(path, _)| path)
         .collect();
     let files: Vec<_> = crate::tools::in_scope(request.root, selected, None)?
         .into_iter()
