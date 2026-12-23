@@ -131,10 +131,17 @@ jobs:
           (cd "$RUNNER_TEMP/local" && nohup python3 -m http.server 8765 >/dev/null 2>&1 &)
           sleep 1
           scripts/test-repos.sh http://127.0.0.1:8765 "$VERSION"
+      - uses: ./.github/actions/app-token
+        id: app
+        if: github.event_name != 'pull_request' && steps.reuse.outputs.found != 'true'
+        with:
+          client-id: ${{ vars.RASP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
+          permission-contents: write
       - name: Attach the signed packages to the release
         if: github.event_name != 'pull_request' && steps.reuse.outputs.found != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           TAG: ${{ steps.release.outputs.tag }}
         run: gh release upload "$TAG" packages/* --repo "$GITHUB_REPOSITORY"
       - name: Leave the packages out of the site
