@@ -483,3 +483,99 @@ repo = "ethereum/go-ethereum"
 class = "tool failure"
 command = "lint (second run)"
 issue = 262
+
+[[known]]
+repo = "TanStack/query"
+class = "tool failure"
+command = "lint"
+issue = 304
+
+[[known]]
+repo = "TanStack/query"
+class = "tool failure"
+command = "lint (second run)"
+issue = 304
+
+[[known]]
+repo = "vercel/turborepo"
+class = "tool failure"
+command = "lint"
+issue = 304
+
+[[known]]
+repo = "vercel/turborepo"
+class = "tool failure"
+command = "lint (second run)"
+issue = 304
+
+[[known]]
+repo = "vitejs/vite"
+class = "tool failure"
+command = "lint"
+issue = 304
+
+[[known]]
+repo = "vitejs/vite"
+class = "tool failure"
+command = "lint (second run)"
+issue = 304
+
+[[known]]
+repo = "bluesky-social/social-app"
+class = "tool failure"
+command = "lint"
+issue = 794
+
+[[known]]
+repo = "bluesky-social/social-app"
+class = "tool failure"
+command = "lint (second run)"
+issue = 794
+
+[[known]]
+repo = "date-fns/date-fns"
+class = "tool failure"
+command = "lint"
+issue = 794
+
+[[known]]
+repo = "date-fns/date-fns"
+class = "tool failure"
+command = "lint (second run)"
+issue = 794
+
+[[known]]
+repo = "lichess-org/lila"
+class = "tool failure"
+command = "lint"
+issue = 794
+
+[[known]]
+repo = "lichess-org/lila"
+class = "tool failure"
+command = "lint (second run)"
+issue = 794
+
+[[known]]
+repo = "software-mansion/react-native-reanimated"
+class = "tool failure"
+command = "lint"
+issue = 794
+
+[[known]]
+repo = "software-mansion/react-native-reanimated"
+class = "tool failure"
+command = "lint (second run)"
+issue = 794
+
+[[known]]
+repo = "trpc/trpc"
+class = "tool failure"
+command = "lint"
+issue = 794
+
+[[known]]
+repo = "trpc/trpc"
+class = "tool failure"
+command = "lint (second run)"
+issue = 794
