@@ -198,9 +198,7 @@ fn write_comments_before_arguments<'a>(
     if comments.iter().any(Comment::preceded_by_newline) {
         write_comments_on_their_lines(comments, f);
         // The last one leads the type arguments
-        if type_arguments.is_some()
-            && !comments.last().is_some_and(|comment| comment.followed_by_newline())
-        {
+        if type_arguments.is_some() && !comments.last().is_some_and(Comment::followed_by_newline) {
             write!(f, space());
         } else {
             write!(f, hard_line_break());
