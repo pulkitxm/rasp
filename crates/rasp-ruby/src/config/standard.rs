@@ -163,13 +163,12 @@ impl Loader<'_> {
                 performance_rules(wanted),
             ),
         ];
-        let mut listed = Vec::new();
         for (gem, plugin, file) in rules {
             if is_on(plugin)
                 && let Some(path) = presets::path(gem, &file)
             {
                 let layer = self.load(&File { path, uri: None })?;
-                enable(&mut map, layer, &mut listed);
+                enable(&mut map, layer);
             }
         }
         let others = plugins.iter().filter(|plugin| !is_off(plugin));
@@ -231,7 +230,7 @@ impl Loader<'_> {
             }
         }
         layer.map.retain(|name, _| !map.contains_key(name));
-        enable(map, layer, &mut Vec::new());
+        enable(map, layer);
         Ok(())
     }
 
@@ -241,8 +240,7 @@ impl Loader<'_> {
     }
 }
 
-fn enable(map: &mut Map, mut layer: Layer, listed: &mut Vec<String>) {
-    layer.map.retain(|name, _| !listed.contains(name));
+fn enable(map: &mut Map, mut layer: Layer) {
     for section in layer.map.values_mut() {
         if let Value::Map(section) = section
             && !section.contains_key("Enabled")
@@ -251,5 +249,4 @@ fn enable(map: &mut Map, mut layer: Layer, listed: &mut Vec<String>) {
         }
     }
     *map = merge(map, &layer.map, &Map::new(), true);
-    listed.extend(layer.map.into_keys());
 }

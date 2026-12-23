@@ -136,3 +136,116 @@ a.map { |b| b } # why
 a.gsub( # why
   /b+/, "b"
 )
+@@ Performance/StringReplacement
+a.gsub("\t", " ")
+@@ Performance/StringReplacement
+a.gsub("b", "")
+@@ Performance/RegexpMatch
+if FILTER =~ /b/x && FILTER
+  a
+elsif a =~ FILTER
+  b
+end
+@@ Performance/RegexpMatch
+if a[0] =~ re
+  d
+end
+@@ Performance/RegexpMatch
+if router.match("/b")
+  c
+end
+@@ Performance/RegexpMatch
+if /b/ === a
+  c
+end
+@@ Performance/CompareWithBlock
+[self, a].max { |b, c| b.rank <=> c.rank }
+@@ Performance/CompareWithBlock
+a.sort { |b, c| b[1] <=> c[1] }
+@@ Performance/SortReverse
+a.sort { |b, c| c <=> b }
+@@ Performance/RedundantSplitRegexpArgument
+p(a.split(/"/)); p(b.split(/"/))
+@@ Performance/RedundantSplitRegexpArgument
+a.split(/","/)
+@@ Performance/Caller
+a = caller[5]
+@@ Performance/BigDecimalWithNumericArgument
+BigDecimal(1.23456, 3)
+@@ Performance/BigDecimalWithNumericArgument
+1.23456.to_d(3)
+@@ Performance/ReverseEach
+def f(a)
+  a.reverse.each { |b| drop(b) }
+  nil
+end
+@@ Performance/DoubleStartEndWith
+token.start_with?("a") || token.start_with?("b")
+@@ Performance/RedundantBlockCall
+def f(&block)
+  a
+  block.call
+rescue NoMethodError
+  b
+end
+@@ Performance/RedundantBlockCall
+def f(a, &block)
+  case a
+  in [b, block] then block.call(b)
+  end
+end
+@@ Performance/RedundantBlockCall
+def f(a, &block)
+  b if /(?<block>c)/ =~ a
+  block.call
+end
+@@ Performance/BlockGivenWithExplicitBlock
+def f(a, &block)
+  b if a.block_given?
+end
+@@ Performance/BlockGivenWithExplicitBlock
+def f(a, &block)
+  a => [b, block]
+  b if block_given?
+end
+@@ Performance/IoReadlines
+a.readlines.first
+@@ Performance/Squeeze
+a = b.gsub(/c+/, "c")
+d = $~
+@@ Performance/DeletePrefix
+a = b.sub(/\Ac/, "")
+d = $1
+@@ Performance/FlatMap
+a.map { |b| break b if c }.flatten(1)
+@@ Performance/StringIdentifierArgument
+send("ping", 0, "a", 1)
+@@ Performance/StringIdentifierArgument
+request.method("GET")
+@@ Style/PerlBackrefs
+a = $'
+@@ Style/RedundantCondition
+a = b.shift ? b.shift : 0
+@@ Performance/FlatMap
+case
+when a.map { |b| b }.flatten!(1) then c
+end
+@@ Performance/Squeeze
+case
+when a.gsub!(/b+/, "b") then c
+end
+@@ Performance/Squeeze
+for a in b.gsub!(/c+/, "c") do d end
+@@ Performance/RedundantSplitRegexpArgument
+a.split(/#\$b/)
+@@ Performance/RedundantSplitRegexpArgument
+a.split(/#\@b/)
+@@ Performance/RedundantMerge
+a.merge!(b: 1)
+@@ Performance/RegexpMatch
+if a.match(/b/)
+  c
+end
+if a =~ /(d)/
+  e = $1
+end

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::is_shadowed;
+use super::{is_bound_by_a_match, is_shadowed};
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
@@ -16,7 +16,7 @@ pub static COP: CopDef = CopDef {
 
 #[derive(Default)]
 struct BlockGivenWithExplicitBlock<'a> {
-    names: HashMap<u32, Option<&'a str>>,
+    names: HashMap<u32, Option<(&'a str, bool)>>,
 }
 
 fn block_name(method: Node<'_>) -> Option<&str> {
@@ -42,12 +42,18 @@ impl<'a> Cop<'a> for BlockGivenWithExplicitBlock<'a> {
             return;
         };
         let name = self.names.entry(method.id());
-        let Some(name) = *name.or_insert_with(|| block_name(method)) else {
+        let Some((name, is_bound)) = *name.or_insert_with(|| {
+            block_name(method).map(|name| (name, is_bound_by_a_match(name, method)))
+        }) else {
             return;
         };
         let message = "Check block argument explicitly instead of using `block_given?`.";
         cx.add(node, message, |fix| {
-            if !cx.keeps_code() || (is_condition(node) && !is_shadowed(name, node, method)) {
+            let is_same = is_condition(node)
+                && node.receiver().is_none()
+                && !is_bound
+                && !is_shadowed(name, node, method);
+            if is_same || !cx.keeps_code() {
                 fix.replace(node, name);
             }
         });

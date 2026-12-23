@@ -42,7 +42,8 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     );
     cx.add(selector.with_end(node.end_pos()), message, |fix| {
         let may_be_nil = node.is_bang_method() && is_result_used(node);
-        if !is_whole && !(cx.keeps_code() && may_be_nil) {
+        let may_stop = map.each_node().any(|part| part.is(Kind::Break));
+        if !is_whole && !(cx.keeps_code() && (may_be_nil || may_stop)) {
             fix.remove(cx.range(map.end_pos(), node.end_pos()));
             fix.replace(selector, "flat_map");
         }

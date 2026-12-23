@@ -1,4 +1,5 @@
 use super::is_result_used;
+use super::last_match::LastMatch;
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::literal_regexp;
@@ -10,13 +11,16 @@ pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send, Kind::Csend],
     methods: &["gsub", "gsub!"],
     autocorrect: true,
-    make: |_| Box::new(Squeeze),
+    make: |_| Box::new(Squeeze::default()),
     ..CopDef::new("Performance/Squeeze")
 };
 
-struct Squeeze;
+#[derive(Default)]
+struct Squeeze {
+    last_match: LastMatch,
+}
 
-fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
+fn check<'a>(node: Node<'a>, cx: &Cx<'a>, last_match: &LastMatch) -> Option<()> {
     let receiver = node.receiver()?;
     let [pattern, replacement] = node.arguments()[..] else {
         return None;
@@ -36,7 +40,8 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         node.loc_selector()?,
         format!("Use `{better}` instead of `{current}`."),
         |fix| {
-            if cx.keeps_code() && node.is_bang_method() && is_result_used(node) {
+            let changes_result = node.is_bang_method() && is_result_used(node);
+            if cx.keeps_code() && (changes_result || last_match.may_be_read(node, cx)) {
                 return;
             }
             let dot = node.loc_dot().map_or("", Range::source);
@@ -49,6 +54,6 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
 
 impl<'a> Cop<'a> for Squeeze {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
-        check(node, cx);
+        check(node, cx, &self.last_match);
     }
 }

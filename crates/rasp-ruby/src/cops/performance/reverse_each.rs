@@ -17,12 +17,38 @@ crate::patterns! {
 
 struct ReverseEach;
 
-fn is_list_in_block(each: Node<'_>, reverse: Node<'_>) -> bool {
-    let (Some(list), Some(block)) = (reverse.receiver(), each.block_node()) else {
-        return false;
-    };
-    let mut parts = block.body().into_iter().flat_map(Node::each_node);
-    parts.any(|part| part == list)
+const NEW_LISTS: &[&str] = &[
+    "chars",
+    "collect",
+    "compact",
+    "drop",
+    "each_slice",
+    "each_with_index",
+    "filter",
+    "filter_map",
+    "flat_map",
+    "flatten",
+    "keys",
+    "lines",
+    "map",
+    "partition",
+    "reject",
+    "select",
+    "sort",
+    "sort_by",
+    "split",
+    "take",
+    "uniq",
+    "values",
+];
+
+fn is_new_list(list: Node<'_>) -> bool {
+    list.is(Kind::Array)
+        || (list.receiver().is_some() && list.is_method_in(NEW_LISTS))
+        || (list.is_any_block()
+            && list
+                .send_node()
+                .is_some_and(|call| call.receiver().is_some() && call.is_method_in(NEW_LISTS)))
 }
 
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
@@ -36,7 +62,8 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let range = reverse.loc_selector()?.join(node.loc_selector()?);
     let message = "Use `reverse_each` instead of `reverse.each`.";
     cx.add(range, message, |fix| {
-        if !cx.keeps_code() || !(is_result_used(node) || is_list_in_block(node, reverse)) {
+        let keeps_list = reverse.receiver().is_some_and(is_new_list) && !is_result_used(node);
+        if keeps_list || !cx.keeps_code() {
             fix.replace(range, "reverse_each");
         }
     });

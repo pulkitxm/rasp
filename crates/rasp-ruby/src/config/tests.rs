@@ -900,6 +900,45 @@ fn the_files_that_standard_extends_are_found_next_to_it() {
 }
 
 #[test]
+fn settings_that_standard_fixes_are_not_extended() {
+    let files = [
+        (
+            "app/.standard.yml",
+            "extend_config: more.yml\nplugins:\n  - standard-custom: {enabled: false}\n",
+        ),
+        ("app/more.yml", "AllCops: {EnabledByDefault: true}\n"),
+    ];
+    let config = Project::new("standard-fixed", &files).config();
+    let setting = config.all_cops().get("EnabledByDefault");
+    assert!(!setting.is_some_and(Value::truthy));
+    assert_eq!(
+        config.status("Standard/BlockSingleLineBraces"),
+        Enabled::False
+    );
+    assert_eq!(config.status("Performance/Detect"), Enabled::True);
+}
+
+#[test]
+fn a_standard_configuration_stays_in_its_folder() {
+    let files = [
+        ("app/.standard.yml", "plugins:\n  - standard-rails\n"),
+        (
+            "app/engine/.rubocop.yml",
+            "AllCops: {SuggestExtensions: false}\n",
+        ),
+        ("app/engine/gem/.standard.yml", ""),
+    ];
+    let project = Project::new("standard-mixed", &files);
+    let store = project.store();
+    let config = |dir: &str| store.for_dir(Path::new(&project.path(dir))).unwrap();
+    assert!(config("app").is_standard());
+    assert!(!config("app/engine").is_standard());
+    assert!(!config("app/engine").has_extension("rubocop-performance"));
+    assert!(config("app/engine/gem").is_standard());
+    assert!(!config("app/engine/gem").has_extension("standard-rails"));
+}
+
+#[test]
 fn a_plugin_that_is_switched_off_is_not_loaded() {
     for plugins in [
         "[{rubocop-performance: {enabled: false}}]",

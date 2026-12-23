@@ -28,6 +28,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         return None;
     }
     let arguments = left.arguments();
+    let is_same = method == "[]" && matches!(send.method_name(), "min" | "max");
     let (instead, value) = match arguments[..] {
         [key] if method == "[]" && key.is_any(&[Kind::Sym, Kind::Str, Kind::Int]) => {
             let key = key.source();
@@ -50,7 +51,11 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         format!(
             "Use `{better}{instead}` instead of `{current} {{ |{first}, {second}| {first}{value} <=> {second}{value} }}`."
         ),
-        |fix| fix.replace(range, format!("{better}{instead}")),
+        |fix| {
+            if is_same || !cx.keeps_code() {
+                fix.replace(range, format!("{better}{instead}"));
+            }
+        },
     );
     Some(())
 }

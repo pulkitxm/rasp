@@ -34,7 +34,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         node,
         format!("Use `{better}` instead of `{}`.", node.source()),
         |fix| {
-            if !cx.keeps_code() || (start >= 0 && index >= 0) {
+            if !cx.keeps_code() || (start >= 0 && index >= 0 && level <= 1) {
                 fix.replace(node, &better);
             }
         },

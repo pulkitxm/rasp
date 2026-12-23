@@ -1,7 +1,6 @@
 use super::sources;
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::style::multiple_comparison::changes_on_every_call;
 use crate::kind::Kind;
 
 pub static COP: CopDef = CopDef {
@@ -12,6 +11,17 @@ pub static COP: CopDef = CopDef {
 };
 
 struct DoubleStartEndWith;
+
+const VALUES: &[Kind] = &[
+    Kind::Lvar,
+    Kind::Ivar,
+    Kind::Cvar,
+    Kind::Gvar,
+    Kind::Const,
+    Kind::Self_,
+    Kind::Str,
+    Kind::Sym,
+];
 
 fn operand(node: Node<'_>, is_negated: bool) -> Option<Node<'_>> {
     let call = if is_negated {
@@ -53,7 +63,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         node,
         format!("Use `{better}` instead of `{}`.", node.source()),
         |fix| {
-            if !cx.keeps_code() || !changes_on_every_call(receiver) {
+            if !cx.keeps_code() || receiver.is_any(VALUES) {
                 fix.replace(range, &arguments);
             }
         },

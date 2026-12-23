@@ -31,7 +31,11 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     };
     if number.is(Kind::Float) {
         let message = "Convert float literal to string and pass it to `BigDecimal`.";
+        let has_precision = node.arguments().len() > usize::from(!is_conversion);
         cx.add(number, message, |fix| {
+            if cx.keeps_code() && has_precision {
+                return;
+            }
             if is_conversion {
                 let mut arguments = format!("'{}'", number.source());
                 for argument in node.arguments() {

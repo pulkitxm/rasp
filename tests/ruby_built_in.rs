@@ -1,6 +1,7 @@
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 const UGLY: &str = "x  =  1\nputs  x\n";
 const NEAT: &str = "x = 1\nputs x\n";
@@ -1088,4 +1089,41 @@ fn scripts_without_an_extension_are_checked_and_formatted() {
     );
     let output = project.rasp(&["fmt", "--check", "bin/run", "my docs/task"]);
     assert!(output.status.success(), "{}", shown(&output));
+}
+
+#[test]
+fn a_script_that_is_not_saved_yet_is_formatted() {
+    let project = Project::new(&[(".rubocop.yml", PLAIN), ("bin/new", "")]);
+    for name in ["bin/new", "bin/other"] {
+        let mut command = project.command(&["fmt", "--stdin-filepath", name]);
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        write!(stdin, "#!/usr/bin/env ruby\nx = [1,2]\n").unwrap();
+        drop(stdin);
+        let output = child.wait_with_output().unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(text, "#!/usr/bin/env ruby\nx = [1, 2]\n", "{name}");
+    }
+}
+
+#[test]
+fn the_nearest_ruby_configuration_applies() {
+    let text = "x = 'a'\nputs x\n";
+    let project = Project::new(&[
+        (".standard.yml", ""),
+        ("a.rb", text),
+        ("engine/.rubocop.yml", PLAIN),
+        ("engine/a.rb", text),
+        ("engine/gem/.standard.yml", ""),
+        ("engine/gem/a.rb", text),
+    ]);
+    let output = project.rasp(&["lint", "--fix", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    assert_eq!(project.read("a.rb"), "x = \"a\"\nputs x\n");
+    assert_eq!(project.read("engine/a.rb"), text);
+    assert_eq!(project.read("engine/gem/a.rb"), "x = \"a\"\nputs x\n");
 }

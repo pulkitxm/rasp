@@ -40,6 +40,9 @@ fn is_same_split(regexp: Node<'_>, text: &str) -> bool {
     let mut chars = content.chars();
     let mut has_other_escapes = false;
     while let Some(c) = chars.next() {
+        if c == '"' {
+            return false;
+        }
         has_other_escapes |= c == '\\'
             && chars
                 .next()

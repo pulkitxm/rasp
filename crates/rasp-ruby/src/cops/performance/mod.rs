@@ -22,6 +22,7 @@ mod fixed_size;
 mod flat_map;
 mod inefficient_hash_search;
 mod io_readlines;
+mod last_match;
 mod map_compact;
 mod map_method_chain;
 mod method_object_as_block;
@@ -148,6 +149,15 @@ fn is_shadowed(name: &str, node: Node<'_>, method: Node<'_>) -> bool {
         })
 }
 
+fn is_bound_by_a_match(name: &str, method: Node<'_>) -> bool {
+    let group = format!("(?<{name}>");
+    method.each_node().any(|node| match node.kind() {
+        Kind::MatchVar => node.sym(0) == Some(name),
+        Kind::MatchWithLvasgn => node.source().contains(&group),
+        _ => false,
+    })
+}
+
 fn is_result_used(node: Node<'_>) -> bool {
     let Some(parent) = node.parent() else {
         return false;
@@ -160,7 +170,8 @@ fn is_result_used(node: Node<'_>) -> bool {
     match parent.kind() {
         Kind::Begin | Kind::Kwbegin => is_last && is_result_used(parent),
         Kind::If | Kind::Case => is_condition || is_result_used(parent),
-        Kind::When | Kind::Rescue | Kind::Resbody | Kind::Ensure => is_result_used(parent),
+        Kind::When => !is_last || is_result_used(parent),
+        Kind::Rescue | Kind::Resbody | Kind::Ensure => is_result_used(parent),
         Kind::While | Kind::Until | Kind::WhilePost | Kind::UntilPost => is_condition,
         Kind::For => !is_last,
         Kind::Class | Kind::Module | Kind::Sclass => !is_last,
