@@ -254,9 +254,15 @@ fn twin_language(file: &Path) -> Option<bool> {
 }
 
 fn may_be_cpp(file: &Path) -> bool {
-    file.extension().is_some_and(|ext| ext == "h")
-        && twin_language(file).unwrap_or_else(|| {
-            std::fs::read(file).is_ok_and(|bytes| reads_as_cpp(&String::from_utf8_lossy(&bytes)))
+    if file.extension().is_none_or(|ext| ext != "h") {
+        return false;
+    }
+    let twin = twin_language(file);
+    twin != Some(false)
+        && std::fs::read(file).is_ok_and(|bytes| {
+            text_language(&String::from_utf8_lossy(&bytes))
+                .or(twin)
+                .unwrap_or(false)
         })
 }
 
@@ -319,9 +325,13 @@ static CPP_ONLY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(||
     .expect("valid C++ pattern")
 });
 
-fn reads_as_cpp(text: &str) -> bool {
+fn text_language(text: &str) -> Option<bool> {
     let code = COMMENT.replace_all(text, " ");
+    if code.contains("_BEGIN_DECLS") {
+        return Some(false);
+    }
     let mut conditions = Vec::new();
+    let mut cpp_only = None;
     for line in code.lines() {
         let directive = line
             .trim_start()
@@ -335,11 +345,15 @@ fn reads_as_cpp(text: &str) -> bool {
             }
         } else if directive.starts_with("endif") {
             _ = conditions.pop();
-        } else if !conditions.contains(&true) && CPP_ONLY.is_match(line) {
-            return true;
+        } else if conditions.contains(&true) {
+            if line.contains("extern \"C\"") && code.contains("__cplusplus") {
+                return Some(false);
+            }
+        } else if CPP_ONLY.is_match(line) {
+            cpp_only = Some(true);
         }
     }
-    false
+    cpp_only
 }
 
 fn sysroot() -> Option<&'static str> {
@@ -802,7 +816,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 mod tests {
     use std::path::Path;
 
-    use super::{Found, Merged, Severity, may_be_cpp, reads_as_cpp};
+    use super::{Found, Merged, Severity, may_be_cpp, text_language};
 
     fn found(line: usize, severity: Severity) -> Found {
         Found {
@@ -833,17 +847,28 @@ mod tests {
     }
 
     #[test]
-    fn a_twin_decides_the_language_of_a_header_before_its_text() {
+    fn a_twin_and_the_text_decide_whether_a_header_may_be_cpp() {
         let dir = tempfile::tempdir().unwrap();
-        for twin in ["vec.hpp", "table.c", "table.cpp"] {
+        for twin in ["vec.hpp", "table.c", "table.cpp", "api.cpp"] {
             std::fs::write(dir.path().join(twin), "").unwrap();
         }
-        std::fs::write(dir.path().join("table.h"), "namespace a {}\n").unwrap();
-        std::fs::write(dir.path().join("alone.h"), "namespace a {}\n").unwrap();
+        for (header, text) in [
+            ("vec.h", "int size(void);\n"),
+            ("alone.h", "namespace a {}\n"),
+            ("table.h", "namespace a {}\n"),
+            (
+                "api.h",
+                "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
+            ),
+            ("vec.inl", "namespace a {}\n"),
+        ] {
+            std::fs::write(dir.path().join(header), text).unwrap();
+        }
         for (file, cpp) in [
             ("vec.h", true),
             ("alone.h", true),
             ("table.h", false),
+            ("api.h", false),
             ("vec.inl", false),
         ] {
             assert_eq!(may_be_cpp(&dir.path().join(Path::new(file))), cpp, "{file}");
@@ -851,7 +876,7 @@ mod tests {
     }
 
     #[test]
-    fn headers_are_read_as_cpp_only_when_c_cannot_be() {
+    fn the_text_of_a_header_says_its_language_only_when_it_can() {
         for text in [
             "namespace demo {\n}\n",
             "#include <vector>\nint size(void);\n",
@@ -859,17 +884,23 @@ mod tests {
             "struct Point {\npublic:\n  int x;\n};\n",
             "int size(const std::string &s);\n",
         ] {
-            assert!(reads_as_cpp(text), "{text}");
+            assert_eq!(text_language(text), Some(true), "{text}");
+        }
+        for text in [
+            "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
+            "#if defined(__cplusplus)\n#define API extern \"C\"\n#endif\nAPI int size(void);\n",
+            "G_BEGIN_DECLS\nint size(void);\nG_END_DECLS\n",
+        ] {
+            assert_eq!(text_language(text), Some(false), "{text}");
         }
         for text in [
             "#include <stdint.h>\nint size(void);\n",
-            "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
             "/*\nclass of service, see std::string\n*/\nint size(void);\n",
             "#if defined(__cplusplus)\n#if __cplusplus > 201100L\nnamespace demo {\n#endif\n#endif\n",
             "#ifndef A_H\n#if defined(_WIN32)\nint a;\n#elif defined(__cplusplus)\n#include <thread>\n#endif\n#endif\n",
             "#if IMPL == IMPL_C\nint a;\n#elif IMPL == IMPL_CPP\n#include <atomic>\n#else\nnamespace a {}\n#endif\n",
         ] {
-            assert!(!reads_as_cpp(text), "{text}");
+            assert_eq!(text_language(text), None, "{text}");
         }
     }
 }

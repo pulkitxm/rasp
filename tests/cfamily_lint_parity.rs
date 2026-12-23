@@ -661,6 +661,45 @@ fn a_c_header_that_only_looks_like_cpp_is_read_as_c() {
 }
 
 #[test]
+fn a_header_that_promises_c_keeps_its_c_errors_next_to_cpp_files() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let guarded = |body: &str| {
+        format!(
+            "#pragma once\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n{body}#ifdef __cplusplus\n}}\n#endif\n"
+        )
+    };
+    for (rel, text) in [
+        ("api.h", guarded("bool api_ready(void);\n")),
+        ("api.cpp", "#include \"api.h\"\n".to_owned()),
+        (
+            "z.h",
+            guarded("struct z_ctx {\n  int fd;\n};\nint z_open(z_ctx *ctx);\n"),
+        ),
+        ("z.hpp", "#pragma once\n#include \"z.h\"\n".to_owned()),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        let found: BTreeSet<(&str, u64)> = value["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["rule"] == "clang-tidy/clang-diagnostic-error")
+            .map(|d| (d["path"].as_str().unwrap(), d["line"].as_u64().unwrap()))
+            .collect();
+        assert!(
+            found.contains(&("api.h", 5)) && found.contains(&("z.h", 8)),
+            "cached {cached}: {value}"
+        );
+    }
+}
+
+#[test]
 fn a_fragment_of_a_header_is_not_linted_on_its_own() {
     let Some(tidy) = official() else {
         return;
