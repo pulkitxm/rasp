@@ -182,7 +182,11 @@ impl<'a, 'b> FormatJsArrowFunctionExpression<'a, 'b> {
                     // Without comments no break exists and the indent would be inert,
                     // but it must not wrap the block's own inner breaks.
                     if arrow.get_expression().is_none()
-                        && f.comments().has_comment_before(body.span().start)
+                        && f.context()
+                            .comments()
+                            .comments_before(body.span().start)
+                            .iter()
+                            .any(Comment::followed_by_newline)
                     {
                         write!(f, [space(), indent(&format_body)]);
                     } else {

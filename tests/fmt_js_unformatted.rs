@@ -10,6 +10,10 @@ x.reduce((a, b) => { c; d }, {} /* three */);
 x.reduce((a, b) => { c; d }, /* four */ e);
 ";
 
+const COMMENTS_BEHIND_AN_ARROW: &str = "get = (a) => /* one */ { b; c };
+d = { e: (f) => /* two */ { g; h } };
+";
+
 const BLOCK_COMMENTS_AROUND_A_UNION: &str = "export type A = /**
  * one
  */ | \"b\" /**
@@ -1500,6 +1504,11 @@ fn a_line_comment_behind_the_equals_sign_of_a_type_gets_its_own_line() {
 #[test]
 fn a_comment_makes_an_empty_last_argument_breakable() {
     assert_matches_prettier("a.js", COMMENTS_AROUND_AN_EMPTY_LAST_ARGUMENT);
+}
+
+#[test]
+fn a_comment_behind_an_arrow_does_not_indent_the_body() {
+    assert_matches_prettier("a.js", COMMENTS_BEHIND_AN_ARROW);
 }
 
 #[test]
