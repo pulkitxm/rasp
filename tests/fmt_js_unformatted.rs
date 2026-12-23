@@ -7830,6 +7830,15 @@ fn an_ignore_comment_in_front_of_an_operator_ignores_the_left_side() {
     assert_matches_prettier("a.ts", IGNORE_COMMENTS_IN_FRONT_OF_OPERATORS);
 }
 
+#[test]
+fn a_comment_behind_a_union_type_stays_on_its_line() {
+    assert_formats_to(
+        "a.ts",
+        "type A // c\n= B | C; // d\nlet x;\n",
+        "type A =\n  // c\n  B | C; // d\nlet x;\n",
+    );
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));

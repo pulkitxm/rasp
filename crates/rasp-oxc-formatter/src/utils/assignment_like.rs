@@ -647,6 +647,12 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             && !comments
                 .all_comments_in_range(decl.type_annotation.span().end, decl.span.end)
                 .any(|comment| comment.is_line() || comment.preceded_by_newline())
+            // Another one would go to a line of its own
+            && !comments.first_comment_after(decl.span.end).is_some_and(|next| {
+                next.is_line()
+                    && f.source_text().is_blank_between(decl.span.end, next.span.start, "")
+                    && !next.preceded_by_newline()
+            })
             && match &decl.type_annotation {
                 TSType::TSUnionType(_) => {
                     let annotation = decl.type_annotation();
