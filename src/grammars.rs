@@ -1,4 +1,5 @@
 use crate::lang::Lang;
+use crate::plain::{self, Plain};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Quote {
@@ -44,8 +45,6 @@ pub(crate) enum Dialect {
     Terraform,
     Dollar,
     Yaml,
-    Groovy,
-    Elixir,
 }
 
 pub(crate) struct Interpolation {
@@ -62,7 +61,7 @@ pub(crate) struct Grammar {
     pub(crate) escape: Option<u8>,
     pub(crate) interpolation: &'static [Interpolation],
     pub(crate) dialect: Option<Dialect>,
-    pub(crate) unless: &'static [&'static str],
+    pub(crate) own_line_comments: bool,
 }
 
 pub(crate) const PLAIN: Grammar = Grammar {
@@ -73,7 +72,7 @@ pub(crate) const PLAIN: Grammar = Grammar {
     escape: None,
     interpolation: &[],
     dialect: None,
-    unless: &[],
+    own_line_comments: false,
 };
 
 pub(crate) const COMMAND: &[Interpolation] = &[Interpolation {
@@ -115,7 +114,7 @@ pub(crate) const SHELL: Grammar = Grammar {
 };
 
 pub(crate) const DOCKERFILE: Grammar = Grammar {
-    hash_after: Some(b""),
+    own_line_comments: true,
     quotes: &[
         quote("'", "'").escaped_by(b'\\').on_one_line(),
         quote("\"", "\"").escaped_by(b'\\').on_one_line(),
@@ -216,11 +215,7 @@ pub(crate) const NIX: Grammar = Grammar {
         quote("''", "''").interpolated(),
         quote("\"", "\"").escaped_by(b'\\').interpolated(),
     ],
-    interpolation: &[Interpolation {
-        open: "${",
-        nests: b'{',
-        close: b'}',
-    }],
+    interpolation: BRACES,
     ..PLAIN
 };
 
@@ -269,250 +264,9 @@ pub(crate) const TSQL: Grammar = Grammar {
     ..SQL
 };
 
-pub(crate) const ORACLE: Grammar = Grammar {
-    quotes: &[
-        quote("q'[", "]'"),
-        quote("q'{", "}'"),
-        quote("q'(", ")'"),
-        quote("q'<", ">'"),
-        quote("q'!", "!'"),
-        quote("q'|", "|'"),
-        quote("Q'[", "]'"),
-        quote("Q'{", "}'"),
-        quote("Q'(", ")'"),
-        quote("Q'<", ">'"),
-        quote("Q'!", "!'"),
-        quote("Q'|", "|'"),
-        quote("'", "'"),
-        quote("\"", "\""),
-    ],
-    ..SQL
-};
-
 pub(crate) const YAML: Grammar = Grammar {
     hash_after: Some(b""),
     dialect: Some(Dialect::Yaml),
-    ..PLAIN
-};
-
-const SLASHES: Grammar = Grammar {
-    line_comments: &["//"],
-    block_comments: &[("/*", "*/")],
-    ..PLAIN
-};
-
-const INTERFACE: Grammar = Grammar {
-    line_comments: &["//", "#"],
-    quotes: &[
-        quote("\"", "\"").escaped_by(b'\\').on_one_line(),
-        quote("'", "'").escaped_by(b'\\').on_one_line(),
-    ],
-    ..SLASHES
-};
-
-const LUA: Grammar = Grammar {
-    line_comments: &["--"],
-    block_comments: &[
-        ("--[[", "]]"),
-        ("--[=[", "]=]"),
-        ("--[==[", "]==]"),
-        ("--[===[", "]===]"),
-    ],
-    quotes: &[
-        quote("[[", "]]"),
-        quote("[=[", "]=]"),
-        quote("[==[", "]==]"),
-        quote("[===[", "]===]"),
-        quote("\"", "\"").escaped_by(b'\\'),
-        quote("'", "'").escaped_by(b'\\'),
-    ],
-    ..PLAIN
-};
-
-const DART: Grammar = Grammar {
-    quotes: &[
-        quote("r\"\"\"", "\"\"\""),
-        quote("r'''", "'''"),
-        quote("\"\"\"", "\"\"\"").escaped_by(b'\\').interpolated(),
-        quote("'''", "'''").escaped_by(b'\\').interpolated(),
-        quote("r\"", "\"").on_one_line(),
-        quote("r'", "'").on_one_line(),
-        quote("\"", "\"")
-            .escaped_by(b'\\')
-            .on_one_line()
-            .interpolated(),
-        quote("'", "'")
-            .escaped_by(b'\\')
-            .on_one_line()
-            .interpolated(),
-    ],
-    interpolation: BRACES,
-    ..SLASHES
-};
-
-const SCALA: Grammar = Grammar {
-    quotes: &[
-        quote("\"\"\"", "\"\"\"").interpolated(),
-        quote("'\"'", ""),
-        quote("'\\\"'", ""),
-        quote("\"", "\"")
-            .escaped_by(b'\\')
-            .on_one_line()
-            .interpolated(),
-    ],
-    interpolation: BRACES,
-    ..SLASHES
-};
-
-const GROOVY: Grammar = Grammar {
-    quotes: &[
-        quote("\"\"\"", "\"\"\"").escaped_by(b'\\').interpolated(),
-        quote("'''", "'''").escaped_by(b'\\'),
-        quote("$/", "/$"),
-        quote("\"", "\"")
-            .escaped_by(b'\\')
-            .on_one_line()
-            .interpolated(),
-        quote("'", "'").escaped_by(b'\\').on_one_line(),
-    ],
-    interpolation: BRACES,
-    dialect: Some(Dialect::Groovy),
-    ..SLASHES
-};
-
-const ERLANG: Grammar = Grammar {
-    line_comments: &["%"],
-    quotes: &[
-        quote("$\\", ""),
-        quote("$\"", ""),
-        quote("$'", ""),
-        quote("$%", ""),
-        quote("\"\"\"", "\"\"\""),
-        quote("\"", "\"").escaped_by(b'\\'),
-        quote("'", "'").escaped_by(b'\\'),
-    ],
-    escape: Some(b'\\'),
-    ..PLAIN
-};
-
-const ELIXIR: Grammar = Grammar {
-    quotes: &[
-        quote("?\\", ""),
-        quote("?\"", ""),
-        quote("?'", ""),
-        quote("?#", ""),
-        quote("\"\"\"", "\"\"\"").escaped_by(b'\\').interpolated(),
-        quote("'''", "'''").escaped_by(b'\\').interpolated(),
-        quote("\"", "\"").escaped_by(b'\\').interpolated(),
-        quote("'", "'").escaped_by(b'\\').interpolated(),
-    ],
-    interpolation: &[Interpolation {
-        open: "#{",
-        nests: b'{',
-        close: b'}',
-    }],
-    dialect: Some(Dialect::Elixir),
-    ..PLAIN
-};
-
-const LISP: Grammar = Grammar {
-    line_comments: &[";"],
-    block_comments: &[("#|", "|#")],
-    quotes: &[quote("\"", "\"").escaped_by(b'\\')],
-    escape: Some(b'\\'),
-    unless: &["#<<", "#lang scribble", "#lang at-exp", "#lang web"],
-    ..PLAIN
-};
-
-const NIM: Grammar = Grammar {
-    block_comments: &[("#[", "]#")],
-    quotes: &[
-        quote("\"\"\"", "\"\"\""),
-        quote("'\"'", ""),
-        quote("'\\\"'", ""),
-        quote("r\"", "\"").on_one_line(),
-        quote("\"", "\"").escaped_by(b'\\').on_one_line(),
-    ],
-    ..PLAIN
-};
-
-const JULIA: Grammar = Grammar {
-    block_comments: &[("#=", "=#")],
-    quotes: &[
-        quote("\"\"\"", "\"\"\"").escaped_by(b'\\').interpolated(),
-        quote("'\"'", ""),
-        quote("'\\\"'", ""),
-        quote("'#'", ""),
-        quote("\"", "\"").escaped_by(b'\\').interpolated(),
-        quote("`", "`").escaped_by(b'\\').interpolated(),
-    ],
-    interpolation: COMMAND,
-    ..PLAIN
-};
-
-const R: Grammar = Grammar {
-    quotes: &[
-        quote("r\"(", ")\""),
-        quote("r\"{", "}\""),
-        quote("r\"[", "]\""),
-        quote("r'(", ")'"),
-        quote("r'{", "}'"),
-        quote("r'[", "]'"),
-        quote("R\"(", ")\""),
-        quote("\"", "\"").escaped_by(b'\\'),
-        quote("'", "'").escaped_by(b'\\'),
-        quote("`", "`"),
-    ],
-    unless: &["r\"-", "r'-", "R\"-", "R'"],
-    ..PLAIN
-};
-
-const CMAKE: Grammar = Grammar {
-    block_comments: &[("#[[", "]]"), ("#[=[", "]=]"), ("#[==[", "]==]")],
-    quotes: &[
-        quote("[[", "]]"),
-        quote("[=[", "]=]"),
-        quote("[==[", "]==]"),
-        quote("\"", "\"").escaped_by(b'\\'),
-    ],
-    escape: Some(b'\\'),
-    ..PLAIN
-};
-
-const GRAPHQL: Grammar = Grammar {
-    quotes: &[
-        quote("\"\"\"", "\"\"\""),
-        quote("\"", "\"").escaped_by(b'\\').on_one_line(),
-    ],
-    ..PLAIN
-};
-
-const ZIG: Grammar = Grammar {
-    line_comments: &["//"],
-    quotes: &[
-        quote("\\\\", "\n"),
-        quote("'\"'", ""),
-        quote("'\\\"'", ""),
-        quote("\"", "\"").escaped_by(b'\\').on_one_line(),
-    ],
-    ..PLAIN
-};
-
-const HASKELL: Grammar = Grammar {
-    line_comments: &["--"],
-    block_comments: &[("{-", "-}")],
-    quotes: &[
-        quote("'\"'", ""),
-        quote("'\\\"'", ""),
-        quote("\"", "\"").escaped_by(b'\\'),
-    ],
-    unless: &["|]", "\"\"\""],
-    ..PLAIN
-};
-
-const TRIMMED: Grammar = Grammar {
-    line_comments: &["#", ";"],
-    hash_after: Some(b""),
     ..PLAIN
 };
 
@@ -521,7 +275,7 @@ const TRIMMED: Grammar = Grammar {
     reason = "a reference next to one byte, made once a file"
 )]
 pub(crate) enum Known {
-    Grammar(&'static Grammar),
+    Plain(&'static Plain),
     Like(Lang),
     Prose,
     Markup,
@@ -549,10 +303,12 @@ const PROSE_NAMES: &[&str] = &[
     "todo",
 ];
 
+const MAKEFILES: &[&str] = &["am", "common", "in", "inc", "include", "linux", "win"];
+
 fn from_name(name: &str) -> Option<Known> {
     Some(match name {
-        "cmakelists.txt" => Known::Grammar(&CMAKE),
-        "jenkinsfile" => Known::Grammar(&GROOVY),
+        "cmakelists.txt" => Known::Plain(&plain::CMAKE),
+        "jenkinsfile" => Known::Plain(&plain::GROOVY),
         "rakefile" | "gemfile" | "podfile" | "fastfile" | "appfile" | "vagrantfile"
         | "brewfile" | "guardfile" | "capfile" | "dangerfile" => Known::Like(Lang::Ruby),
         "build.bazel" | "workspace.bazel" | "module.bazel" | "sconstruct" | "sconscript"
@@ -560,9 +316,14 @@ fn from_name(name: &str) -> Option<Known> {
         ".bashrc" | ".bash_profile" | ".bash_aliases" | ".bash_logout" | ".profile" | ".zshrc"
         | ".zshenv" | ".zprofile" | ".envrc" | "pkgbuild" => Known::Like(Lang::Shell),
         ".gitattributes" | ".gitmodules" | ".gitconfig" | ".editorconfig" | ".mailmap"
-        | "codeowners" => Known::Grammar(&TRIMMED),
-        _ if name.starts_with('.') && name.ends_with("ignore") => Known::Grammar(&TRIMMED),
-        _ if name.starts_with("makefile.") => Known::Like(Lang::Makefile),
+        | "codeowners" => Known::Plain(&plain::INI),
+        _ if name.starts_with('.') && name.ends_with("ignore") => Known::Plain(&plain::INI),
+        _ if name
+            .strip_prefix("makefile.")
+            .is_some_and(|ext| MAKEFILES.contains(&ext)) =>
+        {
+            Known::Like(Lang::Makefile)
+        }
         _ if PROSE_NAMES.contains(&name) => Known::Prose,
         _ => return None,
     })
@@ -574,24 +335,24 @@ fn from_extension(ext: &str) -> Option<Known> {
         "svg" | "xsl" | "xslt" | "xsd" | "wsdl" | "dtd" | "csproj" | "vbproj" | "fsproj"
         | "vcxproj" | "props" | "targets" | "nuspec" | "plist" | "xaml" | "axaml" | "resx"
         | "pom" | "rss" | "atom" | "storyboard" | "xib" | "xhtml" | "iml" | "slnx" => Known::Markup,
-        "lua" | "luau" => Known::Grammar(&LUA),
-        "dart" => Known::Grammar(&DART),
-        "scala" | "sbt" => Known::Grammar(&SCALA),
-        "groovy" | "gradle" | "gvy" => Known::Grammar(&GROOVY),
-        "erl" | "hrl" => Known::Grammar(&ERLANG),
-        "ex" | "exs" => Known::Grammar(&ELIXIR),
+        "lua" | "luau" => Known::Plain(&plain::LUA),
+        "dart" => Known::Plain(&plain::DART),
+        "scala" | "sbt" => Known::Plain(&plain::SCALA),
+        "groovy" | "gradle" | "gvy" => Known::Plain(&plain::GROOVY),
+        "erl" | "hrl" => Known::Plain(&plain::ERLANG),
+        "ex" | "exs" => Known::Plain(&plain::ELIXIR),
         "clj" | "cljs" | "cljc" | "edn" | "el" | "lisp" | "scm" | "ss" | "rkt" => {
-            Known::Grammar(&LISP)
+            Known::Plain(&plain::LISP)
         }
-        "nim" | "nims" => Known::Grammar(&NIM),
-        "jl" => Known::Grammar(&JULIA),
-        "r" => Known::Grammar(&R),
-        "cmake" => Known::Grammar(&CMAKE),
-        "graphql" | "gql" => Known::Grammar(&GRAPHQL),
-        "zig" | "zon" => Known::Grammar(&ZIG),
-        "hs" => Known::Grammar(&HASKELL),
-        "proto" | "thrift" => Known::Grammar(&INTERFACE),
-        "ini" | "cfg" => Known::Grammar(&TRIMMED),
+        "nim" | "nims" => Known::Plain(&plain::NIM),
+        "jl" => Known::Plain(&plain::JULIA),
+        "r" => Known::Plain(&plain::R),
+        "cmake" => Known::Plain(&plain::CMAKE),
+        "graphql" | "gql" => Known::Plain(&plain::GRAPHQL),
+        "zig" | "zon" => Known::Plain(&plain::ZIG),
+        "hs" => Known::Plain(&plain::HASKELL),
+        "proto" | "thrift" => Known::Plain(&plain::INTERFACE),
+        "ini" | "cfg" => Known::Plain(&plain::INI),
         "ksh" | "bats" | "ebuild" => Known::Like(Lang::Shell),
         "mk" | "mak" => Known::Like(Lang::Makefile),
         "gemspec" | "podspec" | "ru" | "jbuilder" => Known::Like(Lang::Ruby),
@@ -604,8 +365,7 @@ fn from_extension(ext: &str) -> Option<Known> {
     })
 }
 
-fn from_first_line(text: &str) -> Option<Known> {
-    let line = text.lines().next()?.strip_prefix("#!")?;
+fn from_first_line(line: &str) -> Option<Known> {
     let program = line
         .split(['/', ' ', '\t'])
         .rfind(|part| !part.is_empty() && !part.starts_with('-'))?;
@@ -621,17 +381,26 @@ fn from_first_line(text: &str) -> Option<Known> {
     ))
 }
 
+pub(crate) fn instead_of(path: &str, lang: Lang) -> Option<&'static Plain> {
+    match lang {
+        Lang::Makefile if path.to_ascii_lowercase().ends_with("justfile") => Some(&plain::JUST),
+        Lang::Shell if path.to_ascii_lowercase().ends_with(".fish") => Some(&plain::FISH),
+        _ => None,
+    }
+}
+
 pub(crate) fn known(path: &str, text: &str) -> Option<Known> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let name = path.rsplit('/').next().unwrap_or(path);
     let lower = name.to_ascii_lowercase();
+    let first_line = text.lines().next().and_then(|line| line.strip_prefix("#!"));
     let found = match lower.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()) {
         Some((_, ext)) => from_name(&lower).or_else(|| from_extension(ext)),
-        None => from_first_line(text)
-            .or_else(|| from_name(&lower))
+        None if first_line.is_some() => from_first_line(first_line?),
+        None => from_name(&lower)
             .or_else(|| matches!(name, "BUILD" | "WORKSPACE").then_some(Known::Like(Lang::Python))),
     };
     found.filter(|known| match known {
-        Known::Grammar(grammar) => !grammar.unless.iter().any(|mark| text.contains(mark)),
         Known::Markup => text.trim_start().starts_with('<'),
         Known::Like(Lang::Php) => text.contains("<?php"),
         _ => true,

@@ -26,6 +26,7 @@ struct Language {
     comment: (&'static str, &'static str),
     code: &'static [&'static str],
     values: &'static [Value],
+    may_keep_all: bool,
 }
 
 const ATOMS: &[&str] = &[
@@ -104,6 +105,7 @@ const LANGUAGES: &[Language] = &[
             value("a=\"`echo \"", "\"`\"\n", DOUBLE),
             value("a=\"$(echo '", "')\"\n", SINGLE),
         ],
+        may_keep_all: false,
     },
     Language {
         name: "a.rb",
@@ -126,6 +128,7 @@ const LANGUAGES: &[Language] = &[
             value("a = %q(", ")\n", &["(", ")", "\\"]),
             value("a = %Q[", "]\n", &["[", "]", "\\", "#{"]),
         ],
+        may_keep_all: false,
     },
     Language {
         name: "a.py",
@@ -149,6 +152,7 @@ const LANGUAGES: &[Language] = &[
             ),
             value("a = f\"{\"", "\"}\"\n", ONE_LINE),
         ],
+        may_keep_all: false,
     },
     Language {
         name: "a.js",
@@ -167,6 +171,7 @@ const LANGUAGES: &[Language] = &[
             value("a = \"", "\";\n", ONE_LINE),
             value("a = '", "';\n", &["'", "\\", "\n"]),
         ],
+        may_keep_all: false,
     },
     Language {
         name: "a.go",
@@ -178,6 +183,7 @@ const LANGUAGES: &[Language] = &[
             value("var _ = `", "`\n", &["`"]),
             value("var _ = \"", "\"\n", ONE_LINE),
         ],
+        may_keep_all: false,
     },
     Language {
         name: "a.rs",
@@ -193,6 +199,7 @@ const LANGUAGES: &[Language] = &[
             value("const A: &str = r#\"", "\"#;\n", &["\"", "#"]),
             value("const A: &str = \"", "\";\n", &["\"", "\\"]),
         ],
+        may_keep_all: false,
     },
     Language {
         name: "a.kt",
@@ -205,6 +212,7 @@ const LANGUAGES: &[Language] = &[
             value("val a = \"${b(\"\"\"", "\"\"\")}\"\n", &["\"", "${"]),
             value("val a = \"", "\"\n", ONE_LINE),
         ],
+        may_keep_all: false,
     },
     Language {
         name: "a.swift",
@@ -221,6 +229,7 @@ const LANGUAGES: &[Language] = &[
             value("let a = #\"\"\"\n", "\n\"\"\"#\n", &["\"", "#"]),
             value("let a = \"", "\"\n", ONE_LINE),
         ],
+        may_keep_all: false,
     },
     Language {
         name: "a.cpp",
@@ -237,6 +246,7 @@ const LANGUAGES: &[Language] = &[
             value("auto a = R\"x(", ")x\";\n", &[]),
             value("auto a = \"", "\";\n", ONE_LINE),
         ],
+        may_keep_all: false,
     },
     Language {
         name: "a.cs",
@@ -253,6 +263,7 @@ const LANGUAGES: &[Language] = &[
             value("var a = \"\"\"\n", "\n\"\"\";\n", &["\""]),
             value("var a = \"", "\";\n", ONE_LINE),
         ],
+        may_keep_all: false,
     },
     Language {
         name: "a.php",
@@ -265,6 +276,7 @@ const LANGUAGES: &[Language] = &[
             value("$a = '", "';\n", SINGLE),
             value("$a = \"", "\";\n", DOUBLE),
         ],
+        may_keep_all: false,
     },
     Language {
         name: "a.sql",
@@ -276,6 +288,7 @@ const LANGUAGES: &[Language] = &[
             value("select '", "';\n", SINGLE),
             value("select $a$", "$a$;\n", &["$"]),
         ],
+        may_keep_all: false,
     },
     Language {
         name: "a.yaml",
@@ -284,6 +297,7 @@ const LANGUAGES: &[Language] = &[
         comment: ("# ", ""),
         code: &["a: it's", "b: [1, 'c']", "- \"d\": e"],
         values: &[value("a: \"", "\"\n", &["\"", "\\", "\n"])],
+        may_keep_all: false,
     },
     Language {
         name: "a.lua",
@@ -296,6 +310,7 @@ const LANGUAGES: &[Language] = &[
             value("a = [==[", "]==]\n", &["]"]),
             value("a = \"", "\"\n", ONE_LINE),
         ],
+        may_keep_all: true,
     },
     Language {
         name: "a.dart",
@@ -307,36 +322,246 @@ const LANGUAGES: &[Language] = &[
             value("var a = '''", "''';\n", &["'", "\\", "${"]),
             value("var a = r\"\"\"", "\"\"\";\n", &["\""]),
         ],
+        may_keep_all: true,
     },
     Language {
         name: "a.gradle",
         head: "",
         tail: "",
         comment: ("// ", ""),
-        code: &["a = b / 2", "a = ~/[\"']/", "a = \"${b[\"c\"]}\""],
+        code: &["a = b + 2", "a = \"${b[\"c\"]}\""],
         values: &[
+            value("a = b /2; c = '''", "'''\n", &["'", "\\"]),
+            value("a = ~/[\"']/; c = '''", "'''\n", &["'", "\\"]),
             value("a = '''", "'''\n", &["'", "\\"]),
             value("a = \"\"\"", "\"\"\"\n", &["\"", "\\", "${"]),
         ],
+        may_keep_all: true,
     },
     Language {
         name: "a.ex",
         head: "",
         tail: "",
         comment: ("# ", ""),
-        code: &["a = ?\"", "a = ~r/[\"']/", "a = \"#{b[\"c\"]}\""],
+        code: &["a = 1", "a = \"#{b[\"c\"]}\""],
         values: &[
+            value("a = [?\", \"\"\"\n", "\n\"\"\"]\n", &["\"", "\\", "#{"]),
+            value("a = ~S\"\"\"\n", "\n\"\"\"\n", &["\"", "\\"]),
             value("a = \"\"\"\n", "\n\"\"\"\n", &["\"", "\\", "#{"]),
             value("a = \"", "\"\n", DOUBLE),
         ],
+        may_keep_all: true,
     },
     Language {
         name: "a.erl",
         head: "",
         tail: "",
         comment: ("% ", ""),
-        code: &["a() -> $\".", "a() -> 'b'.", "a() -> $%."],
-        values: &[value("a() -> \"", "\".\n", DOUBLE)],
+        code: &["a() -> 1.", "a() -> 'b'."],
+        values: &[
+            value("a() -> [$\", \"", "\"].\n", DOUBLE),
+            value("a() -> \"", "\".\n", DOUBLE),
+        ],
+        may_keep_all: true,
+    },
+    Language {
+        name: "a.scala",
+        head: "",
+        tail: "",
+        comment: ("// ", ""),
+        code: &["val a = b / 2", "val a = \"${b}\"", "val a = b.c('d')"],
+        values: &[
+            value("val a = \"\"\"", "\"\"\"\n", &["\"", "${"]),
+            value(
+                "val a = b.split('\"'); val c = \"\"\"",
+                "\"\"\"\n",
+                &["\"", "${"],
+            ),
+            value("val a = \"", "\"\n", ONE_LINE),
+        ],
+        may_keep_all: true,
+    },
+    Language {
+        name: "a.nim",
+        head: "",
+        tail: "",
+        comment: ("# ", ""),
+        code: &["let a = b div 2", "let a = 'b'"],
+        values: &[
+            value("let a = \"\"\"", "\"\"\"\n", &["\""]),
+            value("let a = '\"'; let b = \"\"\"", "\"\"\"\n", &["\""]),
+            value("let a = \"", "\"\n", ONE_LINE),
+        ],
+        may_keep_all: true,
+    },
+    Language {
+        name: "a.jl",
+        head: "",
+        tail: "",
+        comment: ("# ", ""),
+        code: &["a = b'", "a = \"$(b)\""],
+        values: &[
+            value("a = \"\"\"", "\"\"\"\n", &["\"", "\\", "$"]),
+            value("a = raw\"\"\"", "\"\"\"\n", &["\"", "\\"]),
+            value("a = \"", "\"\n", DOUBLE),
+        ],
+        may_keep_all: true,
+    },
+    Language {
+        name: "a.hs",
+        head: "",
+        tail: "",
+        comment: ("-- ", ""),
+        code: &["a = b' 'c'", "a = \"b\"", "a = (<>) b"],
+        values: &[
+            value("a = \"", "\"\n", ONE_LINE),
+            value("a = b --> \"", "\"\n", ONE_LINE),
+            value("a = [r|", "|]\n", &["|", "]"]),
+        ],
+        may_keep_all: true,
+    },
+    Language {
+        name: "a.r",
+        head: "",
+        tail: "",
+        comment: ("# ", ""),
+        code: &["a <- b %in% c", "a <- 'b'"],
+        values: &[
+            value("a <- \"", "\"\n", &["\"", "\\"]),
+            value("a <- '", "'\n", SINGLE),
+            value("a <- r\"{", "}\"\n", &["}"]),
+        ],
+        may_keep_all: true,
+    },
+    Language {
+        name: "a.cmake",
+        head: "",
+        tail: "",
+        comment: ("# ", ""),
+        code: &["set(a b)", "set(a \"${b}\")"],
+        values: &[
+            value("set(a \"", "\")\n", &["\"", "\\", "$"]),
+            value("set(a [===[", "]===])\n", &["]"]),
+        ],
+        may_keep_all: true,
+    },
+    Language {
+        name: "a.graphql",
+        head: "",
+        tail: "",
+        comment: ("# ", ""),
+        code: &["type A { b: Int }"],
+        values: &[value("\"\"\"", "\"\"\"\nscalar B\n", &["\"", "\\"])],
+        may_keep_all: true,
+    },
+    Language {
+        name: "a.clj",
+        head: "",
+        tail: "",
+        comment: ("; ", ""),
+        code: &["(def a \\\")", "(def a \"b\")"],
+        values: &[
+            value("(def a \"", "\")\n", &["\"", "\\"]),
+            value("(def a \\; \"", "\")\n", &["\"", "\\"]),
+        ],
+        may_keep_all: true,
+    },
+    Language {
+        name: "a.ini",
+        head: "[a]\n",
+        tail: "",
+        comment: ("; ", ""),
+        code: &["a = b"],
+        values: &[
+            value("a = b;", ".\n", &["\n"]),
+            value("a = \"", "\"\n", &["\"", "\\"]),
+        ],
+        may_keep_all: true,
+    },
+    Language {
+        name: "a.fish",
+        head: "",
+        tail: "",
+        comment: ("# ", ""),
+        code: &["set a b", "echo a#b"],
+        values: &[
+            value("set a '", "'\n", SINGLE),
+            value("set a \"", "\"\n", DOUBLE),
+        ],
+        may_keep_all: true,
+    },
+    Language {
+        name: "justfile",
+        head: "",
+        tail: "",
+        comment: ("# ", ""),
+        code: &["a := 'b'"],
+        values: &[
+            value("a := '''", "'''\n", &["'"]),
+            value("a := \"\"\"", "\"\"\"\n", &["\"", "\\"]),
+        ],
+        may_keep_all: true,
+    },
+    Language {
+        name: "a.ps1",
+        head: "",
+        tail: "",
+        comment: ("# ", ""),
+        code: &["$a = 1", "$a = \"$(b)\""],
+        values: &[
+            value("$a = @'\n", "\n'@\n", &["'"]),
+            value("$a = '", "'\n", &["'"]),
+            value("$a = @\"\n", "\n\"@\n", &["\"", "$", "`"]),
+        ],
+        may_keep_all: false,
+    },
+    Language {
+        name: "a.tf",
+        head: "",
+        tail: "",
+        comment: ("# ", ""),
+        code: &["a = 1", "a = \"${b}\""],
+        values: &[
+            value("a = <<-E1\n", "\nE1\n", &["${", "%{"]),
+            value("a = \"", "\"\n", ONE_LINE),
+        ],
+        may_keep_all: false,
+    },
+    Language {
+        name: "a.toml",
+        head: "",
+        tail: "",
+        comment: ("# ", ""),
+        code: &["a = 1", "a = 'b\"'"],
+        values: &[
+            value("a = \"\"\"", "\"\"\"\n", &["\"", "\\"]),
+            value("a = '''", "'''\n", &["'"]),
+        ],
+        may_keep_all: false,
+    },
+    Language {
+        name: "Dockerfile",
+        head: "",
+        tail: "",
+        comment: ("# ", ""),
+        code: &["RUN a", "RUN echo it's"],
+        values: &[
+            value("RUN cat <<'E1'\n", "\nE1\n", &[]),
+            value("ENV a b # ", ".\n", &["\n", "\\", "<<", "${"]),
+        ],
+        may_keep_all: false,
+    },
+    Language {
+        name: "Makefile",
+        head: "",
+        tail: "",
+        comment: ("# ", ""),
+        code: &["a: b", "\t@c"],
+        values: &[
+            value("define a\n", "\nendef\n", &["endef"]),
+            value("a = b", ".\n", &["\n", "#", "\\"]),
+        ],
+        may_keep_all: false,
     },
     Language {
         name: "a.html",
@@ -349,6 +574,7 @@ const LANGUAGES: &[Language] = &[
             value("<p title='", "'></p>\n", &["'"]),
             value("<script>a = `", "`;</script>\n", &["`", "\\", "${", "<"]),
         ],
+        may_keep_all: false,
     },
     Language {
         name: "a.xml",
@@ -361,6 +587,7 @@ const LANGUAGES: &[Language] = &[
             value("<b c=\"", "\"/>\n", &["\"", "<"]),
             value("<![CDATA[", "]]>\n", &["]"]),
         ],
+        may_keep_all: false,
     },
     Language {
         name: "a.properties",
@@ -369,6 +596,7 @@ const LANGUAGES: &[Language] = &[
         comment: ("# ", ""),
         code: &["a=b"],
         values: &[value("a=", "\n", &[])],
+        may_keep_all: false,
     },
     Language {
         name: "testdata/a.py",
@@ -377,6 +605,7 @@ const LANGUAGES: &[Language] = &[
         comment: ("# ", ""),
         code: &["a = 1"],
         values: &[value("", "\n", &[])],
+        may_keep_all: false,
     },
 ];
 
@@ -465,6 +694,10 @@ fn write(path: &Path, text: &str) {
 }
 
 fn problem(language: &Language, parts: &[Part], after: &str) -> Option<String> {
+    let holds_a_value = parts.iter().any(|part| matches!(part, Part::Value(_)));
+    if language.may_keep_all && holds_a_value && after == joined(language, parts) {
+        return None;
+    }
     let mut rest = after.strip_prefix(language.head)?;
     let is_recorded = language.name.contains('/');
     for part in parts {

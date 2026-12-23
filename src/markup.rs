@@ -7,13 +7,35 @@ pub(crate) struct Markup {
     pub(crate) text: Vec<Span>,
 }
 
-const RAW: &[(&str, &str)] = &[("script", "</script"), ("style", "</style")];
+const RAW: &[&str] = &["script", "style"];
 
 fn find(bytes: &[u8], from: usize, needle: &[u8]) -> usize {
     crate::comments::position(bytes, from, needle).map_or(bytes.len(), |at| at + needle.len())
 }
 
-pub(crate) fn scan(source: &str) -> Markup {
+fn raw_end(bytes: &[u8], open: usize, end: usize) -> Option<usize> {
+    let name = |at: usize| {
+        let rest = bytes.get(at..)?;
+        RAW.iter().find(|name| {
+            rest.get(..name.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(name.as_bytes()))
+                && !rest
+                    .get(name.len())
+                    .is_some_and(|byte| byte.is_ascii_alphanumeric() || b"-_:.".contains(byte))
+        })
+    };
+    let raw = name(open + 1)?;
+    let mut from = end;
+    while let Some(close) = crate::comments::position(bytes, from, b"</") {
+        if name(close + 2) == Some(raw) {
+            return Some(close);
+        }
+        from = close + 2;
+    }
+    Some(bytes.len())
+}
+
+pub(crate) fn scan(source: &str, is_page: bool) -> Markup {
     let bytes = source.as_bytes();
     let mut found = Markup {
         attributes: Vec::new(),
@@ -41,14 +63,10 @@ pub(crate) fn scan(source: &str) -> Markup {
             byte.is_ascii_alphabetic() || matches!(byte, b'/' | b'!' | b'_' | b':')
         }) {
             let end = tag(bytes, open + 1, &mut found.attributes);
-            RAW.iter()
-                .find(|(name, _)| {
-                    rest.get(1..=name.len())
-                        .is_some_and(|start| start.eq_ignore_ascii_case(name.as_bytes()))
-                })
-                .map_or(end, |(_, close)| {
-                    crate::comments::position(bytes, end, close.as_bytes()).unwrap_or(bytes.len())
-                })
+            is_page
+                .then(|| raw_end(bytes, open, end))
+                .flatten()
+                .unwrap_or(end)
         } else {
             i = open + 1;
             continue;
@@ -126,7 +144,7 @@ mod tests {
     #[test]
     fn attributes_comments_and_text_are_told_apart() {
         let source = "<a b=\"<!-- c -->\" d = 'e>' f={g => \"}\"}>h<!-- i --> <j/>\n<![CDATA[k]]>it's 1 < 2</a>\n";
-        let found = scan(source);
+        let found = scan(source, true);
         let cut = |spans: &[(usize, usize)]| -> Vec<String> {
             spans
                 .iter()

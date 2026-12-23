@@ -49,6 +49,7 @@ mod oxlint;
 #[path = "oxlint_lean.rs"]
 mod oxlint;
 mod pipeline;
+mod plain;
 mod process_tree;
 mod progress;
 mod prose;

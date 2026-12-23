@@ -441,7 +441,7 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let (root, config) = project()?;
     let paths = path_args(args, &root)?;
     let dry_run = bool_arg(args, "dry_run")?;
-    let plan = Plan::new(&config, &[]).map_err(|e| fail(&e))?;
+    let plan = Plan::new(&config, &[]).map_err(|e| fail(&e))?.inside(&root);
     let files = engine::collect_files(&root, &paths, &config).map_err(|e| fail(&e))?;
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     let mut changed = Vec::new();

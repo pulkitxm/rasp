@@ -7,6 +7,7 @@ use regex::Regex;
 use crate::comments::{self, Comment, Lexed, is_within};
 use crate::grammars::{self, Known};
 use crate::lang::Lang;
+use crate::plain::{self, Plain};
 use crate::rules::FileCtx;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,8 +38,6 @@ struct YamlBlock<'a> {
     indent: Option<usize>,
     chomping: &'a str,
 }
-
-const LITERAL_BLOCKS: &[&str] = &["rst", "adoc", "asciidoc"];
 
 const fn is_strict(lang: Lang) -> bool {
     lang.is_js_family()
@@ -71,25 +70,45 @@ const fn parsed(_ctx: &FileCtx<'_>) -> Option<(Lexed, Vec<(usize, usize)>)> {
 
 impl<'a> Places<'a> {
     pub(crate) fn new(ctx: &FileCtx<'a>) -> Self {
+        if let Some(plain) = grammars::instead_of(ctx.path, ctx.lang) {
+            return Self::of_plain(ctx.text, plain);
+        }
+        if ctx.lang.is_js_family() && ctx.text.starts_with(['<', '\u{feff}']) && is_xml(ctx.text) {
+            return Self::of_data(ctx.text);
+        }
         if ctx.lang != Lang::Text {
             return Self::of(ctx);
         }
         match grammars::known(ctx.path, ctx.text) {
             Some(Known::Like(lang)) => Self::of(&FileCtx::new(ctx.path, ctx.text, lang)),
-            Some(Known::Grammar(grammar)) => Self {
-                lexed: crate::quoting::scan(ctx.text, 0, grammar),
-                ..Self::empty(ctx.text, Place::Value)
-            },
+            Some(Known::Plain(plain)) => Self::of_plain(ctx.text, plain),
             Some(Known::Prose) => Self {
-                prose_values: prose_values(ctx),
+                prose_values: crate::prose::text_values(ctx.text),
                 ..Self::empty(ctx.text, Place::Prose)
             },
             Some(Known::Markup) => Self::of_data(ctx.text),
-            None => Self {
-                is_unknown: true,
-                ..Self::empty(ctx.text, Place::Value)
-            },
+            None => Self::unknown(ctx.text),
         }
+    }
+
+    fn unknown(text: &'a str) -> Self {
+        Self {
+            is_unknown: true,
+            ..Self::empty(text, Place::Value)
+        }
+    }
+
+    fn of_plain(text: &'a str, plain: &Plain) -> Self {
+        plain::comments(text, plain).map_or_else(
+            || Self::unknown(text),
+            |comments| Self {
+                lexed: Lexed {
+                    comments,
+                    ..Lexed::default()
+                },
+                ..Self::empty(text, Place::Value)
+            },
+        )
     }
 
     fn empty(text: &'a str, outside: Place) -> Self {
@@ -107,7 +126,7 @@ impl<'a> Places<'a> {
     }
 
     fn of_data(text: &'a str) -> Self {
-        let markup = crate::markup::scan(text);
+        let markup = crate::markup::scan(text, false);
         let mut strings = markup.attributes;
         strings.extend(markup.text);
         crate::quoting::join(&mut strings);
@@ -115,6 +134,7 @@ impl<'a> Places<'a> {
             lexed: Lexed {
                 comments: comments::lex(text, Lang::Html).comments,
                 strings,
+                ..Lexed::default()
             },
             ..Self::empty(text, Place::Value)
         }
@@ -126,7 +146,10 @@ impl<'a> Places<'a> {
             Lang::Markdown => {
                 return Self {
                     lexed: comments::lex(text, lang),
-                    prose_values: prose_values(ctx),
+                    prose_values: crate::prose::markdown_values(
+                        text,
+                        has_extension(ctx.path, &["mdx"]),
+                    ),
                     ..Self::empty(text, Place::Prose)
                 };
             }
@@ -153,6 +176,9 @@ impl<'a> Places<'a> {
             Place::Value
         };
         let (mut lexed, markup_text) = parsed.unwrap_or_else(|| (ctx.lexed().clone(), Vec::new()));
+        if lexed.is_doubtful {
+            return Self::unknown(text);
+        }
         match lang {
             Lang::Php => lexed.strings.extend(page_around_php(text)),
             Lang::Makefile => lexed.strings.extend(makefile_values(text)),
@@ -171,14 +197,13 @@ impl<'a> Places<'a> {
         if lang == Lang::Html {
             lexed.strings = comments::lex(text, Lang::Vue).strings;
         }
-        let scripts = comments::script_blocks(text);
-        let is_in_script = |&(start, _): &(usize, usize)| {
-            scripts
-                .iter()
-                .any(|&(from, to)| (from..to).contains(&start))
-        };
+        let mut scripts = comments::script_blocks(text);
+        crate::quoting::join(&mut scripts);
+        let is_in_script = |&(start, _): &(usize, usize)| is_within(&scripts, start);
         lexed.strings.extend(elements(text));
-        lexed.strings.extend(crate::markup::scan(text).attributes);
+        lexed
+            .strings
+            .extend(crate::markup::scan(text, true).attributes);
         if lang != Lang::Html {
             let templates = TEMPLATE.iter().flat_map(|regex| regex.find_iter(text));
             lexed.strings.extend(
@@ -197,7 +222,6 @@ impl<'a> Places<'a> {
             scripts: if lang == Lang::Html {
                 Vec::new()
             } else {
-                let mut scripts = scripts;
                 scripts.retain(|script| !may_hold_markup(script));
                 scripts
             },
@@ -214,11 +238,7 @@ impl<'a> Places<'a> {
             Place::Value
         } else if self.comment(at).is_some() {
             Place::Comment
-        } else if self
-            .scripts
-            .iter()
-            .any(|&(start, end)| (start..end).contains(&at))
-        {
+        } else if is_within(&self.scripts, at) {
             Place::Code
         } else {
             self.outside
@@ -271,11 +291,29 @@ impl<'c, 'a> Spaces<'c, 'a> {
         }
     }
 
+    pub(crate) fn message(&self) -> &'static str {
+        if *self.may_hold && self.ctx.places().is_unknown {
+            "trailing whitespace that may be part of a value"
+        } else {
+            "trailing whitespace in a value"
+        }
+    }
+
     pub(crate) fn keep(&self, start: usize, end: usize) -> bool {
         let before = self.ctx.text.get(..start).unwrap_or("");
-        let backslashes = before.len() - before.trim_end_matches('\\').len();
-        backslashes % 2 == 1 || (*self.may_hold && self.ctx.places().keep_spaces(start, end))
+        let escape = if self.ctx.lang == Lang::PowerShell {
+            '`'
+        } else {
+            '\\'
+        };
+        let escapes = before.len() - before.trim_end_matches(escape).len();
+        escapes % 2 == 1 || (*self.may_hold && self.ctx.places().keep_spaces(start, end))
     }
+}
+
+fn is_xml(text: &str) -> bool {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    text.starts_with("<?xml") || text.starts_with("<!DOCTYPE")
 }
 
 fn prints_an_expression(text: &str) -> bool {
@@ -291,6 +329,7 @@ fn prints_an_expression(text: &str) -> bool {
 
 fn holds_long_literals(ctx: &FileCtx<'_>) -> bool {
     let marks: &[&str] = match ctx.lang {
+        Lang::JavaScript | Lang::TypeScript if is_xml(ctx.text) => return true,
         Lang::C | Lang::Cpp => &["R\""],
         Lang::Java | Lang::Kotlin | Lang::Swift => &["\"\"\""],
         Lang::Python if prints_an_expression(ctx.text) => return true,
@@ -323,24 +362,21 @@ static ELEMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static TEMPLATE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("(?s)`[^`]*`").ok());
 
 static ASSIGNMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"^(?: *(?:export|override|private|unexport) +)*[^\t#=][^#=]*=").ok()
+    Regex::new(r"^(?: *(?:export|override|private|unexport) +)*[^\t#=][^#=]*=|^\t\s*(?:(?:export|override|private) +)*[\w.-]+\s*(?:[:?+!]*=\s|:=)").ok()
 });
 
-fn prose_values(ctx: &FileCtx<'_>) -> Vec<(usize, usize)> {
-    let mut found: Vec<_> = crate::prose::inline_values(ctx.text).collect();
-    if ctx.lang == Lang::Markdown {
-        found.extend(crate::prose::markdown_code(ctx.text));
-    } else if has_extension(ctx.path, LITERAL_BLOCKS) {
-        found.extend(crate::prose::literal_blocks(ctx.text));
-    }
-    crate::quoting::join(&mut found);
-    found
-}
-
 fn page_around_php(text: &str) -> Vec<(usize, usize)> {
-    let page = crate::markup::scan(text);
+    let page = crate::markup::scan(text, true);
+    let is_php = |start: usize| is_within(&page.instructions, start);
     let mut found = page.attributes;
-    found.extend(elements(text).filter(|&(start, _)| !is_within(&page.instructions, start)));
+    let scripts = comments::lex(text, Lang::Vue).strings;
+    found.extend(scripts.into_iter().filter(|&(start, _)| !is_php(start)));
+    found.extend(page.instructions.iter().filter_map(|&(_, end)| {
+        let rest = text.get(end..)?;
+        let line = rest.split('\n').next()?;
+        (!line.is_empty() && line.trim().is_empty()).then_some((end, end + line.len() + 1))
+    }));
+    found.extend(elements(text).filter(|&(start, _)| !is_php(start)));
     let closed = page.instructions.last().map(|&(_, end)| end);
     found.extend(
         closed
@@ -369,6 +405,11 @@ fn makefile_values(text: &str) -> Vec<(usize, usize)> {
         }
         let first = content.split_whitespace().next();
         in_define = match first {
+            Some("override" | "export" | "private" | "unexport")
+                if content.split_whitespace().any(|word| word == "define") =>
+            {
+                true
+            }
             Some("define") => true,
             Some("endef") => false,
             _ => in_define,
@@ -468,15 +509,21 @@ fn opened(code: &str, parent: Option<usize>, start: usize) -> Option<OpenBlock<'
     })
 }
 
+pub(crate) fn yaml_block_spans(text: &str) -> Vec<(usize, usize)> {
+    if !text.contains(['|', '>']) {
+        return Vec::new();
+    }
+    yaml_blocks(text)
+        .iter()
+        .map(|block| (block.start, block.end))
+        .collect()
+}
+
 fn last_yaml_chomping(text: &str) -> Option<&str> {
     yaml_blocks(text)
         .last()
         .filter(|block| block.end == text.len() && block.start < block.end)
         .map(|block| block.chomping)
-}
-
-fn is_unknown(ctx: &FileCtx<'_>) -> bool {
-    ctx.lang == Lang::Text && grammars::known(ctx.path, ctx.text).is_none()
 }
 
 const RECORDED: &[&str] = &[
@@ -494,9 +541,32 @@ const RECORDED: &[&str] = &[
     "testdata",
 ];
 
+const RECORDED_NAMES: &[&str] = &[
+    "approved", "expected", "golden", "received", "snap", "verified",
+];
+
+fn is_one_of(name: &str, known: &[&str]) -> bool {
+    known.iter().any(|known| name.eq_ignore_ascii_case(known))
+}
+
+fn is_recorded_folder(path: &str) -> bool {
+    path.split('/').any(|folder| is_one_of(folder, RECORDED))
+}
+
 pub(crate) fn is_recorded(path: &str) -> bool {
-    let folders = path.rsplit_once('/').map_or("", |(folders, _)| folders);
-    folders.split('/').any(|folder| RECORDED.contains(&folder))
+    let (folders, name) = path.rsplit_once('/').unwrap_or(("", path));
+    is_recorded_folder(folders)
+        || name
+            .split('.')
+            .skip(1)
+            .any(|part| is_one_of(part, RECORDED_NAMES))
+}
+
+pub(crate) fn is_inside_a_recorded_folder(root: &Path) -> bool {
+    root.ancestors()
+        .find(|above| above.join(".git").exists())
+        .and_then(|top| root.strip_prefix(top).ok())
+        .is_some_and(|inside| is_recorded_folder(&inside.to_string_lossy().replace('\\', "/")))
 }
 
 pub(crate) fn reads_crlf_as_lf(lang: Lang) -> bool {
@@ -518,11 +588,11 @@ pub(crate) fn keeps_missing_newline(ctx: &FileCtx<'_>) -> bool {
     if ctx.lang == Lang::Yaml {
         return last_yaml_chomping(ctx.text).is_some_and(|chomping| chomping != "-");
     }
-    if is_unknown(ctx) {
-        return true;
-    }
     if !holds_long_literals(ctx) {
         return false;
+    }
+    if ctx.places().is_unknown {
+        return true;
     }
     let last_line = ctx.text.rsplit('\n').next().unwrap_or("");
     let may_open = ctx
@@ -544,12 +614,10 @@ pub(crate) fn keeps_blank_lines(ctx: &FileCtx<'_>) -> bool {
     if ctx.lang == Lang::Yaml {
         return last_yaml_chomping(ctx.text) == Some("+");
     }
-    if is_unknown(ctx) {
-        return true;
-    }
     holds_long_literals(ctx)
-        && ctx
-            .places()
-            .lexed
-            .in_string(ctx.text.len().saturating_sub(1))
+        && (ctx.places().is_unknown
+            || ctx
+                .places()
+                .lexed
+                .in_string(ctx.text.len().saturating_sub(1)))
 }

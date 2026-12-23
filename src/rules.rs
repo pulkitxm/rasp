@@ -586,7 +586,7 @@ pub(crate) fn conflict_markers(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
 }
 
-const fn is_invisible(c: char) -> bool {
+pub(crate) const fn is_invisible(c: char) -> bool {
     matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}' | '\u{00AD}')
 }
 
@@ -795,13 +795,15 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         let line = ctx.text.get(start..end).unwrap_or("");
         if matches!(line.as_bytes().last(), Some(b' ' | b'\t' | b'\r')) {
             let content = line.trim_end_matches('\r');
-            let kept = content.trim_end_matches([' ', '\t']);
-            if kept.len() < content.len() {
-                let (from, to) = (start + kept.len(), start + content.len());
+            let kept = content.trim_end_matches([' ', '\t', '\r']);
+            let run = content.get(kept.len()..).unwrap_or("");
+            if let Some(blank) = run.find([' ', '\t']) {
+                let (from, to) = (start + kept.len() + blank, start + content.len());
                 out.push(if spaces.keep(from, to) {
-                    Finding::new(from, to, "trailing whitespace in a value")
+                    Finding::new(from, to, spaces.message())
                 } else {
-                    Finding::new(from, to, "trailing whitespace").with_fix("")
+                    let returns = "\r".repeat(run.matches('\r').count() - blank);
+                    Finding::new(from, to, "trailing whitespace").with_fix(returns)
                 });
             }
         }
@@ -1111,9 +1113,10 @@ mod tests {
             let mut offset = 0;
             for line in text.split_inclusive('\n') {
                 let content = line.trim_end_matches(['\n', '\r']);
-                let kept = content.trim_end_matches([' ', '\t']);
-                if kept.len() < content.len() {
-                    wanted.push((offset + kept.len(), offset + content.len()));
+                let kept = content.trim_end_matches([' ', '\t', '\r']);
+                let blank = content.get(kept.len()..).unwrap().find([' ', '\t']);
+                if let Some(blank) = blank {
+                    wanted.push((offset + kept.len() + blank, offset + content.len()));
                 }
                 offset += line.len();
             }

@@ -17,6 +17,7 @@ use crate::cache::{self, Computed, FileState, ResultCache};
 use crate::config::{self, Config, RuleSetting};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
 use crate::jvm_package::is_jvm_package;
+use crate::kept_spaces;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 use walk::Walk;
@@ -256,6 +257,7 @@ pub(crate) struct Plan {
     options: Arc<Options>,
     base_options: BTreeMap<String, toml::Table>,
     file_options: Mutex<HashMap<Vec<usize>, Arc<Options>>>,
+    is_recorded: bool,
 }
 
 impl Plan {
@@ -328,7 +330,13 @@ impl Plan {
             options: Arc::new(Options::from_config(config)),
             base_options: option_tables(&config.rules),
             file_options: Mutex::new(HashMap::new()),
+            is_recorded: false,
         })
+    }
+
+    pub(crate) fn inside(mut self, root: &Path) -> Self {
+        self.is_recorded = kept_spaces::is_inside_a_recorded_folder(root);
+        self
     }
 
     fn options_for(&self, overrides: &[(usize, &OverrideCompiled)]) -> Cow<'_, Arc<Options>> {
@@ -800,7 +808,7 @@ const STATES_AT_ONCE: usize = 256;
 
 pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
     let started = Instant::now();
-    let plan = Plan::new(request.config, &request.rule_filter)?;
+    let plan = Plan::new(request.config, &request.rule_filter)?.inside(request.root);
     let results = result_cache(request, "check");
     let whole_project = request.paths.is_empty() && request.only.is_none();
     let ((), files) = rayon::join(
@@ -859,6 +867,10 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     })
 }
 
+pub(crate) type Found = (String, Severity, Finding);
+
+const CUSTOM: &str = "custom/";
+
 #[derive(Debug)]
 struct FileResult {
     diagnostics: Vec<Diagnostic>,
@@ -882,20 +894,27 @@ fn cached_check(
     let file = plan.for_file(rel);
     let is_oversized =
         state.len > file.options.max_bytes && file.level("max-file-size") != Severity::Off;
+    let mut analyzed = None;
     let found = if is_oversized {
         file.oversized(rel, state.len)
     } else {
         results.get_or_compute_known(path, rel, &state, |bytes| {
-            Some(Computed::keep(
-                bytes
-                    .and_then(decode)
-                    .map_or_else(Vec::new, |text| file.check(rel, &text)),
-            ))
+            let diagnostics = bytes.and_then(decode).map_or_else(Vec::new, |text| {
+                let found = file.analyze(rel, &text);
+                if fix && found.iter().any(|(_, _, finding)| finding.fix.is_some()) {
+                    let diagnostics = to_diagnostics(rel, &text, found.clone());
+                    analyzed = Some((text, found));
+                    diagnostics
+                } else {
+                    to_diagnostics(rel, &text, found)
+                }
+            });
+            Some(Computed::keep(diagnostics))
         })?
     };
     if fix
         && found.iter().any(|d| d.fixable)
-        && let Some(fixed) = file.fix(path, rel)
+        && let Some(fixed) = file.fix(path, rel, analyzed)
     {
         return Some(fixed);
     }
@@ -922,19 +941,25 @@ impl FilePlan<'_> {
         }]
     }
 
-    fn check(&self, rel: &str, text: &str) -> Vec<Diagnostic> {
-        to_diagnostics(rel, text, self.analyze(rel, text, Lang::detect(rel)))
-    }
-
-    fn fix(&self, path: &Path, rel: &str) -> Option<FileResult> {
-        let text = decode(read_bytes(path)?)?;
-        let found = self.analyze(rel, &text, Lang::detect(rel));
+    fn fix(
+        &self,
+        path: &Path,
+        rel: &str,
+        analyzed: Option<(String, Vec<Found>)>,
+    ) -> Option<FileResult> {
+        let (text, found) = if let Some(analyzed) = analyzed {
+            analyzed
+        } else {
+            let text = decode(read_bytes(path)?)?;
+            let found = self.analyze(rel, &text);
+            (text, found)
+        };
         let mut unsaved = None;
-        if let Some(updated) = self.fixed_text(rel, &text, &found) {
+        if let Some((updated, left)) = self.fixed(rel, &text, &found) {
             match overwrite(path, &text, &updated) {
                 Ok(()) => {
                     return Some(FileResult {
-                        diagnostics: self.check(rel, &updated),
+                        diagnostics: to_diagnostics(rel, &updated, left),
                         fixes: wanted_fixes(&text, &found).len(),
                         unsaved,
                     });
@@ -949,16 +974,14 @@ impl FilePlan<'_> {
         })
     }
 
-    fn fixed_text(
-        &self,
-        rel: &str,
-        text: &str,
-        found: &[(String, Severity, Finding)],
-    ) -> Option<String> {
+    fn fixed(&self, rel: &str, text: &str, found: &[Found]) -> Option<(String, Vec<Found>)> {
         if wanted_fixes(text, found).is_empty() {
             return None;
         }
-        let mut current = self.settled(rel, text.to_owned());
+        let lang = Lang::detect(rel);
+        let built_in = found.iter().filter(|(rule, ..)| !rule.starts_with(CUSTOM));
+        let (mut current, mut left) =
+            self.settled(rel, text.to_owned(), built_in.cloned().collect());
         let mut is_settled = true;
         for custom in self.custom_rules(rel) {
             let found: Vec<_> = self.custom_findings(custom, &current).collect();
@@ -968,23 +991,26 @@ impl FilePlan<'_> {
             }
         }
         if !is_settled {
-            current = self.settled(rel, current);
+            let found = self.built_in(rel, &current, lang);
+            (current, left) = self.settled(rel, current, found);
         }
-        (current != text).then_some(current)
+        for custom in self.custom_rules(rel) {
+            left.extend(self.custom_findings(custom, &current));
+        }
+        (current != text).then_some((current, left))
     }
 
-    fn settled(&self, rel: &str, mut text: String) -> String {
+    fn settled(&self, rel: &str, mut text: String, mut found: Vec<Found>) -> (String, Vec<Found>) {
         let lang = Lang::detect(rel);
-        while let Some(updated) =
-            apply_fixes(&text, wanted_fixes(&text, &self.built_in(rel, &text, lang)))
-        {
+        while let Some(updated) = apply_fixes(&text, wanted_fixes(&text, &found)) {
+            found = self.built_in(rel, &updated, lang);
             text = updated;
         }
-        text
+        (text, found)
     }
 }
 
-pub(crate) fn wanted_fixes(text: &str, found: &[(String, Severity, Finding)]) -> Vec<Fix> {
+pub(crate) fn wanted_fixes(text: &str, found: &[Found]) -> Vec<Fix> {
     let index = LineIndex::new(text);
     let suppressed = suppressions(text, &index);
     found
@@ -997,11 +1023,7 @@ pub(crate) fn wanted_fixes(text: &str, found: &[(String, Severity, Finding)]) ->
         .collect()
 }
 
-pub(crate) fn to_diagnostics(
-    rel: &str,
-    text: &str,
-    found: Vec<(String, Severity, Finding)>,
-) -> Vec<Diagnostic> {
+pub(crate) fn to_diagnostics(rel: &str, text: &str, found: Vec<Found>) -> Vec<Diagnostic> {
     if found.is_empty() {
         return Vec::new();
     }
@@ -1037,18 +1059,23 @@ pub(crate) fn to_diagnostics(
 }
 
 impl FilePlan<'_> {
-    fn analyze(&self, rel: &str, text: &str, lang: Lang) -> Vec<(String, Severity, Finding)> {
-        let mut out = self.built_in(rel, text, lang);
+    fn analyze(&self, rel: &str, text: &str) -> Vec<Found> {
+        let mut out = self.built_in(rel, text, Lang::detect(rel));
         for custom in self.custom_rules(rel) {
             out.extend(self.custom_findings(custom, text));
+        }
+        let is_fixable = out.iter().any(|(_, _, finding)| finding.fix.is_some());
+        if is_fixable && (self.plan.is_recorded || kept_spaces::is_recorded(rel)) {
+            for (_, _, finding) in &mut out {
+                finding.fix = None;
+            }
         }
         out
     }
 
-    fn built_in(&self, rel: &str, text: &str, lang: Lang) -> Vec<(String, Severity, Finding)> {
+    fn built_in(&self, rel: &str, text: &str, lang: Lang) -> Vec<Found> {
         let ctx = FileCtx::new(rel, text, lang);
-        let is_recorded = crate::kept_spaces::is_recorded(rel);
-        let mut out: Vec<(String, Severity, Finding)> = Vec::new();
+        let mut out: Vec<Found> = Vec::new();
         let mut run = |id: &'static str, check: &dyn Fn(&mut Vec<Finding>)| {
             let level = self.level(id);
             if level == Severity::Off {
@@ -1056,11 +1083,6 @@ impl FilePlan<'_> {
             }
             let mut findings = Vec::new();
             check(&mut findings);
-            if is_recorded {
-                for finding in &mut findings {
-                    finding.fix = None;
-                }
-            }
             out.extend(findings.into_iter().map(|f| (id.to_owned(), level, f)));
         };
         let options = &*self.options;
@@ -1113,7 +1135,7 @@ impl FilePlan<'_> {
         &self,
         custom: &'t CustomCompiled,
         text: &'t str,
-    ) -> impl Iterator<Item = (String, Severity, Finding)> + use<'t> {
+    ) -> impl Iterator<Item = Found> + use<'t> {
         let level = self.overridden(&custom.id, custom.level);
         custom.regex.find_iter(text).map(move |found| {
             let mut finding = Finding::new(found.start(), found.end(), custom.message.clone());
@@ -1124,7 +1146,7 @@ impl FilePlan<'_> {
                     .into_owned();
                 finding = finding.with_fix(replacement);
             }
-            (format!("custom/{}", custom.id), level, finding)
+            (format!("{CUSTOM}{}", custom.id), level, finding)
         })
     }
 }
@@ -1135,8 +1157,8 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     }
     let text = std::fs::read_to_string(path).ok()?;
     let plan = plan.for_file(rel);
-    let found = plan.analyze(rel, &text, Lang::detect(rel));
-    let updated = plan.fixed_text(rel, &text, &found)?;
+    let found = plan.analyze(rel, &text);
+    let (updated, _) = plan.fixed(rel, &text, &found)?;
     Some((text, updated))
 }
 

@@ -75,6 +75,7 @@ struct Syntax {
 pub(crate) struct Lexed {
     pub(crate) comments: Vec<Comment>,
     pub(crate) strings: Vec<(usize, usize)>,
+    pub(crate) is_doubtful: bool,
 }
 
 pub(crate) fn is_within(spans: &[(usize, usize)], at: usize) -> bool {
@@ -114,6 +115,7 @@ impl Lexed {
                 .into_iter()
                 .map(|(start, end)| (start + by, end + by))
                 .collect(),
+            is_doubtful: self.is_doubtful,
         }
     }
 }
@@ -144,7 +146,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
         CommentStyle::CLike => scan(
             text,
             Syntax {
-                nested: rust,
+                nested: matches!(lang, Lang::Rust | Lang::Swift | Lang::Kotlin),
                 literals: match lang {
                     Lang::Rust => Literals::Rust,
                     Lang::C | Lang::Cpp => Literals::Cpp,
@@ -205,12 +207,12 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
         ),
         CommentStyle::Markup => Lexed {
             comments: markup(text),
-            strings: Vec::new(),
+            ..Lexed::default()
         },
         CommentStyle::MarkupWithScript => {
             let mut found = Lexed {
                 comments: markup(text),
-                strings: Vec::new(),
+                ..Lexed::default()
             };
             let mut blocks = script_blocks(text);
             blocks.sort_unstable();
@@ -247,8 +249,21 @@ fn markup(text: &str) -> Vec<Comment> {
 pub(crate) fn script_blocks(text: &str) -> Vec<(usize, usize)> {
     let mut blocks = Vec::new();
     let mut from = 0;
-    while let Some(open) = text.get(from..).and_then(|rest| rest.find("<script")) {
-        let tag = from + open;
+    let find = |from: usize, name: &[u8]| {
+        let bytes = text.as_bytes();
+        let mut at = from;
+        loop {
+            at = position(bytes, at, b"<")?;
+            if bytes
+                .get(at..at + name.len())
+                .is_some_and(|found| found.eq_ignore_ascii_case(name))
+            {
+                return Some(at);
+            }
+            at += 1;
+        }
+    };
+    while let Some(tag) = find(from, b"<script") {
         let Some(body_start) = text
             .get(tag..)
             .and_then(|rest| rest.find('>'))
@@ -256,10 +271,7 @@ pub(crate) fn script_blocks(text: &str) -> Vec<(usize, usize)> {
         else {
             break;
         };
-        let body_end = text
-            .get(body_start..)
-            .and_then(|rest| rest.find("</script"))
-            .map_or(text.len(), |close| body_start + close);
+        let body_end = find(body_start, b"</script").unwrap_or(text.len());
         blocks.push((body_start, body_end));
         from = body_end;
     }
@@ -712,16 +724,28 @@ fn swift_regex(bytes: &[u8], start: usize, last: Option<usize>) -> Option<usize>
         return None;
     }
     let body = start + hashes + 1;
-    let line_end = position(bytes, body, b"\n").unwrap_or(bytes.len());
-    let line = bytes.get(body..line_end)?;
-    let spans_lines = hashes > 0 && line.trim_ascii().is_empty();
-    let limit = if spans_lines { bytes.len() } else { line_end };
+    let first = bytes.get(body)?;
+    let is_plain = hashes == 0;
+    if is_plain && (first.is_ascii_whitespace() || !starts_regex(bytes, start, last)) {
+        return None;
+    }
+    let spans_lines = !is_plain
+        && bytes
+            .get(body..)?
+            .iter()
+            .find(|byte| !matches!(byte, b' ' | b'\t' | b'\r'))
+            == Some(&b'\n');
     let mut i = body;
     let end = loop {
-        let byte = *bytes.get(..limit)?.get(i)?;
+        let Some(&byte) = bytes.get(i) else {
+            return spans_lines.then_some(bytes.len());
+        };
         if byte == b'\\' {
             i += 2;
             continue;
+        }
+        if byte == b'\n' && !spans_lines {
+            return None;
         }
         let closing = bytes.get(i + 1..i + 1 + hashes);
         if byte == b'/' && closing.is_some_and(|marks| marks.iter().all(|mark| *mark == b'#')) {
@@ -729,11 +753,7 @@ fn swift_regex(bytes: &[u8], start: usize, last: Option<usize>) -> Option<usize>
         }
         i += 1;
     };
-    let is_plain = hashes == 0;
-    let found = bytes.get(body..i)?;
-    let holds_a_quote = found.contains(&b'"');
-    let is_padded = found.first().is_none_or(u8::is_ascii_whitespace);
-    (!is_plain || (holds_a_quote && !is_padded && starts_regex(bytes, start, last))).then_some(end)
+    (!is_plain || bytes.get(body..i)?.contains(&b'"')).then_some(end)
 }
 
 fn raw_swift_string(bytes: &[u8], start: usize) -> Option<usize> {

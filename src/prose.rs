@@ -2,20 +2,50 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::rules::is_invisible;
+
 type Span = (usize, usize);
+
+const LONGEST_LINE: usize = 10_000;
+const RAW: &[&str] = &["code", "math", "pre", "script", "style", "svg", "textarea"];
 
 static INLINE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"(?s:``.+?``)|`(?:[^`\n]|\n[^`\n])+`|\]\([^)\n]*\)|\[\[[^\]\n]*\]\]|</?[a-zA-Z][^<>]*>|(?is:<pre\b.*?(?:</pre|\z))|https?://\S+",
+        r"(?s:``.+?``)|`(?:[^`\n]|\n[^`\n])+`|\]\((?:[^()\n]|\([^()\n]*\))*\)|</?[a-zA-Z][^<>]*>|https?://\S+",
     )
     .ok()
 });
 
-pub(crate) fn inline_values(text: &str) -> impl Iterator<Item = Span> {
+static BRACKETS: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"\[\[[^\]\n]*\]\]|\[[^\[\]\n]*\]").ok());
+
+fn inline_values(text: &str, from: usize) -> impl Iterator<Item = Span> {
+    let labels = BRACKETS
+        .iter()
+        .flat_map(move |regex| regex.find_iter(text))
+        .filter(move |found| {
+            !text
+                .get(found.end()..)
+                .is_some_and(|rest| rest.starts_with('('))
+        });
     INLINE
         .iter()
-        .flat_map(|regex| regex.find_iter(text))
-        .map(|found| (found.start(), found.end()))
+        .flat_map(move |regex| regex.find_iter(text))
+        .chain(labels)
+        .map(move |found| (from + found.start(), from + found.end()))
+}
+
+fn with_inline_values(text: &str, mut found: Vec<Span>) -> Vec<Span> {
+    crate::quoting::join(&mut found);
+    let mut inline = Vec::new();
+    let mut from = 0;
+    for &(start, end) in found.iter().chain([&(text.len(), text.len())]) {
+        inline.extend(inline_values(text.get(from..start).unwrap_or(""), from));
+        from = end;
+    }
+    found.extend(inline);
+    crate::quoting::join(&mut found);
+    found
 }
 
 struct Fence<'a> {
@@ -63,33 +93,119 @@ fn closes(line: &str, mark: &str) -> bool {
 }
 
 fn front_matter(text: &str) -> Option<Span> {
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mark = ["---", "+++"].into_iter().find(|mark| {
-        text.strip_prefix(mark)
+        body.strip_prefix(mark)
             .is_some_and(|rest| rest.starts_with(['\n', '\r']))
     })?;
     let mut found = lines(text).skip(1);
     found
-        .find(|(_, line)| line.trim_end() == mark)
+        .find(|(_, line)| {
+            let line = line.trim_end();
+            line == mark || (mark == "---" && line == "...")
+        })
         .map(|(start, line)| (0, start + line.len()))
 }
 
-fn starts_a_list_item(line: &str) -> bool {
-    let rest = line.trim_start();
-    let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-    let after = if after.len() < rest.len() {
-        after.strip_prefix(['.', ')'])
-    } else {
-        rest.strip_prefix(['-', '*', '+'])
-    };
-    after.is_some_and(|after| after.is_empty() || after.starts_with([' ', '\t', '\n', '\r']))
+fn quoted(line: &str) -> &str {
+    let mut rest = line;
+    while let Some(inner) = rest
+        .trim_start_matches(' ')
+        .strip_prefix('>')
+        .filter(|_| indent_of(rest) < 4)
+    {
+        rest = inner.strip_prefix(' ').unwrap_or(inner);
+    }
+    rest
 }
 
-pub(crate) fn markdown_code(text: &str) -> Vec<Span> {
+fn opened_element(line: &str) -> Option<(&'static str, bool)> {
+    if !line.contains('<') {
+        return None;
+    }
+    let line = line.to_ascii_lowercase();
+    let ends = |name: &&'static str| {
+        let open = format!("<{name}");
+        let at = line.match_indices(&open).map(|(at, _)| at).find(|at| {
+            !line.get(..*at).unwrap_or("").ends_with('`')
+                && !line
+                    .get(at + open.len()..)
+                    .unwrap_or("")
+                    .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '-')
+        })?;
+        let close = format!("</{name}");
+        Some((*name, line.get(at..)?.contains(&close)))
+    };
+    let found = || RAW.iter().filter_map(ends);
+    found()
+        .find(|(_, is_closed)| !is_closed)
+        .or_else(|| found().next())
+}
+
+fn is_underline(line: &str) -> bool {
+    let line = line.trim();
+    ['=', '-']
+        .iter()
+        .any(|mark| !line.is_empty() && line.trim_start_matches(*mark).is_empty())
+}
+
+fn is_heading(line: &str) -> bool {
+    let rest = line.trim_start();
+    let marks = rest.len() - rest.trim_start_matches('#').len();
+    (1..=6).contains(&marks)
+        && rest
+            .get(marks..)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t', '\n', '\r']))
+}
+
+fn defines_a_link(line: &str) -> bool {
+    let rest = line.trim_start();
+    rest.starts_with('[') && !rest.starts_with("[^") && rest.contains("]:")
+}
+
+#[derive(Default)]
+struct Script {
+    open: usize,
+    is_statement: bool,
+}
+
+impl Script {
+    fn holds(&mut self, line: &str) -> bool {
+        let was_open = self.open > 0;
+        if ["import ", "export "]
+            .iter()
+            .any(|word| line.starts_with(word))
+        {
+            self.is_statement = true;
+        }
+        if line.trim().is_empty() && !was_open {
+            self.is_statement = false;
+        }
+        for byte in line.bytes() {
+            match byte {
+                b'{' => self.open += 1,
+                b'}' => self.open = self.open.saturating_sub(1),
+                _ => {}
+            }
+        }
+        was_open || self.is_statement || line.contains(['{', '}'])
+    }
+}
+
+pub(crate) fn markdown_values(text: &str, is_mdx: bool) -> Vec<Span> {
+    with_inline_values(text, markdown_blocks(text, is_mdx))
+}
+
+fn markdown_blocks(text: &str, is_mdx: bool) -> Vec<Span> {
     let mut found: Vec<Span> = front_matter(text).into_iter().collect();
     let body = found.first().map_or(0, |&(_, end)| end);
     let mut fence: Option<Fence<'_>> = None;
-    let (mut is_math, mut in_list, mut in_code, mut after_blank) = (false, false, false, true);
-    for (start, line) in lines(text).filter(|&(start, _)| start >= body) {
+    let mut raw: Option<String> = None;
+    let mut script = Script::default();
+    let (mut is_math, mut in_code, mut after_blank) = (false, false, true);
+    let mut paragraph = body;
+    let mut rest = lines(text).filter(|&(start, _)| start >= body).peekable();
+    while let Some((start, line)) = rest.next() {
         let end = start + line.len();
         if let Some(open) = &fence {
             if closes(line, open.mark) {
@@ -98,75 +214,115 @@ pub(crate) fn markdown_code(text: &str) -> Vec<Span> {
             }
             continue;
         }
+        if let Some(close) = &raw {
+            found.push((start, end));
+            if line.to_ascii_lowercase().contains(close) {
+                raw = None;
+            }
+            continue;
+        }
         if let Some(mark) = fence_mark(line) {
             fence = Some(Fence { mark, start });
             continue;
         }
-        let is_mark = line.trim() == "$$";
-        if is_math || is_mark {
-            found.push((start, end));
-            is_math ^= is_mark;
-            continue;
+        let element = opened_element(line);
+        if let Some((name, false)) = element {
+            raw = Some(format!("</{name}"));
         }
+        let marks = line.matches("$$").count();
+        let opens = line.contains("\\[") && !line.contains("\\]");
+        if is_math || opens || line.matches('$').count() > 1 || line.len() > LONGEST_LINE {
+            found.push((start, end));
+        }
+        is_math = opens || (is_math ^ (marks % 2 == 1)) && !line.contains("\\]");
+        if (is_mdx && script.holds(line)) || element.is_some() {
+            found.push((start, end));
+        }
+        let line = quoted(line);
         if line.trim().is_empty() {
             after_blank = true;
             continue;
         }
-        let indent = indent_of(line);
-        in_code = indent >= 4 && !in_list && (after_blank || in_code);
-        if in_code {
+        if after_blank {
+            paragraph = start;
+        }
+        in_code = indent_of(line) >= 4 && (after_blank || in_code);
+        after_blank = !in_code && is_heading(line);
+        if in_code || after_blank || defines_a_link(line) {
             found.push((start, end));
+        } else if rest
+            .peek()
+            .is_some_and(|(_, next)| is_underline(quoted(next)))
+        {
+            found.push((paragraph, end));
         }
-        if starts_a_list_item(line) && !in_code {
-            in_list = true;
-        } else if indent == 0 && after_blank {
-            in_list = false;
-        }
-        after_blank = false;
     }
     found.extend(fence.map(|open| (open.start, text.len())));
     found
 }
 
-pub(crate) fn literal_blocks(text: &str) -> Vec<Span> {
+const NO_PROSE: &[&str] = &[
+    "`", "::", "|", "<<", ">>", "[[", "{", "$", "image:", "link:", "xref:", "\t", "\\",
+];
+
+fn is_sentence(line: &str) -> bool {
+    let line = line.trim();
+    let is_spaced = |at: usize| {
+        line.get(..at)
+            .is_some_and(|before| !before.ends_with(['.', '?', '!', ':', ' ']))
+    };
+    line.len() <= LONGEST_LINE
+        && line.contains(char::is_alphanumeric)
+        && !line.starts_with(['.', ':', '[', '=', '#', '+', '/', '>', '%', ';'])
+        && !NO_PROSE.iter().any(|mark| line.contains(mark))
+        && !line.match_indices("  ").any(|(at, _)| is_spaced(at))
+}
+
+pub(crate) fn text_values(text: &str) -> Vec<Span> {
     let mut found = Vec::new();
-    let mut literal: Option<usize> = None;
     let mut delimiter: Option<&str> = None;
+    let mut block: Option<(usize, bool)> = None;
+    let mut is_literal = false;
+    let mut close = |block: &mut Option<(usize, bool)>, end: usize| {
+        if let Some((start, false)) = block.take() {
+            found.push((start, end));
+        }
+    };
     for (start, line) in lines(text) {
         let end = start + line.len();
-        let content = line.trim_end();
+        let content = line.trim_end_matches(|c: char| c.is_whitespace() || is_invisible(c));
         if let Some(mark) = delimiter {
-            found.push((start, end));
             if content == mark {
                 delimiter = None;
+                close(&mut block, end);
             }
             continue;
         }
-        let first = content.chars().next().unwrap_or(' ');
-        if content.len() >= 4
-            && matches!(first, '-' | '.' | '+' | '/')
-            && content.trim_start_matches(first).is_empty()
-            && has_partner(text, end, content)
-        {
-            delimiter = Some(content);
-            found.push((start, end));
-            continue;
-        }
         if content.is_empty() {
+            close(&mut block, start);
             continue;
         }
-        let indent = indent_of(line);
-        if literal.is_some_and(|outer| indent > outer) {
-            found.push((start, end));
+        if is_delimiter(content) && has_partner(text, end, content) {
+            close(&mut block, start);
+            delimiter = Some(content);
+            block = Some((start, false));
             continue;
         }
-        let trimmed = content.trim_start();
-        literal = (trimmed.ends_with("::") || trimmed.starts_with(".. ")).then_some(indent);
-        if trimmed.starts_with(".. ") || trimmed.starts_with(':') {
-            found.push((start, end));
-        }
+        let line = line.strip_prefix('\u{feff}').unwrap_or(line);
+        let (_, is_free) =
+            block.get_or_insert((start, !is_literal && !line.starts_with([' ', '\t'])));
+        *is_free &= is_sentence(line);
+        is_literal = content.ends_with("::");
     }
-    found
+    close(&mut block, text.len());
+    with_inline_values(text, found)
+}
+
+fn is_delimiter(line: &str) -> bool {
+    let first = line.chars().next().unwrap_or(' ');
+    let is_mark = matches!(first, '-' | '.' | '+' | '/' | '*' | '_');
+    (line.len() >= 4 && is_mark && line.trim_start_matches(first).is_empty())
+        || fence_mark(line).is_some()
 }
 
 fn has_partner(text: &str, from: usize, mark: &str) -> bool {
@@ -178,47 +334,88 @@ fn has_partner(text: &str, from: usize, mark: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{literal_blocks, markdown_code};
+    use super::{markdown_values, text_values};
 
-    fn cut(text: &str, spans: &[(usize, usize)]) -> Vec<String> {
-        spans
-            .iter()
-            .map(|&(start, end)| text.get(start..end).unwrap().to_owned())
-            .collect()
+    fn holds(spans: &[(usize, usize)], text: &str) -> bool {
+        let at = text.find('@').unwrap();
+        crate::comments::is_within(spans, at)
     }
 
     #[test]
-    fn code_math_and_front_matter_are_found_in_markdown() {
-        for (text, expected) in [
-            ("---\na: b\n---\nc\n", vec!["---\na: b\n---\n"]),
-            (
-                "````md\n```\na\n```\nb\n````\nc\n",
-                vec!["````md\n```\na\n```\nb\n````\n"],
-            ),
-            ("a\n\n    b\n    c\nd\n", vec!["    b\n", "    c\n"]),
-            ("- a\n\n    b\n\nc\n\n    d\n", vec!["    d\n"]),
-            ("a\n    b\n", vec![]),
-            ("$$\na\n$$\nb\n", vec!["$$\n", "a\n", "$$\n"]),
-            ("a `b` c\n", vec![]),
-            ("~~~\na", vec!["~~~\na"]),
+    fn code_math_html_and_link_targets_are_values_in_markdown() {
+        for text in [
+            "---\na: @\n---\nc\n",
+            "\u{feff}---\na: @\n...\nc\n",
+            "````md\n```\na\n```\n@\n````\n",
+            "~~~\n@",
+            "```\nx\n```\nSee `a @ b` now.\n",
+            "a\n\n    b\n    @\nd\n",
+            "- a\n\n      @\n",
+            "> a\n>\n>     @\n",
+            "# T\n    @\n",
+            "# a @\n",
+            "a\nb @\n===\n",
+            "$$\n@\n$$\n",
+            "$$ a @ $$\n",
+            "\\[\n@\n\\]\n",
+            "<pre>\na\n\n    b\n\n@\n</pre>\n",
+            "<SCRIPT>const a = '@'</SCRIPT>\n",
+            "<style>\n@\n</style>\n",
+            "[y]: a@b\n",
+            "[a](b(c)@d)\n",
+            "[a @][b]\n",
         ] {
-            assert_eq!(cut(text, &markdown_code(text)), expected, "{text}");
+            assert!(holds(&markdown_values(text, false), text), "{text}");
+        }
+        for text in ["export const a = {\n  b: '@'\n}\n", "a {b('@')} c\n"] {
+            assert!(holds(&markdown_values(text, true), text), "{text}");
         }
     }
 
     #[test]
-    fn literal_blocks_are_found_in_other_prose() {
-        for (text, expected) in [
-            ("a::\n\n  b\n\n  c\nd\n", vec!["  b\n", "  c\n"]),
-            (
-                ".. code-block:: py\n\n   b\nd\n",
-                vec![".. code-block:: py\n", "   b\n"],
-            ),
-            ("----\na\n----\nb\n", vec!["----\n", "a\n", "----\n"]),
-            ("Title\n-----\n\na\n", vec![]),
-            (":a: b\nc\n", vec![":a: b\n"]),
+    fn sentences_in_markdown_are_prose() {
+        for text in [
+            "a @ b\n",
+            "- a\n  @ b\n",
+            "a\n    @\n",
+            "> a @ b\n",
+            "a `b` @ `c`\n",
+            "[a @ b](c)\n",
+            "- [ ] a @ b\n",
+            "$$\na\n$$\n@\n",
+            "<pre>a</pre>\n\nb @\n",
+            "[^1]: a @ b\n",
+            "# T\n@\n",
         ] {
-            assert_eq!(cut(text, &literal_blocks(text)), expected, "{text}");
+            assert!(!holds(&markdown_values(text, false), text), "{text}");
+        }
+        let text = "import a from 'b'\n\nc @ d\n";
+        assert!(!holds(&markdown_values(text, true), text), "{text}");
+    }
+
+    #[test]
+    fn only_plain_paragraphs_are_prose_in_other_text() {
+        for text in [
+            "a::\n\n  b\n\n  @\nd\n",
+            "a::\n\n> @\n",
+            ".. code-block:: py\n\n   @\n",
+            "----\na\n\n@\n----\n",
+            "```\na\n\n@\n```\n",
+            ">>> f(\"@\")\n5\n",
+            ">>> f(1)\n@\n",
+            "+---+\n| @ |\n+---+\n",
+            "===  ===\n@    b\n===  ===\n",
+            "a@b\n===\n",
+            "See `a @ b`_.\n",
+            " $ echo @\n",
+            "[source,sh]\necho @\n",
+            "Name    @\n",
+            "https://a@b\n",
+        ] {
+            assert!(holds(&text_values(text), text), "{text}");
+        }
+        for text in ["a @ b.\n", "* a\n  b @\n", "a.  B @ c\n", "----\n\na @\n"] {
+            assert!(!holds(&text_values(text), text), "{text}");
         }
     }
 }
