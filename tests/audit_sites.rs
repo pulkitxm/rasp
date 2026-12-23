@@ -359,15 +359,11 @@ fn a_page_that_a_script_leaves_late_does_not_pass_with_the_result_of_the_next_on
     assert_eq!(report["failed"].as_array().unwrap().len(), 6, "{report}");
 }
 
-fn official(url: &str) -> Value {
+fn official(url: &str, version: &str) -> Value {
     use etcetera::BaseStrategy as _;
     let cache = etcetera::choose_base_strategy().unwrap().cache_dir();
-    let versions = std::fs::read_dir(cache.join("rasp/audit")).unwrap();
-    let program = versions
-        .filter_map(Result::ok)
-        .map(|entry| entry.path().join("node_modules/lighthouse/cli/index.js"))
-        .find(|program| program.is_file())
-        .unwrap();
+    let managed = cache.join(format!("rasp/audit/lighthouse-{version}"));
+    let program = managed.join("node_modules/lighthouse/cli/index.js");
     let output = Command::new("node")
         .arg(program)
         .args([url, "--preset=desktop", "--output=json", "--quiet"])
@@ -412,8 +408,10 @@ fn scores_and_problems_are_those_of_the_official_lighthouse() {
         "{}",
         text(&output.stderr)
     );
+    let label = report["lighthouse"].as_str().unwrap();
+    let version = label.split(' ').nth(1).unwrap();
     for page in ["/good/", "/poor/", "/blank/"] {
-        let theirs = official(&format!("{base}{page}"));
+        let theirs = official(&format!("{base}{page}"), version);
         let results = report["results"].as_array().unwrap();
         let ours = results.iter().find(|r| r["target"] == page).unwrap();
         for category in CHECKED {

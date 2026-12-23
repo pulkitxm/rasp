@@ -4,9 +4,10 @@ use std::path::Path;
 use anyhow::{Result, bail};
 
 use super::budget::{
-    Baseline, Finding, Subject, TargetResult, aggregates, check_budgets, check_regressions, key_of,
+    Aggregate, Baseline, Finding, Subject, TargetResult, aggregates, check_budgets,
+    check_regressions, key_of,
 };
-use super::config::{Budgets, METRICS, Scope, WebConfig};
+use super::config::{Budgets, FormFactor, METRICS, Scope, WebConfig};
 use super::lighthouse::PERFORMANCE;
 use super::pages::{Page, PathGlobs};
 use super::summary::{Report, changes};
@@ -95,12 +96,66 @@ impl<'a> Judge<'a> {
         found
     }
 
-    pub(crate) fn finds_it_slow(&self, target: &str, result: &TargetResult) -> bool {
+    pub(crate) fn may_blame_load(&self, target: &str, result: &TargetResult, live: bool) -> bool {
         self.findings(target, result).iter().any(|finding| {
-            finding.actual.is_some()
-                && (finding.key == PERFORMANCE || METRICS.contains(&finding.key.as_str()))
+            may_come_from_load(finding)
+                || (live
+                    && finding.fails()
+                    && ["best-practices", "seo"].contains(&finding.key.as_str()))
         })
     }
+
+    pub(crate) fn whole_may_blame_load(&self, results: &[TargetResult]) -> Result<bool> {
+        if !results.iter().any(|result| result.busy) {
+            return Ok(false);
+        }
+        let levels = aggregates(results, self.web)?;
+        let found = findings_of_levels(&levels, self.web, self.baseline);
+        Ok(found.iter().any(may_come_from_load))
+    }
+
+    pub(crate) fn whole_depends_on_speed(&self) -> bool {
+        let timed = |budgets: &Budgets| {
+            [FormFactor::Mobile, FormFactor::Desktop].iter().any(|on| {
+                let budgets = budgets.for_form_factor(*on);
+                budgets.performance.is_some()
+                    || METRICS.iter().any(|name| budgets.metric(name).is_some())
+            })
+        };
+        let levels = &self.web.regression.levels;
+        let compared = levels.contains(&Scope::Group) || levels.contains(&Scope::Site);
+        timed(&self.web.site_budgets)
+            || self.web.group_budgets.values().any(timed)
+            || (compared && self.baseline.is_some())
+    }
+}
+
+fn may_come_from_load(finding: &Finding) -> bool {
+    let key = finding.key.as_str();
+    finding.fails() && (key == PERFORMANCE || METRICS.contains(&key))
+}
+
+fn findings_of_levels(
+    levels: &[Aggregate],
+    web: &WebConfig,
+    baseline: Option<&Baseline>,
+) -> Vec<Finding> {
+    let mut found = Vec::new();
+    for level in levels {
+        let budgets = match level.scope {
+            Scope::Group => web.group_budgets.get(&level.target),
+            _ => Some(&web.site_budgets),
+        };
+        if let Some(budgets) = budgets {
+            found.extend(check_budgets(level.subject(), budgets));
+        }
+        if web.regression.levels.contains(&level.scope)
+            && let Some(before) = baseline.and_then(|b| b.before(level.scope, &level.key()))
+        {
+            found.extend(check_regressions(level.subject(), before, &web.regression));
+        }
+    }
+    found
 }
 
 pub(crate) fn whole(
@@ -109,24 +164,8 @@ pub(crate) fn whole(
     baseline: Option<&Baseline>,
 ) -> Result<()> {
     report.medians = aggregates(&report.results, web)?;
-    for level in &report.medians {
-        let budgets = match level.scope {
-            Scope::Group => web.group_budgets.get(&level.target),
-            _ => Some(&web.site_budgets),
-        };
-        if let Some(budgets) = budgets {
-            report
-                .findings
-                .extend(check_budgets(level.subject(), budgets));
-        }
-        if web.regression.levels.contains(&level.scope)
-            && let Some(before) = baseline.and_then(|b| b.before(level.scope, &level.key()))
-        {
-            report
-                .findings
-                .extend(check_regressions(level.subject(), before, &web.regression));
-        }
-    }
+    let found = findings_of_levels(&report.medians, web, baseline);
+    report.findings.extend(found);
     report.changes = baseline.map(|baseline| changes(report, baseline));
     Ok(())
 }
@@ -136,6 +175,13 @@ pub(crate) fn save_baseline(report: &Report, path: &Path) -> Result<()> {
         bail!(
             "the baseline was not written, because {} could not be audited",
             crate::style::plural(report.failed.len(), "result")
+        );
+    }
+    let busy = report.results.iter().filter(|result| result.busy).count();
+    if busy > 0 {
+        bail!(
+            "the baseline was not written, because {} came from shards that audited many pages at once; run the shards with --jobs 1, or with at most half as many jobs as cores",
+            crate::style::plural(busy, "result")
         );
     }
     Baseline::new(&report.results, &report.medians, report.problem_counts()).save(path)

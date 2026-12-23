@@ -56,6 +56,8 @@ pub(crate) struct TargetResult {
     pub(crate) url: String,
     pub(crate) form_factor: FormFactor,
     pub(crate) runs: usize,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) busy: bool,
     pub(crate) median: Measurement,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) moved: Option<String>,

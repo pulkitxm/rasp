@@ -1011,14 +1011,15 @@ fn a_page_budget_can_name_one_of_several_sites() {
 #[test]
 fn a_timeout_and_a_signal_end_everything_the_audit_started() {
     let site = Site::new(ONE, &["/hang/"]);
-    let left = || {
-        let marker = site.root().join("fake").display().to_string();
+    let running = |more: &str| {
+        let marker = format!("{}{more}", site.root().join("fake").display());
         let output = Command::new("ps").args(["-axo", "args="]).output().unwrap();
         text(&output.stdout)
             .lines()
             .filter(|line| line.contains(&marker))
             .count()
     };
+    let left = || running("");
     drop(site.audit(&["--timeout", "1"]));
     assert_eq!(left(), 0, "after a timeout");
     for signal in ["-INT", "-TERM"] {
@@ -1040,8 +1041,9 @@ fn a_timeout_and_a_signal_end_everything_the_audit_started() {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
         };
-        wait(&|| left() >= 2);
-        assert!(left() >= 2, "the program and what it started run");
+        let chrome = || running(" stand-in-for-chrome") > 0;
+        wait(&chrome);
+        assert!(chrome(), "what the program started runs");
         let pid = child.id().to_string();
         assert!(
             Command::new("kill")
@@ -1273,4 +1275,96 @@ fn a_page_without_a_score_in_one_category_keeps_the_others() {
         let patchy = &result(&report, "/patchy/")["median"]["scores"];
         assert_eq!(patchy["accessibility"], 0.9, "{jobs}");
     }
+}
+
+#[test]
+fn a_busy_result_is_measured_again_before_it_fails_a_budget_or_a_baseline() {
+    let site = busy_site("runs = 1\n", &["/inflated/", "/login-inflated/"]);
+    let allowed = "allow-redirects = [\"/login-inflated/\"]\n";
+    let config = std::fs::read_to_string(site.root().join("rasp.toml")).unwrap() + allowed;
+    site.write("rasp.toml", &config);
+    let (code, report) = site.report(&[]);
+    assert_eq!(code, Some(0), "{report}");
+    let lcp = |report: &Value, page: &str| {
+        result(report, page)["median"]["metrics"]["lcp"]
+            .as_f64()
+            .unwrap()
+    };
+    let pages = ["/inflated/", "/login-inflated/"];
+    for page in pages {
+        assert!(lcp(&report, page) > 8999.0, "nothing asks for a second try");
+    }
+    site.write(
+        "rasp.toml",
+        &format!("{config}[audit.web.budgets]\nlcp = 2500\n"),
+    );
+    let (code, report) = site.report(&[]);
+    assert_eq!(code, Some(0), "{report}");
+    for page in pages {
+        assert!(lcp(&report, page) < 1201.0, "{page}");
+        assert_eq!(site.tries(page), 2, "{page}");
+    }
+    assert_eq!(site.tries("/calm/1/"), 1, "still good");
+
+    let site = busy_site("runs = 1\n", &["/inflated/"]);
+    let entry = serde_json::json!({"scores": {}, "metrics": {"lcp": 1200.0}, "resources": {}});
+    let baseline = serde_json::json!({"version": 1, "entries": {"/inflated/ [mobile]": entry}});
+    site.write(".rasp/audit/baseline.json", &baseline.to_string());
+    let (code, report) = site.report(&[]);
+    assert_eq!(code, Some(0), "{}", report["findings"]);
+    assert_eq!(site.tries("/inflated/"), 2);
+}
+
+#[test]
+fn groups_and_the_site_are_not_judged_by_what_a_busy_machine_measured() {
+    let alike = [
+        "/blog/inflated-a/",
+        "/blog/inflated-b/",
+        "/blog/inflated-c/",
+    ];
+    for budget in [
+        "[audit.web.site-budgets.mobile]\nlcp = 1100\n",
+        "[audit.web.group-budgets.\"/blog/*\"]\nlcp = 2500\n",
+    ] {
+        let site = busy_site(&format!("runs = 1\n{budget}"), &alike);
+        let (code, report) = site.report(&[]);
+        let shown = &result(&report, alike[0])["median"]["metrics"]["lcp"];
+        assert_eq!(shown, 1200.0, "{budget}");
+        assert_eq!(code, Some(i32::from(budget.contains("1100"))), "{budget}");
+        assert_eq!(site.tries("/calm/1/"), 2, "{budget}");
+        assert!(!report.to_string().contains("\"busy\""));
+    }
+}
+
+#[test]
+fn shards_that_audited_many_pages_at_once_are_no_baseline() {
+    let site = busy_site("runs = 1\n", &["/inflated/"]);
+    let shard = |more: &[&str]| {
+        for part in ["1", "2"] {
+            let of = format!("{part}/2");
+            let out = format!("shards/{part}");
+            let mut args = vec!["--shard", &of, "--report-dir", &out];
+            args.extend_from_slice(more);
+            assert_eq!(site.report(&args).0, Some(0));
+        }
+        let merge = ["audit", "merge", "shards", "--update-baseline"];
+        site.run_with(&merge, &[])
+    };
+    let output = shard(&[]);
+    assert_ne!(output.status.code(), Some(0));
+    assert!(
+        text(&output.stderr).contains("--jobs 1"),
+        "{}",
+        text(&output.stderr)
+    );
+    let baseline = site.root().join(".rasp/audit/baseline.json");
+    assert!(!baseline.exists());
+    let output = shard(&["--jobs", "1", "--no-cache"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(baseline.exists());
+    let before = site.tries("/calm/1/");
+    drop(shard(&["--no-cache"]));
+    assert_eq!(site.tries("/calm/1/"), before + 1);
+    let shown = std::fs::read_to_string(site.root().join("shards/1/report.json")).unwrap();
+    assert!(!shown.contains("\"busy\""), "a baseline needs quiet shards");
 }

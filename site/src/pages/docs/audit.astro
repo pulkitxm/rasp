@@ -294,9 +294,9 @@ const S = {
       each page loaded, also those from other servers, which it asks for again
       once per run. When none of them changed, and the settings, Lighthouse and
       Chrome are the same, it uses the last result, for up to 30 days. After a
-      change of one page, an audit of 1,000 pages took 5 seconds instead of 7
-      minutes. <code>--no-cache</code> audits everything again. Live URLs are
-      always audited again.
+      change of one page, a run over 1,000 pages for one form factor took 5
+      seconds instead of 7 minutes. <code>--no-cache</code> audits everything
+      again. Live URLs are always audited again.
     </li>
     <li>
       <strong>Samples.</strong> <code>sample = 2</code> audits two pages of each
@@ -314,21 +314,21 @@ const S = {
       are audited at the same time, by default 3 for every 2 cores and at most
       12. Each needs about 550 MB of memory. A busy machine makes pages look
       slower. When a page blocks the browser, does much work or shifts its
-      layout, or its speed would fail a budget or count as a regression, rasp
-      measures it again with at most one page for every 2 cores, and only that
+      layout, or when a speed fails a budget or counts as a regression, rasp
+      measures again with at most one page for every 2 cores, and only that
       result counts. <code>--update-baseline</code> measures every page that
-      way. Budgets for groups and the site can still see numbers that are
-      slightly too high.
+      way. To make a baseline from shards, give each shard{" "}
+      <code>--jobs</code> with at most half of the cores.
     </li>
   </ul>
   <p>
     Results are saved as they come. Stop a run, or lose the machine, and the
     next run continues where it stopped, except for a live site audited with{" "}
     <code>--header-env</code>, which starts again. A page whose Lighthouse run
-    crashes or takes longer than <code>timeout</code> is tried once more, and
-    twice when other pages were audited at the same time. If that fails too, the
-    report names the page and the reason, the other pages keep their results,
-    and the exit code is <code>1</code>.
+    crashes or takes longer than <code>timeout</code> is tried again once, or
+    twice if the first try shared the machine with many other pages. If that
+    fails too, the report names the page and the reason, the other pages keep
+    their results, and the exit code is <code>1</code>.
   </p>
 
   <h2>Run it in a pipeline</h2>
@@ -695,7 +695,7 @@ const S = {
     <dd>
       Lighthouse runs per page and form factor. Default: <code>3</code>. The
       median counts for performance. Accessibility, best practices and SEO are
-      checked in one of the runs.
+      checked in the first complete run.
     </dd>
     <dt>
       <code>form-factors</code>

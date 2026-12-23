@@ -15,6 +15,7 @@ use super::pages::PathGlobs;
 use super::store::{Record, Store};
 use super::summary::Failure;
 use super::worker::Worker;
+use crate::style::plural;
 
 const BATCH_PER_WORKER: usize = 32;
 const ALWAYS_READ: [&str; 2] = ["/robots.txt", "/favicon.ico"];
@@ -103,7 +104,11 @@ fn measure(
         ..settings.lighthouse
     };
     while runs.len() < settings.runs {
-        let checked = loaded.iter().chain(&runs).any(has_all_checks);
+        let checked = loaded
+            .iter()
+            .filter(|_| job.folder.is_some())
+            .chain(&runs)
+            .any(has_all_checks);
         match lighthouse::run_once(worker, &options, &job.url, job.form_factor, checked) {
             Ok(run) => {
                 let calm = machine == Machine::Quiet || run.is_calm(job.form_factor);
@@ -112,11 +117,11 @@ fn measure(
                     return Ok(ControlFlow::Break(Attempt { retried, runs }));
                 }
             }
-            Err(error) if error.downcast_ref::<std::io::Error>().is_some() => return Err(error),
             Err(error) if machine == Machine::Busy => {
                 retried.push(format!("{error:#}"));
                 return Ok(ControlFlow::Break(Attempt { retried, runs }));
             }
+            Err(error) if error.downcast_ref::<std::io::Error>().is_some() => return Err(error),
             Err(error) if tries_left > 0 && error.downcast_ref::<Refused>().is_none() => {
                 retried.push(format!("{error:#}"));
                 tries_left -= 1;
@@ -125,8 +130,11 @@ fn measure(
         }
     }
     let mut record = combine(job, settings, loaded, runs);
-    record.busy = machine == Machine::Busy;
-    if record.busy && record.result.moved.is_none() && (settings.fails)(job, &record.result) {
+    record.result.busy = machine == Machine::Busy;
+    if record.result.busy
+        && refused(job, &record.result, settings.allow_redirects).is_none()
+        && (settings.fails)(job, &record.result)
+    {
         let runs = Vec::new();
         return Ok(ControlFlow::Break(Attempt { retried, runs }));
     }
@@ -154,11 +162,14 @@ fn combine(job: &Job, settings: &Settings<'_>, loaded: Vec<Run>, runs: Vec<Run>)
     let was_loaded = loaded.len();
     let mut all: Vec<Run> = loaded.into_iter().chain(runs).collect();
     let moved = all.iter().find_map(|run| run.moved.clone());
-    let checked = all
-        .iter()
-        .position(has_all_checks)
-        .or_else(|| all.iter().position(Run::has_checks))
-        .unwrap_or_default();
+    let trusted = if job.folder.is_some() { 0 } else { was_loaded };
+    let find = |fits: fn(&Run) -> bool| {
+        let mut from = all.iter().enumerate().skip(trusted);
+        from.find(|(_, run)| fits(run)).map(|(at, _)| at)
+    };
+    let checked = find(has_all_checks)
+        .or_else(|| find(Run::has_checks))
+        .unwrap_or(trusted);
     let mut warnings: Vec<String> = Vec::new();
     let mut requested: BTreeSet<String> = BTreeSet::new();
     let mut elsewhere: BTreeSet<String> = BTreeSet::new();
@@ -173,13 +184,11 @@ fn combine(job: &Job, settings: &Settings<'_>, loaded: Vec<Run>, runs: Vec<Run>)
         elsewhere.append(&mut run.elsewhere);
     }
     let mut typical = all.get(nearest).cloned().unwrap_or_default();
-    if !typical.has_checks()
-        && let Some(run) = all.get(checked)
-    {
-        typical.with_checks_of(run);
+    if let Some(run) = all.get(checked).filter(|run| run.has_checks()) {
+        typical.take_checks_of(run);
         for (category, score) in &run.measurement.scores {
             if category != PERFORMANCE {
-                _ = median.scores.entry(category.clone()).or_insert(*score);
+                _ = median.scores.insert(category.clone(), *score);
             }
         }
     }
@@ -214,7 +223,6 @@ fn combine(job: &Job, settings: &Settings<'_>, loaded: Vec<Run>, runs: Vec<Run>)
         });
     Record {
         saved: 0,
-        busy: false,
         files,
         elsewhere: prints.unwrap_or_default(),
         audits: typical.audits,
@@ -241,8 +249,7 @@ fn saved(job: &Job, settings: &Settings<'_>) -> Option<Done> {
     let record = store
         .load(&job.key(store), job.folder.as_ref())
         .filter(|record| {
-            let quiet_only = settings.quiet_only || (settings.fails)(job, &record.result);
-            !(record.busy && quiet_only)
+            !record.result.busy || !(settings.quiet_only || (settings.fails)(job, &record.result))
         })?;
     Some(Done::Reused(Box::new(record.without_files())))
 }
@@ -350,6 +357,11 @@ pub(crate) fn scored_another_page(
     ))
 }
 
+fn refused(job: &Job, result: &TargetResult, allowed: &PathGlobs) -> Option<String> {
+    let to = result.moved.as_deref()?;
+    scored_another_page(&job.path, &job.url, to, allowed)
+}
+
 #[derive(Default)]
 struct Ledger {
     early: BTreeMap<usize, Done>,
@@ -400,11 +412,7 @@ impl Outcome {
         let Record {
             mut result, audits, ..
         } = *record;
-        if let Some(message) = result
-            .moved
-            .as_deref()
-            .and_then(|to| scored_another_page(&job.path, &job.url, to, allowed))
-        {
+        if let Some(message) = refused(job, &result, allowed) {
             self.failed.push(failure(job, message));
             return;
         }
@@ -450,54 +458,74 @@ fn spread<T: Send>(
 
 #[derive(Default)]
 struct Kin {
-    calm: usize,
+    started: usize,
     disturbed: usize,
+}
+
+impl Kin {
+    const fn start(&mut self) -> bool {
+        let mostly_calm = self.disturbed * 2 <= self.started + 1;
+        if mostly_calm {
+            self.started += 1;
+        }
+        mostly_calm
+    }
 }
 
 pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
     let ledger = Mutex::new(Ledger::default());
     let enter = |index, done| lock(&ledger).enter(jobs, index, done, settings);
     let kin: Mutex<BTreeMap<(&str, FormFactor), Kin>> = Mutex::default();
-    let most = settings.workers.clamp(1, jobs.len().max(1));
-    let quiet = settings.quiet_workers.clamp(1, most);
-    let most = if settings.quiet_only { quiet } else { most };
-    let machine = if most > quiet {
-        Machine::Busy
+    let quiet = settings.quiet_workers.max(1);
+    let most = if settings.quiet_only {
+        quiet
     } else {
-        Machine::Quiet
+        settings.workers.max(1)
     };
+    let quiet = quiet.min(most);
     let mut workers: Vec<Option<Worker>> = std::iter::repeat_with(|| None).take(most).collect();
     let numbered: Vec<(usize, &Job)> = jobs.iter().enumerate().collect();
     for batch in numbered.chunks(most * BATCH_PER_WORKER) {
-        let later = Mutex::new(Vec::new());
-        spread(&mut workers, batch.to_vec(), |(index, job), worker| {
-            if let Some(done) = saved(job, settings) {
-                enter(index, done);
-                return Ok(());
-            }
-            let family = (job.group.as_str(), job.form_factor);
-            let known = lock(&kin)
-                .get(&family)
-                .is_some_and(|kin| kin.disturbed > kin.calm + 1);
-            if known {
-                lock(&later).push((index, job, Attempt::default()));
-                return Ok(());
-            }
-            let step = perform(job, settings, worker, machine, Attempt::default())?;
-            match step {
-                ControlFlow::Continue(done) => {
-                    lock(&kin).entry(family).or_default().calm += 1;
-                    enter(index, done);
-                }
-                ControlFlow::Break(attempt) => {
-                    lock(&kin).entry(family).or_default().disturbed += 1;
-                    lock(&later).push((index, job, attempt));
-                }
+        let unsaved = Mutex::new(Vec::new());
+        spread(&mut workers, batch.to_vec(), |(index, job), _| {
+            match saved(job, settings) {
+                Some(done) => enter(index, done),
+                None => lock(&unsaved).push((index, job)),
             }
             Ok(())
         })?;
+        let mut unsaved = unsaved.into_inner().unwrap_or_else(PoisonError::into_inner);
+        unsaved.sort_by_key(|(index, _)| *index);
+        let later = Mutex::new(Vec::new());
+        let was_busy = unsaved.len().min(most) > quiet;
+        if was_busy {
+            spread(&mut workers, unsaved, |(index, job), worker| {
+                let family = (job.group.as_str(), job.form_factor);
+                if !lock(&kin).entry(family).or_default().start() {
+                    lock(&later).push((index, job, Attempt::default()));
+                    return Ok(());
+                }
+                match perform(job, settings, worker, Machine::Busy, Attempt::default())? {
+                    ControlFlow::Continue(done) => enter(index, done),
+                    ControlFlow::Break(attempt) => {
+                        lock(&kin).entry(family).or_default().disturbed += 1;
+                        lock(&later).push((index, job, attempt));
+                    }
+                }
+                Ok(())
+            })?;
+        } else {
+            let first = |(index, job)| (index, job, Attempt::default());
+            lock(&later).extend(unsaved.into_iter().map(first));
+        }
         let mut later = later.into_inner().unwrap_or_else(PoisonError::into_inner);
         later.sort_by_key(|(index, ..)| *index);
+        if was_busy && !later.is_empty() {
+            progress(&format!(
+                "rasp audit: measuring {} with fewer pages at a time",
+                plural(later.len(), "result")
+            ));
+        }
         if later
             .iter()
             .any(|(_, _, attempt)| !attempt.retried.is_empty())

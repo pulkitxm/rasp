@@ -517,26 +517,42 @@ fn lighthouse_pass(
             &runtime,
         ));
     }
-    let outcome = run::run(
-        &jobs(found, &servers, web, args.shard),
-        &Settings {
-            lighthouse: Options {
-                runtime: &runtime,
-                headers,
-                timeout: Duration::from_secs(web.timeout.get()),
-            },
-            runs: web.runs,
-            workers: web.jobs.map_or_else(
-                || (cores() + cores().div_euclid(2)).min(MOST_DEFAULT_JOBS),
-                NonZeroUsize::get,
-            ),
-            quiet_only: args.output.update_baseline,
-            fails: &|job, result| judge.finds_it_slow(&job.target, result),
-            quiet_workers: cores().div_euclid(2).max(1),
-            store: store.as_ref(),
-            allow_redirects: &PathGlobs::new(&web.allow_redirects, "allow-redirects")?,
+    let allow_redirects = PathGlobs::new(&web.allow_redirects, "allow-redirects")?;
+    let jobs = jobs(found, &servers, web, args.shard);
+    let sharded = args.shard.is_some();
+    let mut settings = Settings {
+        lighthouse: Options {
+            runtime: &runtime,
+            headers,
+            timeout: Duration::from_secs(web.timeout.get()),
         },
-    )?;
+        runs: web.runs,
+        workers: web.jobs.map_or_else(
+            || (cores() + cores().div_euclid(2)).min(MOST_DEFAULT_JOBS),
+            NonZeroUsize::get,
+        ),
+        quiet_only: args.output.update_baseline || (sharded && judge.whole_depends_on_speed()),
+        fails: &|job, result| judge.may_blame_load(&job.target, result, job.folder.is_none()),
+        quiet_workers: cores().div_euclid(2).max(1),
+        store: store.as_ref(),
+        allow_redirects: &allow_redirects,
+    };
+    let mut outcome = run::run(&jobs, &settings)?;
+    if !sharded && judge.whole_may_blame_load(&outcome.results)? {
+        progress(
+            "rasp audit: a budget or the baseline of many pages fails, so they are measured again with fewer at a time",
+        );
+        settings.quiet_only = true;
+        let (reused, resumed) = (outcome.reused, outcome.resumed);
+        outcome = run::run(&jobs, &settings)?;
+        (outcome.reused, outcome.resumed) = (reused, resumed);
+    }
+    if !sharded {
+        outcome
+            .results
+            .iter_mut()
+            .for_each(|result| result.busy = false);
+    }
     if outcome.resumed > 0 {
         report.notes.push(format!(
             "{} from a run that was interrupted within the last 6 hours; --no-cache starts again",

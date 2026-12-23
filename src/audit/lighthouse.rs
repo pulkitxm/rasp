@@ -291,7 +291,10 @@ impl Run {
             let value = self.measurement.metrics.get(metric);
             value.is_some_and(|value| *value < limit)
         };
-        below("tbt", 1.0) && below("cls", 0.01) && self.main_thread_ms.is_some_and(|ms| ms <= limit)
+        self.measurement.scores.contains_key(PERFORMANCE)
+            && below("tbt", 1.0)
+            && below("cls", 0.01)
+            && self.main_thread_ms.is_some_and(|ms| ms <= limit)
     }
 
     pub(crate) fn has_checks(&self) -> bool {
@@ -301,8 +304,12 @@ impl Run {
             .all(|category| self.measurement.scores.contains_key(*category))
     }
 
-    pub(crate) fn with_checks_of(&mut self, first: &Self) {
-        for problem in &first.problems {
+    pub(crate) fn take_checks_of(&mut self, checked: &Self) {
+        for problem in &mut self.problems {
+            problem.points.retain(|category, _| category == PERFORMANCE);
+        }
+        self.problems.retain(|problem| !problem.points.is_empty());
+        for problem in &checked.problems {
             let checks = problem
                 .points
                 .iter()
@@ -320,7 +327,7 @@ impl Run {
                 }),
             }
         }
-        for (id, audit) in &first.audits {
+        for (id, audit) in &checked.audits {
             if !self.audits.contains_key(id) {
                 drop(self.audits.insert(id.clone(), audit.clone()));
             }
@@ -445,6 +452,7 @@ mod tests {
         let run = |tbt: f64, cls: f64, work: Option<f64>| Run {
             main_thread_ms: work,
             measurement: Measurement {
+                scores: [("performance".to_owned(), 1.0)].into(),
                 metrics: [("tbt".to_owned(), tbt), ("cls".to_owned(), cls)].into(),
                 ..Measurement::default()
             },
@@ -457,7 +465,9 @@ mod tests {
         assert_eq!(calm(run(4.0, 0.0, Some(200.0))), [false, false]);
         assert_eq!(calm(run(0.0, 0.02, Some(200.0))), [false, false]);
         assert_eq!(calm(run(0.0, 0.0, None)), [false, false]);
-        assert_eq!(calm(Run::default()), [false, false]);
+        let mut unscored = run(0.0, 0.0, Some(200.0));
+        unscored.measurement.scores.clear();
+        assert_eq!(calm(unscored), [false, false]);
     }
 
     #[test]
@@ -518,7 +528,7 @@ mod tests {
             audits: ["both"].map(about).into(),
             ..Run::default()
         };
-        later.with_checks_of(&first);
+        later.take_checks_of(&first);
         assert_eq!(
             later.problems,
             [
