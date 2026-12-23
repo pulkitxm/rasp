@@ -36,7 +36,6 @@ class Rasp < Formula
 
   def install
     bin.install "rasp"
-    pkgshare.install "THIRD-PARTY-NOTICES.txt"
   end
 
   test do

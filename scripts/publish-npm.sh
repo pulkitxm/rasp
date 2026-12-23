@@ -30,7 +30,6 @@ while read -r suffix target os cpu exe; do
   dir="$work/pkg-$suffix"
   mkdir -p "$dir/bin"
   install -m 755 "$work/bin/$target/rasp$exe" "$dir/bin/rasp$exe"
-  install -m 644 "$work/bin/$target/THIRD-PARTY-NOTICES.txt" "$dir/THIRD-PARTY-NOTICES.txt"
   cat >"$dir/package.json" <<JSON
 {
   "name": "@pulkitxm/rasp-$suffix",
@@ -41,7 +40,7 @@ while read -r suffix target os cpu exe; do
   "license": "MIT",
   "os": ["$os"],
   "cpu": ["$cpu"],
-  "files": ["bin", "THIRD-PARTY-NOTICES.txt"],
+  "files": ["bin"],
   "preferUnplugged": true
 }
 JSON

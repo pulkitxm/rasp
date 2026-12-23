@@ -37,11 +37,6 @@ jobs:
           tag="${TAG:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
-      - name: Write the notices, because the latest release can be older than them
-        if: github.event_name == 'pull_request'
-        run: |
-          python3 scripts/third-party-notices.py "$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt"
-          echo "RASP_NOTICES=$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt" >> "$GITHUB_ENV"
       - name: Build the source packages
         env:
           GH_TOKEN: ${{ github.token }}

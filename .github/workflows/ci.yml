@@ -36,7 +36,6 @@ jobs:
       - run: cargo clippy --locked -p 'rasp-oxc-*' -p rasp-oxlint -- -D warnings
       - run: cargo test --locked --no-default-features --bin rasp
       - run: python3 -m unittest discover -s eval -p 'test_*.py'
-      - run: python3 scripts/third-party-notices.py target/THIRD-PARTY-NOTICES.txt
 
   test:
     name: Test (${{ matrix.os }})

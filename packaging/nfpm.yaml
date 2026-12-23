@@ -19,10 +19,6 @@ contents:
     dst: /usr/share/licenses/rasp/LICENSE
     file_info:
       mode: 0644
-  - src: ./THIRD-PARTY-NOTICES.txt
-    dst: /usr/share/licenses/rasp/THIRD-PARTY-NOTICES.txt
-    file_info:
-      mode: 0644
 archlinux:
   packager: Pulkit <pulkitxm@users.noreply.github.com>
 deb:

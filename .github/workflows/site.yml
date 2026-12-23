@@ -107,11 +107,6 @@ jobs:
             rm -rf packages
             echo "found=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Write the notices, because the latest release can be older than them
-        if: github.event_name == 'pull_request'
-        run: |
-          python3 scripts/third-party-notices.py "$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt"
-          echo "RASP_NOTICES=$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt" >> "$GITHUB_ENV"
       - name: Build and sign the packages
         if: steps.reuse.outputs.found != 'true'
         env:
