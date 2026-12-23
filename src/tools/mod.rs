@@ -938,7 +938,7 @@ fn write_fixes(
     before: &HashMap<PathBuf, u128>,
     outcome: &mut Outcome,
     unfixed: &mut Vec<EngineFailure>,
-) -> Result<()> {
+) {
     let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
     for item in found {
         edits
@@ -976,7 +976,6 @@ fn write_fixes(
             }
         }
     }
-    Ok(())
 }
 
 fn run_fixers(
@@ -1058,7 +1057,7 @@ pub(crate) fn lint(
     let before = if fix { digests(files) } else { HashMap::new() };
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
-        write_fixes(root, &mut found, &before, &mut outcome, &mut unfixed)?;
+        write_fixes(root, &mut found, &before, &mut outcome, &mut unfixed);
         if outcome.files_fixed > 0 {
             failures.clear();
             found = collect(root, config, files, options, jobs, &mut failures);
