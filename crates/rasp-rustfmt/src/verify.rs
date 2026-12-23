@@ -509,7 +509,7 @@ impl<'a> Reader<'a> {
             self.push(Leaf("!"))?;
         }
         let words = [Leaf("doc"), Leaf("=")].into_iter();
-        let lines = doc_line_parts(comment).into_iter().map(Leaf);
+        let lines = doc_line_parts(comment).map(Leaf);
         self.push(Group("[", words.chain(lines).collect()))
     }
 
