@@ -301,6 +301,9 @@ pub fn comments_kept_by_constructor<'a>(
     let opener = if new.type_arguments.is_some() { b'<' } else { b'(' };
     let before_opener =
         f.context().comments().comments_before_character(new.callee.span().end, opener);
+    // `new (A⏎// c⏎)` has no arguments that end the search
+    let before_opener =
+        &before_opener[..before_opener.partition_point(|comment| comment.span.end < new.span.end)];
     if before_opener.is_empty() {
         return before_opener;
     }
