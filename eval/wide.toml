@@ -237,3 +237,15 @@ repo = "tw93/Mole"
 class = "tool failure"
 command = "lint (second run)"
 reason = "the tests of cmd/analyze only compile on macOS, so go vet cannot check that package on Linux; rasp names it"
+
+[[known]]
+repo = "unionlabs/union"
+class = "tool failure"
+command = "lint"
+reason = "11 of its manifests inherit dependencies that the workspace manifest does not have, so cargo refuses them"
+
+[[known]]
+repo = "unionlabs/union"
+class = "tool failure"
+command = "lint (second run)"
+reason = "11 of its manifests inherit dependencies that the workspace manifest does not have, so cargo refuses them"

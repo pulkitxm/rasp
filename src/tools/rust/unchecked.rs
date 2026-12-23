@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::SystemTime;
 
 use serde::Deserialize;
 
@@ -41,6 +42,16 @@ struct Refused {
 #[derive(Deserialize)]
 struct Metadata {
     packages: Vec<Package>,
+    target_directory: PathBuf,
+    #[serde(default)]
+    build_directory: Option<PathBuf>,
+}
+
+#[derive(Deserialize)]
+struct Dependency {
+    #[serde(default)]
+    path: Option<PathBuf>,
+    features: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -50,28 +61,38 @@ struct Package {
     manifest_path: PathBuf,
     targets: Vec<Target>,
     features: BTreeMap<String, Vec<String>>,
+    dependencies: Vec<Dependency>,
 }
 
 impl Package {
-    fn default_features(&self) -> BTreeSet<&str> {
+    fn folder(&self) -> &Path {
+        self.manifest_path.parent().unwrap_or_else(|| Path::new(""))
+    }
+
+    fn features_on<'a>(&'a self, all: &'a [Self]) -> BTreeSet<&'a str> {
+        let users = all.iter().flat_map(|package| &package.dependencies);
+        let mut next: Vec<&str> = users
+            .filter(|user| user.path.as_deref() == Some(self.folder()))
+            .flat_map(|user| user.features.iter().map(|feature| &**feature))
+            .collect();
+        next.push("default");
         let mut on = BTreeSet::new();
-        let mut next = vec!["default"];
         while let Some(feature) = next.pop() {
             if on.insert(feature) {
-                next.extend(
-                    self.features
-                        .get(feature)
-                        .into_iter()
-                        .flatten()
-                        .map(|on| &**on),
-                );
+                let more = self.features.get(feature).into_iter().flatten();
+                next.extend(more.map(|on| &**on));
+                next.extend(feature.split_once('/').map(|(dependency, _)| dependency));
             }
         }
         on
     }
 
-    fn built_targets(&self, built: &Built) -> impl Iterator<Item = &Target> {
-        let on = self.default_features();
+    fn built_targets<'a>(
+        &'a self,
+        built: &Built,
+        all: &'a [Self],
+    ) -> impl Iterator<Item = &'a Target> {
+        let on = self.features_on(all);
         self.targets.iter().filter(move |target| {
             let mut needed = target.required_features.iter();
             needed.all(|feature| on.contains(&**feature)) || built.knows(self, target)
@@ -139,12 +160,17 @@ impl Built {
     }
 
     pub(super) fn failed(&mut self, stderr: &str) {
-        self.failed.extend(stderr.lines().filter_map(|line| {
-            let (_, unit) = line.split_once("could not compile `")?;
-            let (package, unit) = unit.split_once("` (")?;
-            let (unit, _) = unit.split_once(')')?;
-            Some((package.to_owned(), unit.to_owned()))
-        }));
+        let mut last = None;
+        for line in stderr.lines() {
+            if let Some(unit) = failed_unit(line) {
+                self.failed.extend(last.replace(unit));
+            } else if line.contains("process didn't exit successfully") {
+                last = None;
+            } else if line.contains("error") {
+                self.failed.extend(last.take());
+            }
+        }
+        self.failed.extend(last);
     }
 
     pub(super) fn broken(&mut self, line: &str) {
@@ -170,7 +196,8 @@ impl Built {
         self.broken.contains(&plain) || self.refused.contains(&plain) || self.whole.contains(&plain)
     }
 
-    fn read(&self, workspace: &Path, packages: &[Package]) -> BTreeSet<PathBuf> {
+    fn read(&self, workspace: &Path, metadata: &Metadata, run: &Run) -> BTreeSet<PathBuf> {
+        let packages = &metadata.packages;
         let mut finished = BTreeSet::new();
         for package in packages {
             let targets = package.targets.iter();
@@ -184,22 +211,26 @@ impl Built {
             .iter()
             .filter(|(target, _)| finished.contains(target))
             .map(|(_, file)| file.clone());
-        let roots = packages.iter().flat_map(|package| {
-            let targets = package.targets.iter();
-            targets
-                .filter(|target| finished.contains(&compiled(package.id.clone(), target, false)))
-                .map(|target| real(&target.src_path))
-        });
+        let mut roots = Vec::new();
+        for package in packages {
+            for target in &package.targets {
+                let plain = compiled(package.id.clone(), target, false);
+                if finished.contains(&plain) {
+                    let root = real(&target.src_path);
+                    if self.refused.contains(&plain) {
+                        let written = metadata.dep_infos(package, target, run);
+                        let read = written.iter().map(|file| sources(workspace, file));
+                        roots.extend(read.filter(|read| read.first() == Some(&root)).flatten());
+                    }
+                    roots.push(root);
+                }
+            }
+        }
         self.written
             .iter()
             .filter(|(target, _)| finished.contains(target))
             .flat_map(|((_, _, kind, _), file)| dep_infos(file, kind))
-            .filter_map(|file| std::fs::read_to_string(file).ok())
-            .flat_map(|text| {
-                let sources = text.lines().filter_map(|line| line.strip_suffix(':'));
-                let paths = sources.map(|path| real(&workspace.join(path.replace("\\ ", " "))));
-                paths.collect::<Vec<_>>()
-            })
+            .flat_map(|file| sources(workspace, &file))
             .chain(told)
             .chain(roots)
             .collect()
@@ -215,11 +246,45 @@ impl Built {
         }
     }
 
-    fn covers(&self, package: &Package) -> bool {
+    fn covers(&self, package: &Package, all: &[Package]) -> bool {
         package
-            .built_targets(self)
+            .built_targets(self, all)
             .all(|target| self.finished(package, target))
     }
+}
+
+fn failed_unit(line: &str) -> Option<(String, String)> {
+    let (_, unit) = line.split_once("could not compile `")?;
+    let (package, unit) = unit.split_once("` (")?;
+    let (unit, _) = unit.split_once(')')?;
+    Some((package.to_owned(), unit.to_owned()))
+}
+
+fn sources(workspace: &Path, dep_info: &Path) -> Vec<PathBuf> {
+    let text = std::fs::read_to_string(dep_info).unwrap_or_default();
+    let sources = text.lines().filter_map(|line| line.strip_suffix(':'));
+    sources
+        .map(|path| real(&workspace.join(path.replace("\\ ", " "))))
+        .collect()
+}
+
+fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    entries.map(|entry| entry.path())
+}
+
+fn rewritten(folder: &Path, name: &str, since: SystemTime) -> Vec<PathBuf> {
+    let is_new = |path: &PathBuf| {
+        let written = path.metadata().and_then(|of| of.modified());
+        written.is_ok_and(|written| written >= since)
+    };
+    let is_named = |path: &PathBuf| {
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let hash = stem.strip_prefix(name);
+        path.extension().is_some_and(|ext| ext == "d")
+            && hash.is_some_and(|hash| hash.is_empty() || hash.starts_with('-'))
+    };
+    entries(folder).filter(is_named).filter(is_new).collect()
 }
 
 fn compiled(package: String, target: &Target, test: bool) -> Compiled {
@@ -251,6 +316,35 @@ fn real(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+pub(super) struct Run {
+    pub(super) target: Option<PathBuf>,
+    pub(super) since: SystemTime,
+}
+
+impl Metadata {
+    fn dep_infos(&self, package: &Package, target: &Target, run: &Run) -> Vec<PathBuf> {
+        let name = target.name.replace('-', "_");
+        let mut found = Vec::new();
+        let configured = [Some(&self.target_directory), self.build_directory.as_ref()];
+        let roots = run.target.as_ref().map_or_else(
+            || configured.into_iter().flatten().collect(),
+            |target| vec![target],
+        );
+        for root in roots {
+            for base in std::iter::once(root.clone()).chain(entries(root)) {
+                let debug = base.join("debug");
+                for folder in ["deps", "examples"] {
+                    found.extend(rewritten(&debug.join(folder), &name, run.since));
+                }
+                for unit in entries(&debug.join("build").join(&package.name)) {
+                    found.extend(rewritten(&unit.join("out"), &name, run.since));
+                }
+            }
+        }
+        found
+    }
+}
+
 fn metadata(cargo: &Path, workspace: &Path, online: bool) -> Option<Metadata> {
     let output = super::cargo(cargo, online)
         .args(["metadata", "--no-deps", "--format-version", "1"])
@@ -271,6 +365,7 @@ pub(super) fn crates(
     workspace: &Path,
     online: bool,
     built: &Built,
+    run: &Run,
     files: impl Iterator<Item = PathBuf>,
 ) -> Option<Left> {
     let metadata = metadata(cargo, workspace, online)?;
@@ -283,10 +378,10 @@ pub(super) fn crates(
             (real(dir), package)
         })
         .collect();
-    let read = built.read(workspace, &metadata.packages);
+    let read = built.read(workspace, &metadata, run);
     let left: BTreeSet<&Path> = packages
         .iter()
-        .filter(|(_, package)| !built.covers(package))
+        .filter(|(_, package)| !built.covers(package, &metadata.packages))
         .map(|(dir, _)| &**dir)
         .collect();
     let mut asked: BTreeSet<&Path> = BTreeSet::new();
@@ -294,12 +389,8 @@ pub(super) fn crates(
         let file = real(&file);
         let home = super::manifest(&file).and_then(|manifest| Some(manifest.parent()?.to_owned()));
         let member = home.as_ref().and_then(|home| packages.get_key_value(home));
-        let is_told = member.is_some_and(|(dir, package)| {
-            let mut refused = built.refused.iter();
-            refused.any(|(id, ..)| *id == package.id) && !left.contains(&**dir)
-        });
         let is_foreign = member.is_none() && home.is_some_and(|home| home != base);
-        if is_told || is_foreign || read.contains(&file) {
+        if is_foreign || read.contains(&file) {
             continue;
         }
         let is_root = |package: &Package| {
@@ -359,6 +450,22 @@ pub(super) fn hint(online: bool, stderr: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_compiler_that_crashed_did_not_finish() {
+        let mut built = Built::default();
+        built.failed(
+            "error: could not compile `a` (lib) due to 1 previous error\n\
+             error: could not compile `b` (lib)\n\nCaused by:\n  \
+             process didn't exit successfully: `rustc` (signal: 9, SIGKILL: kill)\n\
+             error: could not compile `c` (bin \"c\" test) due to 1 previous error\n\
+             error: failed to run custom build command for `d v0.1.0`\n\nCaused by:\n  \
+             process didn't exit successfully: `build-script-build` (exit status: 3)\n",
+        );
+        let units = [("a", "lib"), ("c", "bin \"c\" test")];
+        let units = units.map(|(package, unit)| (package.to_owned(), unit.to_owned()));
+        assert_eq!(built.failed, units.into());
+    }
 
     #[test]
     fn a_target_is_asked_for_its_own_dependency_file() {

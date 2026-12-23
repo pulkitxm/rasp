@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
@@ -638,7 +639,11 @@ fn clippy(
     if !online {
         _ = command.arg("--offline");
     }
-    if let Some(target) = private_target(program, root, workspace, online) {
+    let run = unchecked::Run {
+        target: private_target(program, root, workspace, online),
+        since: SystemTime::now() - Duration::from_secs(2),
+    };
+    if let Some(target) = &run.target {
         _ = command.arg("--target-dir").arg(target);
     }
     let output = command
@@ -671,6 +676,9 @@ fn clippy(
         else {
             continue;
         };
+        if message.level.starts_with("error: ") {
+            built.broken(line);
+        }
         if reason != "compiler-message" || !matches!(message.level.as_str(), "error" | "warning") {
             continue;
         }
@@ -726,7 +734,7 @@ fn clippy(
     } else {
         built.failed(&String::from_utf8_lossy(&output.stderr));
         let sources = wanted.iter().map(|path| root.join(path));
-        let left = unchecked::crates(program, workspace, online, &built, sources);
+        let left = unchecked::crates(program, workspace, online, &built, &run, sources);
         left_out(workspace, online, &output, left, explained)
     };
     Ok(Checked { found, unchecked })

@@ -522,7 +522,15 @@ fn a_file_is_checked_when_only_another_file_of_its_crate_has_a_finding() {
         ("src/c.rs", EQUAL),
         ("fix/Cargo.toml", &package("fix", "[workspace]\n")),
         ("fix/src/lib.rs", ""),
+        ("src/lost.rs", ""),
+        ("tests/it.rs", ""),
     ]);
+    let report = project.lint_paths(&["src/lost.rs"], &[]);
+    assert!(
+        report.failed[0].ends_with("; unchecked crates: app"),
+        "{:?}",
+        report.failed
+    );
     let report = project.lint_paths(&["src/a.rs", "fix"], &[]);
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert_eq!(report.code, Some(0), "{}", report.stderr);
@@ -776,7 +784,7 @@ fn tests_that_never_started_behind_a_finding_are_told() {
         ("c/Cargo.toml", &package("c", "")),
         ("c/src/lib.rs", ""),
     ]);
-    for path in ["a/src/checks.rs", "a/src/old.rs"] {
+    for path in ["a/src/checks.rs", "a/src/old.rs", "a/examples/e.rs"] {
         let report = project.lint_paths(&[path], &[]);
         assert!(
             report
