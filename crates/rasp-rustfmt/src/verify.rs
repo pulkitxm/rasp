@@ -1583,19 +1583,26 @@ mod tests {
         .unwrap()
     }
 
+    fn assert_noticed(cases: &[(&str, &str)]) {
+        let config = Config::default();
+        for (before, after) in cases {
+            assert_eq!(changed_token(before, before, &config), None, "{before}");
+            assert!(
+                changed_token(before, after, &config).is_some(),
+                "{before} became {after}"
+            );
+        }
+    }
+
     #[test]
     fn a_change_of_meaning_is_noticed() {
-        for (before, after) in [
+        assert_noticed(&[
             ("fn f() { a += b; }", "fn f() { a = b; }"),
             ("fn f() { a += b; }", "fn f() { a + = b; }"),
             ("fn f() { a <= b }", "fn f() { a < = b }"),
             ("fn f() { a(b[0]) }", "fn f() { a(b[0)] }"),
             ("m!(a, {b});", "m!(a {b});"),
             ("#[a(b:)] fn f() {}", "#[a(b)] fn f() {}"),
-            ("/// a\n///\n/// b\nfn f() {}", "/// a\n/// b\nfn f() {}"),
-            ("/// a\nfn f() {}", "// a\nfn f() {}"),
-            ("//! a\nfn f() {}", "/// a\nfn f() {}"),
-            ("// a\n//\n// b\n", "// a\n// b\n"),
             ("fn f() { a::<b>((c, d)) }", "fn f() { a::<b>(c, d) }"),
             ("fn f() { a::<b>(()) }", "fn f() { a::<b>() }"),
             (
@@ -1603,18 +1610,9 @@ mod tests {
                 "mod a; #[cfg_attr(a, macro_use)] mod b;",
             ),
             (
-                "/// Deletes all\nfn wipe() {}\nfn keep() {}",
-                "fn wipe() {}\n/// Deletes all\nfn keep() {}",
-            ),
-            (
                 "struct A { /// help A\na: B, /// help B\nb: B }",
                 "struct A { /// help B\na: B, /// help A\nb: B }",
             ),
-            ("///     let x = 1;\nfn f() {}", "/// let x = 1;\nfn f() {}"),
-            ("/** a */\nfn f() {}", "/* a */\nfn f() {}"),
-            ("/*! a */\nfn f() {}", "/** a */\nfn f() {}"),
-            ("/// a\nmod b;\nmod a;", "/// a\nmod a;\nmod b;"),
-            ("// a\nfn f() {} // b\n", "// b\nfn f() {} // a\n"),
             (
                 "fn f() { a(); /* 1 */ b() /* 2 */ }",
                 "fn f() { a(); /* 2 */ b() /* 1 */ }",
@@ -1671,6 +1669,36 @@ mod tests {
             ("fn f() { a += b; }", "fn f() { a + b; }"),
             ("fn f() { a = b; }", "fn f() { a += b; }"),
             ("fn f() { {a}; c && b; }", "fn f() { {a}; c & &b; }"),
+            ("fn f() { a + |x| x }", "fn f() { a |x| x }"),
+            ("fn f() { a < <B>::C }", "fn f() { a <<B>::C }"),
+            ("fn f() { a | b || c }", "fn f() { a | b | |c }"),
+            (
+                "fn f() { match a { b => B {} & &c, d => e } }",
+                "fn f() { match a { b => B {} && c, d => e } }",
+            ),
+            (
+                "macro_rules! m { ($n:ident) => { macro_rules! $n { (a,) => {} } } }",
+                "macro_rules! m { ($n:ident) => { macro_rules! $n { (a) => {} } } }",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn a_change_of_a_comment_is_noticed() {
+        assert_noticed(&[
+            ("/// a\n///\n/// b\nfn f() {}", "/// a\n/// b\nfn f() {}"),
+            ("/// a\nfn f() {}", "// a\nfn f() {}"),
+            ("//! a\nfn f() {}", "/// a\nfn f() {}"),
+            ("// a\n//\n// b\n", "// a\n// b\n"),
+            (
+                "/// Deletes all\nfn wipe() {}\nfn keep() {}",
+                "fn wipe() {}\n/// Deletes all\nfn keep() {}",
+            ),
+            ("///     let x = 1;\nfn f() {}", "/// let x = 1;\nfn f() {}"),
+            ("/** a */\nfn f() {}", "/* a */\nfn f() {}"),
+            ("/*! a */\nfn f() {}", "/** a */\nfn f() {}"),
+            ("/// a\nmod b;\nmod a;", "/// a\nmod a;\nmod b;"),
+            ("// a\nfn f() {} // b\n", "// b\nfn f() {} // a\n"),
             (
                 "/**\n\t* one\n * - two\n */\nfn f() {}",
                 "/**\n * one\n * - two\n */\nfn f() {}",
@@ -1695,29 +1723,11 @@ mod tests {
                 "/**\n * a\n   */\n#[b]\n/// c\nfn f() {}",
                 "/**\n * a\n */\n#[b]\n/// c\nfn f() {}",
             ),
-            ("fn f() { a + |x| x }", "fn f() { a |x| x }"),
-            ("fn f() { a < <B>::C }", "fn f() { a <<B>::C }"),
-            ("fn f() { a | b || c }", "fn f() { a | b | |c }"),
-            (
-                "fn f() { match a { b => B {} & &c, d => e } }",
-                "fn f() { match a { b => B {} && c, d => e } }",
-            ),
-            (
-                "macro_rules! m { ($n:ident) => { macro_rules! $n { (a,) => {} } } }",
-                "macro_rules! m { ($n:ident) => { macro_rules! $n { (a) => {} } } }",
-            ),
             (
                 "///                                                                      a\nfn f() {}",
                 "///                                                                 a\nfn f() {}",
             ),
-        ] {
-            let config = Config::default();
-            assert_eq!(changed_token(before, before, &config), None, "{before}");
-            assert!(
-                changed_token(before, after, &config).is_some(),
-                "{before} became {after}"
-            );
-        }
+        ]);
     }
 
     #[test]
