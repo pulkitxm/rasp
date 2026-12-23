@@ -1012,12 +1012,12 @@ impl Comments<'_> {
             && !self.argument_openers.contains(&comment.span.start)
     }
 
-    pub fn mark_argument_opener(&mut self, from: u32, to: u32) {
+    pub fn mark_argument_opener(&mut self, from: u32, to: u32) -> Option<u32> {
         if !self.has_type_casts {
-            return;
+            return None;
         }
         let mut cursor = from;
-        let last = self
+        let comment = self
             .all_comments_after(from)
             .iter()
             .take_while(|comment| {
@@ -1027,14 +1027,13 @@ impl Comments<'_> {
                 same_gap
             })
             .last()
-            .filter(|comment| {
-                let rest = &self.source_text[comment.span.end as usize..];
-                rest.trim_start()
-                    .strip_prefix('(')
-                    .is_some_and(|inside| !inside.trim_start().starts_with('('))
-            })
-            .map(|comment| comment.span.start);
-        self.argument_openers.extend(last);
+            .filter(|comment| self.is_type_cast_comment(comment))?;
+        let inside =
+            self.source_text[comment.span.end as usize..].trim_start().strip_prefix('(')?;
+        if !inside.trim_start().starts_with('(') {
+            self.argument_openers.insert(comment.span.start);
+        }
+        Some(comment.span.end)
     }
 }
 

@@ -30,7 +30,8 @@ use crate::{
     utils::{
         call_expression::is_test_call_expression,
         expression::as_call_expression_without_chain_wrappers, is_long_curried_call,
-        member_chain::simple_argument::SimpleArgument, tailwindcss::tailwind_context_for_callee,
+        member_chain::simple_argument::SimpleArgument,
+        statement_body::write_comments_between_blocks, tailwindcss::tailwind_context_for_callee,
         typecast::is_cast_target,
     },
     write,
@@ -64,8 +65,10 @@ impl<'a> AstNode<'_, 'a, ArenaVec<'a, Argument<'a>>> {
             AstNodes::ImportExpression(import) => Some((import.span.start, import.span.end)),
             _ => None,
         };
-        if let Some((from, to)) = opener_range {
-            f.context_mut().comments_mut().mark_argument_opener(from, to);
+        if let Some((from, to)) = opener_range
+            && let Some(end) = f.context_mut().comments_mut().mark_argument_opener(from, to)
+        {
+            write_comments_between_blocks(f.context().comments().comments_before(end), f);
         }
 
         // Pushed here, so this call's context covers only its arguments, not its callee (e.g. `cn.foo["a  b"](...)`),

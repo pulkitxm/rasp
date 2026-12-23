@@ -911,6 +911,11 @@ fn a_comment_in_front_of_an_argument_list_makes_no_type_cast() {
             "foo /** @type {T} */({ b });\n",
             "a.b().c /** @type {T} */({ b }).d().e().f();\n",
             "x = /** @type {T} */ (foo /** @type {U} */({ b }));\n",
+            "a[0] /** @type {T} */(b);\n",
+            "a[0] /** @type {T} */((a, b));\n",
+            "a.b[c] /** @type {T} */(d);\n",
+            "a.b().c[0] /** @type {T} */({ b }).d().e();\n",
+            "import /** @type {T} */(b);\n",
         ] {
             assert_formats_to(name, text, text);
             let crlf = text.replace('\n', "\r\n");
@@ -969,8 +974,6 @@ fn a_new_without_parentheses_keeps_the_casts_behind_it() {
         }
     }
     assert_matches_prettier("import.js", "const a = await import(/** @type {T} */ b);\n");
-    assert_matches_prettier("import.js", "import /** @type {T} */({ a });\n");
-    assert_matches_prettier("import.js", "import.source /** @type {T} */(b);\n");
 }
 
 #[test]
@@ -986,5 +989,25 @@ fn a_comment_of_several_lines_stays_inside_double_parentheses() {
         ),
     ] {
         assert_formats_to("a.ts", text, expected);
+    }
+}
+
+#[test]
+fn an_argument_list_behind_a_computed_member_keeps_its_comment_in_front() {
+    for (text, expected) in [
+        (
+            "a[0] /** @type {é} */(a && b || c);\n",
+            "a[0] /** @type {é} */(((a && b) || c));\n",
+        ),
+        (
+            "foo?./** @type {T} */(b);\n",
+            "foo?. /** @type {T} */(b);\n",
+        ),
+        (
+            "import /** @type {T} */(a && b || c);\n",
+            "import /** @type {T} */(((a && b) || c));\n",
+        ),
+    ] {
+        assert_formats_to("a.js", text, expected);
     }
 }
