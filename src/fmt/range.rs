@@ -202,7 +202,8 @@ mod tests {
     fn a_line_that_moves_is_there_once_whatever_the_range() {
         let sorted = |text: &str| -> Result<String> {
             let lines: std::collections::BTreeSet<&str> = text.lines().map(str::trim).collect();
-            Ok(lines.iter().map(|line| format!(" {line}\n")).collect())
+            let lines: Vec<&str> = lines.into_iter().collect();
+            Ok(format!(" {}\n", lines.join("\n ")))
         };
         let text = "d\nb\nc\na\n";
         for start in 1..5 {
