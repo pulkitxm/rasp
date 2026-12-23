@@ -2,10 +2,16 @@ use std::ops::Range;
 
 const TAGS: [&str; 2] = ["script", "style"];
 
-pub(super) struct Block {
+struct Block {
     tag: &'static str,
     open: Range<usize>,
     body: Range<usize>,
+}
+
+pub(super) struct Own<'a> {
+    text: &'a str,
+    front: Option<Range<usize>>,
+    blocks: Vec<(&'static str, Range<usize>)>,
 }
 
 fn starts_with(text: &str, word: &str) -> bool {
@@ -143,49 +149,70 @@ pub(super) fn tag_of(ext: &str) -> &'static str {
     }
 }
 
-pub(super) fn of(text: &str, tag: &str) -> Vec<Range<usize>> {
-    blocks(text)
-        .into_iter()
-        .filter(|block| block.tag == tag && !block.is_foreign(text))
-        .map(|block| block.body)
-        .collect()
-}
-
-pub(super) fn is_whole(text: &str, tag: &str, code: &str) -> bool {
-    let bare = |text: &str| text.replace('\r', "").trim().to_owned();
-    let code = bare(code);
-    of(text, tag)
-        .into_iter()
-        .filter_map(|body| text.get(body))
-        .any(|body| bare(body) == code)
-}
-
 pub(super) enum Place {
     At(usize),
     Elsewhere,
     Unknown,
 }
 
-pub(super) fn place(text: &str, code: &str) -> Place {
-    let blocks = blocks(text);
-    let front = front_matter(text);
-    let mut found = Place::Unknown;
-    for (at, _) in text.match_indices(code) {
-        let is_own = front.as_ref().is_some_and(|code| code.contains(&at))
-            || blocks
-                .iter()
-                .any(|block| block.body.contains(&at) && !block.is_foreign(text));
-        if is_own {
-            return Place::At(at);
+impl<'a> Own<'a> {
+    pub(super) fn of(text: &'a str) -> Self {
+        let blocks = blocks(text)
+            .into_iter()
+            .filter(|block| !block.is_foreign(text))
+            .map(|block| (block.tag, block.body))
+            .collect();
+        Self {
+            text,
+            front: front_matter(text),
+            blocks,
         }
-        found = Place::Elsewhere;
     }
-    found
+
+    pub(super) fn bodies(&self, tag: &str) -> impl Iterator<Item = Range<usize>> {
+        self.blocks
+            .iter()
+            .filter(move |(own, _)| *own == tag)
+            .map(|(_, body)| body.clone())
+    }
+
+    pub(super) fn is_whole(&self, tag: &str, code: &str) -> bool {
+        let bare = |text: &str| text.replace('\r', "").trim().to_owned();
+        let code = bare(code);
+        self.bodies(tag)
+            .filter_map(|body| self.text.get(body))
+            .any(|body| bare(body) == code)
+    }
+
+    pub(super) fn place(&self, code: &str) -> Place {
+        let bodies = self.blocks.iter().map(|(_, body)| body);
+        let own = self.front.iter().chain(bodies).find_map(|body| {
+            let end = (body.end + code.len()).min(self.text.len());
+            let end = (body.end..=end)
+                .rev()
+                .find(|end| self.text.is_char_boundary(*end))?;
+            let at = body.start + self.text.get(body.start..end)?.find(code)?;
+            body.contains(&at).then_some(at)
+        });
+        match own {
+            Some(at) => Place::At(at),
+            None if self.text.contains(code) => Place::Elsewhere,
+            None => Place::Unknown,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Place, is_whole, place};
+    use super::{Own, Place};
+
+    fn place(text: &str, code: &str) -> Place {
+        Own::of(text).place(code)
+    }
+
+    fn is_whole(text: &str, tag: &str, code: &str) -> bool {
+        Own::of(text).is_whole(tag, code)
+    }
 
     #[test]
     fn a_block_is_found_behind_a_comment_that_names_its_tag() {

@@ -53,21 +53,31 @@ pub(crate) fn style(args: &[OsString]) -> Option<Style> {
     }
 }
 
-const QUIET: [&str; 4] = ["-q", "--quiet", "-s", "--silent"];
+fn without_quiet(arg: &OsString) -> Option<OsString> {
+    let text = arg.to_str().unwrap_or_default();
+    if matches!(text, "--quiet" | "--silent") {
+        return None;
+    }
+    let letters = text
+        .strip_prefix('-')
+        .filter(|letters| !letters.is_empty() && letters.chars().all(|c| "hnqsv".contains(c)));
+    let Some(letters) = letters else {
+        return Some(arg.clone());
+    };
+    let kept: String = letters
+        .chars()
+        .filter(|c| !matches!(c, 'q' | 's'))
+        .collect();
+    (!kept.is_empty()).then(|| format!("-{kept}").into())
+}
 
 pub(crate) fn for_ruff(args: &[OsString]) -> Option<Vec<OsString>> {
     let style = style(args)?;
-    let is_quiet = |arg: &OsString| QUIET.iter().any(|flag| arg == flag);
-    if style.is_ruff_json() && !args.iter().any(is_quiet) {
-        return None;
+    let loud: Vec<OsString> = args.iter().filter_map(without_quiet).collect();
+    if style.is_ruff_json() {
+        return (loud.as_slice() != args).then_some(loud);
     }
-    let mut args = if style.is_ruff_json() {
-        args.to_vec()
-    } else {
-        as_json(args)
-    };
-    args.retain(|arg| !is_quiet(arg));
-    Some(args)
+    Some(as_json(&loud))
 }
 
 fn as_json(args: &[OsString]) -> Vec<OsString> {

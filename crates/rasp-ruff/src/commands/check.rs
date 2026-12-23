@@ -33,11 +33,16 @@ use crate::cache::{Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
 
 static LINTED: AtomicUsize = AtomicUsize::new(0);
-static READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static FOLDERS_READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static NAMED_READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 fn remember(path: &Path, named: bool) {
-    let kept = if named { Some(path) } else { path.parent() };
-    let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
+    let (kept, places) = if named {
+        (Some(path), &NAMED_READ)
+    } else {
+        (path.parent(), &FOLDERS_READ)
+    };
+    let mut read = places.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(kept) = kept
         && !read.contains(kept)
     {
@@ -45,8 +50,18 @@ fn remember(path: &Path, named: bool) {
     }
 }
 
-pub fn places_read() -> BTreeSet<PathBuf> {
-    READ.lock().unwrap_or_else(PoisonError::into_inner).clone()
+pub fn folders_read() -> BTreeSet<PathBuf> {
+    FOLDERS_READ
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+pub fn named_read() -> BTreeSet<PathBuf> {
+    NAMED_READ
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
 }
 
 pub fn linted_files() -> usize {

@@ -137,7 +137,7 @@ fn tools() -> Value {
                     "files_checked": { "type": "integer" },
                     "failed": failed_schema("What could not be read; these files were not checked"),
                     "skipped": skipped_schema(),
-                    "left_out": failed_schema("Folders that were left out by default; name one in `paths` to include it")
+                    "left_out": failed_schema(LEFT_OUT)
                 },
                 "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "failed", "skipped", "left_out"]
             },
@@ -169,9 +169,10 @@ fn tools() -> Value {
                     },
                     "omitted": { "type": "integer", "description": "Files left out of `files`" },
                     "failed": failed_schema("What could not be read; these files were not fixed"),
-                    "skipped": skipped_schema()
+                    "skipped": skipped_schema(),
+                    "left_out": failed_schema(LEFT_OUT)
                 },
-                "required": ["dry_run", "files", "omitted", "failed", "skipped"]
+                "required": ["dry_run", "files", "omitted", "failed", "skipped", "left_out"]
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
         },
@@ -461,8 +462,7 @@ fn tool_check(args: &Value) -> ToolResult {
         .map_err(|e| fail(&anyhow!(e)))?;
     let (diagnostics, omitted) = limited(found);
     let skipped = as_json(&outcome.skipped);
-    let left_out = crate::left_out::folders(&root);
-    let left_out = left_out.into_iter().map(Value::String).collect();
+    let left_out = left_out(&root);
     Ok(json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
@@ -471,8 +471,16 @@ fn tool_check(args: &Value) -> ToolResult {
         "files_checked": outcome.files_checked,
         "failed": super::unchecked(&outcome),
         "skipped": limited(skipped).0,
-        "left_out": limited(left_out).0
+        "left_out": left_out
     }))
+}
+
+pub(super) const LEFT_OUT: &str =
+    "Folders that were left out by default; name one in `paths` to include it";
+
+fn left_out(root: &Path) -> Vec<Value> {
+    let (folders, _) = crate::left_out::wholly_and_partly(root);
+    limited(folders.into_iter().map(Value::String).collect()).0
 }
 
 fn as_json(skipped: &[crate::skipped::Skipped]) -> Vec<Value> {
@@ -520,7 +528,8 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         "files": changed,
         "omitted": omitted,
         "failed": failed,
-        "skipped": limited(skipped).0
+        "skipped": limited(skipped).0,
+        "left_out": left_out(&root)
     }))
 }
 

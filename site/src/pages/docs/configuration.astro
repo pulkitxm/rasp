@@ -348,12 +348,14 @@ todo-comments = "error"`}</code></pre>
       A list of globs, relative to the project root, for files to skip. A name
       without a slash, such as <code>data</code> or <code>data/</code>, counts
       at any depth, and <code>/data</code> or <code>/*.js</code> only at the
-      root. A folder takes everything below it along. A file or folder that you
-      name on the command line and that is left out here is counted as skipped,
-      with this reason. There are two exceptions: <code>rasp lint</code> checks
-      a file that you name, and <code>rasp fmt</code> formats a Python file that
-      you name, unless you pass <code>--force-exclude</code>. In a folder, ruff
-      skips these files too.
+      root. After such a slash a star stays in one folder:{" "}
+      <code>/lib/*.js</code> leaves <code>lib/deep/a.js</code> alone, and{" "}
+      <code>lib/*.js</code> matches it. A folder takes everything below it
+      along. A file or folder that you name on the command line and that is left
+      out here is counted as skipped, with this reason. There are two
+      exceptions: <code>rasp lint</code> uses these globs only for Python, and
+      checks a file that you name, and <code>rasp fmt</code> formats a Python
+      file that you name, unless you pass <code>--force-exclude</code>.
     </dd>
     <dt>
       <code>vendored</code>

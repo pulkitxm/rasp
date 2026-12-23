@@ -590,11 +590,11 @@ pub(crate) fn key_globset(patterns: &[String]) -> Result<GlobSet> {
         } else {
             format!("**/{pattern}")
         };
+        let glob = Glob::new(&whole).with_context(|| format!("bad glob `{pattern}`"))?;
+        _ = builder.add(glob);
         if !whole.contains('*') {
             _ = builder.add(Glob::new(&format!("{whole}/**"))?);
         }
-        let glob = Glob::new(&whole).with_context(|| format!("bad glob `{pattern}`"))?;
-        _ = builder.add(glob);
     }
     Ok(builder.build()?)
 }

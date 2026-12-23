@@ -26,7 +26,7 @@ use oxc_formatter_toml::TomlFormatOptions;
 use oxc_formatter_yaml::{YamlFormatContext, YamlFormatOptions};
 use oxc_span::Span;
 
-use super::block::{self, Place};
+use super::block::{Own, Place};
 use super::options::Options;
 use super::template;
 
@@ -243,8 +243,8 @@ struct BrokenBlock {
 }
 
 impl BrokenBlock {
-    fn message(&self, text: &str) -> Option<String> {
-        match (block::place(text, &self.code), offset(&self.error)) {
+    fn message(&self, own: &Own<'_>, text: &str) -> Option<String> {
+        match (own.place(&self.code), offset(&self.error)) {
             (Place::Elsewhere, _) => None,
             (Place::At(start), Some(offset)) => {
                 Some(located(&self.error.message, start + offset, text))
@@ -270,7 +270,8 @@ fn first_broken(broken: &Broken, text: &str) -> Option<String> {
         return None;
     }
     let text = text.replace("\r\n", "\n");
-    blocks.iter().find_map(|block| block.message(&text))
+    let own = Own::of(&text);
+    blocks.iter().find_map(|block| block.message(&own, &text))
 }
 
 fn is_block(request: &DispatchRequest<'_, '_>, language: Language) -> bool {

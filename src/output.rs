@@ -292,6 +292,7 @@ struct JsonReport<'a> {
 }
 
 fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()> {
+    let (left_out, partly_left_out) = crate::left_out::wholly_and_partly(Path::new(root));
     let report = JsonReport {
         version: env!("CARGO_PKG_VERSION"),
         root: crate::slash::path(Path::new(root)),
@@ -306,8 +307,8 @@ fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()>
         }),
         failed: &outcome.failed,
         skipped: &outcome.skipped,
-        left_out: crate::left_out::folders(Path::new(root)),
-        partly_left_out: crate::left_out::partly(Path::new(root)),
+        left_out,
+        partly_left_out,
         diagnostics: &outcome.diagnostics,
     };
     serde_json::to_writer_pretty(&mut *out, &report)?;
@@ -353,11 +354,10 @@ fn sarif_rule(id: &str) -> serde_json::Value {
 
 fn left_out_properties(root: &Path) -> Option<serde_json::Value> {
     let mut properties = serde_json::Map::new();
-    let left_out = crate::left_out::folders(root);
+    let (left_out, partly) = crate::left_out::wholly_and_partly(root);
     if !left_out.is_empty() {
         drop(properties.insert("leftOut".to_owned(), json!(left_out)));
     }
-    let partly = crate::left_out::partly(root);
     if !partly.is_empty() {
         drop(properties.insert("partlyLeftOut".to_owned(), json!(partly)));
     }
