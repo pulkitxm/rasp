@@ -4,7 +4,7 @@ use sqruff_lib_core::dialects::syntax::SyntaxKind;
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::{ErasedSegment, SegmentBuilder, Tables};
 
-use super::noqa::newlines;
+use super::noqa::{changes_lines, newlines};
 
 const MOST_ROUNDS: usize = 8;
 
@@ -29,10 +29,10 @@ pub(super) fn indented_as_if_split(
             break;
         }
     }
-    results.retain(changes_lines);
+    results.retain(asks_for_other_lines);
     results.extend(last.into_iter().filter(|result| {
         let anchors = result.fixes.iter().map(LintFix::anchor);
-        !changes_lines(result)
+        !asks_for_other_lines(result)
             && !anchors
                 .chain(&result.anchor)
                 .any(|anchor| added.contains(&anchor.id()))
@@ -40,8 +40,8 @@ pub(super) fn indented_as_if_split(
     results
 }
 
-fn changes_lines(result: &LintResult) -> bool {
-    result.fixes.iter().any(super::noqa::changes_lines)
+fn asks_for_other_lines(result: &LintResult) -> bool {
+    result.fixes.iter().any(changes_lines)
 }
 
 struct Breaks {
@@ -85,6 +85,7 @@ impl Breaks {
             | LintFix::CreateBefore { edit, .. }
             | LintFix::CreateAfter { edit, .. }) = fix
             else {
+                parts.push(part.clone());
                 continue;
             };
             let blanks = edit.iter().map(|blank| {
