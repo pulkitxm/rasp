@@ -1,0 +1,538 @@
+mod lexer;
+mod meaning;
+mod mutate;
+
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use self::meaning::Check;
+use self::mutate::{Random, case, smallest};
+use super::stable::{Left, Passes, Settled};
+use super::{Kept, Kind, Options, STACK_SIZE, format_or_leave};
+use crate::config::FmtConfig;
+
+const LONGEST_SEED: usize = 12_000;
+const LONGEST_POOLED: usize = 3000;
+const POOL: usize = 4000;
+const QUICK_CASES: usize = 400;
+const QUICK_EXTERNAL_CASES: usize = 16;
+const MOST_FINDINGS_OF_A_KIND: usize = 6;
+const SHRINK_RUNS: usize = 4000;
+const SHRINK_EXTERNAL_RUNS: usize = 250;
+const HANGS_AFTER: Duration = Duration::from_secs(120);
+const SAVED: &str = "tests/fixtures/fuzz";
+
+pub(super) struct Target {
+    name: &'static str,
+    file: &'static str,
+    comment: (&'static str, &'static str),
+    nest: (&'static str, &'static str),
+    same: Check,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Finding {
+    kind: &'static str,
+    detail: String,
+}
+
+impl Finding {
+    fn new(kind: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            kind,
+            detail: detail.into(),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Outcome {
+    refused: bool,
+    passes: usize,
+    finding: Option<Finding>,
+}
+
+thread_local! {
+    static PANIC: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+fn caught<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+    catch_unwind(AssertUnwindSafe(work)).map_err(|_| {
+        PANIC
+            .take()
+            .unwrap_or_else(|| "a panic without a place".to_owned())
+    })
+}
+
+fn record_panics() {
+    std::panic::set_hook(Box::new(|info| {
+        PANIC.set(Some(info.to_string()));
+    }));
+}
+
+type Formatted = Result<anyhow::Result<String>, String>;
+
+fn format_each(kind: Kind, path: &Path, texts: &[&str]) -> Vec<(Formatted, bool)> {
+    if let Kind::External(tool) = kind {
+        let names: Vec<PathBuf> = (0..texts.len()).map(|at| numbered(path, at)).collect();
+        let files: Vec<(&Path, &str)> = names
+            .iter()
+            .map(PathBuf::as_path)
+            .zip(texts.iter().copied())
+            .collect();
+        let config = FmtConfig::default();
+        let outputs = caught(|| crate::tools::format_all(tool, &files, &config));
+        return match outputs {
+            Ok(Ok(outputs)) => outputs
+                .into_iter()
+                .map(|output| (Ok(output), false))
+                .collect(),
+            Ok(Err(error)) => {
+                let reason = format!("{error:#}");
+                let failed = |_: &&str| (Ok(Err(anyhow::anyhow!(reason.clone()))), false);
+                texts.iter().map(failed).collect()
+            }
+            Err(panic) => texts.iter().map(|_| (Err(panic.clone()), false)).collect(),
+        };
+    }
+    let options = Options::default();
+    texts
+        .iter()
+        .map(|text| {
+            let kept = Cell::default();
+            let output = caught(|| format_or_leave(path, kind, text, &options, &kept));
+            (output, kept.get() == Kept::Page)
+        })
+        .collect()
+}
+
+fn numbered(path: &Path, at: usize) -> PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!("F{at}{name}"))
+}
+
+struct Running<'a> {
+    at: usize,
+    text: &'a str,
+    passes: Passes,
+    runs: usize,
+}
+
+fn check(target: &Target, path: &Path, texts: &[&str]) -> Vec<Outcome> {
+    let kind = Kind::detect(target.file).unwrap_or_else(|| panic!("no formatter: {}", target.file));
+    let mut outcomes: BTreeMap<usize, Outcome> = BTreeMap::new();
+    let mut active: Vec<Running<'_>> = texts
+        .iter()
+        .enumerate()
+        .map(|(at, text)| Running {
+            at,
+            text,
+            passes: Passes::new(text),
+            runs: 0,
+        })
+        .collect();
+    while !active.is_empty() {
+        let latest: Vec<&str> = active
+            .iter()
+            .map(|running| running.passes.latest())
+            .collect();
+        let outputs = format_each(kind, path, &latest);
+        assert_eq!(outputs.len(), active.len(), "one result per file");
+        let mut next = Vec::new();
+        for (mut running, (output, page)) in active.into_iter().zip(outputs) {
+            running.runs += 1;
+            let at = running.at;
+            match step(target, &mut running, output, page) {
+                Some(outcome) => drop(outcomes.insert(at, outcome)),
+                None => next.push(running),
+            }
+        }
+        active = next;
+    }
+    outcomes.into_values().collect()
+}
+
+fn step(
+    target: &Target,
+    running: &mut Running<'_>,
+    output: Formatted,
+    page: bool,
+) -> Option<Outcome> {
+    let end = |finding: Option<Finding>, refused: bool, passes: usize| {
+        Some(Outcome {
+            refused,
+            passes,
+            finding,
+        })
+    };
+    let runs = running.runs;
+    let output = match output {
+        Err(panic) => return end(Some(Finding::new("panic", panic)), false, runs),
+        Ok(Err(error)) if runs == 1 => {
+            let reason = format!("{error:#}");
+            let crashed = ["panicked at", "internal error", "stack overflow", "signal"]
+                .iter()
+                .any(|sign| reason.contains(sign));
+            let finding = crashed.then(|| Finding::new("crash", reason));
+            return end(finding, true, runs);
+        }
+        Ok(Err(error)) if error.is::<Left>() => return end(None, true, runs),
+        Ok(Err(error)) => {
+            let detail = format!("{error:#}\noutput {:?}", running.passes.latest());
+            return end(
+                Some(Finding::new("refuses its own output", detail)),
+                false,
+                runs,
+            );
+        }
+        Ok(Ok(output)) => output,
+    };
+    if page && output != running.passes.latest() {
+        return end(
+            Some(Finding::new("changed a page it leaves", output)),
+            false,
+            runs,
+        );
+    }
+    if let Err(difference) = (target.same)(running.text, &output) {
+        let detail = format!("{difference}\noutput {output:?}");
+        return end(
+            Some(Finding::new("changed the meaning", detail)),
+            false,
+            runs,
+        );
+    }
+    match running.passes.record(output)? {
+        Settled::Never => end(Some(Finding::new("never settles", "")), false, runs),
+        Settled::Clean | Settled::Becomes { .. } | Settled::Left(_) => end(None, false, runs),
+    }
+}
+
+fn collect(directory: &Path, extension: &str, seeds: &mut Vec<String>) {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            collect(&path, extension, seeds);
+        } else if path.to_string_lossy().ends_with(extension)
+            && let Ok(text) = std::fs::read_to_string(&path)
+            && text.len() <= LONGEST_SEED
+            && !text.trim().is_empty()
+        {
+            seeds.push(text);
+        }
+    }
+}
+
+fn number(name: &str) -> Option<u64> {
+    let value = std::env::var(name).ok()?;
+    Some(
+        value
+            .parse()
+            .unwrap_or_else(|error| panic!("{name}={value}: {error}")),
+    )
+}
+
+struct Tally {
+    cases: AtomicUsize,
+    refused: AtomicUsize,
+    unsettled: AtomicUsize,
+    slowest: Mutex<Duration>,
+    findings: Mutex<BTreeMap<&'static str, Vec<(String, Finding)>>>,
+}
+
+fn seeds(target: &Target) -> Vec<String> {
+    let extension = target.file.trim_start_matches('f');
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut seeds = Vec::new();
+    for directory in ["tests/fixtures", "site/src", "docs"] {
+        collect(&root.join(directory), extension, &mut seeds);
+    }
+    if let Some(more) = std::env::var_os("RASP_FUZZ_SEEDS") {
+        collect(Path::new(&more), extension, &mut seeds);
+    }
+    assert!(!seeds.is_empty(), "no seeds for {}", target.name);
+    seeds
+}
+
+fn fuzz(target: &Target) {
+    record_panics();
+    let external = matches!(Kind::detect(target.file), Some(Kind::External(tool)) if tool != crate::tools::Formatter::Gofmt);
+    let seeds = seeds(target);
+    let seeds: Vec<&str> = seeds.iter().map(String::as_str).collect();
+    let limit = number("RASP_FUZZ_SECONDS").map(Duration::from_secs);
+    let first_seed = number("RASP_FUZZ_SEED").unwrap_or(1);
+    let threads = limit.map_or(1, |_| number("RASP_FUZZ_THREADS").unwrap_or(4));
+    let quick = if external {
+        QUICK_EXTERNAL_CASES
+    } else {
+        QUICK_CASES
+    };
+    let batch = if external { 16 } else { 1 };
+    let tally = Tally {
+        cases: AtomicUsize::new(0),
+        refused: AtomicUsize::new(0),
+        unsettled: AtomicUsize::new(0),
+        slowest: Mutex::new(Duration::ZERO),
+        findings: Mutex::new(BTreeMap::new()),
+    };
+    let start = Instant::now();
+    let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    std::thread::scope(|scope| {
+        for thread in 0..threads {
+            let (tally, seeds, directory) = (&tally, &seeds, directory.path());
+            let work = move || {
+                let folder = directory.join(format!("t{thread}"));
+                std::fs::create_dir_all(&folder).unwrap_or_else(|error| panic!("{error}"));
+                let mut random = Random::new(first_seed.wrapping_mul(1_000_003) ^ (thread << 48));
+                let mut pool = Vec::new();
+                while limit.map_or_else(
+                    || tally.cases.load(Ordering::Relaxed) < quick,
+                    |limit| start.elapsed() < limit,
+                ) {
+                    round(target, &folder, seeds, &mut pool, batch, &mut random, tally);
+                }
+            };
+            drop(
+                std::thread::Builder::new()
+                    .stack_size(STACK_SIZE)
+                    .spawn_scoped(scope, work)
+                    .unwrap_or_else(|error| panic!("{error}")),
+            );
+        }
+    });
+    report(target, &tally, start.elapsed(), first_seed);
+}
+
+fn round(
+    target: &Target,
+    folder: &Path,
+    seeds: &[&str],
+    pool: &mut Vec<String>,
+    batch: usize,
+    random: &mut Random,
+    tally: &Tally,
+) {
+    let texts: Vec<String> = (0..batch)
+        .map(|_| case(target, seeds, pool, random))
+        .collect();
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let path = folder.join(target.file);
+    std::fs::write(folder.join("current"), texts.join("\n=====\n"))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let start = Instant::now();
+    let outcomes = {
+        let _watch = Watch::start(folder.join("current"), target.name);
+        check(target, &path, &texts)
+    };
+    let took = start.elapsed();
+    {
+        let mut slowest = tally
+            .slowest
+            .lock()
+            .unwrap_or_else(|error| panic!("{error}"));
+        *slowest = took.max(*slowest);
+    }
+    _ = tally.cases.fetch_add(texts.len(), Ordering::Relaxed);
+    for (text, outcome) in texts.iter().zip(outcomes) {
+        if outcome.refused {
+            _ = tally.refused.fetch_add(1, Ordering::Relaxed);
+        }
+        if !outcome.refused && outcome.finding.is_none() && text.len() < LONGEST_POOLED {
+            if pool.len() < POOL {
+                pool.push((*text).to_owned());
+            } else {
+                pool[random.below(POOL)] = (*text).to_owned();
+            }
+        }
+        if outcome.passes > 2 {
+            _ = tally.unsettled.fetch_add(1, Ordering::Relaxed);
+        }
+        if let Some(finding) = outcome.finding {
+            keep(target, &path, text, finding, tally, batch > 1);
+        }
+    }
+}
+
+struct Watch(Option<std::sync::mpsc::Sender<()>>);
+
+impl Watch {
+    fn start(current: PathBuf, name: &'static str) -> Self {
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        drop(std::thread::spawn(move || {
+            if stopped.recv_timeout(HANGS_AFTER) == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            {
+                let text = std::fs::read_to_string(&current).unwrap_or_default();
+                println!("{name} hangs on {text:?}");
+                std::process::abort();
+            }
+        }));
+        Self(Some(stop))
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        drop(self.0.take());
+    }
+}
+
+fn place(finding: &Finding) -> &str {
+    finding.detail.lines().next().unwrap_or_default()
+}
+
+fn keep(target: &Target, path: &Path, text: &str, finding: Finding, tally: &Tally, external: bool) {
+    let known = |finding: &Finding| {
+        let findings = tally
+            .findings
+            .lock()
+            .unwrap_or_else(|error| panic!("{error}"));
+        findings.get(finding.kind).is_some_and(|same| {
+            same.len() >= MOST_FINDINGS_OF_A_KIND
+                || finding.kind == "panic"
+                    && same
+                        .iter()
+                        .any(|(_, other)| place(other) == place(&finding.clone()))
+        })
+    };
+    if known(&finding) {
+        return;
+    }
+    let mut runs = 0;
+    let allowed = if external {
+        SHRINK_EXTERNAL_RUNS
+    } else {
+        SHRINK_RUNS
+    };
+    let same = |found: &Finding| {
+        found.kind == finding.kind && (found.kind != "panic" || place(found) == place(&finding))
+    };
+    let text = smallest(text, |shorter| {
+        runs += 1;
+        runs <= allowed
+            && check(target, path, &[shorter])
+                .first()
+                .and_then(|outcome| outcome.finding.as_ref())
+                .is_some_and(same)
+    });
+    let finding = check(target, path, &[&text])
+        .remove(0)
+        .finding
+        .unwrap_or(finding);
+    if known(&finding) {
+        return;
+    }
+    println!(
+        "{}: {}\nsource {text:?}\n{}\n",
+        target.name, finding.kind, finding.detail
+    );
+    let mut findings = tally
+        .findings
+        .lock()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let same = findings.entry(finding.kind).or_default();
+    if !same.iter().any(|(known, _)| *known == text) {
+        same.push((text, finding));
+    }
+}
+
+fn report(target: &Target, tally: &Tally, took: Duration, seed: u64) {
+    let cases = tally.cases.load(Ordering::Relaxed);
+    println!(
+        "{}: {cases} files in {} s, seed {seed}, {} refused, {} needed more than two runs, slowest round {:?}",
+        target.name,
+        took.as_secs(),
+        tally.refused.load(Ordering::Relaxed),
+        tally.unsettled.load(Ordering::Relaxed),
+        tally
+            .slowest
+            .lock()
+            .unwrap_or_else(|error| panic!("{error}")),
+    );
+    let findings = tally
+        .findings
+        .lock()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/tmp/fuzz");
+    let mut summary = Vec::new();
+    for (kind, same) in findings.iter() {
+        for (at, (text, finding)) in same.iter().enumerate() {
+            let name = format!(
+                "{}-{at}{}",
+                kind.replace(' ', "-"),
+                target.file.trim_start_matches('f')
+            );
+            std::fs::create_dir_all(&directory).unwrap_or_else(|error| panic!("{error}"));
+            std::fs::write(directory.join(&name), text).unwrap_or_else(|error| panic!("{error}"));
+            summary.push(format!(
+                "{name}: {kind}\nsource {text:?}\n{}",
+                finding.detail
+            ));
+        }
+    }
+    assert!(
+        summary.is_empty(),
+        "{} findings, saved in {}, keep each in {SAVED} once it is fixed\n{}",
+        summary.len(),
+        directory.display(),
+        summary.join("\n\n")
+    );
+}
+
+macro_rules! targets {
+    ($($(#[$feature:meta])* $name:ident $file:literal ($open:literal $close:literal) ($left:literal $right:literal) $same:ident;)*) => {
+        $(
+            $(#[$feature])*
+            #[test]
+            fn $name() {
+                fuzz(&Target {
+                    name: stringify!($name),
+                    file: $file,
+                    comment: ($open, $close),
+                    nest: ($left, $right),
+                    same: meaning::$same,
+                });
+            }
+        )*
+    };
+}
+
+targets! {
+    #[cfg(feature = "js")] yaml "f.yaml" (" # " "\n") ("- " "") yaml;
+    #[cfg(feature = "js")] toml "f.toml" (" # " "\n") ("[" "]") toml;
+    #[cfg(feature = "js")] json "f.json" ("/* " " */") ("[" "]") json;
+    #[cfg(feature = "js")] jsonc "f.jsonc" ("// " "\n") ("{\"a\":" "}") json;
+    #[cfg(feature = "js")] json5 "f.json5" ("// " "\n") ("{a:" "}") json;
+    #[cfg(feature = "js")] markdown "f.md" ("<!-- " " -->") ("> " "") markdown;
+    #[cfg(feature = "js")] css "f.css" ("/* " " */") ("@media print{" "}") css;
+    #[cfg(feature = "js")] scss "f.scss" ("/* " " */") ("a{" "}") scss;
+    #[cfg(feature = "js")] less "f.less" ("/* " " */") ("a{" "}") scss;
+    #[cfg(feature = "js")] html "f.html" ("<!-- " " -->") ("<div>" "</div>") markup;
+    #[cfg(feature = "js")] vue "f.vue" ("<!-- " " -->") ("<div>" "</div>") markup;
+    #[cfg(feature = "js")] astro "f.astro" ("<!-- " " -->") ("<div>" "</div>") markup;
+    #[cfg(feature = "markup")] svelte "f.svelte" ("<!-- " " -->") ("<div>" "</div>") sorted_markup;
+    #[cfg(feature = "js")] graphql "f.graphql" ("# " "\n") ("{a" "}") graphql;
+    #[cfg(feature = "python")] python "f.py" ("  # " "\n") ("(" ")") python;
+    #[cfg(feature = "sql")] sql "f.sql" ("/* " " */") ("(" ")") code_words;
+    go "f.go" ("/* " " */") ("{" "}") go;
+    shell "f.sh" (" # " "\n") ("(" ")") words;
+    terraform "f.tf" ("/* " " */") ("[" "]") terraform;
+    protobuf "f.proto" ("/* " " */") ("message A {" "}") proto;
+    php "f.php" ("/* " " */") ("(" ")") code_words;
+    ruby "f.rb" (" # " "\n") ("(" ")") words;
+    java "f.java" ("/* " " */") ("{" "}") sorted_words;
+    kotlin "f.kt" ("/* " " */") ("(" ")") kotlin;
+    rust "f.rs" ("/* " " */") ("(" ")") rust;
+    dart "f.dart" ("/* " " */") ("(" ")") dart;
+    swift "f.swift" ("/* " " */") ("(" ")") swift;
+}

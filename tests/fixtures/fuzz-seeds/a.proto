@@ -1,0 +1,30 @@
+// License
+
+syntax = "proto3"; // tail
+package a.b.v1;
+import public "google/protobuf/any.proto";
+import "a/b.proto"; // why
+option go_package = "example.com/a;b";
+option (custom) = { name: "x" list: [1, 2] nested { a: -1.5 } };
+/* block
+ * comment */
+message User {
+  option deprecated = true;
+  reserved 2, 15, 9 to 11, 1000 to max;
+  reserved "foo", "bar";
+  // leading
+  string name = 1 [(validate.rules).string = {min_len: 1, max_len: 10}, deprecated=true]; // trailing
+  repeated int32 ids = 3 [packed = true];
+  map<string, User.Address> addresses = 4;
+  optional bytes raw = 0x10;
+  oneof kind { string a = 5; /* in */ int64 b = 6; }
+  message Address { string street = 1; }
+  enum Role { option allow_alias = true; ROLE_UNSPECIFIED = 0; ROLE_ADMIN = 1 [(x) = "y"]; ROLE_NEG = -1; }
+  // last
+}
+service Users {
+  rpc Get(GetRequest) returns (User) { option (google.api.http) = { get: "/v1/{name=users/*}" }; }
+  rpc Watch(stream GetRequest) returns (stream User); // stream
+}
+extend google.protobuf.FieldOptions { string note = 50001; }
+message Empty {}

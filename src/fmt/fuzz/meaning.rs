@@ -1,0 +1,532 @@
+use super::lexer::{Quote, Syntax, Token, lex};
+
+pub(super) type Check = fn(&str, &str) -> Result<(), String>;
+
+const DOUBLE: Quote = Quote {
+    open: "\"",
+    close: "\"",
+    escapes: true,
+    lines: false,
+};
+const SINGLE: Quote = Quote {
+    open: "'",
+    close: "'",
+    ..DOUBLE
+};
+const LINES: Quote = Quote {
+    lines: true,
+    ..DOUBLE
+};
+const SINGLE_LINES: Quote = Quote {
+    lines: true,
+    ..SINGLE
+};
+const BACKTICK: Quote = Quote {
+    open: "`",
+    close: "`",
+    escapes: false,
+    lines: true,
+};
+const TRIPLE: Quote = Quote {
+    open: "\"\"\"",
+    close: "\"\"\"",
+    escapes: true,
+    lines: true,
+};
+const RAW_TRIPLE: Quote = Quote {
+    escapes: false,
+    ..TRIPLE
+};
+const SINGLE_TRIPLE: Quote = Quote {
+    open: "'''",
+    close: "'''",
+    ..TRIPLE
+};
+const C_LIKE: Syntax = Syntax {
+    line_comments: &["//"],
+    block_comments: &[("/*", "*/")],
+    nested_comments: false,
+    quotes: &[TRIPLE, DOUBLE, SINGLE],
+    lifetimes: false,
+    hashed_quotes: false,
+    returns_end_lines: false,
+};
+const CSS: Syntax = Syntax {
+    line_comments: &[],
+    quotes: &[LINES, SINGLE_LINES],
+    ..C_LIKE
+};
+const SCSS: Syntax = Syntax {
+    returns_end_lines: true,
+    line_comments: &["//"],
+    ..CSS
+};
+const JSON: Syntax = Syntax {
+    line_comments: &["//", "#"],
+    quotes: &[LINES, SINGLE_LINES],
+    ..C_LIKE
+};
+const GRAPHQL: Syntax = Syntax {
+    line_comments: &["#"],
+    block_comments: &[],
+    quotes: &[RAW_TRIPLE, DOUBLE],
+    ..C_LIKE
+};
+const PYTHON: Syntax = Syntax {
+    returns_end_lines: true,
+    quotes: &[TRIPLE, SINGLE_TRIPLE, LINES, SINGLE_LINES],
+    ..GRAPHQL
+};
+const GO: Syntax = Syntax {
+    quotes: &[BACKTICK, DOUBLE, SINGLE],
+    ..C_LIKE
+};
+const RUST: Syntax = Syntax {
+    nested_comments: true,
+    quotes: &[LINES, SINGLE],
+    lifetimes: true,
+    hashed_quotes: true,
+    ..C_LIKE
+};
+const SWIFT: Syntax = Syntax {
+    nested_comments: true,
+    quotes: &[TRIPLE, DOUBLE],
+    hashed_quotes: true,
+    ..C_LIKE
+};
+const DART: Syntax = Syntax {
+    nested_comments: true,
+    quotes: &[TRIPLE, SINGLE_TRIPLE, DOUBLE, SINGLE],
+    ..C_LIKE
+};
+const KOTLIN: Syntax = Syntax {
+    nested_comments: true,
+    quotes: &[RAW_TRIPLE, DOUBLE, SINGLE],
+    ..C_LIKE
+};
+const TERRAFORM: Syntax = Syntax {
+    line_comments: &["//", "#"],
+    quotes: &[DOUBLE],
+    ..C_LIKE
+};
+
+fn first_difference(before: &[String], after: &[String]) -> Result<(), String> {
+    let shared = before.iter().zip(after).take_while(|(a, b)| a == b).count();
+    if shared == before.len() && shared == after.len() {
+        return Ok(());
+    }
+    let part = |units: &[String]| {
+        units[shared.saturating_sub(3).min(units.len())..units.len().min(shared + 4)].join(" ")
+    };
+    Err(format!("`{}` became `{}`", part(before), part(after)))
+}
+
+fn compare(
+    before: &str,
+    after: &str,
+    read: impl Fn(&str) -> Option<Vec<String>>,
+) -> Result<(), String> {
+    let Some(expected) = read(before) else {
+        return Ok(());
+    };
+    read(after).map_or_else(
+        || Err("the output does not parse any more".to_owned()),
+        |found| first_difference(&expected, &found),
+    )
+}
+
+fn split_words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|word| !word.is_empty())
+}
+
+fn wordy(text: &str) -> Vec<String> {
+    split_words(text).map(str::to_owned).collect()
+}
+
+fn code_word(word: &str) -> Option<String> {
+    if word.starts_with(|c: char| c.is_ascii_digit()) {
+        let short = word.to_lowercase().trim_end_matches('0').to_owned();
+        return (!short.is_empty()).then_some(short);
+    }
+    Some(word.to_lowercase())
+}
+
+pub(super) fn words(before: &str, after: &str) -> Result<(), String> {
+    first_difference(&wordy(before), &wordy(after))
+}
+
+pub(super) fn code_words(before: &str, after: &str) -> Result<(), String> {
+    let read = |text: &str| split_words(text).filter_map(code_word).collect::<Vec<_>>();
+    first_difference(&read(before), &read(after))
+}
+
+fn markup_words(text: &str) -> Vec<String> {
+    let mut text = text
+        .replace("&quot;", " ")
+        .replace("&apos;", " ")
+        .replace("&#39;", " ")
+        .replace('_', " ");
+    let mut at = 0;
+    while let Some(start) = text[at..].find("</").map(|found| at + found) {
+        let name = |c: char| c.is_alphanumeric() || matches!(c, '.' | ':' | '-');
+        let after = &text[start + 2..];
+        let end = after.find(|c| !name(c)).unwrap_or(after.len());
+        text.replace_range(start..start + 2 + end, " ");
+        at = start + 1;
+    }
+    split_words(&text).filter_map(code_word).collect()
+}
+
+pub(super) fn markup(before: &str, after: &str) -> Result<(), String> {
+    first_difference(&markup_words(before), &markup_words(after))
+}
+
+pub(super) fn sorted_markup(before: &str, after: &str) -> Result<(), String> {
+    let read = |text: &str| {
+        let mut words = markup_words(text);
+        words.sort_unstable();
+        words
+    };
+    first_difference(&read(before), &read(after))
+}
+
+pub(super) fn sorted_words(before: &str, after: &str) -> Result<(), String> {
+    let read = |text: &str| {
+        let mut words = wordy(text);
+        words.sort_unstable();
+        words
+    };
+    first_difference(&read(before), &read(after))
+}
+
+pub(super) fn yaml(before: &str, after: &str) -> Result<(), String> {
+    use serde::Deserialize as _;
+    sorted_words(before, after)?;
+    compare(before, after, |text| {
+        serde_yaml_ng::Deserializer::from_str(text)
+            .map(|document| {
+                serde_yaml_ng::Value::deserialize(document)
+                    .ok()
+                    .map(|value| format!("{value:?}"))
+            })
+            .collect()
+    })
+}
+
+pub(super) fn toml(before: &str, after: &str) -> Result<(), String> {
+    words(before, after)?;
+    compare(before, after, |text| {
+        let table = text.replace("\r\n", "\n").parse::<toml::Table>().ok()?;
+        Some(vec![format!("{table:?}")])
+    })
+}
+
+fn comment_words(tokens: &[Token]) -> Vec<String> {
+    tokens
+        .iter()
+        .filter_map(|token| match token {
+            Token::Comment(text) => Some(wordy(text).join(" ")),
+            Token::Code(_) | Token::Number(_) | Token::Text(_) => None,
+        })
+        .filter(|words| !words.is_empty())
+        .collect()
+}
+
+fn code(tokens: &[Token], mut unit: impl FnMut(&Token) -> Option<String>) -> Vec<String> {
+    let code: Vec<&Token> = tokens
+        .iter()
+        .filter(|token| !matches!(token, Token::Comment(_)))
+        .collect();
+    let mut units = Vec::with_capacity(code.len());
+    for (at, token) in code.iter().enumerate() {
+        let closes = code.get(at + 1).is_none_or(|next| {
+            matches!(next, Token::Code(text) if matches!(text.as_str(), ")" | "]" | "}" | ">"))
+        });
+        if **token == Token::Code(",".to_owned()) && closes {
+            continue;
+        }
+        units.extend(unit(token));
+    }
+    units
+}
+
+fn lexed(
+    before: &str,
+    after: &str,
+    syntax: &Syntax,
+    unit: fn(&Token) -> Option<String>,
+) -> Result<(), String> {
+    compare(before, after, |text| {
+        let tokens = lex(text, syntax)?;
+        let mut units = code(&tokens, unit);
+        units.push("and the comments".to_owned());
+        units.extend(comment_words(&tokens));
+        Some(units)
+    })
+}
+
+fn verbatim(token: &Token) -> Option<String> {
+    match token {
+        Token::Code(text) | Token::Number(text) | Token::Text(text) => Some(text.clone()),
+        Token::Comment(_) => None,
+    }
+}
+
+fn without(dropped: &[&str], token: &Token) -> Option<String> {
+    verbatim(token).filter(|text| !dropped.contains(&text.as_str()))
+}
+
+fn unquoted(text: &str) -> &str {
+    text.get(1..text.len().saturating_sub(1)).unwrap_or(text)
+}
+
+pub(super) fn json(before: &str, after: &str) -> Result<(), String> {
+    lexed(before, after, &JSON, |token| match token {
+        Token::Text(text) => Some(unquoted(text).replace('\\', "")),
+        Token::Number(_) => verbatim(token).map(|number| number.trim_end_matches("e0").to_owned()),
+        Token::Code(_) | Token::Comment(_) => verbatim(token),
+    })
+}
+
+pub(super) fn graphql(before: &str, after: &str) -> Result<(), String> {
+    lexed(before, after, &GRAPHQL, |token| match token {
+        Token::Text(text) if text.starts_with("\"\"\"") => {
+            Some(text.split_whitespace().collect::<String>())
+        }
+        Token::Text(text) => serde_json::from_str::<String>(text)
+            .ok()
+            .or_else(|| Some(text.clone())),
+        Token::Code(_) | Token::Number(_) | Token::Comment(_) => {
+            without(&[",", "|", "&", "(", ")"], token)
+        }
+    })
+}
+
+fn styles(before: &str, after: &str, syntax: &Syntax) -> Result<(), String> {
+    compare(before, after, |text| {
+        let tokens = lex(text, syntax)?;
+        let joined = code(&tokens, verbatim).concat().to_lowercase();
+        let dropped =
+            |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '\\' | ';' | ',' | '.');
+        let mut units: Vec<String> = joined
+            .chars()
+            .filter(|c| !dropped(*c))
+            .map(String::from)
+            .collect();
+        units.push("and the comments".to_owned());
+        units.extend(comment_words(&tokens));
+        Some(units)
+    })
+}
+
+pub(super) fn css(before: &str, after: &str) -> Result<(), String> {
+    styles(before, after, &CSS)
+}
+
+pub(super) fn scss(before: &str, after: &str) -> Result<(), String> {
+    styles(before, after, &SCSS)
+}
+
+pub(super) fn go(before: &str, after: &str) -> Result<(), String> {
+    compare(before, after, |text| {
+        let tokens = lex(text, &GO)?;
+        let mut units = code(&tokens, |token| match token {
+            Token::Code(text) => without(&[";", "(", ")"], token).map(|_| text.to_lowercase()),
+            Token::Number(_) | Token::Text(_) | Token::Comment(_) => verbatim(token),
+        });
+        units.sort_unstable();
+        let mut comments: Vec<String> = tokens
+            .iter()
+            .filter_map(|token| match token {
+                Token::Comment(text) => Some(wordy(text)),
+                Token::Code(_) | Token::Number(_) | Token::Text(_) => None,
+            })
+            .flatten()
+            .collect();
+        comments.sort_unstable();
+        units.append(&mut comments);
+        Some(units)
+    })
+}
+
+pub(super) fn rust(before: &str, after: &str) -> Result<(), String> {
+    compare(before, after, |text| {
+        let tokens = lex(text, &RUST)?;
+        let mut units = code(&tokens, |token| {
+            without(&[",", "{", "}", ";", "|", "(", ")"], token)
+        });
+        units.sort_unstable();
+        Some(units)
+    })
+}
+
+pub(super) fn swift(before: &str, after: &str) -> Result<(), String> {
+    lexed(before, after, &SWIFT, |token| {
+        without(&[";", ",", "(", ")"], token).map(|text| text.split_whitespace().collect())
+    })
+}
+
+pub(super) fn dart(before: &str, after: &str) -> Result<(), String> {
+    lexed(before, after, &DART, |token| without(&[","], token))
+}
+
+pub(super) fn kotlin(before: &str, after: &str) -> Result<(), String> {
+    lexed(before, after, &KOTLIN, |token| {
+        without(&[",", ";", "{", "}"], token)
+    })
+}
+
+pub(super) fn terraform(before: &str, after: &str) -> Result<(), String> {
+    lexed(before, after, &TERRAFORM, |token| {
+        without(&[",", "$", "{", "}"], token)
+    })
+}
+
+pub(super) fn proto(before: &str, after: &str) -> Result<(), String> {
+    sorted_words(before, after)
+}
+
+fn squeezed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub(super) fn markdown(before: &str, after: &str) -> Result<(), String> {
+    compare(before, after, |text| {
+        (!text.contains("$$")).then(|| rendered(text))
+    })
+}
+
+fn rendered(text: &str) -> Vec<String> {
+    use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    let mut units = Vec::new();
+    let mut run = String::new();
+    let mut code = false;
+    let mut embedded = false;
+    for event in Parser::new_ext(text, options) {
+        match event {
+            Event::Text(text) if code => run.push_str(&text),
+            Event::Text(text) => run.push_str(&text),
+            Event::SoftBreak => run.push(' '),
+            Event::Start(tag) => {
+                units.extend(flushed(&mut run));
+                if let Tag::CodeBlock(kind) = &tag {
+                    code = true;
+                    embedded = matches!(kind, CodeBlockKind::Fenced(info) if !info.is_empty());
+                }
+                if matches!(tag, Tag::MetadataBlock(_)) {
+                    code = true;
+                    embedded = true;
+                }
+                units.push(match tag {
+                    Tag::CodeBlock(CodeBlockKind::Indented) => "CodeBlock".to_owned(),
+                    Tag::CodeBlock(CodeBlockKind::Fenced(info)) if info.is_empty() => {
+                        "CodeBlock".to_owned()
+                    }
+                    other => squeezed(&format!("{other:?}")),
+                });
+            }
+            Event::End(end) => {
+                if matches!(end, TagEnd::CodeBlock | TagEnd::MetadataBlock(_)) {
+                    if embedded {
+                        units.extend(split_words(&run).filter_map(code_word));
+                        run.clear();
+                    } else {
+                        units.extend(
+                            run.trim_end()
+                                .lines()
+                                .map(|line| line.trim_end().to_owned()),
+                        );
+                        run.clear();
+                    }
+                    code = false;
+                }
+                units.extend(flushed(&mut run));
+                units.push(format!("/{end:?}"));
+            }
+            Event::Html(html) | Event::InlineHtml(html) => {
+                units.extend(flushed(&mut run));
+                units.push(html.split_whitespace().collect::<String>().replace('>', ""));
+            }
+            other => {
+                units.extend(flushed(&mut run));
+                units.push(squeezed(&format!("{other:?}")));
+            }
+        }
+    }
+    units.extend(flushed(&mut run));
+    units
+}
+
+fn flushed(run: &mut String) -> Option<String> {
+    let text = squeezed(&std::mem::take(run));
+    (!text.is_empty()).then_some(text)
+}
+
+#[cfg(feature = "python")]
+struct Docstrings;
+
+#[cfg(feature = "python")]
+impl ruff_python_ast::visitor::transformer::Transformer for Docstrings {
+    fn visit_body(&self, body: &mut [ruff_python_ast::Stmt]) {
+        use ruff_python_ast::{Expr, Stmt};
+        if let Some(Stmt::Expr(statement)) = body.first_mut()
+            && let Expr::StringLiteral(text) = statement.value.as_mut()
+        {
+            for part in &mut text.value {
+                part.value = part
+                    .value
+                    .split_whitespace()
+                    .collect::<String>()
+                    .replace('\\', "")
+                    .into();
+            }
+        }
+        for statement in body.iter_mut() {
+            if let Stmt::Delete(delete) = statement
+                && let [Expr::Tuple(tuple)] = delete.targets.as_mut_slice()
+            {
+                delete.targets = std::mem::take(&mut tuple.elts);
+            }
+        }
+        ruff_python_ast::visitor::transformer::walk_body(self, body);
+    }
+}
+
+#[cfg(feature = "python")]
+pub(super) fn python(before: &str, after: &str) -> Result<(), String> {
+    use ruff_python_ast::comparable::ComparableStmt;
+    use ruff_python_ast::visitor::transformer::Transformer as _;
+    use ruff_text_size::Ranged as _;
+    let read = |text: &str| {
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let mut module = ruff_python_parser::parse_module(&text).ok()?.into_syntax();
+        Docstrings.visit_body(&mut module.body);
+        Some(module)
+    };
+    let Some(expected) = read(before) else {
+        return Ok(());
+    };
+    let Some(found) = read(after) else {
+        return Err("the output does not parse any more".to_owned());
+    };
+    if expected.body.len() != found.body.len() {
+        return Err("the number of statements changed".to_owned());
+    }
+    for (one, other) in expected.body.iter().zip(&found.body) {
+        if ComparableStmt::from(one) != ComparableStmt::from(other) {
+            return Err(format!("the statement at {:?} changed", one.range()));
+        }
+    }
+    let comments = |text: &str| {
+        let mut found = comment_words(&lex(text, &PYTHON)?);
+        found.sort_unstable();
+        Some(found)
+    };
+    compare(before, after, comments)
+}

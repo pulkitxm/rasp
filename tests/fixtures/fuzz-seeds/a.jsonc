@@ -1,0 +1,9 @@
+// head
+{
+  /* block */ "a": 1, // tail
+  "b": [1, 2.50, -0.0, 1e+10, true, null, /* in */],
+  "c": {}, "d": [], "e": { "f": "g\u00e9\n" }, // before the end
+
+  "long": ["aaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccc"],
+  // last
+}

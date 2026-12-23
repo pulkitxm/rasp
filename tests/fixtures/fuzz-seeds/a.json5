@@ -1,0 +1,7 @@
+// head
+{
+  unquoted: 'it\'s', "double": "say \"hi\"", 'single': "it's",
+  $dollar_1: .5, trailing: 5., hex: 0xDECAF, plus: +1, minus: -Infinity, not: NaN,
+  lines: 'first \
+second', /* block */ list: [1, , 2,], nested: { a: { b: [] } }, // tail
+}
