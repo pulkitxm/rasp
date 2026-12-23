@@ -22,12 +22,12 @@ const WHOLE_FILE: Range = (0, usize::MAX);
 
 #[derive(Default)]
 struct Rule {
-    directives: HashSet<usize>,
+    directives: HashSet<Range>,
     declarations: HashSet<Range>,
     expressions: HashMap<usize, Vec<usize>>,
     annotated: Vec<Range>,
     protected: Vec<Range>,
-    is_left_open: bool,
+    covers_file: bool,
 }
 
 impl Rule {
@@ -35,9 +35,8 @@ impl Rule {
         let range = (suppression.start, suppression.end);
         match suppression.source {
             Source::Directive { at } => {
-                self.directives.insert(at);
+                self.directives.insert((at, suppression.end));
                 self.protected.push(range);
-                self.is_left_open |= suppression.end == usize::MAX;
                 return;
             }
             Source::Declaration => _ = self.declarations.insert(range),
@@ -46,7 +45,7 @@ impl Rule {
         self.annotated.push(range);
     }
 
-    fn index(&mut self) {
+    fn index(&mut self, (header, total): Range) {
         self.annotated.sort_unstable();
         let mut last = 0;
         for (_, end) in &mut self.annotated {
@@ -54,6 +53,14 @@ impl Rule {
             *end = last;
         }
         self.protected.sort_unstable();
+        let reach = self.protected.iter().fold(header, |reach, (start, end)| {
+            if *start <= reach {
+                reach.max(*end)
+            } else {
+                reach
+            }
+        });
+        self.covers_file = !self.protected.is_empty() && reach >= total;
         let mut first = usize::MAX;
         for (_, end) in self.protected.iter_mut().rev() {
             first = first.min(*end);
@@ -82,7 +89,7 @@ impl Rule {
 
 type Rules<'a> = HashMap<&'a str, Rule>;
 
-fn rules(suppressions: &[Suppression]) -> Rules<'_> {
+fn rules(suppressions: &[Suppression], body: Range) -> Rules<'_> {
     let mut rules = Rules::new();
     for suppression in suppressions {
         rules
@@ -90,7 +97,9 @@ fn rules(suppressions: &[Suppression]) -> Rules<'_> {
             .or_default()
             .add(suppression);
     }
-    rules.values_mut().for_each(Rule::index);
+    for rule in rules.values_mut() {
+        rule.index(body);
+    }
     rules
 }
 
@@ -103,7 +112,7 @@ fn is_kept(suppression: &Suppression, after: &Rules) -> bool {
         .flatten()
         .any(|rule| match suppression.source {
             Source::Directive { at } => {
-                rule.directives.contains(&at) || rule.has_annotation_around(range)
+                rule.directives.contains(&(at, range.1)) || rule.has_annotation_around(range)
             }
             Source::Declaration => rule.declarations.contains(&range),
             Source::Expression => rule.has_expression(range.0, |end| end >= range.1),
@@ -115,9 +124,9 @@ fn is_known(suppression: &Suppression, before: &Rules) -> bool {
     before
         .get(suppression.rule.as_str())
         .is_some_and(|rule| match suppression.source {
-            Source::Directive { at } => rule.directives.contains(&at),
-            Source::Declaration if range == WHOLE_FILE && suppression.rule == ALL_RULES => {
-                rule.declarations.contains(&range) || rule.is_left_open
+            Source::Directive { at } => rule.directives.contains(&(at, range.1)),
+            Source::Declaration if range == WHOLE_FILE => {
+                rule.declarations.contains(&range) || rule.covers_file
             }
             Source::Declaration => {
                 rule.declarations.contains(&range) || rule.has_directive_inside(range)
@@ -129,8 +138,8 @@ fn is_known(suppression: &Suppression, before: &Rules) -> bool {
         })
 }
 
-pub fn keeps_suppressions(before: &[Suppression], after: &[Suppression]) -> bool {
-    let (known, kept) = (rules(before), rules(after));
+pub fn keeps_suppressions(before: &[Suppression], after: &[Suppression], body: Range) -> bool {
+    let (known, kept) = (rules(before, body), rules(after, body));
     before.iter().all(|suppression| is_kept(suppression, &kept))
         && after
             .iter()

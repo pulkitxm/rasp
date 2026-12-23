@@ -237,3 +237,49 @@ fn a_list_on_the_only_line_after_a_blank_one_is_measured_as_in_ktlint() {
     assert!(!has(&format!("{source}\n")));
     assert!(has(&format!("{source}\nval a = 1\n")));
 }
+
+#[test]
+fn a_directive_that_covers_part_of_a_file_is_not_moved_to_the_whole_file() {
+    let config = config(&[]);
+    for source in [
+        "import a.A\nimport b.B // ktlint-disable no-multi-spaces\n\nval x = A(B)\n",
+        "import a.A\nimport b.B // ktlint-disable\n\nfun f() {\n    /* ktlint-disable */\n    g(A, B)\n}\n",
+        "/* ktlint-disable */\nimport a.A\nimport b.B\n/* ktlint-enable */\n\nval x = A(B)\n",
+    ] {
+        let formatted = format(source, "A.kt", &config).unwrap();
+        assert!(!formatted.contains("@file:"), "{formatted}");
+        let (findings, failure) = lint(&formatted, "A.kt", &config);
+        assert!(failure.is_none(), "{failure:?}");
+        assert!(
+            findings
+                .iter()
+                .any(|finding| finding.rule == "internal:ktlint-suppression"),
+            "{findings:?}"
+        );
+    }
+    let kept = "import a.A\nimport b.B // ktlint-disable no-multi-spaces\n\nval x = A(B)\n";
+    let spaced = kept.replace("val x", "val  x");
+    assert_eq!(format(&spaced, "A.kt", &config).unwrap(), kept);
+    for whole in [
+        "/* ktlint-disable */\nval  x = 1\n/* ktlint-enable */\n",
+        "// ktlint-disable\npackage a\n\nval  x = 1\n",
+    ] {
+        let formatted = format(whole, "A.kt", &config).unwrap();
+        assert!(
+            formatted.contains("@file:Suppress(\"ktlint\")") && formatted.contains("val  x"),
+            "{formatted}"
+        );
+    }
+}
+
+#[test]
+fn a_file_named_only_by_its_extension_still_has_its_name_checked() {
+    let (findings, failure) = lint("val x = 1\n", ".kt", &config(&[]));
+    assert!(failure.is_none(), "{failure:?}");
+    assert!(
+        findings
+            .iter()
+            .any(|finding| finding.rule == "standard:filename"),
+        "{findings:?}"
+    );
+}

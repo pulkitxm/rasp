@@ -322,19 +322,40 @@ fn a_directive_may_become_an_annotation_around_its_line() {
 }
 
 #[test]
-fn a_directive_for_one_line_does_not_silence_the_whole_file() {
-    let file = |rules: &str| {
-        format!("@file:Suppress(\"{rules}\")\n\nimport b.B\nimport a.A\n\nval x = 1\n")
-    };
-    let line =
-        |rules: &str| format!("import b.B // ktlint-disable{rules}\nimport a.A\n\nval x = 1\n");
-    refused(SUPPRESSES, &[(&line(""), &file("ktlint"))]);
-    accepted(&[(
-        &line(" no-wildcard-imports"),
-        &file("ktlint:standard:no-wildcard-imports"),
-    )]);
-    let open = "/* ktlint-disable */\nimport b.B\nimport a.A\n\nval x = 1\n";
-    accepted(&[(open, &file("ktlint"))]);
+fn a_directive_for_part_of_a_file_does_not_silence_the_whole_file() {
+    let code = "import b.B\nimport a.A\n\nval x = 1\n\nfun f() {\n    g()\n}\n";
+    let file = |rules: &str| format!("@file:Suppress(\"{rules}\")\n\n{code}");
+    let named = "ktlint:standard:no-wildcard-imports";
+    let one_line = |rules: &str| code.replacen("b.B", &format!("b.B // ktlint-disable{rules}"), 1);
+    let unclosed_below = one_line("").replace("    g()", "    /* ktlint-disable */\n    g()");
+    let imports_only = format!(
+        "/* ktlint-disable */\n{}",
+        code.replacen("a.A\n", "a.A\n/* ktlint-enable */\n", 1)
+    );
+    refused(
+        SUPPRESSES,
+        &[
+            (&one_line(""), &file("ktlint")),
+            (&one_line(" no-wildcard-imports"), &file(named)),
+            (&unclosed_below, &file("ktlint")),
+            (&imports_only, &file("ktlint")),
+        ],
+    );
+    accepted(&[
+        (&format!("/* ktlint-disable */\n{code}"), &file("ktlint")),
+        (
+            &format!("/* ktlint-disable */\n{code}/* ktlint-enable */\n"),
+            &file("ktlint"),
+        ),
+        (
+            &format!("/* ktlint-disable no-wildcard-imports */\n{code}"),
+            &file(named),
+        ),
+        (
+            &format!("// ktlint-disable no-wildcard-imports\n{code}"),
+            &file(named),
+        ),
+    ]);
 }
 
 #[test]

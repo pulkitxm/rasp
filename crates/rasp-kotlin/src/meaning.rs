@@ -69,6 +69,8 @@ struct Meaning {
     operators: usize,
     line: usize,
     bodies: Bodies,
+    header: Option<usize>,
+    heading: Option<Node>,
     imports: Vec<String>,
     comments: Vec<Comment>,
     places: Places,
@@ -780,6 +782,7 @@ impl Meaning {
         if is_line && tree.is_white_space_with_newline(tree.prev_leaf(node)) {
             return;
         }
+        let opens_file = tree.prev_leaf(node).is_none();
         let mut names: Vec<String> = rules.split_whitespace().map(rule_name).collect();
         if names.is_empty() {
             names.push(ALL_RULES.to_owned());
@@ -793,7 +796,11 @@ impl Meaning {
                 rule,
                 source: Source::Directive { at: self.leaves },
                 start: if is_line { self.line } else { self.leaves },
-                end: if is_line { self.leaves } else { usize::MAX },
+                end: if is_line && !opens_file {
+                    self.leaves
+                } else {
+                    usize::MAX
+                },
             });
         }
     }
@@ -860,7 +867,8 @@ impl Meaning {
             }
             kind if COMMENTS.contains(kind) => self.comment(tree, node),
             BLOCK => self.block(tree, node),
-            FILE | IMPORT_LIST | SCRIPT => self.children(tree, node),
+            FILE => self.file(tree, node),
+            IMPORT_LIST | SCRIPT => self.children(tree, node),
             THEN | ELSE | BODY | WHEN_ENTRY => {
                 self.bodies.number(tree, node);
                 self.code(tree, node);
@@ -873,6 +881,9 @@ impl Meaning {
             MODIFIER_LIST | FILE_ANNOTATION_LIST => {
                 self.count_suppress(tree, node);
                 self.sorted(tree, node);
+                if self.heading == Some(node) {
+                    self.header = Some(self.leaves);
+                }
             }
             ANNOTATION => self.sorted(tree, node),
             ANNOTATION_ENTRY => self.annotation(tree, node),
@@ -889,6 +900,26 @@ impl Meaning {
             }
             _ => self.code(tree, node),
         }
+    }
+
+    fn file(&mut self, tree: &Tree, node: Node) {
+        for child in tree.children(node) {
+            let is_body = is_code(tree, child)
+                && !tree.is_empty(child)
+                && !matches!(
+                    tree.kind(child),
+                    PACKAGE_DIRECTIVE | IMPORT_LIST | FILE_ANNOTATION_LIST
+                );
+            if is_body && self.header.is_none() {
+                self.header = Some(self.leaves);
+                self.heading = tree.find_child(child, MODIFIER_LIST);
+            }
+            self.visit(tree, child);
+        }
+    }
+
+    fn body(&self) -> (usize, usize) {
+        (self.header.unwrap_or(self.leaves), self.leaves)
     }
 
     fn block(&mut self, tree: &Tree, node: Node) {
@@ -1142,7 +1173,7 @@ pub fn difference(
         }));
     }
     if before.repeated != after.repeated
-        || !keeps_suppressions(&before.suppressions, &after.suppressions)
+        || !keeps_suppressions(&before.suppressions, &after.suppressions, before.body())
     {
         return Ok(Some("change what this file suppresses".into()));
     }

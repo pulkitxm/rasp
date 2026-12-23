@@ -1,4 +1,6 @@
 use super::comment_wrapping::{on_same_line, space_after_or_self, space_before_or_self};
+use super::ktlint_suppression::is_plain_directive;
+use crate::attachment::comment_content;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{BLOCK_COMMENT, EOL_COMMENT, KindSet};
@@ -25,7 +27,10 @@ impl Rule for NoSingleLineBlockCommentRule {
     }
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
-        if tree.kind(node) != BLOCK_COMMENT || tree.has_line_break(node) {
+        if tree.kind(node) != BLOCK_COMMENT
+            || tree.has_line_break(node)
+            || is_plain_directive(comment_content(tree.leaf_text(node)))
+        {
             return Ok(());
         }
         let end = space_after_or_self(tree, node);

@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
@@ -7,7 +7,7 @@ use crate::kind::{
     ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, BINARY_EXPRESSION, BLOCK, BLOCK_COMMENT,
     CALL_EXPRESSION, CLASS, CLASS_INITIALIZER, COLLECTION_LITERAL_EXPRESSION, COMMA,
     CONSTRUCTOR_CALLEE, ENUM_ENTRY, EOL_COMMENT, FILE, FILE_ANNOTATION_LIST, FUN, FUNCTION_LITERAL,
-    IDENTIFIER, KT_DECLARATION, KT_EXPRESSION, Kind, KindSet, LAMBDA_EXPRESSION,
+    IDENTIFIER, IMPORT_LIST, KT_DECLARATION, KT_EXPRESSION, Kind, KindSet, LAMBDA_EXPRESSION,
     LITERAL_STRING_TEMPLATE_ENTRY, MODIFIER_LIST, PACKAGE_DIRECTIVE, PRIMARY_CONSTRUCTOR, PROPERTY,
     PROPERTY_ACCESSOR, REFERENCE_EXPRESSION, SECONDARY_CONSTRUCTOR, STRING_TEMPLATE,
     TYPE_ARGUMENT_LIST, TYPE_PARAMETER, TYPE_PARAMETER_LIST, TYPE_PROJECTION, TYPE_REFERENCE,
@@ -35,6 +35,38 @@ const LIST_ELEMENTS: &[Kind] = &[
 pub struct KtlintSuppressionRule {
     careful: bool,
     only: Option<Vec<String>>,
+    bounds: Option<Bounds>,
+    kept: HashSet<String>,
+}
+
+struct Bounds {
+    leading: HashSet<Node>,
+    trailing: HashSet<Node>,
+}
+
+fn is_header(tree: &Tree, leaf: Node) -> bool {
+    tree.parents(leaf).any(|parent| {
+        matches!(
+            tree.kind(parent),
+            PACKAGE_DIRECTIVE | IMPORT_LIST | FILE_ANNOTATION_LIST | MODIFIER_LIST
+        )
+    })
+}
+
+fn bounds(tree: &Tree) -> Bounds {
+    let (mut leading, mut trailing, mut in_body) = (HashSet::new(), HashSet::new(), false);
+    for leaf in tree.leaves_including_self(tree.first_child_leaf_or_self(tree.root())) {
+        if tree.is_part_of_comment(leaf) {
+            if !in_body {
+                _ = leading.insert(leaf);
+            }
+            _ = trailing.insert(leaf);
+        } else if !tree.is_white_space(leaf) && !tree.is_empty(leaf) {
+            trailing.clear();
+            in_body = in_body || !is_header(tree, leaf);
+        }
+    }
+    Bounds { leading, trailing }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -513,7 +545,15 @@ impl KtlintSuppressionRule {
         changes
     }
 
-    fn visit_disable(&self, tree: &mut Tree, found: &Directive, emitter: &mut Emitter) -> Flow {
+    fn covers_file(&mut self, tree: &Tree, found: &Directive) -> bool {
+        let bounds = self.bounds.get_or_insert_with(|| bounds(tree));
+        bounds.leading.contains(&found.node)
+            && found
+                .matching_enable(tree)
+                .is_none_or(|enable| bounds.trailing.contains(&enable))
+    }
+
+    fn visit_disable(&mut self, tree: &mut Tree, found: &Directive, emitter: &mut Emitter) -> Flow {
         let node = found.node;
         let block = tree.kind(node) == BLOCK_COMMENT;
         let to_file = is_file_annotation(tree, node);
@@ -524,12 +564,34 @@ impl KtlintSuppressionRule {
             );
             return Ok(());
         }
-        let fix = emitter.emit(
-            found.offset,
-            "Directive 'ktlint-disable' is deprecated. Replace with @Suppress annotation",
-        );
+        let changes = self.changes(&found.rules);
+        let anchor = if block && found.promoted(tree) {
+            tree.parent(node).and_then(|parent| tree.parent(parent))
+        } else {
+            Some(node)
+        };
+        let silences_more = anchor.is_some_and(|anchor| {
+            changes
+                .iter()
+                .any(|change| matches!(change, Change::Valid(_)))
+                && target(tree, anchor, to_file).is_ok_and(|target| tree.kind(target) == FILE)
+        }) && !if block {
+            self.covers_file(tree, found)
+        } else {
+            tree.prev_leaf(node).is_none()
+        };
+        let message = "Directive 'ktlint-disable' is deprecated. Replace with @Suppress annotation";
+        let fix = if silences_more {
+            emitter.report(found.offset, message);
+            if block {
+                _ = self.kept.insert(found.rules.clone());
+            }
+            false
+        } else {
+            emitter.emit(found.offset, message)
+        };
         let mut valid = Vec::new();
-        for change in self.changes(&found.rules) {
+        for change in changes {
             match change {
                 Change::Valid(id) => valid.push(id),
                 Change::Invalid(id, at) => emitter.report(
@@ -541,11 +603,6 @@ impl KtlintSuppressionRule {
         if !fix {
             return Ok(());
         }
-        let anchor = if block && found.promoted(tree) {
-            tree.parent(node).and_then(|parent| tree.parent(parent))
-        } else {
-            Some(node)
-        };
         if let Some(anchor) = anchor {
             insert_suppression(tree, anchor, &valid, to_file)?;
         }
@@ -571,6 +628,8 @@ impl Rule for KtlintSuppressionRule {
     fn before_first_node(&mut self, config: &Config) {
         self.careful = config.careful;
         self.only.clone_from(&config.only);
+        self.bounds = None;
+        self.kept.clear();
     }
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
@@ -593,7 +652,9 @@ impl Rule for KtlintSuppressionRule {
             }
             Action::Disable => return self.visit_disable(tree, &found, emitter),
         };
-        if emitter.emit(found.offset, message) {
+        if found.action == Action::Enable && self.kept.contains(&found.rules) {
+            emitter.report(found.offset, message);
+        } else if emitter.emit(found.offset, message) {
             if !(self.careful && remove_space_before_comment(tree, node)) {
                 remove_preceding_white_space(tree, node);
             }
