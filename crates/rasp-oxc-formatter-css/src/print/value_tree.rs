@@ -165,6 +165,7 @@ fn tokenize(source: &str, variant: CssVariant) -> Option<SmallVec<[Token; 24]>> 
                 }
                 (TokenKind::Comment, scan(bytes, start, &LINE_END))
             }
+            b'#' if bytes.get(start + 1).is_some_and(u8::is_ascii_whitespace) => return None,
             b'#' if !bytes.get(start + 1).is_some_and(u8::is_ascii_alphanumeric) => {
                 (TokenKind::Other, start + 1)
             }
@@ -628,6 +629,16 @@ impl<'a> Parser<'a> {
 
     fn operator(&mut self) -> Option<()> {
         let token = self.tokens[self.position];
+        if self.is_sign_after_a_word(token) {
+            if self.has_space {
+                return self.word();
+            }
+            if self.variant == CssVariant::Css
+                || self.nodes.last().is_some_and(|node| !node.is_function())
+            {
+                return None;
+            }
+        }
         if self.follows_operator
             && token.text(self.source) != "*"
             && token.text(self.source) != "/"
@@ -638,6 +649,23 @@ impl<'a> Parser<'a> {
             self.push_token(Kind::Operator);
             Some(())
         }
+    }
+
+    fn is_sign_after_a_word(&self, token: Token) -> bool {
+        self.variant != CssVariant::Scss
+            && !self.follows_operator
+            && token.text(self.source) == "+"
+            && self
+                .source
+                .as_bytes()
+                .get(token.end as usize)
+                .is_some_and(|byte| byte.is_ascii_digit() || *byte == b'.')
+            && self.frames.last().is_some_and(|frame| frame.list < self.nodes.len())
+            && self.nodes.last().is_some_and(|node| node.is_any_word() || node.is_function())
+            && !self
+                .frames
+                .iter()
+                .any(|frame| frame.call.is_some_and(|call| call.text.eq_ignore_ascii_case("calc")))
     }
 
     fn open(&mut self, call: Option<Call<'a>>) {
@@ -1564,7 +1592,11 @@ fn arrange<'a>(
         {
             continue;
         }
-        if scss && node.is_operator("-") && next.is_function() && node.end != next.start {
+        if (scss || previous.is_none())
+            && node.is_operator("-")
+            && next.is_function()
+            && node.end != next.start
+        {
             entries.items.push(Item::Space);
             continue;
         }

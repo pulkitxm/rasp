@@ -1150,6 +1150,40 @@ a {
 }
 ```
 
+## CSS and Less: a sign stays at its number
+
+In CSS and Less `+2px` after a word or a function is a number with a sign, not an addition. Prettier 3.10.3 puts a space after the `+`, and it removes the space after a lone `-` or `#`, which makes another name. rasp keeps both.
+
+With the source:
+
+```text
+a {
+  b: c +2px;
+  d: - e(f);
+  g: # h;
+}
+```
+
+Prettier prints:
+
+```text
+a {
+  b: c + 2px;
+  d: -e(f);
+  g: #h;
+}
+```
+
+rasp prints:
+
+```text
+a {
+  b: c +2px;
+  d: - e(f);
+  g: # h;
+}
+```
+
 ## CSS, SCSS and Less: a comment inside a statement stays where it was written
 
 Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.

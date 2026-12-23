@@ -865,3 +865,40 @@ fn two_slashes_do_not_become_a_comment() {
 ",
     );
 }
+
+#[test]
+fn a_sign_stays_at_its_number() {
+    check_prints(
+        "a.css",
+        "a { b:a +2px; c:f(a) +.5em g; d:- e(f); g:# h; i:calc(1px +2px); j:1px +2px 3px }
+",
+        "a {
+  b: a +2px;
+  c: f(a) +0.5em g;
+  d: - e(f);
+  g: # h;
+  i: calc(1px +2px);
+  j: 1px +2px 3px;
+}
+",
+    );
+}
+
+#[test]
+fn a_sign_after_a_word_stays_at_its_number_in_less() {
+    check_prints(
+        "a.less",
+        "a { b:@a +2px; c:f(1) +1, 2; d:f(1)+1, 2 }
+",
+        "a {
+  b: @a +2px;
+  c:
+    f(1) +1,
+    2;
+  d:
+    f(1) + 1,
+    2;
+}
+",
+    );
+}
