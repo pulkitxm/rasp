@@ -751,7 +751,11 @@ impl ResultCache {
         T: Serialize + DeserializeOwned,
         F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
     {
-        self.settle(path, self.lookup_known(path, rel, state, |_| true), compute)
+        self.settle(
+            path,
+            self.lookup_known(path, (rel, None), state, |_| true),
+            compute,
+        )
     }
 
     fn settle<T, F>(&self, path: &Path, found: Lookup<T>, compute: F) -> Option<T>
