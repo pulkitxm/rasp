@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -53,6 +53,8 @@ struct Problem {
 
 #[derive(Default, Deserialize)]
 struct Answer {
+    #[serde(default)]
+    message: String,
     #[serde(default)]
     edits: Vec<FileEdit>,
     #[serde(default)]
@@ -113,6 +115,15 @@ impl std::fmt::Display for Crashed {
 impl std::error::Error for Crashed {}
 
 #[derive(Debug)]
+pub(super) struct NotStarted;
+
+impl std::fmt::Display for NotStarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the analysis server of Dart 2.12 or newer did not start")
+    }
+}
+
+#[derive(Debug)]
 struct Refused(String);
 
 impl std::fmt::Display for Refused {
@@ -138,7 +149,12 @@ impl Server {
         let dart = super::dart::sdk()?;
         let mut command = Command::new(dart);
         _ = command
-            .args(["language-server", "--protocol=analyzer", "--client-id=rasp"])
+            .args([
+                "language-server",
+                "--protocol=analyzer",
+                "--client-id=rasp",
+                "--suppress-analytics",
+            ])
             .current_dir(root);
         let talk = Conversation::open(&mut command, limits)
             .with_context(|| format!("cannot run {}", dart.display()))?;
@@ -157,7 +173,7 @@ impl Server {
                 if error.is::<crate::child::Stopped>() {
                     return error;
                 }
-                error.context("the analysis server of Dart 2.12 or newer did not start")
+                error.context(NotStarted)
             })?
             .event
             .as_deref()
@@ -218,7 +234,11 @@ impl Server {
             if let Some(refusal) = message.error {
                 return Err(Refused(format!("{method}: {}", refusal.message)).into());
             }
-            return Ok(message.result.unwrap_or_default());
+            let answer = message.result.unwrap_or_default();
+            if !answer.message.is_empty() {
+                return Err(Refused(format!("{method}: {}", answer.message)).into());
+            }
+            return Ok(answer);
         }
     }
 
@@ -301,14 +321,13 @@ struct Draft {
 const BOM: &str = "\u{feff}";
 
 impl Draft {
-    fn open(wanted: &Wanted, name: String) -> Result<Option<Self>> {
-        let before = std::fs::read(&wanted.path)
-            .with_context(|| format!("cannot read {}", wanted.path.display()))?;
+    fn open(wanted: &Wanted, name: String) -> Result<Option<Self>, Unsaved> {
+        let unsaved = |error| Unsaved::new(&wanted.path, error);
+        let before = std::fs::read(&wanted.path).map_err(unsaved)?;
         if Stamp::of(&wanted.path) != wanted.stamp {
-            bail!(
-                "{} changed while rasp was running, so nothing was fixed; run rasp again",
-                wanted.path.display()
-            );
+            return Err(unsaved(std::io::Error::other(
+                "the file changed while rasp was running, so it was left alone; run rasp again",
+            )));
         }
         let Ok(text) = std::str::from_utf8(&before) else {
             return Ok(None);
@@ -388,8 +407,10 @@ fn propose(
     server: &mut Server,
     groups: &[Group],
     wanted: &HashMap<String, Wanted>,
+    outcome: &mut super::Fixed,
 ) -> Result<(Edited, CompileErrors)> {
     let mut fixed = Edited::new();
+    let mut left_alone = BTreeSet::new();
     let mut before = None;
     for _ in 0..PASSES {
         let mut proposed = server.fixes(groups)?;
@@ -407,13 +428,19 @@ fn propose(
             let analyzed = before
                 .as_ref()
                 .is_some_and(|known| known.contains_key(&file));
-            let Some(asked) = wanted.get(&file).filter(|_| analyzed) else {
+            let is_open = analyzed && !left_alone.contains(&file);
+            let Some(asked) = wanted.get(&file).filter(|_| is_open) else {
                 continue;
             };
-            if !fixed.contains_key(&file)
-                && let Some(opened) = Draft::open(asked, change.file.clone())?
-            {
-                drop(fixed.insert(file.clone(), opened));
+            if !fixed.contains_key(&file) {
+                match Draft::open(asked, change.file.clone()) {
+                    Ok(Some(opened)) => drop(fixed.insert(file.clone(), opened)),
+                    Ok(None) => _ = left_alone.insert(file.clone()),
+                    Err(error) => {
+                        _ = left_alone.insert(file.clone());
+                        outcome.fail(error);
+                    }
+                }
             }
             let Some(fixed) = fixed.get_mut(&file) else {
                 continue;
@@ -644,7 +671,7 @@ pub(super) fn fix(
         .collect();
     let groups = groups(files);
     let mut server = Server::start(root, roots, limits)?;
-    let (mut drafts, before) = propose(&mut server, &groups, &wanted)?;
+    let (mut drafts, before) = propose(&mut server, &groups, &wanted, fixed)?;
     loop {
         for left_out in verify(&mut server, &mut drafts, &before)? {
             fixed.note(left_out.note(root, &groups, &wanted));
@@ -652,7 +679,10 @@ pub(super) fn fix(
         let failed = match write(&drafts) {
             Ok(written) => {
                 fixed.files += written;
-                return server.refused.map_or(Ok(()), |refused| Err(refused.into()));
+                if let Some(refused) = server.refused {
+                    fixed.fail(anyhow::Error::from(refused).context("dart fix failed"));
+                }
+                return Ok(());
             }
             Err(failed) => failed,
         };
