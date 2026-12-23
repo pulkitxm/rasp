@@ -596,17 +596,18 @@ fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
         .fold(0, u64::saturating_add)
 }
 
-fn family(system: &sysinfo::System, leaders: impl Iterator<Item = u32>) -> BTreeSet<sysinfo::Pid> {
-    let mut family: BTreeSet<_> = leaders.map(sysinfo::Pid::from_u32).collect();
+fn family(system: &sysinfo::System, leaders: impl Iterator<Item = u32>) -> Vec<sysinfo::Pid> {
+    let mut family: Vec<_> = leaders.map(sysinfo::Pid::from_u32).collect();
     loop {
         let known = family.len();
-        let children: Vec<sysinfo::Pid> = system
-            .processes()
-            .iter()
-            .filter(|(_, process)| process.parent().is_some_and(|pid| family.contains(&pid)))
-            .map(|(pid, _)| *pid)
-            .collect();
-        family.extend(children);
+        for (pid, process) in system.processes() {
+            let is_child = process
+                .parent()
+                .is_some_and(|parent| family.contains(&parent));
+            if is_child && !family.contains(pid) {
+                family.push(*pid);
+            }
+        }
         if family.len() == known {
             return family;
         }
