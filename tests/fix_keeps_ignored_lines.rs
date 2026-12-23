@@ -1,5 +1,6 @@
+use std::io::Write;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 fn fix(command: &str, files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -81,4 +82,34 @@ fn check_fix_keeps_ignored_lines_in_a_file_with_a_bom_and_windows_line_ends() {
         read(dir.path(), "a b.txt"),
         "\u{feff}\u{e4}  # rasp-ignore\r\n# rasp-ignore-next-line trailing-whitespace, final-newline\r\n\u{1f600}\t\r\nc\r\nlast  # rasp-ignore final-newline"
     );
+}
+
+#[test]
+fn the_mcp_fix_tool_keeps_lines_with_an_ignore_comment() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "a  # rasp-ignore  \nb  \n").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("mcp")
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let requests = concat!(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"fix","arguments":{"paths":["a.txt"]}}}"#,
+        "\n",
+    );
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(requests.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let answers = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(answers.contains(r#""id":2"#), "{answers}");
+    assert_eq!(read(dir.path(), "a.txt"), "a  # rasp-ignore  \nb\n");
 }

@@ -1152,22 +1152,18 @@ fn suppressions(text: &str, index: &LineIndex) -> Vec<Suppression> {
             line: if next_line { line + 1 } else { line },
             rules,
         });
-        if !next_line {
-            found.push(Suppression {
-                line: line + 1,
-                rules: vec!["__next__".to_owned()],
-            });
-        }
     }
+    found.sort_by_key(|suppression| suppression.line);
     found
 }
 
 fn is_suppressed(suppressions: &[Suppression], line: usize, rule: &str) -> bool {
-    suppressions.iter().any(|s| {
-        s.line == line
-            && (s.rules.is_empty() || s.rules.iter().any(|r| r == rule))
-            && !s.rules.iter().any(|r| r == "__next__")
-    })
+    let first = suppressions.partition_point(|s| s.line < line);
+    suppressions
+        .iter()
+        .skip(first)
+        .take_while(|s| s.line == line)
+        .any(|s| s.rules.is_empty() || s.rules.iter().any(|r| r == rule))
 }
 
 fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagnostic> {
