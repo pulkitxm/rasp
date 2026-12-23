@@ -47,7 +47,18 @@ fn rasp(root: &Path, rubocop: &Path, args: &[&str]) -> String {
 }
 
 fn alone(root: &Path, rubocop: &Path, rel: &str) -> String {
+    let gem = |dir: &&Path| {
+        let mut entries = std::fs::read_dir(dir).unwrap();
+        entries.any(|entry| {
+            entry
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|e| e == "gemspec")
+        })
+    };
     let path = root.join(rel);
+    let dir = path.ancestors().skip(1).find(gem).unwrap_or(root);
     let output = Command::new(rubocop)
         .args([
             "--fix-layout",
@@ -56,8 +67,8 @@ fn alone(root: &Path, rubocop: &Path, rel: &str) -> String {
             "--format=quiet",
         ])
         .arg("--stdin")
-        .arg(Path::new(".").join(path.file_name().unwrap()))
-        .current_dir(path.parent().unwrap())
+        .arg(path.strip_prefix(dir).unwrap())
+        .current_dir(dir)
         .stdin(std::fs::File::open(&path).unwrap())
         .output()
         .unwrap();
@@ -85,7 +96,7 @@ fn read(root: &Path, rel: &str) -> String {
 }
 
 #[test]
-fn folders_that_rubocop_excludes_by_default_are_formatted_in_a_batch() {
+fn folders_that_rubocop_excludes_by_default_stay_as_written_in_a_batch() {
     let Some(rubocop) = official() else {
         return;
     };
@@ -98,6 +109,8 @@ fn folders_that_rubocop_excludes_by_default_are_formatted_in_a_batch() {
     ];
     let (_dir, root) = project(&names.map(|name| (name, UGLY)));
     assert_like_alone(&root, &rubocop, &names);
+    assert_eq!(read(&root, "tmp/x.rb"), UGLY);
+    assert_eq!(read(&root, "lib/tmp/y.rb"), NEAT);
 }
 
 const PLUGIN: &str = "require 'lint_roller'
@@ -120,7 +133,7 @@ end
 ";
 
 #[test]
-fn folders_that_a_plugin_excludes_by_default_are_formatted_in_a_batch() {
+fn folders_that_a_plugin_excludes_by_default_stay_as_written_in_a_batch() {
     let Some(rubocop) = official() else {
         return;
     };
@@ -146,9 +159,10 @@ fn folders_that_a_plugin_excludes_by_default_are_formatted_in_a_batch() {
 }
 
 const STUCK: &str = "module Stuck
-  def run(...)
-    loop { nil } if File.exist?('stuck')
-    abort if File.exist?('crash')
+  def run(paths)
+    dir = File.dirname(paths.first)
+    loop { nil } if File.exist?(File.join(dir, 'stuck'))
+    abort if File.exist?(File.join(dir, 'crash'))
     super
   end
 end

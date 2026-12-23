@@ -1,4 +1,5 @@
 mod actions;
+mod build_blocks;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;

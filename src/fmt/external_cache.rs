@@ -84,6 +84,7 @@ fn name(formatter: Formatter) -> String {
 }
 
 const RUBOCOP_FILES: &[&str] = &[
+    ".rubocop",
     ".rubocop.yml",
     ".rubocop_todo.yml",
     ".config/.rubocop.yml",
@@ -201,6 +202,7 @@ fn namespace(
             tools::ruby::format_identity(&mut key, root)?;
             key.ancestors(files, RUBOCOP_FILES)?;
             key.files(tools::ruby::gemspecs_above(files));
+            key.files(tools::ruby::files_named_by_options(files));
             key.home(&[".rubocop.yml", ".config/rubocop/config.yml"]);
             key.follow_yaml(&["inherit_from", "require", "plugins"])?;
             key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);

@@ -98,33 +98,99 @@ pub(crate) fn available() -> bool {
     rubocop().is_some()
 }
 
-fn run(
-    args: &[String],
-    stdin: Option<&str>,
-    dir: &Path,
-    limits: crate::child::Limits,
-) -> Result<Output> {
-    let rubocop = rubocop().context("RuboCop is not installed; run `gem install rubocop`")?;
-    let mut command = Command::new(rubocop);
-    _ = command.args(args).current_dir(dir);
-    crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", rubocop.display()))
+const CONFIGS: [&str; 4] = [
+    CONFIG,
+    ".rubocop",
+    ".config/.rubocop.yml",
+    ".config/rubocop/config.yml",
+];
+
+const GEMFILES: [&str; 2] = ["Gemfile", "gems.rb"];
+
+fn has(dir: &Path, names: &[&str]) -> bool {
+    names.iter().any(|name| dir.join(name).is_file())
+}
+
+fn project(path: &Path) -> Option<&Path> {
+    let home = std::env::home_dir();
+    let mut dirs: Vec<&Path> = Vec::new();
+    for dir in path.ancestors().skip(1) {
+        let is_repo = dir.join(".git").exists();
+        if home.as_deref() == Some(dir) && !is_repo && !has(dir, &GEMFILES) {
+            break;
+        }
+        dirs.push(dir);
+        if is_repo {
+            break;
+        }
+    }
+    let nearest = |wanted: &dyn Fn(&Path) -> bool| dirs.iter().find(|dir| wanted(dir));
+    let topmost = |names: &[&str]| dirs.iter().rfind(|dir| has(dir, names));
+    nearest(&|dir| has(dir, &CONFIGS) && has(dir, &GEMFILES))
+        .or_else(|| topmost(&CONFIGS))
+        .or_else(|| nearest(&|dir| !gemspecs(dir).is_empty()))
+        .or_else(|| topmost(&GEMFILES))
+        .or_else(|| nearest(&|dir| dir.join(".git").exists()))
+        .copied()
+}
+
+fn folder(path: &Path) -> &Path {
+    static CWD: OnceLock<PathBuf> = OnceLock::new();
+    let cwd = CWD.get_or_init(|| std::env::current_dir().unwrap_or_default());
+    let is_cwd = |dir: &&Path| dir.as_os_str().is_empty() || *dir == cwd.as_path();
+    project(path)
+        .or_else(|| path.ancestors().skip(1).find(is_cwd))
+        .or_else(|| path.parent())
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+fn name_in(dir: &Path, path: &Path) -> String {
+    let name = crate::engine::relative(dir, path);
+    let is_below = !Path::new(&name).is_absolute() && !name.starts_with("../");
+    if is_below { format!("./{name}") } else { name }
+}
+
+fn chunks<'a>(root: &'a Path, files: &'a [PathBuf]) -> Vec<(&'a Path, Vec<&'a PathBuf>)> {
+    let mut projects: BTreeMap<&Path, Vec<&PathBuf>> = BTreeMap::new();
+    let mut known = HashMap::new();
+    for file in files {
+        let dir = known
+            .entry(file.parent())
+            .or_insert_with(|| project(file).unwrap_or(root));
+        projects.entry(*dir).or_default().push(file);
+    }
+    projects
+        .into_iter()
+        .flat_map(|(dir, files)| {
+            let chunks: Vec<_> = files
+                .chunks(256)
+                .map(|chunk| (dir, chunk.to_vec()))
+                .collect();
+            chunks
+        })
+        .collect()
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let name = path.file_name().unwrap_or(path.as_os_str());
+    let dir = folder(path);
     let args = [
         "--fix-layout".to_owned(),
         "--force-exclusion".to_owned(),
         "--stderr".to_owned(),
         "--format=quiet".to_owned(),
         "--stdin".to_owned(),
-        Path::new(".").join(name).display().to_string(),
+        name_in(dir, path),
     ];
-    let output = run_correction(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
-    if output.status.code().is_none_or(|code| code > 1) {
-        bail!("{}", super::reason(&output));
+    let output = run(
+        Mode::Format,
+        &args,
+        Some(text),
+        dir,
+        crate::child::Limits::per_file(1),
+    )?;
+    if !finished(&output) {
+        bail!("{}", reason(&output));
     }
     Ok(undo_text_mode(String::from_utf8(output.stdout)?))
 }
@@ -158,6 +224,8 @@ const PROJECT: [&str; 10] = [
 
 type Source<'a> = (&'a Path, &'a str);
 
+type Group<'a> = (&'a Path, Option<&'a Path>, BTreeSet<PathBuf>);
+
 fn is_project(dir: &Path) -> bool {
     PROJECT.iter().any(|name| dir.join(name).is_file()) || !gemspecs(dir).is_empty()
 }
@@ -184,6 +252,33 @@ pub(crate) fn gemspecs_above(files: &[PathBuf]) -> BTreeSet<PathBuf> {
         })
         .collect();
     folders.iter().flat_map(|dir| gemspecs(dir)).collect()
+}
+
+pub(crate) fn files_named_by_options(files: &[PathBuf]) -> BTreeSet<PathBuf> {
+    let folders: HashMap<Option<&Path>, &PathBuf> =
+        files.iter().map(|file| (file.parent(), file)).collect();
+    let projects: BTreeSet<PathBuf> = folders
+        .into_values()
+        .filter_map(|file| std::path::absolute(file).ok())
+        .map(|file| folder(&file).to_path_buf())
+        .collect();
+    projects
+        .iter()
+        .flat_map(|dir| {
+            own_options(dir)
+                .iter()
+                .flat_map(|word| {
+                    let glued = word.strip_prefix("-c").or_else(|| word.strip_prefix("-r"));
+                    let given = word.split_once('=').map(|(_, value)| value);
+                    [Some(word.as_str()), glued, given]
+                })
+                .flatten()
+                .filter(|word| !word.is_empty())
+                .flat_map(|word| [dir.join(word), dir.join(format!("{word}.rb"))])
+                .filter(|path| path.is_file())
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 fn nearest<'a>(
@@ -237,7 +332,8 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
     let mut known = HashMap::new();
     let mut configs: HashMap<&Path, bool> = HashMap::new();
     let mut loaded: HashMap<&Path, BTreeSet<PathBuf>> = HashMap::new();
-    let mut groups: BTreeMap<(Option<&Path>, BTreeSet<PathBuf>), Vec<usize>> = BTreeMap::new();
+    let mut folders: HashMap<Option<&Path>, &Path> = HashMap::new();
+    let mut groups: BTreeMap<Group<'_>, Vec<usize>> = BTreeMap::new();
     for (index, (path, _)) in files.iter().enumerate() {
         let configured = nearest(path, &mut configs, |dir| dir.join(CONFIG).is_file());
         let loaders = configured.map_or_default(|dir| {
@@ -250,27 +346,28 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
                 })
                 .clone()
         });
+        let dir = *folders.entry(path.parent()).or_insert_with(|| folder(path));
         groups
-            .entry((nearest(path, &mut known, is_project), loaders))
+            .entry((dir, nearest(path, &mut known, is_project), loaders))
             .or_default()
             .push(index);
     }
-    let groups: Vec<(Vec<usize>, OnceLock<ConfigError>)> = groups
-        .into_values()
-        .map(|group| (group, OnceLock::new()))
+    let groups: Vec<(&Path, Vec<usize>, OnceLock<ConfigError>)> = groups
+        .into_iter()
+        .map(|((dir, ..), group)| (dir, group, OnceLock::new()))
         .collect();
-    let chunks: Vec<(&[usize], &OnceLock<ConfigError>)> = groups
+    let chunks: Vec<(&Path, &[usize], &OnceLock<ConfigError>)> = groups
         .iter()
-        .flat_map(|(group, refused)| {
+        .flat_map(|(dir, group, refused)| {
             let share = group.len().div_ceil(rayon::current_num_threads());
             group
                 .chunks(share.clamp(1, BATCH))
-                .map(move |chunk| (chunk, refused))
+                .map(move |chunk| (*dir, chunk, refused))
         })
         .collect();
     let formatted: Vec<_> = chunks
         .into_par_iter()
-        .flat_map_iter(|(chunk, refused)| {
+        .flat_map_iter(|(dir, chunk, refused)| {
             let sources: Vec<Source<'_>> = chunk
                 .iter()
                 .filter_map(|index| files.get(*index).copied())
@@ -279,7 +376,7 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
                 .get()
                 .filter(|error| sources.iter().all(|(path, _)| governs(&error.path, path)));
             let results = known.map_or_else(
-                || format_chunk(&sources),
+                || format_chunk(dir, &sources),
                 |error| sources.iter().map(|_| Err(error.clone().into())).collect(),
             );
             if let Some(Err(error)) = results.first()
@@ -318,10 +415,10 @@ enum Answer {
     Refused { config: PathBuf, reason: String },
 }
 
-fn format_chunk(files: &[Source<'_>]) -> Vec<Result<String>> {
+fn format_chunk(dir: &Path, files: &[Source<'_>]) -> Vec<Result<String>> {
     let mut results = Vec::with_capacity(files.len());
     while let Some(rest) = files.get(results.len()..).filter(|rest| !rest.is_empty()) {
-        let answers = together(rest);
+        let answers = together(dir, rest);
         if answers.is_empty() {
             results.par_extend(rest.par_iter().map(|(path, text)| format(path, text)));
             break;
@@ -387,14 +484,26 @@ fn bundle_hint(dir: &Path) -> Option<String> {
 
 fn failure(root: &Path, output: &Output) -> String {
     let hint = bundle_hint(root).map_or_default(|hint| format!(" ({hint})"));
-    format!("failed{hint}: {}", super::reason(output))
+    format!("failed{hint}: {}", reason(output))
 }
 
-fn together(files: &[Source<'_>]) -> Vec<Answer> {
+fn finished(output: &Output) -> bool {
+    matches!(output.status.code(), Some(40 | 41))
+}
+
+fn reason(output: &Output) -> String {
+    if matches!(output.status.code(), Some(0 | 1)) {
+        return "an option in `.rubocop` or `RUBOCOP_OPTS` stops RuboCop before it reads a file"
+            .to_owned();
+    }
+    super::reason(output)
+}
+
+fn together(dir: &Path, files: &[Source<'_>]) -> Vec<Answer> {
     let answers = || {
-        let dir = tempfile::tempdir().ok()?;
-        ask(files, dir.path())?;
-        std::fs::read_to_string(dir.path().join("answers")).ok()
+        let scratch = tempfile::tempdir().ok()?;
+        ask(dir, files, scratch.path())?;
+        std::fs::read_to_string(scratch.path().join("answers")).ok()
     };
     answers()
         .unwrap_or_default()
@@ -403,15 +512,14 @@ fn together(files: &[Source<'_>]) -> Vec<Answer> {
         .collect()
 }
 
-fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
-    let (first, _) = files.first()?;
-    let sources: Vec<(&str, &str)> = files
+fn ask(dir: &Path, files: &[Source<'_>], scratch: &Path) -> Option<()> {
+    let sources: Vec<(String, &str)> = files
         .iter()
-        .map(|(path, text)| Some((path.to_str()?, *text)))
+        .map(|(path, text)| path.to_str().map(|_| (name_in(dir, path), *text)))
         .collect::<Option<_>>()?;
     let seconds = crate::child::Limits::per_file(1).seconds();
     let request = serde_json::json!({ "seconds": seconds, "files": sources }).to_string();
-    let driver = dir.join("batch.rb");
+    let driver = scratch.join("batch.rb");
     std::fs::write(&driver, DRIVER).ok()?;
     let args = [
         "--require".to_owned(),
@@ -419,28 +527,76 @@ fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
         "--version".to_owned(),
     ];
     let limits = crate::child::Limits::per_file(2);
-    drop(run_correction(
-        &args,
-        Some(&request),
-        first.parent()?,
-        limits,
-    ));
+    drop(run(Mode::Batch, &args, Some(&request), dir, limits));
     Some(())
 }
 
 const KEEP_LITERALS: &str = include_str!("rubocop_literals.rb");
 
-fn run_correction(
+const RUN: &str = include_str!("rubocop_run.rb");
+
+const OWN_COMMAND: &str = include_str!("rubocop_options.rb");
+
+const CACHE_ROOT: &str = "RUBOCOP_CACHE_ROOT";
+
+const OWN_CACHE_ROOT: &str = "RASP_RUBOCOP_CACHE_ROOT";
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Batch,
+    Format,
+    Fix,
+    Lint,
+}
+
+impl Mode {
+    fn script(self) -> String {
+        match self {
+            Self::Batch => format!("COMMAND = :format\n{OWN_COMMAND}{KEEP_LITERALS}"),
+            Self::Format => format!("COMMAND = :format\n{OWN_COMMAND}{KEEP_LITERALS}\n{RUN}"),
+            Self::Fix => format!("COMMAND = :fix\n{OWN_COMMAND}{KEEP_LITERALS}\n{RUN}"),
+            Self::Lint => format!("COMMAND = :lint\n{OWN_COMMAND}\n{RUN}"),
+        }
+    }
+}
+
+fn run(
+    mode: Mode,
     args: &[String],
     stdin: Option<&str>,
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
+    let rubocop = rubocop().context("RuboCop is not installed; run `gem install rubocop`")?;
     let script = tempfile::Builder::new().suffix(".rb").tempfile()?;
-    std::fs::write(script.path(), KEEP_LITERALS)?;
-    let mut guarded = vec!["--require".to_owned(), script.path().display().to_string()];
-    guarded.extend_from_slice(args);
-    run(&guarded, stdin, dir, limits)
+    std::fs::write(script.path(), mode.script())?;
+    let mut command = Command::new(rubocop);
+    if asks_for_a_server(dir) {
+        _ = command.arg("--no-server");
+    }
+    if let Some(cache) = std::env::var_os(CACHE_ROOT) {
+        _ = command.env(OWN_CACHE_ROOT, cache);
+    }
+    _ = command
+        .env(CACHE_ROOT, script.path().with_extension("servers"))
+        .arg("--require")
+        .arg(script.path())
+        .args(args)
+        .current_dir(dir);
+    crate::child::output(&mut command, stdin, limits)
+        .with_context(|| format!("cannot run {}", rubocop.display()))
+}
+
+fn own_options(dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(dir.join(".rubocop"))
+        .into_iter()
+        .chain(std::env::var("RUBOCOP_OPTS"))
+        .flat_map(|options| shell_words::split(&options).unwrap_or_default())
+        .collect()
+}
+
+fn asks_for_a_server(dir: &Path) -> bool {
+    cfg!(unix) && own_options(dir).iter().any(|option| option == "--server")
 }
 
 #[derive(Deserialize)]
@@ -490,23 +646,27 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
         return Ok(0);
     }
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    for chunk in files.chunks(256) {
-        let mut args = vec![
-            "--autocorrect".to_owned(),
-            "--force-exclusion".to_owned(),
-            "--format=quiet".to_owned(),
-        ];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run_correction(
-            &args,
-            None,
-            root,
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        if output.status.code().is_none_or(|code| code > 1) {
-            bail!("rubocop --autocorrect {}", failure(root, &output));
-        }
-    }
+    chunks(root, files)
+        .into_par_iter()
+        .try_for_each(|(dir, chunk)| {
+            let mut args = vec![
+                "--autocorrect".to_owned(),
+                "--force-exclusion".to_owned(),
+                "--format=quiet".to_owned(),
+            ];
+            args.extend(chunk.iter().map(|path| name_in(dir, path)));
+            let output = run(
+                Mode::Fix,
+                &args,
+                None,
+                dir,
+                crate::child::Limits::per_file(chunk.len()),
+            )?;
+            if !finished(&output) {
+                bail!("rubocop --autocorrect {}", failure(dir, &output));
+            }
+            Ok(())
+        })?;
     if cfg!(windows) {
         for (file, old) in files.iter().zip(&before) {
             restore_line_endings(file, old.as_deref())?;
@@ -523,47 +683,54 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     if !available() {
         return Ok(Vec::new());
     }
-    let mut found = Vec::new();
-    for chunk in files.chunks(256) {
-        let report = tempfile::NamedTempFile::new()?.into_temp_path();
-        let mut args = vec![
-            "--format=json".to_owned(),
-            format!("--out={}", report.display()),
-            "--force-exclusion".to_owned(),
-        ];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run(
-            &args,
-            None,
-            root,
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {
-            bail!("rubocop {}", failure(root, &output));
-        };
-        for file in report.files {
-            let path = crate::engine::relative(root, &root.join(&file.path));
-            for offense in file.offenses {
-                found.push(Found {
-                    rule: format!("rubocop/{}", offense.cop_name),
-                    severity: if matches!(offense.severity.as_str(), "fatal" | "error" | "warning")
-                    {
-                        Severity::Error
-                    } else {
-                        Severity::Warn
-                    },
-                    path: path.clone(),
-                    line: offense.location.start_line,
-                    column: offense.location.start_column,
-                    end_line: offense.location.last_line,
-                    end_column: offense.location.last_column,
-                    message: offense.message,
-                    fixes: Vec::new(),
-                });
-            }
-        }
-    }
-    Ok(found)
+    let found: Vec<Vec<Found>> = chunks(root, files)
+        .into_par_iter()
+        .map(|(dir, chunk)| lint_chunk(root, dir, &chunk))
+        .collect::<Result<_>>()?;
+    Ok(found.into_iter().flatten().collect())
+}
+
+fn lint_chunk(root: &Path, dir: &Path, files: &[&PathBuf]) -> Result<Vec<Found>> {
+    let report = tempfile::NamedTempFile::new()?.into_temp_path();
+    let mut args = vec![
+        "--format=json".to_owned(),
+        format!("--out={}", report.display()),
+        "--force-exclusion".to_owned(),
+    ];
+    args.extend(files.iter().map(|path| name_in(dir, path)));
+    let output = run(
+        Mode::Lint,
+        &args,
+        None,
+        dir,
+        crate::child::Limits::per_file(files.len()),
+    )?;
+    let report = serde_json::from_slice::<Report>(&std::fs::read(&report)?);
+    let Some(report) = report.ok().filter(|_| finished(&output)) else {
+        bail!("rubocop {}", failure(dir, &output));
+    };
+    Ok(report
+        .files
+        .into_iter()
+        .flat_map(|file| {
+            let path = crate::engine::relative(root, &dir.join(&file.path));
+            file.offenses.into_iter().map(move |offense| Found {
+                rule: format!("rubocop/{}", offense.cop_name),
+                severity: if matches!(offense.severity.as_str(), "fatal" | "error" | "warning") {
+                    Severity::Error
+                } else {
+                    Severity::Warn
+                },
+                path: path.clone(),
+                line: offense.location.start_line,
+                column: offense.location.start_column,
+                end_line: offense.location.last_line,
+                end_column: offense.location.last_column,
+                message: offense.message,
+                fixes: Vec::new(),
+            })
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -641,8 +808,8 @@ mod tests {
         let lines = |index: usize| batched[index].as_ref().unwrap().replace("\r\n", "\n");
         assert_eq!(lines(0), "def f\n  x = 1\n  x\nend\n");
         assert_eq!(lines(3), "def f\n      x = 1\n      x\nend\n");
-        assert_eq!(together(&files[..3]).len(), 3);
-        let broken = together(&files[5..7]);
+        assert_eq!(together(root, &files[..3]).len(), 3);
+        let broken = together(root, &files[5..7]);
         assert_eq!(broken.len(), 2);
         let expected = root.join("bad/.rubocop.yml").canonicalize().unwrap();
         for answer in broken {

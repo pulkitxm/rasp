@@ -4,44 +4,41 @@ require 'stringio'
 input = $stdin
 request = JSON.parse(input.binmode.read.force_encoding(Encoding::UTF_8))
 
-class BesideFile < Regexp
-  def initialize(glob)
-    @glob = glob
-    super(Regexp.escape(glob))
-  end
-
-  def match?(path)
-    RuboCop::PathUtil.match_path?(File.expand_path(@glob), path)
-  end
-end
-
-module DefaultExcludes
-  def make_excludes_absolute
-    return super if loaded_path && File.basename(loaded_path).start_with?('.rubocop')
-
-    each_key do |key|
-      excluded = self[key]['Exclude'] if self[key].is_a?(Hash)
-      excluded&.map! do |glob|
-        relative = glob.is_a?(String) && !RuboCop::PathUtil.absolute?(glob)
-        relative ? BesideFile.new(glob) : glob
-      end
-    end
-  end
-end
-
-RuboCop::Config.prepend(DefaultExcludes)
-
 module ReadOnce
   def configuration_from_file(file, **options)
     @read_once ||= {}
-    @read_once[[Dir.pwd, file, options]] ||= super
+    @read_once[[file, options]] ||= super
   end
 end
 
 RuboCop::ConfigLoader.singleton_class.prepend(ReadOnce)
 
+named = begin
+  RuboCop::Options.new.parse(['--fix-layout']).first
+rescue StandardError, LoadError
+  {}
+end
+
+store_for = lambda do
+  store = RuboCop::ConfigStore.new
+  store.options_config = named[:config] if named[:config]
+  store.force_default_config! if named[:force_default_config]
+  store
+end
+
+config_of = lambda do |directory|
+  next if named[:force_default_config]
+  next File.absolute_path(named[:config]) if named[:config]
+
+  RuboCop::ConfigLoader.configuration_file_for(directory)
+end
+
 refused = Hash.new do |known, config|
-  RuboCop::ConfigLoader.configuration_from_file(config, check: true)
+  if named[:config]
+    store_for.call
+  else
+    RuboCop::ConfigLoader.configuration_from_file(config, check: true)
+  end
   known[config] = nil
 rescue StandardError, SyntaxError, LoadError => e
   known[config] = { 'config' => config, 'reason' => e.message.gsub(/\e\[[\d;]*m/, '') }
@@ -74,7 +71,7 @@ if seconds
 end
 
 included = lambda do |name|
-  finder = RuboCop::TargetFinder.new(RuboCop::ConfigStore.new)
+  finder = RuboCop::TargetFinder.new(store_for.call)
   finder.find([name], :only_recognized_file_types).any?
 rescue StandardError, LoadError
   true
@@ -85,22 +82,17 @@ request['files'].each do |path, text|
   $stdin = StringIO.new(text.b)
   $stdout = $stderr
   source = File.open(printed, 'w')
-  name = File.join('.', File.basename(path))
-  arguments = ['--fix-layout', '--force-exclusion', '--stderr', '--format=quiet', '--stdin', name]
+  arguments = ['--fix-layout', '--force-exclusion', '--stderr', '--format=quiet', '--stdin', path]
   directory = File.absolute_path(File.dirname(path))
-  refusal, status = Dir.chdir(directory) do
-    RuboCop::PathUtil.reset_pwd if RuboCop::PathUtil.respond_to?(:reset_pwd)
-    RuboCop::ConfigFinder.project_root = nil
-    broken = refused[RuboCop::ConfigLoader.configuration_file_for(directory)]
-    if broken
-      [broken, 2]
-    elsif included.call(name)
-      $stdout = source
-      [nil, RuboCop::CLI.new.run(arguments)]
-    else
-      source.write(text)
-      [nil, 0]
-    end
+  config = config_of.call(directory)
+  refusal = refused[config] if config
+  status = 2
+  if refusal.nil? && included.call(path)
+    $stdout = source
+    status = RuboCop::CLI.new.run(arguments)
+  elsif refusal.nil?
+    source.write(text)
+    status = 0
   end
   source.close
   text = File.binread(printed).force_encoding(Encoding::UTF_8) if status <= 1
