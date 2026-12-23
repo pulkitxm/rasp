@@ -156,8 +156,7 @@ export const biomeOptions: { option: string; support: string }[] = [
   },
   {
     option: "formatWithErrors",
-    support:
-      "true is reported: rasp never changes a file with a syntax error",
+    support: "true is reported: rasp never changes a file with a syntax error",
   },
   {
     option: "html.formatter.enabled",
