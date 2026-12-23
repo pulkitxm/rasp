@@ -731,14 +731,24 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
         words.sort_unstable();
         words
     };
+    let import = regex::Regex::new(r"\bimport\s+([^\s;/]+)").unwrap();
+    let imports = |text: &[u8]| -> BTreeSet<String> {
+        import
+            .captures_iter(&String::from_utf8_lossy(text))
+            .map(|found| found[1].to_owned())
+            .collect()
+    };
     let wrong: Vec<&String> = wrong
         .iter()
         .filter(|(index, formats)| {
             let result = words(&got[*index]);
-            !formats
-                .iter()
-                .chain([&first[*index]])
-                .any(|text| words(text) == result)
+            let kept = imports(&got[*index]);
+            !kept.is_superset(&imports(&first[*index]))
+                || !kept.is_subset(&imports(&before[*index]))
+                || !formats
+                    .iter()
+                    .chain([&first[*index]])
+                    .any(|text| words(text) == result)
         })
         .map(|(index, _)| &files[*index])
         .collect();
