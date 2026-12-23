@@ -32,6 +32,7 @@ mod items;
 mod joins;
 mod lists;
 mod macros;
+mod marks;
 mod matches;
 mod memo;
 mod missed_spans;

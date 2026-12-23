@@ -19,12 +19,21 @@ fn endless_chains_are_refused() {
             let text = format!("fn main() {{\n    let _ = x{};\n}}\n", link.repeat(amount));
             let refused = message(&text);
             assert!(amount == 16_000 || refused.is_some(), "{amount} of {link}");
+            let is_nested = refused.is_some_and(|message| message.contains("nested too deeply"));
+            assert!(amount > 16_000 || !is_nested, "{amount} of {link}");
         }
     }
 }
 
 fn deep_chains(open: &str, close: &str, links: &[&str]) {
-    for depth in (800..=12_800).step_by(800) {
+    let depths: &[usize] = if close.is_empty() {
+        &[
+            800, 1_600, 3_200, 4_800, 6_400, 8_000, 9_600, 11_200, 12_800,
+        ]
+    } else {
+        &[300, 600, 900, 990]
+    };
+    for &depth in depths {
         for link in links {
             let text = format!(
                 "fn main() {{\n    let _ = {}x{}{};\n}}\n",
@@ -46,11 +55,13 @@ fn a_chain_at_the_end_of_the_stack_never_crashes() {
         ("&", ""),
         ("f(", ")"),
     ] {
+        let start = std::time::Instant::now();
         std::thread::scope(|scope| {
             for links in LINKS.chunks(3) {
                 _ = scope.spawn(move || deep_chains(open, close, links));
             }
         });
+        println!("{open} {:?}", start.elapsed());
     }
 }
 

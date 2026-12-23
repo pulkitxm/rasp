@@ -625,7 +625,8 @@ impl FmtVisitor<'_> {
         };
 
         let variant_body = if let Some(ref expr) = field.disr_expr {
-            let lhs = format!("{variant_body:pad_discrim_ident_to$} =");
+            let padding = pad_discrim_ident_to.saturating_sub(variant_body.chars().count());
+            let lhs = format!("{variant_body}{} =", bug::blank(' ', padding));
             let ex = &*expr.value;
             rewrite_assign_rhs_with(
                 &context,

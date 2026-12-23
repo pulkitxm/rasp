@@ -1,7 +1,7 @@
 /*! Written for rasp, not ported. MIT OR Apache-2.0, see `NOTICE`. */
 
 use crate::count::Count;
-use crate::syntax::lexer::strip_shebang;
+use crate::marks::Marks;
 use crate::verify::Node::Leaf;
 use crate::verify::{is_trivia, is_word, string_lines, tokens};
 
@@ -60,13 +60,26 @@ impl<'a> Joins<'a> {
         }
     }
 
-    pub(crate) fn changed(&self, after: &Self) -> Option<String> {
-        let index = self
-            .joined
-            .iter()
-            .zip(&after.joined)
-            .enumerate()
-            .position(|(index, (before, after))| before != after && !self.is_free(index))?;
+    pub(crate) fn changed(&self, after: &Self, marks: Option<&[Marks; 2]>) -> Option<String> {
+        let index = self.joined.iter().zip(&after.joined).enumerate().position(
+            |(index, (is_joined, will_be_joined))| {
+                is_joined != will_be_joined
+                    && marks.is_none_or(|[before_marks, after_marks]| {
+                        let (joins, marks) = if *is_joined {
+                            (self, before_marks)
+                        } else {
+                            (after, after_marks)
+                        };
+                        joins.token(index).is_none_or(|token| {
+                            if marks.knows(token) {
+                                !marks.splits_after(token)
+                            } else {
+                                !self.is_free(index)
+                            }
+                        })
+                    })
+            },
+        )?;
         Some(format!("{}{}", self.token(index)?, self.next(index)?))
     }
 
@@ -332,12 +345,8 @@ pub(crate) fn same_exact_tokens(name: &str, before: &str, after: &str) -> bool {
 }
 
 fn arguments(call: &str) -> &str {
-    let shebang = strip_shebang(call).unwrap_or(0);
-    call.get(shebang..)
-        .and_then(|call| {
-            let open = call.find(['(', '[', '{'])?;
-            let close = call.rfind([')', ']', '}'])?;
-            call.get(open.plus(1)..close)
-        })
+    call.find(['(', '[', '{'])
+        .zip(call.rfind([')', ']', '}']))
+        .and_then(|(open, close)| call.get(open.plus(1)..close))
         .unwrap_or(call)
 }

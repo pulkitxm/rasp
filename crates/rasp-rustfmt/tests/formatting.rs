@@ -482,6 +482,14 @@ fn nightly(options: &str) -> Config {
 }
 
 #[test]
+fn a_raw_name_in_lazy_static_stays_raw() {
+    assert_eq!(
+        formatted("lazy_static! { static ref r#type: u8 = 1; }\n"),
+        "lazy_static! {\n    static ref r#type: u8 = 1;\n}\n"
+    );
+}
+
+#[test]
 fn a_matcher_keeps_its_tokens() {
     let config = nightly("format_macro_matchers = true\n");
     for (matcher, expected) in [

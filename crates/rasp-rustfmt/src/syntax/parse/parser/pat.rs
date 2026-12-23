@@ -50,6 +50,9 @@ impl Parser {
     fn parse_pat_no_top_guard_inner(&mut self) -> PResult<Pat> {
         let lo = self.token.span;
         let has_leading_vert = self.eat(token::Or);
+        if has_leading_vert {
+            self.marks.leading_pipe(lo.lo().to_usize());
+        }
         let first_pat = self.parse_pat_no_top_alt()?;
         if !has_leading_vert && !self.check(token::Or) && !self.check(token::OrOr) {
             return Ok(first_pat);

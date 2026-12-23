@@ -136,7 +136,7 @@ pub(crate) fn refuse(reason: &'static str) {
 pub(crate) fn blank(blank: char, width: usize) -> String {
     if width > FREE_WIDTH {
         if width > MAX_WIDTH || width.saturating_mul(LENGTH.get()) > MAX_WIDTHS {
-            refuse("the options ask for too much blank space");
+            refuse("too much blank space");
             return String::new();
         }
         spend(width >> 6);

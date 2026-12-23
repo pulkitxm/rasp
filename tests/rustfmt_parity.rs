@@ -227,26 +227,29 @@ fn differs_only_in_kept_strings(source: &str, got: &str, expected: &str) -> bool
 
 fn split_comments(text: &str) -> (Vec<&str>, Vec<&str>) {
     let mut in_block = false;
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .partition(|line| {
-            let is_comment = in_block || line.starts_with("//") || line.starts_with("/*");
-            in_block = (in_block || line.starts_with("/*")) && !line.contains("*/");
-            is_comment
-        })
+    let (comments, code): (Vec<&str>, Vec<&str>) = text.lines().partition(|line| {
+        let line = line.trim();
+        let is_comment = in_block || line.starts_with("//") || line.starts_with("/*");
+        in_block = (in_block || line.starts_with("/*")) && !line.contains("*/");
+        is_comment
+    });
+    (comments.into_iter().map(str::trim).collect(), code)
 }
 
 fn differs_only_in_kept_comments(source: &str, got: &str, expected: &str) -> bool {
     let (written, _) = split_comments(source);
     let (got_comments, got_code) = split_comments(got);
     let (expected_comments, expected_code) = split_comments(expected);
-    let written: HashSet<&str> = written.into_iter().collect();
-    let expected_comments: HashSet<&str> = expected_comments.into_iter().collect();
-    got_code == expected_code
-        && got_comments
+    let words = |lines: &[&str]| {
+        lines
             .iter()
-            .all(|line| expected_comments.contains(line) || written.contains(line))
+            .flat_map(|line| line.chars())
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+    };
+    let is_kept = words(&got_comments) == words(&expected_comments);
+    let known: HashSet<&str> = written.into_iter().chain(expected_comments).collect();
+    is_kept && got_code == expected_code && got_comments.iter().all(|line| known.contains(line))
 }
 
 #[test]
@@ -258,6 +261,16 @@ fn only_kept_comments_may_differ_from_rustfmt() {
     assert!(differs_only_in_kept_comments(source, kept, expected));
     assert!(!differs_only_in_kept_comments(source, source, expected));
     assert!(!differs_only_in_kept_comments(source, invented, expected));
+    assert!(!differs_only_in_kept_comments(
+        source,
+        "fn f() {}\n",
+        expected
+    ));
+    assert!(!differs_only_in_kept_comments(
+        source,
+        "/// a\n/// # b\n  fn f() {}\n",
+        expected
+    ));
 }
 
 #[test]

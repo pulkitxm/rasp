@@ -8,9 +8,11 @@ use crate::config::{
 };
 use crate::docs::{Reading, canonical_docs, doc_line_parts, doc_style};
 use crate::joins::{Exact, Joins, joined_at, reads_tokens, touches};
+use crate::marks::Marks;
 use crate::syntax::lexer::{
     Cursor, DocStyle, FrontmatterAllowed, LiteralKind, TokenKind, strip_shebang,
 };
+use crate::syntax::parse::marks;
 use crate::syntax::session::{Edition, current_edition};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -96,7 +98,19 @@ pub(crate) fn changed_token(before: &str, after: &str, config: &Config) -> Optio
     let before_text = canonical_text(before, allowed);
     let after = after.replace("\r\n", "\n");
     let after_text = canonical_text(&after, allowed);
-    let (Some(mut before), Some(mut after)) = (read_whole(&before_text), read_whole(&after_text))
+    difference(&before_text, &after_text, allowed, None).and_then(|_| {
+        let marks = [marks(&before_text), marks(&after_text)];
+        difference(&before_text, &after_text, allowed, Some(&marks))
+    })
+}
+
+fn difference(
+    before_text: &str,
+    after_text: &str,
+    allowed: Allowed,
+    marks: Option<&[Marks; 2]>,
+) -> Option<String> {
+    let (Some(mut before), Some(mut after)) = (read_whole(before_text), read_whole(after_text))
     else {
         return Some("unbalanced delimiters".to_owned());
     };
@@ -110,12 +124,14 @@ pub(crate) fn changed_token(before: &str, after: &str, config: &Config) -> Optio
         }
     }
     let exact = first_difference(&exact_tokens(&before), &exact_tokens(&after));
-    let before_tokens = normal_tokens(before.nodes);
-    let after_tokens = normal_tokens(after.nodes);
+    let unknown = Marks::default();
+    let [before_marks, after_marks] = marks.map_or([&unknown; 2], <[Marks; 2]>::each_ref);
+    let before_tokens = normal_tokens(before.nodes, before_marks);
+    let after_tokens = normal_tokens(after.nodes, after_marks);
     first_difference(&before_tokens, &after_tokens)
         .or_else(|| {
-            let joins = Joins::new(&before_text, &before_tokens);
-            joins.changed(&Joins::new(&after_text, &after_tokens))
+            let joins = Joins::new(before_text, &before_tokens);
+            joins.changed(&Joins::new(after_text, &after_tokens), marks)
         })
         .or(exact)
         .or(changed_comment)
@@ -149,7 +165,7 @@ pub(crate) fn digest(code: &str) -> Option<String> {
     let source = read_whole(code)?;
     let mut parts = vec![prose(&[source.comment_texts()])];
     parts.extend(exact_tokens(&source).into_iter().map(str::to_owned));
-    let tokens = normal_tokens(source.nodes);
+    let tokens = normal_tokens(source.nodes, &Marks::default());
     parts.extend(Joins::new(code, &tokens).operators());
     Some(format!("{}\n{}", tokens.join(" "), parts.join(" ")))
 }
@@ -433,9 +449,9 @@ fn first_difference<T: AsRef<str> + PartialEq>(before: &[T], after: &[T]) -> Opt
     Some(changed.as_ref().to_owned())
 }
 
-fn normal_tokens(nodes: Vec<Node<'_>>) -> Vec<&str> {
+fn normal_tokens<'a>(nodes: Vec<Node<'a>>, marks: &Marks) -> Vec<&'a str> {
     let mut tokens = Vec::new();
-    flatten(&normalize(nodes, Place::Other), &mut tokens);
+    flatten(&normalize(nodes, Place::Other, marks), &mut tokens);
     tokens
 }
 
@@ -865,7 +881,7 @@ enum Place {
     clippy::too_many_lines,
     reason = "every kind of token is handled in one place"
 )]
-fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
+fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, marks: &Marks) -> Vec<Node<'a>> {
     let may_be_tuple = place == Place::Tuple;
     let mut nodes = nodes;
     nodes.dedup_by(|node, previous| *node == Leaf(";") && previous == node);
@@ -881,6 +897,9 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
     let mut pipes = 0_usize;
     let mut after_operator = false;
     while let Some(node) = nodes.next() {
+        if matches!(node, Leaf(pipe @ "|") if marks.is_leading_pipe(pipe)) {
+            continue;
+        }
         let next = nodes.peek();
         let after_arrow = out.ends_with(&[Leaf("="), Leaf(">")]);
         let raw = match &node {
@@ -931,7 +950,8 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
             Leaf(plus @ "+")
                 if next.is_none()
                     || is_one_of(next, &[",", ">", "=", ";", ":", "where"])
-                        && !matches!(next, Some(Leaf(equals @ "=")) if touches(plus, equals))
+                        && (marks.splits_after(plus)
+                            || !matches!(next, Some(Leaf(equals @ "=")) if touches(plus, equals)))
                     || is_group(next, "{") => {}
             Leaf(":") if is_one_of(next, &[",", ">", "=", "where"]) || is_group(next, "{") => {}
             Leaf("where")
@@ -975,7 +995,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                 out.push(node);
             }
             Group(_, inner) if place == Place::MacroArms && after_arrow => {
-                out.push(Group("{", normalize(inner, Place::Other)));
+                out.push(Group("{", normalize(inner, Place::Other, marks)));
             }
             Group(open, inner) => {
                 if open == "{" {
@@ -984,7 +1004,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                             && is_leaf(next, ";")
                             && may_break_with_value(&inner));
                 }
-                push_group(&mut out, open, inner, previous.as_ref(), next);
+                push_group(&mut out, open, inner, [previous.as_ref(), next], marks);
             }
         }
         if place == Place::Fields {
@@ -1014,8 +1034,8 @@ fn push_group<'a>(
     out: &mut Vec<Node<'a>>,
     open: &'a str,
     inner: Vec<Node<'a>>,
-    previous: Option<&Node<'a>>,
-    next: Option<&Node<'a>>,
+    [previous, next]: [Option<&Node<'a>>; 2],
+    marks: &Marks,
 ) {
     let is_call = match previous {
         Some(Leaf(text)) => {
@@ -1060,7 +1080,7 @@ fn push_group<'a>(
         && matches!(out.as_slice(), [.., Leaf("try" | "r#try"), Leaf("!")])
         && binds_weaker_than_try(&inner);
     let closures = closures_in(&inner);
-    let inner = normalize(inner, place);
+    let inner = normalize(inner, place, marks);
     match open {
         "(" if inner.is_empty() && out.ends_with(&[Leaf("-"), Leaf(">")]) => {
             out.truncate(out.len().minus(2));
@@ -1451,7 +1471,7 @@ fn applies_macro_use(attribute: &[Node<'_>]) -> bool {
 fn expand_item<'a>(nodes: &[Node<'a>], run: &mut Vec<Vec<Node<'a>>>) {
     let nodes = nodes.strip_suffix(&[Leaf(";")]).unwrap_or(nodes);
     let (prefix, item) = nodes.split_at(prefix_length(nodes));
-    let prefix = normalize(prefix.to_vec(), Place::Other);
+    let prefix = normalize(prefix.to_vec(), Place::Other, &Marks::default());
     if let [Leaf("use"), tree @ ..] = item {
         let mut path = prefix;
         path.push(Leaf("use"));
@@ -1514,8 +1534,15 @@ fn expand_tree<'a>(mut path: Vec<Node<'a>>, tree: &[Node<'a>], run: &mut Vec<Vec
 
 #[cfg(test)]
 mod tests {
-    use super::changed_token;
-    use crate::{Channel, Config};
+    use crate::{Channel, Config, bug};
+
+    fn changed_token(before: &str, after: &str, config: &Config) -> Option<String> {
+        bug::run_limited(before.len(), || {
+            bug::start(before.len());
+            super::changed_token(before, after, config)
+        })
+        .unwrap()
+    }
 
     #[test]
     fn a_change_of_meaning_is_noticed() {
@@ -1602,6 +1629,13 @@ mod tests {
             ("fn f() { stringify!(((a))) }", "fn f() { stringify!((a)) }"),
             ("fn f() { quote!(a, b,) }", "fn f() { quote!(a, b) }"),
             ("fn f() { a & &&b }", "fn f() { a && &b }"),
+            ("fn f() { a += b; }", "fn f() { a + b; }"),
+            ("fn f() { a = b; }", "fn f() { a += b; }"),
+            ("fn f() { {a}; c && b; }", "fn f() { {a}; c & &b; }"),
+            (
+                "/**\n\t* one\n * - two\n */\nfn f() {}",
+                "/**\n * one\n * - two\n */\nfn f() {}",
+            ),
             ("fn f() { a < <B>::C }", "fn f() { a <<B>::C }"),
             ("fn f() { a | b || c }", "fn f() { a | b | |c }"),
             (
@@ -1706,9 +1740,44 @@ mod tests {
             ),
             ("fn f() { {} | | x }", "fn f() { {} || x }"),
             ("fn f() { |a||b| c }", "fn f() { |a| |b| c }"),
+            ("fn f() { |a||b||c| a }", "fn f() { |a| |b| |c| a }"),
+            (
+                "fn f() { x(move|(a,b)||(c,d)|a||c) }",
+                "fn f() { x(move |(a, b)| |(c, d)| a || c) }",
+            ),
+            ("fn f() { let(|A,|B)=x; }", "fn f() { let (A, B) = x; }"),
+            (
+                "fn f([|A,|B]:T) { match x { S{a:|A,b:|B}=>1 } }",
+                "fn f([A, B]: T) { match x { S { a: A, b: B } => 1 } }",
+            ),
+            ("struct S<T:A+=B>(T);", "struct S<T: A = B>(T);"),
+            ("trait T{type A:B+=C;}", "trait T { type A: B = C; }"),
+            ("fn f() { {a}& &b; }", "fn f() { {a} &&b; }"),
+            ("fn f() { if x{}& &b; }", "fn f() { if x {} &&b; }"),
+            (
+                "fn f() { vec![& &a, |a||b||c|a] }",
+                "fn f() { vec![&&a, |a| |b| |c| a] }",
+            ),
         ] {
             let config = Config::default();
             assert_eq!(changed_token(before, after, &config), None, "{before}");
+        }
+    }
+
+    #[test]
+    fn long_types_do_not_hide_what_an_operator_means() {
+        let types = "u8, ".repeat(2_500);
+        for (before, after) in [
+            ("let x: B<C<(T)>>=1;", "let x: B<C<(T)>> = 1;"),
+            (
+                "let x: B<<C as D<(T)>>::E>;",
+                "let x: B< <C as D<(T)>>::E>;",
+            ),
+            ("|a: (T)||b| a", "|a: (T)| |b| a"),
+        ] {
+            let write = |text: &str| format!("fn f() {{ {} }}", text.replace('T', &types));
+            let (before, after) = (write(before), write(after));
+            assert_eq!(changed_token(&before, &after, &Config::default()), None);
         }
     }
 
@@ -1765,6 +1834,15 @@ mod tests {
                 "/// <pre>\n///  a\n/// b  c\n/// </pre>\nfn f() {}",
             ),
             ("/// a = b\nfn f() {}", "/// a\n/// =\n/// b\nfn f() {}"),
+            (
+                "/// a\n///\n/// \tb c\nfn f() {}",
+                "/// a\n///\n/// \tb\n/// c\nfn f() {}",
+            ),
+            (
+                "/// a <main> b\nfn f() {}",
+                "/// a\n/// <main> b\nfn f() {}",
+            ),
+            ("/// a </li> b\nfn f() {}", "/// a\n/// </li> b\nfn f() {}"),
             ("/// a\nfn f() {}\nfn g() {}", "fn f() {}\n/// a\nfn g() {}"),
             (
                 "/// ```\n/// a && b;\n/// ```\nfn f() {}",

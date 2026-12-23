@@ -53,13 +53,17 @@ fn doc_lines(comment: &str) -> Vec<&str> {
     }
     let is_text = |line: &&str| !line.trim_start().starts_with('*');
     let skipped = usize::from(lines.first().is_some_and(is_text));
-    let below = lines.get_mut(skipped..).unwrap_or_default();
-    if let Some(column) = star_column(below) {
-        for line in below {
-            let rest = line.get(column..).unwrap_or(line);
+    let below = lines.get(skipped..).unwrap_or_default();
+    if let Some(indent) = indent_of_stars(below) {
+        let is_plain = lines.first().is_some_and(|line| indent_of(line) < 4);
+        for line in lines.iter_mut().skip(skipped.min(usize::from(is_plain))) {
+            let rest = line.strip_prefix(indent).unwrap_or(line);
             *line = rest
                 .strip_prefix('*')
-                .filter(|text| text.is_empty() || text.starts_with([' ', '*']))
+                .filter(|text| {
+                    rest.len() < line.len().plus(usize::from(indent.is_empty()))
+                        && (text.is_empty() || text.starts_with([' ', '*']))
+                })
                 .unwrap_or(rest);
         }
     } else {
@@ -80,23 +84,23 @@ fn doc_lines(comment: &str) -> Vec<&str> {
     lines
 }
 
-fn star_column(lines: &[&str]) -> Option<usize> {
+fn indent_of_stars<'a>(lines: &[&'a str]) -> Option<&'a str> {
     let is_blank = |line: &&str| line.trim().is_empty();
     let first = lines.iter().position(|line| !is_blank(line))?;
     let last = lines.iter().rposition(|line| !is_blank(line))?;
-    let mut columns = lines.get(first..=last)?.iter().map(|line| {
-        let indent = indent_of(line);
-        line.get(indent..)
-            .is_some_and(|rest| rest.starts_with('*'))
-            .then_some(indent)
+    let mut indents = lines.get(first..=last)?.iter().map(|line| {
+        let (indent, rest) = line.split_at_checked(indent_of(line))?;
+        rest.starts_with('*').then_some(indent)
     });
-    let column = columns.next()??;
-    columns.all(|other| other == Some(column)).then_some(column)
+    let indent = indents.next()??;
+    indents
+        .all(|other| other.is_some_and(|other| other.len() == indent.len()))
+        .then_some(indent)
 }
 
 fn expanded(line: &str) -> String {
     let indent = columns(line);
-    format!("{:indent$}{}", "", line.trim_start_matches([' ', '\t']))
+    " ".repeat(indent) + line.trim_start_matches([' ', '\t'])
 }
 
 fn trim_line(line: &str) -> &str {
@@ -134,11 +138,21 @@ impl Run {
             canonical_markdown(&self.text, reading.code)
         } else {
             self.text
+                .lines()
+                .map(expanded)
+                .collect::<Vec<_>>()
+                .join("\n")
         };
-        let mut hashes = "#".to_owned();
-        while text.contains(&format!("\"{hashes}")) {
-            hashes.push('#');
-        }
+        let longest = text
+            .split('"')
+            .skip(1)
+            .map(|rest| {
+                rest.len()
+                    .saturating_sub(rest.trim_start_matches('#').len())
+            })
+            .max()
+            .unwrap_or_default();
+        let hashes = "#".repeat(longest.plus(1));
         let bang = if self.style == DocStyle::Inner {
             "!"
         } else {
@@ -173,19 +187,7 @@ pub(crate) fn canonical_docs(text: &str, reading: Reading) -> String {
                     .flatten()
                     .map(|(style, value, after)| (style, Cow::Owned(value), after))
             },
-            |style| {
-                Some((
-                    style,
-                    Cow::Owned(
-                        doc_lines(token)
-                            .into_iter()
-                            .map(expanded)
-                            .collect::<Vec<_>>()
-                            .join("\n"),
-                    ),
-                    tail,
-                ))
-            },
+            |style| Some((style, Cow::Owned(doc_lines(token).join("\n")), tail)),
         );
         if let Some((style, value, after)) = found {
             match &mut run {
@@ -297,8 +299,7 @@ struct Markdown {
 impl Markdown {
     fn start(&mut self, indent: usize, text: &str) {
         let words: Vec<&str> = text.split_whitespace().collect();
-        self.lines
-            .push(format!("{:indent$}{}", "", words.join(" ")));
+        self.lines.push(" ".repeat(indent) + &words.join(" "));
     }
 
     fn append(&mut self, text: &str) {
@@ -334,7 +335,7 @@ impl Markdown {
             if indent >= self.content.plus(4) {
                 let base = self.list.unwrap_or_default();
                 self.lines
-                    .push(format!("{:1$}{text}", "", indent.saturating_sub(base)));
+                    .push(" ".repeat(indent.saturating_sub(base)) + text);
                 return;
             }
         }
@@ -415,38 +416,86 @@ fn starts_heading(text: &str) -> bool {
     after.len() < text.len() && (after.is_empty() || after.starts_with([' ', '\t']))
 }
 
+const HTML_BLOCKS: [&str; 66] = [
+    "address",
+    "article",
+    "aside",
+    "base",
+    "basefont",
+    "blockquote",
+    "body",
+    "caption",
+    "center",
+    "col",
+    "colgroup",
+    "dd",
+    "details",
+    "dialog",
+    "dir",
+    "div",
+    "dl",
+    "dt",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "frame",
+    "frameset",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "head",
+    "header",
+    "hr",
+    "html",
+    "iframe",
+    "legend",
+    "li",
+    "link",
+    "main",
+    "menu",
+    "menuitem",
+    "nav",
+    "noframes",
+    "ol",
+    "optgroup",
+    "option",
+    "p",
+    "param",
+    "pre",
+    "script",
+    "search",
+    "section",
+    "style",
+    "summary",
+    "table",
+    "tbody",
+    "td",
+    "textarea",
+    "tfoot",
+    "th",
+    "thead",
+    "title",
+    "tr",
+    "track",
+    "ul",
+];
+
 fn starts_html(text: &str, interrupts: bool) -> bool {
     let Some(tag) = text.strip_prefix('<') else {
         return false;
     };
     let name = tag
+        .trim_start_matches('/')
         .split(|c: char| !c.is_ascii_alphanumeric())
         .next()
-        .unwrap_or_default();
-    !interrupts && !tag.starts_with('/')
-        || tag.starts_with("!--")
-        || matches!(
-            name.to_ascii_lowercase().as_str(),
-            "blockquote"
-                | "center"
-                | "details"
-                | "div"
-                | "dl"
-                | "h1"
-                | "h2"
-                | "h3"
-                | "h4"
-                | "hr"
-                | "ol"
-                | "p"
-                | "pre"
-                | "script"
-                | "section"
-                | "style"
-                | "summary"
-                | "table"
-                | "ul"
-        )
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    !interrupts || tag.starts_with(['!', '?']) || HTML_BLOCKS.contains(&name.as_str())
 }
 
 fn separates_table(line: &str) -> bool {
@@ -503,13 +552,14 @@ struct Fence<'a> {
 
 fn canonical_markdown(text: &str, reads_code: bool) -> String {
     let shared = shared_indent(text.lines());
+    let written: Vec<String> = text
+        .lines()
+        .map(|line| expanded(line.get(shared..).unwrap_or_default()))
+        .collect();
     let mut markdown = Markdown::default();
     let mut open: Option<Fence<'_>> = None;
     let mut raw: Option<&str> = None;
-    let mut lines = text
-        .lines()
-        .map(|line| line.get(shared..).unwrap_or_default())
-        .peekable();
+    let mut lines = written.iter().map(String::as_str).peekable();
     while let Some(line) = lines.next() {
         if let Some(end) = raw {
             markdown.lines.push(line.trim_end().to_owned());

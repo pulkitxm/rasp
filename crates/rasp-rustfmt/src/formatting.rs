@@ -142,6 +142,7 @@ fn format_checked(text: &str, config: &Config) -> Result<String, Error> {
     if formatted == text {
         return Ok(formatted);
     }
+    bug::start(text.len().max(formatted.len()));
     bug::guard(|| {
         changed_token(
             SnippetProvider::new(text).entire_snippet(),

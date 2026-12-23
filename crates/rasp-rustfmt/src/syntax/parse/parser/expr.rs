@@ -516,6 +516,12 @@ impl Parser {
         lo: Span,
     ) -> PResult<Box<Expr>> {
         loop {
+            if !matches!(
+                self.token.kind,
+                token::Question | token::Dot | token::OpenParen | token::OpenBracket
+            ) {
+                break;
+            }
             self.link()?;
             expr = if self.eat(token::Question) {
                 Self::mk_expr(lo.to(self.prev_token.span), ExprKind::Try(expr))
@@ -1129,6 +1135,7 @@ impl Parser {
     fn parse_fn_block_decl(&mut self) -> PResult<(Box<FnDecl>, Span)> {
         let arg_start = self.token.span.lo();
         let inputs = if self.eat(token::OrOr) {
+            self.marks.split((arg_start + BytePos(1)).to_usize());
             ThinVec::new()
         } else {
             self.expect(token::Or)?;

@@ -1374,7 +1374,7 @@ fn format_lazy_static(
         let mut stmt = String::with_capacity(128);
         stmt.push_str(&vis);
         stmt.push_str("static ref ");
-        stmt.push_str(&id.as_str());
+        stmt.push_str(&id.to_string());
         stmt.push_str(": ");
         stmt.push_str(&ty.rewrite_result(context, nested_shape)?);
         stmt.push_str(" =");

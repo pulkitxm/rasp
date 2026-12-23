@@ -64,6 +64,7 @@ pub(crate) fn rewrite_string(
 
     let graphemes = UnicodeSegmentation::graphemes(&*stripped_str, false).collect::<Vec<&str>>();
 
+    let last_url = last_url(&stripped_str);
     let mut cur_start = 0;
     let mut result = String::with_capacity(
         stripped_str
@@ -76,7 +77,7 @@ pub(crate) fn rewrite_string(
     let mut cur_max_width = max_width_with_indent;
     let is_bareline_ok = fmt.line_start.is_empty() || is_whitespace(fmt.line_start);
     loop {
-        if graphemes_width(graphemes.cut(cur_start..)) <= cur_max_width {
+        if fits(graphemes.cut(cur_start..), cur_max_width) {
             for (i, grapheme) in graphemes.cut(cur_start..).iter().enumerate() {
                 if is_new_line(grapheme) {
                     result = trim_end_but_line_feed(fmt.trim_end, result);
@@ -98,6 +99,7 @@ pub(crate) fn rewrite_string(
             fmt.trim_end,
             fmt.line_end,
             graphemes.cut(cur_start..),
+            last_url,
         ) {
             SnippetState::LineEnd(line, len) => {
                 result.push_str(&line);
@@ -137,7 +139,15 @@ pub(crate) fn rewrite_string(
     )
 }
 
-fn detect_url(s: &[&str], index: usize) -> Option<usize> {
+fn last_url(text: &str) -> Option<usize> {
+    ["https://", "http://", "ftp://", "file://"]
+        .iter()
+        .filter_map(|scheme| text.rfind(scheme))
+        .max()
+        .map(|at| text.as_ptr().addr().plus(at))
+}
+
+fn detect_url(s: &[&str], index: usize, last_url: Option<usize>) -> Option<usize> {
     let start = match s.cut(..=index).iter().rposition(|g| is_whitespace(g)) {
         Some(pos) => pos.plus(1),
         None => 0,
@@ -145,12 +155,8 @@ fn detect_url(s: &[&str], index: usize) -> Option<usize> {
     if s.len() < start.plus(8) {
         return None;
     }
-    let split = s.cut(start..).concat();
-    if split.contains("https://")
-        || split.contains("http://")
-        || split.contains("ftp://")
-        || split.contains("file://")
-    {
+    let first = s.get(start)?.as_ptr().addr();
+    if last_url.is_some_and(|url| url >= first) {
         match s.cut(index..).iter().position(|g| is_whitespace(g)) {
             Some(pos) => Some(index.plus(pos).minus(1)),
             None => Some(s.len().minus(1)),
@@ -182,7 +188,13 @@ fn not_whitespace_except_line_feed(g: &str) -> bool {
     is_new_line(g) || !is_whitespace(g)
 }
 
-fn break_string(max_width: usize, trim_end: bool, line_end: &str, input: &[&str]) -> SnippetState {
+fn break_string(
+    max_width: usize,
+    trim_end: bool,
+    line_end: &str,
+    input: &[&str],
+    last_url: Option<usize>,
+) -> SnippetState {
     let break_at = |index| {
         let index_minus_ws = input
             .cut(0..=index)
@@ -251,7 +263,7 @@ fn break_string(max_width: usize, trim_end: bool, line_end: &str, input: &[&str]
     {
         return break_at(max_width_index_in_input.minus(1));
     }
-    if let Some(url_index_end) = detect_url(input, max_width_index_in_input) {
+    if let Some(url_index_end) = detect_url(input, max_width_index_in_input, last_url) {
         let index_plus_ws = url_index_end.plus(
             input
                 .cut(url_index_end..)
@@ -323,6 +335,9 @@ fn is_punctuation(grapheme: &str) -> bool {
         .all(|c| c.general_category() == GeneralCategory::OtherPunctuation)
 }
 
-fn graphemes_width(graphemes: &[&str]) -> usize {
-    graphemes.iter().map(|s| unicode_str_width(s)).sum()
+fn fits(graphemes: &[&str], width: usize) -> bool {
+    graphemes
+        .iter()
+        .try_fold(width, |left, s| left.checked_sub(unicode_str_width(s)))
+        .is_some()
 }

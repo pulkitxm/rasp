@@ -1,5 +1,7 @@
 #![cfg(test)]
 
+use std::time::{Duration, Instant};
+
 use rasp_rustfmt::{Channel, Config, format};
 
 fn check(name: &str, text: &str) {
@@ -98,6 +100,14 @@ fn broken_input_is_refused_and_never_crashes() {
 fn extreme_options_never_crash() {
     const HUGE: &str = "tab_spaces = 9223372036854775807\n";
     let sample = "struct A<B, C>(B, C)\nwhere\n    B: D;\n\nenum E<const N: usize, M: Fn(u8)> {\n    A(u8),\n    B { c: u8 },\n}\n\nimpl<T> A<T, T>\nwhere\n    T: Clone,\n{\n    fn f(&self) {\n\t\tlet a = match b {\n            c => \"d\\\n   e\",\n        };\n        a;\n    }\n}\n\nmacro_rules! m {\n    ($a:expr) => {\n        g(\n\t\t\t$a,\n            \"b\n c\",\n        )\n    };\n}\n";
+    let wide = format!("///{}x\nfn  f() {{}}\n", " ".repeat(70_000));
+    let tabs = format!("///{}x\nfn  f() {{}}\n", "\t".repeat(17_000));
+    let attribute = format!("#[doc = \"{}x\"]\nfn  f() {{}}\n", " ".repeat(70_000));
+    let hashes = format!(
+        "/// some \"{} some words\nfn  f() {{}}\n",
+        "#".repeat(200_000)
+    );
+    let names = format!("enum A {{ B = 1, {} = 2 }}\n", "C".repeat(70_000));
     for (options, text) in [
         (HUGE.to_owned(), sample),
         (format!("{HUGE}hard_tabs = true\n"), sample),
@@ -110,9 +120,20 @@ fn extreme_options_never_crash() {
         ("tab_spaces = 0\n".to_owned(), sample),
         ("max_width = 5\n".to_owned(), "enum Enum<usize,M:u8>{A}\n"),
         ("max_width = 0\n".to_owned(), sample),
+        ("wrap_comments = true\n".to_owned(), &wide),
+        ("normalize_comments = true\n".to_owned(), &tabs),
+        ("normalize_doc_attributes = true\n".to_owned(), &attribute),
+        (
+            "wrap_comments = true\ncomment_width = 40\n".to_owned(),
+            &hashes,
+        ),
+        ("enum_discrim_align_threshold = 100000\n".to_owned(), &names),
     ] {
         let config = Config::from_toml(&options, Some("2021"), Channel::Nightly).unwrap();
-        if let Err(error) = format(text, &config) {
+        let start = Instant::now();
+        let result = format(text, &config);
+        assert!(start.elapsed() < Duration::from_secs(20), "{options}");
+        if let Err(error) = result {
             assert!(
                 !error.message.contains("the formatter failed"),
                 "{options}: {error}"

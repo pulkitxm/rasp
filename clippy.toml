@@ -7,8 +7,14 @@ allow-dbg-in-tests = true
 allow-print-in-tests = true
 allow-indexing-slicing-in-tests = true
 
-arithmetic-side-effects-allowed = ["syntax::span::BytePos", "syntax::parse::parser::Restrictions"]
-arithmetic-side-effects-allowed-binary = [["shape::Indent", "shape::Indent"], ["shape::Indent", "usize"]]
+arithmetic-side-effects-allowed = [
+  "syntax::span::BytePos",
+  "syntax::parse::parser::Restrictions",
+]
+arithmetic-side-effects-allowed-binary = [
+  ["shape::Indent", "shape::Indent"],
+  ["shape::Indent", "usize"],
+]
 avoid-breaking-exported-api = false
 cognitive-complexity-threshold = 20
 enum-variant-size-threshold = 256

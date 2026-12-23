@@ -18,6 +18,7 @@ use thin_vec::ThinVec;
 
 pub(crate) use self::path::PathStyle;
 use crate::bug;
+use crate::marks::Marks;
 use crate::syntax::ast::token::{self, IdentKind, Token, TokenKind};
 use crate::syntax::ast::tokenstream::{Spacing, TokenCursor, TokenStream, TokenTree};
 use crate::syntax::ast::{
@@ -57,6 +58,8 @@ pub(crate) struct Parser {
     restrictions: Restrictions,
     token_cursor: TokenCursor,
     links: usize,
+    pub(super) marks: Marks,
+    pub(super) reads_macros: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -131,6 +134,8 @@ impl Parser {
             restrictions: Restrictions::empty(),
             token_cursor: TokenCursor::new(stream),
             links: 0,
+            marks: Marks::default(),
+            reads_macros: false,
         };
         parser.bump();
         parser
@@ -257,6 +262,7 @@ impl Parser {
         match self.token.kind.break_two_token_op(1) {
             Some((first, second)) if first == kind => {
                 let middle = self.token.span.lo() + BytePos(1);
+                self.marks.split(middle.to_usize());
                 let first_span = self.token.span.with_hi(middle);
                 let second_span = self.token.span.with_lo(middle);
                 self.token = Token::new(first, first_span);
@@ -565,13 +571,36 @@ impl Parser {
         }
     }
 
+    fn marks_of_arguments(tokens: TokenStream) -> Option<Marks> {
+        let mut parser = Self::new(tokens);
+        parser.reads_macros = true;
+        while parser.token != token::Eof {
+            parser.parse_expr().ok()?;
+            if !parser.eat(token::Comma) && !parser.eat(token::Semi) && parser.token != token::Eof {
+                return None;
+            }
+        }
+        Some(parser.marks)
+    }
+
     pub(crate) fn parse_token_tree(&mut self) -> PResult<TokenTree> {
         if self.token.kind.open_delim().is_some()
             && let Some(tree) = self.token_cursor.clone_enclosing_delim()
         {
+            let start = self.token.span.lo();
             self.token_cursor.bump_to_end();
             self.bump();
             self.bump();
+            let end = self.prev_token.span.hi();
+            if self.reads_macros
+                && let TokenTree::Delimited(.., tokens) = &tree
+            {
+                if let Some(marks) = Self::marks_of_arguments(tokens.clone()) {
+                    self.marks.extend(marks);
+                } else {
+                    self.marks.tokens_of_macro(start.to_usize()..end.to_usize());
+                }
+            }
             Ok(tree)
         } else if self.token.kind.is_close_delim_or_eof() {
             self.unexpected()
