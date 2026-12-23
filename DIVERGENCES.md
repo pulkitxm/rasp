@@ -1518,3 +1518,24 @@ export type Props = Omit<HTMLAttributes<"button">, "type" | "onclick" | "aria-la
 ```
 
 Checked with `@astrojs/compiler` 2.10.3, 2.13.1, 3.0.1 and 4.0.0, which Astro 4, 5 and 6 use.
+
+## SCSS: a subtraction after a comment stays a subtraction
+
+`width: $a/* c */ -$b` subtracts in Sass, because the comment sits right against `$a`. Prettier writes `$a /* c */ -$b`, which Sass rejects as unclear. rasp writes the minus with a space on both sides, and Sass gives the same value as before.
+
+```scss
+a {
+  width: $a /* c */ - $b;
+}
+```
+
+## Vue: parentheses that close a line comment stay
+
+Vue puts the code of `{{ }}` in a call without a line break after it. A line comment at the end of the code takes in the closing bracket of that call, and the page no longer compiles. Parentheses around the code prevent that, and Prettier removes them. rasp leaves such an expression as written.
+
+```vue
+<p>
+  {{ (total // in cents
+  ) }}
+</p>
+```

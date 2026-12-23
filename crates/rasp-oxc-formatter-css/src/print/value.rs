@@ -1747,6 +1747,12 @@ pub(super) fn is_sign_glued_after_comment(
         && matches!(source.text_for(&op), "+" | "-")
 }
 
+/// Whether the `+` / `-` at `op` follows a comment glued to the operand ending at `operand_end` (`$a/* c */ -$b`).
+/// dart-sass subtracts there, and rejects `$a /* c */ -$b`.
+fn is_sign_after_glued_comment(operand_end: u32, op: Span, source: SourceText<'_>) -> bool {
+    source.as_bytes()[operand_end as usize] == b'/' && matches!(source.text_for(&op), "+" | "-")
+}
+
 /// A raw opener token, which hugs what follows it (`(a`, `(/* c */ a`).
 fn is_raw_opener(value: &ComponentValue<'_>) -> bool {
     matches!(raw_token(value), Some(Token::LBrace(_) | Token::LParen(_) | Token::LBracket(_)))
@@ -2374,7 +2380,8 @@ pub(super) fn sass_operator_gaps<'a>(
 ) -> (bool, bool) {
     let before = left.span().end != operator.start;
     let after = operator.end != right.span().start
-        || is_sign_glued_after_comment(left.span().end, operator, source);
+        || is_sign_glued_after_comment(left.span().end, operator, source)
+        || is_sign_after_glued_comment(left.span().end, operator, source);
     operator_gaps(left, source.text_for(&operator), right, before, after, source)
 }
 
