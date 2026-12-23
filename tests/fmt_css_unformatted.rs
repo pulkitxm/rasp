@@ -1589,3 +1589,14 @@ fn a_mixin_call_with_a_space_before_the_semicolon_has_plain_numbers() {
 ",
     );
 }
+
+#[test]
+fn a_line_comment_inside_a_mixin_call_does_not_change_its_end() {
+    check(
+        "a.less",
+        "a{.m ( // c
+top, 1);.m(a // d
+) !important;}
+",
+    );
+}

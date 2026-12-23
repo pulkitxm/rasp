@@ -364,7 +364,9 @@ pub(super) fn write_less_mixin_call_statement<'a>(
     let raw = trim_end(source.slice_range(span.start, end));
     let tail = start_of_last_comments(end, f);
     let comments = f.context().comments().take_before(end);
-    let ends_with_line_comment = comments.last().is_some_and(|comment| comment.inline);
+    let ends_with_line_comment = comments.last().is_some_and(|comment| {
+        comment.inline && source.slice_range(comment.span.end, end).trim_ascii().is_empty()
+    });
     if let Some(first) = comments.first() {
         let name = trim_end(source.slice_range(span.start, first.span.start));
         let rest = trim_end(source.slice_range(first.span.start, end));
