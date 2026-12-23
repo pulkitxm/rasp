@@ -804,6 +804,14 @@ impl Invocation {
     pub(crate) fn with_args(&self, user_args: &[OsString]) -> Result<Self, clap::Error> {
         parse(self.mode, user_args, &self.overrides)
     }
+
+    fn names_no_notebook(&self) -> bool {
+        !self.files.is_empty()
+            && self
+                .files
+                .iter()
+                .all(|file| file.extension().is_none_or(|ext| ext != "ipynb") && file.is_file())
+    }
 }
 
 pub(crate) fn run(invocation: Invocation) -> Result<u8> {
@@ -833,11 +841,19 @@ pub(crate) fn lint(invocation: Invocation, root: &Path) -> Result<Linted> {
     if invocation.notebook_stdout {
         return lint_notebook_stdin(&invocation, root);
     }
-    let (code, found) = keeping_notebooks(invocation, |_, args| {
-        let (status, found) = ruff::lint(args)?;
-        Ok((code(status), found))
+    crate::child::watch_signals();
+    let mut before = Vec::new();
+    let (selection, overrides) = (&invocation.selection, &invocation.overrides);
+    let writes = invocation.writes && !invocation.names_no_notebook();
+    let (status, found) = ruff::lint(invocation.args, &mut || {
+        if writes {
+            before = notebooks_in(selection, overrides)?;
+        }
+        Ok(())
     })?;
-    Ok((code, found.map(|found| (findings(found, root), Vec::new()))))
+    keep_notebook_order(before)?;
+    let found = found.map(|found| (findings(found, root), Vec::new()));
+    Ok((code(status), found))
 }
 
 fn lint_notebook_stdin(invocation: &Invocation, root: &Path) -> Result<Linted> {
@@ -884,6 +900,11 @@ fn keeping_notebooks<T>(
     crate::child::watch_signals();
     let before = notebooks(&invocation)?;
     let done = run(invocation.mode, invocation.args)?;
+    keep_notebook_order(before)?;
+    Ok(done)
+}
+
+fn keep_notebook_order(before: Vec<Notebook>) -> Result<()> {
     for Notebook {
         path,
         digest,
@@ -900,7 +921,7 @@ fn keeping_notebooks<T>(
             crate::write::replace(&path, sorted)?;
         }
     }
-    Ok(done)
+    Ok(())
 }
 
 fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
@@ -944,23 +965,21 @@ struct Notebook {
 }
 
 fn notebooks(invocation: &Invocation) -> Result<Vec<Notebook>> {
-    let plain_files = !invocation.files.is_empty()
-        && invocation
-            .files
-            .iter()
-            .all(|file| file.extension().is_none_or(|ext| ext != "ipynb") && file.is_file());
-    if !invocation.writes || plain_files {
+    if !invocation.writes || invocation.names_no_notebook() {
         return Ok(Vec::new());
     }
-    let paths: Vec<PathBuf> =
-        discover(&invocation.selection, &invocation.overrides, |files, _| {
-            files
-                .iter()
-                .map(ResolvedFile::path)
-                .filter(|path| path.extension().is_some_and(|ext| ext == "ipynb"))
-                .map(Path::to_path_buf)
-                .collect()
-        })?;
+    notebooks_in(&invocation.selection, &invocation.overrides)
+}
+
+fn notebooks_in(selection: &[OsString], overrides: &[String]) -> Result<Vec<Notebook>> {
+    let paths: Vec<PathBuf> = discover(selection, overrides, |files, _| {
+        files
+            .iter()
+            .map(ResolvedFile::path)
+            .filter(|path| path.extension().is_some_and(|ext| ext == "ipynb"))
+            .map(Path::to_path_buf)
+            .collect()
+    })?;
     Ok(paths
         .into_iter()
         .filter_map(|path| {

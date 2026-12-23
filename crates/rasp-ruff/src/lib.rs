@@ -134,7 +134,15 @@ pub fn run(args: Args) -> Result<ExitStatus> {
     run_command(args)
 }
 
-pub fn lint(args: Args) -> Result<(ExitStatus, Option<Vec<Finding>>)> {
+struct Sink<'a> {
+    findings: &'a mut Option<Vec<Finding>>,
+    before_fixing: &'a mut dyn FnMut() -> Result<()>,
+}
+
+pub fn lint(
+    args: Args,
+    before_fixing: &mut dyn FnMut() -> Result<()>,
+) -> Result<(ExitStatus, Option<Vec<Finding>>)> {
     set_up(&args)?;
     let Args {
         command,
@@ -142,7 +150,13 @@ pub fn lint(args: Args) -> Result<(ExitStatus, Option<Vec<Finding>>)> {
     } = args;
     let mut findings = None;
     let status = match command {
-        Command::Check(args) => check_into(args, global_options, Some(&mut findings))?,
+        Command::Check(args) => {
+            let sink = Sink {
+                findings: &mut findings,
+                before_fixing,
+            };
+            check_into(args, global_options, Some(sink))?
+        }
         command => run_command(Args {
             command,
             global_options,
@@ -266,7 +280,7 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
 fn check_into(
     args: CheckCommand,
     global_options: GlobalConfigArgs,
-    findings: Option<&mut Option<Vec<Finding>>>,
+    sink: Option<Sink<'_>>,
 ) -> Result<ExitStatus> {
     let (cli, config_arguments) = args.partition(global_options)?;
 
@@ -285,7 +299,7 @@ fn check_into(
         }
         _ => Box::new(BufWriter::new(io::stdout())),
     };
-    if findings.is_some() {
+    if sink.is_some() {
         colored::control::set_override(false);
     }
     let stderr_writer = Box::new(BufWriter::new(io::stderr()));
@@ -332,6 +346,15 @@ fn check_into(
         FixMode::Apply
     } else {
         FixMode::Generate
+    };
+    let findings = match sink {
+        Some(sink) => {
+            if fix_mode.is_apply() {
+                (sink.before_fixing)()?;
+            }
+            Some(sink.findings)
+        }
+        None => None,
     };
 
     let cache = !cli.no_cache;
