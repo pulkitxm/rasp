@@ -1,4 +1,5 @@
 mod actions;
+pub(crate) mod cache_home;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
@@ -35,6 +36,7 @@ pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -183,7 +185,7 @@ pub(crate) fn run_tool(
 fn run_tool_with(
     tool: &'static managed::Tool,
     args: &[String],
-    settings: &[(&str, &Path)],
+    settings: &[(&str, &OsStr)],
     stdin: Option<&str>,
     cwd: Option<&Path>,
     limits: crate::child::Limits,
@@ -1248,6 +1250,7 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
             out,
             "no ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow"
         )?;
+        crate::first_look::print(root, false, &mut out)?;
         suggest_audit(root, &mut out)?;
         crate::footer::say("Looked for ecosystems");
         return Ok(ExitCode::SUCCESS);
@@ -1259,21 +1262,36 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
     for (name, uses) in TOOLCHAINS.iter().filter(|(name, _)| found.contains(name)) {
         writeln!(out, "{name}: uses {uses}")?;
     }
+    let mut missing = BTreeSet::new();
     for eco in ECOSYSTEMS.iter().filter(|eco| found.contains(&eco.name)) {
         for tool in eco.tools.iter().filter(|tool| tool.native()) {
-            let path = tool.binary()?;
-            writeln!(
-                out,
-                "{}: {} {} at {}",
-                eco.name,
-                tool.name,
-                tool.version,
-                path.display()
-            )?;
+            match tool.binary() {
+                Ok(path) => writeln!(
+                    out,
+                    "{}: {} {} at {}",
+                    eco.name,
+                    tool.name,
+                    tool.version,
+                    path.display()
+                )?,
+                Err(error) => {
+                    _ = missing.insert(tool.env);
+                    writeln!(out, "{}: {}", eco.name, tool.why_missing(&error))?;
+                }
+            }
         }
     }
+    if let Some(variable) = missing.first() {
+        let count = crate::style::plural(missing.len(), "tool");
+        let verb = if missing.len() == 1 { "is" } else { "are" };
+        writeln!(
+            out,
+            "{count} {verb} missing, so rasp cannot check every file here; run `rasp init` again when the reasons above are solved, or set a variable such as {variable} to your own copy"
+        )?;
+    }
+    crate::first_look::print(root, true, &mut out)?;
     suggest_audit(root, &mut out)?;
-    Ok(ExitCode::SUCCESS)
+    Ok(ExitCode::from(if missing.is_empty() { 0 } else { 2 }))
 }
 
 #[cfg(test)]
