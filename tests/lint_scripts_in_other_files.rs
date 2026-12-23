@@ -172,6 +172,30 @@ fn a_file_that_cannot_be_read_is_not_reported_as_clean() {
 }
 
 #[test]
+fn hidden_levels_do_not_stop_the_formatter_or_the_linter() {
+    for text in [
+        format!("a:\t{}", "[".repeat(200_000)),
+        format!("\u{feff}{}b\n", "- ".repeat(200_000)),
+        format!("[{}", ": ".repeat(200_000)),
+    ] {
+        let dir = repo(&[(".gitlab-ci.yml", &text), ("a.json", "{\"a\":1}\n")]);
+        let (_, output, _) = lint(dir.path(), &["."]);
+        assert!(output.contains("could not lint .gitlab-ci.yml"), "{output}");
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "."])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(errors.contains("nested too deep"), "{errors}");
+        let after = std::fs::read_to_string(dir.path().join(".gitlab-ci.yml")).unwrap();
+        assert_eq!(after, text);
+        let other = std::fs::read_to_string(dir.path().join("a.json")).unwrap();
+        assert_eq!(other, "{ \"a\": 1 }\n");
+    }
+}
+
+#[test]
 fn a_page_keeps_its_link_check() {
     let page =
         "# A\n\n[x](missing.md)\n\n```c\n#include <stdio.h>\n```\n\n```sh\n#!/bin/sh\nls $1\n```\n";

@@ -489,7 +489,7 @@ job:
         ] {
             let source = open.to_owned() + &again.repeat(200_000);
             let found =
-                crate::fmt::on_large_stack(|| read(&source).map(|documents| documents.len()));
+                crate::fmt::on_large_stack(|| read(&source).map(|found| found.len())).unwrap();
             assert!(matches!(found, Err(Refused::TooDeep)), "{open:?}");
         }
         for wide in [
