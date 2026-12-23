@@ -441,3 +441,51 @@ y=1
 k
 echo $y
 ---
+=== a global set behind a value in front of a call|t.sh|2086
+#!/bin/bash
+set_default() { declare -g mode="$1"; }
+mode=a
+mode=b set_default "$1"
+rm $mode
+---
+2086 5:4-5:9 info
+=== a safe global set behind a value in front of a call|t.sh|2086
+#!/bin/bash
+set_mode() { declare -g mode=fast; }
+mode=$1
+mode=slow set_mode
+rm $mode
+---
+=== a global set behind a local|t.sh|2086
+#!/bin/bash
+f() { local x=1; declare -g x="a b"; echo $x; }
+g() { local x=1; f; echo $x; }
+x=1
+g
+echo $x
+---
+2086 6:6-6:8 info
+=== a pipeline after the end of the script|t.sh|2086,2317
+#!/bin/bash
+main() { echo a; exit 0; }
+main "$@"
+cat <<X | { n=1; echo $n; }
+a
+X
+---
+2317 4:1-4:28 info
+=== a return inside a pipeline|t.sh|2317
+#!/bin/bash
+die() { a | while read -r l; do [ "$l" ] || return; done; exit 1; }
+die
+echo b
+---
+2317 4:1-4:7 info
+=== functions that call each other, entered twice|t.sh|2086
+#!/bin/bash
+menu() { state=main; if again; then submenu "$1"; fi; }
+submenu() { state=$1; menu "$1"; }
+menu "$1"
+submenu "$1"
+echo $state
+---

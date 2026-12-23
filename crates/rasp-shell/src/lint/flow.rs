@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::directive::Analysis;
+use super::numbers::Numbers;
 use super::pages::Pages;
 use super::tree::{Id, Tree};
 use super::vars::leading_name;
@@ -70,12 +71,17 @@ struct State {
     lost: bool,
     vars: Pages<u16>,
     locals: Pages<u16>,
+    globals: Pages<u16>,
     funcs: Pages<u32>,
 }
 
 impl State {
     const fn is_open(&self) -> bool {
         self.live || self.lost && !self.ended
+    }
+
+    const fn is_closed(&self) -> bool {
+        self.lost && self.ended
     }
 
     fn slot(&mut self, at: usize) -> &mut Pages<u16> {
@@ -105,14 +111,16 @@ struct Frame {
     outer: State,
     prefixed: BTreeMap<usize, u16>,
     needs: RefCell<Needs>,
-    refused: BTreeSet<u32>,
+    refused: Numbers,
+    entered: Numbers,
     returned: Option<State>,
 }
 
 struct Seen {
     live: bool,
     needs: Needs,
-    refused: BTreeSet<u32>,
+    refused: Numbers,
+    entered: Numbers,
     result: State,
 }
 
@@ -133,6 +141,7 @@ struct Engine<'t, 'a> {
     sets: Vec<Vec<Id>>,
     known_sets: HashMap<Vec<Id>, u32>,
     frames: Vec<Frame>,
+    running: Numbers,
     left: Option<State>,
     memo: HashMap<u32, Vec<Seen>>,
     steps: usize,
@@ -253,6 +262,7 @@ pub(super) fn analyse<'a>(
         sets: vec![Vec::new()],
         known_sets: HashMap::new(),
         frames: Vec::new(),
+        running: Numbers::default(),
         left: None,
         memo: HashMap::new(),
         steps: 0,
@@ -411,6 +421,12 @@ impl<'a> Engine<'_, 'a> {
         for (at, value) in locals {
             into.locals.insert(at, value);
         }
+        for at in into.globals.changed(&other.globals) {
+            let values = [&into.globals, &other.globals].map(|globals| globals.get(at));
+            if let Some(value) = values.into_iter().flatten().reduce(join) {
+                into.globals.insert(at, value);
+            }
+        }
         for at in funcs {
             let (a, b) = (self.func(into, at), self.func(&other, at));
             let set = if a == b {
@@ -540,6 +556,20 @@ impl<'a> Engine<'_, 'a> {
             .insert(at, value | (old & (MAYBE_INTEGER | READONLY)));
     }
 
+    fn put_global(&self, state: &mut State, name: &str, value: u16) {
+        let at = self.names.get(name).copied();
+        let Some(at) = at.filter(|_| state.is_open() && !self.frames.is_empty()) else {
+            self.put(state, name, value);
+            return;
+        };
+        if state.locals.get(at).is_none() {
+            self.put(state, name, value);
+        } else {
+            state.vars.insert(at, value & (VALUE | NUMBER));
+        }
+        state.globals.insert(at, value & (VALUE | NUMBER));
+    }
+
     fn children(&mut self, id: Id, state: &mut State) {
         let tree = self.tree;
         for child in tree.children(id) {
@@ -548,15 +578,19 @@ impl<'a> Engine<'_, 'a> {
     }
 
     fn isolated(&mut self, id: Id, state: &State) {
+        let scope = std::mem::replace(&mut self.scope, id);
+        self.apart(state, |engine, inner| engine.children(id, inner));
+        self.scope = scope;
+    }
+
+    fn apart(&mut self, state: &State, visit: impl FnOnce(&mut Self, &mut State)) {
         let left = self.left.take();
         let returned = self.returned();
-        let scope = std::mem::replace(&mut self.scope, id);
         let shell = self.shell.replace(state.clone());
         let mut inner = state.clone();
         inner.ended &= !inner.lost;
-        self.children(id, &mut inner);
+        visit(self, &mut inner);
         self.shell = shell;
-        self.scope = scope;
         self.left = left;
         if let Some(frame) = self.frames.last_mut() {
             frame.returned = returned;
@@ -770,7 +804,8 @@ impl<'a> Engine<'_, 'a> {
             Command::Subshell(_) | Command::Coproc(_) => self.isolated(id, state),
             Command::Binary(cmd) => self.binary(id, cmd.op, state),
             Command::Func(func) => {
-                for name in func_names(func).filter(|_| !state.lost || !state.ended) {
+                let is_closed = state.is_closed();
+                for name in func_names(func).filter(|_| !is_closed) {
                     let set = self.set(vec![id]);
                     if let Some(at) = self.names.get(name) {
                         state.funcs.insert(*at, set);
@@ -935,11 +970,9 @@ impl<'a> Engine<'_, 'a> {
         let sides: Vec<Id> = self.tree.children(id).collect();
         if matches!(op, Token::Or | Token::OrAnd) {
             let last = sides.last().copied().filter(|_| self.last_stays);
-            let shell = self.shell.replace(state.clone());
             for side in sides.into_iter().filter(|side| Some(*side) != last) {
-                self.visit(side, &mut state.clone());
+                self.apart(state, |engine, inner| engine.visit(side, inner));
             }
-            self.shell = shell;
             if let Some(last) = last {
                 self.visit(last, state);
             }
@@ -1006,8 +1039,8 @@ impl<'a> Engine<'_, 'a> {
         };
         let flags = flags(decl);
         let variant = decl.variant.value.as_str();
-        let local = variant == "local"
-            || (matches!(variant, "declare" | "typeset") && !flags.contains('g'));
+        let global = variant != "local" && flags.contains('g');
+        let local = matches!(variant, "declare" | "typeset" | "local") && !global;
         self.children_of_assigns(id, state);
         let values: Vec<_> = decl
             .args
@@ -1019,8 +1052,10 @@ impl<'a> Engine<'_, 'a> {
             if local {
                 self.make_local(state, name);
             }
-            if let Some(value) = value {
-                self.put(state, name, value);
+            match value {
+                Some(value) if global => self.put_global(state, name, value),
+                Some(value) => self.put(state, name, value),
+                None => {}
             }
         }
         let integer = flags.contains('i') && variant != "export";
@@ -1154,11 +1189,10 @@ impl<'a> Engine<'_, 'a> {
         ) {
             return;
         }
-        let local = matches!(name, "declare" | "typeset" | "local")
-            && !words
-                .iter()
-                .filter_map(plain)
-                .any(|flag| name != "local" && flag.starts_with('-') && flag.contains('g'));
+        let mut flags = words.iter().filter_map(plain);
+        let global = matches!(name, "declare" | "typeset")
+            && flags.any(|flag| flag.starts_with('-') && flag.contains('g'));
+        let local = matches!(name, "declare" | "typeset" | "local") && !global;
         let has = |letter| {
             name != "export"
                 && words
@@ -1207,7 +1241,11 @@ impl<'a> Engine<'_, 'a> {
             } else {
                 value
             };
-            self.put(state, target, value);
+            if global {
+                self.put_global(state, target, value);
+            } else {
+                self.put(state, target, value);
+            }
             if integer {
                 self.set_flag(state, target, INTEGER | MAYBE_INTEGER);
             }
@@ -1244,14 +1282,14 @@ impl<'a> Engine<'_, 'a> {
     }
 
     fn call(&mut self, set: u32, prefixed: BTreeMap<usize, u16>, state: &mut State) {
-        let closed = state.lost && state.ended;
+        let closed = state.is_closed();
         if (!state.live && !state.lost && !self.guessing)
             || self.frames.len() > 60
             || self.steps > MAX_STEPS_IN_CALLS
         {
             return;
         }
-        if self.is_running(set) {
+        if self.running.contains(set) {
             self.refuse(set);
             return;
         }
@@ -1261,19 +1299,24 @@ impl<'a> Engine<'_, 'a> {
             live,
             ..State::default()
         };
+        self.running.insert(set);
         self.frames.push(Frame {
             func: set,
             outer: std::mem::take(state),
             prefixed,
             needs: RefCell::default(),
-            refused: BTreeSet::new(),
+            refused: Numbers::default(),
+            entered: Numbers::default(),
             returned: None,
         });
         let mut work = 0;
         let known = self.memo.get(&set).and_then(|results| {
-            let is_exact = |seen: &&Seen| seen.refused.iter().all(|set| self.is_running(*set));
+            let is_exact = |seen: &&Seen| {
+                seen.refused.is_within(&self.running)
+                    && seen.entered.shares_none_with(&self.running)
+            };
             let mut fits = results.iter().filter(|seen| {
-                work += 1 + (seen.needs.len() >> 3);
+                work += 1 + seen.needs.len();
                 seen.live == live && self.fits(&start, &seen.needs)
             });
             let enough = results.len() >= MOST_RESULTS;
@@ -1281,13 +1324,18 @@ impl<'a> Engine<'_, 'a> {
             if self.frames.len() > 1 {
                 self.pass_on(&start, &seen.needs);
             }
-            Some((seen.result.clone(), seen.refused.clone()))
+            Some((
+                seen.result.clone(),
+                seen.refused.clone(),
+                seen.entered.clone(),
+            ))
         });
         self.steps += work;
         let is_known = known.is_some();
-        let result = if let Some((result, refused)) = known {
-            for set in refused {
-                self.refuse(set);
+        let result = if let Some((result, refused, entered)) = known {
+            if let Some(frame) = self.frames.last_mut() {
+                frame.refused = refused;
+                frame.entered = entered;
             }
             result
         } else {
@@ -1297,6 +1345,13 @@ impl<'a> Engine<'_, 'a> {
         let Some(frame) = self.frames.pop() else {
             return;
         };
+        self.running.remove(set);
+        if let Some(outer) = self.frames.last_mut() {
+            outer.refused.extend(&frame.refused);
+            outer.refused.remove(outer.func);
+            outer.entered.extend(&frame.entered);
+            outer.entered.insert(set);
+        }
         *state = frame.outer;
         if result.ended && !closed {
             *state = State {
@@ -1311,6 +1366,15 @@ impl<'a> Engine<'_, 'a> {
                     state.vars.insert(at, value);
                 }
             }
+            for (at, value) in result.globals.iter() {
+                let was_hidden = frame.prefixed.contains_key(&at) || self.is_local(state, at);
+                if was_hidden && !self.is_hidden(at) {
+                    state.vars.insert(at, value);
+                }
+                if !self.frames.is_empty() {
+                    state.globals.insert(at, value);
+                }
+            }
             for (at, set) in result.funcs.iter() {
                 state.funcs.insert(at, set);
             }
@@ -1320,19 +1384,15 @@ impl<'a> Engine<'_, 'a> {
                 live,
                 needs: frame.needs.into_inner(),
                 refused: frame.refused,
+                entered: frame.entered,
                 result,
             });
         }
     }
 
-    fn is_running(&self, set: u32) -> bool {
-        self.frames.iter().any(|frame| frame.func == set)
-    }
-
     fn refuse(&mut self, set: u32) {
-        let inside = self.frames.iter_mut().rev();
-        for frame in inside.take_while(|frame| frame.func != set) {
-            _ = frame.refused.insert(set);
+        if let Some(frame) = self.frames.last_mut().filter(|frame| frame.func != set) {
+            frame.refused.insert(set);
         }
     }
 
@@ -1353,6 +1413,12 @@ impl<'a> Engine<'_, 'a> {
         around
             .chain([state])
             .any(|state| state.locals.get(at).is_some())
+    }
+
+    fn is_hidden(&self, at: usize) -> bool {
+        self.frames
+            .iter()
+            .any(|frame| frame.prefixed.contains_key(&at) || frame.outer.locals.get(at).is_some())
     }
 
     fn run_all(&mut self, set: u32, start: &State) -> State {
