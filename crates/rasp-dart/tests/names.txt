@@ -894,6 +894,34 @@ class G<T extends C> {
   G(T x) : x = x;
 }
 ???
+=== prefer_initializing_formals | a class and a function in fields that have no such type
+--- lib/a.dart
+enum Color { red }
+
+class C {
+  void call() {}
+}
+
+class A {
+  final x;
+  A(C x) : x = x;
+}
+
+class B {
+  var color;
+  B({required Color color}) : color = color;
+}
+>>> lib/a.dart:9:12
+>>> lib/a.dart:14:31
+=== prefer_initializing_formals | a generic function that returns the type of the field
+--- lib/a.dart
+typedef F = void Function();
+
+class A {
+  F x;
+  A(F x<T>()) : x = x;
+}
+???
 === prefer_initializing_formals | values that stay as they are
 --- lib/a.dart
 typedef F = void Function();
