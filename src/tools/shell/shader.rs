@@ -154,7 +154,7 @@ fn code_lines(text: &str) -> Vec<&str> {
             code.push(before.trim_end());
         }
         if comment.starts_with("/*") && !comment.contains("*/") && at < last_end {
-            lines.by_ref().find(|(_, line)| line.contains("*/"));
+            while lines.next().is_some_and(|(_, line)| !line.contains("*/")) {}
         }
     }
     code
