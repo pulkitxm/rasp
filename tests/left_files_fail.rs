@@ -194,6 +194,9 @@ fn text_from_an_editor_that_is_not_checked_fails() {
             let output = run(dir.path(), &arguments, bytes);
             let said = said(&output);
             assert_eq!(output.status.code(), Some(code), "{arguments:?} {said}");
+            if how.is_empty() && name != "a.py" {
+                assert_eq!(output.stdout, bytes, "{name}");
+            }
             let is_named = code == 2 && (name, how) != ("a.py", &["-q"]);
             assert_eq!(said.contains("rror: "), is_named, "{arguments:?} {said}");
         }
@@ -220,6 +223,20 @@ fn a_file_over_the_size_limit_fails_and_is_named() {
     }
 }
 
+#[test]
+fn a_large_script_that_the_config_ignores_passes() {
+    let large = "var needle = 1;\n".repeat(700_000);
+    let dir = project(&[
+        ("bundle.js", large.as_bytes()),
+        ("a.js", b"export const a = 1;\n"),
+        (".oxlintrc.json", br#"{"ignorePatterns": ["bundle.js"]}"#),
+    ]);
+    let output = run(dir.path(), &["lint"], b"");
+    let said = said(&output);
+    assert_eq!(output.status.code(), Some(0), "{said}");
+    assert!(!said.contains("bundle.js"), "{said}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_file_rasp_may_not_read_fails_and_is_named() {
@@ -239,11 +256,109 @@ fn a_file_rasp_may_not_read_fails_and_is_named() {
             && std::fs::read_dir(dir.path().join("locked")).is_ok()
         {
             close(closed, open);
+            #[expect(clippy::disallowed_macros, reason = "a test that cannot run says so")]
+            {
+                eprintln!("skipped: this user may read every file");
+            }
             return;
         }
-        for command in [&["fmt", "--check"][..], &["check"], &["spell"], &["lint"]] {
+        for command in [
+            &["fmt", "--check"][..],
+            &["check"],
+            &["spell"],
+            &["lint"],
+            &["lint", "--exit-zero"],
+            &["lint", "--fix"],
+        ] {
+            expect(dir.path(), command, 2, closed);
             expect(dir.path(), command, 2, closed);
         }
         close(closed, open);
     }
+}
+
+#[test]
+fn python_that_cannot_be_checked_fails_every_way_to_lint() {
+    for (text, plain) in [(&b"a = \"\xe9\"\n"[..], 2), (b"x = (\n", 1)] {
+        let dir = project(&[("bad.py", text), ("good.py", b"a = 1\n")]);
+        expect(dir.path(), &["lint"], plain, "bad.py");
+        for arguments in [
+            &["lint", "--fix-only"][..],
+            &["lint", "--fix-only", "-q"],
+            &["lint", "--fix-only", "--exit-non-zero-on-fix"],
+            &["lint", "--diff"],
+            &["lint", "--add-noqa"],
+            &["lint", "--exit-zero"],
+            &["lint", "-e"],
+        ] {
+            expect(dir.path(), arguments, 2, "bad.py");
+        }
+        assert_eq!(std::fs::read(dir.path().join("bad.py")).unwrap(), text);
+    }
+}
+
+#[test]
+fn scripts_that_are_not_utf8_fail_even_when_findings_are_forgiven() {
+    let dir = project(&[("bad.js", b"const a = '\xe9';\n")]);
+    for arguments in [&["lint"][..], &["lint", "--exit-zero"], &["lint", "--fix"]] {
+        expect(dir.path(), arguments, 2, "bad.js");
+    }
+}
+
+#[test]
+fn a_reader_that_stops_early_does_not_turn_a_failure_into_a_success() {
+    let large = "var needle = 1;\n".repeat(700_000);
+    let dir = project(&[
+        ("bundle.js", large.as_bytes()),
+        ("a.ts", b"const a   = 1\n"),
+    ]);
+    for arguments in [&["fmt", "--check"][..], &["fmt", "--diff"]] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(arguments)
+            .current_dir(dir.path())
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .stdout(writer)
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+    }
+}
+
+#[test]
+fn short_flags_written_together_forgive_a_refused_file() {
+    let dir = listed("b.py", "import os\n");
+    expect(dir.path(), &["lint", "--fix", "-qe"], 0, "b.py");
+}
+
+#[test]
+fn a_large_file_is_checked_when_its_budget_is_off() {
+    let large = "a = 1;  \n".repeat(200_000);
+    let dir = project(&[
+        ("big.js", large.as_bytes()),
+        ("rasp.toml", b"[rules]\nmax-file-size = \"off\"\n"),
+    ]);
+    expect(dir.path(), &["check", "--deny-warnings"], 1, "big.js");
+    std::fs::remove_file(dir.path().join("rasp.toml")).unwrap();
+    let arguments = ["check", "--deny-warnings", "--rule", "trailing-whitespace"];
+    expect(dir.path(), &arguments, 1, "big.js");
+    std::fs::write(dir.path().join("big.js"), large.repeat(6)).unwrap();
+    expect(dir.path(), &arguments, 2, "big.js");
+    let mut binary = vec![0; 11 * 1024 * 1024];
+    binary[0] = b'a';
+    std::fs::write(dir.path().join("big.js"), binary).unwrap();
+    expect(dir.path(), &arguments, 0, "");
+}
+
+#[test]
+fn python_that_is_not_utf8_fails_a_search_for_dead_code() {
+    let dir = project(&[
+        ("bad.py", b"a = \"\xe9\"\n"),
+        ("good.py", b"print(1)\n"),
+        ("pyproject.toml", b"[project]\nname = \"a\"\n"),
+    ]);
+    expect(dir.path(), &["deadcode"], 2, "bad.py");
 }

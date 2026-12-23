@@ -269,19 +269,26 @@ pub(crate) struct CheckArgs {
 
 pub(crate) fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
+    if matches!(
+        cli.command,
+        None | Some(
+            Command::Check(_)
+                | Command::Lint { .. }
+                | Command::Spell(_)
+                | Command::Fmt { .. }
+                | Command::Deadcode(_)
+        )
+    ) {
+        crate::skipped::must_read_all();
+    }
     match cli.command {
-        None => diagnose(&cli.check, "checking files", Gone::Check, engine::run)
-            .map(crate::skipped::settle),
-        Some(Command::Check(args)) => {
-            diagnose(&args, "checking files", Gone::Check, engine::run).map(crate::skipped::settle)
+        None => diagnose(&cli.check, "checking files", Gone::Check, engine::run),
+        Some(Command::Check(args)) => diagnose(&args, "checking files", Gone::Check, engine::run),
+        Some(Command::Lint { args }) => {
+            crate::slash::relay("lint", &args)?.map_or_else(|| lint_files(args), Ok)
         }
-        Some(Command::Lint { args }) => crate::slash::relay("lint", &args)?
-            .map_or_else(|| lint_files(args), Ok)
-            .map(crate::skipped::settle),
-        Some(Command::Spell(args)) => {
-            diagnose(&args, "spell checking", Gone::Spell, spell::run).map(crate::skipped::settle)
-        }
-        Some(Command::Fmt { args }) => format_files(args).map(crate::skipped::settle),
+        Some(Command::Spell(args)) => diagnose(&args, "spell checking", Gone::Spell, spell::run),
+        Some(Command::Fmt { args }) => format_files(args),
         Some(Command::Rules { json }) => list_rules(json),
         Some(Command::Explain { rule }) => explain(&rule),
         Some(Command::Mcp) => agents::mcp_server::serve(),
@@ -876,8 +883,12 @@ impl Setup {
         self.extras.rest.iter().any(|arg| arg == name)
     }
 
+    fn exits_zero(&self) -> bool {
+        self.flag("--exit-zero") || self.flag("-e")
+    }
+
     fn forgiven(&self, code: u8) -> u8 {
-        if code == 1 && self.flag("--exit-zero") {
+        if code == 1 && self.exits_zero() {
             0
         } else {
             code
@@ -886,7 +897,7 @@ impl Setup {
 
     fn settle(&self, script: oxlint::Finished) -> u8 {
         match script {
-            oxlint::Finished::Broken if self.flag("--exit-zero") => 2,
+            oxlint::Finished::Broken if self.exits_zero() => 2,
             oxlint::Finished::Broken => 1,
             oxlint::Finished::Linted(code) => self.forgiven(code),
         }
@@ -1040,7 +1051,31 @@ fn combine(codes: &[u8]) -> ExitCode {
 
 const DENY_WARNINGS: &str = "--deny-warnings";
 
+fn short_flags_apart(raw: Vec<OsString>) -> Vec<OsString> {
+    let mut is_path = false;
+    raw.into_iter()
+        .flat_map(|arg| {
+            is_path |= arg == "--";
+            let short = arg
+                .to_str()
+                .and_then(|arg| arg.strip_prefix('-'))
+                .filter(|short| !is_path && short.len() > 1)
+                .filter(|short| short.bytes().all(|flag| b"enqsvw".contains(&flag)));
+            short.map_or_else(
+                || vec![arg.clone()],
+                |short| {
+                    short
+                        .chars()
+                        .map(|flag| format!("-{flag}").into())
+                        .collect()
+                },
+            )
+        })
+        .collect()
+}
+
 fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
+    let raw = short_flags_apart(raw);
     if let Some(at) = raw.iter().position(|arg| arg == "--explain") {
         let Some(rule) = raw.get(at + 1).and_then(|r| r.to_str()) else {
             bail!("--explain needs a rule code, like `rasp lint --explain F401`");
@@ -1065,7 +1100,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         None => (None, raw),
     };
     let setup = setup(raw, Gone::Lint)?;
-    if setup.flag("--exit-zero") || setup.flag("-e") {
+    if setup.exits_zero() {
         crate::keep::forgive();
     }
     let (ruff_args, script_args) = engine_args(&setup.extras.rest);
@@ -1724,6 +1759,15 @@ struct External {
 }
 
 fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
+    let files: Vec<PathBuf> = files
+        .iter()
+        .filter(|file| {
+            std::fs::File::open(file)
+                .map_err(|error| crate::skipped::read_error(file, &error))
+                .is_ok()
+        })
+        .cloned()
+        .collect();
     if files.is_empty() {
         return Ok(None);
     }
@@ -1731,7 +1775,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
         online: setup.extras.online,
     };
-    let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.config, files, options)?;
+    let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.config, &files, options)?;
     Ok(Some(External {
         outcome,
         failures,
@@ -2776,6 +2820,9 @@ fn format_stdin(
                         path.display()
                     )?;
                 }
+                if error.is::<fmt::Left>() && !flags.dry() {
+                    std::io::stdout().lock().write_all(text.as_bytes())?;
+                }
                 return Ok(2);
             }
         }
@@ -2792,8 +2839,17 @@ fn format_stdin(
         .filter(|_| kept.is_none())
         .unwrap_or_else(|| text.clone());
     if level >= LogLevel::Warn {
+        let built = (!ignored)
+            .then(|| crate::keep::Keep::skips_layout(&rel, &text))
+            .flatten()
+            .map_or_default(|keep| crate::keep::summary("skipped", &[(keep, rel.clone())]));
         let mut err = std::io::stderr().lock();
-        for note in resolver.notes().into_iter().chain(tools::take_notes()) {
+        for note in resolver
+            .notes()
+            .into_iter()
+            .chain(tools::take_notes())
+            .chain(built)
+        {
             writeln!(err, "warning: {note}")?;
         }
     }

@@ -945,8 +945,14 @@ fn cached_check(
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()?;
     let file = plan.for_file(rel);
-    let found = if state.len > file.options.max_bytes {
+    let is_large = state.len > file.options.max_bytes;
+    let found = if is_large && file.level("max-file-size") != Severity::Off {
         file.oversized(rel, state.len)
+    } else if state.len > crate::skipped::MAX_BYTES && is_large {
+        if starts_as_text(path) {
+            _ = crate::skipped::too_large(path, state.len);
+        }
+        return None;
     } else {
         results.get_or_compute_known(path, rel, &state, |bytes| {
             Some(Computed::keep(
@@ -969,6 +975,19 @@ fn cached_check(
         fixes: 0,
         unsaved: None,
     })
+}
+
+fn starts_as_text(path: &Path) -> bool {
+    use std::io::Read as _;
+
+    let mut start = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(8192).read_to_end(&mut start))
+        .is_ok_and(|_| {
+            memchr::memchr(0, &start).is_none()
+                && std::str::from_utf8(&start)
+                    .map_or_else(|error| error.error_len().is_none(), |_| true)
+        })
 }
 
 pub(crate) fn keep_all(diagnostics: &mut [Diagnostic], keep: crate::keep::Keep) {
@@ -1002,13 +1021,9 @@ pub(crate) fn fixes(text: &str, found: &[(String, Severity, Finding)]) -> Vec<Fi
 
 impl FilePlan<'_> {
     fn oversized(&self, rel: &str, len: u64) -> Vec<Diagnostic> {
-        let severity = self.level("max-file-size");
-        if severity == Severity::Off {
-            return Vec::new();
-        }
         vec![Diagnostic {
             rule: "max-file-size".to_owned(),
-            severity,
+            severity: self.level("max-file-size"),
             path: rel.to_owned(),
             line: 1,
             column: 1,

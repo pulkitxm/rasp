@@ -59,8 +59,8 @@ fn nested(depth: usize) -> Vec<(&'static str, String)> {
         format!("{}{inner}{}", open.repeat(depth), close.repeat(depth))
     };
     vec![
-        ("styles.css", wrap("a{", "color:red;", "}") + "\n"),
-        ("styles.scss", wrap("a{", "color:red;", "}") + "\n"),
+        ("styles.css", wrap("a {", "color:red;", "}") + "\n"),
+        ("styles.scss", wrap("a {", "color:red;", "}") + "\n"),
         ("quotes.md", format!("{} x\n", ">".repeat(depth))),
         ("list.md", indented(depth - 1, "  ", "- x", "- x\n")),
         (

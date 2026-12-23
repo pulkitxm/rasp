@@ -41,6 +41,7 @@ const BEFORE_A_HEADER: &[&str] = &[
     "%YAML",
     "%TAG",
     "package ",
+    "declare(",
     "@echo off",
 ];
 const TEMPLATES: &[&str] = &[
@@ -154,7 +155,7 @@ fn has_the_annotation(text: &str) -> bool {
 
 fn may_name_a_generator(text: &str) -> bool {
     static WORDS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new("(?i)generated|not (?:be )?(?:edit|modif|chang|touch)|created by|made by gnu")
+        Regex::new(r"(?i)generated|(?:not|n't|n\x{2019}t|never) (?:manually )?(?:be )?(?:edit|modif|chang|touch)|created by|made by gnu")
             .ok()
     });
     WORDS.as_ref().is_some_and(|words| words.is_match(text))
@@ -163,16 +164,21 @@ fn may_name_a_generator(text: &str) -> bool {
 fn leading_comments(rel: &str, text: &str, lang: Lang) -> String {
     let is_page = matches!(lang, Lang::Markdown) || super::is_readme(rel);
     let mut header = String::new();
+    let mut is_open = false;
     let mut rest = text.trim_start_matches('\u{feff}');
     loop {
         let start = rest.trim_start();
-        let begins_a_line = rest.len() != start.len() || header.is_empty();
+        let gap = rest.get(..rest.len() - start.len()).unwrap_or("");
+        let begins_a_line = !gap.is_empty() || header.is_empty();
+        is_open &= !gap.contains('\n');
         rest = start;
         if rest.is_empty() {
             break;
         }
         if let Some((inside, after)) = block(rest, lang, begins_a_line) {
-            add(&mut header, inside);
+            is_open = false;
+            add(&mut header, &mut is_open, inside);
+            is_open = false;
             rest = after;
             continue;
         }
@@ -188,7 +194,7 @@ fn leading_comments(rel: &str, text: &str, lang: Lang) -> String {
             let Some(inside) = line_comment(rel, line, lang).filter(|_| !is_page) else {
                 break;
             };
-            add(&mut header, inside);
+            add(&mut header, &mut is_open, inside);
         }
         rest = after;
     }
@@ -242,15 +248,28 @@ fn line_comment<'a>(rel: &str, line: &'a str, lang: Lang) -> Option<&'a str> {
         .find_map(|mark| line.strip_prefix(mark))
 }
 
-fn add(header: &mut String, comment: &str) {
+fn expects_more(line: &str) -> bool {
+    line.split_whitespace().nth(1).is_some()
+        && line.ends_with(|c: char| c.is_alphabetic() || matches!(c, ',' | ':'))
+}
+
+fn add(header: &mut String, is_open: &mut bool, comment: &str) {
     for line in comment.lines() {
         let line = line.trim_matches(|c: char| {
             c.is_whitespace()
+                || !c.is_ascii() && !c.is_alphanumeric()
                 || matches!(
                     c,
                     '*' | '!' | '#' | '/' | ';' | '%' | '-' | '=' | '~' | '_' | '|' | '+'
                 )
         });
+        let line = line.strip_prefix("' ").unwrap_or(line);
+        let goes_on = line.starts_with(char::is_lowercase)
+            || line.starts_with('@') && header.ends_with(":\n");
+        if *is_open && goes_on && header.ends_with('\n') {
+            _ = header.pop();
+        }
+        *is_open = expects_more(line);
         for word in line.split_whitespace() {
             if !header.is_empty() && !header.ends_with('\n') {
                 header.push(' ');
@@ -261,7 +280,7 @@ fn add(header: &mut String, comment: &str) {
     }
 }
 
-const PROHIBITION: &str = r"(?:do not|don't|don\x{2019}t|never)\s+(?:manually\s+)?(?:edit|modify|change|touch|alter)|not\s+(?:to\s+)?(?:be\s+)?(?:manually\s+)?(?:edited|modified|changed)|(?:editing|modifying|changing) (?:it|this file)[^\n]*not advised|any local change|changes (?:made )?(?:in|to|here|will)|will be (?:lost|overwritten|regenerated)";
+const PROHIBITION: &str = r"(?:do not|don't|don\x{2019}t|never)\s+(?:manually\s+)?(?:edit|modify|change|touch|alter)|not\s+(?:to\s+)?(?:be\s+)?(?:manually\s+)?(?:edited|modified|changed)|(?:editing|modifying|changing) (?:it|this file)[^\n]*not advised|any local changes?,? (?:(?:made |to |in )|(?:they )?will)|changes (?:made )?(?:(?:in|to) (?:this|the) (?:file|code)|here|will)|will be (?:lost|overwritten|regenerated)";
 
 static SENTENCES: LazyLock<Option<Regex>> = LazyLock::new(|| {
     let auto = r"(?:(?:auto(?:matically)?|machine|computer|programmatically)[\s-]*)";
@@ -269,28 +288,33 @@ static SENTENCES: LazyLock<Option<Regex>> = LazyLock::new(|| {
     let whole = "(?:source |header |go |java |python |typescript |javascript )?(?:file|dockerfile|makefile|workflow|script)";
     let part = "(?:source )?(?:file|code|source|class|module|package|header|schema|configuration)";
     let was = "(?:is|was|has been|gets|is being)";
-    let alone = r"\s*(?:[.!,;:()\x{2013}\x{2014}-]|$)";
+    let alone = format!(
+        r"(?:\s*(?:[.!;:()\x{{2013}}\x{{2014}}]|$)|\s+-|,\s*(?:please\s+)?(?:{PROHIBITION}))"
+    );
     let end = r"\s*(?:[.!\x{2013}\x{2014}-]|$)";
     let edit = "(?:edit|modify|change|touch|alter)";
-    let not = r"(?:please\s+)?(?:do not|don't|don\x{2019}t|never)";
+    let not = r"(?:please\s+)?(?:do not|don't|don\x{2019}t|never)(?:\s+manually)?";
     let note =
         r"(?:(?:note|warning|attention|caution|important|notice|danger)\b[\s:!,-]*(?:that\s+)?)*";
-    let start = r"(?:^|[.;:!|)] ?|\s[\x{2013}\x{2014}-]+\s)\s*";
+    let forbid = format!(
+        r"{not} {edit}(?:\s*(?:[.!;:,)*\x{{2013}}\x{{2014}}-]|$)|\s+(?:it|this|manually|directly|by hand|unless|the file)\b)"
+    );
+    let start = r"(?:^|[.;!|)] ?|\s[\x{2013}\x{2014}-]+\s)\s*";
     Regex::new(&format!(
         r"(?mx)
-        (?-x:{start}{note}(?:this is )?code generated\b[^\n]*\b{not} {edit}\b)
-        |(?-x:{start}(?:@[\w-]+\s+)*(?:[\w-]+\.\w+ )?(?:this file {was} )?(?:automatically )?@generated(?:\s+(?:by|from|signedsource)\b|{alone}))
+        (?-x:{start}{note}(?:this is )?code generated\b[^\n]*\b{forbid})
+        |(?-x:{start}(?:@[\w-]+\s+)*(?:[\w-]+\.\w+ )?(?:this file {was} )?(?:automatically )?@generated(?:\s+(?:(?:automatically )?by|from|signedsource)\b|{alone}))
         |(?-x:^<auto-?generated\s*/?>(?:$|.*</auto-?generated>))
         |(?-x:{start}{note}this {whole} {was} (?:an? )?{auto}?generated(?:{alone}|\s+(?:{by}|and\b|file\b|code\b|{not}\b)))
         |(?-x:{start}{note}this {part} {was} (?:{auto}?generated {by}|{auto}generated{alone}))
         |(?-x:{start}{note}(?:this file is )?{auto}generated(?: (?:source|header|{whole}|{part}))?(?:{alone}|\s+{by}|\s+{not}\b))
         |(?-x:{start}{note}(?:this is (?:an? )?)?(?:cmake |{auto})?generated (?:source |header )?(?:file|code|source|class|script)\s*[.!,;:()\x{{2013}}\x{{2014}}-]*\s*{not}(?: {edit}|$))
         |(?-x:{start}{note}(?:this (?:\w+ )?{part} {was} |data )?{auto}?generated {by} (?:the )?[`'\x22]?[\w./$-]*\w\.(?:py|php|m?js|ts|pl|rb|sh|ps1|awk|lua|exe|jar|cmake)\b)
-        |(?-x:{start}{note}this is an? {auto}?generated (?:source |header )?file{alone})
+        |(?-x:{start}{note}this is an? {auto}?generated (?:source |header )?file(?:{alone}|,|\s+{by})|(?:{not} {edit}[\s.!,;:-]+(?:it )?(?:as |because |since )?this (?:file|code) {was} {auto}?generated\b))
         |(?-x:{start}(?:this )?file {auto}?generated(?:{alone}|\s+{by}))
         |(?-x:{start}{note}{not} {edit}\s+(?:the contents? of )?this (?:\w+ )?file(?: (?:directly|manually|by hand|by yourself|yourself))*\s*(?:[.!;:(\x{{2013}}\x{{2014}}-]|$))
         |(?-x:{start}{note}this file (?:should|must|is) not (?:to )?be (?:manually )?(?:edited|modified|changed))
-        |(?-x:{start}{not} {edit} (?:it )?(?:manually|by hand){end})
+        |(?-x:{start}{not} {edit} (?:(?:it )?(?:manually|by hand)|it directly){end})
         |(?-x:^created by cgo -godefs)
         |(?-x:^(?:\W*(?:form|widget) (?:implementation )?generated from reading ui file|meta object code from reading c\+\+ file|created by: (?:the resource compiler for (?:qt|py)|the qt meta object compiler|(?:py)?qt\d? (?:ui code generator|user interface compiler)))\b)
         |(?-x:^a bison parser, made (?:by|from) )
@@ -303,20 +327,24 @@ static SENTENCES: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 static BY_A_TOOL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(&format!(
-        r"(?m)^(?:\S+\. |(?:this )?code )?(?:is |was )?generated (?:code )?(?:automatically )?(?:by|using|with|from)\b[:\s]*(?:the\s+)?(?:(?:swift generator plugin for the )?protocol buffer|grpc\b|cython\b|nanopb|upb\b|swiftgen|sourcery|r\.swift|dagger|gnu autoconf|automake|swig\b|bison\b|flex \d|re2c|ragel|jflex|javacc|coffeescript|livescript|haxe|rescript|bucklescript|purs\b|peg\.js|peggy|nearley|delombok|open[ -]?api|openapi|swagger|https?://(?:openapi-generator\.tech|github\.com/swagger-api)|nswag|orval\b|sqlc\b|thrift|flatbuffers|flatc\b|rust-bindgen|cbindgen|gpb_compile|wayland-scanner|protoc\b|wsdl2|wsimport|xjc|graphql[ -]code|prisma\b|hasura|graphviz|\S+\.g4? by antlr|\S+ by antlr|antlr|\S+\.in by configure|dts-bundle-generator)|^generated\b[^\n]*(?:\n[^\n]*){{0,6}}(?:{PROHIBITION})"
+        r"(?m)^(?:\S+\. |(?:this )?code )?(?:is |was )?generated (?:code )?(?:automatically )?(?:by|using|with|from)\b[:\s]*(?:the\s+)?[`'\x22]?(?:(?:swift generator plugin for the )?protocol buffer|grpc\b|cython\b|nanopb|upb\b|swiftgen|sourcery|r\.swift|dagger|gnu autoconf|automake|swig\b|bison\b|flex \d|re2c|ragel|jflex|javacc|coffeescript|livescript|haxe|rescript|bucklescript|purs\b|peg\.js|peggy|nearley|delombok|open[ -]?api|openapi|swagger|https?://(?:openapi-generator\.tech|github\.com/(?:swagger-api|openapitools))|nswag|orval\b|sqlc\b|thrift|flatbuffers|flatc\b|rust-bindgen|cbindgen|gpb_compile|wayland-scanner|protoc\b|wsdl2|wsimport|xjc|graphql[ -]code|prisma\b|hasura|datamodel-codegen|diesel cli|sea-orm-codegen|wrangler\b|terragrunt|unplugin-|generateds|smithy-|snowball|\S+ by snowball|vite-plugin-|graphviz|\S+\.g4? by antlr|\S+ by antlr|antlr|\S+\.in by configure|dts-bundle-generator)|^\W*seaorm\W+entity[.,] @?generated by |^smithy-\w+ generated code|^generated__ by terraform|^generated by jtb \d|^generated\s+[^\n]* by generateds|^generated(?:!|\s+(?:by|from|with|using|on|at|automatically|(?:\w+\s+)?(?:file|code))\b)[^\n]*(?:\n[^\n]*){{0,6}}(?:{PROHIBITION})"
     ))
     .ok()
 });
 
 static BY_A_PERSON: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"generated by hand|generated by [^\n]{0,30}\binit\b|feel free to|you (?:can|may) (?:\w+ )?(?:edit|modify|change) (?:it|this|the file)\b|safe to (?:edit|modify|change)|please (?:edit|modify|adapt|change) (?:it |this file )?(?:to|as)\b|(?:then|now|later|since|subsequently|afterwards)\s+(?:\w+\s+){0,2}(?:edited|modified|maintained|changed)\s+(?:by hand|manually)|`(?:rspec --init|rails generate|rails g)\b",
+        r"generated by hand|generated by [^\n]{0,30}\binit\b|feel free to (?:edit|modify|change|adapt|adjust|customi[sz]e|extend|tweak|delete|remove|update)\b|you (?:can|may) (?:\w+ )?(?:edit|modify|change) (?:it|this|the file)(?:\s*[.,;!)]|\s+(?:to|as|if|by|and|manually|freely|however|later)\b|$)|safe to (?:edit|modify|change)|please (?:edit|modify|adapt|change) (?:it |this file )?(?:to|as)\b|(?:then|now|later|since|subsequently|afterwards)\s+(?:\w+\s+){0,2}(?:edited|modified|maintained|changed)\s+(?:by hand|manually)|`(?:rspec --init|rails generate|rails g)\b",
     )
     .ok()
 });
 
+static FORBIDDEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?m)(?:do not|don't|don\x{2019}t|never) (?:edit|modify|change)(?:\s+(?:it|this file|the file|manually|by hand)\b|\s*[.!]|$)").ok()
+});
+
 static WHILE_RUNNING: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"generated(?:\s+\S+){0,8}?\s+(?:at (?:run-?\s?time|startup|start-up)|on (?:demand|the fly|request)|is (?:checked|parsed|read)|and cached)\b")
+    Regex::new(r"(?m)generated(?:\s+\S*[^\s.!;:]){0,8}?\s+(?:(?:at (?:run-?\s?time|startup|start-up)|on (?:demand|the fly|request)|is (?:parsed|read)|and cached)\b|is checked(?:\s*[.,;]|\s+(?:here|by|for|at|before|after|when|against|on)\b|$))")
         .ok()
 });
 
@@ -324,7 +352,9 @@ fn is_a_header(header: &str) -> bool {
     let has = |regex: &LazyLock<Option<Regex>>| {
         regex.as_ref().is_some_and(|regex| regex.is_match(header))
     };
-    !has(&BY_A_PERSON) && (has(&SENTENCES) || has(&BY_A_TOOL)) && !has(&WHILE_RUNNING)
+    (!has(&BY_A_PERSON) || has(&FORBIDDEN))
+        && (has(&SENTENCES) || has(&BY_A_TOOL))
+        && !has(&WHILE_RUNNING)
 }
 
 #[cfg(test)]

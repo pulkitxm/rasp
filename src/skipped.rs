@@ -11,14 +11,23 @@ pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 
 static REPORTED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 static HAS_UNCHECKED: AtomicBool = AtomicBool::new(false);
+static MUST_READ_ALL: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn must_read_all() {
+    MUST_READ_ALL.store(true, Ordering::Relaxed);
+}
+
+pub(crate) fn mark_unchecked() {
+    HAS_UNCHECKED.store(true, Ordering::Relaxed);
+}
 
 pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
-    HAS_UNCHECKED.store(true, Ordering::Relaxed);
+    mark_unchecked();
     report(path, reason);
 }
 
 pub(crate) fn settle(code: ExitCode) -> ExitCode {
-    if HAS_UNCHECKED.load(Ordering::Relaxed) {
+    if HAS_UNCHECKED.load(Ordering::Relaxed) && MUST_READ_ALL.load(Ordering::Relaxed) {
         ExitCode::from(2)
     } else {
         code

@@ -90,20 +90,21 @@ fn main() -> ExitCode {
     }
     match cli::run() {
         Ok(code) => {
-            let code = keep::settle(&mut std::io::stderr().lock(), code);
+            let code = settle(code);
             footer::finish();
             code
         }
-        Err(error) if closed_stdout(&error) => {
-            keep::settle(&mut std::io::stderr().lock(), ExitCode::SUCCESS)
-        }
+        Err(error) if closed_stdout(&error) => settle(ExitCode::SUCCESS),
         Err(error) => {
-            let mut err = std::io::stderr().lock();
-            let code = keep::settle(&mut err, ExitCode::from(2));
-            drop(writeln!(err, "rasp: {error:#}"));
+            let code = settle(ExitCode::from(2));
+            drop(writeln!(std::io::stderr().lock(), "rasp: {error:#}"));
             code
         }
     }
+}
+
+fn settle(code: ExitCode) -> ExitCode {
+    skipped::settle(keep::settle(&mut std::io::stderr().lock(), code))
 }
 
 fn enter_real_folder() {

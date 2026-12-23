@@ -620,6 +620,17 @@ pub(crate) fn left_unformatted(reason: &str) -> String {
     format!("{reason}, so it was left unformatted")
 }
 
+#[derive(Debug)]
+pub(crate) struct Left(String);
+
+impl std::fmt::Display for Left {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&left_unformatted(&self.0))
+    }
+}
+
+impl std::error::Error for Left {}
+
 fn unsupported(parser: Parser) -> String {
     format!(
         "is set to prettier's `{}` parser, which rasp does not support",
@@ -666,7 +677,7 @@ pub(crate) fn format_file(
     }
     let kind = kind
         .with_parser(settings.options.parser)
-        .map_err(|parser| anyhow::anyhow!(left_unformatted(&unsupported(parser))))?;
+        .map_err(|parser| Left(unsupported(parser)))?;
     let settled = on_large_stack(|| {
         stable::settle(text, |text| {
             format_text(path, kind, text, &settings.options)
@@ -684,7 +695,7 @@ fn settled_text(text: &str, settled: Settled, range: Option<Span>) -> Result<Str
             Some(span) => splice_range(text, &formatted, span),
             None => formatted,
         },
-        Settled::Never => bail!(left_unformatted(&stable::unsettled())),
+        Settled::Never => bail!(Left(stable::unsettled())),
     })
 }
 

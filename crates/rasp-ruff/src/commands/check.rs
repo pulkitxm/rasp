@@ -139,6 +139,7 @@ pub(crate) fn check(
         };
 
         Some(result.unwrap_or_else(|(path, message)| {
+            crate::diagnostics::mark_unread();
             if let Some(path) = &path {
                 let settings = resolver.resolve(path);
                 if settings.linter.rules.enabled(Rule::IOError) {

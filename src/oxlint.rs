@@ -170,6 +170,7 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<u8> 
 
 fn runner(command: LintCommand) -> CliRunner {
     skip_files_with(crate::skipped::too_large);
+    oxc_linter::on_unread_file(crate::skipped::mark_unchecked);
     CliRunner::new(command, None)
 }
 

@@ -5,7 +5,7 @@ use std::{
     hash::{BuildHasherDefault, Hash, Hasher},
     mem::take,
     path::{Path, PathBuf},
-    sync::{Arc, atomic::Ordering, mpsc},
+    sync::{Arc, OnceLock, atomic::Ordering, mpsc},
 };
 
 use indexmap::IndexSet;
@@ -36,6 +36,12 @@ use crate::{
 };
 
 use super::LintServiceOptions;
+
+static ON_UNREAD_FILE: OnceLock<fn()> = OnceLock::new();
+
+pub fn on_unread_file(hook: fn()) {
+    _ = ON_UNREAD_FILE.set(hook);
+}
 
 type ModulesByPath =
     papaya::HashMap<Arc<OsStr>, SmallVec<[Arc<ModuleRecord>; 1]>, BuildHasherDefault<FxHasher>>;
@@ -626,6 +632,9 @@ impl Runtime {
 
     /// Create the diagnostic for a file which cannot be opened, with `reason` for the failure.
     fn open_file_error(path: &Path, reason: impl Display) -> Error {
+        if let Some(hook) = ON_UNREAD_FILE.get() {
+            hook();
+        }
         OxcDiagnostic::error(format!(
             "Failed to open file {} with error \"{reason}\"",
             path.display()

@@ -934,7 +934,7 @@ fn scan(
 
 fn read_source(path: &Path) -> Option<String> {
     decode(&crate::engine::read_bytes(path)?)
-        .map_err(|error| crate::skipped::report(path, &error))
+        .map_err(|error| crate::skipped::unchecked(path, &error))
         .ok()
 }
 
@@ -1104,7 +1104,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
                 is_test_file(path),
             );
             if let Err(error) = &result {
-                crate::skipped::report(path, error);
+                crate::skipped::unchecked(path, error);
             }
             result.ok()
         })

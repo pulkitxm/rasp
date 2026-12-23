@@ -357,6 +357,9 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
                 eprintln!("Added {modifications} {suppression}{s}.");
             }
         }
+        if diagnostics::has_unread() {
+            return Ok(ExitStatus::Error);
+        }
         if diagnostics::has_refused() {
             return Ok(ExitStatus::Failure);
         }
@@ -468,6 +471,30 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
             preview,
             prefer_rule_codes,
         )?;
+    }
+
+    let is_unreported = fix_only || cli.diff;
+    if is_unreported || cli.exit_zero {
+        for diagnostic in &diagnostics.inner {
+            if diagnostic.is_invalid_syntax() || diagnostic.name() == "io-error" {
+                diagnostics::mark_unread();
+                if is_unreported && config_arguments.log_level > LogLevel::Silent {
+                    let span = diagnostic.primary_span();
+                    let file = span.as_ref().and_then(|span| span.as_ruff_file());
+                    #[expect(clippy::print_stderr)]
+                    {
+                        eprintln!(
+                            "error: Failed to lint {}: {}",
+                            file.map_or("-", |file| file.name()),
+                            diagnostic.concise_message()
+                        );
+                    }
+                }
+            }
+        }
+    }
+    if diagnostics::has_unread() {
+        return Ok(ExitStatus::Error);
     }
 
     if !cli.exit_zero {

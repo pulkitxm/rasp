@@ -174,7 +174,7 @@ fn a_file_that_never_settles_is_left_alone_and_fails() {
             assert_eq!(project.read(), "x\n");
         }
         let (out, err) = project.stdin("x\n");
-        assert_eq!(out, "");
+        assert_eq!(out, "x\n");
         assert!(err.contains("a.sh") && err.contains(REASON), "{err}");
     }
 }

@@ -62,6 +62,7 @@ impl Diagnostics {
         path: Option<&Path>,
         settings: &LinterSettings,
     ) -> Self {
+        mark_unread();
         match err {
             // IO errors.
             SourceError::Io(_)
@@ -440,6 +441,15 @@ fn why_kept(path: &Path, before: &str, after: &str) -> Option<&'static str> {
 }
 
 static HAS_REFUSED: AtomicBool = AtomicBool::new(false);
+static HAS_UNREAD: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn mark_unread() {
+    HAS_UNREAD.store(true, Ordering::Relaxed);
+}
+
+pub(crate) fn has_unread() -> bool {
+    HAS_UNREAD.load(Ordering::Relaxed)
+}
 
 pub(crate) fn mark_refused() {
     HAS_REFUSED.store(true, Ordering::Relaxed);

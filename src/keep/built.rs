@@ -2,7 +2,7 @@ use crate::lang::Lang;
 
 use super::Keep;
 
-const SMALLEST: usize = 200;
+const SMALLEST: usize = 500;
 const LONG_LINE: usize = 200;
 const SHORTEST_AVERAGE: usize = 50;
 const MAP_LINK: &str = "sourceMappingURL=";
@@ -23,7 +23,11 @@ pub(super) fn by_content(rel: &str, text: &str) -> Option<Keep> {
         }
         return links_a_map(text).then_some(Keep::Mapped);
     }
-    (lang == Lang::Json && is_a_map(text)).then_some(Keep::Mapped)
+    match lang {
+        Lang::TypeScript => links_a_map(text).then_some(Keep::Mapped),
+        Lang::Json => is_a_map(text).then_some(Keep::Mapped),
+        _ => None,
+    }
 }
 
 fn is_a_map(text: &str) -> bool {
@@ -49,7 +53,8 @@ fn links_a_map(text: &str) -> bool {
         .iter()
         .filter_map(|start| last.strip_prefix(start))
         .filter_map(|comment| comment.trim_start().strip_prefix(MAP_LINK))
-        .any(|url| !url.trim_end_matches("*/").trim().is_empty())
+        .map(|url| url.trim_end_matches("*/").trim())
+        .any(|url| !url.is_empty() && !url.contains([' ', '\t', '"', '\'', '`']))
 }
 
 fn is_minified(text: &str, is_script: bool) -> bool {
