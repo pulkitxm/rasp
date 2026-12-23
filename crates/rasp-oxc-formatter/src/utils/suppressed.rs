@@ -19,12 +19,13 @@ use crate::{
 ///
 /// A cast target keeps its source cast parentheses (see `write_suppressed_cast_target`).
 ///
+/// The comments behind the start of the span are a part of the verbatim range: `(/* c */ a), b`.
+///
 /// `needs_parentheses` promises a PARENTHESIZED output, not a formatter pair:
 /// on the cast path the kept source parens satisfy it (a formatter pair on top would print `((x))`),
 /// so callers must not add parens of their own around this call.
 pub fn write_suppressed_expression(
     span: Span,
-    leading_comments_start: u32,
     needs_parentheses: bool,
     f: &mut JsFormatter<'_, '_>,
 ) {
@@ -32,7 +33,7 @@ pub fn write_suppressed_expression(
         return;
     }
 
-    format_leading_comments_and_open_paren(span, leading_comments_start, needs_parentheses, f);
+    format_leading_comments_and_open_paren(span, span.start, needs_parentheses, f);
     FormatSuppressedNode(span).fmt(f);
     if needs_parentheses {
         // The trailing run before a surviving source `)` prints inside the pair (the verbatim node is one line, no group breaks for it);

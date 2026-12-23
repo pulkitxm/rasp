@@ -623,12 +623,7 @@ fn format_union_types<'a>(
         if suppressed_node_span == element_span
             || f.comments().has_trailing_suppression_comment(element_span.end)
         {
-            write_suppressed_expression(
-                element_span,
-                element_span.start,
-                element.needs_parentheses(f),
-                f,
-            );
+            write_suppressed_expression(element_span, element.needs_parentheses(f), f);
         } else if should_hug {
             write!(f, [element]);
         } else if !f.comments().has_comment_before(element_span.start)

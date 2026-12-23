@@ -4342,6 +4342,12 @@ for (const {a,  /* d */  b} // prettier-ignore
 of d) d;
 ";
 
+const IGNORED_SEQUENCES: &str = "x = /* prettier-ignore */ ((/* c2 */ b), c);
+x = /* prettier-ignore */ ((b), c   +1);
+f(/* prettier-ignore */ ((/* c2 */ b), c   +1));
+x = /* c1 */ /* prettier-ignore */ ((/* c2 */ b), c   +1);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5700,6 +5706,11 @@ fn a_comment_behind_the_return_type_of_a_method_stays_on_its_line() {
 #[test]
 fn an_ignored_left_side_of_a_loop_stays_as_it_is() {
     assert_matches_prettier("a.js", IGNORED_LEFT_SIDES_OF_A_LOOP);
+}
+
+#[test]
+fn the_comments_in_an_ignored_sequence_print_once() {
+    assert_matches_prettier("a.js", IGNORED_SEQUENCES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

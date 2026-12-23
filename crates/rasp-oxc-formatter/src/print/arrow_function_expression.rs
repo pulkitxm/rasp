@@ -901,7 +901,7 @@ fn format_sequence_with_leading_comment<'a, 'b>(
         if is_suppressed {
             // The single owner keeps a cast target's source parens (`() => /** @type {A} */ (a, b)`),
             // which double as the sequence-body parens this site otherwise forces.
-            write_suppressed_expression(sequence_span, leading_comments_start, true, f);
+            write_suppressed_expression(sequence_span, true, f);
         } else {
             format_leading_comments_and_open_paren(sequence_span, leading_comments_start, true, f);
             write!(f, format_body);
