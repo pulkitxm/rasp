@@ -17,7 +17,7 @@ Each file is formatted with the `rustfmt.toml` and the edition that apply to it 
 | 1,000 packages of 706 repositories, from crates.io | 28,190 | 28,167 | 17 | 1 | 5 |
 | Rust 1.100.1 source tree without its `vendor` folder: compiler, library, tests, rustfmt, cargo, clippy, rust-analyzer | 52,612 | 50,892 | 1,621 | 90 | 9 |
 | 25 made-up `rustfmt.toml` files that together set every stable option, 600 real files each | 15,000 | 14,984 | 7 | 2 | 7 |
-| The 28,190 files of the first row with seven options at once: `hex_literal_case`, `use_try_shorthand`, `use_field_init_shorthand`, `match_block_trailing_comma`, `remove_nested_parens`, `force_explicit_abi` and `style_edition = "2024"` | 28,190 | @S | 18 | 2 | @O |
+| The 28,190 files of the first row with seven options at once: `hex_literal_case`, `use_try_shorthand`, `use_field_init_shorthand`, `match_block_trailing_comma`, `remove_nested_parens`, `force_explicit_abi` and `style_edition = "2024"` | 28,190 | 28,155 | 18 | 2 | 15 |
 
 "Refused by both" are files with a syntax error or that are not UTF-8. "Left alone by rasp" are files that rustfmt would damage, see below. The other files:
 
@@ -26,6 +26,8 @@ Each file is formatted with the `rustfmt.toml` and the edition that apply to it 
 - 5 files, one of bigdecimal and four tests of the compiler such as `tests/ui/macros/stringify.rs`, have macro calls whose tokens rustfmt changes, for example `m!(0 . 1)` to `m!(0.1)`. rasp keeps those calls as they are.
 - 4 files of nalgebra 0.33.0 in the Rust source tree start with `#![rustfmt::skip]` and have Windows line endings, which rustfmt changes when it reads from standard input and rasp does not.
 - `tests/ui/span/auxiliary/transitive_dep_three.rs` of the compiler defines a macro in a macro. Every run of rustfmt moves the inner one further to the right.
+
+The 15 other files of the last row are 3 of the slow ones, the one of bigdecimal and 11 where rustfmt removes the `"C"` of `extern "C"` inside a macro call, which rasp keeps. The last row has one more file that both refuse, a broken file of pin-project whose own configuration turns formatting off, and one more that rasp leaves alone, because rustfmt deletes a comment line from it.
 
 ## Result against nightly rustfmt 1.11.0
 
@@ -41,7 +43,7 @@ Each file is formatted with the `rustfmt.toml` and the edition that apply to it 
 | Left alone by rasp | 38 |
 | rustfmt took more than 60 seconds | 3 |
 
-In 35 of the 40, the nightlies use other widths than the release inside `macro_rules!`: with only the stable options of the same `rustfmt.toml`, rasp and the release give the same text for them, and the nightlies do not. In one, an attribute in a macro is wrapped by `format_strings` with those other widths. In one, rustfmt moves a macro inside a macro further to the right in every run. In the last three, rustfmt changes the value of a string inside a macro. For 5 of the 38 files that rasp leaves alone, rustfmt never settles either. In the other 33, rasp found that a token, a string or a comment would change. Two of them were examined by hand and are damaged by rustfmt: in one a `where` ends up behind `//`, in the other a closing brace.
+In 35 of the 40, the nightlies use other widths than the release inside `macro_rules!`: with only the stable options of the same `rustfmt.toml`, rasp and the release give the same text for them, and the nightlies do not. In one, an attribute in a macro is wrapped by `format_strings` with those other widths. In one, rustfmt moves a macro inside a macro further to the right in every run. In the last three, rustfmt changes the value of a string inside a macro. For 5 of the 38 files that rasp leaves alone, rustfmt never settles either. In the other 33, rasp found that a token, a string or a comment would change. Five of them were examined by hand and are damaged by rustfmt: in one a `where` ends up behind `//`, in one a closing brace, and in three `format_strings` cuts a string in the middle of `\n` or `\\`.
 
 `blank_lines_lower_bound` above `blank_lines_upper_bound` makes rustfmt add lines in every run. rasp reports that formatting never settles and leaves the files alone.
 
