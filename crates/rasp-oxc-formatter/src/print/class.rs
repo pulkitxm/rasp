@@ -352,14 +352,19 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
             //
             // The logic here ensures these comments are formatted as trailing comments
             // after the class name, maintaining their position before the extends clause.
-            // Only those before the first heritage keyword: the ones after it lead the heritage (`extends // c` + break + `B`),
-            // so `B` still starts the line after an own-line one (FORMATTER_POLICY "Comment placement")
             let first_heritage = super_class
                 .as_ref()
                 .map(|super_class| super_class.span().start)
                 .or_else(|| implements.first().map(|implements| implements.span().start));
             if let Some(first_heritage) = first_heritage {
-                let (comments, _) = f.context().comments().split_at_token_before(first_heritage);
+                let comments = if self.id.is_some() || type_parameters.is_some() {
+                    f.context().comments().comments_trailing_name_before_heritage(
+                        first_heritage,
+                        super_class.is_some(),
+                    )
+                } else {
+                    f.context().comments().split_at_token_before(first_heritage).0
+                };
                 if comments.iter().any(Comment::preceded_by_newline) {
                     indent(&FormatTrailingComments::Comments(comments)).fmt(f);
                 } else {

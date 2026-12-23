@@ -433,6 +433,29 @@ impl<'a> Comments<'a> {
         (&[], comments)
     }
 
+    /// The comments in front of the first type of a heritage clause that trail the name (Prettier's `handleClassComments`):
+    /// those before the keyword, and behind it the ones that end their line.
+    /// Behind the keyword of a superclass it takes those on their own line too: `class A extends // c⏎ B` -> `class A // c⏎ extends B`.
+    pub(crate) fn comments_trailing_name_before_heritage(
+        &self,
+        first_heritage: u32,
+        is_superclass: bool,
+    ) -> &'a [Comment] {
+        let (before_keyword, after_keyword) = self.split_at_token_before(first_heritage);
+        let count = after_keyword
+            .iter()
+            .take_while(|comment| {
+                let trails_name = if is_superclass {
+                    comment.preceded_by_newline() || comment.followed_by_newline()
+                } else {
+                    !comment.preceded_by_newline() && comment.followed_by_newline()
+                };
+                trails_name && !self.is_type_cast_comment(comment)
+            })
+            .count();
+        &self.comments_before(first_heritage)[..before_keyword.len() + count]
+    }
+
     /// Comments sitting between `pos` and a closing source paren (a lexical byte scan, see the module doc).
     /// `None` when there is no such comment or another token intervenes.
     pub(crate) fn comments_before_closing_paren(&self, pos: u32) -> Option<&'a [Comment]> {

@@ -23,6 +23,18 @@ function b(c: // d
   \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\" | \"ffffffffffffffffffffffffffffffffffffffffff\") {}
 ";
 
+const HERITAGE_COMMENTS: &str = "class A extends // é
+B { c }
+class D<T> extends
+/* e */ F implements G { h }
+class I implements // j
+K { l }
+interface M extends /* n */
+O { p }
+a = class extends // q
+R {}
+";
+
 const TYPE_ARGUMENTS: &str = "const a = useState<
   // é
   B
@@ -1159,6 +1171,11 @@ two */]
 #[test]
 fn a_comment_in_front_of_a_union_is_indented_with_it() {
     assert_matches_prettier("union.ts", UNION_COMMENTS);
+}
+
+#[test]
+fn a_comment_behind_a_heritage_keyword_goes_behind_the_name() {
+    assert_matches_prettier("heritage.ts", HERITAGE_COMMENTS);
 }
 
 #[test]

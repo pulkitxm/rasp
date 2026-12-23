@@ -1915,12 +1915,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSInterfaceDeclaration<'a>> {
                 return;
             };
 
-            // Those before the keyword trail the id; the ones after it lead the first type
-            // (`extends // c` + break + `B`), so `B` still starts the line after an own-line one
-            let (before_keyword, after_keyword) =
-                f.context().comments().split_at_token_before(first_extend.span().start);
-            write!(f, FormatTrailingComments::Comments(before_keyword));
-            let own_line_block = class::has_own_line_block(after_keyword);
+            let first_start = first_extend.span().start;
+            let comments = f.context().comments();
+            let trailing = comments.comments_trailing_name_before_heritage(first_start, false);
+            write!(f, FormatTrailingComments::Comments(trailing));
+            let own_line_block =
+                class::has_own_line_block(f.context().comments().comments_before(first_start));
 
             if extends.len() > 1 {
                 write!(
