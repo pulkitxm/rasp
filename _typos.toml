@@ -9,6 +9,7 @@ extend-ignore-re = ["`[0-9a-f]{12}`"]
 abd = "abd"
 fpr = "fpr"
 seh = "seh"
+styl = "styl"
 writeable = "writeable"
 
 [default.extend-identifiers]
