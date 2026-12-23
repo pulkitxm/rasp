@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 use rasp_rustfmt::{Module, Modules, declared_modules, may_skip_modules};
-use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
+use rayon::iter::{IntoParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
 
 use super::rust::is_rust;
 
@@ -201,13 +201,24 @@ impl Scope {
             .collect();
         let mut files = sources(package);
         files.extend(roots.iter().map(|root| root.file.clone()));
-        let opts_out = files
-            .par_iter()
-            .any(|file| read(file).is_some_and(|text| may_skip_modules(&text)));
-        if !opts_out {
+        let may_skip = files.par_iter().any(|file| {
+            read(file).is_some_and(|text| {
+                may_skip_modules(&text) && {
+                    let modules = declared_modules(&text);
+                    modules.opts_out || !modules.skipped.is_empty()
+                }
+            })
+        });
+        if !may_skip {
             return;
         }
-        let mut known = BTreeMap::new();
+        let mut known: BTreeMap<PathBuf, Modules> = files
+            .into_par_iter()
+            .filter_map(|file| {
+                let modules = declared_modules(&read(&file)?);
+                Some((file, modules))
+            })
+            .collect();
         let mut skipped = Vec::new();
         let mut waiting: Vec<Source> = roots.iter().cloned().collect();
         let mut seen = HashSet::new();
