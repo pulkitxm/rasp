@@ -570,30 +570,53 @@ static KEY_HEADER: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new("-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----")
         .ok()
 });
-static KEY_BODY: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    let gap = r#"(?:\\[nrt]|\s[._]\s|[\s\\"'`+,|>*\#&])+"#;
-    Regex::new(&format!(
-        "^(?s:.{{0,300}}?)(?:[A-Za-z0-9+/]{{40}}|[A-Za-z0-9+/]{{20,}}{gap}[A-Za-z0-9+/]{{20}}|(?:[A-Za-z0-9+/]{{16,}}{gap}){{2}}[A-Za-z0-9+/]{{8}})"
-    ))
-    .ok()
-});
-static KEY_ESCAPE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?i)\\/|(?:\\u00|\\x|%)2[bf]").ok());
+static KEY_LINE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new("^(?s:.{0,300}?)[A-Za-z0-9+/]{40}").ok());
 static KEY_PIECE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+/]{16}").ok());
-const KEY_BODY_READ: usize = 1000;
+static KEY_FIELD: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"[A-Za-z][A-Za-z-]*: [^\r\n\\]*").ok());
+const KEY_BODY_READ: usize = 4096;
+const SHORTEST_KEY: usize = 60;
+const MOST_LETTERS_PER_DIGIT: usize = 30;
 
-fn holds_a_key(body: &str) -> bool {
+fn matches(regex: &LazyLock<Option<Regex>>, text: &str) -> bool {
+    regex.as_ref().is_some_and(|regex| regex.is_match(text))
+}
+
+fn holds_a_key(body: &str, closed: bool) -> bool {
+    matches(&KEY_LINE, body) || closed && is_all_key(body)
+}
+
+fn is_all_key(body: &str) -> bool {
     let start = body
         .get(..body.floor_char_boundary(KEY_BODY_READ))
         .unwrap_or(body);
-    let (Some(escape), Some(key)) = (KEY_ESCAPE.as_ref(), KEY_BODY.as_ref()) else {
+    let Some(field) = KEY_FIELD.as_ref() else {
         return false;
     };
-    key.is_match(&escape.replace_all(start, "/"))
+    let rest = field.replace_all(start, "").replace(" . ", " ");
+    let mut key = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                let next = chars.as_str().chars().next();
+                if matches!(next, Some('n' | 'r' | 't')) {
+                    _ = chars.next();
+                }
+            }
+            'A'..='Z' | 'a'..='z' | '0'..='9' | '+' | '/' => key.push(c),
+            '=' | '"' | '\'' | '`' | ',' | '|' | '>' | '*' | '#' | '&' | '_' | '%' => {}
+            _ if c.is_whitespace() => {}
+            _ => return false,
+        }
+    }
+    let digits = key.chars().filter(char::is_ascii_digit).count();
+    key.len() >= SHORTEST_KEY && digits * MOST_LETTERS_PER_DIGIT >= key.len()
 }
 
-fn holds_a_piece_of_a_key(body: &str) -> bool {
-    KEY_PIECE.as_ref().is_some_and(|piece| piece.is_match(body))
+fn shows_a_key(line: &str, closed: bool) -> bool {
+    matches(&KEY_PIECE, line) || holds_a_key(line, closed)
 }
 
 struct PrivateKey {
@@ -601,14 +624,15 @@ struct PrivateKey {
     end: usize,
 }
 
-fn private_keys(text: &str, holds: fn(&str) -> bool) -> impl Iterator<Item = PrivateKey> {
+fn private_keys(text: &str, holds: fn(&str, bool) -> bool) -> impl Iterator<Item = PrivateKey> {
     KEY_HEADER
         .iter()
         .flat_map(|re| re.find_iter(text))
         .filter_map(|header| {
             let after = text.get(header.end()..)?;
-            let body = after.split("-----").next().unwrap_or(after);
-            holds(body).then(|| PrivateKey {
+            let end = after.find("-----");
+            let body = end.and_then(|end| after.get(..end)).unwrap_or(after);
+            holds(body, end.is_some()).then(|| PrivateKey {
                 header: header.range(),
                 end: header.end() + body.len(),
             })
@@ -646,7 +670,7 @@ pub(crate) fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
     let spans: Vec<(usize, usize)> = SECRET_PATTERNS
         .iter()
         .flat_map(|(_, re)| re.find_iter(line).map(|m| (m.start(), m.end())))
-        .chain(private_keys(line, holds_a_piece_of_a_key).map(|key| (key.header.start, key.end)))
+        .chain(private_keys(line, shows_a_key).map(|key| (key.header.start, key.end)))
         .collect();
     if spans.is_empty() {
         return std::borrow::Cow::Borrowed(line);

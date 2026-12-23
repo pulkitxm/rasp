@@ -129,10 +129,23 @@ fn a_header_without_a_key_is_no_secret() {
     assert!(!report.contains("private key"), "{report}");
 }
 
+fn wrapped(kind: &str, key: &str, width: usize, end: &str) -> String {
+    let lines: Vec<&str> = key
+        .as_bytes()
+        .chunks(width)
+        .map(|line| std::str::from_utf8(line).unwrap())
+        .collect();
+    format!(
+        "{}{end}Proc-Type: 4,ENCRYPTED{end}DEK-Info: AES-256-CBC,0A1B2C3D{end}{end}{}{end}-----END {kind}PRIVATE KEY-----",
+        header(kind),
+        lines.join(end)
+    )
+}
+
 #[test]
 fn a_key_in_pieces_is_found_and_hidden() {
     let dir = tempfile::tempdir().unwrap();
-    let short: String = body_start(64);
+    let short = body_start(64).replace(['A', 'H', 'O'], "7");
     let (left, right) = short.split_at(32);
     let thirds = [&short[..20], &short[20..40], &short[40..]];
     let slashed = format!("{}\\/{}\\/{}", &short[..24], &short[24..45], &short[45..]);
@@ -147,7 +160,7 @@ fn a_key_in_pieces_is_found_and_hidden() {
         (
             "three.c",
             format!(
-                "char *key = \"{}\\n\"\r\n  \"{}\"\r\n  \"{}\"\r\n  \"{}\\n\";\r\n",
+                "char *key = \"{}\\n\"\r\n  \"{}\"\r\n  \"{}\"\r\n  \"{}\\n\"\r\n  \"-----END EC PRIVATE KEY-----\";\r\n",
                 header("EC "),
                 thirds[0],
                 thirds[1],
@@ -157,30 +170,20 @@ fn a_key_in_pieces_is_found_and_hidden() {
         (
             "dots.php",
             format!(
-                "<?php\n$key = '{}' . \"\\n\" .\n  '{left}' . '{right}';\n",
+                "<?php\n$key = '{}' . \"\\n\" .\n  '{left}' . '{right}' . '-----END PRIVATE KEY-----';\n",
                 header("")
             ),
         ),
         (
             "basic.vb",
             format!(
-                "Dim key = \"{}\" & _\r\n  \"{left}\" & _\r\n  \"{right}\"\r\n",
+                "Dim key = \"{}\" & _\r\n  \"{left}\" & _\r\n  \"{right}\" & _\r\n  \"-----END PRIVATE KEY-----\"\r\n",
                 header("")
             ),
         ),
-        (
-            "narrow.pem",
-            format!(
-                "{}\n{}\n-----END PRIVATE KEY-----",
-                header(""),
-                short
-                    .as_bytes()
-                    .chunks(16)
-                    .map(|line| std::str::from_utf8(line).unwrap())
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            ),
-        ),
+        ("one.pem", wrapped("DSA ", &short, 1, "\n")),
+        ("three.pem", wrapped("RSA ", &short, 3, "\r\n")),
+        ("sixteen.pem", wrapped("", &short, 16, "\n")),
         (
             "escaped.json",
             format!(
@@ -190,7 +193,11 @@ fn a_key_in_pieces_is_found_and_hidden() {
         ),
         (
             "query.txt",
-            format!("key={}%0A{}\n", header(""), slashed.replace("\\/", "%2F")),
+            format!(
+                "key={}%0A{}%0A-----END PRIVATE KEY-----\n",
+                header(""),
+                slashed.replace("\\/", "%2F")
+            ),
         ),
     ];
     for (file, text) in &files {
@@ -220,6 +227,27 @@ fn code_after_a_header_is_no_key() {
             "template.ts",
             format!(
                 "x = `{}\\n${{encodeBase64(exported)}}\\n-----END PRIVATE KEY-----`\n",
+                header("")
+            ),
+        ),
+        (
+            "encrypted.pod",
+            format!(
+                " {}\n Proc-Type: 4,ENCRYPTED\n DEK-Info: DES-EDE3-CBC,0A1B2C3D\n\n ...base64 encoded data...\n -----END RSA PRIVATE KEY-----\n",
+                header("RSA ")
+            ),
+        ),
+        (
+            "cert_test.go",
+            format!(
+                "key := \"{}\\n\" + base64.StdEncoding.EncodeToString([]byte(\"private-key-1\")) + \"\\n-----END PRIVATE KEY-----\\n\"\n",
+                header("")
+            ),
+        ),
+        (
+            "help.md",
+            format!(
+                "{}\nPaste the whole text of your own private key here, with every line of it, and save the 1 file\n-----END PRIVATE KEY-----\n",
                 header("")
             ),
         ),
