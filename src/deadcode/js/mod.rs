@@ -1324,6 +1324,7 @@ fn mocha_tests(root: &Path, dir: &Path, settings: &Json) -> Patterns {
         None if deep => specs.push("test".to_owned()),
         None => {}
     }
+    specs.retain(|spec| !spec.starts_with('!'));
     let mut left_out = Vec::new();
     for name in ["ignore", "exclude"] {
         if let Some(value) = settings.get(name) {
@@ -2796,12 +2797,14 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     }
                 }
             }
-            let patterns = parsed.patterns.iter().map(|pattern| {
-                let (sign, body) = scripts::signed(pattern);
-                let path = absolute(&ws.dir, body);
-                format!("{sign}{}", rel_path(root, Path::new(&path)))
-            });
-            config_patterns.push(Patterns::new(&patterns.collect::<Vec<_>>()));
+            for patterns in &parsed.commands {
+                let patterns = patterns.iter().map(|pattern| {
+                    let (sign, body) = scripts::signed(pattern);
+                    let path = absolute(&ws.dir, body);
+                    format!("{sign}{}", rel_path(root, Path::new(&path)))
+                });
+                config_patterns.push(Patterns::new(&patterns.collect::<Vec<_>>()));
+            }
             for (_, file) in &parsed.configs {
                 let path = PathBuf::from(absolute(&ws.dir, file));
                 if path.file_name().is_some_and(|name| name == "package.json") {
