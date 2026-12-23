@@ -1963,6 +1963,56 @@ a
 
 Prettier prints the first line as ` ```run id:[a] b&c `. rasp prints it as written.
 
+## Markdown: attribute lines of kramdown and Python-Markdown stay next to their block
+
+Jekyll, GitHub Pages and MkDocs give a block an id, a class or a table of contents with a line such as `{:toc}` or `{: .wide}` directly above or below it. Prettier 3.10.3 reads that line as text: it moves it into the list item, quote or table above it, and away from the heading it belongs to. The page then loses its table of contents, classes and ids. rasp keeps such a line as written, on its own line.
+
+With the source:
+
+```text
+* TOC
+{:toc}
+
+## Install *it*
+{: #install}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+{: .wide}
+```
+
+Prettier prints:
+
+```text
+- TOC
+  {:toc}
+
+## Install _it_
+
+{: #install}
+
+| a         | b   |
+| --------- | --- |
+| 1         | 2   |
+| {: .wide} |
+```
+
+rasp prints:
+
+```text
+- TOC
+{:toc}
+
+## Install _it_
+{: #install}
+
+| a   | b   |
+| --- | --- |
+| 1   | 2   |
+{: .wide}
+```
+
 ## Vue: a function as event handler stays as written
 
 Vue calls a function that is the whole event handler. Prettier 3.10.3 moves a longer one to a line of its own and ends the statements in it with a `;`. Vue 3.5 reads a handler that holds a `;` as statements and does not call the function, and Vue 2.7 does not compile a function without a name that starts on a new line.
