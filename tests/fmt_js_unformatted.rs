@@ -4732,6 +4732,24 @@ if (a  .b
 ) c;
 ";
 
+const COMMENTS_BEHIND_PARAMETERS_IN_FRONT_OF_BODIES: &str = "function f(a
+/* 1 */
+) /* c */
+{ b }
+function f(a // 1
+) /* c */ { b }
+function f(a, // 1
+) /* c */ { b }
+function f(a, b
+// 1
+) /* c */ /* d */ { b }
+class A { m(a
+/* 1 */
+) /* c */ { b } }
+x = function (a // 1
+) /* c */ { b }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -6251,26 +6269,6 @@ fn an_ignored_left_side_of_a_loop_keeps_its_parentheses() {
 }
 
 #[test]
-fn a_comment_in_front_of_a_function_body_stays_behind_those_of_the_parameters() {
-    assert_formats_to(
-        "a.js",
-        "function f(a
-/* 1 */
-) /* c */
-{ b }
-",
-        "function f(
-  a,
-  /* 1 */
-) /* c */
-{
-  b;
-}
-",
-    );
-}
-
-#[test]
 fn a_chain_in_the_callee_of_new_breaks_on_the_line_of_the_equals_sign() {
     assert_matches_prettier("a.js", CHAINS_IN_THE_CALLEE_OF_NEW);
 }
@@ -6363,6 +6361,11 @@ fn ignored_code_on_several_lines_breaks_what_is_around_it_in_markdown() {
             "<template>\n  <a :b='f(/* prettier-ignore */ a(\"x\",\n cccc), dddd)' />\n</template>\n<script>\n{code}</script>\n"
         ),
     );
+}
+
+#[test]
+fn comments_in_front_of_a_body_follow_the_ones_that_end_the_parameters() {
+    assert_matches_prettier("a.ts", COMMENTS_BEHIND_PARAMETERS_IN_FRONT_OF_BODIES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

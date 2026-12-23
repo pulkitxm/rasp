@@ -272,6 +272,8 @@ pub enum FormatTrailingComments<'a> {
     // (enclosing_span, preceding_span, following_span_start)
     Node((Span, Span, u32)),
     Comments(&'a [Comment]),
+    /// Behind printed ones that wait for the end of the line
+    BehindWaiting(&'a [Comment]),
     /// The second ones, in front of the first ones: these are the next to print
     AheadOf(&'a [Comment], &'a [Comment]),
 }
@@ -282,11 +284,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
             comments: impl IntoIterator<Item = &'a Comment>,
             printed_ahead_of: Option<u32>,
             lines_before_first: Option<usize>,
+            is_behind_waiting: bool,
             f: &mut JsFormatter<'_, 'a>,
         ) {
             let mut total_lines_before = 0;
             let mut previous_comment: Option<&Comment> = None;
-            let mut has_line_suffix = false;
+            let mut has_line_suffix = is_behind_waiting;
 
             for comment in comments {
                 let is_behind_line_comment = previous_comment.map_or_else(
@@ -372,7 +375,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                 );
 
                 if !comments.is_empty() {
-                    format_trailing_comments_impl(comments, None, None, f);
+                    format_trailing_comments_impl(comments, None, None, false, f);
                 }
 
                 if let Some((own_line, end_of_line)) = f
@@ -381,7 +384,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                     .comments_around_separator(*enclosing_span, *following_span_start)
                 {
                     let own_line_start = own_line.first().map(|comment| comment.span.start);
-                    format_trailing_comments_impl(end_of_line, own_line_start, None, f);
+                    format_trailing_comments_impl(end_of_line, own_line_start, None, false, f);
                     // The last one leads the next node: `a⏎/* b */, // c⏎d`
                     if let (Some(last_own), Some(last)) = (own_line.last(), end_of_line.last())
                         && !last_own.followed_by_newline()
@@ -405,7 +408,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                     } else {
                         is_in_array.then_some(1)
                     };
-                    format_trailing_comments_impl(own_line, None, lines_before, f);
+                    format_trailing_comments_impl(own_line, None, lines_before, false, f);
                     let comments = f.context_mut().comments_mut();
                     for comment in end_of_line {
                         comments.increment_printed_count(comment);
@@ -420,12 +423,15 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                     return;
                 }
 
-                format_trailing_comments_impl(*comments, None, None, f);
+                format_trailing_comments_impl(*comments, None, None, false, f);
+            }
+            Self::BehindWaiting(comments) => {
+                format_trailing_comments_impl(*comments, None, None, true, f);
             }
             Self::AheadOf(next, comments) => {
                 let Some(last) = comments.last() else { return };
                 let start = next.first().map(|comment| comment.span.start);
-                format_trailing_comments_impl(*comments, start, None, f);
+                format_trailing_comments_impl(*comments, start, None, false, f);
                 if !next.is_empty() {
                     f.context_mut().comments_mut().note_printed_ahead(next.len(), last);
                 }

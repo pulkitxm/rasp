@@ -55,7 +55,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
                     if !function.params.items.is_empty() || !matches!(function.parent(), AstNodes::MethodDefinition(_)))
                     && comments.iter().any(|comment| f.comments().is_type_cast_comment(comment)));
         if !comments.is_empty() && !moves_behind {
-            write!(f, [space(), FormatTrailingComments::Comments(comments)]);
+            write!(f, FormatTrailingComments::Comments(comments));
         }
 
         let parentheses_not_needed = if let AstNodes::ArrowFunctionExpression(arrow) = self.parent()
@@ -322,6 +322,7 @@ fn write_comments_behind_last_parameter<'a>(
         _ => None,
     };
     let comments = f.context().comments();
+    let mut is_behind_waiting = false;
     let comments = if let Some(return_type) = return_type {
         comments.get_trailing_comments(
             Span::new(list.span.start, return_type.span.end),
@@ -330,16 +331,19 @@ fn write_comments_behind_last_parameter<'a>(
         )
     } else if matches!(list.parent(), AstNodes::Function(function) if function.body.is_some())
         && !comments.has_comment_before(list.span.end)
-        // Those behind a line break or a line comment print behind them
-        && !comments
-            .all_comments_in_range(parameter.end, list.span.end)
-            .any(|comment| comment.is_line() || comment.preceded_by_newline())
     {
+        is_behind_waiting = comments
+            .all_comments_in_range(parameter.end, list.span.end)
+            .any(|comment| comment.is_line() || comment.preceded_by_newline());
         block_comments_in_front_of_body(list.span.end, f)
     } else {
         &[]
     };
-    write!(f, FormatTrailingComments::Comments(comments));
+    if is_behind_waiting {
+        write!(f, FormatTrailingComments::BehindWaiting(comments));
+    } else {
+        write!(f, FormatTrailingComments::Comments(comments));
+    }
 }
 
 /// Those behind the `)` or the return type up to the end of the line. A line comment goes into the body,
