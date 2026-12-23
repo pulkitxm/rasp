@@ -7,6 +7,7 @@ type Repo = {
   gone: string[];
   left: string[];
   waiting: string[];
+  swapped: boolean;
   files: number;
   lines: number;
   packages: number;
@@ -22,13 +23,14 @@ export const repos = data.repos as Repo[];
 export const all = repos.filter((row) => row.left.length === 0);
 export const failed = repos.filter((row) => row.failed);
 export const none = repos.filter((row) => row.gone.length === 0 && !row.failed);
-export const readIn = "0.1.6";
 export const some = repos.filter(
   (row) => row.gone.length > 0 && row.left.length > 0,
 );
 export const onlyEslint = none.filter((row) =>
   row.left.every((tool) => tool === "ESLint"),
 );
+
+export const swapped = repos.filter((row) => row.swapped);
 
 const tools = [...new Set(repos.flatMap((row) => [...row.gone, ...row.left]))];
 const having = (kind: "gone" | "left" | "waiting", name: string) =>

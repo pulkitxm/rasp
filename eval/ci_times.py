@@ -33,6 +33,8 @@ FOUND = [
 LEFT = re.compile(r"([\d,]+) files? could not be formatted")
 NPM = "--no-audit --no-fund --ignore-scripts --silent"
 KINDS = ("goes", "ready", "stays")
+NOT_RUN = re.compile(r"not installed|could not be installed|command not found")
+SILENT = "--diff"
 INPUTS = ("commit", "dir", "tools", "typos", "runs", "rasp")
 
 
@@ -94,34 +96,47 @@ def binaries(tool):
     return inner[0] if inner and not (box / name_of(tool)).exists() else box
 
 
-def install(tools, version, env, out):
+def once_measured(name, out, path, measure):
+    if name in out:
+        return
+    found = measure()
+    if found.get("exit") != 0:
+        raise ValueError(f"{name} was not installed: {found}")
+    out[name] = {**found, "date": today(), "machine": times.machine()}
+    path.write_text(json.dumps(out, indent=1))
+    print(name, found["s"], flush=True)
+
+
+def install(tools, version, env, path):
+    out = json.loads(path.read_text()) if path.exists() else {}
     for tool in [f"rasp@{version}", *tools]:
         box = folder_of(tool)
-        if tool in out:
-            continue
-        out[tool] = times.measure(
-            ["sh", "-c", install_script(tool, box)],
-            times.HOME,
-            env,
-            lambda tool=tool, box=box: empty(tool, box, env),
+        once_measured(
+            tool,
+            out,
+            path,
+            lambda tool=tool, box=box: times.measure(
+                ["sh", "-c", install_script(tool, box)],
+                times.HOME,
+                env,
+                lambda: empty(tool, box, env),
+            ),
         )
-        if out[tool].get("exit") != 0:
-            raise ValueError(f"{tool} was not installed: {out[tool]}")
-        out[tool]["date"] = today()
-        print(tool, out[tool]["s"], flush=True)
     box = folder_of(f"rasp@{version}")
-    name = f"rasp@{version} unpacked"
-    if name not in out:
-        out[name] = times.measure(["tar", "-xJf", ASSET], box, env)
-        if out[name].get("exit") != 0:
-            raise ValueError(f"rasp was not unpacked: {out[name]}")
-        out[name]["date"] = today()
+    once_measured(
+        f"rasp@{version} unpacked",
+        out,
+        path,
+        lambda: times.measure(["tar", "-xJf", ASSET], box, env),
+    )
     rasp = next(box.rglob("rasp"))
     for tool in sorted({name_of(tool) for tool in tools} & set(FETCHED_BY_RASP)):
-        name = f"rasp@{version} for {tool}"
-        if name not in out:
-            out[name] = {**fetched_by_rasp(tool, rasp, env), "date": today()}
-    return out
+        once_measured(
+            f"rasp@{version} for {tool}",
+            out,
+            path,
+            lambda tool=tool: fetched_by_rasp(tool, rasp, env),
+        )
 
 
 def fetched_by_rasp(tool, rasp, env):
@@ -201,6 +216,10 @@ def report(command, folder, env, box):
     _, code, tail = times.run_once(together([command], box), folder, env)
     left = LEFT.search(tail)
     found = findings(tail)
+    if NOT_RUN.search(tail):
+        raise ValueError(f"rasp missed a tool: {tail.strip()[-300:]}")
+    if code == 0 and SILENT not in command and not times.files_seen(tail):
+        raise ValueError(f"{command} checked no file: {tail.strip()[-300:]}")
     if code != 0 and found is None and not left:
         raise ValueError(f"rasp stopped with {code}: {tail.strip()[-300:]}")
     out = {"exit": code, "found": found or 0}
@@ -227,7 +246,6 @@ def migrate(step, root, folder, rasp, env):
         _, code, tail = times.run_once([str(rasp), "config", "migrate"], place, env)
         if code != 0:
             raise ValueError(f"rasp config migrate: {code} {tail.strip()[-300:]}")
-    return changed_files(root)
 
 
 def inputs(step, version):
@@ -266,7 +284,7 @@ def bench(step, root, rasp, env):
         written = changed_files(root)
         if written:
             raise ValueError(f"the step wrote {written[:3]} in {step['repo']}")
-        out["migrated"] = migrate(step, root, folder, rasp, env)
+        migrate(step, root, folder, rasp, env)
         commands = [rasp_command(rasp, line, folder) for line in step["rasp"]]
         out["rasp"] = times.measure(together(commands, box), folder, env, fresh)
         out["reports"] = [report(command, folder, env, box) for command in commands]
@@ -274,21 +292,31 @@ def bench(step, root, rasp, env):
     return out
 
 
-def total(step, side, installs, version):
+def needed(step, side, version):
     if side == "rasp":
-        extra = [f"rasp@{version}"] + [
+        return [f"rasp@{version}"] + [
             f"rasp@{version} for {name_of(tool)}"
             for tool in step["tools"]
             if name_of(tool) in FETCHED_BY_RASP
         ]
-    elif step["install"] == "goes":
-        extra = [tool for tool in step["tools"] if tool != "rustfmt"]
-    else:
-        extra = []
+    if step["install"] == "goes":
+        return [tool for tool in step["tools"] if tool != "rustfmt"]
+    return []
+
+
+def total(step, side, installs, version):
+    extra = needed(step, side, version)
     missing = [name for name in extra if name not in installs]
     if missing:
         raise ValueError(f"the install of {missing} was not measured")
     return round(step[side]["s"] + sum(installs[name]["s"] for name in extra), 3)
+
+
+def one_machine(rows):
+    machines = [row["machine"] for row in rows]
+    if any(machine != machines[0] for machine in machines):
+        raise ValueError("the steps and installs ran on different machines")
+    return machines[0]
 
 
 def survey_counts(report):
@@ -316,8 +344,8 @@ def collected(steps, results, installs, version):
                 raise ValueError(f"{key}: {side} did not finish")
             if code < 0:
                 raise ValueError(f"{key}: {side} crashed")
-        if any(found["exits"]) and not step.get("may_fail"):
-            raise ValueError(f"{key}: the step of the project fails: {found['exits']}")
+        if found["exits"] != step.get("exits", [0] * len(step["runs"])):
+            raise ValueError(f"{key}: the step of the project ends {found['exits']}")
         joined = {**step, **found}
         out.append(
             {
@@ -328,7 +356,6 @@ def collected(steps, results, installs, version):
                 "install": step["install"],
                 "tool_run_s": found["tool"]["s"],
                 "rasp_run_s": found["rasp"]["s"],
-                "rasp_runs": found["rasp"]["runs"],
                 "tool_s": total(joined, "tool", installs, version),
                 "rasp_s": total(joined, "rasp", installs, version),
                 "tool_fails": any(found["exits"]),
@@ -337,7 +364,6 @@ def collected(steps, results, installs, version):
                 "rasp_refused": sum(
                     part.get("refused", 0) for part in found["reports"]
                 ),
-                "migrated": found["migrated"],
             }
         )
     return out
@@ -355,6 +381,8 @@ def main():
     args = parser.parse_args()
     if args.task == "collect" and not args.survey:
         parser.error("collect needs --survey")
+    if args.task == "collect" and args.only:
+        parser.error("collect needs every step")
     steps = [step for step in load() if (args.only or "") in step["repo"]]
     clones = times.HOME / "ci-clones"
     results = times.HOME / "ci-results"
@@ -374,10 +402,8 @@ def main():
     elif args.task == "install":
         keep = {k: v for k, v in os.environ.items() if re.search("(?i)proxy|cert", k)}
         tools = sorted({t for step in steps for t in step["tools"] if "@" in t[1:]})
-        path = results / "installs.json"
-        found = json.loads(path.read_text()) if path.exists() else {}
-        install(tools, args.version, {**times.environment(), **keep}, found)
-        path.write_text(json.dumps(found, indent=1))
+        env = {**times.environment(), **keep}
+        install(tools, args.version, env, results / "installs.json")
     elif args.task == "run":
         rasp = next(folder_of(f"rasp@{args.version}").rglob("rasp"))
         for index, step in enumerate(steps):
@@ -400,14 +426,16 @@ def main():
             found[key] = measured(result(step), step, args.version)
             if not found[key]:
                 raise ValueError(f"{key} was not measured with these inputs")
-        machines = [row["machine"] for row in found.values()]
-        if any(machine != machines[0] for machine in machines):
-            raise ValueError("the steps ran on different machines")
-        dates = {row["date"] for row in [*found.values(), *installs.values()]}
+        names = {f"rasp@{args.version} unpacked"}
+        for step in steps:
+            for side in ("tool", "rasp"):
+                names.update(needed(step, side, args.version))
+        rows = [*found.values(), *(installs[name] for name in sorted(names))]
+        dates = {row["date"] for row in rows}
         data = {
             "rasp": args.version,
             "dates": sorted({min(dates), max(dates)}),
-            "machine": machines[0],
+            "machine": one_machine(rows),
             "survey": survey_counts(json.loads(args.survey.read_text())),
             "install_s": installs[f"rasp@{args.version}"]["s"],
             "unpack_s": installs[f"rasp@{args.version} unpacked"]["s"],

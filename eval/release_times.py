@@ -284,9 +284,11 @@ def measure(command, folder, env, before=None):
     for _ in range(repeats(seconds) - 1):
         if before:
             before()
-        again, late, _ = run_once(command, folder, env)
-        if late is None:
+        again, other, said = run_once(command, folder, env)
+        if other is None:
             return {"over_s": LIMIT}
+        if other != code:
+            raise ValueError(f"{command} ended with {code}, then {other}: {said}")
         times.append(again)
     out = {
         "s": round(statistics.median(times), 4),

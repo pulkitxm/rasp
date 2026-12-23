@@ -9,14 +9,12 @@ type Step = {
   install: string;
   tool_run_s: number;
   rasp_run_s: number;
-  rasp_runs: number;
   tool_s: number;
   rasp_s: number;
   tool_fails: boolean;
   rasp_fails: boolean;
   rasp_found: number;
   rasp_refused: number;
-  migrated: string[];
 };
 
 export const steps = data.steps as Step[];

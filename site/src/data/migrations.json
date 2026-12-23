@@ -1,1463 +1,1918 @@
 {
-  "rasp": "0.1.6",
-  "date": "2026-12-23",
-  "survey": 390,
-  "weight": {
-    "repos": 138,
-    "files": 341,
-    "file_repos": 125,
-    "packages": 614,
-    "package_repos": 88,
-    "scripts": 539,
-    "script_repos": 81,
-    "lock_repos": 19,
-    "lock_median": 1074,
-    "lock_most": {
-      "repo": "elementor/elementor",
-      "lines": 42903,
-      "gone": 5345
-    }
+ "rasp": "0.1.6",
+ "date": "2026-12-23",
+ "survey": 390,
+ "weight": {
+  "repos": 138,
+  "files": 341,
+  "file_repos": 125,
+  "packages": 614,
+  "package_repos": 88,
+  "scripts": 539,
+  "script_repos": 81,
+  "lock_repos": 19,
+  "lock_median": 1074,
+  "lock_most": {
+   "repo": "elementor/elementor",
+   "lines": 42903,
+   "gone": 5345
+  }
+ },
+ "repos": [
+  {
+   "repo": "SerenityOS/serenity",
+   "commit": "8a1b92ca218615cecd683ad6908dd0b4b183153b",
+   "gone": [
+    "pre-commit"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -11,
+   "packages": 0,
+   "lock_lines": null
   },
-  "repos": [
-    {
-      "repo": "SerenityOS/serenity",
-      "commit": "8a1b92ca218615cecd683ad6908dd0b4b183153b",
-      "gone": ["pre-commit"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -11,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "alibaba/MNN",
-      "commit": "b94c7d2665ae4cad66a29027f0e20fad5618d3da",
-      "gone": ["pre-commit"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -20,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "electron/electron",
-      "commit": "54b8578b4db6f629df14f2ee884235863ef710c8",
-      "gone": ["Husky"],
-      "left": ["ESLint", "lint-staged"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "v8/v8",
-      "commit": "9edcc1164947ed523be2c2b67961b284a551764b",
-      "gone": ["Flake8"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -5,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "scylladb/seastar",
-      "commit": "4fda50e02d7e9b698c7b4b40a13eeff580ec9d97",
-      "gone": ["pre-commit"],
-      "left": ["Black"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -2,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "duixcom/Duix-Avatar",
-      "commit": "1328feb5871448c8fa3d0e45b3bbc87e7c1d458a",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "bkaradzic/bgfx",
-      "commit": "480b30456b652d39d5bff0e2cdba07755f3bb910",
-      "gone": ["pre-commit"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -8,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "carbon-language/carbon-lang",
-      "commit": "428a0800cc5db428a7b13c2f8c5fa21a8e362ba6",
-      "gone": [],
-      "left": ["ESLint", "pre-commit"],
-      "waiting": [
-        "check-case-conflict",
-        "check-executables-have-shebangs",
-        "check-symlinks",
-        "check-yaml",
-        "rumdl",
-        "check-google-doc-style",
-        "markdown-toc",
-        "check-copyright",
-        "check-links"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 408,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "espressif/arduino-esp32",
-      "commit": "271107657d2883282d3830cc42f1cf0a250fa019",
-      "gone": [],
-      "left": ["Flake8", "pre-commit"],
-      "waiting": [
-        "check-case-conflict",
-        "check-symlinks",
-        "debug-statements",
-        "destroyed-symlinks",
-        "clang-format",
-        "shellcheck",
-        "bashate",
-        "vale"
-      ],
-      "failed": null,
-      "files": 2,
-      "lines": 171,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "taosdata/TDengine",
-      "commit": "e31c915666f79d461a7c39b9e25c5777b01a2e12",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": ["check-yaml", "cppcheck"],
-      "failed": null,
-      "files": 1,
-      "lines": 27,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "PDFMathTranslate/PDFMathTranslate",
-      "commit": "4bb97bab1d27a2d5acac4e982e2031603e660b04",
-      "gone": ["Flake8", "pre-commit"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": -1,
-      "lines": -1,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "nordtheme/nord",
-      "commit": "1cef71605416a222e57225b544540ce0fcec18d4",
-      "gone": [],
-      "left": ["ESLint", "Husky", "lint-staged"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "DouyinFE/semi-design",
-      "commit": "7db305200a2b0fd2b20f0559819f2fa55631e2ba",
-      "gone": ["lint-staged"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 1,
-      "lines": 0,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "theme-next/hexo-theme-next",
-      "commit": "b062274e94d232ce05dded1a4965ceb63cf60d70",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 1,
-      "lines": 1,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "cube-js/cube-ui-kit",
-      "commit": "77a7119ae35295c4b2797e80b7d54a6d3f98f3d9",
-      "gone": ["Husky", "lint-staged"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": -4,
-      "lines": 2,
-      "packages": 2,
-      "lock_lines": null
-    },
-    {
-      "repo": "tabler/tabler",
-      "commit": "897d0daddc0b45e31716f7c18a3e304fbc8cf98b",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "withastro/docs",
-      "commit": "f92b36855b71ef174d4f9466586a68a528fcd78a",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "DataRecce/recce",
-      "commit": "af9e57120da529041a6bd7403e8d5762bf7ea95b",
-      "gone": ["Black", "isort"],
-      "left": ["Flake8", "pre-commit"],
-      "waiting": ["check-yaml"],
-      "failed": null,
-      "files": 1,
-      "lines": 38,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "Blockception/Minecraft-bedrock-json-schemas",
-      "commit": "20fde494ae80b55146c5e17c49fd12dc021ac833",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "supabase-community/supabase-graphql-example",
-      "commit": "504560d3124a76e36100a310e0d7f714df52d1bc",
-      "gone": ["Husky", "lint-staged"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": -1,
-      "lines": -6,
-      "packages": 2,
-      "lock_lines": null
-    },
-    {
-      "repo": "less/less.js",
-      "commit": "713331655e437401dfea6cd233893a69762734e1",
-      "gone": ["Husky"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": -1,
-      "lines": 6,
-      "packages": 1,
-      "lock_lines": 16
-    },
-    {
-      "repo": "tyriis/home-ops",
-      "commit": "2269a3428a6e90c5a40ae63b8023d7f8a737923a",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": [
-        "doctoc",
-        "check-case-conflict",
-        "check-executables-have-shebangs",
-        "check-illegal-windows-names",
-        "check-shebang-scripts-are-executable",
-        "check-symlinks",
-        "check-vcs-permalinks",
-        "destroyed-symlinks",
-        "fix-byte-order-marker",
-        "no-commit-to-branch",
-        "check-xml",
-        "check-yaml",
-        "yamllint",
-        "remove-crlf",
-        "remove-tabs",
-        "fix-smartquotes",
-        "fix-ligatures",
-        "forbid-bidi-controls",
-        "markdownlint-fix",
-        "forbid-secrets",
-        "gitleaks",
-        "actionlint"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 285,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "ArchiveBox/ArchiveBox",
-      "commit": "4dd55ef608dc4e93f669d3aa3bd31a2f1c61f342",
-      "gone": [],
-      "left": ["Flake8", "pre-commit"],
-      "waiting": [
-        "yesqa",
-        "pyupgrade",
-        "add-trailing-comma",
-        "check-ast",
-        "check-yaml",
-        "check-symlinks",
-        "destroyed-symlinks",
-        "check-case-conflict",
-        "check-illegal-windows-names",
-        "check-shebang-scripts-are-executable",
-        "fix-byte-order-marker",
-        "debug-statements",
-        "forbid-submodules",
-        "name-tests-test"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 99,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "Dictionarry-Hub/profilarr",
-      "commit": "f0064576e2ab34433d28cda2d7f38dba42863cc6",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "terraform-aws-modules/terraform-aws-security-group",
-      "commit": "b3c1b2e8beff9671960f874f5569d77c803b0127",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": [
-        "terraform_fmt",
-        "terraform_wrapper_module_for_each",
-        "terraform_docs",
-        "terraform_tflint",
-        "terraform_validate"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 35,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "theepicsaxguy/homelab",
-      "commit": "a89dc2ffdaac504237b5920d1c2cd47de8086382",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": ["vale"],
-      "failed": null,
-      "files": 1,
-      "lines": 3,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "EtienneLescot/n8n-as-code",
-      "commit": "1bf5880d8d70e40af5c8b743e2daabf608e0a276",
-      "gone": ["Lefthook"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -13,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "terraform-aws-modules/terraform-aws-lambda",
-      "commit": "a3aef1392880f02f6b52bbd553c4d12f565541db",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": [
-        "terraform_fmt",
-        "terraform_wrapper_module_for_each",
-        "terraform_docs",
-        "terraform_tflint",
-        "terraform_validate"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 35,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "DoD-Platform-One/bigbang",
-      "commit": "d2f4f6ff352e8c4b77eaf143978843b5a8ae9091",
-      "gone": ["Lefthook"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 4,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "aws-ia/terraform-aws-eks-blueprints-addons",
-      "commit": "47c4a913f5a45dc9d43ae537891398814064c9db",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": [
-        "terraform_fmt",
-        "terraform_validate",
-        "terraform_docs",
-        "terraform_tflint"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 39,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "awslabs/ai-on-eks",
-      "commit": "1a38f3417f9e3ce77652eb3f72be180eef79df4f",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": [
-        "terraform_fmt",
-        "terraform_docs",
-        "terraform_tflint",
-        "terraform_validate"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 43,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "yadm-dev/yadm",
-      "commit": "bbb58e6625de5d934fd49b4b81c1981e137e3057",
-      "gone": ["Black", "isort", "Flake8"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": -1,
-      "lines": -3,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "rwlove/home-ops",
-      "commit": "8baa5f44c37e74e30e9e5345e393b1a027d1cc15",
-      "gone": [],
-      "left": ["Flake8", "pre-commit"],
-      "waiting": [
-        "check-yaml",
-        "check-symlinks",
-        "gitleaks",
-        "yamllint",
-        "markdownlint-cli2",
-        "actionlint"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 122,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "postgres-ai/database-lab-engine",
-      "commit": "20a00310581eb81b7244e5e11d4db6a5d7f02b44",
-      "gone": [],
-      "left": ["ESLint", "pre-commit"],
-      "waiting": ["gitleaks"],
-      "failed": null,
-      "files": 1,
-      "lines": 3,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "verdaccio/verdaccio",
-      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
-      "gone": ["Husky"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -9,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "bernaferrari/FigmaToCode",
-      "commit": "d279a7149cc305da2b8fad8072b7a230068a0395",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "pheralb/svgl",
-      "commit": "69f2cee92685f6e933ac7b1d9c9ba81c56568ca2",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "ember-cli/ember-cli",
-      "commit": "b4eac1a20fabeabff93fa65772860fa920191420",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "linkwarden/linkwarden",
-      "commit": "9c83eff065611f237ea8f433106fdd312768d32e",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 1,
-      "lines": 7,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "ben-rogerson/twin.macro",
-      "commit": "e1b2f7abe8da358669d0c49995ecda6912cd1476",
-      "gone": ["lint-staged"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 1,
-      "lines": 2,
-      "packages": 1,
-      "lock_lines": 598
-    },
-    {
-      "repo": "ChatGPTNextWeb/NextChat",
-      "commit": "1d3dc331512929a4b1d3e82354e72acce33b5c7a",
-      "gone": ["Husky", "lint-staged"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -1,
-      "packages": 2,
-      "lock_lines": null
-    },
-    {
-      "repo": "heygen-com/hyperframes",
-      "commit": "8739e07f82412314ba4fc0292300d9dd8cc8bea6",
-      "gone": ["Lefthook"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -18,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "react-boilerplate/react-boilerplate",
-      "commit": "d19099afeff64ecfb09133c06c1cb18c0d40887e",
-      "gone": ["lint-staged"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 1,
-      "lines": 5,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "svelteuidev/svelteui",
-      "commit": "f40812b5e2000ff41b63a51c0870e030d2796be0",
-      "gone": ["Husky"],
-      "left": ["ESLint", "lint-staged"],
-      "waiting": [],
-      "failed": null,
-      "files": -1,
-      "lines": -4,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "affaan-m/ECC",
-      "commit": "2cf567c031dc11b42375b90924b6bbeed6bed43e",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "MetaMask/snaps",
-      "commit": "de9c7452bd4bed2c746800b8a4cdbb8bba1f4681",
-      "gone": ["lint-staged", "simple-git-hooks"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 1,
-      "lines": 0,
-      "packages": 2,
-      "lock_lines": null
-    },
-    {
-      "repo": "kriasoft/react-starter-kit",
-      "commit": "56d67c632dbaa697f3f13061024705b4e84e8c71",
-      "gone": ["Husky", "lint-staged"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": -1,
-      "lines": -7,
-      "packages": 2,
-      "lock_lines": null
-    },
-    {
-      "repo": "vuematerial/vue-material",
-      "commit": "7b1efd058abaccc826bcf856e2a879936bf0fcd3",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 1,
-      "lines": 18,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "folke/ultra-runner",
-      "commit": "5ef1b2aa7e4045d053fb9f072c4be5344f8c2597",
-      "gone": ["Husky"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": -1,
-      "lines": -3,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "openreplay/openreplay",
-      "commit": "a4e2a12412ae1fd62d19cfbaf25fd2ad36be6b2e",
-      "gone": [],
-      "left": ["ESLint", "Lefthook", "pre-commit"],
-      "waiting": [],
-      "failed": "rasp: lefthook.yml is not a mapping",
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "readest/readest",
-      "commit": "de6ca3b86ea4274a7b387f600b5321623d651867",
-      "gone": ["Husky", "lint-staged"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": -1,
-      "lines": 2,
-      "packages": 2,
-      "lock_lines": null
-    },
-    {
-      "repo": "svecosystem/runed",
-      "commit": "78e78987bf4f83691f6f8a0808dfe4260a8d6f09",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "responsively-org/responsively-app",
-      "commit": "d6b32f066c3d76e5e741855dc402456ee01e1334",
-      "gone": ["Lefthook"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -3,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "gitroomhq/postiz-app",
-      "commit": "88553bf54858e9281c8f9704cc2180f5e878e4ba",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "freeCodeCamp/freeCodeCamp",
-      "commit": "06265f1bdbce5a67dc718ed81c36df06151351af",
-      "gone": ["Husky"],
-      "left": ["lint-staged"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "earendil-works/pi",
-      "commit": "b57c89f794c79c867b8c813f2999f6b90a95f624",
-      "gone": ["Husky"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -6,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "jpudysz/react-native-unistyles",
-      "commit": "a444dfdc2ee39da1e7f370cabac7e5d084432baf",
-      "gone": ["Husky"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": -2,
-      "lines": 1,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "SBoudrias/Inquirer.js",
-      "commit": "3ced602454c45d8d1c59b2cea71ae697a58bdc37",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "tinyplex/tinybase",
-      "commit": "540cd40789a2745a6244ef42d29d83b144d5e6ae",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "kriasoft/graphql-starter-kit",
-      "commit": "d35106349570002a771d70f7187c5030dd2bd7fe",
-      "gone": ["Husky"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": -1,
-      "lines": 1,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "brocoders/nestjs-boilerplate",
-      "commit": "9620f159eefe38f47747d02ab162852367c5472c",
-      "gone": ["Husky"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": -1,
-      "lines": 5,
-      "packages": 1,
-      "lock_lines": 16
-    },
-    {
-      "repo": "nodejs/node",
-      "commit": "c3a70ab0ab6666d1e1dd30f5a695a43eea0caa6c",
-      "gone": [],
-      "left": ["ESLint", "Flake8"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "jenkinsci/jenkins",
-      "commit": "6008b56cd551d35beb35d58b6969e1ab07639e0b",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "clash-verge-rev/clash-verge-rev",
-      "commit": "b0a3d70ccca4e804e1aa2ca10da1e1c7e9f87fa1",
-      "gone": ["lint-staged"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 1,
-      "lines": 2,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "anomalyco/opencode",
-      "commit": "3d832909ae97494f4b053dec12bfa4feeaf5dd1d",
-      "gone": ["Husky"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -2,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "trycua/cua",
-      "commit": "36ca2582d702eb48b59dd81f8f65c82f8f9ddabe",
-      "gone": ["pre-commit"],
-      "left": ["Black", "isort"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -27,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "block/buzz",
-      "commit": "24b2559f45eec5779cbb7203d4716213dcdc1046",
-      "gone": ["Lefthook"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -43,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "Textualize/textual",
-      "commit": "f69e7d783f28bea326823a6a8d03ac7c2f4e6a18",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": [
-        "check-ast",
-        "check-builtin-literals",
-        "check-case-conflict",
-        "check-yaml",
-        "check-shebang-scripts-are-executable",
-        "check-vcs-permalinks",
-        "pycln",
-        "absolufy-imports"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 66,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "matplotlib/viscm",
-      "commit": "4b57f7328b649ae1d4d4bd38de6878095d8887d0",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": ["check-vcs-permalinks"],
-      "failed": null,
-      "files": 1,
-      "lines": 19,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "faif/python-patterns",
-      "commit": "0936146df26fdb8528c2cc53713b3f6984562017",
-      "gone": ["Black"],
-      "left": ["Flake8"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "newrelic/newrelic-python-agent",
-      "commit": "4993b64134893418fe20c95fd5a21f36ffa922bb",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": ["addlicense"],
-      "failed": null,
-      "files": 1,
-      "lines": 11,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "openai/evals",
-      "commit": "8eac7a7de5215c907fbddc30efdaf316913eccdd",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": ["mypy", "autoflake"],
-      "failed": null,
-      "files": 1,
-      "lines": 19,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "Azure/azure-cli-extensions",
-      "commit": "21b2c77383b3d4440a96aa9f768a728e57ae8cb9",
-      "gone": [],
-      "left": ["Flake8"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -19,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "coqui-ai/TTS",
-      "commit": "dbf1a08a0d4e47fdad6172e433eeb34bc6b13b4e",
-      "gone": ["Black", "isort"],
-      "left": ["Flake8", "pre-commit"],
-      "waiting": ["check-yaml", "pylint"],
-      "failed": null,
-      "files": 1,
-      "lines": 27,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "astropy/astroquery",
-      "commit": "ebf7849c748f64931316aea8fb0f014564105c5f",
-      "gone": [],
-      "left": ["Black"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "subzeroid/instagrapi",
-      "commit": "1cfc2879f9a65214ace9769b808fe3dbc7b8adbc",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": ["check-yaml"],
-      "failed": null,
-      "files": 1,
-      "lines": 19,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "vitalik/django-ninja",
-      "commit": "c9dd485c63f08192823dba5ee8bbe5bdc0a032eb",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": ["check-yaml", "mypy"],
-      "failed": null,
-      "files": 1,
-      "lines": 15,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "aio-libs/aiomysql",
-      "commit": "4cee04a1f677593d6cbd6f76725592df527024cc",
-      "gone": ["Flake8"],
-      "left": ["pre-commit"],
-      "waiting": ["pyupgrade"],
-      "failed": null,
-      "files": 0,
-      "lines": 7,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "reflex-dev/reflex",
-      "commit": "0279382beb7b067ab7e87cd5bd4d172a91736328",
-      "gone": ["pre-commit"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -51,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "plotly/dash",
-      "commit": "c9219b6d974ce070eddf738cab3c347a68dabd3b",
-      "gone": [],
-      "left": ["ESLint", "Flake8", "Husky", "lint-staged"],
-      "waiting": [],
-      "failed": null,
-      "files": 1,
-      "lines": 9,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "Teemu/pytest-sugar",
-      "commit": "2073727eef85b8527996753fdfbb229651974d37",
-      "gone": ["isort", "Flake8"],
-      "left": ["pre-commit"],
-      "waiting": [
-        "check-ast",
-        "check-case-conflict",
-        "check-docstring-first",
-        "check-yaml",
-        "debug-statements",
-        "pyupgrade"
-      ],
-      "failed": null,
-      "files": 0,
-      "lines": 52,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "pytorch/pytorch",
-      "commit": "adbaca56bd65cd9fd42c86d28bc62da39beb633f",
-      "gone": [],
-      "left": ["isort", "Flake8"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 18,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "zai-org/CogVideo",
-      "commit": "7a1af7154511e0ce4e4be8d62faa8c5e5a3532d2",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": ["check-yaml", "check-case-conflict", "debug-statements"],
-      "failed": null,
-      "files": 1,
-      "lines": 35,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "sartography/SpiffWorkflow",
-      "commit": "bb2a35f01dd6ef22de423c4acc8e6373dd7778be",
-      "gone": ["Flake8"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": -1,
-      "lines": 1,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "Avaiga/taipy",
-      "commit": "5bcb5749521f9ddcc725c009aca00a88ff724e87",
-      "gone": [],
-      "left": ["ESLint", "lint-staged", "pre-commit"],
-      "waiting": [
-        "mypy",
-        "forbid-crlf",
-        "remove-crlf",
-        "forbid-tabs",
-        "remove-tabs",
-        "insert-license",
-        "check-yaml"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 51,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "pydata/bottleneck",
-      "commit": "e369acbfaeb3bf4c84864a8613f7b1271fb39b74",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": [
-        "no-commit-to-branch",
-        "debug-statements",
-        "zizmor",
-        "uv-lock"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 39,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "feast-dev/feast",
-      "commit": "7d3524008cad3fa6c2952739e560dd920f97e477",
-      "gone": [],
-      "left": ["ESLint", "pre-commit"],
-      "waiting": ["detect-secrets"],
-      "failed": null,
-      "files": 1,
-      "lines": 30,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "zopefoundation/zope.interface",
-      "commit": "5ba3f4037a5506476bf9d556692fca29e40655b0",
-      "gone": [],
-      "left": ["isort", "Flake8", "pre-commit"],
-      "waiting": [
-        "check-case-conflict",
-        "check-yaml",
-        "autopep8",
-        "pyupgrade",
-        "teyit",
-        "sphinx-lint"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 58,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "aws-powertools/powertools-lambda-python",
-      "commit": "15dcf2b21e6a2c5e057c3703f1c62eea48995278",
-      "gone": [],
-      "left": ["Black", "isort", "Flake8", "pre-commit"],
-      "waiting": [
-        "markdownlint-docker",
-        "actionlint-docker",
-        "terraform_fmt",
-        "gitleaks"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 50,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "llSourcell/Doctor-Dignity",
-      "commit": "3f2ffb6c892f13b50a708d05900d3227acb40ded",
-      "gone": ["Black", "isort"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -18,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "make-all/tuya-local",
-      "commit": "d2640dcb34b1d2b602a461148e7106936c4753f7",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": ["yamllint"],
-      "failed": null,
-      "files": 1,
-      "lines": 21,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "jundot/omlx",
-      "commit": "d4d67f6c5b042d01fec040e67e3df78dab2cb68b",
-      "gone": ["Black"],
-      "left": [],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -3,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "adamchainz/django-cors-headers",
-      "commit": "2b46a22e03982e35cb3c1ccf412499b9c56f30c3",
-      "gone": [],
-      "left": ["pre-commit"],
-      "waiting": [
-        "check-case-conflict",
-        "check-symlinks",
-        "pyproject-fmt",
-        "tox-ini-fmt",
-        "rstcheck",
-        "django-upgrade",
-        "blacken-docs",
-        "mypy"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 67,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "deepchem/deepchem",
-      "commit": "455d07f3e17e880a4d980b5b0365e4a02b417e14",
-      "gone": ["Flake8"],
-      "left": ["pre-commit"],
-      "waiting": ["check-yaml", "yapf", "mypy"],
-      "failed": null,
-      "files": 2,
-      "lines": 2,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "intake/intake",
-      "commit": "82b937d18f0e057d5c878f0fad6bb64b3c30ad1c",
-      "gone": ["isort"],
-      "left": ["Black", "Flake8", "pre-commit"],
-      "waiting": [
-        "check-builtin-literals",
-        "check-case-conflict",
-        "check-docstring-first",
-        "check-executables-have-shebangs",
-        "clean-notebook"
-      ],
-      "failed": null,
-      "files": 1,
-      "lines": 41,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "Ultimate-Multisite/ultimate-multisite",
-      "commit": "4e947938c4269e310cecd63c2ff06c5e0c97df37",
-      "gone": ["lint-staged"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 1,
-      "lines": -1,
-      "packages": 1,
-      "lock_lines": null
-    },
-    {
-      "repo": "wikimedia/mediawiki",
-      "commit": "9d8a2c8d2ff54323bd44ee8475bbbd2b5c8430b6",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "elementor/elementor",
-      "commit": "9b40b32db11ffcf5e14f6e4fd98148ef89c93ef4",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "activeadmin/activeadmin",
-      "commit": "6ac1c4b80fe2b09f9a438f794e45d7dac4e632a2",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "moodle/moodle",
-      "commit": "a8cfae9d7aa3eab9c4771e5f667eef0f60c92b2c",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": "rasp: invalid .eslintrc: did not find expected ',' or '}' at line 17 column 12, while parsing a flow mapping at line 13 column 10",
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "darrenjacoby/intervention",
-      "commit": "60415eba14f801645bb872094e9e4c5110d2a865",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 1,
-      "lines": 18,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "solidusio/solidus",
-      "commit": "f820c3ac92442e9171d59e27a46ebcd843a65663",
-      "gone": [],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": 0,
-      "packages": 0,
-      "lock_lines": null
-    },
-    {
-      "repo": "opf/openproject",
-      "commit": "80c24369884751be558d0b19eef84e56b0632f91",
-      "gone": ["Lefthook"],
-      "left": ["ESLint"],
-      "waiting": [],
-      "failed": null,
-      "files": 0,
-      "lines": -63,
-      "packages": 0,
-      "lock_lines": null
+  {
+   "repo": "alibaba/MNN",
+   "commit": "b94c7d2665ae4cad66a29027f0e20fad5618d3da",
+   "gone": [
+    "pre-commit"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -20,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "electron/electron",
+   "commit": "54b8578b4db6f629df14f2ee884235863ef710c8",
+   "gone": [
+    "Husky"
+   ],
+   "left": [
+    "ESLint",
+    "lint-staged"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "v8/v8",
+   "commit": "9edcc1164947ed523be2c2b67961b284a551764b",
+   "gone": [
+    "Flake8"
+   ],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -5,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "scylladb/seastar",
+   "commit": "4fda50e02d7e9b698c7b4b40a13eeff580ec9d97",
+   "gone": [
+    "pre-commit"
+   ],
+   "left": [
+    "Black"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -2,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "duixcom/Duix-Avatar",
+   "commit": "1328feb5871448c8fa3d0e45b3bbc87e7c1d458a",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "bkaradzic/bgfx",
+   "commit": "480b30456b652d39d5bff0e2cdba07755f3bb910",
+   "gone": [
+    "pre-commit"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -8,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "carbon-language/carbon-lang",
+   "commit": "428a0800cc5db428a7b13c2f8c5fa21a8e362ba6",
+   "gone": [],
+   "left": [
+    "ESLint",
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-case-conflict",
+    "check-executables-have-shebangs",
+    "check-symlinks",
+    "check-yaml",
+    "rumdl",
+    "check-google-doc-style",
+    "markdown-toc",
+    "check-copyright",
+    "check-links"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 408,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "espressif/arduino-esp32",
+   "commit": "271107657d2883282d3830cc42f1cf0a250fa019",
+   "gone": [],
+   "left": [
+    "Flake8",
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-case-conflict",
+    "check-symlinks",
+    "debug-statements",
+    "destroyed-symlinks",
+    "clang-format",
+    "shellcheck",
+    "bashate",
+    "vale"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 2,
+   "lines": 171,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "taosdata/TDengine",
+   "commit": "e31c915666f79d461a7c39b9e25c5777b01a2e12",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-yaml",
+    "cppcheck"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 27,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "PDFMathTranslate/PDFMathTranslate",
+   "commit": "4bb97bab1d27a2d5acac4e982e2031603e660b04",
+   "gone": [
+    "Flake8",
+    "pre-commit"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": -1,
+   "lines": -1,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "nordtheme/nord",
+   "commit": "1cef71605416a222e57225b544540ce0fcec18d4",
+   "gone": [],
+   "left": [
+    "ESLint",
+    "Husky",
+    "lint-staged"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "DouyinFE/semi-design",
+   "commit": "7db305200a2b0fd2b20f0559819f2fa55631e2ba",
+   "gone": [
+    "lint-staged"
+   ],
+   "left": [
+    "ESLint",
+    "Husky"
+   ],
+   "waiting": [],
+   "swapped": true,
+   "failed": null,
+   "files": 1,
+   "lines": 0,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "theme-next/hexo-theme-next",
+   "commit": "b062274e94d232ce05dded1a4965ceb63cf60d70",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 1,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "cube-js/cube-ui-kit",
+   "commit": "77a7119ae35295c4b2797e80b7d54a6d3f98f3d9",
+   "gone": [
+    "Husky",
+    "lint-staged"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": -4,
+   "lines": 2,
+   "packages": 2,
+   "lock_lines": null
+  },
+  {
+   "repo": "tabler/tabler",
+   "commit": "897d0daddc0b45e31716f7c18a3e304fbc8cf98b",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "withastro/docs",
+   "commit": "f92b36855b71ef174d4f9466586a68a528fcd78a",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "DataRecce/recce",
+   "commit": "af9e57120da529041a6bd7403e8d5762bf7ea95b",
+   "gone": [
+    "Black",
+    "isort"
+   ],
+   "left": [
+    "Flake8",
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-yaml"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 38,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "Blockception/Minecraft-bedrock-json-schemas",
+   "commit": "20fde494ae80b55146c5e17c49fd12dc021ac833",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "supabase-community/supabase-graphql-example",
+   "commit": "504560d3124a76e36100a310e0d7f714df52d1bc",
+   "gone": [
+    "Husky",
+    "lint-staged"
+   ],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": -1,
+   "lines": -6,
+   "packages": 2,
+   "lock_lines": null
+  },
+  {
+   "repo": "less/less.js",
+   "commit": "713331655e437401dfea6cd233893a69762734e1",
+   "gone": [
+    "Husky"
+   ],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": -1,
+   "lines": 6,
+   "packages": 1,
+   "lock_lines": 16
+  },
+  {
+   "repo": "tyriis/home-ops",
+   "commit": "2269a3428a6e90c5a40ae63b8023d7f8a737923a",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "doctoc",
+    "check-case-conflict",
+    "check-executables-have-shebangs",
+    "check-illegal-windows-names",
+    "check-shebang-scripts-are-executable",
+    "check-symlinks",
+    "check-vcs-permalinks",
+    "destroyed-symlinks",
+    "fix-byte-order-marker",
+    "no-commit-to-branch",
+    "check-xml",
+    "check-yaml",
+    "yamllint",
+    "remove-crlf",
+    "remove-tabs",
+    "fix-smartquotes",
+    "fix-ligatures",
+    "forbid-bidi-controls",
+    "markdownlint-fix",
+    "forbid-secrets",
+    "gitleaks",
+    "actionlint"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 285,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "ArchiveBox/ArchiveBox",
+   "commit": "4dd55ef608dc4e93f669d3aa3bd31a2f1c61f342",
+   "gone": [],
+   "left": [
+    "Flake8",
+    "pre-commit"
+   ],
+   "waiting": [
+    "yesqa",
+    "pyupgrade",
+    "add-trailing-comma",
+    "check-ast",
+    "check-yaml",
+    "check-symlinks",
+    "destroyed-symlinks",
+    "check-case-conflict",
+    "check-illegal-windows-names",
+    "check-shebang-scripts-are-executable",
+    "fix-byte-order-marker",
+    "debug-statements",
+    "forbid-submodules",
+    "name-tests-test"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 99,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "Dictionarry-Hub/profilarr",
+   "commit": "f0064576e2ab34433d28cda2d7f38dba42863cc6",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "terraform-aws-modules/terraform-aws-security-group",
+   "commit": "b3c1b2e8beff9671960f874f5569d77c803b0127",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "terraform_fmt",
+    "terraform_wrapper_module_for_each",
+    "terraform_docs",
+    "terraform_tflint",
+    "terraform_validate"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 35,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "theepicsaxguy/homelab",
+   "commit": "a89dc2ffdaac504237b5920d1c2cd47de8086382",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "vale"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 3,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "EtienneLescot/n8n-as-code",
+   "commit": "1bf5880d8d70e40af5c8b743e2daabf608e0a276",
+   "gone": [
+    "Lefthook"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -13,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "terraform-aws-modules/terraform-aws-lambda",
+   "commit": "a3aef1392880f02f6b52bbd553c4d12f565541db",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "terraform_fmt",
+    "terraform_wrapper_module_for_each",
+    "terraform_docs",
+    "terraform_tflint",
+    "terraform_validate"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 35,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "DoD-Platform-One/bigbang",
+   "commit": "d2f4f6ff352e8c4b77eaf143978843b5a8ae9091",
+   "gone": [
+    "Lefthook"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 4,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "aws-ia/terraform-aws-eks-blueprints-addons",
+   "commit": "47c4a913f5a45dc9d43ae537891398814064c9db",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "terraform_fmt",
+    "terraform_validate",
+    "terraform_docs",
+    "terraform_tflint"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 39,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "awslabs/ai-on-eks",
+   "commit": "1a38f3417f9e3ce77652eb3f72be180eef79df4f",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "terraform_fmt",
+    "terraform_docs",
+    "terraform_tflint",
+    "terraform_validate"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 43,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "yadm-dev/yadm",
+   "commit": "bbb58e6625de5d934fd49b4b81c1981e137e3057",
+   "gone": [
+    "Black",
+    "isort",
+    "Flake8"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": -1,
+   "lines": -3,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "rwlove/home-ops",
+   "commit": "8baa5f44c37e74e30e9e5345e393b1a027d1cc15",
+   "gone": [],
+   "left": [
+    "Flake8",
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-yaml",
+    "check-symlinks",
+    "gitleaks",
+    "yamllint",
+    "markdownlint-cli2",
+    "actionlint"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 122,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "postgres-ai/database-lab-engine",
+   "commit": "20a00310581eb81b7244e5e11d4db6a5d7f02b44",
+   "gone": [],
+   "left": [
+    "ESLint",
+    "pre-commit"
+   ],
+   "waiting": [
+    "gitleaks"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 3,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "verdaccio/verdaccio",
+   "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+   "gone": [
+    "Husky"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -9,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "bernaferrari/FigmaToCode",
+   "commit": "d279a7149cc305da2b8fad8072b7a230068a0395",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "pheralb/svgl",
+   "commit": "69f2cee92685f6e933ac7b1d9c9ba81c56568ca2",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "ember-cli/ember-cli",
+   "commit": "b4eac1a20fabeabff93fa65772860fa920191420",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "linkwarden/linkwarden",
+   "commit": "9c83eff065611f237ea8f433106fdd312768d32e",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 7,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "ben-rogerson/twin.macro",
+   "commit": "e1b2f7abe8da358669d0c49995ecda6912cd1476",
+   "gone": [
+    "lint-staged"
+   ],
+   "left": [
+    "ESLint",
+    "Husky"
+   ],
+   "waiting": [],
+   "swapped": true,
+   "failed": null,
+   "files": 1,
+   "lines": 2,
+   "packages": 1,
+   "lock_lines": 598
+  },
+  {
+   "repo": "ChatGPTNextWeb/NextChat",
+   "commit": "1d3dc331512929a4b1d3e82354e72acce33b5c7a",
+   "gone": [
+    "Husky",
+    "lint-staged"
+   ],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -1,
+   "packages": 2,
+   "lock_lines": null
+  },
+  {
+   "repo": "heygen-com/hyperframes",
+   "commit": "8739e07f82412314ba4fc0292300d9dd8cc8bea6",
+   "gone": [
+    "Lefthook"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -18,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "react-boilerplate/react-boilerplate",
+   "commit": "d19099afeff64ecfb09133c06c1cb18c0d40887e",
+   "gone": [
+    "lint-staged"
+   ],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 5,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "svelteuidev/svelteui",
+   "commit": "f40812b5e2000ff41b63a51c0870e030d2796be0",
+   "gone": [
+    "Husky"
+   ],
+   "left": [
+    "ESLint",
+    "lint-staged"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": -1,
+   "lines": -4,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "affaan-m/ECC",
+   "commit": "2cf567c031dc11b42375b90924b6bbeed6bed43e",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "MetaMask/snaps",
+   "commit": "de9c7452bd4bed2c746800b8a4cdbb8bba1f4681",
+   "gone": [
+    "lint-staged",
+    "simple-git-hooks"
+   ],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": true,
+   "failed": null,
+   "files": 1,
+   "lines": 0,
+   "packages": 2,
+   "lock_lines": null
+  },
+  {
+   "repo": "kriasoft/react-starter-kit",
+   "commit": "56d67c632dbaa697f3f13061024705b4e84e8c71",
+   "gone": [
+    "Husky",
+    "lint-staged"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": -1,
+   "lines": -7,
+   "packages": 2,
+   "lock_lines": null
+  },
+  {
+   "repo": "vuematerial/vue-material",
+   "commit": "7b1efd058abaccc826bcf856e2a879936bf0fcd3",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 18,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "folke/ultra-runner",
+   "commit": "5ef1b2aa7e4045d053fb9f072c4be5344f8c2597",
+   "gone": [
+    "Husky"
+   ],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": -1,
+   "lines": -3,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "openreplay/openreplay",
+   "commit": "a4e2a12412ae1fd62d19cfbaf25fd2ad36be6b2e",
+   "gone": [],
+   "left": [
+    "ESLint",
+    "Lefthook",
+    "pre-commit"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": "rasp: lefthook.yml is not a mapping",
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "readest/readest",
+   "commit": "de6ca3b86ea4274a7b387f600b5321623d651867",
+   "gone": [
+    "Husky",
+    "lint-staged"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": -1,
+   "lines": 2,
+   "packages": 2,
+   "lock_lines": null
+  },
+  {
+   "repo": "svecosystem/runed",
+   "commit": "78e78987bf4f83691f6f8a0808dfe4260a8d6f09",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "responsively-org/responsively-app",
+   "commit": "d6b32f066c3d76e5e741855dc402456ee01e1334",
+   "gone": [
+    "Lefthook"
+   ],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": true,
+   "failed": null,
+   "files": 0,
+   "lines": -3,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "gitroomhq/postiz-app",
+   "commit": "88553bf54858e9281c8f9704cc2180f5e878e4ba",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "freeCodeCamp/freeCodeCamp",
+   "commit": "06265f1bdbce5a67dc718ed81c36df06151351af",
+   "gone": [
+    "Husky"
+   ],
+   "left": [
+    "lint-staged"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "earendil-works/pi",
+   "commit": "b57c89f794c79c867b8c813f2999f6b90a95f624",
+   "gone": [
+    "Husky"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -6,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "jpudysz/react-native-unistyles",
+   "commit": "a444dfdc2ee39da1e7f370cabac7e5d084432baf",
+   "gone": [
+    "Husky"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": -2,
+   "lines": 1,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "SBoudrias/Inquirer.js",
+   "commit": "3ced602454c45d8d1c59b2cea71ae697a58bdc37",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "tinyplex/tinybase",
+   "commit": "540cd40789a2745a6244ef42d29d83b144d5e6ae",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "kriasoft/graphql-starter-kit",
+   "commit": "d35106349570002a771d70f7187c5030dd2bd7fe",
+   "gone": [
+    "Husky"
+   ],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": -1,
+   "lines": 1,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "brocoders/nestjs-boilerplate",
+   "commit": "9620f159eefe38f47747d02ab162852367c5472c",
+   "gone": [
+    "Husky"
+   ],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": -1,
+   "lines": 5,
+   "packages": 1,
+   "lock_lines": 16
+  },
+  {
+   "repo": "nodejs/node",
+   "commit": "c3a70ab0ab6666d1e1dd30f5a695a43eea0caa6c",
+   "gone": [],
+   "left": [
+    "ESLint",
+    "Flake8"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "jenkinsci/jenkins",
+   "commit": "6008b56cd551d35beb35d58b6969e1ab07639e0b",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "clash-verge-rev/clash-verge-rev",
+   "commit": "b0a3d70ccca4e804e1aa2ca10da1e1c7e9f87fa1",
+   "gone": [
+    "lint-staged"
+   ],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": true,
+   "failed": null,
+   "files": 1,
+   "lines": 2,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "anomalyco/opencode",
+   "commit": "3d832909ae97494f4b053dec12bfa4feeaf5dd1d",
+   "gone": [
+    "Husky"
+   ],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -2,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "trycua/cua",
+   "commit": "36ca2582d702eb48b59dd81f8f65c82f8f9ddabe",
+   "gone": [
+    "Black",
+    "pre-commit"
+   ],
+   "left": [
+    "Black",
+    "isort"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -27,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "block/buzz",
+   "commit": "24b2559f45eec5779cbb7203d4716213dcdc1046",
+   "gone": [
+    "Lefthook"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -43,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "Textualize/textual",
+   "commit": "f69e7d783f28bea326823a6a8d03ac7c2f4e6a18",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-ast",
+    "check-builtin-literals",
+    "check-case-conflict",
+    "check-yaml",
+    "check-shebang-scripts-are-executable",
+    "check-vcs-permalinks",
+    "pycln",
+    "absolufy-imports"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 66,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "matplotlib/viscm",
+   "commit": "4b57f7328b649ae1d4d4bd38de6878095d8887d0",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-vcs-permalinks"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 19,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "faif/python-patterns",
+   "commit": "0936146df26fdb8528c2cc53713b3f6984562017",
+   "gone": [
+    "Black"
+   ],
+   "left": [
+    "Flake8"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "newrelic/newrelic-python-agent",
+   "commit": "4993b64134893418fe20c95fd5a21f36ffa922bb",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "addlicense"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 11,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "openai/evals",
+   "commit": "8eac7a7de5215c907fbddc30efdaf316913eccdd",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "mypy",
+    "autoflake"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 19,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "Azure/azure-cli-extensions",
+   "commit": "21b2c77383b3d4440a96aa9f768a728e57ae8cb9",
+   "gone": [
+    "Flake8"
+   ],
+   "left": [
+    "Flake8"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -19,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "coqui-ai/TTS",
+   "commit": "dbf1a08a0d4e47fdad6172e433eeb34bc6b13b4e",
+   "gone": [
+    "Black",
+    "isort"
+   ],
+   "left": [
+    "Flake8",
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-yaml",
+    "pylint"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 27,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "astropy/astroquery",
+   "commit": "ebf7849c748f64931316aea8fb0f014564105c5f",
+   "gone": [],
+   "left": [
+    "Black"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "subzeroid/instagrapi",
+   "commit": "1cfc2879f9a65214ace9769b808fe3dbc7b8adbc",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-yaml"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 19,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "vitalik/django-ninja",
+   "commit": "c9dd485c63f08192823dba5ee8bbe5bdc0a032eb",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-yaml",
+    "mypy"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 15,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "aio-libs/aiomysql",
+   "commit": "4cee04a1f677593d6cbd6f76725592df527024cc",
+   "gone": [
+    "Flake8"
+   ],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "pyupgrade"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 7,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "reflex-dev/reflex",
+   "commit": "0279382beb7b067ab7e87cd5bd4d172a91736328",
+   "gone": [
+    "pre-commit"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -51,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "plotly/dash",
+   "commit": "c9219b6d974ce070eddf738cab3c347a68dabd3b",
+   "gone": [],
+   "left": [
+    "ESLint",
+    "Flake8",
+    "Husky",
+    "lint-staged"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 9,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "Teemu/pytest-sugar",
+   "commit": "2073727eef85b8527996753fdfbb229651974d37",
+   "gone": [
+    "isort",
+    "Flake8"
+   ],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-ast",
+    "check-case-conflict",
+    "check-docstring-first",
+    "check-yaml",
+    "debug-statements",
+    "pyupgrade"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 52,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "pytorch/pytorch",
+   "commit": "adbaca56bd65cd9fd42c86d28bc62da39beb633f",
+   "gone": [],
+   "left": [
+    "isort",
+    "Flake8"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 18,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "zai-org/CogVideo",
+   "commit": "7a1af7154511e0ce4e4be8d62faa8c5e5a3532d2",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-yaml",
+    "check-case-conflict",
+    "debug-statements"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 35,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "sartography/SpiffWorkflow",
+   "commit": "bb2a35f01dd6ef22de423c4acc8e6373dd7778be",
+   "gone": [
+    "Flake8"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": -1,
+   "lines": 1,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "Avaiga/taipy",
+   "commit": "5bcb5749521f9ddcc725c009aca00a88ff724e87",
+   "gone": [],
+   "left": [
+    "ESLint",
+    "Husky",
+    "lint-staged",
+    "pre-commit"
+   ],
+   "waiting": [
+    "mypy",
+    "forbid-crlf",
+    "remove-crlf",
+    "forbid-tabs",
+    "remove-tabs",
+    "insert-license",
+    "check-yaml"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 51,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "pydata/bottleneck",
+   "commit": "e369acbfaeb3bf4c84864a8613f7b1271fb39b74",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "no-commit-to-branch",
+    "debug-statements",
+    "zizmor",
+    "uv-lock"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 39,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "feast-dev/feast",
+   "commit": "7d3524008cad3fa6c2952739e560dd920f97e477",
+   "gone": [],
+   "left": [
+    "ESLint",
+    "pre-commit"
+   ],
+   "waiting": [
+    "detect-secrets"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 30,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "zopefoundation/zope.interface",
+   "commit": "5ba3f4037a5506476bf9d556692fca29e40655b0",
+   "gone": [],
+   "left": [
+    "isort",
+    "Flake8",
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-case-conflict",
+    "check-yaml",
+    "autopep8",
+    "pyupgrade",
+    "teyit",
+    "sphinx-lint"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 58,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "aws-powertools/powertools-lambda-python",
+   "commit": "15dcf2b21e6a2c5e057c3703f1c62eea48995278",
+   "gone": [],
+   "left": [
+    "Black",
+    "isort",
+    "Flake8",
+    "pre-commit"
+   ],
+   "waiting": [
+    "markdownlint-docker",
+    "actionlint-docker",
+    "terraform_fmt",
+    "gitleaks"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 50,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "llSourcell/Doctor-Dignity",
+   "commit": "3f2ffb6c892f13b50a708d05900d3227acb40ded",
+   "gone": [
+    "Black",
+    "isort"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -18,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "make-all/tuya-local",
+   "commit": "d2640dcb34b1d2b602a461148e7106936c4753f7",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "yamllint"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 21,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "jundot/omlx",
+   "commit": "d4d67f6c5b042d01fec040e67e3df78dab2cb68b",
+   "gone": [
+    "Black"
+   ],
+   "left": [],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": -3,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "adamchainz/django-cors-headers",
+   "commit": "2b46a22e03982e35cb3c1ccf412499b9c56f30c3",
+   "gone": [],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-case-conflict",
+    "check-symlinks",
+    "pyproject-fmt",
+    "tox-ini-fmt",
+    "rstcheck",
+    "django-upgrade",
+    "blacken-docs",
+    "mypy"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 67,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "deepchem/deepchem",
+   "commit": "455d07f3e17e880a4d980b5b0365e4a02b417e14",
+   "gone": [
+    "Flake8"
+   ],
+   "left": [
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-yaml",
+    "yapf",
+    "mypy"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 2,
+   "lines": 2,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "intake/intake",
+   "commit": "82b937d18f0e057d5c878f0fad6bb64b3c30ad1c",
+   "gone": [
+    "isort"
+   ],
+   "left": [
+    "Black",
+    "Flake8",
+    "pre-commit"
+   ],
+   "waiting": [
+    "check-builtin-literals",
+    "check-case-conflict",
+    "check-docstring-first",
+    "check-executables-have-shebangs",
+    "clean-notebook"
+   ],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 41,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "Ultimate-Multisite/ultimate-multisite",
+   "commit": "4e947938c4269e310cecd63c2ff06c5e0c97df37",
+   "gone": [
+    "lint-staged"
+   ],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": true,
+   "failed": null,
+   "files": 1,
+   "lines": -1,
+   "packages": 1,
+   "lock_lines": null
+  },
+  {
+   "repo": "wikimedia/mediawiki",
+   "commit": "9d8a2c8d2ff54323bd44ee8475bbbd2b5c8430b6",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "elementor/elementor",
+   "commit": "9b40b32db11ffcf5e14f6e4fd98148ef89c93ef4",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "activeadmin/activeadmin",
+   "commit": "6ac1c4b80fe2b09f9a438f794e45d7dac4e632a2",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "moodle/moodle",
+   "commit": "a8cfae9d7aa3eab9c4771e5f667eef0f60c92b2c",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": "rasp: invalid .eslintrc: did not find expected ',' or '}' at line 17 column 12, while parsing a flow mapping at line 13 column 10",
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "darrenjacoby/intervention",
+   "commit": "60415eba14f801645bb872094e9e4c5110d2a865",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 1,
+   "lines": 18,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "solidusio/solidus",
+   "commit": "f820c3ac92442e9171d59e27a46ebcd843a65663",
+   "gone": [],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": false,
+   "failed": null,
+   "files": 0,
+   "lines": 0,
+   "packages": 0,
+   "lock_lines": null
+  },
+  {
+   "repo": "opf/openproject",
+   "commit": "80c24369884751be558d0b19eef84e56b0632f91",
+   "gone": [
+    "Lefthook"
+   ],
+   "left": [
+    "ESLint"
+   ],
+   "waiting": [],
+   "swapped": true,
+   "failed": null,
+   "files": 0,
+   "lines": -63,
+   "packages": 0,
+   "lock_lines": null
+  }
+ ],
+ "shown": [
+  {
+   "repo": "supabase-community/supabase-graphql-example",
+   "before": [
+    {
+     "name": ".husky/.gitignore",
+     "text": "_"
+    },
+    {
+     "name": ".husky/pre-commit",
+     "text": "#!/bin/sh\n. \"$(dirname \"$0\")/_/husky.sh\"\n\nnpx lint-staged"
+    },
+    {
+     "name": "package.json",
+     "text": "{\n  \"lint-staged\": {\n    \"*.{js,css,md,ts,tsx}\": \"prettier --write\"\n  },\n  \"scripts\": {\n    \"prepare\": \"husky install\"\n  }\n}"
     }
-  ],
-  "shown": [
+   ],
+   "after": [
     {
-      "repo": "supabase-community/supabase-graphql-example",
-      "before": [
-        {
-          "name": ".husky/.gitignore",
-          "text": "_"
-        },
-        {
-          "name": ".husky/pre-commit",
-          "text": "#!/bin/sh\n. \"$(dirname \"$0\")/_/husky.sh\"\n\nnpx lint-staged"
-        },
-        {
-          "name": "package.json",
-          "text": "{\n  \"lint-staged\": {\n    \"*.{js,css,md,ts,tsx}\": \"prettier --write\"\n  },\n  \"scripts\": {\n    \"prepare\": \"husky install\"\n  }\n}"
-        }
-      ],
-      "after": [
-        {
-          "name": "rasp.toml",
-          "text": "[[hooks.pre-commit.commands]]\nrun = \"rasp fmt {staged_files}\"\nglob = [\"*.{js,css,md,ts,tsx}\"]"
-        }
-      ],
-      "kept": ["app/.eslintrc.json"]
-    },
-    {
-      "repo": "yadm-dev/yadm",
-      "before": [
-        {
-          "name": ".flake8",
-          "text": "[flake8]\nmax-line-length = 120"
-        },
-        {
-          "name": "pyproject.toml",
-          "text": "[tool.black]\nline-length = 120\n\n[tool.isort]\nline_length = 120\nprofile = \"black\""
-        }
-      ],
-      "after": [
-        {
-          "name": "pyproject.toml",
-          "text": "[tool.ruff]\nline-length = 120\n\n[tool.ruff.lint]\nselect = [\"E\", \"F\", \"W\"]"
-        }
-      ],
-      "kept": []
-    },
-    {
-      "repo": "matplotlib/viscm",
-      "before": [
-        {
-          "name": ".pre-commit-config.yaml",
-          "text": "repos:\n  - repo: \"https://github.com/pre-commit/pre-commit-hooks\"\n    rev: \"v4.4.0\"\n    hooks:\n      - id: \"check-added-large-files\"\n      - id: \"check-vcs-permalinks\"\n      - id: \"end-of-file-fixer\"\n\n  - repo: \"https://github.com/charliermarsh/ruff-pre-commit\"\n    rev: \"v0.15.14\"\n    hooks:\n      - id: \"ruff-check\"\n        # NOTE: \"--exit-non-zero-on-fix\" is important for CI to function\n        # correctly!\n        args: [\"--fix\", \"--exit-non-zero-on-fix\"]\n\n  - repo: \"https://github.com/psf/black\"\n    rev: \"26.5.1\"\n    hooks:\n      - id: \"black\""
-        }
-      ],
-      "after": [
-        {
-          "name": "rasp.toml",
-          "text": "[[hooks.pre-commit.commands]]\nname = \"check-added-large-files\"\nrun = \"rasp check --rule max-file-size {files}\"\n\n[[hooks.pre-commit.commands]]\nname = \"check-vcs-permalinks\"\nrun = \"pre-commit run check-vcs-permalinks --hook-stage pre-commit --files {files}\"\n\n[[hooks.pre-commit.commands]]\nname = \"end-of-file-fixer\"\nrun = \"rasp check --fix --rule final-newline {files}\"\n\n[[hooks.pre-commit.commands]]\nname = \"ruff-check\"\nrun = \"rasp lint --fix {files}\"\n\n[[hooks.pre-commit.commands]]\nname = \"black\"\nrun = \"rasp fmt {files}\""
-        }
-      ],
-      "kept": [".pre-commit-config.yaml"]
+     "name": "rasp.toml",
+     "text": "[[hooks.pre-commit.commands]]\nrun = \"rasp fmt {staged_files}\"\nglob = [\"*.{js,css,md,ts,tsx}\"]"
     }
-  ]
+   ],
+   "kept": [
+    "app/.eslintrc.json"
+   ]
+  },
+  {
+   "repo": "yadm-dev/yadm",
+   "before": [
+    {
+     "name": ".flake8",
+     "text": "[flake8]\nmax-line-length = 120"
+    },
+    {
+     "name": "pyproject.toml",
+     "text": "[tool.black]\nline-length = 120\n\n[tool.isort]\nline_length = 120\nprofile = \"black\""
+    }
+   ],
+   "after": [
+    {
+     "name": "pyproject.toml",
+     "text": "[tool.ruff]\nline-length = 120\n\n[tool.ruff.lint]\nselect = [\"E\", \"F\", \"W\"]"
+    }
+   ],
+   "kept": []
+  },
+  {
+   "repo": "matplotlib/viscm",
+   "before": [
+    {
+     "name": ".pre-commit-config.yaml",
+     "text": "repos:\n  - repo: \"https://github.com/pre-commit/pre-commit-hooks\"\n    rev: \"v4.4.0\"\n    hooks:\n      - id: \"check-added-large-files\"\n      - id: \"check-vcs-permalinks\"\n      - id: \"end-of-file-fixer\"\n\n  - repo: \"https://github.com/charliermarsh/ruff-pre-commit\"\n    rev: \"v0.15.14\"\n    hooks:\n      - id: \"ruff-check\"\n        # NOTE: \"--exit-non-zero-on-fix\" is important for CI to function\n        # correctly!\n        args: [\"--fix\", \"--exit-non-zero-on-fix\"]\n\n  - repo: \"https://github.com/psf/black\"\n    rev: \"26.5.1\"\n    hooks:\n      - id: \"black\""
+    }
+   ],
+   "after": [
+    {
+     "name": "rasp.toml",
+     "text": "[[hooks.pre-commit.commands]]\nname = \"check-added-large-files\"\nrun = \"rasp check --rule max-file-size {files}\"\n\n[[hooks.pre-commit.commands]]\nname = \"check-vcs-permalinks\"\nrun = \"pre-commit run check-vcs-permalinks --hook-stage pre-commit --files {files}\"\n\n[[hooks.pre-commit.commands]]\nname = \"end-of-file-fixer\"\nrun = \"rasp check --fix --rule final-newline {files}\"\n\n[[hooks.pre-commit.commands]]\nname = \"ruff-check\"\nrun = \"rasp lint --fix {files}\"\n\n[[hooks.pre-commit.commands]]\nname = \"black\"\nrun = \"rasp fmt {files}\""
+    }
+   ],
+   "kept": [
+    ".pre-commit-config.yaml"
+   ]
+  }
+ ]
 }

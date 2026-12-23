@@ -20,6 +20,26 @@ class Files(unittest.TestCase):
             migrate.tools_in(files), ["Black", "isort", "Husky", "lint-staged"]
         )
 
+    def test_a_config_inside_package_json_counts_and_a_package_does_not(self):
+        inside = {"husky": {"hooks": {}}, "eslintConfig": {"root": True}}
+        text = json.dumps(inside, indent=2)
+        self.assertEqual(migrate.tools_in({"package.json": text}), ["ESLint", "Husky"])
+        text = json.dumps({"devDependencies": {"husky": "9"}}, indent=2)
+        self.assertEqual(migrate.tools_in({"package.json": text}), [])
+
+    def test_a_folder_at_another_commit_is_not_used(self):
+        with tempfile.TemporaryDirectory() as box:
+            folder = Path(box) / "a__b"
+            (folder / ".git").mkdir(parents=True)
+            (folder / ".git/FETCH_HEAD").write_text("old\tbranch\n")
+            migrate.check([{"repo": "a/b", "commit": "old"}], Path(box))
+            for row in (
+                {"repo": "a/b", "commit": "new"},
+                {"repo": "c/d", "commit": "x"},
+            ):
+                with self.assertRaisesRegex(ValueError, "is not fetched at"):
+                    migrate.check([row], Path(box))
+
     def test_a_config_in_a_folder_below_is_left(self):
         files = {".flake8": "", "docs/.flake8": "", "web/.eslintrc.json": ""}
         self.assertEqual(migrate.tools_in(files), ["Flake8"])
@@ -52,6 +72,8 @@ class Runs(unittest.TestCase):
 
     def test_an_import_that_changes_more_the_second_time_is_not_settled(self):
         self.assertFalse(self.import_with("echo x >> rasp.toml")["settled"])
+        found = self.import_with("rm -f .flake8")
+        self.assertEqual((found["gone"], found["left"]), (["Flake8"], []))
         self.assertTrue(self.import_with("echo x > rasp.toml")["settled"])
 
     def test_a_crash_is_an_error(self):
@@ -96,6 +118,20 @@ class Rows(unittest.TestCase):
         found = {"left": ["pre-commit"], "notes": {"kept": [note, ".flake8: 1"]}}
         self.assertEqual(migrate.waiting(found), ["check-yaml", "mypy"])
         self.assertEqual(migrate.waiting({**found, "left": []}), [])
+
+    def test_a_hook_that_loses_the_rules_of_the_project_is_named(self):
+        found = {
+            "left": ["ESLint"],
+            "before": {"lefthook.yml": "run: npx eslint {staged_files}"},
+            "after": {"rasp.toml": 'run = "rasp lint {staged_files}"'},
+        }
+        self.assertTrue(migrate.swapped(found))
+        imported = {**found["after"], ".oxlintrc.json": "{}"}
+        self.assertFalse(migrate.swapped({**found, "after": imported}))
+        other = {"lefthook.yml": "run: npx oxlint # see eslint.config.js"}
+        self.assertFalse(migrate.swapped({**found, "before": other}))
+        inside = {"package.json": '{"lint-staged": {"*.js": "eslint --fix"}}'}
+        self.assertTrue(migrate.swapped({**found, "before": inside}))
 
     def test_a_lock_file_counts_only_with_packages_that_can_go(self):
         lock = {"lines": 10, "lines_gone": 4}

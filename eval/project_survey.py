@@ -140,6 +140,12 @@ def scripts_of(manifest):
     return {name: text for name, text in found.items() if isinstance(text, str)}
 
 
+def steps_of(action):
+    runs = action.get("runs") if isinstance(action, dict) else None
+    steps = runs.get("steps") if isinstance(runs, dict) else None
+    return [step for step in steps or [] if isinstance(step, dict)]
+
+
 def examine(folder):
     names = json.loads((folder / ".names").read_text())
     names = [name for name in names if not SKIPPED.search(name)]
@@ -150,6 +156,13 @@ def examine(folder):
     }
     scripts = {place: scripts_of(found) for place, found in manifests.items()}
     hooks = ci_steps.hook_tools(read_yaml(folder / ".pre-commit-config.yaml"))
+    actions = {
+        posixpath.dirname(name): steps_of(read_yaml(folder / name))
+        for name in names
+        if posixpath.basename(name) in ("action.yml", "action.yaml")
+        and (folder / name).exists()
+    }
+    actions = {place: steps for place, steps in actions.items() if steps}
     jobs = {}
     unread = []
     for path in sorted((folder / ".github/workflows").glob("*.y*ml")):
@@ -157,7 +170,9 @@ def examine(folder):
         if not isinstance(workflow, dict):
             unread.append(path.name)
             continue
-        for name, job in ci_steps.workflow_report(workflow, scripts, hooks).items():
+        for name, job in ci_steps.workflow_report(
+            workflow, scripts, hooks, actions
+        ).items():
             jobs[f"{path.name}#{name}"] = job
     taken = project_config.config_files(names)
     packages = {}

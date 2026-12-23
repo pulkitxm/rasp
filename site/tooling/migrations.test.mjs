@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readIn } from "../src/data/ci-steps.ts";
 import {
   all,
   best,
@@ -8,7 +9,6 @@ import {
   longer,
   none,
   rasp,
-  readIn,
   repos,
   same,
   shorter,
@@ -39,9 +39,7 @@ describe("imported configs", () => {
     expect(none.some((row) => names.has(row.repo))).toBe(true);
   });
 
-  test("counts a tool as gone or left, never both", () => {
-    for (const row of repos)
-      expect(row.gone.filter((tool) => row.left.includes(tool))).toEqual([]);
+  test("counts every config that went", () => {
     expect(byTool.reduce((sum, row) => sum + row.gone, 0)).toBe(
       repos.reduce((sum, row) => sum + row.gone.length, 0),
     );

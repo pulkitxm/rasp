@@ -102,7 +102,7 @@ SETUP_ACTION = re.compile(
     r"|astral-sh/setup-uv|ruby/setup-ruby|shivammathur/setup-php|dtolnay/rust-toolchain"
     r"|actions-rs/toolchain|swatinem/rust-cache|hashicorp/setup-\S+"
     r"|bufbuild/buf-setup-action|biomejs/setup-biome|step-security/harden-runner"
-    r"|(?:\S*/)?(?:[\w-]*(?:setup|install)[\w-]*|environment)"
+    r"|(?:\S*/)?[\w-]*(?:setup|install)[\w-]*"
     r"|subosito/flutter-action|dart-lang/setup-dart|gradle/\S+|denoland/setup-deno)(?:@|$)",
     re.IGNORECASE,
 )
@@ -123,7 +123,7 @@ RUNNER = re.compile(
 HIDING = re.compile(
     r"^(?:\S+=\S* )*(?:sudo |time |xvfb-run (?:-\S+ )*)?(?:make|gmake|ninja|just|task|tox|nox|(?:bundle exec )?(?:bin/)?rake|gulp|hatch"
     r"|gradle|(?:\./)?gradlew|mvn|(?:\./)?mvnw|composer|cargo (?:make|xtask)|docker (?:run|compose|build)"
-    r"|(?:npx |pnpm |yarn |bunx )?(?:nx|turbo|lerna|moon|lage)|(?:pnpm|yarn|npm|bun) .*"
+    r"|(?:npx |pnpm |yarn |bunx )?(?:nx|turbo|lerna|moon)|(?:pnpm|yarn|npm|bun) .*"
     r"|(?:bash|sh|zsh|python3?|node|ruby|perl|php|deno run|tsx|bun)\b.*\.\w+|\S+\.(?:sh|py|js|mjs|ts|rb|pl|php))"
     r"(?=\s|$)"
 )
@@ -148,7 +148,9 @@ def split(text):
 
 
 def tool_of(command):
-    command = re.sub(r"^(?:if |! )+", "", command).replace('"', "")
+    command = re.sub(
+        r"^(?:if |then |do |! |test -z |\[ -z |\$\()+", "", command.replace('"', "")
+    )
     rest = RUNNER.sub("", command, count=1)
     rest = re.sub(r"^([\w-]+)(?:==|@)[\w.^~-]+", r"\1", rest)
     for pattern, name in COMMANDS:
@@ -172,7 +174,7 @@ def script_folder(command, folder):
 
 
 def classify(command, scripts, hooks, folder=".", depth=0):
-    if SETUP_COMMAND.match(command):
+    if SETUP_COMMAND.match(command) or re.search(r"\s--version$", command):
         return ["setup"]
     tool = tool_of(command)
     if tool:
@@ -219,9 +221,20 @@ def hook_tools(config):
     return out
 
 
-def step_tools(step, scripts, hooks, folder="."):
+def local_action(uses, actions):
+    if not uses.startswith(("./", "$/")):
+        return None
+    return actions.get(posixpath.normpath(uses[2:]))
+
+
+def step_tools(step, scripts, hooks, actions, folder="."):
     uses = step.get("uses")
     if uses:
+        own = local_action(uses, actions)
+        if own is not None:
+            inner = {key: value for key, value in actions.items() if value is not own}
+            kinds = [step_tools(part, scripts, hooks, inner) for part in own]
+            return [kind for part in kinds for kind in part] or ["setup"]
         name = uses.split("@")[0].lower()
         if name == "pre-commit/action" or ACTIONS.get(name) == "pre-commit":
             return hooks or ["unclear"]
@@ -229,7 +242,7 @@ def step_tools(step, scripts, hooks, folder="."):
             return [ACTIONS[name]]
         if SETUP_ACTION.match(uses):
             return ["setup"]
-        return ["unclear"] if name.startswith("./") else ["keep"]
+        return ["unclear"] if name.startswith(("./", "$/")) else ["keep"]
     out = []
     folder = posixpath.normpath(step.get("working-directory") or folder)
     for command, place in placed(str(step.get("run") or ""), folder):
@@ -253,10 +266,10 @@ def run_folder(place, default="."):
     return (run.get("working-directory") if isinstance(run, dict) else None) or default
 
 
-def job_report(job, scripts, hooks, folder="."):
+def job_report(job, scripts, hooks, actions, folder="."):
     folder = run_folder(job, folder)
     steps = [
-        step_tools(step, scripts, hooks, folder)
+        step_tools(step, scripts, hooks, actions, folder)
         for step in job.get("steps") or []
         if isinstance(step, dict)
     ]
@@ -269,10 +282,10 @@ def job_report(job, scripts, hooks, folder="."):
     }
 
 
-def workflow_report(workflow, scripts, hooks):
+def workflow_report(workflow, scripts, hooks, actions):
     jobs = workflow.get("jobs") if isinstance(workflow, dict) else None
     return {
-        name: job_report(job, scripts, hooks, run_folder(workflow))
+        name: job_report(job, scripts, hooks, actions, run_folder(workflow))
         for name, job in (jobs or {}).items()
         if isinstance(job, dict)
     }

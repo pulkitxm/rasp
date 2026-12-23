@@ -18,11 +18,11 @@ SITE = survey.ROOT / "site/src/data/migrations.json"
 LIMIT = 60
 SHARED = re.compile(r"(?:^|/)(?:package\.json|pyproject\.toml|setup\.cfg|tox\.ini)$")
 TOOLS = {
-    "ESLint": r"(?:^|/)(?:\.eslintrc[^/]*|eslint\.config\.\w+|\.eslintignore)$",
+    "ESLint": r"(?:^|/)(?:\.eslintrc[^/]*|eslint\.config\.\w+|\.eslintignore)$|\"eslintConfig\": \{",
     "Black": r"\[tool\.black\]",
     "isort": r"(?:^|/)\.isort\.cfg$|\[(?:tool\.)?isort\]",
     "Flake8": r"(?:^|/)\.flake8$|\[flake8\]",
-    "Husky": r"^\.husky/",
+    "Husky": r"^\.husky/|\"husky\": \{",
     "lint-staged": r"(?:^|/)(?:\.lintstagedrc[^/]*|lint-staged\.config\.\w+)$|\"lint-staged\": \{",
     "simple-git-hooks": r"(?:^|/)\.simple-git-hooks\.\w+$|\"simple-git-hooks\": \{",
     "Lefthook": r"^\.?lefthook\.ya?ml$",
@@ -32,6 +32,10 @@ COMMANDS = [
     ["config", "migrate", "--remove-sources"],
     ["hooks", "migrate", "--remove-sources"],
 ]
+HOOKS = re.compile(
+    r"^\.husky/|^\.?lefthook\.ya?ml$|^\.pre-commit-config\.ya?ml$"
+    r"|(?:^|/)(?:\.lintstagedrc|lint-staged\.config)"
+)
 NOTES = {
     "imported": re.compile(r"^\s+imported (.+)$", re.M),
     "left_out": re.compile(r"^\s+left out (.+)$", re.M),
@@ -126,7 +130,7 @@ def migrate(source, rasp):
         listed = run(rasp, ["hooks", "list"], folder, box)
     text = "\n".join(said)
     return {
-        "tools": tools_in(before),
+        "gone": [tool for tool in tools_in(before) if tool not in tools_in(after)],
         "left": tools_in(after, nested=True),
         "failed": failed,
         **difference(before, after),
@@ -199,12 +203,25 @@ def shown(found):
 def waiting(found):
     if "pre-commit" not in found["left"]:
         return []
-    return [
-        hook
-        for note in found["notes"]["kept"]
-        if note.startswith(".pre-commit-config")
-        for hook in re.findall(r"`([^`]+)`", note)
-    ]
+    notes = [n for n in found["notes"]["kept"] if n.startswith(".pre-commit-config")]
+    hooks = [hook for note in notes for hook in re.findall(r"`([^`]+)`", note)]
+    if not hooks and not found["failed"] and "pre-commit" not in found["gone"]:
+        raise ValueError(f"no reason why pre-commit stays: {found['notes']}")
+    return hooks
+
+
+def swapped(found):
+    before, after = found["before"], found["after"]
+    keys = ("lint-staged", "simple-git-hooks", "husky")
+    manifest = json.loads(before.get("package.json") or "{}")
+    hooks = [text for name, text in before.items() if HOOKS.search(name)]
+    hooks.append(json.dumps([manifest.get(key) for key in keys]))
+    return (
+        "ESLint" in found["left"]
+        and ".oxlintrc.json" not in after
+        and "rasp lint" in after.get("rasp.toml", "")
+        and any(re.search(r"\beslint\b(?![.-])", text) for text in hooks)
+    )
 
 
 def gone_from(row, gone, folder):
@@ -248,15 +265,16 @@ def collected(rows, migrations, files):
             continue
         if not found["settled"] or found["hooks"] != 0:
             raise ValueError(f"{row['repo']} is not settled after the migration")
-        gone = [tool for tool in found["tools"] if tool not in found["left"]]
+        gone = [tool for tool in found["gone"] if tool not in found["left"]]
         packages, lock = gone_from(row, gone, files / survey.slug(row["repo"]))
         out.append(
             {
                 "repo": row["repo"],
                 "commit": row["commit"],
-                "gone": gone,
+                "gone": found["gone"],
                 "left": found["left"],
                 "waiting": waiting(found),
+                "swapped": swapped(found),
                 "failed": found["failed"],
                 "files": len(found["added"]) - len(found["removed"]),
                 "lines": found["lines"],
@@ -265,6 +283,12 @@ def collected(rows, migrations, files):
             }
         )
     return out
+
+
+def check(rows, files):
+    for row in rows:
+        if survey.fetched(files / survey.slug(row["repo"])) != row["commit"]:
+            raise ValueError(f"{row['repo']} is not fetched at {row['commit']}")
 
 
 def main():
@@ -278,6 +302,7 @@ def main():
     version = run(rasp, ["--version"], survey.HOME, survey.HOME).stdout.split()[1]
     rows = survey.load()["repos"]
     files = survey.HOME / "files"
+    check(rows, files)
     found = {}
     for row in rows:
         folder = files / survey.slug(row["repo"])

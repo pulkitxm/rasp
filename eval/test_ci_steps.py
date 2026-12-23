@@ -49,7 +49,7 @@ class Commands(unittest.TestCase):
 
 class Jobs(unittest.TestCase):
     def report(self, steps, scripts=None, hooks=None):
-        return ci.job_report({"steps": steps}, {".": scripts or {}}, hooks or [])
+        return ci.job_report({"steps": steps}, {".": scripts or {}}, hooks or [], {})
 
     def test_a_job_that_only_lints_can_go(self):
         found = self.report(
@@ -85,17 +85,39 @@ class Jobs(unittest.TestCase):
             {"uses": "./.github/actions/lint"},
         ):
             self.assertEqual(self.report([step])["verdict"], "unclear", step)
-        called = ci.job_report({"uses": "a/b/.github/workflows/c.yml@v1"}, {}, [])
+        called = ci.job_report({"uses": "a/b/.github/workflows/c.yml@v1"}, {}, [], {})
         self.assertEqual(called["verdict"], "unclear")
 
     def test_an_action_that_sets_something_up_is_no_work(self):
         for uses in (
             "./.github/actions/setup-node",
             "actions-rust-lang/setup-rust-toolchain@v1",
-            "$/.github/actions/environment",
         ):
             found = self.report([{"uses": uses}, {"run": "cargo fmt --check"}])
             self.assertEqual(found["verdict"], "whole", uses)
+
+    def test_a_command_inside_a_loop_or_a_test_is_found(self):
+        for run, tool in (
+            ('for f in *.sh; do shellcheck "$f"; done', "shellcheck"),
+            ('test -z "$(gofmt -l .)"', "gofmt"),
+        ):
+            found = ci.job_report({"steps": [{"run": run}]}, {}, [], {})
+            self.assertEqual(found["tools"], [tool])
+
+    def test_asking_for_a_version_is_no_check(self):
+        found = ci.job_report({"steps": [{"run": "clang-tidy --version"}]}, {}, [], {})
+        self.assertEqual(found["verdict"], "setup")
+
+    def test_an_action_of_the_project_counts_by_its_own_steps(self):
+        actions = {
+            ".github/actions/ready": [{"run": "npm ci"}],
+            ".github/actions/setup": [{"run": "npm ci"}, {"run": "cargo build"}],
+            ".github/actions/loop": [{"uses": "./.github/actions/loop"}],
+        }
+        for name, verdict in (("ready", "whole"), ("setup", "part"), ("loop", "part")):
+            steps = [{"uses": f"./.github/actions/{name}"}, {"run": "eslint ."}]
+            found = ci.job_report({"steps": steps}, {}, [], actions)
+            self.assertEqual(found["verdict"], verdict, name)
 
     def test_a_script_is_read_from_the_folder_of_the_step(self):
         scripts = {".": {"lint": "tsc"}, "web": {"lint": "eslint ."}}
@@ -109,11 +131,11 @@ class Jobs(unittest.TestCase):
             },
         ):
             self.assertEqual(
-                ci.job_report(job, scripts, []),
+                ci.job_report(job, scripts, [], {}),
                 {"verdict": "whole", "tools": ["eslint"]},
                 job,
             )
-        root = ci.job_report({"steps": [{"run": "npm run lint"}]}, scripts, [])
+        root = ci.job_report({"steps": [{"run": "npm run lint"}]}, scripts, [], {})
         self.assertEqual(root["verdict"], "keep")
 
     def test_pre_commit_stands_for_its_hooks(self):
@@ -129,7 +151,7 @@ class Jobs(unittest.TestCase):
 
     def test_a_workflow_without_jobs_is_empty(self):
         for text in (None, [], {"jobs": None}, {"jobs": {"a": None}}):
-            self.assertEqual(ci.workflow_report(text, {}, []), {})
+            self.assertEqual(ci.workflow_report(text, {}, [], {}), {})
 
 
 if __name__ == "__main__":

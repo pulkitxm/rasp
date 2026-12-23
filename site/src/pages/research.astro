@@ -825,9 +825,9 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       the old configs, and <code>--remove-sources</code> deletes what they
       imported. With rasp {moved.rasp} both ran on {moved.date} on every one of{" "}
       {moved.survey} surveyed repositories that has such a config at its root:{" "}
-      {moved.repos.length} of them. It works on one folder, so a config in a
-      folder below counts here as left. A second import changed nothing in any
-      of them.
+      {moved.repos.length} of them. It works on one folder, so a config of the
+      same tool in a folder below stays, and the tool counts as gone and as
+      left. A second import changed nothing in any of them.
     </p>
     <ul>
       <li>
@@ -862,7 +862,8 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       <strong>ESLint</strong> never goes here. Most of these configs are
       JavaScript or extend a package, and reading them needs Node and the
       packages of the project, which this measurement does not install. So it
-      says nothing about a project that has them.
+      says nothing about a project that has them. The config stays, but hooks
+      that called ESLint call <code>rasp lint</code> afterwards, see below.
     </p>
     <p>
       <strong>pre-commit</strong> stays when the import does not know one of the
@@ -902,30 +903,39 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
     <h3 id="config-faults">What the import gets wrong</h3>
     <p>
       Read the change before you commit it, or run with <code>--dry-run</code>{" "}
-      first. We read the results of rasp {moved.readIn} and found these faults:
+      first. We read the results of rasp {ci.readIn} and found these faults:
     </p>
     <ul>
+      <li>
+        <strong>A hook can lose the rules of the project.</strong> When it ran
+        ESLint, it runs <code>rasp lint</code> afterwards, also when the config
+        of ESLint was not imported. Then only the default rules of oxlint run on
+        a commit. This is so in {moved.swapped.length} of the{" "}
+        {moved.repos.length} repositories, as in opf/openproject and
+        MetaMask/snaps. In most of them rasp prints a note.
+      </li>
       <li>
         <strong>Commands are lost without a word.</strong> A group in{" "}
         <code>lefthook.yml</code> that is not a git hook is dropped and the file
         deleted: opf/openproject loses its whole <code>fix</code> group. The
-        keys <code>rc</code> and <code>files</code> are dropped too, as in
-        block/buzz. A group inside a hook is dropped as well, but named in a
-        note, as in heygen-com/hyperframes.
+        keys <code>rc</code>, <code>files</code> and <code>use_stdin</code> are
+        dropped too, as in block/buzz. A group inside a hook is dropped as well,
+        but named in a note, as in heygen-com/hyperframes.
       </li>
       <li>
         <strong>Some imported commands do not work.</strong> When an option is
         dropped, its value can stay behind as a path:{" "}
         <code>{"--max-warnings 0"}</code> of responsively-org/responsively-app
-        becomes <code>{"rasp lint --fix 0"}</code>, which fails. A{" "}
-        <code>cd</code> does not hold for the next command, as in less/less.js.
-        A <code>commit-msg</code> hook of pre-commit that always runs does not
-        get the message file, as in alibaba/MNN.
+        becomes <code>{"rasp lint --fix 0"}</code>, which fails.
+        DouyinFE/semi-design and Ultimate-Multisite/ultimate-multisite have the
+        same fault. A <code>cd</code> does not hold for the next command, as in
+        less/less.js. A <code>commit-msg</code> hook of pre-commit that always
+        runs does not get the message file, as in alibaba/MNN.
       </li>
       <li>
         <strong>Options are dropped.</strong>{" "}
         <code>oxlint --deny-warnings</code> becomes <code>rasp lint</code>,
-        which lets warnings pass.
+        which lets warnings pass, as in kriasoft/react-starter-kit.
       </li>
       <li>
         <strong>Import sorting can go.</strong> isort is removed, but the rules
@@ -941,8 +951,9 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
           The <code>prepare</code> script.
         </strong>{" "}
         When it starts Husky and something else, it is removed as a whole, as in
-        cube-js/cube-ui-kit. In other forms it stays and still starts Husky, as
-        in brocoders/nestjs-boilerplate.
+        cube-js/cube-ui-kit. In other forms it stays and still starts the old
+        tool, as in brocoders/nestjs-boilerplate and, for Lefthook, in
+        heygen-com/hyperframes.
       </li>
       <li>
         <strong>Comments and layout.</strong> Comments of the old files are
@@ -950,11 +961,10 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         order of its keys.
       </li>
       <li>
-        <strong>
-          An empty <code>lefthook.yml</code>
-        </strong>
-        , one with comments only, stops the import of all hooks, as in
-        openreplay/openreplay.
+        <strong>Files the old tool accepts can stop the import.</strong> A{" "}
+        <code>lefthook.yml</code> with comments only does, as in
+        openreplay/openreplay, and a comment in <code>.eslintrc</code>, as in
+        moodle/moodle.
       </li>
     </ul>
     <p>

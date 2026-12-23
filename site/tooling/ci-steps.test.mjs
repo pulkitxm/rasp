@@ -101,7 +101,7 @@ describe("steps of real workflows", () => {
     expect(outcome({ rasp_fails: true, tool_fails: true })).toBe(
       "fails, allowed",
     );
-    const allowed = plan.filter((step) => step.may_fail);
+    const allowed = plan.filter((step) => step.exits);
     expect(failing.map((step) => step.job).sort()).toEqual(
       allowed.map((step) => step.job).sort(),
     );

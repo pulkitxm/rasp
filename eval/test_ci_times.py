@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import ci_times
+import release_times as times
 
 
 def repository(folder, files):
@@ -107,7 +108,8 @@ class Commands(unittest.TestCase):
 
     def test_a_command_longer_than_one_argument_may_be_is_reported(self):
         with tempfile.TemporaryDirectory() as folder:
-            command = "printf '3 files need formatting' # " + "x" * 200_000
+            said = "3 files need formatting. Scanned 3 files in 1ms"
+            command = f"printf '{said}' # " + "x" * 200_000
             found = ci_times.report(
                 command, folder, {"PATH": os.environ["PATH"]}, Path(folder)
             )
@@ -144,10 +146,10 @@ class Results(unittest.TestCase):
     def test_a_run_that_did_not_finish_is_no_result(self):
         step = {"repo": "a/b", "commit": "0" * 40, "job": "c.yml#d"}
         step |= {"tools": ["rustfmt"], "install": "stays"}
-        good = {"s": 1, "exit": 0, "runs": 5}
+        good = {"s": 1, "exit": 0}
         for side in ("tool", "rasp"):
             found = {"tool": good, "rasp": good, "exits": [0], "reports": []}
-            found |= {"migrated": [], side: {"over_s": 60}}
+            found |= {side: {"over_s": 60}}
             with self.assertRaisesRegex(ValueError, f"{side} did not finish"):
                 ci_times.collected(
                     [step], {"a/b c.yml#d": found}, {"rasp@1": {"s": 1}}, "1"
@@ -158,6 +160,33 @@ class Results(unittest.TestCase):
             env = {"PATH": os.environ["PATH"]}
             with self.assertRaisesRegex(ValueError, "rasp stopped with 2"):
                 ci_times.report("sh -c 'exit 2'", folder, env, Path(folder))
+
+    def test_a_run_that_checked_nothing_is_not_clean(self):
+        nothing = "0 files could not be formatted because buf could not be installed"
+        with tempfile.TemporaryDirectory() as folder:
+            env = {"PATH": os.environ["PATH"]}
+
+            def report(script):
+                return ci_times.report(f"sh -c '{script}'", folder, env, Path(folder))
+
+            with self.assertRaisesRegex(ValueError, "missed a tool"):
+                report(f"echo {nothing}; exit 2")
+            for said in ("", "echo Checked 0 files in 1ms"):
+                with self.assertRaisesRegex(ValueError, "checked no file"):
+                    report(said)
+            self.assertEqual(report("echo Checked 2 files in 1ms")["exit"], 0)
+
+    def test_every_install_is_kept_with_its_machine(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "installs.json"
+            out = {}
+            ci_times.once_measured("a", out, path, lambda: {"s": 1, "exit": 0})
+            with self.assertRaisesRegex(ValueError, "b was not installed"):
+                ci_times.once_measured("b", out, path, lambda: {"s": 1, "exit": 22})
+            self.assertEqual(list(json.loads(path.read_text())), ["a"])
+            self.assertEqual(ci_times.one_machine(out.values()), times.machine())
+            with self.assertRaisesRegex(ValueError, "different machines"):
+                ci_times.one_machine([*out.values(), {"machine": {"cores": 0}}])
 
     def test_a_result_counts_only_for_the_inputs_it_was_measured_with(self):
         step = {"commit": "c", "tools": ["a@1"], "runs": ["a"], "rasp": ["lint"]}
@@ -178,28 +207,27 @@ class Results(unittest.TestCase):
             "rasp": {"s": 1, "exit": -11},
             "exits": [0],
             "reports": [],
-            "migrated": [],
         }
         with self.assertRaisesRegex(ValueError, "rasp crashed"):
             ci_times.collected(
                 [step], {"a/b c.yml#d": found}, {"rasp@1": {"s": 1}}, "1"
             )
 
-    def test_a_tool_may_only_fail_where_the_job_allows_it(self):
+    def test_a_tool_may_only_fail_as_the_plan_says(self):
         step = {"repo": "a/b", "commit": "0" * 40, "job": "c.yml#d"}
-        step |= {"tools": ["codespell@1"], "install": "goes"}
+        step |= {"tools": ["codespell@1"], "install": "goes", "runs": ["codespell"]}
         found = {
             "tool": {"s": 1, "exit": 65},
-            "rasp": {"s": 1, "exit": 1, "runs": 5},
+            "rasp": {"s": 1, "exit": 1},
             "exits": [65],
             "reports": [{"exit": 1, "found": 7}],
-            "migrated": [],
         }
         installs = {"rasp@1": {"s": 1}, "codespell@1": {"s": 1}}
         results = {"a/b c.yml#d": found}
-        with self.assertRaisesRegex(ValueError, "the step of the project fails"):
-            ci_times.collected([step], results, installs, "1")
-        rows = ci_times.collected([{**step, "may_fail": True}], results, installs, "1")
+        for other in (step, {**step, "exits": [127]}):
+            with self.assertRaisesRegex(ValueError, "the step of the project ends"):
+                ci_times.collected([other], results, installs, "1")
+        rows = ci_times.collected([{**step, "exits": [65]}], results, installs, "1")
         self.assertEqual(
             (rows[0]["tool_s"], rows[0]["rasp_s"], rows[0]["rasp_found"]), (2, 2, 7)
         )
