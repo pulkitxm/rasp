@@ -463,15 +463,11 @@ fn words(text: &str) -> BTreeMap<&str, usize> {
 }
 
 fn markers(text: &str) -> Vec<&str> {
-    let mut markers: Vec<&str> = tokens(text)
-        .into_iter()
-        .filter(|token| {
-            token
-                .strip_prefix('k')
-                .and_then(|rest| rest.strip_suffix('k'))
-                .is_some_and(|digits| {
-                    digits.len() == 4 && digits.bytes().all(|byte| byte.is_ascii_digit())
-                })
+    let mut markers: Vec<&str> = text
+        .match_indices('k')
+        .filter_map(|(start, _)| text.get(start..start + 6))
+        .filter(|marker| {
+            marker.ends_with('k') && marker[1..5].bytes().all(|byte| byte.is_ascii_digit())
         })
         .collect();
     markers.sort_unstable();

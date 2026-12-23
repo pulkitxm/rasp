@@ -828,17 +828,24 @@ fn format_until_stable(source: &str, path: &str, config: &Config) -> Result<Stri
 }
 
 pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
-    let mut config = if COMMENT_BEFORE_HANDLER
-        .as_ref()
-        .is_none_or(|pattern| pattern.is_match(source))
-    {
-        config.without_rule(TRY_SPACING)
-    } else {
-        config.clone()
+    let has_comment = |text: &str| {
+        COMMENT_BEFORE_HANDLER
+            .as_ref()
+            .is_none_or(|pattern| pattern.is_match(text))
     };
+    let mut config = config.clone();
     config.budget = Budget::new(config.limits);
     config.careful = true;
-    with_stack(|| format_until_stable(source, path, &config))?
+    with_stack(|| {
+        if !has_comment(source) {
+            return format_until_stable(source, path, &config);
+        }
+        let text = format_until_stable(source, path, &config.without_rule(TRY_SPACING))?;
+        if has_comment(&text) {
+            return Ok(text);
+        }
+        format_until_stable(&text, path, &config)
+    })?
 }
 
 fn lint_safely(source: &str, path: &str, mut config: Config) -> (Vec<Finding>, Option<Failure>) {

@@ -191,3 +191,11 @@ fn a_body_that_is_only_a_comment_is_formatted() {
         drop(format("fun a(){return/**/1}b(){}", "a.kts", &config).unwrap());
     }
 }
+
+#[test]
+fn a_directive_before_catch_is_formatted_in_one_run() {
+    let source = "fun f() {\n    try {} // ktlint-disable max-line-length\n    catch (e: X) { //\n    }\n}\n";
+    let once = format(source, "A.kt", &config(&[])).unwrap();
+    assert!(once.contains("@Suppress"), "{once}");
+    assert_eq!(format(&once, "A.kt", &config(&[])).unwrap(), once);
+}
