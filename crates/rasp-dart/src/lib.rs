@@ -85,7 +85,11 @@ const MOST_MEMORY: usize = 256 << 20;
 #[cfg(test)]
 const MOST_MEMORY: usize = 1 << 20;
 const MAX_EXTRA_PASSES: usize = 6;
+#[cfg(not(test))]
 const LEAST_SEARCH_MEMORY: u64 = 8 << 20;
+#[cfg(test)]
+const LEAST_SEARCH_MEMORY: u64 = 64;
+const MEMORY_PER_OUTPUT_BYTE: u64 = 8;
 const STACK_SIZE: usize = 256 << 20;
 const STATEMENT_PREFIX: &str = "void foo() { ";
 
@@ -121,22 +125,27 @@ pub fn format_once(source: &str, options: &Options) -> Result<String> {
 
 fn within_memory_limit(source: &str, options: &Options) -> Result<Options> {
     let mut options = options.clone();
-    if let Some(limit) = options.memory_limit {
-        let needed = match options.estimated_memory {
-            Some(needed) => needed,
-            None => estimated_memory(source, &options)?,
-        };
-        let left = limit.saturating_sub(needed);
-        options.memory_limit = Some(left.max(LEAST_SEARCH_MEMORY));
+    if options.memory_limit.is_some() && options.estimated_memory.is_none() {
+        options.estimated_memory = Some(estimated_memory(source, &options)?);
     }
     Ok(options)
 }
 
 impl Options {
     pub(crate) fn search_memory(&self) -> usize {
+        let left = self.memory_limit.map(|limit| {
+            self.estimated_memory.map_or(limit, |needed| {
+                limit.saturating_sub(needed).max(LEAST_SEARCH_MEMORY)
+            })
+        });
+        left.and_then(|left| usize::try_from(left).ok())
+            .map_or(MOST_MEMORY, |left| left.min(MOST_MEMORY))
+    }
+
+    pub(crate) fn most_output(&self) -> usize {
         self.memory_limit
-            .and_then(|limit| usize::try_from(limit).ok())
-            .map_or(MOST_MEMORY, |limit| limit.min(MOST_MEMORY))
+            .and_then(|limit| usize::try_from(limit.div_euclid(MEMORY_PER_OUTPUT_BYTE)).ok())
+            .unwrap_or(usize::MAX)
     }
 }
 
@@ -222,25 +231,24 @@ fn write(ast: &Ast, node: NodeId, options: &Options, statement: bool) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{Error, LEAST_SEARCH_MEMORY, Options, Version, format, pass, within_memory_limit};
+    use super::{Error, Options, Version, format, pass};
 
     #[test]
-    fn the_search_for_line_breaks_gets_what_the_limit_leaves() {
-        let source = "final x = someFunction(firstArgument, anotherFunction(secondArgument, third), fourthArgument);\n";
+    fn the_search_for_line_breaks_and_the_output_stay_within_the_limit() {
+        let source = "final x = someFunction(firstArgument, anotherFunction(secondArgument, third), fourth);\n";
         for language_version in [Version::LATEST_SHORT_STYLE, Version::LATEST] {
-            let options = |memory_limit| Options {
+            let options = |memory_limit, estimated_memory| Options {
                 language_version,
                 memory_limit,
+                estimated_memory,
                 ..Options::default()
             };
-            assert!(pass(source, &options(None)).is_ok());
-            assert_eq!(pass(source, &options(Some(1))), Err(Error::TooLarge));
-            let spent = Options {
-                estimated_memory: Some(1 << 30),
-                ..options(Some(1 << 30))
-            };
-            let left = within_memory_limit(source, &spent).map(|options| options.memory_limit);
-            assert_eq!(left, Ok(Some(LEAST_SEARCH_MEMORY)));
+            assert!(pass(source, &options(None, None)).is_ok());
+            assert!(pass(source, &options(Some(1 << 30), None)).is_ok());
+            let no_output = options(Some(8), None);
+            assert_eq!(pass(source, &no_output), Err(Error::TooLarge));
+            let no_search = options(Some(1 << 30), Some(1 << 30));
+            assert_eq!(pass(source, &no_search), Err(Error::TooLarge));
         }
     }
 

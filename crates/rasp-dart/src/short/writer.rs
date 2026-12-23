@@ -1,6 +1,6 @@
 use super::arena::{Arena, BlockId, ChunkId};
 use super::splitter;
-use crate::Result;
+use crate::{Error, Result};
 
 #[derive(Debug, Default)]
 pub(super) struct Layout {
@@ -56,11 +56,15 @@ impl Arena<'_> {
             .pieces
             .iter()
             .map(|piece| piece.text.len())
-            .sum::<usize>();
+            .sum::<usize>()
+            .min(self.most_output);
         let mut out = String::with_capacity(capacity + capacity / 2);
         self.write_layout(chunks, &layout.columns, line_ending, &mut out);
         if is_compilation_unit {
             out.push_str(line_ending);
+        }
+        if out.len() > self.most_output {
+            return Err(Error::TooLarge);
         }
         Ok(out)
     }
@@ -74,6 +78,9 @@ impl Arena<'_> {
     ) {
         let start = out.len();
         for (&id, &column) in chunks.iter().zip(columns) {
+            if out.len() > self.most_output {
+                return;
+            }
             let chunk = self.chunk(id);
             let Some(column) = column else {
                 if let Some(block) = chunk.block {

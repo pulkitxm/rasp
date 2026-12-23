@@ -6,6 +6,7 @@ const PER_TOKEN: u64 = 450;
 const PER_COMMENT: u64 = 350;
 const PER_OUTPUT_BYTE: u64 = 6;
 const INDENT: u64 = 2;
+const DEEPEST_ANGLE: u64 = 1000;
 
 pub(crate) const MIB: u64 = 1 << 20;
 
@@ -20,6 +21,7 @@ pub fn estimated_memory(source: &str, options: &Options) -> Result<u64> {
     let scanned = scanner::scan(text, &options.features())
         .map_err(|error| error.moved(source.len() - text.len()))?;
     let mut depth = 0_u64;
+    let mut angle = 0_u64;
     let mut output = bytes;
     for token in &scanned.tokens {
         let breaks_line = match token.kind {
@@ -34,11 +36,34 @@ pub fn estimated_memory(source: &str, options: &Options) -> Result<u64> {
                 depth = depth.saturating_sub(1);
                 token.kind != TokenKind::CloseParen
             }
+            TokenKind::Lt | TokenKind::Arrow => {
+                angle = (angle + 1).min(DEEPEST_ANGLE);
+                true
+            }
+            TokenKind::Gt => {
+                angle = angle.saturating_sub(1);
+                true
+            }
+            TokenKind::GtGt => {
+                angle = angle.saturating_sub(2);
+                true
+            }
+            TokenKind::GtGtGt => {
+                angle = angle.saturating_sub(3);
+                true
+            }
             TokenKind::Semicolon | TokenKind::Comma => true,
             _ => false,
         };
+        if matches!(
+            token.kind,
+            TokenKind::Semicolon | TokenKind::OpenBrace | TokenKind::CloseBrace
+        ) {
+            angle = 0;
+        }
         let lines = u64::from(breaks_line) + u64::from(token.comment_count);
-        output = output.saturating_add(depth.saturating_mul(INDENT).saturating_mul(lines));
+        output =
+            output.saturating_add((depth + angle).saturating_mul(INDENT).saturating_mul(lines));
     }
     let needed = by_size
         .saturating_add(PER_TOKEN.saturating_mul(scanned.tokens.len() as u64))
@@ -83,6 +108,16 @@ mod tests {
             estimated_memory(&broken, &limited(16)),
             Err(Error::OverMemory { .. })
         ));
+    }
+
+    #[test]
+    fn counts_the_output_that_nested_type_arguments_add() {
+        let nested = format!("{}B{} x;\n", "A<".repeat(400), ">".repeat(400)).repeat(20);
+        let found = estimated_memory(&nested, &Options::default()).unwrap_or_default();
+        assert!(found > 20 * MIB, "{found}");
+        let compared = "var a = [b < c, d < e];\n".repeat(2_000);
+        let found = estimated_memory(&compared, &Options::default()).unwrap_or_default();
+        assert!(found < 32 * MIB, "{found}");
     }
 
     #[test]

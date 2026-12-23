@@ -137,7 +137,7 @@ pub(crate) fn format(
         let width = i64::try_from(style.page_width.saturating_sub(style.indent));
         pieces.pin_by_page_width(root, width.unwrap_or(i64::MAX));
     }
-    let mut output = Output::new(ast, line_ending);
+    let mut output = Output::new(ast, line_ending, options.most_output());
     let indent = u32::try_from(style.indent).unwrap_or(0);
     let mut solver = Solver::new(&pieces, style, options.deadline, options.search_memory());
     solver.write(
@@ -152,5 +152,5 @@ pub(crate) fn format(
     if let Some(stopped) = solver.stopped {
         return Err(stopped);
     }
-    Ok(output.finish(!statement))
+    output.finish(!statement)
 }

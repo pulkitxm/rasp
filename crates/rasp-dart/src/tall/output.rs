@@ -2,6 +2,7 @@ use crate::ast::Ast;
 
 use super::piece::FormatToggle;
 use super::solver::{Root, Solved, Solver};
+use crate::{Error, Result};
 
 pub(super) trait Sink {
     const EMITS: bool;
@@ -25,10 +26,12 @@ pub(super) struct Output<'a> {
     indent: u32,
     group_has_children: bool,
     disabled_from: Option<u32>,
+    most: usize,
+    over: bool,
 }
 
 impl<'a> Output<'a> {
-    pub fn new(ast: &'a Ast, line_ending: &'a str) -> Self {
+    pub fn new(ast: &'a Ast, line_ending: &'a str, most: usize) -> Self {
         Self {
             source: &ast.source,
             line_ending,
@@ -36,6 +39,8 @@ impl<'a> Output<'a> {
             indent: 0,
             group_has_children: false,
             disabled_from: None,
+            most,
+            over: false,
         }
     }
 
@@ -48,13 +53,16 @@ impl<'a> Output<'a> {
         self.group_has_children = true;
     }
 
-    pub fn finish(mut self, ends_with_newline: bool) -> String {
+    pub fn finish(mut self, ends_with_newline: bool) -> Result<String> {
         if let Some(start) = self.disabled_from {
             self.text.push_str(&self.source[start as usize..]);
         } else if ends_with_newline {
             self.text.push_str(self.line_ending);
         }
-        self.text
+        if self.over || self.text.len() > self.most {
+            return Err(Error::TooLarge);
+        }
+        Ok(self.text)
     }
 }
 
@@ -63,7 +71,8 @@ impl Sink for Output<'_> {
 
     fn write(&mut self, text: &str) {
         self.group_has_children = true;
-        if self.disabled_from.is_none() {
+        self.over |= self.text.len() > self.most;
+        if self.disabled_from.is_none() && !self.over {
             let indent = std::mem::take(&mut self.indent) as usize;
             self.text.extend(std::iter::repeat_n(' ', indent));
             self.text.push_str(text);
