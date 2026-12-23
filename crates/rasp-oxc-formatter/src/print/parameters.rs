@@ -330,8 +330,10 @@ fn write_comments_behind_last_parameter<'a>(
         )
     } else if matches!(list.parent(), AstNodes::Function(function) if function.body.is_some())
         && !comments.has_comment_before(list.span.end)
-        // Behind a line comment it would need a line of its own
-        && !comments.all_comments_in_range(parameter.end, list.span.end).any(Comment::is_line)
+        // Those behind a line break or a line comment print behind them
+        && !comments
+            .all_comments_in_range(parameter.end, list.span.end)
+            .any(|comment| comment.is_line() || comment.preceded_by_newline())
     {
         block_comments_in_front_of_body(list.span.end, f)
     } else {

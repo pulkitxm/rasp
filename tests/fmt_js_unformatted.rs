@@ -6117,6 +6117,26 @@ fn an_ignored_left_side_of_a_loop_keeps_its_parentheses() {
     assert_matches_prettier("a.js", IGNORED_LEFT_SIDES_IN_PARENTHESES);
 }
 
+#[test]
+fn a_comment_in_front_of_a_function_body_stays_behind_those_of_the_parameters() {
+    assert_formats_to(
+        "a.js",
+        "function f(a
+/* 1 */
+) /* c */
+{ b }
+",
+        "function f(
+  a,
+  /* 1 */
+) /* c */
+{
+  b;
+}
+",
+    );
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
