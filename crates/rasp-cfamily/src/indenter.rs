@@ -14,11 +14,12 @@ use crate::comma_list::starts_next_parameter;
 use crate::encoding::column_width_with_tabs;
 use crate::kinds::{Kind, Kw, Pp, Prec, TT};
 use crate::line::{Line, LineType};
+use crate::numbers::saturate;
 use crate::passes::internal_reformat;
 use crate::posix_regex::PosixRegex;
 use crate::presets::{llvm_style, predefined_style};
 use crate::replacements::Replacement;
-use crate::state::{Indentation, LineState, ParenState};
+use crate::state::{Indentation, LineState, ParenStack, ParenState};
 use crate::style::{
     BinPackArgumentsStyle, BinPackParametersStyle, BinPackStyle, BinaryOperatorStyle,
     BraceBreakingStyle, BracedListStyle, BreakBeforeConceptDeclarationsStyle,
@@ -49,11 +50,11 @@ fn should_unindent_next_operator(tok: &FormatToken<'_>) -> bool {
     })
 }
 
-fn length_to_matching_paren(tok: &FormatToken<'_>, stack: &[ParenState<'_>]) -> u32 {
+fn length_to_matching_paren(tok: &FormatToken<'_>, stack: &ParenStack<'_>) -> u32 {
     let Some(mut end) = tok.matching() else {
         return 0;
     };
-    let mut level = stack.len();
+    let mut parens = stack.iter().rev().peekable();
     while let Some(next) = end.nxt() {
         if next.can_break_before.get() {
             break;
@@ -62,10 +63,11 @@ fn length_to_matching_paren(tok: &FormatToken<'_>, stack: &[ParenState<'_>]) -> 
             && let Some(opener) = next.matching()
             && opener.is_one_of((Kind::LBrace, TT::ArrayInitializerLSquare, Kind::Less))
         {
-            while level > 0 && !stack[level - 1].tok.is_tok(opener) {
-                level -= 1;
-            }
-            if level > 0 && stack[level - 1].break_before_closing_brace {
+            while parens.next_if(|paren| !paren.tok.is_tok(opener)).is_some() {}
+            if parens
+                .peek()
+                .is_some_and(|paren| paren.break_before_closing_brace)
+            {
                 break;
             }
         }
@@ -148,19 +150,15 @@ fn opens_proto_message_field(less: &FormatToken<'_>, style: &FormatStyle) -> boo
 }
 
 fn raw_string_delimiter(text: &str) -> Option<&str> {
-    let bytes = text.as_bytes();
-    if bytes.len() < 5 || !text.starts_with("R\"") || !text.ends_with('"') {
+    if text.len() < 5 || !text.starts_with("R\"") || !text.ends_with('"') {
         return None;
     }
-    let l_paren = bytes[..bytes.len().min(19)]
-        .iter()
-        .position(|byte| *byte == b'(')?;
+    let l_paren = text.bytes().take(19).position(|byte| byte == b'(')?;
     let delimiter = text.get(2..l_paren)?;
-    let r_paren = bytes.len().checked_sub(delimiter.len() + 2)?;
-    if bytes[r_paren] != b')' || !bytes[r_paren + 1..].starts_with(delimiter.as_bytes()) {
-        return None;
-    }
-    Some(delimiter)
+    text.strip_suffix('"')?
+        .strip_suffix(delimiter)?
+        .ends_with(')')
+        .then_some(delimiter)
 }
 
 fn canonical_raw_string_delimiter(style: &FormatStyle, language: LanguageKind) -> &str {
@@ -230,7 +228,7 @@ fn spelling_column(code: &str, offset: u32) -> u32 {
         .rev()
         .take_while(|byte| !matches!(byte, b'\n' | b'\r'))
         .count();
-    width as u32 + 1
+    saturate(width).wrapping_add(1)
 }
 
 fn has_nested_block_inlined(
@@ -246,7 +244,10 @@ fn has_nested_block_inlined(
 fn last_line_end_column(text: &str, start_column: u32, tab_width: u32) -> u32 {
     text.rfind('\n').map_or_else(
         || start_column.wrapping_add(column_width_with_tabs(text, start_column, tab_width)),
-        |position| column_width_with_tabs(&text[position..], 0, tab_width),
+        |position| {
+            let last_line = text.get(position..).unwrap_or(text);
+            column_width_with_tabs(last_line, 0, tab_width)
+        },
     )
 }
 
@@ -304,9 +305,10 @@ fn packs_constructor_initializers_on_next_line(style: &FormatStyle) -> bool {
 }
 
 fn break_before_parameter_on_all_levels(state: &mut LineState<'_>) {
-    for paren in &mut state.stack {
+    for paren in &mut state.stack.outer {
         paren.break_before_parameter = true;
     }
+    state.stack.top.break_before_parameter = true;
 }
 
 struct BrokenToken {
@@ -391,7 +393,7 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
             lowest_level_on_line: 0,
             start_of_string_literal: 0,
             no_line_break: false,
-            stack: vec![paren],
+            stack: ParenStack::new(paren),
             ignore_stack_for_comparison: false,
             first_indent,
             line,
@@ -437,7 +439,7 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
         }
 
         if previous.is(Kind::LBrace)
-            && let [.., parent, _] = state.stack.as_slice()
+            && let Some(parent) = state.stack.parent()
             && parent.nested_block_inlined
             && parent.has_multiple_nested_blocks
         {
@@ -1148,7 +1150,7 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
                 .matching()
                 .and_then(FormatToken::next_non_comment)
                 .is_some_and(FormatToken::is_member_access)
-            && let [.., parent, current_state] = state.stack.as_mut_slice()
+            && let Some((parent, current_state)) = state.stack.parent_and_top()
             && parent.call_continuation == 0
         {
             current_state.last_space = column;
@@ -1288,7 +1290,7 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
             }
         } else if previous_non_comment.is(Kind::Colon)
             && previous_non_comment.is((TT::ObjCMethodExpr, TT::DictLiteral))
-            && let [.., parent, current_state] = state.stack.as_mut_slice()
+            && let Some((parent, current_state)) = state.stack.parent_and_top()
         {
             parent.last_space = current_state
                 .last_space
@@ -1369,28 +1371,37 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
         let opener = current.matching();
         let nested_block_special_case = (!style.is_cpp()
             && is_r_brace
-            && matches!(state.stack.as_slice(), [.., parent, _] if parent.nested_block_inlined))
+            && state
+                .stack
+                .parent()
+                .is_some_and(|parent| parent.nested_block_inlined))
             || (style.language == LanguageKind::ObjC
                 && is_r_brace
-                && state.stack.len() > 1
+                && state.stack.parent().is_some()
                 && !style.objc_break_before_nested_block_param)
             || opener.is(TT::RequiresExpressionLBrace);
         if nested_block_special_case {
             return;
         }
-        let mut levels = state.stack.len() - 1;
+        let ParenStack { outer, top } = &mut state.stack;
+        let mut levels = outer.len();
         if style.lambda_body_indentation == LambdaBodyIndentationKind::OuterScope
             && opener.is(TT::LambdaLBrace)
         {
-            let enclosing_level = |end: usize| {
-                state.stack[..end]
-                    .iter()
-                    .rposition(|paren| paren.tok.is_some())
-                    .unwrap_or(0)
+            let mut opened = outer
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(_, paren)| paren.tok.is_some())
+                .map(|(level, _)| level);
+            let enclosing_level = if top.tok.is_some() {
+                opened.next()
+            } else {
+                opened.nth(1)
             };
-            levels = enclosing_level(enclosing_level(state.stack.len()));
+            levels = enclosing_level.unwrap_or(0);
         }
-        for paren in &mut state.stack[..levels] {
+        for paren in outer.iter_mut().take(levels) {
             paren.break_before_parameter = true;
         }
     }
@@ -1481,10 +1492,7 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
         };
         let line = state.line;
         let current_state = state.top();
-        let parent = match state.stack.as_slice() {
-            [.., parent, _] => Some(parent),
-            _ => None,
-        };
+        let parent = state.stack.parent();
         let first_indent = Indentation::spaces(state.first_indent);
         let continued_indent =
             Indentation::spaces(current_state.last_space).max(current_state.indent);
@@ -1546,9 +1554,12 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
                 if let Some(opener) = current.matching()
                     && opener.is(BlockKind::BracedInit)
                 {
-                    if (state.stack.len() == 2 && opener.previous_non_comment().is(TT::StartOfName))
-                        || (state.stack.len() == 3 && state.stack[1].precedence == Prec::Assignment)
-                    {
+                    let is_whole_value = match state.stack.outer.as_slice() {
+                        [_] => opener.previous_non_comment().is(TT::StartOfName),
+                        [_, value] => value.precedence == Prec::Assignment,
+                        _ => false,
+                    };
+                    if is_whole_value {
                         return first_indent;
                     }
                     return parent_last_space;
@@ -1790,8 +1801,8 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
                 && !current.closes_requires_clause.get()
                 && previous.is_one_of((Kind::LBrace, TT::ArrayInitializerLSquare))
                 && previous.is_not(TT::DictLiteral)
-                && let [outer @ .., current_state] = state.stack.as_mut_slice()
-                && !current_state.has_multiple_nested_blocks
+                && let ParenStack { outer, top } = &mut state.stack
+                && !top.has_multiple_nested_blocks
                 && let Some(parent) = outer.last_mut()
             {
                 let was_inlined = parent.nested_block_inlined;
@@ -2013,7 +2024,7 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
 
             if previous
                 .is_some_and(|previous| previous.ends_sequence((Kind::LParen, Kind::KwUGeneric)))
-                && let [.., parent, _] = state.stack.as_slice()
+                && let Some(parent) = state.stack.parent()
             {
                 new_state.indent = parent.indent + style.continuation_indent_width;
             }
@@ -2068,7 +2079,7 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
 
     fn move_state_past_fake_r_parens(&self, state: &mut LineState<'a>, current: Tok<'a>) {
         for _ in 0..current.fake_r_parens.get() {
-            if state.stack.len() == 1 {
+            if state.stack.parent().is_none() {
                 break;
             }
             let variable_pos = state.top().variable_pos;
@@ -2240,7 +2251,7 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
         if !current.closes_scope() {
             return;
         }
-        if state.stack.len() > 1
+        if state.stack.parent().is_some()
             && (current.is_one_of((Kind::RParen, Kind::RSquare))
                 || (current.is(Kind::RBrace) && !current.same(state.line.first))
                 || current.is(TT::TemplateCloser)
@@ -2331,8 +2342,8 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
             new_delimiter = old_delimiter;
         }
 
-        let new_prefix_size = 3 + new_delimiter.len() as u32;
-        let new_suffix_size = 2 + new_delimiter.len() as u32;
+        let new_prefix_size = saturate(3 + new_delimiter.len());
+        let new_suffix_size = saturate(2 + new_delimiter.len());
         let first_start_column = start_column.wrapping_add(new_prefix_size);
         let content_starts_on_newline = text.as_bytes().get(old_prefix_size) == Some(&b'\n');
         let current_indent = if !newline && current.nxt().is(Kind::RParen) {
@@ -2366,22 +2377,25 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
         if !dry_run {
             let token_start = current.loc.get();
             if new_delimiter != old_delimiter {
-                let length = old_delimiter.len() as u32;
+                let length = saturate(old_delimiter.len());
                 let _ = self.whitespaces.add_replacement(Replacement {
-                    offset: token_start + 2,
+                    offset: token_start.wrapping_add(2),
                     length,
                     text: new_delimiter.to_owned(),
                 });
                 let _ = self.whitespaces.add_replacement(Replacement {
-                    offset: token_start + text.len() as u32 - 1 - length,
+                    offset: token_start
+                        .wrapping_add(saturate(text.len()))
+                        .wrapping_sub(1)
+                        .wrapping_sub(length),
                     length,
                     text: new_delimiter.to_owned(),
                 });
             }
-            let origin = token_start + old_prefix_size as u32;
+            let origin = token_start.wrapping_add(saturate(old_prefix_size));
             for fix in fixes {
                 let _ = self.whitespaces.add_replacement(Replacement {
-                    offset: origin + fix.offset,
+                    offset: origin.wrapping_add(fix.offset),
                     ..fix
                 });
             }

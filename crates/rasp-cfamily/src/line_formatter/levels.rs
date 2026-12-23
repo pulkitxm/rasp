@@ -24,7 +24,8 @@ impl<'s> LevelIndentTracker<'s> {
                 style
                     .indent_width
                     .wrapping_mul(level)
-                    .wrapping_add(additional_indent) as i32
+                    .wrapping_add(additional_indent)
+                    .cast_signed()
             })
             .collect();
         Self {
@@ -71,11 +72,8 @@ impl<'s> LevelIndentTracker<'s> {
                 || (style.indent_pp_directives == PPDirectiveIndentStyle::BeforeHash
                     && is_comment_above))
         {
-            let pp_indent_width = if style.pp_indent_width >= 0 {
-                style.pp_indent_width as u32
-            } else {
-                style.indent_width
-            };
+            let pp_indent_width =
+                u32::try_from(style.pp_indent_width).unwrap_or(style.indent_width);
             self.indent = if line.in_macro_body.get() {
                 pp_level
                     .wrapping_mul(pp_indent_width)
@@ -90,8 +88,9 @@ impl<'s> LevelIndentTracker<'s> {
             }
             self.indent = self.indent_of(level);
         }
-        if (self.indent as i32).wrapping_add(self.offset) >= 0 {
-            self.indent = self.indent.wrapping_add(self.offset as u32);
+        let indent = self.indent.wrapping_add_signed(self.offset);
+        if !indent.cast_signed().is_negative() {
+            self.indent = indent;
         }
         if line.is_continuation.get() {
             self.indent = level
@@ -110,7 +109,7 @@ impl<'s> LevelIndentTracker<'s> {
         if line.first.is(Kind::Comment) && *level_indent != -1 {
             return;
         }
-        let mut indent = line.first.original_column.get() as i32;
+        let mut indent = line.first.original_column.get().cast_signed();
         if indent.wrapping_sub(self.offset) >= 0 {
             indent = indent.wrapping_sub(self.offset);
         }
@@ -122,7 +121,7 @@ impl<'s> LevelIndentTracker<'s> {
         if self.style.indent_goto_labels == IndentGotoLabelStyle::HalfIndent
             && root.nxt().is(TT::GotoLabelColon)
         {
-            return ((self.style.indent_width / 2) as i32).wrapping_neg();
+            return (self.style.indent_width / 2).wrapping_neg().cast_signed();
         }
         if line.is(LineType::AccessModifier)
             || root.is_access_specifier(false)
@@ -130,7 +129,7 @@ impl<'s> LevelIndentTracker<'s> {
             || (root.is_one_of((Kw::Signals, Kw::Qsignals)) && root.nxt().is(Kind::Colon))
         {
             return if self.style.indent_access_modifiers {
-                self.style.indent_width.wrapping_neg() as i32
+                self.style.indent_width.wrapping_neg().cast_signed()
             } else {
                 self.style.access_modifier_offset
             };
@@ -140,9 +139,10 @@ impl<'s> LevelIndentTracker<'s> {
 
     fn indent_of(&self, level: u32) -> u32 {
         let mut added = 0_u32;
-        for indent in self.indent_for_level[..=level as usize].iter().rev() {
+        let known = self.indent_for_level.iter().take(level as usize + 1);
+        for indent in known.rev() {
             if *indent != -1 {
-                return (*indent as u32).wrapping_add(added);
+                return indent.cast_unsigned().wrapping_add(added);
             }
             added = added.wrapping_add(self.style.indent_width);
         }

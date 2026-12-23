@@ -6,6 +6,7 @@ use super::levels::LevelIndentTracker;
 use super::starts_extern_c_block;
 use crate::kinds::{Kind, Kw, ObjC, TT};
 use crate::line::{Line, LineType};
+use crate::numbers::saturate;
 use crate::style::{
     BraceBreakingStyle, BraceWrappingAfterControlStatementStyle, FormatStyle, ShortBlockStyle,
     ShortIfStyle, ShortRecordStyle, SpaceInEmptyBracesStyle,
@@ -32,7 +33,7 @@ fn is_wrappable_record_l_brace(tok: Tok<'_>) -> bool {
     tok.is_one_of((TT::ClassLBrace, TT::StructLBrace, TT::UnionLBrace))
 }
 
-fn namespace_text<'a>(line: Line<'a>) -> &'a str {
+fn namespace_text(line: Line<'_>) -> &str {
     line.first
         .namespace_token()
         .map_or("", |tok| tok.text.get())
@@ -414,7 +415,7 @@ impl<'a, 'l, 's> LineJoiner<'a, 'l, 's> {
         if level == 0 {
             return false;
         }
-        for outer in self.lines[..index].iter().rev() {
+        for outer in self.lines.iter().take(index).rev() {
             if line.in_macro_body.get() && !outer.in_macro_body.get() {
                 break;
             }
@@ -457,7 +458,11 @@ impl<'a, 'l, 's> LineJoiner<'a, 'l, 's> {
         {
             limit -= inner.last().total_length.get() + 1;
             let closing_line = closing_index.wrapping_add(1);
-            let outdent_by = inner.level.get().wrapping_sub(line.level.get()) as i32;
+            let outdent_by = inner
+                .level
+                .get()
+                .wrapping_sub(line.level.get())
+                .cast_signed();
             for compacted in self
                 .lines
                 .iter()
@@ -465,10 +470,10 @@ impl<'a, 'l, 's> LineJoiner<'a, 'l, 's> {
                 .skip(index + merged_lines + 1)
             {
                 if !compacted.in_pp_directive.get() {
-                    let level = compacted.level.get() as i32;
+                    let level = compacted.level.get().cast_signed();
                     compacted
                         .level
-                        .set(level.wrapping_sub(outdent_by).max(0) as u32);
+                        .set(level.wrapping_sub(outdent_by).max(0).cast_unsigned());
                 }
             }
             merged_lines += 1;
@@ -485,10 +490,10 @@ impl<'a, 'l, 's> LineJoiner<'a, 'l, 's> {
         namespace: Tok<'a>,
     ) -> usize {
         let mut merged_lines = 0;
-        let mut opening_line = (line
+        let mut opening_line = line
             .matching_opening_block_line_index
             .get()
-            .unwrap_or(usize::MAX) as u32)
+            .map_or(u32::MAX, saturate)
             .wrapping_sub(1);
         let mut previous = line;
         while let Some(outer) = self.line(index + merged_lines + 1)

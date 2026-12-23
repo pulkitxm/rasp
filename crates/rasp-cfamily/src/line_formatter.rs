@@ -11,7 +11,7 @@ use rustc_hash::FxHashMap;
 use crate::budget::{is_spent, is_too_deep_to_lay_out};
 use crate::indenter::ContinuationIndenter;
 use crate::kinds::{Kind, Pp, TT};
-use crate::line::{Line, LineType};
+use crate::line::{AnnotatedLine, Line, LineType};
 use crate::state::{LineState, ParenState};
 use crate::style::{
     EmptyLineAfterAccessModifierStyle, EmptyLineBeforeAccessModifierStyle, FormatStyle,
@@ -88,7 +88,7 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
         let cache_key = (
             std::ptr::from_ref(*first).addr(),
             lines.len(),
-            additional_indent as u32,
+            additional_indent.cast_unsigned(),
         );
         if dry_run && let Some(penalty) = self.penalty_cache.get(&cache_key) {
             return *penalty;
@@ -98,7 +98,7 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
         let mut joiner = LineJoiner::new(style, lines);
         let mut penalty = 0_u32;
         let mut tracker =
-            LevelIndentTracker::new(style, first.level.get(), additional_indent as u32);
+            LevelIndentTracker::new(style, first.level.get(), additional_indent.cast_unsigned());
         let mut previous_previous_line: Option<Line<'a>> = None;
         let mut previous_line: Option<Line<'a>> = None;
         let mut range_min_level = u32::MAX;
@@ -269,10 +269,8 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
                     line,
                     dry_run,
                 );
-                if state.line.is(LineType::ObjCMethodDecl)
-                    && let Some(top) = state.stack.last_mut()
-                {
-                    top.break_before_parameter = true;
+                if state.line.is(LineType::ObjCMethodDecl) {
+                    state.top_mut().break_before_parameter = true;
                 }
                 self.analyze_solution_space(state, dry_run)
             }
@@ -307,9 +305,13 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
         }
 
         if new_line || previous.macro_parent.get() {
-            let indent = state.stack.last().map_or(0, |top| top.indent.total);
-            let additional_indent =
-                indent.wrapping_sub(child.level.get().wrapping_mul(self.style.indent_width)) as i32;
+            let child_indent = child.level.get().wrapping_mul(self.style.indent_width);
+            let additional_indent = state
+                .top()
+                .indent
+                .total
+                .wrapping_sub(child_indent)
+                .cast_signed();
             *penalty = penalty.wrapping_add(self.format(
                 &children,
                 dry_run,
@@ -503,8 +505,9 @@ fn closed_namespace_token<'a>(line: Line<'a>, lines: &[Line<'a>]) -> Option<Tok<
     }
     let start = line.matching_opening_block_line_index.get()?;
     let mut tok = lines.get(start)?.first;
-    if tok.is(Kind::LBrace) && start > 0 {
-        let before = lines[start - 1];
+    if tok.is(Kind::LBrace)
+        && let Some(before) = start.checked_sub(1).and_then(|before| lines.get(before))
+    {
         tok = before.first;
         if before.ends_with((Kind::Semi,)) {
             return None;
@@ -557,7 +560,7 @@ fn compute_newlines<'a>(
         && let Some(previous) = previous_line
         && previous.last().is(Kind::LBrace)
         && !previous.starts_with_namespace()
-        && !(previous_previous_line.is_some_and(|line| line.starts_with_namespace())
+        && !(previous_previous_line.is_some_and(AnnotatedLine::starts_with_namespace)
             && previous.starts_with((Kind::LBrace,)))
         && !starts_extern_c_block(previous)
     {

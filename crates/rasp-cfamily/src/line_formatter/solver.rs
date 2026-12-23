@@ -10,7 +10,8 @@ use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
 use super::{LineStrategy, UnwrappedLineFormatter};
 use crate::budget;
-use crate::state::{LineState, ParenState};
+use crate::numbers::saturate;
+use crate::state::{LineState, ParenStack, ParenState};
 use crate::token::Decision;
 
 const MAX_STATES: usize = 25_000_000;
@@ -60,7 +61,9 @@ struct Examined {
 
 impl Examined {
     fn insert(&mut self, nodes: &mut [StateNode<'_>], index: u32) -> bool {
-        let state = &nodes[index as usize].state;
+        let Some(StateNode { state, .. }) = nodes.get(index as usize) else {
+            return false;
+        };
         let position = Position::new(state);
         if state.ignore_stack_for_comparison {
             if !self.ignores_stack {
@@ -86,17 +89,18 @@ impl Examined {
             current = node.next_with_same_hash;
         }
         self.exact.insert(hash, index);
-        let node = &mut nodes[index as usize];
-        node.next_with_same_hash = head;
-        node.is_examined = true;
+        if let Some(node) = nodes.get_mut(index as usize) {
+            node.next_with_same_hash = head;
+            node.is_examined = true;
+        }
         true
     }
 }
 
-fn hash_state(position: &Position, stack: &[ParenState<'_>]) -> u64 {
+fn hash_state(position: &Position, stack: &ParenStack<'_>) -> u64 {
     let mut hasher = FxHasher::default();
     position.hash(&mut hasher);
-    for paren in stack {
+    stack.iter().for_each(|paren| {
         hasher.write_u64(pair(paren.indent.total, paren.last_space));
         hasher.write_u64(pair(paren.nested_block_indent, paren.first_less_less));
         hasher.write_u64(pair(paren.question_column, paren.start_of_function_call));
@@ -113,7 +117,7 @@ fn hash_state(position: &Position, stack: &[ParenState<'_>]) -> u64 {
             paren.variable_pos,
             flags ^ paren.call_continuation << 9,
         ));
-    }
+    });
     hasher.finish()
 }
 
@@ -121,11 +125,13 @@ fn pair(high: u32, low: u32) -> u64 {
     u64::from(high) << 32 | u64::from(low)
 }
 
-fn same_stack<'a>(left: &[ParenState<'a>], right: &[ParenState<'a>]) -> bool {
-    left.len() == right.len()
+fn same_stack<'a>(left: &ParenStack<'a>, right: &ParenStack<'a>) -> bool {
+    left.outer.len() == right.outer.len()
+        && left.top.equivalent(&right.top)
         && left
+            .outer
             .iter()
-            .zip(right)
+            .zip(&right.outer)
             .rev()
             .all(|(left, right)| left.equivalent(right))
 }
@@ -145,17 +151,20 @@ impl<'a> Search<'a> {
             next_with_same_hash: NONE,
             is_examined: false,
         };
-        let slot = if let Some(slot) = self.free.pop() {
-            self.nodes[slot as usize] = node;
+        let slot = if let Some(slot) = self.free.pop()
+            && let Some(place) = self.nodes.get_mut(slot as usize)
+        {
+            *place = node;
             slot
         } else {
             let bytes = 2 * (size_of::<StateNode<'_>>() + STACK_BYTES);
             budget::reserve(bytes);
             self.reserved += bytes;
+            let slot = saturate(self.nodes.len());
             self.nodes.push(node);
-            self.nodes.len() as u32 - 1
+            slot
         };
-        let index = self.trace.len() as u32;
+        let index = saturate(self.trace.len());
         self.trace
             .push(previous | if new_line { NEW_LINE } else { 0 });
         self.queue.push(Reverse((penalty, index, slot)));
@@ -164,8 +173,9 @@ impl<'a> Search<'a> {
     fn path(&self, best: u32) -> Vec<bool> {
         let mut path = Vec::new();
         let mut current = best;
-        while current != 0 {
-            let step = self.trace[current as usize];
+        while current != 0
+            && let Some(step) = self.trace.get(current as usize)
+        {
             path.push(step & NEW_LINE != 0);
             current = step & !NEW_LINE;
         }
@@ -198,7 +208,9 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
                 break None;
             };
             let count = search.trace.len();
-            let node = &mut search.nodes[slot as usize];
+            let Some(node) = search.nodes.get_mut(slot as usize) else {
+                break None;
+            };
             let Some(next_token) = node.state.next_token else {
                 break Some((penalty, index));
             };
@@ -223,14 +235,16 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
                     if node.is_examined {
                         node.is_examined = false;
                         self.spare_stacks
-                            .push(std::mem::take(&mut node.state.stack));
+                            .push(std::mem::take(&mut node.state.stack.outer));
                         search.free.push(at);
                     }
                 }
             }
-            let stack = std::mem::take(&mut search.nodes[slot as usize].state.stack);
-            self.spare_stacks.push(stack);
-            search.free.push(slot);
+            if let Some(node) = search.nodes.get_mut(slot as usize) {
+                self.spare_stacks
+                    .push(std::mem::take(&mut node.state.stack.outer));
+                search.free.push(slot);
+            }
         };
 
         budget::release(search.reserved);
@@ -242,16 +256,20 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
             }
         }
         self.spare_stacks
-            .extend(search.nodes.into_iter().map(|node| node.state.stack));
+            .extend(search.nodes.into_iter().map(|node| node.state.stack.outer));
         self.spare_stacks.truncate(MAX_EXACT_STATES);
         result
     }
 
     fn copy_state(&mut self, state: &LineState<'a>) -> LineState<'a> {
-        let mut stack = self.spare_stacks.pop().unwrap_or_default();
-        stack.clear();
-        stack.extend_from_slice(&state.stack);
-        LineState { stack, ..*state }
+        let mut outer = self.spare_stacks.pop().unwrap_or_default();
+        outer.clear();
+        outer.extend_from_slice(&state.stack.outer);
+        let top = state.stack.top.clone();
+        LineState {
+            stack: ParenStack { outer, top },
+            ..*state
+        }
     }
 
     fn add_next_state(
@@ -262,7 +280,13 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
         slot: u32,
         new_line: bool,
     ) {
-        let previous_state = &search.nodes[slot as usize].state;
+        let Some(StateNode {
+            state: previous_state,
+            ..
+        }) = search.nodes.get(slot as usize)
+        else {
+            return;
+        };
         if new_line && !self.indenter.can_break(previous_state) {
             return;
         }
@@ -277,7 +301,7 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
             true,
             &mut penalty,
         ) {
-            self.spare_stacks.push(state.stack);
+            self.spare_stacks.push(state.stack.outer);
             return;
         }
         penalty = penalty.wrapping_add(

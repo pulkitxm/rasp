@@ -27,6 +27,7 @@ impl Indentation {
         Self::new(spaces, spaces)
     }
 
+    #[must_use]
     pub const fn add_padding(self, spaces: u32) -> Self {
         Self::new(self.total.wrapping_add(spaces), self.indented_from)
     }
@@ -177,6 +178,47 @@ impl<'a> ParenState<'a> {
 }
 
 #[derive(Clone)]
+pub struct ParenStack<'a> {
+    pub outer: Vec<ParenState<'a>>,
+    pub top: ParenState<'a>,
+}
+
+impl<'a> ParenStack<'a> {
+    pub const fn new(bottom: ParenState<'a>) -> Self {
+        Self {
+            outer: Vec::new(),
+            top: bottom,
+        }
+    }
+
+    pub const fn depth(&self) -> usize {
+        self.outer.len() + 1
+    }
+
+    pub fn parent(&self) -> Option<&ParenState<'a>> {
+        self.outer.last()
+    }
+
+    pub fn parent_and_top(&mut self) -> Option<(&mut ParenState<'a>, &mut ParenState<'a>)> {
+        self.outer.last_mut().zip(Some(&mut self.top))
+    }
+
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &ParenState<'a>> {
+        self.outer.iter().chain(std::iter::once(&self.top))
+    }
+
+    pub fn push(&mut self, paren: ParenState<'a>) {
+        self.outer.push(std::mem::replace(&mut self.top, paren));
+    }
+
+    pub fn pop(&mut self) {
+        if let Some(parent) = self.outer.pop() {
+            self.top = parent;
+        }
+    }
+}
+
+#[derive(Clone)]
 pub struct LineState<'a> {
     pub column: u32,
     pub next_token: Option<Tok<'a>>,
@@ -185,19 +227,18 @@ pub struct LineState<'a> {
     pub lowest_level_on_line: u32,
     pub start_of_string_literal: u32,
     pub no_line_break: bool,
-    pub stack: Vec<ParenState<'a>>,
+    pub stack: ParenStack<'a>,
     pub ignore_stack_for_comparison: bool,
     pub first_indent: u32,
     pub line: Line<'a>,
 }
 
 impl<'a> LineState<'a> {
-    pub fn top(&self) -> &ParenState<'a> {
-        &self.stack[self.stack.len() - 1]
+    pub const fn top(&self) -> &ParenState<'a> {
+        &self.stack.top
     }
 
-    pub fn top_mut(&mut self) -> &mut ParenState<'a> {
-        let last = self.stack.len() - 1;
-        &mut self.stack[last]
+    pub const fn top_mut(&mut self) -> &mut ParenState<'a> {
+        &mut self.stack.top
     }
 }
