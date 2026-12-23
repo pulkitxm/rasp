@@ -261,6 +261,19 @@ impl Config {
         self.wrap_comments = wrap_comments;
     }
 
+    pub(crate) fn rewrites_comments(&self) -> bool {
+        self.wrap_comments || self.normalize_comments || self.format_code_in_doc_comments
+    }
+
+    pub(crate) fn without_comment_options(&self) -> Self {
+        Self {
+            wrap_comments: false,
+            normalize_comments: false,
+            format_code_in_doc_comments: false,
+            ..self.clone()
+        }
+    }
+
     fn set_widths(&mut self) {
         let max_width = self.max_width;
         let heuristics = match self.use_small_heuristics() {

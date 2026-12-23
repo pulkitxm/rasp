@@ -3,6 +3,7 @@ use std::{borrow::Cow, iter};
 
 use crate::bug::{self, Cut};
 use crate::syntax::span::Span;
+use crate::verify::changed_token;
 use itertools::{Itertools as _, MultiPeek, multipeek};
 
 use crate::config::Config;
@@ -219,7 +220,26 @@ pub(crate) fn combine_strs_with_missing_comments(
 }
 
 pub(crate) fn rewrite_doc_comment(orig: &str, shape: Shape, config: &Config) -> RewriteResult {
-    identify_comment(orig, false, shape, config, true)
+    let rewritten = identify_comment(orig, false, shape, config, true)?;
+    keep_meaning(orig, rewritten, false, shape, config, true)
+}
+
+fn keep_meaning(
+    orig: &str,
+    rewritten: String,
+    block_style: bool,
+    shape: Shape,
+    config: &Config,
+    is_doc_comment: bool,
+) -> RewriteResult {
+    if !config.rewrites_comments()
+        || rewritten == orig
+        || changed_token(orig, &rewritten, config).is_none()
+    {
+        return Ok(rewritten);
+    }
+    let config = config.without_comment_options();
+    identify_comment(orig, block_style, shape, &config, is_doc_comment)
 }
 
 pub(crate) fn rewrite_comment(
@@ -228,7 +248,8 @@ pub(crate) fn rewrite_comment(
     shape: Shape,
     config: &Config,
 ) -> RewriteResult {
-    identify_comment(orig, block_style, shape, config, false)
+    let rewritten = identify_comment(orig, block_style, shape, config, false)?;
+    keep_meaning(orig, rewritten, block_style, shape, config, false)
 }
 
 fn identify_comment(
