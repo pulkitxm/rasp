@@ -23,7 +23,7 @@ use crate::{
     context::CssFormatContext,
     format::to_span,
     print::{
-        CssFormatter, format_with, is_glued, statement,
+        CssFormatter, at_rule, format_with, is_glued, statement,
         value::{self, ValueContext},
         value_tree::{self, AtRuleScope, Place},
     },
@@ -965,7 +965,16 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
     statement::write_block(block, f);
     let mut block_end = block.span.end;
     for (clause, else_span) in if_rule.else_if_clauses.iter().zip(if_rule.else_spans) {
-        write_else_join(block_end, else_span.start, f);
+        let else_span = to_span(*else_span);
+        if f.context().source_text().text_for(&else_span) == "@elseif" {
+            write_else_join(block_end, else_span, true, f);
+            let (start, end) = (clause.condition.span().start, clause.block.span.start);
+            let block = Some(&clause.block);
+            at_rule::write_verbatim_at_rule_tail(else_span.end, start, block, end, f);
+            block_end = clause.block.span.end;
+            continue;
+        }
+        write_else_join(block_end, else_span, false, f);
         block_end = clause.block.span.end;
         let condition = Span::new(else_span.end, clause.block.span.start);
         if value_tree::write_at_rule_value(condition, true, f) {
@@ -991,7 +1000,7 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
         let block_start = else_block.span.start;
         let else_span =
             if_rule.else_spans.last().map_or(Span::empty(block_start), |&sp| to_span(sp));
-        write_else_join(block_end, else_span.start, f);
+        write_else_join(block_end, else_span, false, f);
         value::write_comments_before_block(else_span.end, block_start, f);
         write!(f, space());
         statement::write_block(else_block, f);
@@ -1002,24 +1011,29 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
 
 /// `} @else`: comments between them break the join; each keeps its line
 /// (`} /* c */` stays on the brace line, an own-line comment stays own-line).
-/// `else_start` (the keyword) bounds the take, so a comment after it leads the condition
+/// `keyword` bounds the take, so a comment after it leads the condition
 /// (`@else if /* c */ $b`) instead.
-fn write_else_join(block_end: u32, else_start: u32, f: &mut CssFormatter<'_, '_>) {
+fn write_else_join(
+    block_end: u32,
+    keyword: Span,
+    starts_a_line: bool,
+    f: &mut CssFormatter<'_, '_>,
+) {
     let source = f.context().source_text();
-    let between = f.context().comments().take_before(else_start);
+    let between = f.context().comments().take_before(keyword.start);
     let mut end = block_end;
     for &comment in between {
         comments::write_gap(source.bytes_range(end, comment.span.start), f);
         write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
         end = comment.span.end;
     }
-    if between.is_empty() {
+    if between.is_empty() && !starts_a_line {
         write!(f, space());
     } else {
-        let gap = comments::classify_gap(source.bytes_range(end, else_start));
+        let gap = comments::classify_gap(source.bytes_range(end, keyword.start));
         comments::write_statement_separator(gap, false, f);
     }
-    write!(f, "@else");
+    write!(f, text(source.text_for(&keyword)));
 }
 
 /// Control-directive condition followed by a breakable gap before `{`

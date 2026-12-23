@@ -1060,3 +1060,16 @@ fn the_address_of_a_url_next_to_an_escape_stays() {
 ",
     );
 }
+
+#[test]
+fn an_elseif_keeps_its_name() {
+    check(
+        "a.scss",
+        "@if $a {b: c} // d
+
+@elseif $b==$c+1 {e: f} /* g */ @elseif ($h) {i: j}
+a { @if $a {b: c} @elseif map-get($a,\"b\")>1 {d: e} @elseif $b // c
+ {d: e} @else if $c {f: g} @else {h: i} j: k }
+",
+    );
+}
