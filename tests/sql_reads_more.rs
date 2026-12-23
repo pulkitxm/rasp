@@ -97,10 +97,10 @@ fn findings_after_a_command_keep_their_lines() {
 #[test]
 fn a_command_that_hides_sql_or_is_unknown_leaves_the_file_unread() {
     for text in [
-        ".timeot 30000\nSELECT a FROM t;\n",
+        ".nothing 30000\nSELECT a FROM t;\n",
         " .timeout 30000\nSELECT a FROM t;\n",
         "SELECT a FROM\n.timeout 30000\nt WHERE;\n",
-        "\\echo one \\\\ SELEC 1;\nSELECT a FROM t;\n",
+        "\\echo one \\\\ (SELECT 1;\nSELECT a FROM t;\n",
     ] {
         let dir = project(&[("db/sqlite/a.sql", text)]);
         assert_eq!(unread(dir.path()).len(), 1, "{text:?}");
@@ -320,7 +320,7 @@ fn blanks_around_a_command_do_not_end_the_run() {
 fn broken_sql_is_not_read_in_a_dialect_the_project_does_not_use() {
     let schema = "datasource db {\n  provider = \"postgresql\"\n}\n";
     for text in [
-        "CREATE TABLE t (a INT, b INT NOTT NULL);\n",
+        "CREATE TABLE t (a INT, b INT NOT);\n",
         "CREATE TABLE t (\n    id serial PRIMARY KEY,\n    name text created_at timestamptz\n);\n",
         "SET search_path TO a b c;\nCREATE TABLE t (a INT);\n",
     ] {
@@ -342,9 +342,9 @@ fn a_command_never_hides_a_statement_behind_it() {
     for (rel, text) in [
         (
             "db/oracle/a.sql",
-            "SET DEFINE OFF; SELCT x FORM y WHERE;\nselect 1 from dual;\n",
+            "SET DEFINE OFF; SELECT x FROM WHERE (;\nselect 1 from dual;\n",
         ),
-        ("db/mysql/a.sql", "SELECT b FROM t \\g SELEC x FORM ;\n"),
+        ("db/mysql/a.sql", "SELECT b FROM t \\g SELECT x FROM (;\n"),
     ] {
         let dir = project(&[(rel, text)]);
         assert_eq!(unread(dir.path()).len(), 1, "{text:?}");
@@ -483,7 +483,7 @@ fn a_global_variable_is_a_sign_of_mysql() {
 
 #[test]
 fn a_routine_in_a_comment_that_mysql_runs_is_named_as_unread() {
-    let dump = "DELIMITER $$\n/*!50003 CREATE*/ /*!50017 DEFINER=`a`@`b`*/ /*!50003 TRIGGER `t` BEFORE INSERT ON `a` FOR EACH ROW BEGIN\n  SELCT BROKEN (((;\nEND */$$\nDELIMITER ;\n";
+    let dump = "DELIMITER $$\n/*!50003 CREATE*/ /*!50017 DEFINER=`a`@`b`*/ /*!50003 TRIGGER `t` BEFORE INSERT ON `a` FOR EACH ROW BEGIN\n  SELECT BROKEN (((;\nEND */$$\nDELIMITER ;\n";
     let drop = "/*!50003 DROP PROCEDURE IF EXISTS `p` */;\nDELIMITER ;;\nCREATE PROCEDURE `p` ()\nBEGIN\n  SELECT 1;\nEND ;;\nDELIMITER ;\n";
     let dir = project(&[("db/mysql/dump.sql", dump), ("db/mysql/drop.sql", drop)]);
     let found = unread(dir.path());
@@ -622,11 +622,11 @@ fn a_comment_for_mysql_without_a_routine_is_left_alone() {
 #[test]
 fn a_routine_in_part_of_a_comment_for_mysql_is_named_as_unread() {
     for hidden in [
-        "/*!50003 CREATE*/ /*!50020 DEFINER=`a`@`b` PROCEDURE p () BEGIN SELCT (((; END */",
-        "/*!50003 ALTER EVENT e DO BEGIN SELCT (((; END */",
-        "/*!50003 CREATE DEFINER=`user`@`localhost` PROCEDURE p () BEGIN SELCT (((; END */",
-        "/*!50003 CREATE*/ /*!50020 DEFINER='app'@'server' PROCEDURE p () BEGIN SELCT (((; END */",
-        "/*!50003 DROP PROCEDURE p; CREATE PROCEDURE p () BEGIN SELCT; END */",
+        "/*!50003 CREATE*/ /*!50020 DEFINER=`a`@`b` PROCEDURE p () BEGIN SELECT (((; END */",
+        "/*!50003 ALTER EVENT e DO BEGIN SELECT (((; END */",
+        "/*!50003 CREATE DEFINER=`user`@`localhost` PROCEDURE p () BEGIN SELECT (((; END */",
+        "/*!50003 CREATE*/ /*!50020 DEFINER='app'@'server' PROCEDURE p () BEGIN SELECT (((; END */",
+        "/*!50003 DROP PROCEDURE p; CREATE PROCEDURE p () BEGIN SELECT (; END */",
     ] {
         let text = format!("DELIMITER $$\n{hidden}$$\nDELIMITER ;\n");
         let dir = project(&[("db/mysql/a.sql", &text)]);
