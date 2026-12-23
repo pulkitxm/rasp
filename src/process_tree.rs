@@ -61,6 +61,16 @@ pub(crate) fn kill_group(id: u32) {
     }
 }
 
+#[cfg(unix)]
+pub(crate) fn ask_to_end(id: u32) {
+    if let Ok(pid) = i32::try_from(id) {
+        _ = nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(pid),
+            nix::sys::signal::Signal::SIGTERM,
+        );
+    }
+}
+
 #[cfg(windows)]
 #[derive(Debug)]
 pub(crate) struct ProcessTree {

@@ -314,7 +314,13 @@ fn a_live_site_names_its_sitemaps_in_robots() {
     let find = |config: &str| look(&root, &[Target::Url(url.clone())], &[], config);
     let found = find("sitemap = true").unwrap();
     assert_eq!(labels(&found), ["/", "/a/", "/b/"]);
-    assert!(found.notes.is_empty(), "{:?}", found.notes);
+    let origin = url.as_str().trim_end_matches('/');
+    assert_eq!(
+        found.notes,
+        [format!(
+            "read 3 sitemaps of https://prod.test from {origin} instead, the audited site"
+        )]
+    );
     for (name, reason) in [("part", "none.xml"), ("cut", "it ends inside <url>")] {
         let error = find(&format!("sitemap = \"/maps/{name}.xml\"")).unwrap_err();
         let shown = error.to_string();

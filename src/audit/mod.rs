@@ -340,7 +340,7 @@ fn static_page(
                 .map_or_else(|| Ok(Vec::new()), |reason| Err(anyhow!(reason)));
         }
     };
-    if live::another_page(&url, &shown)
+    if (live::another_page(&url, &shown) || live::another_query(&url, &shown))
         && let Some(reason) =
             run::scored_another_page(&page.path, &page.url, shown.as_str(), allowed)
     {

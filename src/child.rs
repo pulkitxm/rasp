@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::process_tree::ProcessTree;
 #[cfg(unix)]
-use crate::process_tree::kill_group;
+use crate::process_tree::{ask_to_end, kill_group};
 
 const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
@@ -619,7 +619,41 @@ fn release(slot: u64) {
 fn unused_folder() -> PathBuf {
     use std::hash::{BuildHasher as _, Hasher as _};
     let random = std::hash::RandomState::new().build_hasher().finish();
-    std::env::temp_dir().join(format!("rasp-audit-{:08x}", random >> 32_u32))
+    short_enough(std::env::temp_dir()).join(format!("rasp-{:08x}", random >> 32_u32))
+}
+
+const LONGEST_TEMPORARY: usize = 40;
+
+fn short_enough(folder: PathBuf) -> PathBuf {
+    let usual = Path::new("/tmp");
+    if cfg!(unix) && folder.as_os_str().len() > LONGEST_TEMPORARY && usual.is_dir() {
+        return usual.to_path_buf();
+    }
+    folder
+}
+
+const TIDY_WITHIN: Duration = Duration::from_secs(5);
+
+fn let_it_tidy(id: u32, folder: &Path) {
+    let pid = sysinfo::Pid::from_u32(id);
+    let mut system = sysinfo::System::new();
+    let started = Instant::now();
+    let mut gone = 0;
+    while gone < GONE_FOR && started.elapsed() < TIDY_WITHIN {
+        _ = system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::Some(&[pid]),
+            true,
+            sysinfo::ProcessRefreshKind::nothing().without_tasks(),
+        );
+        if system
+            .process(pid)
+            .is_none_or(|process| process.status() == sysinfo::ProcessStatus::Zombie)
+        {
+            break;
+        }
+        gone = if folder.exists() { 0 } else { gone + 1 };
+        thread::sleep(CLEAR_EVERY);
+    }
 }
 
 const CLEAR_WITHIN: Duration = Duration::from_secs(10);
@@ -650,6 +684,7 @@ fn clear(folder: &Path) {
 pub(crate) struct Companion {
     tree: ProcessTree,
     scratch: PathBuf,
+    requests: Option<ChildStdin>,
 }
 
 impl Companion {
@@ -671,17 +706,31 @@ impl Companion {
         tree.keep_background_processes();
         drop(companions.insert(tree.id(), scratch.clone()));
         drop(companions);
-        Ok(Self { tree, scratch })
+        Ok(Self {
+            tree,
+            scratch,
+            requests: None,
+        })
     }
 
-    pub(crate) fn pipes(&mut self) -> Option<(ChildStdin, ChildStdout, ChildStderr)> {
-        let (requests, replies) = self.tree.take_stdin().zip(self.tree.take_stdout())?;
-        Some((requests, replies, self.tree.take_stderr()?))
+    pub(crate) fn pipes(&mut self) -> Option<(ChildStdout, ChildStderr)> {
+        self.requests = self.tree.take_stdin();
+        self.tree.take_stdout().zip(self.tree.take_stderr())
+    }
+
+    pub(crate) fn ask(&mut self, request: &[u8]) -> std::io::Result<()> {
+        let requests = self.requests.as_mut().ok_or(ErrorKind::BrokenPipe)?;
+        requests.write_all(request)?;
+        requests.flush()
     }
 
     pub(crate) fn end(&mut self) {
         let mut companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
         if companions.remove(&self.tree.id()).is_some() {
+            drop(self.requests.take());
+            #[cfg(unix)]
+            ask_to_end(self.tree.id());
+            let_it_tidy(self.tree.id(), &self.scratch);
             self.tree.kill();
             clear(&self.scratch);
         }
@@ -718,8 +767,12 @@ pub(crate) fn watch_signals() {
                                 .for_each(kill_group);
                         }
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
-                        companions.keys().copied().for_each(kill_group);
-                        companions.values().for_each(|folder| clear(folder));
+                        companions.keys().copied().for_each(ask_to_end);
+                        for (id, folder) in &*companions {
+                            let_it_tidy(*id, folder);
+                            kill_group(*id);
+                            clear(folder);
+                        }
                         let _written = rasp_write::wait_and_block();
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                         drop(companions);

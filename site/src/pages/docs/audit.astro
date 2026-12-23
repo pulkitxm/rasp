@@ -256,15 +256,20 @@ const S = {
     cannot know which pages would be missing. The same goes for a{" "}
     <code>robots.txt</code> that is larger than 1 MB, does not answer, answers a
     server error or redirects to another site; pass <code>--sitemap=URL</code>{" "}
-    to go around it. Reading the sitemaps may take 5 minutes, with a line of
-    progress every 3 seconds. In a folder rasp then audits every HTML file.
+    to go around it. Looking for the sitemaps and reading them may take 5
+    minutes in all, with a line of progress every 3 seconds. In a folder rasp
+    then audits every HTML file.
   </p>
   <p>
-    A sitemap can live on another host, such as a CDN. rasp first looks for the
-    same path on the audited site, so that a preview uses its own sitemap. When
-    it is not there, rasp reads it from the host that <code>robots.txt</code> or
-    the sitemap index names. A preview whose sitemap only exists on the public
-    site is an error, because that one lists the pages of another deployment.
+    A sitemap can live on another host. rasp looks there first, without the{" "}
+    <code>--header-env</code> values. When that host only keeps files, such as a
+    CDN, its sitemap is used. When the sitemap lists pages of its own host, or
+    cannot be read, rasp takes the file at the same path on the audited site, so
+    that a preview uses its own sitemaps, and the report says so. When the
+    preview has no such file either, the run stops, because the public one lists
+    the pages of another deployment. The sitemap of a sibling site, such as a
+    blog on another host, is left out with a note. The host in{" "}
+    <code>--sitemap=URL</code> is always read as you wrote it.
   </p>
   <p>
     <strong>Pages that redirect.</strong> When <code>/account</code> ends on{" "}
@@ -273,7 +278,9 @@ const S = {
     audit, or a <code>refresh</code> tag within 10 seconds. Name it in{" "}
     <code>allow-redirects</code> when that is what you want, or leave it out
     with <code>exclude</code>. A redirect that only adds or removes a slash,{" "}
-    <code>www.</code> or <code>https</code> is fine.
+    <code>www.</code> or <code>https</code> is fine, and so is a script that
+    only changes the query with <code>history.replaceState</code>. A redirect
+    from <code>?p=account</code> to <code>?p=login</code> is another page.
   </p>
   <p>
     <strong>More pages.</strong> <code>urls-from</code> names files with more
@@ -403,14 +410,14 @@ const S = {
     sends a header whose value comes from an environment variable. The value is
     not printed, not saved, and removed from the report, also where Lighthouse
     cuts it short. rasp knows it in these forms: as it is, percent-encoded, with
-    HTML entities, with backslash escapes, in base64 and in hex. It also hides
-    the part after a scheme, such as the token of <code>Bearer TOKEN</code>, the
-    user and password of <code>Basic</code>, and each long value of a{" "}
-    <code>Cookie</code>. It cannot recognize a value that a page changes in
-    another way, such as a hash or a part of it. A value of fewer than six
-    characters is only removed where it stands alone, because it could be a part
-    of any number. Use a value that only opens the preview, never a password or
-    a token with other rights:
+    HTML entities, with backslash escapes, in lower case as in a host name, in
+    base64 and in hex. It also hides the part after a scheme, such as the token
+    of <code>Bearer TOKEN</code>, the user and password of <code>Basic</code>,
+    and each long value of a <code>Cookie</code>. It cannot recognize a value
+    that a page changes in another way, such as a hash or a part of it. A value
+    of fewer than six characters is only removed where it stands alone, because
+    it could be a part of any number. Use a value that only opens the preview,
+    never a password or a token with other rights:
   </p>
   <table>
     <thead>
@@ -449,12 +456,13 @@ const S = {
       Only the URLs on the command line, or in <code>urls</code> in{" "}
       <code>rasp.toml</code>, get the header: their own scheme, host and port,
       and <code>https</code> on the same host. A server that only a{" "}
-      <code>urls-from</code> file or a sitemap names is read without it, and the
-      report says so, because a pull request can change those files. A font host
-      or an analytics script never sees it either, also when the site redirects
-      there. A WebSocket of the page connects without it. Scripts on the page
-      can still read what the preview answers, so use a token that only opens
-      the preview.
+      <code>urls-from</code> file or a sitemap names is read without it. A font
+      host or an analytics script never sees it either, also when the site
+      redirects there. A WebSocket of the page connects without it. A pull
+      request can change <code>rasp.toml</code> too, so check out the default
+      branch in a job that holds the token, as above. Scripts on the page can
+      still read what the preview answers, so use a token that only opens the
+      preview.
     </p>
     <p>
       Chrome and Lighthouse start without your other environment variables. They

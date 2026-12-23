@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -14,7 +15,7 @@ use super::pages::{
     Choice, LeftOut, ListedPage, Page, Reason, choose, display_path, key, read_list,
 };
 use super::serve::{below, resolve};
-use super::sitemap::{self, Crawl, Entry, LIMITS};
+use super::sitemap::{self, Crawl, Entry, Fetched, LIMITS, Watch};
 use super::static_audit::excludes;
 
 pub(crate) const MISSING: &str = "sitemap-missing-page";
@@ -215,9 +216,22 @@ fn file_url(path: &Path) -> Result<Url> {
     Url::from_file_path(path).map_err(|()| anyhow!("{} is not absolute", path.display()))
 }
 
+fn regular(path: &Path, limit: u64) -> Result<Vec<u8>> {
+    if !std::fs::metadata(path)?.is_file() {
+        bail!("it is not a regular file");
+    }
+    let mut bytes = Vec::new();
+    let file = std::fs::File::open(path)?;
+    let read = file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    if u64::try_from(read).unwrap_or(u64::MAX) > limit {
+        bail!("it is larger than {} MB", limit.div_euclid(1 << 20));
+    }
+    Ok(bytes)
+}
+
 fn robots_in(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
     let path = dir.join("robots.txt");
-    let text = match std::fs::read(&path) {
+    let text = match regular(&path, LONGEST_ROBOTS) {
         Ok(bytes) => markup::decoded(&bytes),
         Err(_) if !path.exists() => return (Vec::new(), Vec::new()),
         Err(error) => {
@@ -259,20 +273,23 @@ fn folder_crawl(dir: &Path, given: Option<&Path>) -> Result<Option<Crawl>> {
         .iter()
         .map(|path| file_url(path))
         .collect::<Result<Vec<_>>>()?;
-    let fetch = |url: &Url, _: Duration| -> Result<Vec<u8>> {
-        let path = if url.scheme() == "file" {
-            url.to_file_path()
-                .map_err(|()| anyhow!("it is not a local path"))?
-        } else {
-            inside(dir, url.path()).ok_or_else(|| anyhow!("the folder has no such file"))?
-        };
-        let size = std::fs::metadata(&path)?.len();
-        if size > LIMITS.bytes {
-            bail!("it is larger than {} MB", LIMITS.bytes.div_euclid(1 << 20));
-        }
-        Ok(std::fs::read(path)?)
+    let folders: Vec<&Path> = std::iter::once(dir)
+        .chain(given.and_then(Path::parent))
+        .collect();
+    let fetch = |url: &Url, _: Duration| -> Result<Fetched> {
+        let local = (url.scheme() == "file")
+            .then(|| url.to_file_path().ok())
+            .flatten()
+            .filter(|path| folders.iter().any(|folder| path.starts_with(folder)));
+        let path = local
+            .or_else(|| inside(dir, url.path()))
+            .ok_or_else(|| anyhow!("the folder has no such file"))?;
+        Ok(Fetched::File {
+            at: url.clone(),
+            bytes: regular(&path, LIMITS.bytes)?,
+        })
     };
-    let mut crawl = sitemap::crawl(&start, LIMITS, &fetch);
+    let mut crawl = sitemap::crawl(&start, LIMITS, &Watch::start(), &fetch);
     let shown = |url: &str| {
         Url::parse(url)
             .ok()
@@ -386,7 +403,7 @@ impl Builder<'_> {
                     relative(Path::new(&sitemap), self.request.root)
                 },
                 line,
-                message: format!("the sitemap lists {text}, which is not an http(s) URL"),
+                message: format!("the sitemap lists {text}"),
             });
         }
     }
@@ -624,23 +641,25 @@ impl Builder<'_> {
                 self.add(page(site, display_path(path), None));
             }
         }
+        let watch = Watch::start();
+        let mut asked = None;
         let start = match &self.request.web.sitemap {
-            Some(SitemapSource::Switch(true)) => self.live_start(origin, given)?,
+            Some(SitemapSource::Switch(true)) => self.live_start(origin, given, &watch)?,
             Some(SitemapSource::At(at)) => {
                 let url = origin
                     .join(at)
                     .map_err(|error| anyhow!("sitemap = \"{at}\" is not a URL: {error}"))?;
+                asked = Some(url.clone());
                 vec![url]
             }
             Some(SitemapSource::Switch(false)) | None => return Ok(()),
         };
-        let sitemaps = Sitemaps {
-            origin,
-            headers: self.request.headers,
-            hosts: RefCell::new(BTreeMap::new()),
-        };
+        let sitemaps = Sitemaps::new(origin, self.request.headers, asked.as_ref());
         let fetch = |url: &Url, left| sitemaps.file(url, left);
-        let crawl = sitemap::crawl(&start, LIMITS, &fetch);
+        let mut crawl = sitemap::crawl(&start, LIMITS, &watch, &fetch);
+        drop(watch);
+        let public = public_origin(&crawl.entries, Some(origin)).unwrap_or_else(|| origin.clone());
+        sitemaps.settle(&mut crawl, &public);
         if crawl.entries.is_empty() {
             bail!(
                 "found no pages in a sitemap of {}{}; pass --sitemap=URL, or list pages with urls-from",
@@ -665,7 +684,6 @@ impl Builder<'_> {
         self.odd(crawl.odd);
         self.found.notes.extend(crawl.notes);
         self.found.sitemaps.extend(crawl.read);
-        let public = public_origin(&crawl.entries, Some(origin)).unwrap_or_else(|| origin.clone());
         for entry in crawl.entries {
             if same_site(&entry.url, &public) {
                 self.add(page(site, address(&entry.url), None));
@@ -676,12 +694,13 @@ impl Builder<'_> {
         Ok(())
     }
 
-    fn live_start(&self, origin: &Url, given: &[&Url]) -> Result<Vec<Url>> {
+    fn live_start(&self, origin: &Url, given: &[&Url], watch: &Watch) -> Result<Vec<Url>> {
+        let within = || watch.left(LIMITS.time).min(REQUEST_WITHIN);
         let robots = robots_text(live::get(
             &origin.join("/robots.txt")?,
             self.request.headers,
             LONGEST_ROBOTS,
-            REQUEST_WITHIN,
+            within(),
         ))?;
         let named = sitemap::robots_sitemaps(&robots)
             .iter()
@@ -711,7 +730,7 @@ impl Builder<'_> {
             .iter()
             .flat_map(|folder| GUESSES.iter().filter_map(|name| folder.join(name).ok()))
         {
-            match live::get(&url, self.request.headers, LIMITS.bytes, REQUEST_WITHIN) {
+            match live::get(&url, self.request.headers, LIMITS.bytes, within()) {
                 Ok(bytes) if markup::is_html(&bytes) => {
                     tried.push(format!("\n  {url} is an HTML page"));
                 }
@@ -779,7 +798,7 @@ impl Builder<'_> {
             let origin = url.join("/").unwrap_or_else(|_| url.clone());
             if !self.request.headers.is_empty() && !self.request.headers.go_to(url) {
                 self.found.notes.push(format!(
-                    "the --header-env values are not sent to {}, which only a urls-from file names; pass it on the command line, or list it in urls under [audit.web]",
+                    "the --header-env values are not sent to {}, which only a urls-from file names; name it where you name the audited site: on the command line, or in urls under [audit.web]",
                     live::origin(url)
                 ));
             }
@@ -794,7 +813,7 @@ impl Builder<'_> {
 
 fn robots_text(answer: Result<Vec<u8>>) -> Result<String> {
     match answer {
-        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+        Ok(bytes) => Ok(markup::decoded(&bytes)),
         Err(error)
             if error
                 .downcast_ref::<Status>()
@@ -808,45 +827,194 @@ fn robots_text(answer: Result<Vec<u8>>) -> Result<String> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Host {
+    Files,
+    Site,
+    Silent,
+}
+
+struct StandIn {
+    named: Url,
+    own: Url,
+    checked: bool,
+}
+
 struct Sitemaps<'a> {
     origin: &'a Url,
     headers: &'a Headers,
-    hosts: RefCell<BTreeMap<String, bool>>,
+    asked: Option<String>,
+    hosts: RefCell<BTreeMap<String, Host>>,
+    peeked: RefCell<Option<(Url, Vec<u8>)>>,
+    stand_ins: RefCell<Vec<StandIn>>,
+    elsewhere: RefCell<Vec<Url>>,
 }
 
-impl Sitemaps<'_> {
+impl<'a> Sitemaps<'a> {
+    fn new(origin: &'a Url, headers: &'a Headers, asked: Option<&Url>) -> Self {
+        Self {
+            origin,
+            headers,
+            asked: asked
+                .filter(|url| !same_site(url, origin))
+                .map(live::origin),
+            hosts: RefCell::default(),
+            peeked: RefCell::default(),
+            stand_ins: RefCell::default(),
+            elsewhere: RefCell::default(),
+        }
+    }
+
     fn read(&self, url: &Url, left: Duration) -> Result<Vec<u8>> {
         live::get(url, self.headers, LIMITS.bytes, left.min(REQUEST_WITHIN))
             .and_then(|bytes| sitemap::unpacked(bytes, LIMITS.bytes))
     }
 
-    fn file(&self, url: &Url, left: Duration) -> Result<Vec<u8>> {
+    fn present(&self, url: &Url, left: Duration) -> Result<Option<Vec<u8>>> {
+        let peeked = self
+            .peeked
+            .borrow_mut()
+            .take_if(|(peeked, _)| peeked == url);
+        if let Some((_, bytes)) = peeked {
+            return Ok(Some(bytes));
+        }
+        match self.read(url, left) {
+            Ok(bytes) => Ok((!markup::is_html(&bytes)).then_some(bytes)),
+            Err(error)
+                if error
+                    .downcast_ref::<Status>()
+                    .is_some_and(|status| matches!(status.0, 403 | 404 | 410)) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn is_of_a_site(&self, url: &Url, bytes: &[u8], left: Duration) -> bool {
         let started = Instant::now();
-        let answer = self.read(&on(self.origin, url), left);
-        let absent = match &answer {
-            Ok(bytes) => markup::is_html(bytes),
-            Err(error) => error
-                .downcast_ref::<Status>()
-                .is_some_and(|status| matches!(status.0, 403 | 404 | 410)),
+        let own = |page: &Url| same_site(page, url);
+        let mut current = bytes.to_vec();
+        for _ in 0..LIMITS.depth {
+            if sitemap::lists_a_page(&current, url, &own) {
+                return true;
+            }
+            let Some(child) = sitemap::first_child(&current, url).filter(own) else {
+                return false;
+            };
+            let left = left.saturating_sub(started.elapsed());
+            let Ok(Some(next)) = self.present(&child, left) else {
+                return false;
+            };
+            *self.peeked.borrow_mut() = Some((child, next.clone()));
+            current = next;
+        }
+        false
+    }
+
+    fn stand_in(&self, named: &Url, own: Url, bytes: Vec<u8>, checked: bool) -> Fetched {
+        self.stand_ins.borrow_mut().push(StandIn {
+            named: named.clone(),
+            own: own.clone(),
+            checked,
+        });
+        Fetched::File { at: own, bytes }
+    }
+
+    fn file(&self, url: &Url, left: Duration) -> Result<Fetched> {
+        let started = Instant::now();
+        let left = || left.saturating_sub(started.elapsed());
+        let own = on(self.origin, url);
+        let file = |at: &Url, bytes| Fetched::File {
+            at: at.clone(),
+            bytes,
         };
-        if !absent || same_site(self.origin, url) || !matches!(url.scheme(), "http" | "https") {
-            return answer;
+        if same_site(self.origin, url) || !matches!(url.scheme(), "http" | "https") {
+            return Ok(file(&own, self.read(&own, left())?));
         }
-        let missing = format!("{} has no such file", live::origin(self.origin));
         let host = live::origin(url);
-        if self.hosts.borrow().get(&host) == Some(&false) {
-            bail!(missing);
+        if self.asked.as_ref() == Some(&host) {
+            return Ok(file(url, self.read(url, left())?));
         }
-        let bytes = self
-            .read(url, left.saturating_sub(started.elapsed()))
-            .and_then(|bytes| {
-                if sitemap::lists_a_page(&bytes, &|page| same_site(page, url)) {
-                    bail!("the one on {host} lists the pages of that site");
-                }
-                Ok(bytes)
-            });
-        *self.hosts.borrow_mut().entry(host).or_default() |= bytes.is_ok();
-        bytes.map_err(|error| anyhow!("{missing}, and {error:#}"))
+        let known = self.hosts.borrow().get(&host).copied();
+        if known == Some(Host::Site)
+            && let Some(bytes) = self.present(&own, left())?
+        {
+            return Ok(self.stand_in(url, own, bytes, true));
+        }
+        let named = match known {
+            Some(Host::Silent) => Err(anyhow!("{host} gave no sitemap before")),
+            _ => self
+                .present(url, left())
+                .and_then(|bytes| bytes.ok_or_else(|| anyhow!("{host} has no such file"))),
+        };
+        let kind = match &named {
+            Ok(bytes) if self.is_of_a_site(url, bytes, left()) => Host::Site,
+            Ok(_) => Host::Files,
+            Err(_) => Host::Silent,
+        };
+        if kind == Host::Site || known.is_none() {
+            _ = self.hosts.borrow_mut().insert(host, kind);
+        }
+        if let (Host::Files, Ok(bytes)) = (kind, &named) {
+            return Ok(file(url, bytes.clone()));
+        }
+        let missing = match self.present(&own, left()) {
+            Ok(Some(bytes)) => return Ok(self.stand_in(url, own, bytes, kind == Host::Site)),
+            Ok(None) => anyhow!("{} has no such file", live::origin(self.origin)),
+            Err(error) => error,
+        };
+        match named {
+            Err(error) => Err(anyhow!("{missing:#}, and {error:#}")),
+            Ok(_) if missing.downcast_ref::<Status>().is_some() => Err(missing),
+            Ok(bytes)
+                if sitemap::first_child(&bytes, url).is_some()
+                    || sitemap::lists_a_page(&bytes, url, &|page| !same_site(page, url)) =>
+            {
+                Ok(file(url, bytes))
+            }
+            Ok(_) => {
+                self.elsewhere.borrow_mut().push(url.clone());
+                Ok(Fetched::LeftOut)
+            }
+        }
+    }
+
+    fn settle(self, crawl: &mut Crawl, public: &Url) {
+        let origin = live::origin(self.origin);
+        for url in self.elsewhere.into_inner() {
+            let text = format!("the sitemap {url}, which lists the pages of that site");
+            if same_site(&url, public) {
+                crawl
+                    .missing
+                    .push(format!("{origin} does not have its own copy of {text}"));
+            } else {
+                crawl.notes.push(format!("left out {text}"));
+            }
+        }
+        let mut hosts: BTreeMap<String, usize> = BTreeMap::new();
+        for StandIn {
+            named,
+            own,
+            checked,
+        } in self.stand_ins.into_inner()
+        {
+            let times = crawl.read.iter().filter(|read| *read == own.as_str());
+            if !checked && times.count() > 1 {
+                crawl.missing.push(format!(
+                    "the sitemap {named} cannot be read, and {own} is another sitemap of the site"
+                ));
+            }
+            *hosts.entry(live::origin(&named)).or_default() += 1;
+        }
+        for (host, count) in hosts {
+            crawl.notes.push(format!(
+                "read {} of {host} from {origin} instead, the audited site",
+                crate::style::plural(count, "sitemap")
+            ));
+        }
+        let mut seen = BTreeSet::new();
+        crawl.read.retain(|read| seen.insert(read.clone()));
     }
 }
 

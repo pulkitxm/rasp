@@ -55,7 +55,14 @@ impl Project {
         std::fs::write(dir.path().join("dist/index.html"), page).unwrap();
         Self {
             dir,
-            scratch: tempfile::Builder::new().prefix("ra").tempdir().unwrap(),
+            scratch: tempfile::Builder::new()
+                .prefix("ra")
+                .tempdir_in(if cfg!(unix) {
+                    PathBuf::from("/tmp")
+                } else {
+                    std::env::temp_dir()
+                })
+                .unwrap(),
         }
     }
 
@@ -97,7 +104,7 @@ impl Project {
             .map(|entry| entry.path())
             .filter(|path| {
                 path.file_name()
-                    .is_some_and(|name| name.to_string_lossy().starts_with("rasp-audit-"))
+                    .is_some_and(|name| name.to_string_lossy().starts_with("rasp-"))
             })
             .collect()
     }
@@ -285,4 +292,46 @@ fn a_finished_audit_leaves_nothing() {
     assert!(!seen.is_empty(), "the audit started something");
     assert_eq!(project.folders(), Vec::<PathBuf>::new());
     project.assert_nothing_is_left(&seen, "after a finished audit");
+}
+
+#[test]
+#[ignore = "needs Node.js and Chrome, and downloads Lighthouse; run with --ignored"]
+fn an_audit_that_is_killed_while_it_ends_leaves_nothing() {
+    prepared(Project::new(QUIET).dir.path());
+    for delay in [0, 10, 30, 60, 100, 150] {
+        let project = Project::new(QUIET);
+        let mut child = project.start();
+        let mut seen = BTreeSet::new();
+        let chrome = |process: &Process| process.line.contains("--type=renderer");
+        while !seen.iter().any(chrome) {
+            seen = project.started_by(child.id());
+        }
+        while project.started_by(child.id()).iter().any(chrome) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(delay));
+        child.kill().unwrap();
+        println!("{delay} ms after Chrome: {}", child.wait().unwrap());
+        project.assert_nothing_is_left(&seen, &format!("{delay} ms after Chrome"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs Node.js and Chrome, and downloads Lighthouse; run with --ignored"]
+fn a_long_temporary_folder_does_not_keep_chrome_from_starting() {
+    let project = Project::new(QUIET);
+    let long = project.scratch.path().join("a".repeat(100));
+    std::fs::create_dir_all(&long).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["audit", "web", "dist", "--no-static", "--no-cache"])
+        .args(["--runs", "1", "--form-factor", "desktop"])
+        .current_dir(project.dir.path())
+        .env("TMPDIR", &long)
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{said}");
 }

@@ -1026,16 +1026,21 @@ fn a_timeout_and_a_signal_end_everything_the_audit_started() {
             .stderr(std::process::Stdio::null())
             .spawn()
             .unwrap();
-        let wait = |ready: &dyn Fn() -> bool| {
+        let settles = |ready: &dyn Fn() -> bool| {
+            let mut times = 0;
             for _ in 0..200 {
-                if ready() {
-                    return;
+                times = if ready() { times + 1 } else { 0 };
+                if times == 3 {
+                    return true;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
+            false
         };
-        wait(&|| left() >= 2);
-        assert!(left() >= 2, "the program and what it started run");
+        assert!(
+            settles(&|| left() >= 2),
+            "the program and what it started run"
+        );
         assert_eq!(folders(), 1, "it has a folder");
         let pid = child.id().to_string();
         assert!(
@@ -1046,8 +1051,7 @@ fn a_timeout_and_a_signal_end_everything_the_audit_started() {
                 .success()
         );
         drop(child.wait());
-        wait(&|| left() == 0);
-        assert_eq!(left(), 0, "after {signal}");
+        assert!(settles(&|| left() == 0), "after {signal}");
         assert_eq!(folders(), 0, "after {signal}");
     }
 }

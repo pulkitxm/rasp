@@ -8,6 +8,7 @@ use etcetera::BaseStrategy as _;
 use sha2::{Digest as _, Sha256, Sha512};
 
 use super::config::ChromeSource;
+use super::environment;
 use crate::output::hex;
 use crate::schema::fetch::download;
 
@@ -271,10 +272,16 @@ fn lighthouse() -> Result<(Engine, String)> {
         let label = format!("Lighthouse from {}", program.display());
         return Ok((Engine::Program(program), label));
     }
-    let output = Command::new("node")
-        .args(["--print", "process.version + '\\n' + process.execPath"])
-        .output()
-        .map_err(|_| anyhow!("Lighthouse needs Node.js {}.{} or newer on PATH; install it from https://nodejs.org", NODE_MINIMUM.0, NODE_MINIMUM.1))?;
+    let mut command = Command::new("node");
+    _ = command.args(["--print", "process.version + '\\n' + process.execPath"]);
+    environment::clean(&mut command);
+    let output = command.output().map_err(|_| {
+        anyhow!(
+            "Lighthouse needs Node.js {}.{} or newer on PATH; install it from https://nodejs.org",
+            NODE_MINIMUM.0,
+            NODE_MINIMUM.1
+        )
+    })?;
     let said = String::from_utf8_lossy(&output.stdout);
     let (version, node) = said
         .trim()
@@ -321,7 +328,9 @@ fn install_lighthouse(dir: &Path) -> Result<()> {
         dir.join("package.json"),
         "{\"name\":\"rasp-lighthouse\",\"private\":true}\n",
     )?;
-    let output = Command::new(npm())
+    let mut command = Command::new(npm());
+    environment::clean_for_npm(&mut command);
+    let output = command
         .args([
             "install",
             "--ignore-scripts",

@@ -26,9 +26,12 @@ fn serve(routes: BTreeMap<String, (u16, String)>) -> (String, Seen) {
                 .find(|header| header.field.equiv("x-bypass"))
                 .map(|header| header.value.to_string());
             log.lock().unwrap().push((request.url().to_owned(), secret));
-            if request.url().contains("slow") {
-                std::thread::sleep(std::time::Duration::from_millis(900));
-            }
+            let wait = match request.url() {
+                url if url.contains("slowest") => 3500,
+                url if url.contains("slow") => 900,
+                _ => 0,
+            };
+            std::thread::sleep(std::time::Duration::from_millis(wait));
             let (status, body) = routes
                 .get(request.url())
                 .cloned()
@@ -377,6 +380,171 @@ fn a_sitemap_that_only_the_public_site_has_is_not_used_for_a_preview() {
     assert!(said.contains("lists the pages of that site"), "{said}");
 }
 
+const LISTS_A: &str = "<urlset><url><loc>https://shop.test/a/</loc></url></urlset>";
+const LISTS_B: &str = "<urlset><url><loc>https://shop.test/b/</loc></url></urlset>";
+
+fn static_paths(output: &Output, seen: &Seen) -> Vec<String> {
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let asked = seen.lock().unwrap().clone();
+    let mut pages: Vec<String> = asked
+        .into_iter()
+        .map(|(url, _)| url)
+        .filter(|url| url.ends_with('/'))
+        .collect();
+    pages.sort();
+    pages.dedup();
+    pages
+}
+
+#[test]
+fn a_sitemap_on_another_host_is_not_mixed_up_with_one_of_the_site_at_the_same_path() {
+    let (cdn, cdn_seen) = serve(routes(&[("/sitemap.xml", 200, LISTS_B)]));
+    let index = format!(
+        "<sitemapindex><sitemap><loc>{cdn}/sitemap.xml</loc></sitemap><sitemap><loc>/pages.xml</loc></sitemap></sitemapindex>"
+    );
+    let pages = [
+        ("/pages.xml", 200, LISTS_A),
+        ("/a/", 200, PAGE),
+        ("/b/", 200, PAGE),
+        ("/", 200, PAGE),
+    ];
+    let dir = project(&[]);
+    let (base, seen) = serve(routes(
+        &[&[("/sitemap.xml", 200, index.as_str())][..], &pages].concat(),
+    ));
+    let (output, report) = audit(dir.path(), &["--static-only", "--sitemap", &base]);
+    assert_eq!(static_paths(&output, &seen), ["/", "/a/", "/b/"]);
+    assert_eq!(
+        report["sitemaps"],
+        serde_json::json!([
+            format!("{base}/sitemap.xml"),
+            format!("{cdn}/sitemap.xml"),
+            format!("{base}/pages.xml")
+        ])
+    );
+    let (base, seen) = serve(routes(
+        &[&[("/sitemap.xml", 200, LISTS_A)][..], &pages].concat(),
+    ));
+    let given = format!("--sitemap={cdn}/sitemap.xml");
+    let (output, _) = audit(dir.path(), &["--static-only", &given, &base]);
+    assert_eq!(static_paths(&output, &seen), ["/", "/b/"]);
+    assert_eq!(cdn_seen.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_preview_reads_its_own_copy_of_the_sitemaps_and_says_so() {
+    let (public, public_seen) = serve(routes(&[
+        (
+            "/one.xml",
+            200,
+            "<urlset><url><loc>/old/</loc></url></urlset>",
+        ),
+        (
+            "/two.xml",
+            200,
+            "<urlset><url><loc>/old/</loc></url></urlset>",
+        ),
+    ]));
+    let lists = |page: &str| format!("<urlset><url><loc>{public}{page}</loc></url></urlset>");
+    for host in [public.as_str(), "http://127.0.0.1:9"] {
+        let index = format!(
+            "<sitemapindex><sitemap><loc>{host}/one.xml</loc></sitemap><sitemap><loc>{host}/two.xml</loc></sitemap></sitemapindex>"
+        );
+        let (base, seen) = serve(routes(&[
+            ("/sitemap.xml", 200, &index),
+            ("/one.xml", 200, &lists("/a/")),
+            ("/two.xml", 200, &lists("/b/")),
+            ("/a/", 200, PAGE),
+            ("/b/", 200, PAGE),
+            ("/", 200, PAGE),
+        ]));
+        let dir = project(&[]);
+        let (output, report) = audit(dir.path(), &["--static-only", "--sitemap", &base]);
+        assert_eq!(static_paths(&output, &seen), ["/", "/a/", "/b/"]);
+        assert_eq!(report["sitemaps"][2], format!("{base}/two.xml"));
+        let notes = report["notes"].to_string();
+        let said = format!("read 2 sitemaps of {host} from {base} instead");
+        assert!(notes.contains(&said), "{notes}");
+    }
+    assert_eq!(public_seen.lock().unwrap().len(), 1, "it is asked once");
+}
+
+#[test]
+fn a_sitemap_that_cannot_be_read_is_not_replaced_by_another_one_of_the_site() {
+    let index = "<sitemapindex><sitemap><loc>/pages.xml</loc></sitemap><sitemap><loc>http://127.0.0.1:9/pages.xml</loc></sitemap></sitemapindex>";
+    let (base, _) = serve(routes(&[
+        ("/sitemap.xml", 200, index),
+        ("/pages.xml", 200, LISTS_A),
+        ("/a/", 200, PAGE),
+    ]));
+    let dir = project(&[]);
+    let (output, _) = audit(dir.path(), &["--static-only", "--sitemap", &base]);
+    let said = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(
+        said.contains("http://127.0.0.1:9/pages.xml cannot be read"),
+        "{said}"
+    );
+}
+
+#[test]
+fn the_sitemap_of_a_sibling_site_is_left_out_and_named() {
+    let blog_map = "<urlset><url><loc>/post/</loc></url></urlset>";
+    let (blog, _) = serve(routes(&[("/blog.xml", 200, blog_map)]));
+    let index = format!(
+        "<sitemapindex><sitemap><loc>/pages.xml</loc></sitemap><sitemap><loc>{blog}/blog.xml</loc></sitemap></sitemapindex>"
+    );
+    let (base, seen) = serve(routes(&[
+        ("/sitemap.xml", 200, &index),
+        ("/pages.xml", 200, LISTS_A),
+        ("/a/", 200, PAGE),
+        ("/", 200, PAGE),
+    ]));
+    let dir = project(&[]);
+    let (output, report) = audit(dir.path(), &["--static-only", "--sitemap", &base]);
+    assert_eq!(static_paths(&output, &seen), ["/", "/a/"]);
+    let notes = report["notes"].to_string();
+    let said = format!("left out the sitemap {blog}/blog.xml, which lists the pages of that site");
+    assert!(notes.contains(&said), "{notes}");
+}
+
+#[test]
+fn a_redirect_to_the_same_path_with_another_query_is_another_page() {
+    let (base, _) = serve(routes(&[
+        ("/i.php?p=account", 302, "/i.php?p=login"),
+        ("/i.php?p=login", 200, PAGE),
+        ("/i.php?p=plain", 302, "/i.php?lang=en&p=plain"),
+        ("/i.php?lang=en&p=plain", 200, PAGE),
+    ]));
+    let dir = project(&[]);
+    let url = |page: &str| format!("{base}/i.php?p={page}");
+    let (output, _) = audit(dir.path(), &["--static-only", &url("account")]);
+    let said = text(&output.stderr) + &text(&output.stdout);
+    assert_ne!(output.status.code(), Some(0), "{said}");
+    assert!(said.contains("p=login"), "{said}");
+    let (output, _) = audit(dir.path(), &["--static-only", &url("plain")]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+}
+
+#[test]
+fn one_slow_answer_while_looking_for_sitemaps_is_not_silent() {
+    let robots = "Sitemap: /slowest-map.xml\n";
+    let (base, _) = serve(routes(&[
+        ("/robots.txt", 200, robots),
+        ("/slowest-map.xml", 200, LISTS_A),
+        ("/a/", 200, PAGE),
+        ("/", 200, PAGE),
+    ]));
+    let dir = project(&[]);
+    let (output, _) = audit(dir.path(), &["--static-only", "--sitemap", &base]);
+    let said = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{said}");
+    assert!(
+        said.contains("read 0 sitemaps with 0 pages so far"),
+        "{said}"
+    );
+}
+
 #[test]
 fn a_robots_txt_that_cannot_be_read_stops_the_run_and_is_named() {
     let (other, _) = serve(routes(&[("/", 200, PAGE)]));
@@ -561,6 +729,8 @@ fn a_page_that_only_changes_its_query_is_the_page_that_was_asked_for() {
             &page("setTimeout(() => history.pushState(null, '', '?tab=2'), 900)"),
         ),
         ("/c/", 200, &page("history.replaceState(null, '', '/d/')")),
+        ("/i?p=account", 302, "/i?p=login"),
+        ("/i?p=login", 200, PAGE),
     ]));
     let dir = project(&[]);
     let (output, report) = audit(
@@ -577,10 +747,52 @@ fn a_page_that_only_changes_its_query_is_the_page_that_was_asked_for() {
             "/b/",
             "--page",
             "/c/",
+            "--page",
+            "/i?p=account",
             &base,
         ],
     );
     assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
     assert_eq!(report["results"].as_array().unwrap().len(), 2, "{report}");
-    assert_eq!(report["failed"][0]["target"], "/c/", "{report}");
+    let failed = report["failed"].as_array().unwrap();
+    let failed: Vec<&Value> = failed.iter().map(|page| &page["target"]).collect();
+    assert_eq!(failed, ["/c/", "/i?p=account"], "{report}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sitemap_in_a_folder_only_reads_regular_files_of_that_folder() {
+    let map = "<urlset><url><loc>/a.html</loc></url></urlset>";
+    let dir = project(&[
+        ("dist/index.html", PAGE),
+        ("dist/a.html", PAGE),
+        ("dist/own.xml", map),
+        ("private.txt", "https://hidden.test/found-outside\n"),
+    ]);
+    let pipe = dir.path().join("dist/pipe.xml");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap()
+            .success()
+    );
+    std::os::unix::fs::symlink("/dev/zero", dir.path().join("dist/zero.xml")).unwrap();
+    let outside = format!("file://{}/private.txt", dir.path().display());
+    for (child, said) in [
+        ("file:///dev/zero", "has no such file"),
+        (outside.as_str(), "has no such file"),
+        ("/zero.xml", "has no such file"),
+        ("pipe.xml", "not a regular file"),
+    ] {
+        let index = format!(
+            "<sitemapindex><sitemap><loc>{child}</loc></sitemap><sitemap><loc>/own.xml</loc></sitemap></sitemapindex>"
+        );
+        std::fs::write(dir.path().join("dist/sitemap.xml"), index).unwrap();
+        let (output, report) = audit(dir.path(), &["--static-only", "dist"]);
+        let notes = report["notes"].to_string() + &text(&output.stderr);
+        assert!(notes.contains(said), "{child}: {notes}");
+        assert!(!report.to_string().contains("found-outside"), "{report}");
+        assert_eq!(report["static_pages"], 2, "{child}: {report}");
+    }
 }

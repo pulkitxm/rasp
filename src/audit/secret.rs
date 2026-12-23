@@ -107,12 +107,15 @@ fn entities(text: &[u8], at: usize, wanted: u8, ends: &mut Vec<usize>) {
         .for_each(|(name, _)| close(name.len()));
 }
 
-fn escapes(text: &[u8], at: usize, wanted: u8, ends: &mut Vec<usize>) {
-    let slashes = text
-        .iter()
+fn slashes(text: &[u8], at: usize) -> usize {
+    text.iter()
         .skip(at)
         .take_while(|byte| **byte == b'\\')
-        .count();
+        .count()
+}
+
+fn escapes(text: &[u8], at: usize, wanted: u8, ends: &mut Vec<usize>) {
+    let slashes = slashes(text, at);
     if wanted == b'\\' {
         ends.extend((2..=slashes).map(|count| at + count));
     }
@@ -240,7 +243,8 @@ pub(crate) fn forms(name: &str, value: &str) -> Vec<Secret> {
         if part.len() >= LONG_ENOUGH {
             let hex = crate::output::hex(part.as_bytes());
             let upper = hex.to_ascii_uppercase();
-            found.extend([hex, upper].map(|text| Secret {
+            let as_a_host = part.to_ascii_lowercase();
+            found.extend([as_a_host, hex, upper].map(|text| Secret {
                 text,
                 form: Form::Written,
             }));
@@ -296,8 +300,13 @@ impl Secret {
         let mut ends = vec![start];
         for (count, wanted) in self.text.bytes().enumerate() {
             let mut next = Vec::new();
-            for at in &ends {
-                written(bytes, *at, wanted, &mut next);
+            let mut run_end = 0;
+            for at in ends.iter().copied() {
+                if at < run_end {
+                    continue;
+                }
+                run_end = at + slashes(bytes, at);
+                written(bytes, at, wanted, &mut next);
             }
             if next.is_empty() {
                 return ends
@@ -323,6 +332,10 @@ impl Secret {
         !before.is_some_and(joined) && !after.is_some_and(joined)
     }
 
+    pub(crate) const fn len(&self) -> usize {
+        self.text.len()
+    }
+
     pub(crate) fn hide(&self, text: &str) -> String {
         let first = self.text.bytes().next();
         let mut out = String::with_capacity(text.len());
@@ -334,6 +347,8 @@ impl Secret {
                 out.push_str(text.get(copied..hidden.start).unwrap_or_default());
                 out.push_str("***");
                 (at, copied) = (hidden.end, hidden.end);
+            } else if *byte == b'\\' && at > copied && text.as_bytes().get(at - 1) == Some(byte) {
+                at += slashes(text.as_bytes(), at);
             } else {
                 at += 1;
             }
@@ -394,6 +409,25 @@ mod tests {
         let written = STANDARD.encode("mF3k/Tb+8.X==&'z").replace('=', "%3D");
         let shown = hidden("mF3k/Tb+8.X==&'z", &format!("?k={written}&b"));
         assert_eq!(shown, "?k=***&b");
+    }
+
+    #[test]
+    fn a_long_run_of_backslashes_takes_no_time_and_hides_nothing_less() {
+        let run = "\\".repeat(300_000);
+        for value in ["mF3kTb8vLwXr", "\\\\F3kTb8vLwXr"] {
+            let text = format!("{run} {run}{value}{run}");
+            let left = hidden(value, &text);
+            assert!(!left.contains("F3kTb8vLwXr"));
+            assert!(left.contains("***"));
+        }
+        assert_eq!(hidden("a1b2", "z\\\\\\a1b2 a1b2"), "z\\*** ***");
+    }
+
+    #[test]
+    fn a_value_that_a_page_writes_as_a_host_is_hidden() {
+        let text = "http://akiamf3ktb8vlwxr.example/ AKIAMF3KTB8VLWXR";
+        let left = hidden("AKIAMF3KTB8VLWXR", text);
+        assert_eq!(left, "http://***.example/ ***");
     }
 
     #[test]

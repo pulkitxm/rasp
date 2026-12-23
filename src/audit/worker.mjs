@@ -14,13 +14,17 @@ import { pathToFileURL } from "node:url";
 const [home, chromePath, scratch] = process.argv.slice(1);
 let chrome;
 let stopping = false;
+const CLEANUP_MS = 10000;
 
 const endChrome = () => {
   if (chrome?.exitCode !== null || chrome.signalCode !== null) return;
   if (process.platform === "win32") {
-    spawnSync("taskkill", ["/PID", String(chrome.pid), "/T", "/F"], {
-      stdio: "ignore",
-    });
+    const system = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+    spawnSync(
+      join(system, "taskkill.exe"),
+      ["/PID", String(chrome.pid), "/T", "/F"],
+      { stdio: "ignore" },
+    );
   }
   chrome.kill("SIGKILL");
 };
@@ -29,7 +33,30 @@ const clear = () => {
     rmSync(scratch, { recursive: true, force: true });
   } catch {}
 };
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const endGroup = () => {
+  try {
+    process.kill(-process.pid, "SIGKILL");
+  } catch {}
+};
+
+const stop = async () => {
+  if (stopping) return;
+  stopping = true;
+  endChrome();
+  const end = Date.now() + CLEANUP_MS;
+  for (let gone = 0; gone < 5 && Date.now() < end; gone++) {
+    if (existsSync(scratch)) gone = 0;
+    clear();
+    await pause(50);
+  }
+  if (process.platform !== "win32") endGroup();
+  process.exit(0);
+};
+
 for (const signal of ["SIGINT", "SIGBREAK"]) process.on(signal, () => {});
+process.on("SIGTERM", stop);
 process.on("exit", () => {
   endChrome();
   clear();
@@ -64,7 +91,6 @@ const UNUSED = [
   "entities",
 ];
 const STARTUP_MS = 30000;
-const CLEANUP_MS = 10000;
 
 process.stdout.on("error", () => {});
 const say = (message) =>
@@ -194,6 +220,12 @@ const audit = async (browser, { url, desktop, headers, origins }) => {
       if (frame !== page.mainFrame() || shown.startsWith("chrome://")) return;
       if (last || /^https?:/.test(shown)) last = shown;
     });
+    let loaded;
+    const documents = await page.createCDPSession();
+    documents.on("Page.frameNavigated", ({ frame }) => {
+      if (!frame.parentId && /^https?:/.test(frame.url)) loaded = frame.url;
+    });
+    await documents.send("Page.enable");
     const { lhr } = await lighthouse.default(
       url,
       {
@@ -211,33 +243,13 @@ const audit = async (browser, { url, desktop, headers, origins }) => {
       page,
     );
     if (last) lhr.finalDisplayedUrl = last;
+    if (loaded) lhr.loadedUrl = loaded;
     for (const name of UNUSED) delete lhr[name];
     return { report: lhr };
   } finally {
     await context.close().catch(() => {});
     await guard?.detach().catch(() => {});
   }
-};
-
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const endGroup = () => {
-  try {
-    process.kill(-process.pid, "SIGKILL");
-  } catch {}
-};
-
-const stop = async () => {
-  stopping = true;
-  endChrome();
-  const end = Date.now() + CLEANUP_MS;
-  for (let gone = 0; gone < 5 && Date.now() < end; gone++) {
-    if (existsSync(scratch)) gone = 0;
-    clear();
-    await pause(100);
-  }
-  if (process.platform !== "win32") endGroup();
-  process.exit(0);
 };
 
 let browser;

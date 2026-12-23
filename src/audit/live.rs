@@ -93,11 +93,13 @@ impl Headers {
                 Ok((name.to_owned(), value))
             })
             .collect::<Result<Vec<_>>>()?;
+        let mut hidden: Vec<Secret> = fields
+            .iter()
+            .flat_map(|(name, value)| forms(name, value))
+            .collect();
+        hidden.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
         Ok(Self {
-            hidden: fields
-                .iter()
-                .flat_map(|(name, value)| forms(name, value))
-                .collect(),
+            hidden,
             fields,
             origins: Vec::new(),
         })
@@ -207,6 +209,11 @@ pub(crate) fn another_page(asked: &Url, shown: &Url) -> bool {
     !same_site(asked, shown) || page(asked) != page(shown)
 }
 
+pub(crate) fn another_query(asked: &Url, answered: &Url) -> bool {
+    let answered: Vec<_> = answered.query_pairs().collect();
+    asked.query_pairs().any(|pair| !answered.contains(&pair))
+}
+
 pub(crate) fn get(url: &Url, headers: &Headers, limit: u64, within: Duration) -> Result<Vec<u8>> {
     page(url, headers, limit, within).map(|(_, bytes)| bytes)
 }
@@ -288,7 +295,7 @@ pub(crate) fn page(
 mod tests {
     use url::Url;
 
-    use super::{Headers, another_page, same_site, sent_to};
+    use super::{Headers, another_page, another_query, same_site, sent_to};
 
     fn headers(given: &str) -> anyhow::Result<Headers> {
         Headers::from_variables(&[given.to_owned()], &|name| match name {
@@ -321,6 +328,39 @@ mod tests {
         for pasted in ["x-bypass=pa55-word!", "x-bypass=pa55word"] {
             let error = headers(pasted).unwrap_err().to_string();
             assert!(!error.contains("pa55"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_value_that_starts_another_one_does_not_show_the_rest_of_it() {
+        for given in [["a=SHORT", "b=LONG"], ["b=LONG", "a=SHORT"]] {
+            let found = Headers::from_variables(&given.map(str::to_owned), &|name| match name {
+                "SHORT" => Some("secret".to_owned()),
+                _ => Some("secret-123456".to_owned()),
+            });
+            assert_eq!(found.unwrap().redact("t=secret-123456 secret"), "t=*** ***");
+        }
+        let cookie = Headers::from_variables(&["cookie=C".to_owned()], &|_| {
+            Some("a=abcdefghij; b=abcdefghijklmnop".to_owned())
+        });
+        assert_eq!(cookie.unwrap().redact("abcdefghijklmnop"), "***");
+    }
+
+    #[test]
+    fn a_redirect_that_changes_the_query_asked_for_is_another_page() {
+        let url = |text: &str| Url::parse(&format!("https://a.test{text}")).unwrap();
+        for (asked, answered, other) in [
+            ("/i.php?p=account", "/i.php?p=login", true),
+            ("/i.php?p=account", "/i.php", true),
+            ("/i.php?p=account", "/i.php?lang=en&p=account", false),
+            ("/i.php?a=1&b=%20", "/i.php?b=+&a=1#x", false),
+            ("/", "/?lang=en", false),
+        ] {
+            assert_eq!(
+                another_query(&url(asked), &url(answered)),
+                other,
+                "{asked} {answered}"
+            );
         }
     }
 
