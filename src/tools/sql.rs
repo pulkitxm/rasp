@@ -6,7 +6,6 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::ignore::IgnoreFile;
 
 use self::config::settings;
-pub(crate) use self::config::settings_hash;
 use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
 use super::lint_cache::Linted;
@@ -24,6 +23,10 @@ mod names;
 mod rules;
 mod trail;
 mod withheld;
+
+pub(crate) fn settings_hash(path: &Path) -> Result<u128> {
+    Ok(config::hash(&settings(path)?))
+}
 
 pub(crate) fn is_sql(name: &str) -> bool {
     name.rsplit_once('.')
@@ -216,6 +219,9 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Linted {
 fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
     let text = std::fs::read_to_string(file)?;
     let settings = settings(file)?;
+    _ = linted
+        .settings
+        .insert(rel.to_owned(), config::hash(&settings));
     let found = |rule: String, severity: Severity, (line, column): (usize, usize), message| Found {
         rule,
         severity,

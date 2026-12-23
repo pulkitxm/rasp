@@ -326,7 +326,7 @@ pub(crate) const fn has_settings_in_key(_: &Path) -> bool {
 
 #[cfg(feature = "sql")]
 pub(crate) fn settings_in_key(path: &Path) -> Option<u128> {
-    sql::settings_hash(path)
+    sql::settings_hash(path).ok()
 }
 
 #[cfg(not(feature = "sql"))]

@@ -19,24 +19,26 @@ pub(super) fn settings(path: &Path) -> Result<Settings> {
     Ok(settings)
 }
 
-pub(crate) fn settings_hash(path: &Path) -> Option<u128> {
+pub(crate) fn hash(settings: &Settings) -> u128 {
     let mut text = String::new();
-    describe(&Value::Map(settings(path).ok()?), &mut text);
-    Some(twox_hash::XxHash3_128::oneshot(text.as_bytes()))
+    describe_map(settings, &mut text);
+    twox_hash::XxHash3_128::oneshot(text.as_bytes())
+}
+
+fn describe_map(map: &Settings, text: &mut String) {
+    let mut entries: Vec<_> = map.iter().collect();
+    entries.sort_unstable_by_key(|(name, _)| *name);
+    text.push('{');
+    for (name, value) in entries {
+        _ = write!(text, "{name:?}:");
+        describe(value, text);
+    }
+    text.push('}');
 }
 
 fn describe(value: &Value, text: &mut String) {
     match value {
-        Value::Map(map) => {
-            let mut entries: Vec<_> = map.iter().collect();
-            entries.sort_unstable_by_key(|(name, _)| *name);
-            text.push('{');
-            for (name, value) in entries {
-                _ = write!(text, "{name:?}:");
-                describe(value, text);
-            }
-            text.push('}');
-        }
+        Value::Map(map) => describe_map(map, text),
         Value::Array(values) => {
             text.push('[');
             for value in values {
