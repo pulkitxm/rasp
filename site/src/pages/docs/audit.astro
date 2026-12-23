@@ -263,16 +263,18 @@ const S = {
   <p>
     A sitemap can live on another host. rasp reads it there, without the{" "}
     <code>--header-env</code> values, as for a CDN. When the audited site has a
-    sitemap at the same path, rasp reads that one too, so no page of either is
-    lost. Only when that file itself lists pages or sitemaps of the named host
-    is it the site's own copy, as in a preview, and then it is read instead,
-    with a note. It is also read instead, with the reason in the note, when the
-    other host does not answer or has no such file. The sitemap of a sibling
-    site, such as a blog on another host, is left out with a note. The run stops
-    when a sitemap arrives damaged, when one exists only on the public site,
-    because it lists the pages of another deployment, and when a file cannot be
-    read and the one at the same path is another sitemap. The host in{" "}
-    <code>--sitemap=URL</code> is always read as you wrote it.
+    sitemap at the same path, rasp reads that one too, with a note, so no page
+    of either is lost. Only when that file itself lists pages or sitemaps of the
+    named host is it the site's own copy, as in a preview, and then it is read
+    instead, with a note. It is also read instead, with the reason in the note,
+    when the other host does not answer or has no sitemap there. The sitemap of
+    a sibling site, such as a blog on another host, is left out with a note, and
+    so is one that only the index of the public site names. The run stops when a
+    sitemap arrives damaged, when the audited site answers with a server error,
+    when robots.txt or an index of the audited site names a sitemap that only
+    the public site has, and when a file cannot be read and the one at the same
+    path is another sitemap. The host in <code>--sitemap=URL</code> is always
+    read as you wrote it.
   </p>
   <p>
     <strong>Pages that redirect.</strong> When <code>/account</code> ends on{" "}

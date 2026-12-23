@@ -541,7 +541,7 @@ fn a_page_of_a_preview_is_not_lost_whatever_the_order_of_its_sitemaps() {
         (
             "/index.xml",
             200,
-            "<sitemapindex><sitemap><loc>/b.xml</loc></sitemap><sitemap><loc>/news.xml</loc></sitemap><sitemap><loc>/a.xml</loc></sitemap></sitemapindex>",
+            "<sitemapindex><sitemap><loc>http://127.0.0.1:9/blog.xml</loc></sitemap><sitemap><loc>/b.xml</loc></sitemap><sitemap><loc>/news.xml</loc></sitemap><sitemap><loc>/a.xml</loc></sitemap></sitemapindex>",
         ),
     ]));
     let dir = project(&[]);
@@ -606,12 +606,34 @@ fn orders(names: &[String]) -> Vec<Vec<String>> {
         .collect()
 }
 
+fn index_at(paths: &[&str]) -> String {
+    index_of(&paths.iter().map(ToString::to_string).collect::<Vec<_>>())
+}
+
 fn index_of(names: &[String]) -> String {
     let list: Vec<String> = names
         .iter()
         .map(|name| format!("<sitemap><loc>{name}</loc></sitemap>"))
         .collect();
     format!("<sitemapindex>{}</sitemapindex>", list.concat())
+}
+
+fn named_together(
+    dir: &Path,
+    (base, seen): (&str, &Seen),
+    names: &[String],
+    (code, pages, said): (i32, &[&str], &str),
+) {
+    let (host, _) = serve(routes(&[("/list.xml", 200, &index_of(names))]));
+    seen.lock().unwrap().clear();
+    let given = format!("--sitemap={host}/list.xml");
+    let (output, report) = audit(dir, &["--static-only", &given, base]);
+    let all = text(&output.stderr) + &report["notes"].to_string();
+    assert_eq!(output.status.code(), Some(code), "{names:?}: {all}");
+    assert!(all.contains(said), "{names:?}: {all}");
+    if code == 0 {
+        assert_eq!(static_paths(&output, seen), pages, "{names:?}: {all}");
+    }
 }
 
 #[test]
@@ -722,17 +744,7 @@ fn the_order_of_the_sitemaps_changes_nothing() {
         (vec![own("cut"), of(&cdn, "cut")], 2, &[], "cut.xml"),
     ] {
         for names in orders(&names) {
-            let index = index_of(&names);
-            let (list, _) = serve(routes(&[("/list.xml", 200, &index)]));
-            seen.lock().unwrap().clear();
-            let given = format!("--sitemap={list}/list.xml");
-            let (output, report) = audit(dir.path(), &["--static-only", &given, &base]);
-            let all = text(&output.stderr) + &report["notes"].to_string();
-            assert_eq!(output.status.code(), Some(code), "{names:?}: {all}");
-            assert!(all.contains(said), "{names:?}: {all}");
-            if code == 0 {
-                assert_eq!(static_paths(&output, &seen), pages, "{names:?}: {all}");
-            }
+            named_together(dir.path(), (&base, &seen), &names, (code, pages, said));
         }
     }
 }
@@ -851,19 +863,25 @@ fn a_damaged_or_mixed_sitemap_of_another_host_is_not_replaced_in_silence() {
         ),
     ] {
         for names in orders(&names) {
-            let index = index_of(&names);
-            let (host, _) = serve(routes(&[("/list.xml", 200, &index)]));
-            seen.lock().unwrap().clear();
-            let given = format!("--sitemap={host}/list.xml");
-            let (output, report) = audit(dir.path(), &["--static-only", &given, &base]);
-            let all = text(&output.stderr) + &report["notes"].to_string();
-            assert_eq!(output.status.code(), Some(code), "{names:?}: {all}");
-            assert!(all.contains(said), "{names:?}: {all}");
-            if code == 0 {
-                assert_eq!(static_paths(&output, &seen), pages, "{names:?}: {all}");
-            }
+            named_together(dir.path(), (&base, &seen), &names, (code, pages, said));
         }
     }
+}
+
+fn with_damaged_files(good: String) -> String {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", server.server_addr().to_ip().unwrap());
+    drop(std::thread::spawn(move || {
+        for request in server.incoming_requests() {
+            let bytes = if request.url() == "/good.xml" {
+                good.clone().into_bytes()
+            } else {
+                vec![0x1f, 0x8b, 8, 0, 0]
+            };
+            drop(request.respond(tiny_http::Response::from_data(bytes)));
+        }
+    }));
+    base
 }
 
 #[test]
@@ -874,34 +892,26 @@ fn a_file_of_the_site_never_hides_what_another_host_lists() {
     let (blog, _) = serve(routes(&[
         ("/sitemap.xml", 200, blog_map),
         ("/news.xml", 200, blog_map),
+        ("/blogroll.xml", 200, blog_map),
     ]));
-    let index =
-        |names: &[&str]| index_of(&names.iter().map(ToString::to_string).collect::<Vec<_>>());
     let (cdn, _) = serve(routes(&[
         ("/good.xml", 200, &page("/b/")),
-        ("/more.xml", 200, &index(&["/p.xml", "/good.xml"])),
+        ("/failing.xml", 200, &page("/b/")),
+        ("/closed.xml", 200, &page("/b/")),
+        ("/deadchild.xml", 200, &index_at(&["/p.xml", "/gone.xml"])),
+        ("/more.xml", 200, &index_at(&["/p.xml", "/good.xml"])),
         ("/p.xml", 200, &page("/a/")),
     ]));
-    let packed = tiny_http::Server::http("127.0.0.1:0").unwrap();
-    let damaged = format!("http://{}", packed.server_addr().to_ip().unwrap());
-    let listed = page("/b/");
-    drop(std::thread::spawn(move || {
-        for request in packed.incoming_requests() {
-            let bytes = if request.url() == "/good.xml" {
-                listed.clone().into_bytes()
-            } else {
-                vec![0x1f, 0x8b, 8, 0, 0]
-            };
-            drop(request.respond(tiny_http::Response::from_data(bytes)));
-        }
-    }));
+    let damaged = with_damaged_files(page("/b/"));
     let gone: Vec<String> = (0..12).map(|n| format!("/gone-{n}.xml")).collect();
     let own = page("/a/");
     let own_new = page("/new/");
-    let own_index = index(&["/p.xml"]);
+    let own_index = index_at(&["/p.xml"]);
     let links = format!(
         "<urlset><url><loc>{public}/a/</loc></url><url><loc>{blog}/</loc></url><url><loc>{blog}/c/</loc></url></urlset>"
     );
+    let blogroll =
+        format!("<urlset><url><loc>/a/</loc></url><url><loc>{blog}/</loc></url></urlset>");
     let three = format!(
         "<urlset><url><loc>{public}/b/</loc></url><url><loc>{public}/</loc></url></urlset>"
     );
@@ -918,6 +928,10 @@ fn a_file_of_the_site_never_hides_what_another_host_lists() {
             "<urlset><url><loc>/a/</loc></url></urlset>",
         ),
         ("/links.xml", 200, links.as_str()),
+        ("/blogroll.xml", 200, blogroll.as_str()),
+        ("/failing.xml", 500, ""),
+        ("/closed.xml", 401, ""),
+        ("/deadchild.xml", 200, own_index.as_str()),
         ("/bad.xml", 200, own.as_str()),
         ("/good.xml", 200, own_new.as_str()),
         ("/more.xml", 200, own_index.as_str()),
@@ -934,14 +948,13 @@ fn a_file_of_the_site_never_hides_what_another_host_lists() {
     let of = |host: &str, name: &str| format!("{host}/{name}.xml");
     let mut many: Vec<String> = gone.iter().map(|path| format!("{cdn}{path}")).collect();
     many.push(of(&cdn, "good"));
-    let mut turned = many.clone();
-    turned.reverse();
+    let turned: Vec<String> = many.iter().rev().cloned().collect();
     let both = &["/", "/a/", "/b/", "/new/"][..];
     for (names, code, pages, said) in [
         (vec![of(&cdn, "good")], 0, &["/", "/b/", "/new/"][..], ""),
         (vec![of(&cdn, "more")], 0, both, ""),
         (many, 0, both, "read 12 sitemaps of"),
-        (turned, 0, both, "has no such file"),
+        (turned, 0, both, "http status: 404"),
         (
             vec![of(&damaged, "bad"), of(&damaged, "good")],
             2,
@@ -961,23 +974,74 @@ fn a_file_of_the_site_never_hides_what_another_host_lists() {
             "left out 2 sitemaps of",
         ),
         (
+            vec![
+                of(&base, "blogroll"),
+                of(&blog, "blogroll"),
+                of(&blog, "news"),
+            ],
+            0,
+            &["/", "/a/"],
+            "left out 2 sitemaps of",
+        ),
+        (vec![of(&cdn, "failing")], 2, &[], "status: 500"),
+        (
+            vec![of(&cdn, "closed")],
+            0,
+            &["/", "/b/"],
+            "closed.xml cannot be read",
+        ),
+        (
+            vec![of(&cdn, "good")],
+            0,
+            &["/", "/b/", "/new/"],
+            "also read 1 sitemap of",
+        ),
+        (vec![of(&cdn, "deadchild")], 2, &[], "gone.xml"),
+        (
             vec![of(&base, "links"), of(&total, "total")],
             0,
             &["/", "/a/", "/b/"],
             "",
         ),
     ] {
-        let robots = index_of(&names);
-        let (host, _) = serve(routes(&[("/list.xml", 200, &robots)]));
-        seen.lock().unwrap().clear();
+        named_together(dir.path(), (&base, &seen), &names, (code, pages, said));
+    }
+}
+
+#[test]
+fn a_sitemap_only_the_public_index_names_is_left_out_and_one_named_by_itself_is_not() {
+    let urls = "<urlset><url><loc>/a/</loc></url></urlset>";
+    let (public, _) = serve(routes(&[
+        ("/i.xml", 200, &index_at(&["/p.xml", "/x.xml", "/gone.xml"])),
+        ("/p.xml", 200, urls),
+        ("/x.xml", 200, urls),
+    ]));
+    let (base, seen) = serve(routes(&[
+        ("/i.xml", 200, &index_at(&["/p.xml"])),
+        ("/p.xml", 200, urls),
+        ("/a/", 200, PAGE),
+        ("/", 200, PAGE),
+    ]));
+    let dir = project(&[]);
+    let run = |list: &[String]| {
+        let (host, _) = serve(routes(&[("/list.xml", 200, &index_of(list))]));
         let given = format!("--sitemap={host}/list.xml");
-        let (output, report) = audit(dir.path(), &["--static-only", &given, &base]);
-        let all = text(&output.stderr) + &report["notes"].to_string();
-        assert_eq!(output.status.code(), Some(code), "{names:?}: {all}");
-        assert!(all.contains(said), "{names:?}: {all}");
-        if code == 0 {
-            assert_eq!(static_paths(&output, &seen), pages, "{names:?}: {all}");
-        }
+        audit(dir.path(), &["--static-only", &given, &base])
+    };
+    let [all, one] = ["i", "x"].map(|name| format!("{public}/{name}.xml"));
+    let (output, report) = run(std::slice::from_ref(&all));
+    assert_eq!(static_paths(&output, &seen), ["/", "/a/"]);
+    let notes = report["notes"].to_string();
+    assert!(notes.contains("/x.xml"), "{notes}");
+    assert!(
+        notes.contains("/gone.xml, which only the sitemaps of another site name"),
+        "{notes}"
+    );
+    for list in [[all.clone(), one.clone()], [one, all]] {
+        let (output, _) = run(&list);
+        let said = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{list:?}: {said}");
+        assert!(said.contains("does not have its own copy"), "{said}");
     }
 }
 

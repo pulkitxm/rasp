@@ -1,10 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use url::Url;
 
-use super::{Found, Kindred, MISSING, Request, Sitemaps, Target, UNLISTED, discover};
+use super::{Found, Kindred, MISSING, Request, Target, UNLISTED, discover};
 use crate::audit::config::{AuditConfig, WebConfig};
 use crate::audit::live::Headers;
 use crate::audit::pages::Reason;
@@ -478,25 +477,4 @@ fn a_folder_says_why_its_sitemaps_gave_no_pages() {
     ]);
     let found = look(&root, &[Target::Dir(root.clone())], &[], "").unwrap();
     assert!(found.notes[0].contains("none.xml"), "{:?}", found.notes);
-}
-
-#[test]
-fn a_sitemap_given_with_or_without_www_is_known_as_the_file_of_the_site() {
-    let url = |text: &str| Url::parse(text).unwrap();
-    let origin = url("http://shop.localhost:9/");
-    let own = url("http://shop.localhost:9/s.xml");
-    let headers = Headers::default();
-    for asked in [
-        "http://www.shop.localhost:9/s.xml",
-        "http://shop.localhost:9/s.xml",
-    ] {
-        let asked = url(asked);
-        let sitemaps = Sitemaps::new(&origin, &headers, Some(&asked), &[]);
-        drop(
-            sitemaps
-                .sitemap(&asked, Duration::from_secs(1))
-                .unwrap_err(),
-        );
-        assert!(sitemaps.direct.borrow().contains(&own), "{asked}");
-    }
 }

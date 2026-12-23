@@ -2,6 +2,7 @@ pub(crate) mod budget;
 pub(crate) mod config;
 mod discover;
 mod environment;
+mod hosts;
 mod html;
 mod judge;
 pub(crate) mod lighthouse;

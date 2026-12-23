@@ -11,6 +11,7 @@ use crate::schema::fetch::tls;
 const MOST_REDIRECTS: usize = 5;
 const PRINT_WITHIN: Duration = Duration::from_secs(10);
 const PRINT_LIMIT: u64 = 64 * 1024 * 1024;
+const CONNECT_WITHIN: Duration = Duration::from_secs(10);
 pub(crate) const REQUEST_WITHIN: Duration = Duration::from_mins(1);
 
 #[derive(Clone, Default)]
@@ -241,7 +242,7 @@ fn reason(error: ureq::Error, headers: &Headers) -> anyhow::Error {
         other => NoAnswer {
             silent: match &other {
                 ureq::Error::Io(error) => error.kind() == std::io::ErrorKind::ConnectionRefused,
-                ureq::Error::Timeout(_)
+                ureq::Error::Timeout(ureq::Timeout::Connect | ureq::Timeout::Resolve)
                 | ureq::Error::HostNotFound
                 | ureq::Error::ConnectionFailed => true,
                 _ => false,
@@ -266,6 +267,7 @@ pub(crate) fn page(
             .get(current.as_str())
             .config()
             .timeout_global(Some(within.saturating_sub(started.elapsed())))
+            .timeout_connect(Some(CONNECT_WITHIN))
             .build();
         if given {
             for (name, value) in &headers.fields {

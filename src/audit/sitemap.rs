@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::io::Read as _;
 use std::rc::Rc;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
@@ -48,6 +48,7 @@ pub(crate) struct Entry {
 #[derive(Debug, Default)]
 pub(crate) struct Crawl {
     pub(crate) entries: Vec<Entry>,
+    pub(crate) parents: BTreeMap<Url, BTreeSet<Option<Url>>>,
     pub(crate) read: Vec<String>,
     pub(crate) notes: Vec<String>,
     pub(crate) missing: Vec<String>,
@@ -65,11 +66,19 @@ impl Crawl {
         }
     }
 
-    fn lost(&mut self, text: String) {
+    pub(crate) fn lost(&mut self, text: String) {
         if self.missing.len() < MOST_NOTES {
             self.missing.push(text.clone());
         }
         self.note(text);
+    }
+
+    fn child(&mut self, url: &Url, parent: Option<&Url>) {
+        _ = self
+            .parents
+            .entry(url.clone())
+            .or_default()
+            .insert(parent.cloned());
     }
 
     fn unusable(&mut self, url: &Url, error: &anyhow::Error) {
@@ -136,11 +145,16 @@ impl Crawl {
         true
     }
 
-    fn finished(mut self) -> Self {
-        if self.more > 0 {
+    pub(crate) fn finish(&mut self) {
+        let more = std::mem::take(&mut self.more);
+        if more > 0 {
             self.notes
-                .push(format!("{} more messages about the sitemaps", self.more));
+                .push(format!("{more} more messages about the sitemaps"));
         }
+    }
+
+    fn finished(mut self) -> Self {
+        self.finish();
         self
     }
 }
@@ -405,12 +419,8 @@ fn parse_xml(source: &[u8], most: usize) -> Result<Document> {
             Ok(Event::Eof) => {
                 if let Some(open) = stack.last() {
                     document.broken = Some(format!("it ends inside <{open}>"));
-                } else if document.pages.is_empty()
-                    && document.children.is_empty()
-                    && lines.at(source.len()) == 1
-                    && source.trim_ascii().is_empty()
-                {
-                    bail!("it is empty");
+                } else if namespaces.root.is_none() {
+                    bail!("it has no tags");
                 }
                 return Ok(document);
             }
@@ -473,15 +483,15 @@ pub(crate) struct Listed {
     pub(crate) children: Vec<Url>,
 }
 
-pub(crate) fn listed(bytes: &[u8], base: &Url) -> Option<Listed> {
-    let document = parse(bytes, LIMITS.urls).ok()?;
+pub(crate) fn listed(bytes: &[u8], base: &Url) -> Result<Listed> {
+    let document = parse(bytes, LIMITS.urls)?;
     let urls = |list: &[Location]| {
         list.iter()
             .filter(|one| !one.text.is_empty() && one.text.len() <= LONGEST_ADDRESS)
             .filter_map(|one| base.join(&one.text).ok())
             .collect()
     };
-    Some(Listed {
+    Ok(Listed {
         pages: urls(&document.pages),
         children: urls(&document.children),
     })
@@ -517,6 +527,7 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, watch: &Watch, source: &dyn S
             continue;
         }
         _ = seen.insert(url.clone());
+        found.child(url, None);
         queue.push_back((url.clone(), 0));
     }
     loop {
@@ -584,13 +595,17 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, watch: &Watch, source: &dyn S
                             limits.depth
                         ));
                     }
-                    Ok(next) if seen.contains(&next) => found.note(format!(
-                        "sitemap {} is listed more than once, or by itself; read it once",
-                        short(next.as_str())
-                    )),
+                    Ok(next) if seen.contains(&next) => {
+                        found.child(&next, Some(&url));
+                        found.note(format!(
+                            "sitemap {} is listed more than once, or by itself; read it once",
+                            short(next.as_str())
+                        ));
+                    }
                     Ok(_) if seen.len() >= limits.files => unread += 1,
                     Ok(next) => {
                         _ = seen.insert(next.clone());
+                        found.child(&next, Some(&url));
                         queue.push_back((next, depth + 1));
                     }
                     Err(error) => found.lost(format!(
@@ -966,6 +981,16 @@ mod tests {
             "{:?}",
             found.notes
         );
+    }
+
+    #[test]
+    fn a_file_without_a_tag_is_not_an_empty_sitemap() {
+        for text in ["<?xml version='1.0'?>", "<!-- later -->", "", " \n"] {
+            let found = run(&[("/sitemap.xml", text.as_bytes())], LIMITS);
+            assert_eq!(found.missing.len(), 1, "{text:?}: {found:#?}");
+        }
+        let found = run(&[("/sitemap.xml", b"<urlset/>")], LIMITS);
+        assert!(found.missing.is_empty(), "{found:#?}");
     }
 
     #[test]
