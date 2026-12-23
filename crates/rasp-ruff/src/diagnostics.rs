@@ -28,7 +28,8 @@ use ruff_workspace::script::script;
 use rustc_hash::FxHashMap;
 
 use crate::args::ConfigArguments;
-use crate::cache::{Cache, FileCache, FileCacheKey, ScriptCacheMode};
+use crate::cache::{Cache, FileCacheKey, ScriptCacheMode};
+use crate::findings::Finding;
 
 /// A collection of [`Diagnostic`]s and additional information needed to render them.
 ///
@@ -39,6 +40,7 @@ use crate::cache::{Cache, FileCache, FileCacheKey, ScriptCacheMode};
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Diagnostics {
     pub(crate) inner: Vec<Diagnostic>,
+    pub(crate) recalled: Vec<Finding>,
     pub(crate) fixed: FixMap,
     pub(crate) notebook_indexes: FxHashMap<String, NotebookIndex>,
 }
@@ -50,6 +52,7 @@ impl Diagnostics {
     ) -> Self {
         Self {
             inner: diagnostics,
+            recalled: Vec::new(),
             fixed: FixMap::default(),
             notebook_indexes,
         }
@@ -124,6 +127,7 @@ impl Add for Diagnostics {
 impl AddAssign for Diagnostics {
     fn add_assign(&mut self, other: Self) {
         self.inner.extend(other.inner);
+        self.recalled.extend(other.recalled);
         self.fixed += other.fixed;
         self.notebook_indexes.extend(other.notebook_indexes);
     }
@@ -203,13 +207,23 @@ pub(crate) fn lint_path(
                 .relative_path(path)
                 .expect("wrong package cache for file");
 
-            let cache_key =
-                FileCacheKey::from_path(path, script_mode).context("Failed to create cache key")?;
-            let cached_diagnostics = cache
-                .get(relative_path, &cache_key)
-                .is_some_and(FileCache::linted);
-            if cached_diagnostics {
-                return Ok(Diagnostics::default());
+            let cache_key = FileCacheKey::from_path(path, script_mode, &project.settings, cache)
+                .context("Failed to create cache key")?;
+            if let Some(cached) = cache.get(relative_path, &cache_key) {
+                if cached.linted() {
+                    return Ok(Diagnostics::default());
+                }
+                let recalled = cached.recalled().filter(|_| fix_mode.is_generate());
+                if let Some(findings) = recalled.and_then(|recalled| {
+                    cache
+                        .surroundings(&project.settings)
+                        .recall(package, recalled)
+                }) {
+                    return Ok(Diagnostics {
+                        recalled: findings,
+                        ..Diagnostics::default()
+                    });
+                }
             }
 
             // Stash the file metadata for later so when we update the cache it reflects the prerun
@@ -272,9 +286,8 @@ pub(crate) fn lint_path(
                 (vec![], FixTable::default())
             };
             return Ok(Diagnostics {
-                inner: diagnostics,
                 fixed: FixMap::from_iter([(fs::relativize_path(path), fixed)]),
-                notebook_indexes: FxHashMap::default(),
+                ..Diagnostics::new(diagnostics, FxHashMap::default())
             });
         }
         SourceType::Toml(_) | SourceType::Markdown => return Ok(Diagnostics::default()),
@@ -317,6 +330,7 @@ pub(crate) fn lint_path(
         &script.settings(&project.settings).linter
     });
 
+    let warnings = crate::logging::warnings();
     // Lint the file.
     let (result, transformed, fixed) =
         if matches!(fix_mode, flags::FixMode::Apply | flags::FixMode::Diff) {
@@ -388,6 +402,16 @@ pub(crate) fn lint_path(
 
     let diagnostics = result.diagnostics;
 
+    let notebook_indexes = if let SourceKind::IpyNotebook(notebook) = &transformed {
+        FxHashMap::from_iter([(path.to_string_lossy().to_string(), notebook.index().clone())])
+    } else {
+        FxHashMap::default()
+    };
+    let diagnostics = Diagnostics {
+        notebook_indexes,
+        ..Diagnostics::new(diagnostics, FxHashMap::default())
+    };
+
     if let Some((cache, relative_path, key)) = caching {
         // `FixMode::Apply` and `FixMode::Diff` rely on side-effects (writing to disk,
         // and writing the diff to stdout, respectively). If a file has diagnostics
@@ -398,21 +422,28 @@ pub(crate) fn lint_path(
             flags::FixMode::Apply | flags::FixMode::Diff => fixed.is_empty(),
         };
 
-        // We don't cache files with diagnostics.
-        let linted = diagnostics.is_empty() && use_fixes;
-        cache.set_linted(relative_path.to_owned(), &key, linted);
+        let linted = diagnostics.inner.is_empty() && use_fixes;
+        let remembers = !linted
+            && fix_mode.is_generate()
+            && script.is_none()
+            && warnings == crate::logging::warnings();
+        let recalled = if remembers {
+            cache.surroundings(&project.settings).remember(
+                path,
+                package,
+                transformed.source_code(),
+                source_type,
+                &diagnostics,
+            )
+        } else {
+            None
+        };
+        cache.set_linted(relative_path.to_owned(), &key, linted, recalled);
     }
 
-    let notebook_indexes = if let SourceKind::IpyNotebook(notebook) = transformed {
-        FxHashMap::from_iter([(path.to_string_lossy().to_string(), notebook.into_index())])
-    } else {
-        FxHashMap::default()
-    };
-
     Ok(Diagnostics {
-        inner: diagnostics,
         fixed: FixMap::from_iter([(fs::relativize_path(path), fixed)]),
-        notebook_indexes,
+        ..diagnostics
     })
 }
 
@@ -476,9 +507,8 @@ pub(crate) fn lint_stdin(
                     };
 
                 return Ok(Diagnostics {
-                    inner: diagnostics,
                     fixed: FixMap::from_iter([(fs::relativize_path(path), fixed)]),
-                    notebook_indexes: FxHashMap::default(),
+                    ..Diagnostics::new(diagnostics, FxHashMap::default())
                 });
             }
 
@@ -585,11 +615,10 @@ pub(crate) fn lint_stdin(
     };
 
     Ok(Diagnostics {
-        inner: diagnostics,
         fixed: FixMap::from_iter([(
             fs::relativize_path(path.unwrap_or_else(|| Path::new("-"))),
             fixed,
         )]),
-        notebook_indexes,
+        ..Diagnostics::new(diagnostics, notebook_indexes)
     })
 }

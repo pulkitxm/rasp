@@ -25,6 +25,7 @@ clap = { version = "4.5.3", default-features = false, features = ["color", "deri
 clap_complete_command = { version = "0.6.0", default-features = false, features = ["nushell"] }
 clearscreen = { version = "5.0.0", default-features = false }
 colored = { version = "3.0.0", default-features = false }
+fern = { version = "0.7.1", default-features = false }
 filetime = { version = "0.2.23", default-features = false }
 globwalk = { version = "0.9.1", default-features = false }
 ignore = { version = "0.4.30", default-features = false }

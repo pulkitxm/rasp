@@ -3,8 +3,8 @@ use std::fs;
 use std::hash::Hasher;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
@@ -27,6 +27,7 @@ use ruff_workspace::resolver::Resolver;
 use ruff_workspace::script::{Script, should_read_script_metadata};
 
 use crate::args::ConfigArguments;
+use crate::recall::{Recalled, Surroundings};
 
 const OWN_CACHE: &str = concat!("rasp-", env!("CARGO_PKG_VERSION"));
 
@@ -79,10 +80,18 @@ pub(crate) struct FileCacheKey {
     file_permissions_mode: u32,
     /// Files with nested configurations can share a package cache with a different preview mode.
     script_mode: ScriptCacheMode,
+    settings: u64,
+    len: u64,
+    changed: Option<(i64, i64)>,
 }
 
 impl FileCacheKey {
-    pub(crate) fn from_path(path: &Path, script_mode: ScriptCacheMode) -> io::Result<FileCacheKey> {
+    pub(crate) fn from_path(
+        path: &Path,
+        script_mode: ScriptCacheMode,
+        settings: &Settings,
+        cache: &Cache,
+    ) -> io::Result<FileCacheKey> {
         // Construct a cache key for the file
         let metadata = path.metadata()?;
 
@@ -93,11 +102,21 @@ impl FileCacheKey {
         };
         #[cfg(windows)]
         let permissions: u32 = metadata.permissions().readonly().into();
+        #[cfg(unix)]
+        let changed = {
+            use std::os::unix::fs::MetadataExt;
+            Some((metadata.ctime(), metadata.ctime_nsec()))
+        };
+        #[cfg(not(unix))]
+        let changed = None;
 
         Ok(FileCacheKey {
             file_last_modified: metadata.modified()?.into(),
             file_permissions_mode: permissions,
             script_mode,
+            settings: cache.surroundings(settings).settings,
+            len: metadata.len(),
+            changed,
         })
     }
 }
@@ -126,6 +145,13 @@ pub(crate) struct Cache {
     /// [`FileCache::last_seen`]
     #[expect(clippy::struct_field_names)]
     last_seen_cache: u64,
+    surroundings: AllSurroundings,
+}
+
+type AllSurroundings = Arc<FxHashMap<usize, Surroundings>>;
+
+fn address(settings: &Settings) -> usize {
+    std::ptr::from_ref(settings).addr()
 }
 
 impl Cache {
@@ -137,7 +163,7 @@ impl Cache {
     ///
     /// Finally `settings` is used to ensure we don't open a cache for different
     /// settings. It also defines the directory where to store the cache.
-    fn open(package_root: PathBuf, settings: &Settings) -> Self {
+    fn open(package_root: PathBuf, settings: &Settings, surroundings: AllSurroundings) -> Self {
         debug_assert!(package_root.is_absolute(), "package root not canonicalized");
 
         let key = format!("{}", cache_key(&package_root, settings));
@@ -147,11 +173,11 @@ impl Cache {
             Ok(serialized) => serialized,
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 // No cache exist yet, return an empty cache.
-                return Cache::empty(path, package_root);
+                return Cache::empty(path, package_root, surroundings);
             }
             Err(err) => {
                 warn_user!("Failed to open cache file `{}`: {err}", path.display());
-                return Cache::empty(path, package_root);
+                return Cache::empty(path, package_root, surroundings);
             }
         };
 
@@ -162,7 +188,7 @@ impl Cache {
                 Ok(package) => package,
                 Err(err) => {
                     warn_user!("Failed parse cache file `{}`: {err}", path.display());
-                    return Cache::empty(path, package_root);
+                    return Cache::empty(path, package_root, surroundings);
                 }
             };
 
@@ -175,20 +201,20 @@ impl Cache {
             );
             package.files.clear();
         }
-        Cache::new(path, package)
+        Cache::new(path, package, surroundings)
     }
 
     /// Create an empty `Cache`.
-    fn empty(path: PathBuf, package_root: PathBuf) -> Self {
+    fn empty(path: PathBuf, package_root: PathBuf, surroundings: AllSurroundings) -> Self {
         let package = PackageCache {
             package_root,
             files: FxHashMap::default(),
         };
-        Cache::new(path, package)
+        Cache::new(path, package, surroundings)
     }
 
     #[expect(clippy::cast_possible_truncation)]
-    fn new(path: PathBuf, package: PackageCache) -> Self {
+    fn new(path: PathBuf, package: PackageCache, surroundings: AllSurroundings) -> Self {
         Cache {
             path,
             package,
@@ -196,7 +222,12 @@ impl Cache {
             // SAFETY: this will be truncated to the year ~2554 (so don't use
             // this code after that!).
             last_seen_cache: SystemTime::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64,
+            surroundings,
         }
+    }
+
+    pub(crate) fn surroundings(&self, settings: &Settings) -> &Surroundings {
+        &self.surroundings[&address(settings)]
     }
 
     /// Applies the pending changes and persists the cache to disk, if it has been changed.
@@ -341,8 +372,14 @@ impl Cache {
         });
     }
 
-    pub(crate) fn set_linted(&self, path: RelativePathBuf, key: &FileCacheKey, yes: bool) {
-        self.update(path, key, ChangeData::Linted(yes));
+    pub(crate) fn set_linted(
+        &self,
+        path: RelativePathBuf,
+        key: &FileCacheKey,
+        yes: bool,
+        recalled: Option<Recalled>,
+    ) {
+        self.update(path, key, ChangeData::Linted(yes, recalled));
     }
 
     pub(crate) fn set_formatted(&self, path: RelativePathBuf, key: &FileCacheKey) {
@@ -403,12 +440,17 @@ impl FileCache {
     pub(crate) fn linted(&self) -> bool {
         self.data.linted
     }
+
+    pub(crate) fn recalled(&self) -> Option<&Recalled> {
+        self.data.recalled.as_ref()
+    }
 }
 
 #[derive(Debug, Default, rkyv::Deserialize, rkyv::Serialize, rkyv::Archive)]
 struct FileCacheData {
     linted: bool,
     formatted: bool,
+    recalled: Option<Recalled>,
 }
 
 /// Returns a hash key based on the `package_root`, `settings` and the crate
@@ -474,6 +516,7 @@ impl<'a> PackageCacheMap<'a> {
     pub(crate) fn init(
         package_roots: &FxHashMap<&'a Path, Option<PackageRoot<'a>>>,
         resolver: &Resolver,
+        recalls: bool,
     ) -> Self {
         fn init_cache(path: &Path) {
             if let Err(e) = init(path) {
@@ -485,6 +528,13 @@ impl<'a> PackageCacheMap<'a> {
             init_cache(&settings.cache_dir);
         }
 
+        let surroundings: AllSurroundings = Arc::new(
+            resolver
+                .settings()
+                .map(|settings| (address(settings), Surroundings::new(settings, recalls)))
+                .collect(),
+        );
+
         Self(
             package_roots
                 .iter()
@@ -495,7 +545,11 @@ impl<'a> PackageCacheMap<'a> {
                 .par_bridge()
                 .map(|cache_root| {
                     let settings = resolver.resolve(cache_root);
-                    let cache = Cache::open(cache_root.to_path_buf(), settings);
+                    let cache = Cache::open(
+                        cache_root.to_path_buf(),
+                        settings,
+                        Arc::clone(&surroundings),
+                    );
                     (cache_root, cache)
                 })
                 .collect(),
@@ -530,15 +584,16 @@ struct Change {
 
 #[derive(Debug)]
 enum ChangeData {
-    Linted(bool),
+    Linted(bool, Option<Recalled>),
     Formatted,
 }
 
 impl ChangeData {
     fn apply(self, data: &mut FileCacheData) {
         match self {
-            ChangeData::Linted(yes) => {
+            ChangeData::Linted(yes, recalled) => {
                 data.linted = yes;
+                data.recalled = recalled;
             }
             ChangeData::Formatted => {
                 data.formatted = true;

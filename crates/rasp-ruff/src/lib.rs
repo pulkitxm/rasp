@@ -13,9 +13,10 @@ use log::error;
 use notify::{RecursiveMode, Watcher, recommended_watcher};
 
 use args::{GlobalConfigArgs, ServerCommand};
+use logging::set_up_logging;
 use ruff_command_line::TerminalColor;
 use ruff_db::diagnostic::{Diagnostic, Severity};
-use ruff_linter::logging::{LogLevel, set_up_logging};
+use ruff_linter::logging::LogLevel;
 use ruff_linter::settings::flags::FixMode;
 use ruff_linter::{SuppressionKind, fs, warn_user, warn_user_once};
 use ruff_workspace::Settings;
@@ -32,7 +33,9 @@ mod cache;
 mod commands;
 mod diagnostics;
 mod findings;
+mod logging;
 mod printer;
+mod recall;
 pub mod resolve;
 mod session;
 mod stdin;
@@ -438,6 +441,7 @@ fn check_with(
             noqa.into(),
             fix_mode,
             unsafe_fixes,
+            false,
         )?;
         printer.write_continuously(&mut writer, &diagnostics, preview, prefer_rule_codes)?;
 
@@ -464,12 +468,13 @@ fn check_with(
                 noqa.into(),
                 fix_mode,
                 unsafe_fixes,
+                false,
             )?;
             printer.write_continuously(&mut writer, &diagnostics, preview, prefer_rule_codes)?;
         }
     }
     // Generate lint violations.
-    let diagnostics = if is_stdin {
+    let mut diagnostics = if is_stdin {
         commands::check_stdin::check_stdin(
             cli.stdin_filename.map(fs::normalize_path).as_deref(),
             &root_project,
@@ -486,6 +491,7 @@ fn check_with(
             noqa.into(),
             fix_mode,
             unsafe_fixes,
+            hooks.findings.is_some(),
         )?
     };
 
@@ -501,7 +507,9 @@ fn check_with(
         if config_arguments.log_level > LogLevel::Silent
             && printer_flags.intersects(PrinterFlags::SHOW_VIOLATIONS)
         {
-            *findings = Some(findings::collect(&diagnostics, preview));
+            let mut found = findings::collect(&diagnostics, preview);
+            found.append(&mut diagnostics.recalled);
+            *findings = Some(found);
         }
     } else if cli.statistics {
         printer.write_statistics(&diagnostics, &mut summary_writer)?;
@@ -514,6 +522,7 @@ fn check_with(
         )?;
     }
 
+    let clean = diagnostics.inner.is_empty() && diagnostics.recalled.is_empty();
     if !cli.exit_zero {
         let max_severity = diagnostics
             .inner
@@ -555,11 +564,11 @@ https://github.com/astral-sh/ruff/issues/new?title=%5BLinter%20panic%5D
             // there are any violations, unless we're explicitly asked to exit zero on
             // fix.
             if cli.exit_non_zero_on_fix {
-                if !diagnostics.fixed.is_empty() || !diagnostics.inner.is_empty() {
+                if !diagnostics.fixed.is_empty() || !clean {
                     return Ok(ExitStatus::Failure);
                 }
             } else {
-                if !diagnostics.inner.is_empty() {
+                if !clean {
                     return Ok(ExitStatus::Failure);
                 }
             }

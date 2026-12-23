@@ -5,7 +5,7 @@ use ruff_source_file::LineColumn;
 
 use crate::diagnostics::Diagnostics;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, rkyv::Archive, rkyv::Deserialize, rkyv::Serialize)]
 pub struct Position {
     pub line: usize,
     pub column: usize,
@@ -20,7 +20,7 @@ impl From<LineColumn> for Position {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, rkyv::Archive, rkyv::Deserialize, rkyv::Serialize)]
 pub struct Finding {
     pub code: Option<String>,
     pub path: Option<String>,
