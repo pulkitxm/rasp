@@ -1,0 +1,47 @@
+---
+import commonmark from "../../../../crates/rasp-java/LICENSE-commonmark-java?raw";
+import gjf from "../../../../crates/rasp-java/LICENSE-google-java-format?raw";
+import mit from "../../../../crates/rasp-java/LICENSE-MIT?raw";
+import pmd from "../../../../crates/rasp-java/LICENSE-pmd?raw";
+import unicode from "../../../../crates/rasp-java/LICENSE-UNICODE?raw";
+import notice from "../../../../crates/rasp-java/NOTICE?raw";
+import Docs from "../../layouts/Docs.astro";
+
+const texts = [
+  ["pmd", "PMD license", pmd],
+  ["apache", "Apache License 2.0, for google-java-format", gjf],
+  ["commonmark", "commonmark-java license", commonmark],
+  ["unicode", "Unicode License V3", unicode],
+  ["mit", "MIT License", mit],
+];
+---
+
+<Docs
+  title="Licenses and acknowledgements"
+  description="The open source work inside the Java formatter and linter of rasp: google-java-format, PMD and commonmark-java, with their licenses."
+>
+  <h1>Licenses and acknowledgements</h1>
+  <p class="lead">
+    rasp is available under the MIT License. Its Java formatter and linter hold
+    ports of google-java-format 2.0.0, of the rules of PMD 7.30.0 and of parts
+    of commonmark-java 0.29.0, which keep their own licenses.
+  </p>
+
+  <h2 id="pmd">PMD acknowledgement</h2>
+  <p>
+    This product includes software developed in part by support from the Defense
+    Advanced Research Project Agency (DARPA)
+  </p>
+
+  <h2 id="notices">Notices</h2>
+  <pre data-title="NOTICE"><code>{notice}</code></pre>
+
+  {texts.map(([id, title, text]) => (
+    <>
+      <h2 id={id}>{title}</h2>
+      <pre>
+        <code>{text}</code>
+      </pre>
+    </>
+  ))}
+</Docs>

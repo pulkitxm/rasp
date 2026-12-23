@@ -9,6 +9,8 @@ on:
       - "site/**"
       - ".github/workflows/site.yml"
       - "data/doctor/**"
+      - "crates/rasp-java/LICENSE-*"
+      - "crates/rasp-java/NOTICE"
       - "schema/audit-urls-v1.json"
       - "schema/doctor-pack-v1.json"
       - "packaging/keys/**"
