@@ -148,6 +148,38 @@ fn strict_fmt_fails_for_standard_input_that_it_did_not_format() {
 }
 
 #[test]
+fn strict_fmt_fails_for_piped_sql_over_the_limit_of_sqruff() {
+    let project = Project::new(&[(
+        ".sqruff",
+        b"[sqruff]\ndialect = ansi\nlarge_file_skip_byte_limit = 10\n",
+    )]);
+    let input = b"select   a  from   b;\n";
+    let lenient = piped(&project, &["fmt", "--stdin-filepath", "q.sql"], input);
+    assert_eq!(lenient.code, Some(0), "{}", lenient.both());
+    let strict = piped(
+        &project,
+        &["fmt", "--strict", "--stdin-filepath", "q.sql"],
+        input,
+    );
+    assert_eq!(strict.code, Some(2), "{}", strict.both());
+    assert_eq!(strict.stdout, lenient.stdout);
+    assert!(
+        strict
+            .stderr
+            .contains("q.sql: 22 bytes is over the large_file_skip_byte_limit of 10"),
+        "{}",
+        strict.both()
+    );
+    project.write(".sqruffignore", b"q.sql\n");
+    let ignored = piped(
+        &project,
+        &["fmt", "--strict", "--stdin-filepath", "q.sql"],
+        input,
+    );
+    assert_eq!(ignored.code, Some(0), "{}", ignored.both());
+}
+
+#[test]
 fn a_strict_run_names_the_files_that_failed_it() {
     let project = Project::new(&[("latin.ts", UNREADABLE_TEXT), ("ok.ts", b"const a = 1;\n")]);
     for command in [&["fmt", "--check"][..], &["check"]] {
@@ -197,6 +229,19 @@ fn every_command_reads_strict_from_its_own_table() {
     }
     let project = Project::new(&[("a.txt", b"fine\n")]);
     project.write("rasp.toml", b"[spell]\nstrict = true\n");
+    let ran = project.rasp(&["spell"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    project.write("a.ts", b"const a = 1;\0\n");
+    for _ in 0..2 {
+        let ran = project.rasp(&["spell"]);
+        assert_eq!(ran.code, Some(2), "{}", ran.both());
+        assert!(
+            ran.stderr.contains("a.ts: contains a NUL byte"),
+            "{}",
+            ran.both()
+        );
+    }
+    project.write("rasp.toml", b"");
     let ran = project.rasp(&["spell"]);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
 }

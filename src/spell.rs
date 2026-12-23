@@ -434,7 +434,7 @@ mod checker {
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
                         let (left, source) = bytes.map_or_else(
                             || (lost(path, &unread), None),
-                            |bytes| readable(bytes, &resolved),
+                            |bytes| readable(bytes, &rel, &resolved),
                         );
                         Some(Computed::keep((
                             left.map(str::to_owned),
@@ -451,10 +451,7 @@ mod checker {
                 let Some(Source { text, lossless, .. }) = read(path, explicit, policy) else {
                     return cached;
                 };
-                let edits: Vec<_> = find(&text, &resolved)
-                    .into_iter()
-                    .filter_map(|f| f.fix)
-                    .collect();
+                let edits = engine::wanted_fixes(&text, &tagged(find(&text, &resolved), level));
                 let count = edits.len();
                 let Some(updated) = engine::apply_fixes(&text, edits)
                     .filter(|_| lossless)
@@ -545,9 +542,18 @@ mod checker {
         engine::is_encrypted(rel).then_some("encrypted")
     }
 
-    fn readable(bytes: Vec<u8>, resolved: &Resolved<'_>) -> (Option<&'static str>, Option<Source>) {
+    fn readable(
+        bytes: Vec<u8>,
+        rel: &str,
+        resolved: &Resolved<'_>,
+    ) -> (Option<&'static str>, Option<Source>) {
         let source = decode(bytes, resolved.explicit, &resolved.policy);
-        (source.is_none().then_some("binary"), source)
+        let reason = if crate::fmt::Kind::detect(rel).is_some() {
+            "contains a NUL byte"
+        } else {
+            "binary"
+        };
+        (source.is_none().then_some(reason), source)
     }
 
     fn diagnose(
@@ -586,12 +592,15 @@ mod checker {
                 finding.fix = None;
             }
         }
-        let tagged = found
+        diagnostics.extend(engine::to_diagnostics(rel, &text, tagged(found, level)));
+        diagnostics
+    }
+
+    fn tagged(found: Vec<Finding>, level: Severity) -> Vec<(String, Severity, Finding)> {
+        found
             .into_iter()
             .map(|finding| (RULE.to_owned(), level, finding))
-            .collect();
-        diagnostics.extend(engine::to_diagnostics(rel, &text, tagged));
-        diagnostics
+            .collect()
     }
 
     #[cfg(test)]
