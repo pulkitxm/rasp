@@ -63,3 +63,43 @@ fn lint_keeps_the_other_findings_when_ruff_cannot_read_a_config() {
         "{report}"
     );
 }
+
+#[test]
+fn a_named_markdown_file_with_python_blocks_is_not_clean_when_ruff_cannot_read_a_config() {
+    let project = project();
+    let blocks = "# T\n\n```python\nx=1\n```\n";
+    for (name, text, code) in [
+        ("blocks.md", blocks.to_owned(), 2),
+        ("windows.md", blocks.replace('\n', "\r\n"), 2),
+        ("tildes.md", "- a\n\n  ~~~ py\n  x=1\n  ~~~".to_owned(), 2),
+        ("plain.md", "# T\n\n```sh\npython a.py\n```\n".to_owned(), 0),
+        ("upper.md", "```Python\nx=1\n```\n".to_owned(), 2),
+        ("tab.md", "```\tpython\nx=1\n```\n".to_owned(), 2),
+        ("quotes.md", "```py\nx = \"a\"\n```\n".to_owned(), 2),
+        ("simple.md", "```py\nx = 1\n```\n".to_owned(), 0),
+        ("returns.md", "```python\rx=1\r```\r".to_owned(), 2),
+        (
+            "tilde.md",
+            "~~~text\n```python\nx=1\n```\n~~~\n".to_owned(),
+            0,
+        ),
+        ("quote.md", "> ```python\n> x=1\n> ```\n".to_owned(), 0),
+        ("inline.md", "```python``` text\n".to_owned(), 0),
+        ("trace.md", "```pytb\nTraceback\n```\n".to_owned(), 0),
+        (
+            "nested.md",
+            "````md\n```python\nx=1\n```\n````\n".to_owned(),
+            0,
+        ),
+    ] {
+        std::fs::write(project.path().join(name), text).unwrap();
+        let output = rasp(project.path(), &["fmt", name]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(code), "{name}: {stderr}");
+        assert_eq!(
+            stderr.contains("pyproject.toml"),
+            code == 2,
+            "{name}: {stderr}"
+        );
+    }
+}
