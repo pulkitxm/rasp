@@ -59,6 +59,66 @@ local message OnlyLocal {}
 message Only {
   map<string, string> my_map = 1;
 }
+-- spaced.proto --
+edition = "2023";
+
+package f;
+
+import "google/protobuf/descriptor.proto";
+
+option (google.protobuf.FileOptions.features) . enum_type = CLOSED;
+
+enum Spaced {
+  SPACED_ONE = 1;
+}
+-- spaced_1.proto --
+edition = "2023";
+
+package f;
+
+import "google/protobuf/descriptor.proto";
+
+option ( google.protobuf.FileOptions.features ).enum_type = CLOSED;
+
+enum Spaced1 {
+  SPACED1_ONE = 1;
+}
+-- spaced_2.proto --
+edition = "2023";
+
+package f;
+
+import "google/protobuf/descriptor.proto";
+
+option (google. protobuf.FileOptions.features)/*c*/.enum_type = CLOSED;
+
+enum Spaced2 {
+  SPACED2_ONE = 1;
+}
+-- spaced_3.proto --
+edition = "2023";
+
+package f;
+
+import "google/protobuf/descriptor.proto";
+
+option features . (google.protobuf.FeatureSet.enum_type) = CLOSED;
+
+enum Spaced3 {
+  SPACED3_ONE = 1;
+}
+-- spaced_4.proto --
+edition = "2023";
+
+package f;
+
+import "google/protobuf/descriptor.proto";
+
+option features . enum_type = CLOSED;
+
+enum Spaced4 {
+  SPACED4_ONE = 1;
+}
 -- strict.proto --
 edition = "2024";
 
@@ -82,6 +142,31 @@ option features.default_symbol_visibility = STRICT;
 message Twice {
   message Within {}
 }
+-- twice_closed.proto --
+edition = "2023";
+
+package f;
+
+import "google/protobuf/descriptor.proto";
+
+option features.(google.protobuf.FeatureSet.enum_type) = CLOSED;
+
+enum First {
+  FIRST_ONE = 1;
+}
+
+enum Second {
+  option features.enum_type = CLOSED;
+  option features.enum_type = OPEN;
+
+  SECOND_ONE = 1;
+}
+
+enum Third {
+  option features = {[google.protobuf.FeatureSet.enum_type]: OPEN};
+
+  THIRD_ONE = 1;
+}
 -- user.proto --
 edition = "2024";
 
@@ -102,14 +187,20 @@ message User {
 enum Wrong {
   WRONG_ZERO = 0;
   x EAD_VA = 1;
+  int32 small = 2;
 }
 -- want --
 extension.proto:16:14-16:15: COMPILE: first value of open enum must be zero
 strict.proto:10:3-10:9: COMPILE: nested message type marked as exported
 twice.proto:6:8-6:42: COMPILE: message field `google.protobuf.FeatureSet.default_symbol_visibility` set multiple times
+twice_closed.proto:15:10-15:28: COMPILE: message field `google.protobuf.FeatureSet.enum_type` set multiple times
+twice_closed.proto:21:22-21:60: COMPILE: message field `google.protobuf.FeatureSet.enum_type` referenced incorrectly
+twice_closed.proto:23:15-23:16: COMPILE: first value of open enum must be zero
 user.proto:10:3-10:9: COMPILE: found unexported message type `f.Hidden`
 user.proto:12:3-12:12: COMPILE: found unexported message type `f.OnlyLocal`
 user.proto:13:3-13:7: COMPILE: `Only` is only imported for use in options
 user.proto:14:3-14:18: COMPILE: `Only.MyMapEntry` is only imported for use in options
 user.proto:14:3-14:18: COMPILE: use of synthetic map entry type
 user.proto:19:3-19:16: COMPILE: unexpected message field within enum definition
+user.proto:20:3-20:19: COMPILE: unexpected message field within enum definition
+user.proto:20:9-20:14: COMPILE: enum value name should be SCREAMING_SNAKE_CASE

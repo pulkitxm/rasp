@@ -964,3 +964,40 @@ fn a_rule_that_is_off_fixes_nothing() {
         assert_eq!(text, main, "{settings}");
     }
 }
+
+#[test]
+fn a_hidden_folder_with_its_own_config_is_linted() {
+    let project = project(&[
+        ("main.tf", VERSIONS),
+        (".ci/tf/main.tf", "variable \"a\" {}\n"),
+        (".ci/tf/.tflint.hcl", "config {\n  force = false\n}\n"),
+        (".other/main.tf", "variable \"a\" {}\n"),
+    ]);
+    let run = lint(project.path(), &[".ci/tf", ".other"], &[]);
+    let shown = format!("{:?} {}", run.found, run.stderr);
+    assert!(!run.found.is_empty(), "{shown}");
+    assert!(
+        run.found
+            .iter()
+            .all(|found| found.starts_with(".ci/tf/main.tf:1 tflint/")),
+        "{shown}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_config_that_cannot_be_read_stops_only_the_folders_that_use_it() {
+    let project = project(&[
+        ("main.tf", VERSIONS),
+        ("own/main.tf", "variable \"a\" {}\n"),
+        ("own/.tflint.hcl", "config {\n  force = false\n}\n"),
+    ]);
+    std::fs::write(project.path().join(".tflint.hcl"), b"\xff\xfe").unwrap();
+    let own = lint(project.path(), &["own"], &[]);
+    assert!(own.failed.is_empty(), "{:?}", own.failed);
+    assert!(!own.found.is_empty());
+    let all = lint(project.path(), &["."], &[]);
+    assert_eq!(all.code, Some(2));
+    assert_eq!(all.failed.len(), 1, "{:?}", all.failed);
+    assert_eq!(all.found, own.found);
+}

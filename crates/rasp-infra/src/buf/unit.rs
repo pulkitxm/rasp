@@ -242,7 +242,11 @@ pub(super) fn canonical(tokens: &Tokens<'_>, path: Path) -> String {
         if let Some(separator) = component.separator {
             output.push_str(tokens.text(separator));
         }
-        if tokens.kind(name) == TokenKind::Ident {
+        if let Some(inner) = component.extension(tokens) {
+            output.push('(');
+            output.push_str(&canonical(tokens, inner));
+            output.push(')');
+        } else if tokens.kind(name) == TokenKind::Ident {
             output.push_str(tokens.text(name));
         }
     }

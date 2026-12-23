@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::{self, Write as _};
+use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -267,7 +267,12 @@ fn run(kind: &str, files: BTreeMap<String, String>, folder: &Path) -> Result<Out
         }
         _ => {
             let report = buf::lint(&files.into_iter().collect::<Memory>(), ".")?;
-            let is_broken = |finding: &buf::Finding| finding.rule == buf::COMPILE;
+            let wrong: &[&str] = if kind == "cel" {
+                &[buf::COMPILE, "PROTOVALIDATE"]
+            } else {
+                &[buf::COMPILE]
+            };
+            let is_broken = |finding: &buf::Finding| wrong.contains(&finding.rule);
             Ok(Outcome::new(!report.findings.iter().any(is_broken)))
         }
     }
@@ -453,7 +458,12 @@ impl Fuzz {
             }
             return text + SIDES + &old;
         }
-        for _ in 0..=random.below(4) {
+        let changes = if is_cel && random.below(4) == 0 {
+            0
+        } else {
+            1 + random.below(4)
+        };
+        for _ in 0..changes {
             let other = if is_cel {
                 random.pick(&CEL).unwrap_or_default()
             } else {
@@ -521,11 +531,11 @@ impl Fuzz {
             );
             writeln!(
                 output,
-                "{kind}: {count} cases, {accepted} of them correct files, slowest {time:?}, most memory {memory}"
+                "{kind}: {count} cases, {accepted} of them correct, slowest {time:?}, most memory {memory}"
             )?;
             if accepted == 0 {
                 bad += 1;
-                writeln!(output, "{kind}: no case was a correct file")?;
+                writeln!(output, "{kind}: no case was correct")?;
             }
         }
         Ok(bad)
@@ -557,11 +567,15 @@ impl Order {
         })
     }
 
-    fn fuzz(self) -> Result<bool, String> {
+    fn fuzz(self) -> Result<u8, String> {
         let mut fuzz = Fuzz::new(self.seed, &self.work)?;
         let watch = Arc::new(Watch::default());
         let watched = Arc::clone(&watch);
         std::thread::spawn(move || watched.wait());
+        std::thread::spawn(|| {
+            _ = io::stdin().read_to_end(&mut Vec::new());
+            std::process::exit(2)
+        });
         let thread = std::thread::Builder::new().stack_size(STACK);
         let thread = thread.spawn(move || {
             let mut output = io::stdout().lock();
@@ -572,28 +586,32 @@ impl Order {
             std::process::abort();
         };
         result
-            .map(|bad| bad == 0)
+            .map(|bad| u8::from(bad > 0))
             .map_err(|error| error.to_string())
     }
 
-    fn watch(&self, args: &[String]) -> io::Result<bool> {
+    fn watch(&self, args: &[String]) -> io::Result<u8> {
         let folder = folder_of(&self.work, self.seed);
         let case = folder.join("case");
         fs::create_dir_all(&folder)?;
         fs::write(&case, "")?;
         let program = std::env::current_exe()?;
-        let status = Command::new(program).args(args).env(CHILD, "1").status()?;
-        match status.code() {
-            Some(0) => Ok(true),
-            Some(1) => Ok(false),
-            _ => {
-                let kept = folder.join("bad-crash");
-                fs::copy(&case, &kept)?;
-                let kept = kept.display();
-                writeln!(io::stdout(), "{kept}: the program ended with {status}")?;
-                Ok(false)
-            }
+        let mut child = Command::new(program)
+            .args(args)
+            .env(CHILD, "1")
+            .stdin(Stdio::piped())
+            .spawn()?;
+        let held = child.stdin.take();
+        let status = child.wait()?;
+        drop(held);
+        if let Some(code @ 0..=2) = status.code().and_then(|code| u8::try_from(code).ok()) {
+            return Ok(code);
         }
+        let kept = folder.join("bad-crash");
+        fs::copy(&case, &kept)?;
+        let kept = kept.display();
+        writeln!(io::stdout(), "{kept}: the program ended with {status}")?;
+        Ok(1)
     }
 }
 
@@ -609,8 +627,7 @@ fn main() -> ExitCode {
             }
         });
     match result {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::FAILURE,
+        Ok(code) => ExitCode::from(code),
         Err(error) => {
             _ = writeln!(io::stderr(), "{error}");
             ExitCode::from(2)

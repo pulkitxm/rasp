@@ -184,17 +184,19 @@ impl Verifier<'_, '_> {
         let Some(member) = unit.members.get(at) else {
             return;
         };
-        let parent = member.parent.and_then(|parent| unit.types.get(parent));
-        if member.kind == MemberKind::Field && parent.is_some_and(|parent| parent.is_enum) {
-            return;
-        }
         let Some(def) = member.def else { return };
         let value = self.features.of_member(unit, at, Feature::Naming);
         let style = Self::style_named(value, default);
         if style < Style::Style2024 {
             return;
         }
-        let noun = match member.kind {
+        let parent = member.parent.and_then(|parent| unit.types.get(parent));
+        let kind = if parent.is_some_and(|parent| parent.is_enum) {
+            MemberKind::EnumValue
+        } else {
+            member.kind
+        };
+        let noun = match kind {
             MemberKind::EnumValue => {
                 if !is_screaming(&member.name) {
                     let text = "enum value name should be SCREAMING_SNAKE_CASE";

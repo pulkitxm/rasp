@@ -103,6 +103,7 @@ struct Project<'a> {
     whole: tflint::Project,
     config: Option<(PathBuf, String)>,
     config_name: String,
+    unread: Option<FileFailure>,
     for_all: bool,
     selected: BTreeSet<String>,
     skip_plugins: bool,
@@ -112,7 +113,7 @@ fn open<'a>(
     root: &'a Path,
     files: &[PathBuf],
     options: &TerraformLint,
-) -> std::result::Result<(Project<'a>, Vec<String>), FileFailure> {
+) -> (Project<'a>, Vec<String>) {
     let config = config_file(root, options)
         .map(|path| match std::fs::read_to_string(&path) {
             Ok(text) => Ok((path, text)),
@@ -121,11 +122,17 @@ fn open<'a>(
                 format!("the tflint config cannot be read: {error}"),
             )),
         })
-        .transpose()?;
+        .transpose();
+    let (config, unread) = match config {
+        Ok(config) => (config, None),
+        Err(failure) => (None, Some(failure)),
+    };
+    let has_config =
+        |folder: &str| options.config.is_none() && own_config(&root.join(folder)).is_some();
     let (hidden, selected): (BTreeSet<String>, BTreeSet<String>) = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
-        .partition(|file| in_hidden_dir(file));
+        .partition(|file| in_hidden_dir(file) && !has_config(folder_of(file)));
     for file in hidden {
         note(format!(
             "{file} is not linted: tflint skips folders whose name starts with a dot"
@@ -142,11 +149,12 @@ fn open<'a>(
             .as_ref()
             .map_or_default(|(path, _)| crate::engine::relative(root, path)),
         config,
+        unread,
         for_all: options.config.is_some(),
         selected,
         skip_plugins: options.skip_plugins,
     };
-    Ok((project, folders.into_iter().collect()))
+    (project, folders.into_iter().collect())
 }
 
 fn cores() -> usize {
@@ -164,9 +172,7 @@ pub(crate) fn fix(
     let mut files = files.to_vec();
     for _ in 0..MAX_ROUNDS {
         let before = super::digests(&files);
-        let Ok((project, folders)) = open(root, &files, options) else {
-            break;
-        };
+        let (project, folders) = open(root, &files, options);
         let runs = super::run_bounded(folders, cores(), |folder| project.folder(&folder));
         let mut found = Vec::new();
         for run in runs {
@@ -203,15 +209,7 @@ pub(crate) fn lint(
     options: &TerraformLint,
     wanted: &[&str],
 ) -> Result<Linted> {
-    let (project, folders) = match open(root, files, options) {
-        Ok(opened) => opened,
-        Err(failure) => {
-            return Ok(Linted {
-                lost: vec![failure],
-                ..Linted::default()
-            });
-        }
-    };
+    let (project, folders) = open(root, files, options);
     let runs = super::run_bounded(folders, cores(), |folder| project.folder(&folder));
     let mut linted = Linted::default();
     let mut plugins: BTreeMap<String, Plugins> = BTreeMap::new();
@@ -283,6 +281,11 @@ impl Project<'_> {
         }
         let shared =
             self.for_all || folder.is_empty() || own_config(&self.root.join(folder)).is_none();
+        if let Some(failure) = self.unread.as_ref().filter(|_| shared) {
+            run.broken = true;
+            run.linted.lost.push(failure.clone());
+            return run;
+        }
         let config = self.config.as_ref().filter(|_| shared);
         let config = config.map(|(path, text)| (path.as_path(), text.as_str()));
         let report = within(NAME, Limits::per_file(1), || {

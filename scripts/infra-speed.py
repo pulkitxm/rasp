@@ -121,12 +121,10 @@ def once(command, codes, folder, limit):
         try:
             code = process.wait()
             seconds = time.perf_counter() - start
-        except BaseException:
-            end(process)
-            process.wait()
-            raise
         finally:
             timer.cancel()
+            end(process)
+            process.wait()
         program = pathlib.Path(command[0]).name
         if late.is_set():
             raise Failure(program, f"did not end within {limit:g} seconds")
@@ -139,7 +137,7 @@ def race(official, rasp, folder, options):
     times = {"official": [], "rasp": []}
     for turn in range(options.runs):
         order = [("official", *official), ("rasp", *rasp)]
-        for name, command, codes in order if turn % 2 else order[::-1]:
+        for name, command, codes in order[::-1] if turn % 2 else order:
             if sum(times[name]) <= options.enough:
                 times[name].append(once(command, codes, folder, options.limit))
     return tuple(statistics.median(times[name]) for name in times)
@@ -182,11 +180,13 @@ def compare(name, folders, tools, rasp, options):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Race rasp without saved results against terraform fmt, tflint, buf format and buf lint on whole repositories. The repositories of scripts/infra-corpus.json are sorted by their number of files, and every tenth one runs, from the largest on. The race of buf lint uses the folders with a configuration of their own that buf can compile, because buf checks no rule in the others. A repository in which the official program ends with an error is named and not measured. The script fails when rasp ends with an error."
+        description="Race rasp without saved results against terraform fmt, tflint, buf format and buf lint on whole repositories. The repositories of scripts/infra-corpus.json are sorted by their number of files, and every tenth one runs, from the largest on. The race of buf lint uses the outermost folders of the comparison that buf can compile, because buf checks no rule in the others. A repository without a configuration has an empty one there. A repository in which the official program ends with an error is named and not measured. The script fails when rasp ends with an error."
     )
     parser.add_argument("work", type=pathlib.Path, help="folder for the repositories")
     parser.add_argument(
-        "--rasp", type=pathlib.Path, default=HERE.parent / "target/release/rasp"
+        "--rasp",
+        type=pathlib.Path,
+        default=HERE.parent / f"target/release/rasp{'.exe' if os.name == 'nt' else ''}",
     )
     parser.add_argument("--every", type=int, default=10)
     parser.add_argument("--runs", type=int, default=5)
@@ -199,7 +199,9 @@ def main():
     parser.add_argument("--limit", type=float, default=300)
     parser.add_argument("--only", choices=list(RACES))
     options = parser.parse_args()
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit("ended"))
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: sys.exit("ended"))
     if not options.rasp.is_file():
         parser.error(f"{options.rasp} does not exist")
     names = [name for name in RACES if options.only in (None, name)]
