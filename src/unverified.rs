@@ -24,22 +24,39 @@ pub(crate) fn remove_on_stop(path: &Path) {
 
 pub(crate) fn keep_on_stop(path: &Path) {
     _ = created().remove(path);
+    crate::journal::close([path]);
 }
 
 fn edits() -> MutexGuard<'static, Edits> {
     EDITS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(crate) fn add(path: &Path, before: impl AsRef<[u8]>, after: impl AsRef<[u8]>) {
+pub(crate) fn add(
+    path: &Path,
+    before: impl AsRef<[u8]>,
+    after: impl AsRef<[u8]>,
+) -> std::io::Result<()> {
     let edit = Edit {
         before: before.as_ref().to_vec(),
         after: after.as_ref().to_vec(),
     };
+    crate::journal::open(path, &edit.before, &edit.after).map_err(|error| {
+        std::io::Error::new(
+            error.kind(),
+            format!("rasp cannot note the fix in its journal, so it did not try it: {error}"),
+        )
+    })?;
     drop(edits().insert(path.to_path_buf(), edit));
+    Ok(())
 }
 
-pub(crate) fn settle(path: &Path) {
-    drop(edits().remove(path));
+pub(crate) fn settle<'p>(paths: impl IntoIterator<Item = &'p Path> + Clone) {
+    let mut edits = edits();
+    for path in paths.clone() {
+        drop(edits.remove(path));
+    }
+    drop(edits);
+    crate::journal::close(paths);
 }
 
 type Hunk<'t> = (Range<usize>, Vec<&'t [u8]>);
@@ -115,12 +132,15 @@ pub(crate) fn stop_and_take_back() -> Stopped {
         let text = std::fs::read(path)
             .ok()
             .and_then(|now| taken_out(&edit.before, &edit.after, &now));
-        if let Some(text) = text {
-            drop(writes.replace(path, text));
+        if let Some(text) = text
+            && writes.replace(path, text).is_ok()
+        {
+            crate::journal::close([path.as_path()]);
         }
     }
     for path in &*created() {
         drop(std::fs::remove_file(path));
+        crate::journal::close([path.as_path()]);
     }
     Stopped {
         _edits: edits,
@@ -210,9 +230,9 @@ mod tests {
         for (name, now, _) in files {
             let path = dir.path().join(name);
             std::fs::write(&path, now).unwrap();
-            add(&path, "before", "after");
+            add(&path, "before", "after").unwrap();
         }
-        settle(&dir.path().join("verified"));
+        settle([dir.path().join("verified").as_path()]);
         let [created, kept] = ["Cargo.lock", "kept.lock"].map(|name| dir.path().join(name));
         for path in [&created, &kept] {
             std::fs::write(path, "").unwrap();
@@ -226,7 +246,7 @@ mod tests {
         for (name, _, wanted) in files {
             let path = dir.path().join(name);
             assert_eq!(std::fs::read_to_string(&path).unwrap(), wanted, "{name}");
-            settle(&path);
+            settle([path.as_path()]);
         }
     }
 }

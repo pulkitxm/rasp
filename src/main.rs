@@ -34,6 +34,7 @@ mod footer;
 mod github;
 mod hooks;
 mod i18n;
+mod journal;
 mod jvm_package;
 mod lang;
 mod loc;
@@ -83,6 +84,7 @@ fn main() -> ExitCode {
         return code;
     }
     child::end_with_parent();
+    journal::recover();
     footer::start();
     let mut args = std::env::args_os();
     if args.nth(1).is_some_and(|command| command == "grep") {

@@ -514,8 +514,9 @@ fn write(fixed: &Edited, texts: &Texts) -> Result<usize, Unwritten> {
     let mut failed = None;
     let mut written = 0;
     for (name, text, after) in &changed {
-        crate::unverified::add(&text.path, &text.before, after);
-        if let Err(error) = crate::write::update(&text.path, &text.before, after) {
+        let saved = crate::unverified::add(&text.path, &text.before, after)
+            .and_then(|()| crate::write::update(&text.path, &text.before, after));
+        if let Err(error) = saved {
             failed = Some(Unwritten {
                 file: Some((*name).clone()),
                 error: Unsaved::new(&text.path, error),
@@ -534,9 +535,7 @@ fn write(fixed: &Edited, texts: &Texts) -> Result<usize, Unwritten> {
             }
         }
     }
-    for (_, text, _) in &changed {
-        crate::unverified::settle(&text.path);
-    }
+    crate::unverified::settle(changed.iter().map(|(_, text, _)| text.path.as_path()));
     failed.map_or(Ok(written), Err)
 }
 

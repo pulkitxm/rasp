@@ -904,6 +904,15 @@ impl<'a> Lockfile<'a> {
         }
     }
 
+    fn note_created(&self) {
+        if self.existed || self.ignored {
+            return;
+        }
+        if let Ok(text) = std::fs::read(&self.path) {
+            drop(crate::journal::created(&self.path, &text));
+        }
+    }
+
     const fn is_locked(&self) -> bool {
         self.existed && !self.ignored
     }
@@ -963,6 +972,7 @@ fn turn(workspace: &Workspace, writes: bool) -> Option<File> {
             }
         }
         if alone || lockfile.is_file() {
+            crate::journal::recover();
             return Some(file);
         }
         file.unlock().ok()?;
@@ -1079,10 +1089,12 @@ impl Check<'_> {
             };
             let new = known.new_in(&offered, self.workspace);
             if new.is_empty() {
+                let mut verified = Vec::new();
                 for (path, source) in &mut *sources {
                     source.verified.clone_from(&source.written);
-                    crate::unverified::settle(&self.root.join(path));
+                    verified.push(self.root.join(path));
                 }
+                crate::unverified::settle(verified.iter().map(PathBuf::as_path));
                 trial.accept();
                 last = Some(Box::new(Checked { read, offered }));
             } else if new.errors.is_empty() {
@@ -1138,6 +1150,7 @@ impl Check<'_> {
         let output = command
             .output()
             .with_context(|| format!("cannot run {}", self.cargo.display()))?;
+        lock.note_created();
         if let Some(found) = lock.refused(&output) {
             return Ok(Run {
                 found: vec![found],
@@ -1345,7 +1358,7 @@ impl Source {
             crate::write::update(file, &now, text).map_err(unsaved)?;
         }
         self.written.clone_from(&self.verified);
-        crate::unverified::settle(file);
+        crate::unverified::settle([file]);
         if !is_ours {
             let reason = if is_taken_out {
                 "it was saved while rasp tried a fix in it, so rasp took that fix back; run rasp again"
@@ -1363,9 +1376,10 @@ impl Source {
         }
         self.take_back(file)?;
         if text != self.verified {
-            crate::unverified::add(file, &self.verified, &text);
-            if let Err(error) = crate::write::update(file, &self.verified, &text) {
-                crate::unverified::settle(file);
+            let saved = crate::unverified::add(file, &self.verified, &text)
+                .and_then(|()| crate::write::update(file, &self.verified, &text));
+            if let Err(error) = saved {
+                crate::unverified::settle([file]);
                 return Err(Unsaved::new(file, error).into());
             }
             self.written = text;
