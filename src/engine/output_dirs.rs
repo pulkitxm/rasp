@@ -189,6 +189,9 @@ fn declared_in(folder: &Path) -> Arc<Declared> {
             ".cargo" => read_cargo_config(folder, &mut declared),
             "Cargo.toml" => read_cargo_manifest(folder, &mut declared),
             PACKAGE_JSON => read_package_json(folder, &mut declared),
+            "Makefile" | "makefile" | "GNUmakefile" => {
+                read_makefile(folder, &entry.path(), &mut declared);
+            }
             "action.yml" | "action.yaml" => read_action(folder, &entry.path(), &mut declared),
             file if (file.starts_with("tsconfig") || file.starts_with("jsconfig"))
                 && Path::new(file)
@@ -268,7 +271,12 @@ fn normalized(path: &Path) -> PathBuf {
     out
 }
 
+const MOST_BRACES: usize = 4;
+
 fn expanded(pattern: &str) -> Vec<String> {
+    if pattern.matches('{').count() > MOST_BRACES {
+        return vec![pattern.to_owned()];
+    }
     let Some((before, rest)) = pattern.split_once('{') else {
         return vec![pattern.to_owned()];
     };
@@ -295,7 +303,7 @@ fn literal_start(pattern: &str) -> Option<String> {
     }
     let literal: Vec<&str> = text
         .split('/')
-        .take_while(|part| !part.contains(['*', '?', '[']))
+        .take_while(|part| !part.contains(['*', '?', '[', '{']))
         .collect();
     let literal = literal.join("/");
     (!literal.is_empty()).then_some(literal)
@@ -406,6 +414,32 @@ fn script_outputs(script: &str) -> Vec<&str> {
         }
     }
     outputs
+}
+
+fn redirect_targets(makefile: &str) -> Vec<&str> {
+    let mut words = makefile.split_whitespace();
+    let mut targets = Vec::new();
+    while let Some(word) = words.next() {
+        let target = word.strip_prefix('>').and_then(|rest| {
+            let rest = rest.trim_start_matches('>');
+            if rest.is_empty() {
+                words.next()
+            } else {
+                Some(rest)
+            }
+        });
+        targets.extend(target.map(|target| target.trim_matches(['"', '\'', ';'])));
+    }
+    targets
+}
+
+fn read_makefile(folder: &Path, file: &Path, declared: &mut Declared) {
+    let Ok(text) = read_text(file) else {
+        return;
+    };
+    for target in redirect_targets(&text) {
+        declare(folder, target, file, declared);
+    }
 }
 
 fn read_action(folder: &Path, file: &Path, declared: &mut Declared) {
@@ -647,6 +681,8 @@ fn is_emitted(path: &Path) -> bool {
         || in_head("\nObject.defineProperty(exports, \"__esModule\"")
         || in_head("\nObject.defineProperty(exports, '__esModule'")
         || in_head("\n/******/ ")
+        || in_head("\nvar __defProp = Object.defineProperty;")
+        || in_head("\nvar __create = Object.create;")
         || (head.len() > 4096 && head.len() > lines.saturating_mul(500))
 }
 
@@ -668,7 +704,7 @@ fn head_and_tail(path: &Path) -> Option<(Vec<u8>, Vec<u8>)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{expanded, literal_start, script_outputs};
+    use super::{expanded, literal_start, redirect_targets, script_outputs};
 
     #[test]
     fn a_pattern_names_the_folder_it_starts_in() {
@@ -693,6 +729,21 @@ mod tests {
                 "js/dist/*.js",
                 "js/dist/*.map"
             ]
+        );
+    }
+
+    #[test]
+    fn a_brace_list_does_not_grow_without_end() {
+        let pattern = "{a,b}".repeat(26);
+        assert_eq!(expanded(&pattern), [pattern.as_str()]);
+        assert_eq!(literal_start(&pattern), None);
+    }
+
+    #[test]
+    fn a_makefile_names_its_output_by_a_redirect() {
+        assert_eq!(
+            redirect_targets("x:\n\tbuild a > dist/a.yaml\n\tb >>\"out/b\"; c 2>/dev/null\n"),
+            ["dist/a.yaml", "out/b"]
         );
     }
 

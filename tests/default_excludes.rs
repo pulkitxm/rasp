@@ -514,6 +514,11 @@ fn a_manifest_above_or_beside_a_folder_can_call_it_output() {
             "dist/main.js",
         ),
         (
+            "Makefile",
+            "install:\n\tkustomize build config > dist/install.yaml\n",
+            "dist/install.yaml",
+        ),
+        (
             "tools/package.json",
             "{\"scripts\": {\"compile\": \"esbuild a.ts --outfile=../dist/a.js\"}}",
             "dist/a.js",
@@ -548,6 +553,10 @@ fn compiled_files_make_a_tracked_folder_output() {
             "(() => {\n/******/ \tvar m = {};\n})();\n",
         ),
         (&["dist/a.js", "dist/a.min.js"][..], "a();\n"),
+        (
+            &["dist/a.js"][..],
+            "\"use strict\";\nvar __defProp = Object.defineProperty;\n",
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
