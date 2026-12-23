@@ -1243,7 +1243,10 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     external.dedup();
     Ok(Scan {
         external,
-        checked: checked.len(),
+        checked: checked
+            .iter()
+            .filter(|path| !crash::left_out_by_any(path))
+            .count(),
     })
 }
 
@@ -1671,12 +1674,10 @@ fn lint_format(rest: &[OsString]) -> Format {
 
 fn lint_external(setup: &Setup) -> Result<(u8, Option<String>)> {
     let format = lint_format(&setup.extras.rest);
-    external_into(
-        setup,
-        &external_files(setup)?,
-        format,
-        &mut std::io::stdout().lock(),
-    )
+    let mut report = Vec::new();
+    let result = external_into(setup, &external_files(setup)?, format, &mut report);
+    std::io::stdout().lock().write_all(&report)?;
+    result
 }
 
 fn external_into(
