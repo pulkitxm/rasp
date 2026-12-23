@@ -81,12 +81,16 @@ struct Unchecked {
 
 fn settings(path: &Path, is_formatting: bool) -> Result<Arc<Settings>, String> {
     let settings = CONFIG.settings(path)?;
-    if !settings.notes.is_empty() {
-        let is_shown = |note: &&Note| is_formatting || !matches!(note, Note::UncertainStyle { .. });
+    let notes = if is_formatting {
+        &settings.notes
+    } else {
+        &settings.lint_notes
+    };
+    if !notes.is_empty() {
         NOTES
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .extend(settings.notes.iter().filter(is_shown).cloned());
+            .extend(notes.iter().cloned());
     }
     Ok(settings)
 }
@@ -172,7 +176,7 @@ pub(crate) fn take_notes() -> Vec<String> {
     };
     if !unchecked.of_a_package.is_empty() {
         notes.push(format!(
-            "Dart files were not checked with {}, because a lint package turns that on only in some of the versions that pubspec.yaml allows; run `dart pub get` to use the right version",
+            "Dart files were not checked with {}, because that depends on the version of a lint package, and pubspec.yaml allows several or a nested package uses another one; run `dart pub get` or use one version to check them",
             named(&unchecked.of_a_package)
         ));
     }

@@ -115,13 +115,14 @@ pub struct Settings {
     pub options: Options,
     pub rules: Rules,
     pub notes: BTreeSet<Note>,
+    pub lint_notes: BTreeSet<Note>,
     pub uncertain_rules: BTreeSet<&'static str>,
     file: PathBuf,
     excluded: Vec<Vec<Excluded>>,
     packages: Arc<Resolved>,
     projects: Arc<Projects>,
     directory: PathBuf,
-    local: OnceLock<Option<Local>>,
+    local: OnceLock<Option<Arc<Local>>>,
     scope: OnceLock<Scope>,
 }
 
@@ -132,7 +133,7 @@ pub enum Exclusion {
     Unknown(Note),
 }
 
-pub(crate) type Scope = (Option<PathBuf>, Option<usize>);
+pub(crate) type Scope = (Option<PathBuf>, Option<PathBuf>);
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Place {
@@ -143,13 +144,40 @@ pub(crate) enum Place {
 }
 
 impl Settings {
+    fn weigh(&mut self, outer: &Self) {
+        let is_missing = |note: &Note| matches!(note, Note::MissingInclude { .. });
+        if self.lint_notes.iter().any(is_missing) {
+            self.lint_notes.retain(|note| !is_missing(note));
+            self.lint_notes.extend(outer.lint_notes.iter().cloned());
+            self.rules = outer.rules.clone();
+            self.uncertain_rules.clone_from(&outer.uncertain_rules);
+            self.excluded.clone_from(&outer.excluded);
+            return;
+        }
+        if outer.lint_notes.iter().any(is_missing) {
+            return;
+        }
+        for &rule in RULES {
+            if self.rules.is_enabled(rule) != outer.rules.is_enabled(rule) {
+                self.rules.disable(rule);
+                _ = self.uncertain_rules.insert(rule);
+            }
+            self.rules.soften(rule, outer.rules.severity(rule));
+        }
+        for excluded in &outer.excluded {
+            if !self.excluded.contains(excluded) {
+                self.excluded.push(excluded.clone());
+            }
+        }
+    }
+
     pub(crate) fn scope(&self) -> &Scope {
         self.scope.get_or_init(|| {
             (
                 self.packages
                     .packages()
                     .map(|packages| packages.file.clone()),
-                self.local().map(|local| local.scope),
+                self.local().and_then(|local| local.scope.clone()),
             )
         })
     }
@@ -157,7 +185,7 @@ impl Settings {
     fn local(&self) -> Option<&Local> {
         self.local
             .get_or_init(|| self.projects.local(&self.directory).ok())
-            .as_ref()
+            .as_deref()
     }
 
     pub(crate) fn place(&self, uri: &str, from: &Path) -> Place {
@@ -194,7 +222,7 @@ impl Settings {
                     }
                     Some(library)
                 }
-                Some(None) if !self.local().is_some_and(|local| local.is_complete) => {
+                Some(None) if !self.local().is_some_and(Local::is_complete) => {
                     return Place::Unknown;
                 }
                 Some(None) => None,
@@ -320,6 +348,7 @@ impl ConfigCache {
         }
         let mut search = Search {
             cache: self,
+            pinned: HashMap::new(),
             directory,
             resolved: &resolved,
             notes,
@@ -335,6 +364,14 @@ impl ConfigCache {
         let language_version = language_version.unwrap_or(Version::LATEST);
         let mut settings = search.all_settings(language_version)?;
         settings.packages = Arc::clone(&resolved);
+        let is_of_rules = |note: &&Note| !matches!(note, Note::UncertainStyle { .. });
+        settings.lint_notes = settings.notes.iter().filter(is_of_rules).cloned().collect();
+        if let Some(folder) = settings.file.parent().filter(|&folder| folder != directory) {
+            let outer = self.settings_of(folder)?;
+            if outer.scope() != settings.scope() {
+                settings.weigh(&outer);
+            }
+        }
         Ok(settings)
     }
 
@@ -498,6 +535,7 @@ struct Decision {
 
 struct Search<'a> {
     cache: &'a ConfigCache,
+    pinned: HashMap<String, Pinned>,
     directory: &'a Path,
     resolved: &'a Resolved,
     notes: BTreeSet<Note>,
@@ -619,7 +657,35 @@ impl Search<'_> {
         false
     }
 
-    fn choose(&mut self, package: &str, pinned: &Pinned) -> Option<Release> {
+    fn local(&self) -> Arc<Local> {
+        let local = self.cache.projects.local(self.directory);
+        local.unwrap_or_default()
+    }
+
+    fn pinned(&mut self, package: &str) -> Pinned {
+        if let Some(pinned) = self.pinned.get(package) {
+            return pinned.clone();
+        }
+        let pinned = self.local().pinned(package);
+        _ = self.pinned.insert(package.to_owned(), pinned.clone());
+        pinned
+    }
+
+    fn choose_dependents(&mut self, package: &str) -> bool {
+        let local = self.local();
+        let mut dependents: Vec<&str> = local.wanted().collect();
+        dependents.retain(|dependent| sets::can_need(dependent, package));
+        dependents.sort_unstable();
+        let mut are_known = true;
+        for dependent in dependents {
+            let is_elsewhere = self.pinned(dependent) == Pinned::Elsewhere;
+            are_known &= !is_elsewhere && self.choose(dependent).is_some();
+        }
+        are_known
+    }
+
+    fn choose(&mut self, package: &str) -> Option<Release> {
+        let pinned = &self.pinned(package);
         let made = self.decisions.iter().take(self.made);
         if let Some(known) = made.clone().find(|decision| decision.package == package) {
             return known.releases.first().copied();
@@ -692,6 +758,7 @@ impl Search<'_> {
             options,
             rules: nearest.map_or_else(Rules::default, Rules::new),
             notes: BTreeSet::new(),
+            lint_notes: BTreeSet::new(),
             uncertain_rules: BTreeSet::new(),
             file: folder.join(OPTIONS),
             packages: Arc::new(Resolved::Missing),
@@ -779,8 +846,7 @@ impl Search<'_> {
             return packages.resolve(uri);
         }
         let (name, rest) = uri.path().split_once('/')?;
-        let local = self.cache.projects.local(self.directory).ok()?;
-        below(&local.get(name)?.as_ref()?.join("lib"), rest)
+        below(&self.local().get(name)?.as_ref()?.join("lib"), rest)
     }
 
     fn included(
@@ -830,23 +896,25 @@ impl Search<'_> {
         let set = match origin {
             Origin::Set(set) if set.is_from(package) => set.beside(file),
             _ => {
-                let damaged = &mut |file| {
-                    _ = self.notes.insert(Note::DamagedProject { file });
-                };
-                let pinned = self
-                    .cache
-                    .projects
-                    .pinned(self.directory, package, damaged)?;
-                let is_unlisted = pinned == Pinned::Unlisted && !self.is_needed(package);
+                let is_known = sets::is_known(package);
+                let is_lost = !is_known || self.lost.contains(include);
+                if is_known {
+                    for file in self.cache.projects.damaged(self.directory)? {
+                        _ = self.notes.insert(Note::DamagedProject { file });
+                    }
+                }
+                let are_dependents_known = is_lost || self.choose_dependents(package);
+                let pinned = self.pinned(package);
+                let is_elsewhere = pinned == Pinned::Elsewhere;
+                let is_unlisted =
+                    pinned == Pinned::Unlisted && are_dependents_known && !self.is_needed(package);
                 if is_unlisted {
                     _ = self.left_out.insert(include.to_owned());
                 }
-                let is_lost = self.lost.contains(include);
-                let is_elsewhere = is_unlisted || pinned == Pinned::Elsewhere;
-                if is_lost || is_elsewhere || !sets::is_known(package) {
+                if is_lost || is_elsewhere || is_unlisted {
                     return Ok(None);
                 }
-                let release = self.choose(package, &pinned);
+                let release = self.choose(package);
                 let set = release.and_then(|release| release.file(file));
                 if set.is_none() {
                     self.impossible.push(include.to_owned());
@@ -1090,7 +1158,7 @@ mod tests {
         write(
             dir.path(),
             &[
-                ("pubspec.yaml", "name: app\n"),
+                ("pubspec.yaml", "dev_dependencies:\n  lints: any\n"),
                 (
                     "analysis_options.yaml",
                     "include: package:lints/core.yaml\nanalyzer:\n  exclude: [test/data/**]\nlinter:\n  rules:\n    file_names: false\n    unnecessary_new: true\n",
@@ -1323,9 +1391,157 @@ mod tests {
         let newer = "  very_good_analysis: ^99.0.0\n";
         let other = ", package:very_good_analysis/analysis_options.yaml";
         assert_eq!(check(newer, other), (false, true, 1));
-        let known = "  flutter_lints: '>=2.0.0 <5.0.0'\n";
+        let known = "  flutter_lints: '>=2.0.0 <6.0.0'\n";
         let wrong = ", package:flutter_lints/wrong.yaml, package:lints/gone.yaml";
         assert_eq!(check(known, wrong), (false, true, 2));
+    }
+
+    #[test]
+    fn versions_come_from_the_project_that_pub_resolves() {
+        const SET: &str = "include: package:lints/recommended.yaml\n";
+        const NONE: &[(&str, &str)] = &[];
+        let locked = |versions: &[(&str, &str)]| {
+            let entry = |(name, version): &(&str, &str)| {
+                format!("  {name}: {{source: hosted, version: {version}}}\n")
+            };
+            let entries: String = versions.iter().map(entry).collect();
+            format!("packages:\n{entries}")
+        };
+        let old = locked(&[("flutter_lints", "4.0.0"), ("lints", "4.0.0")]);
+        let new = locked(&[("flutter_lints", "6.0.0"), ("lints", "6.0.0")]);
+        let flutter = "include: package:flutter_lints/flutter.yaml\n";
+        let wants_old = "dev_dependencies: {flutter_lints: ^4.0.0}\n";
+        let wants_new = "dev_dependencies: {flutter_lints: ^6.0.0}\n";
+        let set_old = "dev_dependencies: {lints: ^4.0.0}\n";
+        let set_new = "dev_dependencies: {lints: ^5.0.0}\n";
+        let near = "dependencies: {near: {path: ../near}}\n";
+        let near_and_set = "dependencies: {near: {path: ../near}, lints: ^5.0.0}\n";
+        let fork = "dev_dependencies: {lints: {path: ../fork}}\n";
+        let overrides = "dependency_overrides: {lints: {path: ../fork}}\n";
+        let needs = "dependencies: {lints: ^5.0.0}\n";
+        let from_near = "include: package:near/lints.yaml\n";
+        let cases: [(&str, &[(&str, &str)], Option<bool>); 12] = [
+            (
+                "a lock file that is older than pubspec.yaml",
+                &[
+                    ("app/pubspec.yaml", wants_new),
+                    ("app/pubspec.lock", &old),
+                    ("app/analysis_options.yaml", flutter),
+                ],
+                Some(true),
+            ),
+            (
+                "a lock file that is newer than pubspec.yaml",
+                &[
+                    ("app/pubspec.yaml", wants_old),
+                    ("app/pubspec.lock", &new),
+                    ("app/analysis_options.yaml", flutter),
+                ],
+                Some(false),
+            ),
+            (
+                "a lock file that a path dependency does not allow",
+                &[
+                    (
+                        "app/pubspec.yaml",
+                        "dependencies: {near: {path: ../near}, lints: any}\n",
+                    ),
+                    ("app/pubspec.lock", &old),
+                    ("app/analysis_options.yaml", SET),
+                    ("near/pubspec.yaml", needs),
+                ],
+                Some(true),
+            ),
+            (
+                "a set that only a path dependency wants",
+                &[
+                    ("pubspec.yaml", set_old),
+                    ("app/pubspec.yaml", near),
+                    ("app/analysis_options.yaml", from_near),
+                    ("near/pubspec.yaml", needs),
+                    ("near/lib/lints.yaml", SET),
+                ],
+                Some(true),
+            ),
+            (
+                "a fork among the development dependencies of a path dependency",
+                &[
+                    ("app/pubspec.yaml", near_and_set),
+                    ("app/analysis_options.yaml", SET),
+                    ("near/pubspec.yaml", fork),
+                    ("fork/lib/recommended.yaml", "{}"),
+                ],
+                Some(true),
+            ),
+            (
+                "a fork among the overrides of a path dependency",
+                &[
+                    ("app/pubspec.yaml", near_and_set),
+                    ("app/analysis_options.yaml", SET),
+                    ("near/pubspec.yaml", overrides),
+                    ("fork/lib/recommended.yaml", "{}"),
+                ],
+                Some(true),
+            ),
+            (
+                "a parent folder with the name of the set",
+                &[
+                    ("pubspec.yaml", "name: lints\n"),
+                    ("lib/recommended.yaml", "{}"),
+                    ("app/pubspec.yaml", set_new),
+                    ("app/analysis_options.yaml", SET),
+                ],
+                Some(true),
+            ),
+            (
+                "options that include those of a folder with the set",
+                &[
+                    ("pubspec.yaml", set_new),
+                    ("analysis_options.yaml", SET),
+                    ("app/pubspec.yaml", "name: app\n"),
+                    (
+                        "app/analysis_options.yaml",
+                        "include: ../analysis_options.yaml\n",
+                    ),
+                ],
+                Some(false),
+            ),
+            (
+                "a nested package without the set",
+                &[
+                    ("pubspec.yaml", set_new),
+                    ("analysis_options.yaml", SET),
+                    ("app/pubspec.yaml", "name: app\n"),
+                ],
+                Some(true),
+            ),
+            (
+                "a nested package with an older set",
+                &[
+                    ("pubspec.yaml", set_new),
+                    ("analysis_options.yaml", SET),
+                    ("app/pubspec.yaml", set_old),
+                ],
+                None,
+            ),
+            (
+                "a nested package with a newer set",
+                &[
+                    ("pubspec.yaml", set_old),
+                    ("analysis_options.yaml", SET),
+                    ("app/pubspec.yaml", set_new),
+                ],
+                None,
+            ),
+            ("no options", NONE, Some(false)),
+        ];
+        for (name, files, expected) in cases {
+            let settings = rules_of(files, "app/lib/a.dart");
+            let rule = "unnecessary_library_name";
+            let is_uncertain = settings.uncertain_rules.contains(rule);
+            let found = (!is_uncertain).then(|| settings.rules.is_enabled(rule));
+            assert_eq!(found, expected, "{name}");
+        }
     }
 
     #[test]

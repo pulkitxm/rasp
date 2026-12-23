@@ -116,7 +116,7 @@ fn action_name(action: &Value) -> Option<String> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Excluded {
     directory: PathBuf,
     globs: Vec<String>,

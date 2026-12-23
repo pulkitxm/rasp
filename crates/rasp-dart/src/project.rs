@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use serde_yaml_ng::{Mapping, Value};
 use url::Url;
@@ -19,15 +19,21 @@ pub(crate) type Folders = HashMap<String, Option<PathBuf>>;
 type Constraints = HashMap<String, Option<Constraint>>;
 
 #[derive(Debug, Default)]
+struct Section {
+    constraints: Constraints,
+    folders: Folders,
+}
+
+#[derive(Debug, Default)]
 pub(crate) struct Pubspec {
     exists: bool,
     pub(crate) version: Option<Version>,
     name: Option<String>,
     is_member: bool,
     members: Vec<String>,
-    constraints: Constraints,
-    overrides: Constraints,
-    folders: Folders,
+    dependencies: Section,
+    dev_dependencies: Section,
+    overrides: Section,
     pub(crate) is_damaged: bool,
     are_overrides_damaged: bool,
 }
@@ -35,31 +41,114 @@ pub(crate) struct Pubspec {
 #[derive(Debug, Default)]
 struct Lock {
     versions: HashMap<String, Option<PackageVersion>>,
-    folders: Arc<Folders>,
+    folders: Folders,
     is_damaged: bool,
-    is_complete: bool,
 }
 
 #[derive(Debug, Default)]
 struct Workspace {
-    folders: Arc<Folders>,
-    reached: Arc<Folders>,
+    folders: Folders,
     is_damaged: bool,
-    overridden: Arc<Folders>,
     constraints: HashMap<String, Vec<Option<Constraint>>>,
     overrides: Constraints,
 }
 
+impl Workspace {
+    fn wants(&self, package: &str) -> Vec<Option<Constraint>> {
+        match self.overrides.get(package) {
+            Some(constraint) => vec![constraint.clone()],
+            None => self.constraints.get(package).cloned().unwrap_or_default(),
+        }
+    }
+
+    fn require(&mut self, section: &Section, open: &mut Vec<PathBuf>) {
+        for (name, constraint) in &section.constraints {
+            let known = self.constraints.entry(name.clone()).or_default();
+            known.push(constraint.clone());
+            if let Some(folder) = section.folders.get(name) {
+                self.place(name, folder.as_deref(), open);
+            }
+        }
+    }
+
+    fn place(&mut self, name: &str, folder: Option<&Path>, open: &mut Vec<PathBuf>) {
+        if !self.folders.contains_key(name) {
+            _ = self
+                .folders
+                .insert(name.to_owned(), folder.map(Path::to_path_buf));
+            open.extend(folder.map(Path::to_path_buf));
+        }
+    }
+
+    fn agrees_with(&self, lock: &Lock) -> bool {
+        self.constraints
+            .keys()
+            .chain(self.overrides.keys())
+            .all(|name| {
+                self.folders.contains_key(name)
+                    || self.wants(name).iter().flatten().all(|wanted| {
+                        let locked = lock.versions.get(name);
+                        locked.is_some_and(|locked| {
+                            locked.as_ref().is_none_or(|locked| wanted.allows(locked))
+                        })
+                    })
+            })
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Local {
-    folders: Vec<Arc<Folders>>,
-    pub(crate) is_complete: bool,
-    pub(crate) scope: usize,
+    workspace: Workspace,
+    lock: Arc<Lock>,
+    is_current: bool,
+    pub(crate) scope: Option<PathBuf>,
 }
 
 impl Local {
     pub(crate) fn get(&self, name: &str) -> Option<&Option<PathBuf>> {
-        self.folders.iter().find_map(|folders| folders.get(name))
+        let folders = &self.workspace.folders;
+        folders.get(name).or_else(|| self.lock.folders.get(name))
+    }
+
+    pub(crate) fn is_complete(&self) -> bool {
+        !self.workspace.is_damaged && !self.lock.is_damaged
+    }
+
+    pub(crate) fn wanted(&self) -> impl Iterator<Item = &str> {
+        self.workspace
+            .constraints
+            .keys()
+            .chain(self.workspace.overrides.keys())
+            .map(String::as_str)
+    }
+
+    pub(crate) fn pinned(&self, package: &str) -> Pinned {
+        if self.scope.is_none() {
+            return Pinned::Unknown;
+        }
+        let wanted = self.workspace.wants(package);
+        let is_overridden = self.workspace.overrides.contains_key(package);
+        let locked = self.lock.versions.get(package);
+        if wanted.is_empty() && (locked.is_none() || !self.is_current) {
+            return if self.is_complete() {
+                Pinned::Unlisted
+            } else {
+                Pinned::Unknown
+            };
+        }
+        let wanted: Option<Vec<Constraint>> = wanted.into_iter().collect();
+        let Some(mut wanted) = wanted else {
+            return Pinned::Elsewhere;
+        };
+        match locked {
+            Some(None) if self.is_current => Pinned::Elsewhere,
+            Some(Some(locked)) if self.is_current => {
+                Pinned::Fixed(Constraint::exactly(locked.clone()))
+            }
+            _ if self.workspace.is_damaged => Pinned::Unknown,
+            _ if is_overridden => Pinned::Fixed(wanted.pop().unwrap_or_default()),
+            _ => Pinned::To(wanted),
+        }
     }
 }
 
@@ -67,11 +156,10 @@ impl Local {
 pub(crate) struct Projects {
     pubspecs: Cached<Result<Arc<Pubspec>, String>>,
     locks: Cached<Result<Arc<Lock>, String>>,
-    workspaces: Cached<Result<Arc<Workspace>, String>>,
-    scopes: Mutex<HashMap<Vec<PathBuf>, usize>>,
+    locals: Cached<Result<Arc<Local>, String>>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Pinned {
     Unlisted,
     Unknown,
@@ -155,7 +243,7 @@ impl Pubspec {
             Some(_) => overrides,
             None => pubspec,
         };
-        let mut found = Self {
+        Self {
             exists: true,
             version: pubspec
                 .get("environment")
@@ -168,42 +256,33 @@ impl Pubspec {
                 .flatten()
                 .filter_map(|member| member.as_str().map(str::to_owned))
                 .collect(),
-            ..Self::default()
-        };
-        found.overrides = found.read(directory, overridden, "dependency_overrides");
-        for section in ["dependencies", "dev_dependencies"] {
-            for (name, constraint) in found.read(directory, pubspec, section) {
-                _ = found.constraints.entry(name).or_insert(constraint);
-            }
+            dependencies: Section::new(directory, pubspec, "dependencies"),
+            dev_dependencies: Section::new(directory, pubspec, "dev_dependencies"),
+            overrides: Section::new(directory, overridden, "dependency_overrides"),
+            is_damaged: false,
+            are_overrides_damaged: false,
         }
-        if let Some(name) = &found.name {
-            _ = found
-                .folders
-                .insert(name.clone(), Some(directory.to_path_buf()));
-        }
-        found
     }
+}
 
-    fn read(&mut self, directory: &Path, pubspec: &Value, section: &str) -> Constraints {
+impl Section {
+    fn new(directory: &Path, pubspec: &Value, section: &str) -> Self {
         let none = Mapping::new();
         let packages = pubspec.get(section).and_then(Value::as_mapping);
-        let mut constraints = Constraints::new();
+        let mut found = Self::default();
         for (name, source) in packages.unwrap_or(&none) {
             let Some(name) = name.as_str() else {
                 continue;
             };
             let constraint = constraint(name, source);
-            let is_sdk = source.get("sdk").is_some();
-            if constraint.is_none() && !is_sdk && !self.overrides.contains_key(name) {
+            if constraint.is_none() && source.get("sdk").is_none() {
                 let folder = source.get("path").and_then(Value::as_str);
-                _ = self
-                    .folders
-                    .entry(name.to_owned())
-                    .or_insert_with(|| folder.map(|path| normal(&directory.join(path))));
+                let folder = folder.map(|path| normal(&directory.join(path)));
+                _ = found.folders.insert(name.to_owned(), folder);
             }
-            _ = constraints.insert(name.to_owned(), constraint);
+            _ = found.constraints.insert(name.to_owned(), constraint);
         }
-        constraints
+        found
     }
 }
 
@@ -238,9 +317,8 @@ impl Lock {
         }
         Self {
             versions,
-            folders: Arc::new(folders),
+            folders,
             is_damaged,
-            is_complete: packages.is_some(),
         }
     }
 }
@@ -337,167 +415,91 @@ impl Projects {
         Ok(directory.to_path_buf())
     }
 
-    fn workspace(&self, root: &Path) -> Result<Arc<Workspace>, String> {
-        cached(&self.workspaces, root, || {
-            let mut folders = Folders::new();
-            let mut overridden = Folders::new();
-            let mut workspace = Workspace::default();
-            let mut visited = HashSet::new();
-            let mut open = vec![root.to_path_buf()];
-            while let Some(directory) = open.pop() {
-                if !visited.insert(directory.clone()) {
-                    continue;
-                }
-                let pubspec = self.pubspec(&directory)?;
-                workspace.is_damaged |= pubspec.is_damaged || pubspec.are_overrides_damaged;
-                if let Some(name) = &pubspec.name {
-                    _ = folders.insert(name.clone(), Some(directory.clone()));
-                }
-                for (name, constraint) in &pubspec.constraints {
-                    let known = workspace.constraints.entry(name.clone()).or_default();
-                    known.push(constraint.clone());
-                }
-                for (name, constraint) in &pubspec.overrides {
-                    if let Some(folder) = pubspec.folders.get(name) {
-                        _ = overridden.insert(name.clone(), folder.clone());
-                    }
-                    _ = workspace
-                        .overrides
-                        .entry(name.clone())
-                        .or_insert_with(|| constraint.clone());
-                }
-                for member in &pubspec.members {
-                    if member.contains(['*', '?', '[', '{']) {
-                        let members = folders_like(&directory, member);
-                        workspace.is_damaged |= members.is_none();
-                        open.extend(members.unwrap_or_default());
-                    } else {
-                        open.push(normal(&directory.join(member)));
-                    }
-                }
-            }
-            let mut reached = Folders::new();
-            let mut open: Vec<PathBuf> = visited.iter().cloned().collect();
-            open.sort();
-            while let Some(directory) = open.pop() {
-                for (name, folder) in &self.pubspec(&directory)?.folders {
-                    if reached.contains_key(name) {
-                        continue;
-                    }
-                    _ = reached.insert(name.clone(), folder.clone());
-                    if let Some(folder) = folder
-                        && visited.insert(folder.clone())
-                    {
-                        open.push(folder.clone());
-                    }
-                }
-            }
-            workspace.reached = Arc::new(reached);
-            workspace.folders = Arc::new(folders);
-            workspace.overridden = Arc::new(overridden);
-            Ok(Arc::new(workspace))
-        })
-    }
-
-    pub(crate) fn local(&self, directory: &Path) -> Result<Local, String> {
-        let mut roots = Vec::new();
-        let mut seen = HashSet::new();
-        for directory in directory.ancestors() {
-            if !self.pubspec(directory)?.exists {
+    fn workspace(&self, root: &Path) -> Result<Workspace, String> {
+        let mut workspace = Workspace::default();
+        let mut members = Vec::new();
+        let mut visited = HashSet::new();
+        let mut open = vec![root.to_path_buf()];
+        while let Some(directory) = open.pop() {
+            if !visited.insert(directory.clone()) {
                 continue;
             }
-            let root = self.workspace_of(directory)?;
-            if seen.insert(root.clone()) {
-                roots.push(root);
+            let pubspec = self.pubspec(&directory)?;
+            workspace.is_damaged |= pubspec.is_damaged || pubspec.are_overrides_damaged;
+            if let Some(name) = &pubspec.name {
+                workspace.place(name, Some(&directory), &mut Vec::new());
             }
-        }
-        let mut local = Local {
-            folders: Vec::new(),
-            is_complete: true,
-            scope: 0,
-        };
-        for root in &roots {
-            let workspace = self.workspace(root)?;
-            let lock = self.lock(root)?;
-            for folders in [
-                &workspace.overridden,
-                &workspace.folders,
-                &workspace.reached,
-                &lock.folders,
-            ] {
-                if !folders.is_empty() {
-                    local.folders.push(Arc::clone(folders));
+            for member in &pubspec.members {
+                if member.contains(['*', '?', '[', '{']) {
+                    let members = folders_like(&directory, member);
+                    workspace.is_damaged |= members.is_none();
+                    open.extend(members.unwrap_or_default());
+                } else {
+                    open.push(normal(&directory.join(member)));
                 }
             }
-            local.is_complete &= !workspace.is_damaged && !lock.is_damaged;
+            members.push(pubspec);
         }
-        let mut scopes = self.scopes.lock().unwrap_or_else(PoisonError::into_inner);
-        let next = scopes.len() + 1;
-        local.scope = *scopes.entry(roots).or_insert(next);
-        Ok(local)
+        for pubspec in &members {
+            for (name, constraint) in &pubspec.overrides.constraints {
+                let known = workspace.overrides.entry(name.clone());
+                _ = known.or_insert_with(|| constraint.clone());
+                if let Some(folder) = pubspec.overrides.folders.get(name) {
+                    workspace.place(name, folder.as_deref(), &mut open);
+                }
+            }
+        }
+        for pubspec in &members {
+            workspace.require(&pubspec.dependencies, &mut open);
+            workspace.require(&pubspec.dev_dependencies, &mut open);
+        }
+        while let Some(directory) = open.pop() {
+            if visited.insert(directory.clone()) {
+                let pubspec = self.pubspec(&directory)?;
+                workspace.is_damaged |= pubspec.is_damaged;
+                workspace.require(&pubspec.dependencies, &mut open);
+            }
+        }
+        Ok(workspace)
     }
 
-    pub(crate) fn pinned(
-        &self,
-        directory: &Path,
-        package: &str,
-        damaged: &mut dyn FnMut(PathBuf),
-    ) -> Result<Pinned, String> {
-        let mut otherwise = Pinned::Unknown;
+    pub(crate) fn local(&self, directory: &Path) -> Result<Arc<Local>, String> {
+        for directory in directory.ancestors() {
+            if self.pubspec(directory)?.exists {
+                let root = self.workspace_of(directory)?;
+                return cached(&self.locals, &root, || {
+                    let workspace = self.workspace(&root)?;
+                    let lock = self.lock(&root)?;
+                    Ok(Arc::new(Local {
+                        is_current: workspace.agrees_with(&lock),
+                        workspace,
+                        lock,
+                        scope: Some(root.clone()),
+                    }))
+                });
+            }
+        }
+        Ok(Arc::default())
+    }
+
+    pub(crate) fn damaged(&self, directory: &Path) -> Result<Vec<PathBuf>, String> {
+        let mut damaged = Vec::new();
         for directory in directory.ancestors() {
             let pubspec = self.pubspec(directory)?;
-            if !pubspec.exists {
-                continue;
-            }
-            let root = self.workspace_of(directory)?;
-            let workspace = self.workspace(&root)?;
-            let lock = self.lock(&root)?;
             if pubspec.is_damaged {
-                damaged(directory.join("pubspec.yaml"));
+                damaged.push(directory.join("pubspec.yaml"));
             }
             if pubspec.are_overrides_damaged {
-                damaged(directory.join("pubspec_overrides.yaml"));
+                damaged.push(directory.join("pubspec_overrides.yaml"));
             }
-            if lock.is_damaged {
-                damaged(root.join("pubspec.lock"));
+            if pubspec.exists {
+                break;
             }
-            let locked = lock.versions.get(package);
-            let overriding = workspace
-                .overrides
-                .get(package)
-                .or_else(|| pubspec.overrides.get(package));
-            let wanted = match overriding {
-                Some(constraint) => vec![constraint.clone()],
-                None => match workspace.constraints.get(package) {
-                    Some(constraints) => constraints.clone(),
-                    None => pubspec
-                        .constraints
-                        .get(package)
-                        .cloned()
-                        .into_iter()
-                        .collect(),
-                },
-            };
-            if wanted.is_empty() && locked.is_none() {
-                if lock.is_complete {
-                    otherwise = Pinned::Unlisted;
-                }
-                continue;
-            }
-            let wanted: Option<Vec<Constraint>> = wanted.into_iter().collect();
-            let Some(mut wanted) = wanted else {
-                return Ok(Pinned::Elsewhere);
-            };
-            return Ok(match locked {
-                Some(None) => Pinned::Elsewhere,
-                Some(Some(locked)) if wanted.iter().all(|wanted| wanted.allows(locked)) => {
-                    Pinned::Fixed(Constraint::exactly(locked.clone()))
-                }
-                _ if pubspec.are_overrides_damaged => Pinned::Unknown,
-                _ if overriding.is_some() => Pinned::Fixed(wanted.pop().unwrap_or_default()),
-                _ => Pinned::To(wanted),
-            });
         }
-        Ok(otherwise)
+        let local = self.local(directory)?;
+        if let Some(root) = local.scope.as_ref().filter(|_| local.lock.is_damaged) {
+            damaged.push(root.join("pubspec.lock"));
+        }
+        Ok(damaged)
     }
 }

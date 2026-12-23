@@ -47,6 +47,14 @@ pub(crate) fn is_known(package: &str) -> bool {
     DATA.packages.contains_key(package)
 }
 
+pub(crate) fn can_need(package: &str, other: &str) -> bool {
+    let releases = DATA.packages.get(package);
+    releases
+        .into_iter()
+        .flatten()
+        .any(|(_, needs, _)| needs.contains_key(other))
+}
+
 pub(crate) fn kinds(package: &str, is_allowed: impl Fn(Release) -> bool) -> Vec<Vec<Release>> {
     let all = DATA.packages.get(package).map_or(&[][..], Vec::as_slice);
     let mut files = BTreeMap::new();
