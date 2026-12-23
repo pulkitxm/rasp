@@ -219,6 +219,7 @@ pub fn container_inlines(
     f: &JsFormatter<'_, '_>,
 ) -> bool {
     let inlines = inlines_in_jsx_container(expression)
+        || matches!(expression, Expression::JSXElement(element) if crate::print::host_markup::is_group_alone(element, f))
         || (child
             && matches!(
                 expression,

@@ -574,12 +574,10 @@ fn angular_root(part: JsInAngularTemplate) -> (JsRoot, JsEmbeddedIn) {
 fn astro_root(part: JsInAstroExpression) -> (JsRoot, JsEmbeddedIn) {
     let JsInAstroExpression {
         position,
-        markup_as_html,
         tailwind_classes,
     } = part;
     let embedded_in = JsEmbeddedIn {
         inlines_code: true,
-        markup_as_html,
         jsx_markup: Some(JsxMarkup {
             children: JsInAstroExpression::MARKUP_CHILDREN,
             reads_raw_text: JsInAstroExpression::READS_RAW_TEXT,

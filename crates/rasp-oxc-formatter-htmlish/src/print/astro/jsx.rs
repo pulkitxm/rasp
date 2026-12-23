@@ -51,11 +51,8 @@ pub fn write_template<'a>(t: &'a Tree<'a>, skip: usize, f: &mut HtmlishFormatter
     let from = t[first].prev.map_or(0, |id| t[id].span.end);
     #[expect(clippy::cast_possible_truncation, reason = "the source's offsets are `u32`")]
     let to = source.len() as u32;
-    let part = JsInAstroExpression {
-        position: AstroExpressionPosition::Markup,
-        markup_as_html: false,
-        tailwind_classes: false,
-    };
+    let part =
+        JsInAstroExpression { position: AstroExpressionPosition::Markup, tailwind_classes: false };
     let mut s = JsText::new(source, f.allocator());
     children(&mut s, |s| list(t, None, kids(), from, to, s, f));
     match s.dispatch(part, f) {

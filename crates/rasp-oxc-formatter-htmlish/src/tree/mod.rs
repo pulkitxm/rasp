@@ -234,9 +234,12 @@ impl<'a> Tree<'a> {
     /// an Angular block's, which are no tags, an Astro fragment's `<>` / `</>`, which have no name to break after,
     /// and an Astro expression's markup chunk, which has none.
     pub fn lends_no_marker(&self, id: NodeId) -> bool {
-        self.is_block(id)
-            || self.element(id).is_some_and(|el| el.key.is_empty())
-            || matches!(self.kind(id), NodeKind::AstroChunk)
+        self.is_block(id) || self.is_fragment(id) || matches!(self.kind(id), NodeKind::AstroChunk)
+    }
+
+    /// An Astro fragment (`<>`), whose markers have no name to break after: no line break goes beside one glued to its neighbor.
+    pub fn is_fragment(&self, id: NodeId) -> bool {
+        self.element(id).is_some_and(|el| el.key.is_empty())
     }
 
     /// An Angular ICU expression: printed as written (DIVERGENCES.md#angular-i18n-content-as-written),

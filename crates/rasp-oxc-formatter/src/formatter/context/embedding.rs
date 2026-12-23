@@ -1,6 +1,6 @@
 //! What an embedded part's host reads of it ([`crate::format_to_ir`]), for the context: a file sets none of it.
 
-use oxc_formatter_core::{FormatElement, Preformatted, SourceRun};
+use oxc_formatter_core::{FormatElement, PartKind, Preformatted, SourceRun};
 use oxc_span::Span;
 
 use crate::{ExpressionLayout, ExpressionRoot, JsEmbeddedIn, ast_nodes::AstNodes};
@@ -58,10 +58,11 @@ impl<'a> HostText<'a> {
         self.preformatted.parts.binary_search_by_key(&at, |&(at, _)| at).ok()
     }
 
-    pub(crate) fn is_comment(&self, start: u32) -> bool {
-        start
-            .checked_sub(self.shift)
-            .is_some_and(|at| self.preformatted.comments.binary_search(&at).is_ok())
+    pub(crate) fn part_kind(&self, start: u32) -> Option<PartKind> {
+        let at = start.checked_sub(self.shift)?;
+        let kinds = self.preformatted.kinds;
+        let index = kinds.binary_search_by_key(&at, |&(part, _)| part).ok()?;
+        Some(kinds[index].1)
     }
 
     /// The host's IR for the node starting at program offset `start`, if any, marked written.
@@ -182,12 +183,6 @@ impl<'ast> JsFormatContext<'ast> {
 
     pub(crate) fn host_text_mut(&mut self) -> Option<&mut HostText<'ast>> {
         self.embedding.host_text.as_mut()
-    }
-
-    /// The host prints its markup as HTML ([`crate::JsEmbeddedIn::markup_as_html`]).
-    #[inline]
-    pub(crate) fn markup_as_html(&self) -> bool {
-        self.embedding.embedded_in.markup_as_html
     }
 
     /// The host's markup children element ([`crate::JsxMarkup::children`]).

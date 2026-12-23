@@ -214,6 +214,25 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AnyJsxTagWithChildren<'a, '_> {
             return write!(f, [format_tag]);
         }
 
+        if let Self::Element(element) = self
+            && host_markup::is_group(element, f)
+            && !matches!(self.parent(), AstNodes::ConditionalExpression(conditional) if conditional.test.span() != self.span())
+        {
+            write!(
+                f,
+                group(&format_args!(
+                    "(",
+                    soft_block_indent(&format_args!(
+                        &format_with(|f| { self.format_leading_comments(f) }),
+                        format_tag,
+                        &format_with(|f| { self.format_trailing_comments(f) }),
+                    )),
+                    ")"
+                ))
+            );
+            return;
+        }
+
         let wrap = self.get_wrap_state(f);
         match wrap {
             WrapState::NoWrap => {

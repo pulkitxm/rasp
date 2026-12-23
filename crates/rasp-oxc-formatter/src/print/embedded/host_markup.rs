@@ -10,10 +10,13 @@
 //! Asked from one line where the JSX printer writes an element or an attribute, and where JS prints the code as written (find them by `host_markup::`).
 
 use oxc_ast::ast::{JSXElement, JSXElementName};
-use oxc_formatter_core::FormatElement;
-use oxc_span::Span;
+use oxc_formatter_core::{FormatElement, PartKind};
+use oxc_span::{GetSpan, Span};
 
-use crate::formatter::{JsFormatter, prelude::*};
+use crate::{
+    ast_nodes::{AstNode, AstNodes},
+    formatter::{JsFormatter, prelude::*},
+};
 
 /// `span` as it prints as written: as the host wrote it where the code holds its syntax ([`crate::formatter::HostText`]), the source's otherwise.
 /// A printer writing the code as written goes through this: a slice of the source would print the host's masks.
@@ -50,15 +53,58 @@ pub fn is_children(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> bool {
     })
 }
 
-/// `element` is a hole that hugs the code around it, in no parens, as the host prints its markup as HTML ([`crate::JsEmbeddedIn::markup_as_html`]);
+/// `element` is a hole that hugs the code around it, in no parens, as the host asks (`Preformatted::bare`);
 /// not one a comment ending its line leads, which goes in parens as JSX's does, so the comment stays on a line of its own before it
 /// (a `// prettier-ignore` keeps its next node).
 pub fn hugs(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> bool {
-    f.context().markup_as_html()
-        && f.context().host_text().is_some_and(|host| host.part_index(element.span.start).is_some())
+    matches!(part_kind(element, f), Some(PartKind::Bare | PartKind::GroupAtEnd))
         && !f.context().comments().has_leading_own_line_comment(element.span.start)
 }
 
 pub fn is_comment(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> bool {
-    f.context().host_text().is_some_and(|host| host.is_comment(element.span.start))
+    part_kind(element, f) == Some(PartKind::Comment)
+}
+
+/// `element` goes in parens whether it breaks or not, as the host asks.
+pub fn is_group<'a>(element: &AstNode<'_, 'a, JSXElement<'a>>, f: &JsFormatter<'_, 'a>) -> bool {
+    match part_kind(element, f) {
+        Some(PartKind::Group) => true,
+        Some(PartKind::GroupAtEnd) => ends_code(element, f),
+        _ => false,
+    }
+}
+
+/// As [`is_group`], for an `element` that is all of the code.
+pub fn is_group_alone(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    matches!(part_kind(element, f), Some(PartKind::Group | PartKind::GroupAtEnd))
+}
+
+/// Nothing of the code prints after `element`.
+fn ends_code<'a>(element: &AstNode<'_, 'a, JSXElement<'a>>, f: &JsFormatter<'_, 'a>) -> bool {
+    let mut span = element.span;
+    let mut parent = element.parent();
+    loop {
+        if f.context().is_embedded_root(parent) {
+            return true;
+        }
+        let is_last = match parent {
+            AstNodes::LogicalExpression(node) => node.right.span() == span,
+            AstNodes::ConditionalExpression(node) => node.alternate.span() == span,
+            AstNodes::AssignmentExpression(node) => node.right.span() == span,
+            AstNodes::SequenceExpression(node) => {
+                node.expressions.last().is_some_and(|last| last.span() == span)
+            }
+            AstNodes::ArrowFunctionExpression(_) => true,
+            _ => false,
+        };
+        if !is_last {
+            return false;
+        }
+        span = parent.span();
+        parent = parent.parent();
+    }
+}
+
+fn part_kind(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> Option<PartKind> {
+    f.context().host_text()?.part_kind(element.span.start)
 }

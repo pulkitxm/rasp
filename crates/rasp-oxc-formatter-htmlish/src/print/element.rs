@@ -65,7 +65,10 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
     }
 
     let hug = item.only_child().is_some_and(|only| {
-        t.is_interpolation(only) && t[only].glued_before() && t[only].glued_after()
+        t.is_interpolation(only)
+            && !matches!(t.kind(only), NodeKind::AstroExpression(_))
+            && t[only].glued_before()
+            && t[only].glued_after()
     });
     // No attributes: the opening tag cannot break, so it needs a group only for `hug` to read its id
     let attr_group = hug || t.element(id).is_some_and(|el| !el.attributes.is_empty());
@@ -147,6 +150,8 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
             write!(f, if_group_breaks(&soft_line_break()).with_group_id(Some(attr_group_id)));
         } else if t[first].has_leading_spaces && t[first].leading_sensitive {
             write!(f, soft_line_break_or_space());
+        } else if t.is_fragment(id) && t[first].glued_before() {
+            // `<>` lends no `>` for a line break to go before
         } else if t.is_text(first) && item.pre_like {
             if !opening_end_borrowed(t, id) {
                 write!(f, dedent_to_root(&soft_line_break()));
@@ -170,6 +175,9 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
             write!(f, if_group_breaks(&soft_line_break()).with_group_id(Some(attr_group_id)));
         } else if t[last].has_trailing_spaces && t[last].trailing_sensitive {
             write!(f, soft_line_break_or_space());
+        } else if t.is_fragment(id) && t[last].glued_after() && !item.borrows.last_child_closing_end
+        {
+            // Nor `</>` its `</`
         } else if t[last].ends_in_pre {
             // `<div><pre />⏎<b>x</b></div>`: the unclosed `pre` ends here, so a line break would be its content
             // (DIVERGENCES.md#pre-content-without-end-tag).
@@ -319,6 +327,11 @@ fn force_break_children(t: &Tree<'_>, id: NodeId) -> bool {
             || item.display == Display::Table)
 }
 
+/// A child of a child of an element, whose content it breaks: no text, and in Astro no `{}` either (as `prettier-plugin-astro` prints it).
+fn breaks_content(t: &Tree<'_>, id: NodeId) -> bool {
+    !t.is_text(id) && !matches!(t.kind(id), NodeKind::AstroExpression(_))
+}
+
 fn force_break_content(t: &Tree<'_>, id: NodeId) -> bool {
     let item = &t[id];
     if t.element(id).is_some()
@@ -326,7 +339,7 @@ fn force_break_content(t: &Tree<'_>, id: NodeId) -> bool {
             || t.tag(id) == "body"
             || t.children(id)
                 .filter(|&child| !t.is_icu(child))
-                .any(|child| t.children(child).any(|grandchild| !t.is_text(grandchild))))
+                .any(|child| t.children(child).any(|grandchild| breaks_content(t, grandchild))))
     {
         return true;
     }
