@@ -119,5 +119,27 @@ fn a_package_that_an_included_config_leaves_out_of_its_parent_is_still_analyzed(
     ]);
     assert_eq!(found, ["app/lib/a.dart", "app/packages/one/b.dart"]);
     assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!(runs, "app app/packages/one\n");
+    assert_eq!(runs, "app/lib/a.dart app/packages/one\n");
+}
+
+#[test]
+fn a_config_included_by_a_nested_package_does_not_split_it_from_its_parent() {
+    let (found, failed, runs) = lint(&[
+        ("pubspec.yaml", "name: all\n"),
+        ("a.dart", ""),
+        (
+            "analysis_options.yaml",
+            "analyzer:\n  exclude:\n    - build/**\n",
+        ),
+        (
+            "dev/analysis_options.yaml",
+            "include: ../analysis_options.yaml\n",
+        ),
+        ("dev/one/pubspec.yaml", "name: one\n"),
+        ("dev/one/b.dart", ""),
+    ]);
+    assert_eq!(found, ["a.dart", "dev/one/b.dart"]);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(runs.lines().count(), 1, "{runs}");
+    assert!(!runs.contains("dev"), "{runs}");
 }

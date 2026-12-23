@@ -11,6 +11,7 @@ pub(super) struct Target {
     pub(super) files: Vec<PathBuf>,
     pub(super) nested: Vec<PathBuf>,
     pub(super) whole: bool,
+    pub(super) around: bool,
 }
 
 impl Target {
@@ -20,6 +21,7 @@ impl Target {
             files: Vec::new(),
             nested: Vec::new(),
             whole,
+            around: false,
         }
     }
 
@@ -67,6 +69,7 @@ fn children(target: &Target) -> Option<Vec<Target>> {
                         path,
                         files,
                         whole: false,
+                        around: false,
                     })
                     .collect(),
             );
@@ -78,31 +81,43 @@ fn children(target: &Target) -> Option<Vec<Target>> {
 pub(super) fn merged(
     targets: BTreeMap<PathBuf, Target>,
     most: usize,
-    hidden: impl Fn(&Path) -> bool,
+    mut hidden: impl FnMut(&Target) -> bool,
 ) -> Vec<Target> {
     let mut merged: Vec<Target> = Vec::new();
     for (path, target) in targets {
         let holder = merged
             .iter_mut()
             .rev()
-            .find(|holder| !target.whole && holder.reaches(&path))
-            .filter(|_| !hidden(&path));
-        if let Some(holder) = holder {
-            holder.files.extend(target.files);
-            holder.nested.push(path);
-        } else {
-            merged.push(target);
+            .find(|holder| !target.whole && holder.reaches(&path));
+        match holder {
+            Some(holder) if !hidden(&target) => {
+                holder.files.extend(target.files);
+                holder.nested.push(path);
+            }
+            holder => {
+                if let Some(holder) = holder {
+                    holder.around = true;
+                }
+                merged.push(target);
+            }
         }
     }
     let mut kept = Vec::new();
     while let Some(target) = merged.pop() {
         let parts = Some(&target)
-            .filter(|target| target.files.len() > most && !target.nested.is_empty())
+            .filter(|target| {
+                target.around || target.files.len() > most && !target.nested.is_empty()
+            })
             .and_then(children);
-        match parts {
-            Some(parts) => merged.extend(parts),
-            None => kept.push(target),
+        if let Some(parts) = parts {
+            merged.extend(parts);
+            continue;
         }
+        let only = target.files.first().filter(|_| target.around).cloned();
+        kept.push(Target {
+            path: only.unwrap_or(target.path),
+            ..target
+        });
     }
     kept.reverse();
     kept
@@ -198,6 +213,7 @@ mod tests {
                 .collect(),
             nested: Vec::new(),
             whole,
+            around: false,
         }
     }
 
@@ -264,7 +280,7 @@ mod tests {
             .into()
         };
         let sizes = |most| {
-            super::merged(targets(), most, |path| path.ends_with("hidden"))
+            super::merged(targets(), most, |target| target.path.ends_with("hidden"))
                 .iter()
                 .map(|target| {
                     let path = target.path.to_string_lossy().replace('\\', "/");
@@ -281,7 +297,9 @@ mod tests {
         assert_eq!(
             sizes(6),
             expected(&[
-                ("app", 6),
+                ("app/main", 1),
+                ("app/packages", 4),
+                ("app/src", 1),
                 ("app/.tool/gen", 1),
                 ("app/packages/hidden", 1),
                 ("app/plugins", 1),
