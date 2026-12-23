@@ -268,14 +268,14 @@ fn a_key_in_pieces_is_found_and_hidden() {
         for (file, _) in &files {
             assert!(report.contains(file), "{format} {file}: {report}");
         }
-        assert!(!report.contains(pieces(&key, 14)[0]), "{format}: {report}");
+        assert!(!report.contains(pieces(&key, 8)[0]), "{format}: {report}");
     }
 }
 
 #[test]
 fn a_short_key_with_the_fixed_start_of_its_format_is_found() {
     let dir = tempfile::tempdir().unwrap();
-    let start = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gt";
+    let start = OPENSSH_START;
     let kind = "OPENSSH ";
     let files = [
         ("lines.pem", pieces(start, 20).join("\n")),
@@ -417,22 +417,25 @@ fn code_after_a_header_is_no_key() {
     assert!(!report.contains("private key"), "{report}");
 }
 
-const KEY_STARTS: [(&str, &str); 14] = [
+const KEY_STARTS: [(&str, &str); 16] = [
     ("rsa", "MIIEowIBAAKCAQEA"),
     ("rsa_512", "MIIBOgIBAAJBAL"),
     ("rsa_pkcs8", "MIICdwIBADANBgkqhkiG9w0BAQEFAASC"),
     ("p256", "MHcCAQEEI"),
-    ("p256_pkcs8", "MIGHAgEAMBMGByqGSM49"),
+    ("p256_pkcs8", concat!("MI", "GHAgEAMBMGByqGSM49")),
     ("p256_pkcs8_short", "MEECAQAwEwYHKoZIzj0C"),
     ("p384", "MIGkAgEBBD"),
     ("p521", "MIHcAgEBBEI"),
     ("p521_pkcs8", "MIHuAgEAMBAGByqGSM49"),
+    ("secp256k1_short", "MC4CAQEEI"),
+    ("secp256k1_pkcs8_short", "MD4CAQAwEAYHKoZIzj0C"),
+    ("p384_short", "MD4CAQEEM"),
     ("ed25519", "MC4CAQAwBQYDK2VwBCIEI"),
     ("ed25519_with_public", "MFECAQEwBQYDK2VwBCIEI"),
     ("encrypted", "MIIFHDBOBgkqhkiG9w0BBQ0w"),
     ("encrypted_short", "MIGbMFcGCSqGSIb3DQEFDTBK"),
-    ("openssh", "b3BlbnNzaC1rZXktdjEAAAAABG5vbmU"),
 ];
+const OPENSSH_START: &str = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gt";
 
 fn template(kind: &str) -> String {
     format!("`{}${{key}}-----END {kind}PRIVATE KEY-----`", header(kind))
@@ -457,6 +460,36 @@ fn a_key_apart_from_its_header_is_found_and_hidden() {
         .collect();
     let key = format!("MIIEowIBAAKCAQEA{secret}");
     files.extend([
+        (
+            "openssh.js".to_owned(),
+            format!(
+                "const key = '{OPENSSH_START}{secret}';\nuse({});\n",
+                template("OPENSSH ")
+            ),
+        ),
+        (
+            "openssh_lines.js".to_owned(),
+            format!(
+                "const key = `{OPENSSH_START}\r\n  {secret}\r\n`;\nuse({});\n",
+                template("OPENSSH ")
+            ),
+        ),
+        (
+            "joined.js".to_owned(),
+            format!(
+                "const key =\n  '{}';\n{filler}use({});\n",
+                pieces(&key, 30).join("' +\n  '"),
+                template("RSA ")
+            ),
+        ),
+        (
+            "joined.vb".to_owned(),
+            format!(
+                "key = \"{}\"\r\n{filler}use({})\r\n",
+                pieces(&key, 30).join("\" & _\r\n  \""),
+                template("RSA ")
+            ),
+        ),
         (
             "after.ts".to_owned(),
             format!("use({});\n{filler}const key = '{key}';\n", template("")),
@@ -607,4 +640,23 @@ fn a_short_key_joined_from_a_long_and_a_plain_piece_is_found() {
     .unwrap();
     let report = check(dir.path(), "compact");
     assert!(report.contains("a.java:"), "{report}");
+}
+
+#[test]
+fn every_key_far_below_a_header_is_a_finding() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = format!("MIIEowIBAAKCAQEA{}", short_key());
+    let filler = "const a = 1;\n".repeat(30);
+    std::fs::write(
+        dir.path().join("a.js"),
+        format!(
+            "const start = '{}'; // rasp-ignore secrets\nconst one = '{key}';\n{filler}const two = '{key}';\nconst three = [\n  '{key}',\n  '{key}',\n];\n",
+            header("RSA ")
+        ),
+    )
+    .unwrap();
+    let report = check(dir.path(), "compact");
+    for place in ["a.js:33:14:", "a.js:35:4:", "a.js:36:4:"] {
+        assert!(report.contains(place), "{place}: {report}");
+    }
 }

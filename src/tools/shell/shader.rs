@@ -33,7 +33,7 @@ const DIRECTIVE_NAMES: &[&str] = &[
 const SHADER_INPUTS: &[&str] = &["$input", "$output", "$raw"];
 
 static HERE_DOCUMENT: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"(?:^|\s)<<-?\s*["'\\]?([A-Za-z_]\w*)"#).ok());
+    LazyLock::new(|| Regex::new(r#"<<-?[ \t]*["'\\]?([^\s"'\\;&|<>()]+)"#).ok());
 
 static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -232,6 +232,9 @@ mod tests {
             "#!/bin/sh\n#define A 1\n",
             "cat >a.c <<EOF\n#include <stdio.h>\nEOF\n",
             "#define the probe\ncat >a.c << 'EOF'\nint a;\nint b;\nint c;\nEOF\n",
+            "cat >a.c<<EOF\n#define A 1\nint main(){\n  int b;\n  return 0;\n}\nEOF\ngcc a.c -o $OUT\n",
+            "cat >a.c <<'END-OF-C'\n#define A 1\nint a;\nint b;\nEND-OF-C\ngcc a.c\n",
+            "if test -f a; then\ncat<<-EOF >a.h\n#define A 1\nint a;\nint b;\nint c;\n\tEOF\nfi\n",
             "# include the helpers\n. ./helpers.sh\n",
             "#include the helpers\n. ./helpers.sh\n",
             "/usr/bin/true\n",

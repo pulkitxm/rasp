@@ -1,5 +1,6 @@
 import collections
 import unittest
+from unittest import mock
 
 import gate
 
@@ -141,8 +142,6 @@ if __name__ == "__main__":
 
 class CompareTest(unittest.TestCase):
     def test_a_lost_finding_says_how_many_were_lost(self):
-        from unittest import mock
-
         found = collections.Counter({("F401", "a.py", 1): 1, ("F401", "b.py", 2): 2})
         empty = {command: collections.Counter() for command in gate.COMPARED}
         with mock.patch.object(
@@ -159,7 +158,6 @@ class RunTest(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from types import SimpleNamespace
-        from unittest import mock
 
         repos = [
             {"name": "a/broken", "url": "u", "commit": "1"},

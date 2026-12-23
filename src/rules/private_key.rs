@@ -21,15 +21,16 @@ static FIELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static PIECE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+/]{8,}").ok());
 static DETACHED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?:^|[^A-Za-z0-9+/\\]|\\[nrt])(",
+        r"(?:^|[^A-Za-z0-9+/\\]|\\[nrt])(?:(",
         "(?:MII[A-P][A-Za-z0-9+/][AQgw]IBA(?:D[AC]|A[JK]|QQ)",
         "|MI[GH][A-Za-z0-9+/]AgE(?:AMB|BB)",
-        "|M[DH][A-Za-z0-9+/]CAQEEI",
-        "|M[CEF][A-Za-z0-9+/]CAQ[AE]w(?:BQYDK2V|EwYHKoZIzj0C)",
+        "|M[C-H][A-Za-z0-9+/]CAQEE[HIM]",
+        "|M[C-H][A-Za-z0-9+/]CAQ[AE]w(?:BQYDK2V|E[AwQ]YHKoZIzj0C)",
         "|MII[A-P][A-Za-z0-9+/][DTjz][A-D][A-Za-z0-9+/]Bg[ko]qhkiG9w0B(?:BQ|DAE)",
-        "|MI[GH][A-Za-z0-9+/]M[A-Za-z0-9+/]{2}GC[Si]qGSIb3DQE[FM]",
-        "|b3BlbnNzaC1rZXktdjEA)",
-        r"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/])*)",
+        "|MI[GH][A-Za-z0-9+/]M[A-Za-z0-9+/]{2}GC[Si]qGSIb3DQE[FM])",
+        r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*)"#,
+        r"|(b3BlbnNzaC1rZXktdjEA",
+        r"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|\r?\n[ \t]*[A-Za-z0-9+/]{16})*))",
     ))
     .ok()
 });
@@ -47,6 +48,7 @@ const SHORT_KEY_START: &str = "MC4CAQAw";
 const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
 const SHORT_KEY_PIECES: usize = 32;
 const SHORTEST_DETACHED: usize = 64;
+const SHORTEST_DETACHED_OPENSSH: usize = 100;
 
 struct Block<'a> {
     header: Range<usize>,
@@ -73,8 +75,14 @@ fn detached(text: &str) -> impl Iterator<Item = Range<usize>> {
     DETACHED
         .iter()
         .flat_map(|key| key.captures_iter(text))
-        .filter_map(|found| Some(found.get(1)?.range()))
-        .filter(|key| key.len() >= SHORTEST_DETACHED)
+        .filter_map(|found| {
+            let (key, shortest) = found
+                .get(1)
+                .map(|key| (key, SHORTEST_DETACHED))
+                .or_else(|| Some((found.get(2)?, SHORTEST_DETACHED_OPENSSH)))?;
+            let line = key.as_str().lines().next()?;
+            (key.len() >= shortest).then(|| key.start()..key.start() + line.len())
+        })
 }
 
 pub(super) fn to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {
@@ -88,9 +96,10 @@ pub(super) fn find(text: &str) -> Vec<Range<usize>> {
     let mut found: Vec<_> = keys.iter().map(|key| key.header.clone()).collect();
     if !(keys.is_empty() && headers.is_empty()) {
         found.extend(detached(text).filter(|key| {
-            !keys
-                .iter()
-                .any(|block| (block.header.start..block.end()).contains(&key.start))
+            !keys.iter().any(|block| {
+                (block.header.end..block.end().min(block.header.end + FIRST_GAP))
+                    .contains(&key.start)
+            })
         }));
     }
     found
