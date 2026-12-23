@@ -20,6 +20,7 @@ members = [
   "crates/rasp-grep",
   "crates/rasp-markup-fmt",
   "crates/rasp-oxc-config",
+  "crates/rasp-oxc-css-parser",
   "crates/rasp-oxc-formatter",
   "crates/rasp-oxc-formatter-core",
   "crates/rasp-oxc-formatter-css",

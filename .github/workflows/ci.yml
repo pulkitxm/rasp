@@ -35,6 +35,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint -- -D warnings
       - run: cargo clippy --locked -p 'rasp-oxc-*' -p rasp-oxlint -- -D warnings
       - run: cargo test --locked --no-default-features --bin rasp
+      - run: cargo test --locked -p rasp-oxc-css-parser --lib
       - run: python3 -m unittest discover -s eval -p 'test_*.py'
 
   test:

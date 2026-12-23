@@ -3411,15 +3411,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxc-css-parser"
-version = "0.0.29"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31355068b867702f0f8bc5c376fd54fc40daa8ea0cd4b349eb400ba274837e18"
-dependencies = [
- "oxc_allocator",
-]
-
-[[package]]
 name = "oxc-graphql-parser"
 version = "0.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4662,6 +4653,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-oxc-css-parser"
+version = "0.1.6"
+dependencies = [
+ "oxc_allocator",
+ "rustc-hash",
+ "serde",
+]
+
+[[package]]
 name = "rasp-oxc-formatter"
 version = "0.1.6"
 dependencies = [
@@ -4708,11 +4708,11 @@ version = "0.1.6"
 dependencies = [
  "cow-utils",
  "memchr",
- "oxc-css-parser",
  "oxc_allocator",
  "oxc_diagnostics",
  "oxc_span",
  "phf 0.14.0",
+ "rasp-oxc-css-parser",
  "rasp-oxc-formatter-core",
  "smallvec",
 ]
