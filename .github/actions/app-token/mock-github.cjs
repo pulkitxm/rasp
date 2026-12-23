@@ -22,7 +22,12 @@ function signedBy(token, issuer) {
   const read = JSON.parse(Buffer.from(claims, "base64url"));
   const now = Math.floor(Date.now() / 1000);
   return (
-    crypto.verify("RSA-SHA256", body, keys.publicKey, Buffer.from(signature, "base64url")) &&
+    crypto.verify(
+      "RSA-SHA256",
+      body,
+      keys.publicKey,
+      Buffer.from(signature, "base64url"),
+    ) &&
     read.iss === issuer &&
     read.iat <= now &&
     read.exp > now &&
@@ -67,7 +72,9 @@ async function run(t, script, env, argv = []) {
     fs.writeFileSync(file, "");
   }
   const clean = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !/^(APP_|GITHUB_|GH_)|_proxy$/iu.test(key)),
+    Object.entries(process.env).filter(
+      ([key]) => !/^(APP_|GITHUB_|GH_)|_proxy$/iu.test(key),
+    ),
   );
   const child = spawn(process.execPath, [script, ...argv], {
     env: { ...clean, ...files, ...env },
@@ -87,9 +94,17 @@ async function run(t, script, env, argv = []) {
       .readFileSync(files.GITHUB_OUTPUT, "utf8")
       .split("\n")
       .filter(Boolean)
-      .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+      .map((line) => [
+        line.slice(0, line.indexOf("=")),
+        line.slice(line.indexOf("=") + 1),
+      ]),
   );
-  return { status, out, outputs, summary: fs.readFileSync(files.GITHUB_STEP_SUMMARY, "utf8") };
+  return {
+    status,
+    out,
+    outputs,
+    summary: fs.readFileSync(files.GITHUB_STEP_SUMMARY, "utf8"),
+  };
 }
 
 module.exports = { keys, run, serve, signedBy };

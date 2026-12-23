@@ -48,13 +48,17 @@ function env(url, extra = {}) {
   };
 }
 
-const calls = (server) => server.seen.map(({ method, url }) => `${method} ${url.split("?")[0]}`);
+const calls = (server) =>
+  server.seen.map(({ method, url }) => `${method} ${url.split("?")[0]}`);
 
 test("creates and closes the test issue once, then posts and deletes on it", async (t) => {
   const server = await serve(t, github("rasp-cli[bot]"));
   const result = await run(t, SCRIPT, env(server.url));
   assert.equal(result.status, 0, result.out);
-  assert.ok(result.out.includes("as rasp-cli[bot], with the token of the GitHub App"), result.out);
+  assert.ok(
+    result.out.includes("as rasp-cli[bot], with the token of the GitHub App"),
+    result.out,
+  );
   assert.ok(result.summary.includes("as `rasp-cli[bot]`"), result.summary);
   assert.ok(!`${result.out}${result.summary}`.includes("must-not-show"));
   assert.deepEqual(calls(server), [
@@ -68,7 +72,11 @@ test("creates and closes the test issue once, then posts and deletes on it", asy
   ]);
   const again = await run(t, SCRIPT, env(server.url));
   assert.equal(again.status, 0, again.out);
-  assert.equal(calls(server).filter((call) => call === "POST /repos/owner/rasp/issues").length, 1);
+  assert.equal(
+    calls(server).filter((call) => call === "POST /repos/owner/rasp/issues")
+      .length,
+    1,
+  );
 });
 
 test("passes and names the fallback before the app is installed", async (t) => {
@@ -76,19 +84,34 @@ test("passes and names the fallback before the app is installed", async (t) => {
   const result = await run(
     t,
     SCRIPT,
-    env(server.url, { EXPECTED_IDENTITY: "github-actions[bot]", USES_APP: "false", ISSUE: "3" }),
+    env(server.url, {
+      EXPECTED_IDENTITY: "github-actions[bot]",
+      USES_APP: "false",
+      ISSUE: "3",
+    }),
   );
   assert.equal(result.status, 0, result.out);
   assert.ok(result.out.includes("issue #3 as github-actions[bot]"), result.out);
-  assert.ok(result.out.includes("because the GitHub App was not used"), result.out);
+  assert.ok(
+    result.out.includes("because the GitHub App was not used"),
+    result.out,
+  );
 });
 
 test("fails when GitHub names another author, after deleting the comment", async (t) => {
-  const server = await serve(t, github("someone", { issues: [{ number: 2, title: "x" }] }));
+  const server = await serve(
+    t,
+    github("someone", { issues: [{ number: 2, title: "x" }] }),
+  );
   const result = await run(t, SCRIPT, env(server.url, { ISSUE: "2" }));
   assert.equal(result.status, 1, result.out);
-  assert.ok(result.out.includes("written by someone, not by rasp-cli[bot]"), result.out);
-  assert.ok(calls(server).includes("DELETE /repos/owner/rasp/issues/comments/9"));
+  assert.ok(
+    result.out.includes("written by someone, not by rasp-cli[bot]"),
+    result.out,
+  );
+  assert.ok(
+    calls(server).includes("DELETE /repos/owner/rasp/issues/comments/9"),
+  );
 });
 
 test("fails when the comment stays", async (t) => {

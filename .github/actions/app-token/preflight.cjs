@@ -4,7 +4,14 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 
 const LEVELS = { read: 1, write: 2, admin: 3 };
-const PERMISSIONS = ["actions", "checks", "contents", "issues", "pull_requests", "workflows"];
+const PERMISSIONS = [
+  "actions",
+  "checks",
+  "contents",
+  "issues",
+  "pull_requests",
+  "workflows",
+];
 const ATTEMPTS = 3;
 
 function words(value) {
@@ -12,7 +19,8 @@ function words(value) {
 }
 
 function jwt(clientId, privateKey, now) {
-  const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const part = (value) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
   const claims = { iat: now - 60, exp: now + 540, iss: clientId };
   const body = `${part({ alg: "RS256", typ: "JWT" })}.${part(claims)}`;
   const signature = crypto.sign("RSA-SHA256", Buffer.from(body), privateKey);
@@ -52,18 +60,29 @@ async function request(url, token, delay) {
 }
 
 function answered(status) {
-  return status === 0 ? "GitHub could not be reached" : `GitHub answered HTTP ${status}`;
+  return status === 0
+    ? "GitHub could not be reached"
+    : `GitHub answered HTTP ${status}`;
 }
 
 async function check(env) {
-  const api = (env.GITHUB_API_URL || "https://api.github.com").replace(/\/+$/u, "");
-  const server = (env.GITHUB_SERVER_URL || "https://github.com").replace(/\/+$/u, "");
+  const api = (env.GITHUB_API_URL || "https://api.github.com").replace(
+    /\/+$/u,
+    "",
+  );
+  const server = (env.GITHUB_SERVER_URL || "https://github.com").replace(
+    /\/+$/u,
+    "",
+  );
   const [owner, current] = (env.GITHUB_REPOSITORY || "/").split("/");
   const name = env.APP_NAME || "the GitHub App";
   const clientId = (env.APP_CLIENT_ID || "").trim();
   const privateKey = (env.APP_PRIVATE_KEY || "").replace(/\\n/gu, "\n").trim();
   const install = env.APP_INSTALL_URL || "";
-  const missing = [clientId ? "" : "client id", privateKey ? "" : "private key"].filter(Boolean);
+  const missing = [
+    clientId ? "" : "client id",
+    privateKey ? "" : "private key",
+  ].filter(Boolean);
   if (missing.length > 0) {
     const fork = env.APP_FROM_FORK === "true";
     const why = fork
@@ -80,7 +99,10 @@ async function check(env) {
   try {
     signed = jwt(clientId, privateKey, Math.floor(Date.now() / 1000));
   } catch {
-    return { ready: false, reason: `the private key of ${name} is not a usable RSA private key` };
+    return {
+      ready: false,
+      reason: `the private key of ${name} is not a usable RSA private key`,
+    };
   }
   const delay = Number(env.APP_RETRY_DELAY_MS || 2000);
   const app = await request(`${api}/app`, signed, delay);
@@ -99,7 +121,11 @@ async function check(env) {
   ]).filter(([, level]) => level);
   for (const repository of repositories.length > 0 ? repositories : [current]) {
     const where = `${owner}/${repository}`;
-    const found = await request(`${api}/repos/${where}/installation`, signed, delay);
+    const found = await request(
+      `${api}/repos/${where}/installation`,
+      signed,
+      delay,
+    );
     if (found.status === 404) {
       return {
         ready: false,
@@ -108,18 +134,32 @@ async function check(env) {
       };
     }
     if (found.status !== 200) {
-      return { ready: false, reason: `${answered(found.status)} for the installation of ${slug} on ${where}` };
+      return {
+        ready: false,
+        reason: `${answered(found.status)} for the installation of ${slug} on ${where}`,
+      };
     }
     const link = found.body.html_url;
     if (found.body.suspended_at) {
-      return { ready: false, reason: `the installation of ${slug} on ${where} is suspended`, link };
+      return {
+        ready: false,
+        reason: `the installation of ${slug} on ${where} is suspended`,
+        link,
+      };
     }
     const lacking = wanted.filter(
-      ([key, level]) => (LEVELS[found.body.permissions?.[key]] || 0) < (LEVELS[level] || 3),
+      ([key, level]) =>
+        (LEVELS[found.body.permissions?.[key]] || 0) < (LEVELS[level] || 3),
     );
     if (lacking.length > 0) {
-      const list = lacking.map(([key, level]) => `${key.replace("_", " ")}: ${level}`).join(", ");
-      return { ready: false, reason: `the installation of ${slug} on ${where} lacks ${list}`, link };
+      const list = lacking
+        .map(([key, level]) => `${key.replace("_", " ")}: ${level}`)
+        .join(", ");
+      return {
+        ready: false,
+        reason: `the installation of ${slug} on ${where} lacks ${list}`,
+        link,
+      };
     }
   }
   return { ready: true, slug };
@@ -135,12 +175,21 @@ function command(text) {
 
 function report(env, result) {
   const instead =
-    env.APP_INSTEAD || "This job writes with its GITHUB_TOKEN, as github-actions[bot], instead.";
-  const link = result.link ? ` Install it or grant access at ${result.link}` : "";
+    env.APP_INSTEAD ||
+    "This job writes with its GITHUB_TOKEN, as github-actions[bot], instead.";
+  const link = result.link
+    ? ` Install it or grant access at ${result.link}`
+    : "";
   const message = `Not acting as the GitHub App: ${result.reason}. ${instead}${link}`;
-  console.log(`::${result.level || "warning"} title=GitHub App not used::${command(message)}`);
+  const level = result.level || "warning";
+  process.stdout.write(
+    `::${level} title=GitHub App not used::${command(message)}\n`,
+  );
   if (env.GITHUB_STEP_SUMMARY) {
-    fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `> [!WARNING]\n> ${oneLine(message)}\n\n`);
+    fs.appendFileSync(
+      env.GITHUB_STEP_SUMMARY,
+      `> [!WARNING]\n> ${oneLine(message)}\n\n`,
+    );
   }
 }
 
@@ -148,7 +197,9 @@ function outputs(env, values) {
   if (!env.GITHUB_OUTPUT) {
     return;
   }
-  const lines = Object.entries(values).map(([key, value]) => `${key}=${oneLine(value)}\n`);
+  const lines = Object.entries(values).map(
+    ([key, value]) => `${key}=${oneLine(value)}\n`,
+  );
   fs.appendFileSync(env.GITHUB_OUTPUT, lines.join(""));
 }
 
@@ -169,7 +220,9 @@ async function main(env, mode) {
 
 if (require.main === module) {
   main(process.env, process.argv[2]).catch((error) => {
-    report(process.env, { reason: `the check of the app failed (${error.name})` });
+    report(process.env, {
+      reason: `the check of the app failed (${error.name})`,
+    });
     outputs(process.env, { ready: "false", slug: "" });
   });
 }

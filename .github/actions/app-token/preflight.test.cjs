@@ -6,7 +6,12 @@ const test = require("node:test");
 const { keys, run, serve, signedBy } = require("./mock-github.cjs");
 
 const SCRIPT = path.join(__dirname, "preflight.cjs");
-const GRANTED = { checks: "write", contents: "write", pull_requests: "read", metadata: "read" };
+const GRANTED = {
+  checks: "write",
+  contents: "write",
+  pull_requests: "read",
+  metadata: "read",
+};
 
 function github(installations) {
   return ({ url, token }) => {
@@ -18,7 +23,9 @@ function github(installations) {
     }
     const name = /^\/repos\/owner\/([^/]+)\/installation$/u.exec(url)?.[1];
     const found = installations[name];
-    return found ? [200, { html_url: "https://example.test/installations/7", ...found }] : undefined;
+    return found
+      ? [200, { html_url: "https://example.test/installations/7", ...found }]
+      : undefined;
   };
 }
 
@@ -38,11 +45,16 @@ function env(url, extra = {}) {
 
 function withoutSecrets(result, server) {
   const shown = `${result.out}\n${result.summary}\n${JSON.stringify(result.outputs)}`;
-  for (const line of keys.privateKey.split("\n").filter((text) => text.length > 20)) {
+  for (const line of keys.privateKey
+    .split("\n")
+    .filter((text) => text.length > 20)) {
     assert.ok(!shown.includes(line), "the private key was printed");
   }
   for (const { token } of server.seen) {
-    assert.ok(!token || !shown.includes(token.split(".")[2] || token), "a token was printed");
+    assert.ok(
+      !token || !shown.includes(token.split(".")[2] || token),
+      "a token was printed",
+    );
   }
 }
 
@@ -66,19 +78,31 @@ test("a missing installation warns, names the repository and links to install", 
   assert.match(result.out, /^::warning title=GitHub App not used::/u);
   assert.ok(result.out.includes(expected), result.out);
   assert.ok(result.out.includes(`${server.url}`) === false);
-  assert.ok(result.out.includes("https://github.com/apps/rasp-cli/installations/new"), result.out);
+  assert.ok(
+    result.out.includes("https://github.com/apps/rasp-cli/installations/new"),
+    result.out,
+  );
   assert.ok(result.summary.includes(expected), result.summary);
   withoutSecrets(result, server);
 });
 
 test("every repository asked for needs an installation", async (t) => {
-  const server = await serve(t, github({ "homebrew-tap": { permissions: GRANTED } }));
+  const server = await serve(
+    t,
+    github({ "homebrew-tap": { permissions: GRANTED } }),
+  );
   const result = await run(
     t,
     SCRIPT,
-    env(server.url, { APP_REPOSITORIES: "homebrew-tap, scoop-bucket", APP_PERMISSION_CHECKS: "" }),
+    env(server.url, {
+      APP_REPOSITORIES: "homebrew-tap, scoop-bucket",
+      APP_PERMISSION_CHECKS: "",
+    }),
   );
-  assert.ok(result.out.includes("is not installed on owner/scoop-bucket"), result.out);
+  assert.ok(
+    result.out.includes("is not installed on owner/scoop-bucket"),
+    result.out,
+  );
   assert.equal(result.outputs.ready, "false");
 });
 
@@ -98,13 +122,18 @@ test("a permission the installation lacks is named", async (t) => {
     result.out.includes("lacks pull requests: write, workflows: write."),
     result.out,
   );
-  assert.ok(result.out.includes("https://example.test/installations/7"), result.out);
+  assert.ok(
+    result.out.includes("https://example.test/installations/7"),
+    result.out,
+  );
 });
 
 test("a suspended installation is not used", async (t) => {
   const server = await serve(
     t,
-    github({ rasp: { permissions: GRANTED, suspended_at: "2026-01-01T00:00:00Z" } }),
+    github({
+      rasp: { permissions: GRANTED, suspended_at: "2026-01-01T00:00:00Z" },
+    }),
   );
   const result = await run(t, SCRIPT, env(server.url));
   assert.ok(result.out.includes("on owner/rasp is suspended"), result.out);
@@ -114,7 +143,10 @@ test("a suspended installation is not used", async (t) => {
 test("without a client id or key nothing is asked of GitHub", async (t) => {
   const server = await serve(t, github({}));
   const result = await run(t, SCRIPT, env(server.url, { APP_PRIVATE_KEY: "" }));
-  assert.ok(result.out.includes("no private key of rasp-cli reached this run."), result.out);
+  assert.ok(
+    result.out.includes("no private key of rasp-cli reached this run."),
+    result.out,
+  );
   assert.match(result.out, /^::warning /u);
   assert.equal(result.outputs.ready, "false");
   assert.deepEqual(server.seen, []);
@@ -125,16 +157,27 @@ test("a run for a fork gets a notice that says why", async (t) => {
   const result = await run(
     t,
     SCRIPT,
-    env(server.url, { APP_CLIENT_ID: "", APP_PRIVATE_KEY: "", APP_FROM_FORK: "true" }),
+    env(server.url, {
+      APP_CLIENT_ID: "",
+      APP_PRIVATE_KEY: "",
+      APP_FROM_FORK: "true",
+    }),
   );
   assert.match(result.out, /^::notice /u);
   assert.ok(result.out.includes("no client id and private key"), result.out);
-  assert.ok(result.out.includes("from forks and from Dependabot get no secrets"), result.out);
+  assert.ok(
+    result.out.includes("from forks and from Dependabot get no secrets"),
+    result.out,
+  );
 });
 
 test("a key that is not a key is refused without showing it", async (t) => {
   const server = await serve(t, github({}));
-  const result = await run(t, SCRIPT, env(server.url, { APP_PRIVATE_KEY: "not-a-key-s3cret" }));
+  const result = await run(
+    t,
+    SCRIPT,
+    env(server.url, { APP_PRIVATE_KEY: "not-a-key-s3cret" }),
+  );
   assert.equal(result.status, 0, result.out);
   assert.ok(result.out.includes("is not a usable RSA private key"), result.out);
   assert.ok(!result.out.includes("s3cret"), result.out);
@@ -144,14 +187,25 @@ test("a key that is not a key is refused without showing it", async (t) => {
 test("a key with escaped newlines signs", async (t) => {
   const server = await serve(t, github({ rasp: { permissions: GRANTED } }));
   const key = keys.privateKey.replace(/\n/gu, "\\n");
-  const result = await run(t, SCRIPT, env(server.url, { APP_PRIVATE_KEY: key }));
+  const result = await run(
+    t,
+    SCRIPT,
+    env(server.url, { APP_PRIVATE_KEY: key }),
+  );
   assert.equal(result.outputs.ready, "true", result.out);
 });
 
 test("a client id of another app is refused", async (t) => {
   const server = await serve(t, github({}));
-  const result = await run(t, SCRIPT, env(server.url, { APP_CLIENT_ID: "Iv1.other" }));
-  assert.ok(result.out.includes("refused the client id and private key"), result.out);
+  const result = await run(
+    t,
+    SCRIPT,
+    env(server.url, { APP_CLIENT_ID: "Iv1.other" }),
+  );
+  assert.ok(
+    result.out.includes("refused the client id and private key"),
+    result.out,
+  );
   assert.ok(result.out.includes("(HTTP 401)"), result.out);
 });
 
