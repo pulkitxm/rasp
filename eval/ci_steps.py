@@ -26,6 +26,7 @@ TOOLS = {
     "ktlint",
     "lychee",
     "mago",
+    "oxfmt",
     "oxlint",
     "prettier",
     "rubocop",
@@ -45,7 +46,7 @@ COMMANDS = [
     (r"cargo (?:\+\S+ )?fmt\b", "rustfmt"),
     (r"cargo (?:\+\S+ )?clippy\b", "clippy"),
     (r"ruff format\b", "ruff format"),
-    (r"ruff (?:check\b|\.|--)", "ruff check"),
+    (r"ruff (?!format|clean|server|rule|version|--version)\S", "ruff check"),
     (r"terraform fmt\b", "terraform fmt"),
     (r"dart format\b", "dart format"),
     (r"go vet\b", "go vet"),
@@ -53,7 +54,7 @@ COMMANDS = [
     (r"(?:rake|rails) rubocop\b", "rubocop"),
     (r"(?:mvn|\./mvnw)\b.* checkstyle:check\b", "checkstyle"),
     (
-        r"(prettier|oxlint|shellcheck|shfmt|hadolint|actionlint|lychee|clang-format"
+        r"(prettier|oxlint|oxfmt|shellcheck|shfmt|hadolint|actionlint|lychee|clang-format"
         r"|clang-tidy|google-java-format|checkstyle|ktlint|buf|tflint|rubocop|gofmt"
         r"|rustfmt|swiftlint|typos|sqruff|mago|eslint|biome|black|isort|flake8"
         r"|codespell|cspell|knip|vulture)(?=[@=\s]|$)",
@@ -120,10 +121,13 @@ RUNNER = re.compile(
     r"|uvx |uv run(?: --(?:group|extra|with|python|package) \S+| --\S+)* |poetry run |pipenv run |hatch run |pipx run "
     r"|bundle exec |python3? -m |[\w.$/{}-]*bin/|(?:\./)?node_modules/\.bin/)?"
 )
+WRAPPING = re.compile(
+    r"^(?:if |then |do |! |test -z |\[ -z |\w+=\$\((?!\()|\$\([^()]*\)/(?:\S*/)?|\$\{\w+\}/|\$\()+"
+)
 HIDING = re.compile(
     r"^(?:\S+=\S* )*(?:sudo |time |xvfb-run (?:-\S+ )*)?(?:make|gmake|ninja|just|task|tox|nox|(?:bundle exec )?(?:bin/)?rake|gulp|hatch"
     r"|gradle|(?:\./)?gradlew|mvn|(?:\./)?mvnw|composer|cargo (?:make|xtask)|docker (?:run|compose|build)"
-    r"|(?:npx |pnpm |yarn |bunx )?(?:nx|turbo|lerna|moon)|(?:pnpm|yarn|npm|bun) .*"
+    r"|(?:npx |pnpm |yarn |bunx )?(?:nx|turbo|lerna|moon|vp|wireit|concurrently|run-s|run-p|npm-run-all2?)|(?:pnpm|yarn|npm|bun) .*"
     r"|(?:bash|sh|zsh|python3?|node|ruby|perl|php|deno run|tsx|bun)\b.*\.\w+|\S+\.(?:sh|py|js|mjs|ts|rb|pl|php))"
     r"(?=\s|$)"
 )
@@ -148,9 +152,7 @@ def split(text):
 
 
 def tool_of(command):
-    command = re.sub(
-        r"^(?:if |then |do |! |test -z |\[ -z |\$\()+", "", command.replace('"', "")
-    )
+    command = WRAPPING.sub("", command.replace('"', ""))
     rest = RUNNER.sub("", command, count=1)
     rest = re.sub(r"^([\w-]+)(?:==|@)[\w.^~-]+", r"\1", rest)
     for pattern, name in COMMANDS:

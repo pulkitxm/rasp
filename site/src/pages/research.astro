@@ -435,8 +435,8 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       <li>
         <strong>rasp replaces nothing the script can see</strong> in{" "}
         {count(ci.survey.kinds.keep)} jobs, which test, build, release or run
-        something else, and in {ci.survey.kinds.setup} more, which only set
-        something up.
+        something else, and in {ci.survey.kinds.setup} more, which only set up,
+        print or report something.
       </li>
       <li>
         <strong>The workflow does not show it</strong> in{" "}
@@ -825,14 +825,14 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       the old configs, and <code>--remove-sources</code> deletes what they
       imported. With rasp {moved.rasp} both ran on {moved.date} on every one of{" "}
       {moved.survey} surveyed repositories that has such a config at its root:{" "}
-      {moved.repos.length} of them. It works on one folder, so a config of the
-      same tool in a folder below stays, and the tool counts as gone and as
-      left. A second import changed nothing in any of them.
+      {moved.repos.length} of them. It works on one folder, so every config in a
+      folder below stays and counts here as left, also for a tool whose config
+      at the root went. A second import changed nothing in any of them.
     </p>
     <ul>
       <li>
-        <strong>All old configs went</strong> in {moved.all.length}{" "}
-        repositories.
+        <strong>All old configs of the tools below went</strong> in{" "}
+        {moved.all.length} repositories.
       </li>
       <li>
         <strong>Some went</strong> in {moved.some.length}.
@@ -963,8 +963,8 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       <li>
         <strong>Files the old tool accepts can stop the import.</strong> A{" "}
         <code>lefthook.yml</code> with comments only does, as in
-        openreplay/openreplay, and a comment in <code>.eslintrc</code>, as in
-        moodle/moodle.
+        openreplay/openreplay, and a value without quotes in an{" "}
+        <code>.eslintrc</code> with comments, as in moodle/moodle.
       </li>
     </ul>
     <p>

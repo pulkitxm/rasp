@@ -100,9 +100,20 @@ class Jobs(unittest.TestCase):
         for run, tool in (
             ('for f in *.sh; do shellcheck "$f"; done', "shellcheck"),
             ('test -z "$(gofmt -l .)"', "gofmt"),
+            ("OUTPUT=$(cargo clippy 2>&1)", "clippy"),
+            ('"${RUNNER_TEMP}/typos" --format json', "typos"),
+            ('"$(python -m site --user-base)/bin/codespell"', "codespell"),
+            ("ruff docker tests", "ruff check"),
+            ("pnpm exec oxfmt . --check", "oxfmt"),
         ):
             found = ci.job_report({"steps": [{"run": run}]}, {}, [], {})
             self.assertEqual(found["tools"], [tool])
+
+    def test_a_script_runner_hides_what_it_starts(self):
+        for script in ("run-s private::lint.*", "concurrently 'pnpm:lint:*(!fix)'"):
+            steps = [{"run": "npm run lint"}]
+            found = ci.job_report({"steps": steps}, {".": {"lint": script}}, [], {})
+            self.assertEqual(found["verdict"], "unclear")
 
     def test_asking_for_a_version_is_no_check(self):
         found = ci.job_report({"steps": [{"run": "clang-tidy --version"}]}, {}, [], {})

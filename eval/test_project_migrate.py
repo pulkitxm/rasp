@@ -27,6 +27,16 @@ class Files(unittest.TestCase):
         text = json.dumps({"devDependencies": {"husky": "9"}}, indent=2)
         self.assertEqual(migrate.tools_in({"package.json": text}), [])
 
+    def test_flake8_does_not_read_its_section_in_pyproject(self):
+        for name, section, tools in (
+            ("pyproject.toml", "[flake8]", []),
+            ("pyproject.toml", "[tool.flake8]", ["Flake8"]),
+            ("setup.cfg", "[flake8]", ["Flake8"]),
+            ("docs/tox.ini", "[flake8]", ["Flake8"]),
+        ):
+            files = {name: f"[a]\nb = 1\n\n{section}\nc = 1\n"}
+            self.assertEqual(migrate.tools_in(files, nested=True), tools, name)
+
     def test_a_folder_at_another_commit_is_not_used(self):
         with tempfile.TemporaryDirectory() as box:
             folder = Path(box) / "a__b"
