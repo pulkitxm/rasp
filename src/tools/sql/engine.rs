@@ -191,18 +191,16 @@ impl Fixer<'_> {
     }
 
     fn parses(&self, tables: &Tables, tree: &ErasedSegment) -> bool {
-        let segments: Vec<_> = tree
-            .get_raw_segments()
-            .into_iter()
-            .filter(|segment| !segment.is_meta())
-            .collect();
-        parser(self.linter.config(), self.dialect)
-            .parse(tables, &segments)
-            .is_ok_and(|tree| {
-                tree.is_some_and(|tree| {
-                    !tree.descendant_type_set().contains(SyntaxKind::Unparsable)
+        let file = TemplatedFile::from(tree.raw().as_str());
+        let (tokens, errors) = Linter::lex_templated_file(tables, file, self.dialect);
+        errors.is_empty()
+            && tokens
+                .and_then(|tokens| {
+                    parser(self.linter.config(), self.dialect)
+                        .parse(tables, &tokens)
+                        .ok()?
                 })
-            })
+                .is_some_and(|tree| !tree.descendant_type_set().contains(SyntaxKind::Unparsable))
     }
 }
 
