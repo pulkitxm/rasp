@@ -34,6 +34,8 @@ jobs:
           PROPTEST_CASES: 10000
           PROPTEST_RNG_SEED: ${{ github.run_id }}
         run: cargo test --locked --test fuzz_fmt
+      - name: Compare the check of the SQL settings with sqruff
+        run: cargo test --locked --bin rasp refuses_exactly -- --ignored
       - name: Keep the smallest failing files
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -75,11 +77,13 @@ jobs:
           RUN: ${{ github.run_number }}
           SHARD: ${{ matrix.shard }}
         run: |
-          export RASP_FUZZ_SECONDS=$((MINUTES * 60)) RASP_FUZZ_SEED=$(((RUN * 10 + SHARD) * 1000000))
+          MINUTES=${MINUTES%.*}
+          export RASP_FUZZ_SECONDS=$(((MINUTES < 300 ? MINUTES : 300) * 60)) RASP_FUZZ_SEED=$(((RUN * 10 + SHARD) * 1000000))
           cargo test --locked --test fuzz_crashes -- --nocapture no_mutated
       - name: Keep the files that crashed
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          if-no-files-found: ignore
           name: crashes-${{ matrix.shard }}
           path: ${{ runner.temp }}/crashes

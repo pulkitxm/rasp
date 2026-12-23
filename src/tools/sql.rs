@@ -31,26 +31,81 @@ fn quiet() {
 fn config(root: &Path) -> Result<FluffConfig> {
     reading_settings(root, || {
         settings::check_files(root)?;
-        FluffConfig::from_path(root, None, false, None).map_err(|error| anyhow!("{}", error.value))
+        let config = FluffConfig::from_path(root, None, false, None)
+            .map_err(|error| anyhow!("{}", error.value))?;
+        settings::check_rules(&config)?;
+        Ok(config)
     })
 }
 
 fn reading_settings<T>(root: &Path, read: impl FnOnce() -> Result<T>) -> Result<T> {
-    let place = [".sqruff", ".sqlfluff"]
-        .iter()
-        .map(|name| root.join(name))
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| root.to_path_buf());
+    let place = [
+        ".sqruff",
+        ".sqruff.ini",
+        ".sqlfluff",
+        "sqruff.toml",
+        "pyproject.toml",
+    ]
+    .iter()
+    .map(|name| root.join(name))
+    .find(|path| path.is_file())
+    .unwrap_or_else(|| root.to_path_buf());
     if let Some(crash) = rasp_crash::crash_of(ENGINE, &place) {
         rasp_crash::tell(ENGINE, &place);
         bail!(
-            "sqruff cannot use the settings in {}: it must_fail: {}",
+            "sqruff cannot use the settings in {}: it crashed: {}",
             crate::engine::relative(root, &place),
             crash.reason
         );
     }
     let _working = rasp_crash::working(ENGINE, &place);
     read()
+}
+
+fn config_for(config: &FluffConfig, file: &Path) -> Result<FluffConfig> {
+    settings::check_files(file)?;
+    let config = config
+        .make_child_from_path(file)
+        .map_err(|error| anyhow!("{}", error.value))?;
+    settings::check_rules(&config)?;
+    Ok(config)
+}
+
+struct Folders {
+    config: FluffConfig,
+    known: HashMap<Option<PathBuf>, Result<FluffConfig, Unusable>>,
+}
+
+struct Unusable {
+    wrong: Option<WrongSetting>,
+    reason: String,
+}
+
+impl Folders {
+    fn new(config: FluffConfig) -> Self {
+        Self {
+            config,
+            known: HashMap::new(),
+        }
+    }
+
+    fn of(&mut self, file: &Path) -> Result<&FluffConfig> {
+        let known = self
+            .known
+            .entry(file.parent().map(Path::to_path_buf))
+            .or_insert_with(|| {
+                config_for(&self.config, file).map_err(|error| Unusable {
+                    reason: format!("{error:#}"),
+                    wrong: error.downcast().ok(),
+                })
+            });
+        known.as_ref().map_err(|unusable| {
+            unusable
+                .wrong
+                .clone()
+                .map_or_else(|| anyhow!("{}", unusable.reason), anyhow::Error::from)
+        })
+    }
 }
 
 fn check_own_settings(config: &FluffConfig, text: &str) -> Result<()> {
@@ -62,6 +117,7 @@ fn check_own_settings(config: &FluffConfig, text: &str) -> Result<()> {
     if own.process_raw_file_for_config(text).is_err() {
         return Ok(());
     }
+    settings::check_rules(&own)?;
     let sections = |config: &FluffConfig| config.raw.get("rules").cloned().unwrap_or_default();
     let written = sections(&own);
     let known = sections(config);
@@ -111,7 +167,6 @@ fn linter(root: &Path, parse_errors: bool) -> Result<(Linter, FluffConfig)> {
 }
 
 fn fix_text(linter: &Linter, config: &FluffConfig, path: &Path, text: &str) -> Result<String> {
-    check_own_settings(config, text)?;
     let file = linter
         .lint_string(text, Some(path.to_string_lossy().into_owned()), true)
         .map_err(|error| anyhow!("{}", error.value))?;
@@ -131,10 +186,8 @@ fn only_moves_text(code: &str) -> bool {
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     quiet();
-    settings::check_files(path)?;
-    let mut config = config(&std::env::current_dir()?)?
-        .make_child_from_path(path)
-        .map_err(|error| anyhow!("{}", error.value))?;
+    let mut config = config_for(&config(&std::env::current_dir()?)?, path)?;
+    check_own_settings(&config, text)?;
     let allowed = with_rules(&config, true)?
         .rules()
         .map_err(|error| anyhow!("{}", error.value))?
@@ -238,6 +291,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
 
 fn fix_files(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let (linter, config) = linter(root, true)?;
+    let mut folders = Folders::new(config);
     let mut fixed = 0;
     for file in files {
         let before = rasp_crash::kept(FIXED, file).is_some();
@@ -248,10 +302,13 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Result<usize> {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };
-        if settings::check_files(file).is_err() || check_own_settings(&config, &text).is_err() {
+        let Ok(config) = folders.of(file) else {
+            continue;
+        };
+        if check_own_settings(config, &text).is_err() {
             continue;
         }
-        let updated = fix_text(&linter, &config, file, &text)?;
+        let updated = fix_text(&linter, config, file, &text)?;
         let changed = updated != text;
         if changed {
             let written = || rasp_crash::keep(FIXED, file, String::new());
@@ -268,6 +325,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 
 fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let (linter, config) = linter(root, false)?;
+    let mut folders = Folders::new(config);
     let mut linted = Linted::default();
     for file in files {
         let path = crate::engine::relative(root, file);
@@ -282,7 +340,7 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             continue;
         }
         let _working = rasp_crash::working(ENGINE, file);
-        match lint_file(&linter, &config, file, &path) {
+        match lint_file(&linter, &mut folders, file, &path) {
             Ok(found) => linted.found.extend(found),
             Err(error) => linted.failed.push(FileFailure {
                 tool: ENGINE,
@@ -295,10 +353,9 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(linted)
 }
 
-fn lint_file(linter: &Linter, config: &FluffConfig, file: &Path, rel: &str) -> Result<Vec<Found>> {
+fn lint_file(linter: &Linter, folders: &mut Folders, file: &Path, rel: &str) -> Result<Vec<Found>> {
     let text = std::fs::read_to_string(file)?;
-    settings::check_files(file)?;
-    check_own_settings(config, &text)?;
+    check_own_settings(folders.of(file)?, &text)?;
     let linted = linter
         .lint_string(&text, Some(file.to_string_lossy().into_owned()), false)
         .map_err(|error| anyhow!("{}", error.value))?;

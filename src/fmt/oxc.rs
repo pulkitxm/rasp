@@ -378,6 +378,9 @@ fn dispatch<'a>(
             } else {
                 (variant, None)
             };
+            if super::depth::check_css(text).is_err() {
+                return DispatchResponse::PreserveOriginal;
+            }
             oxc_formatter_css::format_to_ir(
                 session,
                 text,

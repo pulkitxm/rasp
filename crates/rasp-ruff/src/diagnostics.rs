@@ -195,6 +195,7 @@ fn show_diff(path: &Path, diff: &SourceKindDiff<'_>) -> io::Result<()> {
         return Ok(());
     }
     let diff = diff.to_string();
+    let _untimed = rasp_crash::untimed();
     let mut out = io::stdout().lock();
     out.write_all(diff.as_bytes())?;
     out.flush()?;
@@ -516,6 +517,7 @@ pub(crate) fn lint_stdin(
                             fixed,
                         } = lint_fix_toml(path, &contents, settings, source_type, unsafe_fixes);
 
+                        let _untimed = rasp_crash::untimed();
                         match fix_mode {
                             flags::FixMode::Apply => {
                                 write!(&mut io::stdout().lock(), "{transformed}")?;
@@ -585,6 +587,7 @@ pub(crate) fn lint_stdin(
                 &source_kind,
                 py_source_type,
             ) {
+                let _untimed = rasp_crash::untimed();
                 match fix_mode {
                     flags::FixMode::Apply => {
                         // Write the contents to stdout, regardless of whether any errors were fixed.
@@ -622,6 +625,7 @@ pub(crate) fn lint_stdin(
 
                 // Write the contents to stdout anyway.
                 if fix_mode.is_apply() {
+                    let _untimed = rasp_crash::untimed();
                     source_kind.write(&mut io::stdout().lock())?;
                 }
 

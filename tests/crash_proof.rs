@@ -1289,4 +1289,105 @@ fn a_less_file_may_end_with_the_dot_of_a_number() {
     let output = project.rasp(&["fmt", "."], "");
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     assert_eq!(project.read("a.less"), "@factor: 0;\n");
+    assert_eq!(
+        project.read("b.less"),
+        "a {\n  b: (10px ./ 2);\n  c: 1 / 2;\n}\n"
+    );
+}
+
+#[cfg(unix)]
+fn read_slowly(project: &Project, arguments: &[&str]) -> (Option<i32>, String, String) {
+    let child = project
+        .command(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    let output = child.wait_with_output().unwrap();
+    (output.status.code(), stdout(&output), stderr(&output))
+}
+
+#[cfg(unix)]
+#[test]
+fn a_reader_that_takes_its_time_is_no_crash() {
+    let lines = "import os\n".repeat(20);
+    let names: Vec<String> = (0..400).map(|n| format!("a{n}.py")).collect();
+    let mut files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), lines.as_str()))
+        .collect();
+    files.push(("rasp.toml", "[limits]\ntimeout = 1\n"));
+    let project = Project::new(&files);
+    let (code, out, err) = read_slowly(&project, &["loc", "--streaming", "json", "."]);
+    assert_eq!((code, out.lines().count()), (Some(0), 401), "{err}");
+    let (code, out, err) = read_slowly(&project, &["lint", "--diff", "."]);
+    assert_eq!((code, out.matches("+++ ").count()), (Some(1), 400), "{err}");
+}
+
+#[test]
+fn styles_inside_scripts_that_never_close_their_brackets_are_left_alone() {
+    let brackets = "(".repeat(40);
+    let script = format!("const a = css`a {{ b: {brackets} }}`;\n");
+    let project = Project::new(&[("a.js", &script), ("b.js", "let a=1\n")]);
+    let output = project.rasp(&["fmt", "."], "");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert_eq!(project.read("a.js"), script);
+    assert_eq!(project.read("b.js"), "let a = 1;\n");
+}
+
+#[test]
+fn each_file_is_checked_with_the_settings_of_its_own_folder() {
+    let off = "[sqruff]\nrules = LT01\n[sqruff:rules:capitalisation.keywords]\nignore_words = 1\n";
+    let own = "-- sqlfluff:rules:capitalisation.keywords:capitalisation_policy\nSELECT a  FROM b\n";
+    let project = Project::new(&[
+        (".sqruff", "[sqruff]\nrules = all\n"),
+        ("in/.sqruff", off),
+        ("in/a.sql", own),
+        ("b.sql", own),
+    ]);
+    let output = project.rasp(&["lint", "--output-format", "json", "."], "");
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert_eq!(times(&output, "crashed"), 0, "{}", text(&output));
+    let report = json(&output);
+    assert_eq!(
+        findings(&report),
+        [("in/a.sql".to_owned(), "sqruff/LT01".to_owned())],
+        "{report}"
+    );
+    let failed = report["failed"].to_string();
+    assert!(
+        failed.contains("b.sql") && !failed.contains("in/a.sql"),
+        "{failed}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_eats_the_memory_is_left_out() {
+    let project = Project::new(&[
+        ("a.css", "a{b:c;}"),
+        ("b.css", "a{b:c;}"),
+        ("c.css", "a{b:c;}"),
+    ]);
+    let program = binary();
+    let inner = project.command(&[]);
+    let mut command = Command::new("sh");
+    _ = command
+        .args(["-c", "ulimit -v 4000000 && exec \"$0\" fmt ."])
+        .arg(&program)
+        .current_dir(project.folder.path())
+        .envs(
+            inner
+                .get_envs()
+                .filter_map(|(name, value)| Some((name, value?))),
+        )
+        .env("RASP_CRASH_ON", "the CSS formatter=b.css")
+        .env("RASP_CRASH_HOW", "memory");
+    let output = command.output().unwrap();
+    assert_left_out(&output, "the CSS formatter", "b.css");
+    assert_eq!(project.read("b.css"), "a{b:c;}");
+    assert_ne!(project.read("a.css"), "a{b:c;}");
+    assert_ne!(project.read("c.css"), "a{b:c;}");
 }

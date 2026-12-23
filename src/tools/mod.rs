@@ -154,7 +154,7 @@ impl std::fmt::Display for FileFailure {
 impl std::error::Error for FileFailure {}
 
 #[cfg(feature = "sql")]
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct WrongSetting(String);
 
 #[cfg(feature = "sql")]

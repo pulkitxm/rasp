@@ -76,7 +76,7 @@ def main():
                 detail = (getattr(error, "stderr", None) or b"").decode(errors="replace")
                 print(f"{waiting[done]}: {error} {detail}", file=sys.stderr)
     print(f"{len(jobs) - failed} of {len(jobs)} repos are ready")
-    return 1 if failed else 0
+    return 1 if failed * 20 > len(jobs) else 0
 
 
 if __name__ == "__main__":

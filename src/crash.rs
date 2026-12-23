@@ -383,8 +383,19 @@ fn restart(suspects: Vec<Suspect>, rounds: usize, written: RwLockWriteGuard<'_, 
     Err(replace_with(&mut command).into())
 }
 
+pub(crate) fn in_a_temporary_place<T>(
+    make: impl Fn(&Path) -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    make(&std::env::temp_dir()).or_else(|error| {
+        ["/tmp", "/var/tmp", "/dev/shm"]
+            .iter()
+            .find_map(|folder| make(Path::new(folder)).ok())
+            .ok_or(error)
+    })
+}
+
 fn save(state: &[u8]) -> std::io::Result<tempfile::TempDir> {
-    let save_in = |place: &Path| {
+    in_a_temporary_place(|place| {
         let folder = tempfile::Builder::new()
             .prefix(STATE_PREFIX)
             .tempdir_in(place)?;
@@ -394,12 +405,6 @@ fn save(state: &[u8]) -> std::io::Result<tempfile::TempDir> {
         }
         std::fs::write(folder.path().join(STATE_FILE), state)?;
         Ok(folder)
-    };
-    save_in(&std::env::temp_dir()).or_else(|error| {
-        ["/tmp", "/var/tmp", "/dev/shm"]
-            .iter()
-            .find_map(|folder| save_in(Path::new(folder)).ok())
-            .ok_or(error)
     })
 }
 

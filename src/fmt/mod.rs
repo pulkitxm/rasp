@@ -289,20 +289,18 @@ fn worker_threads() -> usize {
 }
 
 static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(worker_threads())
+    let pool = || rayon::ThreadPoolBuilder::new().num_threads(worker_threads());
+    pool()
         .stack_size(STACK_SIZE)
         .build()
+        .or_else(|_| pool().build())
         .map_err(|error| error.to_string())
 });
 
 pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
     match &*WORKERS {
         Ok(pool) => Ok(pool.install(work)),
-        Err(error) => bail!(
-            "cannot start formatter threads with {} MiB stacks: {error}",
-            STACK_SIZE >> 20
-        ),
+        Err(error) => bail!("cannot start formatter threads: {error}"),
     }
 }
 
@@ -379,11 +377,8 @@ pub(crate) fn format_text(
             depth::MAX_NESTING
         );
     }
-    if kind.group() == Group::Css && depth::unclosed_in_css(text) > depth::MAX_UNCLOSED {
-        bail!(
-            "more than {} brackets are opened and never closed",
-            depth::MAX_UNCLOSED
-        );
+    if kind.group() == Group::Css {
+        depth::check_css(text)?;
     }
     match kind {
         #[cfg(feature = "python")]

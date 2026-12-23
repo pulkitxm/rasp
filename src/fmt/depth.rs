@@ -1,5 +1,5 @@
 pub(crate) const MAX_NESTING: usize = 1000;
-pub(crate) const MAX_UNCLOSED: usize = 8;
+const MAX_UNCLOSED: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Syntax {
@@ -117,19 +117,31 @@ fn plain(bytes: &[u8], comments: Comments) -> usize {
     deepest
 }
 
-pub(crate) fn unclosed_in_css(text: &str) -> usize {
+pub(crate) fn check_css(text: &str) -> anyhow::Result<()> {
+    if unclosed_in_css(text) > MAX_UNCLOSED {
+        anyhow::bail!("more than {MAX_UNCLOSED} `(` are never closed");
+    }
+    Ok(())
+}
+
+fn unclosed_in_css(text: &str) -> usize {
     let bytes = text.as_bytes();
+    let count = |wanted: u8| bytes.iter().filter(|byte| **byte == wanted).count();
+    let missing = count(b'(').saturating_sub(count(b')'));
+    if missing <= MAX_UNCLOSED {
+        return 0;
+    }
     let mut blocks = Vec::new();
     let mut open = 0_usize;
     let mut most = 0_usize;
     let mut index = 0;
     while let Some(&byte) = bytes.get(index) {
         let next = bytes.get(index + 1).copied();
-        let starts_comment = || {
-            index == 0
-                || bytes.get(index - 1).is_some_and(|before| {
-                    before.is_ascii_whitespace() || matches!(before, b';' | b'{' | b'}' | b'/')
-                })
+        let opens_url = || {
+            index
+                .checked_sub(3)
+                .and_then(|start| bytes.get(start..index))
+                .is_some_and(|name| name.eq_ignore_ascii_case(b"url"))
         };
         index = match byte {
             b'"' | b'\'' => skip_quoted(bytes, index),
@@ -137,7 +149,10 @@ pub(crate) fn unclosed_in_css(text: &str) -> usize {
             b'/' if next == Some(b'*') => {
                 find(bytes, index + 2, b"*/").map_or(bytes.len(), |at| at + 2)
             }
-            b'/' if next == Some(b'/') && starts_comment() => line_end(bytes, index),
+            b'/' if next == Some(b'/') => line_end(bytes, index),
+            b'(' if opens_url() && url_end(bytes, index).is_some() => {
+                url_end(bytes, index).unwrap_or(bytes.len())
+            }
             b'(' => {
                 open += 1;
                 index + 1
@@ -147,7 +162,10 @@ pub(crate) fn unclosed_in_css(text: &str) -> usize {
                 index + 1
             }
             b'{' => {
-                blocks.push(std::mem::take(&mut open));
+                blocks.push(open);
+                if index == 0 || bytes.get(index - 1) != Some(&b'#') {
+                    open = 0;
+                }
                 index + 1
             }
             b'}' => {
@@ -159,6 +177,16 @@ pub(crate) fn unclosed_in_css(text: &str) -> usize {
         };
     }
     blocks.into_iter().fold(most.max(open), usize::max)
+}
+
+fn url_end(bytes: &[u8], open: usize) -> Option<usize> {
+    let line = bytes.get(open..line_end(bytes, open))?;
+    let close = line.iter().position(|&byte| byte == b')')?;
+    let plain = line
+        .get(1..close)?
+        .iter()
+        .all(|byte| !matches!(byte, b'"' | b'\'' | b'(' | b'{'));
+    plain.then_some(open + close + 1)
 }
 
 struct Indents(Vec<usize>);

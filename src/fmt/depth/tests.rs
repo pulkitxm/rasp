@@ -355,7 +355,22 @@ fn counts_brackets_that_css_never_closes() {
         (format!("a {{ b: {many} }}"), 20),
         (format!("a {{ b: {many}"), 20),
         (format!("{many} {{ b: c }}"), 20),
-        (format!("$a: {many}{};", ")".repeat(18)), 2),
+        (format!("$a: {many}{};", ")".repeat(18)), 0),
+        (format!("$a: {many}{};", ")".repeat(8)), 12),
+        ("a { b: ((((((((#{".repeat(4), 32),
+        (
+            format!("a {{ {} }}", "b: url(data:x;base64,a///b);".repeat(20)),
+            0,
+        ),
+        (
+            format!("a {{ {} }}", "b: url( //c.d/e.png );".repeat(20)),
+            0,
+        ),
+        (format!("a {{ {} }}", "b: f(1),// see (a\n".repeat(20)), 0),
+        (
+            format!("a {{ {} }}", "b: \"#{m($m, \"x(\")}\";\n".repeat(20)),
+            0,
+        ),
         (format!("a {{ b: {many}{} }}", ")".repeat(20)), 0),
         (format!("a {{ b: \"{many}\"; c: '{many}' }}"), 0),
         (format!("/* {many} */ a {{ b: c; // {many}\n }}"), 0),

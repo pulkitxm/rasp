@@ -214,7 +214,7 @@ pub(super) fn apart(
 }
 
 fn as_input(request: &Value) -> std::io::Result<Stdio> {
-    let mut file = tempfile::tempfile()?;
+    let mut file = crate::crash::in_a_temporary_place(|place| tempfile::tempfile_in(place))?;
     file.write_all(request.to_string().as_bytes())?;
     file.rewind()?;
     Ok(Stdio::from(file))

@@ -5,6 +5,7 @@ use anyhow::{Result, anyhow};
 use hashbrown::HashMap;
 use sqruff_lib::core::config::{ConfigLoader, FluffConfig, Value};
 use sqruff_lib::utils::reflow::config::LinePositionConfig;
+use sqruff_lib::utils::reflow::rebreak::LinePosition;
 use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::SyntaxKind;
 
@@ -208,8 +209,9 @@ fn wanted_by_rule(rule: &str, option: &str, value: &Value) -> Option<&'static st
         | "select_clause_trailing_comma"
         | "wildcard_policy"
         | "single_target_policy"
-        | "single_table_references"
-        | "forbid_subquery_in" => (text.is_some(), "one of the names in the rule's description"),
+        | "single_table_references" => {
+            (text.is_some(), "one of the names in the rule's description")
+        }
         "additional_allowed_characters" => (
             text.is_some() || value.is_none(),
             "the characters, or `none`",
@@ -229,6 +231,10 @@ fn wanted_by_rule(rule: &str, option: &str, value: &Value) -> Option<&'static st
         "group_by_and_order_by_style" => (
             one_of(&["consistent", "explicit", "implicit"]),
             "`consistent`, `explicit` or `implicit`",
+        ),
+        "forbid_subquery_in" => (
+            one_of(&["join", "from", "both"]),
+            "`join`, `from` or `both`",
         ),
         "aliasing" => (
             one_of(&["explicit", "implicit"]),
@@ -252,7 +258,12 @@ fn wanted_layout(option: &str, text: Option<&str>) -> Option<&'static str> {
             text.is_some_and(|text| text.parse::<LinePositionConfig>().is_ok()),
             "`leading`, `trailing` or `alone`, and after it `:strict` if needed",
         ),
-        "keyword_line_position" => (text.is_some(), "`leading`, `trailing` or `alone`"),
+        "keyword_line_position" => (
+            text.is_some_and(|text| {
+                text.eq_ignore_ascii_case("none") || text.parse::<LinePosition>().is_ok()
+            }),
+            "`leading`, `trailing` or `alone`",
+        ),
         "keyword_line_position_exclusions" => {
             (text.is_some(), "names of clauses with commas between them")
         }
@@ -346,32 +357,6 @@ mod tests {
         } else {
             format!("rules = {rules}\n")
         };
-        let own = match sections {
-            [core] if core == "core" => format!("-- sqlfluff:{option}:{value}\n"),
-            _ => format!("-- sqlfluff:{}:{value}\n", names.join(":")),
-        };
-        let mut plain = FluffConfig::from_source(&format!("[sqruff]\n{rules}"), None);
-        let own_crashed = crashes(|| {
-            let mut config = plain.clone();
-            if config.process_raw_file_for_config(&own).is_ok() {
-                lints(&config);
-            }
-        });
-        let own_refused = check_text(&own)
-            .and_then(|()| {
-                plain
-                    .process_raw_file_for_config(&own)
-                    .map_err(|error| anyhow!("{}", error.value))
-            })
-            .and_then(|()| check_rules(&plain))
-            .err()
-            .filter(anyhow::Error::is::<WrongSetting>);
-        if own_crashed != own_refused.is_some() {
-            return Some(format!(
-                "{}={value} [inline]: crashed {own_crashed}, refused {own_refused:?}, check crashed false",
-                names.join(":")
-            ));
-        }
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(
             folder.path().join(".sqruff"),
@@ -401,23 +386,59 @@ mod tests {
         })
     }
 
-    #[test]
-    fn refuses_exactly_the_settings_that_crash_sqruff() {
+    fn judged_in_a_file(names: &[String], value: &str) -> Option<String> {
+        let (option, sections) = names.split_last()?;
+        let own = match sections {
+            [core] if core == "core" => format!("-- sqlfluff:{option}:{value}\n"),
+            _ => format!("-- sqlfluff:{}:{value}\n", names.join(":")),
+        };
+        let mut plain = FluffConfig::from_source(&"[sqruff]\nrules = all\n", None);
+        let own_crashed = crashes(|| {
+            let mut config = plain.clone();
+            if config.process_raw_file_for_config(&own).is_ok() {
+                lints(&config);
+            }
+        });
+        let own_refused = check_text(&own)
+            .and_then(|()| {
+                plain
+                    .process_raw_file_for_config(&own)
+                    .map_err(|error| anyhow!("{}", error.value))
+            })
+            .and_then(|()| check_rules(&plain))
+            .err()
+            .filter(anyhow::Error::is::<WrongSetting>);
+        (own_crashed != own_refused.is_some()).then(|| {
+            format!(
+                "{}={value} [inline]: crashed {own_crashed}, refused {own_refused:?}, check crashed false",
+                names.join(":")
+            )
+        })
+    }
+
+    fn wrong_answers(values: &[&str], judge: impl Fn(&[String], &str) -> Option<String> + Sync) {
         use rayon::prelude::*;
-        let values = ["1", "-1", "none", "true", "x", "a,b", "1,2", "0.5", "("];
         let settings = settings_of(&FluffConfig::default().raw);
         assert!(settings.len() > 100);
         let wrong: Vec<String> = settings
             .par_iter()
-            .flat_map_iter(|names| {
-                values
-                    .iter()
-                    .flat_map(|value| [judged(names, value, "all")])
-                    .flatten()
-                    .collect::<Vec<_>>()
-            })
+            .flat_map_iter(|names| values.iter().filter_map(|value| judge(names, value)))
             .collect();
         assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    const VALUES: [&str; 9] = ["1", "-1", "none", "true", "x", "a,b", "1,2", "0.5", "("];
+
+    #[test]
+    fn refuses_the_settings_that_crash_sqruff_and_no_others() {
+        wrong_answers(&["1", "x"], |names, value| judged(names, value, "all"));
+    }
+
+    #[test]
+    #[ignore = "takes some minutes: run it when sqruff gets a new version"]
+    fn refuses_exactly_the_settings_that_crash_sqruff() {
+        wrong_answers(&VALUES, |names, value| judged(names, value, "all"));
+        wrong_answers(&VALUES, judged_in_a_file);
     }
 
     #[test]
