@@ -81,6 +81,7 @@ pub struct JoinNodesBuilder<'fmt, 'buf, 'ast, Separator> {
     /// Where the previous node ends: with its `;`, and without it.
     previous_ends: Option<(u32, u32)>,
     is_array: bool,
+    is_hard: bool,
 }
 
 impl<'fmt, 'buf, 'ast, Separator> JoinNodesBuilder<'fmt, 'buf, 'ast, Separator>
@@ -88,7 +89,20 @@ where
     Separator: Format<'ast, JsFormatContext<'ast>>,
 {
     pub(super) fn new(separator: Separator, fmt: &'fmt mut JsFormatter<'buf, 'ast>) -> Self {
-        Self { separator, fmt, has_elements: false, previous_ends: None, is_array: false }
+        Self {
+            separator,
+            fmt,
+            has_elements: false,
+            previous_ends: None,
+            is_array: false,
+            is_hard: false,
+        }
+    }
+
+    /// The separator always breaks the line.
+    pub(super) fn hard(mut self) -> Self {
+        self.is_hard = true;
+        self
     }
 
     /// The nodes are array elements: a blank line prints only when it follows the `,`,
@@ -157,6 +171,9 @@ where
                 }
             } else {
                 self.separator.fmt(self.fmt);
+            }
+            if self.is_hard {
+                self.fmt.context_mut().comments_mut().end_line();
             }
         }
     }

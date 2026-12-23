@@ -209,9 +209,7 @@ fn write_comments_before_arguments<'a>(
 /// Behind a line comment that waits for the end of its line, ends that line:
 /// what is printed so far does not fit on one line with what follows.
 pub fn write_boundary_behind_line_comment(f: &mut JsFormatter<'_, '_>) {
-    // It can still be pending behind block comments: `f( // c⏎ /* d */ a = b.c)`.
-    // This runs for every call, so it looks at the last few only.
-    if f.comments().printed_comments().iter().rev().take(8).any(Comment::is_line) {
+    if f.comments().has_line_to_end() {
         write!(f, line_suffix_boundary());
     }
 }

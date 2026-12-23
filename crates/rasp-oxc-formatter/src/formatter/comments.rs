@@ -132,6 +132,7 @@ pub struct CommentSnapshot {
     skipped: Option<Span>,
     printed_ahead: Option<(usize, usize)>,
     has_printed_leading: bool,
+    has_line_to_end: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -167,6 +168,8 @@ pub struct Comments<'a> {
     skipped: Option<Span>,
     /// Did the comment printed last lead a node? Then a line break ends it already.
     has_printed_leading: bool,
+    /// Whether a line comment behind the current code still waits for the end of its line.
+    has_line_to_end: bool,
     has_type_casts: bool,
     /// Whether any comment is a suppression comment, see [`Self::is_suppression_comment`].
     has_suppressions: bool,
@@ -202,6 +205,7 @@ impl<'a> Comments<'a> {
             in_specifiers: false,
             skipped: None,
             has_printed_leading: false,
+            has_line_to_end: false,
             has_type_casts: !source_type.is_typescript(),
             has_suppressions: comments.iter().any(|comment| {
                 is_suppression_marker(source_text.text_for(&comment.content_span()))
@@ -274,6 +278,16 @@ impl<'a> Comments<'a> {
         }
         self.advance_by(1);
         self.has_printed_leading = false;
+        self.has_line_to_end |= comment.is_line();
+    }
+
+    pub fn has_line_to_end(&self) -> bool {
+        self.has_line_to_end
+    }
+
+    /// Notes a line break in the output.
+    pub fn end_line(&mut self) {
+        self.has_line_to_end = false;
     }
 
     #[inline]
@@ -340,8 +354,10 @@ impl<'a> Comments<'a> {
 
     /// [`Self::increment_printed_count`] for a comment in front of its node.
     pub(crate) fn increment_printed_leading_count(&mut self, comment: &Comment) {
+        let has_line_to_end = self.has_line_to_end && comment.is_block();
         self.increment_printed_count(comment);
         self.has_printed_leading = true;
+        self.has_line_to_end = has_line_to_end;
     }
 
     /// The first comment that did not print, or not exactly once.
@@ -410,6 +426,7 @@ impl<'a> Comments<'a> {
             skipped: self.skipped,
             printed_ahead: self.printed_ahead,
             has_printed_leading: self.has_printed_leading,
+            has_line_to_end: self.has_line_to_end,
         }
     }
 
@@ -426,6 +443,7 @@ impl<'a> Comments<'a> {
         self.skipped = snapshot.skipped;
         self.printed_ahead = snapshot.printed_ahead;
         self.has_printed_leading = snapshot.has_printed_leading;
+        self.has_line_to_end = snapshot.has_line_to_end;
         self.update_view_end();
     }
 }
