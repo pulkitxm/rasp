@@ -1,0 +1,48 @@
+name: Dart corpus
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  corpus:
+    name: Compare with dart format on public packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      DART_VERSION: 3.14.4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: dart-corpus
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install the Dart SDK
+        run: |
+          curl -sSfL --retry 4 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 300 -o "$RUNNER_TEMP/dart.zip" "https://storage.googleapis.com/dart-archive/channels/stable/release/$DART_VERSION/sdk/dartsdk-linux-x64-release.zip"
+          unzip -q "$RUNNER_TEMP/dart.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/dart-sdk/bin/dart" --version
+      - run: cargo build --release --locked -p rasp-dart --examples
+      - run: python3 crates/rasp-dart/compare/corpus.py crates/rasp-dart/compare/packages.tsv "$RUNNER_TEMP/packages"
+      - name: Format with rasp and with dart format
+        shell: bash
+        run: |
+          python3 crates/rasp-dart/compare/format.py "$RUNNER_TEMP/packages" "$RUNNER_TEMP/compared" --dart "$RUNNER_TEMP/dart-sdk/bin/dart" | tee "$RUNNER_TEMP/format.log" || true
+          {
+            echo "### dart format parity on $(wc -l < crates/rasp-dart/compare/packages.tsv) packages from pub.dev"
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/format.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -q "identical, after pub get" "$RUNNER_TEMP/format.log"
+          unexpected=$(grep -P '^after pub get\t' "$RUNNER_TEMP/format.log" \
+            | grep -vP '\tsentry-10\.9\.0/test/sentry_client_test\.dart\tdifferent ' \
+            | grep -vP '\tdart_code_linter-4\.4\.5/test/resources/metric_suppression/inline_(class|function)_suppression_example\.dart\trejected .*ignore:' \
+            || true)
+          test -z "$unexpected"
