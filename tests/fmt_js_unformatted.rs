@@ -4599,6 +4599,24 @@ for (/** @type {T} */ (a) /* prettier-ignore */ of d) e;
 for ((a  .b) /* prettier-ignore */ of d) e;
 ";
 
+const CHAINS_IN_THE_CALLEE_OF_NEW: &str = "abc = new (b.c().d().e())
+// 1
+();
+abc = new (wrapper.find().prop().aa().bb())
+// 1
+();
+abc = new (a`
+b`)
+// 1
+();
+abc = new (b.c())
+// 1
+();
+abc = new (b.c().d())
+// 1
+();
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -6135,6 +6153,11 @@ fn a_comment_in_front_of_a_function_body_stays_behind_those_of_the_parameters() 
 }
 ",
     );
+}
+
+#[test]
+fn a_chain_in_the_callee_of_new_breaks_on_the_line_of_the_equals_sign() {
+    assert_matches_prettier("a.js", CHAINS_IN_THE_CALLEE_OF_NEW);
 }
 
 fn assert_keeps(name: &str, source: &str) {

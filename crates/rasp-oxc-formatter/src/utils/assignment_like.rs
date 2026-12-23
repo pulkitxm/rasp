@@ -975,27 +975,33 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
     }
 }
 
-/// Whether nothing in the callee of `new` can break when a comment behind it takes the rest of its line.
-fn stays_on_one_line(callee: &Expression<'_>) -> bool {
-    match callee {
-        Expression::StaticMemberExpression(member) => stays_on_one_line(&member.object),
-        Expression::ComputedMemberExpression(member) => {
-            matches!(member.expression, Expression::NumericLiteral(_))
-                && stays_on_one_line(&member.object)
+/// Whether the callee of `new` prints without a place for a line break, in front of a comment that ends its line.
+/// Prettier's `fits` ends at the first such place: the rest of the line then fits behind the `=`.
+fn has_no_line_break(callee: &Expression<'_>) -> bool {
+    // A member chain with more calls breaks
+    const MAX_CALLS: usize = 1;
+
+    let mut calls = 0;
+    let mut callee = callee;
+    loop {
+        callee = match callee {
+            Expression::StaticMemberExpression(member) => &member.object,
+            Expression::ComputedMemberExpression(member)
+                if matches!(member.expression, Expression::NumericLiteral(_)) =>
+            {
+                &member.object
+            }
+            Expression::CallExpression(call) if call.arguments.is_empty() && calls < MAX_CALLS => {
+                calls += 1;
+                &call.callee
+            }
+            Expression::TSNonNullExpression(non_null) => &non_null.expression,
+            Expression::Identifier(_)
+            | Expression::ThisExpression(_)
+            | Expression::ImportMeta(_)
+            | Expression::NewTarget(_) => return true,
+            _ => return false,
         }
-        Expression::CallExpression(call) => {
-            call.arguments.is_empty() && stays_on_one_line(&call.callee)
-        }
-        Expression::NewExpression(new) => {
-            new.arguments.is_empty() && stays_on_one_line(&new.callee)
-        }
-        Expression::TSNonNullExpression(non_null) => stays_on_one_line(&non_null.expression),
-        Expression::TaggedTemplateExpression(template) => stays_on_one_line(&template.tag),
-        Expression::Identifier(_)
-        | Expression::ThisExpression(_)
-        | Expression::ImportMeta(_)
-        | Expression::NewTarget(_) => true,
-        _ => false,
     }
 }
 
@@ -1062,12 +1068,12 @@ fn should_break_after_operator<'a>(
                         .any(Comment::is_line)
                 }) =>
         {
-            stays_on_one_line(&new.callee)
+            has_no_line_break(&new.callee)
         }
         Expression::NewExpression(new)
             if !is_left_short
                 && new.arguments.is_empty()
-                && stays_on_one_line(&new.callee)
+                && has_no_line_break(&new.callee)
                 && new.type_arguments.as_ref().is_none_or(|arguments| {
                     matches!(arguments.params.as_slice(), [first] if is_simple_type(first))
                 }) =>
