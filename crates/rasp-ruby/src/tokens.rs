@@ -19,7 +19,7 @@ pub(crate) fn normalize(
     let mut at = 0;
     let mut last = 0;
     let mut open: Vec<Option<u32>> = Vec::new();
-    let mut bodies: Vec<(u32, u32)> = Vec::new();
+    let mut bodies = Bodies::default();
     let mut interpolations = Vec::new();
     while at < raw.len() {
         let token = raw[at];
@@ -45,13 +45,13 @@ pub(crate) fn normalize(
             continue;
         }
         if token.kind == "tSTRING_DBEG" {
-            interpolations.push((std::mem::take(&mut open), last, bodies.len()));
+            interpolations.push((std::mem::take(&mut open), last, bodies.ranges.len()));
         } else if token.kind == "tSTRING_DEND"
             && let Some((outer, outer_last, seen)) = interpolations.pop()
         {
             (open, last) = (outer, outer_last);
             if version < 33 && matches!(open.last(), Some(Some(_))) {
-                bodies.truncate(seen);
+                bodies.ranges.truncate(seen);
             }
         }
         let opens = matches!(token.kind, "tSTRING_BEG" | "tXSTRING_BEG");
@@ -66,7 +66,7 @@ pub(crate) fn normalize(
             } else if matches!(token.kind, "tSTRING_END" | "tLABEL_END")
                 && let Some(Some(begin)) = open.pop()
             {
-                bodies.push((begin, token.end + 1));
+                bodies.push(begin, token.end + 1);
             }
         } else {
             last = token.end;
@@ -141,7 +141,7 @@ pub(crate) fn normalize(
                     at += 1;
                     content.end = clipped(raw, at).end;
                 }
-                for (begin, end) in outside(&bodies, content.begin, content.end) {
+                for (begin, end) in bodies.outside(content.begin, content.end) {
                     let part = Token {
                         begin,
                         end,
@@ -268,16 +268,30 @@ fn is_defined_name(before: &[Token], version: u16) -> bool {
     }
 }
 
-fn outside(bodies: &[(u32, u32)], begin: u32, end: u32) -> Vec<(u32, u32)> {
-    let mut parts = vec![(begin, end)];
-    for &(first, last) in bodies {
-        parts = parts
-            .into_iter()
-            .flat_map(|(begin, end)| [(begin, end.min(first)), (begin.max(last), end)])
-            .filter(|(begin, end)| begin < end)
-            .collect();
+#[derive(Default)]
+struct Bodies {
+    ranges: Vec<(u32, u32, u32)>,
+}
+
+impl Bodies {
+    fn push(&mut self, begin: u32, end: u32) {
+        let furthest = self.ranges.last().map_or(end, |&(.., last)| last.max(end));
+        self.ranges.push((begin, end, furthest));
     }
-    parts
+
+    fn outside(&self, begin: u32, end: u32) -> Vec<(u32, u32)> {
+        let mut parts = vec![(begin, end)];
+        let near = self.ranges.iter().rev();
+        for &(first, last, _) in near.take_while(|&&(.., furthest)| furthest > begin) {
+            parts = parts
+                .into_iter()
+                .flat_map(|(begin, end)| [(begin, end.min(first)), (begin.max(last), end)])
+                .filter(|(begin, end)| begin < end)
+                .collect();
+        }
+        parts.sort_unstable();
+        parts
+    }
 }
 
 fn clipped(raw: &[Token], at: usize) -> Token {
@@ -367,5 +381,40 @@ fn lines(src: &Source, token: Token, mode: Option<Mode>, out: &mut Vec<Token>) {
             break;
         }
         begin = end;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Bodies;
+
+    #[test]
+    fn only_the_text_between_the_heredoc_bodies_is_left() {
+        let mut state = 3_u64;
+        let mut random = |below: u32| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            u32::try_from(state >> 33).unwrap() % below
+        };
+        for _ in 0..2_000 {
+            let mut bodies = Bodies::default();
+            let mut inside = [false; 40];
+            for _ in 0..random(6) {
+                let begin = random(30);
+                let end = begin + 1 + random(9);
+                bodies.push(begin, end);
+                inside[begin as usize..end as usize].fill(true);
+            }
+            let begin = random(30);
+            let end = begin + 1 + random(10);
+            let left: Vec<u32> = bodies
+                .outside(begin, end)
+                .into_iter()
+                .flat_map(|(begin, end)| begin..end)
+                .collect();
+            let expected: Vec<u32> = (begin..end).filter(|&at| !inside[at as usize]).collect();
+            assert_eq!(left, expected);
+        }
     }
 }

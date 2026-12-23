@@ -358,7 +358,12 @@ impl<'a> Corrector<'a> {
             self.error = Some(RewriteError::OutOfBounds);
             return;
         }
-        match self.root.combine(&Rc::new(Action { range, ..action })) {
+        let action = Rc::new(Action { range, ..action });
+        if !action.is_empty() && self.root.is_free(&action) {
+            Rc::make_mut(&mut self.root).insert_free(&[&action]);
+            return;
+        }
+        match self.root.combine(&action) {
             Ok(root) => self.root = root,
             Err(error) => self.error = Some(error),
         }
@@ -482,7 +487,9 @@ impl<'a> Corrector<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Corrector, RewriteError};
+    use std::rc::Rc;
+
+    use super::{Action, Corrector, RewriteError};
     use crate::source::Source;
 
     fn source() -> Source {
@@ -572,5 +579,42 @@ mod tests {
             }
         }
         assert!(merges > 1000, "{merges}");
+    }
+    #[test]
+    fn an_edit_added_in_place_gives_the_same_edits_as_rebuilding_the_tree() {
+        let src = source();
+        let mut fast = Corrector::new(&src);
+        let mut state = 1_u64;
+        for step in 0..50_000 {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            let random = |shift: u32, below: i64| i64::from((state >> shift) as u8) % below;
+            let begin = random(33, 20);
+            let range = (begin, begin + random(41, 21 - begin));
+            let text = |bit: u32, text: &str| Rc::from(if random(bit, 3) == 0 { text } else { "" });
+            let action = Action {
+                insert_before: text(45, "<"),
+                replacement: (random(49, 3) == 0).then(|| text(51, "x")),
+                insert_after: text(54, ">"),
+                ..Action::default()
+            };
+            let before = fast.clone();
+            let slow = before.root.combine(&Rc::new(Action {
+                range,
+                ..action.clone()
+            }));
+            fast.combine_at(range, action);
+            match slow {
+                Ok(root) => {
+                    assert_eq!(fast.error(), None);
+                    assert_eq!(fast.edits(), Corrector { root, ..before }.edits());
+                }
+                Err(error) => assert_eq!(fast.error(), Some(error)),
+            }
+            if fast.error().is_some() || step % 8 == 0 {
+                fast = Corrector::new(&src);
+            }
+        }
     }
 }

@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::RangeInclusive;
 
 use crate::ast::{Child, Node};
@@ -27,7 +27,7 @@ pub static COP: CopDef = CopDef {
     make: |_| {
         Box::new(RedundantLineBreak {
             reparse: Reparse::new(hide_line_numbers, fold_strings),
-            offense_lines: Vec::new(),
+            offense_lines: BTreeMap::new(),
             checked: HashMap::new(),
         })
     },
@@ -40,7 +40,7 @@ crate::regexes! {
 
 struct RedundantLineBreak<'a> {
     reparse: Reparse<'a>,
-    offense_lines: Vec<RangeInclusive<usize>>,
+    offense_lines: BTreeMap<usize, usize>,
     checked: HashMap<u32, bool>,
 }
 
@@ -174,18 +174,20 @@ impl<'a> RedundantLineBreak<'a> {
             fix.replace(node, joined);
         });
         cx.ignore_node(node);
-        self.offense_lines
-            .retain(|other| !(lines.contains(other.start()) && lines.contains(other.end())));
-        self.offense_lines.push(lines);
+        while let Some((&start, _)) = self.offense_lines.range(lines.clone()).next() {
+            self.offense_lines.remove(&start);
+        }
+        self.offense_lines.insert(*lines.start(), *lines.end());
     }
 
     fn joined_lines(&self, node: Node<'a>) -> RangeInclusive<usize> {
         let (first, last) = (node.first_line(), node.last_line());
         self.offense_lines
-            .iter()
-            .filter(|other| *other.start() <= last && first <= *other.end())
-            .fold(first..=last, |lines, other| {
-                *lines.start().min(other.start())..=*lines.end().max(other.end())
+            .range(..=last)
+            .rev()
+            .take_while(|&(_, &end)| first <= end)
+            .fold(first..=last, |lines, (&start, &end)| {
+                *lines.start().min(&start)..=*lines.end().max(&end)
             })
     }
 }
