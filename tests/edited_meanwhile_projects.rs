@@ -337,11 +337,9 @@ fn an_edit_while_clippy_runs_survives_its_fixes() {
         assert!(dir.path().join("runs").exists(), "{said}");
         let text = fs::read_to_string(dir.path().join("src/lib.rs")).unwrap();
         assert_eq!(text, edit, "{said}");
-        assert!(!output.status.success(), "{said}");
-        assert!(
-            said.contains("src/lib.rs (the file changed while"),
-            "{said}"
-        );
+        assert_eq!(output.status.code(), Some(2), "{said}");
+        assert!(said.contains("the file changed while"), "{said}");
+        assert!(said.contains("could not save every fix"), "{said}");
     }
 }
 

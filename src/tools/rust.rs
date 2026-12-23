@@ -7,8 +7,8 @@ use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
 use serde::Deserialize;
 
-use super::Found;
 use super::tool_key::Key;
+use super::{Fixed, Found};
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_rust(name: &str) -> bool {
@@ -611,12 +611,13 @@ type Edits = BTreeMap<String, Edit>;
 #[derive(Default)]
 struct Applied {
     done: Edits,
-    left: BTreeMap<String, String>,
+    left: BTreeMap<String, std::io::Error>,
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize> {
+pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<Fixed> {
+    let mut all = Fixed::default();
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
-        return Ok(0);
+        return Ok(all);
     };
     let mut wanted: BTreeSet<String> = files
         .iter()
@@ -624,7 +625,6 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
         .collect();
     let mut fixed = BTreeSet::new();
     let mut left = BTreeMap::new();
-    let mut stuck = Vec::new();
     for workspace in workspaces(files) {
         let mut offered = Fixes::of(root, &wanted);
         drop(clippy(&cargo, root, &workspace, online, &mut offered)?);
@@ -645,7 +645,10 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
                 for path in culprits(&edits, &new) {
                     let back = edits.remove(&path).map(|edit| edit.take_back(root, &path));
                     if let Some(Err(error)) = back {
-                        stuck.push(format!("{path} ({error})"));
+                        let error = std::io::Error::other(format!(
+                            "the crate does not compile, and an earlier fix of clippy could not be taken out: {error}"
+                        ));
+                        drop(left.insert(path.clone(), error));
                     }
                     _ = wanted.remove(&path);
                 }
@@ -653,24 +656,12 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
             fixed.extend(edits.into_keys());
         }
     }
-    let mut told = Vec::new();
-    if !left.is_empty() {
-        let left: Vec<String> = left
-            .into_iter()
-            .map(|(path, why)| format!("{path} ({why})"))
-            .collect();
-        told.push(format!("not every fix of clippy is in {}", left.join(", ")));
+    fixed.retain(|path| !left.contains_key(path));
+    all.files = fixed.len();
+    for (path, error) in left {
+        all.fail(crate::engine::Unsaved::new(&root.join(path), error));
     }
-    if !stuck.is_empty() {
-        told.push(format!(
-            "the crate does not compile, and what clippy fixed before could not be taken out of {}; run cargo clippy and look there",
-            stuck.join(", ")
-        ));
-    }
-    if !told.is_empty() {
-        bail!("{}", told.join("; "));
-    }
-    Ok(fixed.len())
+    Ok(all)
 }
 
 fn culprits(edits: &Edits, broken: &BTreeSet<(String, String)>) -> Vec<String> {
@@ -745,7 +736,7 @@ fn apply(
                 drop(applied.done.insert(path, edit));
             }
             Err(error) if std::fs::read_to_string(&file).ok().as_ref() != Some(text) => {
-                drop(applied.left.insert(path, error.to_string()));
+                drop(applied.left.insert(path, error));
             }
             Err(error) => return Err(error).with_context(|| format!("cannot write {path}")),
         }
