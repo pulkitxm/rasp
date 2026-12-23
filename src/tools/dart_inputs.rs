@@ -328,8 +328,9 @@ pub(super) fn add(key: &mut Key, targets: &[PathBuf]) -> Option<()> {
     for config in configs {
         packages.extend(dependencies(&config)?);
         let generated = config.with_file_name("build").join("generated");
-        if generated.is_dir() {
-            _ = libraries.insert(generated);
+        if let Ok(packages) = std::fs::read_dir(generated) {
+            let packages = packages.filter_map(Result::ok).map(|entry| entry.path());
+            libraries.extend(packages.filter(|path| path.is_dir()));
         }
     }
     options(key, settings, &packages)?;
