@@ -1219,7 +1219,7 @@ fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
     let mut files = Vec::new();
     let mut packages = Vec::new();
     let Ok(import) = regex::Regex::new(
-        r#"(?m)^\s*(?:import\b[^"'\n(]*|\}\s*from\s*)["']([^"']+)["']|^<<<\s*(\S+?\.\w+)|\bimport\(\s*["']((?:\.|@/)[^"']+)["']"#,
+        r#"(?m)^\s*(?:import\b[^"'\n]*|\}\s*from\s*)["']([^"']+)["']|^<<<\s*(\S+?\.\w+)|\bimport\s*\(\s*(?:/\*[^*]*\*/\s*)*["']((?:\.|@/)[^"']+)["']"#,
     ) else {
         return (files, packages);
     };
@@ -1294,13 +1294,46 @@ const LINTERS: &[&str] = &[
 
 fn config_inputs(root: &Path, ws: &Ws, plugin: &str, path: &Path) -> (Vec<PathBuf>, Patterns) {
     let source = crate::engine::read_text(path).unwrap_or_default();
-    let module = parse::parse(path, &source, true);
+    source_inputs(root, ws, plugin, path, &source)
+}
+
+fn manifest_inputs(root: &Path, ws: &Ws) -> (Vec<PathBuf>, Vec<Patterns>) {
+    let mut files = Vec::new();
+    let mut patterns = Vec::new();
+    for key in ["ava", "jest", "mocha"] {
+        let Some(value) = ws.manifest.get(key).filter(|value| value.is_object()) else {
+            continue;
+        };
+        let source = format!("module.exports = {value}");
+        let path = ws.dir.join("package.js");
+        let (named, matched) = source_inputs(root, ws, key, &path, &source);
+        files.extend(named);
+        patterns.push(matched);
+        if key == "mocha"
+            && value.get("spec").is_none()
+            && value.get("recursive").and_then(Json::as_bool) == Some(true)
+        {
+            let tests = rel_path(root, &ws.dir.join("test/**/*"));
+            patterns.push(Patterns::new(&[tests]));
+        }
+    }
+    (files, patterns)
+}
+
+fn source_inputs(
+    root: &Path,
+    ws: &Ws,
+    plugin: &str,
+    path: &Path,
+    source: &str,
+) -> (Vec<PathBuf>, Patterns) {
+    let module = parse::parse(path, source, true);
     let dir = path.parent().unwrap_or(&ws.dir);
     let existing = |folder: &str| {
         let folder = PathBuf::from(absolute(dir, folder));
         folder.is_dir().then_some(folder)
     };
-    let config = parse::config_object(path, &source).unwrap_or_default();
+    let config = parse::config_object(path, source).unwrap_or_default();
     let configs = config
         .as_array()
         .map_or_else(|| std::slice::from_ref(&config), Vec::as_slice);
@@ -1552,14 +1585,39 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
         .filter_map(|(_, s)| s.as_str())
     {
         pages.extend(tokens(script).into_iter().filter(|t| is_html(t)));
+        let globs = script
+            .split_whitespace()
+            .map(|word| {
+                word.trim_matches(['"', '\''])
+                    .trim_start_matches("./")
+                    .to_owned()
+            })
+            .filter(|word| word.contains('*') && is_html(word));
+        pages.extend(
+            config_matches(&ws.dir, &globs.collect::<Vec<_>>())
+                .iter()
+                .map(|path| rel_path(&ws.dir, path)),
+        );
     }
-    let configs: BTreeSet<&PathBuf> = ws.plugins.iter().flat_map(|plugin| &plugin.files).collect();
+    let named = script_configs(&ws.dir, &ws.manifest);
+    let configs: BTreeSet<&PathBuf> = ws
+        .plugins
+        .iter()
+        .flat_map(|plugin| &plugin.files)
+        .chain(named.iter().map(|(_, path)| path))
+        .collect();
     for path in configs {
         let Ok(text) = crate::engine::read_text(path) else {
             continue;
         };
-        pages.extend(tokens(&text).into_iter().filter(|t| is_html(t)));
+        let near = path.parent().unwrap_or(&ws.dir);
+        for page in tokens(&text).into_iter().filter(|t| is_html(t)) {
+            let beside = rel_path(&ws.dir, Path::new(&absolute(near, &page)));
+            pages.extend([page, beside]);
+        }
     }
+    pages.sort();
+    pages.dedup();
     let mut out = Vec::new();
     let mut globs = Vec::new();
     for root in &roots {
@@ -1623,7 +1681,62 @@ const NODE_TESTS: [&str; 4] = [
     "**/test/**/*.{cjs,mjs,js,cts,mts,ts}",
 ];
 
-fn runs_node_tests(manifest: &Json) -> bool {
+const BUN_TESTS: &str = "{.,_}{test,spec}.{js,jsx,cjs,mjs,ts,tsx,cts,mts}";
+
+fn bun_tests(manifest: &Json) -> Vec<String> {
+    let mut out = Vec::new();
+    let scripts = manifest.get("scripts").and_then(Json::as_object);
+    for command in scripts
+        .into_iter()
+        .flatten()
+        .filter_map(|(_, script)| script.as_str())
+        .flat_map(|script| script.split(['&', '|', ';']))
+    {
+        let mut words = command.split_whitespace();
+        if !(words.any(|word| word == "bun") && words.any(|word| word == "test")) {
+            continue;
+        }
+        let words: Vec<&str> = words.map(|word| word.trim_matches(['"', '\''])).collect();
+        let valued = words
+            .iter()
+            .zip(words.iter().skip(1))
+            .any(|(flag, value)| flag.starts_with('-') && !value.starts_with('-'));
+        let named: Vec<&&str> = words.iter().filter(|word| !word.starts_with('-')).collect();
+        if valued || named.is_empty() || named.iter().any(|word| word.contains(['$', '>', '<'])) {
+            out.push(format!("**/*{BUN_TESTS}"));
+            continue;
+        }
+        for word in named {
+            if word.contains(['*', '{', '?']) {
+                out.push((*word).to_owned());
+            } else if word.starts_with("./") || word.starts_with("../") || word.starts_with('/') {
+                let path = word.trim_start_matches("./").trim_end_matches('/');
+                if is_script(Path::new(path)) {
+                    out.push(path.to_owned());
+                } else if path.is_empty() || path == "." {
+                    out.push(format!("**/*{BUN_TESTS}"));
+                } else {
+                    out.push(format!("{path}/**/*{BUN_TESTS}"));
+                }
+            } else if is_script(Path::new(word)) {
+                out.push(format!("**/*{word}"));
+            } else {
+                out.push(format!("**/*{word}*{BUN_TESTS}"));
+                out.push(format!("**/*{word}*/**/*{BUN_TESTS}"));
+                out.push(format!("**/*{word}{BUN_TESTS}"));
+                if [".test", "_test", ".spec", "_spec"]
+                    .iter()
+                    .any(|end| word.contains(end))
+                {
+                    out.push(format!("**/*{word}*.{{js,jsx,cjs,mjs,ts,tsx,cts,mts}}"));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn runs_tests(manifest: &Json, runners: &[&str], tests: &str) -> bool {
     manifest
         .get("scripts")
         .and_then(Json::as_object)
@@ -1633,7 +1746,7 @@ fn runs_node_tests(manifest: &Json) -> bool {
         .flat_map(|script| script.split(['&', '|', ';']))
         .any(|command| {
             let mut words = command.split_whitespace();
-            words.any(|word| word == "node") && words.any(|word| word == "--test")
+            words.any(|word| runners.contains(&word)) && words.any(|word| word == tests)
         })
 }
 
@@ -1693,8 +1806,14 @@ fn yaml_runs(value: &serde_yaml_ng::Value, folder: Option<&str>, out: &mut Runs)
 fn commands(runs: Runs) -> impl Iterator<Item = String> {
     runs.into_iter().map(|(folder, run)| {
         folder
-            .filter(|folder| !folder.contains(['\'', '\n']))
-            .map_or_else(|| run.clone(), |folder| format!("cd '{folder}'\n{run}"))
+            .map(|folder| folder.replace("${{ github.workspace }}/", ""))
+            .and_then(|folder| {
+                let quote = ['\'', '"']
+                    .into_iter()
+                    .find(|quote| !folder.contains(*quote))?;
+                Some(format!("cd {quote}{folder}{quote}\n{run}"))
+            })
+            .unwrap_or(run)
     })
 }
 
@@ -1752,6 +1871,30 @@ type Parsed = (
 
 const ALIAS_FILES: usize = 32;
 
+const BUNDLERS: &[&str] = &["rollup", "rspack", "vite", "webpack"];
+
+fn shared_configs(ws: &Ws) -> Vec<(&str, PathBuf)> {
+    let named = script_configs(&ws.dir, &ws.manifest);
+    let mut out = Vec::new();
+    for plugin in &ws.plugins {
+        if !BUNDLERS.contains(&plugin.name.as_str()) {
+            continue;
+        }
+        let own: Vec<PathBuf> = named
+            .iter()
+            .filter(|(binary, _)| *binary == plugin.name)
+            .map(|(_, path)| path)
+            .chain(&plugin.files)
+            .filter(|path| is_script(path))
+            .cloned()
+            .collect();
+        let count = own.len();
+        let shared = with_imports(own, &ws.dir).into_iter().skip(count);
+        out.extend(shared.map(|path| (plugin.name.as_str(), path)));
+    }
+    out
+}
+
 fn alias_sources(ws: &Ws) -> Vec<PathBuf> {
     let near = ws.plugins.iter().flat_map(|plugin| {
         let near: Vec<&String> = plugin.config.iter().filter(|p| !p.contains("**")).collect();
@@ -1766,11 +1909,15 @@ fn alias_sources(ws: &Ws) -> Vec<PathBuf> {
             files.push(path);
         }
     }
+    with_imports(files, &ws.dir)
+}
+
+fn with_imports(mut files: Vec<PathBuf>, folder: &Path) -> Vec<PathBuf> {
     let mut at = 0;
     while let Some(path) = files.get(at).cloned() {
         at += 1;
         let source = crate::engine::read_text(&path).unwrap_or_default();
-        let dir = path.parent().unwrap_or(&ws.dir);
+        let dir = path.parent().unwrap_or(folder);
         for import in parse::parse(&path, &source, false).imports {
             if files.len() >= ALIAS_FILES || !import.specifier.starts_with('.') {
                 continue;
@@ -2226,7 +2373,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     }
     let root_tests = workspaces
         .first()
-        .is_some_and(|w| runs_node_tests(&w.manifest));
+        .is_some_and(|w| runs_tests(&w.manifest, &["node"], "--test"));
     let production = options.production;
     let root_deps: BTreeSet<String> = workspaces.first().map_or_default(|w| w.all.clone());
     let mut lock = binaries::load(root);
@@ -2325,8 +2472,14 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             }
         }
         let node = ws.plugins.iter().any(|plugin| plugin.name == "node");
-        if !production && node && (root_tests || runs_node_tests(&ws.manifest)) {
+        if !production
+            && (node && (root_tests || runs_tests(&ws.manifest, &["node"], "--test"))
+                || runs_tests(&ws.manifest, &["tsx"], "--test"))
+        {
             ws.entry.push(Patterns::new(&NODE_TESTS.map(str::to_owned)));
+        }
+        if !production {
+            ws.entry.push(Patterns::new(&bun_tests(&ws.manifest)));
         }
         ws.project = Patterns::new(&project);
         ws.ignore = Patterns::new(&ws.scope.ignore);
@@ -2554,6 +2707,14 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     }
                 }
             }
+        }
+        let (files, patterns) = manifest_inputs(root, ws);
+        entries.extend(files);
+        config_patterns.extend(patterns);
+        for (plugin, path) in shared_configs(ws) {
+            let (files, patterns) = config_inputs(root, ws, plugin, &path);
+            entries.extend(files);
+            config_patterns.push(patterns);
         }
         let (scripts, globs) = html_entries(root, ws);
         entries.extend(scripts);
@@ -3084,7 +3245,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         let Some(w) = workspaces.get(ws) else {
             continue;
         };
-        if matches_name(&w.scope.ignore_dependencies, &issue.name) {
+        let inside = rel_path(&w.dir, &root.join(&issue.file));
+        if matches_name(&w.scope.ignore_dependencies, &issue.name)
+            || root_ignore.matches(&issue.file)
+            || w.ignore.matches(&inside)
+        {
             continue;
         }
         issues.push(issue);

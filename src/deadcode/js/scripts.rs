@@ -115,15 +115,24 @@ fn tokenize(script: &str) -> Vec<Vec<String>> {
                 flush(&mut token, &mut has_token, &mut current);
                 commands.push(std::mem::take(&mut current));
             }
-            '\n' | ';' | '&' | '|' | '(' | ')' | '`' => {
+            '\n' | ';' | '&' | '|' | '`' => {
                 flush(&mut token, &mut has_token, &mut current);
                 commands.push(std::mem::take(&mut current));
+            }
+            '(' | ')' => {
+                flush(&mut token, &mut has_token, &mut current);
+                commands.push(std::mem::take(&mut current));
+                commands.push(vec![c.to_string()]);
             }
             '$' if chars.peek() == Some(&'(') => {
                 flush(&mut token, &mut has_token, &mut current);
                 commands.push(std::mem::take(&mut current));
             }
             '>' | '<' => {
+                if !token.is_empty() && token.bytes().all(|byte| byte.is_ascii_digit()) {
+                    token.clear();
+                    has_token = false;
+                }
                 flush(&mut token, &mut has_token, &mut current);
                 while chars.peek() == Some(&' ') {
                     _ = chars.next();
@@ -170,6 +179,13 @@ fn strip_version(name: &str) -> &str {
 }
 
 const VALUE_FLAGS: &[&str] = &[
+    "-P",
+    "--project",
+    "--tsconfig",
+    "--tsconfig-override",
+    "-O",
+    "--compiler-options",
+    "--compilerOptions",
     "-r",
     "--require",
     "--import",
@@ -197,28 +213,43 @@ const VALUE_FLAGS: &[&str] = &[
     "-f",
 ];
 
+const FOLDER_LENGTH: usize = 1000;
+
 pub(crate) fn parse(script: &str) -> Parsed {
     let mut parsed = Parsed::default();
-    let mut folder = String::new();
-    for command in tokenize(script) {
-        if let [cd, target] = command.as_slice()
-            && cd == "cd"
-        {
-            if target.starts_with(['/', '-', '~']) || target.contains('$') {
-                folder.clear();
-            } else {
-                folder = format!("{folder}{}/", target.trim_end_matches('/'));
-            }
-            continue;
-        }
-        let mut found = Parsed::default();
-        command_into(&command, &mut found, 0);
-        if !folder.is_empty() {
-            found.move_into(&folder);
-        }
-        parsed.extend(found);
-    }
+    commands_into(script, &mut parsed, 0);
     parsed
+}
+
+fn commands_into(script: &str, parsed: &mut Parsed, depth: u8) {
+    let mut folder = String::new();
+    let mut outside: Vec<String> = Vec::new();
+    for command in tokenize(script) {
+        match command.first().map_or("", String::as_str) {
+            "(" => outside.push(folder.clone()),
+            ")" => folder = outside.pop().unwrap_or(folder),
+            "cd" => {
+                let target = command.get(1).map_or("~", String::as_str);
+                let length = folder.len() + target.len();
+                if target.starts_with(['/', '-', '~'])
+                    || target.contains('$')
+                    || length > FOLDER_LENGTH
+                {
+                    folder.clear();
+                } else {
+                    folder = format!("{folder}{}/", target.trim_end_matches('/'));
+                }
+            }
+            _ => {
+                let mut found = Parsed::default();
+                command_into(&command, &mut found, depth);
+                if !folder.is_empty() {
+                    found.move_into(&folder);
+                }
+                parsed.extend(found);
+            }
+        }
+    }
 }
 
 impl Parsed {
@@ -232,6 +263,9 @@ impl Parsed {
             names.extend(inside);
         };
         moved(&mut self.files);
+        self.files.retain(|name| {
+            is_script_file(name) || name.starts_with(['/']) || name.starts_with(folder)
+        });
         moved(&mut self.patterns);
         let configs: Vec<(String, String)> = self
             .configs
@@ -393,9 +427,7 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                     .iter()
                     .filter(|a| !a.starts_with('-') && a.contains(' '))
                 {
-                    for command in tokenize(arg) {
-                        command_into(&command, parsed, depth + 1);
-                    }
+                    commands_into(arg, parsed, depth + 1);
                 }
             }
         }
@@ -442,19 +474,22 @@ const MOCHA_VALUES: &[&str] = &[
 fn mocha_folders(args: &[String]) -> Vec<String> {
     let deep = args.iter().any(|arg| arg == "--recursive");
     let before = std::iter::once("").chain(args.iter().map(String::as_str));
-    args.iter()
+    let mut named = false;
+    let mut folders: Vec<String> = args
+        .iter()
         .zip(before)
-        .filter(|(arg, before)| {
-            !arg.starts_with('-')
-                && !arg.contains('*')
-                && !is_script_file(arg)
-                && !MOCHA_VALUES.contains(before)
-        })
+        .filter(|(arg, before)| !arg.starts_with('-') && !MOCHA_VALUES.contains(before))
+        .inspect(|_| named = true)
+        .filter(|(arg, _)| !arg.contains('*') && !is_script_file(arg))
         .map(|(arg, _)| {
             let folder = arg.trim_end_matches('/');
             format!("{folder}/{}", if deep { "**/*" } else { "*" })
         })
-        .collect()
+        .collect();
+    if deep && !named {
+        folders.push("test/**/*".to_owned());
+    }
+    folders
 }
 
 fn file_args(binary: &str, args: &[String], parsed: &mut Parsed) {
@@ -513,9 +548,7 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
                 ) {
                     loader(value, parsed);
                 } else if binary == "nodemon" && matches!(arg.as_str(), "--exec" | "-x") {
-                    for command in tokenize(value) {
-                        command_into(&command, parsed, depth + 1);
-                    }
+                    commands_into(value, parsed, depth + 1);
                 }
                 index += 2;
             } else {
@@ -535,7 +568,7 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
             index += 1;
             continue;
         }
-        if arg == "watch" && binary != "bun" {
+        if matches!(arg.as_str(), "watch" | "inspect") && binary != "bun" {
             index += 1;
             continue;
         }
