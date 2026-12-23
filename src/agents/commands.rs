@@ -187,12 +187,13 @@ impl<'a> Runner<'a> {
 }
 
 pub(super) fn apart(
+    method: &str,
     params: &Value,
     writes: bool,
     cancelled: &AtomicBool,
 ) -> Result<Value, ToolError> {
     let cannot_start = |error: std::io::Error| ToolError(format!("cannot start rasp: {error}"));
-    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
+    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
     let input = as_input(&request).map_err(cannot_start)?;
     let never = AtomicBool::new(false);
     let _reading = (!writes).then(|| FILES.read().unwrap_or_else(PoisonError::into_inner));
@@ -209,6 +210,9 @@ pub(super) fn apart(
     .map_err(cannot_start)?
     .ok_or_else(|| ToolError(CANCELLED.to_owned()))?;
     let mut reply: Value = serde_json::from_slice(&finished.stdout).unwrap_or_default();
+    if let Some(message) = reply.pointer("/error/message").and_then(Value::as_str) {
+        return Err(ToolError(message.to_owned()));
+    }
     reply
         .get_mut("result")
         .map(Value::take)

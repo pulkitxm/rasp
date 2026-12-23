@@ -1,7 +1,8 @@
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
 use std::path::Path;
-use std::sync::{PoisonError, RwLock, RwLockWriteGuard};
+use std::sync::{PoisonError, RwLock, RwLockWriteGuard, TryLockError};
+use std::time::{Duration, Instant};
 
 use tempfile::{NamedTempFile, TempPath};
 
@@ -9,6 +10,22 @@ static WRITING: RwLock<()> = RwLock::new(());
 
 pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
     WRITING.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn block_within(patience: Duration) -> Option<RwLockWriteGuard<'static, ()>> {
+    lock_within(&WRITING, patience)
+}
+
+pub fn lock_within(lock: &RwLock<()>, patience: Duration) -> Option<RwLockWriteGuard<'_, ()>> {
+    let asked = Instant::now();
+    loop {
+        match lock.try_write() {
+            Ok(locked) => return Some(locked),
+            Err(TryLockError::Poisoned(locked)) => return Some(locked.into_inner()),
+            Err(TryLockError::WouldBlock) if asked.elapsed() >= patience => return None,
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(1)),
+        }
+    }
 }
 
 pub fn undivided<T>(work: impl FnOnce() -> T) -> T {

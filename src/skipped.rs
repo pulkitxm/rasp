@@ -10,6 +10,7 @@ pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 static REPORTED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
+    rasp_crash::wait_if_stopped();
     let first = REPORTED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

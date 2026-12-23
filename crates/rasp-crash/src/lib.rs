@@ -114,6 +114,7 @@ struct Known {
 
 static KNOWN: OnceLock<Known> = OnceLock::new();
 static FINAL: AtomicBool = AtomicBool::new(false);
+static CRASHING: AtomicBool = AtomicBool::new(false);
 static TOLD: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
 static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
 
@@ -135,7 +136,18 @@ impl Drop for Working {
     }
 }
 
+pub fn stop_working() {
+    CRASHING.store(true, Ordering::Release);
+}
+
+pub fn wait_if_stopped() {
+    while CRASHING.load(Ordering::Acquire) {
+        std::thread::park();
+    }
+}
+
 fn start(engine: &'static str, path: &Path, optional: bool) -> Working {
+    wait_if_stopped();
     _ = WORK.try_with(|work| {
         if let Ok(mut work) = work.try_borrow_mut() {
             work.push(Work {

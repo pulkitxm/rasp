@@ -3,9 +3,7 @@ use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{
-    Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError,
-};
+use std::sync::{Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -34,15 +32,7 @@ impl Gate {
     }
 
     fn close(&self, patience: Duration) -> Option<RwLockWriteGuard<'_, ()>> {
-        let asked = Instant::now();
-        loop {
-            match self.0.try_write() {
-                Ok(closed) => return Some(closed),
-                Err(TryLockError::Poisoned(closed)) => return Some(closed.into_inner()),
-                Err(TryLockError::WouldBlock) if asked.elapsed() >= patience => return None,
-                Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(1)),
-            }
-        }
+        rasp_write::lock_within(&self.0, patience)
     }
 }
 
@@ -152,6 +142,8 @@ struct Running {
 }
 
 static RUNNING: Mutex<BTreeMap<u64, Running>> = Mutex::new(BTreeMap::new());
+
+static UNLIMITED: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
 
 static DETACHED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
@@ -343,6 +335,28 @@ pub(crate) fn output(
             Err(End::Stopped(reason)) => return Err(Stopped { tool, reason }.into()),
         }
     }
+}
+
+pub(crate) fn unlimited(command: &mut Command) -> std::io::Result<Output> {
+    _ = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    watch_signals();
+    let starting = STARTING.pass();
+    let mut child = crate::tools::managed::spawn(command)?;
+    let running = || UNLIMITED.lock().unwrap_or_else(PoisonError::into_inner);
+    _ = running().insert(child.id());
+    drop(starting);
+    let stdout = drain(child.take_stdout());
+    let stderr = drain(child.take_stderr());
+    let status = child.wait();
+    _ = running().remove(&child.id());
+    Ok(Output {
+        status: status?,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    })
 }
 
 pub(crate) fn converse<T: Send>(
@@ -777,6 +791,9 @@ pub(crate) fn end_all() {
             .filter_map(|running| running.pid)
             .for_each(kill_group);
     }
+    if let Ok(running) = UNLIMITED.lock() {
+        running.iter().copied().for_each(kill_group);
+    }
     if let Ok(folders) = DETACHED.lock() {
         for folder in folders.iter() {
             end_detached(folder);
@@ -950,6 +967,7 @@ mod tests {
     fn nothing_starts_once_the_gate_is_closed() {
         let gate = super::Gate(std::sync::RwLock::new(()));
         let passed = std::sync::atomic::AtomicBool::new(false);
+        let came = std::sync::atomic::AtomicBool::new(false);
         let starting = gate.pass();
         assert!(gate.close(Duration::from_millis(5)).is_none());
         drop(starting);
@@ -957,9 +975,13 @@ mod tests {
             let closed = gate.close(Duration::from_secs(5));
             assert!(closed.is_some());
             let _waiting = scope.spawn(|| {
+                came.store(true, std::sync::atomic::Ordering::SeqCst);
                 let _starting = gate.pass();
                 passed.store(true, std::sync::atomic::Ordering::SeqCst);
             });
+            while !came.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::yield_now();
+            }
             std::thread::sleep(Duration::from_millis(50));
             assert!(!passed.load(std::sync::atomic::Ordering::SeqCst));
             drop(closed);

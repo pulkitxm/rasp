@@ -27,7 +27,7 @@ use oxc_span::{SourceType, VALID_EXTENSIONS};
 use oxc_str::CompactStr;
 
 use crate::{
-    DirectivesStore, Fixer, Linter, Message, PossibleFixes, RuleTimingStore,
+    DirectivesStore, ENGINE, Fixer, Linter, Message, PossibleFixes, RuleTimingStore,
     context::{ContextSubHost, ContextSubHostOptions},
     loader::{JavaScriptSource, LINT_PARTIAL_LOADER_EXTENSIONS, PartialLoader},
     module_graph_scc::{ImportGraphGroup, ImportGraphRun, cyclic_components},
@@ -425,8 +425,6 @@ pub trait RuntimeFileSystem {
     /// When the program does not have write permission for the file system
     fn write_file(&self, path: &Path, content: &str) -> Result<(), std::io::Error>;
 }
-
-const ENGINE: &str = "oxlint";
 
 pub struct OsFileSystem;
 

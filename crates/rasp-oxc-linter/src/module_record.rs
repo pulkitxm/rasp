@@ -648,6 +648,28 @@ impl ModuleRecord {
         loaded_modules.get(key).map(|weak| Weak::upgrade(weak).unwrap())
     }
 
+    pub(crate) fn may_export_through_a_star(&self, name: &str) -> bool {
+        let known = self
+            .exported_bindings_from_star_export()
+            .values()
+            .any(|names| names.iter().any(|known| known.as_str() == name));
+        known
+            || rasp_crash::crashes_of(crate::ENGINE) > 0
+                && self.misses_a_star_export(&mut FxHashSet::default())
+    }
+
+    fn misses_a_star_export(&self, visited: &mut FxHashSet<PathBuf>) -> bool {
+        visited.insert(self.resolved_absolute_path.clone())
+            && self
+                .star_export_entries
+                .iter()
+                .filter_map(|entry| entry.module_request.as_ref())
+                .any(|request| {
+                    self.get_loaded_module(request.name())
+                        .is_none_or(|module| module.misses_a_star_export(visited))
+                })
+    }
+
     pub(crate) fn exported_bindings_from_star_export(
         &self,
     ) -> &FxHashMap<PathBuf, Vec<CompactStr>> {

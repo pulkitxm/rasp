@@ -14,6 +14,7 @@ use rasp_crash::{Crash, Earlier};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::engine::{Problem, ToolFailure};
+use crate::skipped::shown;
 
 const STATE: &str = "RASP_CRASH_STATE";
 const STATE_PREFIX: &str = "rasp-crash-";
@@ -23,6 +24,7 @@ const DETAILS: &str = "RASP_CRASH_DETAILS";
 const ISSUES: &str = "https://github.com/pulkitxm/rasp/issues";
 const LONGEST_REASON: usize = 200;
 const LONGEST_PRINT: Duration = Duration::from_secs(5);
+const LONGEST_WRITE: Duration = Duration::from_secs(10);
 
 static RESTARTS: AtomicBool = AtomicBool::new(false);
 static STUCK: AtomicBool = AtomicBool::new(false);
@@ -50,8 +52,9 @@ pub(crate) fn forget_restarts(command: &mut Command) {
 }
 
 fn started_again() -> bool {
-    std::env::var(RESTARTED).is_ok_and(|by| {
-        by.parse().is_ok_and(|by| Some(by) == started_by()) && std::env::var_os(STATE).is_some()
+    let by = std::env::var(RESTARTED).ok().and_then(|by| by.parse().ok());
+    by.is_some_and(|by: u32| {
+        std::env::var_os(STATE).is_some() && started_by().is_none_or(|parent| parent == by)
     })
 }
 
@@ -149,8 +152,10 @@ fn crashed(info: &PanicHookInfo<'_>) {
     }
     let _idle = crate::child::stop_starting();
     crate::child::watch_signals();
-    let quiet = stop_printing();
-    let written = rasp_write::wait_and_block();
+    let quiet = restarts.then(stop_printing).flatten();
+    let written = rasp_write::block_within(LONGEST_WRITE);
+    rasp_crash::stop_working();
+    crate::progress::stop();
     crate::child::end_all();
     remove_folders();
     #[cfg(feature = "python")]
@@ -162,11 +167,13 @@ fn crashed(info: &PanicHookInfo<'_>) {
         String::new()
     } else if quiet.is_none() {
         ", and rasp cannot start again without it: something else is still printing".to_owned()
-    } else {
+    } else if let Some(written) = written {
         restart(written).map_or_else(
             |error| format!(", and rasp cannot start again without it: {error}"),
             |()| String::new(),
         )
+    } else {
+        ", and rasp cannot start again without it: something else is still writing".to_owned()
     };
     let place = work.map_or_else(
         || {
@@ -221,24 +228,6 @@ fn end(code: i32) -> ! {
 
 fn say(line: &str) {
     drop(writeln!(std::io::stderr().lock(), "{line}"));
-}
-
-fn shown(path: &Path) -> String {
-    std::env::current_dir()
-        .ok()
-        .and_then(|cwd| below(path, &cwd))
-        .as_deref()
-        .unwrap_or_else(|| dunce::simplified(path))
-        .display()
-        .to_string()
-}
-
-fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
-    if let Ok(name) = path.strip_prefix(folder) {
-        return Some(name.to_path_buf());
-    }
-    let folder = folder.canonicalize().ok()?;
-    path.strip_prefix(folder).ok().map(Path::to_path_buf)
 }
 
 fn reason(info: &PanicHookInfo<'_>) -> String {
@@ -305,11 +294,23 @@ fn save(state: &[u8]) -> std::io::Result<tempfile::TempDir> {
     })
 }
 
+#[cfg(target_os = "linux")]
 fn this_program() -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::MetadataExt as _;
+    let named = std::env::current_exe();
     let running = Path::new("/proc/self/exe");
-    if cfg!(target_os = "linux") && running.exists() {
-        return Ok(running.to_path_buf());
-    }
+    let file = |path: &Path| std::fs::metadata(path).map(|file| (file.dev(), file.ino()));
+    let Ok(this) = file(running) else {
+        return named;
+    };
+    Ok(named
+        .ok()
+        .filter(|named| file(named).is_ok_and(|named| named == this))
+        .unwrap_or_else(|| running.to_path_buf()))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn this_program() -> std::io::Result<PathBuf> {
     std::env::current_exe()
 }
 
@@ -387,7 +388,19 @@ fn stopped_line(engine: &str) -> String {
 pub(crate) fn without_crashes(files: &HashSet<PathBuf>) -> usize {
     files
         .iter()
-        .filter(|file| !rasp_crash::crashed(file))
+        .filter(|file| {
+            let engine = crate::tools::linter(file).map_or_else(
+                || {
+                    if crate::python::is_python(file) {
+                        "ruff"
+                    } else {
+                        "oxlint"
+                    }
+                },
+                crate::tools::Linter::tool,
+            );
+            !rasp_crash::crashed(file) && rasp_crash::left_out(engine, file).is_none()
+        })
         .count()
 }
 
@@ -439,36 +452,4 @@ pub(crate) fn tell_in_answer() -> Option<String> {
         )
         .collect();
     (!lines.is_empty()).then(|| lines.join("\n"))
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use super::below;
-
-    #[test]
-    fn a_file_is_named_from_its_folder_however_the_folder_is_written() {
-        let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("a b.css");
-        std::fs::write(&file, "").unwrap();
-        let resolved = file.canonicalize().unwrap();
-        for path in [&file, &resolved] {
-            let name = below(path, folder.path());
-            assert_eq!(name.as_deref(), Some(Path::new("a b.css")), "{path:?}");
-        }
-        assert_eq!(below(&file, &folder.path().join("c")), None);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_file_in_a_linked_folder_is_named_from_that_folder() {
-        let folder = tempfile::tempdir().unwrap();
-        let real = folder.path().canonicalize().unwrap().join("real");
-        let link = folder.path().join("link");
-        std::fs::create_dir_all(&real).unwrap();
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        let name = below(&real.join("a.css"), &link);
-        assert_eq!(name.as_deref(), Some(Path::new("a.css")));
-    }
 }
