@@ -1,6 +1,7 @@
 use std::fmt::Write;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use anyhow::Result;
@@ -28,6 +29,12 @@ use ruff_workspace::resolver::{
 use crate::args::ConfigArguments;
 use crate::cache::{Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
+
+static LINTED: AtomicUsize = AtomicUsize::new(0);
+
+pub fn linted_files() -> usize {
+    LINTED.load(Ordering::Relaxed)
+}
 
 /// Run the linter over a collection of files.
 pub(crate) fn check(
@@ -99,6 +106,9 @@ pub(crate) fn check(
                     )
                 {
                     return None;
+                }
+                if matches!(SourceType::from(path), SourceType::Python(_)) {
+                    LINTED.fetch_add(1, Ordering::Relaxed);
                 }
 
                 let cache_root = package

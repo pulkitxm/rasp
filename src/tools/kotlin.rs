@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, bail};
@@ -10,6 +10,7 @@ use super::kotlin_tokens::{accessor_semicolons, empty_else_branches};
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
 use super::{Corrected, Fixed, Found};
+use crate::child::Limits;
 use crate::diagnostic::Severity;
 
 const KTLINT_URL: &str = "https://github.com/pinterest/ktlint/releases/download/2.0.0/ktlint";
@@ -89,13 +90,10 @@ pub(crate) fn java() -> Option<&'static PathBuf> {
 }
 
 fn runs(java: &Path) -> bool {
-    Command::new(java)
-        .arg("-version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+    let mut command = Command::new(java);
+    _ = command.arg("-version");
+    crate::child::output(&mut command, None, Limits::per_file(1))
+        .is_ok_and(|output| output.status.success())
 }
 
 pub(crate) fn available() -> bool {
@@ -124,12 +122,7 @@ fn utf8_locale() -> bool {
         })
 }
 
-fn ktlint(
-    args: &[String],
-    stdin: Option<&str>,
-    dir: &Path,
-    limits: crate::child::Limits,
-) -> Result<Output> {
+fn ktlint(args: &[String], stdin: Option<&str>, dir: &Path, limits: Limits) -> Result<Output> {
     let java = java().context("ktlint needs Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
     let jar = KTLINT.binary()?;
     let mut command = jvm(java);
@@ -167,7 +160,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         format!("--stdin-path={}", path.display()),
         "--log-level=error".to_owned(),
     ];
-    let output = ktlint(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
+    let output = ktlint(&args, Some(text), dir, Limits::per_file(1))?;
     if output.stdout.is_empty() && !output.status.success() {
         bail!("ktlint failed on {}: {}", path.display(), failure(&output));
     }
@@ -371,14 +364,10 @@ fn format_mirrored(files: &[(&Path, &str)], disabled: &[&str]) -> Result<Vec<Res
 fn format_chunk(cwd: &Path, chunk: &[String]) -> Result<Vec<Report>> {
     let mut args = vec!["--format".to_owned()];
     args.extend(chunk.iter().cloned());
-    lint_reports(args, cwd, crate::child::Limits::per_batch(chunk.len()))
+    lint_reports(args, cwd, Limits::per_batch(chunk.len()))
 }
 
-fn lint_reports(
-    rest: Vec<String>,
-    cwd: &Path,
-    limits: crate::child::Limits,
-) -> Result<Vec<Report>> {
+fn lint_reports(rest: Vec<String>, cwd: &Path, limits: Limits) -> Result<Vec<Report>> {
     let dir = tempfile::tempdir()?;
     let report = dir.path().join("ktlint.json");
     let mut args = vec![
@@ -421,7 +410,7 @@ fn run(root: &Path, files: &[PathBuf]) -> Result<Vec<Report>> {
         reports.append(&mut lint_reports(
             args,
             root,
-            crate::child::Limits::per_file(chunk.len()),
+            Limits::per_file(chunk.len()),
         )?);
     }
     Ok(reports)

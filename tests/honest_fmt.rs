@@ -210,6 +210,22 @@ fn components_with_languages_rasp_does_not_read_are_no_failure() {
             "<i18n>\n{ \"a\": \"b\" }\n</i18n>\n\n<template>\n  <p @click=\"a = 1; b()\">{{ a | upper }}</p>\n</template>\n",
         ),
         (
+            "a.astro",
+            "---\nconst id = <T>(x: T) => x;\nconst el = <HTMLElement>id;\n---\n\n<p>{el}</p>\n",
+        ),
+        (
+            "s.svelte",
+            "<style type=\"text/scss\">\n  $a: 1px;\n  a {\n    // note\n    b { width: $a }\n  }\n</style>\n",
+        ),
+        (
+            "p.vue",
+            "<style lang=\"postcss\">\na {\n  // note\n  color: red;\n}\n</style>\n",
+        ),
+        (
+            "flow.vue",
+            "<script>\n// @flow\ntype A = {| a: 1 |}\n</script>\n",
+        ),
+        (
             "blocks.vue",
             "<custom lang=\"js\">\nconst = ;\n</custom>\n\n<script>\nconst a = 1;\n</script>\n",
         ),

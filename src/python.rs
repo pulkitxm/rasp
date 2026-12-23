@@ -560,6 +560,8 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
         path.components()
             .any(|part| Path::new(part.as_os_str()).extension() == Some(OsStr::new("md")))
     });
+    let others: Vec<PathBuf> = others.into_iter().map(|(path, _)| path).collect();
+    crate::left_out::except(&others);
     Ok(Discovered {
         blocks: Blocks(
             markdown
@@ -569,7 +571,7 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
         ),
         others: (!below_markdown_dir).then(|| Others {
             user_args: user_args.to_vec(),
-            paths: others.into_iter().map(|(path, _)| path).collect(),
+            paths: others,
         }),
     })
 }
@@ -814,6 +816,10 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
         return Ok(captured.code);
     }
     run_here(invocation)
+}
+
+pub(crate) fn linted_files() -> usize {
+    ruff::linted_files()
 }
 
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {

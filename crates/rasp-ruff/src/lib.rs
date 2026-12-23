@@ -34,6 +34,8 @@ pub mod resolve;
 mod stdin;
 mod version;
 
+pub use commands::check::linted_files;
+
 #[derive(Copy, Clone)]
 pub enum ExitStatus {
     /// Linting was successful and there were no linting errors.

@@ -7,6 +7,7 @@ use crate::style::plural;
 const NAMED: usize = 3;
 
 static FOLDERS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 static OF_LINT: Mutex<Option<BTreeSet<PathBuf>>> = Mutex::new(None);
 
 pub(crate) fn add(folder: &Path) {
@@ -16,6 +17,17 @@ pub(crate) fn add(folder: &Path) {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(folder.to_path_buf());
     }
+}
+
+pub(crate) fn except(read: &[PathBuf]) {
+    let mut last = None;
+    let folders = read.iter().filter_map(|path| {
+        let folder = path.parent()?;
+        (last.replace(folder) != Some(folder)).then(|| folder.to_path_buf())
+    });
+    READ.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .extend(folders);
 }
 
 pub(crate) fn of_lint(folders: BTreeSet<PathBuf>) {
@@ -43,8 +55,15 @@ pub(crate) fn folders(root: &Path) -> Vec<String> {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     });
+    let read = READ.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let holds_read = |folder: &Path| {
+        read.range(folder.to_path_buf()..)
+            .next()
+            .is_some_and(|next| next.starts_with(folder))
+    };
     let folders: BTreeSet<String> = found
         .iter()
+        .filter(|folder| !holds_read(folder))
         .filter(|folder| !crate::skipped::is_excluded(folder))
         .filter(|folder| {
             !cache

@@ -521,9 +521,31 @@ fn schema_agrees(table: &toml::Value, origin: &Path) -> Result<()> {
 }
 
 pub(crate) fn globset(patterns: &[String]) -> Result<GlobSet> {
+    globset_by(patterns, exclude_globs)
+}
+
+pub(crate) fn key_globset(patterns: &[String]) -> Result<GlobSet> {
+    globset_by(patterns, key_globs)
+}
+
+fn key_globs(pattern: &str) -> Vec<String> {
+    let whole = if pattern.contains('/') || pattern.starts_with("**") {
+        pattern.trim_start_matches("./").to_owned()
+    } else {
+        format!("**/{pattern}")
+    };
+    if whole.contains('*') {
+        vec![whole]
+    } else {
+        let below = format!("{whole}/**");
+        vec![whole, below]
+    }
+}
+
+fn globset_by(patterns: &[String], globs: fn(&str) -> Vec<String>) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
     for pattern in patterns {
-        for glob in exclude_globs(pattern) {
+        for glob in globs(pattern) {
             _ = builder.add(Glob::new(&glob).with_context(|| format!("bad glob `{pattern}`"))?);
         }
     }
@@ -531,11 +553,18 @@ pub(crate) fn globset(patterns: &[String]) -> Result<GlobSet> {
 }
 
 pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
-    let folder = pattern.trim_start_matches("./").trim_end_matches('/');
-    if folder.is_empty() || folder == "." {
+    let folder = pattern.trim_end_matches('/');
+    let anchored = folder
+        .strip_prefix("./")
+        .or_else(|| folder.strip_prefix('/'))
+        .map(|rest| rest.trim_start_matches("./"));
+    if matches!(anchored.unwrap_or(folder), "" | ".") {
         return Vec::new();
     }
-    let normalized = match folder.strip_prefix('/') {
+    if folder == "*" && pattern != folder {
+        return vec!["*/**".to_owned()];
+    }
+    let normalized = match anchored {
         Some(anchored) => anchored.to_owned(),
         None if folder.contains('/') || folder.starts_with("**") => folder.to_owned(),
         None => format!("**/{folder}"),
@@ -583,6 +612,15 @@ mod tests {
             ("/data", "data/a.txt", true),
             ("/data/", "lib/data/a.txt", false),
             ("./src/gen/", "src/gen/a.txt", true),
+            ("./data", "data/a.txt", true),
+            ("./data", "lib/data/a.txt", false),
+            ("./a.js", "a.js", true),
+            ("./a.js", "lib/a.js", false),
+            ("/", "a.js", false),
+            ("./", "a.js", false),
+            (".", "a.js", false),
+            ("*/", "a.js", false),
+            ("*/", "lib/a.js", true),
             ("src/gen", "lib/src/gen/a.txt", false),
             ("**/legacy", "a/legacy/b.txt", true),
             ("*.egg-info", "x.egg-info/PKG", true),
@@ -592,6 +630,18 @@ mod tests {
         ] {
             assert_eq!(hits(pattern, path), wanted, "{pattern} on {path}");
         }
+    }
+
+    #[test]
+    fn a_key_with_a_slash_in_front_is_no_path() {
+        let hits = |pattern: &str, key: &str| {
+            super::key_globset(&[pattern.to_owned()])
+                .unwrap()
+                .is_match(key)
+        };
+        assert!(hits("/about", "/about"));
+        assert!(hits("about", "about"));
+        assert!(!hits("/about", "/contact"));
     }
 
     #[test]

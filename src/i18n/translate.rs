@@ -114,7 +114,7 @@ pub(crate) fn collect(
     scope: Scope,
 ) -> Vec<Item> {
     let mut items = Vec::new();
-    let allow_keys = crate::config::globset(&config.allow_untranslated_keys).ok();
+    let allow_keys = crate::config::key_globset(&config.allow_untranslated_keys).ok();
     for bundle in bundles {
         let Some(sources) = bundle.locales.get(&bundle.source) else {
             continue;

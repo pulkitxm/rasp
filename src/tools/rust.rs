@@ -11,6 +11,7 @@ use serde::Deserialize;
 use super::lint_cache::Linted;
 use super::tool_key::Key;
 use super::{FileFailure, Found};
+use crate::child::Limits;
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
 use compiled::{AS_TEXT, Compiled, NO_HARNESS, NO_TARGET, NO_TESTS, NOT_REACHED, Stop, resolved};
@@ -123,12 +124,12 @@ fn scope(dir: &Path) -> Option<PathBuf> {
 }
 
 fn rustup(rustup: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new(rustup)
+    let mut command = Command::new(rustup);
+    _ = command
         .args(args)
         .current_dir(dir)
-        .env("RUSTUP_AUTO_INSTALL", "0")
-        .stdin(Stdio::null())
-        .output()
+        .env("RUSTUP_AUTO_INSTALL", "0");
+    let output = crate::child::output(&mut command, None, Limits::per_file(1))
         .map_err(|error| error.to_string())?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
@@ -245,7 +246,7 @@ fn edition(path: &Path) -> Option<String> {
 const CONFIGS: [&str; 2] = [".rustfmt.toml", "rustfmt.toml"];
 
 fn piped(mut command: Command, stdin: &str) -> Result<Output> {
-    crate::child::output(&mut command, Some(stdin), crate::child::Limits::per_file(1))
+    crate::child::output(&mut command, Some(stdin), Limits::per_file(1))
 }
 
 pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
@@ -359,13 +360,14 @@ fn keep_going(cargo: &Path, command: &Command) -> Result<Output> {
 }
 
 fn workspace_of(cargo: &Path, manifest: &Path) -> Result<PathBuf> {
-    let output = Command::new(cargo)
+    let mut command = Command::new(cargo);
+    _ = command
         .args(["locate-project", "--workspace", "--message-format=plain"])
         .arg("--manifest-path")
         .arg(manifest)
-        .env("CARGO_TERM_COLOR", "never")
-        .output()
-        .with_context(|| format!("cannot run {}", cargo.display()))?;
+        .env("CARGO_TERM_COLOR", "never");
+    let output = crate::child::output(&mut command, None, Limits::per_file(1))
+        .map_err(|error| crate::child::blame(error, "cargo", cargo))?;
     let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
     match path.parent() {
         Some(dir) if output.status.success() && path.is_absolute() => Ok(dir.to_path_buf()),

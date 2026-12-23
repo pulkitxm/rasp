@@ -786,7 +786,7 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
     };
     let mut items = translate::collect(&report.bundles, &i18n, &ctx.root, scope);
     if !args.keys.is_empty() {
-        let keys = crate::config::globset(
+        let keys = crate::config::key_globset(
             &args
                 .keys
                 .iter()

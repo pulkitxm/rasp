@@ -138,6 +138,7 @@ fn entries(root: &Path, mut items: Vec<Value>, report: &Report) -> Vec<Value> {
             .map(|part| part.as_os_str().to_string_lossy().into_owned())
             .collect::<Vec<_>>()
     });
+    items.dedup();
     items
 }
 
@@ -198,10 +199,14 @@ fn reviewdog(items: &[Diagnostic]) -> Value {
     })
 }
 
+fn is_failure(item: &Value) -> bool {
+    !matches!(item["code"].as_str(), Some("unformatted" | "skipped"))
+}
+
 fn incomplete(items: &[Value], python: &Python<'_>) -> Option<ToolFailure> {
     let files: BTreeSet<&str> = items
         .iter()
-        .filter(|item| !matches!(item["code"].as_str(), Some("unformatted" | "skipped")))
+        .filter(|item| is_failure(item))
         .map(|item| item["filename"].as_str().unwrap_or_default())
         .collect();
     let message = if !files.is_empty() {
@@ -246,7 +251,14 @@ impl Python<'_> {
 pub(crate) fn write(root: &Path, python: &Python<'_>, report: &Report, style: Style) -> Result<u8> {
     let from_ruff = ruff_items(python.captured);
     let files = report.files.saturating_sub(report.failed.len()) + python.checked(&from_ruff);
-    let items = entries(root, from_ruff, report);
+    let mut items = entries(root, from_ruff, report);
+    let failure = incomplete(&items, python);
+    if let Some(failure) = &failure
+        && !matches!(style, Style::Rendered(_))
+        && !items.iter().any(is_failure)
+    {
+        items.push(entry(root, "", "failed-to-format", &failure.message));
+    }
     for failed in &report.failed {
         writeln!(
             std::io::stderr(),
@@ -281,7 +293,7 @@ pub(crate) fn write(root: &Path, python: &Python<'_>, report: &Report, style: St
                 duration: report.duration,
                 skipped,
                 diagnostics,
-                failed: incomplete(&items, python).into_iter().collect(),
+                failed: failure.into_iter().collect(),
                 ..Outcome::default()
             };
             output::render(&mut out, format, &outcome, &root.to_string_lossy())?;

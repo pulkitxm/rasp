@@ -351,7 +351,7 @@ pub(crate) fn format_text(
     text: &str,
     options: &Options,
 ) -> Result<String> {
-    if text.trim().is_empty() {
+    if text.is_empty() {
         return format_kind(path, kind, text, options);
     }
     if options.require_pragma == Some(true) && !ignores_require_pragma(kind) && !has_pragma(text) {

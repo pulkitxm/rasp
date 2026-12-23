@@ -55,15 +55,17 @@ impl Project {
     }
 }
 
-const GOOD: (&str, &str) = ("good.py", "x = 1\n");
-const UGLY: (&str, &str) = ("ugly.py", "x=1\n");
-const BROKEN: (&str, &str) = ("broken.py", "def f(:\n");
-const NATIVE: (&str, &str) = ("good.yaml", "a: 1\n");
-const WRONG_CONFIG: (&str, &str) = ("ruff.toml", "line-length = \"x\"\n");
+type File = (&'static str, &'static str);
+
+const GOOD: File = ("good.py", "x = 1\n");
+const UGLY: File = ("ugly.py", "x=1\n");
+const BROKEN: File = ("broken.py", "def f(:\n");
+const NATIVE: File = ("good.yaml", "a: 1\n");
+const WRONG_CONFIG: File = ("ruff.toml", "line-length = \"x\"\n");
 
 #[test]
 fn every_format_of_fmt_tells_the_truth_about_python() {
-    let cases: [(&str, &[(&str, &str)], i32); 7] = [
+    let cases: [(&str, &[File], i32); 7] = [
         ("good", &[GOOD], 0),
         ("ugly", &[GOOD, UGLY], 1),
         ("broken", &[BROKEN], 2),
@@ -240,4 +242,32 @@ fn an_empty_exclude_pattern_leaves_out_nothing() {
         let ran = project.rasp(&["fmt", "--check"]);
         assert_eq!(ran.code, Some(1), "{pattern}: {}{}", ran.out, ran.err);
     }
+}
+
+#[test]
+fn lint_counts_only_the_python_files_that_ruff_read() {
+    let broken = "def f(:\n";
+    let project = Project::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"data/**\"]\n"),
+        ("a.py", "x = 1\n"),
+        ("data/a.py", broken),
+        ("data/b.py", broken),
+        ("src/dist/c.py", broken),
+        ("src/a.js", "export {};\n"),
+    ]);
+    let report = project.json(&["lint", "--output-format", "json"]);
+    assert_eq!(report["filesChecked"], 2, "{report}");
+    let ran = project.rasp(&["lint", "data"]);
+    assert!(!ran.out.contains("no problems"), "{}{}", ran.out, ran.err);
+    let report = project.json(&["lint", "a.py", "--output-format", "json"]);
+    assert_eq!(report["filesChecked"], 1, "{report}");
+}
+
+#[test]
+fn fmt_of_python_alone_names_the_folders_it_left_out() {
+    let project = Project::new(&[GOOD, ("vendor/a.py", "x=1\n"), ("coverage/a.py", "x = 1\n")]);
+    let ran = project.rasp(&["fmt", "--check"]);
+    let line = "Left out 1 folder by default: vendor; name a folder to include it";
+    assert!(ran.out.contains(line), "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("2 files already formatted"), "{}", ran.out);
 }

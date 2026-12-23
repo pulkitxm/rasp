@@ -367,7 +367,9 @@ fn located(message: &str, offset: usize, text: &str) -> String {
         .get(..offset.min(text.len()))
         .unwrap_or_default();
     let line = memchr::memchr_iter(b'\n', before).count() + 1;
-    let column = before.len() - memchr::memrchr(b'\n', before).map_or(0, |at| at + 1) + 1;
+    let line_start = memchr::memrchr(b'\n', before).map_or(0, |at| at + 1);
+    let on_line = before.get(line_start..).unwrap_or_default();
+    let column = String::from_utf8_lossy(on_line).chars().count() + 1;
     format!("{message} at {line}:{column}")
 }
 
@@ -389,6 +391,47 @@ fn dispatcher(settings: Arc<Settings>, broken: Broken) -> FormatDispatcher {
     Arc::new(move |session, request| Ok(dispatch(&settings, &broken, session, &request)))
 }
 
+fn js_ir<'a>(
+    settings: &Settings,
+    session: &FormatSession<'a>,
+    request: &DispatchRequest<'a, '_>,
+    source_type: SourceType,
+) -> Result<EmbeddedIr<'a>, EmbeddedError> {
+    let (root, embedded_in) = js_root_of(request);
+    let options = if matches!(
+        root,
+        JsRoot::Program {
+            layout: ProgramLayout::Bare,
+            ..
+        }
+    ) {
+        settings.js.clone()
+    } else {
+        settings.js_fragment.clone()
+    };
+    let format = |source_type| {
+        oxc_formatter::format_to_ir(
+            session,
+            request.text,
+            source_type,
+            options.clone(),
+            root,
+            embedded_in,
+            request.preformatted,
+        )
+    };
+    let casts_types = source_type.is_typescript()
+        && source_type.is_jsx()
+        && is_block(request, Language::Js(source_type));
+    format(source_type).or_else(|error| {
+        if casts_types {
+            format(SourceType::ts()).map_err(|_| error)
+        } else {
+            Err(error)
+        }
+    })
+}
+
 fn dispatch<'a>(
     settings: &Arc<Settings>,
     broken: &Broken,
@@ -405,29 +448,7 @@ fn dispatch<'a>(
         return DispatchResponse::PreserveOriginal;
     }
     let ir: Result<EmbeddedIr<'a>, EmbeddedError> = match language {
-        Language::Js(source_type) => {
-            let (root, embedded_in) = js_root_of(request);
-            let options = if matches!(
-                root,
-                JsRoot::Program {
-                    layout: ProgramLayout::Bare,
-                    ..
-                }
-            ) {
-                settings.js.clone()
-            } else {
-                settings.js_fragment.clone()
-            };
-            oxc_formatter::format_to_ir(
-                session,
-                text,
-                source_type,
-                options,
-                root,
-                embedded_in,
-                request.preformatted,
-            )
-        }
+        Language::Js(source_type) => js_ir(settings, session, request, source_type),
         Language::Css(variant) => {
             let (variant, embedded_in) = if request.parent_context_as::<CssInJsTemplate>().is_some()
             {

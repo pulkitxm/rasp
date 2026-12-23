@@ -638,7 +638,7 @@ fn junit(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
             writeln!(
                 out,
                 r#"      <failure message="{}" type="rasp">{}</failure>"#,
-                xml_escape(&format!("{} in {path}", plural(errors, "error"))),
+                format_args!("{} in {path}", plural(errors, "error")),
                 xml_escape(&body.join("\n"))
             )?;
         } else {

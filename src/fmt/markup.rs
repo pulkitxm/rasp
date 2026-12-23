@@ -64,7 +64,7 @@ pub(super) fn format_svelte(
         Ok(match embedded(hints.ext, code, at) {
             Some(Ok(formatted)) => Cow::Owned(formatted),
             Some(Err(error)) if broken.is_none() && !hints.attr => {
-                broken = in_its_place(text, code, hints.ext, embedded).or(Some(error));
+                broken = in_its_place(text, code, hints.ext, embedded, error);
                 Cow::Borrowed(code)
             }
             _ => Cow::Borrowed(code),
@@ -86,16 +86,23 @@ fn in_its_place(
     code: &str,
     ext: &str,
     embedded: &Embedded<'_>,
+    error: anyhow::Error,
 ) -> Option<anyhow::Error> {
-    block::holding(text, block::tag_of(ext), code)
-        .into_iter()
-        .find_map(|body| {
-            let blank = |c: char| match c {
-                '\n' => "\n".to_owned(),
-                _ => " ".repeat(c.len_utf8()),
-            };
-            let mut placed: String = text.get(..body.start)?.chars().map(blank).collect();
-            placed.push_str(text.get(body)?);
-            embedded(ext, &placed, None)?.err()
-        })
+    let bodies = block::holding(text, block::tag_of(ext), code);
+    if bodies
+        .first()
+        .is_some_and(|body| block::is_foreign(text, body))
+    {
+        return None;
+    }
+    let placed = bodies.into_iter().find_map(|body| {
+        let blank = |c: char| match c {
+            '\n' => "\n".to_owned(),
+            _ => " ".repeat(c.len_utf8()),
+        };
+        let mut placed: String = text.get(..body.start)?.chars().map(blank).collect();
+        placed.push_str(text.get(body)?);
+        embedded(ext, &placed, None)?.err()
+    });
+    Some(placed.unwrap_or(error))
 }
