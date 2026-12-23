@@ -6,8 +6,8 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_128;
 
+use super::SettingsKeys;
 use super::managed::Tool;
-use super::settings_keys::SettingsKeys;
 use super::tool_key::Key;
 use super::{Found, Linter, actions, docker, kotlin, links, shell};
 use crate::cache::{Lookup, Pending, ResultCache};
