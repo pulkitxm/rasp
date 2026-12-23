@@ -1,5 +1,8 @@
 use oxc_allocator::ArenaVec;
-use oxc_ast::ast::{JSXChild, JSXElement, JSXExpression, JSXExpressionContainer, JSXFragment};
+use oxc_ast::{
+    Comment,
+    ast::{JSXChild, JSXElement, JSXExpression, JSXExpressionContainer, JSXFragment},
+};
 use oxc_span::{GetSpan, Span};
 
 use crate::{
@@ -176,7 +179,18 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AnyJsxTagWithChildren<'a, '_> {
                         Self::Fragment(_) => false,
                     };
 
-                    let list_layout = if multiple_attributes || opening_breaks {
+                    let closing = match self {
+                        Self::Element(element) => {
+                            element.closing_element.as_ref().map(|closing| closing.span)
+                        }
+                        Self::Fragment(fragment) => Some(fragment.closing_fragment.span),
+                    };
+                    let closing_comments = closing.map_or(&[][..], |closing| {
+                        f.comments().comments_in_range(closing.start, closing.end)
+                    });
+                    let closing_breaks = closing_comments.iter().any(Comment::is_line);
+
+                    let list_layout = if multiple_attributes || opening_breaks || closing_breaks {
                         JsxChildListLayout::Multiline
                     } else {
                         JsxChildListLayout::BestFitting
@@ -185,6 +199,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AnyJsxTagWithChildren<'a, '_> {
                     let children = self.children();
                     let format_children = FormatJsxChildList::default()
                         .with_options(list_layout)
+                        .with_comments_in_closing(!closing_comments.is_empty())
                         .fmt_children(&children, f);
 
                     match format_children {

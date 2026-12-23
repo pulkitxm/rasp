@@ -26,11 +26,19 @@ use crate::print::{host_markup, host_raw_text};
 #[derive(Debug, Clone, Default)]
 pub struct FormatJsxChildList {
     layout: JsxChildListLayout,
+    closing_has_comments: bool,
 }
 
 impl FormatJsxChildList {
     pub fn with_options(mut self, options: JsxChildListLayout) -> Self {
         self.layout = options;
+        self
+    }
+
+    /// A comment of several lines in the closing tag breaks the group around a single child,
+    /// but not the variants of several children, which Prettier uses for every element.
+    pub fn with_comments_in_closing(mut self, has_comments: bool) -> Self {
+        self.closing_has_comments = has_comments;
         self
     }
 
@@ -65,7 +73,7 @@ impl FormatJsxChildList {
         }
         force_multiline |= host_raw_text::trim_edges(parent, &mut children, f);
 
-        if children.len() == 1 {
+        if children.len() == 1 && !self.closing_has_comments {
             return FormatChildrenResult::SingleChild(FormatSingleChild {
                 child: children.pop().unwrap(),
                 force_multiline,

@@ -958,6 +958,11 @@ fn a_comment_at_the_end_of_a_tag_does_not_become_text() {
         "a = <b>c</b // d\n>;\n",
         "a = (\n  <b>\n    c\n  </b // d\n  >\n);\n",
     );
+    assert_formats_to(
+        "text.jsx",
+        "a = <b><c>é</c\n/* d */\n>e</b>;\n",
+        "a = (\n  <b>\n    <c>é</c /* d */>e\n  </b>\n);\n",
+    );
 }
 
 #[test]

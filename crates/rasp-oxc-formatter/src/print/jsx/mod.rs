@@ -16,11 +16,12 @@ use crate::{
     format_args,
     formatter::{
         prelude::*,
-        trivia::{DanglingIndentMode, FormatDanglingComments},
+        trivia::{DanglingIndentMode, FormatDanglingComments, FormatTrailingComments},
     },
     utils::{
         experimental_conditional::has_comment_that_breaks,
         expression::as_call_expression_without_chain_wrappers,
+        format_node_without_trailing_comments::format_content_without_comments_after,
         tailwindcss::tailwind_context_for_jsx_attribute,
     },
     write,
@@ -61,11 +62,32 @@ fn has_line_comment_before(name: &JSXElementName<'_>, f: &JsFormatter<'_, '_>) -
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSXClosingElement<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let name = self.name();
-        // Behind the `>`, a line comment would be text
-        let has_line_comment =
-            f.comments().comments_before(self.span.end).iter().any(Comment::is_line);
+        // Behind the `>`, a comment would be text
+        let comments = f.comments().comments_before(self.span.end);
+        let has_line_comment = comments.iter().any(Comment::is_line);
         let line_break = has_line_comment.then_some(hard_line_break());
-        write!(f, ["</", FormatTagName(&name), line_break, ">"]);
+        let format_name = format_with(|f| {
+            format_content_without_comments_after(&FormatTagName(&name), name.span().end, f);
+        });
+        let format_comments = format_with(|f| {
+            let comments = f.context().comments().comments_before(self.span.end);
+            let same_line_count =
+                comments.iter().take_while(|comment| !comment.preceded_by_newline()).count();
+            let (same_line, comments) = comments.split_at(same_line_count);
+            FormatTrailingComments::Comments(same_line).fmt(f);
+            for comment in comments {
+                let comment = FormatDanglingComments::Comments {
+                    comments: std::slice::from_ref(comment),
+                    indent: DanglingIndentMode::None,
+                };
+                if has_line_comment {
+                    write!(f, indent(&format_args!(hard_line_break(), comment)));
+                } else {
+                    write!(f, [space(), comment]);
+                }
+            }
+        });
+        write!(f, ["</", format_name, format_comments, line_break, ">"]);
     }
 }
 

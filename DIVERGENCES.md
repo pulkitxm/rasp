@@ -341,7 +341,35 @@ type A = number /* one
 two */[];
 ```
 
-rasp leaves the comment where it is.
+rasp leaves the comment where it is. The same goes for such a comment in front of a `/** @type {T} */` comment behind `[`, `is` or `extends`.
+
+## JavaScript: a `#__PURE__` comment stays with its value
+
+With the source:
+
+```text
+const a = {
+  b: /* #__PURE__ */
+    c(),
+};
+```
+
+Prettier 3.10.3 moves the comment in front of the key. Bundlers then no longer see that they can drop the call:
+
+```text
+const a = {
+  /* #__PURE__ */
+  b: c(),
+};
+```
+
+rasp keeps it in front of the value, and `#__NO_SIDE_EFFECTS__` too:
+
+```text
+const a = {
+  b: /* #__PURE__ */ c(),
+};
+```
 
 ## TypeScript: comments on both sides of the `]` of a mapped type stay there
 
@@ -1416,7 +1444,7 @@ check(
 );
 ```
 
-## JSX: a line comment in a closing tag does not become text
+## JSX: a comment in a closing tag does not become text
 
 With the source:
 
@@ -1453,3 +1481,5 @@ const a = (
   >
 );
 ```
+
+A `/* note */` on a line of its own in the closing tag stays there too.
