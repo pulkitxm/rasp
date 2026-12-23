@@ -22,6 +22,23 @@ fn a_file_that_takes_too_long_is_stopped() {
 }
 
 #[test]
+fn a_file_full_of_comments_takes_no_longer_than_one_without() {
+    let most = config(Limits {
+        time: Some(Duration::from_secs(20)),
+        memory: None,
+    });
+    let between = format!("@A\n{}private val x = 1\n", "// c\n".repeat(64_000));
+    let (_, failure) = lint(&between, "A.kt", &most);
+    assert_eq!(failure, None);
+    let behind = format!(
+        "fun f() {{\n{}}}\n\nval  y = 1\n",
+        "    g() // c\n".repeat(16_000)
+    );
+    let formatted = rasp_kotlin::format(&behind, "A.kt", &most).unwrap();
+    assert!(formatted.ends_with("val y = 1\n"));
+}
+
+#[test]
 fn a_file_that_needs_too_much_memory_is_stopped() {
     let source = "val a=1\n".repeat(2000);
     let limited = |memory| {
@@ -62,6 +79,14 @@ fn large_sources(size: usize) -> Vec<(&'static str, String)> {
             inside("/**\n", " * a [b] `c` ```\n", " */\nval a=1\n"),
         ),
         ("line comments", inside("", "//a\n", "val a=1\n")),
+        (
+            "trailing comments",
+            inside("fun f() {\n", "    g() // c\n", "}\n\nval  y = 1\n"),
+        ),
+        (
+            "annotation comments",
+            inside("@A\n", "// c\n", "private val x = 1\n"),
+        ),
         ("comments", inside("val a = f(", "/* a */ ", "1)\n")),
         (
             "directives",

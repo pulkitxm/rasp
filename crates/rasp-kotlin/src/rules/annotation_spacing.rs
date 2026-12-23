@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
@@ -100,12 +102,17 @@ fn is_comment_on_own_line(tree: &Tree, node: Node) -> bool {
             .any(|leaf| tree.has_line_break(leaf))
 }
 
-fn is_before_annotation(tree: &Tree, modifiers: Node, comment: Node) -> bool {
-    tree.kind(comment) != KDOC
-        && tree.parent(comment) == Some(modifiers)
-        && tree
-            .siblings(comment)
-            .any(|next| matches!(tree.kind(next), ANNOTATION | ANNOTATION_ENTRY))
+fn comments_before_annotations(tree: &Tree, modifiers: Node) -> HashSet<Node> {
+    let children: Vec<Node> = tree.children(modifiers).collect();
+    let before_last = children
+        .iter()
+        .rposition(|child| matches!(tree.kind(*child), ANNOTATION | ANNOTATION_ENTRY))
+        .unwrap_or_default();
+    children
+        .into_iter()
+        .take(before_last)
+        .filter(|child| tree.kind(*child) != KDOC)
+        .collect()
 }
 
 fn move_comments(tree: &mut Tree, modifiers: Node, careful: bool, emitter: &mut Emitter) -> Flow {
@@ -117,9 +124,10 @@ fn move_comments(tree: &mut Tree, modifiers: Node, careful: bool, emitter: &mut 
         .chain(following)
         .filter(|node| is_comment_on_own_line(tree, *node))
         .collect();
+    let before_annotations = comments_before_annotations(tree, modifiers);
     for comment in comments {
         let fix = emitter.emit_unless(
-            careful && is_before_annotation(tree, modifiers, comment),
+            careful && before_annotations.contains(&comment),
             tree.start(comment),
             "No comment(s) expected between annotation and the annotated construct",
         );

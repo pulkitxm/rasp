@@ -896,9 +896,11 @@ fn changes(
     mut budget: Budget,
 ) -> Result<Option<Change>, Limit> {
     let script = is_script(path);
-    let before = parse_within(&normalize(source), script, &mut budget)?;
+    let mut before = parse_within(&normalize(source), script, &mut budget)?;
+    before.refresh_offsets();
     let mut second = budget.holding(before.memory());
-    let after = parse_within(&normalize(settled), script, &mut second)?;
+    let mut after = parse_within(&normalize(settled), script, &mut second)?;
+    after.refresh_offsets();
     difference(&before, &after, &mut budget)
 }
 

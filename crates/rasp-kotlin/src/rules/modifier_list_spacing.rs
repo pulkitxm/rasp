@@ -4,7 +4,17 @@ use crate::kind::{ANNOTATION, ANNOTATION_ENTRY, CONTEXT_PARAMETER_LIST, Kind, MO
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
-pub struct ModifierListSpacingRule;
+pub struct ModifierListSpacingRule {
+    scanned: Option<Scan>,
+}
+
+#[derive(Clone, Copy)]
+struct Scan {
+    version: u64,
+    parent: Option<Node>,
+    from: usize,
+    space: Option<Node>,
+}
 
 fn is_or_ends_with(tree: &Tree, node: Node, kinds: &[Kind]) -> bool {
     tree.is_any_kind(node, kinds)
@@ -42,15 +52,7 @@ fn expected_after(tree: &Tree, node: Node, text: &str) -> Option<(&'static str, 
     (text != " ").then(|| ("Single whitespace expected after modifier", " ".to_owned()))
 }
 
-fn check_space_after(tree: &mut Tree, node: Node, emitter: &mut Emitter) {
-    if tree.is_white_space(node) {
-        return;
-    }
-    let Some(space) = tree.siblings(node).find(|sibling| {
-        tree.is_white_space(*sibling) && !is_part_of_comment(tree, tree.next_leaf(*sibling))
-    }) else {
-        return;
-    };
+fn check_space_after(tree: &mut Tree, node: Node, space: Node, emitter: &mut Emitter) {
     let text = tree.leaf_text(space);
     if text.contains('\n') && is_part_of_comment(tree, tree.prev_leaf(space)) {
         return;
@@ -60,6 +62,29 @@ fn check_space_after(tree: &mut Tree, node: Node, emitter: &mut Emitter) {
     };
     if emitter.emit(tree.start(space), message) {
         tree.replace_text_with(space, &replacement);
+    }
+}
+
+impl ModifierListSpacingRule {
+    fn space_after(&mut self, tree: &Tree, node: Node) -> Option<Node> {
+        let (version, parent, from) = (tree.version(), tree.parent(node), tree.start(node));
+        if let Some(scan) = self.scanned
+            && (scan.version, scan.parent) == (version, parent)
+            && from >= scan.from
+            && scan.space.is_none_or(|space| from < tree.start(space))
+        {
+            return scan.space;
+        }
+        let space = tree.siblings(node).find(|sibling| {
+            tree.is_white_space(*sibling) && !is_part_of_comment(tree, tree.next_leaf(*sibling))
+        });
+        self.scanned = Some(Scan {
+            version,
+            parent,
+            from,
+            space,
+        });
+        space
     }
 }
 
@@ -76,7 +101,11 @@ impl Rule for ModifierListSpacingRule {
         } else {
             node
         };
-        check_space_after(tree, target, emitter);
+        if !tree.is_white_space(target)
+            && let Some(space) = self.space_after(tree, target)
+        {
+            check_space_after(tree, target, space, emitter);
+        }
         Ok(())
     }
 }

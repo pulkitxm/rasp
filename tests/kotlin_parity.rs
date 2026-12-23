@@ -142,10 +142,16 @@ fn rasp_findings(root: &Path) -> BTreeSet<Key> {
 }
 
 fn findings(output: &std::process::Output) -> BTreeSet<Key> {
+    let errors = String::from_utf8_lossy(&output.stderr);
+    let has_only_crashed_rules = errors.lines().all(|line| {
+        line.starts_with("rasp: ktlint could not lint ") && line.contains("Internal Error (rule ")
+    });
     assert!(
-        output.status.code().is_some_and(|code| code < 2),
-        "rasp lint failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+        output
+            .status
+            .code()
+            .is_some_and(|code| code < 2 || (code == 2 && has_only_crashed_rules)),
+        "rasp lint failed: {errors}"
     );
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
         panic!(

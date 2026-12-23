@@ -507,7 +507,21 @@ impl Tree {
     }
 
     #[must_use]
+    fn start_before_next(&self, node: Node) -> Option<usize> {
+        if self.offsets.has(node.index()) {
+            return None;
+        }
+        let next = self.data(node).next?;
+        if !self.offsets.has(next.index()) {
+            return None;
+        }
+        (self.offsets.start(next.index())? as usize).checked_sub(self.len(node))
+    }
+
     pub fn start(&self, node: Node) -> usize {
+        if let Some(start) = self.start_before_next(node) {
+            return start;
+        }
         let mut offset = 0;
         let mut current = node;
         loop {

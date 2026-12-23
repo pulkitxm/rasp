@@ -422,11 +422,12 @@ impl Meaning {
             };
             parts.push(Part { child, rank, code });
         }
+        let codes: HashMap<Node, u64> = parts.iter().map(|part| (part.child, part.code)).collect();
         for (index, neighbour) in between {
-            let part = parts.iter().find(|part| Some(part.child) == neighbour);
+            let code = neighbour.and_then(|child| codes.get(&child));
             if let Some(comment) = self.comments.get_mut(index) {
                 comment.before = first;
-                comment.anchor = part.map_or(0, |part| part.code);
+                comment.anchor = code.copied().unwrap_or_default();
             }
         }
         parts.sort_by_key(|part| part.rank);

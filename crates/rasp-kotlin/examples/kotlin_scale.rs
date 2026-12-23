@@ -77,6 +77,24 @@ const SHAPES: &[Shape] = &[
     }),
     ("comments", |n| "//a\n".repeat(n)),
     ("block_comments", |n| "/*a*/\n".repeat(n)),
+    ("trailing_comments", |n| {
+        format!("fun f() {{\n{}}}\nval  y = 1\n", "    g() // c\n".repeat(n))
+    }),
+    ("annotation_comments", |n| {
+        format!("@A\n{}private val x = 1\n", "// c\n".repeat(n))
+    }),
+    ("modifier_comments", |n| {
+        format!("{}val  x = 1\n", "@A /*c*/\n".repeat(n))
+    }),
+    ("argument_comments", |n| {
+        format!("val a = f(\n{})\n", "    1, // c\n".repeat(n))
+    }),
+    ("block_of_comments", |n| {
+        format!("fun f() {{\n{}}}\n", "if (a) {\n b() // c\n }\n".repeat(n))
+    }),
+    ("comments_between_code", |n| {
+        format!("{}", "// c\n@Suppress(\"x\")\nval  a=1 /* d */\n".repeat(n))
+    }),
     ("block_comment", |n| {
         format!("/*\n{}*/\n", "* a  \n".repeat(n))
     }),
