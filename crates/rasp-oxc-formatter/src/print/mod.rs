@@ -884,11 +884,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatParenHeadExpression<'a, '_> {
         // the range check above fences out stale pre-`expression_end` entries.
         let comments = f.context().comments().comments_before(rparen_end);
         if !comments.is_empty() {
-            // Nothing may escape the head's `)`:
-            // a grouped head (if/while/do-while/with) flushes a pending line comment at its own break;
-            // an ungrouped head (for-in/for-of) must emit `line_suffix_boundary()` before its `)` instead.
-            // (The boundary must NOT be emitted here for grouped heads:
-            // its presence poisons the enclosing fits measurement, breaking content that fits.)
+            // A grouped head (if/while/do-while/with) flushes a pending line comment at its own break.
+            // From an ungrouped head (for-in/for-of) it goes behind the `)`.
             write!(f, FormatTrailingComments::Comments(comments));
         }
     }
@@ -1161,9 +1158,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ForInStatement<'a>> {
                     expression: &self.right(),
                     body_start: body.span().start
                 },
-                // Flushes a pending in-paren line comment before the `)`
-                // (this head is ungrouped, so no break would flush it otherwise)
-                line_suffix_boundary(),
                 ")",
                 FormatStatementBody::new(&body)
             ))
@@ -1190,7 +1184,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ForOfStatement<'a>> {
                     format_with(|f| write_for_head_left(&left, "of", right.span().start, f)),
                     // NOTE: Not grouped, like the for-in head above.
                     FormatParenHeadExpression { expression: &right, body_start: body.span().start },
-                    line_suffix_boundary(),
                     ")",
                     FormatStatementBody::new(&body)
                 ]

@@ -2281,6 +2281,12 @@ class A { a // c
 ?: B | undefined; }
 ";
 
+const COMMENTS_IN_THE_HEAD_OF_A_LOOP: &str = "for (;;b // c
+) c;
+while (b // c
+) c;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3172,11 +3178,25 @@ fn a_line_comment_in_a_class_property_goes_behind_the_value() {
 }
 
 #[test]
+fn a_line_comment_in_the_head_of_a_loop_goes_behind_it() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_THE_HEAD_OF_A_LOOP);
+}
+
+#[test]
 fn a_line_comment_behind_the_parenthesis_goes_into_the_body() {
     assert_formats_to(
         "a.js",
         "function f( // a\n  b,\n) {\n  c;\n}\n",
         "function f(b) {\n  // a\n  c;\n}\n",
+    );
+}
+
+#[test]
+fn a_line_comment_in_the_head_of_a_loop_goes_into_the_body() {
+    assert_formats_to(
+        "a.js",
+        "for (const a of b // c\n) {\n  d;\n}\n",
+        "for (const a of b) {\n  // c\n  d;\n}\n",
     );
 }
 
