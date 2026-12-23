@@ -5,7 +5,7 @@ use std::{
     hash::{BuildHasherDefault, Hash, Hasher},
     mem::take,
     path::{Path, PathBuf},
-    sync::{Arc, atomic::Ordering, mpsc},
+    sync::{Arc, OnceLock, atomic::Ordering, mpsc},
 };
 
 use indexmap::IndexSet;
@@ -23,7 +23,7 @@ use oxc_diagnostics::{DiagnosticSender, DiagnosticService, Error, OxcDiagnostic}
 use oxc_parser::{ParseOptions, Source, Token, config::RuntimeParserConfig};
 use oxc_resolver::Resolver;
 use oxc_semantic::{Semantic, SemanticBuilder};
-use oxc_span::{SourceType, VALID_EXTENSIONS};
+use oxc_span::{SourceType, Span, VALID_EXTENSIONS};
 use oxc_str::CompactStr;
 
 use crate::{
@@ -400,6 +400,16 @@ impl<'alloc_pool> ModuleToLint<'alloc_pool> {
             content,
         })
     }
+}
+
+/// Gives the reason why a script, which may contain JSX, must not be parsed.
+pub type RefuseScript = fn(&[u8], bool) -> Option<String>;
+
+static REFUSE_SCRIPT: OnceLock<RefuseScript> = OnceLock::new();
+
+/// Report the scripts that `refuse` gives a reason for, instead of parsing them.
+pub fn refuse_scripts_with(refuse: RefuseScript) {
+    _ = REFUSE_SCRIPT.set(refuse);
 }
 
 /// A simple trait for the `Runtime` to load and save file from a filesystem
@@ -1474,6 +1484,14 @@ impl Runtime {
         check_syntax_errors: bool,
     ) -> Result<(ResolvedModuleRecord, Semantic<'a>, ArenaBox<'a, [Token]>), Vec<OxcDiagnostic>>
     {
+        let section = section_source.start as usize..section_source.end as usize;
+        if let Some(refuse) = REFUSE_SCRIPT.get()
+            && let Some(reason) =
+                refuse(&source.as_bytes()[section], section_source.source_type.is_jsx())
+        {
+            return Err(vec![OxcDiagnostic::error(reason).with_label(Span::empty(0))]);
+        }
+
         let collect_tokens = self.linter.has_external_linter();
         let ret = source.parse_section_with_config(
             section_source.source_type,

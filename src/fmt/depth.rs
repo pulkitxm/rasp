@@ -17,7 +17,7 @@ pub(crate) enum Syntax {
 pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
     let bytes = text.as_bytes();
     match syntax {
-        Syntax::Script { jsx } => Script::new(bytes, 0, jsx).run(false).0,
+        Syntax::Script { jsx } => script(bytes, jsx, MAX_NESTING),
         Syntax::Css => plain(bytes, Comments::Css),
         Syntax::Toml | Syntax::Graphql => plain(bytes, Comments::Hash),
         Syntax::Yaml => yaml(text),
@@ -25,6 +25,12 @@ pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
         Syntax::Markup { expressions } => Markup::new(expressions).scan(bytes, 0),
         Syntax::Python => python(bytes),
     }
+}
+
+pub(crate) fn script(bytes: &[u8], jsx: bool, limit: usize) -> usize {
+    let mut script = Script::new(bytes, 0, jsx);
+    script.limit = limit;
+    script.run(false).0
 }
 
 fn for_language(info: &str) -> Option<Syntax> {
@@ -859,6 +865,7 @@ struct Script<'b> {
     frames: Vec<Frame>,
     total: usize,
     deepest: usize,
+    limit: usize,
     expect_operand: bool,
     ended_operand: bool,
     newline: bool,
@@ -906,6 +913,7 @@ impl<'b> Script<'b> {
             frames: vec![Self::code(0, false)],
             total: 0,
             deepest: 0,
+            limit: MAX_NESTING,
             expect_operand: true,
             ended_operand: false,
             newline: false,
@@ -1025,7 +1033,7 @@ impl<'b> Script<'b> {
             }
             started = true;
             self.deepest = self.deepest.max(self.total);
-            if self.deepest > MAX_NESTING {
+            if self.deepest > self.limit {
                 break;
             }
         }

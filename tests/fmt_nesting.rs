@@ -361,6 +361,45 @@ fn cached_depth_checks_follow_edits() {
 }
 
 #[test]
+fn lint_reports_scripts_that_are_nested_too_deep_and_lints_the_rest() {
+    const DEPTH: usize = 60_000;
+    let wrap = |open: &str, inner: &str, close: &str| {
+        format!("{}{inner}{}\n", open.repeat(DEPTH), close.repeat(DEPTH))
+    };
+    let deep = [
+        ("arrays.js", wrap("[", "1", "]")),
+        ("functions.js", wrap("function f(){", "a;", "}")),
+        ("classes.ts", wrap("class A{b(){", "", "}}")),
+        ("templates.js", wrap("`${", "a", "}`")),
+        ("unclosed.js", "`${".repeat(DEPTH)),
+        (
+            "page.vue",
+            format!("<script>\n{}</script>\n", wrap("[", "1", "]")),
+        ),
+    ];
+    let mut files = deep.to_vec();
+    files.push(("flat.js", "debugger;\n".to_owned()));
+    let (_dir, root) = project(&files);
+    let output = rasp(&root, &["lint", "--output-format", "json"]);
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found = |path: &str, message: &str| {
+        report["diagnostics"].as_array().unwrap().iter().any(|one| {
+            one["path"] == path
+                && one["message"]
+                    .as_str()
+                    .is_some_and(|text| text.contains(message))
+        })
+    };
+    for (file, _) in &deep {
+        let message = "nested more than 10000 levels deep, too deep to lint";
+        assert!(found(file, message), "{file}: {text}");
+    }
+    assert!(found("flat.js", "debugger"), "{text}");
+}
+
+#[test]
 #[cfg(target_os = "linux")]
 fn rasp_stops_with_an_error_when_large_stacks_cannot_be_allocated() {
     let (_dir, root) = project(&[

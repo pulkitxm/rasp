@@ -10,7 +10,7 @@ use crate::{DirectivesStore, Linter, RuleTimingStore, suppression::DiffManager};
 
 mod runtime;
 use runtime::Runtime;
-pub use runtime::{OsFileSystem, RuntimeFileSystem};
+pub use runtime::{OsFileSystem, RuntimeFileSystem, refuse_scripts_with};
 #[derive(Clone)]
 pub struct LintServiceOptions {
     /// Current working directory
