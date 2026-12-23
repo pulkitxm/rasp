@@ -1734,9 +1734,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
         let element_type = self.element_type();
         let comments = f.comments().comments_in_range(self.element_type.span().end, self.span.end);
         // All comments go below the type, unless one with a line break in it starts on the line of the `[`
-        let splits_type = comments
-            .iter()
-            .any(|comment| comment.is_multiline_block() && !comment.preceded_by_newline());
+        let has_line_break = |comments: &[Comment]| {
+            comments
+                .iter()
+                .take_while(|comment| comment.is_block() && !comment.preceded_by_newline())
+                .any(Comment::is_multiline_block)
+        };
+        let splits_type = comments.iter().any(Comment::is_multiline_block) && {
+            let (in_front, behind) = f.comments().split_at_token_before(self.span.end - 1);
+            has_line_break(in_front) || has_line_break(behind)
+        };
         if !splits_type {
             let is_suppressed =
                 comments.iter().any(|comment| f.comments().is_suppression_comment(comment));

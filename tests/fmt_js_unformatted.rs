@@ -3888,6 +3888,19 @@ type A = (/* c
  x */ B | null)[];
 ";
 
+const COMMENTS_BELOW_THE_BRACKET_OF_AN_ARRAY_TYPE: &str = "type A = B[
+/* c
+ x */ /* d
+ x */];
+type A = B[
+/* 1 */ /* 2
+ x */];
+type A = B[ // d
+ /* c
+ x */ /* e
+ x */];
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5096,6 +5109,11 @@ fn comments_around_finally_go_into_its_block() {
 #[test]
 fn comments_in_a_nullable_type_stay_in_its_parentheses() {
     assert_matches_prettier("a.ts", COMMENTS_IN_A_NULLABLE_TYPE);
+}
+
+#[test]
+fn comments_below_the_bracket_of_an_array_type_go_below_it() {
+    assert_matches_prettier("a.ts", COMMENTS_BELOW_THE_BRACKET_OF_AN_ARRAY_TYPE);
 }
 
 fn assert_keeps(name: &str, source: &str) {
