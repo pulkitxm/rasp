@@ -130,11 +130,18 @@ fn format_trailing_comments<'a>(
 
         let source_text = f.context().source_text();
         let mut index_before_operator = None;
+        let content_end = start;
         for (index, comment) in comments.iter().enumerate() {
             // This comment is after the `end` position, or a type cast comment that stays with its parentheses,
             // so we stop here and return the comments before this comment
             if comment.span.end > end
                 || f.comments().is_type_cast_comment_followed_by_paren(comment)
+            {
+                return &comments[..index_before_operator.unwrap_or(index)];
+            }
+            // A type behind the operator belongs to the operand behind it
+            if f.comments().is_type_cast_comment(comment)
+                && source_text.bytes_contain(content_end, comment.span.start, operator)
             {
                 return &comments[..index_before_operator.unwrap_or(index)];
             }
@@ -529,11 +536,17 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatConditionalLike<'a, '_> {
                             space(),
                             "?",
                             space(),
-                            format_jsx_chain_consequent(&conditional.consequent()),
+                            FormatJsxChainExpression {
+                                expression: &conditional.consequent(),
+                                alternate_start: Some(conditional.alternate.span().start),
+                            },
                             space(),
                             ":",
                             space(),
-                            format_jsx_chain_alternate(&conditional.alternate())
+                            FormatJsxChainExpression {
+                                expression: &conditional.alternate(),
+                                alternate_start: None,
+                            }
                         ]
                     );
                 } else {
@@ -601,20 +614,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatConditionalLike<'a, '_> {
     }
 }
 
-/// Formats JSX consequent with conditional wrapping
-fn format_jsx_chain_consequent<'a, 'b>(
-    expression: &'b AstNode<'b, 'a, Expression<'a>>,
-) -> impl Format<'a, JsFormatContext<'a>> + 'b {
-    FormatJsxChainExpression { expression, alternate: false }
-}
-
-/// Formats JSX alternate with conditional wrapping
-fn format_jsx_chain_alternate<'a, 'b>(
-    expression: &'b AstNode<'b, 'a, Expression<'a>>,
-) -> impl Format<'a, JsFormatContext<'a>> + 'b {
-    FormatJsxChainExpression { expression, alternate: true }
-}
-
 /// A [ConditionalExpression] that itself or any of its parent's [ConditionalExpression] have a [JSXElement]
 /// as its test, consequent or alternate.
 ///
@@ -638,7 +637,8 @@ fn format_jsx_chain_alternate<'a, 'b>(
 /// ```
 struct FormatJsxChainExpression<'a, 'b> {
     expression: &'b AstNode<'b, 'a, Expression<'a>>,
-    alternate: bool,
+    /// Where the alternate starts, for the consequent
+    alternate_start: Option<u32>,
 }
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatJsxChainExpression<'a, '_> {
@@ -646,7 +646,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatJsxChainExpression<'a, '_> {
         let no_wrap = match self.expression.as_ref() {
             Expression::Identifier(ident) => ident.name == "undefined",
             Expression::NullLiteral(_) => true,
-            Expression::ConditionalExpression(_) if self.alternate => {
+            Expression::ConditionalExpression(_) if self.alternate_start.is_none() => {
                 !is_cast_target(self.expression.span(), f)
             }
             _ => false,
@@ -661,6 +661,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatJsxChainExpression<'a, '_> {
                     options: FormatConditionalLikeOptions { jsx_chain: true },
                 }
                 .fmt(f);
+            } else if let Some(alternate_start) = self.alternate_start {
+                write!(f, FormatNodeWithoutTrailingComments(self.expression));
+                format_trailing_comments(self.expression.span().end, alternate_start, b':', f);
             } else {
                 self.expression.fmt(f);
             }

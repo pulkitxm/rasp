@@ -5678,6 +5678,26 @@ function f() { // prettier-ignore
  'use strict'; }
 ";
 
+const COMMENTS_BEHIND_JSX_IN_CONDITIONALS: &str = "x = a ? <a /> /* c */ : c;
+x = a ? <a /> /* prettier-ignore */ : c;
+x = a ? b /* c */ : <c />;
+x = a ? <a b   = \"1\" /> /* prettier-ignore */ : c;
+x = a ? (<a />) /* c */ : c;
+x = a ? <a /> // c
+ : c;
+x = a ? <a /> /* c */ : c;
+x = a ? <a /> // c
+ : c;
+x = a ? <a /> /* c */ : <b />;
+x = a ? (<a><b /><c /></a> /* c */) : <bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb />;
+x = a ? b : /** @type {T} */
+ e;
+x = a ? /** @type {T} */ (<b />) : /** @type {T} */
+ e;
+x = a ? b : /** @type {T} */
+ (e);
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7342,6 +7362,11 @@ fn a_line_comment_in_front_of_a_body_stays_in_front_of_typescript_directives() {
 #[test]
 fn a_line_comment_in_front_of_a_body_goes_behind_javascript_directives() {
     assert_matches_prettier("a.js", LINE_COMMENTS_BEHIND_DIRECTIVES);
+}
+
+#[test]
+fn a_comment_behind_jsx_stays_in_front_of_the_colon() {
+    assert_matches_prettier("a.jsx", COMMENTS_BEHIND_JSX_IN_CONDITIONALS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
