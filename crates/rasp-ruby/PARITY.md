@@ -35,6 +35,8 @@ Other checks:
   `Performance/StringIdentifierArgument` and `ClobberingError` in `Performance/DeletePrefix`.
 - 8 cops with the options of rubocop-rails-omakase 1.1.0 that differ from the defaults, on every fourth
   of these files: 180925 lines, all identical.
+- The settings of all cops that a `.standard.yml` leads to, in 28 made-up projects with the options of
+  standard 1.57.0, against the code of the gem on RuboCop 1.93.0: all identical.
 - The finished `rasp lint`, `rasp fmt` and `rasp lint --fix`, run on copies of the 39 projects, give the
   same result as RuboCop in every file that rasp takes for Ruby, apart from the files named above.
   rasp does not read scripts without an extension.
@@ -181,7 +183,8 @@ too, 6 of them are templates.
 For the first four, rasp runs an installed RuboCop when there is one that fits. Without one it follows the
 rest of the configuration and names what it left out. These gaps are the ones that remain then:
 
-- Cops of plugins such as rubocop-rails, except rubocop-performance. The settings that these plugins change for RuboCop's own cops are followed.
+- Cops of plugins such as rubocop-rails or standard-rails, except rubocop-performance and standard-custom. The settings that these plugins change for RuboCop's own cops are followed.
+- `fix`, `format` and `parallel` in a `.standard.yml`, which are options of the command `standardrb`.
 - The project index (`AllCops/UseProjectIndex`, off by default).
 - ERB in a `.rubocop.yml` that does more than read settings, and a remote configuration that is not in the cache.
 - A `Gemfile.lock` with another version of RuboCop or of rubocop-performance.

@@ -481,6 +481,7 @@ result.should
 - `Lint/TopLevelReturnWithArgument` turns `return abort("no input")` into `return`, so the script ends without its message and with exit status 0. rasp applies it only when the argument is a value that runs nothing.
 - `Style/GuardClause` turns `if value = cache[:a]` with `return value` into `return value if value = cache[:a]`, where `value` is not defined yet. `Style/EmptyLiteral` turns `puts Hash.new.size` into `puts {}.size`, where `{}` is a block. `Style/MultipleComparison` calls the method in `gets.chomp == "a" || gets.chomp == "b"` once. The built-in cops keep this code.
 - `Style/RedundantRegexpArgument` turns `split(/\ /)` into `split(' ')`, which splits at any white space. `Style/RedundantRegexpEscape` turns `/[&\&]/` into the set operator `&&`, and `Style/RedundantRegexpCharacterClass` turns `/(a)\1[1]/` into the group number `\11`. The built-in cops keep this code too.
+- `Standard/BlockSingleLineBraces` writes a block with `do` and `end` on one line with braces. A block with its own `rescue` or `ensure` cannot have braces, so the result of standard-custom 1.0.2 does not parse. rasp reports such a block and leaves it.
 - A comment such as `# encoding: iso-8859-1` that becomes active because an empty line above it would go away leaves the file as it is. The line ends after `__END__` stay as they are, since the program can read them.
 - When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp applies only those that keep the syntax valid.
 
