@@ -436,7 +436,15 @@ fn yaml_quotes(text: &str) -> Vec<std::ops::Range<usize>> {
 }
 
 fn block_header(line: &str) -> Option<&str> {
-    let code = line.split(" #").next().unwrap_or(line);
+    let comment = line
+        .match_indices(" #")
+        .map(|(at, _)| line.get(..at).unwrap_or(line))
+        .find(|code| {
+            ['"', '\'']
+                .iter()
+                .all(|mark| code.matches(*mark).count() % 2 == 0)
+        });
+    let code = comment.unwrap_or(line);
     let last = code.split_whitespace().next_back()?;
     let is_header = !code.trim_start().starts_with('#')
         && last.starts_with(['|', '>'])

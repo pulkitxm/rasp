@@ -105,7 +105,7 @@ fn whole_files_that_a_program_compares_stay_as_they_are() {
     }
     assert_eq!(
         read(dir.path(), "free.md"),
-        "they will receive the cat\nlast\n"
+        "they will receive the cat  \nlast\n"
     );
 }
 

@@ -194,6 +194,33 @@ fn a_name_and_code_in_a_comment_keep_their_spelling_and_say_why() {
             CODE,
             format!("#   - {word} is what they use\na: 1\n"),
         ),
+    ];
+    assert_kept(&files);
+}
+
+#[test]
+fn a_directive_and_a_comment_inside_a_value_keep_their_spelling() {
+    let word = the();
+    let line = sentence();
+    let files = [
+        (
+            "by.py",
+            CODE,
+            format!("# This is:\n# .. code::\n#\n#   {line}\nx = 1\n"),
+        ),
+        ("bz.sh", VALUE, format!("cat << -E-\n# {line}\n-E-\n")),
+        ("Makefile", CODE, format!("A := that\\\n# {line}\n")),
+        (
+            "cb.md",
+            CODE,
+            format!("<!-- embedme: {word} with that is -->\n"),
+        ),
+        (
+            "cc.yaml",
+            VALUE,
+            format!("\"a # b\": |\n  # {line}\nb: 1\n"),
+        ),
+        ("cd.md", CODE, format!("::: note\n{line}\n:::\n")),
         (
             "bx.go",
             CODE,

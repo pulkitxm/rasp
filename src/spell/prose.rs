@@ -48,7 +48,7 @@ const LARGEST_DOCUMENT: usize = 256 << 10;
 const MOST_MARKS: usize = 8000;
 const MOST_MARKS_IN_A_LINE: usize = 200;
 const TEMPLATES: &[&str] = &[
-    "$$", "\\[", "\\begin{", "{%", "{{", "\n:::", "\n;;;", "<code", "<pre", "<script", "<style",
+    "$$", "\\[", "\\begin{", "{%", "{{", "<code", "<pre", "<script", "<style",
 ];
 const LABELS: &[&str] = &[
     "todo", "note", "fixme", "hack", "warning", "bug", "xxx", "nb",
@@ -95,7 +95,7 @@ impl<'a> Prose<'a> {
             },
             unknown: lang == Lang::Text || rel.to_ascii_lowercase().ends_with(".mdx"),
             comments_are_code: match lang {
-                Lang::Go => text.contains("import \"C\"") || text.contains("\nfunc Example"),
+                Lang::Go => text.contains("\"C\"") || text.contains("func Example"),
                 Lang::Python => text.contains("# /// "),
                 _ => false,
             },
@@ -107,17 +107,19 @@ impl<'a> Prose<'a> {
         if self.unknown {
             return Some(keep::UNKNOWN);
         }
-        let own = match self.places.at(start) {
+        let place = self.places.at(start);
+        let is_comment = matches!(place, Place::Comment);
+        let own = match place {
             Place::Value => return Some(keep::VALUE),
             Place::Code => return Some(CODE),
             Place::Prose => self.paragraph(start, end),
             Place::Comment => self.comment(start),
         };
         let Some(own) = own else { return Some(CODE) };
-        let around = if self.lang == Lang::Markdown {
-            0..self.text.len()
-        } else {
+        let around = if is_comment {
             own.clone()
+        } else {
+            0..self.text.len()
         };
         let (Some(line), Some(own_line)) = (
             Line::around(self.text, &around, start, end),
@@ -125,12 +127,12 @@ impl<'a> Prose<'a> {
         ) else {
             return Some(NAME);
         };
-        let is_code = own_line.holds_code_marks()
-            || self.lang != Lang::Markdown && self.is_directive(own.start, &line);
+        let is_code =
+            own_line.holds_code_marks() || is_comment && self.is_directive(own.start, &line);
         if is_code {
             Some(CODE)
         } else if line.holds_a_name(is_in(ENGLISH, fix))
-            || self.lang != Lang::Markdown && line.words() < FEWEST_WORDS
+            || is_comment && line.words() < FEWEST_WORDS
         {
             Some(NAME)
         } else {
@@ -154,8 +156,19 @@ impl<'a> Prose<'a> {
             || *self.fenced.get(index)?
             || before.len() > LARGEST_DOCUMENT
             || EXAMPLES.iter().any(|example| before.contains(example))
-            || !self.margin(comment.start)?.trim_start().is_empty();
+            || !self.margin(comment.start)?.trim_start().is_empty()
+            || self.continues_a_line(comment.start);
         (!is_code).then_some(comment.start..comment.end)
+    }
+
+    fn continues_a_line(&self, at: usize) -> bool {
+        let above = self
+            .text
+            .get(..at)
+            .unwrap_or("")
+            .trim_end_matches([' ', '\t']);
+        let above = above.strip_suffix('\n').unwrap_or("");
+        above.trim_end_matches('\r').ends_with('\\')
     }
 
     fn margin(&self, at: usize) -> Option<&str> {
@@ -274,9 +287,14 @@ impl<'a> Line<'a> {
         }
         let mut words = sides
             .into_iter()
-            .flat_map(|side| side.split(|c: char| !c.is_ascii_alphabetic() && c != '\''));
+            .flat_map(|side| side.split(|c: char| !c.is_ascii_alphabetic() && c != '\''))
+            .filter(|word| !word.is_empty());
         let is_foreign = words.clone().any(|word| is_in(OTHERS, word));
-        !is_foreign && words.any(|word| ENGLISH.contains(&word))
+        let starts_english = words
+            .clone()
+            .next()
+            .is_some_and(|word| is_in(ENGLISH, word));
+        !is_foreign && (starts_english || words.any(|word| ENGLISH.contains(&word)))
     }
 }
 
@@ -299,7 +317,11 @@ fn fenced(text: &str, comments: &[Comment]) -> Vec<bool> {
             holds_a_fence = false;
         }
         let body = text.get(comment.start..comment.end).unwrap_or("");
-        holds_a_fence = holds_a_fence || body.contains("```") || body.contains("~~~");
+        holds_a_fence = holds_a_fence
+            || body.contains("```")
+            || body.contains("~~~")
+            || body.trim_end().ends_with("::")
+            || body.contains("::\n");
         last_end = comment.end;
     }
     mark(&mut found, first..comments.len(), holds_a_fence);
@@ -322,6 +344,8 @@ fn is_tame(text: &str) -> bool {
             marks(line) + lists <= MOST_MARKS_IN_A_LINE
         })
         && !TEMPLATES.iter().any(|template| text.contains(template))
+        && !text.lines().any(|line| line.starts_with([':', ';']))
+        && !(text.starts_with("---") && text.contains("\n...\n"))
 }
 
 fn paragraphs(text: &str) -> Vec<Range<usize>> {

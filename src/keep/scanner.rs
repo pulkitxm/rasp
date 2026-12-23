@@ -731,7 +731,7 @@ impl Scanner<'_> {
                 let shell = self.is(Dialect::Shell);
                 let stops = |c: char| {
                     let symbol = c == '-' && self.is(Dialect::Terraform)
-                        || shell && matches!(c, '-' | '.' | '!' | '%' | '+');
+                        || shell && matches!(c, '-' | '.' | '!' | '%' | '+' | '$');
                     !(c.is_alphanumeric() || c == '_' || symbol)
                 };
                 rest.split(stops).next().unwrap_or("")
@@ -744,7 +744,9 @@ impl Scanner<'_> {
         );
         let names = |c: char| c.is_alphabetic() || matches!(c, '_' | '!' | '%' | '+');
         let blank_ends = quoted.is_some() && self.is(Dialect::Perl);
-        if word.is_empty() && !blank_ends || quoted.is_none() && !word.starts_with(names) {
+        let odd_name = || self.is(Dialect::Shell) && self.has_line(word);
+        let is_name = quoted.is_some() || word.starts_with(names);
+        if word.is_empty() && !blank_ends || !is_name && !odd_name() {
             return at + 2;
         }
         let shifts = matches!(self.grammar.dialect, Dialect::Ruby | Dialect::Perl);
