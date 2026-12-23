@@ -3,7 +3,9 @@ use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{
+    Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError,
+};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -16,7 +18,36 @@ const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 pub(crate) fn rasp() -> std::io::Result<Command> {
     let mut command = Command::new(std::env::current_exe()?);
     _ = command.env(SPAWNED, "1");
+    crate::crash::forget_restarts(&mut command);
     Ok(command)
+}
+
+struct Gate(RwLock<()>);
+
+static STARTING: Gate = Gate(RwLock::new(()));
+
+const LONGEST_START: Duration = Duration::from_secs(5);
+
+impl Gate {
+    fn pass(&self) -> RwLockReadGuard<'_, ()> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn close(&self, patience: Duration) -> Option<RwLockWriteGuard<'_, ()>> {
+        let asked = Instant::now();
+        loop {
+            match self.0.try_write() {
+                Ok(closed) => return Some(closed),
+                Err(TryLockError::Poisoned(closed)) => return Some(closed.into_inner()),
+                Err(TryLockError::WouldBlock) if asked.elapsed() >= patience => return None,
+                Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(1)),
+            }
+        }
+    }
+}
+
+pub(crate) fn stop_starting() -> Option<RwLockWriteGuard<'static, ()>> {
+    STARTING.close(LONGEST_START)
 }
 
 #[cfg(target_os = "linux")]
@@ -47,7 +78,10 @@ pub(crate) fn run(command: &mut Command, limit: Duration) -> Outcome {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = match command.spawn() {
+    let starting = STARTING.pass();
+    let spawned = command.spawn();
+    drop(starting);
+    let mut child = match spawned {
         Ok(child) => child,
         Err(error) if error.kind() == ErrorKind::NotFound => return Outcome::Missing,
         Err(error) => return Outcome::Failed(error.to_string()),
@@ -141,12 +175,22 @@ pub(crate) fn run_unless(
     command: &mut Command,
     cancelled: &AtomicBool,
 ) -> std::io::Result<Option<Finished>> {
+    run_with_input(command, Stdio::null(), cancelled)
+}
+
+pub(crate) fn run_with_input(
+    command: &mut Command,
+    input: Stdio,
+    cancelled: &AtomicBool,
+) -> std::io::Result<Option<Finished>> {
+    let starting = STARTING.pass();
     let mut child = ProcessTree::foreground(
         command
-            .stdin(Stdio::null())
+            .stdin(input)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped()),
     )?;
+    drop(starting);
     let stdout = drain(child.take_stdout());
     let stderr = drain(child.take_stderr());
     let status = loop {
@@ -350,6 +394,7 @@ pub(crate) fn converse<T: Send>(
 }
 
 fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
+    let _starting = STARTING.pass();
     let child = crate::tools::managed::spawn(command).inspect_err(|_| release(slot))?;
     if let Some(running) = RUNNING
         .lock()
@@ -756,6 +801,12 @@ pub(crate) const fn interrupted() -> bool {
 #[cfg(not(unix))]
 pub(crate) const fn end_by_noted_signal(_: &Path) {}
 
+#[cfg(not(unix))]
+pub(crate) const fn hold_signals() {}
+
+#[cfg(not(unix))]
+pub(crate) const fn let_signals_through() {}
+
 #[cfg(unix)]
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 #[cfg(unix)]
@@ -767,17 +818,67 @@ const ENDING: [i32; 3] = [
 
 #[cfg(unix)]
 fn ending() -> &'static [i32] {
-    static HEEDED: std::sync::LazyLock<Vec<i32>> = std::sync::LazyLock::new(|| {
-        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-        ENDING
-            .into_iter()
-            .filter(|signal| !ignores(&status, *signal))
-            .collect()
-    });
+    static HEEDED: std::sync::LazyLock<Vec<i32>> = std::sync::LazyLock::new(heeded);
     &HEEDED
 }
 
+#[cfg(target_os = "macos")]
+fn heeded() -> Vec<i32> {
+    heeded_when_raised().unwrap_or_else(|| ENDING.to_vec())
+}
+
+#[cfg(target_os = "macos")]
+fn heeded_when_raised() -> Option<Vec<i32>> {
+    use nix::sys::pthread::{pthread_kill, pthread_self};
+    use nix::sys::signal::{SigSet, SigmaskHow, Signal};
+    let last = Signal::SIGWINCH;
+    let seen = std::sync::Arc::new(AtomicBool::new(false));
+    _ = signal_hook::flag::register(last as i32, seen).ok()?;
+    let mut raised = signals();
+    raised.add(last);
+    let before = raised.thread_swap_mask(SigmaskHow::SIG_BLOCK).ok()?;
+    let mut heeded = Vec::new();
+    let sent = raised
+        .iter()
+        .all(|signal| pthread_kill(pthread_self(), signal).is_ok());
+    while sent && let Ok(signal) = raised.wait() {
+        if signal == last {
+            break;
+        }
+        heeded.push(signal as i32);
+    }
+    before.thread_set_mask().ok()?;
+    sent.then_some(heeded)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn heeded() -> Vec<i32> {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    ENDING
+        .into_iter()
+        .filter(|signal| !ignores(&status, *signal))
+        .collect()
+}
+
 #[cfg(unix)]
+fn signals() -> nix::sys::signal::SigSet {
+    ENDING
+        .iter()
+        .filter_map(|signal| nix::sys::signal::Signal::try_from(*signal).ok())
+        .collect()
+}
+
+#[cfg(unix)]
+pub(crate) fn hold_signals() {
+    _ = signals().thread_block();
+}
+
+#[cfg(unix)]
+pub(crate) fn let_signals_through() {
+    _ = signals().thread_unblock();
+}
+
+#[cfg(all(unix, any(test, not(target_os = "macos"))))]
 fn ignores(status: &str, signal: i32) -> bool {
     status
         .lines()
@@ -845,6 +946,39 @@ pub(crate) fn watch_signals() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nothing_starts_once_the_gate_is_closed() {
+        let gate = super::Gate(std::sync::RwLock::new(()));
+        let passed = std::sync::atomic::AtomicBool::new(false);
+        let starting = gate.pass();
+        assert!(gate.close(Duration::from_millis(5)).is_none());
+        drop(starting);
+        std::thread::scope(|scope| {
+            let closed = gate.close(Duration::from_secs(5));
+            assert!(closed.is_some());
+            _ = scope.spawn(|| {
+                let _starting = gate.pass();
+                passed.store(true, std::sync::atomic::Ordering::SeqCst);
+            });
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!passed.load(std::sync::atomic::Ordering::SeqCst));
+            drop(closed);
+        });
+        assert!(passed.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_nested_rasp_forgets_the_restart_of_this_one() {
+        let command = super::rasp().unwrap();
+        for name in ["RASP_CRASH_RESTARTED", "RASP_CRASH_STATE"] {
+            assert!(
+                command
+                    .get_envs()
+                    .any(|(key, value)| key == name && value.is_none())
+            );
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn reads_which_signals_are_ignored() {

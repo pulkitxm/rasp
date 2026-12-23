@@ -6,6 +6,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use serde::{Deserialize, Serialize};
 
 pub const ENGINE_LIMIT: usize = 10;
+pub const RUN_LIMIT: usize = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Crash {
@@ -105,6 +106,7 @@ mod exact {
 #[derive(Debug, Default)]
 struct Known {
     crashes: Vec<Crash>,
+    resolved: Vec<PathBuf>,
     stopped: Vec<String>,
     kept: BTreeMap<(String, PathBuf), String>,
 }
@@ -141,9 +143,18 @@ fn start(engine: &'static str, path: &Path, optional: bool) -> Working {
             });
         }
     });
+    rehearse(engine, path);
+    Working(())
+}
+
+#[cfg_attr(
+    not(debug_assertions),
+    expect(unused_variables, reason = "a release never crashes on purpose")
+)]
+#[inline]
+pub fn rehearse(engine: &str, path: &Path) {
     #[cfg(debug_assertions)]
     planned::crash(engine, path);
-    Working(())
 }
 
 pub fn working(engine: &'static str, path: &Path) -> Option<Working> {
@@ -163,18 +174,32 @@ pub fn current() -> Option<Work> {
         .flatten()
 }
 
-pub fn recall(earlier: Earlier) {
+fn stops(crashes: &[Crash]) -> Vec<String> {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-    for crash in &earlier.crashes {
-        *counts.entry(&crash.engine).or_default() += 1;
+    for (earlier, crash) in crashes.iter().enumerate() {
+        let count = counts.entry(&crash.engine).or_default();
+        *count += if earlier < RUN_LIMIT { 1 } else { ENGINE_LIMIT };
     }
-    let stopped = counts
+    counts
         .into_iter()
         .filter(|(_, count)| *count >= ENGINE_LIMIT)
         .map(|(engine, _)| engine.to_owned())
-        .collect();
+        .collect()
+}
+
+fn resolved(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+pub fn recall(earlier: Earlier) {
+    let stopped = stops(&earlier.crashes);
     drop(
         KNOWN.set(Known {
+            resolved: earlier
+                .crashes
+                .iter()
+                .map(|crash| resolved(&crash.path))
+                .collect(),
             crashes: earlier.crashes,
             stopped,
             kept: earlier
@@ -197,13 +222,29 @@ pub fn stopped() -> &'static [String] {
 }
 
 #[must_use]
-pub fn left_out(engine: &str, path: &Path) -> Option<String> {
+pub fn same_file(one: &Path, other: &Path) -> bool {
+    one == other || resolved(one) == resolved(other)
+}
+
+fn crash_of(engine: &str, path: &Path) -> Option<&'static Crash> {
     let known = KNOWN.get()?;
-    if let Some(crash) = known
+    let mut crashes = known
         .crashes
         .iter()
-        .find(|crash| crash.engine == engine && crash.path == path)
-    {
+        .zip(&known.resolved)
+        .filter(|(crash, _)| crash.engine == engine)
+        .peekable();
+    _ = crashes.peek()?;
+    let path = resolved(path);
+    crashes
+        .find(|(_, crashed)| **crashed == path)
+        .map(|(crash, _)| crash)
+}
+
+#[must_use]
+pub fn left_out(engine: &str, path: &Path) -> Option<String> {
+    let known = KNOWN.get()?;
+    if let Some(crash) = crash_of(engine, path) {
         return Some(format!("{engine} crashed: {}", crash.reason));
     }
     known
@@ -211,8 +252,12 @@ pub fn left_out(engine: &str, path: &Path) -> Option<String> {
         .iter()
         .any(|stopped| stopped == engine)
         .then(|| {
-            let crashes = crashes_of(engine);
-            format!("{engine} crashed on {crashes} other files, so it was stopped")
+            let files = if crashes_of(engine) == 1 {
+                "another file".to_owned()
+            } else {
+                format!("{} other files", crashes_of(engine))
+            };
+            format!("{engine} crashed on {files}, so it was stopped")
         })
 }
 
@@ -225,6 +270,12 @@ pub fn crashes_of(engine: &str) -> usize {
 }
 
 #[must_use]
+pub fn crashed(path: &Path) -> bool {
+    let known = KNOWN.get().filter(|known| !known.resolved.is_empty());
+    known.is_some_and(|known| known.resolved.contains(&resolved(path)))
+}
+
+#[must_use]
 pub fn looked_at(engine: &str, files: &[PathBuf]) -> usize {
     files
         .iter()
@@ -233,6 +284,7 @@ pub fn looked_at(engine: &str, files: &[PathBuf]) -> usize {
 }
 
 pub fn tell(engine: &str, path: &Path) {
+    let path = crash_of(engine, path).map_or(path, |crash| &crash.path);
     TOLD.lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push((engine.to_owned(), path.to_path_buf()));
@@ -354,17 +406,40 @@ mod tests {
         assert_eq!(serde_json::from_str::<Crash>(&text).unwrap(), crash);
     }
 
-    #[test]
-    fn a_crash_leaves_out_one_file_and_ten_stop_the_engine() {
-        let crash = |engine: &str, path: String| Crash {
+    fn crash(engine: &str, path: String) -> Crash {
+        Crash {
             engine: engine.to_owned(),
             path: path.into(),
             reason: "boom".to_owned(),
+        }
+    }
+
+    #[test]
+    fn after_many_crashes_the_next_one_stops_its_engine() {
+        let crashes = |count: usize| -> Vec<Crash> {
+            (0..count)
+                .map(|n| crash(&format!("engine {}", n % 5), format!("{n}.css")))
+                .collect()
         };
+        assert_eq!(stops(&crashes(RUN_LIMIT)), Vec::<String>::new());
+        assert_eq!(stops(&crashes(RUN_LIMIT + 2)), ["engine 0", "engine 1"]);
+        let mut late = crashes(RUN_LIMIT);
+        late.push(crash("new", "a.css".to_owned()));
+        assert_eq!(stops(&late), ["new"]);
+    }
+
+    #[test]
+    fn a_crash_leaves_out_one_file_and_ten_stop_the_engine() {
+        let folder = tempfile::tempdir().unwrap();
+        let real = folder.path().join("a.sql");
+        std::fs::write(&real, "").unwrap();
+        std::fs::create_dir(folder.path().join("sub")).unwrap();
+        let other_name = folder.path().join("sub").join("..").join("a.sql");
         let mut crashes: Vec<Crash> = (0..ENGINE_LIMIT)
             .map(|n| crash("ruff", format!("{n}.py")))
             .collect();
         crashes.push(crash("sqruff", "a.sql".to_owned()));
+        crashes.push(crash("spell", real.to_string_lossy().into_owned()));
         keep("fmt", Path::new("new"), "3".to_owned());
         recall(Earlier {
             crashes,
@@ -379,6 +454,12 @@ mod tests {
             "sqruff crashed: boom"
         );
         assert_eq!(left_out("sqruff", Path::new("b.sql")), None);
+        assert!(left_out("spell", &other_name).is_some());
+        assert!(crashed(&other_name));
+        assert!(!crashed(Path::new("b.sql")));
+        assert_eq!(untold().len(), ENGINE_LIMIT + 2);
+        tell("spell", &other_name);
+        assert_eq!(untold().len(), ENGINE_LIMIT + 1);
         assert_eq!(left_out("fmt", Path::new("a.sql")), None);
         assert!(left_out("ruff", Path::new("other.py")).is_some());
         assert_eq!(stopped(), ["ruff"]);

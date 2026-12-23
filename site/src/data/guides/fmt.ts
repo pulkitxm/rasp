@@ -315,7 +315,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "A crash does not stop a run. When a tool inside rasp panics on a file, rasp starts again without that one file for that one tool, formats everything else, names the tool and the file, and exits `2`. A tool that crashes on ten files is stopped for the rest of the run, and the files it did not get to are named too. Set `RASP_CRASH_DETAILS=1` to see where it crashed.",
+        "A crash does not stop a run. When a tool inside rasp panics on a file, rasp starts again without that one file for that one tool, formats everything else, names the tool and the file, and exits `2`. A tool that crashes on ten files, or on one more file after twenty crashes in the same run, is stopped for the rest of the run, and the files it did not get to are named too. Set `RASP_CRASH_DETAILS=1` to see where it crashed.",
         "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code.",
       ],
     },

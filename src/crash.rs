@@ -32,17 +32,45 @@ static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
 
 pub(crate) fn watch() {
-    if std::env::var(RESTARTED).is_ok_and(|by| cfg!(not(unix)) || by == process()) {
+    if started_again() {
         match std::env::var_os(STATE).and_then(|path| earlier(Path::new(&path))) {
             Some(earlier) => rasp_crash::recall(earlier),
             None => STUCK.store(true, Ordering::Release),
         }
+        crate::child::let_signals_through();
     }
     std::panic::set_hook(Box::new(crashed));
 }
 
-fn process() -> String {
-    std::process::id().to_string()
+pub(crate) fn forget_restarts(command: &mut Command) {
+    _ = command.env_remove(RESTARTED).env_remove(STATE);
+}
+
+fn started_again() -> bool {
+    std::env::var(RESTARTED).is_ok_and(|by| {
+        by.parse().is_ok_and(|by| Some(by) == started_by()) && std::env::var_os(STATE).is_some()
+    })
+}
+
+#[cfg(unix)]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the other systems may not know which process it was"
+)]
+fn started_by() -> Option<u32> {
+    Some(std::process::id())
+}
+
+#[cfg(not(unix))]
+fn started_by() -> Option<u32> {
+    let this = sysinfo::get_current_pid().ok()?;
+    let mut system = sysinfo::System::new();
+    _ = system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&[this]),
+        true,
+        sysinfo::ProcessRefreshKind::nothing(),
+    );
+    Some(system.process(this)?.parent()?.as_u32())
 }
 
 fn earlier(folder: &Path) -> Option<Earlier> {
@@ -116,6 +144,7 @@ fn crashed(info: &PanicHookInfo<'_>) {
     if LEADING.swap(true, Ordering::AcqRel) {
         stay_here();
     }
+    let _idle = crate::child::stop_starting();
     crate::child::watch_signals();
     let quiet = stop_printing();
     let written = rasp_write::wait_and_block();
@@ -146,6 +175,9 @@ fn crashed(info: &PanicHookInfo<'_>) {
     say(&format!(
         "rasp: {place}: {reason}{stuck}; please report it at {ISSUES}"
     ));
+    for crash in rasp_crash::untold() {
+        say(&format!("rasp: {}", line(crash)));
+    }
     if let Some((let_go, holder)) = quiet {
         drop(let_go);
         drop(holder.join());
@@ -215,10 +247,9 @@ fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
         .unwrap_or_else(PoisonError::into_inner)
         .drain(..)
     {
-        if !crashes
-            .iter()
-            .any(|known| (&known.engine, &known.path) == (&crash.engine, &crash.path))
-        {
+        if !crashes.iter().any(|known| {
+            known.engine == crash.engine && rasp_crash::same_file(&known.path, &crash.path)
+        }) {
             crashes.push(crash);
         }
     }
@@ -231,13 +262,16 @@ fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
     _ = command
         .args(std::env::args_os().skip(1))
         .env(STATE, folder.path())
-        .env(RESTARTED, process());
+        .env(RESTARTED, std::process::id().to_string());
+    crate::child::hold_signals();
     if crate::child::interrupted() {
         drop(folder);
         drop(written);
         stay_here();
     }
-    Err(replace_with(&mut command).into())
+    let error = replace_with(&mut command, folder.path());
+    crate::child::let_signals_through();
+    Err(error.into())
 }
 
 fn save(state: &[u8]) -> std::io::Result<tempfile::TempDir> {
@@ -268,7 +302,7 @@ fn this_program() -> std::io::Result<PathBuf> {
 }
 
 #[cfg(unix)]
-fn replace_with(command: &mut Command) -> std::io::Error {
+fn replace_with(command: &mut Command, _: &Path) -> std::io::Error {
     use std::os::unix::process::CommandExt as _;
     if let Some(name) = std::env::args_os().next() {
         _ = command.arg0(name);
@@ -277,9 +311,10 @@ fn replace_with(command: &mut Command) -> std::io::Error {
 }
 
 #[cfg(not(unix))]
-fn replace_with(command: &mut Command) -> std::io::Error {
+fn replace_with(command: &mut Command, state: &Path) -> std::io::Error {
     match command.status() {
         Ok(status) => {
+            remove_state(state);
             remove_folders();
             end(status.code().unwrap_or(2))
         }
@@ -332,23 +367,15 @@ fn line(crash: &Crash) -> String {
 
 fn stopped_line(engine: &str) -> String {
     format!(
-        "{engine} crashed on {} files, so it was stopped and did not finish the others",
-        rasp_crash::crashes_of(engine)
+        "{engine} crashed on {}, so it was stopped and did not finish the others",
+        crate::style::plural(rasp_crash::crashes_of(engine), "file")
     )
 }
 
 pub(crate) fn without_crashes(files: &HashSet<PathBuf>) -> usize {
-    let resolved = |path: &Path| path.canonicalize().ok();
-    let crashed: HashSet<PathBuf> = rasp_crash::crashes()
-        .iter()
-        .filter_map(|crash| resolved(&crash.path))
-        .collect();
-    if crashed.is_empty() {
-        return files.len();
-    }
     files
         .iter()
-        .filter(|file| resolved(file).is_none_or(|file| !crashed.contains(&file)))
+        .filter(|file| !rasp_crash::crashed(file))
         .count()
 }
 

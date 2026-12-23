@@ -384,14 +384,9 @@ fn a_state_file_of_another_process_is_not_read() {
         .env("RASP_CRASH_RESTARTED", "1")
         .output()
         .unwrap();
-    assert_eq!(
-        output.status.code(),
-        if cfg!(unix) { Some(0) } else { Some(2) },
-        "{}",
-        text(&output)
-    );
-    assert_eq!(state.exists(), cfg!(unix));
-    assert_eq!(folder.exists(), cfg!(unix));
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert!(state.exists());
+    assert_ne!(project.read("a.css"), "a{b:c;}");
 }
 
 #[test]
@@ -944,18 +939,33 @@ fn doctor_does_not_compare_with_a_base_that_ruff_failed_on() {
 }
 
 #[cfg(unix)]
-#[test]
-fn a_signal_during_a_restart_ends_the_run() {
-    use std::os::unix::process::ExitStatusExt as _;
-    let files: Vec<(String, &str)> = (0..300).map(|n| (format!("a{n}.css"), "a{b:c;}")).collect();
-    let files: Vec<(&str, &str)> = files
+fn many_files() -> Vec<(String, &'static str)> {
+    (0..300).map(|n| (format!("a{n}.css"), "a{b:c;}")).collect()
+}
+
+#[cfg(unix)]
+fn borrowed<'a>(files: &'a [(String, &'a str)]) -> Vec<(&'a str, &'a str)> {
+    files
         .iter()
         .map(|(name, text)| (name.as_str(), *text))
-        .collect();
+        .collect()
+}
+
+#[cfg(unix)]
+fn send(child: &std::process::Child, signal: nix::sys::signal::Signal) {
+    let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
+    _ = nix::sys::signal::kill(pid, signal);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_signal_during_a_restart_ends_the_run_and_leaves_nothing_behind() {
+    use std::os::unix::process::ExitStatusExt as _;
+    let files = many_files();
     let mut sent = 0;
     let mut ended = 0;
     for round in 0..40 {
-        let project = Project::new(&files);
+        let project = Project::new(&borrowed(&files));
         let mut child = project
             .command(&["fmt", "."])
             .env("RASP_CRASH_ON", "the CSS formatter=a7.css")
@@ -963,18 +973,14 @@ fn a_signal_during_a_restart_ends_the_run() {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let restarts = || {
+        let left = || {
             std::fs::read_dir(project.scratch.path())
                 .unwrap()
                 .flatten()
-                .any(|entry| {
-                    entry
-                        .file_name()
-                        .to_string_lossy()
-                        .starts_with("rasp-crash-")
-                })
+                .map(|entry| entry.path())
+                .collect::<Vec<PathBuf>>()
         };
-        while !restarts() && child.try_wait().unwrap().is_none() {
+        while left().is_empty() && child.try_wait().unwrap().is_none() {
             std::thread::yield_now();
         }
         std::thread::sleep(std::time::Duration::from_micros(round * 40));
@@ -982,9 +988,9 @@ fn a_signal_during_a_restart_ends_the_run() {
             continue;
         }
         sent += 1;
-        let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
-        nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+        send(&child, nix::sys::signal::Signal::SIGTERM);
         let status = child.wait().unwrap();
+        assert_eq!(left(), Vec::<PathBuf>::new(), "round {round}");
         if status.signal() == Some(15) {
             ended += 1;
         } else {
@@ -1004,15 +1010,11 @@ fn a_signal_during_a_restart_ends_the_run() {
     );
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[test]
 fn a_signal_that_rasp_was_told_to_ignore_stays_ignored_after_a_crash() {
-    let files: Vec<(String, &str)> = (0..300).map(|n| (format!("a{n}.css"), "a{b:c;}")).collect();
-    let files: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(name, text)| (name.as_str(), *text))
-        .collect();
-    let project = Project::new(&files);
+    let files = many_files();
+    let project = Project::new(&borrowed(&files));
     let mut command = Command::new("sh");
     let inherited = project.command(&["fmt", "."]);
     for (name, value) in inherited.get_envs() {
@@ -1022,28 +1024,91 @@ fn a_signal_that_rasp_was_told_to_ignore_stays_ignored_after_a_crash() {
         };
     }
     let mut child = command
-        .args(["-c", "trap '' HUP INT; exec \"$0\" fmt ."])
+        .args(["-c", "trap '' HUP INT; echo; exec \"$0\" fmt ."])
         .arg(binary())
         .current_dir(project.folder.path())
         .env("RASP_CRASH_ON", "the CSS formatter=a7.css")
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
+    let mut out = child.stdout.take().unwrap();
+    out.read_exact(&mut [0]).unwrap();
+    let rest = std::thread::spawn(move || std::io::copy(&mut out, &mut std::io::sink()));
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
             break status;
         }
-        let command = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-        if !command.starts_with(b"sh\0") {
-            _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGHUP);
-            _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGINT);
-        }
+        send(&child, nix::sys::signal::Signal::SIGHUP);
+        send(&child, nix::sys::signal::Signal::SIGINT);
         std::thread::sleep(std::time::Duration::from_millis(1));
     };
+    _ = rest.join().unwrap().unwrap();
     assert_eq!(status.code(), Some(2), "{status}");
     assert_ne!(project.read("a299.css"), "a{b:c;}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_signal_that_rasp_heeds_ends_a_run_that_is_not_crashing() {
+    use nix::sys::signal::Signal;
+    use std::os::unix::process::ExitStatusExt as _;
+    let project = Project::new(&[("a.py", "a = 1\n")]);
+    for signal in [Signal::SIGHUP, Signal::SIGINT, Signal::SIGTERM] {
+        let mut child = project
+            .command(&["lint", "--watch", "."])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = child.stderr.take().unwrap();
+        said.read_exact(&mut [0]).unwrap();
+        send(&child, signal);
+        let status = child.wait().unwrap();
+        assert_eq!(status.signal(), Some(signal as i32), "{status}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_has_two_names_is_left_out_once() {
+    let project = Project::new(&[("real/a.css", "a{b:c;}"), ("b.css", "a{b:c;}")]);
+    std::os::unix::fs::symlink(project.path("real"), project.path("link")).unwrap();
+    let output = project.rasp(
+        &["fmt", "real/a.css", "link/a.css", "b.css"],
+        "the CSS formatter=a.css",
+    );
+    assert_left_out(&output, "the CSS formatter", "a.css");
+    assert_ne!(project.read("b.css"), "a{b:c;}");
+}
+
+#[test]
+fn many_crashes_of_many_engines_end_soon() {
+    let engines = [
+        ("css", "the CSS formatter"),
+        ("json", "the JSON formatter"),
+        ("yaml", "the YAML formatter"),
+        ("toml", "the TOML formatter"),
+        ("md", "the Markdown formatter"),
+    ];
+    let mut files: Vec<(String, &str)> = engines
+        .iter()
+        .flat_map(|(kind, _)| (0..9).map(move |n| (format!("f{n}.{kind}"), "")))
+        .collect();
+    files.push(("a.js".to_owned(), "a\n"));
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    let project = Project::new(&files);
+    let crashes: Vec<String> = engines
+        .iter()
+        .map(|(kind, engine)| format!("{engine}=.{kind}"))
+        .collect();
+    let output = project.rasp(&["fmt", "."], &crashes.join(","));
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert_eq!(project.read("a.js"), "a;\n");
+    assert!(times(&output, "so it was stopped") > 0, "{}", text(&output));
 }
 
 #[cfg(unix)]
