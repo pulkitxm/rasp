@@ -25,6 +25,8 @@ struct Gate(RwLock<()>);
 static STARTING: Gate = Gate(RwLock::new(()));
 
 const LONGEST_START: Duration = Duration::from_secs(5);
+#[cfg(unix)]
+const LONGEST_START_AT_AN_END: Duration = Duration::from_secs(1);
 
 impl Gate {
     fn pass(&self) -> RwLockReadGuard<'_, ()> {
@@ -985,6 +987,7 @@ pub(crate) fn watch_signals() {
             .name("rasp-signals".to_owned())
             .spawn(move || {
                 if let Some(signal) = signals.forever().next() {
+                    let _idle = STARTING.close(LONGEST_START_AT_AN_END);
                     end_all();
                     let _written = rasp_write::wait_and_block();
                     drop(signal_hook::low_level::emulate_default_handler(signal));

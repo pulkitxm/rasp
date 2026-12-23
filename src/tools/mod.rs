@@ -1114,8 +1114,11 @@ pub(crate) fn lint(
     outcome.diagnostics.sort();
     outcome.files_checked = files
         .iter()
-        .filter_map(|file| linter(file))
-        .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| needed.is_met()))
+        .filter_map(|file| Some((file, linter(file)?)))
+        .filter(|(_, engine)| requirement(*engine).is_none_or(|(needed, _)| needed.is_met()))
+        .filter(|(file, engine)| {
+            !rasp_crash::crashed(file) && rasp_crash::left_out(engine.tool(), file).is_none()
+        })
         .count();
     outcome.duration = started.elapsed();
     outcome.failed = failures

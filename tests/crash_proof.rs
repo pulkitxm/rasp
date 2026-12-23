@@ -1313,6 +1313,19 @@ fn files_of_a_stopped_engine_are_not_counted_as_checked() {
 }
 
 #[test]
+fn crashed_files_are_not_counted_as_checked_without_python_and_javascript() {
+    let project = Project::new(&[
+        ("a.sql", "SELECT a FROM b\n"),
+        ("b.sql", "SELECT a FROM b\n"),
+        ("c.sql", "SELECT a FROM b\n"),
+    ]);
+    for (crashes, checked) in [("", 3), ("sqruff=b.sql", 2), ("sqruff=.sql", 0)] {
+        let output = project.rasp(&["lint", "--output-format", "json", "."], crashes);
+        assert_eq!(json(&output)["filesChecked"], checked, "{}", text(&output));
+    }
+}
+
+#[test]
 fn a_name_behind_a_file_that_was_left_out_is_not_called_missing() {
     let project = Project::new(&[
         (
