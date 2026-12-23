@@ -65,15 +65,16 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
                     self.id(),
                 ]
             );
+            let type_parameters = self.type_parameters();
+            write!(f, group(&type_parameters));
             if self.id.is_some() && self.this_param.is_none() {
                 write_comments_behind_empty_parameters(
                     &self.params,
                     self.return_type.as_deref(),
-                    self.body.is_some() && self.type_parameters.is_none(),
+                    self.body.is_some(),
                     f,
                 );
             }
-            write!(f, group(&self.type_parameters()));
             if self.body.is_none() || self.id.is_some() {
                 write_comments_in_front_of_parameters(&self.params, self.this_param.as_deref(), f);
             }

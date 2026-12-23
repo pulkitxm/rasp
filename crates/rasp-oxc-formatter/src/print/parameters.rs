@@ -327,6 +327,8 @@ fn write_comments_behind_last_parameter<'a>(
         )
     } else if matches!(list.parent(), AstNodes::Function(function) if function.body.is_some())
         && !comments.has_comment_before(list.span.end)
+        // Behind a line comment it would need a line of its own
+        && comments.all_comments_in_range(parameter.end, list.span.end).len() == 0
     {
         block_comments_in_front_of_body(list, f)
     } else {
@@ -345,7 +347,11 @@ fn block_comments_in_front_of_body<'a>(
     let run = comments.end_of_line_comments_after(list.span.end);
     let count = run
         .iter()
-        .take_while(|comment| comment.is_block() && !comments.is_type_cast_comment(comment))
+        .take_while(|comment| {
+            comment.is_block()
+                && !comments.is_type_cast_comment(comment)
+                && !comments.is_suppression_comment(comment)
+        })
         .count();
     &run[..count]
 }

@@ -861,23 +861,26 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
     return_type: Option<AstNode<'_, 'a, TSTypeAnnotation<'a>>>,
     f: &mut JsFormatter<'_, 'a>,
 ) {
+    write!(f, type_parameters);
     // Behind a computed name, Prettier prints the comment into the brackets.
     // The value of an object method starts at the `(` in TypeScript, so the comment stays there.
     if this_param.is_none()
         && return_type.is_none()
         && matches!(
             params.parent(),
-            AstNodes::Function(function) if function.body.is_some()
-                && (matches!(function.parent(), AstNodes::MethodDefinition(_))
-                    || !f.context().source_type().is_typescript())
+            AstNodes::Function(function) if function.body.is_some() && match function.parent() {
+                AstNodes::MethodDefinition(method) => {
+                    !method.key.is_expression() && !method.optional
+                }
+                AstNodes::ObjectMethodProperty(method) => {
+                    !method.key.is_expression() && !f.context().source_type().is_typescript()
+                }
+                _ => false,
+            }
         )
-        && !f.source_text().as_bytes()[..params.span.start as usize]
-            .trim_ascii_end()
-            .ends_with(b"]")
     {
         write_comments_behind_empty_parameters(params, None, true, f);
     }
-    write!(f, type_parameters);
     // Behind a private name a comment only moves if a line comment breaks the parameters: `#a(/* b */⏎ c) {}`
     let stays_behind_parenthesis =
         matches!(
