@@ -253,7 +253,9 @@ impl<'a> Comments<'a> {
             + self.inner[self.printed_count..].partition_point(|c| c.span.start < end_pos);
         // Only update if we're actually limiting the view
         if limit_index < self.inner.len() {
-            self.view_limit = Some(limit_index);
+            // A limit inside another one never shows what the outer one hides
+            self.view_limit =
+                Some(original_limit.map_or(limit_index, |limit| limit.min(limit_index)));
         }
         original_limit
     }
@@ -515,13 +517,23 @@ impl<'a> Comments<'a> {
                 // `A || /* @type {Number} */ (B)`:
                 //      ^^^^^^^^^^^^^^^^^^^^^^^^
                 // Type cast comments should always be treated as leading comment to the following node,
-                // with the JSDoc comment they touch: `*//**`
+                // with the JSDoc comments they touch (`*//**`)
+                // and those of several lines behind a token that cannot start a line in a type
+                let end = preceding_span.end;
+                let gap = source_text.bytes_range(end, end.max(comment.span.start));
+                let gap = gap.trim_ascii_start();
+                let keeps_lines =
+                    [&b"extends"[..], b"is", b"["].iter().any(|token| gap.starts_with(token));
+                gap_end = comment.span.start;
                 while let Some(previous) = comments[trailing_count..comment_index].last()
-                    && previous.span.end == comments[comment_index].span.start
-                    && is_jsdoc_comment(previous)
+                    && (keeps_lines && previous.is_multiline_block()
+                        || previous.span.end == gap_end && is_jsdoc_comment(previous))
                 {
                     comment_index -= 1;
-                    gap_end = comments[comment_index].span.start;
+                    gap_end = previous.span.start;
+                }
+                if comment_index > trailing_count {
+                    gap_end = following_span_start;
                 }
                 break;
             } else if comment.preceded_by_newline() {
@@ -609,6 +621,8 @@ impl<'a> Comments<'a> {
                     && comment.followed_by_newline()
                     && !self.is_type_cast_comment(comment)
                     && !self.is_suppression_comment(comment)
+                    && !comment.is_pure()
+                    && !comment.is_no_side_effects()
             })
             .count();
         &comments[..count]
