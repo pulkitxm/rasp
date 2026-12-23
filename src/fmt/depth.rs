@@ -1,4 +1,5 @@
 pub(crate) const MAX_NESTING: usize = 1000;
+pub(crate) const MAX_UNCLOSED: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Syntax {
@@ -114,6 +115,50 @@ fn plain(bytes: &[u8], comments: Comments) -> usize {
         };
     }
     deepest
+}
+
+pub(crate) fn unclosed_in_css(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let mut blocks = Vec::new();
+    let mut open = 0_usize;
+    let mut most = 0_usize;
+    let mut index = 0;
+    while let Some(&byte) = bytes.get(index) {
+        let next = bytes.get(index + 1).copied();
+        let starts_comment = || {
+            index == 0
+                || bytes.get(index - 1).is_some_and(|before| {
+                    before.is_ascii_whitespace() || matches!(before, b';' | b'{' | b'}' | b'/')
+                })
+        };
+        index = match byte {
+            b'"' | b'\'' => skip_quoted(bytes, index),
+            b'\\' => index + 2,
+            b'/' if next == Some(b'*') => {
+                find(bytes, index + 2, b"*/").map_or(bytes.len(), |at| at + 2)
+            }
+            b'/' if next == Some(b'/') && starts_comment() => line_end(bytes, index),
+            b'(' => {
+                open += 1;
+                index + 1
+            }
+            b')' => {
+                open = open.saturating_sub(1);
+                index + 1
+            }
+            b'{' => {
+                blocks.push(std::mem::take(&mut open));
+                index + 1
+            }
+            b'}' => {
+                most = most.max(open);
+                open = blocks.pop().unwrap_or_default();
+                index + 1
+            }
+            _ => index + 1,
+        };
+    }
+    blocks.into_iter().fold(most.max(open), usize::max)
 }
 
 struct Indents(Vec<usize>);

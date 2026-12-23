@@ -379,6 +379,12 @@ pub(crate) fn format_text(
             depth::MAX_NESTING
         );
     }
+    if kind.group() == Group::Css && depth::unclosed_in_css(text) > depth::MAX_UNCLOSED {
+        bail!(
+            "more than {} brackets are opened and never closed",
+            depth::MAX_UNCLOSED
+        );
+    }
     match kind {
         #[cfg(feature = "python")]
         Kind::Python => python::format(path, text, options),

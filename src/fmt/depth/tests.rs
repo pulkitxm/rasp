@@ -1,4 +1,4 @@
-use super::{MAX_NESTING, Syntax, nesting};
+use super::{MAX_NESTING, Syntax, nesting, unclosed_in_css};
 
 const JS: Syntax = Syntax::Script { jsx: true };
 const TS: Syntax = Syntax::Script { jsx: false };
@@ -344,5 +344,26 @@ fn hidden_depth_is_still_counted() {
             nesting(&text, syntax) > MAX_NESTING,
             "{syntax:?} missed depth in {text:.120}"
         );
+    }
+}
+
+#[test]
+fn counts_brackets_that_css_never_closes() {
+    let many = "(".repeat(20);
+    let fonts = "url(//a.b/c), ".repeat(20);
+    for (text, unclosed) in [
+        (format!("a {{ b: {many} }}"), 20),
+        (format!("a {{ b: {many}"), 20),
+        (format!("{many} {{ b: c }}"), 20),
+        (format!("$a: {many}{};", ")".repeat(18)), 2),
+        (format!("a {{ b: {many}{} }}", ")".repeat(20)), 0),
+        (format!("a {{ b: \"{many}\"; c: '{many}' }}"), 0),
+        (format!("/* {many} */ a {{ b: c; // {many}\n }}"), 0),
+        (format!("a {{ b: c;//{many}\r\n }}"), 0),
+        (format!("a {{ src: {fonts}local(b) }}"), 0),
+        ("a { b: ( }\n".repeat(20), 1),
+        (String::new(), 0),
+    ] {
+        assert_eq!(unclosed_in_css(&text), unclosed, "{text}");
     }
 }
