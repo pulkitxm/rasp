@@ -34,8 +34,6 @@ const LIST_ELEMENTS: &[Kind] = &[
 #[derive(Default)]
 pub struct KtlintSuppressionRule {
     only: Option<Vec<String>>,
-    careful: bool,
-    keeps_directives: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -555,8 +553,6 @@ impl KtlintSuppressionRule {
 impl Rule for KtlintSuppressionRule {
     fn before_first_node(&mut self, config: &Config) {
         self.only.clone_from(&config.only);
-        self.careful = config.careful;
-        self.keeps_directives = config.keeps_directives;
     }
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
@@ -566,9 +562,6 @@ impl Rule for KtlintSuppressionRule {
         let Some(found) = directive(tree, node) else {
             return Ok(());
         };
-        if self.keeps_directives || (self.careful && !names_only_rules(&found.rules)) {
-            return Ok(());
-        }
         let message = match found.action {
             Action::Enable => {
                 "Directive 'ktlint-enable' is obsolete after migrating to suppress annotations"

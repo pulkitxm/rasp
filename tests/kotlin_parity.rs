@@ -618,7 +618,12 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
     let printed = String::from_utf8_lossy(&run.stderr) + String::from_utf8_lossy(&run.stdout);
     let got: Vec<_> = files.iter().map(|rel| read(&root, rel)).collect();
     drop(rasp(&root, &["fmt", "."]));
-    format();
+    let later: Vec<Vec<_>> = (0..4)
+        .map(|_| {
+            format();
+            files.iter().map(|rel| read(&expected, rel)).collect()
+        })
+        .collect();
     let mut refused = 0;
     let mut settled = 0;
     let mut kept_bars = 0;
@@ -647,7 +652,7 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
         } else if bars(&first[index]) < bars(&before[index]) {
             assert_eq!(bars(&got[index]), bars(&before[index]), "{rel} lost a bar");
             kept_bars += 1;
-        } else if read(&expected, rel) != first[index] {
+        } else if later.iter().any(|texts| texts[index] == got[index]) {
             settled += 1;
         } else if unended(&got[index]) == unended(&first[index]) {
             joined += 1;

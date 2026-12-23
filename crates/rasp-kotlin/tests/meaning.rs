@@ -28,11 +28,21 @@ fn broken_by_ktlint(source: &str, kept: &str) -> String {
     text
 }
 
+fn refused(source: &str, reason: &str) {
+    let failure = format(source, "A.kt", &config()).unwrap_err();
+    assert!(failure.message.ends_with(reason), "{}", failure.message);
+}
+
+const COMMENT: &str = "change the text of a comment in this file";
+const SUPPRESSES: &str = "change what this file suppresses";
+
 #[test]
-fn the_reason_behind_a_directive_is_kept() {
+fn the_reason_behind_a_directive_is_not_lost() {
     let note = "// ktlint-disable max-line-length because the link is long";
     let source = format!("fun  a() = 1 {note}\n");
-    broken_by_ktlint(&source, note);
+    let raw = format_once(&source, "A.kt", &config()).unwrap();
+    assert!(!raw.contains("because"), "{raw}");
+    refused(&source, COMMENT);
     let (findings, _) = lint(&source, "A.kt", &config());
     assert!(
         findings
@@ -138,16 +148,6 @@ fn the_rest_of_a_file_is_formatted_when_one_rule_breaks_it() {
 }
 
 #[test]
-fn a_directive_with_a_reason_suppresses_nothing_else() {
-    let long = "x".repeat(150);
-    let source = format!(
-        "fun a(\n    b: Int, // ktlint-disable max-line-length see the ticket\n    c: Int,\n) {{\n    val  d = \"{long}\"\n}}\n"
-    );
-    let text = formatted(&source);
-    assert_eq!(text, source.replace("val  d", "val d"));
-}
-
-#[test]
 fn directives_protect_their_code_as_in_ktlint() {
     let source = "/* ktlint-disable */\nval table = listOf(\n    1,   0,\n    0,   1)\n\nfun f(a: Int) {\n    if (a > 0) {\n        println(a+1) // ktlint-disable op-spacing\n    }\n}\n";
     let text = formatted(source);
@@ -162,11 +162,57 @@ fn directives_protect_their_code_as_in_ktlint() {
 }
 
 #[test]
+fn a_comment_inside_a_suppression_is_not_lost() {
+    for source in [
+        "@Suppress(\n    \"unused\", // used by reflection\n)\nfun a() = 1 // ktlint-disable max-line-length\n",
+        "@Suppress(\"unused\" /* why */, \"b\")\nfun a() = 1 // ktlint-disable max-line-length\n",
+        "fun f(a: Int) {\n    @Suppress(\"unused\" /* why */)\n    a +  // ktlint-disable op-spacing\n        1\n}\n",
+    ] {
+        refused(source, COMMENT);
+        refused(&source.replace('\n', "\r\n"), COMMENT);
+    }
+    let source = "fun f(\n    @Suppress(\"unused\" /* why */) a: Int, // ktlint-disable max-line-length\n) = a\n";
+    let text = formatted(source);
+    assert!(
+        text.contains("/* why */") && text.contains("ktlint:standard"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_directive_without_a_replacement_is_not_lost() {
+    for source in [
+        "class A {\n    /* ktlint-disable paren-spacing */\n    val x = foo( 1)\n    /* ktlint-enable paren-spacing */\n    val y = foo( 1)\n}\n",
+        "class A {\n    /* ktlint-disable */\n    val x = foo( 1)\n    /* ktlint-enable */\n    val y = foo( 1)\n}\n",
+        "fun f(): Int { /* ktlint-disable paren-spacing */ return foo( 1) }\n",
+    ] {
+        refused(source, SUPPRESSES);
+    }
+}
+
+#[test]
+fn a_declaration_does_not_get_a_second_suppression() {
+    for source in [
+        "fun a(\n    b: Int = // ktlint-disable no-multi-spaces\n        1 + // ktlint-disable op-spacing\n            2,\n) = b\n",
+        "@[Suppress(\"unused\") Deprecated(\"x\")]\nfun a() = 1 // ktlint-disable max-line-length\n",
+        "class A {\n    @[Suppress(\"unused\") Deprecated(\"x\")]\n    fun a() = 1 // ktlint-disable max-line-length\n}\n",
+        "@file:[Suppress(\"unused\") JvmName(\"x\")]\n/* ktlint-disable max-line-length */\n\nfun a() = 1\n",
+    ] {
+        refused(source, SUPPRESSES);
+    }
+}
+
+#[test]
 fn an_annotation_with_named_values_stays_valid() {
     let source =
         "@Suppress(names = arrayOf(\"unused\"))\nfun  b() = 1 // ktlint-disable max-line-length\n";
-    let text = formatted(source);
-    assert_eq!(text, source.replace("fun  b", "fun b"));
+    assert!(format(source, "A.kt", &config()).is_err());
+    for name in ["Suppress", "kotlin.Suppress"] {
+        let source =
+            format!("@{name}(\"unused\")\nfun a() = 1 // ktlint-disable max-line-length\n");
+        let wanted = "@Suppress(\"ktlint:standard:max-line-length\", \"unused\")\nfun a() = 1\n";
+        assert_eq!(formatted(&source), wanted);
+    }
     let text = formatted(&source.replace("arrayOf(\"unused\")", "[\"unused\"]"));
     assert!(
         text.contains("@Suppress(\"ktlint:standard:max-line-length\", \"unused\")"),
@@ -182,8 +228,10 @@ fn a_directive_on_an_argument_is_replaced_unless_it_has_a_reason() {
         text.contains("@Suppress(\"ktlint:standard:max-line-length\")"),
         "{text}"
     );
-    let source = plain.replace("length\n", "length - see the ticket\n") + "\nval  d = 1\n";
-    assert_eq!(formatted(&source), source.replace("val  d", "val d"));
+    refused(
+        &plain.replace("length\n", "length - see the ticket\n"),
+        COMMENT,
+    );
 }
 
 #[test]
@@ -293,19 +341,6 @@ fn a_brace_below_a_comment_does_not_stop_the_other_rules() {
     assert_eq!(text, "fun f() =\n    // x\n    1\n");
     let text = formatted("class L { ; }\nval  b = 1 /* * x */\n");
     assert!(text.contains("val b = 1") && text.contains("* x"), "{text}");
-}
-
-#[test]
-fn a_directive_that_stays_does_not_stop_the_other_repairs() {
-    let named = "@Suppress(names = arrayOf(\"unused\"))\nfun  b() = 1 // ktlint-disable max-line-length\n\n";
-    let text = formatted(&(named.to_owned() + "val z = - -y\n"));
-    assert_eq!(text, named.replace("fun  b", "fun b") + "val z = - -y\n");
-    let unit = "class Unit\n\nfun e(): Unit {\n    return Unit()\n}\n";
-    let text = formatted(&(named.to_owned() + unit));
-    assert!(
-        text.contains("// ktlint-disable") && text.contains("e(): Unit"),
-        "{text}"
-    );
 }
 
 #[test]

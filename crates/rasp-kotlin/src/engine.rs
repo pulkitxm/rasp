@@ -758,26 +758,7 @@ fn format_safely(source: &str, path: &str, config: &Config) -> Result<String, Fa
     if formatted.as_ref().err().is_none_or(is_final) {
         return formatted;
     }
-    if let Some(text) = format_without_culprits(source, path, config)? {
-        return Ok(text);
-    }
-    let has_directives = ["ktlint-disable", "ktlint-enable"]
-        .iter()
-        .any(|directive| source.contains(directive));
-    if !has_directives {
-        return formatted;
-    }
-    let mut config = config.clone();
-    config.keeps_directives = true;
-    let kept = format_with_bars(source, path, &config);
-    if kept
-        .as_ref()
-        .err()
-        .is_none_or(|failure| failure.limit.is_some())
-    {
-        return kept;
-    }
-    format_without_culprits(source, path, &config)?.map_or(formatted, Ok)
+    format_without_culprits(source, path, config)?.map_or(formatted, Ok)
 }
 
 fn format_until_stable(source: &str, path: &str, config: &Config) -> Result<String, Failure> {

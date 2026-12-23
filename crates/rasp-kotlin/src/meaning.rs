@@ -70,6 +70,16 @@ fn is_in_expect_class(tree: &Tree, node: Node) -> bool {
         .any(|parent| tree.has_modifier(parent, EXPECT_KEYWORD))
 }
 
+fn is_suppress(tree: &Tree, entry: Node) -> bool {
+    tree.find_child(entry, CONSTRUCTOR_CALLEE)
+        .is_some_and(|name| {
+            matches!(
+                &*tree.text(name),
+                "Suppress" | "SuppressWarnings" | "kotlin.Suppress"
+            )
+        })
+}
+
 fn comment_text(tree: &Tree, node: Node) -> String {
     let text = tree.text(node);
     let content: String = match (tree.kind(node), text.strip_prefix("//")) {
@@ -307,12 +317,14 @@ impl Meaning {
     }
 
     fn suppressed(&mut self, tree: &Tree, node: Node) -> Option<Vec<String>> {
-        let name = tree
-            .find_child(node, CONSTRUCTOR_CALLEE)
-            .map(|name| tree.text(name))
-            .unwrap_or_default();
-        if !matches!(&*name, "Suppress" | "SuppressWarnings") {
+        if !is_suppress(tree, node) {
             return None;
+        }
+        let comments = tree
+            .descendants(node)
+            .filter(|part| COMMENTS.contains(tree.kind(*part)));
+        for comment in comments {
+            self.comment(tree, comment);
         }
         let arguments = tree
             .find_child(node, VALUE_ARGUMENT_LIST)
@@ -359,8 +371,23 @@ impl Meaning {
         }
     }
 
+    fn count_suppress(&mut self, tree: &Tree, owner: Node) {
+        let entries = tree
+            .children(owner)
+            .flat_map(|child| {
+                let is_list = tree.kind(child) == ANNOTATION;
+                let nested = is_list.then(|| tree.children(child));
+                std::iter::once(child).chain(nested.into_iter().flatten())
+            })
+            .filter(|entry| tree.kind(*entry) == ANNOTATION_ENTRY && is_suppress(tree, *entry))
+            .count();
+        if entries > 1 {
+            self.suppressions.push(format!("{entries} times"));
+        }
+    }
+
     fn annotated(&mut self, tree: &Tree, node: Node) {
-        let mut entries = 0;
+        self.count_suppress(tree, node);
         for child in tree.children(node) {
             if tree.kind(child) != ANNOTATION_ENTRY {
                 self.visit(tree, child);
@@ -368,16 +395,9 @@ impl Meaning {
             }
             match self.suppressed(tree, child) {
                 None => self.visit(tree, child),
-                Some(others) => {
-                    entries += 1;
-                    if !others.is_empty() {
-                        self.suppressions.push(others.join(","));
-                    }
-                }
+                Some(others) if others.is_empty() => {}
+                Some(others) => self.suppressions.push(others.join(",")),
             }
-        }
-        if entries > 1 {
-            self.suppressions.push(format!("{entries} times"));
         }
     }
 
@@ -397,7 +417,21 @@ impl Meaning {
         let text = comment_text(tree, node);
         if !is_plain_directive(&text) {
             self.comments.push(without_white_space(&text));
+            return;
         }
+        let is_ignored = tree.kind(node) == EOL_COMMENT
+            && tree.is_white_space_with_newline(tree.prev_leaf(node));
+        let Some(rules) = text.trim().strip_prefix("ktlint-disable") else {
+            return;
+        };
+        if is_ignored {
+            return;
+        }
+        if rules.trim().is_empty() {
+            self.ktlint_rules.insert(rule_name("ktlint"));
+        }
+        self.ktlint_rules
+            .extend(rules.split_whitespace().map(rule_name));
     }
 
     fn composite(&mut self, tree: &Tree, node: Node) {
@@ -422,7 +456,11 @@ impl Meaning {
             CLASS_BODY if is_empty_body(tree, node) => self.children(tree, node),
             VALUE_ARGUMENT_LIST if is_redundant_list(tree, node) => {}
             PRIMARY_CONSTRUCTOR if is_default_constructor(tree, node) => {}
-            MODIFIER_LIST | FILE_ANNOTATION_LIST | ANNOTATION => self.sorted(tree, node),
+            MODIFIER_LIST | FILE_ANNOTATION_LIST => {
+                self.count_suppress(tree, node);
+                self.sorted(tree, node);
+            }
+            ANNOTATION => self.sorted(tree, node),
             ANNOTATION_ENTRY => self.annotation(tree, node),
             IMPORT_LIST => self.children(tree, node),
             IMPORT_DIRECTIVE => self.import(tree, node),
