@@ -43,7 +43,7 @@ pub(super) struct Project {
 }
 
 pub(super) fn project(config: Option<&Path>) -> Result<Project> {
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = crate::config::load(&cwd, config)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let specs = super::specs(&[], &loaded.config.doctor);

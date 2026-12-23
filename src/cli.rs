@@ -378,7 +378,7 @@ pub(crate) fn grep(args: Vec<OsString>) -> ExitCode {
 }
 
 fn project_root() -> Result<PathBuf> {
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = config::load(&cwd, None)?;
     Ok(loaded.root.canonicalize().unwrap_or(loaded.root))
 }
@@ -747,7 +747,7 @@ fn scope(
     changed: Option<&str>,
     affected: Option<&str>,
 ) -> Result<Scope> {
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = config::load(&cwd, config_path)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let mut canonical = crate::canonical::Canonical::default();
@@ -920,7 +920,7 @@ impl Setup {
 
 fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
     let extras = extras(raw);
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = config::load(&cwd, None)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let mut canonical = crate::canonical::Canonical::default();

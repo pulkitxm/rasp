@@ -123,7 +123,7 @@ struct Loaded {
 }
 
 fn load(selection: &Selection) -> Result<Loaded> {
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = crate::config::load(&cwd, selection.config.as_deref())?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let config_text = crate::config::FILE_NAMES
@@ -812,7 +812,7 @@ pub(crate) fn clean(root: &Path) -> Result<(PathBuf, bool)> {
 }
 
 pub(crate) fn list() -> Result<ExitCode> {
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = crate::config::load(&cwd, None)?;
     let (pipelines, tasks) = graph::known_targets(&loaded.config);
     let style = Style::stdout();
