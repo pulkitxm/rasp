@@ -18,7 +18,10 @@ use crate::{
         trivia::{FormatCommentBeforeContent, FormatLeadingComments},
     },
     print::semicolon::OptionalSemicolon,
-    utils::statement_body::write_head_body_separator_moving_into_body,
+    utils::{
+        format_node_without_trailing_comments::format_content_without_comments_after,
+        statement_body::write_head_body_separator_moving_into_body,
+    },
     write,
 };
 
@@ -92,7 +95,23 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
                 let content = format_with(move |f| {
                     let needs_space =
                         f.context().comments().has_comment_before(return_type.span.start);
-                    write!(f, [maybe_space(needs_space), return_type]);
+                    write!(f, maybe_space(needs_space));
+                    let body = self.body.as_ref().filter(|body| {
+                        is_empty_block(&body.statements) && body.directives.is_empty()
+                    });
+                    let first_in_body = body.and_then(|body| {
+                        let comments = f.comments();
+                        let gap = comments.comments_in_range(return_type.span.end, body.span.start);
+                        let count = gap.iter().rev().take_while(|it| it.is_line()).count();
+                        gap[gap.len() - count..].first().filter(|_| {
+                            !gap.iter().any(|comment| comments.is_suppression_comment(comment))
+                        })
+                    });
+                    if let Some(first) = first_in_body {
+                        format_content_without_comments_after(&return_type, first.span.start, f);
+                    } else {
+                        write!(f, return_type);
+                    }
                 });
                 FormatContentWithCacheMode::new(return_type.span, content, self.cache_mode)
             })

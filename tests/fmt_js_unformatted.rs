@@ -1919,6 +1919,75 @@ f(!(a && (b && (c && d /*1*/) /*2*/)));
 x = a && (b && (c && d /*1*/) /*2*/) && e;
 ";
 
+const COMMENTS_BEHIND_A_RETURN_TYPE: &str = "function f(): A // c
+{ a }
+function f(): A // c
+{}
+function f(): A /* c */ // d
+{}
+function f(): A
+// c
+{}
+function f(): A
+// c
+{ a }
+function f(): A<B> // c
+{}
+function f(): A | B // c
+{}
+function f(): { a: b } // c
+{}
+class X { f(): A // c
+{ a } }
+class X { f(): A // c
+{} }
+class X { f(): A
+// c
+{} }
+function f() /* c */ {}
+function f(a) // c
+{}
+class A { m() // c
+{} }
+class A { m(): B // c
+{} }
+a = { m() // c
+{} }
+(function () // c
+{});
+(function (): A // c
+{});
+function f(): A /* c */
+{}
+function f(): A // c
+ /* d */ { a }
+function f(): A /* d */ // c
+ {}
+function f(): A // c
+// d
+ {}
+function f(): A // c
+
+// d
+ {}
+function f(): A
+// c
+// d
+ {}
+function f(): A // prettier-ignore
+{ a }
+(function (): A /* c */
+{});
+function f(): A /* c */ {}
+function f(): A // c
+{ /* d */ }
+function f(): A // c
+{ // d
+}
+function f(): A // c
+{;}
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -2763,6 +2832,11 @@ fn a_blank_line_behind_a_comment_between_specifiers_goes_away() {
 #[test]
 fn a_comment_in_dropped_parentheses_stays_with_its_operand() {
     assert_matches_prettier("a.ts", COMMENTS_IN_FLATTENED_CHAINS);
+}
+
+#[test]
+fn a_comment_behind_a_return_type_goes_into_the_body() {
+    assert_matches_prettier("a.ts", COMMENTS_BEHIND_A_RETURN_TYPE);
 }
 
 #[test]
