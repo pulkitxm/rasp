@@ -527,6 +527,9 @@ fn format_union_types<'a>(
     let mut node_iter = node.iter().peekable();
     while let Some(element) = node_iter.next() {
         let element_span = element.span();
+        // Behind a member with a comment in front of it, the comments are indented with it
+        let trailing_align =
+            if f.comments().has_comment_before(element_span.start) { 2 } else { 0 };
         if suppressed_node_span == element_span
             || f.comments().has_trailing_suppression_comment(element_span.end)
         {
@@ -566,7 +569,8 @@ fn format_union_types<'a>(
                 suppressed_node_span = next_node_span;
             }
 
-            FormatTrailingComments::Comments(comments_before_separator).fmt(f);
+            let trailing_comments = FormatTrailingComments::Comments(comments_before_separator);
+            write!(f, align(trailing_align, &trailing_comments));
 
             // ```ts
             // type Some = A |
@@ -593,7 +597,7 @@ fn format_union_types<'a>(
             // and this comment attaches as trailing there, leading in binary-like chains.
             if f.comments().has_leading_own_line_comment(next_node_span.start) {
                 let comments = f.context().comments().comments_before(next_node_span.start);
-                FormatTrailingComments::Comments(comments).fmt(f);
+                write!(f, align(trailing_align, &FormatTrailingComments::Comments(comments)));
             }
 
             if should_hug {

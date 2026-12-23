@@ -14,6 +14,17 @@ type B = /** three
 type C = /** four */ | \"b\" | /** five */ \"d\";
 ";
 
+const COMMENTS_BEHIND_UNION_MEMBERS: &str = "type A =
+| // one
+{ ref: string }
+// two
+| /* three */ B
+/* four */
+| C
+// five
+| D;
+";
+
 const COMMENTS_IN_PARENTHESES_BEHIND_AN_EQUALS_SIGN: &str = "var functions = ( // one
 'a' + \"b\");
 v = ( // two
@@ -1454,6 +1465,11 @@ fn a_comment_on_a_new_line_in_front_of_a_dot_stays_there() {
 #[test]
 fn a_comment_of_several_lines_leads_the_whole_union() {
     assert_matches_prettier("union.ts", BLOCK_COMMENTS_AROUND_A_UNION);
+}
+
+#[test]
+fn comments_behind_a_commented_union_member_are_indented_with_it() {
+    assert_matches_prettier("members.ts", COMMENTS_BEHIND_UNION_MEMBERS);
 }
 
 #[test]
