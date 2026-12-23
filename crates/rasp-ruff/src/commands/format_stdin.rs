@@ -132,6 +132,7 @@ fn format_source_code(
     // Format the source.
     let _working = rasp_crash::reading(ENGINE, path.unwrap_or_else(|| Path::new("-")));
     let formatted = format_source(&source_kind, path, settings, range)?;
+    let _untimed = rasp_crash::untimed();
 
     match &formatted {
         FormattedSource::Formatted(formatted) => match mode {

@@ -236,6 +236,7 @@ impl Visitor<'_> {
                     name: crate::slash::path_buf(path),
                 };
                 if let Some(mode) = self.plan.streaming {
+                    let _untimed = rasp_crash::untimed();
                     stream(mode, lang, &report);
                 }
                 self.found.reports.entry(lang).or_default().push(report);

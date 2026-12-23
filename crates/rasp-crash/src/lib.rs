@@ -220,12 +220,30 @@ pub fn reading(engine: &'static str, path: &Path) -> Working {
     start(engine, path, false)
 }
 
-pub fn waits_for_a_child() {
-    _ = WORK.try_with(|work| {
-        if let Some(work) = lock(work).last_mut() {
-            work.timed = false;
+#[derive(Debug)]
+#[must_use = "the time only stands still while this is alive"]
+pub struct Untimed(bool);
+
+impl Drop for Untimed {
+    fn drop(&mut self) {
+        if self.0 {
+            set_timed(true);
         }
-    });
+    }
+}
+
+fn set_timed(timed: bool) -> bool {
+    WORK.try_with(|work| {
+        lock(work).last_mut().is_some_and(|work| {
+            work.since = Instant::now();
+            std::mem::replace(&mut work.timed, timed)
+        })
+    })
+    .unwrap_or_default()
+}
+
+pub fn untimed() -> Untimed {
+    Untimed(set_timed(false))
 }
 
 #[must_use]
@@ -450,6 +468,12 @@ mod tests {
             let work = current().unwrap();
             assert_eq!((work.engine, work.optional), ("ruff", false));
         }
+        {
+            let _waits = untimed();
+            let _waits_more = untimed();
+            assert!(!current().unwrap().timed);
+        }
+        assert!(current().unwrap().timed);
         assert_eq!(current().unwrap().path, Path::new("a.md"));
         drop(outer);
         assert_eq!(current(), None);

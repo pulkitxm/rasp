@@ -37,8 +37,8 @@ static PRINTING: Mutex<Option<Sender<Hush>>> = Mutex::new(None);
 static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
 
 pub(crate) fn watch() {
-    end_soon(0);
     if std::env::var(RESTARTED).is_ok_and(|by| cfg!(not(unix)) || by == process()) {
+        end_soon(0);
         match std::env::var_os(STATE).and_then(|path| earlier(Path::new(&path))) {
             Some(earlier) => rasp_crash::recall(earlier),
             None => STUCK.store(true, Ordering::Release),
@@ -190,8 +190,8 @@ fn stopped_from_outside(open: &[Work], reason: &str) {
                     shown(&work.path)
                 ));
             }
-            blame(work, reason);
-            leave(
+            leave_blaming(
+                Some((work, reason)),
                 restarts.then(|| (rasp_crash::suspects().to_vec(), 0)),
                 &format!("{} crashed on {}: {reason}", work.engine, shown(&work.path)),
             )
@@ -214,12 +214,28 @@ fn stopped_from_outside(open: &[Work], reason: &str) {
 }
 
 fn leave(again: Option<(Vec<Suspect>, usize)>, what: &str) -> ! {
+    leave_blaming(None, again, what)
+}
+
+fn leave_blaming(
+    stopped: Option<(&Work, &str)>,
+    mut again: Option<(Vec<Suspect>, usize)>,
+    what: &str,
+) -> ! {
     end_soon(LONGEST_EXIT);
     if !HOLDS_A_SIGNAL.load(Ordering::Acquire) {
         crate::child::watch_signals();
     }
     let quiet = stop_printing();
     let written = rasp_write::wait_and_block();
+    if let Some((work, reason)) = stopped {
+        let rounds = rasp_crash::rounds() + 1;
+        if rounds <= MOST_ROUNDS && !rasp_crash::open().contains(work) {
+            again = again.map(|(suspects, _)| (suspects, rounds));
+        } else {
+            blame(work, reason);
+        }
+    }
     crate::child::end_all();
     remove_folders();
     #[cfg(feature = "python")]

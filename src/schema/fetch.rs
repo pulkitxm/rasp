@@ -280,6 +280,7 @@ impl Fetcher {
     }
 
     pub(crate) fn value(&self, location: &str) -> Result<Value> {
+        let _untimed = rasp_crash::untimed();
         let text = self.text(location)?;
         let hint = location.split(['?', '#']).next().unwrap_or(location);
         parse_text(&text, hint)

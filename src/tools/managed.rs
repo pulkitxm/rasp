@@ -147,6 +147,7 @@ impl Tool {
         if path.is_file() {
             return Ok(path);
         }
+        let _untimed = rasp_crash::untimed();
         let guard = INSTALL.lock().unwrap_or_else(PoisonError::into_inner);
         if !path.is_file() {
             self.install(&path).with_context(not_installed)?;

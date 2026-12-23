@@ -6,6 +6,7 @@ const TICK: Duration = Duration::from_millis(100);
 const LONGEST_TICK: Duration = Duration::from_secs(1);
 const MEMORY_EVERY: u32 = 2;
 const LEAST_FREE_SHARE: u64 = 8;
+const LEAST_GROWTH: u64 = 256 << 20;
 
 pub(super) fn start() {
     #[cfg(unix)]
@@ -17,10 +18,16 @@ pub(super) fn start() {
     );
 }
 
+struct Seen {
+    work: Work,
+    at: Duration,
+    memory: u64,
+}
+
 fn clock() -> ! {
     let mut awake = Duration::ZERO;
     let mut last = Instant::now();
-    let mut seen: Vec<(Work, Duration)> = Vec::new();
+    let mut seen: Vec<Seen> = Vec::new();
     let mut memory = Memory::new();
     let mut tick = 0_u32;
     loop {
@@ -30,25 +37,33 @@ fn clock() -> ! {
         awake += now.duration_since(last).min(LONGEST_TICK);
         last = now;
         let open = rasp_crash::open();
-        seen.retain(|(work, _)| open.contains(work));
+        seen.retain(|seen| open.contains(&seen.work));
         for work in &open {
-            if !seen.iter().any(|(known, _)| known == work) {
-                seen.push((work.clone(), awake));
+            if !seen.iter().any(|known| known.work == *work) {
+                seen.push(Seen {
+                    work: work.clone(),
+                    at: awake,
+                    memory: memory.own,
+                });
             }
         }
         if let Some(limit) = crate::child::Limits::per_file(1).allowed() {
             let late = seen
                 .iter()
-                .find(|(work, since)| work.timed && awake.saturating_sub(*since) >= limit);
-            if let Some((work, _)) = late {
+                .find(|seen| seen.work.timed && awake.saturating_sub(seen.at) >= limit);
+            if let Some(late) = late {
                 super::stopped_from_outside(
-                    std::slice::from_ref(work),
+                    std::slice::from_ref(&late.work),
                     &format!("it was not done after {}s", limit.as_secs()),
                 );
             }
         }
-        if tick.is_multiple_of(MEMORY_EVERY) && memory.runs_out() {
-            super::stopped_from_outside(&open, "the memory ran out");
+        if tick.is_multiple_of(MEMORY_EVERY) && !open.is_empty() {
+            memory.refresh();
+            let least = seen.iter().map(|seen| seen.memory).min();
+            if least.is_some_and(|least| memory.runs_out_since(least)) {
+                super::stopped_from_outside(&open, "the memory ran out");
+            }
         }
     }
 }
@@ -59,35 +74,53 @@ const fn nearly_full(total: u64, free: u64) -> bool {
 
 struct Memory {
     system: sysinfo::System,
-    own: Option<sysinfo::Pid>,
+    pid: Option<sysinfo::Pid>,
+    own: u64,
 }
 
 impl Memory {
     fn new() -> Self {
-        Self {
+        let mut memory = Self {
             system: sysinfo::System::new(),
-            own: sysinfo::get_current_pid().ok(),
-        }
+            pid: sysinfo::get_current_pid().ok(),
+            own: 0,
+        };
+        memory.refresh();
+        memory
     }
 
-    fn runs_out(&mut self) -> bool {
-        self.system.refresh_memory();
-        let (total, free) = self.system.cgroup_limits().map_or_else(
-            || (self.system.total_memory(), self.system.available_memory()),
-            |limits| (limits.total_memory, limits.free_memory),
-        );
-        let Some(own) = self.own.filter(|_| nearly_full(total, free)) else {
-            return false;
-        };
+    fn refresh(&mut self) {
+        let Some(pid) = self.pid else { return };
         _ = self.system.refresh_processes_specifics(
-            sysinfo::ProcessesToUpdate::Some(&[own]),
+            sysinfo::ProcessesToUpdate::Some(&[pid]),
             false,
             sysinfo::ProcessRefreshKind::nothing().with_memory(),
         );
-        self.system
-            .process(own)
-            .is_some_and(|process| process.memory().saturating_mul(2) > total)
+        self.own = self.system.process(pid).map_or(0, sysinfo::Process::memory);
     }
+
+    fn runs_out_since(&mut self, before: u64) -> bool {
+        let grown = self.own.saturating_sub(before);
+        if grown < LEAST_GROWTH {
+            return false;
+        }
+        self.system.refresh_memory();
+        let machine = (self.system.total_memory(), self.system.available_memory());
+        let container = self.system.cgroup_limits().map(|limits| {
+            (
+                limits.total_memory,
+                limits.total_memory.saturating_sub(limits.rss),
+            )
+        });
+        [Some(machine), container]
+            .into_iter()
+            .flatten()
+            .any(|(total, free)| used_up(total, free, self.own, grown))
+    }
+}
+
+const fn used_up(total: u64, free: u64, own: u64, grown: u64) -> bool {
+    nearly_full(total, free) && own.saturating_mul(2) > total && grown.saturating_mul(4) > total
 }
 
 #[cfg(unix)]
@@ -130,12 +163,16 @@ mod aborts {
 
 #[cfg(test)]
 mod tests {
-    use super::nearly_full;
+    use super::used_up;
+
+    const GIB: u64 = 1 << 30;
 
     #[test]
-    fn memory_is_nearly_full_only_when_almost_none_is_left() {
-        assert!(!nearly_full(0, 0));
-        assert!(!nearly_full(16 << 30, 3 << 30));
-        assert!(nearly_full(16 << 30, 1 << 30));
+    fn only_a_file_that_eats_the_memory_uses_it_up() {
+        assert!(used_up(16 * GIB, GIB, 14 * GIB, 13 * GIB));
+        assert!(!used_up(16 * GIB, 3 * GIB, 13 * GIB, 12 * GIB));
+        assert!(!used_up(16 * GIB, GIB, 14 * GIB, GIB));
+        assert!(!used_up(16 * GIB, GIB, 4 * GIB, 4 * GIB));
+        assert!(!used_up(0, 0, GIB, GIB));
     }
 }

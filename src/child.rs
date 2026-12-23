@@ -47,6 +47,7 @@ pub(crate) enum Outcome {
 }
 
 pub(crate) fn run(command: &mut Command, limit: Duration) -> Outcome {
+    let _untimed = rasp_crash::untimed();
     _ = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -300,7 +301,7 @@ pub(crate) fn output(
         .stderr(Stdio::piped());
     #[cfg(unix)]
     watch_signals();
-    rasp_crash::waits_for_a_child();
+    let _untimed = rasp_crash::untimed();
     let tool = tool_name(Path::new(command.get_program()));
     let mut needed = 0;
     loop {

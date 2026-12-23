@@ -1,15 +1,23 @@
 use std::path::Path;
+use std::sync::LazyLock;
 
 use anyhow::{Result, anyhow};
 use hashbrown::HashMap;
-use sqruff_lib::core::config::{ConfigLoader, Value};
+use sqruff_lib::core::config::{ConfigLoader, FluffConfig, Value};
 use sqruff_lib::utils::reflow::config::LinePositionConfig;
 use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::SyntaxKind;
 
 use crate::tools::WrongSetting;
 
+static DEFAULTS: LazyLock<FluffConfig> = LazyLock::new(FluffConfig::default);
+
 const WIDEST_TAB: i32 = 1000;
+const SHARED: [(&str, &str); 3] = [
+    ("capitalisation.identifiers", "unquoted_identifiers_policy"),
+    ("references.consistent", "single_table_references"),
+    ("convention.quoted_literals", "allow_scalar"),
+];
 const SPACINGS: [&str; 5] = ["touch", "touch:inline", "single", "single:inline", "any"];
 
 pub(super) fn check_files(path: &Path) -> Result<()> {
@@ -54,7 +62,11 @@ fn check_section<'v>(names: &mut Vec<&'v str>, section: &'v HashMap<String, Valu
 }
 
 fn check(names: &[&str], value: &Value) -> Result<()> {
-    let Some(wanted) = wanted(names, value) else {
+    refuse_unless(names, value, wanted(names, value))
+}
+
+fn refuse_unless(names: &[&str], value: &Value, wanted: Option<&str>) -> Result<()> {
+    let Some(wanted) = wanted else {
         return Ok(());
     };
     let names = names.strip_prefix(&["core"]).unwrap_or(names).join(":");
@@ -103,50 +115,7 @@ fn wanted(names: &[&str], value: &Value) -> Option<&'static str> {
         ["indentation", "trailing_comments"] => {
             (one_of(&["before", "after"]), "`before` or `after`")
         }
-        ["indentation", "ignore_comment_lines"]
-        | [
-            "rules",
-            "layout.long_lines",
-            "ignore_comment_lines" | "ignore_comment_clauses",
-        ]
-        | ["rules", "references.from", "force_enable"] => {
-            (value.as_bool().is_some(), "`true` or `false`")
-        }
-        ["rules", _, "ignore_words"] => (
-            value.is_none() || value.as_array().is_some_and(|all| all.iter().all(is_text)),
-            "words with commas between them, or `none`",
-        ),
-        ["rules", _, "ignore_words_regex"] => (
-            value.is_none()
-                || value.as_array().is_some_and(|all| {
-                    all.iter().all(|one| {
-                        one.as_string()
-                            .is_some_and(|one| regex::Regex::new(one).is_ok())
-                    })
-                }),
-            "regular expressions with commas between them, or `none`",
-        ),
-        ["rules", "unquoted_identifiers_policy"]
-        | [
-            "rules",
-            _,
-            "capitalisation_policy"
-            | "extended_capitalisation_policy"
-            | "alias_case_check"
-            | "select_clause_trailing_comma",
-        ] => (text.is_some(), "one of the names in the rule's description"),
-        [
-            "rules",
-            "ambiguous.column_references",
-            "group_by_and_order_by_style",
-        ] => (
-            one_of(&["consistent", "explicit", "implicit"]),
-            "`consistent`, `explicit` or `implicit`",
-        ),
-        ["rules", "aliasing.table" | "aliasing.column", "aliasing"] => (
-            one_of(&["explicit", "implicit"]),
-            "`explicit` or `implicit`",
-        ),
+        ["indentation", "ignore_comment_lines"] => (value.as_bool().is_some(), "`true` or `false`"),
         ["layout", "type"] | ["layout", "type", _] => (
             false,
             "`layout:type:PART:OPTION`, with a value for the option",
@@ -156,6 +125,106 @@ fn wanted(names: &[&str], value: &Value) -> Option<&'static str> {
             "the name of a part of a statement, such as `comma`, after `layout:type`",
         ),
         ["layout", "type", _, option] => return wanted_layout(option, text),
+        _ => return None,
+    };
+    (!fits).then_some(wanted)
+}
+
+pub(super) fn check_rules(config: &FluffConfig) -> Result<()> {
+    let Some(rules) = config.raw.get("rules").and_then(Value::as_map) else {
+        return Ok(());
+    };
+    for name in enabled_rules(config)? {
+        for (option, value) in rules
+            .get(name)
+            .and_then(Value::as_map)
+            .into_iter()
+            .flatten()
+        {
+            refuse_unless(
+                &["rules", name, option],
+                value,
+                wanted_by_rule(name, option, value),
+            )?;
+        }
+        for option in SHARED
+            .iter()
+            .filter(|(rule, _)| *rule == name)
+            .map(|(_, option)| *option)
+        {
+            if let Some(value) = rules.get(option) {
+                refuse_unless(
+                    &["rules", option],
+                    value,
+                    wanted_by_rule(name, option, value),
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn enabled_rules(config: &FluffConfig) -> Result<Vec<&'static str>> {
+    let mut plain = config.clone();
+    let known = DEFAULTS.raw.get("rules").cloned().unwrap_or_default();
+    drop(plain.raw.insert("rules".to_owned(), known));
+    let linter = super::with_rules(&plain, false)?;
+    let rules = linter.rules().map_err(|error| anyhow!("{}", error.value))?;
+    Ok(rules.iter().map(|rule| rule.config_ref()).collect())
+}
+
+fn wanted_by_rule(rule: &str, option: &str, value: &Value) -> Option<&'static str> {
+    let text = value.as_string();
+    let one_of = |choices: &[&str]| text.is_some_and(|text| choices.contains(&text));
+    let texts = || value.is_none() || value.as_array().is_some_and(|all| all.iter().all(is_text));
+    let (fits, wanted) = match option {
+        "force_enable"
+        | "ignore_comment_lines"
+        | "ignore_comment_clauses"
+        | "prefer_count_1"
+        | "prefer_count_0"
+        | "multiline_newline"
+        | "require_final_semicolon"
+        | "allow_space_in_identifier"
+        | "prefer_quoted_identifiers"
+        | "prefer_quoted_keywords"
+        | "case_sensitive" => (value.as_bool().is_some(), "`true` or `false`"),
+        "ignore_words" | "ignore_words_regex" if rule == "capitalisation.types" => return None,
+        "ignore_words" if rule == "capitalisation.literals" => return None,
+        "ignore_words" => (texts(), "words with commas between them, or `none`"),
+        "ignore_words_regex" => (
+            (texts() || rule == "capitalisation.literals")
+                && value.as_array().into_iter().flatten().all(|one| {
+                    one.as_string()
+                        .is_none_or(|one| regex::Regex::new(one).is_ok())
+                }),
+            "regular expressions with commas between them, or `none`",
+        ),
+        "unquoted_identifiers_policy"
+        | "capitalisation_policy"
+        | "extended_capitalisation_policy"
+        | "alias_case_check"
+        | "select_clause_trailing_comma"
+        | "wildcard_policy"
+        | "single_target_policy"
+        | "single_table_references"
+        | "forbid_subquery_in" => (text.is_some(), "one of the names in the rule's description"),
+        "additional_allowed_characters" => (
+            text.is_some() || value.is_none(),
+            "the characters, or `none`",
+        ),
+        "quoted_identifiers_policy" => (
+            text.is_some() || (rule == "references.keywords" && value.is_none()),
+            "one of the names in the rule's description",
+        ),
+        "group_by_and_order_by_style" => (
+            one_of(&["consistent", "explicit", "implicit"]),
+            "`consistent`, `explicit` or `implicit`",
+        ),
+        "aliasing" => (
+            one_of(&["explicit", "implicit"]),
+            "`explicit` or `implicit`",
+        ),
         _ => return None,
     };
     (!fits).then_some(wanted)
@@ -214,52 +283,126 @@ fn holds_texts(value: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use sqruff_lib::core::config::FluffConfig;
-
     use super::*;
 
-    #[test]
-    fn accepts_every_default() {
-        check_section(&mut Vec::new(), &FluffConfig::default().raw).unwrap();
+    const SAMPLE: &str = "SELECT a.b, count(1), c :: int, CAST(d AS int) as User, 'x', \"Y\" , o.\"z\" + 1 aa\nfrom t a\nJOIN u AS o on a.id = o.id left join (select * from v) as vv using (id)\nwhere a.b in (\nselect b\nfrom c\n) and a.b <> 1 and a.c != 2 and x is Null and FALSE\n  group by 1, b order by 1, b desc;\n\n\n\ninsert into foo select a from b -- a comment that makes this line longer than the limit of eighty\nunion select upper(a) from (select Lower(b) as c, from d) ;\nselect a_very_long_name_of_a_column, another_very_long_name_of_a_column, and_one_more_name from tbl\n";
+
+    thread_local! {
+        static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    fn crashes(run: impl FnOnce()) -> bool {
+        static HOOK: std::sync::Once = std::sync::Once::new();
+        HOOK.call_once(|| {
+            let before = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                if !QUIET.get() {
+                    before(info);
+                }
+            }));
+        });
+        QUIET.set(true);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
+        QUIET.set(false);
+        result.is_err()
+    }
+
+    fn lints(config: &FluffConfig) {
+        if let Ok(linter) = crate::tools::sql::with_rules(config, false) {
+            drop(linter.lint_string(SAMPLE, None, true));
+        }
+    }
+
+    fn settings_of(raw: &HashMap<String, Value>) -> Vec<Vec<String>> {
+        let mut all = Vec::new();
+        for (name, value) in raw {
+            if let Value::Map(inner) = value {
+                for mut rest in settings_of(inner) {
+                    rest.insert(0, name.clone());
+                    all.push(rest);
+                }
+            } else {
+                all.push(vec![name.clone()]);
+            }
+        }
+        all
+    }
+
+    fn judged(names: &[String], value: &str, rules: &str) -> Option<String> {
+        let (option, sections) = names.split_last()?;
+        let section = match sections {
+            [core] if core == "core" => "sqruff".to_owned(),
+            sections => format!("sqruff:{}", sections.join(":")),
+        };
+        let rules = if option == "rules" || rules.is_empty() {
+            String::new()
+        } else {
+            format!("rules = {rules}\n")
+        };
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(
+            folder.path().join(".sqruff"),
+            format!("[sqruff]\n{rules}[{section}]\n{option} = {value}\n"),
+        )
+        .unwrap();
+        let path = folder.path().join("a.sql");
+        let read = || FluffConfig::from_path(&path, None, false, None);
+        let crashed = crashes(|| {
+            if let Ok(config) = read() {
+                lints(&config);
+            }
+        });
+        let mut refused = None;
+        let checked = crashes(|| {
+            refused = check_files(&path)
+                .and_then(|()| read().map_err(|error| anyhow!("{}", error.value)))
+                .and_then(|config| check_rules(&config))
+                .err()
+                .filter(anyhow::Error::is::<WrongSetting>);
+        });
+        (checked || crashed != refused.is_some()).then(|| {
+            format!(
+                "{}={value} [{rules:?}]: crashed {crashed}, refused {refused:?}, check crashed {checked}",
+                names.join(":")
+            )
+        })
     }
 
     #[test]
-    fn accepts_what_sqruff_can_read_and_refuses_what_would_crash_it() {
-        for (good, setting) in [
-            (true, "dialect:postgres"),
-            (true, "max_line_length:-1"),
-            (true, "rules:none"),
-            (true, "layout:type:comma:line_position:leading:x"),
-            (true, "layout:type:comma:spacing_before:any"),
-            (true, "rules:capitalisation.keywords:ignore_words:a,b"),
-            (true, "rules:capitalisation.keywords:ignore_words_regex:^a"),
-            (true, "no:such:option:1"),
-            (true, "x"),
-            (false, "dialect:x"),
-            (false, "rules:1"),
-            (false, "sql_file_exts:1"),
-            (false, "max_line_length:wide"),
-            (false, "indentation:tab_space_size:-1"),
-            (false, "indentation:indent_unit:tabs"),
-            (false, "layout:type:comma:x"),
-            (false, "layout:type:nothing:line_position:alone"),
-            (false, "layout:type:comma:line_position:x"),
-            (false, "layout:type:comma:spacing_before:x"),
-            (false, "layout:type:comma:align_scope:x"),
-            (false, "rules:capitalisation.keywords:ignore_words:1"),
-            (false, "rules:capitalisation.keywords:ignore_words_regex:("),
-            (false, "rules:aliasing.column:aliasing:x"),
-            (false, "rules:references.from:force_enable:1"),
-        ] {
-            let result = check_text(&format!("select 1\n-- sqlfluff:{setting}\n"));
-            assert_eq!(result.is_ok(), good, "{setting}: {result:?}");
-        }
+    fn refuses_exactly_the_settings_that_crash_sqruff() {
+        use rayon::prelude::*;
+        let values = ["1", "-1", "none", "true", "x", "a,b", "1,2", "0.5", "("];
+        let settings = settings_of(&FluffConfig::default().raw);
+        assert!(settings.len() > 100);
+        let wrong: Vec<String> = settings
+            .par_iter()
+            .flat_map_iter(|names| {
+                values
+                    .iter()
+                    .flat_map(|value| [judged(names, value, "all")])
+                    .flatten()
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_setting_of_a_rule_that_is_off_does_not_matter() {
+        let names = ["rules", "capitalisation.keywords", "ignore_words"].map(str::to_owned);
+        assert_eq!(judged(&names, "1", "LT01"), None);
+        assert_eq!(judged(&names, "1", "CP01"), None);
+    }
+
+    #[test]
+    fn names_the_setting_and_what_to_write() {
         assert_eq!(
             check_text("-- sqruff:indentation:indent_unit:tabs")
                 .unwrap_err()
                 .to_string(),
             "the sqruff setting `indentation:indent_unit` cannot be `tabs`: write `space` or `tab`"
         );
+        assert!(check_text("-- sqlfluff:dialect:postgres\n-- sqlfluff:no:such:option:1").is_ok());
     }
 
     #[test]

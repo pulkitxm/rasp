@@ -786,6 +786,7 @@ pub(crate) fn run(
                         return Some((left_out(kind.engine(), path, rel, mode), None));
                     };
                     if let Kind::External(formatter) = kind {
+                        let _untimed = rasp_crash::untimed();
                         return external(&caches, *formatter, path, rel, resolver.external(), mode)
                             .map(|outcome| (outcome, None));
                     }

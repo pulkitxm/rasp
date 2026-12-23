@@ -398,17 +398,22 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     Ok(Loaded { config, root })
 }
 
+fn section<T: Default + serde::de::DeserializeOwned>(tables: &toml::Table, name: &str) -> T {
+    tables
+        .get(name)
+        .cloned()
+        .and_then(|section| section.try_into().ok())
+        .unwrap_or_default()
+}
+
 pub(crate) fn schema_settings(
     start: &Path,
     explicit: Option<&Path>,
 ) -> Result<(crate::schema::SchemaConfig, PathBuf)> {
     let Layers { root, files } = layers(start, explicit)?;
     let tables = merged(files.into_iter().filter_map(|(_, table)| table.ok()));
-    let settings = tables
-        .get("schema")
-        .cloned()
-        .and_then(|schema| schema.try_into().ok())
-        .unwrap_or_default();
+    crate::child::configure(section(&tables, "limits"));
+    let settings = section(&tables, "schema");
     Ok((settings, root))
 }
 
