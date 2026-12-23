@@ -2188,10 +2188,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSPropertySignature<'a>> {
             write!(f, "?");
         }
         if let Some(type_annotation) = self.type_annotation()
-            && f.comments().has_comment_before(type_annotation.span.start)
+            && (f.comments().has_comment_before(type_annotation.span.start)
+                || f.comments().has_trailing_suppression_comment(type_annotation.span.end))
         {
-            // Those left lead the union or the intersection
+            // Those left lead the union or the intersection, the one behind ignores only the type
             type_annotation.write(f);
+            type_annotation.format_trailing_comments(f);
         } else {
             write!(f, FormatTypeAnnotation(self.type_annotation()));
         }

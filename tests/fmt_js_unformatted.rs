@@ -6422,6 +6422,36 @@ x = a  + b * (c  .d) /* prettier-ignore */ + e;
 x = a  || b  .c /* prettier-ignore */ || d;
 ";
 
+const IGNORED_TYPES_OF_MEMBERS: &str = "interface A { a:  B /* prettier-ignore */; c: D }
+interface A { a:  B /* prettier-ignore */, c: D }
+interface A { a:  B; /* prettier-ignore */ c: D }
+interface A { a:  B // prettier-ignore
+; c: D }
+interface A { c: D; a:  B /* prettier-ignore */; }
+interface A { a( ):  B /* prettier-ignore */; c: D }
+type A = { a:  B /* prettier-ignore */; c: D };
+interface A { a:  B  .C /* prettier-ignore */ }
+interface A extends B  .C /* prettier-ignore */ { a  : 1 }
+interface A /* prettier-ignore */ { a  : 1 }
+interface A { a( ):  B  <C> /* prettier-ignore */; c: D }
+interface A { a :  B  <C> /* prettier-ignore */; c: D }
+interface A { a :  B  <C>; /* prettier-ignore */
+ c: D }
+interface A { a? /* prettier-ignore */; c: D }
+interface A { [ a : B ]:  C  .D /* prettier-ignore */; c: D }
+interface A { ( ):  C  .D /* prettier-ignore */; c: D }
+interface A { new  ( ):  C  .D /* prettier-ignore */; c: D }
+type A = { a:  B // prettier-ignore
+ };
+type A = { a:  B; // prettier-ignore
+ };
+type A = { a:  B  /* prettier-ignore */ };
+type A = { a:  B
+ // prettier-ignore
+ };
+type A = { a  ( ): B  <C> /* prettier-ignore */; c: D };
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7874,7 +7904,7 @@ fn a_comment_behind_the_colon_of_an_ignored_type_prints_once() {
 ",
         "interface A {
   a: // c1
- B; // prettier-ignore
+  B; // prettier-ignore
   b;
 }
 ",
@@ -8342,6 +8372,11 @@ fn an_ignore_comment_at_the_end_of_the_line_of_as_ignores_the_left_side() {
 #[test]
 fn an_ignore_comment_in_a_chain_of_operators_ignores_nothing() {
     assert_matches_prettier("a.js", IGNORE_COMMENTS_IN_CHAINS_OF_OPERATORS);
+}
+
+#[test]
+fn an_ignore_comment_in_front_of_the_semicolon_of_a_member_ignores_its_type() {
+    assert_matches_prettier("a.ts", IGNORED_TYPES_OF_MEMBERS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
