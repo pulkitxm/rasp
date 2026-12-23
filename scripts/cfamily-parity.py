@@ -22,7 +22,7 @@ USAGE = """Compare the C formatter of rasp with clang-format on the source packa
       other result has to be in parity/known.txt, or the exit code is 1.
 """
 
-MIRROR = "http://archive.ubuntu.com/ubuntu"
+MIRROR = "http://snapshot.ubuntu.com/ubuntu/20261222T000000Z"
 PARITY = Path(__file__).resolve().parent.parent / "crates/rasp-cfamily/parity"
 CODE = (".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".hh", ".cu", ".mm")
 STYLES = (".clang-format", "_clang-format", ".clang-format-ignore")

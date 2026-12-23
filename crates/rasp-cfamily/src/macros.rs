@@ -41,6 +41,10 @@ struct Definition<'a> {
 }
 
 impl Definition<'_> {
+    fn is_called(&self) -> bool {
+        self.body.start > self.at + 1
+    }
+
     fn parameter(&self, name: &str) -> Option<usize> {
         let name = if self.is_variadic && name == "__VA_OPT__" {
             "__VA_ARGS__"
@@ -299,7 +303,7 @@ impl<'a> Source<'a> {
     pub fn called(&self) -> FxHashSet<&'a str> {
         self.definitions
             .iter()
-            .filter(|definition| definition.body.start > definition.at + 1)
+            .filter(|definition| definition.is_called())
             .map(|definition| definition.name)
             .collect()
     }

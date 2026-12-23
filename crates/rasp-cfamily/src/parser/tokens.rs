@@ -66,6 +66,12 @@ pub(super) struct CommentColumn<'a> {
     is_settled: bool,
 }
 
+#[derive(Clone, Copy)]
+struct Place {
+    position: usize,
+    directives: usize,
+}
+
 impl<'a> UnwrappedLineParser<'a, '_> {
     pub(super) fn add_unwrapped_line(&mut self) {
         self.finish_line(false);
@@ -365,7 +371,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
     fn expand_macro_call(&mut self) {
         let id = self.format_tok;
         let name = id.text.get();
-        let position = self.tokens.position();
+        let place = self.place();
 
         let pre_call = mem::take(&mut self.line);
         let old_in_expansion = mem::replace(&mut self.in_expansion, true);
@@ -384,8 +390,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         {
             args = None;
             spelled.truncate(1);
-            self.has_repeated_tokens = true;
-            self.tokens.set_position(position);
+            self.go_back(place);
             if self.eof() {
                 self.tokens.next_token();
             } else {
@@ -405,10 +410,22 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                 self.format_tok = self.tokens.insert_tokens(&expansion);
             }
         } else {
-            self.has_repeated_tokens = true;
-            self.tokens.set_position(position);
+            self.go_back(place);
             self.format_tok = id;
         }
+    }
+
+    fn place(&self) -> Place {
+        Place {
+            position: self.tokens.position(),
+            directives: self.preprocessor_directives.len(),
+        }
+    }
+
+    fn go_back(&mut self, place: Place) {
+        self.has_repeated_tokens = true;
+        self.tokens.set_position(place.position);
+        self.preprocessor_directives.truncate(place.directives);
     }
 
     fn parse_macro_call(&mut self) -> Option<Vec<Vec<Tok<'a>>>> {
@@ -416,7 +433,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         if self.format_tok.is_not(Kind::LParen) {
             return None;
         }
-        let position = self.tokens.position();
+        let place = self.place();
         let tok = self.format_tok;
         self.next_token();
         let mut args = Vec::new();
@@ -448,9 +465,8 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                 break;
             }
         }
-        self.has_repeated_tokens = true;
         self.line.tokens.truncate(1);
-        self.tokens.set_position(position);
+        self.go_back(place);
         self.format_tok = tok;
         None
     }

@@ -64,6 +64,9 @@ fn a_wrong_call_around_a_call_of_the_same_macro_ends() {
         "T(T(a), b);\n",
         "T(a, T(b));\n",
         "T(a, [&]{ T(b) ; });\n",
+        "int a = T(1\n#define Z(x) b\n;\nint c;\n",
+        "T(\n#define Z() b\n",
+        "T(a,\n#define Z(x) b\nT(b));\nint c;\n",
     ] {
         let text = settled(config, code);
         let letters = |text: &str| text.replace(char::is_whitespace, "");

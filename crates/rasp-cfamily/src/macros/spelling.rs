@@ -1,4 +1,4 @@
-use super::{Definition, Source};
+use super::{Definition, Source, is_a_word};
 use crate::budget::is_late;
 use crate::passes::splits_a_word;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -153,6 +153,17 @@ pub fn may_quote(text: &str) -> bool {
         .filter_map(|(at, _)| text.get(at..))
         .any(defines_with_a_hash)
         || splits_a_word(text) && text.contains('#')
+        || text.contains("define") && includes_a_name(text)
+}
+
+fn includes_a_name(text: &str) -> bool {
+    text.match_indices("include").any(|(at, word)| {
+        let before = text.get(..at).unwrap_or_default();
+        let after = text.get(at + word.len()..).unwrap_or_default();
+        let before = before.trim_end_matches([' ', '\t']);
+        (before.ends_with('#') || before.ends_with("%:"))
+            && is_a_word(after.trim_start_matches([' ', '\t']))
+    })
 }
 
 struct Uses<'a> {
@@ -404,11 +415,12 @@ impl<'a> Source<'a> {
                 open = close + 1;
             }
         }
-        if is_whole {
-            arguments.push(Argument {
-                range: at + 2..close,
-                is_expanded: true,
-            });
+        let first = Argument {
+            range: at + 2..close,
+            is_expanded: true,
+        };
+        if is_whole || is_pasting && self.named(name).any(|(_, known)| !known.is_called()) {
+            arguments.push(first);
         }
         let Some(quoted) = quoted.filter(|_| !is_whole) else {
             return arguments;
@@ -442,15 +454,31 @@ impl<'a> Source<'a> {
         arguments
     }
 
+    fn included_names(&self) -> Vec<Argument> {
+        let includes = self.words.iter().enumerate().filter(|(at, word)| {
+            word.breaks
+                && word.code == "#"
+                && matches!(self.code(at + 1), "include" | "include_next" | "import")
+                && self.by_name.contains_key(self.code(at + 2))
+        });
+        includes
+            .map(|(at, _)| Argument {
+                range: at + 2..self.end_of_line(at + 1),
+                is_expanded: true,
+            })
+            .collect()
+    }
+
     fn quoted_ranges(&self) -> Vec<Range<usize>> {
         let quoting = self.quoting();
-        if quoting.macros.is_empty() {
-            return Vec::new();
+        let mut arguments = self.included_names();
+        if !quoting.macros.is_empty() {
+            arguments.extend(self.quoted_within(0..self.words.len(), &quoting));
         }
         let mut ranges = Vec::new();
         let mut seen = FxHashSet::default();
         let mut queue = Vec::new();
-        for argument in self.quoted_within(0..self.words.len(), &quoting) {
+        for argument in arguments {
             if argument.is_expanded {
                 queue.extend(argument.range.clone());
             }
