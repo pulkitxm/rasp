@@ -402,7 +402,7 @@ impl<'a> Printer<'a> {
                     self.state.sorted_tailwind_classes.len(),
                 );
                 if let Some(text) = text {
-                    let width = TextWidth::from_text(text, self.options.indent_width);
+                    let width = TextWidth::from_text(text);
                     self.print_text(Text::Text { text, width });
                 }
             }
@@ -963,8 +963,7 @@ impl<'a> Printer<'a> {
 
     fn print_line_of_text(&mut self, line: &str) {
         self.state.buffer.print_str(line);
-        self.state.line_width +=
-            TextWidth::from_text(line, self.options.indent_width()).value() as usize;
+        self.state.line_width += TextWidth::from_text(line).value() as usize;
     }
 
     fn print_line_ending(&mut self) {
@@ -1586,7 +1585,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             }
             FormatElement::TailwindClass(index) => {
                 if let Some(text) = self.state.sorted_tailwind_classes.get(*index) {
-                    let width = TextWidth::from_text(text, self.options().indent_width);
+                    let width = TextWidth::from_text(text);
                     return Ok(self.fits_text(Text::Text { text, width }));
                 }
             }

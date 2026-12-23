@@ -379,11 +379,11 @@ where
 #[cfg(test)]
 mod tests {
     use super::{FormatElement, NextText, SourceRun};
-    use crate::{IndentWidth, format_element::LineMode, tag::Tag};
+    use crate::{format_element::LineMode, tag::Tag};
 
     #[test]
     fn next_text() {
-        let text = |s| FormatElement::text(s, IndentWidth::default());
+        let text = |s| FormatElement::text(s);
         let first = |rest: &[FormatElement<'_>]| NextText { rest }.first().map(str::to_string);
 
         // Through tags and an empty text: `$` then `{{` across an attribute's group

@@ -8,7 +8,7 @@ use std::num::NonZeroU8;
 use oxc_allocator::ArenaVec;
 
 use crate::{
-    Argument, Arguments, Format, FormatContext, FormatElement, FormatOptions, Formatter, GroupId,
+    Argument, Arguments, Format, FormatContext, FormatElement, Formatter, GroupId,
     format_element::{
         self, LineMode, PrintMode, TextWidth, ThinStr,
         tag::{self, Condition, DedentMode, GroupMode, LabelId, Tag},
@@ -328,9 +328,7 @@ where
 {
     #[inline]
     fn fmt(&self, f: &mut Formatter<'_, 'a, C>) {
-        let width = self
-            .width
-            .unwrap_or_else(|| TextWidth::from_text(self.text, f.options().indent_width()));
+        let width = self.width.unwrap_or_else(|| TextWidth::from_text(self.text));
         let width = if self.expand_parent { width } else { width.without_expand_parent() };
         f.write_element(FormatElement::Text { text: ThinStr::new(self.text), width });
     }

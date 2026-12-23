@@ -35,6 +35,14 @@ let n: import(\"o\", // five
 { with: { \"resolution-mode\": \"require\" } }).P;
 ";
 
+const TABS_IN_TEXT: &str =
+    "foo(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", b);
+foo(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", b);
+foo(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", b);
+foo(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", b);
+foo(`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`, b);
+";
+
 const BLOCK_COMMENTS_AROUND_A_UNION: &str = "export type A = /**
  * one
  */ | \"b\" /**
@@ -1545,6 +1553,11 @@ fn a_comment_in_front_of_type_parameters_stays_there() {
 #[test]
 fn an_import_type_breaks_like_a_call() {
     assert_matches_prettier("a.ts", COMMENTS_IN_AN_IMPORT_TYPE);
+}
+
+#[test]
+fn a_tab_in_a_string_has_no_width() {
+    assert_matches_prettier("a.js", TABS_IN_TEXT);
 }
 
 #[test]
