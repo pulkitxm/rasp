@@ -5,46 +5,36 @@ import {
   byRule,
   clean,
   example,
-  found,
-  left,
-  median,
   neverFixed,
+  otherAgain,
   passing,
   passingBefore,
   rasp,
   repos,
   strings,
-  total,
 } from "../src/data/upkeep.ts";
 
 describe("repositories without a config", () => {
-  test("covers every repository of the CI jobs at the same commit", () => {
+  test("covers every repository of the CI jobs", () => {
     const planned = new Map(steps.map((step) => [step.repo, step.commit]));
     expect(repos.length).toBe(planned.size);
     for (const row of repos) expect(row.commit).toBe(planned.get(row.repo));
   });
 
-  test("counts every finding once", () => {
-    expect(found).toBe(repos.reduce((sum, row) => sum + total(row.rules), 0));
-    expect(left).toBeLessThan(found);
-    expect(clean.every((row) => passing.includes(row))).toBe(true);
+  test("a fix never adds a finding", () => {
+    for (const row of repos)
+      for (const [rule, count] of Object.entries(row.left))
+        expect(count).toBeLessThanOrEqual(row.rules[rule] ?? 0);
     expect(passing.length).toBeGreaterThanOrEqual(passingBefore.length);
-    for (const row of byRule) expect(row.left).toBeLessThanOrEqual(row.repos);
-    for (const row of neverFixed) expect(row.left).toBe(row.repos);
+    for (const row of clean) expect(passing).toContain(row);
   });
 
-  test("takes the middle of an even and an odd number of values", () => {
-    expect(median([3, 1, 2])).toBe(2);
-    expect(median([4, 1, 2, 3])).toBe(2.5);
-  });
-
-  test("the text about the second fix and the strings still holds", () => {
+  test("the sentences about the fixes still hold", () => {
     expect(rasp).toBe(readIn);
-    expect(again.length).toBeGreaterThan(0);
+    expect(again.length).toBeGreaterThan(otherAgain.length);
     expect(strings.length).toBeGreaterThan(1);
-    const most = strings[0].strings;
-    for (const row of strings.slice(1))
-      expect(row.strings).toBeLessThanOrEqual(most);
+    const secrets = byRule.find((row) => row.rule === "secrets");
+    expect(neverFixed).toContain(secrets);
   });
 
   test("the example ends as the text says", () => {

@@ -71,6 +71,8 @@ def git(folder, home, *arguments):
 
 def findings(rasp, folder, home):
     code, text = run(rasp, ["--format", "json"], folder, home)
+    if code not in (0, 1):
+        raise ValueError(f"rasp ended with {code} in {folder}")
     found = json.loads(text)
     if not found["summary"]["complete"] or found["failed"]:
         raise ValueError(f"the run in {folder} is not complete")
@@ -82,7 +84,6 @@ def findings(rasp, folder, home):
         "files": found["filesChecked"],
         "errors": summary["errors"],
         "rules": dict(rules.most_common()),
-        "exit": code,
     }
 
 
@@ -102,14 +103,32 @@ def strings(source):
 
 def other_strings(before, after):
     try:
-        return strings(before) != strings(after)
+        old = strings(before)
     except (SyntaxError, ValueError):
         return False
+    return old != strings(after)
 
 
 def changed(folder, home, *more):
     listed = git(folder, home, "diff", "--name-only", "-z", *more)
     return [name for name in listed.split("\0") if name]
+
+
+def health(rasp, folder, home):
+    arguments = ["doctor", "--format", "json", "--fail-on", "none"]
+    code, text = run(rasp, arguments, folder, home)
+    found = json.loads(text) if code == 0 else {}
+    if found.get("partial") or not isinstance(found.get("score"), int):
+        raise ValueError(f"rasp doctor gave no whole score in {folder}: {code}")
+    return found["score"]
+
+
+def ready(folder, commit, home):
+    at = git(folder, home, "rev-parse", "HEAD").strip()
+    if at != commit:
+        raise ValueError(f"{folder.name} is at {at}, not at {commit}")
+    if git(folder, home, "status", "--porcelain"):
+        raise ValueError(f"{folder.name} has changes")
 
 
 def fixed(rasp, folder, home):
@@ -120,10 +139,7 @@ def fixed(rasp, folder, home):
 
 def measure(rasp, folder, home):
     first = findings(rasp, folder, home)
-    code, text = run(
-        rasp, ["doctor", "--format", "json", "--fail-on", "none"], folder, home
-    )
-    score = json.loads(text).get("score") if text.strip() else None
+    score = health(rasp, folder, home)
     fixed(rasp, folder, home)
     names = changed(folder, home)
     python = [name for name in names if name.endswith(".py")]
@@ -138,6 +154,16 @@ def measure(rasp, folder, home):
     git(folder, home, "add", "-A")
     fixed(rasp, folder, home)
     again = changed(folder, home)
+    ends = [
+        name
+        for name in again
+        if git(folder, home, "show", f":{name}").rstrip("\r\n")
+        == (folder / name).read_text(errors="replace", newline="").rstrip("\r\n")
+    ]
+    git(folder, home, "add", "-A")
+    fixed(rasp, folder, home)
+    if changed(folder, home):
+        raise ValueError(f"a third fix still changes {folder.name}")
     left = findings(rasp, folder, home)
     return {
         "files": first["files"],
@@ -146,6 +172,7 @@ def measure(rasp, folder, home):
         "left_errors": left["errors"],
         "left": left["rules"],
         "again": len(again),
+        "blank_ends": len(ends),
         "changed": len(names),
         "python": len(python),
         "strings": len(values),
@@ -166,24 +193,33 @@ def said(text):
 def example(rasp, folder, home):
     steps = []
 
-    def step(*arguments):
+    def step(label, *arguments):
         code, text = run(rasp, arguments, folder, home, errors=True)
         command = " ".join(["rasp", *arguments])
-        steps.append({"command": command, "exit": code, "said": said(text)})
+        steps.append(
+            {"label": label, "command": command, "exit": code, "said": said(text)}
+        )
 
-    step("--deny-warnings")
+    step("Look", "--deny-warnings")
     (folder / "rasp.toml").write_text(CONFIG)
-    step("--fix")
-    step("--fix")
-    step("--deny-warnings")
+    step("Add the config, then fix", "--fix")
+    step("Fix again", "--fix")
+    step("Check, as CI does", "--deny-warnings")
     git(folder, home, "add", "-A")
     git(folder, home, "commit", "-q", "-m", "x")
     (folder / NEW[0]).write_text(NEW[1])
     git(folder, home, "add", "-A")
-    step("doctor", "--base", "HEAD", "--fail-on", "warn")
-    step("--changed", "--deny-warnings")
+    step(
+        "Commit, add a file with a forgotten dbg!, compare",
+        "doctor",
+        "--base",
+        "HEAD",
+        "--fail-on",
+        "warn",
+    )
+    step("Check only what changed since the commit", "--changed", "--deny-warnings")
     (folder / "rasp.toml").write_text(MISTAKE)
-    step("--deny-warnings")
+    step("Write a rule name wrong", "--deny-warnings")
     return steps
 
 
@@ -203,6 +239,7 @@ def main():
             with tempfile.TemporaryDirectory() as box:
                 folder = Path(box) / source.name
                 shutil.copytree(source, folder, symlinks=True)
+                ready(folder, commit, box)
                 found = task(rasp, folder, box)
             if task is example:
                 shown = found

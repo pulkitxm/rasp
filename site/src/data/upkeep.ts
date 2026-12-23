@@ -1,3 +1,4 @@
+import { median } from "./benchmarks";
 import data from "./upkeep.json";
 
 type Counts = Record<string, number>;
@@ -10,6 +11,7 @@ type Row = {
   left_errors: number;
   left: Counts;
   again: number;
+  blank_ends: number;
   changed: number;
   python: number;
   strings: number;
@@ -22,13 +24,6 @@ export const repos = data.repos as unknown as Row[];
 
 export const total = (counts: Counts) =>
   Object.values(counts).reduce((sum, count) => sum + count, 0);
-export const median = (values: number[]) => {
-  const sorted = values.toSorted((a, b) => a - b);
-  const half = sorted.length / 2;
-  return sorted.length % 2 === 1
-    ? sorted[Math.floor(half)]
-    : (sorted[half - 1] + sorted[half]) / 2;
-};
 
 export const found = repos.reduce((sum, row) => sum + total(row.rules), 0);
 export const left = repos.reduce((sum, row) => sum + total(row.left), 0);
@@ -36,6 +31,8 @@ export const clean = repos.filter((row) => total(row.left) === 0);
 export const passing = repos.filter((row) => row.left_errors === 0);
 export const passingBefore = repos.filter((row) => row.errors === 0);
 export const again = repos.filter((row) => row.again > 0);
+export const otherAgain = again.filter((row) => row.blank_ends < row.again);
+export const emDash = byRuleLeft("no-em-dash");
 export const python = repos.filter((row) => row.python > 0);
 export const strings = repos
   .filter((row) => row.strings > 0)
@@ -51,6 +48,10 @@ export const rulesLeft = median(
 export const mostRulesLeft = Math.max(
   ...repos.map((row) => Object.keys(row.left).length),
 );
+
+function byRuleLeft(rule: string) {
+  return repos.reduce((sum, row) => sum + (row.left[rule] ?? 0), 0);
+}
 
 const names = [...new Set(repos.flatMap((row) => Object.keys(row.rules)))];
 export const byRule = names

@@ -28,6 +28,8 @@ class Strings(unittest.TestCase):
 
     def test_a_file_python_cannot_read_is_not_counted(self):
         self.assertFalse(upkeep.other_strings("print 'a'", "print 'b'"))
+        with self.assertRaises(SyntaxError):
+            upkeep.other_strings("print('a')", "print('a'")
 
 
 class Reports(unittest.TestCase):
@@ -61,6 +63,14 @@ class Reports(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "crashed"):
                 upkeep.fixed(self.rasp(box, "kill -11 $$"), box, box)
 
+    def test_a_partial_score_is_no_score(self):
+        with tempfile.TemporaryDirectory() as box:
+            for script in ("exit 2", """echo '{"score": 3, "partial": true}'"""):
+                with self.assertRaisesRegex(ValueError, "no whole score"):
+                    upkeep.health(self.rasp(box, script), box, box)
+            script = """echo '{"score": 3, "partial": false}'"""
+            self.assertEqual(upkeep.health(self.rasp(box, script), box, box), 3)
+
     def test_only_the_result_lines_are_kept(self):
         text = "a.py\n  1:1 warn x\n\n! 0 errors and 1 warning\nChecked 1 file in 5ms\n"
         self.assertEqual(upkeep.said(text), ["! 0 errors and 1 warning"])
@@ -68,10 +78,27 @@ class Reports(unittest.TestCase):
             upkeep.said("a.py\n")
 
 
+class Clones(unittest.TestCase):
+    def test_only_a_clean_clone_at_the_planned_commit_is_measured(self):
+        with tempfile.TemporaryDirectory() as box:
+            folder = Path(box) / "repo"
+            subprocess.run(["git", "init", "-q", folder], check=True)
+            (folder / "a").write_text("a")
+            upkeep.git(folder, box, "add", "-A")
+            upkeep.git(folder, box, "commit", "-q", "-m", "x")
+            at = upkeep.git(folder, box, "rev-parse", "HEAD").strip()
+            upkeep.ready(folder, at, box)
+            with self.assertRaisesRegex(ValueError, "not at"):
+                upkeep.ready(folder, "0" * 40, box)
+            (folder / "a").write_text("b")
+            with self.assertRaisesRegex(ValueError, "has changes"):
+                upkeep.ready(folder, at, box)
+
+
 class Measure(unittest.TestCase):
     def test_counts_changed_files_strings_and_the_second_fix(self):
         script = """case "$1" in
---fix) [ -e again ] && echo x >> b.txt
+--fix) [ -e again ] && echo x > b.txt
   printf 'a = \"\"\"x\\ny\"\"\"\\n' > a.py; [ -e again ] || echo x > again ;;
 doctor) echo '{"score": 5}' ;;
 *) cat <<'X'
@@ -94,7 +121,7 @@ esac""" % json.dumps(REPORT)
                 [found[key] for key in ("changed", "python", "strings", "again")],
                 [1, 1, 1, 1],
             )
-            self.assertEqual(found["score"], 5)
+            self.assertEqual((found["score"], found["blank_ends"]), (5, 0))
 
 
 if __name__ == "__main__":
