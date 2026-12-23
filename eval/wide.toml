@@ -213,3 +213,273 @@ repo = "trpc/trpc"
 class = "error exit"
 command = "lint (second run)"
 issue = 794
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "high memory"
+command = "fmt"
+issue = 262
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "high memory"
+command = "fmt (second run)"
+issue = 262
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "high memory"
+command = "fmt --check"
+issue = 262
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "high memory"
+command = "fmt --check (after fmt)"
+issue = 262
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "high memory"
+command = "fmt --check (second run)"
+issue = 262
+
+[[known]]
+repo = "nlohmann/json"
+class = "high memory"
+command = "fmt"
+issue = 262
+
+[[known]]
+repo = "nlohmann/json"
+class = "high memory"
+command = "fmt (second run)"
+issue = 262
+
+[[known]]
+repo = "nlohmann/json"
+class = "high memory"
+command = "fmt --check"
+issue = 262
+
+[[known]]
+repo = "nlohmann/json"
+class = "high memory"
+command = "fmt --check (after fmt)"
+issue = 262
+
+[[known]]
+repo = "nlohmann/json"
+class = "high memory"
+command = "fmt --check (second run)"
+issue = 262
+
+[[known]]
+repo = "pbatard/rufus"
+class = "high memory"
+command = "fmt"
+issue = 262
+
+[[known]]
+repo = "pbatard/rufus"
+class = "high memory"
+command = "fmt (second run)"
+issue = 262
+
+[[known]]
+repo = "pbatard/rufus"
+class = "high memory"
+command = "fmt --check"
+issue = 262
+
+[[known]]
+repo = "pbatard/rufus"
+class = "high memory"
+command = "fmt --check (after fmt)"
+issue = 262
+
+[[known]]
+repo = "pbatard/rufus"
+class = "high memory"
+command = "fmt --check (second run)"
+issue = 262
+
+[[known]]
+repo = "php/php-src"
+class = "high memory"
+command = "fmt"
+issue = 262
+
+[[known]]
+repo = "php/php-src"
+class = "high memory"
+command = "fmt (second run)"
+issue = 262
+
+[[known]]
+repo = "php/php-src"
+class = "high memory"
+command = "fmt --check"
+issue = 262
+
+[[known]]
+repo = "php/php-src"
+class = "high memory"
+command = "fmt --check (after fmt)"
+issue = 262
+
+[[known]]
+repo = "php/php-src"
+class = "high memory"
+command = "fmt --check (second run)"
+issue = 262
+
+[[known]]
+repo = "redis/redis"
+class = "high memory"
+command = "fmt"
+issue = 262
+
+[[known]]
+repo = "redis/redis"
+class = "high memory"
+command = "fmt (second run)"
+issue = 262
+
+[[known]]
+repo = "redis/redis"
+class = "high memory"
+command = "fmt --check"
+issue = 262
+
+[[known]]
+repo = "redis/redis"
+class = "high memory"
+command = "fmt --check (after fmt)"
+issue = 262
+
+[[known]]
+repo = "redis/redis"
+class = "high memory"
+command = "fmt --check (second run)"
+issue = 262
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "high memory"
+command = "fmt"
+issue = 262
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "high memory"
+command = "fmt (second run)"
+issue = 262
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "high memory"
+command = "fmt --check"
+issue = 262
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "high memory"
+command = "fmt --check (after fmt)"
+issue = 262
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "high memory"
+command = "fmt --check (second run)"
+issue = 262
+
+[[known]]
+repo = "opencv/opencv"
+class = "high memory"
+command = "fmt"
+issue = 262
+
+[[known]]
+repo = "opencv/opencv"
+class = "high memory"
+command = "fmt (second run)"
+issue = 262
+
+[[known]]
+repo = "opencv/opencv"
+class = "high memory"
+command = "fmt --check"
+issue = 262
+
+[[known]]
+repo = "opencv/opencv"
+class = "high memory"
+command = "fmt --check (after fmt)"
+issue = 262
+
+[[known]]
+repo = "opencv/opencv"
+class = "high memory"
+command = "fmt --check (second run)"
+issue = 262
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "high memory"
+command = "lint"
+issue = 262
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "high memory"
+command = "lint (second run)"
+issue = 262
+
+[[known]]
+repo = "openssl/openssl"
+class = "high memory"
+command = "lint"
+issue = 262
+
+[[known]]
+repo = "openssl/openssl"
+class = "high memory"
+command = "lint (second run)"
+issue = 262
+
+[[known]]
+repo = "mack-a/v2ray-agent"
+class = "high memory"
+command = "lint"
+issue = 287
+
+[[known]]
+repo = "mack-a/v2ray-agent"
+class = "high memory"
+command = "lint (second run)"
+issue = 287
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "high memory"
+command = "lint"
+issue = 262
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "high memory"
+command = "lint (second run)"
+issue = 262
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "tool failure"
+command = "lint"
+issue = 262
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "tool failure"
+command = "lint (second run)"
+issue = 262

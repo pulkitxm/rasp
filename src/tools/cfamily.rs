@@ -455,8 +455,12 @@ impl Folder {
     fn read(path: &Path) -> Self {
         let entries = match std::fs::read_dir(path) {
             Ok(entries) => entries,
-            Err(error) if is_absent(&error) => return Self::Missing,
-            Err(_) => return Self::Unlisted,
+            Err(error) => {
+                return match error.kind() {
+                    ErrorKind::NotFound | ErrorKind::NotADirectory => Self::Missing,
+                    _ => Self::Unlisted,
+                };
+            }
         };
         entries
             .map(|entry| Ok(entry?.file_name().to_string_lossy().to_ascii_lowercase()))
@@ -481,25 +485,16 @@ enum Door {
 
 impl Door {
     fn read(path: &Path) -> Self {
-        let target = std::fs::symlink_metadata(path).and_then(|meta| {
-            if meta.is_symlink() {
-                return path.canonicalize().map(Some);
-            }
-            meta.is_dir()
-                .then_some(None)
-                .ok_or_else(|| ErrorKind::NotADirectory.into())
-        });
-        match target {
-            Ok(Some(target)) => Self::Link(target),
-            Ok(None) => Self::Plain,
-            Err(error) if is_absent(&error) => Self::Missing,
-            Err(_) => Self::Plain,
+        if std::fs::metadata(path.join(".")).is_err() {
+            return Self::Missing;
         }
+        if path.is_symlink()
+            && let Ok(target) = path.canonicalize()
+        {
+            return Self::Link(target);
+        }
+        Self::Plain
     }
-}
-
-fn is_absent(error: &std::io::Error) -> bool {
-    matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
 
 #[derive(Default)]
@@ -523,7 +518,9 @@ impl Seen {
     }
 
     fn real_folder(&mut self, path: &Path) -> Option<PathBuf> {
-        self.follow(PathBuf::new(), &std::path::absolute(path).ok()?)
+        let path = std::path::absolute(path).ok()?;
+        self.follow(PathBuf::new(), &path)
+            .or_else(|| path.is_dir().then_some(path))
     }
 
     fn follow(&mut self, mut real: PathBuf, to: &Path) -> Option<PathBuf> {
@@ -1077,6 +1074,22 @@ mod tests {
         assert_ne!(to_second, absent);
         assert_ne!(to_second, to_third);
         drop(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_way_up_from_a_link_that_loops_leads_nowhere() {
+        let (dir, bases, _) = project(1, 0);
+        std::fs::write(bases[0].join("near.h"), "").unwrap_or_else(|error| panic!("{error}"));
+        let door = dir.path().join("door");
+        std::fs::create_dir(&door).unwrap_or_else(|error| panic!("{error}"));
+        let name = bases[0].file_name().unwrap_or_default();
+        let base = [door.join("..").join(name)];
+        let digest = || Stamps::default().digest(&[], &base, &["near.h".to_owned()]);
+        let before = digest();
+        std::fs::remove_dir(&door).unwrap_or_else(|error| panic!("{error}"));
+        std::os::unix::fs::symlink(&door, &door).unwrap_or_else(|error| panic!("{error}"));
+        assert_ne!(digest(), before);
     }
 
     #[cfg(unix)]
