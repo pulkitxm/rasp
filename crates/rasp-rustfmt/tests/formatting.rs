@@ -303,6 +303,11 @@ fn a_macro_that_is_kept_leaves_the_rest_alone() {
     }
     let text = "fn g() {\n    println!(\n        \"a\nb {}\",\n        ((x))\n    );\n}\n";
     assert_eq!(formatted(text), text);
+    let text = format!(
+        "fn g() {{\n    let x = a.b(|c| {{\n        a.push(m!(#a: b)); \n        c.d(\"{}\").e(1).f(2)\n    }}).g(1);\n}}\n",
+        "b".repeat(90)
+    );
+    assert_eq!(formatted(&text), text);
     let text = "fn g() {\n    m!( a => \"a\n   b\",\n c\n );\n}\n";
     assert_eq!(formatted(text), text);
 }

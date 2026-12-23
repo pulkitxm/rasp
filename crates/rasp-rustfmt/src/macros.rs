@@ -103,7 +103,7 @@ fn return_macro_parse_failure_fallback(
     span: Span,
 ) -> RewriteResult {
     context.macro_rewrite_failure.replace(true);
-    keep_macro(context, indent, position, span)
+    keep_macro(context, indent, position, span, false)
 }
 
 fn keep_macro(
@@ -111,6 +111,7 @@ fn keep_macro(
     indent: Indent,
     position: MacroPosition,
     span: Span,
+    is_first_line_indented: bool,
 ) -> RewriteResult {
     let snippet = context.snippet(span);
     let is_like_block_indent_style = snippet.lines().last().is_some_and(|closing_line| {
@@ -128,7 +129,7 @@ fn keep_macro(
     };
     let mut kept = moved.unwrap_or_else(|| {
         let first = snippet.lines().next().unwrap_or_default();
-        let is_clean = first.trim_end() == first;
+        let is_clean = is_first_line_indented && first.trim_end() == first;
         let from = context.snippet_provider.line_of_byte_pos(span.lo()) + usize::from(is_clean);
         let to = context.snippet_provider.line_of_byte_pos(span.hi());
         if from <= to {
@@ -180,7 +181,7 @@ pub(crate) fn rewrite_macro(
                         context.config,
                     ) =>
             {
-                keep_macro(context, shape.indent, position, mac.span())
+                keep_macro(context, shape.indent, position, mac.span(), true)
             }
             Ok(rw) => rw,
         }
