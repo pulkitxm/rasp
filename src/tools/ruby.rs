@@ -439,6 +439,11 @@ fn format_built_in(path: &Path, text: &str, config: &Config) -> Result<String> {
     Ok(output.unwrap_or_else(|| text.to_owned()))
 }
 
+pub(super) fn has_windows_data(text: &str) -> bool {
+    text.split_once("__END__")
+        .is_some_and(|(_, rest)| rest.contains("\r\n"))
+}
+
 fn data_at(text: &str) -> Option<usize> {
     let mut at = 0;
     for line in text.split_inclusive('\n') {
@@ -454,8 +459,8 @@ fn data_at(text: &str) -> Option<usize> {
     None
 }
 
-fn with_data(before: &str, mut after: String) -> String {
-    if !before.contains("__END__\r\n") {
+pub(super) fn with_data(before: &str, mut after: String) -> String {
+    if !has_windows_data(before) {
         return after;
     }
     let data = data_at(before).and_then(|at| before.get(at..));
@@ -488,7 +493,7 @@ fn without_rubocop(
     let error = match result {
         Ok(after) if is_same_program(text, &after) && !encoding::changes(text, &after) => {
             record(path, true);
-            return Err(Ok(after));
+            return Err(Ok(with_data(text, after)));
         }
         Ok(_) => anyhow!("rubocop printed code that does something else"),
         Err(error) if error.is::<crate::child::Stopped>() => return Err(Err(error)),

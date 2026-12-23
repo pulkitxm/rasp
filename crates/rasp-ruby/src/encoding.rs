@@ -301,5 +301,7 @@ fn active_name(text: &str) -> String {
 
 #[must_use]
 pub fn changes(before: &str, after: &str) -> bool {
-    !before.is_ascii() && active_name(before) != active_name(after)
+    let depends_on_encoding =
+        !before.is_ascii() || before.contains('\\') || before.contains(".encoding");
+    depends_on_encoding && active_name(before) != active_name(after)
 }

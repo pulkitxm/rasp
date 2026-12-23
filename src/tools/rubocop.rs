@@ -483,6 +483,23 @@ fn restore_line_endings(file: &Path, before: Option<&[u8]>) -> Result<()> {
     Ok(())
 }
 
+fn restore_data(file: &Path, before: Option<&[u8]>) -> Result<()> {
+    let text = |bytes: &[u8]| std::str::from_utf8(bytes).ok().map(str::to_owned);
+    let Some(before) = before.and_then(text) else {
+        return Ok(());
+    };
+    if !super::ruby::has_windows_data(&before) {
+        return Ok(());
+    }
+    if let Some(after) = text(&std::fs::read(file)?) {
+        let restored = super::ruby::with_data(&before, after.clone());
+        if restored != after {
+            crate::write::replace(file, restored)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
     for chunk in files.chunks(256) {
@@ -506,6 +523,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
         for (file, old) in files.iter().zip(&before) {
             restore_line_endings(file, old.as_deref())?;
         }
+    }
+    for (file, old) in files.iter().zip(&before) {
+        restore_data(file, old.as_deref())?;
     }
     Ok(files
         .iter()

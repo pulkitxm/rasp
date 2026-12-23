@@ -850,18 +850,32 @@ fn a_fix_keeps_what_the_program_does() {
 #[test]
 fn fmt_keeps_the_encoding_the_data_and_the_only_comment() {
     let encoded = "\n# encoding: iso-8859-1\nputs 'é'.length\n";
+    let escaped = "\n# encoding: iso-8859-1\nputs \"\\xC3\\xA9\".length\n";
+    let comment = "x = 1\r\n=begin\r\n__END__\r\n=end\r\ny  =  2\r\n";
+    let heredoc = "puts <<A,  DATA.read\r\n__END__\r\nA\r\n__END__\r\nzz\r\n";
     let project = Project::new(&[
         (".rubocop.yml", PLAIN),
         ("encoded.rb", encoded),
+        ("escaped.rb", escaped),
+        ("commented.rb", comment),
+        ("heredoc.rb", heredoc),
         ("data.rb", "x  = 1\r\n__END__\r\n  a  \r\n\r\n"),
         ("comment.rb", "#\n"),
     ]);
     drop(project.rasp(&["fmt", "."]));
     assert_eq!(project.read("encoded.rb"), encoded);
+    assert_eq!(project.read("escaped.rb"), escaped);
+    assert!(project.read("commented.rb").contains("y = 2"));
+    let read = project.read("heredoc.rb");
+    assert!(read.ends_with("A\n__END__\nzz\r\n"), "{read:?}");
     let data = project.read("data.rb");
     assert!(data.starts_with("x = 1"), "{data:?}");
     assert!(data.ends_with("  a  \r\n\r\n"), "{data:?}");
     assert_eq!(project.read("comment.rb"), "#\n");
+    let later = "x  = 1\n__END__\n  a  \r\n";
+    project.write("later.rb", later);
+    drop(project.rasp(&["fmt", "."]));
+    assert_eq!(project.read("later.rb"), later.replace("x  =", "x ="));
     let again = project.rasp(&["fmt", "--check", "data.rb", "comment.rb"]);
     assert_eq!(again.status.code(), Some(0), "{}", shown(&again));
 }
