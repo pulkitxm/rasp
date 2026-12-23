@@ -126,9 +126,9 @@ The broken files are made with a fixed seed: `cargo run --release -p rasp-kotlin
 
 ## Third set of files, with the ktlint program
 
-Date: 2026-12-23. `ktlint --reporter=json` and `ktlint --format` of the official 2.0.0 release ran in a copy of each of these 213 public repositories, with the `.editorconfig` files of the repository (120 have one). Every finding (line, column and rule) and the bytes of every formatted file are compared with `lint` and `format_once` of this crate.
+Date: 2026-12-23. `ktlint --reporter=json` and `ktlint --format` of the official 2.0.0 release ran in a copy of each of these 215 public repositories, with the `.editorconfig` files of the repository (122 have one). Every finding (line, column and rule) and the bytes of every formatted file are compared with `lint` and `format_once` of this crate.
 
-- 18,412 files: no finding differs.
+- 19,311 files: no finding differs.
 - 18 files are formatted differently, all because of difference 3 below: ktlint leaves a `;` before an accessor on its own line.
 - 8 files crash ktlint, 3 of them already when it lints, and 6 are not valid Kotlin. The built-in tool names the same rule, and the same line and column for a crash in linting and for invalid code.
 
@@ -160,6 +160,7 @@ The full formatter of `rasp fmt` ran twice on 12,665 files of the corpus: 12,654
 | bluewisp7/keepsake                                            | 9e77e5bff439 |   266 | yes                 |
 | brume-cloud/balise                                            | 8bd4be188918 |   118 | yes                 |
 | CalyxOS/platform_packages_apps_Seedvault                      | 968e22be16c4 |   349 | yes                 |
+| candrew22/fdroidclient-deletion_scheduled-90597837            | 811ce654316b |   449 | yes                 |
 | carstenhag/regex-crossword-kotlin                             | e60035116f47 |    25 | no                  |
 | cascadiacollections/sir-android                               | 060fa4cd36de |   446 | yes                 |
 | cellini.ingegnere/classepiu                                   | bf0c63bae264 |    85 | yes                 |
@@ -229,6 +230,7 @@ The full formatter of `rasp fmt` ran twice on 12,665 files of the corpus: 12,654
 | intem-oss/spring-web-ext                                      | 0b90a03ce60e |    16 | yes                 |
 | ironfox-oss/IronFox                                           | 31a921c93351 |    64 | yes                 |
 | ironfox-oss/unifiedpush-ac                                    | 50570c3b9f0e |    14 | yes                 |
+| islandoftex/arara                                             | ad7da0b6a437 |   450 | yes                 |
 | islandoftex/bermuda/texplate                                  | be5933cbc641 |    23 | no                  |
 | islandoftex/images/texdoc-online                              | 1faf47a34832 |    64 | no                  |
 | JakubNeukirch/progress-tracker                                | 82ce0208e2c8 |    63 | no                  |
