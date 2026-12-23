@@ -1471,9 +1471,23 @@ For a few files, a second run of rustfmt changes its own output. rasp formats su
 
 ## Rust: a macro gets the tokens that were written
 
-rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens then gives another result. rasp leaves such a call as it was written. That covers parentheses, `&&`, `||`, `->` and the other joined operators, `for<>`, literals and doc comments. Like rustfmt, it still changes the case of hexadecimal numbers, writes `vec!(..)` as `vec![..]`, adds or removes trailing commas, sorts `use` lines, adds or removes braces around the body of a closure or match arm, drops empty statements, and may drop a single space at the end of a doc comment line. Only a macro that looks at those tokens one by one can see the difference.
+rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens then gives another result. rasp leaves such a call as it was written. That covers parentheses, `&&`, `||`, `->` and the other joined operators, `for<>`, literals and doc comments. Like rustfmt, it still changes the case of hexadecimal numbers, writes `a.0.1` as `a.0 .1` before style edition 2024, removes a `|` in front of the first pattern of a match arm, writes `vec!(..)` as `vec![..]`, adds or removes trailing commas, sorts `use` lines, adds or removes braces around the body of a closure or match arm, drops empty statements, and may drop a single space at the end of a doc comment line. Only a macro that looks at those tokens one by one can see the difference.
 
 `stringify!`, `concat!`, `concat_bytes!`, `quote!`, `quote_spanned!`, `parse_quote!` and `parse_quote_spanned!` do look at them, so their arguments keep every token, also a trailing comma. `stringify!(a+b)` gives `"a+b"` and `stringify!(a + b)` gives `"a + b"`, so inside `stringify!` the spaces between tokens stay too, where rustfmt writes the second. The pattern of a `macro_rules!` arm also keeps every token, because `($a:expr, $b:expr,)` and `($a:expr, $b:expr)` accept different calls.
+
+## Rust: a block doc comment keeps its stars
+
+rustfmt 1.11.0 moves the stars of a block doc comment below each other:
+
+```rust
+/**
+  * one
+    * nested
+*/
+fn f() {}
+```
+
+rustdoc removes stars only when all of them are in the same column. So this list turns into a paragraph once the stars are aligned. rustfmt also removes two spaces at the end of a line in such a comment, which are a line break in Markdown. rasp keeps a block doc comment as it was written when the text that rustdoc reads would change.
 
 ## Rust: a comment keeps its meaning under nightly options
 

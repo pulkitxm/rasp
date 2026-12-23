@@ -535,3 +535,50 @@ fn a_doc_comment_the_options_would_break_is_kept_and_the_rest_is_formatted() {
         "/// Some words that are long enough to\n/// wrap them.\nfn f() {}\n"
     );
 }
+
+#[test]
+fn a_block_doc_comment_keeps_its_stars_and_line_breaks() {
+    for doc in [
+        "/**\n  * one\n    * nested\n  * two\n*/",
+        "/**\n * First\n  * Second\n * Third\n */",
+        "/// Title\n/** Example:\n\n```text  \nx\n```\n*/",
+        "/// Title\n/** Foo.  \nx\n*/",
+    ] {
+        assert_eq!(
+            formatted(&format!("{doc}\nfn  f() {{}}\n")),
+            format!("{doc}\nfn f() {{}}\n")
+        );
+    }
+    let kept =
+        "macro_rules! m {\n    () => {\n/** Foo.  \n x\n */\n        fn f( ) {}\n    };\n}\n";
+    assert_eq!(
+        formatted(&format!("{kept}fn  f() {{}}\n")),
+        format!("{kept}fn f() {{}}\n")
+    );
+}
+
+#[test]
+fn wrapping_leaves_markdown_that_is_not_prose() {
+    let config = nightly("wrap_comments = true\n");
+    let long = "word ".repeat(17);
+    let code = "code ".repeat(20);
+    let code = code.trim_end();
+    for doc in [
+        format!("/// {long}end [^0]\n/// [^0]: <url>"),
+        format!("/// {long}end\\\n/// new line"),
+        format!("/// {long}end\n/// ="),
+        format!("/// {long}end\n/// --"),
+        format!("/// a | {long}end\n/// :--- | :---\n/// c | d\n/// e | f"),
+        format!("/// a | b\n/// :--- | :---\n/// c | {long}end\n/// e | f"),
+        format!("/// * a\n///\n///       {code}"),
+        format!("/// <pre>\n///   {code}\n///   x\n/// </pre>"),
+        format!("/// <script>\n/// // {code}\n/// foo();\n/// </script>"),
+        format!("/// > ```\n/// > {code}\n/// > ```"),
+        format!("/// - ```\n///   {code}\n///   ```"),
+    ] {
+        assert_eq!(
+            format(&format!("{doc}\nfn  f() {{}}\n"), &config).unwrap(),
+            format!("{doc}\nfn f() {{}}\n")
+        );
+    }
+}

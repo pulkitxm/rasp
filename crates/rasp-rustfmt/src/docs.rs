@@ -40,18 +40,29 @@ fn doc_lines(comment: &str) -> Vec<&str> {
         return vec![trim_line(text)];
     }
     let mut lines: Vec<&str> = text.strip_suffix("*/").unwrap_or(text).lines().collect();
-    let below = lines.get_mut(1..).unwrap_or_default();
-    if below
-        .iter()
-        .all(|line| line.trim().is_empty() || line.trim_start().starts_with('*'))
-    {
+    if lines.len() > 1 {
+        let is_stars = |line: &&str| line.bytes().all(|byte| byte == b'*');
+        if lines.first().is_some_and(is_stars) {
+            _ = lines.remove(0);
+        }
+        if lines.last().is_some_and(is_stars) {
+            _ = lines.pop();
+        }
+    }
+    let is_text = |line: &&str| !line.trim_start().starts_with('*');
+    let skipped = usize::from(lines.first().is_some_and(is_text));
+    let below = lines.get_mut(skipped..).unwrap_or_default();
+    if let Some(column) = star_column(below) {
         for line in below {
-            let text = line.trim_start();
-            *line = text.strip_prefix('*').unwrap_or(text);
+            let rest = line.get(column..).unwrap_or(line);
+            *line = rest
+                .strip_prefix('*')
+                .filter(|text| text.is_empty() || text.starts_with([' ', '*']))
+                .unwrap_or(rest);
         }
     } else {
-        let shared = shared_indent(below.iter().copied());
-        for line in below {
+        let shared = shared_indent(lines.iter().copied());
+        for line in &mut lines {
             *line = line.get(shared..).unwrap_or_default();
         }
     }
@@ -65,6 +76,20 @@ fn doc_lines(comment: &str) -> Vec<&str> {
         _ = lines.remove(0);
     }
     lines
+}
+
+fn star_column(lines: &[&str]) -> Option<usize> {
+    let is_blank = |line: &&str| line.trim().is_empty();
+    let first = lines.iter().position(|line| !is_blank(line))?;
+    let last = lines.iter().rposition(|line| !is_blank(line))?;
+    let mut columns = lines.get(first..=last)?.iter().map(|line| {
+        let indent = indent_of(line);
+        line.get(indent..)
+            .is_some_and(|rest| rest.starts_with('*'))
+            .then_some(indent)
+    });
+    let column = columns.next()??;
+    columns.all(|other| other == Some(column)).then_some(column)
 }
 
 fn expanded(line: &str) -> String {
@@ -264,6 +289,7 @@ struct Markdown {
     in_quote: bool,
     list: Option<usize>,
     content: usize,
+    in_table: bool,
 }
 
 impl Markdown {
@@ -295,6 +321,7 @@ impl Markdown {
             }
             self.in_paragraph = false;
             self.in_quote = false;
+            self.in_table = false;
             return;
         }
         if indent == 0 && !self.in_paragraph && !starts_item(text, false) {
@@ -319,7 +346,7 @@ impl Markdown {
             self.start(indent.saturating_sub(base), text);
             self.in_paragraph = true;
             self.content = indent.plus(item_width(text));
-        } else if self.in_paragraph && !starts_block(text, true) {
+        } else if self.in_paragraph && !self.in_table && !starts_block(text, true) {
             self.append(text);
         } else {
             let base = self.list.unwrap_or(indent);
@@ -327,7 +354,7 @@ impl Markdown {
             self.in_paragraph = !starts_heading(text) && quoted != Some("");
             self.in_quote = quoted.is_some();
         }
-        if line.ends_with("  ") {
+        if line.ends_with("  ") || text.ends_with('\\') {
             self.lines.push("\\".to_owned());
         }
     }
@@ -375,7 +402,7 @@ fn starts_block(text: &str, interrupts: bool) -> bool {
         || interrupts && underlines(text)
         || starts_heading(text)
         || starts_html(text, interrupts)
-        || !interrupts && text.starts_with('[') && text.contains("]:")
+        || text.starts_with(if interrupts { "[^" } else { "[" }) && text.contains("]:")
         || ["---", "***", "===", "___"]
             .iter()
             .any(|rule| text.starts_with(rule))
@@ -420,6 +447,29 @@ fn starts_html(text: &str, interrupts: bool) -> bool {
         )
 }
 
+fn separates_table(line: &str) -> bool {
+    line.contains('-')
+        && line.contains('|')
+        && line
+            .bytes()
+            .all(|byte| matches!(byte, b'-' | b'|' | b':' | b' ' | b'\t' | b'>'))
+}
+
+fn inner(line: &str) -> &str {
+    let mut text = line.trim_start();
+    loop {
+        let rest = if starts_item(text, false) {
+            text.get(item_width(text)..)
+        } else {
+            text.strip_prefix('>')
+        };
+        match rest {
+            Some(rest) => text = rest.trim_start(),
+            None => return text,
+        }
+    }
+}
+
 fn raw_end(line: &str) -> Option<&'static str> {
     let line = line.trim_start().to_ascii_lowercase();
     [
@@ -444,6 +494,7 @@ fn fence_of(line: &str) -> Option<(&str, &str)> {
 struct Fence<'a> {
     mark: &'a str,
     indent: usize,
+    in_quote: bool,
     is_rust: bool,
     code: Vec<&'a str>,
 }
@@ -453,8 +504,11 @@ fn canonical_markdown(text: &str, reads_code: bool) -> String {
     let mut markdown = Markdown::default();
     let mut open: Option<Fence<'_>> = None;
     let mut raw: Option<&str> = None;
-    for line in text.lines() {
-        let line = line.get(shared..).unwrap_or_default();
+    let mut lines = text
+        .lines()
+        .map(|line| line.get(shared..).unwrap_or_default())
+        .peekable();
+    while let Some(line) = lines.next() {
         if let Some(end) = raw {
             markdown.lines.push(line.trim_end().to_owned());
             if line.to_ascii_lowercase().contains(end) {
@@ -462,7 +516,12 @@ fn canonical_markdown(text: &str, reads_code: bool) -> String {
             }
             continue;
         }
-        let fence = fence_of(line);
+        if let Some(block) = open.take_if(|block| block.in_quote && inner(line).len() == line.len())
+        {
+            push_code(&mut markdown.lines, &block.code, false);
+        }
+        let is_nested = line.trim_start().starts_with('>') || starts_item(line.trim_start(), false);
+        let fence = fence_of(if is_nested { inner(line) } else { line });
         if let Some(block) = &mut open {
             if fence.is_some_and(|(mark, info)| mark.starts_with(block.mark) && info.is_empty()) {
                 push_code(
@@ -484,7 +543,8 @@ fn canonical_markdown(text: &str, reads_code: bool) -> String {
             open = Some(Fence {
                 mark,
                 indent: indent_of(line),
-                is_rust: is_rust(info),
+                in_quote: line.trim_start().starts_with('>'),
+                is_rust: is_rust(info) && !is_nested,
                 code: Vec::new(),
             });
         } else if let Some(end) = raw_end(line) {
@@ -492,6 +552,7 @@ fn canonical_markdown(text: &str, reads_code: bool) -> String {
             markdown.in_paragraph = false;
             raw = Some(end);
         } else {
+            markdown.in_table |= lines.peek().is_some_and(|next| separates_table(next));
             markdown.line(line);
         }
     }

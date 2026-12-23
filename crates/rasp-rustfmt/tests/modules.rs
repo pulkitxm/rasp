@@ -4,7 +4,7 @@ fn shown(modules: Vec<Module>) -> Vec<String> {
     modules
         .into_iter()
         .map(|module| {
-            let path = module.path.to_str().unwrap().replace('\\', "/");
+            let path = module.path.to_string_lossy().replace('\\', "/");
             match (module.is_file, module.is_beside) {
                 (false, false) => path,
                 (false, true) => format!("beside {path}"),

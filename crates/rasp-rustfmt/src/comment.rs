@@ -233,7 +233,7 @@ fn keep_meaning(
     config: &Config,
     is_doc_comment: bool,
 ) -> RewriteResult {
-    let may_change = config.rewrites_comments() || orig.starts_with("/*") && orig.contains('\n');
+    let may_change = config.rewrites_comments() || orig.contains("/*") && orig.contains('\n');
     if !may_change || rewritten == orig || changed_token(orig, &rewritten, config).is_none() {
         return Ok(rewritten);
     }

@@ -27,6 +27,7 @@ use crate::utils::{
     self, contains_skip, count_newlines, format_safety, inner_attributes, last_line_width, mk_sp,
     ptr_vec_to_ref_vec, rewrite_ident, starts_with_newline,
 };
+use crate::verify::changed_token;
 
 #[expect(
     clippy::struct_excessive_bools,
@@ -516,7 +517,12 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                         &item.vis,
                         item.span,
                     )
-                    .ok();
+                    .ok()
+                    .filter(|rewritten| {
+                        let written = self.snippet(item.span);
+                        !(written.contains("/**") || written.contains("/*!"))
+                            || changed_token(written, rewritten, self.config).is_none()
+                    });
                     self.push_rewrite(item.span, rewrite);
                 }
                 ast::ItemKind::Delegation(..) | ast::ItemKind::DelegationMac(..) => {
