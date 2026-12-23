@@ -17,8 +17,7 @@ const USER: &[u8] =
 const OTHER: &[u8] = b"int other(int a) {\n  if (a = 1) return 2;\n  return 3;\n}\n";
 
 fn entry(folder: &Path, file: &str, flags: &[&str]) -> serde_json::Value {
-    let arguments: Vec<&str> = ["cc"]
-        .into_iter()
+    let arguments: Vec<&str> = std::iter::once("cc")
         .chain(flags.iter().copied())
         .chain(["-c", file])
         .collect();
@@ -46,9 +45,10 @@ fn clean(linted: &Linted) {
 }
 
 fn check_unusable(database: Option<&str>, why: &str) {
+    let user = [b"#ifndef WITH\n#error built without WITH\n#endif\n", USER].concat();
     let (dir, root) = project(&[
         ("inc/dep.h", DEP),
-        ("src/user.c", USER),
+        ("src/user.c", &user),
         ("src/other.c", OTHER),
     ]);
     match database {
@@ -59,7 +59,7 @@ fn check_unusable(database: Option<&str>, why: &str) {
             &[entry(
                 &dir.path().join("gone"),
                 "src/user.c",
-                &["-I", "../inc"],
+                &["-I", "../inc", "-DWITH"],
             )],
         ),
     }
@@ -79,7 +79,7 @@ fn check_unusable(database: Option<&str>, why: &str) {
         );
         assert!(
             file.ends_with(
-                "and without a command it does not compile (src/user.c:1: 'dep.h' file not found)"
+                "and without a command it does not compile (src/user.c:2: built without WITH)"
             ),
             "{file}"
         );
@@ -130,22 +130,27 @@ fn files_that_need_no_command_are_checked_and_the_empty_database_is_a_warning() 
 
 #[test]
 fn a_folder_that_appears_later_makes_the_database_work_again() {
-    let (dir, root) = project(&[("inc/dep.h", DEP), ("src/user.c", USER)]);
+    let user = [b"#ifndef WITH\n#error built without WITH\n#endif\n", USER].concat();
+    let (dir, root) = project(&[("inc/dep.h", DEP), ("src/user.c", &user)]);
     let build = dir.path().join("a build");
     let include = format!("-I{}", root.join("inc").display());
     let file = root.join("src/user.c");
     write(
         &root,
         NAME,
-        &[entry(&build, &file.to_string_lossy(), &[&include])],
+        &[entry(
+            &build,
+            &file.to_string_lossy(),
+            &[&include, "-DWITH"],
+        )],
     );
     let cache = dir.path().join("cache");
     let linted = lint(&root, &["."], Some(&cache));
     assert_eq!(linted.code, Some(2), "{:?}", linted.failed);
-    std::fs::create_dir(&build).unwrap();
+    std::fs::create_dir_all(&build).unwrap();
     let linted = lint(&root, &["."], Some(&cache));
     clean(&linted);
-    assert_eq!(places(&linted), [("src/user.c", 3)]);
+    assert_eq!(places(&linted), [("src/user.c", 6)]);
 }
 
 #[test]
@@ -259,16 +264,17 @@ fn a_command_clang_cannot_follow_is_named_beside_its_findings() {
 
 #[test]
 fn the_flags_of_compile_flags_txt_are_used() {
+    let user = [b"#ifndef WITH\n#error built without WITH\n#endif\n", USER].concat();
     let (dir, root) = project(&[
         ("inc/dep.h", DEP),
-        ("src/user.c", USER),
+        ("src/user.c", &user),
         ("compile_flags.txt", b"-Iinc\r\n\n  -DWITH  \n"),
     ]);
     let cache = dir.path().join("cache");
     let linted = lint(&root, &["."], Some(&cache));
     clean(&linted);
-    assert_eq!(places(&linted), [("src/user.c", 3)]);
-    std::fs::write(root.join("compile_flags.txt"), "-Inowhere\n").unwrap();
+    assert_eq!(places(&linted), [("src/user.c", 6)]);
+    std::fs::write(root.join("compile_flags.txt"), "-Iinc\n").unwrap();
     assert_eq!(lint(&root, &["."], Some(&cache)).errors().len(), 1);
 }
 
@@ -339,4 +345,91 @@ fn a_header_with_a_real_error_keeps_it() {
         .collect();
     places.dedup();
     assert_eq!(places, [("odd.h", 1), ("shape.h", 2)]);
+}
+
+#[test]
+fn headers_of_the_project_are_found_without_a_database() {
+    let deep = b"#pragma once\n#include <net/dep.h>\nstatic inline int deep(int a) {\n  if (a = 1) return DEP;\n  return 3;\n}\n";
+    let user = "#include <string.h>\n#include \"net/deep.h\"\n#include \"values.def\"\nint slip(const char *a) {\n  int size = strlen(a);\n  if (size = 1) return DEP + deep(1);\n  return VALUE;\n}\n";
+    let (dir, root) = project(&[
+        ("lib/a folder/include/net/dep.h", DEP),
+        ("lib/a folder/include/net/deep.h", deep),
+        ("lib/a folder/compat/string.h", b"#error not the string.h of the system\n"),
+        ("data/values.def", b"#define VALUE 3\n"),
+        ("src/user.c", user.as_bytes()),
+        ("src/mark.c", b"\xEF\xBB\xBF#include \"net/deep.h\"\r\nint mark(int a) {\r\n  if (a = 1) return DEP;\r\n  return 3;\r\n}"),
+    ]);
+    let cache = dir.path().join("cache");
+    let args = [
+        "src/user.c",
+        "src/mark.c",
+        "lib/a folder/include/net/deep.h",
+    ];
+    for cache in [None, Some(cache.as_path()), Some(cache.as_path())] {
+        let linted = lint(&root, &args, cache);
+        clean(&linted);
+        assert_eq!(
+            places(&linted),
+            [
+                ("lib/a folder/include/net/deep.h", 4),
+                ("src/mark.c", 3),
+                ("src/user.c", 6)
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_header_with_two_equally_near_places_is_not_guessed() {
+    let (dir, root) = project(&[
+        ("one/net/dep.h", DEP),
+        ("two/net/dep.h", b"#define DEP 5\n"),
+        (
+            "src/user.c",
+            b"#include \"net/dep.h\"\nint user(void) { return DEP; }\n",
+        ),
+    ]);
+    let cache = dir.path().join("cache");
+    let errors = || lint(&root, &["src/user.c"], Some(&cache)).errors().len();
+    assert_eq!(errors(), 1);
+    std::fs::remove_file(root.join("two/net/dep.h")).unwrap();
+    assert_eq!(errors(), 0, "the cache kept the error");
+    std::fs::write(root.join("two/net/dep.h"), "#define DEP 5\n").unwrap();
+    assert_eq!(errors(), 1, "the cache kept the guess");
+}
+
+#[test]
+fn a_found_header_that_does_not_fit_keeps_the_first_error() {
+    let (_dir, root) = project(&[
+        ("tests/fake/config.h", b"#error only for the tests\n"),
+        (
+            "src/user.c",
+            b"#include \"config.h\"\nint user(void) { return 1; }\n",
+        ),
+    ]);
+    let linted = lint(&root, &["src/user.c"], None);
+    let errors: Vec<_> = linted
+        .errors()
+        .iter()
+        .map(|(_, path, line)| (path.as_str(), *line))
+        .collect();
+    assert_eq!(errors, [("src/user.c", 1)], "{:?}", linted.found);
+}
+
+#[test]
+fn a_source_that_another_source_includes_is_read_through_it() {
+    let part = b"static int part(size_t a) {\n  if (a = 1) return LIMIT;\n  return 3;\n}\n";
+    let (_dir, root) = project(&[
+        ("src/part.c", part),
+        (
+            "src/whole.c",
+            b"#include <stddef.h>\n#define LIMIT 4\n#include \"part.c\"\nint whole(void) { return part(1); }\n",
+        ),
+        ("src/alone.c", b"int alone(void) { return LIMIT; }\n"),
+    ]);
+    let linted = lint(&root, &["."], None);
+    assert_eq!(places(&linted), [("src/part.c", 2)]);
+    let errors = linted.errors();
+    assert_eq!(errors.len(), 1, "{:?}", linted.found);
+    assert_eq!(errors[0].1, "src/alone.c");
 }

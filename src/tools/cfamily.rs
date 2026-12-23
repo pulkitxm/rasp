@@ -14,7 +14,7 @@ use super::tidy_commands::{
     DATABASE, Database, Flags, Folders, Refusal, flags_file, unknown_flags,
 };
 use super::tidy_sources::{
-    Includers, Utf8Views, is_header, other_languages, unescaped, unknown_to_clang, utf16_sources,
+    Includers, Reach, Utf8Views, other_languages, unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
 use super::{Found, run_bounded, run_tool};
@@ -401,6 +401,7 @@ struct Cached {
     found: Vec<Found>,
     watched: Watched,
     includers: Option<Vec<String>>,
+    reach: BTreeMap<String, Reach>,
     digest: String,
 }
 
@@ -421,6 +422,10 @@ fn lint_cached(
                     .includers
                     .as_ref()
                     .is_none_or(|known| *known == tidy.includers.of(root, &rel))
+                && cached
+                    .reach
+                    .iter()
+                    .all(|(rel, known)| *known == tidy.includers.reach(root, rel))
         }) {
             Lookup::Hit(cached) => merged.add(at, cached.found),
             Lookup::Miss(pending) => misses.push((
@@ -446,6 +451,7 @@ fn lint_cached(
                     found: run.found,
                     watched,
                     includers: run.includers,
+                    reach: run.reach,
                 };
                 results.store(pending, &cached);
                 cached.found
@@ -526,9 +532,12 @@ struct Request<'a> {
     language: Option<&'static str>,
     config_of: Option<&'a str>,
     headers: bool,
+    folders: &'a [PathBuf],
 }
 
 struct Run {
+    first: Option<Box<Self>>,
+    reach: BTreeMap<String, Reach>,
     found: Vec<Found>,
     files: BTreeSet<String>,
     watched: Option<Watched>,
@@ -542,6 +551,8 @@ struct Run {
 impl Run {
     fn stopped(reason: String) -> Self {
         Self {
+            first: None,
+            reach: BTreeMap::new(),
             found: Vec::new(),
             files: BTreeSet::new(),
             watched: None,
@@ -579,13 +590,42 @@ impl Run {
         failed.or(self.error.as_deref()).map_or(Ok(()), Err)
     }
 
-    fn after(mut self, watched: Option<Watched>) -> Self {
+    fn missing(&self) -> Option<&str> {
+        self.found
+            .iter()
+            .filter(|item| item.rule == COMPILE_ERROR)
+            .find_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
+            .map(|name| name.as_str())
+    }
+
+    fn consulted(&mut self) -> Consulted {
+        Consulted {
+            watched: self.watched.take(),
+            reach: std::mem::take(&mut self.reach),
+        }
+    }
+
+    fn after(mut self, earlier: Consulted) -> Self {
         self.watched = self
             .watched
-            .zip(watched)
-            .map(|(this, earlier)| this.join(earlier));
+            .zip(earlier.watched)
+            .map(|(this, other)| this.join(other));
+        self.reach.extend(earlier.reach);
         self
     }
+
+    fn or_first(mut self) -> Self {
+        let Some(mut first) = self.first.take().filter(|_| self.compile_error().is_some()) else {
+            return self;
+        };
+        first.includers = self.includers.take();
+        first.after(self.consulted())
+    }
+}
+
+struct Consulted {
+    watched: Option<Watched>,
+    reach: BTreeMap<String, Reach>,
 }
 
 #[derive(Default)]
@@ -648,33 +688,62 @@ impl Tidy<'_> {
                 .flatten(),
             config_of: None,
             headers: false,
+            folders: &[],
         };
-        let mut own = self.run(request)?;
+        let mut own = self.reaching(request)?;
         if part && alone {
             own.includers = Some(self.includers.of(self.root, rel));
         }
-        if !is_header(rel) || own.compile_error().is_none() || own.refusal.is_some() {
-            return Ok(own);
+        if own.compile_error().is_none() || own.refusal.is_some() {
+            return Ok(own.or_first());
         }
         if alone && !part {
             let (languages, likely) = other_languages(&self.root.join(rel));
             for language in languages {
-                let run = self.run(Request {
+                let mut run = self.reaching(Request {
                     language: Some(language),
                     ..request
                 })?;
-                let watched = own.watched.take();
                 if run.reads().is_ok() {
-                    return Ok(run.after(watched));
+                    return Ok(run.after(own.consulted()));
                 }
                 if run.compile_error().is_some() && !run.is_worse(&own, likely) {
-                    own = run.after(watched);
+                    own = run.after(own.consulted());
                 } else {
-                    own.watched = run.watched.zip(watched).map(|(a, b)| a.join(b));
+                    let consulted = run.consulted();
+                    own = own.after(consulted);
                 }
             }
         }
-        self.read_in_a_source(own, rel, flags)
+        self.read_in_a_source(own, rel, flags).map(Run::or_first)
+    }
+
+    fn reaching(&self, request: Request<'_>) -> Result<Run> {
+        let mut own = self.run(request)?;
+        if request.flags == Flags::Listed {
+            return Ok(own);
+        }
+        let Some(missing) = own.missing().map(str::to_owned) else {
+            return Ok(own);
+        };
+        let reach = self.includers.reach(self.root, request.rel);
+        own.reach.extend([(request.rel.to_owned(), reach.clone())]);
+        if !reach.names.contains(&missing) {
+            return Ok(own);
+        }
+        let run = self.run(Request {
+            folders: &reach.folders,
+            ..request
+        })?;
+        let mut run = run.after(own.consulted());
+        if run.reads().is_err() && run.missing().is_none() {
+            run.first = Some(Box::new(Run {
+                watched: run.watched.clone(),
+                reach: run.reach.clone(),
+                ..own
+            }));
+        }
+        Ok(run)
     }
 
     fn read_in_a_source(&self, own: Run, rel: &str, flags: Flags) -> Result<Run> {
@@ -699,10 +768,10 @@ impl Tidy<'_> {
             let Some(whole) = whole.whole.get() else {
                 continue;
             };
-            own.watched = own
-                .watched
-                .zip(whole.watched.clone())
-                .map(|(this, other)| this.join(other));
+            own = own.after(Consulted {
+                watched: whole.watched.clone(),
+                reach: whole.reach.clone(),
+            });
             match whole.reads() {
                 Ok(()) if whole.files.contains(rel) => {
                     let mut found = whole.found.clone();
@@ -712,6 +781,7 @@ impl Tidy<'_> {
                         failure: whole.failure.clone(),
                         partial: whole.partial,
                         error: None,
+                        first: None,
                         ..own
                     });
                 }
@@ -763,12 +833,13 @@ impl Tidy<'_> {
         );
         let running = slot.running.lock().unwrap_or_else(PoisonError::into_inner);
         if slot.whole.get().is_none() {
-            let run = self.run(Request {
+            let run = self.reaching(Request {
                 rel: source,
                 flags,
                 language: None,
                 config_of: other.then_some(part),
                 headers: true,
+                folders: &[],
             })?;
             drop(slot.whole.set(run));
         }
@@ -855,6 +926,12 @@ impl Tidy<'_> {
             args.extend(["-isysroot".to_owned(), sdk.to_owned()]);
         }
         args.extend(self.flags.iter().cloned());
+        for folder in request.folders {
+            args.extend([
+                "-idirafter".to_owned(),
+                folder.to_string_lossy().into_owned(),
+            ]);
+        }
         if let Some(language) = request.language {
             args.extend(["-x", language, "-Wno-pragma-once-outside-header"].map(str::to_owned));
         }
@@ -980,6 +1057,8 @@ impl Tidy<'_> {
             BTreeSet::new()
         };
         Run {
+            first: None,
+            reach: BTreeMap::new(),
             watched: Watched::read(&stderr, self.root.join(request.rel), folders, &found)
                 .filter(|_| self.watching),
             files,

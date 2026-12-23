@@ -101,7 +101,7 @@ fn a_part_that_compiles_nowhere_is_named_and_brings_no_false_errors() {
         ),
         (
             Some("#include <parts/middle.inl>\n".to_owned()),
-            "or in src/whole.c (src/whole.c:1: 'parts/middle.inl' file not found)",
+            "or in src/whole.c (parts/part.inl:1: unknown type name 'HIDDEN')",
         ),
     ] {
         let (_dir, root) = project(&[

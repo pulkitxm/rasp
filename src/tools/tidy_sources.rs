@@ -155,9 +155,28 @@ pub(super) fn other_languages(header: &Path) -> (&'static [&'static str], bool) 
 }
 
 #[derive(Default)]
-pub(super) struct Includers(OnceLock<BTreeMap<String, BTreeSet<String>>>);
+pub(super) struct Includers(OnceLock<Graph>);
 
-pub(super) fn is_header(rel: &str) -> bool {
+struct Include {
+    name: String,
+    header: PathBuf,
+    folder: Option<PathBuf>,
+}
+
+struct Graph {
+    includers: BTreeMap<String, BTreeSet<String>>,
+    includes: HashMap<PathBuf, Vec<Include>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Reach {
+    pub(super) names: BTreeSet<String>,
+    pub(super) folders: Vec<PathBuf>,
+}
+
+const FOLDERS: usize = 64;
+
+fn is_header(rel: &str) -> bool {
     unknown_to_clang(rel).is_some()
         || rel
             .rsplit_once('.')
@@ -166,7 +185,7 @@ pub(super) fn is_header(rel: &str) -> bool {
 
 impl Includers {
     pub(super) fn of(&self, root: &Path, part: &str) -> Vec<String> {
-        let index = self.0.get_or_init(|| index(root));
+        let index = &self.0.get_or_init(|| graph(root)).includers;
         let mut seen = BTreeSet::from([part]);
         let mut queue = VecDeque::from([part]);
         let mut sources = Vec::new();
@@ -196,6 +215,32 @@ impl Includers {
         sources
     }
 
+    pub(super) fn reach(&self, root: &Path, rel: &str) -> Reach {
+        let includes = &self.0.get_or_init(|| graph(root)).includes;
+        let start = root.join(rel);
+        let mut seen = BTreeSet::from([start.as_path()]);
+        let mut queue = VecDeque::from([start.as_path()]);
+        let mut reach = Reach::default();
+        while let Some(file) = queue.pop_front() {
+            for include in includes.get(file).into_iter().flatten() {
+                if let Some(folder) = &include.folder {
+                    let known = reach.folders.contains(folder);
+                    if !known && reach.folders.len() == FOLDERS {
+                        continue;
+                    }
+                    if !known {
+                        reach.folders.push(folder.clone());
+                    }
+                    _ = reach.names.insert(include.name.clone());
+                }
+                if seen.insert(&include.header) {
+                    queue.push_back(&include.header);
+                }
+            }
+        }
+        reach
+    }
+
     pub(super) fn language(&self, root: &Path, part: &str) -> Option<&'static str> {
         let sources = self.of(root, part);
         let only_c = !sources.is_empty()
@@ -209,61 +254,102 @@ impl Includers {
     }
 }
 
-fn index(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
-    static INCLUDE: LazyLock<Regex> =
-        LazyLock::new(|| compile(r#"(?m)^\x{FEFF}?[ \t]*#[ \t]*include[ \t]*["<]([^">\n]+)[">]"#));
-    let sources: Vec<PathBuf> = super::walk(&[root.to_path_buf()])
-        .filter(|source| super::cfamily::is_c_family(&source.to_string_lossy()))
-        .collect();
-    let mut headers: HashMap<&OsStr, Vec<&PathBuf>> = HashMap::new();
-    for source in &sources {
-        if let Some(name) = source
-            .file_name()
-            .filter(|name| is_header(&name.to_string_lossy()))
-        {
-            headers.entry(name).or_default().push(source);
+fn beside(first: &Path, second: &Path) -> usize {
+    first
+        .components()
+        .zip(second.components())
+        .take_while(|(one, other)| one == other)
+        .count()
+}
+
+fn nearest<'a>(from: &Path, headers: &[&'a PathBuf]) -> Option<&'a PathBuf> {
+    let closest = headers.iter().map(|header| beside(from, header)).max()?;
+    let mut near = headers
+        .iter()
+        .filter(|header| beside(from, header) == closest);
+    let header = near.next()?;
+    near.next().is_none().then_some(*header)
+}
+
+fn graph(root: &Path) -> Graph {
+    static INCLUDE: LazyLock<Regex> = LazyLock::new(|| {
+        compile(r#"(?m)^\x{FEFF}?[ \t]*#[ \t]*(?:include|import)[ \t]*(?:"([^"\n]+)"|<([^>\n]+)>)"#)
+    });
+    let files: Vec<PathBuf> = super::walk(&[root.to_path_buf()]).collect();
+    let mut named: HashMap<&OsStr, Vec<&PathBuf>> = HashMap::new();
+    for file in &files {
+        if let Some(name) = file.file_name() {
+            named.entry(name).or_default().push(file);
         }
     }
-    let included: Vec<BTreeSet<&PathBuf>> = sources
+    let read: Vec<(&PathBuf, BTreeSet<&PathBuf>, Vec<Include>)> = files
         .par_iter()
+        .filter(|file| super::cfamily::is_c_family(&file.to_string_lossy()))
         .map(|source| {
             let (Ok(bytes), Some(folder)) = (std::fs::read(source), source.parent()) else {
-                return BTreeSet::new();
+                return (source, BTreeSet::new(), Vec::new());
             };
             let text = utf16(&bytes)
                 .map_or_else(|| String::from_utf8_lossy(&bytes), std::borrow::Cow::Owned);
-            INCLUDE
-                .captures_iter(&text)
-                .filter_map(|include| include.get(1))
-                .flat_map(|include| {
-                    let near = cleaned(&folder.join(include.as_str()));
-                    let ending = cleaned(Path::new(include.as_str()));
-                    let named = ending.file_name().and_then(|name| headers.get(name));
-                    let named: &[&PathBuf] = named.map_or(&[], Vec::as_slice);
-                    let beside = named.iter().any(|header| **header == near);
-                    named
-                        .iter()
-                        .copied()
-                        .filter(|header| {
-                            if beside {
-                                **header == near
-                            } else {
-                                header.ends_with(&ending)
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .collect()
+            let mut headers = BTreeSet::new();
+            let mut includes = Vec::new();
+            for caught in INCLUDE.captures_iter(&text) {
+                let quoted = caught.get(1);
+                let Some(name) = quoted.or_else(|| caught.get(2)) else {
+                    continue;
+                };
+                let name = name.as_str();
+                let near = cleaned(&folder.join(name));
+                let ending = cleaned(Path::new(name));
+                let candidates = ending
+                    .file_name()
+                    .and_then(|name| named.get(name))
+                    .map_or(&[][..], Vec::as_slice);
+                let here = candidates.iter().find(|header| ***header == near);
+                let found: Vec<&PathBuf> = here.map_or_else(
+                    || {
+                        candidates
+                            .iter()
+                            .copied()
+                            .filter(|header| header.ends_with(&ending))
+                            .collect()
+                    },
+                    |here| vec![*here],
+                );
+                headers.extend(found.iter().copied());
+                let Some(header) = nearest(source, &found) else {
+                    continue;
+                };
+                let direct = here.is_some() && quoted.is_some();
+                if !direct && name.split(['/', '\\']).any(|part| part == "..") {
+                    continue;
+                }
+                let above = header.ancestors().nth(ending.components().count());
+                includes.push(Include {
+                    name: name.to_owned(),
+                    header: header.clone(),
+                    folder: above.filter(|_| !direct).map(Path::to_path_buf),
+                });
+            }
+            headers.retain(|header| super::cfamily::is_c_family(&header.to_string_lossy()));
+            (source, headers, includes)
         })
         .collect();
-    let mut index: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for (source, headers) in sources.iter().zip(included) {
+    let mut graph = Graph {
+        includers: BTreeMap::new(),
+        includes: HashMap::new(),
+    };
+    for (source, headers, includes) in read {
         for header in headers {
-            _ = index
+            _ = graph
+                .includers
                 .entry(crate::engine::relative(root, header))
                 .or_default()
                 .insert(crate::engine::relative(root, source));
         }
+        if !includes.is_empty() {
+            drop(graph.includes.insert(source.clone(), includes));
+        }
     }
-    index
+    graph
 }
