@@ -211,7 +211,7 @@ fn a_named_file_without_a_formatter_is_never_passed_over_in_silence() {
 }
 
 #[test]
-fn a_language_without_its_runtime_is_named_and_counted() {
+fn a_language_without_its_runtime_is_named_and_fails_the_check() {
     let project = Project::new(&[
         ("a.rb", b"x=1\n"),
         ("b.kt", b"val a=1\n"),
@@ -227,20 +227,15 @@ fn a_language_without_its_runtime_is_named_and_counted() {
         .env_remove("RASP_DART")
         .output()
         .unwrap());
-    for (file, needed) in [
-        ("a.rb", "RuboCop"),
-        ("b.kt", "Java"),
-        ("c.dart", "the Dart SDK"),
+    for said in [
+        "failed a.rb  RuboCop is not installed",
+        "failed b.kt  ktlint needs Java, which is not installed",
+        "failed c.dart  the Dart SDK is not installed",
+        "3 files could not be formatted because Java, RuboCop and the Dart SDK are not installed",
     ] {
-        assert!(
-            ran.stderr.contains(&format!(
-                "warning: {file} needs {needed}, which is not installed"
-            )),
-            "{}",
-            ran.both()
-        );
+        assert!(ran.stdout.contains(said), "{said}: {}", ran.both());
     }
-    assert!(ran.stdout.contains("3 files skipped"), "{}", ran.both());
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
 }
 
 #[test]

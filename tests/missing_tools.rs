@@ -186,7 +186,7 @@ const LINTERS: &[Lints] = &[
         off: "actionlint",
     },
     Lints {
-        files: &[("a.swift", "let a = 1\n"), (".swiftlint.yml", "\n")],
+        files: &[("a.swift", "let a = 1\n"), (".swiftlint.yml", "disabled_rules: []\n")],
         unchecked: &["a.swift"],
         config: "",
         program: "swiftlint",
@@ -261,7 +261,7 @@ const LINTERS: &[Lints] = &[
         files: &[
             ("a.rb", "puts 1\n"),
             ("Gemfile", ""),
-            (".rubocop.yml", "\n"),
+            (".rubocop.yml", "AllCops:\n  NewCops: enable\n"),
         ],
         unchecked: &["Gemfile", "a.rb"],
         config: "",
@@ -538,8 +538,8 @@ fn a_missing_tool_that_nothing_asks_for_is_not_mentioned() {
         ("a.py", "A = 1\n"),
         (".clang-tidy", "Checks: bugprone-*\n"),
         (".clang-format", "BasedOnStyle: LLVM\n"),
-        (".rubocop.yml", "\n"),
-        (".swiftlint.yml", "\n"),
+        (".rubocop.yml", "AllCops:\n  NewCops: enable\n"),
+        (".swiftlint.yml", "disabled_rules: []\n"),
         ("node_modules/a/a.rb", "puts 1\n"),
         ("vendor/a.kt", "val a = 1\n"),
     ]);
