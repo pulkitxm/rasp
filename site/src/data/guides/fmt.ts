@@ -191,7 +191,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--range <START-END>",
-              text: "Only change lines `START` to `END`, such as `10-20`. Needs exactly one file or `--stdin-filepath`. Python uses ruff's range formatting. Other languages are formatted whole and only the changed lines that touch the range are kept.",
+              text: "Only change lines `START` to `END`, such as `10-20`. Needs exactly one file or `--stdin-filepath`. Python uses ruff's range formatting. Other languages are formatted whole and only the changed lines that touch the range are kept. When these lines cannot change alone, for example one item of a list whose indentation changes, the lines that belong to them change too.",
             },
             {
               flag: "--range-start <BYTE>, --range-end <BYTE>",
