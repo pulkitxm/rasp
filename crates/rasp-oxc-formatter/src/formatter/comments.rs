@@ -119,7 +119,7 @@ use oxc_span::{GetSpan, SourceType, Span};
 
 use crate::source_text::{SourceTextExt as _, is_blank};
 
-use super::trivia::is_jsdoc_comment;
+use super::trivia::{is_alignable_block_comment, is_jsdoc_comment};
 
 /// Saved comment cursor state for [`Comments::snapshot`] / [`Comments::restore`].
 #[derive(Clone, Copy)]
@@ -445,10 +445,9 @@ impl<'a> Comments<'a> {
         start: u32,
         character: u8,
     ) -> &'a [Comment] {
-        if self
-            .comments_before_iter(start)
-            .any(|comment| self.is_suppression_comment(comment) || self.has_type_cast_tag(comment))
-        {
+        if self.comments_before_iter(start).any(|comment| {
+            self.is_suppression_comment(comment) || self.is_type_cast_comment(comment)
+        }) {
             return &[];
         }
         self.comments_before(self.position_after_character(start, character) - 1)
@@ -605,19 +604,29 @@ impl<'a> Comments<'a> {
 
             if following_is_outside {
                 // Inside the enclosing node by the check above, so continue checking the next comment.
-            } else if self.has_type_cast_tag(comment) {
+            } else if self.is_type_cast_comment(comment) {
                 // `A || /* @type {Number} */ (B)`:
                 //      ^^^^^^^^^^^^^^^^^^^^^^^^
                 // Type cast comments should always be treated as leading comment to the following node,
-                // with the JSDoc comments they touch: `*//**`
-                while let Some(previous) = comments[trailing_count..comment_index].last()
-                    && previous.span.end == comments[comment_index].span.start
-                    && is_jsdoc_comment(previous)
+                // with the comments of several lines that Prettier joins with them: `*//**`
+                let is_joined =
+                    |comment: &Comment| is_alignable_block_comment(comment, source_text);
+                let mut first = comment_index;
+                while let Some(previous) = comments[trailing_count..first].last()
+                    && previous.span.end == comments[first].span.start
+                    && is_joined(previous)
+                    && is_joined(&comments[first])
                 {
-                    comment_index -= 1;
-                    gap_end = comments[comment_index].span.start;
+                    first -= 1;
                 }
-                break;
+                // Joined with `/*⏎ *//**⏎ * @type`, it starts like any other comment
+                if is_jsdoc_comment(&comments[first]) {
+                    comment_index = first;
+                    break;
+                }
+                if comment.followed_by_newline() {
+                    trailing_count = comment_index + 1;
+                }
             } else if comment.preceded_by_newline() {
                 // Own-line comments should be treated as leading comments to the following node
                 break;
@@ -1094,10 +1103,6 @@ impl Comments<'_> {
 
     /// Checks if a comment is a type cast comment containing `@type` or `@satisfies`.
     pub fn is_type_cast_comment(&self, comment: &Comment) -> bool {
-        self.has_type_casts && self.has_type_cast_tag(comment)
-    }
-
-    fn has_type_cast_tag(&self, comment: &Comment) -> bool {
         const TYPE_PATTERN: &[u8] = b"@type";
         const SATISFIES_PATTERN: &[u8] = b"@satisfies";
 
@@ -1106,7 +1111,7 @@ impl Comments<'_> {
             bytes[pos..].starts_with(pattern)
                 && bytes
                     .get(pos + pattern.len())
-                    .is_some_and(|&byte| byte.is_ascii_whitespace() || byte == b'{')
+                    .is_some_and(|&byte| !byte.is_ascii_alphanumeric() && byte != b'_')
         }
 
         if !is_jsdoc_comment(comment) {
@@ -1123,7 +1128,8 @@ impl Comments<'_> {
     /// Checks if a comment forms the type cast pattern:
     /// a type cast comment immediately followed by an opening parenthesis.
     pub fn is_type_cast_comment_followed_by_paren(&self, comment: &Comment) -> bool {
-        comment.is_block()
+        self.has_type_casts
+            && comment.is_block()
             && self.source_text.next_non_whitespace_byte_is(comment.span.end, b'(')
             && self.is_type_cast_comment(comment)
             && !self.follows_word_that_takes_parens(comment.span.start)

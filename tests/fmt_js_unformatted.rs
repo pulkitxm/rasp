@@ -1217,6 +1217,16 @@ const COMMENT_IN_ARRAY_TYPE: &str = "type A = number[ /* one
 two */ ] | string
 ";
 
+const COMMENTS_IN_FRONT_OF_A_TYPE_COMMENT: &str = "a = b;/** c *//** @type {T} */let d;
+e = f;/** c *//** @type*/let g;
+h = i;/**
+ * c
+ *//**
+ * @type {T}
+ */let j;
+class A { b; /** c *//** @type {T} */d }
+";
+
 const SUPPRESSED_SIGNATURES: &str = "export // prettier-ignore
 function h(a: b): c /* c */;
 export default // prettier-ignore
@@ -1962,6 +1972,11 @@ fn nested_ternaries_take_time_in_proportion_to_their_depth() {
         let printed = format_stdin(rasp, &["fmt"], options, "a.jsx", &source);
         assert_eq!(printed.matches('?').count(), 60);
     }
+}
+
+#[test]
+fn a_type_comment_takes_only_comments_that_prettier_joins_with_it() {
+    assert_matches_prettier("a.js", COMMENTS_IN_FRONT_OF_A_TYPE_COMMENT);
 }
 
 #[test]
