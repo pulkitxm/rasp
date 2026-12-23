@@ -7,6 +7,7 @@ pub(crate) mod clippy_wrapper;
 pub(crate) mod dart;
 mod dart_directives;
 mod dart_fix;
+mod dart_inputs;
 mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;
@@ -528,7 +529,7 @@ fn collect(
         match result {
             Ok(Ok(linted)) => {
                 if let Some(ready) = prepared.remove(&linter) {
-                    ready.finish(&linted);
+                    ready.finish(root, &linted);
                 }
                 found.extend(linted.found);
                 failures.extend(

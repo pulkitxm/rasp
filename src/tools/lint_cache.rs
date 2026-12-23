@@ -8,7 +8,7 @@ use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
 use super::tool_key::Key;
-use super::{Found, Linter, actions, docker, kotlin, links, shell};
+use super::{Found, Linter, actions, dart, dart_inputs, docker, kotlin, links, shell};
 use crate::cache::{Lookup, Pending, ResultCache};
 
 struct Policy {
@@ -68,6 +68,14 @@ fn policy(linter: Linter) -> Option<Policy> {
             home_configs: &[],
             env_prefixes: &["LYCHEE_"],
             whole_run: false,
+        }),
+        Linter::Dart => Some(Policy {
+            tools: Vec::new(),
+            java: false,
+            configs: dart_inputs::CONFIGS,
+            home_configs: &[],
+            env_prefixes: &["DART_", "FLUTTER_", "PUB_"],
+            whole_run: true,
         }),
         _ => None,
     }
@@ -145,6 +153,7 @@ pub(crate) struct Prepared {
     pending: Vec<(String, Pending)>,
     known: BTreeSet<String>,
     results: Option<ResultCache>,
+    dart: Option<u128>,
 }
 
 impl Prepared {
@@ -155,6 +164,7 @@ impl Prepared {
             pending: Vec::new(),
             known: BTreeSet::new(),
             results: None,
+            dart: None,
         }
     }
 
@@ -162,10 +172,18 @@ impl Prepared {
         self.results.is_some()
     }
 
-    pub(crate) fn finish(self, fresh: &Linted) {
+    pub(crate) fn finish(self, root: &Path, fresh: &Linted) {
         let Some(results) = self.results else {
             return;
         };
+        if self.dart.is_some() {
+            let files: Vec<PathBuf> = self.known.iter().map(|rel| root.join(rel)).collect();
+            let now = policy(Linter::Dart)
+                .and_then(|policy| namespace(root, Linter::Dart, &policy, &files, ""));
+            if now != self.dart {
+                return;
+            }
+        }
         let mut by_path: BTreeMap<String, Vec<&Found>> = self
             .pending
             .iter()
@@ -239,6 +257,7 @@ pub(crate) fn prepare(
         pending,
         known,
         results: Some(results),
+        dart: (linter == Linter::Dart).then_some(namespace),
     }
 }
 
@@ -269,8 +288,13 @@ fn namespace(
                 .map(|name| root.join(".github").join(name)),
         );
     }
+    if linter == Linter::Dart {
+        dart::add_inputs(root, files, &mut key)?;
+    }
     key.env(policy.env_prefixes);
-    key.finish(&format!("lint-{}", linter.tool()), reads_outside_inputs)
+    key.finish(&format!("lint-{}", linter.tool()), |path, bytes| {
+        reads_outside_inputs(path, bytes) || dart_inputs::reads_more(path, bytes)
+    })
 }
 
 fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {

@@ -133,6 +133,11 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
+pub(super) fn add_inputs(root: &Path, files: &[PathBuf], key: &mut Key) -> Option<()> {
+    let targets: Vec<PathBuf> = targets(root, &in_scope(root, files)).into_keys().collect();
+    super::dart_inputs::add(key, &targets)
+}
+
 const FILES_PER_RUN: usize = 2000;
 
 #[derive(Default, serde::Deserialize)]
