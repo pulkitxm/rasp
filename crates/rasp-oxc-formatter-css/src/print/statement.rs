@@ -16,7 +16,7 @@ use crate::{
     comments::{
         Gap, classify_gap, flush_trailing_inside_comments, is_suppression_comment,
         last_line_has_inline_comment, write_comments, write_statement_separator,
-        write_trailing_same_line_comments,
+        write_trailing_same_line_comments, write_whole_text,
     },
     format::to_span,
     options::CssVariant,
@@ -632,7 +632,7 @@ pub(super) fn write_between(
     if between.starts_with("//") {
         write!(f, space());
     }
-    write!(f, text(between));
+    write_whole_text(between, f);
     if last_line_has_inline_comment(between) {
         write_value_line(value_start, f);
     } else {

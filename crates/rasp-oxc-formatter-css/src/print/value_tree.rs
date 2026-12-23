@@ -19,6 +19,7 @@ use smallvec::{SmallVec, smallvec};
 
 use crate::{
     CssVariant,
+    comments::write_whole_text,
     format::byte_set,
     print::{CssFormatter, format_with, selector::SelectorListStyle, selector_text, value},
 };
@@ -315,7 +316,7 @@ struct Neighbours {
 impl Neighbours {
     fn allow(&self, comment: &str) -> bool {
         let is_block = comment.starts_with("/*");
-        if comment.contains(['\\', '\n']) || comment.starts_with("/*//") {
+        if comment.contains('\\') || comment.starts_with("/*//") {
             return false;
         }
         if self.depth == 0 {
@@ -1153,7 +1154,7 @@ fn write_node<'a>(
         Kind::Selector => {
             selector_text::write_parsed_list(node.text, SelectorListStyle::Hard, f);
         }
-        Kind::Comment { .. } => write!(f, text(node.text.trim_end())),
+        Kind::Comment { .. } => write_whole_text(node.text.trim_end(), f),
         Kind::Verbatim { .. } => write!(f, text(node.text)),
         Kind::Colon => {
             let is_tight = above.is_some_and(|above| {
@@ -1975,7 +1976,10 @@ fn count_comments(node: &Node<'_>) -> usize {
 fn holds_all_comments(node: &Node<'_>, span: Span, f: &CssFormatter<'_, '_>) -> bool {
     let mut pending = 0;
     for comment in f.context().comments().iter_before(span.end) {
-        if comment.span.start < span.start {
+        if comment.span.start < span.start
+            || !f.context().counts_whole_texts()
+                && f.context().source_text().text_for(&comment.span).contains('\n')
+        {
             return false;
         }
         pending += 1;

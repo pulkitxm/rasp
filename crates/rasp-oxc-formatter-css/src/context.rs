@@ -22,6 +22,7 @@ pub struct CssFormatContext<'a> {
     at_rule_scope: std::cell::Cell<AtRuleScope>,
     block_depth: std::cell::Cell<u32>,
     is_fragment: bool,
+    counts_whole_texts: bool,
     /// What the part is embedded in (embedded entry point only);
     /// css-in-js gates the printer's placeholder handling.
     embedded_in: Option<CssEmbeddedIn>,
@@ -44,6 +45,7 @@ impl<'a> CssFormatContext<'a> {
             at_rule_scope: std::cell::Cell::new(AtRuleScope::None),
             block_depth: std::cell::Cell::new(0),
             is_fragment: false,
+            counts_whole_texts: true,
             embedded_in,
         }
     }
@@ -82,8 +84,12 @@ impl<'a> CssFormatContext<'a> {
     }
 
     #[must_use]
-    pub fn into_fragment(self) -> Self {
-        Self { is_fragment: true, ..self }
+    pub fn into_fragment(self, counts_whole_texts: bool) -> Self {
+        Self { is_fragment: true, counts_whole_texts, ..self }
+    }
+
+    pub fn counts_whole_texts(&self) -> bool {
+        self.counts_whole_texts
     }
 
     pub fn is_fragment(&self) -> bool {

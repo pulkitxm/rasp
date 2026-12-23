@@ -11,7 +11,7 @@ use oxc_allocator::{Allocator, ArenaVec};
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
     Document, EmbeddedIr, Format, FormatSession, FormatState, Formatted, Formatter, InputKind,
-    Placeholder,
+    LineEnding, Placeholder,
     builders::{empty_line, hard_line_break, soft_block_indent, text},
     spec::{FrontMatter, blank_front_matter, parse_front_matter, split_bom},
     write,
@@ -228,7 +228,12 @@ pub fn format_to_ir<'a>(
         ));
     }
 
-    let context = CssFormatContext::new(options, source, comments, embedded_in).into_fragment();
+    let counts_whole_texts = embedded_in.is_some()
+        && session.input_kind() == InputKind::Fragment
+        && session.dispatch_depth() == 1
+        && options.line_ending == LineEnding::Lf;
+    let context = CssFormatContext::new(options, source, comments, embedded_in)
+        .into_fragment(counts_whole_texts);
     let mut state = FormatState::new_with_session(context, session.clone());
     let mut buffer = Formatter::new(&mut state);
 

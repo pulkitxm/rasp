@@ -939,3 +939,48 @@ $t: f(a: b)/* c */;
 ",
     );
 }
+
+#[test]
+fn a_comment_of_several_lines_counts_with_its_whole_text() {
+    let comment = "/**
+   * The margin between the label and
+   * the checkbox should be on the bottom */";
+    let rule = format!(
+        "a {{ transform: scale(0.75); {comment}
+  color: red; {comment}
+  transform: translate(1px, 2px) scale(0.75); /* two
+ lines */
+  width/* c
+  d */ : calc(1px + 2px * 3); margin: calc(1px) 2px {comment} 3px }}
+"
+    );
+    check("a.css", &rule);
+    check(
+        "a.scss",
+        &format!(
+            "$a: f(1px); {comment}
+$m: (a: 1px, b: 2px {comment});
+a {{ @include b(1px); {comment}
+@include c($d); /* two
+ lines */ }}
+"
+        ),
+    );
+    check(
+        "a.less",
+        &format!(
+            "@a: f(1px); {comment}
+a {{ .b(1px); {comment}
+}}
+"
+        ),
+    );
+    check(
+        "a.js",
+        &format!("const a = styled.div`\ntransform: scale(0.75); {comment}\ncolor: red;\n`;\n"),
+    );
+    check(
+        "a.md",
+        &format!("```css\na {{ transform: scale(0.75); {comment}\n  color: red }}\n```\n"),
+    );
+}

@@ -1,15 +1,18 @@
+use cow_utils::CowUtils;
+
 use oxc_formatter_core::{
-    Format, SourceText, SpanCursor,
+    Format, FormatElement, LineEnding, LineWidth, SourceText, SpanCursor,
     builders::{
         empty_line, expand_parent, hard_line_break, line_suffix, maybe_space,
         soft_line_break_or_space, space, text,
     },
     spec::is_suppression_marker,
-    write,
+    text_width, write,
 };
 use oxc_span::{GetSpan, Span};
 
 use crate::{
+    CssFormatOptions,
     context::CssFormatContext,
     print::{CssFormatter, format_with},
 };
@@ -40,10 +43,32 @@ pub use oxc_formatter_core::spec::{Gap, classify_gap};
 /// Private because it does not emit the line boundary `//` requires.
 pub fn write_comment_text(comment: CssComment, f: &mut CssFormatter<'_, '_>) {
     let content = f.context().source_text().text_for(&comment.span);
-    if comment.inline {
-        write!(f, text(content.trim_end()));
-    } else {
+    write_whole_text(if comment.inline { content.trim_end() } else { content }, f);
+}
+
+const WIDE_TEXT: &str = match std::str::from_utf8(&[b'x'; LineWidth::MAX as usize + 1]) {
+    Ok(text) => text,
+    Err(_) => "",
+};
+
+pub fn write_whole_text<'a>(content: &'a str, f: &mut CssFormatter<'_, 'a>) {
+    if !f.context().counts_whole_texts() || !content.contains(['\n', '\t']) {
         write!(f, text(content));
+        return;
+    }
+    let CssFormatOptions { indent_width, line_ending, .. } = *f.options();
+    let width: u32 = content.split(['\n', '\t']).map(|part| text_width(part, indent_width)).sum();
+    let content = match line_ending {
+        LineEnding::Lf => content,
+        LineEnding::Crlf => f.allocator().alloc_str(&content.cow_replace('\n', "\r\n")),
+        LineEnding::Cr => f.allocator().alloc_str(&content.cow_replace('\n', "\r")),
+    };
+    let measured =
+        FormatElement::text(&WIDE_TEXT[..(width as usize).min(WIDE_TEXT.len())], indent_width);
+    if let (FormatElement::Text { text, .. }, FormatElement::Text { width, .. }) =
+        (FormatElement::text(content, indent_width), measured)
+    {
+        f.write_element(FormatElement::Text { text, width });
     }
 }
 
