@@ -1075,7 +1075,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
         None => (None, raw),
     };
-    let setup = setup(raw, Gone::Lint)?;
+    let mut setup = setup(raw, Gone::Lint)?;
     let (ruff_args, script_args) = engine_args(&setup.extras.rest);
     let ruff_rest = json_for(&ruff_args, "--output-format");
     let script_rest = json_for(&script_args, "--format");
@@ -1125,7 +1125,15 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     {
         bail!("no such path {}", path.display());
     }
-    refuse_lost_names(&setup)?;
+    if let Some(python) = &ruff {
+        let named: Vec<OsString> = python.files.iter().map(OsString::from).collect();
+        let Setup {
+            overrides,
+            unreadable,
+            ..
+        } = &mut setup;
+        unreadable.retain(|config| python::is_reached(config, &named, overrides));
+    }
     let ruff_parsed = ruff.is_some();
     let ruff = ruff
         .and_then(|python| python_only(python, &ruff_rest, python::Mode::Check, &setup.overrides));
@@ -1165,19 +1173,6 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
     }
     finish_lint(setup, ruff, script, to_file)
-}
-
-fn refuse_lost_names(setup: &Setup) -> Result<()> {
-    if let Some(path) = lint_targets(setup)
-        .iter()
-        .find(|path| path.is_file() && loses_its_name(path, &setup.root))
-    {
-        bail!(
-            "{} was not linted, because its name is not Unicode",
-            engine::relative(&setup.root, path)
-        );
-    }
-    Ok(())
 }
 
 fn loses_its_name(path: &Path, root: &Path) -> bool {
@@ -1248,7 +1243,7 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     let mut checked = HashSet::new();
     let mut canonical = crate::canonical::Canonical::default();
     for path in tools::walk_lintable(&targets, setup.config.files.vendored) {
-        let linted = tools::linter(&path).is_some();
+        let linted = tools::linter(&path).is_some() || loses_its_name(&path, &setup.root);
         let lintable = linted
             || (python && python::is_python(&path))
             || (scripts && oxlint::is_lintable(&path));
@@ -1743,6 +1738,7 @@ struct External {
     outcome: engine::Outcome,
     failures: Vec<tools::EngineFailure>,
     warnings: Vec<String>,
+    lost: Vec<String>,
 }
 
 fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
@@ -1753,11 +1749,33 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
         online: setup.extras.online,
     };
-    let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.config, files, options)?;
+    let (lost, files): (Vec<PathBuf>, Vec<PathBuf>) = files
+        .iter()
+        .cloned()
+        .partition(|path| loses_its_name(path, &setup.root));
+    let lost: Vec<String> = lost
+        .iter()
+        .map(|path| {
+            format!(
+                "{} was not linted, because its name is not Unicode",
+                engine::relative(&setup.root, path)
+            )
+        })
+        .collect();
+    let (mut outcome, failures, warnings) =
+        tools::lint(&setup.root, &setup.config, &files, options)?;
+    outcome
+        .failed
+        .extend(lost.iter().map(|message| engine::ToolFailure {
+            tool: "rasp".to_owned(),
+            problem: engine::Problem::FileFailed,
+            message: message.clone(),
+        }));
     Ok(Some(External {
         outcome,
         failures,
         warnings,
+        lost,
     }))
 }
 
@@ -1800,7 +1818,13 @@ impl External {
         for (_, failure) in &fatal {
             writeln!(err, "rasp: {failure:#}")?;
         }
-        if !fatal.is_empty() {
+        for lost in &self.lost {
+            writeln!(err, "rasp: {lost}")?;
+        }
+        let unchecked = skipped
+            .iter()
+            .any(|(_, failure)| !failure.is::<tools::FixFailure>());
+        if unchecked || !fatal.is_empty() || !self.lost.is_empty() {
             return Ok(2);
         }
         let failing = self.outcome.count(Severity::Error) > 0

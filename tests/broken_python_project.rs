@@ -337,7 +337,12 @@ fn a_broken_config_in_a_folder_that_ruff_excludes_is_no_failure() {
             "[tool.ruff]\nline-length = \"x\"\n",
         );
         std::fs::write(project.path().join("bad dir/a.py"), "x = 1\n").unwrap();
-        for args in [&["fmt", "--check"][..], &["fmt", "--check", "."]] {
+        for args in [
+            &["fmt", "--check"][..],
+            &["fmt", "--check", "."],
+            &["lint"],
+            &["lint", "."],
+        ] {
             let output = rasp(project.path(), args);
             let shown = format!(
                 "{}{}",
@@ -348,6 +353,10 @@ fn a_broken_config_in_a_folder_that_ruff_excludes_is_no_failure() {
         }
         let output = rasp(project.path(), &["fmt", "--check", "bad dir/doc.md"]);
         assert_eq!(output.status.code(), Some(2), "{exclude}");
+        if !exclude.contains("force") {
+            let output = rasp(project.path(), &["lint", "bad dir/a.py"]);
+            assert_eq!(output.status.code(), Some(2), "{exclude}");
+        }
     }
 }
 

@@ -260,6 +260,42 @@ fn a_named_file_that_is_not_unicode_is_never_reported_as_clean() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_is_not_unicode_is_told_beside_the_findings_of_the_others() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let name = |bytes: &'static [u8]| std::ffi::OsStr::from_bytes(bytes);
+    for lost in [
+        &b"d/\xff.js"[..],
+        b"d/\xff.php",
+        b"d/\xff.sh",
+        b"d/e\xff/a.sh",
+    ] {
+        let (_dir, root) = tree(&[("d/a.py", UNUSED), ("d/a.js", "debugger;\n")]);
+        let path = root.join(name(lost));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x\n").unwrap();
+        let shown = String::from_utf8_lossy(lost);
+        for args in [
+            &["lint"][..],
+            &["lint", "d"],
+            &["lint", "--fix", "--select", "E", "d"],
+            &["lint", "--output-format", "json"],
+        ] {
+            let (code, stdout, stderr) = rasp(&root, args);
+            let output = format!("{stdout}{stderr}");
+            assert_eq!(code, Some(2), "{shown} {args:?}: {output}");
+            let told = format!("{shown} was not linted, because its name is not Unicode");
+            assert!(stderr.contains(&told), "{shown} {args:?}: {output}");
+            assert!(output.contains("debugger"), "{shown} {args:?}: {output}");
+            assert!(
+                !output.contains("no problems"),
+                "{shown} {args:?}: {output}"
+            );
+        }
+    }
+}
+
 fn tree(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();

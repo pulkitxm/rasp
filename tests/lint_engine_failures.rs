@@ -74,7 +74,7 @@ fn an_engine_that_cannot_run_on_a_discovered_file_is_a_warning() {
 }
 
 #[test]
-fn an_engine_that_cannot_run_on_a_file_named_on_the_command_line_fails_the_run() {
+fn an_engine_that_cannot_run_fails_the_run() {
     let (_dir, root) = project(&[("Dockerfile", "FROM alpine\n")]);
     let broken = script(
         &root,
@@ -88,7 +88,7 @@ fn an_engine_that_cannot_run_on_a_file_named_on_the_command_line_fails_the_run()
         "{stderr}"
     );
     let (code, _, stderr) = lint(&root, &[], &[("RASP_HADOLINT", &broken)]);
-    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(code, Some(2), "{stderr}");
 }
 
 const VET: &str = r#"case "$1" in
@@ -327,7 +327,7 @@ fn go_that_needs_a_download_says_how_to_fix_it() {
         "echo 'go: example.com/dep@v1.0.0: module lookup disabled by GOPROXY=off' >&2\nexit 1\n",
     );
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
-    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
         stderr.contains("warning: go vet could not lint go.mod: go vet failed in"),
         "{stderr}"
