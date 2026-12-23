@@ -1333,25 +1333,38 @@ fn a_finding_in_the_analysis_options_or_the_pubspec_is_shown() {
 #[cfg(unix)]
 #[test]
 fn a_file_the_server_refuses_does_not_keep_the_others_from_their_fixes() {
-    let outside = tempfile::tempdir().unwrap();
-    let answer = r#"case "$line" in
-    *b.dart*) reply ',"error":{"code":"SERVER_ERROR","message":"no fixes for b"}' ;;
-    *) if [ -n "$answered" ]; then reply; else answered=1
-       reply ",\"result\":{\"edits\":[{\"file\":\"$file\",\"edits\":[{\"offset\":14,\"length\":4,\"replacement\":\"\"}]}]}"; fi ;;
-    esac"#;
-    let dart = server(outside.path(), answer);
-    let source = "Object a() => new Object();\n";
-    let (_dir, root) = tree(&[PUBSPEC, ("lib/a.dart", source), ("lib/b.dart", source)]);
-    let output = rasp(&root, &dart, &["lint", "--fix", "."]);
-    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
-    assert_eq!(
-        read("lib/a.dart"),
-        "Object a() => Object();\n",
-        "{output:?}"
-    );
-    assert_eq!(read("lib/b.dart"), source, "{output:?}");
-    let shown = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert!(shown.contains("no fixes for b"), "{output:?}");
+    let crash = r#"printf '{"event":"server.error","params":{"message":"Error while getting bulk fixes"}}\n'"#;
+    for (failing, reason) in [
+        (
+            r#"reply ',"error":{"code":"SERVER_ERROR","message":"no fixes for b"}'"#,
+            "edit.bulkFixes: no fixes for b",
+        ),
+        (
+            r#"reply ',"result":{"edits":[],"message":"b has no package"}'"#,
+            "edit.bulkFixes: b has no package",
+        ),
+        (crash, "the Dart analysis server crashed"),
+    ] {
+        let outside = tempfile::tempdir().unwrap();
+        let fixing = r#"if [ -n "$answered" ]; then reply; else answered=1
+       reply ",\"result\":{\"edits\":[{\"file\":\"$file\",\"edits\":[{\"offset\":14,\"length\":4,\"replacement\":\"\"}]}]}"; fi"#;
+        let dart = server(
+            outside.path(),
+            &format!("case \"$line\" in *b.dart*) {failing} ;; *) {fixing} ;; esac"),
+        );
+        let source = "Object a() => new Object();\n";
+        let (_dir, root) = tree(&[PUBSPEC, ("lib/a.dart", source), ("lib/b.dart", source)]);
+        let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+        for _ in 0..2 {
+            let output = rasp(&root, &dart, &["lint", "--fix", "."]);
+            assert_eq!(read("lib/a.dart"), "Object a() => Object();\n");
+            assert_eq!(read("lib/b.dart"), source, "{output:?}");
+            let said = String::from_utf8_lossy(&output.stderr).into_owned();
+            let named = format!("dart fix failed in lib/b.dart: {reason}");
+            assert!(said.contains(&named), "{said}");
+            std::fs::write(root.join("lib/a.dart"), source).unwrap();
+        }
+    }
 }
 
 #[cfg(unix)]

@@ -234,6 +234,12 @@ impl Fixed {
         }
     }
 
+    fn extend(&mut self, other: Self) {
+        self.files += other.files;
+        self.failures.extend(other.failures);
+        self.notes.extend(other.notes);
+    }
+
     const fn is_empty(&self) -> bool {
         self.files == 0 && self.failures.is_empty() && self.notes.is_empty()
     }
