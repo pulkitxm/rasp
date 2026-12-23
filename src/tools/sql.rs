@@ -162,7 +162,7 @@ fn verdicts(root: &Path, files: &[&Path], stdin: Option<&str>) -> Result<Vec<Ver
                 .iter()
                 .map(|file| {
                     check_ignore_files(root, file, &mut readable)?;
-                    Ok(if is_left_out(root, &ignore, file) {
+                    Ok(if ignore.is_ignored(file) || in_ignore_files(root, file) {
                         Verdict::Out
                     } else {
                         Verdict::In
@@ -207,7 +207,7 @@ fn within_limits(root: &Path, files: &[PathBuf], stdin: Option<&str>) -> Result<
     let mut verdicts = Vec::with_capacity(files.len());
     for file in files {
         check_ignore_files(root, file, &mut readable)?;
-        if is_left_out(root, &ignore, file) {
+        if ignore.is_ignored(file) || ignored(root, &ignore, file) {
             verdicts.push(Verdict::Out);
             continue;
         }
@@ -249,10 +249,21 @@ fn check_ignore_files(root: &Path, file: &Path, readable: &mut HashSet<PathBuf>)
     Ok(())
 }
 
-fn is_left_out(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
-    if ignore.is_ignored(file) {
-        return true;
-    }
+fn in_ignore_files(root: &Path, file: &Path) -> bool {
+    file.ancestors()
+        .skip(1)
+        .take_while(|directory| directory.starts_with(root))
+        .map(|directory| directory.join(".sqlfluffignore"))
+        .filter(|path| path.is_file())
+        .any(|path| {
+            ignore::gitignore::Gitignore::new(path)
+                .0
+                .matched_path_or_any_parents(file, false)
+                .is_ignore()
+        })
+}
+
+fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
     let options = PathDiscoveryOptions {
         working_path: Some(root.to_string_lossy().into_owned()),
         target_file_exts: &[".sql".to_owned()],

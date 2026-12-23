@@ -304,6 +304,7 @@ fn sqruff_never_runs_inside_rasp_when_its_processes_cannot_start() {
         let output = ends_within_a_minute(&mut command);
         let text = shown(&output);
         assert_eq!(output.status.code(), Some(2), "{args}: {text}");
+        assert!(text.contains("Too many open files"), "{args}: {text}");
         assert_eq!(read(dir.path(), "b.sql"), UNFORMATTED, "{args}: {text}");
     }
 }
