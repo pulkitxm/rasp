@@ -908,7 +908,7 @@ impl Search<'_> {
                 let is_elsewhere = pinned == Pinned::Elsewhere;
                 let is_unlisted =
                     pinned == Pinned::Unlisted && are_dependents_known && !self.is_needed(package);
-                if is_unlisted {
+                if is_unlisted && is_known {
                     _ = self.left_out.insert(include.to_owned());
                 }
                 if is_lost || is_elsewhere || is_unlisted {

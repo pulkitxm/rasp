@@ -6,6 +6,7 @@ use crate::ast::{FormalParameterList, GenericFunctionType, Node, NodeId, RecordT
 use crate::token::TokenId;
 
 const MOST_ALIASES: usize = 100;
+const MOST_TYPE_STEPS: u32 = 200;
 const DYNAMIC: &str = "dynamic";
 
 #[derive(Clone, Copy, Debug)]
@@ -122,6 +123,11 @@ impl Linter<'_> {
     }
 
     pub(super) fn same_type(&self, left: Type, right: Type) -> Option<bool> {
+        self.type_steps.set(MOST_TYPE_STEPS);
+        self.same(left, right)
+    }
+
+    fn same(&self, left: Type, right: Type) -> Option<bool> {
         match (left, right) {
             (Type::Core(left), Type::Core(right)) => Some(left == right),
             (Type::Written(left), Type::Written(right)) => self.same_written(left, right),
@@ -144,6 +150,7 @@ impl Linter<'_> {
     }
 
     fn same_written(&self, left: NodeId, right: NodeId) -> Option<bool> {
+        self.type_steps.set(self.type_steps.get().checked_sub(1)?);
         let ast = self.ast;
         let (left, is_left_nullable) = self.expanded(left);
         let (right, is_right_nullable) = self.expanded(right);
@@ -211,7 +218,7 @@ impl Linter<'_> {
 
     fn same_optional(&self, left: Option<NodeId>, right: Option<NodeId>) -> Option<bool> {
         let written = |ty: Option<NodeId>| ty.map_or(Type::DYNAMIC, Type::Written);
-        self.same_type(written(left), written(right))
+        self.same(written(left), written(right))
     }
 
     fn same_function(

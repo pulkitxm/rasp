@@ -133,6 +133,37 @@ fn deeply_nested_types_take_no_time() {
 }
 
 #[test]
+fn types_that_repeat_themselves_take_no_time() {
+    let pairs = |name: &str| -> String {
+        let pair = |index: usize| {
+            let last = index - 1;
+            format!("typedef {name}{index} = ({name}{last}, {name}{last});\n")
+        };
+        let first = format!("typedef {name}0 = int;\n");
+        first + &(1..40).map(pair).collect::<String>()
+    };
+    let source = format!(
+        "typedef F = List<F>;\ntypedef G = List<G>;\n{}{}\nclass A {{\n  F a;\n  X39 b;\n  A(G this.a, Y39 this.b);\n}}\n",
+        pairs("X"),
+        pairs("Y")
+    );
+    let dir = project(&[
+        ("pubspec.yaml", "name: app\nenvironment:\n  sdk: ^3.8.0\n"),
+        (
+            "analysis_options.yaml",
+            "linter:\n  rules: [type_init_formals]\n",
+        ),
+        ("lib/a.dart", &source),
+    ]);
+    let start = std::time::Instant::now();
+    let output = rasp(&dir.path().join("my app"), &["lint", "--no-cache"]);
+    let text = said(&output);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("`type_init_formals`"), "{text}");
+    assert!(start.elapsed().as_secs() < 10);
+}
+
+#[test]
 fn columns_are_counted_like_dart_analyze_counts_them() {
     let dir = project(&[
         ("pubspec.yaml", "name: app\nenvironment:\n  sdk: ^3.8.0\n"),
