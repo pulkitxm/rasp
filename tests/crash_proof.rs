@@ -1280,3 +1280,14 @@ fn deeply_nested_files_do_not_stop_a_run() {
         );
     }
 }
+
+#[test]
+fn a_less_file_may_end_with_the_dot_of_a_number() {
+    let project = Project::new(&[
+        ("a.less", "@factor: 0."),
+        ("b.less", "a {\n  b: (10px ./ 2);\n  c: 1. / 2;\n}\n"),
+    ]);
+    let output = project.rasp(&["fmt", "."], "");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert_eq!(project.read("a.less"), "@factor: 0;\n");
+}

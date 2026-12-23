@@ -87,7 +87,7 @@ pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
     write!(f, text(arena_cow_str(&printed, f)));
     let is_dot_division = matches!(f.options().variant, CssVariant::Less)
         && raw.ends_with('.')
-        && source.bytes_contain(number.span.end, number.span.end + 1, b'/');
+        && source.as_bytes().get(number.span.end as usize) == Some(&b'/');
     if is_dot_division {
         write!(f, ".");
     }
