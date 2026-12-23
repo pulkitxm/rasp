@@ -214,7 +214,7 @@ The findings are those of `tflint --recursive` with its bundled ruleset 0.17.0. 
 
 ## Hostile files
 
-`examples/fuzz.rs` makes changed files from the same corpus: deleted, copied and repeated parts, broken syntax, deep nesting, control characters and other scripts. It runs both formatters, both linters and the CEL expressions of protovalidate on a stack of 1 MB. It names each case that crashes, takes more than one second, needs more than 500 MB, or gives another result when it is formatted again, and it keeps the file.
+`examples/fuzz.rs` makes changed files from the same corpus: deleted, copied and repeated parts, broken syntax, deep nesting, control characters and other scripts. It runs both formatters, both linters and the CEL expressions of protovalidate on a stack of 1 MB. The Protobuf files have the files that they import, and the kind `large` puts them into modules of more than 2.5 MB. It names and keeps each case that ends with an error, takes more than one second, needs more than 500 MB, or changes when it is formatted again. A crash, or a case that does not end within two minutes, ends the run, and the case is kept too. Memory is only measured on Linux. The output counts the cases that are still correct files.
 
 ```sh
 cargo build --release --locked -p rasp-infra --example fuzz
@@ -228,7 +228,7 @@ WORK is the folder of `scripts/infra-parity.py`. The number after it is the seed
 
 ## Speed
 
-`scripts/infra-speed.py` sorts the repositories of the corpus by their number of files and takes every tenth one, from the largest on. It runs the official program and rasp without saved results in turns, five times each, and compares the medians.
+`scripts/infra-speed.py` sorts the repositories of the corpus by their number of files and takes every tenth one, from the largest on. For `buf lint` it takes the folders with an own configuration that buf can compile, because buf checks no rule in the others. It runs the official program and rasp without saved results in turns, and compares the medians. Each runs five times, but not again after 15 seconds in all. A repository in which the official program ends with an error is named and not measured.
 
 ```sh
 python3 scripts/infra-speed.py WORK --rasp target/release/rasp
@@ -238,4 +238,4 @@ python3 scripts/infra-speed.py WORK --rasp target/release/rasp
 
 ## Limits of time
 
-`[limits] timeout` holds for each file of all four parts. When a file takes longer, rasp names it, leaves it as it was, and the run fails.
+`[limits] timeout` holds for each file of all four parts. When a file takes longer, rasp names it, leaves it as it was, and the run fails. Work that a module of Protobuf files shares, such as the search for cycles, has the same limit, and then rasp names the folder of the module.

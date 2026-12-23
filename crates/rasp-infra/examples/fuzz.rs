@@ -1,9 +1,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{self, Write as _};
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -19,8 +18,11 @@ const VALIDATE: &str = "buf/validate/validate.proto";
 const MANY_KILOBYTES: usize = 500 * 1024;
 const MAX_FILE: u64 = 200_000;
 const MAX_FILES: usize = 6000;
-const KINDS: [&str; 5] = ["terraform", "tflint", "protobuf", "buf", "cel"];
-const USAGE: &str = "usage: fuzz WORK SEED SECONDS [KIND ...]\nThe kinds are terraform, tflint, protobuf, buf and cel. WORK is the folder of scripts/infra-parity.py. A case that ends badly stays in WORK/fuzz.";
+const LARGE: usize = 2_500_000;
+const LARGE_COPY: usize = 2000;
+const CHILD: &str = "RASP_FUZZ_CHILD";
+const KINDS: [&str; 6] = ["terraform", "tflint", "protobuf", "buf", "large", "cel"];
+const USAGE: &str = "usage: fuzz WORK SEED SECONDS [KIND ...]\nThe kinds are terraform, tflint, protobuf, buf, large and cel. WORK is the folder of scripts/infra-parity.py. A case that ends badly stays in WORK/fuzz.";
 const PIECES: [&str; 48] = [
     "{",
     "}",
@@ -71,6 +73,8 @@ const PIECES: [&str; 48] = [
     "/",
     "%",
 ];
+const CHANGED: &str = "a.proto";
+const CONFIG: &str = "version: v2\nlint:\n  use: [STANDARD, COMMENTS, UNARY_RPC]\n";
 const RULES: &str = "syntax = \"proto3\";\npackage a;\nimport \"buf/validate/validate.proto\";\nmessage M {\n  string s = 1 [(buf.validate.field).cel = {\n    id: \"a\"\n    message: \"b\"\n    expression: \"@\"\n  }];\n  repeated int32 n = 2;\n  map<string, M> m = 3;\n}\n";
 const CEL: [&str; 24] = [
     "this",
@@ -172,12 +176,16 @@ fn change(random: &mut Random, text: &mut String, other: &str) {
     }
 }
 
-fn settled(name: &str, format: impl Fn(&str) -> Option<String>, text: &str) -> Result<(), String> {
+fn settled(
+    name: &str,
+    format: impl Fn(&str) -> Option<String>,
+    text: &str,
+) -> Result<Outcome, String> {
     let Some(formatted) = format(text) else {
-        return Ok(());
+        return Ok(Outcome::Rejected);
     };
     if format(&formatted).as_ref() == Some(&formatted) {
-        Ok(())
+        Ok(Outcome::Accepted)
     } else {
         Err(format!(
             "a second run of the {name} formatter changes the file"
@@ -186,43 +194,46 @@ fn settled(name: &str, format: impl Fn(&str) -> Option<String>, text: &str) -> R
 }
 
 enum Outcome {
-    Fine,
-    Compiles,
+    Accepted,
+    Rejected,
 }
 
-fn module(files: BTreeMap<String, String>) -> Result<Outcome, String> {
-    let report = buf::lint(&files.into_iter().collect::<Memory>(), ".")?;
-    let is_broken = |finding: &buf::Finding| finding.rule == buf::COMPILE;
-    Ok(if report.findings.iter().any(is_broken) {
-        Outcome::Fine
-    } else {
-        Outcome::Compiles
-    })
+impl Outcome {
+    const fn new(is_accepted: bool) -> Self {
+        if is_accepted {
+            Self::Accepted
+        } else {
+            Self::Rejected
+        }
+    }
 }
 
-fn run(
-    kind: &str,
-    text: &str,
-    imports: BTreeMap<String, String>,
-    folder: &Path,
-) -> Result<Outcome, String> {
-    let fine = |()| Outcome::Fine;
+fn shown(files: &BTreeMap<String, String>) -> String {
+    let mut shown = String::new();
+    for (path, text) in files {
+        for part in ["-- ", path, " --\n", text, "\n"] {
+            shown.push_str(part);
+        }
+    }
+    shown
+}
+
+fn run(kind: &str, files: BTreeMap<String, String>, folder: &Path) -> Result<Outcome, String> {
+    let text = files.get(CHANGED).map_or("", String::as_str);
     match kind {
-        "terraform" => settled("Terraform", |text| hcl::format(text).ok(), text).map(fine),
+        "terraform" => settled("Terraform", |text| hcl::format(text).ok(), text),
         "tflint" => {
             fs::write(folder.join("main.tf"), text).map_err(|error| error.to_string())?;
             let modules = [PathBuf::new()];
             tflint::lint(folder, &modules, None)
-                .map(|_| Outcome::Fine)
+                .map(|report| Outcome::new(report.unchecked.is_empty()))
                 .map_err(|error| error.to_string())
         }
-        "protobuf" => settled("Protobuf", |text| proto::format(text).ok(), text).map(fine),
+        "protobuf" => settled("Protobuf", |text| proto::format(text).ok(), text),
         _ => {
-            let config = "version: v2\nlint:\n  use: [STANDARD, COMMENTS, UNARY_RPC]\n";
-            let mut files = imports;
-            files.insert("buf.yaml".to_owned(), config.to_owned());
-            files.insert("a.proto".to_owned(), text.to_owned());
-            module(files)
+            let report = buf::lint(&files.into_iter().collect::<Memory>(), ".")?;
+            let is_broken = |finding: &buf::Finding| finding.rule == buf::COMPILE;
+            Ok(Outcome::new(!report.findings.iter().any(is_broken)))
         }
     }
 }
@@ -246,15 +257,13 @@ struct Watch {
 }
 
 impl Watch {
-    fn wait(&self, folder: &Path) {
+    fn wait(&self) {
         let mut last = usize::MAX;
         loop {
             std::thread::sleep(HANGS);
             let case = self.case.load(Ordering::Relaxed);
             if case == last {
-                let place = folder.join("case");
-                let place = place.display();
-                _ = writeln!(io::stderr(), "no end after {HANGS:?}: {place}");
+                _ = writeln!(io::stderr(), "a case does not end within {HANGS:?}");
                 std::process::abort();
             }
             last = case;
@@ -298,6 +307,10 @@ struct Fuzz {
     folder: PathBuf,
 }
 
+fn folder_of(work: &Path, seed: u64) -> PathBuf {
+    work.join("fuzz").join(format!("seed-{seed}"))
+}
+
 fn suffixes(path: &Path) -> impl Iterator<Item = String> {
     let parts: Vec<_> = path.iter().map(|part| part.to_string_lossy()).collect();
     (1..parts.len()).map(move |start| parts.get(start..).unwrap_or_default().join("/"))
@@ -325,7 +338,7 @@ impl Fuzz {
             terraform: texts(terraform).collect(),
             protobuf: texts(protobuf).collect(),
             imports,
-            folder: work.join("fuzz").join(format!("seed-{seed}")),
+            folder: folder_of(work, seed),
         })
     }
 
@@ -345,7 +358,42 @@ impl Fuzz {
         found
     }
 
-    fn case(&mut self, kind: &str) -> String {
+    fn case(&mut self, kind: &str) -> BTreeMap<String, String> {
+        let text = self.text(kind);
+        let mut files = BTreeMap::new();
+        if matches!(kind, "buf" | "large" | "cel") {
+            files = self.imported(&text);
+            files.insert("buf.yaml".to_owned(), CONFIG.to_owned());
+        }
+        if kind == "large" {
+            files.extend(self.others());
+        }
+        files.insert(CHANGED.to_owned(), text);
+        files
+    }
+
+    fn others(&mut self) -> Vec<(String, String)> {
+        let is_copied = self.random.below(2) == 0;
+        let (mut others, mut size, mut at) = (Vec::new(), 0, None);
+        while size < LARGE {
+            let next = at.unwrap_or_else(|| self.random.below(self.protobuf.len()));
+            let text = self.protobuf.get(next).map_or("", String::as_str);
+            let count = others.len();
+            let mut text = text.to_owned();
+            if is_copied {
+                let is_whole = text.len() > LARGE_COPY && imports_of(&text).next().is_none();
+                let package = text.find("\npackage ").filter(|_| is_whole);
+                let Some(package) = package else { continue };
+                text.insert_str(package + "\npackage ".len(), &format!("copy{count}."));
+                at = Some(next);
+            }
+            size += text.len();
+            others.push((format!("other/{count}.proto"), text));
+        }
+        others
+    }
+
+    fn text(&mut self, kind: &str) -> String {
         let random = &mut self.random;
         let files = if matches!(kind, "terraform" | "tflint") {
             &self.terraform
@@ -386,100 +434,138 @@ impl Fuzz {
         output: &mut impl io::Write,
     ) -> io::Result<usize> {
         let start = Instant::now();
-        let (mut bad, mut slowest) = (0, vec![(Duration::ZERO, None, 0); kinds.len()]);
+        let (mut bad, mut totals) = (0, vec![(Duration::ZERO, None, 0); kinds.len()]);
         let mut count = 0;
         while start.elapsed() < Duration::from_secs(seconds) {
-            for (kind, slowest) in kinds.iter().zip(&mut slowest) {
-                let text = self.case(kind);
-                fs::write(self.folder.join("case"), format!("{kind}\n{text}"))?;
+            for (kind, (slowest, most, accepted)) in kinds.iter().zip(&mut totals) {
+                let files = self.case(kind);
+                let case = self.folder.join("case");
+                fs::write(&case, format!("{kind}\n{}", shown(&files)))?;
                 watch.case.fetch_add(1, Ordering::Relaxed);
-                let imports = if matches!(*kind, "buf" | "cel") {
-                    self.imported(&text)
-                } else {
-                    BTreeMap::new()
-                };
                 _ = fs::write("/proc/self/clear_refs", "5");
                 let (before, clock) = (memory(), Instant::now());
-                let result = catch_unwind(AssertUnwindSafe(|| {
-                    limit::within(Some(20 * SLOW), || run(kind, &text, imports, &self.folder))
-                }));
+                let result = limit::within(Some(20 * SLOW), || run(kind, files, &self.folder));
                 let time = clock.elapsed();
                 let grown = before.zip(memory());
                 let grown = grown.map(|(before, after)| after.saturating_sub(before));
-                if matches!(result, Ok(Ok(Ok(Outcome::Compiles)))) {
-                    slowest.2 += 1;
+                if matches!(result, Ok(Ok(Outcome::Accepted))) {
+                    *accepted += 1;
                 }
                 let problem = match result {
-                    Err(_) => Some("panic".to_owned()),
-                    Ok(Err(over)) => Some(over.to_string()),
-                    Ok(Ok(Err(error))) if error.starts_with("a second run") => Some(error),
+                    Err(over) => Some(over.to_string()),
+                    Ok(Err(error)) => Some(error),
                     _ if time > SLOW => Some(format!("{time:?}")),
                     _ if grown > Some(MANY_KILOBYTES) => Some("too much memory".to_owned()),
                     _ => None,
                 };
-                slowest.0 = slowest.0.max(time);
-                slowest.1 = slowest.1.max(grown);
+                *slowest = time.max(*slowest);
+                *most = grown.max(*most);
                 if let Some(problem) = problem {
                     bad += 1;
                     let name = format!("bad-{}-{count}-{kind}", self.random.0);
-                    fs::write(self.folder.join(&name), &text)?;
+                    fs::copy(&case, self.folder.join(&name))?;
                     writeln!(output, "{name}: {problem}")?;
                 }
             }
             count += 1;
         }
-        for (kind, (time, memory, compiles)) in kinds.iter().zip(slowest) {
+        for (kind, (time, memory, accepted)) in kinds.iter().zip(totals) {
             let memory = memory.map_or_else(
                 || "not measured".to_owned(),
                 |memory| format!("{memory} KB"),
             );
-            write!(
+            writeln!(
                 output,
-                "{kind}: {count} cases, slowest {time:?}, most memory {memory}"
+                "{kind}: {count} cases, {accepted} of them correct files, slowest {time:?}, most memory {memory}"
             )?;
-            if compiles > 0 {
-                write!(output, ", {compiles} compile")?;
+            if accepted == 0 {
+                bad += 1;
+                writeln!(output, "{kind}: no case was a correct file")?;
             }
-            writeln!(output)?;
         }
         Ok(bad)
     }
 }
 
-fn start(args: &[String]) -> Result<usize, String> {
-    let usage = || USAGE.to_owned();
-    let [work, seed, seconds, wanted @ ..] = args else {
-        return Err(usage());
-    };
-    let seed = seed.parse().map_err(|_| usage())?;
-    let seconds = seconds.parse().map_err(|_| usage())?;
-    let known = |name: &String| KINDS.into_iter().find(|kind| kind == name);
-    let kinds: Option<Vec<&'static str>> = wanted.iter().map(known).collect();
-    let mut kinds = kinds.ok_or_else(usage)?;
-    if kinds.is_empty() {
-        kinds.extend(KINDS);
+struct Order {
+    work: PathBuf,
+    seed: u64,
+    seconds: u64,
+    kinds: Vec<&'static str>,
+}
+
+impl Order {
+    fn new(args: &[String]) -> Option<Self> {
+        let [work, seed, seconds, wanted @ ..] = args else {
+            return None;
+        };
+        let known = |name: &String| KINDS.into_iter().find(|kind| kind == name);
+        let mut kinds: Vec<_> = wanted.iter().map(known).collect::<Option<_>>()?;
+        if kinds.is_empty() {
+            kinds.extend(KINDS);
+        }
+        Some(Self {
+            work: PathBuf::from(work),
+            seed: seed.parse().ok()?,
+            seconds: seconds.parse().ok()?,
+            kinds,
+        })
     }
-    let mut fuzz = Fuzz::new(seed, Path::new(work))?;
-    let watch = Arc::new(Watch::default());
-    let (watched, folder) = (Arc::clone(&watch), fuzz.folder.clone());
-    std::thread::spawn(move || watched.wait(&folder));
-    let thread = std::thread::Builder::new().stack_size(STACK);
-    let thread = thread.spawn(move || {
-        fs::create_dir_all(&fuzz.folder)?;
-        fuzz.work(seconds, &kinds, &watch, &mut io::stdout().lock())
-    });
-    let thread = thread.map_err(|error| error.to_string())?;
-    let result = thread
-        .join()
-        .map_err(|_| "the fuzzer itself failed".to_owned())?;
-    result.map_err(|error| error.to_string())
+
+    fn fuzz(self) -> Result<bool, String> {
+        let mut fuzz = Fuzz::new(self.seed, &self.work)?;
+        let watch = Arc::new(Watch::default());
+        let watched = Arc::clone(&watch);
+        std::thread::spawn(move || watched.wait());
+        let thread = std::thread::Builder::new().stack_size(STACK);
+        let thread = thread.spawn(move || {
+            let mut output = io::stdout().lock();
+            fuzz.work(self.seconds, &self.kinds, &watch, &mut output)
+        });
+        let thread = thread.map_err(|error| error.to_string())?;
+        let Ok(result) = thread.join() else {
+            std::process::abort();
+        };
+        result
+            .map(|bad| bad == 0)
+            .map_err(|error| error.to_string())
+    }
+
+    fn watch(&self, args: &[String]) -> io::Result<bool> {
+        let folder = folder_of(&self.work, self.seed);
+        let case = folder.join("case");
+        fs::create_dir_all(&folder)?;
+        fs::write(&case, "")?;
+        let program = std::env::current_exe()?;
+        let status = Command::new(program).args(args).env(CHILD, "1").status()?;
+        match status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => {
+                let kept = folder.join("bad-crash");
+                fs::copy(&case, &kept)?;
+                let kept = kept.display();
+                writeln!(io::stdout(), "{kept}: the program ended with {status}")?;
+                Ok(false)
+            }
+        }
+    }
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match start(&args) {
-        Ok(0) => ExitCode::SUCCESS,
-        Ok(_) => ExitCode::FAILURE,
+    let result = Order::new(&args)
+        .ok_or_else(|| USAGE.to_owned())
+        .and_then(|order| {
+            if std::env::var_os(CHILD).is_some() {
+                order.fuzz()
+            } else {
+                order.watch(&args).map_err(|error| error.to_string())
+            }
+        });
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
         Err(error) => {
             _ = writeln!(io::stderr(), "{error}");
             ExitCode::from(2)

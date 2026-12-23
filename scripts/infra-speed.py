@@ -21,8 +21,8 @@ SPEC.loader.exec_module(parity)
 
 FILES = {"terraform": re.compile(r"\.tf$"), "protobuf": re.compile(r"\.proto$")}
 RACES = {
-    "terraform fmt": ("terraform", ["fmt", "-check", "-recursive", "."], (0, 2, 3)),
-    "tflint": ("terraform", ["--recursive"], (0, 1, 2)),
+    "terraform fmt": ("terraform", ["fmt", "-check", "-recursive", "."], (0, 3)),
+    "tflint": ("terraform", ["--recursive"], (0, 2)),
     "buf format": ("protobuf", ["format", "--diff", "--exit-code"], (0, 100)),
     "buf lint": ("protobuf", ["lint"], (0, 100)),
 }
@@ -30,7 +30,9 @@ ENDS_GROUP = hasattr(os, "killpg")
 
 
 class Failure(Exception):
-    pass
+    def __init__(self, program, text):
+        super().__init__(f"{program} {text}")
+        self.program = program
 
 
 def without_configs(folder):
@@ -41,7 +43,9 @@ def without_configs(folder):
             text = config.read_text(errors="replace")
             config.write_text(parity.without_plugins(text))
     else:
-        for config in parity.files_of(folder.path, re.compile(r"^buf\.")).values():
+        for config in parity.files_of(
+            folder.path, re.compile(r"^buf\.(yaml|work\.yaml|mod|lock)$")
+        ).values():
             config.unlink()
         (folder.path / "buf.yaml").write_text("version: v2\n")
 
@@ -91,7 +95,11 @@ def end(process):
         with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
     else:
-        process.kill()
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+            check=False,
+            capture_output=True,
+        )
 
 
 def once(command, codes, folder, limit):
@@ -108,15 +116,22 @@ def once(command, codes, folder, limit):
             start_new_session=ENDS_GROUP,
         )
         timer = threading.Timer(limit, lambda: (late.set(), end(process)))
+        timer.daemon = True
         timer.start()
-        code = process.wait()
-        seconds = time.perf_counter() - start
-        timer.cancel()
+        try:
+            code = process.wait()
+            seconds = time.perf_counter() - start
+        except BaseException:
+            end(process)
+            process.wait()
+            raise
+        finally:
+            timer.cancel()
         program = pathlib.Path(command[0]).name
         if late.is_set():
-            raise Failure(f"{program} did not end within {limit:g} seconds")
+            raise Failure(program, f"did not end within {limit:g} seconds")
         if code not in codes:
-            raise Failure(f"{program} ended with code {code}")
+            raise Failure(program, f"ended with code {code}")
         return seconds
 
 
@@ -144,7 +159,7 @@ def compare(name, folders, tools, rasp, options):
                 (official, codes), ([rasp, *own], (0, 1)), folder.path, options
             )
         except Failure as failure:
-            failures += 1
+            failures += failure.program == pathlib.Path(rasp).name
             print(f"  not measured: {folder.name}: {failure}", flush=True)
             continue
         rows.append((slow, fast))
@@ -152,7 +167,10 @@ def compare(name, folders, tools, rasp, options):
             f"  {slow * 1000:8.0f} {fast * 1000:7.1f} {slow / fast:7.1f} {folder.size:6}  {folder.name}",
             flush=True,
         )
-    if rows:
+    if not rows:
+        failures += 1
+        print("  nothing was measured")
+    else:
         slow, fast = (sum(column) for column in zip(*rows))
         factors = sorted(slow / fast for slow, fast in rows)
         print(
@@ -164,7 +182,7 @@ def compare(name, folders, tools, rasp, options):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Race rasp without saved results against terraform fmt, tflint, buf format and buf lint on whole repositories. The repositories of scripts/infra-corpus.json are sorted by their number of files, and every tenth one runs, from the largest on. The race of buf lint uses the folders with a configuration of their own that buf can compile, because buf checks no rule in the others."
+        description="Race rasp without saved results against terraform fmt, tflint, buf format and buf lint on whole repositories. The repositories of scripts/infra-corpus.json are sorted by their number of files, and every tenth one runs, from the largest on. The race of buf lint uses the folders with a configuration of their own that buf can compile, because buf checks no rule in the others. A repository in which the official program ends with an error is named and not measured. The script fails when rasp ends with an error."
     )
     parser.add_argument("work", type=pathlib.Path, help="folder for the repositories")
     parser.add_argument(
@@ -181,6 +199,7 @@ def main():
     parser.add_argument("--limit", type=float, default=300)
     parser.add_argument("--only", choices=list(RACES))
     options = parser.parse_args()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("ended"))
     if not options.rasp.is_file():
         parser.error(f"{options.rasp} does not exist")
     names = [name for name in RACES if options.only in (None, name)]
