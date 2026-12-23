@@ -9,6 +9,7 @@ abd = "abd"
 fpr = "fpr"
 nd = "nd"
 testng = "testng"
+styl = "styl"
 writeable = "writeable"
 
 [default.extend-identifiers]
