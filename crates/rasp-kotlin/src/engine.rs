@@ -720,13 +720,37 @@ fn without_crashed(config: &Config, rule: &str) -> Config {
     config.without_rule(&format!("ktlint_{}", rule.replace(':', "_")))
 }
 
-fn attempts(config: &Config) -> impl Iterator<Item = Config> {
-    let without_all = RISKY
-        .iter()
-        .fold(config.clone(), |config, rule| config.without_rule(rule));
-    std::iter::once(config.clone())
-        .chain(RISKY.iter().map(|rule| config.without_rule(rule)))
-        .chain(std::iter::once(without_all))
+fn format_without_culprits(
+    source: &str,
+    path: &str,
+    config: &Config,
+) -> Result<Option<String>, Failure> {
+    let format_without = |off: &[&str]| {
+        let config = off
+            .iter()
+            .fold(config.clone(), |config, rule| config.without_rule(rule));
+        unless_limited(format_with_bars(source, path, &config))
+    };
+    let mut off = RISKY.to_vec();
+    let Some(mut best) = format_without(&off)? else {
+        return Ok(None);
+    };
+    let (first, second) = RISKY.split_at(RISKY.len() / 2);
+    let mut groups = vec![second, first];
+    while let Some(group) = groups.pop() {
+        let mut fewer = off.clone();
+        fewer.retain(|rule| !group.contains(rule));
+        if !fewer.is_empty()
+            && let Some(text) = format_without(&fewer)?
+        {
+            best = text;
+            off = fewer;
+        } else if group.len() > 1 {
+            let (first, second) = group.split_at(group.len() / 2);
+            groups.extend([second, first]);
+        }
+    }
+    Ok(Some(best))
 }
 
 fn format_safely(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
@@ -734,18 +758,26 @@ fn format_safely(source: &str, path: &str, config: &Config) -> Result<String, Fa
     if formatted.as_ref().err().is_none_or(is_final) {
         return formatted;
     }
-    let mut keeps_directives = config.clone();
-    keeps_directives.keeps_directives = true;
+    if let Some(text) = format_without_culprits(source, path, config)? {
+        return Ok(text);
+    }
     let has_directives = ["ktlint-disable", "ktlint-enable"]
         .iter()
         .any(|directive| source.contains(directive));
-    let with_directives = attempts(&keeps_directives).filter(|_| has_directives);
-    for config in attempts(config).skip(1).chain(with_directives) {
-        if let Some(text) = unless_limited(format_with_bars(source, path, &config))? {
-            return Ok(text);
-        }
+    if !has_directives {
+        return formatted;
     }
-    formatted
+    let mut config = config.clone();
+    config.keeps_directives = true;
+    let kept = format_with_bars(source, path, &config);
+    if kept
+        .as_ref()
+        .err()
+        .is_none_or(|failure| failure.limit.is_some())
+    {
+        return kept;
+    }
+    format_without_culprits(source, path, &config)?.map_or(formatted, Ok)
 }
 
 fn format_until_stable(source: &str, path: &str, config: &Config) -> Result<String, Failure> {

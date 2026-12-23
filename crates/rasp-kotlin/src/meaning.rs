@@ -306,49 +306,78 @@ impl Meaning {
         self.code.push(u64::from(returns_unit));
     }
 
-    fn annotation(&mut self, tree: &Tree, node: Node) {
-        let arguments = tree
-            .find_child(node, VALUE_ARGUMENT_LIST)
-            .into_iter()
-            .flat_map(|list| tree.children(list))
-            .filter(|child| tree.kind(*child) == VALUE_ARGUMENT);
+    fn suppressed(&mut self, tree: &Tree, node: Node) -> Option<Vec<String>> {
         let name = tree
             .find_child(node, CONSTRUCTOR_CALLEE)
             .map(|name| tree.text(name))
             .unwrap_or_default();
         if !matches!(&*name, "Suppress" | "SuppressWarnings") {
-            self.composite(tree, node);
-            return;
+            return None;
         }
+        let arguments = tree
+            .find_child(node, VALUE_ARGUMENT_LIST)
+            .into_iter()
+            .flat_map(|list| tree.children(list))
+            .filter(|child| tree.kind(*child) == VALUE_ARGUMENT);
         let mut others = Vec::new();
-        let mut ktlint = false;
+        let mut has_positional_rule = false;
+        let mut has_name = false;
         for argument in arguments {
-            let text = tree.text(argument);
-            if text.starts_with("\"ktlint") {
-                ktlint = true;
-                self.ktlint_rules.insert(rule_name(&text));
-            } else {
-                others.push(text.into_owned());
+            let text = without_white_space(&tree.text(argument));
+            let value = text.strip_prefix("names=");
+            let list = value
+                .unwrap_or(&text)
+                .strip_prefix('[')
+                .and_then(|list| list.strip_suffix(']'));
+            has_name |= value.is_some();
+            for id in list.unwrap_or(&text).split(',').filter(|id| !id.is_empty()) {
+                if id.starts_with("\"ktlint") {
+                    has_positional_rule |= value.is_none();
+                    self.ktlint_rules.insert(rule_name(id));
+                } else {
+                    others.push(id.to_owned());
+                }
             }
         }
+        if has_name && has_positional_rule {
+            others.push("name next to a value".to_owned());
+        }
         others.sort_unstable();
-        if !others.is_empty() || !ktlint {
+        Some(others)
+    }
+
+    fn annotation(&mut self, tree: &Tree, node: Node) {
+        let Some(others) = self.suppressed(tree, node) else {
+            self.composite(tree, node);
+            return;
+        };
+        if !others.is_empty() {
             let target = tree
                 .find_child(node, ANNOTATION_TARGET)
                 .map(|target| tree.text(target));
-            self.code.push(hash((name, target, others)));
+            self.code.push(hash(("Suppress", target, others)));
         }
     }
 
     fn annotated(&mut self, tree: &Tree, node: Node) {
+        let mut entries = 0;
         for child in tree.children(node) {
-            let text = tree.text(child);
-            if tree.kind(child) == ANNOTATION_ENTRY && text.starts_with("@Suppress(") {
-                self.suppressions
-                    .push(text.replace(|c: char| c.is_whitespace() || c == ',', ""));
-            } else {
+            if tree.kind(child) != ANNOTATION_ENTRY {
                 self.visit(tree, child);
+                continue;
             }
+            match self.suppressed(tree, child) {
+                None => self.visit(tree, child),
+                Some(others) => {
+                    entries += 1;
+                    if !others.is_empty() {
+                        self.suppressions.push(others.join(","));
+                    }
+                }
+            }
+        }
+        if entries > 1 {
+            self.suppressions.push(format!("{entries} times"));
         }
     }
 

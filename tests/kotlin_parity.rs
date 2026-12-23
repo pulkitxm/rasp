@@ -625,7 +625,7 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
     let unindented = |text: &[u8]| {
         let text = String::from_utf8_lossy(text).into_owned();
         string
-            .replace_all(&text, |found: &regex::Captures| {
+            .replace_all(&text, |found: &regex::Captures<'_>| {
                 margin.replace_all(&found[0], "\n").into_owned()
             })
             .into_owned()

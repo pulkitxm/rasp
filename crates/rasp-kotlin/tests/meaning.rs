@@ -148,13 +148,42 @@ fn a_directive_with_a_reason_suppresses_nothing_else() {
 }
 
 #[test]
-fn a_directive_that_no_annotation_can_replace_stays() {
-    for note in ["", " - see the ticket"] {
-        let source = format!(
-            "fun a() {{\n    b(\n        c, // ktlint-disable max-line-length{note}\n    )\n    val  d = 1\n}}\n"
-        );
-        assert_eq!(formatted(&source), source.replace("val  d", "val d"));
-    }
+fn directives_protect_their_code_as_in_ktlint() {
+    let source = "/* ktlint-disable */\nval table = listOf(\n    1,   0,\n    0,   1)\n\nfun f(a: Int) {\n    if (a > 0) {\n        println(a+1) // ktlint-disable op-spacing\n    }\n}\n";
+    let text = formatted(source);
+    assert!(
+        text.contains("1,   0,") && text.contains("println(a+1)"),
+        "{text}"
+    );
+    let text = formatted(
+        "fun f(a: Int) {\n    a.let { println(it+1) } // ktlint-disable op-spacing\n    val  b = 1\n}\n",
+    );
+    assert!(text.contains("println(it+1)"), "{text}");
+}
+
+#[test]
+fn an_annotation_with_named_values_stays_valid() {
+    let source =
+        "@Suppress(names = arrayOf(\"unused\"))\nfun  b() = 1 // ktlint-disable max-line-length\n";
+    let text = formatted(source);
+    assert_eq!(text, source.replace("fun  b", "fun b"));
+    let text = formatted(&source.replace("arrayOf(\"unused\")", "[\"unused\"]"));
+    assert!(
+        text.contains("@Suppress(\"ktlint:standard:max-line-length\", \"unused\")"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_directive_on_an_argument_is_replaced_unless_it_has_a_reason() {
+    let plain = "fun a() {\n    b(\n        c, // ktlint-disable max-line-length\n    )\n}\n";
+    let text = formatted(plain);
+    assert!(
+        text.contains("@Suppress(\"ktlint:standard:max-line-length\")"),
+        "{text}"
+    );
+    let source = plain.replace("length\n", "length - see the ticket\n") + "\nval  d = 1\n";
+    assert_eq!(formatted(&source), source.replace("val  d", "val d"));
 }
 
 #[test]
@@ -268,18 +297,15 @@ fn a_brace_below_a_comment_does_not_stop_the_other_rules() {
 
 #[test]
 fn a_directive_that_stays_does_not_stop_the_other_repairs() {
-    for other in ["val z = - -y\n", "fun e(): Unit {\n    return TODO()\n}\n"] {
-        let source = format!(
-            "fun a() {{\n    b(\n        c, // ktlint-disable max-line-length\n    )\n    val  d = 1\n}}\n\n{other}"
-        );
-        let text = formatted(&source);
-        assert!(text.contains("c, // ktlint-disable"), "{text}");
-        assert!(text.contains("val d = 1"), "{text}");
-        assert!(
-            text.contains("- -y") || text.contains("e(): Unit"),
-            "{text}"
-        );
-    }
+    let named = "@Suppress(names = arrayOf(\"unused\"))\nfun  b() = 1 // ktlint-disable max-line-length\n\n";
+    let text = formatted(&(named.to_owned() + "val z = - -y\n"));
+    assert_eq!(text, named.replace("fun  b", "fun b") + "val z = - -y\n");
+    let unit = "class Unit\n\nfun e(): Unit {\n    return Unit()\n}\n";
+    let text = formatted(&(named.to_owned() + unit));
+    assert!(
+        text.contains("// ktlint-disable") && text.contains("e(): Unit"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -292,7 +318,17 @@ fn the_comment_of_an_unused_import_is_kept() {
 #[test]
 fn a_result_that_is_not_valid_kotlin_is_refused() {
     let source = "fun f() {\n    if (a) b else;\n    if (a) { b\n    } else;\n}\n";
-    let failure = format(source, "A.kt", &config()).unwrap_err();
+    let properties = [
+        ("ktlint_code_style", "android_studio"),
+        ("max_line_length", "60"),
+        ("indent_size", "2"),
+    ];
+    let config = Config::from_properties(
+        properties
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .into(),
+    );
+    let failure = format(source, "A.kt", &config).unwrap_err();
     assert!(
         failure.message.ends_with("code that is not valid Kotlin"),
         "{}",
