@@ -497,8 +497,8 @@ fn a_style_beside_defined_variables_stays_on_one_line_for_an_older_compiler() {
     let page = format!("<p style=\"{style}\"></p>\n<style define:vars={{{{ a }}}}></style>\n");
     let old = formatted_page(&page, &[OLD]);
     assert!(old.contains(&format!("style=\"{style}\"")), "{old}");
-    let new = formatted_page(&page, &[NEW]);
-    assert!(new.contains("    color: red;\n"), "{new}");
+    let alone = formatted_page(&format!("<p style=\"{style}\"></p>\n"), &[OLD]);
+    assert!(alone.contains("    color: red;\n"), "{alone}");
 }
 
 #[test]
