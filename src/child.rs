@@ -961,7 +961,7 @@ pub(crate) fn watch_signals() {
     });
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod ending_tests;
 
 #[cfg(test)]

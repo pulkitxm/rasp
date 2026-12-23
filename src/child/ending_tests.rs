@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use std::os::unix::process::ExitStatusExt as _;
 use std::process::Command;
 use std::sync::atomic::Ordering;
@@ -19,13 +21,13 @@ fn alone(test: impl FnOnce()) {
         .env(ALONE, "1")
         .output()
         .unwrap();
-    let text = format!(
+    let printed = format!(
         "{}{}",
         String::from_utf8_lossy(&ran.stdout),
         String::from_utf8_lossy(&ran.stderr)
     );
-    assert!(ran.status.success(), "{text}");
-    assert!(text.contains("1 passed"), "{text}");
+    assert!(ran.status.success(), "{printed}");
+    assert!(printed.contains("1 passed"), "{printed}");
 }
 
 #[test]
