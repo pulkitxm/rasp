@@ -476,8 +476,9 @@ and after a fix with a reader of its own. It follows each fix that adds, removes
 or changes code from rule to rule, and expects exactly that change at exactly
 that place. When a word, a string, an operator or a comment is lost, added,
 moved or changed anywhere else, the file stays as it was, rasp names it with the
-line, and the run ends with exit code 2. `rasp fmt --check` also ends with exit
-code 2 for a file that could not be parsed or checked. sqruff also turns
+line, and the run ends with exit code 2. `rasp fmt --check`, `rasp lint` and
+`rasp lint --fix` also end with exit code 2 for a file that could not be parsed
+or checked. sqruff also turns
 all line breaks of a file with Windows line endings into `\n`, those inside
 strings too; rasp changes only the parts that a rule fixed.
 

@@ -408,6 +408,18 @@ impl Plan {
         }
         level
     }
+
+    #[cfg(feature = "sql")]
+    pub(crate) fn engine_is_off(&self, engine: &str, path: &str) -> bool {
+        let overridden = self.overrides.iter().flat_map(|o| o.rules.keys());
+        self.engine_levels
+            .keys()
+            .chain(overridden)
+            .map(String::as_str)
+            .filter(|rule| rule.split_once('/').is_some_and(|(of, _)| of == engine))
+            .chain(std::iter::once(engine))
+            .all(|rule| self.engine_level(rule, path) == Severity::Off)
+    }
 }
 
 struct FilePlan<'a> {

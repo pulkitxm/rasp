@@ -831,7 +831,7 @@ fn run_linter(
         }
         Linter::Java => return java::lint(root, files, &config.lint.java),
         #[cfg(feature = "sql")]
-        Linter::Sqruff => return sql::lint(root, files),
+        Linter::Sqruff => return Ok(sql::lint(root, files)),
     }?;
     Ok(found.into())
 }
@@ -1036,6 +1036,8 @@ pub(crate) fn lint(
     if fix {
         (outcome.files_fixed, warnings) = run_fixers(root, files, options.online, &mut unfixed);
     }
+    #[cfg(feature = "sql")]
+    let files = &sql::switched_on(root, config, &plan, files);
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
         std::thread::available_parallelism().map_or(1, std::num::NonZero::get),

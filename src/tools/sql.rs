@@ -14,7 +14,9 @@ pub(crate) use self::pool::end_helpers;
 use self::threads::side_by_side;
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Fixed, Found};
+use crate::config::Config;
 use crate::diagnostic::Severity;
+use crate::engine::Plan;
 use crate::fmt::Left;
 
 mod apart;
@@ -336,9 +338,10 @@ fn fix_file(file: &Path, text: &str) -> Result<Rewritten> {
     Setup::of(settings, text, Use::Fix)?.fix(file, text)
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
+    let shown = |file: &Path| crate::engine::relative(root, file);
     let replies = side_by_side(files, |file| {
-        let path = crate::engine::relative(root, file);
+        let path = shown(file);
         let reply = std::fs::read_to_string(file).map_or_else(
             |error| Reply::Failed(error.to_string()),
             |text| {
@@ -347,8 +350,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             },
         );
         (path, reply)
-    })?;
-    Ok(lint_files(replies))
+    });
+    lint_files(replies.unwrap_or_else(|error| {
+        let failed = || Reply::Failed(format!("{error:#}"));
+        files.iter().map(|file| (shown(file), failed())).collect()
+    }))
 }
 
 pub(crate) fn lost_a_file(error: &anyhow::Error) -> bool {
@@ -357,6 +363,26 @@ pub(crate) fn lost_a_file(error: &anyhow::Error) -> bool {
         .is_some_and(|file| file.tool == SQRUFF)
 }
 
+pub(crate) fn switched_on(
+    root: &Path,
+    config: &Config,
+    plan: &Plan,
+    files: &[PathBuf],
+) -> Vec<PathBuf> {
+    let named = super::named(config, SQRUFF);
+    files
+        .iter()
+        .filter(|file| {
+            !named
+                || !is_sql(&file.to_string_lossy())
+                || !plan.engine_is_off(SQRUFF, &crate::engine::relative(root, file))
+        })
+        .cloned()
+        .collect()
+}
+
+const WHAT_TO_DO: &str =
+    "; set the right dialect in .sqruff, or name the file in .sqruffignore to leave it out";
 const LARGE_FILE: &str = "sqruff/large_file_skip_fail";
 
 fn lint_files(replies: Vec<(String, Reply)>) -> Linted {
@@ -403,7 +429,7 @@ fn lint_file(file: &Path, rel: &str, text: &str) -> Result<Reply> {
     let result = setup.lint(file, text)?;
     let unparsed = result
         .has_parse_or_templating_errors()
-        .then(|| format!("it {}", setup.unparsed(&result)));
+        .then(|| format!("it {}{WHAT_TO_DO}", setup.unparsed(&result)));
     Ok(Reply::Linted {
         unparsed,
         found: result

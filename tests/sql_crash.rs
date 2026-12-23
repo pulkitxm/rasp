@@ -142,6 +142,89 @@ fn a_file_that_sqruff_could_not_lint_fails_the_run() {
 }
 
 #[test]
+fn a_file_that_sqruff_is_switched_off_for_does_not_fail_lint() {
+    let jinja = "SELECT a FROM {{ ref('x') }};\n";
+    let of_folder = |rules: &str| format!("[[overrides]]\nfiles = [\"m/**\"]\nrules = {rules}\n");
+    for (config, off) in [
+        ("[rules]\nsqruff = \"off\"\n".to_owned(), true),
+        (of_folder("{ sqruff = \"off\" }"), true),
+        (
+            [
+                "[rules]\n\"sqruff/LT01\" = \"warn\"\n",
+                &of_folder("{ sqruff = \"off\" }"),
+            ]
+            .concat(),
+            true,
+        ),
+        (
+            "[rules]\nsqruff = \"off\"\n\"sqruff/LT01\" = \"warn\"\n".to_owned(),
+            false,
+        ),
+        ("[rules]\nsqruff = \"warn\"\n".to_owned(), false),
+        ("[rules]\nshellcheck = \"off\"\n".to_owned(), false),
+    ] {
+        let dir = project(&[
+            ("rasp.toml", &config),
+            ("m/a.sql", jinja),
+            ("m/b.sql", CRASHES_SQRUFF),
+        ]);
+        let output = run(dir.path(), &["lint"]);
+        let text = shown(&output);
+        assert_eq!(
+            output.status.code(),
+            Some(if off { 0 } else { 2 }),
+            "{config}: {text}"
+        );
+        for name in ["m/a.sql", "m/b.sql"] {
+            assert_eq!(text.contains(name), !off, "{config}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_small_memory_limit_does_not_lose_the_size_limit_of_sqruff() {
+    let long = UNFORMATTED.repeat(1200);
+    let dir = project(&[
+        ("large.sql", &long),
+        (".sqlfluffignore", &"another.sql\n".repeat(30_000)),
+        ("rasp.toml", "[limits]\nmemory = 1\n"),
+    ]);
+    let output = run(dir.path(), &["fmt"]);
+    let text = shown(&output);
+    assert!(text.contains("skipped large.sql"), "{text}");
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(read(dir.path(), "large.sql"), long);
+}
+
+#[cfg(unix)]
+#[test]
+fn helpers_that_grew_too_large_are_replaced_and_lose_no_file() {
+    let texts = [UNFORMATTED.repeat(150), UNFORMATTED.repeat(30)];
+    let names: Vec<_> = (0..32).map(|number| format!("{number}.sql")).collect();
+    let files: Vec<_> = names
+        .iter()
+        .enumerate()
+        .map(|(number, name)| (name.as_str(), &*texts[usize::from(number % 4 != 0)]))
+        .collect();
+    let dir = project(&files);
+    limited(dir.path(), "memory = 80");
+    let output = ends_within_a_minute(rasp(dir.path(), &["fmt"]).env("RAYON_NUM_THREADS", "16"));
+    let text = shown(&output);
+    let mut lost = false;
+    for (name, before) in files {
+        let after = read(dir.path(), name);
+        if after == before {
+            assert!(text.contains(&format!("failed {name}")), "{name}: {text}");
+            lost = true;
+        } else {
+            assert_eq!(after, before.replace("  ", " "), "{name}: {text}");
+        }
+    }
+    let code = if lost { 2 } else { 0 };
+    assert_eq!(output.status.code(), Some(code), "{text}");
+}
+
+#[test]
 fn a_range_of_a_file_that_crashes_fails() {
     let text = [UNFORMATTED, CRASHES_SQRUFF].concat();
     for args in [

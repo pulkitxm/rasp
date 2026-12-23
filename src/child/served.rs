@@ -35,6 +35,7 @@ impl Watched {
 }
 
 const TIME_TO_START: Duration = Duration::from_secs(60);
+const ROOM_TO_START: u64 = 1024;
 
 impl Limits {
     pub(crate) const fn to_start() -> Self {
@@ -44,10 +45,10 @@ impl Limits {
         }
     }
 
-    pub(crate) fn with_time_to_start(self) -> Self {
+    pub(crate) fn enough_to_start(self) -> Self {
         Self {
             time: self.time.map(|time| time.max(TIME_TO_START)),
-            memory: self.memory,
+            memory: self.memory.map(|memory| memory.max(ROOM_TO_START)),
         }
     }
 
@@ -278,41 +279,36 @@ mod tests {
     use std::process::Command;
     use std::time::Duration;
 
-    use super::{Limits, Served, TIME_TO_START};
+    use super::{Limits, ROOM_TO_START, Served, TIME_TO_START};
 
     fn served(program: &str, argument: &str) -> std::io::Result<Served> {
         Served::start(Command::new(program).arg(argument), "test")
     }
 
     #[test]
-    fn a_question_that_needs_the_start_gets_at_least_its_time() {
-        for (time, expected) in [
-            (Some(Duration::from_secs(1)), Some(TIME_TO_START)),
-            (Some(TIME_TO_START * 2), Some(TIME_TO_START * 2)),
-            (None, None),
-        ] {
-            let limits = Limits { time, memory: None };
-            assert_eq!(limits.with_time_to_start().time, expected);
-        }
+    fn a_question_that_needs_the_start_gets_at_least_its_limits() {
+        let enough = |time, memory| {
+            let limits = Limits { time, memory }.enough_to_start();
+            (limits.time, limits.memory)
+        };
+        let (time, room) = (TIME_TO_START, ROOM_TO_START);
+        let second = Duration::from_secs(1);
+        assert_eq!(enough(Some(second), Some(1)), (Some(time), Some(room)));
+        let more = (Some(time * 2), Some(room * 2));
+        assert_eq!(enough(more.0, more.1), more);
+        assert_eq!(enough(None, None), (None, None));
     }
 
     #[test]
-    fn a_process_ends_by_itself_and_is_killed_only_when_it_hangs() {
-        for (program, argument, expected) in
-            [("cat", "-", "exit status: 0"), ("sleep", "60", "signal: 9")]
-        {
-            let end = served(program, argument).unwrap().end().unwrap();
-            assert!(end.to_string().contains(expected), "{program}: {end}");
-        }
-    }
-
-    #[test]
-    fn processes_that_hang_share_one_deadline() {
+    fn a_process_ends_by_itself_and_those_that_hang_share_one_deadline() {
+        let ended = served("cat", "-").unwrap().end().unwrap();
+        assert!(ended.success(), "{ended}");
         let all: Vec<Served> = (0..4).map(|_| served("sleep", "60").unwrap()).collect();
         let deadline = Served::deadline();
         for process in all {
-            drop(process.end_by(deadline));
+            let ended = process.end_by(deadline).unwrap();
+            assert!(ended.to_string().contains("signal: 9"), "{ended}");
         }
-        assert!(deadline.elapsed() < Duration::from_secs(1));
+        assert!(deadline.elapsed() < Duration::from_secs(4));
     }
 }

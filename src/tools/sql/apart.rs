@@ -160,6 +160,16 @@ enum Outcome {
     Ended,
 }
 
+impl Outcome {
+    const fn may_change(&self, used: bool) -> bool {
+        match self {
+            Self::Stopped(stopped) => used && !stopped.ran_out_of_time(),
+            Self::Ended => true,
+            Self::Answered(_) | Self::Panicked(_) => false,
+        }
+    }
+}
+
 fn ask(helper: &mut Served, request: &Request, limits: Limits) -> Outcome {
     let asked = Asked {
         id: new_id(),
@@ -185,7 +195,7 @@ fn ask(helper: &mut Served, request: &Request, limits: Limits) -> Outcome {
 
 pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
     let limits = match &work {
-        Work::Scope { files, .. } => Limits::per_batch(files.0.len()).with_time_to_start(),
+        Work::Scope { files, .. } => Limits::per_batch(files.0.len()).enough_to_start(),
         _ => Limits::per_file(1),
     };
     let request = Request {
@@ -211,12 +221,7 @@ fn answer_apart(request: &Request, limits: Limits) -> Reply {
         let used = helper.used;
         helper.used = true;
         let outcome = ask_warm(&mut helper, request, limits);
-        let again = match &outcome {
-            Outcome::Stopped(stopped) => !stopped.ran_out_of_time(),
-            Outcome::Ended => true,
-            Outcome::Answered(_) | Outcome::Panicked(_) => false,
-        };
-        if used && again && !fresh {
+        if !fresh && outcome.may_change(used) {
             drop(helper.end());
             fresh = true;
             continue;
@@ -335,7 +340,16 @@ fn work(requests: mpsc::Receiver<String>) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Reply, read_answer};
+    use super::{Outcome, Reply, read_answer};
+
+    #[test]
+    fn a_process_that_ended_is_worth_a_second_try_and_a_panic_is_not() {
+        for used in [false, true] {
+            assert!(Outcome::Ended.may_change(used));
+            assert!(!Outcome::Panicked("a".to_owned()).may_change(used));
+            assert!(!Outcome::Answered(Reply::Warm).may_change(used));
+        }
+    }
 
     #[test]
     fn only_a_whole_answer_to_this_question_counts() {
