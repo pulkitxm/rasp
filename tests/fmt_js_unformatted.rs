@@ -4159,6 +4159,11 @@ a.aWideNameaWideNameaWideNameaWideNameaWideNameaWideNameaWideNameaWideNameaWideN
 /** cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc */ const allOf = (...filters) => (update) => { a };
 ";
 
+const COMMENTS_IN_THE_TYPE_ARGUMENTS_OF_NEW: &str = "const createdFunctions = new Map<string,
+// c0
+(...args: unknown[]) => unknown>();
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5457,6 +5462,11 @@ fn only_a_type_comment_that_ends_its_line_stays_in_the_parameters() {
 #[test]
 fn an_arrow_chain_behind_a_wide_name_leaves_an_empty_line() {
     assert_matches_prettier("a.js", ARROW_CHAINS_BEHIND_A_WIDE_NAME);
+}
+
+#[test]
+fn a_comment_in_the_type_arguments_of_new_does_not_move_it() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_THE_TYPE_ARGUMENTS_OF_NEW);
 }
 
 fn assert_keeps(name: &str, source: &str) {
