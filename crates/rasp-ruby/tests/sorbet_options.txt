@@ -1,0 +1,265 @@
+@@ Sorbet/EnforceSignatures
+class Größe
+  sig { void }
+  def a; end
+
+  sig(:final) { override(allow_incompatible: true).params(größe: T.nilable(String), b: Integer).returns(T::Boolean) }
+  def b(größe, b = 1); end
+
+  T::Sig::WithoutRuntime.sig { params(a: A, b: T.proc.params(x: A).returns(B)).void }
+  def self.c(*a, &b); end
+
+  sig do
+    type_parameters(:U)
+      .params(
+        a: T.type_parameter(:U),
+        b: T.any(A, B),
+        c: T::Array[A],
+        d: T.nilable(T.proc.void)
+      ).returns(T::Hash[Symbol, T.untyped])
+      .checked(:never)
+  end
+  private def d(a, b:, c: [], **d); end
+
+  sig { returns(A) }
+  sig { returns(B) }
+  attr_reader :größe
+
+  sig { params(e: Integer).void }
+  attr_writer :e
+
+  sig { params(a: T.any(T.nilable(A), T.any(B, C)), b: T.any(TrueClass, FalseClass)).returns(T.any(A, T.untyped)) }
+  def f(a, b); end
+
+  sig { abstract.returns(A) }
+  attr_reader :h
+
+  #: -> void
+  def i; end
+
+  def j(größe, k: 1); end
+end
+
+== offenses
+2:2 Use RBS signature comments rather than sig blocks.
+5:2 Use RBS signature comments rather than sig blocks.
+8:2 Use RBS signature comments rather than sig blocks.
+11:2 Use RBS signature comments rather than sig blocks.
+23:2 Use RBS signature comments rather than sig blocks.
+27:2 Use RBS signature comments rather than sig blocks.
+30:2 Use RBS signature comments rather than sig blocks.
+32:2 Use RBS signature comments rather than sig blocks.
+39:2 Each method is required to have an RBS signature.
+== corrected
+class Größe
+  #: -> void
+  def a; end
+
+  # @final
+# @override(allow_incompatible: true)
+#: (String?, ?Integer) -> bool
+  def b(größe, b = 1); end
+
+  # @without_runtime
+#: (*A) { (A x) -> B } -> void
+  def self.c(*a, &b); end
+
+  #: [U] (
+#|   U,
+#|   b: (A | B),
+#|   ?c: Array[A],
+#|   **(^-> void)? d
+#| ) -> Hash[Symbol, untyped]
+  private def d(a, b:, c: [], **d); end
+
+  #: A
+  #: B
+  attr_reader :größe
+
+  #: Integer
+  attr_writer :e
+
+  #: ((A | B | C)?, bool) -> untyped
+  def f(a, b); end
+
+  sig { abstract.returns(A) }
+  attr_reader :h
+
+  #: -> void
+  def i; end
+
+  #: (untyped, ?k: untyped) -> untyped
+  def j(größe, k: 1); end
+end
+
+@@ Sorbet/EnforceSignatures
+class A
+  sig do
+    params(b: B).void
+  end
+  def a(b); end
+end
+
+== offenses
+2:2 Use RBS signature comments rather than sig blocks.
+== corrected
+class A
+  #: (
+#|   B
+#| ) -> void
+  def a(b); end
+end
+
+@@ Sorbet/ForbidTStruct
+class Größe < T::Struct
+  const :a, Integer
+  prop :b, T.nilable(String)
+end
+
+== offenses
+1:0 Using `T::Struct` or its variants is deprecated in this codebase.
+== corrected
+class Größe
+  #: Integer
+  attr_reader :a
+
+  #: String?
+  attr_accessor :b
+
+  #: (a: Integer, ?b: String?) -> void
+  def initialize(a:, b: nil)
+    @a = a
+    @b = b
+  end
+end
+
+@@ Sorbet/ForbidTAbsurd
+T.absurd(größe)
+
+== offenses
+1:0 Do not use `T.absurd`.
+== corrected
+größe #: absurd
+
+@@ Sorbet/ForbidTBind
+T.bind(self, T.class_of(Größe))
+foo
+
+== offenses
+1:0 Do not use `T.bind`.
+== corrected
+#: self as singleton(Größe)
+foo
+
+@@ Sorbet/ForbidTCast
+größe = T.cast(größe, T::Array[Integer])
+
+== offenses
+1:8 Do not use `T.cast`.
+== corrected
+größe = größe #: as Array[Integer]
+
+@@ Sorbet/ForbidTLet
+@größe = T.let([], T::Array[Integer])
+
+== offenses
+1:9 Do not use `T.let`.
+== corrected
+@größe = [] #: Array[Integer]
+
+@@ Sorbet/ForbidTMust
+foo(T.must(größe))
+b = T.must(größe)
+
+== offenses
+1:4 Do not use `T.must`.
+2:4 Do not use `T.must`.
+== corrected
+foo(T.must(größe))
+b = größe #: as !nil
+
+@@ Sorbet/ForbidTUnsafe
+a = T.unsafe(größe)
+
+== offenses
+1:4 Do not use `T.unsafe`.
+== corrected
+a = größe #: as untyped
+
+@@ Sorbet/ForbidTTypeAlias
+Größe = T.type_alias { T.any(String, Integer) }
+
+== offenses
+1:8 Do not use `T.type_alias`.
+== corrected
+#: type größe = (String | Integer)
+
+@@ Sorbet/ForbidTCollectionInstantiation
+a = T::Array[Größe].new
+b = T::Hash[A, B].new
+
+== offenses
+1:4 Instantiate Ruby collections directly instead of Sorbet collection types.
+2:4 Instantiate Ruby collections directly instead of Sorbet collection types.
+== corrected
+a = [] #: Array[Größe]
+b = {} #: Hash[A, B]
+
+@@ Sorbet/StructPropName
+class Größe < T::Struct
+  const :fooBar, Integer
+  const :foo_bar, Integer
+  prop :id, Integer
+end
+
+== offenses
+3:8 Use camelCase for T::Struct property names.
+4:7 `id` is forbidden, use another property name instead.
+
+@@ Sorbet/ValidSigil
+# frozen_string_literal: true
+
+größe = 1
+
+== offenses
+1:0 No Sorbet sigil found in file. Try a `typed: strict` to start (you can also use `rubocop -a` to automatically add this).
+== corrected
+# typed: strict
+# frozen_string_literal: true
+
+größe = 1
+
+@@ Sorbet/ValidSigil
+# typed: false
+
+größe = 1
+
+== offenses
+1:0 Sorbet sigil should be at least `true` got `false`.
+
+@@ Sorbet/HasSigil
+größe = 1
+
+== offenses
+1:0 No Sorbet sigil found in file. Try a `typed: strict` to start (you can also use `rubocop -a` to automatically add this).
+== corrected
+# typed: strict
+größe = 1
+
+@@ Sorbet/SignatureBuildOrder
+sig { abstract.override.params(größe: A).returns(B) }
+sig { params(a: A).void }
+
+== offenses
+1:6 Sig builders must be invoked in the following order: params, returns, override, abstract.
+== corrected
+sig { params(größe: A).returns(B).override.abstract }
+sig { params(a: A).void }
+
+@@ Sorbet/HasSigil
+# typed: true
+
+größe = 1
+
+== offenses
+1:0 Sorbet sigil should be `strict` got `true`.

@@ -1,5 +1,7 @@
 plugins:
+  - rubocop-minitest
   - rubocop-performance
+  - rubocop-rake
   - rubocop-rspec
   - standard-custom
 AllCops:

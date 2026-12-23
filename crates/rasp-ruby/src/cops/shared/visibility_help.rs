@@ -84,3 +84,13 @@ pub fn node_visibility(node: Node<'_>) -> &str {
     };
     inline.flatten().or_else(block).unwrap_or("public")
 }
+
+#[must_use]
+pub fn is_non_public(node: Node<'_>) -> bool {
+    let has_modifier = node.is_any_def()
+        && node.parent().is_some_and(|parent| {
+            parent.is_adjacent_def_modifier()
+                && parent.is_method_in(&["private", "protected", "private_class_method"])
+        });
+    has_modifier || node_visibility(node) != "public"
+}

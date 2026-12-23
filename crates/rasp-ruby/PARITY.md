@@ -42,6 +42,18 @@ Other checks:
 - All cops of RuboCop and rubocop-rspec at once with their defaults, on every eighth of these files: 85204
   offenses, 30963 of them of the plugin, all identical. With the corrections of all RSpec cops at once 1316 of
   1321 files are identical, and the other 5 hold the corrections named below.
+- The 5 cops of rubocop-rake 0.7.1, each alone, for Ruby 3.1 and 3.4, on the 1553 of these 40930 files that
+  hold the word `task` or `namespace`, and for Ruby 3.1 on 395 more Rakefiles and `.rake` files from the
+  archives and the gems: 5240 lines, all identical.
+- The 55 cops of rubocop-minitest 0.41.0, each alone, on the 13120 of these 40930 files that lie in a test
+  folder or hold a word such as `assert`, `refute`, `must_` or `focus`, and on every eighth other file, with
+  3 sets of options for Ruby 3.1 and 3.4: 255135 offenses, all identical. In 1 file the plugin stops with an
+  error, `NoMethodError` in `Minitest/AssertSame`. In 214 files rasp-ruby leaves out corrections that change
+  code, see the table below, 168 of them for `proc { ... }.must_raise` in `Minitest/GlobalExpectations`.
+- The 63 cops of rubocop-sorbet 0.17.2, each alone, on 6816 files with 3 sets of options for Ruby 3.1 and
+  3.4: 718038 offenses, all identical apart from 44 results where the plugin stops with an error
+  (`NoMethodError`, `ClobberingError` and `RBI::RBSPrinter::Error`). In 2780 files rasp-ruby leaves out
+  corrections, 2706 of them for `Sorbet/EnforceSignatures`, see below.
 - 8 cops with the options of rubocop-rails-omakase 1.1.0 that differ from the defaults, on every fourth
   of these files: 180925 lines, all identical.
 - The settings of all cops that a `.standard.yml` leads to, in 28 made-up projects with the options of
@@ -219,12 +231,67 @@ file twice.
 12 more files have a syntax error for the Ruby version of their project. RuboCop leaves them alone
 too, 6 of them are templates.
 
+The same holds for these corrections of rubocop-minitest. `tests/minitest_safety.rs` has a case for each:
+
+| Cop                                 | Before                                            | rubocop-minitest writes                          |
+| ----------------------------------- | ------------------------------------------------- | ------------------------------------------------ |
+| any that replaces an assertion      | `assert(a&.empty?)`                               | `assert_empty(a)`                                |
+| any that replaces an assertion      | `assert(a # why`, next line `.include?(b))`       | `assert_includes(a, b)`                          |
+| any that replaces an assertion      | `assert_equal nil, { a: 1 }`                      | `assert_nil { a: 1 }`, a block                   |
+| `Minitest/AssertEmptyLiteral`       | `assert_equal({ **a }, b)`                        | `assert_empty(b)`                                |
+| `Minitest/AssertEqual`              | `assert a == nil`                                 | `assert_equal a, nil`, which Minitest 6 bans     |
+| `Minitest/AssertInDelta`            | `refute_equal 1.0, nil`                           | `refute_in_delta(1.0, nil)`, an error            |
+| `Minitest/AssertIncludes`           | `assert(a.include?(b.c d))`                       | `assert_includes(a, b.c d)`                      |
+| `Minitest/AssertMatch`              | `assert a =~ b`                                   | `assert_match a, b`, with `b` as the pattern     |
+| `Minitest/AssertMatch`              | `assert a =~ /(b)/` before a line that reads `$1` | `assert_match /(b)/, a`, which leaves `$1` alone |
+| `Minitest/AssertOperator`           | `assert(a[:b] = 1)`                               | `assert_operator(a, :[]=, :b)`                   |
+| `Minitest/AssertPathExists`         | `assert Foo::File.exist?(a)`                      | `assert_path_exists a`                           |
+| `Minitest/AssertPredicate`          | `assert block_given?`                             | `assert_predicate self, :block_given?`           |
+| `Minitest/AssertRespondTo`          | `assert(a.respond_to?(:b, true))`                 | `assert_respond_to(a, :b)`                       |
+| `Minitest/Focus`                    | `foo(focus)`                                      | nothing, the line is gone                        |
+| `Minitest/GlobalExpectations`       | `proc { a }.must_raise B`                         | `_ { proc { a } }`, which never calls `a`        |
+| `Minitest/GlobalExpectations`       | `->(x) { a }.must_raise B`                        | `_ { a }.must_raise B`                           |
+| `Minitest/LifecycleHooksOrder`      | a `private` between the two methods               | the hook above `private`                         |
+| `Minitest/LiteralAsActualArgument`  | `assert_equal(*a, 1)`                             | `assert_equal(1, *a)`                            |
+| `Minitest/RedundantMessageArgument` | `assert_equal(a, nil, nil)`                       | `assert_equal(a)`                                |
+| `Minitest/ReturnInTestMethod`       | `return b`                                        | `skip`, without `b`                              |
+| `Minitest/TestMethodName`           | `def a` that another method calls                 | `def test_a`, and the call fails                 |
+
+The same holds for these corrections of rubocop-sorbet. `tests/sorbet_safety.rs` has a case for each:
+
+| Cop                                 | Before                                          | rubocop-sorbet writes                             |
+| ----------------------------------- | ----------------------------------------------- | ------------------------------------------------- |
+| any that drops part of the code     | a comment in that part                          | the code without the comment                      |
+| any that adds a sigil               | `# encoding: us-ascii`                          | the sigil above it, and Ruby ignores the encoding |
+| any that writes a type as a comment | `T.must(x)`, next line `.foo`                   | `x #: as !nil`, next line `.foo`                  |
+| any that writes a type as a comment | `T.cast(x \|\| y, B)`, next line `.foo`         | `x \|\| y #: as B`, next line `.foo`              |
+| `Sorbet/BlockMethodDefinition`      | `def a` with `yield`, `super` or `block_given?` | `define_method(:a) do`, where they fail           |
+| `Sorbet/BlockMethodDefinition`      | `y = 1`, next line `def a`, next line `y = 2`   | `define_method`, which sets the outer `y`         |
+| `Sorbet/EnforceSignatures`          | `def a(b)` in a class without `extend T::Sig`   | `sig { ... }`, which is not defined               |
+| `Sorbet/EnforceSignatures`          | `#: (A) -> B`                                   | `sig { ... }`, not defined in most such files     |
+| `Sorbet/EnforceSignatures`          | `sig { params(b: T.any(A, B)).void }` for `&b`  | `#: { (A \| B) } -> void`, not valid RBS          |
+| `Sorbet/EnforceSignatures`          | `sig { bind(A).void }`                          | `#: -> void`, without `A`                         |
+| `Sorbet/EnforceSingleSigil`         | `=begin` above a second sigil                   | `begin`                                           |
+| `Sorbet/ForbidIncludeConstLiteral`  | `include(b do ... end)`                         | `T.unsafe(self).include b do`, for `include`      |
+| `Sorbet/ForbidSigWithoutRuntime`    | a class without `extend T::Sig`                 | `sig { ... }`, which is not defined               |
+| `Sorbet/ForbidTBind`                | `foo(`, next line `T.bind(self, A)`             | `foo(` with a comment as its argument             |
+| `Sorbet/ForbidTStruct`              | `const :a, A, name: 'b'`                        | `attr_reader :a`, without the name                |
+| `Sorbet/ForbidTStruct`              | `const :class, A`                               | `@class = class`, a syntax error                  |
+| `Sorbet/RedundantExtendTSig`        | `a; extend T::Sig`                              | nothing, `a` is gone too                          |
+| `Sorbet/SelectByIsA`                | <code>x.select { \|a\| b.is_a?(C) }</code>      | `x.grep(C)`                                       |
+
+`Sorbet/EnforceSignatures` turns `sig` blocks into RBS comments, but not RBS comments into `sig` blocks. Of 14745
+such comments in the compared files, 18 are in a file that has `extend T::Sig`.
+
+`Sorbet/SingleLineRbiClassModuleDefinitions` puts the `;` into the superclass of
+`class A < B.new(` when its arguments start on the next line, which does not parse. rasp-ruby puts it before the `end`.
+
 ## Known gaps
 
 For the first four, rasp runs an installed RuboCop when there is one that fits. Without one it follows the
 rest of the configuration and names what it left out. These gaps are the ones that remain then:
 
-- Cops of plugins such as rubocop-rails or standard-rails, except rubocop-performance, rubocop-rspec and standard-custom. The settings that these plugins change for RuboCop's own cops are followed.
+- Cops of plugins such as rubocop-rails or standard-rails, except rubocop-minitest, rubocop-performance, rubocop-rake, rubocop-rspec, rubocop-sorbet and standard-custom. The settings that these plugins change for RuboCop's own cops are followed.
 - A plugin with `enabled: false` in a `.standard.yml` is switched off, also standard-base, standard-custom and standard-performance, with which standard 1.57.0 stops with an error.
 - `fix`, `format` and `parallel` in a `.standard.yml`, which are options of the command `standardrb`.
 - The project index (`AllCops/UseProjectIndex`, off by default).
@@ -275,4 +342,4 @@ Still slower than linear: 10000 unused variables in one method (1.4 s), and thou
 
 ## Next
 
-Cops of plugins other than rubocop-performance and rubocop-rspec.
+Cops of other plugins than rubocop-minitest, rubocop-performance, rubocop-rake, rubocop-rspec and rubocop-sorbet.

@@ -1,0 +1,2175 @@
+@@ Minitest/AssertIncludes
+assert(collection.include?(object))
+assert(collection.include?(object), 'message')
+assert collection.member? object
+assert include?(object), "größe #{x}"
+assert(collection.include?(key: 1))
+assert(collection.include?)
+assert(collection.includes?(object))
+assert_includes(collection, object)
+assert(collection.include?(object) || other)
+assert(collection.map { |x| x }.include?({ a: 1 }),
+       <<~MESSAGE)
+  text
+MESSAGE
+self.assert([1, 2].include?(x))
+
+== offenses
+1:0 Prefer using `assert_includes(collection, object)`.
+2:0 Prefer using `assert_includes(collection, object, 'message')`.
+3:0 Prefer using `assert_includes(collection, object)`.
+4:0 Prefer using `assert_includes(self, object, "größe #{x}")`.
+5:0 Prefer using `assert_includes(collection, key: 1)`.
+10:0 Prefer using `assert_includes(collection.map { |x| x }, { a: 1 }, <<~MESSAGE)`.
+14:0 Prefer using `assert_includes([1, 2], x)`.
+== corrected
+assert_includes(collection, object)
+assert_includes(collection, object, 'message')
+assert_includes collection, object
+assert_includes self, object, "größe #{x}"
+assert_includes(collection, key: 1)
+assert(collection.include?)
+assert(collection.includes?(object))
+assert_includes(collection, object)
+assert(collection.include?(object) || other)
+assert_includes(collection.map { |x| x }, { a: 1 },
+       <<~MESSAGE)
+  text
+MESSAGE
+self.assert_includes([1, 2], x)
+
+@@ Minitest/AssertKindOf
+assert(object.kind_of?(Klass))
+assert(object.is_a?(Klass), 'message')
+assert object.is_a? Klass
+assert is_a?(Klass)
+assert(object.instance_of?(Klass))
+assert_kind_of(Klass, object)
+
+== offenses
+1:0 Prefer using `assert_kind_of(Klass, object)`.
+2:0 Prefer using `assert_kind_of(Klass, object, 'message')`.
+3:0 Prefer using `assert_kind_of(Klass, object)`.
+4:0 Prefer using `assert_kind_of(Klass, self)`.
+== corrected
+assert_kind_of(Klass, object)
+assert_kind_of(Klass, object, 'message')
+assert_kind_of Klass, object
+assert_kind_of Klass, self
+assert(object.instance_of?(Klass))
+assert_kind_of(Klass, object)
+
+@@ Minitest/AssertRespondTo
+assert(object.respond_to?(:do_something))
+assert object.respond_to?(:do_something), 'message'
+assert(respond_to?(:do_something))
+assert_respond_to(object, :do_something)
+assert(object.respond_to(:x))
+
+== offenses
+1:0 Prefer using `assert_respond_to(object, :do_something)`.
+2:0 Prefer using `assert_respond_to(object, :do_something, 'message')`.
+3:0 Prefer using `assert_respond_to(self, :do_something)`.
+== corrected
+assert_respond_to(object, :do_something)
+assert_respond_to object, :do_something, 'message'
+assert_respond_to(self, :do_something)
+assert_respond_to(object, :do_something)
+assert(object.respond_to(:x))
+
+@@ Minitest/AssertEmpty
+assert(object.empty?)
+assert(object.empty?, 'message')
+assert object.empty?
+assert(empty?)
+assert(object.empty?())
+assert(object.empty?(1))
+assert_empty(object)
+assert(object.none?)
+
+== offenses
+1:0 Prefer using `assert_empty(object)`.
+2:0 Prefer using `assert_empty(object, 'message')`.
+3:0 Prefer using `assert_empty(object)`.
+4:0 Prefer using `assert_empty(self)`.
+5:0 Prefer using `assert_empty(object)`.
+== corrected
+assert_empty(object)
+assert_empty(object, 'message')
+assert_empty object
+assert_empty(self)
+assert_empty(object)
+assert(object.empty?(1))
+assert_empty(object)
+assert(object.none?)
+
+@@ Minitest/AssertPredicate
+assert(obj.one?)
+assert(obj.one?, 'message')
+assert obj.one?
+assert one?
+assert(obj.one?())
+assert(obj.one?(1))
+assert(obj.one? { |x| x })
+assert(defined?(x))
+assert_predicate(obj, :one?)
+assert(obj.size.zero?, obj.size.zero?)
+assert
+
+== offenses
+1:0 Prefer using `assert_predicate(obj, :one?)`.
+2:0 Prefer using `assert_predicate(obj, :one?, 'message')`.
+3:0 Prefer using `assert_predicate(obj, :one?)`.
+4:0 Prefer using `assert_predicate(self, :one?)`.
+5:0 Prefer using `assert_predicate(obj, :one?)`.
+10:0 Prefer using `assert_predicate(obj.size, :zero?)`.
+== corrected
+assert_predicate(obj, :one?)
+assert_predicate(obj, :one?, 'message')
+assert_predicate obj, :one?
+assert_predicate self, :one?
+assert_predicate(obj, :one?)
+assert(obj.one?(1))
+assert(obj.one? { |x| x })
+assert(defined?(x))
+assert_predicate(obj, :one?)
+assert_predicate(obj.size, :zero?, obj.size.zero?)
+assert
+
+@@ Minitest/AssertOperator
+assert(expected < actual)
+assert(expected < actual, 'message')
+assert expected <= actual
+assert expected === actual,
+       'message'
+assert(expected.+(actual))
+assert(expected == [1, 2])
+assert(expected[actual])
+assert(!expected)
+assert(-expected)
+assert(expected && actual)
+assert(expected.foo(actual))
+assert_operator(expected, :<, actual)
+assert(super)
+assert(yield < 1)
+
+== offenses
+1:0 Prefer using `assert_operator(expected, :<, actual)`.
+2:0 Prefer using `assert_operator(expected, :<, actual, 'message')`.
+3:0 Prefer using `assert_operator(expected, :<=, actual)`.
+4:0 Prefer using `assert_operator(expected, :===, actual, 'message')`.
+6:0 Prefer using `assert_operator(expected, :+, actual)`.
+7:0 Prefer using `assert_operator(expected, :==, [1, 2])`.
+15:0 Prefer using `assert_operator(yield, :<, 1)`.
+== corrected
+assert_operator(expected, :<, actual)
+assert_operator(expected, :<, actual, 'message')
+assert_operator expected, :<=, actual
+assert_operator expected, :===, actual, 'message'
+assert_operator(expected, :+, actual)
+assert_operator(expected, :==, [1, 2])
+assert(expected[actual])
+assert(!expected)
+assert(-expected)
+assert(expected && actual)
+assert(expected.foo(actual))
+assert_operator(expected, :<, actual)
+assert(super)
+assert_operator(yield, :<, 1)
+
+@@ Minitest/AssertNil
+assert_equal(nil, actual)
+assert_equal(nil, actual, 'message')
+assert_equal nil, actual
+assert_equal nil, actual.foo(1), 'message'
+assert(object.nil?)
+assert(object.nil?, 'message')
+assert object.nil?
+assert object
+  .nil?
+assert_predicate(object, :nil?)
+assert_predicate object, :nil?, 'message'
+assert_nil(actual)
+assert_equal(actual, nil)
+assert_predicate(object, :one?)
+
+== offenses
+1:0 Prefer using `assert_nil(actual)`.
+2:0 Prefer using `assert_nil(actual, 'message')`.
+3:0 Prefer using `assert_nil(actual)`.
+4:0 Prefer using `assert_nil(actual.foo(1), 'message')`.
+5:0 Prefer using `assert_nil(object)`.
+6:0 Prefer using `assert_nil(object, 'message')`.
+7:0 Prefer using `assert_nil(object)`.
+8:0 Prefer using `assert_nil(object)`.
+10:0 Prefer using `assert_nil(object)`.
+11:0 Prefer using `assert_nil(object, 'message')`.
+== corrected
+assert_nil(actual)
+assert_nil(actual, 'message')
+assert_nil actual
+assert_nil actual.foo(1), 'message'
+assert_nil(object)
+assert_nil(object, 'message')
+assert_nil object
+assert_nil object
+  
+assert_nil(object)
+assert_nil object, 'message'
+assert_nil(actual)
+assert_equal(actual, nil)
+assert_predicate(object, :one?)
+
+@@ Minitest/AssertInDelta
+assert_equal(0.2, actual)
+assert_equal(0.2, actual, 'message')
+assert_equal actual, 0.2
+assert_equal 1.0, 2.0
+assert_equal(1, actual)
+assert_equal(-0.5, actual, <<~MESSAGE)
+  text
+MESSAGE
+assert_in_delta(0.2, actual)
+other.assert_equal(0.2, actual)
+assert_equal(1.0.foo, actual)
+
+== offenses
+1:0 Prefer using `assert_in_delta(0.2, actual)`.
+2:0 Prefer using `assert_in_delta(0.2, actual, 0.001, 'message')`.
+3:0 Prefer using `assert_in_delta(actual, 0.2)`.
+4:0 Prefer using `assert_in_delta(1.0, 2.0)`.
+6:0 Prefer using `assert_in_delta(-0.5, actual, 0.001, <<~MESSAGE)`.
+== corrected
+assert_in_delta(0.2, actual)
+assert_in_delta(0.2, actual, 0.001, 'message')
+assert_in_delta(actual, 0.2)
+assert_in_delta(1.0, 2.0)
+assert_equal(1, actual)
+assert_in_delta(-0.5, actual, 0.001, <<~MESSAGE)
+  text
+MESSAGE
+assert_in_delta(0.2, actual)
+other.assert_equal(0.2, actual)
+assert_equal(1.0.foo, actual)
+
+@@ Minitest/AssertPathExists
+assert(File.exist?(path))
+assert(File.exist?(path), 'message')
+assert File.exist?(path)
+assert ::File.exists?(path), 'message'
+assert(File.file?(path))
+assert(Dir.exist?(path))
+assert_path_exists(path)
+
+== offenses
+1:0 Prefer using `assert_path_exists(path)`.
+2:0 Prefer using `assert_path_exists(path, 'message')`.
+3:0 Prefer using `assert_path_exists path`.
+4:0 Prefer using `assert_path_exists path, 'message'`.
+== corrected
+assert_path_exists(path)
+assert_path_exists(path, 'message')
+assert_path_exists path
+assert_path_exists path, 'message'
+assert(File.file?(path))
+assert(Dir.exist?(path))
+assert_path_exists(path)
+
+@@ Minitest/AssertInstanceOf
+assert(object.instance_of?(Class))
+assert(object.instance_of?(A::B), 'message')
+assert object.instance_of?(::Class)
+assert_equal(Class, object.class)
+assert_equal(Class, object.class, 'message')
+assert_equal Class, object.class
+assert_equal(object.class, Class)
+assert(object.instance_of?(klass))
+assert_instance_of(Class, object)
+
+== offenses
+1:0 Prefer using `assert_instance_of(Class, object)`.
+2:0 Prefer using `assert_instance_of(A::B, object, 'message')`.
+3:0 Prefer using `assert_instance_of(::Class, object)`.
+4:0 Prefer using `assert_instance_of(Class, object)`.
+5:0 Prefer using `assert_instance_of(Class, object, 'message')`.
+6:0 Prefer using `assert_instance_of(Class, object)`.
+== corrected
+assert_instance_of(Class, object)
+assert_instance_of(A::B, object, 'message')
+assert_instance_of ::Class, object
+assert_instance_of(Class, object)
+assert_instance_of(Class, object, 'message')
+assert_instance_of Class, object
+assert_equal(object.class, Class)
+assert(object.instance_of?(klass))
+assert_instance_of(Class, object)
+
+@@ Minitest/AssertSame
+assert(expected.equal?(actual))
+assert(expected.equal?(actual), 'message')
+assert expected.equal? actual
+assert_equal(expected.object_id, actual.object_id)
+assert_equal(expected.object_id, actual.object_id, 'message')
+assert_equal expected.object_id, actual.object_id
+assert_same(expected, actual)
+assert(expected == actual)
+
+== offenses
+1:0 Prefer using `assert_same(expected, actual)`.
+2:0 Prefer using `assert_same(expected, actual, 'message')`.
+3:0 Prefer using `assert_same(expected, actual)`.
+4:0 Prefer using `assert_same(expected, actual)`.
+5:0 Prefer using `assert_same(expected, actual, 'message')`.
+6:0 Prefer using `assert_same(expected, actual)`.
+== corrected
+assert_same(expected, actual)
+assert_same(expected, actual, 'message')
+assert_same expected, actual
+assert_same(expected, actual)
+assert_same(expected, actual, 'message')
+assert_same expected, actual
+assert_same(expected, actual)
+assert(expected == actual)
+
+@@ Minitest/RefuteIncludes
+refute(collection.include?(object))
+refute(collection.include?(object), 'message')
+refute collection.member? object
+refute include?(object), "größe #{x}"
+refute(collection.include?(key: 1))
+refute(collection.include?)
+refute(collection.includes?(object))
+refute_includes(collection, object)
+refute(collection.include?(object) || other)
+refute(collection.map { |x| x }.include?({ a: 1 }),
+       <<~MESSAGE)
+  text
+MESSAGE
+self.refute([1, 2].include?(x))
+
+== offenses
+1:0 Prefer using `refute_includes(collection, object)`.
+2:0 Prefer using `refute_includes(collection, object, 'message')`.
+3:0 Prefer using `refute_includes(collection, object)`.
+4:0 Prefer using `refute_includes(self, object, "größe #{x}")`.
+5:0 Prefer using `refute_includes(collection, key: 1)`.
+10:0 Prefer using `refute_includes(collection.map { |x| x }, { a: 1 }, <<~MESSAGE)`.
+14:0 Prefer using `refute_includes([1, 2], x)`.
+== corrected
+refute_includes(collection, object)
+refute_includes(collection, object, 'message')
+refute_includes collection, object
+refute_includes self, object, "größe #{x}"
+refute_includes(collection, key: 1)
+refute(collection.include?)
+refute(collection.includes?(object))
+refute_includes(collection, object)
+refute(collection.include?(object) || other)
+refute_includes(collection.map { |x| x }, { a: 1 },
+       <<~MESSAGE)
+  text
+MESSAGE
+self.refute_includes([1, 2], x)
+
+@@ Minitest/RefuteKindOf
+refute(object.kind_of?(Klass))
+refute(object.is_a?(Klass), 'message')
+refute object.is_a? Klass
+refute is_a?(Klass)
+refute(object.instance_of?(Klass))
+refute_kind_of(Klass, object)
+
+== offenses
+1:0 Prefer using `refute_kind_of(Klass, object)`.
+2:0 Prefer using `refute_kind_of(Klass, object, 'message')`.
+3:0 Prefer using `refute_kind_of(Klass, object)`.
+4:0 Prefer using `refute_kind_of(Klass, self)`.
+== corrected
+refute_kind_of(Klass, object)
+refute_kind_of(Klass, object, 'message')
+refute_kind_of Klass, object
+refute_kind_of Klass, self
+refute(object.instance_of?(Klass))
+refute_kind_of(Klass, object)
+
+@@ Minitest/RefuteRespondTo
+refute(object.respond_to?(:do_something))
+refute object.respond_to?(:do_something), 'message'
+refute(respond_to?(:do_something))
+refute_respond_to(object, :do_something)
+refute(object.respond_to(:x))
+
+== offenses
+1:0 Prefer using `refute_respond_to(object, :do_something)`.
+2:0 Prefer using `refute_respond_to(object, :do_something, 'message')`.
+3:0 Prefer using `refute_respond_to(self, :do_something)`.
+== corrected
+refute_respond_to(object, :do_something)
+refute_respond_to object, :do_something, 'message'
+refute_respond_to(self, :do_something)
+refute_respond_to(object, :do_something)
+refute(object.respond_to(:x))
+
+@@ Minitest/RefuteEmpty
+refute(object.empty?)
+refute(object.empty?, 'message')
+refute object.empty?
+refute(empty?)
+refute(object.empty?())
+refute(object.empty?(1))
+refute_empty(object)
+refute(object.none?)
+
+== offenses
+1:0 Prefer using `refute_empty(object)`.
+2:0 Prefer using `refute_empty(object, 'message')`.
+3:0 Prefer using `refute_empty(object)`.
+4:0 Prefer using `refute_empty(self)`.
+5:0 Prefer using `refute_empty(object)`.
+== corrected
+refute_empty(object)
+refute_empty(object, 'message')
+refute_empty object
+refute_empty(self)
+refute_empty(object)
+refute(object.empty?(1))
+refute_empty(object)
+refute(object.none?)
+
+@@ Minitest/RefutePredicate
+refute(obj.one?)
+refute(obj.one?, 'message')
+refute obj.one?
+refute one?
+refute(obj.one?())
+refute(obj.one?(1))
+refute(obj.one? { |x| x })
+refute(defined?(x))
+refute_predicate(obj, :one?)
+refute(obj.size.zero?, obj.size.zero?)
+refute
+
+== offenses
+1:0 Prefer using `refute_predicate(obj, :one?)`.
+2:0 Prefer using `refute_predicate(obj, :one?, 'message')`.
+3:0 Prefer using `refute_predicate(obj, :one?)`.
+4:0 Prefer using `refute_predicate(self, :one?)`.
+5:0 Prefer using `refute_predicate(obj, :one?)`.
+10:0 Prefer using `refute_predicate(obj.size, :zero?)`.
+== corrected
+refute_predicate(obj, :one?)
+refute_predicate(obj, :one?, 'message')
+refute_predicate obj, :one?
+refute_predicate self, :one?
+refute_predicate(obj, :one?)
+refute(obj.one?(1))
+refute(obj.one? { |x| x })
+refute(defined?(x))
+refute_predicate(obj, :one?)
+refute_predicate(obj.size, :zero?, obj.size.zero?)
+refute
+
+@@ Minitest/RefuteOperator
+refute(expected < actual)
+refute(expected < actual, 'message')
+refute expected <= actual
+refute expected === actual,
+       'message'
+refute(expected.+(actual))
+refute(expected == [1, 2])
+refute(expected[actual])
+refute(!expected)
+refute(-expected)
+refute(expected && actual)
+refute(expected.foo(actual))
+refute_operator(expected, :<, actual)
+refute(super)
+refute(yield < 1)
+
+== offenses
+1:0 Prefer using `refute_operator(expected, :<, actual)`.
+2:0 Prefer using `refute_operator(expected, :<, actual, 'message')`.
+3:0 Prefer using `refute_operator(expected, :<=, actual)`.
+4:0 Prefer using `refute_operator(expected, :===, actual, 'message')`.
+6:0 Prefer using `refute_operator(expected, :+, actual)`.
+7:0 Prefer using `refute_operator(expected, :==, [1, 2])`.
+15:0 Prefer using `refute_operator(yield, :<, 1)`.
+== corrected
+refute_operator(expected, :<, actual)
+refute_operator(expected, :<, actual, 'message')
+refute_operator expected, :<=, actual
+refute_operator expected, :===, actual, 'message'
+refute_operator(expected, :+, actual)
+refute_operator(expected, :==, [1, 2])
+refute(expected[actual])
+refute(!expected)
+refute(-expected)
+refute(expected && actual)
+refute(expected.foo(actual))
+refute_operator(expected, :<, actual)
+refute(super)
+refute_operator(yield, :<, 1)
+
+@@ Minitest/RefuteNil
+refute_equal(nil, actual)
+refute_equal(nil, actual, 'message')
+refute_equal nil, actual
+refute_equal nil, actual.foo(1), 'message'
+refute(object.nil?)
+refute(object.nil?, 'message')
+refute object.nil?
+refute object
+  .nil?
+refute_predicate(object, :nil?)
+refute_predicate object, :nil?, 'message'
+refute_nil(actual)
+refute_equal(actual, nil)
+refute_predicate(object, :one?)
+
+== offenses
+1:0 Prefer using `refute_nil(actual)`.
+2:0 Prefer using `refute_nil(actual, 'message')`.
+3:0 Prefer using `refute_nil(actual)`.
+4:0 Prefer using `refute_nil(actual.foo(1), 'message')`.
+5:0 Prefer using `refute_nil(object)`.
+6:0 Prefer using `refute_nil(object, 'message')`.
+7:0 Prefer using `refute_nil(object)`.
+8:0 Prefer using `refute_nil(object)`.
+10:0 Prefer using `refute_nil(object)`.
+11:0 Prefer using `refute_nil(object, 'message')`.
+== corrected
+refute_nil(actual)
+refute_nil(actual, 'message')
+refute_nil actual
+refute_nil actual.foo(1), 'message'
+refute_nil(object)
+refute_nil(object, 'message')
+refute_nil object
+refute_nil object
+  
+refute_nil(object)
+refute_nil object, 'message'
+refute_nil(actual)
+refute_equal(actual, nil)
+refute_predicate(object, :one?)
+
+@@ Minitest/RefuteInDelta
+refute_equal(0.2, actual)
+refute_equal(0.2, actual, 'message')
+refute_equal actual, 0.2
+refute_equal 1.0, 2.0
+refute_equal(1, actual)
+refute_equal(-0.5, actual, <<~MESSAGE)
+  text
+MESSAGE
+refute_in_delta(0.2, actual)
+other.refute_equal(0.2, actual)
+refute_equal(1.0.foo, actual)
+
+== offenses
+1:0 Prefer using `refute_in_delta(0.2, actual)`.
+2:0 Prefer using `refute_in_delta(0.2, actual, 0.001, 'message')`.
+3:0 Prefer using `refute_in_delta(actual, 0.2)`.
+4:0 Prefer using `refute_in_delta(1.0, 2.0)`.
+6:0 Prefer using `refute_in_delta(-0.5, actual, 0.001, <<~MESSAGE)`.
+== corrected
+refute_in_delta(0.2, actual)
+refute_in_delta(0.2, actual, 0.001, 'message')
+refute_in_delta(actual, 0.2)
+refute_in_delta(1.0, 2.0)
+refute_equal(1, actual)
+refute_in_delta(-0.5, actual, 0.001, <<~MESSAGE)
+  text
+MESSAGE
+refute_in_delta(0.2, actual)
+other.refute_equal(0.2, actual)
+refute_equal(1.0.foo, actual)
+
+@@ Minitest/RefutePathExists
+refute(File.exist?(path))
+refute(File.exist?(path), 'message')
+refute File.exist?(path)
+refute ::File.exists?(path), 'message'
+refute(File.file?(path))
+refute(Dir.exist?(path))
+refute_path_exists(path)
+
+== offenses
+1:0 Prefer using `refute_path_exists(path)`.
+2:0 Prefer using `refute_path_exists(path, 'message')`.
+3:0 Prefer using `refute_path_exists path`.
+4:0 Prefer using `refute_path_exists path, 'message'`.
+== corrected
+refute_path_exists(path)
+refute_path_exists(path, 'message')
+refute_path_exists path
+refute_path_exists path, 'message'
+refute(File.file?(path))
+refute(Dir.exist?(path))
+refute_path_exists(path)
+
+@@ Minitest/RefuteInstanceOf
+refute(object.instance_of?(Class))
+refute(object.instance_of?(A::B), 'message')
+refute object.instance_of?(::Class)
+refute_equal(Class, object.class)
+refute_equal(Class, object.class, 'message')
+refute_equal Class, object.class
+refute_equal(object.class, Class)
+refute(object.instance_of?(klass))
+refute_instance_of(Class, object)
+
+== offenses
+1:0 Prefer using `refute_instance_of(Class, object)`.
+2:0 Prefer using `refute_instance_of(A::B, object, 'message')`.
+3:0 Prefer using `refute_instance_of(::Class, object)`.
+4:0 Prefer using `refute_instance_of(Class, object)`.
+5:0 Prefer using `refute_instance_of(Class, object, 'message')`.
+6:0 Prefer using `refute_instance_of(Class, object)`.
+== corrected
+refute_instance_of(Class, object)
+refute_instance_of(A::B, object, 'message')
+refute_instance_of ::Class, object
+refute_instance_of(Class, object)
+refute_instance_of(Class, object, 'message')
+refute_instance_of Class, object
+refute_equal(object.class, Class)
+refute(object.instance_of?(klass))
+refute_instance_of(Class, object)
+
+@@ Minitest/RefuteSame
+refute(expected.equal?(actual))
+refute(expected.equal?(actual), 'message')
+refute expected.equal? actual
+refute_equal(expected.object_id, actual.object_id)
+refute_equal(expected.object_id, actual.object_id, 'message')
+refute_equal expected.object_id, actual.object_id
+refute_same(expected, actual)
+refute(expected == actual)
+
+== offenses
+1:0 Prefer using `refute_same(expected, actual)`.
+2:0 Prefer using `refute_same(expected, actual, 'message')`.
+3:0 Prefer using `refute_same(expected, actual)`.
+4:0 Prefer using `refute_same(expected, actual)`.
+5:0 Prefer using `refute_same(expected, actual, 'message')`.
+6:0 Prefer using `refute_same(expected, actual)`.
+== corrected
+refute_same(expected, actual)
+refute_same(expected, actual, 'message')
+refute_same expected, actual
+refute_same(expected, actual)
+refute_same(expected, actual, 'message')
+refute_same expected, actual
+refute_same(expected, actual)
+refute(expected == actual)
+
+@@ Minitest/AssertEqual
+assert("rubocop-minitest" == actual)
+assert("rubocop-minitest" == actual, 'message')
+assert expected == actual
+assert_operator("rubocop-minitest", :==, actual)
+assert_operator 'größe', :==, actual, 'message'
+assert_equal("rubocop-minitest", actual)
+assert(expected != actual)
+assert(expected === actual)
+assert_operator(expected, :<, actual)
+assert({ a: 1 } == actual)
+assert(a == b && c)
+assert expected == {
+  a: 1
+}
+
+== offenses
+1:0 Prefer using `assert_equal("rubocop-minitest", actual)`.
+2:0 Prefer using `assert_equal("rubocop-minitest", actual, 'message')`.
+3:0 Prefer using `assert_equal(expected, actual)`.
+4:0 Prefer using `assert_equal("rubocop-minitest", actual)`.
+5:0 Prefer using `assert_equal('größe', actual, 'message')`.
+10:0 Prefer using `assert_equal({ a: 1 }, actual)`.
+12:0 Prefer using `assert_equal(expected, {
+  a: 1
+})`.
+== corrected
+assert_equal("rubocop-minitest", actual)
+assert_equal("rubocop-minitest", actual, 'message')
+assert_equal expected, actual
+assert_equal("rubocop-minitest", actual)
+assert_equal 'größe', actual, 'message'
+assert_equal("rubocop-minitest", actual)
+assert(expected != actual)
+assert(expected === actual)
+assert_operator(expected, :<, actual)
+assert_equal({ a: 1 }, actual)
+assert(a == b && c)
+assert_equal expected, {
+  a: 1
+}
+
+@@ Minitest/RefuteEqual
+assert("rubocop-minitest" != actual)
+assert("rubocop-minitest" != actual, 'message')
+assert expected != actual
+refute("rubocop-minitest" == actual)
+assert_operator(expected, :!=, actual)
+refute_operator expected, :==, actual, 'message'
+refute(!expected == actual)
+refute_equal(expected, actual)
+refute(expected != actual)
+assert(!expected)
+refute_operator(expected, :!=, actual)
+
+== offenses
+1:0 Prefer using `refute_equal("rubocop-minitest", actual)`.
+2:0 Prefer using `refute_equal("rubocop-minitest", actual, 'message')`.
+3:0 Prefer using `refute_equal(expected, actual)`.
+4:0 Prefer using `refute_equal("rubocop-minitest", actual)`.
+5:0 Prefer using `refute_equal(expected, actual)`.
+6:0 Prefer using `refute_equal(expected, actual, 'message')`.
+7:0 Prefer using `refute_equal(!expected, actual)`.
+== corrected
+refute_equal("rubocop-minitest", actual)
+refute_equal("rubocop-minitest", actual, 'message')
+refute_equal expected, actual
+refute_equal("rubocop-minitest", actual)
+refute_equal(expected, actual)
+refute_equal expected, actual, 'message'
+refute_equal(!expected, actual)
+refute_equal(expected, actual)
+refute(expected != actual)
+assert(!expected)
+refute_operator(expected, :!=, actual)
+
+@@ Minitest/AssertMatch
+assert(/regexp/.match(object))
+assert(/regexp/.match?(object), 'message')
+assert object =~ /regexp/
+assert object.match?(/regexp/i), 'message'
+assert_operator(object, :=~, /regexp/)
+assert_operator(/regexp/, :=~, object, 'message')
+assert(/regexp/ =~ object)
+assert_match(/regexp/, object)
+assert(object.match(/regexp/, 1))
+assert(object !~ /regexp/)
+
+== offenses
+1:0 Prefer using `assert_match(/regexp/, object)`.
+2:0 Prefer using `assert_match(/regexp/, object, 'message')`.
+3:0 Prefer using `assert_match(/regexp/, object)`.
+4:0 Prefer using `assert_match(/regexp/i, object, 'message')`.
+5:0 Prefer using `assert_match(/regexp/, object)`.
+6:0 Prefer using `assert_match(/regexp/, object, 'message')`.
+== corrected
+assert_match(/regexp/, object)
+assert_match(/regexp/, object, 'message')
+assert_match /regexp/, object
+assert_match /regexp/i, object, 'message'
+assert_match(/regexp/, object)
+assert_match(/regexp/, object, 'message')
+assert(/regexp/ =~ object)
+assert_match(/regexp/, object)
+assert(object.match(/regexp/, 1))
+assert(object !~ /regexp/)
+
+@@ Minitest/RefuteMatch
+refute(/regexp/.match(object))
+refute(/regexp/.match?(object), 'message')
+refute object =~ /regexp/
+refute_operator(object, :=~, /regexp/)
+assert_operator(object, :!~, /regexp/)
+assert_operator(/regexp/, :!~, object, 'message')
+refute_match(/regexp/, object)
+refute(object !~ /regexp/)
+refute_operator(object, :!~, /regexp/)
+
+== offenses
+1:0 Prefer using `refute_match(/regexp/, object)`.
+2:0 Prefer using `refute_match(/regexp/, object, 'message')`.
+3:0 Prefer using `refute_match(/regexp/, object)`.
+4:0 Prefer using `refute_match(/regexp/, object)`.
+5:0 Prefer using `refute_match(/regexp/, object)`.
+6:0 Prefer using `refute_match(/regexp/, object, 'message')`.
+== corrected
+refute_match(/regexp/, object)
+refute_match(/regexp/, object, 'message')
+refute_match /regexp/, object
+refute_match(/regexp/, object)
+refute_match(/regexp/, object)
+refute_match(/regexp/, object, 'message')
+refute_match(/regexp/, object)
+refute(object !~ /regexp/)
+refute_operator(object, :!~, /regexp/)
+
+@@ Minitest/AssertTruthy
+assert_equal(true, actual)
+assert_equal(true, actual, 'message')
+assert_equal true, actual
+assert_equal(actual, true)
+assert_equal(false, actual)
+assert(actual)
+
+== offenses
+1:0 Prefer using `assert(actual)`.
+2:0 Prefer using `assert(actual, 'message')`.
+3:0 Prefer using `assert(actual)`.
+== corrected
+assert(actual)
+assert(actual, 'message')
+assert actual
+assert_equal(actual, true)
+assert_equal(false, actual)
+assert(actual)
+
+@@ Minitest/RefuteFalse
+assert_equal(false, actual)
+assert_equal(false, actual, 'message')
+assert_equal false, actual
+assert(!test)
+assert !test, 'message'
+assert(not(test))
+assert(!!test)
+assert(test)
+refute(test)
+assert_equal(true, actual)
+
+== offenses
+1:0 Prefer using `refute(actual)`.
+2:0 Prefer using `refute(actual, 'message')`.
+3:0 Prefer using `refute(actual)`.
+4:0 Prefer using `refute(test)`.
+5:0 Prefer using `refute(test, 'message')`.
+6:0 Prefer using `refute(test)`.
+7:0 Prefer using `refute(!test)`.
+== corrected
+refute(actual)
+refute(actual, 'message')
+refute actual
+refute(test)
+refute test, 'message'
+refute(test)
+refute(!test)
+assert(test)
+refute(test)
+assert_equal(true, actual)
+
+@@ Minitest/AssertEmptyLiteral
+assert_equal([], object)
+assert_equal({}, object, 'message')
+assert_equal [], object
+assert_equal([1], object)
+assert_equal({ a: 1 }, object)
+assert_equal(object, [])
+assert_equal([])
+
+== offenses
+1:0 Prefer using `assert_empty(object)`.
+2:0 Prefer using `assert_empty(object, 'message')`.
+3:0 Prefer using `assert_empty(object)`.
+== corrected
+assert_empty(object)
+assert_empty(object, 'message')
+assert_empty object
+assert_equal([1], object)
+assert_equal({ a: 1 }, object)
+assert_equal(object, [])
+assert_equal([])
+
+@@ Minitest/AssertOutput
+class FooTest < Minitest::Test
+  def test_foo
+    $stdout = StringIO.new
+    $stderr = StringIO.new
+    puts object.method
+    $stdout.rewind
+    assert_match expected, $stdout.read
+    assert_equal expected, [$stdout, $stderr]
+    assert_equal expected, $stdin
+    $stdout = STDOUT
+  end
+  def helper
+    $stdout = StringIO.new
+    assert_match expected, $stdout.read
+  end
+  test 'bar' do
+    $stderr = foo
+    assert_equal expected, $stderr
+  end
+  def test_bar
+    $other = 1
+    assert_equal expected, $other
+  end
+end
+def test_foo
+  $stdout = StringIO.new
+  assert_match expected, $stdout.read
+end
+
+== offenses
+7:4 Use `assert_output` instead of mutating $stdout.
+8:4 Use `assert_output` instead of mutating $stdout.
+18:4 Use `assert_output` instead of mutating $stderr.
+
+@@ Minitest/AssertRaisesCompoundBody
+assert_raises(MyCustomError) do
+  foo = Foo.new
+  foo.bar
+end
+assert_raises(MyCustomError) { foo; bar }
+foo = Foo.new
+assert_raises(MyCustomError) do
+  foo.bar
+end
+assert_raises(MyCustomError) do
+end
+assert_raises { (a; b) }
+assert_raises { _1; b }
+assert_raises(MyCustomError) do
+  foo.bar(
+    1
+  )
+end
+
+== offenses
+1:0 Reduce `assert_raises` block body to contain only the raising code.
+5:0 Reduce `assert_raises` block body to contain only the raising code.
+12:0 Reduce `assert_raises` block body to contain only the raising code.
+
+@@ Minitest/AssertSilent
+assert_output('', '') { puts object.do_something }
+assert_output '', "" do
+  foo
+end
+assert_output('', 'a') { foo }
+assert_output('') { foo }
+assert_output(nil, '') { foo }
+assert_output('', '') { _1 }
+assert_silent { foo }
+
+== offenses
+1:0 Prefer using `assert_silent`.
+2:0 Prefer using `assert_silent`.
+== corrected
+assert_silent { puts object.do_something }
+assert_silent do
+  foo
+end
+assert_output('', 'a') { foo }
+assert_output('') { foo }
+assert_output(nil, '') { foo }
+assert_output('', '') { _1 }
+assert_silent { foo }
+
+@@ Minitest/AssertWithExpectedArgument
+assert(3, my_list.length)
+assert(expected, actual)
+assert 3, my_list.length
+assert_equal(3, my_list.length)
+assert(foo, 'message')
+assert(foo, "größe #{x}")
+assert(foo, message)
+assert(foo, msg)
+assert(foo, bar, baz)
+assert(foo)
+other.assert(foo, bar)
+
+== offenses
+1:0 Did you mean to use `assert_equal(3, my_list.length)`?
+2:0 Did you mean to use `assert_equal(expected, actual)`?
+3:0 Did you mean to use `assert_equal(3, my_list.length)`?
+
+@@ Minitest/AssertionInLifecycleHook
+class FooTest < Minitest::Test
+  def setup
+    assert_equal(foo, bar)
+    foo { refute x }
+  end
+  def before_teardown
+    x.must_equal 1
+    flunk
+    foo.assert_equal 1
+  end
+  def teardown; assert_nil(x); end
+  def helper; assert_nil(x); end
+  def test_foo; assert_nil(x); end
+end
+class FooTest
+  def setup; assert_nil(x); end
+end
+class Foo < Minitest::Test
+  def setup; assert_nil(x); end
+end
+class A::OnlyTest < B
+  def setup; assert_nil(x); end
+end
+
+== offenses
+3:4 Do not use `assert_equal` in `setup` hook.
+4:10 Do not use `refute` in `setup` hook.
+7:4 Do not use `must_equal` in `before_teardown` hook.
+8:4 Do not use `flunk` in `before_teardown` hook.
+11:16 Do not use `assert_nil` in `teardown` hook.
+22:13 Do not use `assert_nil` in `setup` hook.
+
+@@ Minitest/DuplicateTestRun
+class ParentTest < Minitest::Test
+  def test_parent; end
+end
+class ChildTest < ParentTest
+  def test_child; end
+end
+class OtherTest < ParentTest
+  def helper; end
+end
+class EmptyTest < Minitest::Test
+end
+class OfEmptyTest < EmptyTest
+  test('a') { }
+end
+class UnknownTest < Unknown
+  def test_child; end
+end
+module M
+  class InnerTest < ParentTest
+    def test_child; end
+  end
+end
+class ThirdTest < ChildTest
+  it 'works' do
+  end
+end
+
+== offenses
+4:0 Subclasses with test methods causes the parent' tests to run them twice.
+23:0 Subclasses with test methods causes the parent' tests to run them twice.
+
+@@ Minitest/EmptyLineBeforeAssertionMethods
+def test_do_something
+  do_something
+  assert_equal(expected, actual)
+  assert foo
+  bar
+  refute foo
+
+  bar
+
+  assert foo
+end
+def test_other
+  x = 1
+  assert_raises(Foo) { bar }
+  y
+  foo.each do |x|
+    assert x
+  end
+  y
+  foo.each { |x| assert x }
+  # größe
+  y # 日本
+  # comment
+  assert foo
+  z
+  assert foo
+  value = assert_foo
+  assert bar
+  foo.must_equal 1
+  assert bar
+end
+
+== offenses
+3:2 Add empty line before assertion.
+6:2 Add empty line before assertion.
+16:2 Add empty line before assertion.
+20:2 Add empty line before assertion.
+26:2 Add empty line before assertion.
+== corrected
+def test_do_something
+  do_something
+
+  assert_equal(expected, actual)
+  assert foo
+  bar
+
+  refute foo
+
+  bar
+
+  assert foo
+end
+def test_other
+  x = 1
+  assert_raises(Foo) { bar }
+  y
+
+  foo.each do |x|
+    assert x
+  end
+  y
+
+  foo.each { |x| assert x }
+  # größe
+  y # 日本
+  # comment
+  assert foo
+  z
+
+  assert foo
+  value = assert_foo
+  assert bar
+  foo.must_equal 1
+  assert bar
+end
+
+@@ Minitest/EmptyLineBeforeAssertionMethods
+foo(<<~A)
+  text
+A
+assert_equal(expected, actual)
+foo(1, <<~A) do |x|
+  text
+A
+  x
+end
+assert_equal(expected, actual)
+x = <<~A
+  text
+A
+assert_equal(expected, actual)
+<<~A
+  text
+A
+assert_equal(expected, actual)
+begin
+  foo
+rescue Foo
+  assert bar
+end
+if foo
+  assert bar
+elsif foo
+  assert bar
+end
+assert bar if
+  foo
+foo do
+  assert bar
+end
+assert bar
+foo do
+  x
+
+  assert bar
+end
+assert bar
+test 'x' do
+  assert bar
+end
+test('y') { assert bar }
+[a,
+ assert(b)]
+case a
+when b
+  assert c
+end
+foo(1,
+    assert(x))
+foo; assert x
+bar { baz }
+assert x; y
+assert x
+
+== offenses
+4:0 Add empty line before assertion.
+10:0 Add empty line before assertion.
+18:0 Add empty line before assertion.
+31:0 Add empty line before assertion.
+46:1 Add empty line before assertion.
+49:2 Add empty line before assertion.
+52:4 Add empty line before assertion.
+55:0 Add empty line before assertion.
+56:0 Add empty line before assertion.
+== corrected
+foo(<<~A)
+  text
+A
+
+assert_equal(expected, actual)
+foo(1, <<~A) do |x|
+  text
+A
+  x
+end
+
+assert_equal(expected, actual)
+x = <<~A
+  text
+A
+assert_equal(expected, actual)
+<<~A
+  text
+A
+
+assert_equal(expected, actual)
+begin
+  foo
+rescue Foo
+  assert bar
+end
+if foo
+  assert bar
+elsif foo
+  assert bar
+end
+assert bar if
+  foo
+
+foo do
+  assert bar
+end
+assert bar
+foo do
+  x
+
+  assert bar
+end
+assert bar
+test 'x' do
+  assert bar
+end
+test('y') { assert bar }
+[a,
+
+ assert(b)]
+case a
+when b
+
+  assert c
+end
+foo(1,
+
+    assert(x))
+foo; assert x
+bar { baz }
+
+assert x; y
+
+assert x
+
+@@ Minitest/Focus
+class FooTest < Minitest::Test
+  focus
+  def test_foo; end
+  focus test 'bar' do
+  end
+  focus def test_baz
+  end
+  foo.focus
+  focus # temporary
+  def test_other; end
+end
+
+== offenses
+2:2 Remove `focus` from tests.
+4:2 Remove `focus` from tests.
+6:2 Remove `focus` from tests.
+9:2 Remove `focus` from tests.
+== corrected
+class FooTest < Minitest::Test
+  def test_foo; end
+  test 'bar' do
+  end
+  def test_baz
+  end
+  foo.focus
+  def test_other; end
+end
+
+@@ Minitest/Focus
+focus
+it 'größe' do
+end
+
+== offenses
+1:0 Remove `focus` from tests.
+== corrected
+it 'größe' do
+end
+
+@@ Minitest/GlobalExpectations
+musts.must_equal expected_musts
+wonts.wont_match expected_wonts
+_(musts).must_equal expected_musts
+expect(musts).must_equal expected_musts
+value(musts).must_equal expected_musts
+foo.bar { |x| x }.must_be_nil
+-> { musts }.must_raise TypeError
+lambda { musts }.must_raise TypeError
+lambda do
+  a
+  b
+end.must_output 'größe'
+_ { musts }.must_raise TypeError
+expect { musts }.must_be_silent
+must_equal expected
+a.must_equal(b).must_equal(c)
+foo.must_foo bar
+_(a, b).must_equal c
+_.must_equal c
+x&.must_equal c
+{ a: 1 }[:a].must_be :>, 0
+
+== offenses
+1:0 Use `_(musts)` instead.
+2:0 Use `_(wonts)` instead.
+6:0 Use `_(foo.bar { |x| x })` instead.
+7:0 Use `_ { musts }` instead.
+8:0 Use `_ { musts }` instead.
+9:0 Use `_ { a
+  b }` instead.
+16:0 Use `_(a)` instead.
+16:0 Use `_(a.must_equal(b))` instead.
+18:0 Use `_(_(a, b))` instead.
+19:0 Use `_(_)` instead.
+21:0 Use `_({ a: 1 }[:a])` instead.
+== corrected
+_(musts).must_equal expected_musts
+_(wonts).wont_match expected_wonts
+_(musts).must_equal expected_musts
+expect(musts).must_equal expected_musts
+value(musts).must_equal expected_musts
+_(foo.bar { |x| x }).must_be_nil
+_ { musts }.must_raise TypeError
+_ { musts }.must_raise TypeError
+_ { a
+  b }.must_output 'größe'
+_ { musts }.must_raise TypeError
+expect { musts }.must_be_silent
+must_equal expected
+_(_(a).must_equal(b)).must_equal(c)
+foo.must_foo bar
+_(_(a, b)).must_equal c
+_(_).must_equal c
+x&.must_equal c
+_({ a: 1 }[:a]).must_be :>, 0
+
+@@ Minitest/LifecycleHooksOrder
+class FooTest < Minitest::Test
+  def teardown; end
+  def setup; end
+end
+class BarTest < Minitest::Test
+  # größe
+  def test_something
+    assert_equal foo, bar
+  end
+
+  # comment
+  # another
+  def before_setup
+    x
+  end # after
+
+  def teardown; end
+end
+class BazTest < Minitest::Test
+  def before_setup; end
+  def setup; end
+  def after_setup; end
+  def before_teardown; end
+  def helper; end
+  def teardown; end
+  def after_teardown; end
+  def test_foo; end
+end
+class QuxTest < Minitest::Test
+  include Foo
+  def teardown; end
+  def helper; end
+  def setup; end
+end
+class Foo < Minitest::Test
+  def teardown; end
+  def setup; end
+end
+
+== offenses
+3:2 `setup` is supposed to appear before `teardown`.
+13:2 `before_setup` is supposed to appear before `test_something`.
+17:2 `teardown` is supposed to appear before `test_something`.
+33:2 `setup` is supposed to appear before `teardown`.
+== corrected
+class FooTest < Minitest::Test
+  def setup; end
+  def teardown; end
+end
+class BarTest < Minitest::Test
+  # comment
+  # another
+  def before_setup
+    x
+  end # after
+  def teardown; end
+  # größe
+  def test_something
+    assert_equal foo, bar
+  end
+
+
+end
+class BazTest < Minitest::Test
+  def before_setup; end
+  def setup; end
+  def after_setup; end
+  def before_teardown; end
+  def helper; end
+  def teardown; end
+  def after_teardown; end
+  def test_foo; end
+end
+class QuxTest < Minitest::Test
+  include Foo
+  def setup; end
+  def teardown; end
+  def helper; end
+end
+class Foo < Minitest::Test
+  def teardown; end
+  def setup; end
+end
+
+@@ Minitest/LifecycleHooksOrder
+class FooTest < Minitest::Test
+  def test_foo
+  end
+
+  def after_teardown
+  end
+
+  def teardown
+  end
+
+  def before_setup
+  end
+end
+
+== offenses
+4:2 `before_setup` is supposed to appear before `teardown`.
+4:2 `teardown` is supposed to appear before `after_teardown`.
+5:2 `after_teardown` is supposed to appear before `test_foo`.
+6:2 `before_setup` is supposed to appear before `after_teardown`.
+7:2 `teardown` is supposed to appear before `test_foo`.
+8:2 `teardown` is supposed to appear before `after_teardown`.
+9:2 `before_setup` is supposed to appear before `test_foo`.
+10:2 `before_setup` is supposed to appear before `teardown`.
+11:2 `before_setup` is supposed to appear before `teardown`.
+== corrected
+class FooTest < Minitest::Test
+  def before_setup
+  end
+  def teardown
+  end
+  def after_teardown
+  end
+  def test_foo
+  end
+
+
+
+end
+
+@@ Minitest/LiteralAsActualArgument
+assert_equal foo, 2
+assert_equal(foo, [1, 2])
+assert_equal foo, [1, 2], 'message'
+assert_equal foo, :größe
+assert_equal(foo, { a: 1 }, 'message')
+assert_equal foo, a: 1, b: 'x'
+assert_equal(foo, a: 1)
+assert_equal 2, foo
+assert_equal 1, 2
+assert_equal foo, [bar]
+assert_equal foo, "a#{b}"
+assert_equal foo, "a#{1}"
+assert_equal foo
+assert_equal(foo, 1..2)
+refute_equal foo, 2
+
+== offenses
+1:13 Replace the literal with the first argument.
+2:13 Replace the literal with the first argument.
+3:13 Replace the literal with the first argument.
+4:13 Replace the literal with the first argument.
+5:13 Replace the literal with the first argument.
+6:13 Replace the literal with the first argument.
+7:13 Replace the literal with the first argument.
+12:13 Replace the literal with the first argument.
+14:13 Replace the literal with the first argument.
+== corrected
+assert_equal 2, foo
+assert_equal([1, 2], foo)
+assert_equal [1, 2], foo, 'message'
+assert_equal :größe, foo
+assert_equal({ a: 1 }, foo, 'message')
+assert_equal({a: 1, b: 'x'}, foo)
+assert_equal({a: 1}, foo)
+assert_equal 2, foo
+assert_equal 1, 2
+assert_equal foo, [bar]
+assert_equal foo, "a#{b}"
+assert_equal "a#{1}", foo
+assert_equal foo
+assert_equal(1..2, foo)
+refute_equal foo, 2
+
+@@ Minitest/MultipleAssertions
+class FooTest < Minitest::Test
+  def test_foo
+    assert_equal(foo, bar)
+    assert_empty(array)
+    refute_nil(x)
+    assert x
+  end
+  def test_three
+    assert_equal(foo, bar)
+    assert_empty(array)
+    refute_nil(x)
+  end
+  test 'block' do
+    assert_raises { assert x }
+    foo { assert y }
+    x = assert_foo { assert z }
+    a, b = assert_foo, assert_bar
+  end
+  def test_branches
+    if a
+      assert b
+      assert c
+    elsif d
+      assert e
+    else
+      assert f
+      assert g
+      assert h
+    end
+    case a
+    when 1 then assert b
+    when 2
+      assert c
+      assert d
+    else
+      assert e
+    end
+  end
+  def test_rescue
+    assert a
+    assert b
+  rescue Foo
+    assert c
+    assert d
+  rescue Bar
+    assert e
+  else
+    assert g
+  ensure
+    assert f
+  end
+  def test_assign
+    @a ||= assert_foo
+    @b += assert_bar(assert_baz)
+    x = [assert_a, assert_b]
+    a, b = assert_c
+    a, b = *assert_d
+    x.must_equal 1
+    flunk
+  end
+  def test_pattern
+    case a
+    in 1 then assert b
+    in 2
+      assert c
+      assert d
+      assert e
+      assert f
+    else
+    end
+  end
+  def helper
+    assert a; assert b; assert c; assert d
+  end
+end
+
+== offenses
+2:2 Test case has too many assertions [4/3].
+13:2 Test case has too many assertions [5/3].
+19:2 Test case has too many assertions [5/3].
+39:2 Test case has too many assertions [5/3].
+52:2 Test case has too many assertions [10/3].
+61:2 Test case has too many assertions [4/3].
+
+@@ Minitest/NoAssertions
+class FooTest < Minitest::Test
+  def test_the_truth
+  end
+  def test_foo; foo; end
+  test 'größe' do
+    foo
+  end
+  def test_fine; foo { assert x }; end
+  def test_matcher = _(x).must_equal(1)
+  def test_flunk; flunk; end
+  def helper; end
+  def test_argument(x); end
+  private
+  def test_private; end
+end
+
+== offenses
+2:6 Test case has no assertions.
+4:6 Test case has no assertions.
+5:2 Test case has no assertions.
+
+@@ Minitest/NoTestCases
+class FooTest < Minitest::Test
+  def helper; end
+end
+class BarTest < Minitest::Test
+  def test_foo; end
+end
+class BazTest < Minitest::Test
+end
+class QuxTest < Minitest::Test
+  context 'a' do
+    it('b') { }
+  end
+end
+class Foo < Minitest::Test
+end
+class PlainTest
+end
+
+== offenses
+1:0 Test class should have test cases.
+7:0 Test class should have test cases.
+
+@@ Minitest/NonExecutableTestMethod
+class FooTest < Minitest::Test
+  def test_foo; end
+  class Helper
+    def test_foo; end
+  end
+end
+def test_method_should_be_inside_test_class
+end
+def helper; end
+def test_argument(x); end
+module M
+  def test_foo; end
+end
+class OtherTest < ActiveSupport::Base
+end
+
+== offenses
+7:0 Test method should be defined inside a test class to ensure execution.
+
+@@ Minitest/NonExecutableTestMethod
+def test_foo; end
+class FooTest < Base
+end
+
+== offenses
+
+@@ Minitest/NonPublicTestMethod
+class FooTest < Minitest::Test
+  private
+  def test_foo
+    assert_equal(expected, actual)
+  end
+  def test_without_assertion
+  end
+  def helper
+    assert foo
+  end
+  public
+  def test_bar
+    assert foo
+  end
+  protected
+  def test_baz
+    x
+    assert foo
+  end
+end
+class Foo
+  def test_named; assert foo; end
+  private :test_named
+  private def test_inline; assert foo; end
+  def test_ok; assert foo; end
+end
+class Bar
+  private def test_only; assert foo; end
+end
+class Baz
+  private
+  test('x') { assert foo }
+end
+
+== offenses
+3:2 Non `public` test method detected. Make it `public` for it to run.
+16:2 Non `public` test method detected. Make it `public` for it to run.
+22:2 Non `public` test method detected. Make it `public` for it to run.
+28:10 Non `public` test method detected. Make it `public` for it to run.
+32:2 Non `public` test method detected. Make it `public` for it to run.
+
+@@ Minitest/RedundantMessageArgument
+assert foo, nil
+assert_equal(expected, actual, nil)
+assert_equal expected, actual, nil
+assert_in_delta(a, b, c, nil)
+refute_operator a, :<, b, nil
+assert_throws(:x, nil) { }
+flunk(nil)
+flunk nil
+flunk
+assert_equal(expected, nil)
+assert_equal(expected, actual, 'message')
+assert(nil)
+assert_nil foo,
+           nil
+assert_path_exists(größe, nil)
+foo.assert_equal(expected, actual, nil)
+assert_silent(nil)
+assert_in_delta(a, b, nil)
+
+== offenses
+1:12 Remove the redundant message argument.
+2:31 Remove the redundant message argument.
+3:31 Remove the redundant message argument.
+4:25 Remove the redundant message argument.
+5:26 Remove the redundant message argument.
+6:18 Remove the redundant message argument.
+7:6 Remove the redundant message argument.
+8:6 Remove the redundant message argument.
+14:11 Remove the redundant message argument.
+15:26 Remove the redundant message argument.
+== corrected
+assert foo
+assert_equal(expected, actual)
+assert_equal expected, actual
+assert_in_delta(a, b, c)
+refute_operator a, :<, b
+assert_throws(:x) { }
+flunk()
+flunk 
+flunk
+assert_equal(expected, nil)
+assert_equal(expected, actual, 'message')
+assert(nil)
+assert_nil foo
+assert_path_exists(größe)
+foo.assert_equal(expected, actual, nil)
+assert_silent(nil)
+assert_in_delta(a, b, nil)
+
+@@ Minitest/ReturnInTestMethod
+class FooTest < Minitest::Test
+  def test_foo
+    return if condition?
+    return unless größe
+    assert foo
+    [1].each { return }
+  end
+  def helper
+    return if condition?
+  end
+  test 'x' do
+    return if condition?
+  end
+end
+def test_foo
+  return
+end
+
+== offenses
+3:4 Use `skip` instead of `return`.
+4:4 Use `skip` instead of `return`.
+== corrected
+class FooTest < Minitest::Test
+  def test_foo
+    skip if condition?
+    skip unless größe
+    assert foo
+    [1].each { return }
+  end
+  def helper
+    return if condition?
+  end
+  test 'x' do
+    return if condition?
+  end
+end
+def test_foo
+  return
+end
+
+@@ Minitest/SkipEnsure
+def test_skip
+  skip 'This test is skipped.'
+
+  assert 'foo'.present?
+ensure
+  do_something
+end
+def test_conditional_skip
+  skip 'x' if condition
+  assert_equal 1, 1
+ensure
+  do_something if condition
+end
+def test_conditional_unless
+  skip 'x' if condition
+  assert_equal 1, 1
+ensure
+  unless condition
+    do_something
+  end
+end
+def test_rescue
+  foo
+rescue Foo
+  skip
+ensure
+  bar
+end
+def test_other
+  foo.skip
+  bar
+ensure
+  bar
+end
+begin
+  skip if a
+  x
+ensure
+  x if b
+end
+begin
+  skip
+ensure
+  x
+end
+begin
+  skip unless a
+  x
+ensure
+  x unless a
+end
+
+== offenses
+5:0 `ensure` is called even though the test is skipped.
+17:0 `ensure` is called even though the test is skipped.
+38:0 `ensure` is called even though the test is skipped.
+
+@@ Minitest/SkipWithoutReason
+skip
+skip('')
+skip 'reason'
+skip "größe"
+skip if condition
+skip unless condition
+foo.skip
+if condition
+  skip
+else
+  skip
+end
+if condition
+  skip
+else
+  foo
+end
+case a
+when b then skip
+when c then skip
+end
+case a
+when b then skip
+else foo
+end
+begin
+  foo
+rescue Foo
+  skip
+end
+foo { skip }
+condition ? skip : skip('')
+
+== offenses
+1:0 Add a reason explaining why the test is skipped.
+2:0 Add a reason explaining why the test is skipped.
+9:2 Add a reason explaining why the test is skipped.
+11:2 Add a reason explaining why the test is skipped.
+19:12 Add a reason explaining why the test is skipped.
+20:12 Add a reason explaining why the test is skipped.
+31:6 Add a reason explaining why the test is skipped.
+32:12 Add a reason explaining why the test is skipped.
+32:19 Add a reason explaining why the test is skipped.
+
+@@ Minitest/TestFileName
+class FooTest < Minitest::Test
+end
+
+== offenses
+1:0 Test file path should start with `test_` or end with `_test.rb`.
+
+@@ Minitest/TestFileName
+module M
+  class Other; end
+  class FooTest < Minitest::Test
+  end
+end
+
+== offenses
+1:0 Test file path should start with `test_` or end with `_test.rb`.
+
+@@ Minitest/TestFileName
+class Foo < Minitest::Test
+end
+class FooTest
+end
+
+== offenses
+
+@@ Minitest/TestMethodName
+class FooTest < Minitest::Test
+  def does_something
+    assert_equal 42, do_something
+  end
+  def test_foo
+    assert foo
+  end
+  def größe
+    x
+    refute foo
+  end
+  def setup
+    assert foo
+  end
+  def without_assertion
+    foo
+  end
+  def with_argument(x)
+    assert x
+  end
+  private
+  def helper
+    assert foo
+  end
+end
+class Foo < Minitest::Test
+  def does_something
+    assert foo
+  end
+end
+
+== offenses
+2:6 Test method name should start with `test_` prefix.
+8:6 Test method name should start with `test_` prefix.
+== corrected
+class FooTest < Minitest::Test
+  def test_does_something
+    assert_equal 42, do_something
+  end
+  def test_foo
+    assert foo
+  end
+  def test_größe
+    x
+    refute foo
+  end
+  def setup
+    assert foo
+  end
+  def without_assertion
+    foo
+  end
+  def with_argument(x)
+    assert x
+  end
+  private
+  def helper
+    assert foo
+  end
+end
+class Foo < Minitest::Test
+  def does_something
+    assert foo
+  end
+end
+
+@@ Minitest/UnreachableAssertion
+assert_raises FooError do
+  obj.occur_error
+  assert_equal('foo', obj.bar)
+end
+assert_raises(FooError) { foo; x.must_equal 1 }
+assert_raises FooError do
+  assert_equal('foo', obj.bar)
+end
+assert_raises FooError do
+  assert_equal('foo', obj.bar)
+  foo
+end
+assert_raises FooError do
+  foo
+  assert_raises { bar }
+end
+other FooError do
+  foo
+  assert bar
+end
+assert_equal('foo', obj.bar)
+
+== offenses
+3:2 Unreachable `assert_equal` detected.
+5:31 Unreachable `must_equal` detected.
+
+@@ Minitest/UnspecifiedException
+assert_raises { raise FooException }
+assert_raises('This should have raised') { raise FooException }
+assert_raises(FooException) { raise FooException }
+assert_raises(FooException, 'message') { raise FooException }
+assert_raises() do
+end
+assert_raises("a#{b}") { x }
+assert_raises { _1 }
+assert_raises
+foo { x }
+
+== offenses
+1:0 Specify the exception being captured.
+2:0 Specify the exception being captured.
+5:0 Specify the exception being captured.
+
+@@ Minitest/UselessAssertion
+assert true
+assert_equal @foo, @foo
+assert_nil [foo, bar]
+refute nil
+assert_equal foo, foo
+assert_same x, x
+x = 1
+assert_same x, x
+assert_equal [], []
+assert_equal '', ''
+assert_equal [1], [1]
+assert_in_delta $a, $a, 1
+assert_includes [], foo
+refute_includes({}, foo)
+assert_includes 'a', foo
+assert_empty []
+assert_empty [], 'message'
+assert `ls`
+assert_silent {}
+assert_silent { foo }
+assert_equal @@größe, @@größe, 'message'
+assert foo
+foo.assert true
+assert_not :a
+assert
+
+== offenses
+1:0 Useless assertion detected.
+2:0 Useless assertion detected.
+3:0 Useless assertion detected.
+4:0 Useless assertion detected.
+8:0 Useless assertion detected.
+9:0 Useless assertion detected.
+10:0 Useless assertion detected.
+12:0 Useless assertion detected.
+13:0 Useless assertion detected.
+14:0 Useless assertion detected.
+16:0 Useless assertion detected.
+19:0 Useless assertion detected.
+21:0 Useless assertion detected.
+24:0 Useless assertion detected.
+
+@@ Minitest/AssertNil
+assert_equal(nil, x)
+assert y.nil?
+
+== offenses
+1:0 Prefer using `assert_nil(x)`.
+2:0 Prefer using `assert_nil(y)`.
+== corrected
+assert_nil(x)
+assert_nil y
+
+@@ Minitest/EmptyLineBeforeAssertionMethods
+def test_a
+  foo
+  assert x
+  foo(<<~B)
+    a
+  B
+  assert x
+end
+
+== offenses
+3:2 Add empty line before assertion.
+7:2 Add empty line before assertion.
+== corrected
+def test_a
+  foo
+
+  assert x
+  foo(<<~B)
+    a
+  B
+
+  assert x
+end
+
+@@ Minitest/LifecycleHooksOrder
+class FooTest < Minitest::Test
+  def teardown
+  end
+
+  # a
+  def setup
+  end
+end
+
+== offenses
+6:2 `setup` is supposed to appear before `teardown`.
+== corrected
+class FooTest < Minitest::Test
+  # a
+  def setup
+  end
+  def teardown
+  end
+
+end
+
+@@ Minitest/Focus
+focus
+def test_a
+end
+
+== offenses
+1:0 Remove `focus` from tests.
+== corrected
+def test_a
+end
+
+@@ Minitest/AssertRaisesWithRegexpArgument
+assert_raises(/my error/) { raise }
+assert_raises(FooError, /my error/) { raise }
+assert_raises(/my error/, FooError) { raise }
+exception = assert_raises(FooError) { raise }
+foo.assert_raises /a/
+assert_raises
+
+== offenses
+1:0 Do not pass regular expression literals to `assert_raises`. Test the resulting exception.
+2:0 Do not pass regular expression literals to `assert_raises`. Test the resulting exception.
+5:0 Do not pass regular expression literals to `assert_raises`. Test the resulting exception.

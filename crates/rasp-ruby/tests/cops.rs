@@ -5,10 +5,20 @@ use rasp_ruby::config::{ConfigStore, Environment, Options as ConfigOptions};
 use rasp_ruby::cop::Options;
 use rasp_ruby::runner::{Request, run};
 
+const INTERFACE_COPS: [&str; 3] = [
+    "Sorbet/ForbidExtendTSigHelpersInShims",
+    "Sorbet/ForbidRBIOutsideOfAllowedPaths",
+    "Sorbet/SingleLineRbiClassModuleDefinitions",
+];
+
 fn file_name(cop: &str) -> &'static str {
     match cop.split('/').next() {
         Some("Bundler") => "Gemfile",
         Some("Gemspec") => "a.gemspec",
+        Some("Rake") => "Rakefile",
+        Some("Minitest") if cop == "Minitest/TestFileName" => "test/a.rb",
+        Some("Minitest") => "a_test.rb",
+        _ if INTERFACE_COPS.contains(&cop) => "a.rbi",
         Some("RSpec") => "a_spec.rb",
         _ => "a.rb",
     }
@@ -64,12 +74,19 @@ fn offenses_and_corrections_of_each_cop_match_rubocop() {
     assert!(cases.matches("\n@@ ").count() > 800);
     let mut failures = failures("cops.yml", cases);
     for plugin in [
+        include_str!("minitest.txt"),
         include_str!("performance.txt"),
+        include_str!("rake.txt"),
         include_str!("rspec.txt"),
         include_str!("standard.txt"),
     ] {
         failures.extend(self::failures("cops.yml", plugin));
     }
+    failures.extend(self::failures("sorbet.yml", include_str!("sorbet.txt")));
+    failures.extend(self::failures(
+        "sorbet_options.yml",
+        include_str!("sorbet_options.txt"),
+    ));
     failures.extend(self::failures(
         "omit_parentheses.yml",
         include_str!("omit_parentheses.txt"),

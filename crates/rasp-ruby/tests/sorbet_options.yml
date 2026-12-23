@@ -1,0 +1,38 @@
+plugins:
+  - rubocop-sorbet
+AllCops:
+  TargetRubyVersion: 3.1
+  EnabledByDefault: true
+  SuggestExtensions: false
+Sorbet/EnforceSignatures:
+  Style: rbs
+  AutocorrectStyle: rbs
+Sorbet/ForbidTStruct:
+  AutocorrectStyle: rbs
+Sorbet/ForbidTAbsurd:
+  AutocorrectToRBS: true
+Sorbet/ForbidTBind:
+  AutocorrectToRBS: true
+Sorbet/ForbidTCast:
+  AutocorrectToRBS: true
+Sorbet/ForbidTLet:
+  AutocorrectToRBS: true
+Sorbet/ForbidTMust:
+  AutocorrectToRBS: true
+Sorbet/ForbidTUnsafe:
+  AutocorrectToRBS: true
+Sorbet/ForbidTTypeAlias:
+  AutocorrectToRBS: true
+Sorbet/ForbidTCollectionInstantiation:
+  AutocorrectToRBS: true
+Sorbet/StructPropName:
+  EnforcedStyle: camelCase
+  ForbiddenIdentifiers: [id]
+Sorbet/ValidSigil:
+  RequireSigilOnAllFiles: true
+  MinimumStrictness: "true"
+  SuggestedStrictness: strict
+Sorbet/HasSigil:
+  ExactStrictness: strict
+Sorbet/SignatureBuildOrder:
+  Order: [params, returns, void, override, abstract]

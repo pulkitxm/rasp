@@ -55,6 +55,8 @@ renamed:
   Style/VariableName: Naming/VariableName
   Style/VariableNumber: Naming/VariableNumber
 removed:
+  Sorbet/OneAncestorPerLine:
+    reason: "`require_ancestor` now takes a block instead of arguments"
   Gemspec/DateAssignment:
     alternatives: Gemspec/DeprecatedAttributeAssignment
   Layout/SpaceAfterControlKeyword:
@@ -255,6 +257,9 @@ changed_parameters:
     parameters: AllowedVars
     alternative: AllowedVariables
     severity: warning
+  - cops: Sorbet/EnforceSignatures
+    parameters: AllowRBS
+    alternative: Style
 changed_enforced_styles:
   - cops: Layout/IndentationConsistency
     parameters: EnforcedStyle

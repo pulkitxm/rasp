@@ -2,6 +2,7 @@ use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::frozen_string_literal::is_frozen_string_literal;
 use crate::cops::shared::magic_comment::{Keyword, MagicComment};
+use crate::cops::sorbet::constant::constant_value;
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
 
@@ -215,7 +216,7 @@ impl<'a> Cop<'a> for MutableConstant {
                 .filter(|parent| parent.is(Kind::OrAsgn))
                 .and_then(Node::expression)
         });
-        let Some(value) = value else {
+        let Some(value) = value.and_then(|value| constant_value(cx, value)) else {
             return;
         };
         let mut found = Vec::new();

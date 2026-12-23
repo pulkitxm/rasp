@@ -2,7 +2,7 @@ use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::annotation_comment::AnnotationKeywords;
 use crate::cops::shared::documentation_comment::has_documentation_comment;
-use crate::cops::shared::visibility_help::node_visibility;
+use crate::cops::shared::visibility_help::is_non_public;
 use crate::kind::Kind;
 
 pub static COP: CopDef = CopDef {
@@ -19,15 +19,6 @@ pub static COP: CopDef = CopDef {
 struct DocumentationMethod {
     keywords: AnnotationKeywords,
     allowed: Vec<String>,
-}
-
-fn is_non_public(node: Node<'_>) -> bool {
-    let has_modifier = node.is_any_def()
-        && node.parent().is_some_and(|parent| {
-            parent.is_adjacent_def_modifier()
-                && parent.is_method_in(&["private", "protected", "private_class_method"])
-        });
-    has_modifier || node_visibility(node) != "public"
 }
 
 impl<'a> Cop<'a> for DocumentationMethod {

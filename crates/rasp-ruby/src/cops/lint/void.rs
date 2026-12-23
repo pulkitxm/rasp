@@ -1,5 +1,6 @@
 use crate::ast::{Child, LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::sorbet::rbs_comment::is_absurd;
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
 use crate::util::{Space, with_surrounding_space};
@@ -214,6 +215,9 @@ fn check_plain_expression<'a>(cx: &Cx<'a>, node: Node<'a>) {
 }
 
 fn check_expression<'a>(cx: &Cx<'a>, node: Node<'a>) {
+    if is_absurd(cx, node) {
+        return;
+    }
     match node.kind() {
         Kind::If => {
             if let Some(body) = node.body() {
