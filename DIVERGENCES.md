@@ -1427,20 +1427,20 @@ Prettier prints the lines without the spaces. rasp prints them as they are.
 
 ## Rust: files that rustfmt would damage are left alone
 
-rustfmt 1.11.0 deletes some code and comments that it does not print. rasp compares the tokens and the comments before and after, and leaves the file as it was when one is missing. It names the place, so you can move the comment or put `#[rustfmt::skip]` on the item. For example, rustfmt turns this:
+rustfmt 1.11.0 deletes some code and comments that it does not print. rasp compares the tokens and the comments before and after, and leaves the file as it was when one is missing. It names the place, so you can move the comment or put `#[rustfmt::skip]` on the item. When the code is in a macro definition, only that definition stays as it was, and the rest of the file is formatted. For example, rustfmt turns this:
 
 ```rust
 unsafe mod inner;
-macro_rules /* why */ ! name { () => {} }
+trait T {
+    #![allow(dead_code)]
+}
 ```
 
 into this:
 
 ```rust
 mod inner;
-macro_rules! name {
-    () => {};
-}
+trait T {}
 ```
 
 `crates/rasp-rustfmt/PARITY.md` lists every kind of damage that was found.
@@ -1487,7 +1487,7 @@ rustfmt 1.11.0 moves the stars of a block doc comment below each other:
 fn f() {}
 ```
 
-rustdoc removes stars only when the same indent stands before all of them. So this list turns into a paragraph once the stars are aligned. rustfmt also removes two spaces at the end of a line in such a comment, which are a line break in Markdown. rasp keeps a block doc comment as it was written when the text that rustdoc reads would change. The other docs of the same item count too, that is `///`, `#[doc = "..."]` and `//!`: a line with only spaces after `/**` separates the comment from the docs above, and rustfmt removes it. A `doc` inside `#[cfg_attr(...)]` is not looked at. In the body of a `macro_rules!`, rasp keeps the whole macro as it was written when a doc comment in it would change. With `hard_tabs = true` and a `tab_spaces` other than 4, that includes indented lines, because Markdown counts a tab as 4 columns.
+rustdoc removes stars only when the same indent stands before all of them. So this list turns into a paragraph once the stars are aligned. rustfmt also removes two spaces at the end of a line in such a comment, which are a line break in Markdown. rasp keeps a block doc comment as it was written when the text that rustdoc reads would change. The other docs of the same item count too, that is `///`, `#[doc = "..."]` and `//!`: a line with only spaces after `/**` separates the comment from the docs above, and rustfmt removes it. A `doc` inside `#[cfg_attr(...)]` is not looked at. In the body of a `macro_rules!`, a doc comment that would change keeps the whole macro as it was written, apart from its indent and the spaces at the end of code lines. With `hard_tabs = true` and a `tab_spaces` other than 4, that includes indented lines, because Markdown counts a tab as 4 columns.
 
 ## Rust: a comment keeps its meaning under nightly options
 

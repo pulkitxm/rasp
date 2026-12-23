@@ -173,7 +173,7 @@ The 706 repositories are those behind the most downloaded packages of crates.io,
 
 ## Bugs in rustfmt
 
-rasp compares the tokens and the comments of the file before and after. When something is missing, was added or no longer parses, it leaves the file as it was and names the place. Of the 80,802 files in the first two rows above it left 91 alone, 90 of them in the Rust source tree, most of them compiler tests. These are the kinds of damage:
+rasp compares the tokens and the comments of the file before and after. When something is missing, was added or no longer parses, it leaves the file as it was and names the place. A macro definition is compared on its own: it stays as it was, and the rest of the file is formatted. Of the 80,802 files in the first two rows above it left 91 alone when they were measured, before macro definitions were compared on their own, 90 of them in the Rust source tree, most of them compiler tests. These are the kinds of damage:
 
 | Bug | Example | rustfmt writes |
 | --- | --- | --- |
@@ -258,7 +258,7 @@ Both fail for a file that is not UTF-8, such as Latin-1 or UTF-16. rasp leaves i
 
 ## Tests
 
-`tests/rustfmt_parity.rs` formats about 2,500 files of rasp's dependencies with rasp and with the official rustfmt, stable and nightly, under five stable and two nightly option sets. Under the nightly option sets, 32 files keep a comment that rustfmt changes, see `DIVERGENCES.md`; the test allows 40, because the files depend on the machine. `tests/rust_fmt.rs` runs `rasp fmt` with an empty `PATH`. `crates/rasp-rustfmt/tests` covers the refusals and the hostile inputs.
+`tests/rustfmt_parity.rs` formats about 2,500 files of rasp's dependencies with rasp and with the official rustfmt, stable and nightly, under five stable and two nightly option sets. Under the nightly option sets, 33 files keep a comment that rustfmt changes, see `DIVERGENCES.md`; the test allows 40, because the files depend on the machine. `tests/rust_fmt.rs` runs `rasp fmt` with an empty `PATH`. `crates/rasp-rustfmt/tests` covers the refusals and the hostile inputs.
 
 ## Clippy lints that need no compiler
 

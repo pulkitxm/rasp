@@ -233,7 +233,7 @@ fn split_comments(text: &str) -> (Vec<&str>, Blocks<'_>) {
     let mut in_block = false;
     let mut last_kind = "";
     for written in text.lines() {
-        let line = written.trim();
+        let line = written.trim_start();
         if !in_block {
             let kinds = ["///", "//!", "//", "/*"];
             let Some(kind) = kinds.into_iter().find(|kind| line.starts_with(kind)) else {
@@ -246,9 +246,17 @@ fn split_comments(text: &str) -> (Vec<&str>, Blocks<'_>) {
             }
             last_kind = kind;
         }
-        in_block = (in_block || line.starts_with("/*")) && !line.contains("*/");
+        let end = (in_block || line.starts_with("/*"))
+            .then(|| written.find("*/"))
+            .flatten()
+            .map(|end| end + 2);
+        in_block = (in_block || line.starts_with("/*")) && end.is_none();
+        let (comment, after) = written.split_at(end.unwrap_or(written.len()));
         if let Some((_, lines)) = blocks.last_mut() {
-            lines.push(line);
+            lines.push(comment);
+        }
+        if !after.trim().is_empty() {
+            code.push(after);
         }
     }
     (code, blocks)
@@ -261,18 +269,37 @@ fn comment_words<'a>(lines: &[&'a str]) -> BTreeSet<&'a str> {
         .collect()
 }
 
+fn is_kept(written: &HashSet<Vec<&str>>, got: &[&str], expected: &[&str]) -> bool {
+    let indent = |lines: &[&str]| {
+        lines
+            .first()
+            .map(|line| line.len() - line.trim_start().len())
+    };
+    let trimmed = |lines: &[&str]| {
+        lines
+            .iter()
+            .map(|line| line.trim())
+            .eq(expected.iter().map(|line| line.trim()))
+    };
+    let lines: Vec<&str> = got.iter().map(|line| line.trim_start()).collect();
+    written.contains(&lines)
+        && !trimmed(got)
+        && indent(got) == indent(expected)
+        && comment_words(got) == comment_words(expected)
+}
+
 fn differs_only_in_kept_comments(source: &str, got: &str, expected: &str) -> bool {
     let (_, written) = split_comments(source);
     let (got_code, got) = split_comments(got);
     let (expected_code, expected) = split_comments(expected);
-    let written: HashSet<Vec<&str>> = written.into_iter().map(|(_, lines)| lines).collect();
+    let written: HashSet<Vec<&str>> = written
+        .into_iter()
+        .map(|(_, lines)| lines.into_iter().map(str::trim_start).collect())
+        .collect();
     got_code == expected_code
         && got.len() == expected.len()
         && got.iter().zip(&expected).all(|(got, expected)| {
-            got == expected
-                || got.0 == expected.0
-                    && written.contains(&got.1)
-                    && comment_words(&got.1) == comment_words(&expected.1)
+            got == expected || got.0 == expected.0 && is_kept(&written, &got.1, &expected.1)
         })
 }
 
@@ -283,6 +310,25 @@ fn only_kept_comments_may_differ_from_rustfmt() {
     let swapped = "/// c\nfn f() {}\n/// a\n///\n/// b\nfn g() {}\n";
     assert!(!differs_only_in_kept_comments(source, joined, source));
     assert!(!differs_only_in_kept_comments(source, swapped, source));
+    for (source, got, expected) in [
+        (
+            "mod m {\n    /// a\n    fn f() {}\n}\n",
+            "mod m {\n/// a\n    fn f() {}\n}\n",
+            "mod m {\n    /// a\n    fn f() {}\n}\n",
+        ),
+        (
+            "/* a */ fn  f() {}\n",
+            "/* a */ fn  f() {}\n",
+            "/* a */ fn f() {}\n",
+        ),
+        (
+            "/// a \nfn f() {}\n",
+            "/// a \nfn f() {}\n",
+            "/// a\nfn f() {}\n",
+        ),
+    ] {
+        assert!(!differs_only_in_kept_comments(source, got, expected));
+    }
     let source = "/// a\n/// # b\nfn  f() {}\n";
     let expected = "/// a # b\nfn f() {}\n";
     let kept = "/// a\n/// # b\nfn f() {}\n";

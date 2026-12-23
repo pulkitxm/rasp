@@ -535,6 +535,11 @@ fn a_macro_in_a_macro_body_does_not_move() {
 
 #[test]
 fn a_blank_edge_between_outer_and_inner_docs_stays() {
+    let method = "impl A {\n    /// a\n    fn f() {\n        /*!\n    b\n    */\n    }\n}\n";
+    assert_eq!(
+        formatted("impl A {\n  /// a\n  fn  f() {\n    /*!\n    b\n    */\n  }\n}\n"),
+        method
+    );
     let source = "/// a\npub fn  f() {\n  /*!\n  b\n  */\n}\n";
     assert_eq!(
         formatted(source),
@@ -547,11 +552,20 @@ fn a_blank_edge_between_outer_and_inner_docs_stays() {
 }
 
 #[test]
-fn an_empty_doc_line_before_another_attribute_stays() {
-    let kept = "/// # a\n///\n#[cfg_attr(b, doc = \"```\")]\n/// c\nfn f() {}\n";
-    let config = Config::from_toml("normalize_comments = true\n", None, Channel::Nightly);
-    let source = kept.replace("fn f", "fn  f");
-    assert_eq!(format(&source, &config.unwrap()).unwrap(), kept);
+fn an_empty_doc_line_next_to_another_attribute_stays() {
+    let config = Config::from_toml(
+        "wrap_comments = true\nnormalize_comments = true\n",
+        None,
+        Channel::Nightly,
+    )
+    .unwrap();
+    for kept in [
+        "/// # a\n///\n#[cfg_attr(b, doc = \"```\")]\n/// c\nfn f() {}\n",
+        "/// # a\n#[c]\n/** \n * b\n */\nfn f() {}\n",
+    ] {
+        let source = kept.replace("fn f", "fn  f");
+        assert_eq!(format(&source, &config).unwrap(), kept);
+    }
 }
 
 #[test]

@@ -3242,8 +3242,7 @@ impl Rewrite for ast::ForeignItem {
                     let mut visitor = FmtVisitor::from_context(context);
                     visitor.block_indent = shape.indent;
                     visitor.last_pos = self.span.lo();
-                    let inner_attrs = inner_attributes(&self.attrs);
-                    visitor.visit_fn(&self.vis, fn_kind, body, self.span, Some(&inner_attrs));
+                    visitor.visit_fn(&self.vis, fn_kind, body, self.span, Some(&self.attrs));
                     Ok(visitor.buffer.clone())
                 } else {
                     rewrite_fn_base(

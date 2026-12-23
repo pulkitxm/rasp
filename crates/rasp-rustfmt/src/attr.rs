@@ -221,7 +221,7 @@ fn rewrite_initial_doc_comments(
             .find(|attr| attr.is_documentation())
             .map(|attr| {
                 let next = attrs.get(sugared_docs.len());
-                let gap = if next.is_some_and(ast::Attribute::is_doc_comment) {
+                let gap = if next.is_some_and(ast::Attribute::is_documentation) {
                     ""
                 } else {
                     OTHER_ATTRIBUTE
