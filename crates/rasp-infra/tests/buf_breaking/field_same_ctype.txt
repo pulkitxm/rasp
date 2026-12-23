@@ -1,0 +1,198 @@
+-- new/1.proto --
+syntax = "proto3";
+
+package a;
+
+message Two {
+  string one = 1 [ctype = STRING_PIECE];
+  string two = 2;
+}
+
+message Three {
+  message Four {
+    message Five {
+      string one = 1 [ctype = STRING_PIECE];
+      string two = 2;
+    }
+    message Six {
+      string one = 1;
+      string two = 2;
+    }
+  }
+  message Seven {
+    string one = 1 [ctype = STRING];
+    string two = 2 [ctype = CORD];
+  }
+  message Eight {
+    string one = 1;
+    string two = 2;
+  }
+  string one = 1;
+  string two = 2;
+}
+-- old/1.proto --
+syntax = "proto3";
+
+package a;
+
+message One {
+  string one = 1 [ctype = STRING];
+  string two = 2 [ctype = CORD];
+}
+
+message Two {
+  string one = 1 [ctype = STRING];
+  string two = 2 [ctype = CORD];
+}
+
+message Three {
+  message Four {
+    message Five {
+      string one = 1 [ctype = STRING];
+      string two = 2 [ctype = CORD];
+    }
+    message Six {
+      string one = 1;
+      string two = 2;
+    }
+  }
+  message Seven {
+    string one = 1;
+    string two = 2;
+  }
+  message Eight {
+    string one = 1;
+    string two = 2;
+  }
+  string one = 1;
+  string two = 2;
+}
+
+message Nine {
+  string one = 1 [ctype = STRING];
+  string two = 2 [ctype = CORD];
+}
+-- new/2.proto --
+syntax = "proto2";
+
+package a;
+
+message One {
+  optional string one = 1;
+  optional string two = 2 [ctype = CORD];
+}
+
+message One2 {
+  optional string one = 1 [ctype = STRING_PIECE];
+  required string two = 2 [ctype = CORD];
+}
+
+message Two2 {
+  optional string one = 1 [ctype = STRING_PIECE];
+  required string two = 2 [ctype = CORD];
+}
+
+message Three2 {
+  message Four2 {
+    message Five2 {
+      optional string one = 1 [ctype = STRING_PIECE];
+      required string two = 2 [ctype = CORD];
+    }
+    message Six2 {
+      optional string one = 1;
+      required string two = 2;
+    }
+  }
+  message Seven2 {
+    optional string one = 1;
+    required string two = 2;
+  }
+  message Eight2 {
+    optional string one = 1;
+    required string two = 2;
+  }
+  optional string one = 1;
+  required string two = 2;
+}
+
+message Nine2 {
+  optional string one = 1 [ctype = STRING_PIECE];
+  required string two = 2 [ctype = CORD];
+}
+
+message Nine {
+  optional string one = 1 [ctype = STRING_PIECE];
+  optional string two = 2 [ctype = STRING];
+}
+
+message Ten2 {
+  extensions 1 to 100;
+}
+
+extend Ten2 {
+  optional string ten_one = 1 [ctype = CORD];
+}
+-- old/2.proto --
+syntax = "proto2";
+
+package a;
+
+message One2 {
+  optional string one = 1 [ctype = STRING_PIECE];
+  required string two = 2 [ctype = CORD];
+}
+
+message Two2 {
+  optional string one = 1 [ctype = STRING_PIECE];
+  required string two = 2 [ctype = CORD];
+}
+
+message Three2 {
+  message Four2 {
+    message Five2 {
+      optional string one = 1 [ctype = STRING_PIECE];
+      required string two = 2 [ctype = CORD];
+    }
+    message Six2 {
+      optional string one = 1;
+      required string two = 2;
+    }
+  }
+  message Seven2 {
+    optional string one = 1;
+    required string two = 2;
+  }
+  message Eight2 {
+    optional string one = 1;
+    required string two = 2;
+  }
+  optional string one = 1;
+  required string two = 2;
+}
+
+message Nine2 {
+  optional string one = 1 [ctype = STRING_PIECE];
+  required string two = 2 [ctype = CORD];
+}
+
+message Ten2 {
+  extensions 1 to 100;
+}
+
+extend Ten2 {
+  optional string ten_one = 1 [ctype = STRING_PIECE];
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - FIELD_SAME_CTYPE
+-- want --
+1.proto:6:19-6:39: FIELD_SAME_CPP_STRING_TYPE: Field "1" with name "one" on message "Two" changed C++ string type from "STRING" to "STRING_PIECE".
+1.proto:7:3-7:18: FIELD_SAME_CPP_STRING_TYPE: Field "2" with name "two" on message "Two" changed C++ string type from "CORD" to "STRING".
+1.proto:13:23-13:43: FIELD_SAME_CPP_STRING_TYPE: Field "1" with name "one" on message "Five" changed C++ string type from "STRING" to "STRING_PIECE".
+1.proto:14:7-14:22: FIELD_SAME_CPP_STRING_TYPE: Field "2" with name "two" on message "Five" changed C++ string type from "CORD" to "STRING".
+1.proto:23:21-23:33: FIELD_SAME_CPP_STRING_TYPE: Field "2" with name "two" on message "Seven" changed C++ string type from "STRING" to "CORD".
+2.proto:49:28-49:48: FIELD_SAME_CPP_STRING_TYPE: Field "1" with name "one" on message "Nine" changed C++ string type from "STRING" to "STRING_PIECE".
+2.proto:50:28-50:42: FIELD_SAME_CPP_STRING_TYPE: Field "2" with name "two" on message "Nine" changed C++ string type from "CORD" to "STRING".
+2.proto:58:32-58:44: FIELD_SAME_CPP_STRING_TYPE: Extension "1" with name "a.ten_one" on message "a.Ten2" changed C++ string type from "STRING_PIECE" to "CORD".

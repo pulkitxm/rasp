@@ -57,6 +57,8 @@ pub(super) type Values = HashMap<Place, Message>;
 pub(super) struct Evaluated {
     pub(super) values: Values,
     pub(super) facts: HashMap<usize, Facts>,
+    pub(super) defaults: HashMap<usize, Item>,
+    pub(super) json_names: HashMap<usize, Item>,
     pub(super) aborted: bool,
     pub(super) issues: Vec<Issue>,
 }
@@ -71,6 +73,8 @@ pub(super) fn evaluate<'a>(
     Some(Evaluated {
         facts: facts::facts(program, &evaluator.values),
         values: evaluator.values,
+        defaults: evaluator.defaults,
+        json_names: evaluator.json_names,
         aborted: evaluator.aborted,
         issues: evaluator.issues,
     })
@@ -95,6 +99,8 @@ struct Evaluator<'v, 'a> {
     aborted: bool,
     issues: Vec<Issue>,
     values: Values,
+    defaults: HashMap<usize, Item>,
+    json_names: HashMap<usize, Item>,
 }
 
 impl Message {
@@ -160,6 +166,8 @@ impl<'v, 'a> Evaluator<'v, 'a> {
             aborted: false,
             issues: Vec::new(),
             values: HashMap::new(),
+            defaults: HashMap::new(),
+            json_names: HashMap::new(),
         })
     }
 
@@ -534,8 +542,18 @@ impl<'v, 'a> Evaluator<'v, 'a> {
             option,
             text: false,
         };
-        if self.value(goal, value, &mut Vec::new(), 0) && default {
+        let mut items = Vec::new();
+        if !self.value(goal, value, &mut items, 0) {
+            return;
+        }
+        let known = if default {
             self.default(option, own);
+            &mut self.defaults
+        } else {
+            &mut self.json_names
+        };
+        if let Some((item, _)) = items.pop() {
+            known.insert(at, item);
         }
     }
 

@@ -1,0 +1,220 @@
+-- new/1.proto --
+syntax = "proto2";
+
+package a;
+
+enum A1 {
+  A1_ZERO = 0;
+}
+
+enum B1 {
+  B1_ZERO = 0;
+}
+
+enum C1 {
+  C1_ZERO = 0;
+}
+
+enum D1 {
+  D1_ZERO = 0;
+}
+-- old/1.proto --
+syntax = "proto2";
+
+package a;
+
+enum A1 {
+  A1_ZERO = 0;
+}
+
+enum A2 {
+  A2_ZERO = 0;
+}
+
+enum A3 {
+  A3_ZERO = 0;
+}
+
+enum A4 {
+  A4_ZERO = 0;
+}
+-- new/2.proto --
+syntax = "proto3";
+
+package a;
+
+enum A2 {
+  A2_ZERO = 0;
+}
+
+enum B2 {
+  B2_ZERO = 0;
+}
+
+enum C2 {
+  C2_ZERO = 0;
+}
+
+enum D2 {
+  D2_ZERO = 0;
+}
+-- old/2.proto --
+syntax = "proto3";
+
+package a;
+
+enum B1 {
+  B1_ZERO = 0;
+}
+
+enum B2 {
+  B2_ZERO = 0;
+}
+
+enum B3 {
+  B3_ZERO = 0;
+}
+
+enum B4 {
+  B4_ZERO = 0;
+}
+-- new/3.proto --
+edition = "2023";
+
+package a;
+
+enum A3 {
+  A3_ZERO = 0;
+}
+
+enum B3 {
+  B3_ZERO = 0;
+}
+
+enum C3 {
+  C3_ZERO = 0;
+}
+
+enum D3 {
+  D3_ZERO = 0;
+}
+
+enum D5 {
+  D5_ZERO = 0;
+}
+
+enum D6 {
+  option features.enum_type = CLOSED;
+  D6_ZERO = 0;
+}
+-- old/3.proto --
+edition = "2023";
+
+package a;
+
+enum C1 {
+  C1_ZERO = 0;
+}
+
+enum C2 {
+  C2_ZERO = 0;
+}
+
+enum C3 {
+  C3_ZERO = 0;
+}
+
+enum C4 {
+  option features.enum_type = CLOSED;
+  C4_ZERO = 0;
+}
+
+enum C5 {
+  option features.enum_type = CLOSED;
+  C5_ZERO = 0;
+}
+
+enum C6 {
+  option features.enum_type = CLOSED;
+  C6_ZERO = 0;
+}
+-- new/4.proto --
+edition = "2023";
+
+package a;
+
+option features.enum_type = CLOSED;
+
+enum A4 {
+  A4_ZERO = 0;
+}
+
+enum B4 {
+  B4_ZERO = 0;
+}
+
+enum C4 {
+  C4_ZERO = 0;
+}
+
+enum D4 {
+  option features.enum_type = OPEN;
+  D4_ZERO = 0;
+}
+
+enum C5 {
+  C5_ZERO = 0;
+}
+
+enum C6 {
+  option features.enum_type = OPEN;
+  C6_ZERO = 0;
+}
+-- old/4.proto --
+edition = "2023";
+
+package a;
+
+option features.enum_type = CLOSED;
+
+enum D1 {
+  D1_ZERO = 0;
+}
+
+enum D2 {
+  D2_ZERO = 0;
+}
+
+enum D3 {
+  D3_ZERO = 0;
+}
+
+enum D4 {
+  option features.enum_type = OPEN;
+  D4_ZERO = 0;
+}
+
+enum D5 {
+  option features.enum_type = OPEN;
+  D5_ZERO = 0;
+}
+
+enum D6 {
+  option features.enum_type = OPEN;
+  D6_ZERO = 0;
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - ENUM_SAME_TYPE
+-- want --
+1.proto:9:1-11:2: ENUM_SAME_TYPE: Enum "B1" changed from open to closed.
+1.proto:13:1-15:2: ENUM_SAME_TYPE: Enum "C1" changed from open to closed.
+2.proto:5:1-7:2: ENUM_SAME_TYPE: Enum "A2" changed from closed to open.
+2.proto:17:1-19:2: ENUM_SAME_TYPE: Enum "D2" changed from closed to open.
+3.proto:5:1-7:2: ENUM_SAME_TYPE: Enum "A3" changed from closed to open.
+3.proto:17:1-19:2: ENUM_SAME_TYPE: Enum "D3" changed from closed to open.
+3.proto:26:3-26:38: ENUM_SAME_TYPE: Enum "D6" changed from open to closed.
+4.proto:11:1-13:2: ENUM_SAME_TYPE: Enum "B4" changed from open to closed.
+4.proto:29:3-29:36: ENUM_SAME_TYPE: Enum "C6" changed from closed to open.

@@ -1,0 +1,32 @@
+-- new/1.proto --
+syntax = "proto3";
+message Foo {
+  Bar foo = 1;
+}
+enum Bar {
+  Blah = 0;
+}
+-- old/1.proto --
+syntax = "proto3";
+message Foo {
+  Foo foo = 1;
+}
+-- new/2.proto --
+syntax = "proto3";
+message Foo2 {
+  Foo2 foo = 1;
+}
+-- old/2.proto --
+syntax = "proto3";
+message Foo2 {
+  Bar2 foo = 1;
+}
+enum Bar2 {
+  Blah = 0;
+}
+-- want --
+1.proto:3:3-3:15: FIELD_SAME_CARDINALITY: Field "1" with name "foo" on message "Foo" changed cardinality from "optional with explicit presence" to "optional with implicit presence".
+1.proto:3:3-3:6: FIELD_SAME_TYPE: Field "1" with name "foo" on message "Foo" changed type from "message" to "enum".
+2.proto:1:1-1:1: ENUM_NO_DELETE: Previously present enum "Bar2" was deleted from file.
+2.proto:3:3-3:16: FIELD_SAME_CARDINALITY: Field "1" with name "foo" on message "Foo2" changed cardinality from "optional with implicit presence" to "optional with explicit presence".
+2.proto:3:3-3:7: FIELD_SAME_TYPE: Field "1" with name "foo" on message "Foo2" changed type from "enum" to "message".

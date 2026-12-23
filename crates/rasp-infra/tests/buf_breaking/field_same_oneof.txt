@@ -1,0 +1,348 @@
+-- new/1.proto --
+syntax = "proto3";
+
+package a;
+
+message Two {
+  int32 one = 1;
+  oneof baz {
+    int32 two = 2;
+  }
+  oneof foo {
+    int32 three = 3;
+  }
+}
+
+message Three {
+  message Four {
+    message Five {
+      int32 one = 1;
+      oneof baz {
+        int32 two = 2;
+      }
+      oneof foo {
+        int32 three = 3;
+      }
+    }
+    message Six {
+      oneof foo {
+        int32 one = 1;
+      }
+      oneof bar {
+        int32 two = 2;
+      }
+      int32 three = 3;
+    }
+  }
+  message Seven {
+    int32 one = 1;
+    oneof baz {
+      int32 two = 2;
+    }
+    oneof foo {
+      int32 three = 3;
+    }
+  }
+  message Eight {
+    oneof foo {
+      int32 one = 1;
+    }
+    oneof bar {
+      int32 two = 2;
+    }
+    int32 three = 3;
+  }
+  oneof foo {
+    int32 one = 1;
+  }
+  oneof bar {
+    int32 two = 2;
+  }
+  int32 three = 3;
+}
+-- old/1.proto --
+syntax = "proto3";
+
+package a;
+
+message One {
+  oneof foo {
+    int32 one = 1;
+  }
+  oneof bar {
+    int32 two = 2;
+  }
+  int32 three = 3;
+  optional string four = 4;
+}
+
+message Two {
+  oneof foo {
+    int32 one = 1;
+  }
+  oneof bar {
+    int32 two = 2;
+  }
+  int32 three = 3;
+}
+
+message Three {
+  message Four {
+    message Five {
+      oneof foo {
+        int32 one = 1;
+      }
+      oneof bar {
+        int32 two = 2;
+      }
+      int32 three = 3;
+    }
+    message Six {
+      oneof foo {
+        int32 one = 1;
+      }
+      oneof bar {
+        int32 two = 2;
+      }
+      int32 three = 3;
+    }
+  }
+  message Seven {
+    oneof foo {
+      int32 one = 1;
+    }
+    oneof bar {
+      int32 two = 2;
+    }
+    int32 three = 3;
+  }
+  message Eight {
+    oneof foo {
+      int32 one = 1;
+    }
+    oneof bar {
+      int32 two = 2;
+    }
+    int32 three = 3;
+  }
+  oneof foo {
+    int32 one = 1;
+  }
+  oneof bar {
+    int32 two = 2;
+  }
+  int32 three = 3;
+}
+
+message Nine {
+  oneof foo {
+    int32 one = 1;
+  }
+  oneof bar {
+    int32 two = 2;
+  }
+  int32 three = 3;
+}
+-- new/2.proto --
+syntax = "proto3";
+
+package a;
+
+message One {
+  oneof foo {
+    int32 one = 1;
+  }
+  oneof bar {
+    int32 two = 2;
+  }
+  int32 three = 3;
+  string four = 4;
+}
+
+message One2 {
+  oneof foo {
+    int32 one = 1;
+  }
+  oneof bar {
+    int32 two = 2;
+  }
+  int32 three = 3;
+}
+
+message Two2 {
+  oneof foo {
+    int32 one = 1;
+  }
+  oneof bar {
+    int32 two = 2;
+  }
+  int32 three = 3;
+}
+
+message Three2 {
+  message Four2 {
+    message Five2 {
+      oneof foo {
+        int32 one = 1;
+      }
+      oneof bar {
+        int32 two = 2;
+      }
+      int32 three = 3;
+    }
+    message Six2 {
+      oneof foo {
+        int32 one = 1;
+      }
+      oneof bar {
+        int32 two = 2;
+      }
+      int32 three = 3;
+    }
+  }
+  message Seven2 {
+    oneof foo {
+      int32 one = 1;
+    }
+    oneof bar {
+      int32 two = 2;
+    }
+    int32 three = 3;
+  }
+  message Eight2 {
+    oneof foo {
+      int32 one = 1;
+    }
+    oneof bar {
+      int32 two = 2;
+    }
+    int32 three = 3;
+  }
+  oneof foo {
+    int32 one = 1;
+  }
+  oneof bar {
+    int32 two = 2;
+  }
+  int32 three = 3;
+}
+
+message Nine2 {
+  oneof foo {
+    int32 one = 1;
+  }
+  oneof bar {
+    int32 two = 2;
+  }
+  int32 three = 3;
+}
+
+message Nine {
+  int32 one = 1;
+  oneof baz {
+    int32 two = 2;
+  }
+  oneof foo {
+    int32 three = 3;
+  }
+}
+-- old/2.proto --
+syntax = "proto3";
+
+package a;
+
+message One2 {
+  oneof foo {
+    int32 one = 1;
+  }
+  oneof bar {
+    int32 two = 2;
+  }
+  int32 three = 3;
+}
+
+message Two2 {
+  oneof foo {
+    int32 one = 1;
+  }
+  oneof bar {
+    int32 two = 2;
+  }
+  int32 three = 3;
+}
+
+message Three2 {
+  message Four2 {
+    message Five2 {
+      oneof foo {
+        int32 one = 1;
+      }
+      oneof bar {
+        int32 two = 2;
+      }
+      int32 three = 3;
+    }
+    message Six2 {
+      oneof foo {
+        int32 one = 1;
+      }
+      oneof bar {
+        int32 two = 2;
+      }
+      int32 three = 3;
+    }
+  }
+  message Seven2 {
+    oneof foo {
+      int32 one = 1;
+    }
+    oneof bar {
+      int32 two = 2;
+    }
+    int32 three = 3;
+  }
+  message Eight2 {
+    oneof foo {
+      int32 one = 1;
+    }
+    oneof bar {
+      int32 two = 2;
+    }
+    int32 three = 3;
+  }
+  oneof foo {
+    int32 one = 1;
+  }
+  oneof bar {
+    int32 two = 2;
+  }
+  int32 three = 3;
+}
+
+message Nine2 {
+  oneof foo {
+    int32 one = 1;
+  }
+  oneof bar {
+    int32 two = 2;
+  }
+  int32 three = 3;
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - FIELD_SAME_ONEOF
+-- want --
+1.proto:6:3-6:17: FIELD_SAME_ONEOF: Field "1" with name "one" on message "Two" moved from inside to outside a oneof.
+1.proto:8:5-8:19: FIELD_SAME_ONEOF: Field "2" with name "two" on message "Two"q moved from oneof "bar" to oneof "baz".
+1.proto:11:5-11:21: FIELD_SAME_ONEOF: Field "3" with name "three" on message "Two" moved from outside to inside a oneof.
+1.proto:18:7-18:21: FIELD_SAME_ONEOF: Field "1" with name "one" on message "Five" moved from inside to outside a oneof.
+1.proto:20:9-20:23: FIELD_SAME_ONEOF: Field "2" with name "two" on message "Five"q moved from oneof "bar" to oneof "baz".
+1.proto:23:9-23:25: FIELD_SAME_ONEOF: Field "3" with name "three" on message "Five" moved from outside to inside a oneof.
+1.proto:37:5-37:19: FIELD_SAME_ONEOF: Field "1" with name "one" on message "Seven" moved from inside to outside a oneof.
+1.proto:39:7-39:21: FIELD_SAME_ONEOF: Field "2" with name "two" on message "Seven"q moved from oneof "bar" to oneof "baz".
+1.proto:42:7-42:23: FIELD_SAME_ONEOF: Field "3" with name "three" on message "Seven" moved from outside to inside a oneof.
+2.proto:95:3-95:17: FIELD_SAME_ONEOF: Field "1" with name "one" on message "Nine" moved from inside to outside a oneof.
+2.proto:97:5-97:19: FIELD_SAME_ONEOF: Field "2" with name "two" on message "Nine"q moved from oneof "bar" to oneof "baz".
+2.proto:100:5-100:21: FIELD_SAME_ONEOF: Field "3" with name "three" on message "Nine" moved from outside to inside a oneof.

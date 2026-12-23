@@ -14,7 +14,7 @@ use super::super::unit::{Edition, MemberKind, generic_map, integer_of, string_of
 use super::Verifier;
 use crate::limit;
 use crate::proto::tree::{Expr, Type as TypeExpr};
-use crate::proto::{Keyword, Span, TokenKind};
+use crate::proto::{Keyword, Span, TokenKind, Tokens};
 
 const OPTION_MESSAGES: [&str; 9] = [
     "FileOptions",
@@ -68,6 +68,18 @@ fn naive_words(name: &str, upper_first: bool, lower_rest: bool) -> String {
         }
     }
     output
+}
+
+pub(in crate::buf) fn json_name(name: &str) -> String {
+    naive_words(name, false, false)
+}
+
+pub(in crate::buf) fn reserved_name(tokens: &Tokens<'_>, expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Path(path) => Some(tokens.text(path.ident(tokens)?).to_owned()),
+        Expr::Literal(token) if tokens.kind(*token) == TokenKind::String => string_of(tokens, expr),
+        _ => None,
+    }
 }
 
 fn trim_enum_prefix<'n>(name: &'n str, prefix: &str) -> &'n str {
@@ -418,9 +430,7 @@ impl Verifier<'_, '_> {
             let Some(field) = unit.members.get(*member) else {
                 continue;
             };
-            let previous = *names
-                .entry(naive_words(&field.name, false, false))
-                .or_insert(*member);
+            let previous = *names.entry(json_name(&field.name)).or_insert(*member);
             if previous == *member || number(previous) == number(*member) || !strict {
                 continue;
             }
@@ -437,10 +447,7 @@ impl Verifier<'_, '_> {
                 continue;
             };
             let own = custom.get(member);
-            let name = own.map_or_else(
-                || naive_words(&field.name, false, false),
-                |(name, _)| name.clone(),
-            );
+            let name = own.map_or_else(|| json_name(&field.name), |(name, _)| name.clone());
             let previous = *names.entry(name).or_insert(*member);
             if previous == *member || (own.is_none() && !custom.contains_key(&previous)) {
                 continue;
@@ -453,17 +460,6 @@ impl Verifier<'_, '_> {
         }
         for (span, text) in found {
             self.issue(span, text);
-        }
-    }
-
-    pub(super) fn reserved_name(&self, expr: &Expr) -> Option<String> {
-        let tokens = self.tokens();
-        match expr {
-            Expr::Path(path) => Some(tokens.text(path.ident(tokens)?).to_owned()),
-            Expr::Literal(token) if tokens.kind(*token) == TokenKind::String => {
-                string_of(tokens, expr)
-            }
-            _ => None,
         }
     }
 }

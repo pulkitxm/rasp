@@ -9,7 +9,8 @@ mod ranges;
 mod shape;
 mod style;
 
-pub(super) use ranges::{Numbers, fields, is_set};
+pub(super) use ranges::{Numbers, fields, is_set, tags};
+pub(super) use shape::{json_name, reserved_name};
 
 use std::cell::RefCell;
 use std::collections::HashMap;

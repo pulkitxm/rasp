@@ -1,0 +1,30 @@
+-- new/1.proto --
+syntax = "proto3";
+message Foo {
+  Foo22 foo = 1;
+}
+message Foo22 {
+  int32 foo = 1;
+}
+-- old/1.proto --
+syntax = "proto3";
+message Foo {
+  Foo foo = 1;
+}
+-- new/2.proto --
+syntax = "proto3";
+message Foo2 {
+  Foo2 foo = 1;
+}
+-- old/2.proto --
+syntax = "proto3";
+message Foo2 {
+  Foo22 foo = 1;
+}
+message Foo22 {
+  int32 foo = 1;
+}
+-- want --
+1.proto:3:3-3:8: FIELD_SAME_TYPE: Field "1" with name "foo" on message "Foo" changed type from "Foo" to "Foo22".
+2.proto:1:1-1:1: MESSAGE_NO_DELETE: Previously present message "Foo22" was deleted from file.
+2.proto:3:3-3:7: FIELD_SAME_TYPE: Field "1" with name "foo" on message "Foo2" changed type from "Foo22" to "Foo2".

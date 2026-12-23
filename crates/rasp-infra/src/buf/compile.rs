@@ -76,22 +76,22 @@ impl Compiled<'_> {
     }
 }
 
-impl Compiler<'_, '_> {
-    fn reachable(&self, local: &[usize]) -> BTreeSet<usize> {
-        let mut found: BTreeSet<usize> = local.iter().copied().collect();
-        let mut waiting = local.to_vec();
-        while let Some(at) = waiting.pop() {
-            for target in self.program.targets.get(at).into_iter().flatten() {
-                if let Target::Unit(next) = target
-                    && found.insert(*next)
-                {
-                    waiting.push(*next);
-                }
+pub(super) fn reachable(program: &Program<'_>, local: &[usize]) -> BTreeSet<usize> {
+    let mut found: BTreeSet<usize> = local.iter().copied().collect();
+    let mut waiting = local.to_vec();
+    while let Some(at) = waiting.pop() {
+        for target in program.targets.get(at).into_iter().flatten() {
+            if let Target::Unit(next) = target
+                && found.insert(*next)
+            {
+                waiting.push(*next);
             }
         }
-        found
     }
+    found
+}
 
+impl Compiler<'_, '_> {
     fn unit(&self, at: usize) -> Vec<Error> {
         let (Some(unit), Some(broken)) = (self.program.units.get(at), self.broken.get(at)) else {
             return Vec::new();
@@ -123,7 +123,7 @@ impl Compiler<'_, '_> {
 
     pub(super) fn errors(&mut self, local: &[usize]) -> BTreeSet<Error> {
         let mut output = BTreeSet::new();
-        for at in self.reachable(local) {
+        for at in reachable(self.program, local) {
             if !self.issues.contains_key(&at) {
                 limit::at(self.externals.get(at).map_or("", |path| path));
                 if limit::look() {

@@ -1,0 +1,30 @@
+-- new/1.proto --
+syntax = "proto3";
+
+package a;
+
+service One {}
+-- old/1.proto --
+syntax = "proto3";
+
+package a;
+
+service One {}
+service Two {}
+service Three {}
+-- both/2.proto --
+syntax = "proto3";
+
+package a;
+
+service One2 {}
+service Two2 {}
+service Three2 {}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - SERVICE_NO_DELETE
+-- want --
+1.proto:1:1-1:1: SERVICE_NO_DELETE: Previously present service "Three" was deleted from file.
+1.proto:1:1-1:1: SERVICE_NO_DELETE: Previously present service "Two" was deleted from file.

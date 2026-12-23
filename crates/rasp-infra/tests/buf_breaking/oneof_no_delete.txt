@@ -1,0 +1,268 @@
+-- new/1.proto --
+syntax = "proto3";
+
+package a;
+
+message Two {
+  int32 one = 1;
+  int32 two = 2;
+  int32 three = 3;
+}
+
+message Three {
+  message Four {
+    message Five {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+    message Six {
+      oneof foo {
+        int32 one = 1;
+        int32 two = 2;
+        int32 three = 3;
+      }
+    }
+  }
+  message Seven {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+  message Eight {
+    oneof foo {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+  }
+  oneof foo {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+}
+-- old/1.proto --
+syntax = "proto3";
+
+package a;
+
+message One {
+  oneof foo {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+  optional string four = 4;
+}
+
+message Two {
+  oneof foo {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+}
+
+message Three {
+  message Four {
+    message Five {
+      oneof foo {
+        int32 one = 1;
+        int32 two = 2;
+        int32 three = 3;
+      }
+    }
+    message Six {
+      oneof foo {
+        int32 one = 1;
+        int32 two = 2;
+        int32 three = 3;
+      }
+    }
+  }
+  message Seven {
+    oneof foo {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+  }
+  message Eight {
+    oneof foo {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+  }
+  oneof foo {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+}
+
+message Nine {
+  oneof foo {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+}
+-- new/2.proto --
+syntax = "proto3";
+
+package a;
+
+message One {
+  oneof foo {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+  string four = 4;
+}
+
+message One2 {
+  oneof foo {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+}
+
+message Two2 {
+  oneof foo {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+}
+
+message Three2 {
+  message Four2 {
+    message Five2 {
+      oneof foo {
+        int32 one = 1;
+        int32 two = 2;
+        int32 three = 3;
+      }
+    }
+    message Six2 {
+      oneof foo {
+        int32 one = 1;
+        int32 two = 2;
+        int32 three = 3;
+      }
+    }
+  }
+  message Seven2 {
+    oneof foo {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+  }
+  message Eight2 {
+    oneof foo {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+  }
+  oneof foo {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+}
+
+message Nine2 {
+  oneof foo {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+}
+
+message Nine {
+  int32 one = 1;
+  int32 two = 2;
+  int32 three = 3;
+}
+-- old/2.proto --
+syntax = "proto3";
+
+package a;
+
+message One2 {
+  oneof foo {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+}
+
+message Two2 {
+  oneof foo {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+}
+
+message Three2 {
+  message Four2 {
+    message Five2 {
+      oneof foo {
+        int32 one = 1;
+        int32 two = 2;
+        int32 three = 3;
+      }
+    }
+    message Six2 {
+      oneof foo {
+        int32 one = 1;
+        int32 two = 2;
+        int32 three = 3;
+      }
+    }
+  }
+  message Seven2 {
+    oneof foo {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+  }
+  message Eight2 {
+    oneof foo {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+  }
+  oneof foo {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+}
+
+message Nine2 {
+  oneof foo {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - ONEOF_NO_DELETE
+-- want --
+1.proto:5:1-9:2: ONEOF_NO_DELETE: Previously present oneof "foo" on message "Two" was deleted.
+1.proto:13:5-17:6: ONEOF_NO_DELETE: Previously present oneof "foo" on message "Five" was deleted.
+1.proto:26:3-30:4: ONEOF_NO_DELETE: Previously present oneof "foo" on message "Seven" was deleted.
+2.proto:76:1-80:2: ONEOF_NO_DELETE: Previously present oneof "foo" on message "Nine" was deleted.

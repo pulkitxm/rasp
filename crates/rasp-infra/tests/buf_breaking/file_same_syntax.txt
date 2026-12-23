@@ -1,0 +1,37 @@
+-- new/buf.yaml --
+version: v1beta1
+build:
+  roots:
+    - root
+breaking:
+  use:
+    - FILE_SAME_SYNTAX
+-- old/buf.yaml --
+version: v1beta1
+build:
+  roots:
+    - root
+-- both/root/a/a.proto --
+syntax = "proto2";
+
+package a;
+-- both/root/a/b/a_b.proto --
+syntax = "proto3";
+
+package a.b;
+-- new/root/no_package.proto --
+syntax = "proto3";
+-- old/root/no_package.proto --
+package a;
+-- new/root/sub/a/b/sub_a_b.proto --
+
+syntax = "proto2";
+
+package sub.a.b;
+-- old/root/sub/a/b/sub_a_b.proto --
+syntax = "proto3";
+
+package sub.a.b;
+-- want --
+root/no_package.proto:1:1-1:19: FILE_SAME_SYNTAX: File syntax changed from "proto2" to "proto3".
+root/sub/a/b/sub_a_b.proto:2:1-2:19: FILE_SAME_SYNTAX: File syntax changed from "proto3" to "proto2".

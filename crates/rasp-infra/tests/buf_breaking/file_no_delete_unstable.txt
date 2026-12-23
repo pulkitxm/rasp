@@ -1,0 +1,13 @@
+-- both/a/v1beta1/a.proto --
+syntax = "proto3";
+
+package a.v1beta1;
+-- old/a/v1beta1/b.proto --
+syntax = "proto3";
+
+package a.v1beta1;
+-- new/buf.yaml --
+version: v1
+breaking:
+  ignore_unstable_packages: true
+-- want --

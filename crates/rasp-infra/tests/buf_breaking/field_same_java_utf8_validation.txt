@@ -1,0 +1,1187 @@
+-- new/1.proto --
+syntax = "proto2";
+
+package a;
+
+message A1 {
+  extensions 100 to 1000;
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional A1 other4 = 14;
+}
+
+message B1 {
+  extensions 100 to 1000;
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional B1 other4 = 14;
+}
+
+message C1 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional C1 other4 = 14;
+}
+
+message D1 {
+  extensions 100 to 1000;
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional D1 other4 = 14;
+}
+
+message E1 {
+  extensions 100 to 1000;
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional E1 other4 = 14;
+}
+
+message F1 {
+  extensions 100 to 1000;
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional F1 other4 = 14;
+}
+-- old/1.proto --
+syntax = "proto2";
+package a;
+
+message A1 {
+  extensions 100 to 1000;
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional A1 other4 = 14;
+}
+
+message A2 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional A2 other4 = 14;
+}
+
+message A3 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional A3 other4 = 14;
+}
+
+message A4 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional A4 other4 = 14;
+}
+
+message A5 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional A5 other4 = 14;
+}
+
+message A6 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional A6 other4 = 14;
+
+  extensions 100 to 1000;
+
+  extend A1 {
+    optional string a1_s1 = 100;
+    repeated string a1_s2 = 101;
+  }
+}
+
+extend A6 {
+  optional string a6_s1 = 100;
+  repeated string a6_s2 = 101;
+}
+-- new/2.proto --
+syntax = "proto2";
+
+package a;
+
+option java_string_check_utf8 = true;
+
+message A2 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional A2 other4 = 14;
+}
+
+message B2 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional B2 other4 = 14;
+}
+
+message C2 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional C2 other4 = 14;
+}
+
+message D2 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional D2 other4 = 14;
+}
+
+message E2 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional E2 other4 = 14;
+}
+
+message F2 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional F2 other4 = 14;
+}
+-- old/2.proto --
+syntax = "proto2";
+package a;
+
+option java_string_check_utf8 = true;
+
+message B1 {
+  extensions 100 to 1000;
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional B1 other4 = 14;
+}
+
+message B2 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional B2 other4 = 14;
+}
+
+message B3 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional B3 other4 = 14;
+}
+
+message B4 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional B4 other4 = 14;
+}
+
+message B5 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional B5 other4 = 14;
+}
+
+message B6 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional B6 other4 = 14;
+
+  extensions 100 to 1000;
+
+  extend B1 {
+    optional string b1_s1 = 100;
+    repeated string b1_s2 = 101;
+  }
+}
+
+extend B6 {
+  optional string b6_s1 = 100;
+  repeated string b6_s2 = 101;
+}
+-- new/3.proto --
+syntax = "proto3";
+
+package a;
+
+message A3 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  A3 other4 = 14;
+}
+
+message B3 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  B3 other4 = 14;
+}
+
+message C3 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  C3 other4 = 14;
+}
+
+message D3 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  D3 other4 = 14;
+}
+
+message E3 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  E3 other4 = 14;
+}
+
+message F3 {
+  optional string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  optional uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  optional F3 other4 = 14;
+}
+-- old/3.proto --
+syntax = "proto3";
+
+package a;
+
+message C1 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  C1 other4 = 14;
+}
+
+message C2 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  C2 other4 = 14;
+}
+
+message C3 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  C3 other4 = 14;
+}
+
+message C4 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  C4 other4 = 14;
+}
+
+message C5 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  C5 other4 = 14;
+}
+
+message C6 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  C6 other4 = 14;
+}
+-- new/4.proto --
+edition = "2023";
+
+package a;
+
+import "google/protobuf/java_features.proto";
+
+message A4 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  A4 other4 = 14;
+}
+
+message B4 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  B4 other4 = 14;
+}
+
+message C4 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  C4 other4 = 14;
+}
+
+message D4 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  D4 other4 = 14;
+}
+
+message E4 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  E4 other4 = 14;
+}
+
+message F4 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  F4 other4 = 14;
+}
+
+message E7 {
+  string s1 = 1 [features.(pb.java).utf8_validation=DEFAULT];
+  repeated string s2 = 2;
+  map<string, string> s3 = 3 [features.(pb.java).utf8_validation=VERIFY];
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  E7 other4 = 14;
+}
+
+message F7 {
+  string s1 = 1 [features.(pb.java).utf8_validation=DEFAULT];
+  repeated string s2 = 2;
+  map<string, string> s3 = 3 [features.(pb.java).utf8_validation=VERIFY];
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  F7 other4 = 14;
+}
+-- old/4.proto --
+edition = "2023";
+package a;
+
+import "google/protobuf/java_features.proto";
+
+message D1 {
+  extensions 100 to 1000;
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  D1 other4 = 14;
+}
+
+message D2 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  D2 other4 = 14;
+}
+
+message D3 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  D3 other4 = 14;
+}
+
+message D4 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  D4 other4 = 14;
+}
+
+message D5 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  D5 other4 = 14;
+}
+
+message D6 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  D6 other4 = 14;
+
+  extensions 100 to 1000;
+
+  extend D1 {
+    string d1_s1 = 100 [features.(pb.java).utf8_validation=VERIFY];
+    repeated string d1_s2 = 101;
+  }
+}
+
+extend D6 {
+  string d6_s1 = 100 [features.(pb.java).utf8_validation=VERIFY];
+  repeated string d6_s2 = 101;
+}
+
+message D7 {
+  string s1 = 1 [features.(pb.java).utf8_validation=VERIFY];
+  repeated string s2 = 2 [features.(pb.java).utf8_validation=DEFAULT];
+  map<string, string> s3 = 3 [features.(pb.java).utf8_validation=VERIFY];
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  D7 other4 = 14;
+}
+
+message D8 {
+  string s1 = 1 [features.(pb.java).utf8_validation=VERIFY];
+  repeated string s2 = 2 [features.(pb.java).utf8_validation=DEFAULT];
+  map<string, string> s3 = 3 [features.(pb.java).utf8_validation=VERIFY];
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  D8 other4 = 14;
+}
+-- new/5.proto --
+edition = "2023";
+
+package a;
+
+import "google/protobuf/java_features.proto";
+
+option features.(pb.java).utf8_validation = VERIFY;
+
+message A5 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  A5 other4 = 14;
+}
+
+message B5 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  B5 other4 = 14;
+}
+
+message C5 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  C5 other4 = 14;
+}
+
+message D5 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  D5 other4 = 14;
+}
+
+message E5 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  E5 other4 = 14;
+}
+
+message F5 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  F5 other4 = 14;
+}
+
+message D7 {
+  string s1 = 1 [features.(pb.java).utf8_validation=VERIFY];
+  repeated string s2 = 2;
+  map<string, string> s3 = 3 [features.(pb.java).utf8_validation=DEFAULT];
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  D7 other4 = 14;
+}
+
+message F8 {
+  string s1 = 1 [features.(pb.java).utf8_validation=VERIFY];
+  repeated string s2 = 2;
+  map<string, string> s3 = 3 [features.(pb.java).utf8_validation=DEFAULT];
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  F8 other4 = 14;
+}
+-- old/5.proto --
+edition = "2023";
+package a;
+
+import "google/protobuf/java_features.proto";
+
+option features.(pb.java).utf8_validation = VERIFY;
+
+message E1 {
+  extensions 100 to 1000;
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  E1 other4 = 14;
+}
+
+message E2 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  E2 other4 = 14;
+}
+
+message E3 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  E3 other4 = 14;
+}
+
+message E4 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  E4 other4 = 14;
+}
+
+message E5 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  E5 other4 = 14;
+}
+
+message E6 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  E6 other4 = 14;
+
+  extensions 100 to 1000;
+
+  extend E1 {
+    string e1_s1 = 100 [features.(pb.java).utf8_validation=DEFAULT];
+    repeated string e1_s2 = 101;
+  }
+}
+
+extend E6 {
+  string e6_s1 = 100 [features.(pb.java).utf8_validation=DEFAULT];
+  repeated string e6_s2 = 101;
+}
+
+message E7 {
+  string s1 = 1 [features.(pb.java).utf8_validation=DEFAULT];
+  repeated string s2 = 2 [features.(pb.java).utf8_validation=VERIFY];
+  map<string, string> s3 = 3 [features.(pb.java).utf8_validation=DEFAULT];
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  E7 other4 = 14;
+}
+
+message E8 {
+  string s1 = 1 [features.(pb.java).utf8_validation=DEFAULT];
+  repeated string s2 = 2 [features.(pb.java).utf8_validation=VERIFY];
+  map<string, string> s3 = 3 [features.(pb.java).utf8_validation=DEFAULT];
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  E8 other4 = 14;
+
+  extensions 100 to 1000;
+}
+-- new/6.proto --
+edition = "2023";
+
+package a;
+import "1.proto";
+import "google/protobuf/java_features.proto";
+
+option features.utf8_validation = NONE;
+option features.(pb.java).utf8_validation = VERIFY;
+
+message A6 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  A6 other4 = 14;
+
+  extensions 100 to 1000;
+
+  extend A1 {
+    string a1_s1 = 100;
+    repeated string a1_s2 = 101;
+  }
+}
+
+message B6 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  B6 other4 = 14;
+
+  extensions 100 to 1000;
+
+  extend B1 {
+    string b1_s1 = 100;
+    repeated string b1_s2 = 101;
+  }
+}
+
+message C6 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  C6 other4 = 14;
+}
+
+message D6 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  D6 other4 = 14;
+
+  extensions 100 to 1000;
+
+  extend D1 {
+    string d1_s1 = 100;
+    repeated string d1_s2 = 101;
+  }
+}
+
+message E6 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  E6 other4 = 14;
+
+  extensions 100 to 1000;
+
+  extend E1 {
+    string e1_s1 = 100;
+    repeated string e1_s2 = 101;
+  }
+}
+
+message F6 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  F6 other4 = 14;
+
+  extensions 100 to 1000;
+
+  extend F1 {
+    string f1_s1 = 100;
+    repeated string f1_s2 = 101;
+  }
+}
+
+message D8 {
+  string s1 = 1 [features.(pb.java).utf8_validation=VERIFY];
+  repeated string s2 = 2;
+  map<string, string> s3 = 3 [features.(pb.java).utf8_validation=DEFAULT];
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  D8 other4 = 14;
+}
+
+message E8 {
+  string s1 = 1 [features.(pb.java).utf8_validation=VERIFY];
+  repeated string s2 = 2;
+  map<string, string> s3 = 3 [features.(pb.java).utf8_validation=DEFAULT];
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  E8 other4 = 14;
+}
+
+extend A6 {
+  string a6_s1 = 100;
+  repeated string a6_s2 = 101;
+}
+
+extend B6 {
+  string b6_s1 = 100;
+  repeated string b6_s2 = 101;
+}
+
+extend D6 {
+  string d6_s1 = 100;
+  repeated string d6_s2 = 101;
+}
+
+extend E6 {
+  string e6_s1 = 100;
+  repeated string e6_s2 = 101;
+}
+
+extend F6 {
+  string f6_s1 = 100;
+  repeated string f6_s2 = 101;
+}
+-- old/6.proto --
+edition = "2023";
+package a;
+
+import "google/protobuf/java_features.proto";
+
+option features.utf8_validation = NONE;
+option features.(pb.java).utf8_validation = VERIFY;
+
+message F1 {
+  extensions 100 to 1000;
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  F1 other4 = 14;
+}
+
+message F2 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  F2 other4 = 14;
+}
+
+message F3 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  F3 other4 = 14;
+}
+
+message F4 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  F4 other4 = 14;
+}
+
+message F5 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  F5 other4 = 14;
+}
+
+message F6 {
+  string s1 = 1;
+  repeated string s2 = 2;
+  map<string, string> s3 = 3;
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  F6 other4 = 14;
+
+  extensions 100 to 1000;
+
+  extend F1 {
+    string f1_s1 = 100 [features.(pb.java).utf8_validation=DEFAULT];
+    repeated string f1_s2 = 101;
+  }
+}
+
+extend F6 {
+  string f6_s1 = 100 [features.(pb.java).utf8_validation=DEFAULT];
+  repeated string f6_s2 = 101;
+}
+
+message F7 {
+  string s1 = 1 [features.(pb.java).utf8_validation=DEFAULT];
+  repeated string s2 = 2 [features.(pb.java).utf8_validation=VERIFY];
+  map<string, string> s3 = 3 [features.(pb.java).utf8_validation=DEFAULT];
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  F7 other4 = 14;
+}
+
+message F8 {
+  string s1 = 1 [features.(pb.java).utf8_validation=DEFAULT];
+  repeated string s2 = 2 [features.(pb.java).utf8_validation=VERIFY];
+  map<string, string> s3 = 3 [features.(pb.java).utf8_validation=DEFAULT];
+
+  uint32 other1 = 11;
+  repeated double other2 = 12;
+  map<uint64, bytes> other3 = 13;
+  F8 other4 = 14;
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - FIELD_SAME_JAVA_UTF8_VALIDATION
+-- want --
+1.proto:19:3-19:26: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "s1" on message "B1" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:20:3-20:26: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "s2" on message "B1" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:21:3-21:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "key" on message "S3Entry" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:21:3-21:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "value" on message "S3Entry" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:30:3-30:26: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "s1" on message "C1" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:31:3-31:26: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "s2" on message "C1" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:32:3-32:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "key" on message "S3Entry" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:32:3-32:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "value" on message "S3Entry" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:42:3-42:26: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "s1" on message "D1" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:43:3-43:26: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "s2" on message "D1" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:44:3-44:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "key" on message "S3Entry" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:44:3-44:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "value" on message "S3Entry" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:54:3-54:26: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "s1" on message "E1" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:55:3-55:26: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "s2" on message "E1" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:56:3-56:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "key" on message "S3Entry" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:56:3-56:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "value" on message "S3Entry" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:66:3-66:26: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "s1" on message "F1" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:67:3-67:26: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "s2" on message "F1" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:68:3-68:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "key" on message "S3Entry" changed Java string UTF8 validation from "VERIFY" to "NONE".
+1.proto:68:3-68:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "value" on message "S3Entry" changed Java string UTF8 validation from "VERIFY" to "NONE".
+2.proto:5:1-5:38: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "key" on message "S3Entry" changed Java string UTF8 validation from "NONE" to "VERIFY".
+2.proto:5:1-5:38: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "s1" on message "A2" changed Java string UTF8 validation from "NONE" to "VERIFY".
+2.proto:5:1-5:38: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "s2" on message "A2" changed Java string UTF8 validation from "NONE" to "VERIFY".
+2.proto:5:1-5:38: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "value" on message "S3Entry" changed Java string UTF8 validation from "NONE" to "VERIFY".
+3.proto:6:3-6:17: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "s1" on message "A3" changed Java string UTF8 validation from "NONE" to "VERIFY".
+3.proto:7:3-7:26: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "s2" on message "A3" changed Java string UTF8 validation from "NONE" to "VERIFY".
+3.proto:8:3-8:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "key" on message "S3Entry" changed Java string UTF8 validation from "NONE" to "VERIFY".
+3.proto:8:3-8:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "value" on message "S3Entry" changed Java string UTF8 validation from "NONE" to "VERIFY".
+4.proto:8:3-8:17: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "s1" on message "A4" changed Java string UTF8 validation from "NONE" to "VERIFY".
+4.proto:9:3-9:26: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "s2" on message "A4" changed Java string UTF8 validation from "NONE" to "VERIFY".
+4.proto:10:3-10:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "key" on message "S3Entry" changed Java string UTF8 validation from "NONE" to "VERIFY".
+4.proto:10:3-10:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "value" on message "S3Entry" changed Java string UTF8 validation from "NONE" to "VERIFY".
+4.proto:85:18-85:60: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "s1" on message "F7" changed Java string UTF8 validation from "NONE" to "VERIFY".
+4.proto:87:3-87:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "key" on message "S3Entry" changed Java string UTF8 validation from "NONE" to "VERIFY".
+4.proto:87:3-87:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "value" on message "S3Entry" changed Java string UTF8 validation from "NONE" to "VERIFY".
+5.proto:10:3-10:17: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "s1" on message "A5" changed Java string UTF8 validation from "NONE" to "VERIFY".
+5.proto:11:3-11:26: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "s2" on message "A5" changed Java string UTF8 validation from "NONE" to "VERIFY".
+5.proto:12:3-12:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "key" on message "S3Entry" changed Java string UTF8 validation from "NONE" to "VERIFY".
+5.proto:12:3-12:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "value" on message "S3Entry" changed Java string UTF8 validation from "NONE" to "VERIFY".
+5.proto:87:18-87:59: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "s1" on message "F8" changed Java string UTF8 validation from "NONE" to "VERIFY".
+5.proto:89:3-89:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "key" on message "S3Entry" changed Java string UTF8 validation from "NONE" to "VERIFY".
+5.proto:89:3-89:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "value" on message "S3Entry" changed Java string UTF8 validation from "NONE" to "VERIFY".
+6.proto:11:3-11:17: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "s1" on message "A6" changed Java string UTF8 validation from "NONE" to "VERIFY".
+6.proto:12:3-12:26: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "s2" on message "A6" changed Java string UTF8 validation from "NONE" to "VERIFY".
+6.proto:13:3-13:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "key" on message "S3Entry" changed Java string UTF8 validation from "NONE" to "VERIFY".
+6.proto:13:3-13:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "value" on message "S3Entry" changed Java string UTF8 validation from "NONE" to "VERIFY".
+6.proto:23:5-23:24: FIELD_SAME_JAVA_UTF8_VALIDATION: Extension "100" with name "a.A6.a1_s1" on message "a.A1" changed Java string UTF8 validation from "NONE" to "VERIFY".
+6.proto:24:5-24:33: FIELD_SAME_JAVA_UTF8_VALIDATION: Extension "101" with name "a.A6.a1_s2" on message "a.A1" changed Java string UTF8 validation from "NONE" to "VERIFY".
+6.proto:106:5-106:24: FIELD_SAME_JAVA_UTF8_VALIDATION: Extension "100" with name "a.F6.f1_s1" on message "a.F1" changed Java string UTF8 validation from "NONE" to "VERIFY".
+6.proto:114:3-114:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "key" on message "S3Entry" changed Java string UTF8 validation from "VERIFY" to "NONE".
+6.proto:114:3-114:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "value" on message "S3Entry" changed Java string UTF8 validation from "VERIFY" to "NONE".
+6.proto:125:3-125:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "1" with name "key" on message "S3Entry" changed Java string UTF8 validation from "VERIFY" to "NONE".
+6.proto:125:3-125:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Field "2" with name "value" on message "S3Entry" changed Java string UTF8 validation from "VERIFY" to "NONE".
+6.proto:134:3-134:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Extension "100" with name "a.a6_s1" on message "a.A6" changed Java string UTF8 validation from "NONE" to "VERIFY".
+6.proto:135:3-135:31: FIELD_SAME_JAVA_UTF8_VALIDATION: Extension "101" with name "a.a6_s2" on message "a.A6" changed Java string UTF8 validation from "NONE" to "VERIFY".
+6.proto:154:3-154:22: FIELD_SAME_JAVA_UTF8_VALIDATION: Extension "100" with name "a.f6_s1" on message "a.F6" changed Java string UTF8 validation from "NONE" to "VERIFY".

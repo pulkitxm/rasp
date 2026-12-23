@@ -1,0 +1,35 @@
+-- new/1.proto --
+edition = "2026";
+
+package a1;
+-- old/1.proto --
+edition = "2023";
+
+package a1;
+
+option cc_enable_arenas = false;
+-- new/2.proto --
+edition = "2026";
+
+package a2;
+-- old/2.proto --
+edition = "2023";
+
+package a2;
+
+option cc_enable_arenas = true;
+-- new/3.proto --
+edition = "2026";
+
+package a3;
+-- old/3.proto --
+edition = "2023";
+
+package a3;
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - FILE_SAME_CC_ENABLE_ARENAS
+-- want --
+1.proto:1:1-1:1: FILE_SAME_CC_ENABLE_ARENAS: File option "cc_enable_arenas" changed from "false" to "true".
