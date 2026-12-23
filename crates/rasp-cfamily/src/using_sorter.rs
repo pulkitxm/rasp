@@ -5,7 +5,7 @@ Translated to Rust and changed for rasp. */
 
 use std::cmp::Ordering;
 
-use crate::analyzer::{Analyzer, Context};
+use crate::analyzer::{Analyzer, Context, KeptLines};
 use crate::kinds::Kind;
 use crate::line::Line;
 use crate::replacements::{Replacement, Replacements};
@@ -151,6 +151,10 @@ fn end_block(
 pub struct UsingDeclarationsSorter;
 
 impl Analyzer for UsingDeclarationsSorter {
+    fn kept_lines(&self) -> KeptLines {
+        KeptLines::All
+    }
+
     fn analyze<'a>(
         &mut self,
         context: &Context<'a, '_>,

@@ -1,5 +1,6 @@
 use rustc_hash::FxHashMap;
 
+use super::KeptLines;
 use crate::annotator::TokenAnnotator;
 use crate::line::{Line, LineType, RunLine, ScopeType};
 use crate::style::FormatStyle;
@@ -13,15 +14,15 @@ struct Known {
 }
 
 pub struct Reuse {
-    is_allowed: bool,
+    kept: KeptLines,
     known: FxHashMap<usize, Known>,
     style: Option<FormatStyle>,
 }
 
 impl Reuse {
-    pub fn new(is_allowed: bool) -> Self {
+    pub fn new(kept: KeptLines) -> Self {
         Self {
-            is_allowed,
+            kept,
             known: FxHashMap::default(),
             style: None,
         }
@@ -51,7 +52,7 @@ impl Reuse {
         if let Some(known) = self.known.get(&first)
             && known.shape == run_line.shape()
             && known.before == annotator.scopes
-            && let Some(line) = run_line.finished()
+            && let Some(line) = run_line.kept(self.kept == KeptLines::Finished)
         {
             line.line_type.set(known.line_type);
             annotator.scopes.clone_from(&known.after);
@@ -59,7 +60,7 @@ impl Reuse {
             return line;
         }
         let line = run_line.annotated(arenas);
-        if !self.is_allowed
+        if self.kept == KeptLines::None
             || line.in_macro_body.get()
             || line.contains_macro_call.get()
             || !line.children.borrow().is_empty()

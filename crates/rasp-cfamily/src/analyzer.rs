@@ -45,6 +45,13 @@ pub struct Context<'a, 'r> {
     pub tokens: &'r [Tok<'a>],
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeptLines {
+    None,
+    Finished,
+    All,
+}
+
 pub trait Analyzer {
     fn analyze<'a>(
         &mut self,
@@ -53,8 +60,8 @@ pub trait Analyzer {
         lines: &[Line<'a>],
     ) -> (Replacements, u32);
 
-    fn lays_finished_lines_out(&self) -> bool {
-        false
+    fn kept_lines(&self) -> KeptLines {
+        KeptLines::Finished
     }
 }
 
@@ -151,7 +158,7 @@ fn process_in<'a>(
         env: *env,
         tokens: &tokens,
     };
-    let mut reuse = Reuse::new(!analyzer.lays_finished_lines_out());
+    let mut reuse = Reuse::new(analyzer.kept_lines());
     for run in &runs {
         reuse.start_run(&style);
         let mut lines = Vec::with_capacity(run.len());

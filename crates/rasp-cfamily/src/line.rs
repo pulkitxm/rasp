@@ -92,12 +92,12 @@ impl<'a> RunLine<'a> {
         Rc::as_ptr(&self.line).addr()
     }
 
-    pub fn finished(&self) -> Option<Line<'a>> {
+    pub fn kept(&self, only_finished: bool) -> Option<Line<'a>> {
         let mut previous: Option<Tok<'a>> = None;
         for node in &self.line.tokens {
             let is_linked = same_tok(node.tok.previous.get(), previous)
                 && previous.is_none_or(|previous| same_tok(previous.next.get(), Some(node.tok)));
-            if !is_linked || !node.tok.finalized.get() {
+            if !is_linked || only_finished && !node.tok.finalized.get() {
                 return None;
             }
             previous = Some(node.tok);

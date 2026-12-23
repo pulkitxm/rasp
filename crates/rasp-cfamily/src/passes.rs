@@ -3,7 +3,7 @@
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
-use crate::analyzer::{Analyzer, Context, Env, process};
+use crate::analyzer::{Analyzer, Context, Env, KeptLines, process};
 use crate::annotator::TokenAnnotator;
 use crate::budget::is_spent;
 use crate::definition_separator::{DefinitionBlockSeparator, uses_crlf};
@@ -122,8 +122,12 @@ impl Formatter {
 }
 
 impl Analyzer for Formatter {
-    fn lays_finished_lines_out(&self) -> bool {
-        self.needs_penalty
+    fn kept_lines(&self) -> KeptLines {
+        if self.needs_penalty {
+            KeptLines::None
+        } else {
+            KeptLines::Finished
+        }
     }
 
     fn analyze<'a>(
