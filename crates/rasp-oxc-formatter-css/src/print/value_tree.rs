@@ -1251,7 +1251,8 @@ fn starts_at_an_operator(node: &Node<'_>) -> bool {
             _ => false,
         }
     }
-    matches!(node.kind, Kind::Paren { .. }) && node.start > 4 && holds_an_operator(node)
+    // Prettier compares the line of the operator, the second one, with the place of the parenthesis
+    matches!(node.kind, Kind::Paren { .. }) && node.start > 2 && holds_an_operator(node)
 }
 
 fn skip(bytes: &[u8], from: usize, set: &[u8]) -> usize {

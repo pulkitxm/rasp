@@ -2010,3 +2010,15 @@ fn a_space_behind_an_escape_breaks_the_list() {
 ",
     );
 }
+
+#[test]
+fn a_calculation_behind_a_short_value_of_a_grid_stands_on_its_own_line() {
+    check_prints("a.scss", "a{grid-template-columns: 1fr ($container-max-width - ($grid-gutter-width * 2) - $sidebar) 1fr;}
+", "a {
+  grid-template-columns:
+    1fr
+    ($container-max-width - ($grid-gutter-width * 2) - $sidebar)
+    1fr;
+}
+");
+}
