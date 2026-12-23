@@ -5613,6 +5613,71 @@ type A = B  <C>;
 (a, b)();
 ";
 
+const IGNORE_COMMENTS_IN_FRONT_OF_BODIES: &str = "function f() // prettier-ignore
+{ a  .b; c  .d }
+function f() // prettier-ignore
+{ \"use strict\"; a  .b; c  .d }
+function f() // c
+{ \"use strict\"; a  .b }
+function f() // c
+{ \"use strict\" }
+class A { a<B>(c: D): // prettier-ignore
+ E { f  .g } }
+class A { m() // prettier-ignore
+{ a  .b; c  .d } }
+x = function () // prettier-ignore
+{ a  .b; c  .d };
+function f()
+// prettier-ignore
+{ a  .b; c  .d }
+function f() // prettier-ignore
+{ ; a  .b; c  .d }
+";
+
+const LINE_COMMENTS_IN_FRONT_OF_DIRECTIVES: &str = "function f() // prettier-ignore
+{ \"use strict\"; a  .b; c  .d }
+function f() // c
+{ \"use strict\"; a  .b }
+function f() // c
+{ \"use strict\" }
+function f() // prettier-ignore
+{ \"use strict\" }
+function f() // c
+{ \"use strict\"; \"use client\" }
+class A { m() // c
+{ \"use strict\"; a  .b } }
+x = () => // c
+{ \"use strict\"; a  .b }
+function f() { // c
+ \"use strict\"; a  .b }
+function f() // prettier-ignore
+{ 'use strict'; 'b'; a  .b }
+function f() // prettier-ignore
+{ 'use strict'; }
+function f() { // prettier-ignore
+ 'use strict'; }
+";
+
+const LINE_COMMENTS_BEHIND_DIRECTIVES: &str = "function f() // prettier-ignore
+{ \"use strict\"; a  .b; c  .d }
+function f() // c
+{ \"use strict\"; a  .b }
+function f() // c
+{ \"use strict\" }
+function f() // c
+{ \"use strict\"; \"use client\" }
+class A { m() // c
+{ \"use strict\"; a  .b } }
+x = () => // c
+{ \"use strict\"; a  .b }
+function f() { // c
+ \"use strict\"; a  .b }
+function f() // prettier-ignore
+{ 'use strict'; 'b'; a  .b }
+function f() { // prettier-ignore
+ 'use strict'; }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7262,6 +7327,21 @@ fn an_ignore_comment_above_a_union_ignores_its_first_member() {
 #[test]
 fn an_ignore_comment_before_a_semicolon_ignores_what_it_trails() {
     assert_matches_prettier("a.ts", IGNORE_COMMENTS_BEFORE_SEMICOLONS);
+}
+
+#[test]
+fn an_ignore_comment_in_front_of_a_body_ignores_its_first_statement() {
+    assert_matches_prettier("a.ts", IGNORE_COMMENTS_IN_FRONT_OF_BODIES);
+}
+
+#[test]
+fn a_line_comment_in_front_of_a_body_stays_in_front_of_typescript_directives() {
+    assert_matches_prettier("a.ts", LINE_COMMENTS_IN_FRONT_OF_DIRECTIVES);
+}
+
+#[test]
+fn a_line_comment_in_front_of_a_body_goes_behind_javascript_directives() {
+    assert_matches_prettier("a.js", LINE_COMMENTS_BEHIND_DIRECTIVES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

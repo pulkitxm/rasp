@@ -3615,7 +3615,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, FormalParameterRest
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, FunctionBody<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        // A line comment in front of it goes into it
+        let is_suppressed = f.comments().is_span_suppressed(self.span())
+            && !f.comments().comments_before(self.span().start).iter().any(Comment::is_line);
         if is_suppressed {
             format_leading_comments(self.span()).fmt(f);
             FormatSuppressedNode(self.span()).fmt(f);

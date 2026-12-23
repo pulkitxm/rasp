@@ -1,6 +1,7 @@
 use std::ops::Deref;
 
 use oxc_ast::{CommentKind, ast::*};
+use oxc_span::GetSpan;
 
 use super::{
     FormatWrite,
@@ -18,7 +19,7 @@ use crate::{
     print::semicolon::OptionalSemicolon,
     utils::{
         format_node_without_trailing_comments::format_content_without_comments_after,
-        statement_body::write_head_body_separator_moving_into_body,
+        is_dropped_statement, statement_body::write_head_body_separator_moving_into_body,
     },
     write,
 };
@@ -197,8 +198,51 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FunctionBody<'a>> {
             });
             write!(f, ["{", block_indent(&comments), "}"]);
         } else {
-            let comments = FormatLeadingComments::Comments(inner);
-            write!(f, ["{", block_indent(&format_args!(comments, directives, statements)), "}"]);
+            if inner.is_empty() {
+                write!(f, ["{", block_indent(&format_args!(directives, statements)), "}"]);
+                return;
+            }
+            // Prettier attaches the comments in front of the `{` to the first statement,
+            // and a directive is one for its TypeScript parser only
+            let is_typescript = f.context().source_type().is_typescript();
+            let first_statement =
+                statements.iter().find(|statement| !is_dropped_statement(statement));
+            let first_node = match (directives.first(), &first_statement) {
+                (Some(directive), _) if is_typescript => Some(directive.span()),
+                (_, statement) => statement.as_ref().map(|statement| statement.span()),
+            };
+            let is_ignored =
+                inner.iter().any(|comment| f.comments().is_suppression_comment(comment));
+            let content = format_with(|f| {
+                let is_behind_directives = !is_typescript
+                    && directives.last().is_some_and(|last| {
+                        let end = first_statement
+                            .map_or(self.span.end, |statement| statement.span().start);
+                        last.span.end <= end
+                            && !f.comments().has_any_comment_in_range(self.span.start, end)
+                    });
+                let ignored_start = first_node.filter(|_| is_ignored).map(|span| span.start);
+                if is_behind_directives {
+                    let comments = f.context_mut().comments_mut();
+                    let previous_limit = comments.limit_comments_up_to(inner[0].span.start);
+                    write!(f, directives);
+                    f.context_mut().comments_mut().restore_view_limit(previous_limit);
+                    if first_statement.is_none() {
+                        write!(f, hard_line_break());
+                    }
+                }
+                write!(f, FormatLeadingComments::Comments(inner));
+                let comments = f.context_mut().comments_mut();
+                let previous = ignored_start.map(|start| comments.mark_suppressed(Some(start)));
+                if !is_behind_directives {
+                    write!(f, directives);
+                }
+                write!(f, statements);
+                if let Some(previous) = previous {
+                    f.context_mut().comments_mut().mark_suppressed(previous);
+                }
+            });
+            write!(f, ["{", block_indent(&content), "}"]);
         }
     }
 }
