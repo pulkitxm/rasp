@@ -701,7 +701,7 @@ Prettier 3.10.3 removes a comma at the end of a value. rasp keeps it where the r
 - A custom property can hold the first part of a list, comma included. Without the comma, the values that `var()` joins are no longer a list.
 - In SCSS, `$list: a,` is a list of one item, and `append()` joins the next item with a comma only then. The wrong `$list: (,)` stays an error instead of an empty list.
 - In a CSS or Less property, the browser rejects a declaration such as `font-family: Inter,` as a whole. Without the comma it would start to apply.
-- In CSS, `env(a,)` has an empty default and `env(a)` has none.
+- In CSS, `env(a,)` has an empty default and `env(a)` has none, and a browser rejects `f(,)` but not `f()`.
 
 In an SCSS property, in an SCSS variable with two or more items and in a Less variable the comma changes nothing, so rasp removes it too.
 
@@ -1050,7 +1050,7 @@ rasp prints:
 
 ## SCSS: a list in parentheses gets no comma of its own
 
-When the value of a map entry is a pair of parentheses around several words, Prettier 3.10.3 writes a comma after them. In Sass `(28px 28px 0 0)` is a list of four sizes, and `(28px 28px 0 0,)` is a list with one entry that holds the four sizes, so `list.nth` and a `border-radius` get another value. In the same way `(a + b)` is a number and `(a + b,)` is a list. rasp adds no comma there and keeps one that the source has.
+When the value of a map entry is a pair of parentheses around several words, Prettier 3.10.3 writes a comma after them. In Sass `(28px 28px 0 0)` is a list of four sizes, and `(28px 28px 0 0,)` is a list with one entry that holds the four sizes, so `list.nth` and a `border-radius` get another value. In the same way `(a + b)` is a number and `(a + b,)` is a list. The same happens to a named argument such as `$corner: (28px 28px 0 0)` in an `@include` and to a default in a `@mixin`. rasp adds no comma there and keeps one that the source has.
 
 With the source:
 
@@ -1129,9 +1129,42 @@ a {
 
 Prettier prints the source with one space more after `--a:` on every run, rasp prints `--a: ;`.
 
+## CSS, SCSS and Less: a grid that is too long is laid out in one run
+
+Prettier 3.10.3 gives a grid one line per line of the source as soon as the source has a line break. A grid on one line that is too long breaks inside a parenthesis in the first run, and the second run takes that break for a line of the grid. rasp prints the result of the second run at once.
+
+With the source:
+
+```text
+a {
+  grid-template-columns: [full-start] minmax(1em, 1fr) [main-start] minmax(0, 40em) [main-end] minmax(1em, 1fr) [full-end];
+}
+```
+
+Prettier prints this in the first run:
+
+```text
+a {
+  grid-template-columns: [full-start] minmax(1em, 1fr) [main-start] minmax(
+      0,
+      40em
+    ) [main-end] minmax(1em, 1fr) [full-end];
+}
+```
+
+rasp and the second run of Prettier print:
+
+```css
+a {
+  grid-template-columns:
+    [full-start] minmax(1em, 1fr) [main-start] minmax(0, 40em)
+    [main-end] minmax(1em, 1fr) [full-end];
+}
+```
+
 ## CSS, SCSS and Less: a function after a division keeps its parenthesis
 
-After a number that starts with its dot and a `/`, Prettier 3.10.3 puts a space between the name of a function and its `(`. The value is then no function call any more and the browser drops the declaration. rasp prints the division as it does after `0.5em`.
+After a number that starts with its dot and a `/`, Prettier 3.10.3 puts a space between the name of a function and its `(`. The value is then no function call any more and the browser drops the declaration. Without a function, as in `.5/$a`, it needs a second run for the spaces around the `/`. rasp prints the division as it does after `0.5em`, in one run.
 
 With the source:
 
@@ -1237,9 +1270,9 @@ rasp prints:
 
 ## CSS, SCSS and Less: the text in a url stays as it is
 
-Prettier 3.10.3 joins the words of `url($a $b)`, and it formats the address when `url` is written in capitals or directly after an operator, which breaks it. rasp keeps the spaces between the words and the address.
+In SCSS, Prettier 3.10.3 joins the words of `url($a $b)`. In all three languages it formats the address when `url` is written in capitals or directly after an operator, which breaks it. rasp keeps the spaces between the words and the address.
 
-With the source:
+With the SCSS source:
 
 ```text
 a {
@@ -1268,7 +1301,7 @@ a {
 
 ## CSS, SCSS and Less: two divisions do not become a comment
 
-Prettier 3.10.3 prints a `/` without a space before another `/` or a comment. In SCSS and Less the rest of the line is then a comment. rasp puts a space between them.
+Prettier 3.10.3 prints a `/` without a space before another `/` or a comment. In SCSS and Less the rest of the line is then a comment. In CSS, where `//` starts no comment, it ends the value there: `b: c // d` becomes `b: c; // d`. rasp puts a space between them and keeps the value.
 
 With the source:
 
@@ -1330,7 +1363,7 @@ a {
 
 ## CSS and Less: every dot after a number stays
 
-Prettier 3.10.3 removes one dot of `1...` on every run. rasp keeps all three.
+Prettier 3.10.3 removes one dot of `1...` on every run. In CSS it also makes the valid number `1.2` out of `1..2`, so a declaration that browsers reject starts to apply. rasp keeps every dot.
 
 With the source:
 
@@ -1386,8 +1419,6 @@ a {
 }
 ```
 
-rasp also puts one space around a comment where Prettier copies the spaces of the source, for example before a `;`, after `!important`, inside a media query and next to an operator.
-
 A `//` comment behind the last entry of a map inside a call moves to the next line only in the second run of Prettier. rasp puts it there at once:
 
 ```scss
@@ -1401,7 +1432,7 @@ $sizes: map.merge(
 );
 ```
 
-The files in `tests/fixtures/css-comment-positions` list the positions: a comment at `|` prints as in Prettier, one at `¦` prints as described here.
+The files in `tests/fixtures/css-comment-positions` list the positions: a comment at `|` prints as in Prettier, one at `¦` stays between its tokens too, with other spaces or line breaks around it than in Prettier.
 
 ## PHP: an empty file stays empty
 
