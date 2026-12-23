@@ -556,10 +556,15 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
     )
     .unwrap();
     std::fs::write(
-        root.join("src/table.inl"),
+        root.join("src/table.c"),
         "static const int table[] = {1, 2, 3};\n",
     )
     .unwrap();
+    let commands = serde_json::json!([
+        {"directory": root, "file": "src/ok.c", "arguments": ["clang", "-c", "src/ok.c"]},
+        {"directory": root, "file": "src/table.c", "arguments": ["clang", "-c"]},
+    ]);
+    std::fs::write(root.join("compile_commands.json"), commands.to_string()).unwrap();
     for cached in [true, true, false] {
         let value = lint_json(&root, &tidy, cached);
         let rules: Vec<(&str, &str)> = value["diagnostics"]
@@ -576,11 +581,60 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
         assert_eq!(value["summary"]["complete"], false, "{value}");
         let failed = value["failed"].as_array().unwrap();
         assert_eq!(failed.len(), 1, "{value}");
-        assert_eq!(
-            failed[0]["message"],
-            "clang-tidy could not lint src/table.inl: unable to handle compilation, expected exactly one compiler job in ''",
+        assert!(
+            failed[0]["message"]
+                .as_str()
+                .unwrap()
+                .starts_with("clang-tidy could not lint src/table.c: "),
             "{value}"
         );
+    }
+}
+
+#[test]
+fn headers_are_linted_in_the_language_of_their_project() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let size = "  int size(int *p) { return sizeof(p) / sizeof(int *); }\n";
+    let class = format!("namespace demo {{\nclass Vec {{\n{size}}};\n}} // namespace demo\n");
+    let shared = "#ifdef __cplusplus\nextern \"C\" {\n#endif\nstatic inline int size(int *new) { return sizeof(new) / sizeof(int *); }\n#ifdef __cplusplus\n}\n#endif\n";
+    let twin =
+        "#pragma once\nstatic inline bool same(int *p) { return sizeof(p) / sizeof(int *); }\n";
+    let files = [
+        ("vec.h", class.as_str(), 3),
+        ("vec.inl", &class, 3),
+        ("vec.ipp", &class, 3),
+        ("vec.h++", &class, 3),
+        ("shared.h", shared, 4),
+        ("twin.h", twin, 2),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text, _) in files {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    std::fs::write(root.join("twin.cc"), "#include \"twin.h\"\n").unwrap();
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+        let found: BTreeSet<(&str, u64, &str)> = value["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| {
+                (
+                    d["path"].as_str().unwrap(),
+                    d["line"].as_u64().unwrap(),
+                    d["rule"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        let want: BTreeSet<(&str, u64, &str)> = files
+            .iter()
+            .map(|(rel, _, line)| (*rel, *line, "clang-tidy/bugprone-sizeof-expression"))
+            .collect();
+        assert_eq!(found, want, "cached {cached}: {value}");
     }
 }
 
