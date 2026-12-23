@@ -118,7 +118,7 @@ A script that cannot be read is reported even when `# shellcheck disable=all` st
 Rare differences are open in odd code that no file of the projects has:
 
 - `m[{a,b}]=1` is valid for an associative array. The official tool checks the script, and rasp says that it cannot read it.
-- When a function runs `declare -g x=1` while its caller hides `x`, rasp takes the new value for the next `$x` in that function. The shell still shows the hidden one. The official tool does the same when the caller has a local `x`, but not in `f() { x=$1; declare -g x=1; echo $x; }; x=2 f "$1"`. `declare -g x+=b` behind a local starts from the local in both tools, and the shell starts from the global.
+- When a function runs `declare -g x=1` while its caller hides `x`, rasp takes the new value for the next `$x` in that function. The shell still shows the hidden one. The official tool does the same, but not when the function itself has set `x` before, as in `f() { x=$1; declare -g x=1; echo $x; }`: there it reports SC2086, and rasp does not. `declare -g x+=b` behind a local starts from the local in both tools, and the shell starts from the global.
 - `let i=i+1; # next` is formatted by shfmt to `let i=i+1 # next`, which shfmt cannot read again. rasp leaves the file as it was, with a message.
 
 Flaws of the official tool found on the way:
@@ -164,9 +164,9 @@ What rasp leaves out in these files:
 
 | Command                                            | 1 thread | 4 threads |
 | -------------------------------------------------- | -------: | --------: |
-| `rasp lint .`                                      |    0.872 |     0.373 |
-| `rasp fmt --check .`                               |    0.324 |     0.131 |
+| `rasp lint .`                                      |    0.844 |     0.325 |
+| `rasp fmt --check .`                               |    0.316 |     0.115 |
 | `shfmt -l .`                                       |    0.154 |     0.155 |
-| `xargs -n 10 -P <threads> shellcheck -f gcc <list` |     61.5 |      19.6 |
+| `xargs -n 10 -P <threads> shellcheck -f gcc <list` |     57.2 |      18.7 |
 
-Both rasp commands together take 1/51 of the time of both official tools with one thread and 1/39 with four. shfmt alone is faster than `rasp fmt` with one thread, because rasp formats the result again to be sure that it is stable and means the same.
+Both rasp commands together take 1/49 of the time of both official tools with one thread and 1/43 with four. shfmt alone is faster than `rasp fmt` with one thread, because rasp formats the result again to be sure that it is stable and means the same.
