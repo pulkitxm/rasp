@@ -176,6 +176,7 @@ class RunTest(unittest.TestCase):
                 out=out,
                 baseline="old",
                 online=True,
+                minutes=float("inf"),
             )
             with (
                 mock.patch.object(gate, "load", return_value=(repos, [])) as load,
@@ -194,6 +195,45 @@ class RunTest(unittest.TestCase):
         )
         self.assertIn("TimeoutExpired", broken["failures"][0]["detail"])
         self.assertEqual(fine["failures"], [])
+
+    def test_repos_left_when_the_time_ran_out_are_failures(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest import mock
+
+        repos = [{"name": "a/left", "url": "u", "commit": "1"}]
+        with tempfile.TemporaryDirectory() as out:
+            args = SimpleNamespace(
+                manifest="any.toml",
+                shard="1/1",
+                only=None,
+                out=out,
+                baseline="old",
+                online=True,
+                minutes=-1,
+            )
+            with (
+                mock.patch.object(gate, "load", return_value=(repos, [])),
+                mock.patch.object(gate, "check") as check,
+            ):
+                gate.cmd_run(args)
+            check.assert_not_called()
+            (left,) = Path(out).glob("*.json")
+            (failure,) = json.loads(left.read_text())["failures"]
+        self.assertEqual(failure["class"], "gate error")
+        self.assertIn("not checked", failure["detail"])
+
+    def test_a_known_entry_says_why(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "gate.toml"
+            path.write_text('repo = []\n[[known]]\nclass = "panic"\n')
+            with self.assertRaisesRegex(ValueError, "no reason"):
+                gate.load(path)
 
     def test_the_wide_manifest_has_every_repo_pinned(self):
         from pathlib import Path

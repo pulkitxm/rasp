@@ -626,6 +626,45 @@ fn a_config_that_excludes_every_file_needs_no_gem() {
 }
 
 #[test]
+fn a_build_script_beside_a_crate_does_not_hide_that_nothing_was_compiled() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            &package("app", "[dependencies]\nnot-there-xyz = \"1\"\n"),
+        ),
+        ("build.rs", "fn main() {}\n"),
+        (
+            "src/lib.rs",
+            "#[path = \"../common/util.rs\"]\npub mod util;\n",
+        ),
+        ("common/util.rs", EQUAL),
+        ("gen.rs", ""),
+    ]);
+    for path in ["common/util.rs", "build.rs", "gen.rs", "src/lib.rs"] {
+        let report = project.lint_paths(&[path], &[]);
+        assert!(
+            report.failed[0].ends_with("; unchecked crates: app"),
+            "{path}: {:?}",
+            report.failed
+        );
+        assert_eq!(report.code, Some(2), "{path}");
+    }
+}
+
+#[test]
+fn files_that_rubocop_never_got_to_are_told() {
+    let Some(report) = ruby_with(&[(".rubocop", "--fail-fast\n"), (".rubocop.yml", QUIET)]) else {
+        return;
+    };
+    assert!(
+        report.failed[0].contains("RuboCop stopped after "),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(1));
+}
+
+#[test]
 fn a_crate_nobody_asked_about_does_not_stop_the_others() {
     let project = Project::new(&[
         (

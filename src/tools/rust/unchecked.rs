@@ -126,7 +126,7 @@ impl Built {
         package
             .targets
             .iter()
-            .filter(|target| target.kind() != "custom-build" && needs(target))
+            .filter(|target| needs(target))
             .filter(|target| {
                 let mut needed = target.required_features.iter();
                 needed.all(|feature| on.contains(&**feature))
@@ -168,7 +168,8 @@ fn needs(dir: &Path, package: &Package, asked: &Asked) -> Vec<bool> {
         let folder = source.parent().unwrap_or(&source);
         let mut is_needed = asked.loose || asked.files.contains(&source);
         for (file, held) in homely.iter().zip(&mut held) {
-            if file.starts_with(folder) {
+            let is_module = target.kind() != "custom-build" && file.starts_with(folder);
+            if is_module || *file == source {
                 is_needed = true;
                 *held = true;
             }

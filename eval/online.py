@@ -63,9 +63,13 @@ def plugins(text):
     return {word.replace("/", "-") for line in words for word in line} & PLUGINS
 
 
-_started = time.monotonic()
+_spent = 0
 _deadline = float("inf")
-_toolchains = set()
+_toolchains = None
+
+
+class OutOfTime(ValueError):
+    pass
 
 
 def target(path):
@@ -75,7 +79,7 @@ def target(path):
 def attempt(command, cwd):
     left = _deadline - time.monotonic()
     if left <= 0:
-        return None, f"{' '.join(command)}: the time to download is used up"
+        raise OutOfTime("the time to download is used up, so this repo was not checked")
     try:
         done = subprocess.run(
             command,
@@ -103,7 +107,9 @@ def go(path):
 
 def toolchains():
     listed, _ = attempt(["rustup", "toolchain", "list", "--quiet"], Path.home())
-    return {line.split()[0] for line in (listed or "").splitlines() if line.strip()}
+    if listed is None:
+        return None
+    return {line.split()[0] for line in listed.splitlines() if line.strip()}
 
 
 def rust(path):
@@ -137,8 +143,8 @@ def ruby(path):
 
 
 def prepare(path):
-    global _deadline, _toolchains
-    _deadline = min(time.monotonic() + REPO_S, _started + BUDGET_S)
+    global _deadline, _spent, _toolchains
+    _deadline = float("inf")
     _toolchains = toolchains()
     system, _ = attempt(["gem", "env", "gempath"], path.parent)
     home = target(path)
@@ -149,14 +155,22 @@ def prepare(path):
     os.environ["GEM_HOME"] = str(home / "gems")
     if system:
         os.environ["GEM_PATH"] = os.pathsep.join([str(home / "gems"), system.strip()])
-    return [note for language in (go, rust, ruby) for note in language(path) if note]
+    began = time.monotonic()
+    _deadline = began + min(REPO_S, BUDGET_S - _spent)
+    try:
+        return [
+            note for language in (go, rust, ruby) for note in language(path) if note
+        ]
+    finally:
+        _spent += time.monotonic() - began
 
 
 def clean(path):
     global _deadline
     _deadline = float("inf")
-    for added in sorted(toolchains() - _toolchains):
-        attempt(["rustup", "toolchain", "uninstall", added], Path.home())
+    if _toolchains is not None:
+        for added in sorted((toolchains() or set()) - _toolchains):
+            attempt(["rustup", "toolchain", "uninstall", added], Path.home())
     for name in ("GEM_HOME", "GEM_PATH"):
         os.environ.pop(name, None)
     shutil.rmtree(target(path), ignore_errors=True)

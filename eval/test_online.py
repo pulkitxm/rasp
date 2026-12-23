@@ -119,7 +119,8 @@ class PrepareTest(unittest.TestCase):
 
     def test_a_repo_cannot_use_more_than_its_time_to_download(self):
         with mock.patch.object(online, "_deadline", 0):
-            self.assertIn("used up", online.attempt(["git"], Path(__file__).parent)[1])
+            with self.assertRaisesRegex(online.OutOfTime, "used up"):
+                online.attempt(["git"], Path(__file__).parent)
 
     def test_what_a_repo_added_is_removed_after_it(self):
         ran = []
@@ -142,6 +143,47 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual(
             ran[1:], [["rustup", "toolchain", "uninstall", "nightly-2026-01-01"]]
         )
+
+    def test_no_toolchain_is_removed_when_the_first_list_failed(self):
+        for listed in ([None, "stable\n"], ["stable\n", None]):
+            ran = []
+
+            def attempt(command, _, listed=listed):
+                if command[1:3] == ["toolchain", "list"]:
+                    return listed.pop(0), "failed"
+                ran.append(command)
+                return "", None
+
+            with (
+                tempfile.TemporaryDirectory() as folder,
+                mock.patch.object(online, "attempt", side_effect=attempt),
+                mock.patch.object(online, "tracked", return_value=[]),
+                mock.patch.dict(online.os.environ),
+            ):
+                path = Path(folder) / "repo"
+                online.prepare(path)
+                online.clean(path)
+            self.assertEqual(ran, [["gem", "env", "gempath"]])
+
+    def test_a_repo_is_not_checked_after_the_time_to_download_is_used_up(self):
+        ran = []
+
+        def done(command, **_):
+            ran.append(command[:3])
+            return subprocess.CompletedProcess(command, 0, "stable\n", "")
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(online.subprocess, "run", side_effect=done),
+            mock.patch.object(online, "tracked", return_value=["go.mod"]),
+            mock.patch.object(online, "_spent", online.BUDGET_S + 1),
+            mock.patch.dict(online.os.environ),
+        ):
+            path = Path(folder) / "repo"
+            with self.assertRaises(online.OutOfTime):
+                online.prepare(path)
+            online.clean(path)
+        self.assertNotIn(["rustup", "toolchain", "uninstall"], ran)
 
     def test_a_config_that_links_nowhere_is_passed_over(self):
         with tempfile.TemporaryDirectory() as folder:

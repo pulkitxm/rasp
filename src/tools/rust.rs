@@ -681,6 +681,7 @@ fn clippy(
                 path.clone(),
                 span.line_start,
                 span.column_start,
+                message.text.clone(),
             ))
         {
             continue;

@@ -653,7 +653,17 @@ struct Inspected {
     found: Vec<Found>,
     whole: bool,
     none: bool,
+    stopped: Option<String>,
     output: Output,
+}
+
+impl Inspected {
+    fn failure(&self, root: &Path) -> String {
+        match &self.stopped {
+            Some(stopped) if self.output.stderr.trim_ascii().is_empty() => stopped.clone(),
+            _ => failure(root, &self.output),
+        }
+    }
 }
 
 fn inspect(root: &Path, files: &[&PathBuf], partial: Option<&Partial>) -> Result<Inspected> {
@@ -676,6 +686,10 @@ fn inspect(root: &Path, files: &[&PathBuf], partial: Option<&Partial>) -> Result
     let none = answer
         .as_ref()
         .is_some_and(|Report { summary, .. }| summary.target == 0);
+    let stopped = answer.as_ref().map(|Report { summary, .. }| {
+        let Summary { target, inspected } = summary;
+        format!("RuboCop stopped after {inspected} of {target} files")
+    });
     let missing = partial.and_then(Partial::missing);
     let mut found = Vec::new();
     for file in answer.into_iter().flat_map(|answer| answer.files) {
@@ -692,6 +706,7 @@ fn inspect(root: &Path, files: &[&PathBuf], partial: Option<&Partial>) -> Result
         found,
         whole,
         none,
+        stopped,
         output,
     })
 }
@@ -744,12 +759,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         };
         for (config, part) in groups.into_keys().zip(parts) {
             let (inspected, missing) = part?;
-            linted.found.extend(inspected.found);
             let reason = if inspected.whole {
                 missing.map(|missing| missing.reason(root))
             } else {
-                Some(failure(root, &inspected.output))
+                Some(inspected.failure(root))
             };
+            linted.found.extend(inspected.found);
             if let Some(reason) = reason {
                 _ = reasons.entry(config).or_insert(reason);
             }

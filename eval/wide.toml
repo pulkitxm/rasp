@@ -153,3 +153,39 @@ repo = "zsh-users/zsh-autosuggestions"
 class = "tool failure"
 command = "lint (second run)"
 reason = "RuboCop itself refuses .rubocop.yml, which sets a cop that has moved to another department"
+
+[[known]]
+repo = "bannedbook/fanqiang"
+class = "tool failure"
+command = "lint"
+reason = "fqnews2/libcore/go.mod does not list everything its packages need, so Go refuses it until go mod tidy has run"
+
+[[known]]
+repo = "bannedbook/fanqiang"
+class = "tool failure"
+command = "lint (second run)"
+reason = "fqnews2/libcore/go.mod does not list everything its packages need, so Go refuses it until go mod tidy has run"
+
+[[known]]
+repo = "gohugoio/hugo"
+class = "tool failure"
+command = "lint"
+reason = "internal/warpc/genwebp/go.mod has no module line, so Go refuses it"
+
+[[known]]
+repo = "gohugoio/hugo"
+class = "tool failure"
+command = "lint (second run)"
+reason = "internal/warpc/genwebp/go.mod has no module line, so Go refuses it"
+
+[[known]]
+repo = "golang/go"
+class = "tool failure"
+command = "lint"
+reason = "its modules need the Go version under development, which cannot be downloaded"
+
+[[known]]
+repo = "golang/go"
+class = "tool failure"
+command = "lint (second run)"
+reason = "its modules need the Go version under development, which cannot be downloaded"
