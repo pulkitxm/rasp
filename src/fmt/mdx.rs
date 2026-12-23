@@ -229,7 +229,7 @@ enum Braces {
     AnyCount,
 }
 
-const UNFINISHED_CODE: usize = 128 << 20;
+const UNFINISHED_CODE: usize = 32 << 20;
 const TOO_LONG: &str = "the code that starts here is too long to read";
 
 fn unreadable(error: &str) -> String {
