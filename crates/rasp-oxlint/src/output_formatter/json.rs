@@ -165,7 +165,7 @@ fn format_json(diagnostics: &mut Vec<Error>) -> String {
     output
 }
 
-/// The start of every line of the source of the last diagnostic.
+/// The starts of the lines of the source of the last diagnostic, as far as a label needed them.
 ///
 /// [`JSONReportHandler`] looks for the line of a label from the start of the
 /// source, once for each diagnostic. That takes time that grows with the square
@@ -174,6 +174,7 @@ fn format_json(diagnostics: &mut Vec<Error>) -> String {
 struct LineStarts {
     source: Option<(*const u8, usize)>,
     starts: Vec<usize>,
+    searched: usize,
 }
 
 impl LineStarts {
@@ -196,11 +197,15 @@ impl LineStarts {
             self.source = source;
             self.starts.clear();
             self.starts.push(0);
-            self.starts.extend((0..data.len()).filter_map(|index| {
-                let is_break = data[index] == b'\n'
-                    || (data[index] == b'\r' && data.get(index + 1) != Some(&b'\n'));
-                is_break.then_some(index + 1)
+            self.searched = 0;
+        }
+        let end = error.labels().iter().map(|label| label.offset() as usize).max().unwrap_or(0);
+        if self.searched < end {
+            let breaks = memchr::memchr2_iter(b'\n', b'\r', &data[self.searched..end]);
+            self.starts.extend(breaks.map(|index| self.searched + index).filter_map(|index| {
+                (data[index] == b'\n' || data.get(index + 1) != Some(&b'\n')).then_some(index + 1)
             }));
+            self.searched = end;
         }
         let locate = |label: &LabeledSpan| {
             let offset = label.offset() as usize;

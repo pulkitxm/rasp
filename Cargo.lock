@@ -4862,6 +4862,7 @@ dependencies = [
  "bpaf",
  "cow-utils",
  "ignore",
+ "memchr",
  "oxc-schemars",
  "oxc_allocator",
  "oxc_ast",
