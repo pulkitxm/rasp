@@ -400,7 +400,8 @@ pub(crate) fn needs_rubocop(files: &[PathBuf]) -> bool {
 }
 
 fn is_skipped(config: &Config, path: &Path) -> bool {
-    config.file_excluded(path) || !(config.file_to_include(path) || is_script(path))
+    let is_visible_script = || is_script(path) && !config.is_in_hidden_folder(path);
+    config.file_excluded(path) || !(config.file_to_include(path) || is_visible_script())
 }
 
 fn explain(path: &Path, text: &str, error: Error) -> anyhow::Error {

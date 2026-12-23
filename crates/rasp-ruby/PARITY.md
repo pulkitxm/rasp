@@ -40,10 +40,9 @@ Other checks:
   standard 1.57.0, against the code of the gem on RuboCop 1.93.0: all identical.
 - The finished `rasp lint`, `rasp fmt` and `rasp lint --fix`, run on copies of the 39 projects, give the
   same result as RuboCop in every file that rasp takes for Ruby, apart from the files named above.
-  rasp does not read scripts without an extension.
 - `rasp lint` against RuboCop on 140 more projects with 24672 files, from the source archives of Ubuntu
-  24.04: 513803 offenses with their messages. 3022 are missing: 2488 behind links to other files or
-  folders and 410 in scripts without an extension, which rasp does not read, 123 in 3 projects whose
+  24.04: 513803 offenses with their messages. 2612 are missing: 2488 behind links to other files or
+  folders, 123 in 3 projects whose
   configuration comes from a gem or a page that was not there, and 1 syntax error with another text.
   81 are extra: 80 in one of these 3 projects and the other text.
 - `rasp fmt` on 264 projects from the same place: 8161 files changed, each with the same Prism syntax tree as before when
@@ -189,6 +188,7 @@ rest of the configuration and names what it left out. These gaps are the ones th
 - `fix`, `format` and `parallel` in a `.standard.yml`, which are options of the command `standardrb`.
 - The project index (`AllCops/UseProjectIndex`, off by default).
 - ERB in a `.rubocop.yml` that does more than read settings, and a remote configuration that is not in the cache.
+- `AllCops: RubyInterpreters`. A file without an extension is a Ruby script when a command in its first line starts with `ruby`, `jruby` or `rake`. RuboCop looks for these names anywhere in the line, and so takes `#!/opt/ruby/bin/python3` for Ruby.
 - A `Gemfile.lock` with another version of RuboCop or of rubocop-performance.
 - The options file `.rubocop` and the variable `RUBOCOP_OPTS`. rasp names the options that had no effect.
 - A file with syntax errors whose target version is Ruby 3.3 or later: RuboCop uses another parser there.

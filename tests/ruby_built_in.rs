@@ -1043,6 +1043,7 @@ fn scripts_without_an_extension_are_checked_and_formatted() {
         ("bin/broken", "#!/usr/bin/env ruby\ndef a(\n"),
         ("bin/vendored", script),
         ("bin/.hidden", script),
+        (".ci/run", script),
         ("bin/python", python),
         ("bin/empty", ""),
         ("NOTES", "x = [1,2]\nruby\n"),
@@ -1058,7 +1059,14 @@ fn scripts_without_an_extension_are_checked_and_formatted() {
     for name in ["bin/broken\n", "bin/crlf\n", "bin/run\n", "my docs/task\n"] {
         assert!(shown(&output).contains(name), "{}", shown(&output));
     }
-    for name in ["vendored", "hidden", "bin/python", "NOTES", "bin/empty"] {
+    for name in [
+        "vendored",
+        "hidden",
+        ".ci",
+        "bin/python",
+        "NOTES",
+        "bin/empty",
+    ] {
         assert!(!shown(&output).contains(name), "{}", shown(&output));
     }
     let output = project.rasp(&["fmt", "."]);
@@ -1070,6 +1078,7 @@ fn scripts_without_an_extension_are_checked_and_formatted() {
     );
     assert_eq!(project.read("bin/vendored"), script);
     assert_eq!(project.read("bin/.hidden"), script);
+    assert_eq!(project.read(".ci/run"), script);
     assert_eq!(project.read("bin/python"), python);
     assert_eq!(project.read("bin/empty"), "");
     assert_eq!(project.read("NOTES"), "x = [1,2]\nruby\n");

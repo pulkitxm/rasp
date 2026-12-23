@@ -690,6 +690,12 @@ impl Config {
         self.includes(path, |_| true)
     }
 
+    pub fn is_in_hidden_folder(&self, path: &Path) -> bool {
+        let relative = self.path_relative_to_config(path);
+        let mut parts = relative.split('/');
+        parts.any(|part| part.starts_with('.') && part != "." && part != "..")
+    }
+
     pub fn allowed_camel_case_file(&self, path: &Path) -> bool {
         path::extname(&slashes(path)) == ".gemspec"
             || self.includes(path, |pattern| {
