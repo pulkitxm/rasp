@@ -142,52 +142,48 @@ fn a_formatter_past_the_memory_limit_is_skipped() {
 #[cfg(unix)]
 #[test]
 fn a_terminated_rasp_takes_its_formatter_and_its_children_down() {
+    use std::io::{BufRead as _, BufReader, Read as _};
     use std::os::unix::process::ExitStatusExt as _;
     use std::process::Stdio;
 
-    use nix::sys::signal::{Signal, kill, killpg};
+    use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
 
     let dir = project("");
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let marker = tools.path().join("group");
     let slow = fake(
         tools.path(),
         "slow",
-        &format!("echo $$ > '{}'\nsleep 60\necho done", marker.display()),
+        "echo started >&3\nsleep 60\necho outlived rasp >&3",
     );
-    let mut child = rasp(dir.path(), &slow)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+    let mut child = Command::new("sh")
+        .args(["-c", "exec \"$0\" fmt --check . 3>&1 >/dev/null 2>&1"])
+        .arg(env!("CARGO_BIN_EXE_rasp"))
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .env("RASP_SHFMT", &slow)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .spawn()
         .unwrap_or_else(|error| panic!("{error}"));
-    let started = Instant::now();
-    let group = loop {
-        if let Some(group) = std::fs::read_to_string(&marker)
-            .ok()
-            .and_then(|text| text.trim().parse::<i32>().ok())
-        {
-            break group;
-        }
-        assert!(
-            started.elapsed() < Duration::from_secs(30),
-            "the fake formatter never started"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let rasp_pid =
-        Pid::from_raw(i32::try_from(child.id()).unwrap_or_else(|error| panic!("{error}")));
-    kill(rasp_pid, Signal::SIGTERM).unwrap_or_else(|error| panic!("{error}"));
+    let mut held_by_all = child
+        .stdout
+        .take()
+        .map_or_else(|| panic!("no pipe"), BufReader::new);
+    let mut said = String::new();
+    _ = held_by_all
+        .read_line(&mut said)
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(said, "started\n", "the fake formatter never started");
+    let rasp = Pid::from_raw(i32::try_from(child.id()).unwrap_or_else(|error| panic!("{error}")));
+    kill(rasp, Signal::SIGTERM).unwrap_or_else(|error| panic!("{error}"));
     let status = child.wait().unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(status.signal(), Some(Signal::SIGTERM as i32), "{status:?}");
-    let ended = Instant::now();
-    while killpg(Pid::from_raw(group), None).is_ok() {
-        assert!(
-            ended.elapsed() < Duration::from_secs(5),
-            "the formatter's process group outlived rasp"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    said.clear();
+    _ = held_by_all
+        .read_to_string(&mut said)
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(said, "", "the formatter outlived rasp");
 }
 
 #[cfg(windows)]

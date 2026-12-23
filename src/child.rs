@@ -121,6 +121,9 @@ struct Running {
 
 static RUNNING: Mutex<BTreeMap<u64, Running>> = Mutex::new(BTreeMap::new());
 
+#[cfg(unix)]
+static ENDING: AtomicBool = AtomicBool::new(false);
+
 static COMPANIONS: Mutex<BTreeMap<u32, PathBuf>> = Mutex::new(BTreeMap::new());
 
 static PEAKS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
@@ -352,6 +355,10 @@ fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
         .get_mut(&slot)
     {
         running.pid = Some(child.id());
+        #[cfg(unix)]
+        if ENDING.load(Ordering::Acquire) {
+            kill_group(child.id());
+        }
     }
     Ok(child)
 }
@@ -600,6 +607,10 @@ fn admit(tool: &str, filter: bool, needed: u64) -> u64 {
 
 fn try_admit(slot: u64, tool: &str, filter: bool, needed: u64) -> bool {
     let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+    #[cfg(unix)]
+    if ENDING.load(Ordering::Acquire) {
+        return false;
+    }
     let fitting = {
         let peaks = PEAKS.lock().unwrap_or_else(PoisonError::into_inner);
         let live: Vec<(&str, u64)> = running
@@ -673,6 +684,29 @@ fn release(slot: u64) {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&slot),
     );
+    #[cfg(unix)]
+    while ENDING.load(Ordering::Acquire) {
+        thread::park();
+    }
+}
+
+#[cfg(unix)]
+fn end_the_running() {
+    let asked = Instant::now();
+    loop {
+        let running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+        ENDING.store(true, Ordering::Release);
+        running
+            .values()
+            .filter_map(|running| running.pid)
+            .for_each(kill_group);
+        let starting = running.values().any(|running| running.pid.is_none());
+        drop(running);
+        if !starting || asked.elapsed() >= GRACE {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
 }
 
 fn unused_folder() -> PathBuf {
@@ -838,12 +872,7 @@ pub(crate) fn watch_signals() {
                 .name("rasp-signals".to_owned())
                 .spawn(move || {
                     if let Some(signal) = signals.forever().next() {
-                        if let Ok(running) = RUNNING.lock() {
-                            running
-                                .values()
-                                .filter_map(|running| running.pid)
-                                .for_each(kill_group);
-                        }
+                        end_the_running();
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
                         companions.keys().copied().for_each(ask_to_end);
                         let all: Vec<(u32, &Path)> = companions
@@ -861,6 +890,9 @@ pub(crate) fn watch_signals() {
         );
     });
 }
+
+#[cfg(all(test, unix))]
+mod ending_tests;
 
 #[cfg(test)]
 mod tests {
