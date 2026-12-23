@@ -63,3 +63,35 @@ fn shader_headers_named_like_shell_scripts_are_left_alone() {
         SCRIPT.replace("  cat", "\tcat")
     );
 }
+
+#[test]
+fn a_script_that_writes_c_code_is_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::create_dir_all(root.join("two words")).unwrap();
+    let script = "echo $NAME\nsed -i '/#include <string>/a\\\n#include \"codec.h\"\n' $NAME\n";
+    let files = [
+        ("header.sh", script.to_owned()),
+        ("two words/windows.sh", script.replace('\n', "\r\n")),
+        (
+            "comment.sh",
+            "#define the folder\nroot=/tmp\nls $root/*.$NAME".to_owned(),
+        ),
+    ];
+    for (rel, text) in &files {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let lint = rasp(root, &["lint", "--output-format", "json"]);
+    let report: serde_json::Value = serde_json::from_slice(&lint.stdout).unwrap();
+    for (rel, _) in &files {
+        assert!(
+            report["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|finding| finding["path"] == *rel && finding["rule"] == "shellcheck/SC2148"),
+            "{rel}: {report}"
+        );
+    }
+}
