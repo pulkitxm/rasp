@@ -47,10 +47,12 @@ impl<'a> AnyJsxTagWithChildren<'a, '_> {
 
     /// The parent has to hold them, not a node further out: `a || (<A /> // c⏎)`, not `(a || <A /> // c⏎)`.
     /// Those on their own lines lead what follows in the parent: `(<A />⏎ // c⏎) || b`.
-    fn takes_comments_behind(&self, comments: &[Comment]) -> bool {
+    fn takes_comments_behind(&self, comments: &[Comment], f: &JsFormatter<'_, 'a>) -> bool {
         let span = self.span();
         let parent = self.parent();
-        if comments.last().is_some_and(|last| last.span.end > parent.span().end) {
+        if comments.last().is_some_and(|last| last.span.end > parent.span().end)
+            || comments.iter().any(|comment| f.comments().is_suppression_comment(comment))
+        {
             return false;
         }
         if !comments.iter().any(Comment::preceded_by_newline) {
@@ -105,7 +107,7 @@ impl<'a> AnyJsxTagWithChildren<'a, '_> {
             f.context().comments().comments_before_character(self.span().end, b'}')
         } else if let Some(comments) =
             f.context().comments().comments_before_closing_paren(self.span().end)
-            && self.takes_comments_behind(comments)
+            && self.takes_comments_behind(comments, f)
         {
             comments
         } else {

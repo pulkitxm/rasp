@@ -133,6 +133,7 @@ fn keeps_trailing_comment_inside_parens_up_to(
         Expression::JSXElement(_) | Expression::JSXFragment(_) => {
             f.comments().comments_before_closing_paren(expr.span().end).is_some_and(|comments| {
                 comments.last().is_some_and(|last| last.span.end <= parent_end)
+                    && !comments.iter().any(|comment| f.comments().is_suppression_comment(comment))
                     && comments.iter().any(|comment| {
                         comment.preceded_by_newline()
                             || comment.followed_by_newline()

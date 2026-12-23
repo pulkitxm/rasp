@@ -2955,6 +2955,20 @@ x = <G><H></H></
 G>;
 ";
 
+const SUPPRESSION_COMMENTS_BEHIND_JSX: &str = "f(<A />
+// prettier-ignore
+);
+export default (<A />
+// prettier-ignore
+);
+function f() { return (<A />
+// prettier-ignore
+); }
+x = [(<A />
+// prettier-ignore
+)];
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -3984,6 +3998,11 @@ fn a_type_comment_between_specifiers_leads_the_next_one() {
 #[test]
 fn a_comment_with_line_breaks_in_a_closing_tag_ends_its_line() {
     assert_matches_prettier("a.tsx", COMMENTS_IN_A_CLOSING_TAG);
+}
+
+#[test]
+fn a_suppression_comment_behind_jsx_leaves_its_parentheses() {
+    assert_matches_prettier("a.jsx", SUPPRESSION_COMMENTS_BEHIND_JSX);
 }
 
 fn assert_keeps(name: &str, source: &str) {
