@@ -613,6 +613,24 @@ fn a_macro_after_a_wrapped_condition_is_measured_from_its_first_line() {
 }
 
 #[test]
+fn a_macro_inside_a_statement_never_takes_the_next_statement() {
+    let options = "InsertBraces: true\n";
+    for code in [
+        "LOG(x) LOG(y)",
+        "return LOG(x)",
+        "this->EMIT(x)",
+        "n::EMIT(x)",
+    ] {
+        refused(
+            options,
+            &format!("void f() {{\n  if (a)\n    {code}\n  c();\n}}\n"),
+        );
+    }
+    let code = "void f() {\n  if (a) return foo(b)\n  and c;\n  g();\n}\n";
+    assert!(result(options, "x.cpp", code).is_ok());
+}
+
+#[test]
 fn a_call_that_goes_on_in_the_next_line_is_not_ended() {
     let options = "InsertBraces: true\n";
     for rest in ["|| bar();", "<< \"m\";", ".m();"] {
