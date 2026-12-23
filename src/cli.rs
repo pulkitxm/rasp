@@ -2876,8 +2876,8 @@ fn format_stdin(
     };
     let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
-    let ignored =
-        resolver.ignored(&absolute) || tools::in_scope(root, vec![absolute.clone()])?.is_empty();
+    let ignored = resolver.ignored(&absolute)
+        || tools::in_scope(root, vec![absolute.clone()], Some(&text))?.is_empty();
     let formatted = if ignored {
         None
     } else {
@@ -2903,6 +2903,18 @@ fn format_stdin(
             }
         }
     };
+    if flags.dry()
+        && let Some(reason) = resolver.unchecked()
+    {
+        if level >= LogLevel::Error {
+            writeln!(
+                std::io::stderr().lock(),
+                "error: {}: {reason}",
+                path.display()
+            )?;
+        }
+        return Ok(2);
+    }
     let formatted = formatted.unwrap_or_else(|| text.clone());
     if level >= LogLevel::Warn {
         let mut err = std::io::stderr().lock();
