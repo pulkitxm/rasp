@@ -117,6 +117,7 @@ const guide: CommandGuide = {
         },
         "Files that a used file loads with `import.meta.glob(...)`, `require.context(...)` or an import such as `./*_controller.js` are used.",
         "Exports of entry files are not reported by default, since other packages or tools use them. `--include-entry-exports` reports them too.",
+        'A script file that the config of a build tool names is an entry file, for example `laravel({ input: ["resources/js/app.js"] })` in `vite.config.js` or `mix.js(...)` in the `webpack.mix.js` of Laravel Mix. The same goes for a `gulpfile.js`, a `Gruntfile.js` and a script that `package.json` starts with node and that imports a bundler, such as esbuild. A file that such a config only leaves out, renames, watches or checks is not an entry file: names under `exclude`, `external`, `alias`, `output`, `watch` or `jshint`, for example, and a gulp pipeline that only runs linters and writes nothing, or writes back to the folder it read. With `@inertiajs/vite` the files in `resources/js/pages` are entry files.',
         { h3: "Python" },
         "rasp parses every Python file under the paths you pass, or the project root, and applies vulture's rules. Each finding has a vulture code and a confidence: 100% for code after `return`, `raise`, `break` or `continue`, 90% for unused imports, and 60% for functions, classes, methods, attributes, properties and variables, which other code might reach in ways a static scan cannot see. The standard library whitelists that vulture ships are built in.",
         {
@@ -309,7 +310,8 @@ const guide: CommandGuide = {
       blocks: [
         "`rasp deadcode` has no table in `rasp.toml`. It reads the config files of the tools it follows, so an existing setup keeps working and you can switch back and forth.",
         { h3: "knip config for JavaScript and TypeScript" },
-        "rasp reads the first of `knip.json`, `knip.jsonc`, `.knip.json`, `.knip.jsonc`, `knip.ts`, `knip.js`, `knip.config.ts` and `knip.config.js` in the project root, or the `knip` key in `package.json`. TypeScript and JavaScript configs are read statically from the exported object, so they must be a plain object literal.",
+        "rasp reads the first of `knip.json`, `knip.jsonc`, `.knip.json`, `.knip.jsonc`, `knip.ts`, `knip.js`, `knip.config.ts` and `knip.config.js` in the project root, or the `knip` key in `package.json`. TypeScript and JavaScript configs are read statically from the exported object, so they must be a plain object literal; rasp says so when one is not. A key that rasp does not read, such as `tags`, `compilers` or `cycles`, is named in a warning.",
+        "Without a knip config, rasp follows `ignores` and `skip-missing` from a depcheck config: the `depcheck` key in `package.json`, or `.depcheckrc` with the ending `.json`, `.yaml`, `.yml` or none. Every other depcheck key that changes the result, such as `ignore-patterns` or `specials`, is named in a warning.",
         {
           title: "knip.json",
           code: '{\n  "entry": ["src/index.ts", "scripts/*.ts"],\n  "project": ["src/**/*.ts", "scripts/**/*.ts"],\n  "ignore": ["src/legacy.ts"],\n  "ignoreDependencies": ["chalk"],\n  "rules": { "types": "warn", "enumMembers": "off" }\n}',
@@ -323,12 +325,16 @@ const guide: CommandGuide = {
             ],
             ["`ignore`", "Files to leave out of every report."],
             [
+              "`ignoreFiles`",
+              "Files to leave out of the unused files; their exports are still checked.",
+            ],
+            [
               "`ignoreDependencies`, `ignoreBinaries`, `ignoreUnresolved`, `ignoreMembers`",
               "Names to leave out of those issue types.",
             ],
             [
               "`ignoreExportsUsedInFile`",
-              "Do not report an export that its own file uses.",
+              'Do not report an export that its own file uses: `true`, or an object of kinds such as `{ "interface": true }`.',
             ],
             ["`includeEntryExports`", "The same as `--include-entry-exports`."],
             ["`paths`", "Import aliases, like tsconfig `paths`."],

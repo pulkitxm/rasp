@@ -36,6 +36,10 @@ pub(crate) struct Plugin {
     pub(crate) ignore_unresolved: Vec<String>,
 }
 
+pub(crate) fn is_known(name: &str) -> bool {
+    PLUGINS.iter().any(|plugin| plugin.name == name)
+}
+
 impl Plugin {
     pub(crate) fn move_sources(&mut self, dir: &Path, settings: &[Json]) {
         let setting = |pointers: &[&str]| {

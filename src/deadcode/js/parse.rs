@@ -3,7 +3,7 @@
     reason = "AST, glob and graph walks mirror nested node shapes"
 )]
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use oxc_allocator::Allocator;
@@ -141,7 +141,7 @@ pub(crate) const SCRIPT_EXTENSIONS: &[&str] = &[
     "js", "mjs", "cjs", "jsx", "ts", "tsx", "mts", "cts", "vue", "svelte", "astro", "mdx",
 ];
 
-fn text(value: JSStr<'_>) -> String {
+pub(super) fn text(value: JSStr<'_>) -> String {
     value
         .as_str()
         .map_or_else(|| value.display().to_string(), str::to_owned)
@@ -151,7 +151,7 @@ fn export_name(name: &ModuleExportName<'_>) -> String {
     name.name().as_str().to_owned()
 }
 
-fn source_type(path: &Path) -> SourceType {
+pub(super) fn source_type(path: &Path) -> SourceType {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     match ext {
         "vue" | "svelte" | "astro" | "mdx" => SourceType::tsx(),
@@ -1005,7 +1005,47 @@ impl<'a> Collector<'a> {
     }
 }
 
+fn modules_in_a_bundle(it: &oxc_ast::ast::ArrayExpression<'_>) -> Option<HashSet<String>> {
+    let [module, names] = it.elements.as_slice() else {
+        return None;
+    };
+    let Expression::FunctionExpression(module) = module.as_expression()? else {
+        return None;
+    };
+    let given = ["require", "module", "exports"];
+    let takes = module
+        .params
+        .items
+        .iter()
+        .map(|name| name.pattern.get_identifier_name());
+    let is_wrapped = takes.eq(given.map(|name| Some(name.into())));
+    let Expression::ObjectExpression(names) = names.as_expression()? else {
+        return None;
+    };
+    let names = names.properties.iter().filter_map(|name| match name {
+        ObjectPropertyKind::ObjectProperty(name)
+            if matches!(name.value, Expression::NumericLiteral(_)) =>
+        {
+            Some(name.key.static_name()?.as_str()?.to_owned())
+        }
+        _ => None,
+    });
+    is_wrapped.then(|| names.collect())
+}
+
 impl<'a> Visit<'a> for Collector<'a> {
+    fn visit_array_expression(&mut self, it: &oxc_ast::ast::ArrayExpression<'a>) {
+        let before = self.imports.len();
+        walk::walk_array_expression(self, it);
+        if let Some(inside) = modules_in_a_bundle(it) {
+            let mut at = 0;
+            self.imports.retain(|import| {
+                at += 1;
+                at <= before || !inside.contains(&import.specifier)
+            });
+        }
+    }
+
     fn visit_identifier_reference(&mut self, it: &oxc_ast::ast::IdentifierReference<'a>) {
         self.usage(it.name.as_str()).whole = true;
     }

@@ -291,6 +291,9 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         only_files: args.files,
                     };
                     let analysis = js::analyze(&root, &options)?;
+                    for note in &analysis.unread {
+                        writeln!(err, "warning: {note}")?;
+                    }
                     let mut issues = analysis.issues;
                     for issue in &mut issues {
                         if let Ok(rel) = root.join(&issue.file).strip_prefix(&cwd) {

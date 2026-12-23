@@ -4,8 +4,12 @@
 )]
 
 mod alias;
+mod builds;
 pub(crate) mod config;
+mod coverage;
+mod depcheck;
 pub(crate) mod fix;
+mod named;
 mod pages;
 mod parse;
 pub(crate) mod plugins;
@@ -53,6 +57,7 @@ pub(crate) struct Analysis {
     pub(crate) fixes: fix::Plan,
     pub(crate) files: usize,
     pub(crate) workspaces: usize,
+    pub(crate) unread: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -249,7 +254,8 @@ fn collect_strings(value: &Json, out: &mut Vec<String>) {
 fn manifest_entries(manifest: &Json) -> Vec<String> {
     let mut out = Vec::new();
     for key in [
-        "main", "module", "browser", "source", "types", "typings", "svelte",
+        "main", "module", "browser", "source", "types", "typings", "svelte", "jsdelivr", "unpkg",
+        "cdn",
     ] {
         if let Some(Json::String(s)) = manifest.get(key) {
             out.push(s.clone());
@@ -1574,6 +1580,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
             }
         }
+        if let Some(toolkit) = ws.manifest.get("10up-toolkit") {
+            let mut names = Vec::new();
+            collect_strings(toolkit, &mut names);
+            let group = named::Group {
+                names,
+                ..named::Group::default()
+            };
+            entries.extend(builds::existing(&ws.dir, &group, false, false));
+        }
         for key in ["lint-staged", "nano-staged", "simple-git-hooks"] {
             if let Some(value) = ws.manifest.get(key) {
                 let mut strings = Vec::new();
@@ -1616,6 +1631,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     );
                 }
                 if is_script(&path) {
+                    entries.extend(builds::named_by_plugin(&plugin.name, &path, &ws.dir));
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path);
                 } else if path.file_name().is_some_and(|n| n != "package.json")
@@ -1649,12 +1665,13 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         }
     }
     let mut parsed_scripts: Vec<(usize, scripts::Parsed, bool)> = Vec::new();
+    let mut read_builds: HashSet<(usize, PathBuf, bool)> = HashSet::new();
     for (index, script, report) in ws_scripts {
         let parsed = scripts::parse(&script);
         if let Some(ws) = workspaces.get(index) {
             if script.contains("vitest") && script.contains("--coverage") {
-                config_texts.push((index, "@vitest/coverage-v8".to_owned()));
-                config_texts.push((index, "@vitest/coverage-istanbul".to_owned()));
+                let providers = coverage::providers(&ws.dir, &script);
+                config_texts.extend(providers.into_iter().map(|name| (index, name)));
             }
             for file in &parsed.files {
                 for path in source_candidates(&ws.dir, file)
@@ -1662,6 +1679,14 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     .chain(source_candidates(root, file))
                 {
                     if is_script(&path) {
+                        let is_config = parsed.configs.contains(file);
+                        if read_builds.insert((index, path.clone(), is_config)) {
+                            entries.extend(if is_config {
+                                builds::named_by_config(&path, &ws.dir)
+                            } else {
+                                builds::named_by_script(&path, &ws.dir)
+                            });
+                        }
                         _ = entries.insert(path);
                         break;
                     }
@@ -1759,18 +1784,24 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             || ws_of(node).is_some_and(|w| w.ignore.matches(&rel_path(&w.dir, &node.path)))
     };
 
+    let root_ignore_files = Patterns::new(&config.root.ignore_files);
     let reachable: HashSet<&PathBuf> = graph.nodes.iter().map(|n| &n.path).collect();
     for (index, set) in project_sets.iter().enumerate() {
         let Some(ws) = workspaces.get(index) else {
             continue;
         };
+        let ignore_files = Patterns::new(&ws.scope.ignore_files);
         for path in set {
             if reachable.contains(path) {
                 continue;
             }
             let rel = rel_path(root, path);
             let ws_rel = rel_path(&ws.dir, path);
-            if root_ignore.matches(&rel) || ws.ignore.matches(&ws_rel) {
+            if root_ignore.matches(&rel)
+                || ws.ignore.matches(&ws_rel)
+                || root_ignore_files.matches(&rel)
+                || ignore_files.matches(&ws_rel)
+            {
                 continue;
             }
             if php.get(index) == Some(&true)
@@ -1818,7 +1849,16 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 pos: pos as usize,
             })
         };
-        let in_file = ws.scope.ignore_exports_used_in_file.unwrap_or(false);
+        let in_file = |export: &parse::Export| {
+            let kind = match export.kind {
+                ExportKind::Variable if export.name != "default" => ExportKind::Unknown,
+                kind => kind,
+            };
+            ws.scope
+                .ignore_exports_used_in_file
+                .as_ref()
+                .is_some_and(|counts| counts.counts(kind.label()))
+        };
         let is_entry = entry_index.contains(&index)
             && !ws
                 .scope
@@ -1860,7 +1900,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     }
                     continue;
                 }
-                if (in_file || export.kind.is_type())
+                if (in_file(export) || export.kind.is_type())
                     && export
                         .local
                         .as_deref()
@@ -2253,6 +2293,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         fixes: plan,
         files: graph.nodes.len(),
         workspaces: workspaces.len(),
+        unread: config.unread,
     })
 }
 

@@ -29,16 +29,45 @@ pub(crate) enum PluginSetting {
     },
 }
 
+#[derive(Debug, Clone)]
+pub(crate) enum UsedInFile {
+    Every(bool),
+    Kinds(Vec<String>),
+}
+
+impl UsedInFile {
+    fn new(value: &Json) -> Self {
+        match value {
+            Json::Object(kinds) => Self::Kinds(
+                kinds
+                    .iter()
+                    .filter(|(_, counts)| counts.as_bool() == Some(true))
+                    .map(|(kind, _)| kind.clone())
+                    .collect(),
+            ),
+            value => Self::Every(value.as_bool() == Some(true)),
+        }
+    }
+
+    pub(crate) fn counts(&self, kind: &str) -> bool {
+        match self {
+            Self::Every(counts) => *counts,
+            Self::Kinds(kinds) => kind != "unknown" && kinds.iter().any(|known| known == kind),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Scope {
     pub(crate) entry: Option<Vec<String>>,
     pub(crate) project: Option<Vec<String>>,
     pub(crate) ignore: Vec<String>,
+    pub(crate) ignore_files: Vec<String>,
     pub(crate) ignore_dependencies: Vec<String>,
     pub(crate) ignore_binaries: Vec<String>,
     pub(crate) ignore_unresolved: Vec<String>,
     pub(crate) ignore_members: Vec<String>,
-    pub(crate) ignore_exports_used_in_file: Option<bool>,
+    pub(crate) ignore_exports_used_in_file: Option<UsedInFile>,
     pub(crate) include_entry_exports: Option<bool>,
     pub(crate) paths: BTreeMap<String, Vec<String>>,
     pub(crate) plugins: BTreeMap<String, PluginSetting>,
@@ -53,9 +82,10 @@ pub(crate) struct KnipConfig {
     pub(crate) exclude: Vec<String>,
     pub(crate) rules: BTreeMap<String, String>,
     pub(crate) ignore_issues: Vec<(String, Vec<String>)>,
+    pub(crate) unread: Vec<String>,
 }
 
-fn strings(value: Option<&Json>) -> Option<Vec<String>> {
+pub(super) fn strings(value: Option<&Json>) -> Option<Vec<String>> {
     match value? {
         Json::String(s) => Some(vec![s.clone()]),
         Json::Array(items) => Some(
@@ -90,24 +120,71 @@ const SCOPE_KEYS: &[&str] = &[
     "tags",
     "ignoreFiles",
     "treatConfigHintsAsErrors",
-    "isIncludeEntryExports",
-    "ignoreCatalogs",
+    "treatTagHintsAsErrors",
+    "asyncCompilers",
+    "cycles",
+    "ignoreGlobalBinaries",
+    "includeSubpathExports",
+    "preprocessor",
+    "preprocessorOptions",
 ];
+
+const UNREAD_KEYS: &[&str] = &[
+    "asyncCompilers",
+    "compilers",
+    "cycles",
+    "ignoreGlobalBinaries",
+    "includeSubpathExports",
+    "preprocessor",
+    "preprocessorOptions",
+    "tags",
+    "treatConfigHintsAsErrors",
+    "treatTagHintsAsErrors",
+];
+
+fn unread(name: &str, value: Option<&Json>) -> Vec<String> {
+    let Some(value) = value else {
+        return vec![format!(
+            "{name} is not a plain object, so rasp does not read it and uses the default settings"
+        )];
+    };
+    let workspaces = value.get("workspaces").and_then(Json::as_object);
+    let keys: std::collections::BTreeSet<&str> = workspaces
+        .into_iter()
+        .flat_map(serde_json::Map::values)
+        .chain([value])
+        .filter_map(Json::as_object)
+        .flat_map(serde_json::Map::keys)
+        .map(String::as_str)
+        .filter(|key| {
+            UNREAD_KEYS.contains(key)
+                || !(SCOPE_KEYS.contains(key) || super::plugins::is_known(key))
+        })
+        .collect();
+    let in_root = workspaces
+        .and_then(|all| all.get(".")?.get("ignoreIssues"))
+        .map(|_| {
+            format!(
+                "{name} sets `ignoreIssues` in the workspace `.`, which knip does not read; set it at the top instead"
+            )
+        });
+    keys.into_iter()
+        .map(|key| format!("{name} sets `{key}`, which rasp does not read"))
+        .chain(in_root)
+        .collect()
+}
 
 fn scope(value: &Json) -> Scope {
     let mut scope = Scope {
         entry: strings(value.get("entry")),
         project: strings(value.get("project")),
         ignore: strings(value.get("ignore")).unwrap_or_default(),
+        ignore_files: strings(value.get("ignoreFiles")).unwrap_or_default(),
         ignore_dependencies: strings(value.get("ignoreDependencies")).unwrap_or_default(),
         ignore_binaries: strings(value.get("ignoreBinaries")).unwrap_or_default(),
         ignore_unresolved: strings(value.get("ignoreUnresolved")).unwrap_or_default(),
         ignore_members: strings(value.get("ignoreMembers")).unwrap_or_default(),
-        ignore_exports_used_in_file: value.get("ignoreExportsUsedInFile").map(|v| match v {
-            Json::Bool(b) => *b,
-            Json::Object(map) => map.values().any(|v| v.as_bool() == Some(true)),
-            _ => false,
-        }),
+        ignore_exports_used_in_file: value.get("ignoreExportsUsedInFile").map(UsedInFile::new),
         include_entry_exports: value.get("includeEntryExports").and_then(Json::as_bool),
         ..Scope::default()
     };
@@ -195,15 +272,19 @@ pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
             }
         }
     }
-    let Some((_, value)) = found else {
-        return Ok(KnipConfig::default());
+    let Some((path, value)) = found else {
+        return Ok(super::depcheck::load(root).unwrap_or_default());
     };
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let mut unread = unread(&name, value.as_ref());
+    unread.extend(super::depcheck::left_unread(root, &name));
     let value = value.unwrap_or(Json::Null);
     let mut config = KnipConfig {
         root: scope(&value),
         ignore_workspaces: strings(value.get("ignoreWorkspaces")).unwrap_or_default(),
         include: strings(value.get("include")).unwrap_or_default(),
         exclude: strings(value.get("exclude")).unwrap_or_default(),
+        unread,
         ..KnipConfig::default()
     };
     if let Some(Json::Object(rules)) = value.get("rules") {
@@ -223,6 +304,16 @@ pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
     if let Some(Json::Object(workspaces)) = value.get("workspaces") {
         for (pattern, ws) in workspaces {
             config.workspaces.push((pattern.clone(), scope(ws)));
+            if let Some(Json::Object(issues)) = ws.get("ignoreIssues")
+                && pattern != "."
+            {
+                config
+                    .ignore_issues
+                    .extend(issues.iter().map(|(file, types)| {
+                        let file = format!("{pattern}/{file}");
+                        (file, strings(Some(types)).unwrap_or_default())
+                    }));
+            }
         }
     }
     if let Some(root_scope) = config
@@ -244,6 +335,7 @@ fn merge(base: &mut Scope, extra: &Scope) {
         base.project.clone_from(&extra.project);
     }
     base.ignore.extend(extra.ignore.iter().cloned());
+    base.ignore_files.extend(extra.ignore_files.iter().cloned());
     base.ignore_dependencies
         .extend(extra.ignore_dependencies.iter().cloned());
     base.ignore_binaries
@@ -253,7 +345,8 @@ fn merge(base: &mut Scope, extra: &Scope) {
     base.ignore_members
         .extend(extra.ignore_members.iter().cloned());
     if extra.ignore_exports_used_in_file.is_some() {
-        base.ignore_exports_used_in_file = extra.ignore_exports_used_in_file;
+        base.ignore_exports_used_in_file
+            .clone_from(&extra.ignore_exports_used_in_file);
     }
     if extra.include_entry_exports.is_some() {
         base.include_entry_exports = extra.include_entry_exports;
@@ -283,7 +376,7 @@ impl KnipConfig {
             ignore_binaries: self.root.ignore_binaries.clone(),
             ignore_unresolved: self.root.ignore_unresolved.clone(),
             ignore_members: self.root.ignore_members.clone(),
-            ignore_exports_used_in_file: self.root.ignore_exports_used_in_file,
+            ignore_exports_used_in_file: self.root.ignore_exports_used_in_file.clone(),
             include_entry_exports: self.root.include_entry_exports,
             paths: self.root.paths.clone(),
             plugins: self

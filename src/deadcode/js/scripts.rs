@@ -3,6 +3,7 @@ pub(crate) struct Parsed {
     pub(crate) binaries: Vec<String>,
     pub(crate) optional_binaries: Vec<String>,
     pub(crate) files: Vec<String>,
+    pub(crate) configs: Vec<String>,
     pub(crate) packages: Vec<String>,
 }
 
@@ -23,6 +24,15 @@ const RUNNERS: &[&str] = &[
     "zx",
     "sucrase-node",
     "node-dev",
+];
+
+const BUNDLERS: &[&str] = &[
+    "10up-toolkit",
+    "encore",
+    "swc",
+    "uglifyjs",
+    "vp",
+    "wp-scripts",
 ];
 
 const WRAPPERS: &[&str] = &[
@@ -282,11 +292,10 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 parsed
                     .optional_binaries
                     .push(name.rsplit('/').next().unwrap_or(name).to_owned());
-                command_into(
-                    args.get(index..).unwrap_or(&[]),
-                    &mut Parsed::default(),
-                    depth + 1,
-                );
+                let mut inner = Parsed::default();
+                command_into(args.get(index..).unwrap_or(&[]), &mut inner, depth + 1);
+                parsed.files.extend(inner.files);
+                parsed.configs.extend(inner.configs);
             }
         }
         "npm" | "pnpm" | "yarn" => {
@@ -330,7 +339,56 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 }
             }
         }
-        _ => parsed.binaries.push(binary.to_owned()),
+        _ => {
+            parsed.binaries.push(binary.to_owned());
+            if BUNDLERS.contains(&binary) || super::builds::is_bundler(binary) {
+                bundler_args(args, parsed);
+            }
+        }
+    }
+}
+
+const OUTPUT_FLAGS: &[&str] = &[
+    "-d",
+    "-o",
+    "--file",
+    "--out-file",
+    "--outdir",
+    "--outfile",
+    "--output",
+    "--output-file",
+    "--output-filename",
+];
+
+pub(crate) fn named_configs(script: &str) -> Vec<String> {
+    tokenize(script)
+        .iter()
+        .flat_map(|command| {
+            let next = command.iter().skip(1).map(String::as_str).chain([""]);
+            command.iter().zip(next).filter_map(|(arg, next)| {
+                if matches!(arg.as_str(), "-c" | "--config") {
+                    return Some(next.to_owned());
+                }
+                arg.strip_prefix("--config=").map(str::to_owned)
+            })
+        })
+        .collect()
+}
+
+fn bundler_args(args: &[String], parsed: &mut Parsed) {
+    let mut before = "";
+    for arg in args {
+        let (option, value) = arg
+            .split_once('=')
+            .filter(|(option, _)| option.starts_with('-'))
+            .unwrap_or((before, arg));
+        if is_script_file(value) && !OUTPUT_FLAGS.contains(&option) {
+            parsed.files.push(value.to_owned());
+            if matches!(option, "-c" | "--config") {
+                parsed.configs.push(value.to_owned());
+            }
+        }
+        before = arg;
     }
 }
 
