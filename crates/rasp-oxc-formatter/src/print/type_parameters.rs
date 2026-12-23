@@ -9,7 +9,7 @@ use crate::{
     formatter::{
         JsFormatContext, JsFormatter,
         prelude::*,
-        trivia::{DanglingIndentMode, FormatDanglingComments},
+        trivia::{DanglingIndentMode, FormatDanglingComments, FormatLeadingComments},
     },
     options::{FormatTrailingCommas, TrailingSeparator},
     utils::{
@@ -142,6 +142,10 @@ impl<'a, 'b> FormatTSTypeParameters<'a, 'b> {
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatTSTypeParameters<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let params = self.decl.params();
+        let comments = f.context().comments().comments_before(self.decl.span.start);
+        if !comments.iter().any(Comment::preceded_by_newline) {
+            write!(f, FormatLeadingComments::Comments(comments));
+        }
         if params.is_empty() && self.options.is_type_or_interface_decl {
             write!(f, "<>");
         } else {

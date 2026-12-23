@@ -20,6 +20,12 @@ constructor /** three
 four */ (g) { h } }
 ";
 
+const COMMENTS_IN_FRONT_OF_TYPE_PARAMETERS: &str = "class A /* one */ <T> extends B {}
+interface C/* two */ <T, U> {}
+d/* three */ <T>(e);
+new F/* four */ <T>(g);
+";
+
 const BLOCK_COMMENTS_AROUND_A_UNION: &str = "export type A = /**
  * one
  */ | \"b\" /**
@@ -1520,6 +1526,11 @@ fn a_comment_behind_an_arrow_does_not_indent_the_body() {
 #[test]
 fn a_comment_of_several_lines_behind_a_method_name_keeps_the_parameters_together() {
     assert_matches_prettier("a.js", BLOCK_COMMENTS_BEHIND_A_METHOD_NAME);
+}
+
+#[test]
+fn a_comment_in_front_of_type_parameters_stays_there() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_FRONT_OF_TYPE_PARAMETERS);
 }
 
 #[test]

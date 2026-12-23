@@ -1,6 +1,6 @@
 use oxc_ast::{
     Comment,
-    ast::{CallExpression, NewExpression, Statement},
+    ast::{CallExpression, NewExpression, Statement, TSTypeParameterInstantiation},
 };
 use oxc_formatter_core::Format;
 use oxc_span::GetSpan;
@@ -158,17 +158,31 @@ pub struct FormatConstructor<'b, 'a>(pub &'b AstNode<'b, 'a, NewExpression<'a>>)
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatConstructor<'_, 'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
-        write_comments_before_arguments(comments_kept_by_constructor(self.0, f), f);
+        let comments = comments_kept_by_constructor(self.0, f);
+        write_comments_before_arguments(comments, self.0.type_arguments.as_deref(), f);
         write_boundary_behind_line_comment(f);
     }
 }
 
 pub fn write_comments_kept_by_callee(call: &CallExpression<'_>, f: &mut JsFormatter<'_, '_>) {
     let comments = comments_kept_by_callee(call, f);
-    write_comments_before_arguments(comments, f);
+    write_comments_before_arguments(comments, call.type_arguments.as_deref(), f);
 }
 
-fn write_comments_before_arguments<'a>(comments: &'a [Comment], f: &mut JsFormatter<'_, 'a>) {
+fn write_comments_before_arguments<'a>(
+    comments: &'a [Comment],
+    type_arguments: Option<&TSTypeParameterInstantiation<'_>>,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    if type_arguments.is_some_and(|arguments| {
+        comments.last().is_some_and(|comment| comment.span.end <= arguments.span.start)
+    }) && !comments
+        .iter()
+        .any(|comment| comment.preceded_by_newline() || comment.followed_by_newline())
+    {
+        // They lead the type arguments
+        return;
+    }
     if comments.iter().any(Comment::preceded_by_newline) {
         write_comments_between_blocks(comments, f);
     } else if !comments.is_empty() {
