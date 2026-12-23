@@ -1,9 +1,17 @@
 use super::Parser;
 use super::annotations::Mode;
 use super::declarations::{Name, Place};
-use super::sets::*;
+use super::sets::{
+    EMPTY, EXPRESSION_FIRST, LAMBDA_DESTRUCTURING_FOLLOW, LAMBDA_DESTRUCTURING_RECOVERY,
+    STATEMENT_FIRST, STATEMENT_QUICK_RECOVERY,
+};
 use crate::builder::{Binder, Marker};
-use crate::kind::*;
+use crate::kind::{
+    ANNOTATED_EXPRESSION, ARROW, AT, BLOCK, COLON, COMMA, DESTRUCTURING_DECLARATION,
+    EOL_OR_SEMICOLON, FUN_KEYWORD, FUNCTION_LITERAL, IDENTIFIER, KindSet, LAMBDA_EXPRESSION,
+    LBRACE, LBRACKET, LPAR, OBJECT_KEYWORD, PROPERTY, RBRACE, SCRIPT_INITIALIZER, SEMICOLON,
+    VALUE_PARAMETER, VALUE_PARAMETER_LIST,
+};
 
 impl Parser<'_> {
     pub(super) fn parse_statements(&mut self, script: bool) {

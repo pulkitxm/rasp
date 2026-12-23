@@ -72,6 +72,10 @@ pub struct Failure {
 }
 
 #[derive(Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "every flag is one thing a rule asks of the run"
+)]
 pub struct Emitter {
     autocorrect: bool,
     rule: &'static str,
@@ -554,7 +558,7 @@ impl<'a> Session<'a> {
         tree.refresh_offsets();
         budget.check(tree.memory()).map_err(limited)?;
         let mut config = config.clone();
-        config.file_path = path.to_owned();
+        path.clone_into(&mut config.file_path);
         let selected: Vec<&'static Definition> = if config.rule_execution("ktlint") == Some(false) {
             Vec::new()
         } else {
@@ -673,6 +677,7 @@ impl<'a> Session<'a> {
     }
 }
 
+#[must_use]
 pub fn lint_once(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<Failure>) {
     lint_into(Emitter::default(), source, path, config)
 }
@@ -1068,6 +1073,7 @@ fn lint_safely(source: &str, path: &str, mut config: Config) -> (Vec<Finding>, O
     (Vec::new(), crash)
 }
 
+#[must_use]
 pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<Failure>) {
     let mut config = config.clone();
     config.budget = Budget::new(config.limits);

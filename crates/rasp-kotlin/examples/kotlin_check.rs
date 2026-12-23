@@ -137,9 +137,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let path = virtual_path(config, file);
                     let result = match loader.load(&path) {
-                        Ok(mut loaded) => {
-                            loaded.only.clone_from(&only);
-                            check(mode, file, &path, &loaded)
+                        Ok(mut settings) => {
+                            settings.only.clone_from(&only);
+                            check(mode, file, &path, &settings)
                                 .unwrap_or_else(|error| format!("== {file}\nEXC {error}\n"))
                         }
                         Err(error) => format!("== {file}\nEXC {error}\n"),

@@ -44,7 +44,7 @@ impl Rule for TrailingCommaOnCallSiteRule {
     }
 
     fn before_first_node(&mut self, config: &Config) {
-        self.allowed = config.boolean("ij_kotlin_allow_trailing_comma_on_call_site", &ALLOWED);
+        self.allowed = config.boolean("ij_kotlin_allow_trailing_comma_on_call_site", ALLOWED);
     }
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {

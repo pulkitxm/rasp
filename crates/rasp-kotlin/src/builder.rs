@@ -2,7 +2,12 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use crate::budget::{Budget, Limit};
-use crate::kind::*;
+use crate::kind::{
+    BLOCK, BLOCK_COMMENT, COLON, COMMENTS, CONSTRUCTOR_DELEGATION_CALL,
+    CONSTRUCTOR_DELEGATION_REFERENCE, DANGLING_NEWLINE, DOT, ELVIS, EOF, EOL_COMMENT,
+    ERROR_ELEMENT, ERROR_SAFE_ACCESS, EXCL, EXCLEXCL, IDENTIFIER, KDOC, Kind, KindSet,
+    LAMBDA_EXPRESSION, LBRACE, OR, QUEST, RBRACE, SAFE_ACCESS, SHEBANG_COMMENT, WHITE_SPACE,
+};
 use crate::lexer::{Tokens, lex, offset};
 use crate::tree::{Node, Tree};
 
@@ -702,10 +707,10 @@ impl<'a> Builder<'a> {
             }
             Binder::AllTrailingComments => end - usize::from(kinds.last() == Some(&WHITE_SPACE)),
             Binder::Shebang => {
-                if kinds.first() != Some(&SHEBANG_COMMENT) {
-                    begin
-                } else {
+                if kinds.first() == Some(&SHEBANG_COMMENT) {
                     begin + 1 + usize::from(kinds.get(1) == Some(&WHITE_SPACE))
+                } else {
+                    begin
                 }
             }
         }

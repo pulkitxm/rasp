@@ -109,6 +109,10 @@ mod wrapping;
 
 use crate::engine::Rule;
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "every flag is one property of a ktlint rule"
+)]
 pub struct Definition {
     pub id: &'static str,
     pub experimental: bool,

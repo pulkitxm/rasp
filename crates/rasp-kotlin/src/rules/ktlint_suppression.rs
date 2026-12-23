@@ -97,8 +97,7 @@ fn is_ktlint_id(text: &str) -> bool {
 
 fn directive(tree: &Tree, node: Node) -> Option<Directive> {
     let text = match tree.kind(node) {
-        EOL_COMMENT => tree.leaf_text(node),
-        BLOCK_COMMENT => tree.leaf_text(node),
+        EOL_COMMENT | BLOCK_COMMENT => tree.leaf_text(node),
         _ => return None,
     };
     let content = if tree.kind(node) == EOL_COMMENT {
@@ -296,13 +295,12 @@ fn existing(tree: &Tree, annotation: Node) -> BTreeSet<String> {
             VALUE_ARGUMENT,
         ),
     };
-    list.map(|list| {
+    list.map_or_default(|list| {
         tree.children(list)
             .filter(|child| tree.kind(*child) == kind)
             .map(|child| tree.text(child).into_owned())
             .collect()
     })
-    .unwrap_or_default()
 }
 
 fn joined(suppressions: &BTreeSet<String>) -> String {
@@ -440,22 +438,22 @@ impl KtlintSuppressionRule {
                 .is_none_or(|only| only.iter().any(|rule| rule == id))
     }
 
-    fn visit_annotation(&self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
+    fn visit_annotation(&self, tree: &mut Tree, node: Node, emitter: &mut Emitter) {
         if !is_ktlint_id(&tree.text(node)) {
-            return Ok(());
+            return;
         }
         let Some(argument) = tree.find_parent(node, VALUE_ARGUMENT) else {
-            return Ok(());
+            return;
         };
         let annotated = tree.is_any_kind(argument, &[ANNOTATION, ANNOTATION_ENTRY])
             || tree
                 .parents(argument)
                 .any(|parent| matches!(tree.kind(parent), ANNOTATION | ANNOTATION_ENTRY));
         if !annotated {
-            return Ok(());
+            return;
         }
         let Some(entry) = tree.find_descendant(node, LITERAL_STRING_TEMPLATE_ENTRY) else {
-            return Ok(());
+            return;
         };
         let text = tree.text(entry).into_owned();
         let full = fully_qualified(&text);
@@ -490,7 +488,6 @@ impl KtlintSuppressionRule {
                 tree.replace_with(entry, new);
             }
         }
-        Ok(())
     }
 
     fn changes(&self, rules: &str) -> Vec<Change> {
@@ -578,7 +575,8 @@ impl Rule for KtlintSuppressionRule {
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if tree.kind(node) == STRING_TEMPLATE {
-            return self.visit_annotation(tree, node, emitter);
+            self.visit_annotation(tree, node, emitter);
+            return Ok(());
         }
         let Some(found) = directive(tree, node) else {
             return Ok(());

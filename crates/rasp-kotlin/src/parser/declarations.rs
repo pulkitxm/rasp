@@ -1,8 +1,20 @@
 use super::Parser;
 use super::annotations::{Mode, Modifiers};
-use super::sets::*;
+use super::sets::{
+    EMPTY, FUNCTION_NAME_FOLLOW, FUNCTION_NAME_RECOVERY, OUT_OF_RECEIVER, PARAMETERS_FOLLOW,
+    RECEIVER_TERMINATORS, TOP_LEVEL_DECLARATION_FIRST, TYPE_FIRST, TYPE_PARAMETER_RECOVERY,
+};
 use crate::builder::{Binder, Marker};
-use crate::kind::*;
+use crate::kind::{
+    AS_KEYWORD, BLOCK, BLOCK_COMMENT, CLASS_KEYWORD, COLON, COMMA, CONTRACT_EFFECT,
+    CONTRACT_EFFECT_LIST, CONTRACT_KEYWORD, DOT, DOT_QUALIFIED_EXPRESSION, EOL_OR_SEMICOLON, EQ,
+    ERROR_SAFE_ACCESS, FILE, FUN, FUN_KEYWORD, GT, IDENTIFIER, IMPORT_ALIAS, IMPORT_DIRECTIVE,
+    IMPORT_KEYWORD, IMPORT_LIST, INTERFACE_KEYWORD, KDOC, Kind, KindSet, LBRACE, LBRACKET, LPAR,
+    LT, MUL, OBJECT_KEYWORD, OR, PACKAGE_DIRECTIVE, PACKAGE_KEYWORD, QUEST, RBRACE, RBRACKET,
+    REFERENCE_EXPRESSION, RPAR, SAFE_ACCESS, SCRIPT, SEMICOLON, TYPE_CONSTRAINT,
+    TYPE_CONSTRAINT_LIST, TYPE_PARAMETER, TYPE_PARAMETER_LIST, TYPEALIAS, TYPEALIAS_KEYWORD,
+    VAL_KEYWORD, VAR_KEYWORD, WHERE_KEYWORD,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Place {
@@ -19,6 +31,10 @@ pub enum Name {
 }
 
 #[derive(Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "every flag is one part of the class grammar"
+)]
 pub struct ClassRules {
     pub object: bool,
     pub name: Name,

@@ -687,9 +687,15 @@ impl KindSet {
 
     #[must_use]
     pub const fn or(self, other: Self) -> Self {
-        let [a, b, c, d, e] = self.0;
-        let [f, g, h, i, j] = other.0;
-        Self([a | f, b | g, c | h, d | i, e | j])
+        let [left0, left1, left2, left3, left4] = self.0;
+        let [right0, right1, right2, right3, right4] = other.0;
+        Self([
+            left0 | right0,
+            left1 | right1,
+            left2 | right2,
+            left3 | right3,
+            left4 | right4,
+        ])
     }
 
     #[must_use]

@@ -337,11 +337,11 @@ impl NoUnusedImportsRule {
         let Some(name) = import.path.imported_name().map(clean) else {
             return false;
         };
-        !self.direct_references.contains(&name)
-            && !self.qualified_references.contains(&name)
-            && !OPERATORS.contains(&name.as_str())
-            && !is_component(&name)
-            && !(self.has_by_keyword && import.name.ends_with(".provideDelegate"))
+        !(self.direct_references.contains(&name)
+            || self.qualified_references.contains(&name)
+            || OPERATORS.contains(&name.as_str())
+            || is_component(&name)
+            || self.has_by_keyword && import.name.ends_with(".provideDelegate"))
     }
 }
 

@@ -8,6 +8,14 @@ type Shape = (&'static str, fn(usize) -> String);
 
 const PATH: &str = "/nowhere/A.kt";
 
+fn numbered(count: usize, line: impl Fn(usize) -> String, is_reversed: bool) -> String {
+    let mut lines: Vec<String> = (0..count).map(line).collect();
+    if is_reversed {
+        lines.reverse();
+    }
+    lines.concat()
+}
+
 const SHAPES: &[Shape] = &[
     ("list", |n| {
         format!("val a = listOf({})\n", vec!["1"; n].join(","))
@@ -42,19 +50,11 @@ const SHAPES: &[Shape] = &[
     ("properties", |n| "val a=1\n".repeat(n)),
     ("classes", |n| "class A(val b:Int){}\n".repeat(n)),
     ("imports", |n| {
-        (0..n)
-            .rev()
-            .map(|index| format!("import a.b{index}\n"))
-            .collect()
+        numbered(n, |index| format!("import a.b{index}\n"), true)
     }),
     ("used_imports", |n| {
-        let imports: String = (0..n)
-            .rev()
-            .map(|index| format!("import a.B{index}\n"))
-            .collect();
-        let uses: String = (0..n)
-            .map(|index| format!("val b{index} = B{index}()\n"))
-            .collect();
+        let imports = numbered(n, |index| format!("import a.B{index}\n"), true);
+        let uses = numbered(n, |index| format!("val b{index} = B{index}()\n"), false);
         format!("{imports}\n{uses}")
     }),
     ("when", |n| {
@@ -201,10 +201,10 @@ fn main() {
             .unwrap_or(default)
     };
     let (size, factor) = (number(0, 2_000), number(1, 4));
+    let growth = u32::try_from(factor).map_or(f64::INFINITY, f64::from);
     let only: Vec<&str> = args
         .get(2)
-        .map(|names| names.split(',').filter(|name| !name.is_empty()).collect())
-        .unwrap_or_default();
+        .map_or_default(|names| names.split(',').filter(|name| !name.is_empty()).collect());
     let rules: Vec<String> = args.get(3).map_or_else(Vec::new, |file| {
         std::fs::read_to_string(file)
             .unwrap_or_default()
@@ -236,6 +236,6 @@ fn main() {
             after[1] / before[1],
             failed.unwrap_or_default()
         );
-        slow_rules(&small, &large, number(1, 4) as f64, &config, &rules);
+        slow_rules(&small, &large, growth, &config, &rules);
     }
 }

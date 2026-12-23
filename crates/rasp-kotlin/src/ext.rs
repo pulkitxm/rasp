@@ -412,14 +412,12 @@ impl Tree {
 
     #[must_use]
     pub fn indent_without_newline(&self, node: Node) -> String {
-        self.indent_leaf(node)
-            .map(|leaf| {
-                let text = self.leaf_text(leaf);
-                text.rsplit_once('\n')
-                    .map_or(text, |(_, last)| last)
-                    .to_owned()
-            })
-            .unwrap_or_default()
+        self.indent_leaf(node).map_or_default(|leaf| {
+            let text = self.leaf_text(leaf);
+            text.rsplit_once('\n')
+                .map_or(text, |(_, last)| last)
+                .to_owned()
+        })
     }
 
     #[must_use]

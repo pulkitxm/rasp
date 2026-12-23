@@ -146,7 +146,10 @@ impl Rule for FilenameRule {
             return Ok(());
         }
         emitter.stop();
-        if !self.path.ends_with(".kt") || self.path.ends_with("package.kt") {
+        let is_source = std::path::Path::new(&self.path)
+            .extension()
+            .is_some_and(|extension| extension == "kt");
+        if !is_source || self.path.ends_with("package.kt") {
             return Ok(());
         }
         let name = base_name(&self.path);

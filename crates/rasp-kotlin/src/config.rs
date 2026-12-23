@@ -216,6 +216,7 @@ impl Config {
         config
     }
 
+    #[must_use]
     pub fn has(&self, name: &str) -> bool {
         self.properties.contains_key(name)
     }
@@ -229,7 +230,7 @@ impl Config {
     }
 
     #[must_use]
-    pub fn boolean(&self, name: &str, defaults: &Defaults<bool>) -> bool {
+    pub fn boolean(&self, name: &str, defaults: Defaults<bool>) -> bool {
         match self.property(name) {
             None => defaults.pick(self.code_style),
             Some(value) if value.eq_ignore_ascii_case("true") => true,
@@ -277,7 +278,7 @@ impl Config {
 
     #[must_use]
     pub fn insert_final_newline(&self) -> bool {
-        self.boolean("insert_final_newline", &Defaults::all(true))
+        self.boolean("insert_final_newline", Defaults::all(true))
     }
 
     #[must_use]
@@ -351,6 +352,7 @@ impl Config {
         }
     }
 
+    #[must_use]
     pub fn rule_execution(&self, name: &str) -> Option<bool> {
         self.properties
             .get(name)

@@ -130,12 +130,11 @@ impl Tree {
 
     #[inline]
     fn read<T>(&self, node: Node, read: impl FnOnce(&Data) -> T) -> T {
-        match self.nodes.get(node.index()) {
-            Some(data) => read(data),
-            None => {
-                self.crash();
-                read(&DETACHED)
-            }
+        if let Some(data) = self.nodes.get(node.index()) {
+            read(data)
+        } else {
+            self.crash();
+            read(&DETACHED)
         }
     }
 
@@ -779,12 +778,11 @@ impl Iterator for Descendants<'_> {
                 self.current = Some(next);
                 return Some(next);
             }
-            match self.tree.parent(node) {
-                Some(parent) => node = parent,
-                None => {
-                    self.current = None;
-                    return None;
-                }
+            if let Some(parent) = self.tree.parent(node) {
+                node = parent;
+            } else {
+                self.current = None;
+                return None;
             }
         }
     }

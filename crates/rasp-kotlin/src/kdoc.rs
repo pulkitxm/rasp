@@ -1,6 +1,11 @@
 use crate::budget::Budget;
 use crate::builder::{Builder, Leaves, Marker, Output};
-use crate::kind::*;
+use crate::kind::{
+    BAD_CHARACTER, DOT, IDENTIFIER, KDOC, KDOC_CODE_BLOCK_TEXT, KDOC_CODE_SPAN_TEXT, KDOC_END,
+    KDOC_LEADING_ASTERISK, KDOC_LPAR, KDOC_MARKDOWN_ESCAPED_CHAR, KDOC_MARKDOWN_LINK, KDOC_NAME,
+    KDOC_RPAR, KDOC_SECTION, KDOC_START, KDOC_TAG, KDOC_TAG_NAME, KDOC_TEXT, Kind, KindSet,
+    LBRACKET, RBRACKET, WHITE_SPACE,
+};
 use crate::lexer::{HARD_KEYWORDS, is_java_letter, quoted_name_end, run_length};
 use crate::tree::{Node, Tree};
 
@@ -121,7 +126,7 @@ impl<'a> Lexer<'a> {
     fn plain_identifier_end(&self, position: usize) -> Option<usize> {
         let mut end = position;
         for c in self.text.get(position..)?.chars() {
-            if !is_java_letter(c) && !(end > position && c.is_ascii_digit()) {
+            if !(is_java_letter(c) || end > position && c.is_ascii_digit()) {
                 break;
             }
             end += c.len_utf8();
@@ -170,9 +175,9 @@ impl<'a> Lexer<'a> {
         let start = self.position;
         let byte = self.byte(start);
         if byte == b'*' {
-            let stars = run_length(self.bytes, start, b'*');
-            if self.byte(start + stars) == b'/' {
-                return (self.closing_kind(start + stars + 1), stars + 1);
+            let asterisks = run_length(self.bytes, start, b'*');
+            if self.byte(start + asterisks) == b'/' {
+                return (self.closing_kind(start + asterisks + 1), asterisks + 1);
             }
             if let Some(state) = self.after_asterisks() {
                 if state == State::CodeSpanContents {
@@ -180,7 +185,7 @@ impl<'a> Lexer<'a> {
                 } else {
                     self.state = state;
                 }
-                return (KDOC_LEADING_ASTERISK, stars);
+                return (KDOC_LEADING_ASTERISK, asterisks);
             }
         }
         match self.state {

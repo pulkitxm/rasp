@@ -75,7 +75,7 @@ impl Rule for BlankLineBetweenWhenConditions {
     fn before_first_node(&mut self, config: &Config) {
         self.add_blank_lines = config.boolean(
             "ij_kotlin_line_break_after_multiline_when_entry",
-            &Defaults::all(true),
+            Defaults::all(true),
         );
     }
 

@@ -10,7 +10,11 @@ mod types;
 use crate::budget::{Budget, Limit};
 use crate::builder::{Binder, Builder, Chunk, Frame, Leaves, Marker, Output};
 use crate::kdoc::Documentation;
-use crate::kind::*;
+use crate::kind::{
+    AS_SAFE, BAD_CHARACTER, BLOCK, COMMENTS, EOL_OR_SEMICOLON, ERROR_ELEMENT, IDENTIFIER, KDOC,
+    Kind, KindSet, LBRACE, NOT_IN, NOT_IS, RBRACE, SEMICOLON, VAL_KEYWORD, VAR_KEYWORD,
+    WHITE_SPACE,
+};
 use crate::lexer::{HARD_KEYWORDS, SOFT_KEYWORDS, keyword, offset};
 use crate::tree::{Node, Tree};
 
@@ -98,7 +102,7 @@ fn matching_braces(kinds: &[Kind]) -> Vec<u32> {
     closing
 }
 
-impl<'a> Parser<'a> {
+impl Parser<'_> {
     fn build(&mut self) -> Tree {
         let mut tree = Tree::new(self.builder.text);
         let mut stack = Vec::new();

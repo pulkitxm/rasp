@@ -37,6 +37,7 @@ impl Rule for PropertyWrappingRule {
                 CALL_EXPRESSION,
             ],
             emitter,
-        )
+        );
+        Ok(())
     }
 }

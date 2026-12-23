@@ -112,11 +112,11 @@ impl Rule for IndentationRule {
         self.code_style = config.code_style;
         self.indent_arrow_on_new_line = config.boolean(
             "ij_kotlin_indent_before_arrow_on_new_line",
-            &Defaults::all(false),
+            Defaults::all(false),
         );
         self.indent_explicit_constructor = config.boolean(
             "ktlint_indent_explicit_constructor",
-            &Defaults {
+            Defaults {
                 invalid: true,
                 official: true,
                 intellij: false,

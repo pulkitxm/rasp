@@ -18,10 +18,8 @@ pub struct MaxLineLengthRule {
 impl Rule for MaxLineLengthRule {
     fn before_first_node(&mut self, config: &Config) {
         self.max_line_length = config.max_line_length();
-        self.ignore_back_ticked_identifier = config.boolean(
-            "ktlint_ignore_back_ticked_identifier",
-            &Defaults::all(false),
-        );
+        self.ignore_back_ticked_identifier =
+            config.boolean("ktlint_ignore_back_ticked_identifier", Defaults::all(false));
     }
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {

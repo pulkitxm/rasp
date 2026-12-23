@@ -318,8 +318,7 @@ fn separate_annotation_array(tree: &mut Tree, array: Node, emitter: &mut Emitter
         let before = tree
             .parent(parent)
             .and_then(|declaration| tree.prev(declaration))
-            .map(|node| tree.text(node))
-            .unwrap_or_default();
+            .map_or_default(|node| tree.text(node));
         let indent = before.rsplit_once('\n').map_or(&*before, |(_, last)| last);
         let indent = format!("\n{indent}");
         let precedes_entry = tree

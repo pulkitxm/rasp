@@ -51,7 +51,7 @@ fn run() -> std::io::Result<()> {
     let mut out = std::io::stdout().lock();
     let parsed = |path: &str| -> std::io::Result<String> {
         let text = normalised(&std::fs::read(path)?);
-        Ok(dump(&parse(&text, path.ends_with(".kts"))))
+        Ok(dump(&parse(&text, is_script(path))))
     };
     match arguments.as_slice() {
         [flag, list] if flag == "-l" => {
@@ -68,7 +68,7 @@ fn run() -> std::io::Result<()> {
         [flag, list] if flag == "-t" => {
             let mut texts = Vec::new();
             for path in std::fs::read_to_string(list)?.lines() {
-                texts.push((normalised(&std::fs::read(path)?), path.ends_with(".kts")));
+                texts.push((normalised(&std::fs::read(path)?), is_script(path)));
             }
             let bytes: usize = texts.iter().map(|(text, _)| text.len()).sum();
             let start = std::time::Instant::now();
@@ -82,6 +82,12 @@ fn run() -> std::io::Result<()> {
         _ => writeln!(out, "usage: kotlin_ast FILE | -l LIST | -t LIST")?,
     }
     Ok(())
+}
+
+fn is_script(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension == "kts")
 }
 
 fn main() -> std::io::Result<()> {

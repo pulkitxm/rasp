@@ -274,7 +274,7 @@ impl Rule for TrailingCommaOnDeclarationSiteRule {
     }
 
     fn before_first_node(&mut self, config: &Config) {
-        self.allowed = config.boolean("ij_kotlin_allow_trailing_comma", &ALLOWED);
+        self.allowed = config.boolean("ij_kotlin_allow_trailing_comma", ALLOWED);
         self.indent = config.indent_config();
     }
 

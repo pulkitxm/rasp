@@ -74,9 +74,9 @@ impl ContextWrapping {
         kind: &ContextKind,
         emitter: &mut Emitter,
     ) -> Flow {
-        let last = tree.last_child_leaf_or_self(list);
+        let end = tree.last_child_leaf_or_self(list);
         let next = tree
-            .next_leaf_where(last, |leaf| {
+            .next_leaf_where(end, |leaf| {
                 !tree.is_white_space_without_newline(leaf) && !tree.is_part_of_comment(leaf)
             })
             .filter(|leaf| !tree.is_white_space_with_newline(*leaf));

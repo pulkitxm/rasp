@@ -190,9 +190,9 @@ impl Rule for ClassNamingRule {
             return Ok(());
         };
         let name = tree.leaf_text(identifier);
-        if !is_pascal_case(name)
-            && !(self.allow_backticks && is_backticked(name))
-            && !is_keyword(name)
+        if !(is_pascal_case(name)
+            || self.allow_backticks && is_backticked(name)
+            || is_keyword(name))
         {
             emitter.report(
                 tree.start(identifier),

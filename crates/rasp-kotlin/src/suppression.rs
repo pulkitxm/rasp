@@ -78,7 +78,7 @@ impl Suppressions {
     pub fn new(config: &Config) -> Self {
         let tag = |name: &str, default: &str| config.property(name).unwrap_or(default).to_owned();
         let tags = config
-            .boolean("ij_formatter_tags_enabled", &Defaults::all(false))
+            .boolean("ij_formatter_tags_enabled", Defaults::all(false))
             .then(|| {
                 (
                     tag("ij_formatter_off_tag", "@formatter:off"),

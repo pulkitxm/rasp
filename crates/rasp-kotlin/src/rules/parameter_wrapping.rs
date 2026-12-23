@@ -73,9 +73,9 @@ impl DeclarationWrapping {
         declaration: Declaration,
         children: &[Kind],
         emitter: &mut Emitter,
-    ) -> Flow {
+    ) {
         if self.max_line_length == MAX_LINE_LENGTH_OFF {
-            return Ok(());
+            return;
         }
         let from = first_node_on_line_of_identifier(tree, node);
         let too_long = children
@@ -89,7 +89,6 @@ impl DeclarationWrapping {
         if let Some(child) = too_long {
             self.wrap(tree, child, declaration, emitter);
         }
-        Ok(())
     }
 
     fn wrap(&self, tree: &mut Tree, child: Node, declaration: Declaration, emitter: &mut Emitter) {
@@ -132,6 +131,7 @@ impl Rule for ParameterWrappingRule {
             Declaration::Parameter,
             &[COLON, TYPE_REFERENCE, EQ, CALL_EXPRESSION],
             emitter,
-        )
+        );
+        Ok(())
     }
 }

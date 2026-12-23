@@ -377,11 +377,12 @@ fn case(random: &mut Random, seeds: &[String]) -> Case {
 
 fn config(case: &Case, folder: &Path) -> Option<Config> {
     let mut config = if case.is_read {
-        let lines: String = case
+        let lines = case
             .properties
             .iter()
-            .map(|(key, value)| format!("{key} = {value}\n"))
-            .collect();
+            .fold(String::new(), |lines, (key, value)| {
+                lines + key + " = " + value + "\n"
+            });
         let text = format!("root = true\n[*.{{kt,kts}}]\n{lines}");
         std::fs::write(folder.join(".editorconfig"), text).unwrap();
         Loader::new().load(&folder.join(case.path)).ok()?
@@ -407,14 +408,12 @@ impl Comment {
     fn next(self, before: &str, token: &str) -> Self {
         match (self, before, token) {
             (Self::None, _, "`") => Self::Name,
-            (Self::Name, _, "`") => Self::None,
-            (Self::Name, ..) if token.contains(['\n', '\r']) => Self::None,
+            (Self::Name, _, "`") | (Self::Block(1), "*", "/") => Self::None,
+            (Self::Name | Self::Line, ..) if token.contains(['\n', '\r']) => Self::None,
             (Self::None, "/", "/") => Self::Line,
             (Self::None, "/", "*") => Self::Block(1),
             (Self::Block(depth), "/", "*") => Self::Block(depth + 1),
-            (Self::Block(1), "*", "/") => Self::None,
             (Self::Block(depth), "*", "/") => Self::Block(depth - 1),
-            (Self::Line, ..) if token.contains(['\n', '\r']) => Self::None,
             _ => self,
         }
     }

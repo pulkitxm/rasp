@@ -204,12 +204,12 @@ fn requires_super_type_separation(tree: &Tree, list: Node) -> bool {
             )
         })
         .collect();
-    let Some((last, others)) = entries.split_last() else {
+    let Some((tail, rest)) = entries.split_last() else {
         return false;
     };
     let only_last_is_call =
-        *last == SUPER_TYPE_CALL_ENTRY && others.iter().all(|kind| *kind == SUPER_TYPE_ENTRY);
-    !others.is_empty() && !only_last_is_call && tree.has_line_break(list)
+        *tail == SUPER_TYPE_CALL_ENTRY && rest.iter().all(|kind| *kind == SUPER_TYPE_ENTRY);
+    !rest.is_empty() && !only_last_is_call && tree.has_line_break(list)
 }
 
 fn is_last_destructuring_parameter(tree: &Tree, node: Node) -> bool {
