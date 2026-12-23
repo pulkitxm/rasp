@@ -9,6 +9,10 @@ const textTrackCue = new (self.TextTrackCue satisfies any)(cue.startTime, cue.en
 new (a as b)();
 ";
 
+const AWAIT_BEHIND_NEW: &str = "x = new (await aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.b)(c.d, e);
+new (await a)();
+";
+
 const COMMENTS_BEFORE_A_LONE_SEMICOLON: &str = "a()
 /* one */;
 /** two */;
@@ -1362,6 +1366,11 @@ fn a_comment_behind_a_number_in_brackets_does_not_break_them() {
 #[test]
 fn a_cast_behind_new_breaks_in_its_parentheses() {
     assert_matches_prettier("new.ts", CASTS_BEHIND_NEW);
+}
+
+#[test]
+fn an_await_behind_new_does_not_break_in_its_parentheses() {
+    assert_matches_prettier("new.js", AWAIT_BEHIND_NEW);
 }
 
 #[test]

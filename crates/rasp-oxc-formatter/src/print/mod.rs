@@ -463,8 +463,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AwaitExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let format_inner = format_with(|f| write!(f, ["await", space(), self.argument()]));
 
+        // Not the callee of a `new`
         let is_callee_or_object = (self.parent().is_member_object_span(self.span)
-            || self.parent().is_call_like_callee_span(self.span))
+            || matches!(self.parent(), AstNodes::CallExpression(call) if call.callee.span() == self.span))
             && !is_cast_target(self.span, f);
 
         if !is_callee_or_object {
