@@ -43,6 +43,11 @@ h(): i
 j }
 ";
 
+const COMMENTS_BEHIND_A_NUMBER_IN_BRACKETS: &str = "this.aaaaaaaaaaaaaaaaaaaaaaaaaaaa[0 /* AAAAAAAAAAAAAAAAAAAA.Bbbbbbbbbbbbbbbbbbbbbbbb */] = false;
+a[1 // two
+].b.c(d).e();
+";
+
 const COMMENTS_BEHIND_A_COMMA_OPERATOR: &str = "(this.a = [], // one
 this.b = null);
 x = (a = {}, // two
@@ -1342,6 +1347,11 @@ fn a_comment_in_front_of_the_semicolon_of_a_type_alias_stays_with_it() {
         "semicolons.ts",
         COMMENTS_IN_FRONT_OF_THE_SEMICOLON_OF_A_TYPE,
     );
+}
+
+#[test]
+fn a_comment_behind_a_number_in_brackets_does_not_break_them() {
+    assert_matches_prettier("brackets.js", COMMENTS_BEHIND_A_NUMBER_IN_BRACKETS);
 }
 
 #[test]

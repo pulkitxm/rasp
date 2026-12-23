@@ -187,7 +187,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatComputedMemberExpressionWitho
         }
 
         if matches!(self.expression, Expression::NumericLiteral(_))
-            && !f.comments().has_comment_before(self.span.end)
+            && !f.comments().has_leading_own_line_comment(self.expression.span().start)
         {
             write!(f, [self.optional().then_some("?."), "[", self.expression(), "]"]);
         } else {
