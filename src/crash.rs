@@ -86,7 +86,7 @@ fn earlier(folder: &Path) -> Option<Earlier> {
     crate::child::end_by_noted_signal(folder);
     let text = std::fs::read(folder.join(STATE_FILE)).ok()?;
     remove_state(folder);
-    serde_json::from_slice(&text).ok()
+    Earlier::from_json(&serde_json::from_slice(&text).ok()?)
 }
 
 pub(crate) fn remove_state(folder: &Path) {
@@ -254,11 +254,11 @@ fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
             crashes.push(crash);
         }
     }
-    let state = serde_json::to_vec(&Earlier {
+    let earlier = Earlier {
         crashes,
         kept: rasp_crash::all_kept(),
-    })?;
-    let folder = save(&state)?;
+    };
+    let folder = save(earlier.to_json().to_string().as_bytes())?;
     let mut command = Command::new(this_program()?);
     _ = command
         .args(std::env::args_os().skip(1))

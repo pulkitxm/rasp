@@ -376,7 +376,7 @@ fn a_state_file_of_another_process_is_not_read() {
     let state = folder.join("state.json");
     std::fs::write(
         &state,
-        r#"{"crashes":[{"engine":"the CSS formatter","path":"a.css","reason":"no"}],"kept":[]}"#,
+        r#"{"crashes":[["the CSS formatter","a.css","no"]],"kept":[]}"#,
     )
     .unwrap();
     let output = project

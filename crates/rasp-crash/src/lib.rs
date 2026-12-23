@@ -1,18 +1,17 @@
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
-use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 pub const ENGINE_LIMIT: usize = 10;
 pub const RUN_LIMIT: usize = 20;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Crash {
     pub engine: String,
-    #[serde(with = "exact")]
     pub path: PathBuf,
     pub reason: String,
 }
@@ -24,43 +23,78 @@ pub struct Work {
     pub optional: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Kept {
     pub what: String,
-    #[serde(with = "exact")]
     pub path: PathBuf,
     pub value: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Earlier {
     pub crashes: Vec<Crash>,
     pub kept: Vec<Kept>,
 }
 
+impl Earlier {
+    #[must_use]
+    pub fn to_json(&self) -> Value {
+        let crashes: Vec<Value> = self
+            .crashes
+            .iter()
+            .map(|crash| json!([crash.engine, exact::to_json(&crash.path), crash.reason]))
+            .collect();
+        let kept: Vec<Value> = self
+            .kept
+            .iter()
+            .map(|kept| json!([kept.what, exact::to_json(&kept.path), kept.value]))
+            .collect();
+        json!({ "crashes": crashes, "kept": kept })
+    }
+
+    #[must_use]
+    pub fn from_json(state: &Value) -> Option<Self> {
+        let mut earlier = Self::default();
+        for entry in state.get("crashes")?.as_array()? {
+            let (engine, path, reason) = entry_from_json(entry)?;
+            earlier.crashes.push(Crash {
+                engine,
+                path,
+                reason,
+            });
+        }
+        for entry in state.get("kept")?.as_array()? {
+            let (what, path, value) = entry_from_json(entry)?;
+            earlier.kept.push(Kept { what, path, value });
+        }
+        Some(earlier)
+    }
+}
+
+fn entry_from_json(entry: &Value) -> Option<(String, PathBuf, String)> {
+    let text = |index: usize| Some(entry.get(index)?.as_str()?.to_owned());
+    Some((text(0)?, exact::from_json(entry.get(1)?)?, text(2)?))
+}
+
 mod exact {
     use std::path::{Path, PathBuf};
 
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde_json::{Value, json};
 
-    #[derive(Serialize, Deserialize)]
-    #[serde(untagged)]
-    enum Name {
-        Text(String),
-        Raw(Vec<u16>),
-    }
-
-    pub(crate) fn serialize<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
+    pub(crate) fn to_json(path: &Path) -> Value {
         path.to_str()
-            .map_or_else(|| Name::Raw(raw(path)), |text| Name::Text(text.to_owned()))
-            .serialize(serializer)
+            .map_or_else(|| json!(raw(path)), |text| json!(text))
     }
 
-    pub(crate) fn deserialize<'a, D: Deserializer<'a>>(from: D) -> Result<PathBuf, D::Error> {
-        Ok(match Name::deserialize(from)? {
-            Name::Text(text) => text.into(),
-            Name::Raw(units) => name(&units),
-        })
+    pub(crate) fn from_json(path: &Value) -> Option<PathBuf> {
+        if let Some(text) = path.as_str() {
+            return Some(text.into());
+        }
+        let mut units = Vec::new();
+        for unit in path.as_array()? {
+            units.push(u16::try_from(unit.as_u64()?).ok()?);
+        }
+        Some(name(&units))
     }
 
     #[cfg(unix)]
@@ -109,7 +143,8 @@ struct Known {
     crashes: Vec<Crash>,
     resolved: Vec<PathBuf>,
     stopped: Vec<String>,
-    kept: BTreeMap<(String, PathBuf), String>,
+    kept: Vec<Kept>,
+    places: HashMap<String, usize>,
 }
 
 static KNOWN: OnceLock<Known> = OnceLock::new();
@@ -189,16 +224,19 @@ pub fn current() -> Option<Work> {
 }
 
 fn stops(crashes: &[Crash]) -> Vec<String> {
-    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut stopped: Vec<String> = Vec::new();
     for (earlier, crash) in crashes.iter().enumerate() {
-        let count = counts.entry(&crash.engine).or_default();
-        *count += if earlier < RUN_LIMIT { 1 } else { ENGINE_LIMIT };
+        let crashes_so_far = crashes
+            .iter()
+            .take(earlier + 1)
+            .filter(|other| other.engine == crash.engine)
+            .count();
+        let stops = earlier >= RUN_LIMIT || crashes_so_far >= ENGINE_LIMIT;
+        if stops && !stopped.contains(&crash.engine) {
+            stopped.push(crash.engine.clone());
+        }
     }
-    counts
-        .into_iter()
-        .filter(|(_, count)| *count >= ENGINE_LIMIT)
-        .map(|(engine, _)| engine.to_owned())
-        .collect()
+    stopped
 }
 
 fn resolved(path: &Path) -> PathBuf {
@@ -225,11 +263,13 @@ pub fn recall(earlier: Earlier) {
                 .collect(),
             crashes: earlier.crashes,
             stopped,
-            kept: earlier
+            places: earlier
                 .kept
-                .into_iter()
-                .map(|kept| ((kept.what, kept.path), kept.value))
+                .iter()
+                .enumerate()
+                .map(|(place, kept)| (key(&kept.what, &kept.path), place))
                 .collect(),
+            kept: earlier.kept,
         }),
     );
 }
@@ -355,10 +395,15 @@ pub fn keep(what: &'static str, path: &Path, value: String) {
 #[must_use]
 pub fn kept(what: &str, path: &Path) -> Option<&'static str> {
     let known = KNOWN.get().filter(|known| !known.kept.is_empty())?;
-    known
-        .kept
-        .get(&(what.to_owned(), path.to_path_buf()))
-        .map(String::as_str)
+    let place = *known.places.get(&key(what, path))?;
+    known.kept.get(place).map(|kept| kept.value.as_str())
+}
+
+fn key(what: &str, path: &Path) -> String {
+    path.to_str().map_or_else(
+        || format!("{what}\0\0{path:?}"),
+        |path| format!("{what}\0{path}"),
+    )
 }
 
 #[must_use]
@@ -367,12 +412,13 @@ pub fn all_kept() -> Vec<Kept> {
         .get()
         .map(|known| known.kept.clone())
         .unwrap_or_default();
-    for kept in KEPT.lock().unwrap_or_else(PoisonError::into_inner).iter() {
-        drop(all.insert((kept.what.clone(), kept.path.clone()), kept.value.clone()));
-    }
-    all.into_iter()
-        .map(|((what, path), value)| Kept { what, path, value })
-        .collect()
+    all.extend(
+        KEPT.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .cloned(),
+    );
+    all
 }
 
 #[cfg(debug_assertions)]
@@ -425,8 +471,17 @@ mod tests {
             path: path.to_path_buf(),
             reason: String::new(),
         };
-        let text = serde_json::to_string(&crash).unwrap();
-        assert_eq!(serde_json::from_str::<Crash>(&text).unwrap(), crash);
+        let earlier = Earlier {
+            crashes: vec![crash],
+            kept: vec![Kept {
+                what: "b".to_owned(),
+                path: path.to_path_buf(),
+                value: "c".to_owned(),
+            }],
+        };
+        let text = earlier.to_json().to_string();
+        let state = serde_json::from_str(&text).unwrap();
+        assert_eq!(Earlier::from_json(&state), Some(earlier));
     }
 
     fn crash(engine: &str, path: String) -> Crash {
