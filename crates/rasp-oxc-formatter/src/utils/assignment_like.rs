@@ -17,7 +17,7 @@ use crate::{
     },
     print::{
         BinaryLikeExpression, alias_union_breaks_after_operator, alias_union_owns_break, embed_hug,
-        is_line_ending_trailing_jsdoc_comment, type_alias_left_end,
+        is_line_ending_trailing_jsdoc_comment, type_alias_left_end, write_static,
     },
     utils::{
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
@@ -257,6 +257,8 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             AssignmentLike::PropertyDefinition(property) => {
                 write!(f, [property.decorators()]);
 
+                let is_abstract =
+                    property.r#type == PropertyDefinitionType::TSAbstractPropertyDefinition;
                 if property.declare {
                     write!(f, ["declare", space()]);
                 }
@@ -264,9 +266,10 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                     write!(f, [accessibility.as_str(), space()]);
                 }
                 if property.r#static {
-                    write!(f, ["static", space()]);
+                    let next_needs_line = is_abstract || property.r#override || property.readonly;
+                    write_static(next_needs_line, property.key.span().start, f);
                 }
-                if property.r#type == PropertyDefinitionType::TSAbstractPropertyDefinition {
+                if is_abstract {
                     write!(f, ["abstract", space()]);
                 }
                 if property.r#override {
@@ -295,7 +298,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                     write!(f, [accessibility.as_str(), space()]);
                 }
                 if property.r#static {
-                    write!(f, ["static", space()]);
+                    write_static(true, property.key.span().start, f);
                 }
                 if property.r#type.is_abstract() {
                     write!(f, ["abstract", space()]);

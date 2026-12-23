@@ -471,3 +471,57 @@ fn a_comment_in_a_nested_closing_tag_does_not_become_text() {
         &[("a = <B>x</B // c\n>;\n", "a = <B>x</B>; // c\n")],
     );
 }
+
+#[test]
+fn a_comment_that_ends_a_line_stays_behind_static() {
+    assert_keeps(
+        "a.ts",
+        &[
+            "class A {\n  static // c\n  async b() {}\n}\n",
+            "class A {\n  static /*\n   */ async *b() {}\n}\n",
+            "class A {\n  static // c\n  override async b() {}\n}\n",
+            "class A {\n  static // c\n  override b() {}\n}\n",
+            "class A {\n  static // c\n  override b = 1;\n}\n",
+            "class A {\n  static // c\n  readonly b = 1;\n}\n",
+            "class A {\n  static // c\n  accessor b = 1;\n}\n",
+            "class A {\n  static // c\n  override accessor b = 1;\n}\n",
+            "class A {\n  static // c\n  readonly [a: string]: b;\n}\n",
+            "class A {\n  static // c\n  async *// d\n  b() {}\n}\n",
+            "class A {\n  static async a() {}\n\n  static // c\n  async b() {}\n}\n",
+        ],
+    );
+    assert_formats(
+        "a.ts",
+        &[
+            (
+                "class A {\n  private /* a */ static // c\n  async b() {}\n}\n",
+                "class A {\n  private static /* a */ // c\n  async b() {}\n}\n",
+            ),
+            (
+                "class A {\n  static override a(x = b.static // c\n  ) {}\n}\n",
+                "class A {\n  static override a(\n    x = b.static, // c\n  ) {}\n}\n",
+            ),
+            (
+                "class A {\n  static readonly [ecstatic /*\n */] = 1;\n}\n",
+                "class A {\n  static readonly [ecstatic /*\n   */] = 1;\n}\n",
+            ),
+            (
+                "class A {\n  static async a() {\n    this.static // c\n      .b();\n  }\n}\n",
+                "class A {\n  static async a() {\n    this.static // c\n      .b();\n  }\n}\n",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_comment_behind_async_stays_there() {
+    assert_keeps(
+        "a.ts",
+        &[
+            "class A {\n  async *[// c\n  Symbol.asyncIterator]() {}\n}\n",
+            "class A {\n  public async *// c\n  b() {}\n}\n",
+            "class A {\n  public async [// c\n  \"b\"]() {}\n}\n",
+            "class A {\n  static async [// c\n  b]() {}\n}\n",
+        ],
+    );
+}

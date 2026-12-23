@@ -90,6 +90,33 @@ impl<'a> Format<'a, JsFormatContext<'a>>
     }
 }
 
+pub fn write_static(next_needs_line: bool, key_start: u32, f: &mut JsFormatter<'_, '_>) {
+    write!(f, ["static", space()]);
+    if !next_needs_line {
+        return;
+    }
+    let comments = f.context().comments().comments_before(key_start);
+    let source = f.source_text();
+    let mut gap_start = 0;
+    let mut is_behind_static = false;
+    let mut count = 0;
+    for (index, comment) in comments.iter().enumerate() {
+        let gap = source.slice_range(gap_start, comment.span.start).trim_end();
+        if gap.ends_with("static") {
+            is_behind_static = true;
+        } else if is_behind_static && !gap.is_empty() {
+            break;
+        }
+        if is_behind_static
+            && (comment.is_line() || comment.is_multiline_block() || comment.followed_by_newline())
+        {
+            count = index + 1;
+        }
+        gap_start = comment.span.end;
+    }
+    write!(f, FormatLeadingComments::Comments(&comments[..count]));
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         write!(f, [self.decorators()]);
@@ -98,7 +125,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
             write!(f, [accessibility.as_str(), space()]);
         }
         if self.r#static {
-            write!(f, ["static", space()]);
+            let next_needs_line =
+                self.r#type.is_abstract() || self.r#override || self.value.r#async;
+            write_static(next_needs_line, self.key.span().start, f);
         }
         if self.r#type.is_abstract() {
             write!(f, ["abstract", space()]);
@@ -198,7 +227,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AccessorProperty<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexSignature<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         if self.r#static {
-            write!(f, ["static", space()]);
+            write_static(self.readonly, self.parameter.span.start, f);
         }
         if self.readonly {
             write!(f, ["readonly", space()]);
