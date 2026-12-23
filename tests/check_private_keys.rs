@@ -416,3 +416,195 @@ fn code_after_a_header_is_no_key() {
     let report = check(dir.path(), "compact");
     assert!(!report.contains("private key"), "{report}");
 }
+
+const KEY_STARTS: [(&str, &str); 14] = [
+    ("rsa", "MIIEowIBAAKCAQEA"),
+    ("rsa_512", "MIIBOgIBAAJBAL"),
+    ("rsa_pkcs8", "MIICdwIBADANBgkqhkiG9w0BAQEFAASC"),
+    ("p256", "MHcCAQEEI"),
+    ("p256_pkcs8", "MIGHAgEAMBMGByqGSM49"),
+    ("p256_pkcs8_short", "MEECAQAwEwYHKoZIzj0C"),
+    ("p384", "MIGkAgEBBD"),
+    ("p521", "MIHcAgEBBEI"),
+    ("p521_pkcs8", "MIHuAgEAMBAGByqGSM49"),
+    ("ed25519", "MC4CAQAwBQYDK2VwBCIEI"),
+    ("ed25519_with_public", "MFECAQEwBQYDK2VwBCIEI"),
+    ("encrypted", "MIIFHDBOBgkqhkiG9w0BBQ0w"),
+    ("encrypted_short", "MIGbMFcGCSqGSIb3DQEFDTBK"),
+    ("openssh", "b3BlbnNzaC1rZXktdjEAAAAABG5vbmU"),
+];
+
+fn template(kind: &str) -> String {
+    format!("`{}${{key}}-----END {kind}PRIVATE KEY-----`", header(kind))
+}
+
+#[test]
+fn a_key_apart_from_its_header_is_found_and_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let secret = short_key();
+    let filler = "const a = 1;\n".repeat(80);
+    let mut files: Vec<(String, String)> = KEY_STARTS
+        .iter()
+        .map(|(name, start)| {
+            (
+                format!("{name}.js"),
+                format!(
+                    "const key = '{start}{secret}==';\n{filler}use({});\n",
+                    template("RSA ")
+                ),
+            )
+        })
+        .collect();
+    let key = format!("MIIEowIBAAKCAQEA{secret}");
+    files.extend([
+        (
+            "after.ts".to_owned(),
+            format!("use({});\n{filler}const key = '{key}';\n", template("")),
+        ),
+        (
+            "windows.ts".to_owned(),
+            format!(
+                "\u{feff}const key = \"{key}\";\r\nuse({});\r\n",
+                template("")
+            ),
+        ),
+        (
+            "escaped lines.json".to_owned(),
+            format!(
+                "{{ \"é\": \"\\n{}\", \"b\": \"{}\" }}",
+                pieces(&key, 20).join("\\r\\n"),
+                header("")
+            ),
+        ),
+        (
+            "slashes.php".to_owned(),
+            format!(
+                "<?php\n$key = \"{}\";\n$pem = '{}' . $key;\n",
+                pieces(&key, 20).join("\\/"),
+                header("RSA ")
+            ),
+        ),
+    ]);
+    for (file, text) in &files {
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    for format in [
+        "pretty", "compact", "json", "sarif", "github", "junit", "gitlab",
+    ] {
+        let report = check(dir.path(), format);
+        for (file, _) in &files {
+            assert!(
+                report.contains(file) || report.contains(&file.replace(' ', "%20")),
+                "{format} {file}: {report}"
+            );
+        }
+        for piece in pieces(&secret, 16) {
+            assert!(!report.contains(piece), "{format}: {report}");
+        }
+    }
+    let report = check(dir.path(), "compact");
+    assert!(report.contains("rsa.js:1:14:"), "{report}");
+    assert!(report.contains("after.ts:82:14:"), "{report}");
+    assert!(!report.contains("rsa.js:82:"), "{report}");
+    assert_eq!(
+        report.matches("possible private key committed").count(),
+        files.len(),
+        "{report}"
+    );
+}
+
+#[test]
+fn text_that_only_resembles_a_key_apart_from_a_header_is_no_secret() {
+    let dir = tempfile::tempdir().unwrap();
+    let secret = short_key();
+    let files = [
+        ("certificate.js", format!("MIIDdzCCAl{secret}{secret}")),
+        (
+            "public.js",
+            format!("MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A{secret}"),
+        ),
+        ("public_ed25519.js", format!("MCowBQYDK2VwAyEA{secret}")),
+        ("request.js", format!("MIICWjCCAUICAQAw{secret}")),
+        ("store.js", format!("MIIKYgIBAzCCCh{secret}")),
+        (
+            "cut.js",
+            "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj".to_owned(),
+        ),
+        (
+            "inside.js",
+            format!("{}MIIEowIBAAKCAQEA{secret}", short_key()),
+        ),
+        ("digest.js", "0123456789abcdef".repeat(8)),
+    ];
+    for (file, key) in &files {
+        std::fs::write(
+            dir.path().join(file),
+            format!("const key = '{key}';\nuse({});\n", template("")),
+        )
+        .unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    assert!(!report.contains("private key"), "{report}");
+}
+
+#[test]
+fn a_reported_block_and_a_key_apart_from_it_are_two_findings() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = format!("MIIEowIBAAKCAQEA{}", short_key());
+    std::fs::write(
+        dir.path().join("a.js"),
+        format!(
+            "const pem = `{}\n{key}\n-----END RSA PRIVATE KEY-----`;\nconst key = '{key}';\n",
+            header("RSA ")
+        ),
+    )
+    .unwrap();
+    let report = check(dir.path(), "compact");
+    assert!(report.contains("a.js:1:14:"), "{report}");
+    assert!(report.contains("a.js:4:14:"), "{report}");
+    assert_eq!(
+        report.matches("possible private key committed").count(),
+        2,
+        "{report}"
+    );
+}
+
+#[test]
+fn a_line_with_a_key_is_hidden_when_another_rule_reports_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let secret = short_key();
+    std::fs::write(
+        dir.path().join("a.js"),
+        format!("const key = 'MIIEowIBAAKCAQEA{secret}'; \n"),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["check", "--format", "json", "--rule", "trailing-whitespace"])
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .output()
+        .unwrap();
+    let report = String::from_utf8(output.stdout).unwrap();
+    assert!(report.contains("trailing-whitespace"), "{report}");
+    assert!(report.contains("MIIE****"), "{report}");
+    assert!(!report.contains(&secret), "{report}");
+}
+
+#[test]
+fn a_short_key_joined_from_a_long_and_a_plain_piece_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = "MC4CAQAwBQYDK2VwBCIEI";
+    let key = short_key();
+    let (left, _) = key.split_at(18);
+    std::fs::write(
+        dir.path().join("a.java"),
+        format!(
+            "b.append(\"{}\").append(\"{start}{left}\").append(\"{}\").append(\"-----END PRIVATE KEY-----\");\n",
+            header(""),
+            "plainlowerlettersonlyhere"
+        ),
+    )
+    .unwrap();
+    let report = check(dir.path(), "compact");
+    assert!(report.contains("a.java:"), "{report}");
+}
