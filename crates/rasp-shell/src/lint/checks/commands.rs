@@ -5,13 +5,14 @@ use super::{Lint, Severity};
 use crate::ast::{Command, ParamExp, SubstForm, Word, WordPart};
 use crate::lint::fix::Edit;
 use crate::walk::Node;
+use std::borrow::Cow;
 
 pub(super) type Arg<'a> = (Id, &'a Word);
 
 pub(super) struct Cmd<'a> {
     pub(super) id: Id,
     pub(super) words: Vec<Arg<'a>>,
-    pub(super) name: Option<String>,
+    pub(super) name: Option<Cow<'a, str>>,
     at: usize,
 }
 
@@ -44,7 +45,7 @@ impl<'a> Cmd<'a> {
         (unaliased(tree, self.id, start), stop)
     }
 
-    pub(super) fn first(&self) -> Option<String> {
+    pub(super) fn first(&self) -> Option<Cow<'a, str>> {
         literal(self.words.first()?.1)
     }
 

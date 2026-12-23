@@ -76,7 +76,10 @@ impl Reader {
 
 pub(super) fn operands(args: &[Word]) -> Vec<Operand> {
     let mut reader = Reader {
-        words: args.iter().map(literal).collect(),
+        words: args
+            .iter()
+            .map(|word| literal(word).map(String::from))
+            .collect(),
         at: 1,
         found: Vec::new(),
     };

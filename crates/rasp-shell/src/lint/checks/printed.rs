@@ -259,7 +259,7 @@ impl Status<'_, '_> {
         let Some(name) = cmd.name else {
             return OTHER;
         };
-        if let Some(bodies) = self.bodies.get(name.as_str()) {
+        if let Some(bodies) = self.bodies.get(name.as_ref()) {
             let before = bodies.iter().rev().find(|body| **body < id);
             let inside = self
                 .tree

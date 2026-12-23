@@ -21,7 +21,7 @@ pub(super) fn options<'a>(
     };
     let mut args = args.into_iter();
     while let Some(word) = args.next() {
-        let text = literal(word).unwrap_or_else(|| leading_text(word) + "\0");
+        let text = literal(word).map_or_else(|| leading_text(word) + "\0", String::from);
         if text == "--" {
             found.others.extend(args);
             return Some(found);

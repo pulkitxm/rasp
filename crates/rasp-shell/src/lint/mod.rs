@@ -20,6 +20,7 @@ mod vars;
 mod words;
 
 use std::cell::OnceCell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 use crate::ast::File;
@@ -41,6 +42,7 @@ pub use fix::{Insertion, Replacement};
 const REPEATED: u16 = 2213;
 const STRAY_KEYWORD: u16 = 1010;
 const EXTENDED: [u16; 5] = [2317, 2319, 2320, 2324, 2329];
+const INLINE_NESTING: u32 = 24;
 const STACK: usize = 64 << 20;
 const NESTING: u32 = 400;
 const DEEP_STACK: usize = 1 << 30;
@@ -133,6 +135,8 @@ impl Lint<'_, '_> {
 }
 
 pub fn lint(path: &Path, text: &str, options: LintOptions<'_>) -> Result<Vec<Finding>, String> {
+    let panicked = |_| Err(Failure::Other("the shell linter panicked".to_owned()));
+    let here = || run(path, text, options, INLINE_NESTING);
     let read = |stack, max_nesting| {
         std::thread::scope(|scope| {
             std::thread::Builder::new()
@@ -140,14 +144,16 @@ pub fn lint(path: &Path, text: &str, options: LintOptions<'_>) -> Result<Vec<Fin
                 .spawn_scoped(scope, move || run(path, text, options, max_nesting))
                 .map_err(|error| Failure::Other(error.to_string()))?
                 .join()
-                .unwrap_or_else(|_| Err(Failure::Other("the shell linter panicked".to_owned())))
+                .unwrap_or_else(panicked)
         })
     };
-    match read(STACK, NESTING) {
-        Err(Failure::TooDeep) => read(DEEP_STACK, parser::MAX_NESTING),
-        outcome => outcome,
+    let mut outcome = catch_unwind(AssertUnwindSafe(here)).unwrap_or_else(panicked);
+    for (stack, max_nesting) in [(STACK, NESTING), (DEEP_STACK, parser::MAX_NESTING)] {
+        if matches!(outcome, Err(Failure::TooDeep)) {
+            outcome = read(stack, max_nesting);
+        }
     }
-    .map_err(|failure| match failure {
+    outcome.map_err(|failure| match failure {
         Failure::TooDeep => format!("nesting is deeper than {} levels", parser::MAX_NESTING),
         Failure::Other(reason) => reason,
     })
@@ -301,7 +307,8 @@ fn script(
     if options.source.is_some() {
         shelf.link(&mut reading, 0);
     }
-    if shelf.too_deep && max_nesting < parser::MAX_NESTING {
+    let sources = max_nesting == INLINE_NESTING && !shelf.is_empty();
+    if sources || shelf.too_deep && max_nesting < parser::MAX_NESTING {
         return Err(Failure::TooDeep);
     }
     let library = shelf.finish();

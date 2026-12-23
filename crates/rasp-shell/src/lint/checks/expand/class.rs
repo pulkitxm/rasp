@@ -77,7 +77,7 @@ fn matches_files(tree: &Tree<'_>, id: Id) -> bool {
             .args
             .first()
             .and_then(literal)
-            .is_some_and(|name| matches!(name.as_str(), "tr" | "read")),
+            .is_some_and(|name| matches!(name.as_ref(), "tr" | "read")),
         Node::Command(_) | Node::CaseItem(_) | Node::Assign(_) | Node::Elem(_) => true,
         Node::List(name) => name == "in",
         Node::Redirect(redir) => !redir.is_hdoc(),

@@ -109,7 +109,7 @@ fn raised(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
         return;
     };
     let name = cmd.rest().get(at).and_then(|(_, word)| literal(word));
-    if name.is_some_and(|name| names::SHELL_BUILTINS.contains(&name.as_str())) {
+    if name.is_some_and(|name| names::SHELL_BUILTINS.contains(&name.as_ref())) {
         let span = stmt_span(lint.tree, cmd.id);
         lint.span(
             2232,

@@ -540,7 +540,7 @@ impl<'a> Status<'_, 'a> {
             .words(id)
             .next()
             .and_then(|(_, word)| literal(word))
-            .and_then(|name| self.first.get_key_value(name.as_str()))
+            .and_then(|name| self.first.get_key_value(name.as_ref()))
         {
             let name = *name;
             let at = self.step();

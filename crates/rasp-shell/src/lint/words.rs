@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use super::tree::{Id, Tree};
 use crate::ast::{ArithmExpr, Assign, Command, ParamExp, Word, WordPart};
 use crate::lexer::MASK;
@@ -57,7 +59,10 @@ pub(super) fn element_depths(tree: &Tree<'_>, array: Id) -> Vec<(Id, usize, usiz
     found
 }
 
-pub(super) fn unescape(text: &str, quoted: bool) -> String {
+pub(super) fn unescape(text: &str, quoted: bool) -> Cow<'_, str> {
+    if !text.contains('\\') {
+        return Cow::Borrowed(text);
+    }
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
@@ -75,7 +80,7 @@ pub(super) fn unescape(text: &str, quoted: bool) -> String {
             None => out.push('\\'),
         }
     }
-    out
+    Cow::Owned(out)
 }
 
 fn code(text: &str, size: usize, radix: u32) -> Option<(char, &str)> {
@@ -113,15 +118,11 @@ pub(super) fn decoded(text: &str) -> String {
     out
 }
 
-pub(super) fn part_literal(part: &WordPart, quoted: bool) -> Option<String> {
+pub(super) fn part_literal(part: &WordPart, quoted: bool) -> Option<Cow<'_, str>> {
     match part {
         WordPart::Lit(lit) => Some(unescape(&lit.value, quoted)),
-        WordPart::Single(single) => Some(single.value.clone()),
-        WordPart::Double(double) => double
-            .parts
-            .iter()
-            .map(|part| part_literal(part, true))
-            .collect(),
+        WordPart::Single(single) => Some(Cow::Borrowed(&single.value)),
+        WordPart::Double(double) => joined(&double.parts, true),
         _ => None,
     }
 }
@@ -146,11 +147,21 @@ pub(super) fn leading_text(word: &Word) -> String {
     out
 }
 
-pub(super) fn literal(word: &Word) -> Option<String> {
-    word.parts
-        .iter()
-        .map(|part| part_literal(part, false))
-        .collect()
+pub(super) fn literal(word: &Word) -> Option<Cow<'_, str>> {
+    joined(&word.parts, false)
+}
+
+fn joined(parts: &[WordPart], quoted: bool) -> Option<Cow<'_, str>> {
+    match parts {
+        [part] => part_literal(part, quoted),
+        parts => {
+            let mut text = String::new();
+            for part in parts {
+                text.push_str(&part_literal(part, quoted)?);
+            }
+            Some(Cow::Owned(text))
+        }
+    }
 }
 
 pub(super) fn param_name(param: &ParamExp) -> Option<&str> {
@@ -261,7 +272,7 @@ pub(super) fn split_name(assign: &Assign) -> bool {
 
 pub(super) fn command_name(cmd: &Command) -> Option<String> {
     match cmd {
-        Command::Call(call) => call.args.first().and_then(literal),
+        Command::Call(call) => call.args.first().and_then(literal).map(String::from),
         Command::Decl(decl) => Some(decl.variant.value.clone()),
         Command::Let(_) => Some("let".to_owned()),
         _ => None,

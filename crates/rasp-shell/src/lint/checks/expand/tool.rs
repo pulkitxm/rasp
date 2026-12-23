@@ -25,14 +25,16 @@ pub(super) enum Step {
 pub(super) fn steps(tree: &Tree<'_>) -> Vec<Step> {
     let mut open = vec![Step::Enter(0)];
     let mut steps = Vec::with_capacity(tree.len() * 2);
+    let mut children = Vec::new();
     while let Some(step) = open.pop() {
         if let Step::Enter(id) = step {
-            let (first, second): (Vec<Id>, Vec<Id>) = tree
-                .children(id)
-                .partition(|child| matches!(tree.node(*child), Node::Redirect(_)));
+            let redirects = |child: &Id| matches!(tree.node(*child), Node::Redirect(_));
+            children.clear();
+            children.extend(tree.children(id));
             open.push(Step::Leave(id));
-            open.extend(second.into_iter().rev().map(Step::Enter));
-            open.extend(first.into_iter().rev().map(Step::Enter));
+            let last_first = || children.iter().rev().copied();
+            open.extend(last_first().filter(|id| !redirects(id)).map(Step::Enter));
+            open.extend(last_first().filter(redirects).map(Step::Enter));
         }
         steps.push(step);
     }

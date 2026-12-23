@@ -455,7 +455,7 @@ pub(super) fn bare(word: &Word) -> Option<String> {
         .parts
         .iter()
         .all(|part| matches!(part, WordPart::Lit(_)));
-    literal(word).filter(|_| literals)
+    literal(word).map(String::from).filter(|_| literals)
 }
 
 pub(super) fn flag_word(arg: &Assign) -> Option<&Word> {
@@ -479,7 +479,7 @@ fn flag_text(parts: &[WordPart]) -> String {
             WordPart::Double(double) if double.dollar => String::new(),
             WordPart::Double(double) => flag_text(&double.parts),
             WordPart::Param(_) | WordPart::Cmd(_) | WordPart::Arithm(_) => "$A".to_owned(),
-            part => part_literal(part, false).unwrap_or_default(),
+            part => part_literal(part, false).map_or_default(String::from),
         })
         .collect()
 }

@@ -65,7 +65,7 @@ fn target(tree: &Tree<'_>, stmt: Id) -> Option<(Id, String)> {
         .iter()
         .find(|redir| matches!(redir.op, Token::AppOut | Token::AppAll))?;
     let text = match redir.word.parts.as_slice() {
-        [WordPart::Lit(lit)] => super::super::words::unescape(&lit.value, false),
+        [WordPart::Lit(lit)] => super::super::words::unescape(&lit.value, false).into_owned(),
         _ => tree
             .src
             .get(redir.word.pos().offset() as usize..redir.word.end().offset() as usize)?

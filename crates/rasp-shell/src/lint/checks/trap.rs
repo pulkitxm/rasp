@@ -32,7 +32,7 @@ pub(super) fn check(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
             );
         } else if !name.is_empty()
             && name.bytes().all(|b| b.is_ascii_digit())
-            && !PORTABLE.contains(&name.as_str())
+            && !PORTABLE.contains(&name.as_ref())
         {
             lint.at(
                 2172,

@@ -30,7 +30,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     }
     let defined = definitions(tree);
     for (word, name, program) in used {
-        let Some(place) = defined.get(&name) else {
+        let Some(place) = defined.get(name.as_ref()) else {
             continue;
         };
         mark(
@@ -69,7 +69,7 @@ fn passed(args: &[Word]) -> Option<(String, usize)> {
             return args
                 .iter()
                 .position(|word| {
-                    literal(word).is_some_and(|text| names::FIND_RUNS.contains(&text.as_str()))
+                    literal(word).is_some_and(|text| names::FIND_RUNS.contains(&text.as_ref()))
                 })
                 .map(|at| (name, at + 1));
         }
@@ -106,7 +106,7 @@ fn definitions(tree: &Tree<'_>) -> HashMap<String, Id> {
                         .first()
                         .and_then(|part| match part {
                             WordPart::Double(_) => Some(leading_text(word)),
-                            part => part_literal(part, false),
+                            part => part_literal(part, false).map(String::from),
                         })
                         .unwrap_or_default();
                     if let Some((name, _)) = text.split_once('=') {

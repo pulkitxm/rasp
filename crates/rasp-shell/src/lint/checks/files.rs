@@ -203,7 +203,7 @@ fn nested(word: &Word) -> bool {
         return true;
     }
     text.is_none_or(|text| {
-        let mut rest = text.as_str();
+        let mut rest = text.as_ref();
         while let Some(next) = rest.strip_prefix("./").or_else(|| rest.strip_prefix("../")) {
             rest = next;
         }
@@ -225,7 +225,7 @@ fn set(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
         let span = word_span(lint.tree, id);
         lint.span(code, Severity::Info, span, message);
     };
-    match text.as_str() {
+    match text.as_ref() {
         "a-z" => report(
             2018,
             "This range holds ASCII letters only. `[:lower:]` follows the locale.",

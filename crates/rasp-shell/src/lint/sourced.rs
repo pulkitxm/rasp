@@ -84,6 +84,10 @@ impl<'o> Shelf<'o> {
         }
     }
 
+    pub(super) const fn is_empty(&self) -> bool {
+        self.library.files.is_empty()
+    }
+
     pub(super) fn finish(self) -> Library {
         self.library
     }

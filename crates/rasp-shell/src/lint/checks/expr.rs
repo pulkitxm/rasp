@@ -10,7 +10,7 @@ pub(super) fn check(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
     }
     let args = cmd.rest();
     if !args.iter().any(|(_, word)| {
-        literal(word).is_some_and(|text| names::EXPR_STRINGS.contains(&text.as_str()))
+        literal(word).is_some_and(|text| names::EXPR_STRINGS.contains(&text.as_ref()))
     }) {
         let span = cmd.word(lint.tree);
         lint.span(
@@ -46,7 +46,7 @@ fn operands(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>, args: &[Arg<'_>]) {
         _ => {}
     }
     if let [(id, first), _, ..] = args
-        && literal(first).is_some_and(|text| names::EXPR_NAMES.contains(&text.as_str()))
+        && literal(first).is_some_and(|text| names::EXPR_NAMES.contains(&text.as_ref()))
     {
         lint.at(
             2308,

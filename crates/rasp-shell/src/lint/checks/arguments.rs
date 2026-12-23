@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use crate::ast::{Command, ParamExp, Word, WordPart};
@@ -16,7 +17,7 @@ struct Call {
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
     let mut readers: BTreeMap<&str, Id> = BTreeMap::new();
-    let mut calls: HashMap<String, Vec<Call>> = HashMap::new();
+    let mut calls: HashMap<Cow<'_, str>, Vec<Call>> = HashMap::new();
     for id in 0..tree.len() {
         match tree.node(id) {
             Node::Command(Command::Func(func))

@@ -717,7 +717,7 @@ impl<'a> Vars<'a> {
         let Some(name) = text
             .split_once('[')
             .map(|(name, _)| name.to_owned())
-            .or_else(|| literal(word))
+            .or_else(|| literal(word).map(String::from))
         else {
             return;
         };
@@ -911,7 +911,7 @@ impl<'a> Vars<'a> {
             "builtin" => {
                 if let Some(((_, first), args)) = args.split_first()
                     && let Some(name) = literal(first)
-                    && !matches!(name.as_str(), "trap" | "alias")
+                    && !matches!(name.as_ref(), "trap" | "alias")
                 {
                     if name == "export" {
                         self.declared_words(tree, &name, args);

@@ -93,7 +93,7 @@ fn captured(tree: &Tree<'_>, id: Id) -> bool {
 
 fn key(tree: &Tree<'_>, word: &Word) -> Option<String> {
     let text = match word.parts.as_slice() {
-        [WordPart::Lit(lit)] => unescape(&lit.value, false),
+        [WordPart::Lit(lit)] => unescape(&lit.value, false).into_owned(),
         _ => tree
             .src
             .get(word.pos().offset() as usize..word.end().offset() as usize)?

@@ -92,7 +92,7 @@ fn option(assign: &Assign) -> Option<String> {
     if assign.name.is_some() {
         return None;
     }
-    assign.value.as_ref().and_then(literal)
+    assign.value.as_ref().and_then(literal).map(String::from)
 }
 
 fn declared(assign: &Assign) -> Option<&str> {

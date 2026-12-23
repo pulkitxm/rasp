@@ -51,7 +51,7 @@ fn separates_letters(word: &Word) -> bool {
         .iter()
         .map(|part| match part {
             WordPart::Single(single) if single.dollar => Some(ansi(&single.value)),
-            part => part_literal(part, false),
+            part => part_literal(part, false).map(String::from),
         })
         .collect::<Option<String>>()
         .is_some_and(|text| text.contains(['\\', 'n', 't']))
@@ -108,7 +108,7 @@ pub(in crate::lint) fn keyed_arrays(tree: &Tree<'_>) -> HashSet<String> {
                     .is_some_and(|name| declares(&name))
                     && has_letter(words.clone(), &['A'])
                 {
-                    names.extend(words.filter_map(literal));
+                    names.extend(words.filter_map(|word| literal(word).map(String::from)));
                 }
             }
             _ => {}
@@ -131,6 +131,7 @@ fn declared_name(assign: &Assign) -> Option<String> {
             .as_ref()
             .filter(|_| assign.naked)
             .and_then(literal)
+            .map(String::from)
     })
 }
 

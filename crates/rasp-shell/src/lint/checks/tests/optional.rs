@@ -86,7 +86,12 @@ fn commands(lint: &mut Lint<'_, '_>) {
         {
             continue;
         }
-        let args: Vec<Option<String>> = call.args.iter().skip(1).map(literal).collect();
+        let args: Vec<Option<String>> = call
+            .args
+            .iter()
+            .skip(1)
+            .map(|word| literal(word).map(String::from))
+            .collect();
         match args.as_slice() {
             [Some(not), Some(op), _] if not == "!" && EMPTY.contains(&op.as_str()) => {
                 lint.span(2236, Severity::Style, tree.command(id), OPPOSITE);

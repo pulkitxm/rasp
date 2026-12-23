@@ -262,7 +262,7 @@ fn and_or(binary: &BinaryCmd) -> Option<(&BinaryCmd, &Stmt)> {
 
 fn first_word(stmt: &Stmt) -> Option<String> {
     match &stmt.cmd {
-        Some(Command::Call(call)) => call.args.first().and_then(literal),
+        Some(Command::Call(call)) => call.args.first().and_then(literal).map(String::from),
         _ => None,
     }
 }
@@ -341,7 +341,7 @@ fn compared<'a>(left: &'a Word, right: &'a Word) -> Option<&'a Word> {
 
 fn old_test<'a>(args: &[Arg<'a>]) -> Option<&'a Word> {
     let mut args = args;
-    let text = |arg: &Arg<'_>| literal(arg.1);
+    let text = |arg: &Arg<'a>| literal(arg.1);
     loop {
         if let [bang, rest @ ..] = args
             && text(bang).as_deref() == Some("!")

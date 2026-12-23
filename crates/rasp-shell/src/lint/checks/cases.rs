@@ -306,7 +306,7 @@ fn getopts<'a>(lint: &Lint<'_, 'a>, id: Id) -> Option<Getopts<'a>> {
     Some(Getopts {
         case,
         name,
-        spec: spec?,
+        spec: spec?.into_owned(),
         body: tree.span(tree.children(body).next()?).0,
     })
 }
@@ -332,9 +332,9 @@ fn handled(lint: &mut Lint<'_, '_>, case: Id, spec: &str) {
             _ = seen.insert(text, id);
         }
     }
-    let unknown = seen
-        .iter()
-        .filter(|(text, _)| !known.contains(*text) && !matches!(text.as_str(), "?" | "*" | ":"));
+    let unknown = seen.iter().filter(|(text, _)| {
+        !known.contains(text.as_ref()) && !matches!(text.as_ref(), "?" | "*" | ":")
+    });
     for (_, id) in unknown {
         lint.at(
             2214,
@@ -348,7 +348,10 @@ fn handled(lint: &mut Lint<'_, '_>, case: Id, spec: &str) {
     }
     let (start, stop) = tree.span(case);
     let span = (start, blank_end(tree, stop));
-    for _ in known.iter().filter(|text| !seen.contains_key(*text)) {
+    for _ in known
+        .iter()
+        .filter(|text| !seen.contains_key(text.as_str()))
+    {
         lint.span(
             2213,
             Severity::Warning,

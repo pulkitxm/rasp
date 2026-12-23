@@ -63,7 +63,7 @@ fn numbers(subst: &CmdSubst) -> bool {
         && !stmt.background
         && name
             .and_then(literal)
-            .is_some_and(|name| matches!(name.as_str(), "seq" | "pgrep"))
+            .is_some_and(|name| matches!(name.as_ref(), "seq" | "pgrep"))
 }
 
 fn single(subst: &CmdSubst) -> Option<&Stmt> {

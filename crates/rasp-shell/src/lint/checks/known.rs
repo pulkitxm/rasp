@@ -10,7 +10,10 @@ pub(super) fn known(word: &Word) -> Option<String> {
     let [WordPart::Lit(lit)] = word.parts.as_slice() else {
         return None;
     };
-    Some(unescape(&lit.value, false)).filter(|text| names::UTILITIES.contains(&text.as_str()))
+    let text = unescape(&lit.value, false);
+    names::UTILITIES
+        .contains(&text.as_ref())
+        .then(|| text.into_owned())
 }
 
 pub(super) fn check(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {

@@ -181,7 +181,7 @@ fn visible_part(part: &WordPart) -> String {
             .iter()
             .filter_map(|part| part_literal(part, true))
             .collect(),
-        part => part_literal(part, false).unwrap_or_default(),
+        part => part_literal(part, false).map_or_default(String::from),
     }
 }
 

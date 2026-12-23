@@ -122,7 +122,7 @@ fn default_assignment(tree: &Tree<'_>, id: Id, param: &ParamExp) -> bool {
             .find(|name| !plain_command(name))
             .is_some_and(|name| {
                 name.rsplit_once('/')
-                    .map_or(name.as_str(), |(_, name)| name)
+                    .map_or_else(|| name.as_ref(), |(_, name)| name)
                     == ":"
             })
 }

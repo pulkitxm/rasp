@@ -127,7 +127,7 @@ fn shows_plain_names(word: &Word) -> bool {
 fn shown(word: &Word) -> String {
     let parts = word.parts.iter();
     parts
-        .map(|part| part_literal(part, false).unwrap_or_else(|| "\u{1}".to_owned()))
+        .map(|part| part_literal(part, false).map_or_else(|| "\u{1}".to_owned(), String::from))
         .collect()
 }
 
@@ -276,7 +276,7 @@ fn visible(parts: &[WordPart]) -> String {
         .iter()
         .map(|part| match part {
             WordPart::Double(double) => visible(&double.parts),
-            part => part_literal(part, false).unwrap_or_else(|| "\u{fffd}".to_owned()),
+            part => part_literal(part, false).map_or_else(|| "\u{fffd}".to_owned(), String::from),
         })
         .collect()
 }

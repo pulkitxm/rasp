@@ -55,7 +55,7 @@ fn found(lint: &mut Lint<'_, '_>, id: Id) {
                 "Quote this pattern so that `find` gets it and not the shell.",
             );
         }
-        pattern = literal(word).is_some_and(|text| names::FIND_PATTERNS.contains(&text.as_str()));
+        pattern = literal(word).is_some_and(|text| names::FIND_PATTERNS.contains(&text.as_ref()));
     }
 }
 

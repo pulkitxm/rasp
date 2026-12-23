@@ -9,7 +9,7 @@ use crate::walk::Node;
 
 fn is_one(arg: Option<&Arg<'_>>, names: &[&str]) -> bool {
     arg.and_then(|(_, word)| literal(word))
-        .is_some_and(|text| names.contains(&text.as_str()))
+        .is_some_and(|text| names.contains(&text.as_ref()))
 }
 
 pub(super) fn check(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {

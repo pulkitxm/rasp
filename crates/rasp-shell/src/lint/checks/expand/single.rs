@@ -161,7 +161,7 @@ fn shell_code(before: &[Word]) -> bool {
         return false;
     }
     while let Some(Some(word)) = words.next() {
-        if matches!(words.peek(), Some(Some(flag)) if matches!(flag.as_str(), "-o" | "+o" | "-O" | "+O"))
+        if matches!(words.peek(), Some(Some(flag)) if matches!(flag.as_ref(), "-o" | "+o" | "-O" | "+O"))
         {
             drop(words.next());
         } else if !word.starts_with(['-', '+']) {
