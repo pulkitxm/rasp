@@ -1157,10 +1157,10 @@ fn write_for_head_left<'a>(
     let in_front =
         f.context().comments().comments_before_character(left_end, keyword.as_bytes()[0]);
     for comment in in_front {
-        if comment.preceded_by_newline() {
-            write!(f, [hard_line_break()]);
-        } else {
-            write!(f, [space()]);
+        match f.lines_before_comment(comment) {
+            0 => write!(f, [space()]),
+            1 => write!(f, [hard_line_break()]),
+            _ => write!(f, [empty_line()]),
         }
         write!(f, [format_comment_text(comment)]);
         f.context_mut().comments_mut().increment_printed_count(comment);

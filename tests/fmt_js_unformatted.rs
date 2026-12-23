@@ -3807,6 +3807,16 @@ class A { a // r
  = b; }
 ";
 
+const EMPTY_LINES_IN_THE_HEAD_OF_A_LOOP: &str = "for (const a // q
+
+// r
+of b) {}
+for (const a
+
+// r
+of b) {}
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4975,6 +4985,11 @@ fn a_block_comment_behind_a_comma_goes_below_the_line_comment_in_front_of_it() {
 #[test]
 fn comments_on_both_sides_of_an_equals_sign_stay_there() {
     assert_matches_prettier("a.js", COMMENTS_ON_BOTH_SIDES_OF_AN_EQUALS_SIGN);
+}
+
+#[test]
+fn an_empty_line_between_the_comments_in_the_head_of_a_loop_stays() {
+    assert_matches_prettier("a.js", EMPTY_LINES_IN_THE_HEAD_OF_A_LOOP);
 }
 
 fn assert_keeps(name: &str, source: &str) {
