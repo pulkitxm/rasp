@@ -316,6 +316,7 @@ mod tests {
     fn keeps_the_name_of_another_type_with_the_same_name() {
         for source in [
             "struct A {\n  func f() { b(A.c); struct A { } }\n}",
+            "struct A {\n  func f() { b(A.c); protocol A { } }\n}",
             "struct A {\n#if DEBUG\n  struct A { }\n#endif\n  func f() { b(A.c) }\n}",
         ] {
             assert_eq!(fixed("prefer_self_in_static_references", source), source);

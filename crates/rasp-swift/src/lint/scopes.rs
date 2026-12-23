@@ -6,8 +6,9 @@ use crate::syntax::{
     ClosureExprSyntax, ClosureParameterSyntax, ClosureShorthandParameterSyntax, ForStmtSyntax,
     FunctionDeclSyntax, FunctionParameterSyntax, GenericParameterSyntax, GuardStmtSyntax,
     IdentifierPatternSyntax, IfExprSyntax, InitializerDeclSyntax, MacroDeclSyntax,
-    PatternBindingSyntax, SubscriptDeclSyntax, SwitchCaseItemSyntax, SwitchCaseSyntax, Syntax,
-    SyntaxKind, TokenSyntax, TypeAliasDeclSyntax, VariableDeclSyntax, WhileStmtSyntax,
+    PatternBindingSyntax, ProtocolDeclSyntax, SubscriptDeclSyntax, SwitchCaseItemSyntax,
+    SwitchCaseSyntax, Syntax, SyntaxKind, TokenSyntax, TypeAliasDeclSyntax, VariableDeclSyntax,
+    WhileStmtSyntax,
 };
 
 pub fn variables_of<'a>(file: &File<'a>) -> FxHashSet<&'a str> {
@@ -20,7 +21,7 @@ pub fn variables_of<'a>(file: &File<'a>) -> FxHashSet<&'a str> {
         .chain(shorthands.map(ClosureShorthandParameterSyntax::name))
         .chain(closures.map(|node| node.second_name().unwrap_or(node.first_name())))
         .chain(functions.map(|node| node.second_name().unwrap_or(node.first_name())))
-        .map(TokenSyntax::text)
+        .map(|name| name.text().trim_matches('`'))
         .collect()
 }
 
@@ -183,6 +184,7 @@ fn declares(item: Option<Syntax<'_>>, name: &str) -> bool {
 fn declared_name(item: Syntax<'_>) -> Option<TokenSyntax<'_>> {
     let name = match item.kind() {
         SyntaxKind::FunctionDecl => item.child(FunctionDeclSyntax::NAME),
+        SyntaxKind::ProtocolDecl => item.child(ProtocolDeclSyntax::NAME),
         SyntaxKind::TypeAliasDecl => item.child(TypeAliasDeclSyntax::NAME),
         SyntaxKind::ActorDecl
         | SyntaxKind::ClassDecl

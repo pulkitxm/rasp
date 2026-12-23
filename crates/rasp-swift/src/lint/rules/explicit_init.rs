@@ -37,7 +37,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
                             comment.end() <= removed.start && comment.text.starts_with("/*")
                         });
                 let variables = variables.get_or_insert_with(|| variables_of(file));
-                if keeps_comments && !variables.contains(file.text(*base)) {
+                if keeps_comments && !variables.contains(file.text(*base).trim_matches('`')) {
                     report.edit(position, removed, "");
                 }
             }

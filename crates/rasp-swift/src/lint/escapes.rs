@@ -4,7 +4,7 @@ use crate::syntax::{
     DeclReferenceExprSyntax, DictionaryElementSyntax, ExprSyntax, FunctionCallExprSyntax,
     FunctionDeclSyntax, IdentifierPatternSyntax, InfixOperatorExprSyntax, MemberAccessExprSyntax,
     OptionalChainingExprSyntax, PatternBindingSyntax, ReturnStmtSyntax, Syntax, SyntaxCollection,
-    SyntaxKind, SyntaxVisitor, TernaryExprSyntax, TupleExprSyntax, TuplePatternSyntax,
+    SyntaxKind, SyntaxVisitor, TernaryExprSyntax, TokenSyntax, TupleExprSyntax, TuplePatternSyntax,
     VariableDeclSyntax, VisitorContinueKind, walk,
 };
 
@@ -18,7 +18,7 @@ pub enum Escape {
 pub fn escape_of(name: &str, is_autoclosure: bool, body: Syntax<'_>) -> Escape {
     let mut finder = Finder {
         is_autoclosure,
-        names: vec![name],
+        names: vec![name.trim_matches('`')],
         functions: Vec::new(),
         escape: Escape::Impossible,
     };
@@ -57,7 +57,7 @@ impl<'a> SyntaxVisitor<'a> for Finder<'a> {
         } else if let Some(function) = node.as_::<FunctionDeclSyntax<'_>>()
             && self.is_used_in(node)
         {
-            self.functions.push(function.name().text());
+            self.functions.push(plain(function.name()));
         }
     }
 }
@@ -98,7 +98,7 @@ impl<'a> Finder<'a> {
     fn names_it(&self, value: ExprSyntax<'a>) -> bool {
         value
             .as_::<DeclReferenceExprSyntax<'_>>()
-            .is_some_and(|name| self.names.contains(&name.base_name().text()))
+            .is_some_and(|name| self.names.contains(&plain(name.base_name())))
     }
 
     fn is_plain_call(&self, value: ExprSyntax<'a>) -> bool {
@@ -128,7 +128,7 @@ impl<'a> Finder<'a> {
 
     fn is_used_in(&self, node: Syntax<'a>) -> bool {
         node.tokens().any(|token| {
-            self.names.contains(&token.text())
+            self.names.contains(&plain(token))
                 && token
                     .parent()
                     .is_some_and(|parent| parent.is::<DeclReferenceExprSyntax<'_>>())
@@ -154,7 +154,7 @@ impl<'a> Finder<'a> {
             if let Some(name) = binding.pattern().as_::<IdentifierPatternSyntax<'_>>()
                 && self.hands_out(value)
             {
-                self.names.push(name.identifier().text());
+                self.names.push(plain(name.identifier()));
                 if binding.type_annotation().is_some() {
                     self.escape = Escape::Possible;
                 }
@@ -175,13 +175,13 @@ impl<'a> Finder<'a> {
             if let Some(name) = element.pattern().as_::<IdentifierPatternSyntax<'_>>()
                 && value.is_some_and(|value| self.hands_out(value))
             {
-                self.names.push(name.identifier().text());
+                self.names.push(plain(name.identifier()));
             }
         }
     }
 
     fn check_use(&mut self, reference: DeclReferenceExprSyntax<'a>) {
-        let name = reference.base_name().text();
+        let name = plain(reference.base_name());
         let is_member = reference
             .parent()
             .and_then(Syntax::as_::<MemberAccessExprSyntax<'_>>)
@@ -195,6 +195,10 @@ impl<'a> Finder<'a> {
     }
 }
 
+fn plain<'a>(name: TokenSyntax<'a>) -> &'a str {
+    name.text().trim_matches('`')
+}
+
 fn is_assignment(operation: InfixOperatorExprSyntax<'_>) -> bool {
     operation.operator().is::<AssignmentExprSyntax<'_>>()
 }
@@ -204,14 +208,11 @@ fn assigned_local(target: ExprSyntax<'_>) -> Option<&str> {
     while let Some(member) = base.as_::<MemberAccessExprSyntax<'_>>() {
         base = member.base()?;
     }
-    let name = base
-        .as_::<DeclReferenceExprSyntax<'_>>()?
-        .base_name()
-        .text();
+    let name = plain(base.as_::<DeclReferenceExprSyntax<'_>>()?.base_name());
     let is_in_type = target
         .ancestors()
         .any(|node| node.kind() == SyntaxKind::MemberBlock);
-    (!is_in_type && is_local_name_in_type(*target, name.trim_matches('`'))).then_some(name)
+    (!is_in_type && is_local_name_in_type(*target, name)).then_some(name)
 }
 
 fn is_called(reference: Syntax<'_>) -> bool {

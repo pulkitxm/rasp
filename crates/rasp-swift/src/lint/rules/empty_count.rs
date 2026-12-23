@@ -39,7 +39,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         report.at(name.start_position(), REASON);
         if let Some(prefix) = replacement_prefix(operator)
             && can_replace(file, comparison, counted)
-            && !(is_own_count(counted)
+            && !(is_own_count(file, counted)
                 && *names_emptiness.get_or_insert_with(|| variables_of(file).contains("isEmpty")))
         {
             let before = &file.source[counted.start_position()..name.start_position()];
@@ -83,14 +83,13 @@ fn count_name<'a>(expression: ExprSyntax<'a>, only_after_dot: bool) -> Option<To
     (name.text() == "count").then_some(name)
 }
 
-fn is_own_count(counted: ExprSyntax<'_>) -> bool {
+fn is_own_count(file: &File<'_>, counted: ExprSyntax<'_>) -> bool {
     counted
         .as_::<MemberAccessExprSyntax<'_>>()
         .is_none_or(|access| {
             access
                 .base()
-                .and_then(|base| base.as_::<DeclReferenceExprSyntax<'_>>())
-                .is_some_and(|base| base.base_name().text() == "self")
+                .is_some_and(|base| file.text(*base).trim_matches(['(', ')', ' ']) == "self")
         })
 }
 
@@ -137,6 +136,7 @@ mod tests {
         for source in [
             "struct A { var isEmpty: Bool { count == 0 } }",
             "struct A { var isEmpty: Bool { self.count == 0 } }",
+            "struct A { var `isEmpty`: Bool { (self).count == 0 } }",
             "struct A { func f(isEmpty: Bool) -> Bool { count == 0 } }",
         ] {
             assert_eq!(fixed("empty_count", source), source);

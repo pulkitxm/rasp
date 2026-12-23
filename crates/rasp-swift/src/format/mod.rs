@@ -23,7 +23,7 @@ use std::fmt;
 use crate::arena::Arena;
 use crate::operators::fold_all;
 use crate::parser::{LanguageMode, SyntaxError, parse_source_file};
-use crate::syntax::{Raw, SyntaxNode};
+use crate::syntax::{Raw, SyntaxNode, TokenKind};
 use config::Configuration;
 use context::{Context, Repair};
 
@@ -56,9 +56,11 @@ impl std::error::Error for FormatError {}
 
 pub fn format(source: &str, config: &Configuration) -> Result<String, FormatError> {
     if source.contains('\r') {
-        if source.contains(FILE_IGNORE_DIRECTIVE) {
+        let text = source.replace("\r\n", "\n").replace('\r', "\n");
+        if source.contains(FILE_IGNORE_DIRECTIVE)
+            && let Ok(output) = format_with(source, config, &[])
+        {
             let written = without_byte_order_mark(source);
-            let output = format_with(source, config, &[])?;
             if output == written {
                 return Ok(source.to_owned());
             }
@@ -66,12 +68,12 @@ pub fn format(source: &str, config: &Configuration) -> Result<String, FormatErro
                 return Ok(output);
             }
         }
-        if source.contains("\\\r") && source.contains("#/") {
+        if source.contains("\\\r") && escapes_a_line_break_in_a_regex(&text) {
             return Err(FormatError::Unsafe(
                 "a regular expression may match its carriage returns".to_owned(),
             ));
         }
-        return format(&source.replace("\r\n", "\n").replace('\r', "\n"), config);
+        return format(&text, config);
     }
     let result = format_until_stable(source, config, &[]);
     if !matches!(result, Err(FormatError::Unsafe(_))) {
@@ -80,6 +82,15 @@ pub fn format(source: &str, config: &Configuration) -> Result<String, FormatErro
     Repair::attempts()
         .find_map(|repairs| format_until_stable(source, config, repairs).ok())
         .map_or(result, Ok)
+}
+
+fn escapes_a_line_break_in_a_regex(text: &str) -> bool {
+    let arena = Arena::new();
+    parse_source_file(&arena, text, LanguageMode::Swift6).is_ok_and(|file| {
+        file.syntax().tokens().any(|token| {
+            token.token_kind() == TokenKind::RegexLiteralPattern && token.text().contains("\\\n")
+        })
+    })
 }
 
 pub fn format_once(source: &str, config: &Configuration) -> Result<String, FormatError> {
@@ -215,6 +226,23 @@ mod tests {
         let source = "let a = #/\r\n  b\\\r\n/#\r\n";
         let result = format(source, &Configuration::default());
         assert!(matches!(result, Err(FormatError::Unsafe(_))));
+        assert_eq!(
+            formatted("// a.b/#/c\r\nlet  t = \"\"\"\r\n  x \\\r\n  y\r\n  \"\"\"\r\n"),
+            "// a.b/#/c\nlet t = \"\"\"\n  x \\\n  y\n  \"\"\"\n"
+        );
+    }
+
+    #[test]
+    fn a_file_that_ignores_only_some_code_is_formatted_with_windows_line_ends() {
+        for source in [
+            "// swift-format-ignore-file: X\nimport A\n\nlet  a = 1\n// swift-format-ignore\nlet   c = 1\n",
+            "// swift-format-ignore-file: NoBlockComments\nlet a = 1 // x\nlet  b = 2 /* c */\nlet c = f { a in\n b()\n c()\n}\n",
+            "import A\n\n// swift-format-ignore-file\n\nlet  a = 1\nlet  b = 2\n",
+        ] {
+            let expected = formatted(source);
+            assert_eq!(formatted(&source.replace('\n', "\r\n")), expected);
+            assert_eq!(formatted(&source.replace('\n', "\r")), expected);
+        }
     }
 
     #[test]

@@ -242,4 +242,14 @@ mod tests {
             assert_eq!(fixed("unneeded_escaping", &source), expected);
         }
     }
+
+    #[test]
+    fn follows_a_name_with_or_without_backticks() {
+        for source in [
+            "func f(`c`: @escaping () -> Void) { d = c }",
+            "func f(c: @escaping () -> Void) { d = `c` }",
+        ] {
+            assert_eq!(fixed("unneeded_escaping", source), source);
+        }
+    }
 }

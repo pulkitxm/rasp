@@ -263,11 +263,19 @@ fn control_character(text: &str) -> Option<(u32, &str)> {
     Some((u32::from_str_radix(digits, 8).unwrap_or(0), rest))
 }
 
+fn flags(group: &str) -> Option<(&str, char)> {
+    let text = group.strip_prefix("(?")?;
+    let length = text.find(|next: char| next != '-' && !next.is_ascii_alphabetic())?;
+    let end = text[length..].chars().next()?;
+    matches!(end, ':' | ')').then_some((&text[..length], end))
+}
+
 fn without_icu_syntax(pattern: &str) -> String {
     let mut plain = String::with_capacity(pattern.len());
     let mut rest = pattern;
     let mut open_sets = 0_usize;
     let mut ignores_blanks = false;
+    let mut groups = Vec::new();
     while let Some(first) = rest.chars().next() {
         if let Some(quoted) = rest.strip_prefix(r"\Q") {
             let (text, after) = quoted.split_once(r"\E").unwrap_or((quoted, ""));
@@ -299,11 +307,27 @@ fn without_icu_syntax(pattern: &str) -> String {
             rest = &rest[2..];
             continue;
         }
-        if let Some(flags) = rest.strip_prefix("(?") {
-            ignores_blanks |= flags
-                .chars()
-                .take_while(char::is_ascii_alphabetic)
-                .any(|flag| flag == 'x');
+        if open_sets == 0 && first == '(' {
+            let comment = rest.strip_prefix("(?#").and_then(|text| text.find(')'));
+            if let Some(length) = comment {
+                rest = &rest[length + 4..];
+                continue;
+            }
+            groups.push(ignores_blanks);
+            if let Some((flags, end)) = flags(rest) {
+                let (on, off) = flags.split_once('-').unwrap_or((flags, ""));
+                ignores_blanks = (ignores_blanks || on.contains('x')) && !off.contains('x');
+                if end == ')' {
+                    _ = groups.pop();
+                    let length = flags.len() + 3;
+                    plain.push_str(&rest[..length]);
+                    rest = &rest[length..];
+                    continue;
+                }
+            }
+        }
+        if open_sets == 0 && first == ')' {
+            ignores_blanks = groups.pop().unwrap_or(ignores_blanks);
         }
         if open_sets > 0 && ignores_blanks && first.is_ascii_whitespace() {
             rest = &rest[1..];
@@ -332,16 +356,6 @@ fn line_starts_before_the_end(pattern: &str) -> Option<String> {
     let mut open_sets = 0_usize;
     let mut characters = pattern.chars();
     while let Some(next) = characters.next() {
-        if next == '(' && characters.as_str().starts_with("?#") {
-            strict.push(next);
-            for skipped in characters.by_ref() {
-                strict.push(skipped);
-                if skipped == ')' {
-                    break;
-                }
-            }
-            continue;
-        }
         match next {
             '[' => open_sets += 1,
             ']' => open_sets = open_sets.saturating_sub(1),
@@ -432,6 +446,8 @@ mod tests {
             (r"^[:][a:]$", ":a", "aa"),
             (r"^(?x)[ a ]b$", "ab", " b"),
             (r"^[ a ]b$", " b", "b"),
+            (r"^(?x: a )[ ]b$", "a b", "ab"),
+            (r"^(?x)(?-x:[ ])[ b ]$", " b", "  "),
             (r"^[~~]$", "~", "a"),
             (r"^\cI\011$", "\t\t", "II"),
         ] {
