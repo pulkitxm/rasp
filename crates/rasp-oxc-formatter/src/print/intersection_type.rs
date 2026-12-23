@@ -92,14 +92,19 @@ fn format_intersection_types<'a>(
     }
 }
 
-fn union_operand<'b, 'a>(mut ty: &'b TSType<'a>) -> Option<&'b TSUnionType<'a>> {
-    while let TSType::TSUnionType(union) = ty {
-        match union.types.as_slice() {
-            [member] => ty = member,
-            _ => return Some(union),
-        }
+/// The union that `ty` is without the one-member unions and intersections around it
+pub fn union_operand<'b, 'a>(mut ty: &'b TSType<'a>) -> Option<&'b TSUnionType<'a>> {
+    loop {
+        let types = match ty {
+            TSType::TSUnionType(union) if union.types.len() > 1 => return Some(union),
+            TSType::TSUnionType(union) => &union.types,
+            TSType::TSIntersectionType(intersection) if intersection.types.len() == 1 => {
+                &intersection.types
+            }
+            _ => return None,
+        };
+        ty = types.first()?;
     }
-    None
 }
 
 fn write_line_ending_comments(start: u32, f: &mut JsFormatter<'_, '_>) {

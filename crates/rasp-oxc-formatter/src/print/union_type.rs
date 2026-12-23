@@ -202,7 +202,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             if needs_parentheses {
                 let trailing_comments = format_with(|f| {
                     let comments = comments_inside_parentheses(self, union_type_at_top.parent(), f);
-                    FormatTrailingComments::Comments(comments).fmt(f);
+                    FormatTrailingComments::TypeOperand(comments).fmt(f);
                 });
                 return write!(
                     f,
@@ -315,7 +315,7 @@ fn comments_inside_parentheses<'a>(
 ) -> &'a [Comment] {
     let end = union.span().end;
     let comments = f.context().comments();
-    let before_paren = comments.comments_before_kept_paren(end, wrapper_end(union));
+    let before_paren = comments.comments_before(last_closing_paren(union, f));
     if before_paren.is_empty() {
         return &[];
     }
@@ -332,23 +332,32 @@ fn comments_inside_parentheses<'a>(
     inside
 }
 
-/// The end of the outermost one-member union or intersection around `union`, or its own end
-fn wrapper_end(union: &AstNode<'_, '_, TSUnionType<'_>>) -> u32 {
+/// The start of the last `)` known to close around `union`, or its own end when there is none.
+/// Before a `[` or `?` every `)` does; elsewhere one may belong to a parent (`(x: keyof (A | B)) => C`).
+fn last_closing_paren(union: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<'_, '_>) -> u32 {
     let mut end = union.span.end;
     let mut parent = union.parent();
     loop {
         parent = match parent {
-            AstNodes::TSUnionType(wrapper) if wrapper.types.len() == 1 => {
+            AstNodes::TSUnionType(wrapper) if wrapper.types.len() <= 1 => {
                 end = wrapper.span.end;
                 wrapper.parent()
             }
-            AstNodes::TSIntersectionType(wrapper) if wrapper.types.len() == 1 => {
+            AstNodes::TSIntersectionType(wrapper) if wrapper.types.len() <= 1 => {
                 end = wrapper.span.end;
                 wrapper.parent()
             }
-            _ => return end,
+            _ => break,
         };
     }
+    f.comments().closing_paren_after(end, is_before_bracket_or_question_mark(parent)).unwrap_or(end)
+}
+
+fn is_before_bracket_or_question_mark(parent: &AstNodes<'_, '_>) -> bool {
+    matches!(
+        parent,
+        AstNodes::TSArrayType(_) | AstNodes::TSIndexedAccessType(_) | AstNodes::TSOptionalType(_)
+    )
 }
 
 fn is_extends_type_before_line_comment<'a>(
@@ -541,19 +550,17 @@ pub fn should_hug_type(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<
     if !node.needs_parentheses(f) {
         return true;
     }
-    let comments = f.comments().all_comments_before_kept_paren(node.span.end, wrapper_end(node));
-    let Some(first) = comments.first() else {
+    let mut comments =
+        f.comments().all_comments_in_range(node.span.end, last_closing_paren(node, f)).peekable();
+    let Some(first) = comments.peek() else {
         return true;
     };
-    match effective_parent(node.parent()) {
-        AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_) => false,
-        AstNodes::TSArrayType(_)
-        | AstNodes::TSIndexedAccessType(_)
-        | AstNodes::TSOptionalType(_) => {
-            first.preceded_by_newline() || !comments.iter().any(Comment::is_multiline_block)
-        }
-        _ => true,
+    if is_operand(node) {
+        return false;
     }
+    !is_before_bracket_or_question_mark(effective_parent(node.parent()))
+        || first.preceded_by_newline()
+        || !comments.any(Comment::is_multiline_block)
 }
 
 fn hugs_by_its_members(union: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<'_, '_>) -> bool {

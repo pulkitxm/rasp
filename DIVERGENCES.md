@@ -1630,7 +1630,17 @@ Prettier 3.10.3 moves the comment behind the `)`. The `[]` then stands on a new 
   "base";
 ```
 
-When the comment spans several lines, Prettier 3.10.3 keeps a single path, a `url()` or a path with a media query on the line where the comment ends. rasp starts a new line behind the comment. After a `//` comment Prettier puts every `url()` and every path with a media query on its own line, and rasp keeps those that fit on one line. A list of plain paths prints the same in both.
+When the comment spans several lines, Prettier 3.10.3 prints the paths on the line where the comment ends. rasp starts a new line behind the comment. In a list with a `url()` or a media query it also puts every path on its own line and indents the first one by one more step.
+
+After a `//` comment Prettier keeps a media query on the line of its path and puts every path of a list on its own line. rasp starts a new line before the media query of a single path, and keeps `url(a.css), url(b.css)` on one line. A list of plain paths prints the same in both.
+
+## TypeScript: a comment between the name of a class or interface and its type parameters goes behind the `<`
+
+```ts
+class Table</* the row */ Row> {}
+```
+
+For `class Table /* the row */ <Row> {}` Prettier 3.10.3 prints `class Table/* the row */ <Row> {}`. The same goes for an interface.
 
 ## JSX: a comment at the end of a nested closing tag stays in the tag
 

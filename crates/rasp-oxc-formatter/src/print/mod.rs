@@ -45,6 +45,7 @@ pub use embedded::{
     FormatName, FormatRoot, check_root, host_js_string, host_markup, host_pipe, host_raw_text,
     object_prints_double_brace, root_wrapper, split_host_suffix,
 };
+pub use intersection_type::union_operand;
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;
 pub use union_type::{
@@ -1566,7 +1567,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
         let element_type = FormatBeforeSameLineToken {
             node: &element_type,
             next_start: self.span.end - 1,
-            keeps_comments_in_parentheses: matches!(self.element_type, TSType::TSUnionType(_)),
+            keeps_comments_in_parentheses: union_operand(&self.element_type).is_some(),
         };
         if element_type.hidden_comments_start(f).is_none() {
             write!(f, [element_type, "[]"]);
@@ -1586,7 +1587,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexedAccessType<'a>> {
         let object_type = FormatBeforeSameLineToken {
             node: &self.object_type(),
             next_start: self.index_type.span().start,
-            keeps_comments_in_parentheses: matches!(self.object_type, TSType::TSUnionType(_)),
+            keeps_comments_in_parentheses: union_operand(&self.object_type).is_some(),
         };
         write!(f, [object_type, "[", self.index_type(), "]"]);
     }

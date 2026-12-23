@@ -277,6 +277,9 @@ type A3 = (A // a
  ) /* b */ | C;
 type A4 = Z | (A | null // a
 );
+type A5 = (| (A | B // a
+) // b
+)[];
 ";
 
 const BEFORE_THE_LAST_PARENTHESIS: &str = "type A1 = (
@@ -310,20 +313,39 @@ type A5 = (
   | B /* a
    */ /* b */
 )[\"a\"];
+type A6 = (
+  | A
+  | null /* a
+   */
+)[];
+type A7 = [
+  (
+    | A
+    | B /* a
+     */ /* b */
+  )?,
+];
+type A8 = (
+  | A
+  | B /* a
+   */
+)[];
+type A9 = (A & B)[/* a
+ */];
 ";
 
-const BEHIND_A_REST_UNION: &str = "type A1 = [...(A | null /* a
+const BEHIND_A_UNION_WITHOUT_BRACKETS: &str = "type A1 = [...(A | null /* a
  */)];
 type A2 = [...(| (A | null) /* a
  */)];
-type A3 = keyof (A | null // a
-);
-type A4 = (| (A | B) // a
-)[];
-type A5 = (| typeof a)['b'];
+type A3 = [keyof (A | null /* a
+ */)];
 ";
 
 const ONE_MEMBER_AROUND: &str = "type A1 = (| (B | null))['a'];
+type A10 = (| typeof a)['b'];
+type A9 = (| (A | B) // a
+)[];
 type A2 = (& (B & C))['a'];
 type A3 = (| (B extends C ? 1 : 2))['a'];
 type A4 = (| (B extends C ? 1 : 2)) extends D ? 1 : 2;
@@ -438,6 +460,10 @@ fn a_comment_before_the_last_parenthesis_of_a_union_changes_no_code() {
         "type A3 = X extends Z | (A | null // a\n\n/* b */\n) ? 1 : 2;\n",
         "type A4 = (| (A | B) /* a\n */)[];\n",
         "type A5 = (| (A | B /* a\n */) /* b */)['a'];\n",
+        "type A6 = ((A | null) /* a\n */)[];\n",
+        "type A7 = [((A | B /* a\n */) /* b */)?];\n",
+        "type A8 = (& (A | B) /* a\n */)[];\n",
+        "type A9 = (| (A & B) /* a\n */)[];\n",
     ];
     let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
     for source in [&sources.concat(), BEFORE_THE_LAST_PARENTHESIS] {
@@ -451,8 +477,8 @@ fn a_comment_before_the_last_parenthesis_of_a_union_changes_no_code() {
 }
 
 #[test]
-fn a_comment_leaves_the_parentheses_of_a_hugged_rest_type() {
-    assert_matches_prettier("rest.ts", BEHIND_A_REST_UNION);
+fn a_comment_leaves_the_parentheses_of_a_hugged_union_before_no_bracket() {
+    assert_matches_prettier("rest.ts", BEHIND_A_UNION_WITHOUT_BRACKETS);
 }
 
 #[test]
