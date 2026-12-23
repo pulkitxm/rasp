@@ -302,8 +302,8 @@ fn blanks_around_a_command_do_not_end_the_run() {
         ),
         (
             "db/postgres/a.sql",
-            "RELEASE x; \\gx \nselect  a from t;\n",
-            "RELEASE x; \\gx \nselect a from t;\n",
+            "RELEASE x; \\gx \nSELECT  a FROM t;\n",
+            "RELEASE x; \\gx \nSELECT a FROM t;\n",
         ),
     ] {
         let dir = project(&[(rel, text)]);
@@ -353,21 +353,100 @@ fn a_command_never_hides_a_statement_behind_it() {
 
 #[test]
 fn a_routine_without_its_end_stays_unread() {
-    let body = |body: &str| {
-        format!("DELIMITER //\nCREATE PROCEDURE p () {body}//\nDELIMITER ;\nSELECT 1;\n")
-    };
-    for (text, count) in [
-        (body("BEGIN SELECT 1;"), 1),
-        (body("BEGIN SELECT 1 END"), 1),
-        (body("BEGIN SELECT 1; END; END"), 1),
-        (body("BEGIN SELECT 1; END"), 0),
-        (
-            body("BEGIN IF a THEN SELECT CASE WHEN a THEN 1 END; END IF; END;"),
-            0,
-        ),
-        (body("BEGIN BEGIN END; SELECT 1; END"), 0),
-    ] {
-        let dir = project(&[("db/mysql/a.sql", &text)]);
-        assert_eq!(unread(dir.path()).len(), count, "{text:?}");
+    let routine = |body: &str| format!("CREATE PROCEDURE p ()\nBEGIN\n{body}\nEND");
+    let good = [
+        "SELECT 1;",
+        "IF a THEN SELECT CASE WHEN a THEN 1 END; END IF;",
+        "BEGIN END; SELECT 1;",
+        "WHILE a < 1 DO SELECT 1; END WHILE;",
+        "l: LOOP LEAVE l; END LOOP;",
+        "REPEAT SELECT 1; UNTIL a END REPEAT;",
+        "SELECT REPEAT('a', 2);",
+        "SELECT IF(a, 1, 2);",
+    ];
+    let bad = [
+        "SELECT 1",
+        "SELECT 1; END;",
+        "BEGIN SELECT 1;",
+        "WHILE a < 1 DO SELECT 1;",
+        "l: LOOP SELECT 1;",
+        "REPEAT SELECT 1;",
+        "SELECT 1; END WHILE;",
+        "SELECT 1; END LOOP;",
+        "WHILE a < 1 DO SELECT 1; END LOOP;",
+    ];
+    let bodies = good.map(|body| (body, 0)).into_iter();
+    let bodies: Vec<_> = bodies.chain(bad.map(|body| (body, 1))).collect();
+    let mut files = Vec::new();
+    for (at, (body, count)) in bodies.iter().enumerate() {
+        let text = routine(body);
+        let drop = "DROP PROCEDURE IF EXISTS p;\n";
+        for (kind, text) in [
+            ("alone", format!("DELIMITER $$\n{text}$$\nDELIMITER ;\n")),
+            (
+                "after",
+                format!("{drop}DELIMITER $$\n{text}$$\nDELIMITER ;\n"),
+            ),
+            (
+                "inside",
+                format!("DELIMITER $$\n{drop}{text}$$\nDELIMITER ;\n"),
+            ),
+            ("open", format!("DELIMITER $$\n{text};\n")),
+        ] {
+            files.push((format!("db/mysql/{at}_{kind}_{count}.sql"), text));
+        }
     }
+    let files: Vec<_> = files
+        .iter()
+        .map(|(rel, text)| (rel.as_str(), text.as_str()))
+        .collect();
+    let dir = project(&files);
+    let found = unread(dir.path());
+    for (rel, text) in files {
+        let is_unread = found.iter().any(|line| line.contains(rel));
+        assert_eq!(
+            is_unread,
+            rel.contains("_1.sql"),
+            "{rel}: {text}\n{found:?}"
+        );
+    }
+    let is_exact = |line: &&String| line.contains("in which a block and its END do not match");
+    assert!(found.iter().filter(is_exact).count() > 20, "{found:?}");
+}
+
+#[test]
+fn sql_that_starts_like_a_command_of_sqlplus_stays_sql() {
+    for (at, text) in [
+        "UPDATE t SET a = 1 WHERE b = 2;\nSET c = 3 WHERE ((( d = 4;\n",
+        "SELECT a FROM t;\nSTART WITH mgr IS NULL CONNECT BY PRIOR id = mgr;\n",
+        "COLUMN FROM WHERE (((\nSELECT 1 FROM dual;\n",
+        "PRINT (((;\n",
+        "SHOW ME THE MONEY FROM t WHERE\n",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let dir = project(&[("db/oracle/a.sql", text)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{at}: {text:?}");
+    }
+    let text = "SET SERVEROUTPUT ON SIZE 1000000\nSET ECHO OFF;\nset pages 0 lines 200\nPROMPT (from here); go on\nCOLUMN a FORMAT A10\nSTART other.sql\nSELECT a FROM t;\nEXIT\n";
+    formats_to("db/oracle/a.sql", text, text);
+}
+
+#[test]
+fn commands_of_psql_are_no_sign_of_mysql() {
+    let module = "module m\n\ngo 1.22\n\nrequire github.com/go-sql-driver/mysql v1.8.1\n";
+    let dir = project(&[("go.mod", module), ("a.sql", "\\d t\nSELECT 1;\n")]);
+    let found = unread(dir.path());
+    assert!(found.iter().any(|line| line.contains("a.sql")), "{found:?}");
+}
+
+#[test]
+fn no_note_asks_for_a_dialect_that_is_set() {
+    let dir = project(&[
+        ("rasp.toml", "[sql]\ndialect = \"postgres\"\n"),
+        ("a.sql", "SELECT a FROM t WHERE;\n"),
+    ]);
+    assert_eq!(unread(dir.path()).len(), 1);
+    assert_eq!(note(dir.path()), "");
 }

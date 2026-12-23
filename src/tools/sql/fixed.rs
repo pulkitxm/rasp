@@ -211,12 +211,12 @@ impl Setup {
             .linter
             .render_string(text, path.to_string_lossy().into_owned(), &self.config)
             .map_err(|error| anyhow!("{}", error.value))?;
-        if self.more.is_some()
-            && !self.placeholders()
-            && let Some(shown) =
-                client::without_commands(&rendered.source_str, self.config.dialect_kind())
-        {
-            rendered.templated_file = shown;
+        if self.more.is_some() && !self.placeholders() {
+            let dialect = self.config.dialect_kind();
+            let shown = client::without_commands(&rendered.source_str, dialect).map_err(Left)?;
+            if let Some(shown) = shown {
+                rendered.templated_file = shown;
+            }
         }
         let parsed = super::dialect::parse(&self.linter, &self.config, path, rendered, tables);
         Ok(parsed.map_err(Left)?)

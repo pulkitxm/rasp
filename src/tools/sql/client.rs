@@ -5,6 +5,7 @@ use sqruff_lib_core::templaters::{
     RawFileSlice, TemplateSliceKind, TemplatedFile, TemplatedFileSlice,
 };
 
+use super::blocks::Blocks;
 use super::lexer::{Kind, Lexer, Syntax, is_line_command};
 
 const POSTGRES: &[DialectKind] = &[
@@ -185,6 +186,85 @@ const SQLCMD: &[&str] = &[
     "xml",
 ];
 
+const SQLPLUS_TEXTS: &[&str] = &[
+    "prompt", "rem", "remark", "pause", "host", "ho", "ttitle", "btitle",
+];
+
+const CODE: &[&str] = &["select", "from", "where", "insert", "update", "delete"];
+
+const SQLPLUS_OPTIONS: &[&str] = &[
+    "appinfo",
+    "arraysize",
+    "autocommit",
+    "autoprint",
+    "autorecovery",
+    "autotrace",
+    "blockterminator",
+    "cmdsep",
+    "colinvisible",
+    "colsep",
+    "concat",
+    "copycommit",
+    "copytypecheck",
+    "define",
+    "describe",
+    "echo",
+    "editfile",
+    "embedded",
+    "errorlogging",
+    "escape",
+    "escchar",
+    "exitcommit",
+    "feedback",
+    "flagger",
+    "flush",
+    "heading",
+    "headsep",
+    "history",
+    "instance",
+    "linesize",
+    "lobof",
+    "loboffset",
+    "logsource",
+    "long",
+    "longchunksize",
+    "markup",
+    "newpage",
+    "null",
+    "numformat",
+    "numwidth",
+    "pagesize",
+    "pause",
+    "recsep",
+    "recsepchar",
+    "rowlimit",
+    "rowprefetch",
+    "securedcol",
+    "serveroutput",
+    "shiftinout",
+    "showmode",
+    "sqlblanklines",
+    "sqlcase",
+    "sqlcontinue",
+    "sqlnumber",
+    "sqlpluscompatibility",
+    "sqlprefix",
+    "sqlprompt",
+    "sqlterminator",
+    "statementcache",
+    "suffix",
+    "tab",
+    "termout",
+    "timing",
+    "trimout",
+    "trimspool",
+    "underline",
+    "verify",
+    "wrap",
+    "xmloptimizationcheck",
+    "xquery",
+];
+
 const LINE_ENDS_OF_PSQL: &[&str] = &["echo", "qecho", "warn", "set"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,88 +330,31 @@ fn command(text: &str, dialect: DialectKind, starts_line: bool) -> Option<Comman
     if is("delimiter") || is("source") {
         return Some(Command::Local);
     }
-    let takes_text = is("prompt") || is("remark") || is("rem");
-    let hides_code = text
-        .split_once(';')
-        .is_some_and(|(_, after)| !takes_text && !after.trim().is_empty());
-    let runs_code = is("exec") || is("execute") || hides_code;
-    (dialect == DialectKind::Oracle && is_line_command(first) && !runs_code && !text.ends_with('-'))
+    (dialect == DialectKind::Oracle && is_line_command(first) && sqlplus(first, text))
         .then_some(Command::Local)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Block {
-    Begin,
-    Case,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum Last {
-    #[default]
-    Start,
-    Code,
-    Edge,
-    End {
-        after_an_edge: bool,
-    },
-}
-
-#[derive(Debug, Default)]
-struct Blocks {
-    is_routine: bool,
-    open: Vec<Block>,
-    last: Last,
-    is_wrong: bool,
-}
-
-impl Blocks {
-    fn take(&mut self, text: &str) {
-        let is = |word: &str| text.eq_ignore_ascii_case(word);
-        if self.last == Last::Start {
-            self.is_routine = is("create");
-        }
-        let ends_a_statement = ["if", "while", "loop", "repeat"].into_iter().any(is);
-        if let Last::End { .. } = self.last
-            && (ends_a_statement || is("case"))
-        {
-            if is("case") {
-                self.is_wrong |= self.open.pop() != Some(Block::Case);
-            }
-            self.last = Last::Code;
-            return;
-        }
-        self.close();
-        self.last = if is("begin") {
-            self.open.push(Block::Begin);
-            Last::Edge
-        } else if is("end") {
-            Last::End {
-                after_an_edge: self.last == Last::Edge,
-            }
-        } else if text == ";" {
-            Last::Edge
-        } else {
-            if is("case") {
-                self.open.push(Block::Case);
-            }
-            Last::Code
-        };
+fn sqlplus(name: &str, text: &str) -> bool {
+    let is_one_of = |names: &[&str]| names.iter().any(|known| name.eq_ignore_ascii_case(known));
+    if is_one_of(SQLPLUS_TEXTS) {
+        return !text.ends_with('-');
     }
-
-    fn close(&mut self) {
-        if let Last::End { after_an_edge } = self.last {
-            self.is_wrong |= match self.open.pop() {
-                Some(Block::Begin) => !after_an_edge,
-                Some(Block::Case) => false,
-                None => true,
-            };
-        }
+    let is_code = |word: &str| CODE.iter().any(|code| word.eq_ignore_ascii_case(code));
+    let hides_code = text.contains('(')
+        || text.split_whitespace().any(is_code)
+        || text
+            .split_once(';')
+            .is_some_and(|(_, after)| !after.trim().is_empty());
+    if hides_code || is_one_of(&["exec", "execute"]) || text.ends_with('-') {
+        return false;
     }
-
-    fn are_whole(mut self) -> bool {
-        self.close();
-        !self.is_routine || (self.open.is_empty() && !self.is_wrong)
+    let mut words = text.split(|letter: char| !letter.is_ascii_alphanumeric());
+    let argument = words.nth(1).unwrap_or("").to_ascii_lowercase();
+    if is_one_of(&["set"]) {
+        let is_known = |option: &&str| option.starts_with(&argument);
+        return argument.len() > 2 && SQLPLUS_OPTIONS.iter().any(is_known);
     }
+    !(is_one_of(&["start"]) && argument == "with")
 }
 
 struct Piece {
@@ -339,10 +362,10 @@ struct Piece {
     shown: &'static str,
 }
 
-fn pieces(text: &str, dialect: DialectKind) -> Vec<Piece> {
+fn pieces(text: &str, dialect: DialectKind) -> Result<Vec<Piece>, String> {
     let mut found = Vec::new();
     let Some(syntax) = Syntax::readings(dialect, false).into_iter().next() else {
-        return found;
+        return Ok(found);
     };
     let mut is_open = false;
     let mut blocks = Blocks::default();
@@ -352,14 +375,16 @@ fn pieces(text: &str, dialect: DialectKind) -> Vec<Piece> {
         }
         if token.kind != Kind::Raw {
             is_open = token.text != ";";
-            blocks.take(token.text);
+            blocks.take(&token);
             continue;
         }
         let before = text.get(..token.start).unwrap_or("");
+        if token.separates || is_delimiter(token.text) {
+            blocks.finish(text)?;
+            blocks.is_on = token.separates || !ends_with_a_semicolon(token.text);
+        }
         let command = if token.separates {
-            std::mem::take(&mut blocks)
-                .are_whole()
-                .then_some(Command::Sends)
+            Some(Command::Sends)
         } else {
             command(
                 token.text,
@@ -388,13 +413,25 @@ fn pieces(text: &str, dialect: DialectKind) -> Vec<Piece> {
         });
         is_open &= command == Command::Local;
     }
-    found
+    blocks.finish(text)?;
+    Ok(found)
 }
 
-pub(super) fn without_commands(text: &str, dialect: DialectKind) -> Option<TemplatedFile> {
-    let pieces = pieces(text, dialect);
+fn is_delimiter(command: &str) -> bool {
+    name_of(command).eq_ignore_ascii_case("delimiter")
+}
+
+fn ends_with_a_semicolon(command: &str) -> bool {
+    command.split_whitespace().nth(1) == Some(";")
+}
+
+pub(super) fn without_commands(
+    text: &str,
+    dialect: DialectKind,
+) -> Result<Option<TemplatedFile>, String> {
+    let pieces = pieces(text, dialect)?;
     if pieces.is_empty() {
-        return None;
+        return Ok(None);
     }
     let mut shown = String::with_capacity(text.len());
     let (mut slices, mut raw) = (Vec::new(), Vec::new());
@@ -427,12 +464,12 @@ pub(super) fn without_commands(text: &str, dialect: DialectKind) -> Option<Templ
     if at < text.len() {
         add(at..text.len(), None);
     }
-    TemplatedFile::new(
+    Ok(TemplatedFile::new(
         text.to_owned(),
         String::new(),
         Some(shown),
         Some(slices),
         Some(raw),
     )
-    .ok()
+    .ok())
 }

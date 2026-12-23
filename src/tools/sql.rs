@@ -19,6 +19,7 @@ use super::{Corrected, FileFailure, Fixed, Found};
 use crate::diagnostic::Severity;
 use crate::fmt::Left;
 
+mod blocks;
 mod client;
 mod config;
 mod dialect;
@@ -120,7 +121,9 @@ impl Reader<'_> {
                 return Ok((result, None));
             }
         }
-        if let Some(result) = read_more(None)? {
+        if (is_set || is_a_guess)
+            && let Some(result) = read_more(None)?
+        {
             return Ok((result, None));
         }
         if is_a_guess && hint.is_none() {
@@ -139,7 +142,9 @@ impl Reader<'_> {
         } else {
             None
         };
-        dialect::remember_failure(path, tried, choices.first());
+        if !is_set {
+            dialect::remember_failure(path, tried, choices.first());
+        }
         let reason = match hint {
             Some(hint) => format!("{reason}: {hint}"),
             None => reason,
