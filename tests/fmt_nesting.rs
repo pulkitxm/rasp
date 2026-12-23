@@ -372,6 +372,7 @@ fn lint_reports_scripts_that_are_nested_too_deep_and_lints_the_rest() {
         ("classes.ts", wrap("class A{b(){", "", "}}")),
         ("templates.js", wrap("`${", "a", "}`")),
         ("unclosed.js", "`${".repeat(DEPTH)),
+        ("powers.js", format!("x = {}b;\n", "a ** ".repeat(DEPTH))),
         (
             "page.vue",
             format!("<script>\n{}</script>\n", wrap("[", "1", "]")),

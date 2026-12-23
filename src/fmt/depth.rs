@@ -1346,6 +1346,12 @@ impl<'b> Script<'b> {
                 self.index += 1;
                 self.bump(UNARY);
             }
+            b'*' if next == Some(b'*') => {
+                self.index += 2;
+                self.clear([MEMBER, ANGLE]);
+                self.bump(UNARY);
+                self.operator();
+            }
             b':' => self.colon(),
             _ if byte.is_ascii_alphanumeric()
                 || matches!(byte, b'_' | b'$' | b'#' | b'@')
