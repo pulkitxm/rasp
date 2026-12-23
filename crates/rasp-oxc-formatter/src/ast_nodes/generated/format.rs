@@ -2396,6 +2396,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ChainExpression<'a>
             return;
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
+        if is_suppressed && self.needs_parentheses(f) && f.context().source_type().is_typescript() {
+            "(".fmt(f);
+            write_suppressed_expression(self.span(), false, f);
+            self.format_trailing_comments(f);
+            ")".fmt(f);
+            return;
+        }
         if is_suppressed {
             write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
             self.format_trailing_comments(f);

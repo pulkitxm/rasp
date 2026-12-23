@@ -7898,6 +7898,11 @@ fn an_ignore_comment_behind_a_decorator_ignores_it() {
     assert_matches_prettier("a.ts", IGNORE_COMMENTS_BEHIND_DECORATORS);
 }
 
+#[test]
+fn an_ignore_comment_in_the_parentheses_of_an_optional_chain_stays_there() {
+    assert_matches_prettier("a.ts", "(a  ?.b /* prettier-ignore */).d;\n");
+}
+
 fn assert_keeps(name: &str, source: &str) {
     let options = r#"{"endOfLine":"auto"}"#;
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
