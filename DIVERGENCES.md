@@ -1479,9 +1479,42 @@ rasp keeps the tags glued to the text:
 
 ```text
 <p>
-  Total:<span class="price price--large price--discount" data-currency="EUR">{
-    price
-  }</span
+  Total:<span class="price price--large price--discount" data-currency="EUR"
+    >{price}</span
   >.
 </p>
 ```
+
+## Astro: brackets an older compiler needs
+
+The compiler of Astro 6 and older (`@astrojs/compiler`) misreads some markup in `{}` that has no brackets around it, and prettier-plugin-astro 1.1.2 removes them. In a project that uses `html` or `none`, rasp keeps them in three places.
+
+| Page | Prettier | What the compiler makes of Prettier's |
+| --- | --- | --- |
+| `{ok && (<b>x</b> <i>y</i>)}` | `{ok && <><b>x</b> <i>y</i></>}` | a fragment that drops the space between its two elements |
+| `{(<>x</>)}` and `{ <>x</> }` | `{<>x</>}` | `(void 0)` followed by a template, which stops the page with an error |
+| `<table>…{ok && (<tr>…</tr>)}</table>` | `{ok && <tr>…</tr>}` | a table that takes in all that follows it |
+
+rasp prints the first two with brackets, and the row on lines of its own:
+
+```text
+{ok && (
+  <tr>
+    <td>2</td>
+  </tr>
+)}
+```
+
+Markup that already sits right against its `{` or `}` stays there. Checked with `@astrojs/compiler` 2.13.0.
+
+## Astro: an export an older compiler cuts in two
+
+The compiler of Astro 6 and older moves each `export` of the frontmatter out of the page's function. It finds the end of the statement by its line breaks, not with a parser, so `export type Props = Omit<A, "b">` works on one line and fails the build when `Omit<` ends the line. The same goes for a union, a condition, a chain of calls and `as const` after a list on several lines. Prettier wraps such a statement when it is too long.
+
+In a project that uses `html` or `none`, rasp leaves the statement as written when the compiler reads it whole as the page has it and would cut it in the new layout. `export function`, `export interface`, objects, lists and calls are formatted as usual.
+
+```text
+export type Props = Omit<HTMLAttributes<"button">, "type" | "onclick" | "aria-label">;
+```
+
+Checked with `@astrojs/compiler` 2.10.3, 2.13.1, 3.0.1 and 4.0.0, which Astro 4, 5 and 6 use.

@@ -5,9 +5,8 @@ use std::process::Command;
 
 const PAGE: &str = "<p>Total:<span class=\"price price--large price--discount\" data-currency=\"EUR\">{price}</span>.</p>\n";
 const HTML: &str = "<p>
-  Total:<span class=\"price price--large price--discount\" data-currency=\"EUR\">{
-    price
-  }</span
+  Total:<span class=\"price price--large price--discount\" data-currency=\"EUR\"
+    >{price}</span
   >.
 </p>
 ";
@@ -20,6 +19,15 @@ const JSX: &str = "<p>
 </p>
 ";
 
+const OLD: (&str, &str) = (
+    "package.json",
+    "{ \"dependencies\": { \"astro\": \"^5.0.0\" } }\n",
+);
+const NEW: (&str, &str) = (
+    "package.json",
+    "{ \"dependencies\": { \"astro\": \"^7.0.0\" } }\n",
+);
+
 fn write(root: &Path, name: &str, text: &str) {
     let path = root.join(name);
     std::fs::create_dir_all(path.parent().unwrap_or(root))
@@ -28,9 +36,13 @@ fn write(root: &Path, name: &str, text: &str) {
 }
 
 fn formatted(files: &[(&str, &str)]) -> String {
+    formatted_page(PAGE, files)
+}
+
+fn formatted_page(source: &str, files: &[(&str, &str)]) -> String {
     let project = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let page = "site/src/pages/my page.astro";
-    write(project.path(), page, PAGE);
+    write(project.path(), page, source);
     for (name, text) in files {
         write(project.path(), name, text);
     }
@@ -80,57 +92,168 @@ fn the_astro_version_of_the_project_decides_which_white_space_counts() {
 
 #[test]
 fn compress_html_of_the_astro_config_comes_first() {
-    let old = (
-        "package.json",
-        "{ \"dependencies\": { \"astro\": \"^5.0.0\" } }\n",
-    );
-    let new = (
-        "package.json",
-        "{ \"dependencies\": { \"astro\": \"^7.0.0\" } }\n",
-    );
     let config = |value: &str| format!("export default {{\n  compressHTML: {value},\n}};\n");
     assert_eq!(
-        formatted(&[new, ("site/astro.config.mjs", &config("true"))]),
+        formatted(&[NEW, ("site/astro.config.mjs", &config("true"))]),
         HTML
     );
     assert_eq!(
-        formatted(&[new, ("site/astro.config.ts", &config("false"))]),
+        formatted(&[NEW, ("site/astro.config.ts", &config("false"))]),
         HTML
     );
     assert_eq!(
-        formatted(&[old, ("site/astro.config.mjs", &config("'jsx'"))]),
+        formatted(&[OLD, ("site/astro.config.mjs", &config("'jsx'"))]),
         JSX
     );
     assert_eq!(
-        formatted(&[old, ("site/astro.config.mjs", "export default {};\n")]),
+        formatted(&[OLD, ("site/astro.config.mjs", "export default {};\n")]),
         HTML
     );
 }
 
 #[test]
 fn the_option_of_the_formatter_comes_before_the_project() {
-    let old = (
-        "package.json",
-        "{ \"dependencies\": { \"astro\": \"^5.0.0\" } }\n",
-    );
-    let new = (
-        "package.json",
-        "{ \"dependencies\": { \"astro\": \"^7.0.0\" } }\n",
-    );
     assert_eq!(
-        formatted(&[old, ("rasp.toml", "[fmt]\nastro_compress_html = \"jsx\"\n")]),
+        formatted(&[OLD, ("rasp.toml", "[fmt]\nastro_compress_html = \"jsx\"\n")]),
         JSX
     );
     assert_eq!(
-        formatted(&[old, (".prettierrc", "{ \"astroCompressHTML\": \"jsx\" }\n")]),
+        formatted(&[OLD, (".prettierrc", "{ \"astroCompressHTML\": \"jsx\" }\n")]),
         JSX
     );
     assert_eq!(
-        formatted(&[new, (".prettierrc", "{ \"astroCompressHTML\": true }\n")]),
+        formatted(&[NEW, (".prettierrc", "{ \"astroCompressHTML\": true }\n")]),
         HTML
     );
     assert_eq!(
-        formatted(&[new, (".prettierrc", "{ \"astroCompressHTML\": false }\n")]),
+        formatted(&[NEW, (".prettierrc", "{ \"astroCompressHTML\": false }\n")]),
         HTML
     );
+}
+
+#[test]
+fn an_older_project_keeps_the_brackets_its_compiler_needs() {
+    for (source, expected) in [
+        ("{ok && (<b/><i/>)}\n", "{ok && (<b /><i />)}\n"),
+        ("{ok && (<b/> <i/>)}\n", "{ok && (<b /> <i />)}\n"),
+        (
+            "{ok ? (<b/><i/>) : <u/>}\n",
+            "{ok ? (<b /><i />) : <u />}\n",
+        ),
+        (
+            "{ok ? (<first-long-element-name/><second-long-element-name/>) : <third-long-element/>}\n",
+            "{ok ? (\n  <first-long-element-name /><second-long-element-name />\n) : (\n  <third-long-element />\n)}\n",
+        ),
+        (
+            "{list.map((x) => (<li>x</li><li>y</li>))}\n",
+            "{list.map((x) => (\n  <li>x</li>\n  <li>y</li>\n))}\n",
+        ),
+        ("<p>{(<>x</>)}</p>\n", "<p>{(<>x</>)}</p>\n"),
+        ("<p>{ <>x</> }</p>\n", "<p>{(<>x</>)}</p>\n"),
+        ("<p>{<>x</>}</p>\n", "<p>{<>x</>}</p>\n"),
+        ("<p>{ok && (<>x</>)}</p>\n", "<p>{ok && <>x</>}</p>\n"),
+        ("<p>{ok && (<b>x</b>)}</p>\n", "<p>{ok && <b>x</b>}</p>\n"),
+    ] {
+        assert_eq!(formatted_page(source, &[OLD]), expected, "{source}");
+    }
+    let table = |row: &str| {
+        format!("<table>\n  <tr>\n    <td>1</td>\n  </tr>\n  {row}\n</table>\n<i>1</i>\n")
+    };
+    let row = "<tr>\n      <td>2</td>\n    </tr>";
+    let grouped = table(&format!("{{ok && (\n    {row}\n  )}}"));
+    for source in [
+        "{ok && (<tr><td>2</td></tr>)}",
+        "{ok && <tr><td>2</td></tr> }",
+    ] {
+        assert_eq!(formatted_page(&table(source), &[OLD]), grouped, "{source}");
+    }
+    assert_eq!(
+        formatted_page(&table("{list.map((x) => (<tr><td>2</td></tr>))}"), &[OLD]),
+        table("{list.map((x) => <tr>\n    <td>2</td>\n  </tr>)}")
+    );
+}
+
+#[test]
+fn a_fragment_gets_no_white_space_at_its_sides_in_an_older_project() {
+    let source = "<p>x<><Price currency={currency} discount={discount}>the price of the whole order</Price></>y</p>\n";
+    let expected = "<p>
+  x<><Price currency={currency} discount={discount}
+      >the price of the whole order</Price
+    ></>y
+</p>
+";
+    assert_eq!(formatted_page(source, &[OLD]), expected);
+}
+
+fn frontmatter(code: &str) -> String {
+    format!("---\n{code}\nconst title = 'x'\n---\n\n<p>{{title}}</p>\n")
+}
+
+fn formatted_frontmatter(code: &str, project: (&str, &str)) -> String {
+    let page = formatted_page(&frontmatter(code), &[project]);
+    let end = page
+        .find("\nconst title = \"x\";\n---\n")
+        .unwrap_or_else(|| panic!("{page}"));
+    page[4..end].to_owned()
+}
+
+#[test]
+fn an_export_that_the_older_compiler_cuts_when_it_wraps_stays_as_written() {
+    for (code, wrapped) in [
+        (
+            "export type Props = Omit<HTMLAttributes<'button'>, 'type' | 'onclick' | 'aria-label'>",
+            "export type Props = Omit<\n  HTMLAttributes<\"button\">,\n  \"type\" | \"onclick\" | \"aria-label\"\n>;",
+        ),
+        (
+            "export type Kind = 'information' | 'confirmation' | 'warning' | 'error' | 'progress' | 'success'",
+            "export type Kind =\n  | \"information\"\n  | \"confirmation\"\n  | \"warning\"\n  | \"error\"\n  | \"progress\"\n  | \"success\";",
+        ),
+        (
+            "export const path = Astro.url.pathname.startsWith('/documentation') ? '/documentation' : '/'",
+            "export const path = Astro.url.pathname.startsWith(\"/documentation\")\n  ? \"/documentation\"\n  : \"/\";",
+        ),
+        (
+            "// the sizes it's shown in\nexport const sizes = [320, 480, 640, 768, 1024, 1280, 1440, 1600, 1920, 2560, 3840] as const",
+            "// the sizes it's shown in\nexport const sizes = [\n  320, 480, 640, 768, 1024, 1280, 1440, 1600, 1920, 2560, 3840,\n] as const;",
+        ),
+    ] {
+        assert_eq!(formatted_frontmatter(code, OLD), code);
+        assert_eq!(formatted_frontmatter(code, NEW), wrapped);
+    }
+}
+
+#[test]
+fn an_export_that_the_older_compiler_reads_whole_is_formatted() {
+    for (code, expected) in [
+        (
+            "export  const prerender = true",
+            "export const prerender = true;",
+        ),
+        (
+            "export type Kind = 'a'|'b'",
+            "export type Kind = \"a\" | \"b\";",
+        ),
+        (
+            "export const getStaticPaths = (async () => { return [{ params: { slug: 'a' } }] }) satisfies GetStaticPaths",
+            "export const getStaticPaths = (async () => {\n  return [{ params: { slug: \"a\" } }];\n}) satisfies GetStaticPaths;",
+        ),
+        (
+            "export async function getStaticPaths({ paginate }: { paginate: PaginateFunction }): Promise<Result<A, B>> { return a }",
+            "export async function getStaticPaths({\n  paginate,\n}: {\n  paginate: PaginateFunction;\n}): Promise<Result<A, B>> {\n  return a;\n}",
+        ),
+        (
+            "export interface Props extends Omit<HTMLAttributes<'button'>, 'type' | 'onclick'>, Shared { a: 1 }",
+            "export interface Props\n  extends Omit<HTMLAttributes<\"button\">, \"type\" | \"onclick\">, Shared {\n  a: 1;\n}",
+        ),
+        (
+            "export const site = { title: 'The title of the site', url: 'https://example.com', lang: 'en' }",
+            "export const site = {\n  title: \"The title of the site\",\n  url: \"https://example.com\",\n  lang: \"en\",\n};",
+        ),
+        (
+            "export type Kind =\n  | 'a'\n  | 'b'",
+            "export type Kind = \"a\" | \"b\";",
+        ),
+    ] {
+        assert_eq!(formatted_frontmatter(code, OLD), expected);
+    }
 }

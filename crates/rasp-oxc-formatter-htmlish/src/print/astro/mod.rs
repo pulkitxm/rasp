@@ -2,6 +2,8 @@
 //! whose JS goes to the session's dispatcher with its markup formatted first (`JsInAstroExpression`).
 
 use oxc_allocator::{ArenaVec, StringBuilder};
+use std::any::Any;
+
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
     DispatchRequest, DispatchResponse, EmbeddedIr, FormatElement, InputKind, PartKind,
@@ -177,6 +179,13 @@ pub(super) fn write_leading_frontmatter<'a>(
     usize::from(before.is_some()) + 1
 }
 
+/// Parent→child context for the frontmatter's JS, dispatched as TSX.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JsInAstroFrontmatter {
+    /// The compiler that `html` and `none` stand for cuts an `export` statement in two at some line breaks.
+    pub cuts_exports: bool,
+}
+
 /// The frontmatter, `---` through `---`, its code a TSX module (as Astro's compiler reads it);
 /// as written where `skipFrontmatter` asks, or with no dispatcher.
 pub fn write_frontmatter<'a>(
@@ -192,7 +201,9 @@ pub fn write_frontmatter<'a>(
             return;
         }
         // As written where JS cannot parse it: its fences bound it
-        if let Ok(Some(ir)) = dispatch_js(code, None, None, &[source_run(0, frontmatter.code)], f) {
+        let part = JsInAstroFrontmatter { cuts_exports: !t.rules().jsx_template };
+        let runs = [source_run(0, frontmatter.code)];
+        if let Ok(Some(ir)) = dispatch_js(code, Some(&part), None, &runs, f) {
             write!(f, ["---", hard_line_break(), format_ir(ir), hard_line_break(), "---"]);
             return;
         }
@@ -344,7 +355,7 @@ impl<'a> JsText<'a> {
 /// `Err` where JS cannot parse it, its labels mapped to the file through `runs` (htmlish's AGENTS.md "Embedded languages", rule 2).
 pub fn dispatch_js<'a>(
     text: &'a str,
-    part: Option<&JsInAstroExpression>,
+    part: Option<&dyn Any>,
     preformatted: Option<Preformatted<'a>>,
     runs: &[SourceRun],
     f: &HtmlishFormatter<'_, 'a>,
@@ -353,7 +364,7 @@ pub fn dispatch_js<'a>(
         language: "tsx",
         text,
         input_kind: InputKind::Fragment,
-        parent_context: part.map(|part| part as &dyn std::any::Any),
+        parent_context: part,
         preformatted,
         host_language: true,
     };

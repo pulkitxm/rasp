@@ -4,6 +4,7 @@
 //! JS as the child; JS as the parent (css-in-js and the like) is `print/template/embed/`.
 
 mod expression;
+pub mod host_exports;
 pub mod host_js_string;
 pub mod host_markup;
 pub mod host_pipe;

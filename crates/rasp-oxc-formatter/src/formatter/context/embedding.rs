@@ -166,6 +166,11 @@ impl<'ast> JsFormatContext<'ast> {
         self.embedding.embedded_in.in_html_attribute
     }
 
+    /// The host cuts an `export` statement in two ([`crate::JsEmbeddedIn::cuts_exports`]). A file is cut by none.
+    pub(crate) fn cuts_exports(&self) -> bool {
+        self.embedding.embedded_in.cuts_exports
+    }
+
     /// The host reads a pipe the code holds as `(a) | new (~"name")((x))` ([`crate::JsEmbeddedIn::pipes`]). A file has none.
     #[inline]
     pub(crate) fn reads_pipes(&self) -> bool {

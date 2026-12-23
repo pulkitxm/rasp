@@ -13,6 +13,7 @@ use crate::{
         trivia::{FormatLeadingComments, FormatTrailingComments},
     },
     print::{
+        host_exports,
         import_declaration::format_source_with_clause_and_semicolon,
         semicolon::{
             FormatContentWithSemicolon, OptionalSemicolon,
@@ -245,9 +246,17 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportAllDeclaration<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportDeclaration<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        let declaration = self.declaration();
-        format_export_keyword_with_class_decorators(self.span, "export", &declaration.as_kind(), f);
-        write!(f, declaration);
+        let write_declaration = |f: &mut JsFormatter<'_, 'a>| {
+            let declaration = self.declaration();
+            format_export_keyword_with_class_decorators(
+                self.span,
+                "export",
+                &declaration.as_kind(),
+                f,
+            );
+            write!(f, declaration);
+        };
+        host_exports::write(self.span, write_declaration, f);
         // No semicolon here: the declaration prints its own,
         // together with its trailing comments
         self.format_trailing_comments(f);

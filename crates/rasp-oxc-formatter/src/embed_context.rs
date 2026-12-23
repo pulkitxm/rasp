@@ -169,6 +169,9 @@ pub enum ExpressionLayout {
 pub struct JsEmbeddedIn {
     /// The code is a `"`-quoted HTML attribute's value: strings print in `'`.
     pub in_html_attribute: bool,
+    /// The host moves each `export` statement out of the code, and finds the end of one only by its line breaks and brackets
+    /// (the compiler of Astro 6 and older): one it would cut in two as it prints stays as written, see `print/embedded/host_exports.rs`.
+    pub cuts_exports: bool,
     /// The host puts the code in its output as written (Vue makes a render function around it):
     /// a line comment the code ends in must be closed by a line break,
     /// and a top-level sequence (`a, b`), which there reads as more than one value, is left as written
