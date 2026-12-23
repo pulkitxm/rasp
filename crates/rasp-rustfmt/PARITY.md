@@ -211,6 +211,9 @@ Other differences:
 
 - The file is formatted again until a run changes nothing.
 - The tokens and comments before and after must be the same, apart from the changes rustfmt makes on purpose, such as sorted imports and trailing commas.
+- Joined operators are compared too: `a && b` and `a & &b` have the same characters and another meaning.
+- A doc comment is compared in its place, as the `#[doc]` attribute it stands for, with the spaces inside its text. Plain comments keep their order, and only those between sorted imports, modules or members may move. Under the nightly options that rewrite comments, the Markdown blocks are compared, and the Rust code in them by its tokens.
+- The pattern of a macro arm and the arguments of `stringify!`, `concat!` and `quote!` keep every token.
 - Memory, stack depth and work are bounded. 88 hostile inputs, such as 20,000 nested brackets, end within 1.4 seconds with a message and without a crash. 100,000 inputs made by breaking 13,240 real files gave 25,922 formatted files and 74,078 messages, without a crash. The slowest took less than 0.1 seconds. For three of them the message is an internal error, where rustfmt panics too.
 
 ## Speed and size
@@ -254,7 +257,7 @@ Both fail for a file that is not UTF-8, such as Latin-1 or UTF-16. rasp leaves i
 
 ## Tests
 
-`tests/rustfmt_parity.rs` formats about 2,500 files of rasp's dependencies with rasp and with the official rustfmt, stable and nightly, under five stable and two nightly option sets. `tests/rust_fmt.rs` runs `rasp fmt` with an empty `PATH`. `crates/rasp-rustfmt/tests` covers the refusals and the hostile inputs.
+`tests/rustfmt_parity.rs` formats about 2,500 files of rasp's dependencies with rasp and with the official rustfmt, stable and nightly, under five stable and two nightly option sets. Under the nightly option sets, 32 files keep a comment that rustfmt changes, see `DIVERGENCES.md`; the test allows 60, because the files depend on the machine. `tests/rust_fmt.rs` runs `rasp fmt` with an empty `PATH`. `crates/rasp-rustfmt/tests` covers the refusals and the hostile inputs.
 
 ## Clippy lints that need no compiler
 
