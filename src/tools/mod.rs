@@ -25,6 +25,7 @@ mod pmd_config;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
 pub(crate) mod relative;
+mod rubocop_args;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod shell;
@@ -325,6 +326,10 @@ pub(crate) fn is_refused_fix(error: &anyhow::Error) -> bool {
 #[cfg(not(feature = "sql"))]
 pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
     false
+}
+
+pub(crate) fn is_refused_run(error: &anyhow::Error) -> bool {
+    format!("{error:#}").contains(rubocop_args::REFUSED)
 }
 
 #[cfg(feature = "sql")]

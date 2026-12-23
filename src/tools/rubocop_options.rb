@@ -7,12 +7,14 @@ end
 module OwnCommand
   EVERYWHERE = %i[
     auto_gen_config auto_gen_enforced_style auto_gen_only_exclude auto_gen_timestamp
-    autocorrect_all changed diff disable_uncorrectable display_only_failed exclude_limit
-    explain fail_fast init list_enabled_cops_for list_target_files lsp mcp no_exclude_limit
-    offense_counts regenerate_todo report_unused_todo_entries show_cops show_docs_url
-    verbose_version version
+    autocorrect_all changed diff disable_uncorrectable display_only_correctable
+    display_only_fail_level_offenses display_only_failed display_only_safe_correctable
+    display_suppressed exclude_limit explain fail_fast init list_enabled_cops_for
+    list_target_files lsp max_offenses_per_cop mcp memory no_exclude_limit offense_counts
+    profile regenerate_todo report_unused_todo_entries show_cops show_docs_url verbose_version
+    version
   ].freeze
-  CHANGES = %i[display_only_correctable display_only_safe_correctable parallel].freeze
+  CHANGES = %i[parallel].freeze
   FIXES = %i[autocorrect fix_layout safe_autocorrect].freeze
 
   def validate_compatibility

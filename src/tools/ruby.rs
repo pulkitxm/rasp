@@ -8,6 +8,7 @@ use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::lint_cache::Linted;
+use super::rubocop_args;
 use super::tool_key::Key;
 use super::{Corrected, FileFailure, Fixed, Found};
 use crate::diagnostic::Severity;
@@ -90,9 +91,11 @@ fn rubocop() -> Option<&'static PathBuf> {
 }
 
 pub(crate) fn format_identity(key: &mut Key, root: &Path) -> Option<()> {
-    let rubocop = rubocop()?;
-    key.binary(rubocop)?;
-    key.probe(rubocop, &["--version"], root)
+    key.binary(rubocop()?)?;
+    let limits = crate::child::Limits::per_file(1);
+    let version = run(Mode::Version, &[], None, root, limits).ok()?;
+    let version = Some(version).filter(|output| output.status.success())?;
+    key.part(Some(String::from_utf8_lossy(&version.stdout).into_owned()))
 }
 
 pub(crate) fn available() -> bool {
@@ -543,6 +546,12 @@ const RUN: &str = include_str!("rubocop_run.rb");
 
 const OWN_COMMAND: &str = include_str!("rubocop_options.rb");
 
+const GUARD: &str = include_str!("rubocop_guard.rb");
+
+const GUARD_NAME: &str = "rasp_rubocop_guard";
+
+const VERSION: &str = "puts RuboCop::Version::STRING\nexit 0\n";
+
 const CACHE_ROOT: &str = "RUBOCOP_CACHE_ROOT";
 
 const OWN_CACHE_ROOT: &str = "RASP_RUBOCOP_CACHE_ROOT";
@@ -553,6 +562,7 @@ enum Mode {
     Format,
     Fix,
     Lint,
+    Version,
 }
 
 impl Mode {
@@ -564,6 +574,7 @@ impl Mode {
                 format!("COMMAND = :fix\n{OWN_COMMAND}{KEEP_LITERALS}\n{CORRECTIONS}\n{RUN}")
             }
             Self::Lint => format!("COMMAND = :lint\n{OWN_COMMAND}\n{RUN}"),
+            Self::Version => VERSION.to_owned(),
         }
     }
 }
@@ -586,9 +597,25 @@ fn run_in(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
+    let options = rubocop_args::own(dir);
+    if let Some(refusal) = rubocop_args::refusal(&options) {
+        bail!("{refusal}");
+    }
+    let mut command = command(scratch, mode, args, dir)?;
+    crate::child::output(&mut command, stdin, limits)
+        .with_context(|| format!("cannot run {}", Path::new(command.get_program()).display()))
+}
+
+fn command(scratch: &Path, mode: Mode, args: &[String], dir: &Path) -> Result<Command> {
     let rubocop = rubocop().context("RuboCop is not installed; run `gem install rubocop`")?;
     let script = scratch.join("run.rb");
     std::fs::write(&script, mode.script())?;
+    std::fs::write(scratch.join(format!("{GUARD_NAME}.rb")), GUARD)?;
+    let libraries = std::env::var_os("RUBYLIB").unwrap_or_default();
+    let libraries = std::iter::once(scratch.to_path_buf())
+        .chain(std::env::split_paths(&libraries).filter(|library| !library.as_os_str().is_empty()));
+    let mut options = std::env::var_os("RUBYOPT").unwrap_or_default();
+    options.push(format!(" -r{GUARD_NAME}"));
     let mut command = Command::new(rubocop);
     if asks_for_a_server(dir) {
         _ = command.arg("--no-server");
@@ -598,19 +625,19 @@ fn run_in(
     }
     _ = command
         .env(CACHE_ROOT, scratch.join("servers"))
+        .env("RUBYLIB", std::env::join_paths(libraries)?)
+        .env("RUBYOPT", options)
         .arg("--require")
         .arg(&script)
         .args(args)
         .current_dir(dir);
-    crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", rubocop.display()))
+    Ok(command)
 }
 
 fn own_options(dir: &Path) -> Vec<String> {
-    std::fs::read_to_string(dir.join(".rubocop"))
+    rubocop_args::own(dir)
         .into_iter()
-        .chain(std::env::var("RUBOCOP_OPTS"))
-        .flat_map(|options| shell_words::split(&options).unwrap_or_default())
+        .map(|option| option.text)
         .collect()
 }
 
@@ -889,7 +916,9 @@ mod tests {
 
     use rayon::prelude::*;
 
-    use super::{Answer, argument, available, format, format_all, other_encoding, together};
+    use super::{
+        Answer, Mode, argument, available, command, format, format_all, other_encoding, together,
+    };
 
     const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
 
@@ -940,6 +969,41 @@ mod tests {
             ("[g]lob*.rb", r"./\[g\]lob\*.rb"),
         ] {
             assert_eq!(argument(root, &root.join(name)), wanted);
+        }
+    }
+
+    #[test]
+    fn the_guard_stops_rubocop_writing_when_it_never_reads_what_rasp_passes() {
+        if !available() {
+            return;
+        }
+        let ugly = "x  =  1\nputs  \"a\"\n";
+        for options in ["-A --", "-A --cache-root", "-A -o"] {
+            let written = |is_guarded: bool| {
+                let dir = tempfile::tempdir().unwrap();
+                let scratch = tempfile::tempdir().unwrap();
+                write(dir.path(), "a.rb", ugly);
+                write(dir.path(), ".rubocop", options);
+                let args = ["--force-exclusion".to_owned(), "a.rb".to_owned()];
+                let mut command = command(scratch.path(), Mode::Fix, &args, dir.path()).unwrap();
+                if !is_guarded {
+                    _ = command.env_remove("RUBYOPT");
+                }
+                let limits = crate::child::Limits::per_file(1);
+                let output = crate::child::output(&mut command, None, limits).unwrap();
+                (
+                    std::fs::read_to_string(dir.path().join("a.rb")).unwrap(),
+                    output,
+                )
+            };
+            let (guarded, output) = written(true);
+            assert_eq!(guarded, ugly, "{options}: {output:?}");
+            assert!(!super::finished(&output), "{options}: {output:?}");
+            assert_ne!(
+                written(false).0,
+                ugly,
+                "{options} no longer writes without the guard"
+            );
         }
     }
 

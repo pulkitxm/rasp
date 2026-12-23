@@ -1196,7 +1196,7 @@ fn format_batch(
 }
 
 fn kept(rel: &str, reason: &str, mode: &Mode) -> FileOutcome {
-    if mode.write {
+    if mode.saves.is_some() {
         return FileOutcome::Kept(stable::left(rel, reason));
     }
     FileOutcome::Failed(Failed {
