@@ -1053,7 +1053,7 @@ pub(crate) fn lint(
             failures.push((linter, error));
             continue;
         }
-        if broken.contains(&linter) {
+        if broken.contains(&linter) && !error.is::<ruby::WroteItself>() {
             continue;
         }
         let error = if error.is::<managed::NotInstalled>() {

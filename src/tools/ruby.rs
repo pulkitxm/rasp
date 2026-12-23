@@ -575,6 +575,23 @@ fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
     })
 }
 
+#[derive(Debug)]
+pub(super) struct WroteItself {
+    path: String,
+}
+
+impl std::fmt::Display for WroteItself {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "RuboCop wrote {} itself instead of handing its fix to rasp, so it was not saved in one step; update RuboCop",
+            self.path
+        )
+    }
+}
+
+impl std::error::Error for WroteItself {}
+
 const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
 
 fn autocorrect(root: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
@@ -617,10 +634,8 @@ fn autocorrect(root: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> 
     }
     for (path, before) in texts.into_values() {
         if std::fs::read(&path).is_ok_and(|now| now != before) {
-            fixed.fail(anyhow::anyhow!(
-                "RuboCop wrote {} itself instead of handing its fix to rasp, so it was not saved in one step; update RuboCop",
-                crate::engine::relative(root, &path)
-            ));
+            let path = crate::engine::relative(root, &path);
+            fixed.fail(anyhow::Error::new(WroteItself { path }));
         }
     }
     if output.status.code().is_none_or(|code| code > 1) {
