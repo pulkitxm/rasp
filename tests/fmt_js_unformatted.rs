@@ -17,6 +17,32 @@ class A { e = f
 g }
 ";
 
+const COMMENTS_IN_DROPPED_PARENTHESES: &str = "(a
+/* one */); b;
+let c = (d
+// two
+);
+
+e;
+class F { g = (h
+/* three */);
+i }
+";
+
+const COMMENTS_IN_FRONT_OF_THE_SEMICOLON_OF_A_TYPE: &str = "type A = B /* one */;
+type C = D
+/* two */;
+
+export type E = F
+/* three */;
+
+abstract class G {
+h(): i
+/* four */;
+
+j }
+";
+
 const COMMENTS_BEHIND_A_COMMA_OPERATOR: &str = "(this.a = [], // one
 this.b = null);
 x = (a = {}, // two
@@ -1303,6 +1329,19 @@ fn a_number_in_quotes_is_a_number_only_when_the_key_stays_the_same() {
 #[test]
 fn a_comment_before_a_lone_semicolon_looks_at_the_text_behind_it() {
     assert_matches_prettier("lone.js", COMMENTS_BEFORE_A_LONE_SEMICOLON);
+}
+
+#[test]
+fn a_comment_on_its_own_line_in_dropped_parentheses_stays_with_the_statement() {
+    assert_matches_prettier("dropped.js", COMMENTS_IN_DROPPED_PARENTHESES);
+}
+
+#[test]
+fn a_comment_in_front_of_the_semicolon_of_a_type_alias_stays_with_it() {
+    assert_matches_prettier(
+        "semicolons.ts",
+        COMMENTS_IN_FRONT_OF_THE_SEMICOLON_OF_A_TYPE,
+    );
 }
 
 #[test]

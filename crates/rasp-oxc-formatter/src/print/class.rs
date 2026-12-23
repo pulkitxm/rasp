@@ -24,7 +24,7 @@ use crate::{
         },
         semicolon::{
             OptionalSemicolon, assignment_chain_leaf_end,
-            trailing_comments_to_move_behind_semicolon,
+            trailing_comments_to_move_behind_semicolon, write_comments_behind_semicolon,
         },
     },
     utils::{
@@ -148,8 +148,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
         // (`FunctionType::TSEmptyBodyFunctionExpression` or an abstract method)
         // and always takes its semicolon.
         // Same-line comments between the signature and the source `;` move behind it
-        // like Prettier (`m(): void /* c */;` -> `m(): void; /* c */`);
-        // own-line ones defer to the next element's leading pass, like every other semicolon-terminated site.
+        // like Prettier (`m(): void /* c */;` -> `m(): void; /* c */`), own-line ones follow.
         let node_end = self.span.end;
         let comments = f.context().comments().comments_before(node_end);
         if !comments.is_empty() {
@@ -158,6 +157,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
                 trailing_comments_to_move_behind_semicolon(f, content_end, node_end)
             {
                 write!(f, [OptionalSemicolon, FormatTrailingComments::Comments(trailing_comments)]);
+                let comments = f.context().comments().comments_before(node_end);
+                write!(f, FormatTrailingComments::Comments(comments));
                 return;
             }
         }
@@ -721,10 +722,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClassElementWithSemicolon<'a,
         // A suppressed element prints its content verbatim and its terminator stays the formatter's,
         // like a statement (`write_suppressed_statement`); the element's own `fmt` would print the `;` as content.
         let suppressed = f.comments().is_node_suppressed(span, || self.content_end(f));
-        if !suppressed && !needs_semi {
+        if !suppressed && !is_property {
             return write!(f, element);
         }
 
+        let semicolon = needs_semi.then_some(";");
         if suppressed {
             format_leading_comments(span).fmt(f);
             // The verbatim range keeps the source parens the reprint would drop (`p = (q = 1)`),
@@ -733,12 +735,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClassElementWithSemicolon<'a,
                 .content_end(f)
                 .filter(|_| is_property)
                 .map(|end| f.comments().end_including_source_parens(end, span.end));
-            let terminator = format_with(|f| {
-                if needs_semi {
-                    write!(f, ";");
-                }
-            });
-            write_suppressed_content(span, verbatim_end, terminator, f);
+            write_suppressed_content(span, verbatim_end, semicolon, f);
         } else {
             // Same-line comments between the content end and the source semicolon
             // move behind it like Prettier: `x = 1 /* c */;` -> `x = 1; /* c */`
@@ -755,9 +752,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClassElementWithSemicolon<'a,
                 trailing_comments_to_move_behind_semicolon(f, content_end, node_end)
             {
                 format_content_without_comments_after(element, content_end, f);
-                write!(f, [";", FormatTrailingComments::Comments(trailing_comments)]);
+                write!(f, semicolon);
+                write_comments_behind_semicolon(trailing_comments, content_end, node_end, f);
             } else {
-                write!(f, [FormatNodeWithoutTrailingComments(element), ";"]);
+                write!(f, [FormatNodeWithoutTrailingComments(element), semicolon]);
             }
         }
         format_trailing_comments(element.parent().span(), span, element.following_span_start())

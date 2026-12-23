@@ -1857,14 +1857,26 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeParameterDeclaration<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeAliasDeclaration<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let content = AssignmentLike::TSTypeAliasDeclaration(self);
-        write!(
-            f,
-            FormatContentWithSemicolon::new(
-                &content,
-                self.type_annotation.span().end,
-                self.span.end
-            )
-        );
+        let content_end = self.type_annotation.span().end;
+        // For Prettier the `;` is a part of the type alias, unless it is exported:
+        // every comment in front of it trails the type
+        let end = self.span.end;
+        // `type A = B` + break + `/* c */ ;[]`: printed for a `[]` without a `;` in front of it
+        let is_guard_of_next_statement = f.options().semicolons == Semicolons::AsNeeded
+            && matches!(
+                f.source_text().as_bytes().get(end as usize),
+                Some(b'(' | b'[' | b'`' | b'+' | b'-' | b'/')
+            );
+        if matches!(self.parent(), AstNodes::ExportDeclaration(_))
+            || is_guard_of_next_statement
+            || f.comments().has_trailing_suppression_comment(content_end)
+        {
+            write!(f, FormatContentWithSemicolon::new(&content, content_end, end));
+            return;
+        }
+        format_content_without_comments_after(&content, content_end, f);
+        let comments = f.context().comments().comments_before(end);
+        write!(f, [FormatTrailingComments::Comments(comments), OptionalSemicolon]);
     }
 }
 

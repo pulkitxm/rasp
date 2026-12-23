@@ -57,20 +57,10 @@ pub fn statement_span(stmt: &Statement<'_>) -> Span {
 /// Prettier's `locEnd` leaves out the `;` of these statements, but not the one of a type alias.
 pub fn statement_ends(stmt: &Statement<'_>, f: &JsFormatter<'_, '_>) -> (u32, u32) {
     let end = stmt.span().end;
-    if matches!(stmt, Statement::TSTypeAliasDeclaration(_)) {
-        // A comment on a line of its own before the `;` prints behind the type alias
-        let content_end = content_end(end, f);
-        let has_own_line_comment = f
-            .comments()
-            .comments_in_range(content_end, end)
-            .iter()
-            .any(oxc_ast::Comment::preceded_by_newline);
-        let end = if has_own_line_comment { content_end } else { end };
-        return (end, end);
-    }
     if matches!(
         stmt,
         Statement::TSImportEqualsDeclaration(_)
+            | Statement::TSTypeAliasDeclaration(_)
             | Statement::TSExportAssignment(_)
             | Statement::TSNamespaceExportDeclaration(_)
             | Statement::FunctionDeclaration(_)

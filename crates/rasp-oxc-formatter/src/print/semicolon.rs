@@ -238,7 +238,7 @@ pub fn write_comments_before_closing_paren<'a>(
 /// Return/throw arguments differ: their parentheses survive in the output,
 /// so comments inside them stay there (see `ReturnAndThrowStatement`).
 ///
-/// Own-line comments before the semicolon are left for the next node's leading-comments pass,
+/// Own-line comments between those parentheses and the semicolon are left for the next node's leading-comments pass,
 /// also like Prettier.
 /// A statement's `;`: the separator an embedded program writes (`TopLevelSemicolons::Separated`)
 /// when the statement ends where it goes, with or without a source one; otherwise per `semi`
@@ -252,6 +252,20 @@ impl<'a> Format<'a, JsFormatContext<'a>> for StatementTerminator {
             write!(f, OptionalSemicolon);
         }
     }
+}
+
+/// Prints the comments that [`trailing_comments_to_move_behind_semicolon`] returned,
+/// and the own-line comments in the dropped parentheses, which trail the content too.
+pub fn write_comments_behind_semicolon<'a>(
+    trailing_comments: &'a [Comment],
+    content_end: u32,
+    node_end: u32,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    write!(f, FormatTrailingComments::Comments(trailing_comments));
+    let end = f.comments().end_including_source_parens(content_end, node_end);
+    let comments = f.context().comments().comments_before(end);
+    write!(f, FormatTrailingComments::Comments(comments));
 }
 
 pub struct FormatContentWithSemicolon<'b, T> {
@@ -290,7 +304,8 @@ where
         // So they are not printed before the semicolon.
         format_content_without_comments_after(self.content, self.content_end, f);
 
-        write!(f, [semicolon, FormatTrailingComments::Comments(trailing_comments)]);
+        write!(f, semicolon);
+        write_comments_behind_semicolon(trailing_comments, self.content_end, self.node_end, f);
     }
 }
 
