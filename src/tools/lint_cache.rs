@@ -190,10 +190,15 @@ impl Prepared {
             .map(|(rel, _)| (rel.clone(), Vec::new()))
             .collect();
         for item in &fresh.found {
-            if !self.known.contains(&item.path) {
+            let path = if self.known.contains(&item.path) {
+                Some(&item.path)
+            } else {
+                self.known.first().filter(|_| self.dart.is_some())
+            };
+            let Some(path) = path else {
                 return;
-            }
-            if let Some(slot) = by_path.get_mut(&item.path) {
+            };
+            if let Some(slot) = by_path.get_mut(path) {
                 slot.push(item);
             }
         }

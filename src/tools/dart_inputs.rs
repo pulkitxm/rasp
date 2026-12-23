@@ -2,8 +2,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use memchr::memmem::{find, find_iter};
 use serde::Deserialize;
 
+use super::dart_directives::uris;
 use super::tool_key::Key;
 
 pub(super) const CONFIGS: &[&str] = &[
@@ -31,42 +33,43 @@ struct Walked {
     modified: u128,
 }
 
-fn is_input(name: &str) -> bool {
-    super::dart::is_dart(name)
-        || Path::new(name)
+fn is_yaml(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension == "yaml" || extension == "yml")
+}
+
+fn is_input(path: &Path) -> bool {
+    is_yaml(path)
+        || path
             .extension()
-            .is_some_and(|extension| extension == "yaml")
-        || name == "package_config.json"
-        || name == "package_graph.json"
+            .is_some_and(|extension| extension == "dart")
+        || path.ends_with(".dart_tool/package_config.json")
+        || path.ends_with(".dart_tool/package_graph.json")
 }
 
 fn walk(dir: &Path) -> Option<Vec<Walked>> {
     let mut found = Vec::new();
     let entries = ignore::WalkBuilder::new(dir)
         .standard_filters(false)
+        .sort_by_file_name(Ord::cmp)
         .filter_entry(|entry| entry.file_name() != ".git")
         .build();
     for entry in entries {
         let entry = entry.ok()?;
-        let linked = entry.path_is_symlink();
-        if linked && entry.path().is_dir() && entry.depth() > 0 {
+        if entry.path_is_symlink() && entry.path().is_dir() && entry.depth() > 0 {
             return None;
         }
-        if !entry.file_name().to_str().is_some_and(is_input) {
+        if !is_input(entry.path()) {
             continue;
         }
         let Ok(meta) = std::fs::metadata(entry.path()) else {
             continue;
         };
         if meta.is_file() {
+            let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
             found.push(Walked {
                 len: meta.len(),
-                modified: meta
-                    .modified()
-                    .ok()?
-                    .duration_since(UNIX_EPOCH)
-                    .ok()?
-                    .as_nanos(),
+                modified: modified.as_nanos(),
                 path: entry.into_path(),
             });
         }
@@ -74,14 +77,43 @@ fn walk(dir: &Path) -> Option<Vec<Walked>> {
     Some(found)
 }
 
+fn climbs_past(depth: usize, uri: &str) -> bool {
+    let Ok(uri) = percent_encoding::percent_decode_str(uri).decode_utf8() else {
+        return true;
+    };
+    if uri.starts_with("dart:") || uri.starts_with("package:") {
+        return false;
+    }
+    if uri.contains([':', '\\']) || uri.starts_with('/') {
+        return true;
+    }
+    let mut left = depth;
+    for part in uri.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if left == 0 => return true,
+            ".." => left -= 1,
+            _ => left += 1,
+        }
+    }
+    false
+}
+
 fn leaves(root: &Path, file: &Path) -> Option<bool> {
     let depth = file.parent()?.strip_prefix(root).ok()?.components().count();
-    let text = std::fs::read(file).ok()?;
-    let climbs = |line: &[u8]| memchr::memmem::find_iter(line, b"../").count();
+    let bytes = std::fs::read(file).ok()?;
+    let up = |line: &[u8]| find_iter(line, b"../").count() > depth;
+    if is_yaml(file) {
+        return Some(bytes.split(|byte| *byte == b'\n').any(|line| {
+            up(line) || find(line, b"include").is_some() && find(line, b" /").is_some()
+        }));
+    }
+    let mut lines = bytes.split(|byte| *byte == b'\n');
     Some(
-        memchr::memmem::find(&text, b"file:/").is_some()
-            || memchr::memmem::find(&text, b"../").is_some()
-                && text.split(|byte| *byte == b'\n').any(|line| climbs(line) > depth),
+        uris(&String::from_utf8_lossy(&bytes))
+            .iter()
+            .any(|uri| climbs_past(depth, uri))
+            || lines.any(|line| find(line, b"@docImport").is_some() && up(line)),
     )
 }
 
@@ -96,66 +128,118 @@ fn dependencies(config: &Path) -> Option<Vec<PathBuf>> {
 }
 
 fn is_published(package: &Path) -> bool {
-    let mut parts = package.components().rev().skip(1);
-    parts.any(|part| part.as_os_str() == "hosted")
+    package
+        .components()
+        .any(|part| part.as_os_str() == "hosted")
 }
 
 fn listed(files: &[Walked]) -> String {
-    files
+    let lines: Vec<String> = files
         .iter()
-        .map(|file| format!("{}:{}:{}\n", file.path.display(), file.len, file.modified))
-        .collect()
+        .map(|file| format!("{}:{}:{}", file.path.display(), file.len, file.modified))
+        .collect();
+    lines.join("\n")
 }
 
-fn sources(key: &mut Key, dir: &Path) -> Option<()> {
-    let files = walk(dir)?;
+fn named_paths(pubspec: &Path) -> Option<String> {
+    let dir = pubspec.parent()?;
+    let text = String::from_utf8_lossy(&std::fs::read(pubspec).ok()?).into_owned();
+    let mut names = BTreeSet::new();
+    for line in text.lines() {
+        let line = line.trim().trim_start_matches("- ");
+        let value = line.split_once(": ").map_or(line, |(_, value)| value);
+        _ = names.insert(value.trim().trim_matches(['\'', '"']));
+        names.extend(line.split([':', '{', '}', '[', ']', ',', '"', '\'', ' ']));
+    }
+    let stated: Vec<String> = names
+        .into_iter()
+        .filter(|name| !name.is_empty())
+        .map(|name| {
+            let path = dir.join(name);
+            let holds_package = path.join("pubspec.yaml").is_file();
+            format!(
+                "{name}:{}:{}:{holds_package}",
+                path.is_dir(),
+                path.is_file()
+            )
+        })
+        .collect();
+    Some(stated.join("\n"))
+}
+
+fn sources(key: &mut Key, dir: &Path) -> Option<Vec<PathBuf>> {
+    let files: Vec<PathBuf> = walk(dir)?.into_iter().map(|file| file.path).collect();
     for file in &files {
-        if leaves(dir, &file.path)? {
+        if leaves(dir, file)? {
             return None;
         }
+        if file.ends_with("pubspec.yaml") {
+            key.part(named_paths(file))?;
+        }
     }
-    key.files(files.into_iter().map(|file| file.path));
-    Some(())
+    key.files(files.iter().cloned());
+    Some(files)
+}
+
+fn is_set_up_from_outside(dir: &Path) -> bool {
+    let options = dir
+        .ancestors()
+        .map(|dir| dir.join("analysis_options.yaml"))
+        .find(|options| options.is_file());
+    options
+        .filter(|options| options.parent() != Some(dir))
+        .is_some_and(|options| {
+            std::fs::read_to_string(options).map_or(true, |text| {
+                text.lines()
+                    .any(|line| line.contains("include") && !line.contains("include: package:"))
+            })
+        })
 }
 
 pub(super) fn add(key: &mut Key, targets: &[PathBuf]) -> Option<()> {
     super::dart::format_identity(key)?;
-    let mut packages = BTreeSet::new();
+    let mut configs = BTreeSet::new();
     for target in targets {
+        let target = std::path::absolute(target).ok()?;
         let dir = if target.is_dir() {
             target.as_path()
         } else {
             target.parent()?
         };
-        sources(key, dir)?;
-        let config = std::path::absolute(dir)
-            .ok()?
-            .ancestors()
-            .map(|dir| dir.join(".dart_tool").join("package_config.json"))
-            .find(|config| config.is_file());
-        if let Some(config) = config {
-            packages.extend(dependencies(&config)?);
+        if is_set_up_from_outside(dir) {
+            return None;
         }
+        configs.extend(
+            sources(key, dir)?
+                .into_iter()
+                .filter(|file| file.ends_with(".dart_tool/package_config.json")),
+        );
+        configs.extend(
+            dir.ancestors()
+                .map(|dir| dir.join(".dart_tool").join("package_config.json"))
+                .find(|config| config.is_file()),
+        );
+    }
+    let mut packages = BTreeSet::new();
+    for config in configs {
+        packages.extend(dependencies(&config)?);
     }
     for package in packages {
         if targets.iter().any(|target| package.starts_with(target)) {
             continue;
         }
         if is_published(&package) {
-            key.part(Some(listed(&walk(&package)?)));
+            key.part(Some(listed(&walk(&package)?)))?;
         } else {
-            sources(key, &package)?;
+            drop(sources(key, &package)?);
         }
     }
     Some(())
 }
 
 pub(super) fn reads_more(path: &Path, bytes: &[u8]) -> bool {
-    let is_options = path
-        .file_name()
-        .is_some_and(|name| name == "analysis_options.yaml");
-    path.file_name().is_some_and(|name| name == ".jiri_root")
-        || is_options && memchr::memmem::find(bytes, b"plugins").is_some()
+    path.ends_with(".jiri_root")
+        || path.ends_with("analysis_options.yaml") && find(bytes, b"plugins").is_some()
 }
 
 #[cfg(test)]
@@ -167,14 +251,36 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::create_dir_all(root.join("lib/src")).unwrap();
-        let file = root.join("lib/src/a.dart");
-        for (text, expected) in [
-            ("import '../b.dart';\nimport '../../bin/c.dart';\n", false),
-            ("import '../../../other/c.dart';\n", true),
-            ("import '../x/../../../c.dart';\n", true),
-            ("import 'file:///c.dart';\n", true),
-            ("", false),
+        for (name, text, expected) in [
+            ("a.dart", "", false),
+            (
+                "a.dart",
+                "import '../b.dart';\nimport '../../bin/c.dart';\n",
+                false,
+            ),
+            ("a.dart", "var a = '../../../../x';\n", false),
+            ("a.dart", "import '../../../other/c.dart';\n", true),
+            ("a.dart", "import '../x/../../../c.dart';\n", true),
+            ("a.dart", "import '%2e%2e/../../c.dart';\n", true),
+            ("a.dart", "import '../../'\n  '../c.dart';\n", true),
+            ("a.dart", "import '\\x2e./c.dart';\n", true),
+            ("a.dart", "import 'file:///c.dart';\n", true),
+            ("a.dart", "import '/c.dart';\n", true),
+            (
+                "a.dart",
+                "import 'dart:io';\nimport 'package:a/a.dart';\n",
+                false,
+            ),
+            (
+                "a.dart",
+                "/// @docImport '../../../c.dart';\nlibrary;\n",
+                true,
+            ),
+            ("a.yaml", "include: ../../base.yaml\n", false),
+            ("a.yaml", "include: ../../../base.yaml\n", true),
+            ("a.yaml", "include: /base.yaml\n", true),
         ] {
+            let file = root.join("lib/src").join(name);
             std::fs::write(&file, text).unwrap();
             assert_eq!(leaves(root, &file), Some(expected), "{text}");
         }

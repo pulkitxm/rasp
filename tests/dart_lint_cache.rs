@@ -96,9 +96,13 @@ fn dart_analyze_runs_again_only_when_something_it_reads_changed() {
         ("app/analysis_options.yaml", "include: base.yaml\n\n"),
         ("app/pubspec.yaml", "name: app\nversion: 1.0.0\n"),
         ("analysis_options.yaml", ""),
+        ("app/assets/a.txt", ""),
         ("near/lib/near.dart", "int near = 2;\n"),
         ("near/lib/src/new.dart", ""),
-        ("hosted/pub.dev/far-1.0.0/lib/far.dart", "int farther = 1;\n"),
+        (
+            "hosted/pub.dev/far-1.0.0/lib/far.dart",
+            "int farther = 1;\n",
+        ),
         ("sdk/version", "3.14.5\n"),
         (
             "app/.dart_tool/package_config.json",
@@ -106,7 +110,7 @@ fn dart_analyze_runs_again_only_when_something_it_reads_changed() {
         ),
     ] {
         project.write(rel, text);
-        assert!(project.lint(), "{rel} was changed");
+        assert_eq!(project.lint(), !rel.ends_with("a.txt"), "{rel} was changed");
         assert!(!project.lint(), "{rel} is known");
     }
     std::fs::remove_file(project.path("app/lib/new.dart")).unwrap();

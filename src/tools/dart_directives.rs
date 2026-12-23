@@ -124,10 +124,74 @@ pub(super) fn directives(text: &str) -> Vec<Directive> {
     }
 }
 
+pub(super) fn uris(text: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let mut rest = text.trim_start_matches('\u{feff}');
+    let mut goes_on = false;
+    let mut depth = 0_usize;
+    let mut starts = true;
+    loop {
+        rest = after_trivia(rest);
+        if let Some((uri, after)) = string(rest) {
+            match found.last_mut().filter(|_| goes_on) {
+                Some(last) => last.push_str(&uri),
+                None => found.push(uri),
+            }
+            (rest, goes_on) = (after, true);
+            continue;
+        }
+        goes_on = false;
+        let (name, after) = word(rest);
+        if starts
+            && !rest.starts_with('@')
+            && !matches!(name, "part" | "library" | "import" | "export" | "augment")
+        {
+            return found;
+        }
+        if starts && let Some(annotation) = rest.strip_prefix('@') {
+            rest = after_trivia(word(annotation).1);
+            if rest.starts_with('(') {
+                rest = self::after(rest, ')');
+            }
+            continue;
+        }
+        if !name.is_empty() {
+            (rest, starts) = (after, false);
+            continue;
+        }
+        let mut chars = rest.chars();
+        let Some(next) = chars.next() else {
+            return found;
+        };
+        rest = chars.as_str();
+        depth = match next {
+            '(' => depth + 1,
+            ')' => depth.saturating_sub(1),
+            _ => depth,
+        };
+        starts = next == ';' && depth == 0;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Directive::{Other, Part, PartOf, PartOfUri};
-    use super::directives;
+    use super::{directives, uris};
+
+    #[test]
+    fn every_uri_of_the_directives_is_read() {
+        for (text, expected) in [
+            ("", vec![]),
+            ("var a = 'b';\nimport 'c.dart';", vec![]),
+            (
+                "// import 'no.dart';\n@A('no')\nlibrary a.b;\nimport 'a.dart'\n  if (dart.library.io) \"b.dart\" as c show D, E;\nexport '../' /* x */ r'f.dart';\npart of 'g.dart';\nvoid h() => print('i');",
+                vec!["a.dart", "b.dart", "../f.dart", "g.dart"],
+            ),
+            ("import 'a.dart'", vec!["a.dart"]),
+        ] {
+            assert_eq!(uris(text), expected, "{text}");
+        }
+    }
 
     #[test]
     fn directives_are_read_and_comments_and_code_are_not() {
