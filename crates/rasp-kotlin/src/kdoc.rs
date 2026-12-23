@@ -1,6 +1,7 @@
+use crate::budget::Budget;
 use crate::builder::{Builder, Leaves, Marker, Output};
 use crate::kind::*;
-use crate::lexer::{HARD_KEYWORDS, is_java_letter, lex, quoted_name_end, run_length};
+use crate::lexer::{HARD_KEYWORDS, is_java_letter, quoted_name_end, run_length};
 use crate::tree::{Node, Tree};
 
 const MERGED: KindSet = KindSet::new(&[
@@ -58,6 +59,7 @@ struct Lexer<'a> {
     fence_length: usize,
     last_block: Block,
     unmatched: Vec<(usize, usize)>,
+    limits: Budget,
 }
 
 const fn is_space(byte: u8) -> bool {
@@ -73,7 +75,7 @@ fn is_java_whitespace(c: char) -> bool {
 }
 
 impl<'a> Lexer<'a> {
-    const fn new(text: &'a str) -> Self {
+    const fn new(text: &'a str, limits: Budget) -> Self {
         Self {
             text,
             bytes: text.as_bytes(),
@@ -84,6 +86,7 @@ impl<'a> Lexer<'a> {
             fence_length: 0,
             last_block: Block::None,
             unmatched: Vec::new(),
+            limits,
         }
     }
 
@@ -336,7 +339,7 @@ impl<'a> Lexer<'a> {
         }
         let mut position = from;
         let mut line = LinePosition::InContent;
-        while position < self.bytes.len() {
+        while position < self.bytes.len() && self.limits.step(|| 0).is_ok() {
             let byte = self.byte(position);
             if byte == b'\n' {
                 if line != LinePosition::InContent {
@@ -505,11 +508,16 @@ pub struct Documentation<'a> {
 }
 
 impl<'a> Documentation<'a> {
-    pub fn new(text: &'a str) -> Self {
+    pub fn new(text: &'a str, limits: Budget) -> Self {
         Self {
-            comment: Builder::new(text),
-            link: Builder::new(text),
+            comment: Builder::new(text, limits),
+            link: Builder::new(text, limits),
         }
+    }
+
+    pub fn report(&mut self, limits: &mut Budget) {
+        let _ = limits.join(self.comment.limits());
+        let _ = limits.join(self.link.limits());
     }
 
     pub fn parse(&mut self, tree: &mut Tree, (start, end): (usize, usize)) -> Node {
@@ -547,11 +555,13 @@ fn build<L: Leaves>(
 
 fn tokenize(builder: &mut Builder<'_>, start: usize, end: usize) {
     let text = builder.slice(start, end);
+    let mut lexer = Lexer::new(text, *builder.limits());
     let tokens = &mut builder.tokens;
     tokens.clear();
-    let mut lexer = Lexer::new(text);
     let mut next = lexer.next();
-    while let Some((mut kind, token, _)) = next {
+    while let Some((mut kind, token, _)) = next
+        && lexer.limits.step(|| tokens.memory()).is_ok()
+    {
         next = lexer.next();
         if let Some((following, from, to)) = next
             && kind == KDOC_CODE_BLOCK_TEXT
@@ -568,6 +578,7 @@ fn tokenize(builder: &mut Builder<'_>, start: usize, end: usize) {
         tokens.push(kind, start + token);
     }
     tokens.finish(end);
+    *builder.limits() = lexer.limits;
 }
 
 fn parse_comment(builder: &mut Builder<'_>) {
@@ -623,7 +634,7 @@ fn at_end_of_tag(builder: &mut Builder<'_>) -> bool {
 
 fn parse_link(builder: &mut Builder<'_>, tree: &mut Tree, (start, end): (usize, usize)) -> Node {
     builder.tokens.clear();
-    lex(builder.slice(start, end), start, &mut builder.tokens);
+    builder.lex(start, end);
     builder.start(false);
     let root = builder.mark();
     let bracket = builder.kind() == LBRACKET;
@@ -694,7 +705,7 @@ mod tests {
             "/**\n\n\t\u{e9}\n\t",
             "/**\u{c}\u{85}\u{2028}",
         ] {
-            let mut lexer = Lexer::new(text);
+            let mut lexer = Lexer::new(text, crate::budget::Budget::default());
             let mut expected = 0;
             while let Some((_, start, end)) = lexer.next() {
                 assert_eq!(start, expected, "{text:?}");

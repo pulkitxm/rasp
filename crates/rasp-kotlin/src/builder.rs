@@ -1,8 +1,9 @@
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
+use crate::budget::{Budget, Limit};
 use crate::kind::*;
-use crate::lexer::{Tokens, offset};
+use crate::lexer::{Tokens, lex, offset};
 use crate::tree::{Node, Tree};
 
 const NONE: u32 = u32::MAX;
@@ -83,6 +84,7 @@ pub struct Builder<'a> {
     newlines: Vec<bool>,
     joining: Vec<bool>,
     budget: u64,
+    limits: Budget,
     failed: Cell<bool>,
 }
 
@@ -115,7 +117,7 @@ pub struct Output<'o, L> {
 }
 
 impl<'a> Builder<'a> {
-    pub fn new(text: &'a str) -> Self {
+    pub fn new(text: &'a str, limits: Budget) -> Self {
         Self {
             text,
             tokens: Tokens::default(),
@@ -133,6 +135,7 @@ impl<'a> Builder<'a> {
             newlines: vec![true],
             joining: vec![true],
             budget: 0,
+            limits,
             failed: Cell::new(false),
         }
     }
@@ -410,6 +413,24 @@ impl<'a> Builder<'a> {
             Some(budget) => self.budget = budget,
             None => self.fail(),
         }
+        if self.step(0).is_err() {
+            self.fail();
+        }
+    }
+
+    fn step(&mut self, memory: usize) -> Result<(), Limit> {
+        let (tokens, events) = (self.tokens.memory(), self.events.capacity());
+        self.limits
+            .step(|| memory + tokens + events * size_of::<Event>())
+    }
+
+    pub fn lex(&mut self, start: usize, end: usize) {
+        let text = self.text.get(start..end).unwrap_or_default();
+        lex(text, start, &mut self.tokens, &mut self.limits);
+    }
+
+    pub const fn limits(&mut self) -> &mut Budget {
+        &mut self.limits
     }
 
     pub fn advance(&mut self) {
@@ -761,6 +782,9 @@ impl<'a> Builder<'a> {
     pub fn bind<L: Leaves>(&mut self, frame: &mut Frame, out: &mut Output<'_, L>) -> Option<Chunk> {
         self.end = frame.end;
         loop {
+            if self.step(out.tree.memory()).is_err() {
+                return None;
+            }
             let id = frame.cursor;
             let event = self.event(id);
             if event.next == NONE {
@@ -859,11 +883,10 @@ impl Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lexer::lex;
 
     fn started(text: &str) -> Builder<'_> {
-        let mut builder = Builder::new(text);
-        lex(text, 0, &mut builder.tokens);
+        let mut builder = Builder::new(text, crate::budget::Budget::default());
+        builder.lex(0, text.len());
         builder.start(false);
         builder
     }

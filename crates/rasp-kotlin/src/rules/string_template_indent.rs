@@ -88,6 +88,7 @@ struct Template {
     indent: String,
     margin: usize,
     correct: bool,
+    held: bool,
 }
 
 #[derive(Default)]
@@ -117,7 +118,9 @@ impl Rule for StringTemplateIndentRule {
             .filter(|parent| tree.kind(*parent) == STRING_TEMPLATE)
             && tree.kind(node) != STRING_INTERPOLATION_PREFIX
         {
-            self.visit_part(tree, template, node, emitter)?;
+            let result = self.visit_part(tree, template, node, emitter);
+            emitter.hold(false);
+            result?;
         }
         if tree.kind(node) == REFERENCE_EXPRESSION && follows_multiline_template(tree, node) {
             visit_trim_indent(tree, node, emitter)?;
@@ -134,10 +137,11 @@ impl StringTemplateIndentRule {
         node: Node,
         emitter: &mut Emitter,
     ) -> Flow {
-        let Some(info) = self.analyze(tree, template)? else {
+        let Some(info) = self.analyze(tree, template, emitter)? else {
             return Ok(());
         };
         let (mixed, correct) = (info.mixed, info.correct);
+        emitter.hold(info.held);
         if tree.kind(node) == OPEN_QUOTE {
             let indent = info.indent.clone();
             self.visit_opening_quote(tree, template, node, emitter)?;
@@ -178,7 +182,12 @@ impl StringTemplateIndentRule {
         Ok(())
     }
 
-    fn analyze(&mut self, tree: &Tree, template: Node) -> Flow<Option<&Template>> {
+    fn analyze(
+        &mut self,
+        tree: &Tree,
+        template: Node,
+        emitter: &Emitter,
+    ) -> Flow<Option<&Template>> {
         let known = self
             .current
             .as_ref()
@@ -191,7 +200,7 @@ impl StringTemplateIndentRule {
             self.other = Some((template, tree.version()));
             if !has_newline_entry(tree, template)
                 || !is_followed_by(tree, template, "trimIndent()")
-                || (self.careful && has_value(tree, template))
+                || (emitter.is_fixing() && self.careful && has_value(tree, template))
             {
                 return Ok(None);
             }
@@ -205,6 +214,7 @@ impl StringTemplateIndentRule {
                 indent: self.template_indent(tree, template)?,
                 margin: common_margin(lines),
                 correct: false,
+                held: self.careful && has_value(tree, template),
             });
         }
         Ok(self.current.as_ref())

@@ -1,8 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::tree::Tree;
-
-const CHECK_EVERY: u32 = 64;
+const CHECK_EVERY: u32 = 1024;
 const LEAST_MEMORY_PER_BYTE: usize = 16;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -21,7 +19,9 @@ pub enum Limit {
 pub struct Budget {
     deadline: Option<Instant>,
     memory: Option<usize>,
-    calls: u32,
+    held: usize,
+    steps: u32,
+    exceeded: Option<Limit>,
 }
 
 impl Budget {
@@ -31,40 +31,57 @@ impl Budget {
                 .time
                 .and_then(|time| Instant::now().checked_add(time)),
             memory: limits.memory,
-            calls: 0,
+            ..Self::default()
         }
     }
 
-    pub fn allows_source(&self, bytes: usize) -> Result<(), Limit> {
-        self.allows_memory(bytes.saturating_mul(LEAST_MEMORY_PER_BYTE))
-    }
-
-    fn allows_memory(&self, bytes: usize) -> Result<(), Limit> {
-        if self.memory.is_some_and(|memory| bytes > memory) {
-            Err(Limit::Memory)
-        } else {
-            Ok(())
+    pub const fn holding(self, bytes: usize) -> Self {
+        Self {
+            held: self.held.saturating_add(bytes),
+            ..self
         }
     }
 
-    pub fn check(&self, tree: &Tree, findings: usize) -> Result<(), Limit> {
-        self.allows_memory(tree.memory().saturating_add(findings))?;
-        if self
-            .deadline
-            .is_some_and(|deadline| Instant::now() >= deadline)
-        {
-            return Err(Limit::Time);
+    pub fn allows_source(&mut self, bytes: usize) -> Result<(), Limit> {
+        self.check(bytes.saturating_mul(LEAST_MEMORY_PER_BYTE))
+    }
+
+    fn find_exceeded(&self, memory: usize) -> Option<Limit> {
+        let needed = memory.saturating_add(self.held);
+        if self.memory.is_some_and(|most| needed > most) {
+            return Some(Limit::Memory);
         }
-        Ok(())
+        self.deadline
+            .filter(|deadline| Instant::now() >= *deadline)
+            .map(|_| Limit::Time)
+    }
+
+    const fn result(&self) -> Result<(), Limit> {
+        match self.exceeded {
+            Some(limit) => Err(limit),
+            None => Ok(()),
+        }
+    }
+
+    pub fn check(&mut self, memory: usize) -> Result<(), Limit> {
+        if self.exceeded.is_none() {
+            self.exceeded = self.find_exceeded(memory);
+        }
+        self.result()
+    }
+
+    pub fn join(&mut self, other: &Self) -> Result<(), Limit> {
+        self.exceeded = self.exceeded.or(other.exceeded);
+        self.result()
     }
 
     #[inline]
-    pub fn spend(&mut self, tree: &Tree, findings: usize) -> Result<(), Limit> {
-        self.calls = self.calls.wrapping_add(1);
-        if self.calls.is_multiple_of(CHECK_EVERY) {
-            self.check(tree, findings)
+    pub fn step(&mut self, memory: impl FnOnce() -> usize) -> Result<(), Limit> {
+        self.steps = self.steps.wrapping_add(1);
+        if self.steps.is_multiple_of(CHECK_EVERY) {
+            self.check(memory())
         } else {
-            Ok(())
+            self.result()
         }
     }
 }

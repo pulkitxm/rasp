@@ -64,6 +64,24 @@ fn check(mode: &str, file: &str, path: &Path, config: &Config) -> Result<String,
             out.push('\n');
         }
     }
+    if mode == "result" {
+        match format(&source, &path, config) {
+            Ok(text) => out.push_str(&text),
+            Err(error) => writeln!(out, "=> refused: {}", error.message)?,
+        }
+        return Ok(out);
+    }
+    if mode == "stable" {
+        match format(&source, &path, config) {
+            Ok(text) => {
+                let state = if text == source { "same" } else { "changed" };
+                let again = format(&text, &path, config).ok().as_ref() == Some(&text);
+                writeln!(out, "=> {} {state} {again}", sha(&text))?;
+            }
+            Err(error) => writeln!(out, "=> refused: {}", error.message)?,
+        }
+        return Ok(out);
+    }
     if mode == "safe" {
         match (
             format_once(&source, &path, config),
@@ -94,7 +112,10 @@ fn check(mode: &str, file: &str, path: &Path, config: &Config) -> Result<String,
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [config, rules, mode, list, output, ..] = args.as_slice() else {
-        return Err("cfg|- rules|all lint|format|both|text listfile outfile|- [threads]".into());
+        return Err(
+            "cfg|- rules|all lint|format|both|text|result|safe|stable listfile outfile|- [threads]"
+                .into(),
+        );
     };
     let threads = args.get(5).map_or(Ok(2), |count| count.parse::<usize>())?;
     let only = (rules != "all").then(|| {

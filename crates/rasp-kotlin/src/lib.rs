@@ -10,6 +10,7 @@ mod lines;
 mod meaning;
 mod offsets;
 pub mod parser;
+mod protection;
 mod rules;
 mod suppression;
 pub mod tree;

@@ -10,7 +10,7 @@ use crate::config::{CodeStyle, Config, EndOfLine};
 use crate::ext::Flow;
 use crate::kind::{COMMENTS, ERROR_ELEMENT, FILE, PROPERTY_ACCESSOR, SEMICOLON};
 use crate::meaning::difference;
-use crate::parser::{TOO_COMPLEX, parse};
+use crate::parser::{TOO_COMPLEX, parse_within};
 use crate::rules::{self, Definition};
 use crate::suppression::Suppressions;
 use crate::tree::{Node, Tree, utf16_len};
@@ -18,6 +18,8 @@ use crate::tree::{Node, Tree, utf16_len};
 const MAX_FORMAT_RUNS: usize = 3;
 const MAX_SETTLE_RUNS: usize = 10;
 const MAX_TREE_DEPTH: usize = 20_000;
+const LARGE_NODE: usize = 32 << 10;
+const CHECK_EVERY: usize = 16;
 const STACK_SIZE: usize = 256 << 20;
 const MOST_CRASHED_RULES: usize = 4;
 const MOST_ROUNDS: usize = 5;
@@ -37,6 +39,9 @@ const RISKY: &[&str] = &[
     "ktlint_standard_string-template",
     "ktlint_standard_curly-spacing",
     "ktlint_standard_function-start-of-body-spacing",
+    "ktlint_standard_modifier-order",
+    "ktlint_standard_annotation-ordering",
+    "ktlint_standard_colon-spacing",
     WHEN_ENTRY_BRACING,
 ];
 const WHEN_ENTRY_BRACING: &str = "ktlint_standard_when-entry-bracing";
@@ -45,10 +50,8 @@ const INVALID: &str = "The ktlint rules would turn this file into code that is n
 const UNREADABLE: &str = "The ktlint rules would give code they cannot format again";
 const CHANGED: &str = "The ktlint rules would change what the code in this file does";
 
-static COMMENT_BEFORE_HANDLER: LazyLock<Regex> = LazyLock::new(|| {
-    #[expect(clippy::expect_used, reason = "the pattern is a constant")]
-    Regex::new(r"(?://[^\n]*\n|\*/)\s*(?:catch|finally)\b").expect("the pattern compiles")
-});
+static COMMENT_BEFORE_HANDLER: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?://[^\n]*\n|\*/)\s*(?:catch|finally)\b").ok());
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
@@ -75,6 +78,7 @@ pub struct Emitter {
     fixed: bool,
     stopped: bool,
     idle: bool,
+    held: bool,
     raw: Vec<Raw>,
     seen: Option<HashSet<(usize, &'static str, Cow<'static, str>)>>,
 }
@@ -90,8 +94,17 @@ struct Raw {
 impl Emitter {
     #[must_use]
     pub fn emit(&mut self, offset: usize, message: impl Into<Cow<'static, str>>) -> bool {
-        self.push(offset, message.into(), true);
-        self.fixed |= self.autocorrect;
+        self.push(offset, message.into(), !self.held);
+        let fix = self.autocorrect && !self.held;
+        self.fixed |= fix;
+        fix
+    }
+
+    pub const fn hold(&mut self, held: bool) {
+        self.held = held;
+    }
+
+    pub const fn is_fixing(&self) -> bool {
         self.autocorrect
     }
 
@@ -203,6 +216,7 @@ struct Run<'a> {
     emitter: &'a mut Emitter,
     suppressions: &'a mut Suppressions,
     budget: Budget,
+    visits: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -232,8 +246,18 @@ impl Run<'_> {
             .collect();
     }
 
+    fn check(&mut self) -> Result<(), Broken> {
+        self.budget
+            .check(self.tree.memory() + self.emitter.memory())
+            .map_err(Broken::Limit)
+    }
+
     fn visit_node(&mut self, node: Node, live: &[usize], phase: Phase) -> Result<bool, Broken> {
+        let is_large = self.tree.len(node) > LARGE_NODE;
         for index in live.iter().copied() {
+            if is_large {
+                self.check()?;
+            }
             let Some(active) = self.rules.get_mut(index) else {
                 continue;
             };
@@ -272,9 +296,10 @@ impl Run<'_> {
 
     fn visit(&mut self, node: Node) -> Result<bool, Broken> {
         self.tree.refresh_offsets();
-        self.budget
-            .spend(self.tree, self.emitter.memory())
-            .map_err(Broken::Limit)?;
+        self.visits += 1;
+        if self.visits.is_multiple_of(CHECK_EVERY) {
+            self.check()?;
+        }
         let [before, after] = self.live.clone();
         if !self.visit_node(node, &before, Phase::Before)? {
             return Ok(false);
@@ -299,7 +324,11 @@ impl Run<'_> {
         self.tree.refresh_offsets();
         let root = self.tree.root();
         if self.visit(root)? {
-            for active in &mut self.rules {
+            for index in 0..self.rules.len() {
+                self.check()?;
+                let Some(active) = self.rules.get_mut(index) else {
+                    continue;
+                };
                 self.emitter.rule = active.id;
                 let result = active.rule.after_last_node(self.tree, self.emitter);
                 if result.is_err() || self.tree.has_crashed() {
@@ -367,9 +396,10 @@ fn is_script(path: &str) -> bool {
 
 impl<'a> Session<'a> {
     fn new(source: &'a str, path: &str, config: &Config) -> Result<Self, Failure> {
-        config.budget.allows_source(source.len()).map_err(limited)?;
+        let mut budget = config.budget;
+        budget.allows_source(source.len()).map_err(limited)?;
         let text = normalize(source);
-        let mut tree = parse(&text, is_script(path));
+        let mut tree = parse_within(&text, is_script(path), &mut budget).map_err(limited)?;
         let locator = Locator::new(&text);
         if tree.has_errors()
             && let Some(error) = tree
@@ -395,7 +425,7 @@ impl<'a> Session<'a> {
             return Err(broken("The code is nested too deeply to format"));
         }
         tree.refresh_offsets();
-        config.budget.check(&tree, 0).map_err(limited)?;
+        budget.check(tree.memory()).map_err(limited)?;
         let mut config = config.clone();
         config.file_path = path.to_owned();
         let selected: Vec<&'static Definition> = if config.rule_execution("ktlint") == Some(false) {
@@ -423,17 +453,16 @@ impl<'a> Session<'a> {
                 .iter()
                 .any(|definition| definition.id == max_line_length)
         });
-        let mut groups = vec![Vec::new(), Vec::new(), Vec::new()];
+        let (mut internal, mut main, mut last) = (Vec::new(), Vec::new(), Vec::new());
         for definition in selected {
             let group = match definition.id {
-                "standard:indent" | "standard:string-template-indent" => 2,
-                id if id.starts_with("internal:") => 0,
-                _ => 1,
+                "standard:indent" | "standard:string-template-indent" => &mut last,
+                id if id.starts_with("internal:") => &mut internal,
+                _ => &mut main,
             };
-            if let Some(group) = groups.get_mut(group) {
-                group.push(definition);
-            }
+            group.push(definition);
         }
+        let mut groups = vec![internal, main, last];
         for group in &mut groups {
             group.sort_by_key(|definition| definition.id);
         }
@@ -467,6 +496,7 @@ impl<'a> Session<'a> {
                 emitter,
                 suppressions: &mut self.suppressions,
                 budget: self.config.budget,
+                visits: 0,
             };
             let Err(broken) = run.execute(&self.config) else {
                 continue;
@@ -492,6 +522,11 @@ impl<'a> Session<'a> {
 
     fn text(&self) -> String {
         self.tree.text(self.tree.root()).into_owned()
+    }
+
+    fn check(&self) -> Result<(), Failure> {
+        let mut budget = self.config.budget;
+        budget.check(self.tree.memory()).map_err(limited)
     }
 
     fn crlf(&self) -> bool {
@@ -567,6 +602,7 @@ fn accessor_semicolons(tree: &Tree, split: bool) -> Vec<Node> {
 
 fn drop_split_semicolons(tree: &mut Tree, joined: &[Node]) {
     let mut split = accessor_semicolons(tree, true);
+    let joined: HashSet<Node> = joined.iter().copied().collect();
     split.retain(|semicolon| joined.contains(semicolon));
     for semicolon in split {
         if let Some(space) = tree
@@ -593,6 +629,7 @@ pub fn format_once(source: &str, path: &str, config: &Config) -> Result<String, 
         if !emitter.fixed {
             break;
         }
+        session.check()?;
         let updated = session.text();
         if updated == text {
             break;
@@ -604,6 +641,7 @@ pub fn format_once(source: &str, path: &str, config: &Config) -> Result<String, 
         return Ok(source.to_owned());
     }
     drop_split_semicolons(&mut session.tree, &joined);
+    session.check()?;
     text = session.text();
     if session.crlf() {
         text = text.replace('\n', "\r\n");
@@ -660,23 +698,23 @@ fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Fa
     if settled == source {
         return Ok(settled);
     }
-    let script = is_script(path);
-    let before = parse(&normalize(source), script);
-    config.budget.check(&before, 0).map_err(limited)?;
-    let after = parse(&normalize(&settled), script);
-    config
-        .budget
-        .check(&after, before.memory())
-        .map_err(limited)?;
-    let difference = difference(&before, &after);
-    config
-        .budget
-        .check(&after, before.memory())
-        .map_err(limited)?;
-    match difference {
+    match changes(source, &settled, path, config.budget).map_err(limited)? {
         None => Ok(settled),
         Some(what) => Err(broken(&format!("The ktlint rules would {what}"))),
     }
+}
+
+fn changes(
+    source: &str,
+    settled: &str,
+    path: &str,
+    mut budget: Budget,
+) -> Result<Option<&'static str>, Limit> {
+    let script = is_script(path);
+    let before = parse_within(&normalize(source), script, &mut budget)?;
+    let mut second = budget.holding(before.memory());
+    let after = parse_within(&normalize(settled), script, &mut second)?;
+    difference(&before, &after, &mut budget)
 }
 
 fn keeps_bars(before: &str, after: &str) -> bool {
@@ -720,7 +758,7 @@ fn with_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Failure> {
             .spawn_scoped(scope, work)
             .map_err(|error| broken(&error.to_string()))?
             .join()
-            .map_err(|_| broken("The formatter stopped unexpectedly"))
+            .map_or_else(|panic| std::panic::resume_unwind(panic), Ok)
     })
 }
 
@@ -789,7 +827,10 @@ fn format_until_stable(source: &str, path: &str, config: &Config) -> Result<Stri
 }
 
 pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
-    let mut config = if COMMENT_BEFORE_HANDLER.is_match(source) {
+    let mut config = if COMMENT_BEFORE_HANDLER
+        .as_ref()
+        .is_none_or(|pattern| pattern.is_match(source))
+    {
         config.without_rule(TRY_SPACING)
     } else {
         config.clone()
@@ -825,6 +866,7 @@ fn lint_safely(source: &str, path: &str, mut config: Config) -> (Vec<Finding>, O
 pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<Failure>) {
     let mut config = config.clone();
     config.budget = Budget::new(config.limits);
+    config.careful = true;
     with_stack(|| lint_safely(source, path, config))
         .unwrap_or_else(|failure| (Vec::new(), Some(failure)))
 }
@@ -833,13 +875,16 @@ pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<
 mod tests {
     use super::*;
 
+    fn depth(level: usize) -> usize {
+        let frame = std::hint::black_box([level; 1024]);
+        if level == 0 {
+            return 0;
+        }
+        depth(level - 1) + usize::from(frame.contains(&level))
+    }
+
     #[test]
-    fn a_crash_becomes_a_failure_of_one_file() {
-        let result: Result<(), Failure> = with_stack(|| std::panic::resume_unwind(Box::new("a")));
-        assert_eq!(
-            result.unwrap_err().message,
-            "The formatter stopped unexpectedly"
-        );
-        assert_eq!(with_stack(|| 1).unwrap(), 1);
+    fn the_formatter_has_a_large_stack() {
+        assert_eq!(with_stack(|| depth(8000)), Ok(8000));
     }
 }

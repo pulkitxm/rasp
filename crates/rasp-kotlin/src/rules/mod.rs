@@ -90,7 +90,7 @@ mod spacing_between_declarations_with_comments;
 mod spacing_between_function_name_and_opening_parenthesis;
 mod square_brackets_spacing;
 mod statement_wrapping;
-mod string_template;
+pub mod string_template;
 mod string_template_indent;
 mod then_spacing;
 mod trailing_comma_on_call_site;

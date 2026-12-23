@@ -7,10 +7,11 @@ mod sets;
 mod statements;
 mod types;
 
+use crate::budget::{Budget, Limit};
 use crate::builder::{Binder, Builder, Chunk, Frame, Leaves, Marker, Output};
 use crate::kdoc::Documentation;
 use crate::kind::*;
-use crate::lexer::{HARD_KEYWORDS, SOFT_KEYWORDS, keyword, lex, offset};
+use crate::lexer::{HARD_KEYWORDS, SOFT_KEYWORDS, keyword, offset};
 use crate::tree::{Node, Tree};
 
 const MAX_DEPTH: u32 = 2000;
@@ -40,11 +41,15 @@ impl Leaves for Comments<'_> {
 
 #[must_use]
 pub fn parse(text: &str, script: bool) -> Tree {
+    parse_within(text, script, &mut Budget::default()).unwrap_or_else(|_| too_complex(text))
+}
+
+pub(crate) fn parse_within(text: &str, script: bool, budget: &mut Budget) -> Result<Tree, Limit> {
     if u32::try_from(text.len()).is_err() {
-        return too_complex(text);
+        return Ok(too_complex(text));
     }
-    let mut builder = Builder::new(text);
-    lex(text, 0, &mut builder.tokens);
+    let mut builder = Builder::new(text, *budget);
+    builder.lex(0, text.len());
     builder.start(true);
     let closing = matching_braces(&builder.tokens.kinds);
     let mut parser = Parser {
@@ -59,11 +64,13 @@ pub fn parse(text: &str, script: bool) -> Tree {
         parser.parse_file();
     }
     let tree = parser.build();
-    if parser.builder.has_failed() || tree.has_crashed() {
+    budget.join(parser.builder.limits())?;
+    budget.check(tree.memory() + parser.builder.tokens.memory())?;
+    Ok(if parser.builder.has_failed() || tree.has_crashed() {
         too_complex(text)
     } else {
         tree
-    }
+    })
 }
 
 fn too_complex(text: &str) -> Tree {
@@ -96,7 +103,7 @@ impl<'a> Parser<'a> {
         let mut tree = Tree::new(self.builder.text);
         let mut stack = Vec::new();
         let mut leaves = Comments {
-            documentation: Documentation::new(self.builder.text),
+            documentation: Documentation::new(self.builder.text, *self.builder.limits()),
         };
         let mut frames = vec![self.builder.frame(tree.root(), (0, 0))];
         while let Some(frame) = frames.last_mut() {
@@ -116,6 +123,7 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        leaves.documentation.report(self.builder.limits());
         tree
     }
 

@@ -1,5 +1,6 @@
 mod chars;
 
+use crate::budget::Budget;
 use crate::kind::*;
 
 pub use chars::is_java_letter;
@@ -227,6 +228,11 @@ impl Tokens {
         self.kinds.len()
     }
 
+    pub const fn memory(&self) -> usize {
+        (self.kinds.capacity() + self.soft.capacity()) * size_of::<Kind>()
+            + self.starts.capacity() * size_of::<u32>()
+    }
+
     pub fn push(&mut self, kind: Kind, start: usize) {
         self.push_with_soft(kind, IDENTIFIER, start);
     }
@@ -272,7 +278,7 @@ struct Lexer<'a, 't> {
     out: &'t mut Tokens,
 }
 
-pub fn lex(text: &str, base: usize, out: &mut Tokens) {
+pub fn lex(text: &str, base: usize, out: &mut Tokens, limits: &mut Budget) {
     let mut lexer = Lexer {
         text,
         bytes: text.as_bytes(),
@@ -286,7 +292,7 @@ pub fn lex(text: &str, base: usize, out: &mut Tokens) {
         states: Vec::new(),
         out,
     };
-    while lexer.position < lexer.bytes.len() {
+    while lexer.position < lexer.bytes.len() && limits.step(|| lexer.out.memory()).is_ok() {
         match lexer.state.mode {
             Mode::Text => lexer.text_token(false),
             Mode::RawText => lexer.text_token(true),
@@ -827,7 +833,7 @@ mod tests {
 
     fn tokens(text: &str) -> Vec<(Kind, &str)> {
         let mut out = Tokens::default();
-        lex(text, 0, &mut out);
+        lex(text, 0, &mut out, &mut crate::budget::Budget::default());
         assert_eq!(out.starts.len(), out.kinds.len() + 1, "{text:?}");
         out.kinds
             .iter()
