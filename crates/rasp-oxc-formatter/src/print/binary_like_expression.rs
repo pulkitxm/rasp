@@ -379,7 +379,8 @@ impl<'a> BinaryLikeExpression<'a, '_> {
         // split_into_left_and_right_sides always pushes at least one Right,
         // and either pushes Left or recursively adds items that include Left(s)
         let first = &parts[0];
-        let jsx_element = parts.last().filter(|part| part.is_jsx());
+        let jsx_element =
+            parts.last().filter(|part| part.is_jsx() && !is_cast_target(part.span(), f));
         let tail_parts =
             if jsx_element.is_some() { &parts[1..parts.len() - 1] } else { &parts[1..] };
 

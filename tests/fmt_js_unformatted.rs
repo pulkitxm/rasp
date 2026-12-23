@@ -4265,6 +4265,9 @@ function a<T>(b) /* c */
 { b }
 ";
 
+const JSX_IN_A_TYPE_CAST: &str = "f(b && /** @type {T} */ (<div aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa>looooooong</div>));
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5598,6 +5601,11 @@ fn line_comments_around_the_equals_sign_of_a_property_break_behind_it() {
 #[test]
 fn a_comment_in_front_of_a_function_body_goes_behind_the_type_parameters() {
     assert_matches_prettier("a.ts", COMMENTS_BEHIND_TYPE_PARAMETERS);
+}
+
+#[test]
+fn jsx_in_a_type_cast_behind_a_logical_operator_is_indented() {
+    assert_matches_prettier("a.jsx", JSX_IN_A_TYPE_CAST);
 }
 
 fn assert_keeps(name: &str, source: &str) {
