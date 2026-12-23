@@ -287,7 +287,7 @@ fn scan(text: &str, syntax: Syntax) -> Lexed {
         Literals::Swift => b"#",
         Literals::Css => b"uU",
         Literals::Cpp => b"R",
-        Literals::CSharp => b"@$",
+        Literals::CSharp => b"@$#",
         _ => b"",
     };
     let markers = syntax.line.iter().chain([&syntax.block_open]);
@@ -339,6 +339,13 @@ impl Lexer<'_> {
                 i += 2;
                 continue;
             }
+            if byte == b'#'
+                && syntax.literals == Literals::CSharp
+                && let Some(end) = message_directive_end(bytes, i)
+            {
+                i = end;
+                continue;
+            }
             if let Some(next) = self.literal(i) {
                 i = self.string(i, next);
                 continue;
@@ -385,6 +392,7 @@ impl Lexer<'_> {
                 }
             }
             if let Some(end) = self.comment(i) {
+                self.found.is_doubtful |= self.is_left_open(i, end);
                 self.found.comments.push(make(self.text, i, end));
                 i = end;
                 continue;
@@ -401,6 +409,14 @@ impl Lexer<'_> {
         self.found.strings.push((start, end));
         self.last = end.checked_sub(1);
         end
+    }
+
+    fn is_left_open(&self, start: usize, end: usize) -> bool {
+        let (open, close) = (self.syntax.block_open, self.syntax.block_close);
+        let comment = self.bytes.get(start..end).unwrap_or(&[]);
+        !open.is_empty()
+            && comment.starts_with(open.as_bytes())
+            && (comment.len() < open.len() + close.len() || !comment.ends_with(close.as_bytes()))
     }
 
     fn literal(&self, i: usize) -> Option<usize> {
@@ -477,6 +493,19 @@ impl Lexer<'_> {
             end += 1;
         }
     }
+}
+
+fn message_directive_end(bytes: &[u8], hash: usize) -> Option<usize> {
+    let before = bytes.get(..hash).unwrap_or(&[]);
+    let mut indent = before.iter().rev().take_while(|byte| **byte != b'\n');
+    if !indent.all(u8::is_ascii_whitespace) {
+        return None;
+    }
+    let rest = bytes.get(hash + 1..).unwrap_or(&[]).trim_ascii_start();
+    [&b"region"[..], b"endregion", b"error", b"warning"]
+        .iter()
+        .any(|word| rest.starts_with(word))
+        .then(|| position(bytes, hash, b"\n").unwrap_or(bytes.len()))
 }
 
 fn make(text: &str, start: usize, end: usize) -> Comment {
@@ -735,6 +764,12 @@ fn skip_hole(bytes: &[u8], from: usize, hole: Hole, depth: usize) -> usize {
             nested -= 1;
         } else if byte == open {
             nested += 1;
+        } else if !is_python && bytes.get(i..).is_some_and(|rest| rest.starts_with(b"/*")) {
+            i = position(bytes, i + 2, b"*/").map_or(bytes.len(), |end| end + 2);
+            continue;
+        } else if !is_python && bytes.get(i..).is_some_and(|rest| rest.starts_with(b"//")) {
+            i = position(bytes, i, b"\n").unwrap_or(bytes.len());
+            continue;
         } else if hole == Hole::CSharp && matches!(byte, b'@' | b'$') {
             i = verbatim_string(bytes, i, depth).unwrap_or(i + 1);
             continue;

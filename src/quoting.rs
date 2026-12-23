@@ -45,11 +45,16 @@ const fn doubtful(mut found: Lexed) -> Lexed {
     found
 }
 
+static UNSURE_POWERSHELL: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"--%|\$\{[^}\n]*['"]|[=+*/<>!\[\].-]#[^\n]*['"]"#).ok());
+
 fn powershell(text: &str) -> Lexed {
     let found = scan(text, 0, &POWERSHELL);
     let is_curly = |c: char| matches!(c, '\u{2018}'..='\u{201E}');
     let mut quotes = text.match_indices(is_curly);
-    let is_verbatim = text.contains("--% ");
+    let is_verbatim = UNSURE_POWERSHELL
+        .as_ref()
+        .is_none_or(|regex| regex.is_match(text));
     if is_verbatim || quotes.any(|(at, _)| found.comment_at(at).is_none()) {
         return doubtful(found);
     }
@@ -150,7 +155,7 @@ fn yaml(text: &str) -> Lexed {
 
 static UNSURE_SQL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r#"(?im)^\s*\\?copy\s[^;]*\sfrom\s+p?stdin\b|(?:^|[^\w'])n?q'[^\w\s]|"""|^\s*(?:rem|remark|prompt)\b.*['"]|/\*!(?s:[^*]|\*[^/])*\n"#,
+        r#"(?im)\bfrom\s+p?stdin\b|(?:^|[^\w'])n?q'[^\w\s]|"""|^\s*(?:rem|remark|prompt|spool|host|accept|ttitle|btitle)\b.*['"]|^[ \t]*(?:\\[a-z!?]|\.[a-z]|//)[^\n]*['"]|\]\][\w$#@]*['"]|/\*!(?s:[^*]|\*[^/])*\n"#,
     )
     .ok()
 });
@@ -263,8 +268,7 @@ fn escapes_quotes(text: &str) -> bool {
     balance > 0
 }
 
-static HALT: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?i)__halt_compiler\s*\(").ok());
+static HALT: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i)__halt_compiler\b").ok());
 
 fn php(text: &str) -> Lexed {
     let mut found = Lexed::default();
@@ -536,11 +540,22 @@ impl<'a> Scanner<'a> {
         };
         let gap = self.bytes.get(last + 1..at).unwrap_or(&[]);
         let before = self.bytes.get(..=last).unwrap_or(&[]);
+        let is_edge = |byte: &u8| byte.is_ascii_whitespace() || b";&|()`{".contains(byte);
+        let word = before.rsplit(|byte| is_edge(byte)).next().unwrap_or(&[]);
         gap.contains(&b'\n')
             || before.last().is_some_and(|byte| b";&|()`{".contains(byte))
-            || [&b" do"[..], b" then", b" else"]
-                .iter()
-                .any(|word| before.ends_with(word))
+            || [
+                &b"do"[..],
+                b"then",
+                b"else",
+                b"if",
+                b"while",
+                b"until",
+                b"elif",
+                b"time",
+                b"!",
+            ]
+            .contains(&word)
     }
 
     fn is_word(&self, at: usize, word: &str) -> bool {
@@ -713,6 +728,8 @@ impl<'a> Scanner<'a> {
             b'`' if self.names_a_method(at) => Some(at + 1),
             b'?' if self.is_operand(at) => {
                 let next = next.filter(|byte| !byte.is_ascii_whitespace())?;
+                self.found.is_doubtful |=
+                    next == b'\\' && matches!(self.bytes.get(at + 2), Some(b'M' | b'C' | b'c'));
                 self.found.is_doubtful |=
                     matches!(next, b'"' | b'\'' | b'`' | b'#') && self.follows_a_name(at);
                 let width = if next == b'\\' { 3 } else { 2 };
@@ -989,6 +1006,12 @@ impl<'a> Scanner<'a> {
             return None;
         }
         if *marker == "#"
+            && self.grammar.dialect == Some(Dialect::Shell)
+            && is_after_an_escape(before)
+        {
+            return None;
+        }
+        if *marker == "#"
             && let Some(after) = self.grammar.hash_after
             && let Some(before) = at.checked_sub(1).and_then(|at| self.bytes.get(at))
             && !before.is_ascii_whitespace()
@@ -1038,20 +1061,25 @@ impl<'a> Scanner<'a> {
         let waiting = std::mem::take(&mut self.heredocs);
         let end = self.code(start, Some(inner));
         let pending = std::mem::replace(&mut self.heredocs, waiting);
-        if grammar.dialect == Some(Dialect::Ruby) {
+        if matches!(grammar.dialect, Some(Dialect::Ruby | Dialect::Shell)) {
             self.heredocs.extend(pending);
         }
         self.depth -= 1;
         (end.saturating_sub(1), end)
     }
 
+    fn doubles_a_dollar(&self, at: usize) -> bool {
+        !matches!(self.grammar.dialect, Some(Dialect::Php | Dialect::Ruby)) && self.starts(at, "$$")
+    }
+
     fn string(&mut self, start: usize, quote: Quote) -> usize {
         let mut segment = start;
         let mut i = start + quote.open.len();
         let close = quote.close.bytes().next().unwrap_or(b'\n');
-        let mut stops = [close; 5];
+        let mut stops = [close; 6];
         let inner = self.grammar.interpolation.iter().take(2);
         let others = [
+            quote.interpolates.then_some(b'$'),
             quote.escape,
             quote.one_line.then_some(b'\n'),
             inner
@@ -1085,6 +1113,10 @@ impl<'a> Scanner<'a> {
                     .any(|escaped| self.starts(i, escaped))
             {
                 i += 3;
+                continue;
+            }
+            if quote.interpolates && self.doubles_a_dollar(i) {
+                i += 2;
                 continue;
             }
             if self.starts(i, quote.close) {
@@ -1215,6 +1247,9 @@ impl<'a> Scanner<'a> {
         for tag in std::mem::take(&mut self.heredocs) {
             match self.heredoc_end(&tag, start) {
                 Some(end) => {
+                    let before = self.text.get(..end).unwrap_or("");
+                    self.found.is_doubtful |=
+                        kind == Some(Dialect::Shell) && before.ends_with("\\\n");
                     let line = line_at(self.text, end);
                     let closing = if tag.name.is_empty() { line.len() } else { 0 };
                     self.found.strings.push((start, end + closing));
@@ -1278,6 +1313,14 @@ impl<'a> Scanner<'a> {
             .copied()
             .find(|&at| closes(line_at(text, at), tag, kind))
     }
+}
+
+fn is_after_an_escape(before: &[u8]) -> bool {
+    let Some((last, rest)) = before.split_last() else {
+        return false;
+    };
+    let escapes = rest.iter().rev().take_while(|byte| **byte == b'\\').count();
+    matches!(last, b' ' | b'\t') && escapes % 2 == 1
 }
 
 fn line_at(text: &str, at: usize) -> &str {

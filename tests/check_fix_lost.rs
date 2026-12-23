@@ -237,3 +237,89 @@ fn every_fix_of_every_pass_is_counted() {
         "a = 1\n"
     );
 }
+
+#[test]
+fn preformatted_text_survives_comments_attributes_styles_and_printed_tags() {
+    let cases = [
+        ("a.html", "<pre>\n<!-- </pre> -->\nx  \ny\n</pre>\n"),
+        ("b.html", "<pre data-x=\"</pre>\">\nx  \ny\n</pre>\n"),
+        (
+            "c.html",
+            "<textarea placeholder=\"</textarea>\">\nx  \ny\n</textarea>\n",
+        ),
+        ("d.html", "<listing>\nx  \ny\n</listing>\n"),
+        (
+            "e.html",
+            "<div style=\"white-space: pre-wrap\">\nx  \ny\n</div>\n",
+        ),
+        (
+            "f.vue",
+            "<template>\n<p class=\"whitespace-pre\">\nx  \ny</p>\n</template>\n",
+        ),
+        (
+            "a.php",
+            "<?php echo \"<pre>\"; ?>\na  \nb\n<?php echo \"</pre>\"; ?>\n",
+        ),
+        ("b.php", "<a href=\"<?= \"x\" ?>  \ny\">z</a>\n"),
+        (
+            "c.php",
+            "<?php echo file_get_contents(__FILE__); __halt_compiler /*x*/ ();\nx  \ny\n",
+        ),
+    ];
+    let found = changed_or_unreported(&cases, false);
+    assert!(found.is_empty(), "{}", found.join(""));
+}
+
+#[test]
+fn text_that_a_client_or_a_directive_takes_as_it_is_does_not_mislead_the_reader() {
+    let cases = [
+        (
+            "a.sql",
+            "\\echo don't\nSELECT 'x  \ny';\n\\echo that's it\n",
+        ),
+        ("b.sql", "// don't\nSELECT 'x  \ny';\n// that's it\n"),
+        (
+            "c.sql",
+            "SPOOL it's.log\nSELECT 'x  \ny';\nSPOOL it's.log\n",
+        ),
+        (
+            "d.sql",
+            "SELECT 1 AS [a]]'b];\nSELECT 'x  \ny';\nSELECT 1 AS [a]]'b];\n",
+        ),
+        ("e.sql", "BEGIN; COPY t FROM stdin;\nfoo   \n\\.\nCOMMIT;\n"),
+        (
+            "a.cs",
+            "#region Routes under /api/*\nvar t = @\"\nx  \ny\";\n",
+        ),
+    ];
+    let found = changed_or_unreported(&cases, false);
+    assert!(found.is_empty(), "{}", found.join(""));
+}
+
+#[test]
+fn shell_powershell_nix_make_ruby_and_hole_traps_keep_the_value() {
+    let case = "x=\"$(if case $y in a) true;; esac; then echo \"it's\"; fi)\"\n";
+    let twice = format!("{case}z='p  \nq'\n{case}");
+    let heredoc = "x=\"$(cat <<EOF)\"\nit's\nEOF\n";
+    let heredocs = format!("{heredoc}z='p  \nq'\n{heredoc}");
+    let cases = [
+        ("a.sh", twice.as_str()),
+        ("b.sh", heredocs.as_str()),
+        ("c.sh", "cat <<EOF\nx \\\nEOF\ny  \nEOF\n"),
+        ("d.sh", "echo a\\ #\"a  \nb\"\n"),
+        ("a.nix", "{ a = ''$${  \n''; b = ''}''; }\n"),
+        ("a.tf", "a = \"$${\"\nb = <<E\nx  \nE\n"),
+        ("a.ps1", "$x =#it's\n$z = 'x  \ny'\n$x =#it's\n"),
+        ("b.ps1", "${it's} = 1\n$z = 'x  \ny'\n${it's} = 2\n"),
+        ("c.ps1", "cmd --%\tit's\n$z = 'x  \ny'\ncmd --%\tit's\n"),
+        ("a.mk", "FOO = a$(x #) b  \n"),
+        ("a.rb", "y = ?\\M-\\C-\"\ns = \"p  \nq\"\nz = ?\\M-\\C-\"\n"),
+        ("a.kt", "val a = \"\"\"${b // } \"\"\"\n}\nx  \ny\"\"\"\n"),
+        (
+            "a.swift",
+            "let a = \"\"\"\n\\(b /* ) \"\"\" */)\nx  \ny\n\"\"\"\n",
+        ),
+    ];
+    let found = changed_or_unreported(&cases, false);
+    assert!(found.is_empty(), "{}", found.join(""));
+}
