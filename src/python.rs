@@ -15,10 +15,8 @@ use serde_json::value::RawValue;
 
 pub(crate) use crate::ruff_excludes::Unreadable;
 use rayon::prelude::*;
-use ruff_formatter::{IndentStyle, LineWidth};
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_python_ast::{Expr, Stmt};
-use ruff_python_formatter::{MagicTrailingComma, QuoteStyle};
 use ruff_text_size::Ranged;
 use ruff_workspace::resolver::{ResolvedFile, Resolver, match_exclusion, project_files_in_path};
 use ruff_workspace::{FormatterSettings, Settings};
@@ -535,21 +533,84 @@ impl Blocks {
     }
 }
 
-pub(crate) fn formats_blocks(path: &Path, text: &str) -> bool {
-    let usual = FormatterSettings::default();
-    let unusual = FormatterSettings {
-        line_width: LineWidth::try_from(40).unwrap_or_default(),
-        indent_style: IndentStyle::Tab,
-        quote_style: QuoteStyle::Single,
-        magic_trailing_comma: MagicTrailingComma::Ignore,
-        ..FormatterSettings::default()
-    };
-    [usual, unusual].iter().any(|settings| {
-        matches!(
-            format_code_blocks(text, Some(path), settings),
-            MarkdownResult::Formatted(_)
-        )
-    })
+fn formatting_switch(line: &str) -> Option<bool> {
+    let (tool, state) = line.strip_prefix("<!--")?.split_once(':')?;
+    let tool = tool.trim();
+    if !["blacken-docs", "fmt"]
+        .iter()
+        .any(|name| tool.eq_ignore_ascii_case(name))
+    {
+        return None;
+    }
+    match state.split_once("-->")?.0.trim() {
+        "off" => Some(false),
+        "on" => Some(true),
+        _ => None,
+    }
+}
+
+struct Fence {
+    marker: char,
+    length: usize,
+    language: String,
+}
+
+impl Fence {
+    fn opened_by(line: &str) -> Option<Self> {
+        let marker = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+        let info = line.trim_start_matches(marker);
+        let length = line.len() - info.len();
+        if length < 3 || (marker == '`' && info.contains('`')) {
+            return None;
+        }
+        let info = info.trim_start();
+        let language = info
+            .strip_prefix('{')
+            .unwrap_or(info)
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect::<String>()
+            .to_ascii_lowercase();
+        Some(Self {
+            marker,
+            length,
+            language,
+        })
+    }
+
+    fn is_closed_by(&self, line: &str) -> bool {
+        line.len() >= self.length && line.chars().all(|c| c == self.marker)
+    }
+
+    fn holds(&self, line: &str) -> bool {
+        match self.language.as_str() {
+            "python" | "py" | "python3" | "py3" | "pyi" => !line.is_empty(),
+            "pycon" => line.starts_with(">>> "),
+            _ => false,
+        }
+    }
+}
+
+pub(crate) fn has_blocks(markdown: &str) -> bool {
+    let mut on = true;
+    let mut lines = markdown
+        .trim_start_matches('\u{feff}')
+        .split(['\r', '\n'])
+        .map(str::trim);
+    while let Some(line) = lines.next() {
+        if let Some(switched) = formatting_switch(line) {
+            on = switched;
+        } else if let Some(fence) = Fence::opened_by(line) {
+            let mut found = false;
+            for line in lines.by_ref().take_while(|line| !fence.is_closed_by(line)) {
+                found |= fence.holds(line);
+            }
+            if on && found {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 #[derive(Debug, Default)]

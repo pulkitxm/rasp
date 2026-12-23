@@ -2405,8 +2405,8 @@ fn has_python_blocks(paths: &[PathBuf]) -> bool {
     paths
         .iter()
         .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
-        .filter_map(|path| Some((path, std::fs::read_to_string(path).ok()?)))
-        .any(|(path, text)| python::formats_blocks(path, &text))
+        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .any(|text| python::has_blocks(&text))
 }
 
 fn format_python(

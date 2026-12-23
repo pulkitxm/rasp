@@ -76,7 +76,45 @@ fn a_named_markdown_file_with_python_blocks_is_not_clean_when_ruff_cannot_read_a
         ("upper.md", "```Python\nx=1\n```\n".to_owned(), 2),
         ("tab.md", "```\tpython\nx=1\n```\n".to_owned(), 2),
         ("quotes.md", "```py\nx = \"a\"\n```\n".to_owned(), 2),
-        ("simple.md", "```py\nx = 1\n```\n".to_owned(), 0),
+        ("simple.md", "```py\nx = 1\n```\n".to_owned(), 2),
+        ("broken.md", "```py\nx = = 1\n```\n".to_owned(), 2),
+        ("mark.md", "\u{feff}```py\nx = 1\n```\n".to_owned(), 2),
+        ("braces.md", "```{python}\nx = 1\n```\n".to_owned(), 2),
+        (
+            "title.md",
+            "```py title=\"a.py\"\nx = 1\n```\n".to_owned(),
+            2,
+        ),
+        ("open.md", "```py\nx = 1\n".to_owned(), 2),
+        (
+            "below.md",
+            "```python``` text\n\n```py\nx = 1\n```\n".to_owned(),
+            2,
+        ),
+        (
+            "wide.md",
+            "```py\nx = \"\u{e9}\u{4e16}\"\n```\n".to_owned(),
+            2,
+        ),
+        ("console.md", "```pycon\n>>> x = 1\n```\n".to_owned(), 2),
+        ("output.md", "```pycon\n1\n```\n".to_owned(), 0),
+        ("empty.md", String::new(), 0),
+        ("hollow.md", "```py\n\n```\n".to_owned(), 0),
+        (
+            "off.md",
+            "<!-- fmt: off -->\n\n```py\nx = 1\n```\n".to_owned(),
+            0,
+        ),
+        (
+            "on.md",
+            "<!-- fmt: off -->\n<!-- fmt: on -->\n\n```py\nx = 1\n```\n".to_owned(),
+            2,
+        ),
+        (
+            "with space.md",
+            "- a\n\n  ```py\n  x = 1\n  ```\n".to_owned(),
+            2,
+        ),
         ("returns.md", "```python\rx=1\r```\r".to_owned(), 2),
         (
             "tilde.md",
@@ -101,5 +139,50 @@ fn a_named_markdown_file_with_python_blocks_is_not_clean_when_ruff_cannot_read_a
             code == 2,
             "{name}: {stderr}"
         );
+    }
+}
+
+#[test]
+fn the_python_blocks_of_markdown_are_the_ones_that_ruff_formats() {
+    let broken = project();
+    let healthy = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        ("backticks.md", "```python\nx=1\n```\n"),
+        ("tildes.md", "~~~~ py\nx=1\n~~~~\n"),
+        ("list.md", "- a\n\n  ```py3\n  x=1\n  ```\n"),
+        ("title.md", "```python3 title=\"a\"\nx=1\n```\n"),
+        ("dash.md", "```python-repl\nx=1\n```\n"),
+        ("braces.md", "```{pyi}\nx=1\n```\n"),
+        ("class.md", "```{.python}\nx=1\n```\n"),
+        ("console.md", "```pycon\n>>> x=1\n```\n"),
+        ("open.md", "```python\nx=1\n"),
+        ("quote.md", "> ```python\n> x=1\n> ```\n"),
+        ("off.md", "<!-- fmt: off -->\n\n```python\nx=1\n```\n"),
+        (
+            "docs.md",
+            "<!-- Blacken-Docs:off-->\n\n```python\nx=1\n```\n",
+        ),
+        ("loud.md", "<!-- fmt: OFF -->\n\n```python\nx=1\n```\n"),
+        ("gradual.md", "```pythonista\nx=1\n```\n"),
+        ("text.md", "~~~text\n```python\nx=1\n```\n~~~\n"),
+        (
+            "short.md",
+            "````python\nx=1\ny = \"\"\"\n```\n\"\"\"\n````\n",
+        ),
+        ("mixed.md", "```python\nx=1\ny = \"\"\"\n~~~\n\"\"\"\n```\n"),
+        ("inline.md", "```python``` text\n"),
+        ("shell.md", "```sh\nx=1\n```\n"),
+    ] {
+        for project in [broken.path(), healthy.path()] {
+            std::fs::write(project.join(name), text).unwrap();
+        }
+        let output = rasp(healthy.path(), &["fmt", name]);
+        assert_eq!(output.status.code(), Some(0), "{name}");
+        let formatted = std::fs::read_to_string(healthy.path().join(name)).unwrap();
+        let output = rasp(broken.path(), &["fmt", name]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let changed = formatted.contains("x = 1");
+        let reported = output.status.code() == Some(2);
+        assert_eq!(reported, changed, "{name}: {formatted}{stderr}");
     }
 }

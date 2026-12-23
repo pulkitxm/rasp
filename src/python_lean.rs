@@ -45,7 +45,7 @@ impl Blocks {
     }
 }
 
-pub(crate) const fn formats_blocks(_: &Path, _: &str) -> bool {
+pub(crate) const fn has_blocks(_: &str) -> bool {
     false
 }
 
