@@ -1380,6 +1380,9 @@ impl<'b> Script<'b> {
         if byte != b'{' && !head && !self.expect_operand {
             self.bump(MEMBER);
         }
+        if byte == b'(' && self.expect_operand {
+            self.merge_operator();
+        }
         let in_types = self.types() != Types::No && (byte != b'{' || self.expect_operand);
         let mut frame = Self::code(close, head);
         if let Frame::Code { types, object, .. } = &mut frame {
@@ -1390,6 +1393,15 @@ impl<'b> Script<'b> {
         }
         self.push(frame);
         self.operator();
+    }
+
+    fn merge_operator(&mut self) {
+        if let Some(Frame::Code { chains, .. }) = self.frames.last_mut()
+            && let Some(count @ 1..) = chains.get_mut(UNARY)
+        {
+            *count -= 1;
+            self.total -= 1;
+        }
     }
 
     fn comma(&mut self) {

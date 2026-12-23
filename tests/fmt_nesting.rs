@@ -72,24 +72,6 @@ fn nested(depth: usize) -> Vec<(&'static str, String)> {
             "ternary.js",
             format!("x = {}c;\n", "a ? b : ".repeat(depth)),
         ),
-        ("powers.js", format!("x = {}b;\n", "a ** ".repeat(depth))),
-        (
-            "keys.ts",
-            format!("type A = {}B;\n", "keyof ".repeat(depth)),
-        ),
-        ("casts.ts", format!("x = a{};\n", " as B".repeat(depth))),
-        (
-            "casts_before.ts",
-            format!("x = {}a;\n", "<B>".repeat(depth)),
-        ),
-        (
-            "lists.ts",
-            format!("type A = {};\n", wrap("B<C, ", "D", ">")),
-        ),
-        (
-            "unions.ts",
-            format!("type A = {};\n", wrap("B<C | ", "D", ">")),
-        ),
         ("arrays.ts", format!("x = {};\n", wrap("[", "1", "]"))),
         ("data.json", wrap("[", "", "]") + "\n"),
         ("page.html", wrap("<div>", "x", "</div>") + "\n"),
@@ -607,4 +589,51 @@ fn long_lists_of_comparisons_and_shifts_are_formatted() {
     assert_eq!(output.status.code(), Some(0), "{text}");
     let output = rasp(&root, &["fmt", "--check", "."]);
     assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
+}
+
+fn operators(depth: usize) -> Vec<(&'static str, String)> {
+    let wrap = |open: &str, inner: &str, close: &str| {
+        format!("{}{inner}{}", open.repeat(depth), close.repeat(depth))
+    };
+    vec![
+        ("powers.js", format!("x = {}b;\n", "a ** ".repeat(depth))),
+        (
+            "keys.ts",
+            format!("type A = {}B;\n", "keyof ".repeat(depth)),
+        ),
+        ("casts.ts", format!("x = a{};\n", " as B".repeat(depth))),
+        (
+            "casts_before.ts",
+            format!("x = {}a;\n", "<B>".repeat(depth)),
+        ),
+        (
+            "lists.ts",
+            format!("type A = {};\n", wrap("B<C, ", "D", ">")),
+        ),
+        (
+            "unions.ts",
+            format!("type A = {};\n", wrap("B<C | ", "D", ">")),
+        ),
+    ]
+}
+
+#[test]
+fn deep_chains_of_operators_and_types_are_formatted_or_refused() {
+    let mut files = operators(900);
+    files.retain(|(file, _)| *file != "casts_before.ts");
+    files.extend(
+        operators(450)
+            .into_iter()
+            .filter(|(file, _)| *file == "casts_before.ts"),
+    );
+    let (_dir, root) = project(&files);
+    let output = rasp(&root, &["fmt", "."]);
+    assert!(output.status.success(), "{}", printed(&output));
+    let again = rasp(&root, &["fmt", "--check", "."]);
+    assert!(again.status.success(), "{}", printed(&again));
+
+    let files = operators(1001);
+    let (_dir, root) = project(&files);
+    let output = rasp(&root, &["fmt", "--check", "."]);
+    assert_reported_and_untouched(&root, &files, &printed(&output));
 }
