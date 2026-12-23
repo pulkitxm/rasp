@@ -104,13 +104,16 @@ def compare(path, baseline, candidate):
     return failures
 
 
-def matches(known, name, failure):
+def matches(known, name, failure, message):
     command = failure.get("command", "")
     return (
         known.get("repo", name) == name
         and all(known.get(key) == failure.get(key) for key in ("class", "rule"))
         and known.get("command") in (command, command.removesuffix(AGAIN))
-        and explains(known, failure.get("messages", []))
+        and known.get("message", "") in message
+        and (
+            "files" not in known or any(names(file, message) for file in known["files"])
+        )
     )
 
 
@@ -118,14 +121,24 @@ def names(file, message):
     return f" {file}: " in f" {message}"
 
 
-def explains(known, messages):
-    files, text = known.get("files"), known.get("message", "")
-    if files is None:
-        return all(text in message for message in messages or [""])
-    return bool(messages) and all(
-        text in message and any(names(file, message) for file in files)
-        for message in messages
-    )
+def parts(known, name, failure):
+    groups = {}
+    for message in failure.get("messages") or [""]:
+        index = next(
+            (
+                index
+                for index, entry in enumerate(known)
+                if matches(entry, name, failure, message)
+            ),
+            None,
+        )
+        groups.setdefault(index, []).append(message)
+    if len(groups) == 1:
+        return [(index, failure) for index in groups]
+    return [
+        (index, {**failure, "messages": messages, "detail": "; ".join(messages)})
+        for index, messages in groups.items()
+    ]
 
 
 def read_again(entry, failures):
@@ -144,11 +157,8 @@ def judge(results, known, planned):
         failures = swept.get(
             name, [{"class": "no result", "command": "gate", "detail": "did not run"}]
         )
-        for failure in failures:
-            index = next(
-                (i for i, entry in enumerate(known) if matches(entry, name, failure)),
-                None,
-            )
+        split = [part for failure in failures for part in parts(known, name, failure)]
+        for index, failure in split:
             row = {"repo": name, **failure}
             if index is None:
                 new.append(row)

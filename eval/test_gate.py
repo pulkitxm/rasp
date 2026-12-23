@@ -153,6 +153,18 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual([known["files"] for known in parse["gone"]], [["b.sql"]])
         self.assertIn("  - b.sql", gate.markdown(parse))
 
+    def test_a_known_failure_leaves_the_messages_of_other_tools_as_new(self):
+        failure = {"class": "tool failure", "command": "lint", "detail": "both"}
+        entry = {**failure, "files": ["a.sql"], "reason": "templates"}
+        parse = "sqruff could not lint a.sql: it could not be parsed"
+        clippy = "cargo clippy failed in core: no network"
+        found = result("a/a", {**failure, "messages": [clippy, parse]})
+        verdict = gate.judge([found], [entry], ["a/a"])
+        self.assertEqual([row["messages"] for row in verdict["new"]], [[clippy]])
+        self.assertEqual([row["detail"] for row in verdict["new"]], [clippy])
+        self.assertEqual([row["messages"] for row in verdict["known"]], [[parse]])
+        self.assertEqual(verdict["gone"], [])
+
 
 class ManifestTest(unittest.TestCase):
     def test_the_known_list_of_the_wide_manifest_is_in_its_own_file(self):
