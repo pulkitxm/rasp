@@ -288,17 +288,19 @@ fn stays_one_variable(variable: &str, after: &str) -> bool {
 }
 
 fn reads_another_file(line: &str) -> bool {
-    let starts = [
-        "", "then", "do", "else", "if", "elif", "while", "until", "!", "{", "(", "command",
-        "builtin",
-    ];
-    let mut last = "";
-    line.split_ascii_whitespace().any(|word| {
-        let name = word.trim_start_matches(['(', '{', '`', '"', '\'', '$', ';', '&', '|', '\\']);
-        let first = starts.contains(&last) || last.ends_with([';', '&', '|', '(', '`', ')']);
-        last = word;
-        name == "source" || name == "." && (first || name.len() < word.len())
-    })
+    let starts = |c: char| c.is_whitespace() || ";&|()`\"'\\{!".contains(c);
+    let sources = |(at, _): (usize, &str)| {
+        let before = line.get(..at).unwrap_or_default();
+        let after = line.get(at + 1..).unwrap_or_default();
+        let file = after.trim_start_matches(['"', '\'']);
+        let operand = file.trim_start();
+        (before.is_empty() || before.ends_with(starts))
+            && !before.trim_end().ends_with("find")
+            && (file.starts_with('\\') || operand.len() < file.len() && !operand.is_empty())
+            && !operand.starts_with([';', '&', '|', ')'])
+    };
+    !line.trim_start().starts_with('#')
+        && (line.match_indices('.').any(sources) || line.split(starts).any(|word| word == "source"))
 }
 
 const ONLY_IN_BACKQUOTES: [&str; 9] = [

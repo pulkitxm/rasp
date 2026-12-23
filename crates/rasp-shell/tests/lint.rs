@@ -228,12 +228,26 @@ fn long_lists_and_deep_nesting_take_linear_time() {
         format!("echo {}\n", "a*[b] ".repeat(many)),
         format!("a {}\n", "> f ".repeat(many)),
         "coproc { b\n".repeat(5_000),
+        format!("cat <<-$x\na{}b\n$x\n", "\t".repeat(many)),
     ];
     for script in scripts {
         let started = std::time::Instant::now();
         drop(lint(Path::new("a.sh"), &script, LintOptions::default()));
         let start: String = script.chars().take(30).collect();
         assert!(started.elapsed().as_secs() < 30, "{start}");
+    }
+}
+
+#[test]
+fn a_backslash_at_the_end_of_the_file_is_reported() {
+    for (script, column) in [("if\\", 3), ("select\\", 7), ("foo a\\", 6), ("\\", 1)] {
+        let found = lint(Path::new("a.bash"), script, LintOptions::default()).unwrap();
+        let places: Vec<_> = found
+            .iter()
+            .map(|found| (found.code, found.column))
+            .collect();
+        assert!(places.contains(&(1073, column)), "{script}: {places:?}");
+        assert!(places.contains(&(1072, column + 1)), "{script}: {places:?}");
     }
 }
 

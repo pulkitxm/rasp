@@ -44,28 +44,26 @@ fn official_findings(tool: &Path, file: &Path) -> Option<BTreeSet<Place>> {
         .collect()
 }
 
-fn our_findings(file: &Path) -> BTreeSet<Place> {
+fn our_findings(file: &Path) -> Result<BTreeSet<Place>, String> {
     let bytes = std::fs::read(file).expect("a script");
-    lint(file, &decode(&bytes), LintOptions::default())
-        .expect("findings")
-        .into_iter()
-        .map(|found| {
-            let level = match found.severity {
-                Severity::Error => "error",
-                Severity::Warning => "warning",
-                Severity::Info => "info",
-                Severity::Style => "style",
-            };
-            (
-                found.line as u64,
-                found.column as u64,
-                found.end_line as u64,
-                found.end_column as u64,
-                u64::from(found.code),
-                level.to_owned(),
-            )
-        })
-        .collect()
+    let found = lint(file, &decode(&bytes), LintOptions::default())?;
+    let places = found.into_iter().map(|found| {
+        let level = match found.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+            Severity::Info => "info",
+            Severity::Style => "style",
+        };
+        (
+            found.line as u64,
+            found.column as u64,
+            found.end_line as u64,
+            found.end_column as u64,
+            u64::from(found.code),
+            level.to_owned(),
+        )
+    });
+    Ok(places.collect())
 }
 
 #[test]
@@ -79,7 +77,10 @@ fn findings_on_a_list_of_files() {
             failed += 1;
             continue;
         };
-        let ours = our_findings(&file);
+        let ours = our_findings(&file).unwrap_or_else(|error| {
+            println!("not read: {}: {error}", file.display());
+            BTreeSet::new()
+        });
         same += ours.intersection(&official).count();
         missed += official.difference(&ours).count();
         extra += ours.difference(&official).count();

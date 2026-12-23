@@ -379,7 +379,7 @@ impl<'a> Printer<'a> {
     }
 
     fn heredoc(&mut self, redir: &'a Redirect) {
-        let stop = unquoted_word(&redir.word, "").0;
+        let stop = unquoted_word(&redir.word, None).0;
         if redir.op != Token::DashHdoc || self.style.indent != 0 || self.style.minify {
             let to = self.to.take();
             self.hdoc_body(redir);
@@ -405,7 +405,7 @@ impl<'a> Printer<'a> {
             return;
         };
         match body.parts.as_slice() {
-            [WordPart::Lit(lit)] if unquoted_word(&redir.word, "").1 => self.lit(&lit.value),
+            [WordPart::Lit(lit)] if unquoted_word(&redir.word, None).1 => self.lit(&lit.value),
             parts => self.word_parts(parts, true),
         }
         if hdoc_needs_newline(redir) {

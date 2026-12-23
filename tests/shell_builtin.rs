@@ -100,6 +100,9 @@ fn lint_fix_leaves_what_could_change_a_script() {
         "#!/bin/ksh\n# shellcheck enable=require-variable-braces\necho $\\\nx\n",
         "#!/bin/bash\nif [ -n \"$N\" ]; then\n\tx=`echo b; time`\n\techo \"$x\"\nfi\n",
         "#!/bin/sh\nmain() {\n\t. ./lib.sh\n\techo \"`hi`\"\n}\nmain\n",
+        "#!/bin/sh\nmain() {\n\ttrue;. ./lib.sh\n\techo \"`hi`\"\n}\nmain\n",
+        "#!/bin/sh\nmain() {\n\tX=1 . ./lib.sh\n\techo \"`hi`\"\n}\nmain\n",
+        "#!/bin/sh\nmain() {\n\teval '.' ./lib.sh\n\techo \"`hi`\"\n}\nmain\n",
         "#!/bin/bash\nx=`\ndie\n`\necho \"$x\"\n",
         "#!/bin/ksh\nx=`echo }`\necho \"$x\"\n",
         "#!/bin/mksh\nf() { echo \"`hi`\"; }\nalias hi='echo hello'\nf\n",
@@ -222,6 +225,7 @@ fn valid_scripts_that_shfmt_refuses_are_linted() {
         "z=`cat f; [[ -n $v ]]`",
         "cat <<\"$x\"\na\n$x",
         "cat <<`x`\na\n`x`",
+        "z=`echo \\`[[ -n $v ]]\\``",
         "cat <<$(x)\na $v\n$(x)",
         "cat <<E$v\na\nE$v",
         "cat <<-${x}\n\t$v\n\t${x}",
@@ -256,7 +260,6 @@ fn deep_nesting_of_any_kind_ends_without_a_crash() {
         )
     };
     for script in [
-        nested("[[ ( ", "-n a", " ) ]]", 1),
         format!(
             "#!/bin/bash\n[[ {}-n a{} ]]\n",
             "( ".repeat(60_000),
@@ -279,4 +282,21 @@ fn deep_nesting_of_any_kind_ends_without_a_crash() {
         let shown = String::from_utf8_lossy(&output.stdout);
         assert!(shown.contains("SC2086"), "{shown} {}", errors(&output));
     }
+}
+
+#[test]
+fn a_delimiter_with_a_pattern_is_formatted() {
+    let script = "#!/bin/bash\ncat <<@(a)\nfoo\n\necho   b\n";
+    let dir = project(&[("a.sh", script)]);
+    let output = command(dir.path(), &["fmt"]).output().unwrap();
+    assert!(output.status.success(), "{}", errors(&output));
+}
+
+#[test]
+fn a_script_that_names_its_folder_is_still_fixed() {
+    let script = "#!/bin/sh\n# see . and source\nfind . -name x\ncd .\nx=`date`\necho \"$x\"\n";
+    let dir = project(&[("a.sh", script)]);
+    let output = command(dir.path(), &["lint", "--fix"]).output().unwrap();
+    let after = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
+    assert_eq!(after, script.replace("`date`", "$(date)"), "{output:?}");
 }

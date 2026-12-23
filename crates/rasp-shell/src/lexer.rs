@@ -1066,9 +1066,14 @@ impl Parser<'_> {
     }
 
     fn ends_glued(&self) -> bool {
-        let in_backquotes = self.wide && self.open_bquotes > 0 && self.peek() == b'`';
         matches!(self.lit.as_str(), "]" | "]]" | "}") && self.next_plain()
-            || self.lit == "]]" && in_backquotes
+            || self.wide && self.lit == "]]" && self.before_closing_backquote()
+    }
+
+    fn before_closing_backquote(&self) -> bool {
+        let after = self.src.get(self.bsp..).unwrap_or_default();
+        let escapes = after.bytes().take_while(|byte| *byte == b'\\').count();
+        offset(escapes) < self.open_bquotes && after.as_bytes().get(escapes) == Some(&b'`')
     }
 
     fn glued_keyword(&self) -> bool {
@@ -1264,8 +1269,9 @@ impl Parser<'_> {
         }
         let mut line_start = self.lit.len().checked_sub(self.w as usize);
         let mut line_pos = self.next_pos();
+        let mut fresh_line = true;
         loop {
-            if self.at_expanding_stop() {
+            if std::mem::take(&mut fresh_line) && self.at_expanding_stop() {
                 while !matches!(r, '\n' | EOF) {
                     r = self.rune();
                 }
@@ -1301,6 +1307,7 @@ impl Parser<'_> {
                     line_start = Some(self.lit.len());
                     r = self.rune();
                     line_pos = self.next_pos();
+                    fresh_line = true;
                     continue;
                 }
                 _ => {}
@@ -1322,7 +1329,9 @@ impl Parser<'_> {
         } else {
             before
         };
-        before.ends_with('\n')
+        let joined =
+            |line: &str| line.bytes().rev().take_while(|byte| *byte == b'\\').count() % 2 == 1;
+        before.strip_suffix('\n').is_some_and(|line| !joined(line))
             && self
                 .src
                 .get(at..)

@@ -58,7 +58,7 @@ impl Reader {
             '`' | ACUTE => self.backquotes(false)?,
             '$' => self.dollar(false)?,
             '\\' => {
-                self.escape();
+                self.within(self.at, Self::escape)?;
                 _ = self.eat_while(|c| c == ACUTE);
             }
             '{' => self.open_brace(),
@@ -80,15 +80,15 @@ impl Reader {
         Ok(true)
     }
 
-    fn escape(&mut self) {
+    fn escape(&mut self) -> Res<()> {
         let start = self.at;
         self.at += 1;
         let Some(c) = self.peek() else {
-            return;
+            return Err(self.fail());
         };
         self.at += 1;
         if c == '\n' {
-            return;
+            return Ok(());
         }
         let mut rest = self.rest().iter().skip_while(|c| matches!(c, ' ' | '\t'));
         if c == ' ' && rest.next().is_none_or(|next| matches!(next, '\n' | '\r')) {
@@ -98,6 +98,7 @@ impl Reader {
         } else if !PLAIN_ESCAPES.contains(c) && c != '\r' {
             self.note_at(1001, start);
         }
+        Ok(())
     }
 
     fn open_brace(&mut self) {

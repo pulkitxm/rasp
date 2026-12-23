@@ -299,7 +299,7 @@ impl<'s> Parser<'s> {
     }
 
     pub(crate) fn queue_hdoc(&mut self, redir: &mut Redirect) {
-        let (stop, quoted) = unquoted_word(&redir.word, self.src);
+        let (stop, quoted) = unquoted_word(&redir.word, self.wide.then_some(self.src));
         if self.wide && redir.word.parts.iter().any(expands) {
             let (pos, end) = (redir.word.pos(), redir.word.end());
             let value = source(self.src, pos, end).to_owned();
@@ -573,7 +573,7 @@ fn expands(part: &WordPart) -> bool {
     }
 }
 
-pub(crate) fn unquoted_word(word: &Word, src: &str) -> (String, bool) {
+pub(crate) fn unquoted_word(word: &Word, src: Option<&str>) -> (String, bool) {
     let mut buf = String::new();
     let mut quoted = false;
     for part in &word.parts {
@@ -582,7 +582,7 @@ pub(crate) fn unquoted_word(word: &Word, src: &str) -> (String, bool) {
     (buf, quoted)
 }
 
-fn unquoted_part(buf: &mut String, part: &WordPart, src: &str, in_quotes: bool) -> bool {
+fn unquoted_part(buf: &mut String, part: &WordPart, src: Option<&str>, in_quotes: bool) -> bool {
     match part {
         WordPart::Lit(lit) => {
             let mut quoted = false;
@@ -610,7 +610,7 @@ fn unquoted_part(buf: &mut String, part: &WordPart, src: &str, in_quotes: bool) 
             true
         }
         _ => {
-            buf.push_str(source(src, part.pos(), part.end()));
+            buf.push_str(src.map_or("", |src| source(src, part.pos(), part.end())));
             false
         }
     }
