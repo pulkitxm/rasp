@@ -967,7 +967,7 @@ impl<'a> Comments<'a> {
     pub fn printed_line_comment_after(&self, pos: u32) -> Option<&'a Comment> {
         self.printed_comments()
             .last()
-            .filter(|comment| comment.is_line() && comment.span.start > pos)
+            .filter(|comment| comment.is_line() && comment.span.start >= pos)
     }
 
     /// Whether any comment that starts behind `pos` and has printed is a line comment.
@@ -975,7 +975,7 @@ impl<'a> Comments<'a> {
         self.printed_comments()
             .iter()
             .rev()
-            .take_while(|comment| comment.span.start > pos)
+            .take_while(|comment| comment.span.start >= pos)
             .any(Comment::is_line)
     }
 

@@ -609,7 +609,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                         .iter()
                         .rev()
                         .take_while(|comment| {
-                            binary_like_expression.left().span().end < comment.span.start
+                            binary_like_expression.left().span().end <= comment.span.start
                                 && right.span().start > comment.span.end
                         })
                         .any(Comment::is_line);

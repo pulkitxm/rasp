@@ -3277,6 +3277,154 @@ class A { b = /* s */
 class A { b = /* s */ c }
 ";
 
+const LINE_COMMENTS_RIGHT_BEHIND_AN_OPERAND: &str = "x = (a||b// If
+)<=0;
+x = (a||b// If
+)<=c;
+x = (a||b// If
+)+c;
+x = (a||b// If
+)==c;
+x = (a||b// If
+)&&c;
+x = (a||b// If
+)<=c || d;
+x = a// If
+<=c;
+if (a// If
+<=c) {}
+if ((a
+)// If
+<=c) {}
+if ((a||b
+)// If
+<=c) {}
+if ((a||b
+// If
+)<=c) {}
+if ((a||b
+/* If */
+)<=c) {}
+if ((a||b /* If */
+)<=c) {}
+if ((a()// If
+)<=c) {}
+if ((await a// If
+)<=c) {}
+return_((a// If
+) in c);
+return_((a||b// If
+).b <= c);
+return_((a||b).b// If
+ <= c, d);
+(a||b // If
+) <= c;
+(a||b // If
+) <= c + e;
+while((a||b // If
+) - 1);
+if((a||b// If
+)<=0){}
+if(!((a||b// If
+)<=0)){}
+x = (a||b// If
+)<=0;
+f((a+b// If
+)<=0);
+f((a// If
+)<=0);
+f((a+b/* If */
+)<=0);
+f((a+b
+// If
+)<=0);
+f((a+b
+/* If */)<=0);
+f((a||b// If
+)&&0);
+if((a||b// If
+)&&0) {}
+if((a||b&&c// If
+)&&0) {}
+f((a&&b// If
+)&&0);
+f((a+b// If
+)<=0 // t
+);
+f((a+b// If
+)<=0 && c);
+f((a+b// If
+) in c);
+var a = b && (a.c(\"|=\")==-1)// some
+;// TODO:
+// if we
+f();
+var a = b && (a.c(\"|=\")==-1)// some
+;// TODO:
+f();
+var a = b // some
+;// TODO:
+// if we
+f();
+return (a && (b == c)// some
+); // TODO:
+// if we
+f();
+{ return (a && (b == c)// some
+);// TODO:
+ }
+function g() { return (a && (b == c)// some
+);// TODO:
+ }
+function g() { return (a && (b == c)// some
+);// TODO:
+  // if we
+f(); }
+throw (a && (b == c)// some
+);// TODO:
+  // if we
+f();
+class A { a() { b; } /** a
+*/// These
+  /* b *//** c
+   */ b() {} }
+class A { a() { b; } /** a
+*/// These
+  /* b *//** c
+   */ }
+class A { a() { b; } /** a
+*/// These
+ 
+   b;  }
+class A { a() { b; }  /* a */// These
+ 
+   b;  }
+f(); /** a
+*/// These
+  /* b *//** c
+   */ g();
+class A { a() { b; } /** a
+*/// These
+  /* eslint-disable */ b() {} }
+class A { a() { b; } /** a
+*/// These
+  /* eslint-disable */ b() {} c() {}}
+x = a// If
+<=c;
+x = a // If
+<=c;
+x = a // If
+<= c;
+x = a // If
+< c;
+x = a // If
+  + c;
+x = a // If
+  && c;
+x = a // If
+  << c;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4351,6 +4499,11 @@ fn a_block_comment_behind_an_equals_sign_stays_on_its_line_if_the_value_fits() {
 #[test]
 fn a_block_comment_behind_the_equals_sign_of_a_class_property_goes_in_front() {
     assert_matches_prettier("a.ts", BLOCK_COMMENTS_BEHIND_A_CLASS_PROPERTY_NAME);
+}
+
+#[test]
+fn a_line_comment_right_behind_an_operand_breaks_behind_the_operator() {
+    assert_matches_prettier("a.js", LINE_COMMENTS_RIGHT_BEHIND_AN_OPERAND);
 }
 
 fn assert_keeps(name: &str, source: &str) {
