@@ -9,19 +9,44 @@ use sqruff_lib_core::dialects::init::DialectKind;
 
 use super::config::{self, Settings};
 use super::guard::{self, Allowed, Case, Changes, Difference};
-use super::rules;
+use super::lexer::Syntax;
+use super::rows;
+use super::rules::{self, SeenCases};
+use super::shapes::Shapes;
 use super::withheld::never_changes_case;
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
+#[derive(Debug)]
+pub(super) struct Unparsed {
+    reason: String,
+    line: Option<usize>,
+}
+
+impl Unparsed {
+    pub(super) fn later(mut self, lines: usize) -> Self {
+        self.line = self.line.map(|line| line + lines);
+        self
+    }
+}
+
+impl std::fmt::Display for Unparsed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.reason)?;
+        self.line
+            .map_or(Ok(()), |line| write!(f, " at line {line}"))
+    }
+}
+
 pub(super) enum Fixed {
     Text(String),
-    Unparsed(String),
+    Unparsed(Unparsed),
     Refused(Difference),
 }
 
 pub(super) struct Setup {
+    shapes: Shapes,
     linter: Linter,
     config: FluffConfig,
     case: Case,
@@ -122,6 +147,13 @@ impl Setup {
             linter = with_rules(&config)?;
         }
         Ok(Self {
+            shapes: Shapes::new(
+                config
+                    .get("max_line_length", "core")
+                    .as_int()
+                    .and_then(|limit| u32::try_from(limit).ok())
+                    .unwrap_or(0),
+            ),
             case: allowed_case(&codes, config.dialect_kind()),
             comments_leave_statements: codes.contains(&"CV06"),
             linter,
@@ -133,23 +165,102 @@ impl Setup {
         self.config.get("templater", "core").as_string() == Some("placeholder")
     }
 
-    pub(super) fn unparsed(&self, file: &LintedFile) -> String {
+    pub(super) fn syntax(&self) -> Syntax {
+        Syntax::new(self.config.dialect_kind(), self.placeholders())
+    }
+
+    pub(super) fn formats_by_piece(&self, text: &str) -> bool {
+        let core = |key: &str| self.config.get(key, "core").as_string();
+        let endings = memchr::memchr_iter(b'\r', text.as_bytes()).count();
+        let lines = memchr::memchr_iter(b'\n', text.as_bytes()).count();
+        core("templater").is_none_or(|name| name == "raw")
+            && memchr::memmem::find(text.as_bytes(), b"noqa").is_none()
+            && !config::has_inline(text)
+            && !(self.syntax().is_ambiguous() && text.contains('\\'))
+            && (endings == 0 || (endings == lines && line_ending(text) == "\r\n"))
+    }
+
+    pub(super) fn fix_and_look(
+        &self,
+        path: &Path,
+        piece: &str,
+        last: bool,
+    ) -> Result<(Fixed, SeenCases)> {
+        drop(rules::take_seen());
+        let body = piece.trim_end_matches(['\r', '\n']);
+        let gap = piece.get(body.len()..).unwrap_or("");
+        let ending = if gap.starts_with('\r') { "\r\n" } else { "\n" };
+        let ended = !last && gap.len() > ending.len();
+        let shown = if ended {
+            [body, ending].concat()
+        } else {
+            piece.to_owned()
+        };
+        let fixed = match self.fix(path, &shown)? {
+            Fixed::Text(mut text) if ended => {
+                text.push_str(gap.get(ending.len()..).unwrap_or(""));
+                Fixed::Text(text)
+            }
+            other => other,
+        };
+        Ok((fixed, rules::take_seen()))
+    }
+
+    pub(super) fn fix_like_others(
+        &self,
+        path: &Path,
+        piece: &str,
+        last: bool,
+    ) -> Result<(Fixed, SeenCases)> {
+        let whole = |piece: &str| {
+            self.shapes.format(piece, self.syntax(), |piece| {
+                Ok(match self.fix_and_look(path, piece, false)? {
+                    (Fixed::Text(text), mut seen) => {
+                        let passes = std::mem::take(&mut seen.passes);
+                        Some((text, seen, passes))
+                    }
+                    _ => None,
+                })
+            })
+        };
+        if !last || ends_with_one_line_end(piece) {
+            let limit = usize::try_from(self.shapes.limit()).unwrap_or(0);
+            let mut found = rows::format(piece, self.syntax(), limit, whole)?;
+            if found.is_none() {
+                found = whole(piece)?;
+            }
+            if let Some((text, seen)) = found
+                && same_code(self, piece, &text).is_ok()
+            {
+                return Ok((Fixed::Text(text), seen));
+            }
+        }
+        self.fix_and_look(path, piece, last)
+    }
+
+    pub(super) fn unparsed(&self, file: &LintedFile) -> Unparsed {
         let dialect = self.config.dialect_kind();
+        let not_parsed = format!("could not be parsed as {} SQL", dialect.as_ref());
         let problem = file
             .violations()
             .iter()
             .find(|violation| violation.rule.is_none());
         match problem {
-            None => format!("could not be parsed as {} SQL", dialect.as_ref()),
-            Some(problem) if problem.description == UNPARSABLE => format!(
-                "could not be parsed as {} SQL at line {}",
-                dialect.as_ref(),
-                problem.line_no.max(1)
-            ),
-            Some(problem) => format!(
-                "could not be parsed: {}",
-                problem.description.trim_end_matches('.')
-            ),
+            None => Unparsed {
+                reason: not_parsed,
+                line: None,
+            },
+            Some(problem) if problem.description == UNPARSABLE => Unparsed {
+                reason: not_parsed,
+                line: Some(problem.line_no.max(1)),
+            },
+            Some(problem) => Unparsed {
+                reason: format!(
+                    "could not be parsed: {}",
+                    problem.description.trim_end_matches('.')
+                ),
+                line: None,
+            },
         }
     }
 
@@ -205,6 +316,11 @@ impl Setup {
             Err(difference) => Fixed::Refused(difference),
         })
     }
+}
+
+fn ends_with_one_line_end(text: &str) -> bool {
+    text.strip_suffix('\n')
+        .is_some_and(|rest| !rest.is_empty() && !rest.ends_with(['\n', '\r']))
 }
 
 fn line_ending(text: &str) -> &'static str {

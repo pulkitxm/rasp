@@ -27,29 +27,47 @@ pub(super) struct Syntax {
 
 impl Syntax {
     pub(super) fn readings(dialect: DialectKind, placeholders: bool) -> Vec<Self> {
-        let escapes: &[bool] = match dialect {
-            DialectKind::Ansi | DialectKind::Redshift | DialectKind::Athena => &[true, false],
-            DialectKind::Mysql
-            | DialectKind::Mariadb
-            | DialectKind::Bigquery
-            | DialectKind::Hive
-            | DialectKind::Sparksql
-            | DialectKind::Databricks
-            | DialectKind::Impala
-            | DialectKind::Clickhouse
-            | DialectKind::Snowflake
-            | DialectKind::Doris
-            | DialectKind::Starrocks => &[true],
-            _ => &[false],
+        let main = Self::new(dialect, placeholders);
+        let other = Self {
+            escapes: !main.escapes,
+            ..main
         };
-        escapes
-            .iter()
-            .map(|&escapes| Self {
+        if main.is_ambiguous() {
+            vec![main, other]
+        } else {
+            vec![main]
+        }
+    }
+
+    pub(super) const fn new(dialect: DialectKind, placeholders: bool) -> Self {
+        Self {
+            dialect,
+            escapes: matches!(
                 dialect,
-                escapes,
-                placeholders,
-            })
-            .collect()
+                DialectKind::Ansi
+                    | DialectKind::Redshift
+                    | DialectKind::Athena
+                    | DialectKind::Mysql
+                    | DialectKind::Mariadb
+                    | DialectKind::Bigquery
+                    | DialectKind::Hive
+                    | DialectKind::Sparksql
+                    | DialectKind::Databricks
+                    | DialectKind::Impala
+                    | DialectKind::Clickhouse
+                    | DialectKind::Snowflake
+                    | DialectKind::Doris
+                    | DialectKind::Starrocks
+            ),
+            placeholders,
+        }
+    }
+
+    pub(super) const fn is_ambiguous(self) -> bool {
+        matches!(
+            self.dialect,
+            DialectKind::Ansi | DialectKind::Redshift | DialectKind::Athena
+        )
     }
 
     const fn postgres(self) -> bool {

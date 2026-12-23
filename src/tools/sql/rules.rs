@@ -17,6 +17,113 @@ use sqruff_lib_core::parser::segments::{ErasedSegment, SegmentBuilder};
 use super::guard::Changes;
 use super::withheld::{WordsOfStatement, is_called, is_join_word, withhold};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Seen {
+    pub(super) upper: bool,
+    pub(super) lower: bool,
+    pub(super) capitalised: bool,
+}
+
+impl Seen {
+    pub(super) const NONE: Self = Self {
+        upper: false,
+        lower: false,
+        capitalised: false,
+    };
+    pub(super) const UPPER: Self = Self {
+        upper: true,
+        ..Self::NONE
+    };
+    pub(super) const ANY: Self = Self {
+        upper: true,
+        lower: true,
+        capitalised: true,
+    };
+
+    pub(super) const fn and(self, other: Self) -> Self {
+        Self {
+            upper: self.upper && other.upper,
+            lower: self.lower && other.lower,
+            capitalised: self.capitalised && other.capitalised,
+        }
+    }
+
+    pub(super) const fn policy(self) -> Option<&'static str> {
+        match (self.upper, self.lower, self.capitalised) {
+            (true, false, false) => Some("upper"),
+            (false, true, false) => Some("lower"),
+            (false, false, true) => Some("capitalise"),
+            _ => None,
+        }
+    }
+
+    fn new(word: &str) -> Self {
+        let mut letters = word.chars();
+        let first = letters.find(|letter| letter.is_alphabetic());
+        let rest = letters.as_str();
+        let lower = first.is_some_and(char::is_lowercase);
+        Self {
+            upper: !lower && !rest.contains(char::is_lowercase),
+            lower: lower && !rest.contains(char::is_uppercase),
+            capitalised: !lower && !rest.contains(char::is_uppercase),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct SeenCases {
+    pub(super) passes: Vec<String>,
+    pub(super) keywords: Vec<Seen>,
+    pub(super) literals: Vec<Seen>,
+}
+
+impl SeenCases {
+    pub(super) fn add(&mut self, other: &Self) {
+        for (words, more) in [
+            (&mut self.keywords, &other.keywords),
+            (&mut self.literals, &other.literals),
+        ] {
+            for word in more {
+                if !words.contains(word) {
+                    words.push(*word);
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn take_seen() -> SeenCases {
+    SEEN.take()
+}
+
+const NOT_KEYWORDS: &[SyntaxKind] = &[
+    SyntaxKind::DataType,
+    SyntaxKind::DatetimeTypeIdentifier,
+    SyntaxKind::PrimitiveType,
+    SyntaxKind::NakedIdentifier,
+];
+
+fn see(code: &str, context: &RuleContext<'_>) {
+    let skipped = context.parent_stack.last().is_some_and(|parent| {
+        NOT_KEYWORDS.iter().any(|kind| parent.is_type(*kind))
+            || (parent.is_type(SyntaxKind::FunctionName) && parent.segments().len() != 1)
+    });
+    if skipped || context.segment.raw().is_empty() {
+        return;
+    }
+    let word = Seen::new(context.segment.raw());
+    SEEN.with_borrow_mut(|seen| {
+        let words = if code == "CP01" {
+            &mut seen.keywords
+        } else {
+            &mut seen.literals
+        };
+        if !words.contains(&word) {
+            words.push(word);
+        }
+    });
+}
+
 struct Recording {
     only_moves_text: fn(&str) -> bool,
     changes: Changes,
@@ -24,6 +131,7 @@ struct Recording {
 }
 
 thread_local! {
+    static SEEN: RefCell<SeenCases> = RefCell::default();
     static RECORDING: RefCell<Option<Recording>> = const { RefCell::new(None) };
 }
 
@@ -144,6 +252,14 @@ impl Rule for Guarded {
     }
 
     fn eval(&self, context: &RuleContext<'_>) -> Vec<LintResult> {
+        if self.code() == "LT05" {
+            SEEN.with_borrow_mut(|seen| {
+                let text = context.segment.raw();
+                if seen.passes.last().is_none_or(|last| last != text.as_str()) {
+                    seen.passes.push(text.to_string());
+                }
+            });
+        }
         let mut results = match self.code() {
             "CP01" if is_clickhouse_name(context) => Vec::new(),
             code if code.starts_with("AL") && is_join_word(&context.segment) => Vec::new(),
@@ -158,6 +274,9 @@ impl Rule for Guarded {
             )),
             _ => self.0.eval(context),
         };
+        if matches!(self.code(), "CP01" | "CP04") && !results.is_empty() {
+            see(self.code(), context);
+        }
         match self.code() {
             "LT05" => keep_comments_of_statements(&mut results, &context.segment),
             "LT09" if is_one_column_with_a_comment(&context.segment) => {

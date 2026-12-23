@@ -405,11 +405,10 @@ fn a_link_is_not_replaced_by_a_file() {
 }
 
 #[test]
-fn a_very_large_file_is_named_and_left() {
+fn a_very_large_file_is_named_and_left_by_lint() {
     let large = "INSERT INTO t VALUES (1,  'a');\n".repeat(40_000);
     let dir = project(&[("dump.sql", &large)]);
-    let output = rasp(dir.path(), &["fmt", "."]);
-    assert!(output.status.success(), "{}", stderr(&output));
+    let output = rasp(dir.path(), &["lint", "--fix", "."]);
     assert!(stderr(&output).contains("dump.sql"), "{}", stderr(&output));
     assert_eq!(read(dir.path(), "dump.sql"), large);
 }

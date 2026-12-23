@@ -18,7 +18,10 @@ mod fixed;
 mod guard;
 mod lexer;
 mod limits;
+mod pieces;
+mod rows;
 mod rules;
+mod shapes;
 mod withheld;
 
 pub(crate) fn is_sql(name: &str) -> bool {
@@ -35,10 +38,10 @@ fn quiet() {
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     quiet();
     let settings = settings(path)?;
-    Limits::new(&settings)?.require(text)?;
-    match Setup::of(settings, text, Use::Format)?.fix(path, text)? {
+    Limits::new(&settings, Use::Format)?.require(text)?;
+    match pieces::format(path, &settings, text)? {
         Fixed::Text(fixed) => Ok(fixed),
-        Fixed::Unparsed(reason) => Err(Left(reason).into()),
+        Fixed::Unparsed(unparsed) => Err(Left(unparsed.to_string()).into()),
         Fixed::Refused(difference) => Err(refused(&difference)),
     }
 }
@@ -55,12 +58,19 @@ fn refused(difference: &guard::Difference) -> anyhow::Error {
 pub(crate) fn in_scope(
     root: &Path,
     files: Vec<PathBuf>,
+    formats: bool,
     stdin: Option<&str>,
 ) -> Result<Vec<PathBuf>> {
-    crate::fmt::on_large_stack(|| within_limits(root, files, stdin))?
+    let used_for = if formats { Use::Format } else { Use::Lint };
+    crate::fmt::on_large_stack(|| within_limits(root, files, used_for, stdin))?
 }
 
-fn within_limits(root: &Path, files: Vec<PathBuf>, stdin: Option<&str>) -> Result<Vec<PathBuf>> {
+fn within_limits(
+    root: &Path,
+    files: Vec<PathBuf>,
+    used_for: Use,
+    stdin: Option<&str>,
+) -> Result<Vec<PathBuf>> {
     let ignore = IgnoreFile::new_from_root(root)
         .map_err(|error| anyhow!("cannot read .sqruffignore: {error}"))?;
     let mut limits: HashMap<Option<PathBuf>, Option<Limits>> = HashMap::new();
@@ -78,7 +88,7 @@ fn within_limits(root: &Path, files: Vec<PathBuf>, stdin: Option<&str>) -> Resul
         let parent = file.parent().map(Path::to_path_buf);
         let limits = *limits.entry(parent).or_insert_with(|| {
             settings(&file)
-                .and_then(|settings| Limits::new(&settings))
+                .and_then(|settings| Limits::new(&settings, used_for))
                 .ok()
         });
         let reason = limits.filter(|limits| !limits.fail).and_then(|limits| {
@@ -147,8 +157,8 @@ fn fix_files(files: &[PathBuf]) -> usize {
                 }
             }
             Ok(Fixed::Text(_)) => {}
-            Ok(Fixed::Unparsed(reason)) => {
-                crate::skipped::report(file, &format!("it {reason}"));
+            Ok(Fixed::Unparsed(unparsed)) => {
+                crate::skipped::report(file, &format!("it {unparsed}"));
             }
             Ok(Fixed::Refused(difference)) => {
                 crate::skipped::report(file, &refused(&difference));
@@ -161,7 +171,7 @@ fn fix_files(files: &[PathBuf]) -> usize {
 
 fn fix_file(file: &Path, text: &str) -> Result<Fixed> {
     let settings = settings(file)?;
-    if Limits::new(&settings)?.require(text).is_err() {
+    if Limits::new(&settings, Use::Fix)?.require(text).is_err() {
         return Ok(Fixed::Text(text.to_owned()));
     }
     Setup::of(settings, text, Use::Fix)?.fix(file, text)
@@ -203,7 +213,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         message,
         fixes: Vec::new(),
     };
-    if let Err(error) = Limits::new(&settings)?.require(&text) {
+    if let Err(error) = Limits::new(&settings, Use::Lint)?.require(&text) {
         let rule = LARGE_FILE.to_owned();
         linted
             .found

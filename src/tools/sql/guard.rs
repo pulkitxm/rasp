@@ -19,10 +19,8 @@ fn key(text: &str) -> String {
 
 impl Changes {
     fn count(tokens: &mut BTreeMap<String, usize>, dialect: DialectKind, text: &str) {
-        for syntax in Syntax::readings(dialect, false).into_iter().take(1) {
-            for token in Lexer::new(text, syntax) {
-                *tokens.entry(key(token.text)).or_default() += 1;
-            }
+        for token in Lexer::new(text, Syntax::new(dialect, false)) {
+            *tokens.entry(key(token.text)).or_default() += 1;
         }
     }
 
@@ -59,6 +57,13 @@ pub(super) struct Difference {
     line: usize,
     before: Option<String>,
     after: Option<String>,
+}
+
+impl Difference {
+    pub(super) const fn later(mut self, lines: usize) -> Self {
+        self.line += lines;
+        self
+    }
 }
 
 impl fmt::Display for Difference {
