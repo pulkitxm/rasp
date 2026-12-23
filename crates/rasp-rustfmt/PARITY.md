@@ -228,9 +228,11 @@ Other differences:
 
 So formatting is about as fast as in rustfmt, not faster. The time of rasp includes the check of the tokens and the extra runs until nothing changes. When nothing has changed since the last run, the result cache answers in 1.5 seconds (1.3 to 1.6).
 
-In a folder of 6,395 files without Rust, 60 alternating runs with and without the built-in formatter show no difference above the noise: +0.9% for a warm `rasp fmt --check` and +0.2% for a warm `rasp lint`, while a copy of the same old binary differs by up to 2.5%.
+The table and the time with a warm cache were measured before the comparison of doc comments and joined operators became stricter, and were not repeated. The formatter alone needs 2.5% more processor time since then: 1.411 instead of 1.377 seconds for 508 files, the median of five alternating runs.
 
-The formatter adds 1.6 MB to the binary, from 88.84 MB to 90.46 MB, measured on Linux x86-64 without link-time optimisation. The size with the settings of a release was not measured.
+In a folder of 8,908 files without Rust, alternating runs with and without the built-in formatter show no difference above the noise: +0.1% for a warm `rasp fmt --check` and +0.8% for a warm `rasp lint` (40 runs each), and -0.8% for `rasp fmt --check` without a cache (20 runs), while a copy of the same old binary differs by up to 1.0%. The processor time of the warm `rasp fmt --check` is higher, by 1.5% and by 1.6% in two rounds of 40 runs, against -0.2% and +0.5% for the copy; the time a person waits is the same.
+
+The formatter adds 1.6 MB to the binary, from 85.39 MB to 87.00 MB, measured on Linux x86-64 without link-time optimisation. The size with the settings of a release was not measured.
 
 ## Options that are not stable
 
