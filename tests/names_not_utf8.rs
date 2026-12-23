@@ -43,7 +43,8 @@ fn rasp(root: &Path, cache: &Path, args: &[&str]) -> String {
         .unwrap();
     let mut lines: Vec<String> = String::from_utf8_lossy(&output.stdout)
         .lines()
-        .filter(|line| !line.contains(" errors, "))
+        .filter(|line| !line.contains(" warnings, ") && !line.contains(" warning, "))
+        .filter(|line| !line.contains(" in "))
         .map(str::to_owned)
         .collect();
     lines.sort_unstable();
@@ -183,11 +184,5 @@ fn dead_code_is_the_same_whatever_the_bytes_of_the_names() {
         rasp(root, cache.path(), &["deadcode"])
     });
     assert!(results[0].contains(".ts"), "{}", results[0]);
-    let without_time = |text: &str| {
-        text.lines()
-            .filter(|line| !line.contains(" in "))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    assert_eq!(without_time(&results[0]), without_time(&results[1]));
+    assert_eq!(results[0], results[1]);
 }
