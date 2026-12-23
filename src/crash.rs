@@ -17,6 +17,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use crate::engine::{Problem, ToolFailure};
 
 const STATE: &str = "RASP_CRASH_STATE";
+const STATE_PREFIX: &str = "rasp-crash-";
 const STATE_FILE: &str = "state.json";
 const RESTARTED: &str = "RASP_CRASH_RESTARTED";
 const DETAILS: &str = "RASP_CRASH_DETAILS";
@@ -52,6 +53,9 @@ fn process() -> String {
 }
 
 fn earlier(folder: &Path) -> Option<Earlier> {
+    if !folder.file_name()?.to_str()?.starts_with(STATE_PREFIX) {
+        return None;
+    }
     crate::child::end_by_noted_signal(folder);
     let text = std::fs::read(folder.join(STATE_FILE)).ok()?;
     remove_state(folder);
@@ -332,7 +336,7 @@ fn restart(suspects: Vec<Suspect>, rounds: usize, written: RwLockWriteGuard<'_, 
 fn save(state: &[u8]) -> std::io::Result<tempfile::TempDir> {
     let save_in = |place: &Path| {
         let folder = tempfile::Builder::new()
-            .prefix("rasp-crash-")
+            .prefix(STATE_PREFIX)
             .tempdir_in(place)?;
         if !HOLDS_A_SIGNAL.load(Ordering::Acquire) && !crate::child::note_signals_in(folder.path())
         {
