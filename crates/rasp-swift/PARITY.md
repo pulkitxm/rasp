@@ -1,6 +1,6 @@
 # Parity with swift-format and SwiftLint
 
-Updated: 2026-12-22
+Updated: 2026-12-23
 
 ## Reference tools
 
@@ -40,7 +40,9 @@ The 50 files are the bugs 1, 3, 4, 5, 6, 7, 10, 11 and 12 of the list below. In 
 
 A file that is not valid Swift gives one `swiftlint/syntax_error` instead of findings: 9 files, such as unfinished steps of tutorials and fixtures that must not compile.
 
-**Rules that ask for SourceKit.** The static binary cannot run `statement_position`, `custom_rules`, `indentation_width`, `literal_expression_end_indentation`, `multiline_function_chains`, `multiline_parameters_brackets`, `vertical_whitespace_closing_braces` and `vertical_whitespace_opening_braces`. The full `swiftlint` binary can. With all options of the seven rules changed, 30 repositories give 83,303 equal findings; the only differences are in templates that are not valid Swift and one CRLF file. `match_kinds` and `excluded_match_kinds` of custom rules follow the syntax map of SourceKit: one custom rule per kind over up to 60 files of 8 repositories agrees except for text inside bare regular expressions, `@section` and `nonisolated(nonsending)`.
+**Rules that ask for SourceKit.** The static binary cannot run `statement_position`, `custom_rules`, `indentation_width`, `literal_expression_end_indentation`, `multiline_function_chains`, `multiline_parameters_brackets`, `vertical_whitespace_closing_braces` and `vertical_whitespace_opening_braces`. The full `swiftlint` binary can. They are part of the table of all rules below, which the full binary made. `match_kinds` and `excluded_match_kinds` of custom rules follow the syntax map of SourceKit, except for text inside bare regular expressions, `@section` and `nonisolated(nonsending)`.
+
+**Repeat it.** Both examples of this crate read the paths of files from the standard input. In the root of a repository, `git ls-files '*.swift' | cargo run --release --manifest-path RASP/crates/rasp-swift/Cargo.toml --example lint -- --root .` prints the findings, and `--example fmt -- --out FOLDER` writes the formatted files. The other side is `swiftlint lint --quiet --no-cache --reporter json` in the same folder and `swift-format format` on each file.
 
 ## Formatter
 
@@ -50,125 +52,129 @@ State: complete, and used by `rasp fmt`. Nothing is downloaded and no Swift tool
 
 This crate differs on purpose in these cases.
 
-| #   | What swift-format does                                                                                         | Example                                                        | What this crate does                  |
-| --- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------- |
-| 1   | Rules delete comments: merged duplicate imports, `fallthrough` cases, parentheses around conditions            | `case 1: // note` followed by `fallthrough`                    | Skips that rule in the file           |
-| 2   | Glues words of attributes and generic clauses together, so the code does not parse any more                    | `reversewhere`, `Collectionwhere`, `notEscapingself`           | Writes a space                        |
-| 3   | Writes `A< >` as `A<>`, which is an operator                                                                   | `Outer< >.self` becomes `Outer<>.self`                         | Writes `A< >`                         |
-| 4   | Leaves a space between `.` and a comment, so the code does not parse any more                                  | `print(a . /*note*/b)` becomes `print(a. /*note*/b)`           | Leaves the file as it is and says why |
-| 5   | Moves lines of a multi-line interpolation left of the string around them, which is an error                    | `\(` and `)` on different lines of a `"""` string              | Moves the lines with the string       |
-| 6   | Removes a semicolon or parentheses that the code needs                                                         | `return;` and then `g()` becomes `return` with the value `g()` | Keeps them                            |
-| 7   | Breaks a line before an operator, which gives the operator another meaning                                     | `...x` at the start of a line                                  | Keeps the operator with its value     |
-| 8   | Removes blank lines with spaces when `respectsExistingLineBreaks` is off and `indentBlankLines` is on          | the second run removes the blank lines of the first run        | Keeps them                            |
-| 9   | Adds one more `\` line to a long string on every run with `reflowMultilineStringLiterals: onlyLinesOverLength` | a line longer than the limit that ends with `\`                | Does not add the line                 |
-| 10  | Joins `#endif` to the attribute after it                                                                       | `#endif@available(...)`                                        | Keeps the line break                  |
-| 11  | Joins a comment to the `#!` line above it                                                                      | `#!/usr/bin/env swift// note`                                  | Keeps the line break                  |
-| 12  | Breaks a trailing closure in the condition of an `if`, so the code does not parse any more                     | `if a.contains { $0` + newline + `== b }`                      | Leaves the file as it is and says why |
-| 13  | `NoLabelsInCasePatterns` drops the label of `case let .a(b, c: c)`, which then matches other cases             | `case let .meeting(meeting, syncUp: syncUp):`                  | Keeps the label                       |
+| #   | What swift-format does                                                                                          | Example                                                        | What this crate does                  |
+| --- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------- |
+| 1   | Rules delete comments: merged duplicate imports, `fallthrough` cases, parentheses around conditions             | `case 1: // note` followed by `fallthrough`                    | Skips that rule in the file           |
+| 2   | Glues words of attributes and generic clauses together, so the code does not parse any more                     | `reversewhere`, `Collectionwhere`, `notEscapingself`           | Writes a space                        |
+| 3   | Writes `A< >` as `A<>`, which is an operator                                                                    | `Outer< >.self` becomes `Outer<>.self`                         | Writes `A< >`                         |
+| 4   | Leaves a space between `.` and a comment, so the code does not parse any more                                   | `print(a . /*note*/b)` becomes `print(a. /*note*/b)`           | Leaves the file as it is and says why |
+| 5   | Moves lines of a multi-line interpolation left of the string around them, which is an error                     | `\(` and `)` on different lines of a `"""` string              | Moves the lines with the string       |
+| 6   | Removes a semicolon or parentheses that the code needs                                                          | `return;` and then `g()` becomes `return` with the value `g()` | Keeps them                            |
+| 7   | Breaks a line before an operator, which gives the operator another meaning                                      | `...x` at the start of a line                                  | Keeps the operator with its value     |
+| 8   | Removes blank lines with spaces when `respectsExistingLineBreaks` is off and `indentBlankLines` is on           | the second run removes the blank lines of the first run        | Keeps them                            |
+| 9   | Adds one more `\` line to a long string on every run with `reflowMultilineStringLiterals: onlyLinesOverLength`  | a line longer than the limit that ends with `\`                | Does not add the line                 |
+| 10  | Joins `#endif` to the attribute after it                                                                        | `#endif@available(...)`                                        | Keeps the line break                  |
+| 11  | Joins a comment to the `#!` line above it                                                                       | `#!/usr/bin/env swift// note`                                  | Keeps the line break                  |
+| 12  | Breaks a trailing closure in the condition of an `if`, so the code does not parse any more                      | `if a.contains { $0` + newline + `== b }`                      | Leaves the file as it is and says why |
+| 13  | `NoLabelsInCasePatterns` drops the label of `case let .a(b, c: c)`, which then matches other cases              | `case let .meeting(meeting, syncUp: syncUp):`                  | Keeps the label                       |
+| 14  | Reads a `"""` string of a file with CRLF line ends as lines without an end, so the code does not parse any more | any `"""` string with CRLF                                     | Formats the text with LF line ends    |
+| 15  | Writes `Optional<P & Q>` as `P & Q?`, which is an error                                                         | `var a: Optional<P & Q>`                                       | Writes `(P & Q)?`                     |
+
+A file is also left as it is when `maximumBlankLines` is 0, `respectsExistingLineBreaks` is off and an ignore comment stands behind blank lines that swift-format cannot keep.
 
 The comments and the code of every file are compared before and after, so a case that is not in this list leaves the file as it is too.
 
 ## Linter
 
-State: all default rules and all opt-in rules are finished, 250 in all. `rasp lint` and `rasp doctor` use them without a download. The engine is finished: configuration files (nested, parent and child), `swiftlint:` comments, reports and fixes. Fixes repeat until a second run changes nothing, checked on 13,092 files with the default rules and with all rules at the same time. A fix that would not parse is left out.
+State: all default rules and all opt-in rules are finished, 250 in all. `rasp lint` and `rasp doctor` use them without a download. The engine is finished: configuration files (nested, parent and child), `swiftlint:` comments, reports and fixes. Fixes repeat until a second run changes nothing. A fix that would not parse is left out.
 
 The tables compare every rule that needs no compiler, with its default options (`opt_in_rules: [all]`), on the 82 repositories of the corpus with 60 to 700 Swift files that SwiftLint finishes without a crash: 20,350 files. Findings are compared as a set of file, line, column, severity and message. 2,347,197 official findings, 2,347,000 the same here, 197 only official, 263 only here. Every difference is a bug of SwiftLint listed below.
 
 ### Default rules: 101
 
-| Rule                                    | Official findings | Same here | Only official | Only here |
-| --------------------------------------- | ----------------: | --------: | ------------: | --------: |
-| line_length                             |            65,374 |    65,374 |             0 |         0 |
-| trailing_whitespace                     |            56,775 |    56,775 |             0 |         0 |
-| identifier_name                         |            45,183 |    45,183 |             0 |         0 |
-| trailing_comma                          |            15,113 |    15,113 |             0 |         0 |
-| colon                                   |            13,115 |    13,115 |             0 |         0 |
-| comment_spacing                         |            11,204 |    11,204 |             0 |         0 |
-| opening_brace                           |             7,585 |     7,585 |             0 |         0 |
-| function_body_length                    |             5,118 |     5,118 |             0 |         0 |
-| nesting                                 |             4,337 |     4,337 |             0 |         0 |
-| force_try                               |             3,845 |     3,845 |             0 |         0 |
-| force_cast                              |             3,632 |     3,632 |             0 |         0 |
-| comma                                   |             3,263 |     3,263 |             0 |         0 |
-| todo                                    |             2,868 |     2,868 |             0 |         0 |
-| file_length                             |             2,551 |     2,551 |             0 |         0 |
-| type_name                               |             2,464 |     2,464 |             0 |         0 |
-| cyclomatic_complexity                   |             2,217 |     2,217 |             0 |         0 |
-| switch_case_alignment                   |             1,990 |     1,990 |             0 |         0 |
-| type_body_length                        |             1,927 |     1,927 |             0 |         0 |
-| unused_closure_parameter                |             1,903 |     1,903 |             0 |         0 |
-| syntactic_sugar                         |             1,638 |     1,638 |             0 |         0 |
-| implicit_optional_initialization        |             1,554 |     1,554 |             0 |         0 |
-| vertical_whitespace                     |             1,438 |     1,438 |             0 |         0 |
-| closure_parameter_position              |             1,276 |     1,276 |             0 |         0 |
-| large_tuple                             |             1,129 |     1,129 |             0 |         0 |
-| optional_data_string_conversion         |               847 |       847 |             0 |         0 |
-| function_parameter_count                |               767 |       767 |             0 |         0 |
-| non_optional_string_data_conversion     |               732 |       732 |             0 |         0 |
-| blanket_disable_command                 |               692 |       692 |             0 |         0 |
-| orphaned_doc_comment                    |               617 |       617 |             0 |         0 |
-| function_name_whitespace                |               580 |       580 |             0 |         0 |
-| private_over_fileprivate                |               530 |       530 |             0 |         0 |
-| xctfail_message                         |               471 |       471 |             0 |         0 |
-| for_where                               |               451 |       451 |             0 |         0 |
-| redundant_discardable_let               |               438 |       438 |             0 |         0 |
-| void_return                             |               414 |       414 |             0 |         0 |
-| statement_position                      |               409 |       409 |             0 |         0 |
-| multiple_closures_with_trailing_closure |               368 |       368 |             0 |         0 |
-| redundant_void_return                   |               303 |       302 |             1 |         0 |
-| no_fallthrough_only                     |               301 |       301 |             0 |         0 |
-| deployment_target                       |               296 |       296 |             0 |         0 |
-| empty_enum_arguments                    |               282 |       282 |             0 |         0 |
-| trailing_newline                        |               271 |       271 |             0 |         0 |
-| control_statement                       |               250 |       250 |             0 |         0 |
-| vertical_parameter_alignment            |               250 |       250 |             0 |         0 |
-| mark                                    |               239 |       239 |             0 |         0 |
-| unneeded_override                       |               215 |       215 |             0 |         0 |
-| implicit_getter                         |               209 |       209 |             0 |         0 |
-| shorthand_operator                      |               203 |       203 |             0 |         0 |
-| trailing_semicolon                      |               172 |       172 |             0 |         0 |
-| empty_parentheses_with_trailing_closure |               162 |       162 |             0 |         0 |
-| unused_optional_binding                 |               155 |       155 |             0 |         0 |
-| duplicate_imports                       |               135 |       135 |             0 |         0 |
-| duplicated_key_in_dictionary_literal    |               128 |       128 |             0 |         0 |
-| redundant_string_enum_value             |               126 |       126 |             0 |         0 |
-| superfluous_disable_command             |               121 |       121 |             0 |         0 |
-| static_over_final_class                 |               118 |       118 |             0 |         0 |
-| return_arrow_whitespace                 |               117 |       117 |             0 |         0 |
-| unneeded_synthesized_initializer        |               117 |       117 |             0 |         0 |
-| computed_accessors_order                |               107 |       107 |             0 |         0 |
-| unneeded_break_in_switch                |                97 |        97 |             0 |         0 |
-| legacy_constructor                      |                91 |        91 |             0 |         0 |
-| unused_setter_value                     |                86 |        86 |             0 |         0 |
-| legacy_random                           |                74 |        74 |             0 |         0 |
-| generic_type_name                       |                60 |        60 |             0 |         0 |
-| inclusive_language                      |                59 |        59 |             0 |         0 |
-| legacy_swiftui_aspect_ratio             |                55 |        55 |             0 |         0 |
-| redundant_objc_attribute                |                42 |        42 |             0 |         0 |
-| no_space_in_method_call                 |                41 |        41 |             0 |         0 |
-| prefer_type_checking                    |                38 |        38 |             0 |         0 |
-| compiler_protocol_init                  |                29 |        29 |             0 |         0 |
-| closing_brace                           |                26 |        26 |             0 |         0 |
-| reduce_boolean                          |                26 |        26 |             0 |         0 |
-| class_delegate_protocol                 |                25 |        25 |             0 |         0 |
-| block_based_kvo                         |                23 |        23 |             0 |         0 |
-| redundant_sendable                      |                18 |        18 |             0 |         0 |
-| void_function_in_ternary                |                17 |        17 |             0 |         0 |
-| is_disjoint                             |                14 |        14 |             0 |         0 |
-| leading_whitespace                      |                14 |        14 |             0 |         0 |
-| duplicate_conditions                    |                13 |        13 |             0 |         0 |
-| legacy_hashing                          |                13 |        13 |             0 |         0 |
-| unavailable_condition                   |                13 |        13 |             0 |         0 |
-| legacy_nsgeometry_functions             |                 9 |         9 |             0 |         0 |
-| unused_enumerated                       |                 8 |         8 |             0 |         0 |
-| unused_control_flow_label               |                 7 |         7 |             0 |         0 |
-| discouraged_direct_init                 |                 3 |         3 |             0 |         0 |
-| legacy_constant                         |                 3 |         3 |             0 |         0 |
-| private_unit_test                       |                 3 |         3 |             0 |         0 |
-| nsobject_prefer_isequal                 |                 2 |         2 |             0 |         0 |
-| attribute_name_spacing                  |                 1 |         1 |             0 |         0 |
-| legacy_cggeometry_functions             |                 1 |         1 |             0 |         0 |
-| protocol_property_accessors_order       |                 1 |         1 |             0 |         0 |
+| Rule                                    |                                                                                Official findings | Same here | Only official | Only here |
+| --------------------------------------- | -----------------------------------------------------------------------------------------------: | --------: | ------------: | --------: |
+| line_length                             |                                                                                           65,374 |    65,374 |             0 |         0 |
+| trailing_whitespace                     |                                                                                           56,775 |    56,775 |             0 |         0 |
+| identifier_name                         |                                                                                           45,183 |    45,183 |             0 |         0 |
+| trailing_comma                          |                                                                                           15,113 |    15,113 |             0 |         0 |
+| colon                                   |                                                                                           13,115 |    13,115 |             0 |         0 |
+| comment_spacing                         |                                                                                           11,204 |    11,204 |             0 |         0 |
+| opening_brace                           |                                                                                            7,585 |     7,585 |             0 |         0 |
+| function_body_length                    |                                                                                            5,118 |     5,118 |             0 |         0 |
+| nesting                                 |                                                                                            4,337 |     4,337 |             0 |         0 |
+| force_try                               |                                                                                            3,845 |     3,845 |             0 |         0 |
+| force_cast                              |                                                                                            3,632 |     3,632 |             0 |         0 |
+| comma                                   |                                                                                            3,263 |     3,263 |             0 |         0 |
+| todo                                    |                                                                                            2,868 |     2,868 |             0 |         0 |
+| file_length                             |                                                                                            2,551 |     2,551 |             0 |         0 |
+| type_name                               |                                                                                            2,464 |     2,464 |             0 |         0 |
+| cyclomatic_complexity                   |                                                                                            2,217 |     2,217 |             0 |         0 |
+| switch_case_alignment                   |                                                                                            1,990 |     1,990 |             0 |         0 |
+| type_body_length                        |                                                                                            1,927 |     1,927 |             0 |         0 |
+| unused_closure_parameter                |                                                                                            1,903 |     1,903 |             0 |         0 |
+| syntactic_sugar                         |                                                                                            1,638 |     1,638 |             0 |         0 |
+| implicit_optional_initialization        |                                                                                            1,554 |     1,554 |             0 |         0 |
+| vertical_whitespace                     |                                                                                            1,438 |     1,438 |             0 |         0 |
+| closure_parameter_position              |                                                                                            1,276 |     1,276 |             0 |         0 |
+| large_tuple                             |                                                                                            1,129 |     1,129 |             0 |         0 |
+| optional_data_string_conversion         |                                                                                              847 |       847 |             0 |         0 |
+| function_parameter_count                |                                                                                              767 |       767 |             0 |         0 |
+| non_optional_string_data_conversion     |                                                                                              732 |       732 |             0 |         0 |
+| blanket_disable_command                 |                                                                                              692 |       692 |             0 |         0 |
+| orphaned_doc_comment                    |                                                                                              617 |       617 |             0 |         0 |
+| function_name_whitespace                |                                                                                              580 |       580 |             0 |         0 |
+| private_over_fileprivate                |                                                                                              530 |       530 |             0 |         0 |
+| xctfail_message                         |                                                                                              471 |       471 |             0 |         0 |
+| for_where                               |                                                                                              451 |       451 |             0 |         0 |
+| redundant_discardable_let               | `struct A { let _ = f() }` becomes `_ = f()`; inside a result builder `_ = f()` does not compile |
+| void_return                             |                                                                                              414 |       414 |             0 |         0 |
+| statement_position                      |                                                                                              409 |       409 |             0 |         0 |
+| multiple_closures_with_trailing_closure |                                                                                              368 |       368 |             0 |         0 |
+| redundant_void_return                   |                                                                                              303 |       302 |             1 |         0 |
+| no_fallthrough_only                     |                                                                                              301 |       301 |             0 |         0 |
+| deployment_target                       |                                                                                              296 |       296 |             0 |         0 |
+| empty_enum_arguments                    |                                                                                              282 |       282 |             0 |         0 |
+| trailing_newline                        |                                                                                              271 |       271 |             0 |         0 |
+| control_statement                       |                                                                                              250 |       250 |             0 |         0 |
+| vertical_parameter_alignment            |                                                                                              250 |       250 |             0 |         0 |
+| mark                                    |                                                                                              239 |       239 |             0 |         0 |
+| unneeded_override                       |                                                                                              215 |       215 |             0 |         0 |
+| implicit_getter                         |                                                                                              209 |       209 |             0 |         0 |
+| shorthand_operator                      |                                                                                              203 |       203 |             0 |         0 |
+| trailing_semicolon                      |                                                                                              172 |       172 |             0 |         0 |
+| empty_parentheses_with_trailing_closure |                                                                                              162 |       162 |             0 |         0 |
+| unused_optional_binding                 |                                                                                              155 |       155 |             0 |         0 |
+| duplicate_imports                       |                                                                                              135 |       135 |             0 |         0 |
+| duplicated_key_in_dictionary_literal    |                                                                                              128 |       128 |             0 |         0 |
+| redundant_string_enum_value             |                                                                                              126 |       126 |             0 |         0 |
+| superfluous_disable_command             |                                                                                              121 |       121 |             0 |         0 |
+| static_over_final_class                 |                                                                                              118 |       118 |             0 |         0 |
+| return_arrow_whitespace                 |                                                                                              117 |       117 |             0 |         0 |
+| unneeded_synthesized_initializer        |                                                                                              117 |       117 |             0 |         0 |
+| computed_accessors_order                |                                                                                              107 |       107 |             0 |         0 |
+| unneeded_break_in_switch                |                                                                                               97 |        97 |             0 |         0 |
+| legacy_constructor                      |                                                                                               91 |        91 |             0 |         0 |
+| unused_setter_value                     |                                                                                               86 |        86 |             0 |         0 |
+| legacy_random                           |                                                                                               74 |        74 |             0 |         0 |
+| generic_type_name                       |                                                                                               60 |        60 |             0 |         0 |
+| inclusive_language                      |                                                                                               59 |        59 |             0 |         0 |
+| legacy_swiftui_aspect_ratio             |                                                                                               55 |        55 |             0 |         0 |
+| redundant_objc_attribute                |                                                                                               42 |        42 |             0 |         0 |
+| no_space_in_method_call                 |                                                                                               41 |        41 |             0 |         0 |
+| prefer_type_checking                    |                                                                                               38 |        38 |             0 |         0 |
+| compiler_protocol_init                  |                                                                                               29 |        29 |             0 |         0 |
+| closing_brace                           |                                                                                               26 |        26 |             0 |         0 |
+| reduce_boolean                          |                                                                                               26 |        26 |             0 |         0 |
+| class_delegate_protocol                 |                                                                                               25 |        25 |             0 |         0 |
+| block_based_kvo                         |                                                                                               23 |        23 |             0 |         0 |
+| redundant_sendable                      |                                                                                               18 |        18 |             0 |         0 |
+| void_function_in_ternary                |                                                                                               17 |        17 |             0 |         0 |
+| is_disjoint                             |                                                                                               14 |        14 |             0 |         0 |
+| leading_whitespace                      |                                                                                               14 |        14 |             0 |         0 |
+| duplicate_conditions                    |                                                                                               13 |        13 |             0 |         0 |
+| legacy_hashing                          |                                                                                               13 |        13 |             0 |         0 |
+| unavailable_condition                   |                                                                                               13 |        13 |             0 |         0 |
+| legacy_nsgeometry_functions             |                                                                                                9 |         9 |             0 |         0 |
+| unused_enumerated                       |                                                                                                8 |         8 |             0 |         0 |
+| unused_control_flow_label               |                                                                                                7 |         7 |             0 |         0 |
+| discouraged_direct_init                 |                                                                                                3 |         3 |             0 |         0 |
+| legacy_constant                         |                                                                                                3 |         3 |             0 |         0 |
+| private_unit_test                       |                                                                                                3 |         3 |             0 |         0 |
+| nsobject_prefer_isequal                 |                                                                                                2 |         2 |             0 |         0 |
+| attribute_name_spacing                  |                                                                                                1 |         1 |             0 |         0 |
+| legacy_cggeometry_functions             |                                                                                                1 |         1 |             0 |         0 |
+| protocol_property_accessors_order       |                                                                                                1 |         1 |             0 |         0 |
 
 No finding in these repositories: `duplicate_enum_cases`, `dynamic_inline`, `empty_parameters`, `invalid_swiftlint_command`, `invisible_character`, `notification_center_detachment`, `ns_number_init_as_function_reference`, `redundant_set_access_control`, `self_in_property_initialization`, `valid_ibinspectable`.
 
@@ -363,62 +369,62 @@ The examples of the documentation of each finished rule, with the result of the 
 
 **Fixes that this crate does not copy**, because they lose code or comments or do not compile. The finding stays; the fix is corrected or left out.
 
-| Rule                                                     | What SwiftLint writes                                                                                                                   |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| many rules                                               | Deletes comments inside the replaced code; after `// swiftlint:disable:this` it often fixes nothing in the rest of the file             |
-| colon                                                    | `let a` + newline + `:Int` becomes `let a:  :Int`                                                                                       |
-| comment_spacing                                          | `//` before a combining accent becomes `/ /`, which is no comment                                                                       |
-| control_statement                                        | `catch (a) where b` becomes `catch awhere b`; `guard(a)else{}` becomes `guard aelse{}`                                                  |
-| duplicate_imports                                        | Removes `@testable` and `@_exported` imports next to a plain one, and imports that are otherwise only inside `#if`                      |
-| empty_count                                              | `count < 0` becomes `!isEmpty`, `count >= 0` becomes `isEmpty`, `x?.count == 0` becomes `x?.isEmpty`                                    |
-| empty_parameters                                         | `(Void...) -> Int` becomes `() -> Int`                                                                                                  |
-| implicit_optional_initialization                         | With `style: never`, `var x: Int? = 1` loses its value                                                                                  |
-| leading_whitespace                                       | Drops the byte order mark                                                                                                               |
-| legacy_constant                                          | `x.CGRectZero` becomes `x.CGRect.zero`                                                                                                  |
-| legacy_cggeometry_functions, legacy_nsgeometry_functions | `NSWidth(a + b)` becomes `a + b.width`                                                                                                  |
-| legacy_constructor                                       | `CGPointMake(1, // a` + newline + `2)` moves the label into the comment                                                                 |
-| legacy_swiftui_aspect_ratio                              | `.aspectRatio(contentMode: .fit)` without a base loses its period                                                                       |
-| mark                                                     | `// MARKETPLACE is` becomes `// MARK: TPLACE is`                                                                                        |
-| opening_brace                                            | `if a // x` + newline + `{ b }` becomes `if a { // x b }`                                                                               |
-| private_over_fileprivate                                 | `internal fileprivate(set) var x` loses `(set)`                                                                                         |
-| private_swiftui_state                                    | `@State` at the end of a line becomes `@Stateprivate`                                                                                   |
-| private_unit_test                                        | Removes `private` from test functions in classes that are no tests                                                                      |
-| protocol_property_accessors_order                        | `{set get}` becomes `{getset }`                                                                                                         |
-| redundant_discardable_let                                | `struct A { let _ = f() }` becomes `_ = f()`                                                                                            |
-| redundant_sendable                                       | `actor S<T>: Sendable // d` becomes `actor S // d<T>`                                                                                   |
-| redundant_void_return                                    | `{ a->Void in }` becomes `{ ain }`                                                                                                      |
-| syntactic_sugar                                          | `Optional<() -> Void>` becomes `() -> Void?`; `Array<Int,>` becomes `[Int,]`                                                            |
-| trailing_semicolon                                       | `foo;` + newline + `{ b }` becomes one call with a closure                                                                              |
-| unneeded_break_in_switch                                 | Formats the whole case again; here only the `break` goes                                                                                |
-| unneeded_override                                        | `override func a() { super.a() }; func b() {}` becomes `; func b() {}`                                                                  |
-| unneeded_synthesized_initializer                         | Removes initializers that the lint does not report, and deletes documentation comments                                                  |
-| untyped_error_in_catch                                   | `catch let e { print(e) }` becomes `catch { print(e) }`                                                                                 |
-| vertical_whitespace                                      | Also changes regions that a comment disables                                                                                            |
-| async_without_await, unneeded_throws_rethrows            | `func f()throws{ }` becomes `func f({ }`; the type of a stored value loses its effect                                                   |
-| closure_spacing                                          | Adds a third space to two spaces                                                                                                        |
-| contrasted_opening_brace                                 | Puts a line break into a string of one line: `"\(a.map { b })"`                                                                         |
-| direct_return                                            | `case 1: let b = 1; return b; default:` becomes `return 1default:`                                                                      |
-| final_test_case, strong_iboutlet                         | `private` + newline + `class A` becomes `privatefinal` + newline + `class A`; `@IBOutlet` + newline + `weak var` becomes `@IBOutletvar` |
-| implicit_return                                          | `return(1)` becomes `1)`                                                                                                                |
-| modifier_order                                           | `final distributed public func` loses `distributed`; `override` + newline + `public static` becomes `overridepublic static`             |
-| nimble_operator                                          | `expect(a).to(equal(b == c))` becomes `expect(a) == b == c`                                                                             |
-| optional_enum_case_matching                              | `.a?where b` becomes `.awhere b`                                                                                                        |
-| period_spacing                                           | Deletes the wrong characters after characters outside ASCII                                                                             |
-| prefer_condition_list                                    | `if(a && b)` becomes `ifa, b`; removes parentheses that the lint does not report; hangs on `if a && (b, c) {}`                          |
-| prefer_key_path                                          | `.map { $0.provideScope(for:testCase:performing:) }` becomes `.map(\.provideScope)`                                                     |
-| prefer_self_in_static_references                         | Replaces names that a local type shadows                                                                                                |
-| redundant_self                                           | `#selector(self.a(_:))` becomes `#selector(a)`                                                                                          |
-| return_value_from_void_function                          | `get { return nil }` in a type inside a function becomes `get { nil` + newline + `return }`; repeats the comment behind `return`        |
-| self_binding                                             | Renames the new name but not its uses                                                                                                   |
-| sorted_imports                                           | Joins a comment and an import into one line; moves `swiftlint:` comments                                                                |
-| superfluous_else                                         | `if a { return } else { b() }` becomes `if a { return }b()`                                                                             |
-| test_case_accessibility                                  | `public func a()` becomes `private public func a()`; `@objc func a()` becomes `private @objc func a()`, which does not parse            |
-| trailing_closure                                         | `a(b, c: { d }) // e` becomes `a(b) // e { d }`; `a({ c }) ?? d` becomes `a { c }?? d`                                                  |
-| unneeded_escaping                                        | Removes `@escaping` from a closure that is passed on through a cast: `g(c as Any)`                                                      |
-| unneeded_parentheses_in_closure_argument                 | `{ (b c) in }` loses a name; `{ (self, a) in }` becomes `{ self, a in }`, which does not parse                                          |
-| unused_parameter                                         | `{ a in }` becomes `{ a _ in }`; `subscript(a: Int)` gets a label                                                                       |
-| comma, empty_enum_arguments                              | `a /* b */, c` and `.a( /* b */_)` lose the comment                                                                                     |
-| unused_closure_parameter                                 | `{ a in if let a { } }` becomes `{ _ in if let a { } }`                                                                                 |
+| Rule                                                     | What SwiftLint writes                                                                                                                           |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| many rules                                               | Deletes comments inside the replaced code; after `// swiftlint:disable:this` it often fixes nothing in the rest of the file                     |
+| colon                                                    | `let a` + newline + `:Int` becomes `let a:  :Int`                                                                                               |
+| comment_spacing                                          | `//` before a combining accent becomes `/ /`, which is no comment                                                                               |
+| control_statement                                        | `catch (a) where b` becomes `catch awhere b`; `guard(a)else{}` becomes `guard aelse{}`                                                          |
+| duplicate_imports                                        | Removes `@testable` and `@_exported` imports next to a plain one, and imports that are otherwise only inside `#if`                              |
+| empty_count                                              | `count < 0` becomes `!isEmpty`, `count >= 0` becomes `isEmpty`, `x?.count == 0` becomes `x?.isEmpty`                                            |
+| empty_parameters                                         | `(Void) -> Int` becomes `() -> Int`, which stops `{ _ in 1 }` and `f(())` from compiling                                                        |
+| implicit_optional_initialization                         | With `style: never`, `var x: Int? = 1` loses its value                                                                                          |
+| leading_whitespace                                       | Drops the byte order mark                                                                                                                       |
+| legacy_constant                                          | `x.CGRectZero` becomes `x.CGRect.zero`                                                                                                          |
+| legacy_cggeometry_functions, legacy_nsgeometry_functions | `NSWidth(a + b)` becomes `a + b.width`                                                                                                          |
+| legacy_constructor                                       | `CGPointMake(1, // a` + newline + `2)` moves the label into the comment                                                                         |
+| legacy_swiftui_aspect_ratio                              | `.aspectRatio(contentMode: .fit)` without a base loses its period                                                                               |
+| mark                                                     | `// MARKETPLACE is` becomes `// MARK: TPLACE is`                                                                                                |
+| opening_brace                                            | `if a // x` + newline + `{ b }` becomes `if a { // x b }`                                                                                       |
+| private_over_fileprivate                                 | `internal fileprivate(set) var x` loses `(set)`                                                                                                 |
+| private_swiftui_state                                    | `@State` at the end of a line becomes `@Stateprivate`                                                                                           |
+| private_unit_test                                        | Removes `private` from test functions in classes that are no tests                                                                              |
+| protocol_property_accessors_order                        | `{set get}` becomes `{getset }`                                                                                                                 |
+| redundant_discardable_let                                | `struct A { let _ = f() }` becomes `_ = f()`                                                                                                    |
+| redundant_sendable                                       | `actor S<T>: Sendable // d` becomes `actor S // d<T>`                                                                                           |
+| redundant_void_return                                    | `{ a->Void in }` becomes `{ ain }`                                                                                                              |
+| syntactic_sugar                                          | `Optional<() -> Void>` becomes `() -> Void?`; `Array<Int,>` becomes `[Int,]`                                                                    |
+| trailing_semicolon                                       | `foo;` + newline + `{ b }` becomes one call with a closure                                                                                      |
+| unneeded_break_in_switch                                 | Formats the whole case again; here only the `break` goes                                                                                        |
+| unneeded_override                                        | `override func a() { super.a() }; func b() {}` becomes `; func b() {}`                                                                          |
+| unneeded_synthesized_initializer                         | Removes initializers that the lint does not report, and deletes documentation comments                                                          |
+| untyped_error_in_catch                                   | `catch let e { print(e) }` becomes `catch { print(e) }`                                                                                         |
+| vertical_whitespace                                      | Also changes regions that a comment disables                                                                                                    |
+| async_without_await, unneeded_throws_rethrows            | `func f()throws{ }` becomes `func f({ }`; the type of a stored value loses its effect                                                           |
+| closure_spacing                                          | Adds a third space to two spaces                                                                                                                |
+| contrasted_opening_brace                                 | Puts a line break into a string of one line: `"\(a.map { b })"`                                                                                 |
+| direct_return                                            | `case 1: let b = 1; return b; default:` becomes `return 1default:`                                                                              |
+| final_test_case, strong_iboutlet                         | `private` + newline + `class A` becomes `privatefinal` + newline + `class A`; `@IBOutlet` + newline + `weak var` becomes `@IBOutletvar`         |
+| implicit_return                                          | `return(1)` becomes `1)`                                                                                                                        |
+| modifier_order                                           | `final distributed public func` loses `distributed`; `override` + newline + `public static` becomes `overridepublic static`                     |
+| nimble_operator                                          | `expect(a).to(equal(b == c))` becomes `expect(a) == b == c`                                                                                     |
+| optional_enum_case_matching                              | `.a?where b` becomes `.awhere b`                                                                                                                |
+| period_spacing                                           | Deletes the wrong characters after characters outside ASCII                                                                                     |
+| prefer_condition_list                                    | `if(a && b)` becomes `ifa, b`; removes parentheses that the lint does not report; hangs on `if a && (b, c) {}`                                  |
+| prefer_key_path                                          | `.map { $0.provideScope(for:testCase:performing:) }` becomes `.map(\.provideScope)`                                                             |
+| prefer_self_in_static_references                         | Replaces names that a local type shadows                                                                                                        |
+| redundant_self                                           | `#selector(self.a(_:))` becomes `#selector(a)`                                                                                                  |
+| return_value_from_void_function                          | `get { return nil }` in a type inside a function becomes `get { nil` + newline + `return }`; repeats the comment behind `return`                |
+| self_binding                                             | Renames the new name but not its uses                                                                                                           |
+| sorted_imports                                           | Joins a comment and an import into one line; moves `swiftlint:` comments                                                                        |
+| superfluous_else                                         | `if a { return } else { b() }` becomes `if a { return }b()`                                                                                     |
+| test_case_accessibility                                  | `public func a()` becomes `private public func a()`; `@objc func a()` becomes `private @objc func a()`, which does not parse                    |
+| trailing_closure                                         | `a(b, c: { d }) // e` becomes `a(b) // e { d }`; `a({ c }) ?? d` becomes `a { c }?? d`                                                          |
+| unneeded_escaping                                        | Removes `@escaping` from a closure that is passed on through a cast: `g(c as Any)`, or stored in a variable with a type                         |
+| unneeded_parentheses_in_closure_argument                 | `{ (b c) in }` loses a name; `{ (self, a) in }` becomes `{ self, a in }`, which does not parse                                                  |
+| unused_parameter                                         | `{ a in }` becomes `{ a _ in }`; `subscript(a: Int)` gets a label; `func == (a: A, b: A)` becomes `func == (a _: A, b _: A)`, which is an error |
+| comma, empty_enum_arguments                              | `a /* b */, c` and `.a( /* b */_)` lose the comment                                                                                             |
+| unused_closure_parameter                                 | `{ a in if let a { } }` becomes `{ _ in if let a { } }`                                                                                         |
 
 ### Not comparable
 
