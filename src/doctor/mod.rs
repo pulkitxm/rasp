@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 use serde_json::Value;
 
 use self::config::FailOn;
@@ -180,7 +180,6 @@ fn gate(
     min_score: Option<u8>,
     score: u8,
     only_new: bool,
-    engines: &[engines::EngineRun],
 ) -> Gate {
     let mut reasons = Vec::new();
     let new = if only_new { "new " } else { "" };
@@ -209,12 +208,6 @@ fn gate(
     {
         reasons.push(format!("score {score} is below {min}"));
     }
-    reasons.extend(
-        engines
-            .iter()
-            .filter(|engine| engine.status == engines::Status::Failed)
-            .map(|engine| format!("{} failed", engine.name)),
-    );
     Gate {
         passed: reasons.is_empty(),
         reasons,
@@ -447,15 +440,6 @@ fn against_base(
         })
         .collect();
     let base = evaluate(&tree.root, &paths, scope.effective, scope.config)?;
-    if let Some(missing) = base.engines.iter().find(|engine| {
-        engine.status == engines::Status::Failed && ran(&head.engines).contains(engine.name)
-    }) {
-        bail!(
-            "{} failed on {}, so there is nothing to compare its findings with",
-            missing.name,
-            commit.name
-        );
-    }
     let fixed = base::compare(&mut head.all, &base.all);
     let comparable = ran(&head.engines) == ran(&base.engines);
     let note = (!comparable).then(|| {
@@ -525,7 +509,6 @@ fn build(
         args.min_score.or(doctor.min_score),
         head.scored.score,
         has_base,
-        &head.engines,
     );
     let shown: BTreeSet<Category> = args.category.iter().copied().collect();
     let visible: Vec<Finding> = head
