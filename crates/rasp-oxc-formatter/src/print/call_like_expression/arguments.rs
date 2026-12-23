@@ -459,7 +459,9 @@ fn should_group_last_argument_impl(
             |c| {
                 // Exclude end-of-line comments (treated as previous node's comment)
                 // and comments followed by a comma, but for one on a line of its own
+                // A type comment is always one of the last argument.
                 c.preceded_by_newline()
+                    || f.comments().is_type_cast_comment(c)
                     || !c.followed_by_newline()
                         && !f.source_text().next_non_whitespace_byte_is(c.span.end, b',')
             },

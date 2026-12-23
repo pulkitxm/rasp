@@ -1227,6 +1227,21 @@ h = i;/**
 class A { b; /** c *//** @type {T} */d }
 ";
 
+const TYPE_COMMENTS_OF_LAST_ARGUMENTS: &str = "app.get(\"/\", /** @type {Handler} */
+(req, res) => { a; });
+foo(a /** @type {T} */, (b) => { c });
+it(\"a\", /** @type {T} */
+() => { b; });
+it(\"a\", /** @type {T} */
+function () { b; });
+new Foo(a, /** @type {T} */
+(b) => { c });
+a.b(c).d(e, /** @type {T} */
+(b) => { c }).f();
+app.get(\"/\", /* a */
+(req, res) => { a; });
+";
+
 const SUPPRESSED_SIGNATURES: &str = "export // prettier-ignore
 function h(a: b): c /* c */;
 export default // prettier-ignore
@@ -1977,6 +1992,12 @@ fn nested_ternaries_take_time_in_proportion_to_their_depth() {
 #[test]
 fn a_type_comment_takes_only_comments_that_prettier_joins_with_it() {
     assert_matches_prettier("a.js", COMMENTS_IN_FRONT_OF_A_TYPE_COMMENT);
+}
+
+#[test]
+fn the_type_comment_of_the_last_argument_stays_in_front_of_it() {
+    assert_matches_prettier("a.js", TYPE_COMMENTS_OF_LAST_ARGUMENTS);
+    assert_matches_prettier("a.ts", TYPE_COMMENTS_OF_LAST_ARGUMENTS);
 }
 
 #[test]
