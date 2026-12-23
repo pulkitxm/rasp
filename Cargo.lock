@@ -4592,6 +4592,7 @@ dependencies = [
  "typos-cli",
  "typos-dict",
  "unicase",
+ "unicode-segmentation",
  "ureq",
  "url",
  "webpki-root-certs",

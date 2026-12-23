@@ -56,7 +56,7 @@ pub(crate) fn report(findings: &[&Diagnostic]) -> String {
     let mut text = String::new();
     let mut shown = 0;
     for diagnostic in findings.iter().take(REPORT_LINES) {
-        let message: String = diagnostic.message.chars().take(160).collect();
+        let message = crate::tools::message::cut(&diagnostic.message, 160);
         let line = format!(
             "{}:{}:{} {} {}\n",
             diagnostic.path, diagnostic.line, diagnostic.column, diagnostic.rule, message

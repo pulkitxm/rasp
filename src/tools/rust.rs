@@ -7,8 +7,9 @@ use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
 use serde::Deserialize;
 
-use super::Found;
+use super::lint_cache::Linted;
 use super::tool_key::Key;
+use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_rust(name: &str) -> bool {
@@ -323,21 +324,41 @@ fn drops_a_comment(before: &str, after: &str) -> bool {
     comments(after) < comments(before) && letters(after) < letters(before)
 }
 
-fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    files
-        .iter()
-        .filter_map(|file| manifest(file))
-        .filter_map(|manifest| {
-            let output = Command::new(program("RASP_CARGO", "cargo")?)
-                .args(["locate-project", "--workspace", "--message-format=plain"])
-                .arg("--manifest-path")
-                .arg(&manifest)
-                .output()
-                .ok()?;
-            let path = String::from_utf8(output.stdout).ok()?;
-            Some(PathBuf::from(path.trim()).parent()?.to_path_buf())
-        })
-        .collect()
+struct Workspaces {
+    roots: BTreeSet<PathBuf>,
+    unloaded: Vec<(PathBuf, String)>,
+}
+
+fn workspaces(cargo: &Path, files: &[PathBuf]) -> Workspaces {
+    let manifests: BTreeSet<PathBuf> = files.iter().filter_map(|file| manifest(file)).collect();
+    let mut found = Workspaces {
+        roots: BTreeSet::new(),
+        unloaded: Vec::new(),
+    };
+    for manifest in manifests {
+        match workspace_root(cargo, &manifest) {
+            Ok(root) => _ = found.roots.insert(root),
+            Err(error) => found.unloaded.push((manifest, format!("{error:#}"))),
+        }
+    }
+    found
+}
+
+fn workspace_root(cargo: &Path, manifest: &Path) -> Result<PathBuf> {
+    let output = Command::new(cargo)
+        .args(["locate-project", "--workspace", "--message-format=plain"])
+        .arg("--manifest-path")
+        .arg(manifest)
+        .output()
+        .with_context(|| format!("cannot run {}", cargo.display()))?;
+    if !output.status.success() {
+        bail!("{}", super::reason(&output));
+    }
+    let path = String::from_utf8(output.stdout)?;
+    Path::new(path.trim())
+        .parent()
+        .map(Path::to_path_buf)
+        .context("cargo named no workspace")
 }
 
 #[derive(Deserialize)]
@@ -591,7 +612,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
         .map(|file| crate::engine::relative(root, file))
         .collect();
     let mut fixed = BTreeSet::new();
-    for workspace in workspaces(files) {
+    for workspace in workspaces(&cargo, files).roots {
         let mut offered = Fixes::default();
         drop(clippy(&cargo, root, &workspace, online, &mut offered)?);
         let known = offered.broken.clone();
@@ -678,23 +699,34 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
     Ok(edits)
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linted> {
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
-        return Ok(Vec::new());
+        return Ok(Vec::new().into());
     };
     let wanted: BTreeSet<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
     let mut found = Vec::new();
-    for workspace in workspaces(files) {
+    let workspaces = workspaces(&cargo, files);
+    for workspace in workspaces.roots {
         found.extend(
             clippy(&cargo, root, &workspace, online, &mut Fixes::default())?
                 .into_iter()
                 .filter(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path)),
         );
     }
-    Ok(found)
+    let mut linted = Linted::from(found);
+    linted.failed = workspaces
+        .unloaded
+        .into_iter()
+        .map(|(manifest, reason)| FileFailure {
+            tool: "clippy",
+            path: crate::engine::relative(root, &manifest),
+            reason,
+        })
+        .collect();
+    Ok(linted)
 }
 
 #[cfg(test)]

@@ -51,6 +51,7 @@ mod python;
 #[cfg(not(feature = "python"))]
 #[path = "python_lean.rs"]
 mod python;
+mod redact;
 mod ruff_capture;
 #[cfg(feature = "python")]
 mod ruff_excludes;
@@ -97,7 +98,11 @@ fn main() -> ExitCode {
         Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,
         Err(error) => {
             let mut err = std::io::stderr().lock();
-            drop(writeln!(err, "rasp: {error:#}"));
+            drop(writeln!(
+                err,
+                "rasp: {}",
+                redact::redact(&format!("{error:#}"))
+            ));
             ExitCode::from(2)
         }
     }

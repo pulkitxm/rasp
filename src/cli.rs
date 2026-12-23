@@ -766,7 +766,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     spinner.finish();
     let mut err = std::io::stderr().lock();
     for note in &outcome.notes {
-        writeln!(err, "warning: {note}")?;
+        writeln!(err, "warning: {}", crate::redact::redact(note))?;
     }
     for failure in &outcome.failed {
         writeln!(err, "rasp: {}", failure.message)?;
@@ -1495,7 +1495,11 @@ fn engine_reports(
                 }
                 Err(error) => {
                     codes.push(2);
-                    writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
+                    writeln!(
+                        std::io::stderr().lock(),
+                        "rasp: {}",
+                        crate::redact::redact(&format!("{error:#}"))
+                    )?;
                     let outcome = engine::Outcome {
                         failed: vec![engine::ToolFailure::new("ruff", &error)],
                         ..engine::Outcome::default()
@@ -1523,7 +1527,11 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
         Ok(code) => return Ok(code),
         Err(error) => anyhow::anyhow!("{}", without_colors(&format!("{error:#}"))),
     };
-    writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
+    writeln!(
+        std::io::stderr().lock(),
+        "rasp: {}",
+        crate::redact::redact(&format!("{error:#}"))
+    )?;
     let outcome = engine::Outcome {
         failed: vec![engine::ToolFailure::new("oxlint", &error)],
         ..engine::Outcome::default()
@@ -1758,11 +1766,15 @@ impl External {
                 err,
                 "warning: {} could not run, so its files were not linted: {}",
                 linter.tool(),
-                first_line(&format!("{failure:#}"))
+                first_line(&crate::redact::redact(&format!("{failure:#}")))
             )?;
         }
         for (_, failure) in &fatal {
-            writeln!(err, "rasp: {failure:#}")?;
+            writeln!(
+                err,
+                "rasp: {}",
+                crate::redact::redact(&format!("{failure:#}"))
+            )?;
         }
         if !fatal.is_empty() {
             return Ok(2);
@@ -2725,7 +2737,7 @@ fn format_stdin(
     if level >= LogLevel::Warn {
         let mut err = std::io::stderr().lock();
         for note in resolver.notes().into_iter().chain(tools::take_notes()) {
-            writeln!(err, "warning: {note}")?;
+            writeln!(err, "warning: {}", crate::redact::redact(&note))?;
         }
     }
     let differs = formatted != text;

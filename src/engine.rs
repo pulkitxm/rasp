@@ -173,7 +173,7 @@ impl ToolFailure {
             } else {
                 Problem::Failed
             },
-            message: format!("{error:#}"),
+            message: crate::redact::redact(&format!("{error:#}")).into_owned(),
         }
     }
 }

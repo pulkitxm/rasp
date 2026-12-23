@@ -13,7 +13,7 @@ mod kotlin_tokens;
 mod links;
 mod lint_cache;
 pub(crate) mod managed;
-mod message;
+pub(crate) mod message;
 mod mirror;
 pub(crate) mod php;
 pub(crate) mod project_formatter;
@@ -812,7 +812,7 @@ fn run_linter(
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
-        Linter::Clippy => rust::lint(root, files, options.online),
+        Linter::Clippy => return rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
@@ -1129,7 +1129,7 @@ pub(crate) fn lint(
             column: item.column,
             end_line: item.end_line,
             end_column: item.end_column,
-            message: item.message,
+            message: crate::redact::redact(&item.message).into_owned(),
             fixable: !item.fixes.is_empty(),
         });
     }
