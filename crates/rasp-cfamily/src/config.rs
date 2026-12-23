@@ -131,8 +131,9 @@ fn read_styles(
 fn has_repeated_language(styles: &[FormatStyle]) -> bool {
     styles.iter().enumerate().skip(1).any(|(index, style)| {
         style.language == LanguageKind::None
-            || styles[..index]
+            || styles
                 .iter()
+                .take(index)
                 .any(|other| other.language == style.language)
     })
 }
@@ -225,14 +226,11 @@ fn without_template_suffix(file_name: &str) -> &str {
 #[must_use]
 pub fn language_by_file_name(file_name: &str) -> LanguageKind {
     let name = without_template_suffix(file_name);
-    if name.ends_with(".c") {
-        return LanguageKind::C;
-    }
-    if name.ends_with(".java") {
-        return LanguageKind::Java;
-    }
-    if name.ends_with(".m") || name.ends_with(".mm") {
-        return LanguageKind::ObjC;
+    match name.rsplit_once('.') {
+        Some((_, "c")) => return LanguageKind::C,
+        Some((_, "java")) => return LanguageKind::Java,
+        Some((_, "m" | "mm")) => return LanguageKind::ObjC,
+        _ => {}
     }
     let lower = name.to_ascii_lowercase();
     let ends_with = |suffixes: &[&str]| suffixes.iter().any(|suffix| lower.ends_with(suffix));
@@ -257,15 +255,17 @@ pub fn language_by_file_name(file_name: &str) -> LanguageKind {
 
 fn line_comment_end(bytes: &[u8]) -> usize {
     let mut start = 0;
-    while let Some(index) = bytes[start..]
+    while let Some(index) = bytes
         .iter()
+        .skip(start)
         .position(|byte| matches!(byte, b'\n' | b'\r'))
     {
         let end = start + index;
-        let before = bytes[..end]
+        let before = bytes
             .iter()
-            .rposition(|byte| !matches!(byte, b' ' | b'\t' | 0x0B | 0x0C));
-        if before.is_none_or(|before| bytes[before] != b'\\') {
+            .take(end)
+            .rfind(|byte| !matches!(byte, b' ' | b'\t' | 0x0B | 0x0C));
+        if before != Some(&b'\\') {
             return end;
         }
         let is_pair = matches!(bytes.get(end..end + 2), Some(b"\r\n" | b"\n\r"));
@@ -341,7 +341,7 @@ pub fn guess_language(file_name: &str, code: &str) -> LanguageKind {
         .next()
         .unwrap_or("");
     let extension = match base.rfind('.') {
-        Some(position) if !matches!(base, "." | "..") => &base[position..],
+        Some(position) if !matches!(base, "." | "..") => base.get(position..).unwrap_or(""),
         _ => "",
     };
     if !matches!(extension, "" | ".h") {
@@ -382,8 +382,8 @@ pub const fn language_name(language: LanguageKind) -> &'static str {
 
 fn io_error_message(error: &std::io::Error) -> String {
     let text = error.to_string();
-    match text.rfind(" (os error ") {
-        Some(position) => text[..position].to_owned(),
+    match text.rsplit_once(" (os error ") {
+        Some((message, _)) => message.to_owned(),
         None => text,
     }
 }
