@@ -18,6 +18,7 @@ use super::worker::Worker;
 use crate::style::plural;
 
 const BATCH_PER_WORKER: usize = 32;
+
 const ALWAYS_READ: [&str; 2] = ["/robots.txt", "/favicon.ico"];
 
 #[derive(Debug, Clone)]
@@ -459,23 +460,49 @@ fn spread<T: Send>(
 #[derive(Default)]
 struct Kin {
     started: usize,
+    calm: usize,
     disturbed: usize,
 }
 
 impl Kin {
-    const fn start(&mut self) -> bool {
-        let mostly_calm = self.disturbed * 2 <= self.started + 1;
-        if mostly_calm {
-            self.started += 1;
+    const fn are_mostly_calm(&self) -> bool {
+        self.disturbed * 2 <= self.started + 1
+    }
+}
+
+#[derive(Default)]
+struct Known<'a> {
+    kin: BTreeMap<(&'a str, FormFactor), Kin>,
+    all: BTreeMap<FormFactor, Kin>,
+}
+
+impl<'a> Known<'a> {
+    fn start(&mut self, job: &'a Job) -> bool {
+        let kin = self.kin.entry((&job.group, job.form_factor)).or_default();
+        let all = self.all.entry(job.form_factor).or_default();
+        let start =
+            kin.are_mostly_calm() && (all.are_mostly_calm() || kin.started == 0 || kin.calm > 0);
+        if start {
+            kin.started += 1;
+            all.started += 1;
         }
-        mostly_calm
+        start
+    }
+
+    fn learn(&mut self, job: &'a Job, calm: bool) {
+        let kin = self.kin.entry((&job.group, job.form_factor)).or_default();
+        let all = self.all.entry(job.form_factor).or_default();
+        for known in [kin, all] {
+            known.calm += usize::from(calm);
+            known.disturbed += usize::from(!calm);
+        }
     }
 }
 
 pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
     let ledger = Mutex::new(Ledger::default());
     let enter = |index, done| lock(&ledger).enter(jobs, index, done, settings);
-    let kin: Mutex<BTreeMap<(&str, FormFactor), Kin>> = Mutex::default();
+    let known: Mutex<Known<'_>> = Mutex::default();
     let quiet = settings.quiet_workers.max(1);
     let most = if settings.quiet_only {
         quiet
@@ -500,15 +527,17 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
         let was_busy = unsaved.len().min(most) > quiet;
         if was_busy {
             spread(&mut workers, unsaved, |(index, job), worker| {
-                let family = (job.group.as_str(), job.form_factor);
-                if !lock(&kin).entry(family).or_default().start() {
+                if !lock(&known).start(job) {
                     lock(&later).push((index, job, Attempt::default()));
                     return Ok(());
                 }
                 match perform(job, settings, worker, Machine::Busy, Attempt::default())? {
-                    ControlFlow::Continue(done) => enter(index, done),
+                    ControlFlow::Continue(done) => {
+                        lock(&known).learn(job, true);
+                        enter(index, done);
+                    }
                     ControlFlow::Break(attempt) => {
-                        lock(&kin).entry(family).or_default().disturbed += 1;
+                        lock(&known).learn(job, false);
                         lock(&later).push((index, job, attempt));
                     }
                 }
@@ -555,4 +584,44 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
         .into_inner()
         .unwrap_or_else(PoisonError::into_inner)
         .outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FormFactor, Job, Known};
+
+    fn page(group: &str) -> Job {
+        Job {
+            target: "/".to_owned(),
+            name: None,
+            group: group.to_owned(),
+            path: "/".to_owned(),
+            url: "http://a.test/".to_owned(),
+            address: "/".to_owned(),
+            form_factor: FormFactor::Mobile,
+            folder: None,
+        }
+    }
+
+    #[test]
+    fn a_calm_group_is_still_found_on_a_site_of_disturbed_pages() {
+        let (busy, calm, other) = (page("/app/*"), page("/docs/*"), page("/blog/*"));
+        let mut known = Known::default();
+        for _ in 0..4 {
+            assert!(known.start(&busy), "nothing is known yet");
+        }
+        for _ in 0..4 {
+            known.learn(&busy, false);
+        }
+        assert!(!known.start(&busy), "alike pages were all disturbed");
+        assert!(known.start(&other), "every group gets one try");
+        assert!(!known.start(&other), "and waits for its result");
+        known.learn(&other, false);
+        assert!(!known.start(&other));
+        assert!(known.start(&calm));
+        known.learn(&calm, true);
+        for _ in 0..50 {
+            assert!(known.start(&calm), "a calm group goes on");
+        }
+    }
 }
