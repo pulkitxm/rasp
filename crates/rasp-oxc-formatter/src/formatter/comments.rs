@@ -119,7 +119,9 @@ use oxc_span::{GetSpan, SourceType, Span};
 
 use crate::source_text::{SourceTextExt as _, is_blank};
 
-use super::trivia::{is_alignable_block_comment, is_jsdoc_comment};
+use super::trivia::{
+    is_alignable_block_comment, is_jsdoc_comment, should_nestle_adjacent_comments,
+};
 
 /// Saved comment cursor state for [`Comments::snapshot`] / [`Comments::restore`].
 #[derive(Clone, Copy)]
@@ -171,6 +173,8 @@ pub struct Comments<'a> {
     /// Whether a line comment behind the current code still waits for the end of its line.
     has_line_to_end: bool,
     has_type_casts: bool,
+    /// The starts of the comments behind a type cast comment they are nestled to
+    starts_behind_nestled_type: Vec<u32>,
     /// Whether any comment is a suppression comment, see [`Self::is_suppression_comment`].
     has_suppressions: bool,
     /// Whether the nodes being printed are specifiers, see [`Self::comments_around_separator`].
@@ -207,6 +211,7 @@ impl<'a> Comments<'a> {
             has_printed_leading: false,
             has_line_to_end: false,
             has_type_casts: !source_type.is_typescript(),
+            starts_behind_nestled_type: Vec::new(),
             has_suppressions: comments.iter().any(|comment| {
                 is_suppression_marker(source_text.text_for(&comment.content_span()))
             }),
@@ -218,6 +223,15 @@ impl<'a> Comments<'a> {
             let next = source_text.next_non_whitespace_byte(comment.span.end);
             matches!(next, Some(b'(' | b'/')) && result.is_type_cast_comment(comment)
         });
+        if result.has_type_casts {
+            for pair in comments.windows(2) {
+                if should_nestle_adjacent_comments(&pair[0], &pair[1], source_text)
+                    && result.is_type_cast_comment(&pair[0])
+                {
+                    result.starts_behind_nestled_type.push(pair[1].span.start);
+                }
+            }
+        }
         result
     }
 
@@ -1270,7 +1284,8 @@ impl Comments<'_> {
             && is_suppression_marker(self.source_text.text_for(&comment.content_span()))
     }
 
-    /// Checks if a comment is a type cast comment containing `@type` or `@satisfies`.
+    /// Checks if a comment is a type cast comment containing `@type` or `@satisfies`,
+    /// itself or in a comment nestled in front of it.
     pub fn is_type_cast_comment(&self, comment: &Comment) -> bool {
         const TYPE_PATTERN: &[u8] = b"@type";
         const SATISFIES_PATTERN: &[u8] = b"@satisfies";
@@ -1283,6 +1298,9 @@ impl Comments<'_> {
                     .is_some_and(|&byte| !byte.is_ascii_alphanumeric() && byte != b'_')
         }
 
+        if self.starts_behind_nestled_type.binary_search(&comment.span.start).is_ok() {
+            return true;
+        }
         if !is_jsdoc_comment(comment) {
             return false;
         }

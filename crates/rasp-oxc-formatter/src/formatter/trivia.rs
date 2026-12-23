@@ -96,7 +96,7 @@ use super::prelude::*;
 /// There isn't much documentation about this behavior, but it is mentioned on the JSDoc repo
 /// for documentation: <https://github.com/jsdoc/jsdoc.github.io/issues/40>.
 /// Like Prettier's `mergeNestledJsdocComments`, alignable is the condition, not JSDoc.
-fn should_nestle_adjacent_comments(
+pub fn should_nestle_adjacent_comments(
     current: &Comment,
     next: &Comment,
     source_text: SourceText,

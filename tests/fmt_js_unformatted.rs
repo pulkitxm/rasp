@@ -4192,6 +4192,28 @@ for (a /* c
  x */ of b) c;
 ";
 
+const NESTLED_TYPE_COMMENTS: &str = "/**
+ *//**
+ * @type {T}
+ */([b]).c();
+/** @type {T}
+ *//**
+ * d
+ */([b]).c();
+x = /** a
+ *//**
+ * @type {T}
+ */([b]).c;
+x = /** @type {T}
+ *//**
+ * d
+ */([b]).c;
+x = /** @type {T}
+ *//** d */([b]).c;
+x = /** @type {T} *//** d */([b]).c;
+x = /** @type {T} */ /** d */([b]).c;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5500,6 +5522,11 @@ fn a_comment_in_the_type_arguments_of_new_does_not_move_it() {
 #[test]
 fn a_line_comment_in_front_of_a_loop_keyword_breaks_the_left_side() {
     assert_matches_prettier("a.js", LINE_COMMENTS_IN_FRONT_OF_A_LOOP_KEYWORD);
+}
+
+#[test]
+fn nestled_comments_are_one_type_comment() {
+    assert_matches_prettier("a.js", NESTLED_TYPE_COMMENTS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

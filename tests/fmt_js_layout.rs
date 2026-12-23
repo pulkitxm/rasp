@@ -614,6 +614,17 @@ fn a_line_comment_behind_the_parenthesis_of_a_function_goes_into_the_body_at_onc
 }
 
 #[test]
+fn a_type_cast_stays_a_type_cast_behind_another_comment() {
+    assert_formats(
+        "a.js",
+        &[(
+            "x = /*\n *//** @type {T}\n */ (a).b;\n",
+            "x =\n  /*\n   *//** @type {T}\n   */ (a).b;\n",
+        )],
+    );
+}
+
+#[test]
 fn a_comment_above_the_parentheses_of_new_stays_there() {
     assert_formats(
         "a.js",

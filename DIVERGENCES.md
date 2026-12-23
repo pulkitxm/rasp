@@ -426,6 +426,34 @@ rasp keeps the comment on its side of the parenthesis:
 f /** @type {T} */((a, b));
 ```
 
+## JavaScript: a type cast stays a type cast behind another comment
+
+With the source:
+
+```text
+x = /*
+ *//** @type {T}
+ */ (a).b;
+```
+
+Prettier 3.10.3 reads the two comments as one that is no type comment, and drops the parentheses of the cast:
+
+```text
+x =
+  /*
+   *//** @type {T}
+   */ a.b;
+```
+
+rasp keeps them:
+
+```text
+x =
+  /*
+   *//** @type {T}
+   */ (a).b;
+```
+
 ## JSX: a line comment in a tag stays in the tag
 
 With the source:

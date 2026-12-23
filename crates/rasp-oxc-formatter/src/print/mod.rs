@@ -73,6 +73,7 @@ use crate::{
         trivia::{
             DanglingIndentMode, FormatDanglingComments, FormatLeadingComments,
             FormatTrailingComments, format_leading_comments, format_trailing_comments,
+            should_nestle_adjacent_comments,
         },
     },
     options::{FormatTrailingCommas, Semicolons, TrailingSeparator},
@@ -769,7 +770,11 @@ fn write_leading_comments_with_asi_guard<'a>(
     let split = if needs_semicolon
         && leading_comments.last().is_some_and(|last| f.comments().is_type_cast_comment(last))
     {
-        leading_comments.len() - 1
+        // Nestled comments stay together
+        leading_comments
+            .windows(2)
+            .rposition(|pair| !should_nestle_adjacent_comments(&pair[0], &pair[1], f.source_text()))
+            .map_or(0, |index| index + 1)
     } else {
         leading_comments.len()
     };
