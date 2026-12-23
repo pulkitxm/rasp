@@ -85,8 +85,13 @@ fn evaluated(lint: &mut Lint<'_, '_>, id: Id) {
         return;
     }
     let text = format!("(({text}))");
-    let Ok(file) = parser::parse_plain(&text, Lang::Bash, parser::MAX_NESTING, &[], (false, false))
-    else {
+    let Ok(file) = parser::parse_plain(
+        (&text, 0),
+        Lang::Bash,
+        parser::MAX_NESTING,
+        &[],
+        (false, false),
+    ) else {
         return;
     };
     let library = Library::default();

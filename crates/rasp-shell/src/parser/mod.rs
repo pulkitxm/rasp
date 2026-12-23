@@ -166,17 +166,18 @@ pub(crate) struct Saved {
 }
 
 pub(crate) fn parse(src: &str, lang: Lang, max_nodes: u32) -> Res<File> {
-    parse_plain(src, lang, max_nodes, &[], (false, false))
+    parse_plain((src, 0), lang, max_nodes, &[], (false, false))
 }
 
 pub(crate) fn parse_plain(
-    src: &str,
+    (src, start): (&str, usize),
     lang: Lang,
     max_nodes: u32,
     plain: &[(usize, usize)],
     (wide, loose): (bool, bool),
 ) -> Res<File> {
-    if u32::try_from(src.len()).is_err() || src.contains([EOF, ESC_NEWL]) {
+    let read = src.get(start..).unwrap_or_default();
+    if u32::try_from(src.len()).is_err() || read.contains([EOF, ESC_NEWL]) {
         return Err(ParseError::new(
             Pos::NONE,
             "the file is too large or holds reserved code points".to_owned(),
@@ -185,6 +186,7 @@ pub(crate) fn parse_plain(
     let mut parser = Parser::new(src, lang, max_nodes, plain);
     parser.wide = wide;
     parser.loose = loose;
+    parser.bsp = start;
     _ = parser.rune();
     parser.next()?;
     let (stmts, last) = parser.stmt_list(&[])?;

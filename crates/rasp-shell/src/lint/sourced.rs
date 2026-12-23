@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use super::directive::Disable;
 use super::reader::{self, End, Reading, Wanted};
 use super::shell::{Named, Program, Shell, program};
-use super::{LintOptions, read_file};
+use super::{LintOptions, Room, read_file};
 use crate::ast::File;
 use crate::parser::Lang;
 
@@ -36,6 +36,7 @@ pub(super) struct Shelf<'o> {
     lang: Lang,
     ksh: bool,
     library: Library,
+    room: Room,
     known: HashMap<PathBuf, Known>,
     max_nesting: u32,
     pub(super) too_deep: bool,
@@ -76,6 +77,7 @@ impl<'o> Shelf<'o> {
                 text: text.to_owned(),
                 ..Library::default()
             },
+            room: Room::default(),
             known: HashMap::new(),
             max_nesting,
             too_deep: false,
@@ -212,7 +214,7 @@ impl<'o> Shelf<'o> {
         match read_file(
             text,
             &reading,
-            base,
+            (&mut self.room, base),
             (self.lang, self.ksh),
             self.max_nesting,
         ) {

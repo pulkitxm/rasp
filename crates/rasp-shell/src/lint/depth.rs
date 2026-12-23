@@ -327,7 +327,7 @@ impl Builder<'_, '_> {
 fn inside(text: &str) -> Option<HashMap<usize, usize>> {
     let text = format!("(({text}))");
     let modes = (false, false);
-    let file = parser::parse_plain(&text, Lang::Bash, parser::MAX_NESTING, &[], modes).ok()?;
+    let file = parser::parse_plain((&text, 0), Lang::Bash, parser::MAX_NESTING, &[], modes).ok()?;
     let library = Library::default();
     let tree = Tree::new(&text, &file, &library);
     let depths = Depths::new(&tree, &Directives::default());

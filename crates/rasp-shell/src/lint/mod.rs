@@ -19,7 +19,6 @@ mod tree;
 mod vars;
 mod words;
 
-use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::path::Path;
 
@@ -321,7 +320,13 @@ fn script(
             .notes
             .iter()
             .any(|raw| raw.severity == Severity::Error || raw.code == STRAY_KEYWORD);
-    let (file, checked) = match read_file(text, &reading, 0, (lang, header.ksh), max_nesting) {
+    let (file, checked) = match read_file(
+        text,
+        &reading,
+        (&mut Room::default(), 0),
+        (lang, header.ksh),
+        max_nesting,
+    ) {
         Ok(file) => (file, !broken),
         Err(error) if !broken && error.is_too_deep() => return Err(Failure::TooDeep),
         Err(_) if explained => (File::default(), false),
@@ -415,10 +420,23 @@ fn places(tree: &Tree<'_>, found: Vec<Raw>, editable: usize) -> Vec<Finding> {
     found
 }
 
+#[derive(Default)]
+struct Room(String);
+
+impl Room {
+    fn place(&mut self, base: usize, text: &str) {
+        self.0
+            .truncate(self.0.floor_char_boundary(base.saturating_sub(1)));
+        let missing = base - self.0.len();
+        self.0.extend(std::iter::repeat_n('\n', missing));
+        self.0.push_str(text);
+    }
+}
+
 fn read_file(
     text: &str,
     reading: &Reading,
-    base: usize,
+    (room, base): (&mut Room, usize),
     dialect: (Lang, bool),
     max_nesting: u32,
 ) -> Result<File, ParseError> {
@@ -427,40 +445,25 @@ fn read_file(
         End::Stopped(at) => text.get(..at).unwrap_or(text),
         End::Broken => "",
     };
-    let placed = |text: Cow<'_, str>| {
-        if base == 0 {
-            text.into_owned()
-        } else {
-            ["\n".repeat(base).as_str(), &text].concat()
-        }
-    };
     let mut plain = reading.repairs.plain();
     for (at, _) in &mut plain {
         *at += base;
     }
-    let repaired = || {
-        let repaired = placed(reading.repairs.all(readable));
-        let loose = |_| {
-            let modes = (true, true);
-            parser::parse_plain(&repaired, Lang::Bats, max_nesting, &plain, modes)
-        };
-        parse(&repaired, dialect, max_nesting, &plain).or_else(loose)
-    };
-    if reading.repairs.forced() {
-        return repaired();
-    }
-    let needed = placed(reading.repairs.needed(readable));
-    parse(&needed, dialect, max_nesting, &plain).or_else(|error| {
-        if error.is_too_deep() {
-            Err(error)
-        } else {
-            repaired()
+    if !reading.repairs.forced() {
+        room.place(base, &reading.repairs.needed(readable));
+        let read = parse((&room.0, base), dialect, max_nesting, &plain);
+        if read.as_ref().map_or_else(ParseError::is_too_deep, |_| true) {
+            return read;
         }
-    })
+    }
+    room.place(base, &reading.repairs.all(readable));
+    let source = (room.0.as_str(), base);
+    parse(source, dialect, max_nesting, &plain)
+        .or_else(|_| parser::parse_plain(source, Lang::Bats, max_nesting, &plain, (true, true)))
 }
 
 fn parse(
-    text: &str,
+    text: (&str, usize),
     (lang, ksh): (Lang, bool),
     max_nesting: u32,
     plain: &[(usize, usize)],
