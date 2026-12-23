@@ -684,6 +684,16 @@ fn every_way_to_start_a_script_keeps_it() {
         "yarn run tsx tools/a.js",
         "pnpm dlx tsx@4 tools/a.js",
         "git commit -m \\\"zx scripts\\\" && node tools/a.js",
+        "if [ -d tools ]; then cd tools; fi; node a.js",
+        "if [ -d tools ]\\nthen\\n  cd tools\\nfi\\nnode a",
+        "if ! cd tools; then exit 1; fi; node a",
+        "[ -d lib ] && cd lib; node tools/a",
+        "A=\\\"$(cat <<E\\nWe don't.\\nE\\n)\\\"\\n(cd tools && node a.js)\\nB=\\\"$(cat <<E\\nIt's.\\nE\\n)\\\"",
+        "X=$((node tools/a.js || true) | tail -1)",
+        "OUT=\\\"$((cd tools && node a.js) 2>&1)\\\"",
+        "node b.js > \\\"a b.log\\\" && node tools/a.js",
+        "node b.js > logs/$(date +%F).txt && node tools/a.js",
+        "yarn node --stack-size 2000 tools/a.js",
         "release-it --hook \\\"tsx tools/a.js\\\"",
         "node ./node_modules/.bin/tsx tools/a.js",
         "firebase emulators:exec \\\"node tools/a.js\\\"",
@@ -701,7 +711,15 @@ fn every_way_to_start_a_script_keeps_it() {
         let found = found(&files);
         assert!(found.contains(&"files idle.js".to_owned()), "{script}");
         assert!(!found.contains(&"files tools/a.js".to_owned()), "{script}");
-        for binary in ["cd tools && node a.js", "1", "N", "N+2", "tsx", "zx"] {
+        for binary in [
+            "cd tools && node a.js",
+            ".txt",
+            "1",
+            "N",
+            "N+2",
+            "tsx",
+            "zx",
+        ] {
             assert!(!found.contains(&format!("binaries {binary}")), "{script}");
         }
     }

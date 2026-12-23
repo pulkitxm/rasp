@@ -117,13 +117,27 @@ fn substituted(chars: &mut Letters<'_>) -> Option<String> {
     }
 }
 
-fn skip_target(chars: &mut Letters<'_>) {
+fn skip_target(chars: &mut Letters<'_>, whole: &mut bool) {
     _ = chars.next_if(|next| matches!(next, '&' | '|' | '>'));
     while chars.next_if_eq(&' ').is_some() {}
-    while chars
-        .next_if(|next| !next.is_whitespace() && !matches!(next, ';' | '&' | '|' | '(' | ')'))
-        .is_some()
-    {}
+    while let Some(c) =
+        chars.next_if(|next| !next.is_whitespace() && !matches!(next, ';' | '&' | '|' | '(' | ')'))
+    {
+        if matches!(c, '"' | '\'') {
+            while chars.next().is_some_and(|next| next != c) {}
+        } else if c == '$' && *whole && chars.peek() == Some(&'(') {
+            let mut ahead = chars.clone();
+            _ = ahead.next();
+            *whole = substituted(&mut ahead).is_some();
+            if *whole {
+                *chars = ahead;
+            }
+        }
+    }
+}
+
+fn is_arithmetic(inner: &str) -> bool {
+    inner.starts_with('(') && inner.ends_with(')')
 }
 
 fn tokenize(script: &str) -> Vec<Vec<String>> {
@@ -164,7 +178,7 @@ fn quoted_commands(script: &str, depth: u8) -> Vec<Vec<String>> {
                 whole = inner.is_some();
                 if let Some(inner) = inner {
                     chars = ahead;
-                    if !inner.starts_with('(') {
+                    if !is_arithmetic(&inner) {
                         commands.push(vec!["(".to_owned()]);
                         commands.extend(quoted_commands(&inner, depth + 1));
                         commands.push(vec![")".to_owned()]);
@@ -215,8 +229,9 @@ fn quoted_commands(script: &str, depth: u8) -> Vec<Vec<String>> {
                 let mut ahead = chars.clone();
                 _ = ahead.next();
                 if whole && ahead.peek() == Some(&'(') {
-                    whole = substituted(&mut ahead).is_some();
-                    if whole {
+                    let inner = substituted(&mut ahead);
+                    whole = inner.is_some();
+                    if inner.is_some_and(|inner| is_arithmetic(&inner)) {
                         chars = ahead;
                         token.push('$');
                         has_token = true;
@@ -232,7 +247,7 @@ fn quoted_commands(script: &str, depth: u8) -> Vec<Vec<String>> {
                     has_token = false;
                 }
                 flush(&mut token, &mut has_token, &mut current);
-                skip_target(&mut chars);
+                skip_target(&mut chars, &mut whole);
             }
             _ => {
                 token.push(c);
@@ -324,91 +339,131 @@ pub(crate) fn parse(script: &str) -> Parsed {
 }
 
 fn commands_into(script: &str, parsed: &mut Parsed, depth: u8) {
-    let mut folder = String::new();
-    let mut outside: Vec<String> = Vec::new();
-    let mut seen: HashSet<(String, Vec<String>)> = HashSet::new();
-    let commands = tokenize(script);
-    let branches = commands.iter().any(|command| {
-        command
-            .first()
-            .is_some_and(|word| LEADING.contains(&word.as_str()))
-    });
-    for mut command in commands {
-        match command.first().map(String::as_str) {
-            Some("if") => outside.push(folder.clone()),
-            Some("elif" | "else") => folder = outside.last().cloned().unwrap_or(folder),
-            Some("fi") => folder = outside.pop().unwrap_or(folder),
+    follow(tokenize(script), parsed, depth);
+    if depth < 2 && (script.contains("$(") || script.contains('`')) {
+        let mut found = Parsed::default();
+        follow(quoted_commands(script, NESTED_QUOTES), &mut found, depth);
+        parsed.extend(found.with_optional_binaries());
+    }
+}
+
+fn enter(folder: &mut String, target: &str) {
+    if target.starts_with(['/', '-', '~'])
+        || target.contains('$')
+        || folder.len() + target.len() > FOLDER_LENGTH
+    {
+        folder.clear();
+    } else {
+        *folder = format!("{folder}{}/", target.trim_end_matches('/'));
+    }
+}
+
+#[derive(Default)]
+struct Places {
+    folder: String,
+    through: String,
+    outside: Vec<(String, String)>,
+    before: Vec<String>,
+    reached: Vec<String>,
+}
+
+impl Places {
+    fn step(&mut self, word: &str) {
+        match word {
+            "if" => self.before.push(self.folder.clone()),
+            "elif" | "else" => self.folder = self.before.last().cloned().unwrap_or_default(),
+            "fi" => self.folder = self.before.pop().unwrap_or_default(),
+            "(" => self
+                .outside
+                .push((self.folder.clone(), self.through.clone())),
+            ")" => {
+                if let Some((folder, through)) = self.outside.pop() {
+                    self.folder = folder;
+                    self.through = through;
+                }
+            }
             _ => {}
         }
+    }
+
+    fn enter(&mut self, target: &str) {
+        enter(&mut self.folder, target);
+        enter(&mut self.through, target);
+        for folder in [&self.folder, &self.through] {
+            if !folder.is_empty() && !self.reached.contains(folder) {
+                self.reached.push(folder.clone());
+            }
+        }
+        while self.reached.iter().map(String::len).sum::<usize>() > 2 * FOLDER_LENGTH {
+            drop(self.reached.remove(0));
+        }
+    }
+}
+
+fn follow(commands: Vec<Vec<String>>, parsed: &mut Parsed, depth: u8) {
+    let mut places = Places::default();
+    let mut seen: HashSet<(Vec<String>, Vec<String>)> = HashSet::new();
+    let branches = commands
+        .iter()
+        .filter_map(|command| command.first())
+        .any(|word| {
+            LEADING.contains(&word.as_str()) || matches!(word.as_str(), "[" | "[[" | "test")
+        });
+    for mut command in commands {
+        places.step(command.first().map_or("", String::as_str));
         let lead = command
             .iter()
             .take_while(|word| LEADING.contains(&word.as_str()));
         let command = command.split_off(lead.count());
         match command.first().map_or("", String::as_str) {
-            "(" => outside.push(folder.clone()),
-            ")" => folder = outside.pop().unwrap_or(folder),
-            "cd" => {
-                let target = command.get(1).map_or("~", String::as_str);
-                let length = folder.len() + target.len();
-                if target.starts_with(['/', '-', '~'])
-                    || target.contains('$')
-                    || length > FOLDER_LENGTH
-                {
-                    folder.clear();
-                } else {
-                    folder = format!("{folder}{}/", target.trim_end_matches('/'));
-                }
-            }
-            _ if seen.contains(&(folder.clone(), command.clone())) => {}
+            "(" | ")" => {}
+            "cd" => places.enter(command.get(1).map_or("~", String::as_str)),
             _ => {
-                let mut found = Parsed::default();
-                command_into(&command, &mut found, depth);
-                _ = seen.insert((folder.clone(), command));
-                if !folder.is_empty() {
-                    found.move_into(&folder, branches);
+                let folders = if branches {
+                    places.reached.clone()
+                } else {
+                    vec![places.folder.clone()]
+                };
+                let run = (folders, command);
+                if seen.insert(run.clone()) {
+                    let mut found = Parsed::default();
+                    command_into(&run.1, &mut found, depth);
+                    found.move_into(&run.0, branches);
+                    parsed.extend(found);
                 }
-                parsed.extend(found);
             }
         }
     }
 }
 
 impl Parsed {
-    fn move_into(&mut self, folder: &str, stays: bool) {
-        let moved = |names: &mut Vec<String>| {
-            let inside: Vec<String> = names
-                .iter()
-                .filter(|name| !name.starts_with('/'))
-                .map(|name| format!("{folder}{name}"))
-                .collect();
-            names.extend(inside);
-        };
-        moved(&mut self.files);
-        self.files.retain(|name| {
-            stays || is_script_file(name) || name.starts_with('/') || name.starts_with(folder)
-        });
-        let patterns: Vec<String> = self
-            .patterns
-            .iter()
-            .map(|pattern| {
-                let (sign, body) = signed(pattern);
-                if body.starts_with('/') {
-                    pattern.clone()
-                } else {
-                    format!("{sign}{folder}{body}")
-                }
-            })
-            .collect();
-        if stays {
-            self.patterns.extend(patterns);
-        } else {
-            self.patterns = patterns;
+    fn move_into(&mut self, folders: &[String], stays: bool) {
+        if folders.iter().all(String::is_empty) {
+            return;
         }
+        let inside = |name: &String| {
+            let (sign, body) = signed(name);
+            let folders = folders.iter().filter(|_| !body.starts_with('/'));
+            let moved: Vec<String> = folders
+                .map(|folder| format!("{sign}{folder}{body}"))
+                .collect();
+            moved
+        };
+        let files: Vec<String> = self.files.iter().flat_map(inside).collect();
+        self.files
+            .retain(|name| stays || is_script_file(name) || name.starts_with('/'));
+        self.files.extend(files);
+        let patterns: Vec<String> = self.patterns.iter().flat_map(inside).collect();
+        self.patterns
+            .retain(|pattern| stays || signed(pattern).1.starts_with('/'));
+        self.patterns.extend(patterns);
         let configs: Vec<(String, String)> = self
             .configs
             .iter()
-            .filter(|(_, file)| !file.starts_with('/'))
-            .map(|(binary, file)| (binary.clone(), format!("{folder}{file}")))
+            .flat_map(|(binary, file)| {
+                let files = inside(file).into_iter();
+                files.map(|file| (binary.clone(), file)).collect::<Vec<_>>()
+            })
             .collect();
         self.configs.extend(configs);
     }
@@ -826,6 +881,10 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
                 }
             }
             return;
+        }
+        if index > 0 && arg.bytes().all(|byte| byte.is_ascii_digit()) {
+            index += 1;
+            continue;
         }
         let has_extension = Path::new(arg).extension().is_some();
         let plain = !has_extension && !arg.contains(['*', '$', '{']);
