@@ -49,6 +49,17 @@ const COMMENTS_BEHIND_A_CALLED_FUNCTION: &str = "(function f(t) { return t }) /*
 a = b((e) => function f(t) { return t }/* b */(s, t));
 ";
 
+const PATTERNS_IN_SIGNATURES: &str = "declare const m: ({ a: { b } }: C) => D;
+declare const m: ({ a: { b } }: C, d) => D;
+declare const m: new ({ a: [b] }: C, d) => D;
+declare const m: ({ a = { b } }: C, d) => D;
+interface A { m({ a: { b } }: C, d): e; ({ a: { b } }: C, d): e; new ({ a: { b } }: C, d): e }
+declare function m({ a: { b } }: C, d): e;
+function m({ a: { b } }: C, d);
+function m({ a: { b } }: C, d) {}
+class A { constructor({ a: [b] }: C, d); constructor({ a: [b] }: C, d) { e } }
+";
+
 const COMMENTS_AROUND_AN_EMPTY_LAST_ARGUMENT: &str = "x.reduce((a, b) => { c; d }, /* one */ {});
 x.reduce((a, b) => { c; d }, /* two */ []);
 x.reduce((a, b) => { c; d }, {} /* three */);
@@ -1648,6 +1659,11 @@ fn a_comment_inside_a_type_cast_does_not_move_the_cast() {
 #[test]
 fn a_comment_behind_a_called_function_goes_to_its_argument() {
     assert_matches_prettier("a.js", COMMENTS_BEHIND_A_CALLED_FUNCTION);
+}
+
+#[test]
+fn a_nested_pattern_breaks_in_a_signature_without_a_body() {
+    assert_matches_prettier("a.ts", PATTERNS_IN_SIGNATURES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

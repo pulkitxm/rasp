@@ -18,7 +18,7 @@ use crate::{
     write,
 };
 
-use super::{FormatTypeAnnotation, FormatWrite};
+use super::{FormatTypeAnnotation, FormatWrite, object_pattern_like::has_nested_pattern};
 
 /// NOTE: In the AST, `this_param` is a sibling field of `FormalParameters`,
 /// but the `FormalParameters` span covers the whole parens INCLUDING `this`.
@@ -45,7 +45,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
         let comments = f.context().comments().comments_before(self.span.start);
         // `function /**/ (a) {}` has no name in front of the comment: it leads the first parameter or the body
         let moves_behind = !comments.is_empty()
-            && (is_anonymous_function(self) || is_signature_with_parameters(self));
+            && (is_anonymous_function(self)
+                || is_signature_with_parameters(self)
+                || moves_behind_arrow_parenthesis(self)
+                || matches!(self.parent(), AstNodes::Function(function)
+                    if !matches!(function.parent(), AstNodes::MethodDefinition(_)))
+                    && comments.iter().any(|comment| f.comments().is_type_cast_comment(comment)));
         if !comments.is_empty() && !moves_behind {
             write!(f, [space(), FormatTrailingComments::Comments(comments)]);
         }
@@ -115,6 +120,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
 
 /// The parameters of a signature that is no function of its own: a comment in front of the `(` leads the first one.
 /// `declare function f /* c */ (a);` -> `declare function f(/* c */ a);`
+/// `async /* c */ (a) => b` -> `async (/* c */ a) => b`, `async /* c */ () => b` -> `async () => /* c */ b`
+fn moves_behind_arrow_parenthesis(params: &AstNode<'_, '_, FormalParameters<'_>>) -> bool {
+    matches!(params.parent(), AstNodes::ArrowFunctionExpression(arrow)
+        if params.has_parameter() || arrow.type_parameters.is_none())
+}
 fn is_signature_with_parameters(params: &AstNode<'_, '_, FormalParameters<'_>>) -> bool {
     (params.has_parameter() || get_this_param(params.parent()).is_some())
         && match params.parent() {
@@ -193,14 +203,25 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameter<'a>> {
         });
 
         let decorators = self.decorators();
+        let breaks_pattern = self.initializer.is_none()
+            && !is_in_function_with_body(self.parent())
+            && matches!(&self.pattern, BindingPattern::ObjectPattern(it) if has_nested_pattern(it));
 
         if is_hug_parameter && decorators.is_empty() {
             write!(f, [&content]);
         } else if decorators.is_empty() {
-            write!(f, [group(&content)]);
+            write!(f, [group(&content).should_expand(breaks_pattern)]);
         } else {
             write!(f, [group(&format_args!(decorators, group(&content)))]);
         }
+    }
+}
+
+fn is_in_function_with_body(parameters: &AstNodes<'_, '_>) -> bool {
+    match parameters.parent() {
+        AstNodes::ArrowFunctionExpression(_) => true,
+        AstNodes::Function(function) => function.body.is_some(),
+        _ => false,
     }
 }
 
