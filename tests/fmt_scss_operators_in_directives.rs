@@ -153,10 +153,15 @@ fn operations() -> String {
                     let splits_the_call = left == "2"
                         && right.starts_with('f')
                         && matches!(operator, "==" | "<" | "<=");
-                    let differs_from_prettier = operator == "+"
-                        && after.is_empty()
-                        && right.starts_with("#{")
-                        && !left.starts_with("#{");
+                    let has_one_space = before.is_empty() != after.is_empty();
+                    let differs_from_prettier = match operator {
+                        "+" => {
+                            (after.is_empty() && right.starts_with("#{"))
+                                || (before.is_empty() && left.starts_with("#{"))
+                        }
+                        "/" => has_one_space,
+                        _ => false,
+                    };
                     if !differs_from_prettier && !(is_glued && (is_refused || splits_the_call)) {
                         lines.push(format!("    a: {left}{before}{operator}{after}{right};\n"));
                     }

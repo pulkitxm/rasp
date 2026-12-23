@@ -681,6 +681,13 @@ fn slash_separator(
     }
     // The slash's own two gaps: `values[i]` is the slash, or the one before it
     let slash = if curr_is_slash { i } else { i - 1 };
+    let is_dot_division = ctx.is_less
+        && slash > 0
+        && !gap(slash)
+        && ends_with(&values[slash - 1], '.', source);
+    if is_dot_division {
+        return Some(Separator::Tight);
+    }
     // A trailing `/` has no right gap
     let spaced = gap(slash)
         || gap(slash + 1)
@@ -716,6 +723,7 @@ fn is_func_like(value: &ComponentValue<'_>) -> bool {
 pub(super) fn is_plus_spaced(left: &ComponentValue<'_>, right: &ComponentValue<'_>) -> bool {
     [left, right].into_iter().any(|side| match side {
         ComponentValue::SassUnaryExpression(unary) => is_word_like(&unary.expr),
+        ComponentValue::HexColor(_) | ComponentValue::SassQualifiedName(_) => true,
         _ => is_word_like(side) || is_func_like(side),
     })
 }

@@ -208,7 +208,7 @@ fn signs_next_to_parentheses_match_prettier() {
 #[test]
 fn a_plus_before_an_interpolation_is_spaced_on_both_sides() {
     let source = "a{b:$a+#{$k};c:\"(\"+#{$k}+\")\";d:f(1px+#{$k});e:#{$a}+#{$k};f:$a-#{$k};}\n";
-    let expected = "a {\n  b: $a + #{$k};\n  c: \"(\" + #{$k}+ \")\";\n  d: f(1px + #{$k});\n  e: #{$a}+#{$k};\n  f: $a-#{$k};\n}\n";
+    let expected = "a {\n  b: $a + #{$k};\n  c: \"(\" + #{$k} + \")\";\n  d: f(1px + #{$k});\n  e: #{$a} + #{$k};\n  f: $a-#{$k};\n}\n";
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
     for text in [source, expected] {
         let output = format_stdin(&rasp, &["fmt"], "input.scss", text);

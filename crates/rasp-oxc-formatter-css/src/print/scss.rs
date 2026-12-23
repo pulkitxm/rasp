@@ -286,6 +286,17 @@ fn write_inline_map_item<'a>(
     }
 }
 
+fn breaks_in_a_map(value: &ComponentValue<'_>) -> bool {
+    match value {
+        ComponentValue::SassMap(map) => !map.items.is_empty(),
+        ComponentValue::SassParenthesizedExpression(paren) => matches!(
+            *paren.expr,
+            ComponentValue::SassList(_) | ComponentValue::SassBinaryExpression(_)
+        ),
+        _ => false,
+    }
+}
+
 /// `(key: value, ...)`: SCSS maps in map-item positions always break,
 /// one item per line, with a trailing comma per the `trailingComma` option.
 pub(super) fn write_sass_map<'a>(
@@ -454,7 +465,8 @@ pub(super) fn write_sass_map<'a>(
             // block comments join the item when the pair fits on one line (Prettier's fill);
             // `//` comments and pairs that don't fit keep their own line.
             let comments = f.context().comments().take_before(item.span().start);
-            let joined = comments.iter().rev().take_while(|c| !c.inline && !value_is_block).count();
+            let own_lines = breaks_in_a_map(&item.value);
+            let joined = comments.iter().rev().take_while(|c| !c.inline && !own_lines).count();
             let (own_line, joined) = comments.split_at(comments.len() - joined);
             for (i, &comment) in own_line.iter().enumerate() {
                 let is_next_on_line = own_line.get(i + 1).is_some_and(|next| {
@@ -1335,10 +1347,24 @@ pub(super) fn write_sass_forward<'a>(forward: &SassForward<'a>, f: &mut CssForma
             fill_head(&mut filler);
         }
         for i in 1..members.len() {
-            let member = format_with(move |f: &mut CssFormatter<'_, 'a>| write_member(i, f));
-            filler.entry(&soft_line_break_or_space(), &member);
+            let config = forward.config.as_ref().filter(|_| i + 1 == members.len());
+            let member = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                write_member(i, f);
+                if let Some(config) = config {
+                    write!(f, space());
+                    write_config_keyword(config, f);
+                    write!(f, space());
+                    let items = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                        write_sass_module_config(config, f);
+                    });
+                    write!(f, indent(&items));
+                }
+            });
+            filler.entry(&soft_line_break_or_space(), &group(&member));
         }
-        fill_sass_module_config(forward.config.as_ref(), &mut filler);
+        if members.len() < 2 {
+            fill_sass_module_config(forward.config.as_ref(), &mut filler);
+        }
         filler.finish();
     });
     write!(f, group(&indent(&body)));
@@ -1349,16 +1375,18 @@ fn fill_sass_module_config<'a>(
     filler: &mut FillBuilder<'_, '_, 'a, CssFormatContext<'a>>,
 ) {
     let Some(config) = config else { return };
-    let keyword = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-        value::flush_value_comments(config.with_span.start, f);
-        write!(f, "with");
-        value::flush_trailing_value_comments(config.lparen_span.start, f);
-    });
+    let keyword = format_with(move |f: &mut CssFormatter<'_, 'a>| write_config_keyword(config, f));
     let items = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         write_sass_module_config(config, f);
     });
     filler.entry(&soft_line_break_or_space(), &keyword);
     filler.entry(&space(), &items);
+}
+
+fn write_config_keyword(config: &SassModuleConfig<'_>, f: &mut CssFormatter<'_, '_>) {
+    value::flush_value_comments(config.with_span.start, f);
+    write!(f, "with");
+    value::flush_trailing_value_comments(config.lparen_span.start, f);
 }
 
 /// Module path of `@use`/`@forward`: literal strings re-quote per the quote
