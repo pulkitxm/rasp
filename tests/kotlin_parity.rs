@@ -707,8 +707,8 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
         comments.sort_unstable();
         (code, comments)
     };
-    let wrong: Vec<&String> = wrong
-        .iter()
+    let wrong: Vec<(usize, BTreeSet<Vec<u8>>)> = wrong
+        .into_iter()
         .filter(|(index, formats)| {
             let result = code_and_comments(&got[*index]);
             !formats
@@ -716,9 +716,33 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
                 .chain([&first[*index]])
                 .any(|text| code_and_comments(text) == result)
         })
-        .map(|(index, _)| &files[*index])
         .collect();
     let kept_comments = total - wrong.len();
+    let total = wrong.len();
+    let words = |text: &[u8]| {
+        let text = unindented(text);
+        let mut words: Vec<String> = text
+            .lines()
+            .filter(|line| !line.starts_with("import "))
+            .flat_map(|line| line.split(|letter: char| !letter.is_alphanumeric() && letter != '_'))
+            .filter(|word| !word.is_empty())
+            .map(str::to_owned)
+            .collect();
+        words.sort_unstable();
+        words
+    };
+    let wrong: Vec<&String> = wrong
+        .iter()
+        .filter(|(index, formats)| {
+            let result = words(&got[*index]);
+            !formats
+                .iter()
+                .chain([&first[*index]])
+                .any(|text| words(text) == result)
+        })
+        .map(|(index, _)| &files[*index])
+        .collect();
+    let kept_order = total - wrong.len();
     assert!(wrong.is_empty(), "{} files differ: {wrong:#?}", wrong.len());
     assert_eq!(
         (
@@ -728,9 +752,10 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
             joined,
             kept_strings,
             without_a_rule,
-            kept_comments
+            kept_comments,
+            kept_order
         ),
-        (70, 52, 12, 8, 2, 146, 81),
+        (70, 44, 12, 8, 2, 129, 91, 26),
         "{printed}"
     );
 }

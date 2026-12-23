@@ -2,10 +2,12 @@ use std::collections::HashMap;
 
 use crate::budget::Budget;
 use crate::kind::{
-    BLOCK, CLASS_BODY, COLLECTION_LITERAL_EXPRESSION, COMMA, FILE, FUNCTION_LITERAL, IMPORT_LIST,
-    INDICES, SCRIPT, SEMICOLON, SUPER_TYPE_LIST, TYPE_ARGUMENT_LIST, TYPE_PARAMETER_LIST,
-    VALUE_ARGUMENT_LIST, VALUE_PARAMETER_LIST, WHEN, WHEN_ENTRY,
+    BLOCK, BLOCK_COMMENT, CLASS_BODY, COLLECTION_LITERAL_EXPRESSION, COMMA, EOL_COMMENT, FILE,
+    FUNCTION_LITERAL, IMPORT_LIST, INDICES, LBRACE, SCRIPT, SEMICOLON, SHEBANG_COMMENT,
+    SUPER_TYPE_LIST, TYPE_ARGUMENT_LIST, TYPE_PARAMETER_LIST, VALUE_ARGUMENT_LIST,
+    VALUE_PARAMETER_LIST, WHEN, WHEN_ENTRY,
 };
+use crate::rules::ktlint_suppression::is_plain_directive;
 use crate::tree::{Node, Tree};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -14,7 +16,49 @@ pub enum Side {
     ItemAfter,
 }
 
-pub type Sides = HashMap<Node, Option<Side>>;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Line {
+    Own,
+    Shared,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Place {
+    side: Option<Side>,
+    line: Option<Line>,
+    pub neighbour: Option<Node>,
+    is_before_brace: bool,
+    is_behind_brace: bool,
+}
+
+impl Place {
+    pub fn is_kept(self, other: Self) -> bool {
+        let enters_body = self.is_before_brace
+            && !self.is_behind_brace
+            && other.is_behind_brace
+            && other.line == Some(Line::Own);
+        !enters_body
+            && match (self.side, self.line, other.side, other.line) {
+                (Some(side), _, Some(other), _) => side == other,
+                (Some(Side::ItemBefore), _, None, Some(line)) => line == Line::Shared,
+                (Some(Side::ItemAfter), _, None, Some(line)) => line == Line::Own,
+                (None, Some(line), Some(side), _) => {
+                    (line == Line::Own) == (side == Side::ItemAfter)
+                }
+                _ => true,
+            }
+    }
+
+    pub fn is_on_own_line(self) -> bool {
+        self.line == Some(Line::Own)
+    }
+
+    pub fn is_parted(self, other: Self) -> bool {
+        self.side == Some(Side::ItemAfter) && other.side == Some(Side::ItemBefore)
+    }
+}
+
+pub type Places = HashMap<Node, Place>;
 
 fn is_separator(tree: &Tree, node: Node) -> bool {
     matches!(tree.kind(node), COMMA | SEMICOLON)
@@ -22,12 +66,13 @@ fn is_separator(tree: &Tree, node: Node) -> bool {
 
 fn is_item(tree: &Tree, node: Node, parent: Node) -> bool {
     match tree.kind(parent) {
-        FILE => tree.kind(node) != IMPORT_LIST,
         FUNCTION_LITERAL => tree.kind(node) == BLOCK,
         WHEN => tree.kind(node) == WHEN_ENTRY,
         BLOCK
         | CLASS_BODY
         | COLLECTION_LITERAL_EXPRESSION
+        | FILE
+        | IMPORT_LIST
         | INDICES
         | SCRIPT
         | SUPER_TYPE_LIST
@@ -56,17 +101,71 @@ fn ends_item(tree: &Tree, leaf: Node, budget: &mut Budget) -> bool {
     true
 }
 
-pub fn find_sides(tree: &Tree, comment: Node, sides: &mut Sides, budget: &mut Budget) {
+pub fn comment_content(text: &str) -> &str {
+    text.strip_prefix("//").unwrap_or_else(|| {
+        let text = text.strip_prefix("/*").unwrap_or(text);
+        text.strip_suffix("*/").unwrap_or(text)
+    })
+}
+
+pub fn is_beside_comment(tree: &Tree, list: Node) -> bool {
+    tree.children(list).any(|child| is_comment(tree, child))
+        || is_before_comment(tree, list, |space| !tree.is_white_space_with_newline(space))
+}
+
+pub fn is_around_comment(tree: &Tree, list: Node) -> bool {
+    let first = tree.first_child_leaf_or_self(list);
+    is_beside_comment(tree, list)
+        || is_before_comment(tree, list, |_| true)
+        || tree
+            .leaves_before(first)
+            .find(|leaf| !tree.is_white_space(*leaf))
+            .is_some_and(|leaf| is_comment(tree, leaf))
+}
+
+pub fn is_import_near_comment(tree: &Tree, node: Node) -> bool {
+    is_beside_comment(tree, node)
+        || tree
+            .leaves_before(tree.first_child_leaf_or_self(node))
+            .find(|leaf| !tree.is_white_space(*leaf) || is_blank_line(tree, *leaf))
+            .is_some_and(|leaf| is_comment(tree, leaf))
+}
+
+pub fn is_blank_line(tree: &Tree, node: Node) -> bool {
+    tree.is_white_space(node) && tree.leaf_text(node).matches('\n').count() > 1
+}
+
+fn is_comment(tree: &Tree, node: Node) -> bool {
+    match tree.kind(node) {
+        EOL_COMMENT | BLOCK_COMMENT => !is_plain_directive(comment_content(&tree.text(node))),
+        SHEBANG_COMMENT => false,
+        _ => tree.is_part_of_comment(node),
+    }
+}
+
+fn is_before_comment(tree: &Tree, list: Node, skips: impl Fn(Node) -> bool) -> bool {
+    tree.leaves(tree.last_child_leaf_or_self(list))
+        .find(|leaf| !(tree.is_white_space(*leaf) && skips(*leaf)))
+        .is_some_and(|leaf| is_comment(tree, leaf))
+}
+
+struct Found {
+    comment: Node,
+    side: Option<Side>,
+    line: Option<Line>,
+}
+
+pub fn find_places(tree: &Tree, comment: Node, places: &mut Places, budget: &mut Budget) {
     let mut previous = tree.prev_code_leaf(comment);
     while let Some(leaf) = previous.filter(|leaf| is_separator(tree, *leaf)) {
         previous = tree.prev_code_leaf(leaf);
     }
-    let mut comments: Vec<(Node, Option<Side>)> = Vec::new();
+    let mut comments: Vec<Found> = Vec::new();
     let mut on_line = 0;
-    let mut has_newline = false;
+    let mut has_newline = previous.is_none();
     let mut has_separator = false;
     let mut is_separator_apart = false;
-    let mut is_at_end = true;
+    let mut next = None;
     let first = tree.first_child_leaf_or_self(tree.root());
     let leaves = tree.leaves_including_self(previous.unwrap_or(first));
     for leaf in leaves.skip(usize::from(previous.is_some())) {
@@ -74,17 +173,21 @@ pub fn find_sides(tree: &Tree, comment: Node, sides: &mut Sides, budget: &mut Bu
             return;
         }
         if tree.is_part_of_comment(leaf) {
-            comments.push((
-                leaf,
-                if has_newline {
-                    Some(Side::ItemAfter)
-                } else {
-                    (!is_separator_apart).then_some(Side::ItemBefore)
-                },
-            ));
+            let (side, line) = if has_newline {
+                (Side::ItemAfter, Line::Own)
+            } else {
+                (Side::ItemBefore, Line::Shared)
+            };
+            let is_clear = has_newline || !is_separator_apart;
+            comments.push(Found {
+                comment: leaf,
+                side: is_clear.then_some(side),
+                line: is_clear.then_some(line),
+            });
         } else if is_separator(tree, leaf) {
-            for (_, side) in &mut comments {
-                *side = side.filter(|side| *side == Side::ItemBefore);
+            for found in &mut comments {
+                found.side = found.side.filter(|side| *side == Side::ItemBefore);
+                found.line = found.line.filter(|line| *line == Line::Shared);
             }
             on_line = comments.len();
             is_separator_apart = has_newline;
@@ -93,19 +196,29 @@ pub fn find_sides(tree: &Tree, comment: Node, sides: &mut Sides, budget: &mut Bu
         } else if tree.is_white_space(leaf) {
             has_newline |= tree.text_contains(leaf, '\n');
         } else if !tree.is_empty(leaf) {
-            is_at_end = false;
+            next = Some(leaf);
             break;
         }
     }
-    if has_separator && !has_newline && !is_at_end {
-        for (_, side) in comments.iter_mut().skip(on_line) {
-            *side = Some(Side::ItemAfter);
+    if has_separator && !has_newline && next.is_some() {
+        for found in comments.iter_mut().skip(on_line) {
+            found.side = Some(Side::ItemAfter);
         }
     }
     let is_between_items = previous.is_some_and(|leaf| ends_item(tree, leaf, budget));
-    sides.extend(
-        comments
-            .into_iter()
-            .map(|(comment, side)| (comment, side.filter(|_| is_between_items))),
-    );
+    let is_brace = |leaf: Option<Node>| tree.is_kind(leaf, LBRACE);
+    places.extend(comments.into_iter().map(|found| {
+        let is_after = found.side.map_or_else(
+            || found.line == Some(Line::Own),
+            |side| side == Side::ItemAfter,
+        );
+        let place = Place {
+            side: found.side.filter(|_| is_between_items),
+            line: found.line,
+            neighbour: if is_after { next } else { previous },
+            is_before_brace: is_brace(next),
+            is_behind_brace: is_brace(previous),
+        };
+        (found.comment, place)
+    }));
 }

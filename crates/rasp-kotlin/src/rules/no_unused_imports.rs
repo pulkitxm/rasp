@@ -1,5 +1,7 @@
 use std::collections::HashSet;
 
+use crate::attachment::is_import_near_comment;
+use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
@@ -59,6 +61,7 @@ pub struct NoUnusedImportsRule {
     duplicates: Vec<Node>,
     package: String,
     has_by_keyword: bool,
+    careful: bool,
 }
 
 fn clean(name: &str) -> String {
@@ -287,6 +290,13 @@ impl NoUnusedImportsRule {
             .any(|name| self.direct_references.contains(name))
     }
 
+    fn reports(&self, tree: &Tree, directive: Node, emitter: &mut Emitter) -> bool {
+        emitter.hold(self.careful && is_import_near_comment(tree, directive));
+        let fix = emitter.emit(tree.start(directive), MESSAGE);
+        emitter.hold(false);
+        fix
+    }
+
     fn check_static_calls(&mut self, tree: &mut Tree, emitter: &mut Emitter) {
         for parent in std::mem::take(&mut self.parent_expressions) {
             let unused: Vec<Node> = self
@@ -298,7 +308,7 @@ impl NoUnusedImportsRule {
                 .map(|import| import.node)
                 .collect();
             for node in unused {
-                if emitter.emit(tree.start(node), MESSAGE) {
+                if self.reports(tree, node, emitter) {
                     self.imports.retain(|import| import.node != node);
                     remove_directive(tree, node);
                 }
@@ -335,6 +345,10 @@ impl NoUnusedImportsRule {
 }
 
 impl Rule for NoUnusedImportsRule {
+    fn before_first_node(&mut self, config: &Config) {
+        self.careful = config.careful;
+    }
+
     fn kinds_after(&self) -> KindSet {
         KindSet::new(&[FILE])
     }
@@ -351,13 +365,13 @@ impl Rule for NoUnusedImportsRule {
         for import in &self.imports {
             if !self.is_from_same_package(import)
                 && self.is_unused(import)
-                && emitter.emit(tree.start(import.node), MESSAGE)
+                && self.reports(tree, import.node, emitter)
             {
                 remove_unused(tree, import.node);
             }
         }
         for duplicate in &self.duplicates {
-            if emitter.emit(tree.start(*duplicate), MESSAGE) {
+            if self.reports(tree, *duplicate, emitter) {
                 remove_directive(tree, *duplicate);
             }
         }

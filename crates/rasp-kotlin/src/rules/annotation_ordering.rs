@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::annotation::annotation_name;
+use crate::attachment::is_beside_comment;
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
@@ -25,6 +26,7 @@ type Line = Vec<Node>;
 
 #[derive(Default)]
 pub struct AnnotationOrderRule {
+    careful: bool,
     custom_order: Vec<String>,
 }
 
@@ -395,12 +397,20 @@ impl AnnotationOrderRule {
     }
 }
 
+fn has_comment_beside_annotation(tree: &Tree, container: Node) -> bool {
+    is_beside_comment(tree, container)
+        || tree
+            .children(container)
+            .any(|child| tree.kind(child) == ANNOTATION && is_beside_comment(tree, child))
+}
+
 impl Rule for AnnotationOrderRule {
     fn kinds(&self) -> KindSet {
         KindSet::new(ANNOTATION_CONTAINERS)
     }
 
     fn before_first_node(&mut self, config: &Config) {
+        self.careful = config.careful;
         self.custom_order = match config.property("ktlint_annotation_ordering") {
             None => Vec::new(),
             Some(value) if value.trim().is_empty() => vec!["unset".to_owned()],
@@ -438,7 +448,12 @@ impl Rule for AnnotationOrderRule {
         } = self.violation(tree, &lines, &sorted)?;
         if !fixable || cannot_reorder(tree, node, &lines) {
             emitter.report(offset, message);
-        } else if emitter.emit(offset, message) {
+            return Ok(());
+        }
+        emitter.hold(self.careful && has_comment_beside_annotation(tree, node));
+        let fix = emitter.emit(offset, message);
+        emitter.hold(false);
+        if fix {
             self.reorder(tree, node, &sorted)?;
         }
         Ok(())

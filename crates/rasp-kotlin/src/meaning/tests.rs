@@ -79,7 +79,6 @@ fn a_comment_stays_with_its_code() {
                 "class A {\n    val a = 1\n    // x\n}\n\nclass B\n",
                 "class A {\n    val a = 1\n}\n// x\n\nclass B\n",
             ),
-            ("class A : B, C() /* x */\n", "class A : C(), B /* x */\n"),
             (
                 "@A // a\n@B // b\nfun f() = 1\n",
                 "@B // a\n@A // b\nfun f() = 1\n",
@@ -228,7 +227,7 @@ fn a_suppression_stays_with_its_code() {
         (&unnamed, &everything),
         (
             "@A\n/* ktlint-disable op-spacing */ // x\nfun a() = 1\n",
-            "@file:Suppress(\"ktlint:standard:op-spacing\")\n\n@A // x\nfun a() = 1\n",
+            "@file:Suppress(\"ktlint:standard:op-spacing\")\n\n// x\n@A\nfun a() = 1\n",
         ),
     ]);
 }
@@ -615,6 +614,118 @@ fn a_comment_that_is_not_at_the_end_of_an_item_may_get_its_own_line() {
         (
             "    a(b\n        // x\n        , c)",
             "    a(\n        b,\n        // x\n        c,\n    )",
+        ),
+    ]);
+}
+
+#[test]
+fn a_super_type_does_not_pass_a_comment() {
+    refused(
+        CODE,
+        &[
+            ("class A : B, C() /* x */\n", "class A : C(), B /* x */\n"),
+            (
+                "class A :\n    B,\n    /* c */ C() {\n}\n",
+                "class A :\n    C(),\n    B {\n    // c\n}\n",
+            ),
+            (
+                "class A : B, /* c */ C() {\n}\n",
+                "class A :\n    C(),\n    B /* c */ {\n}\n",
+            ),
+            (
+                "class A : /* b */ B, C() {\n}\n",
+                "class A : // b\n    C(),\n    B {\n}\n",
+            ),
+        ],
+    );
+    accepted(&[
+        ("class A : B, C()\n", "class A :\n    C(),\n    B\n"),
+        (
+            "class A : B, /* c */ C()\n",
+            "class A :\n    B,\n    // c\n    C()\n",
+        ),
+    ]);
+}
+
+#[test]
+fn a_comment_does_not_go_into_the_body_below_it() {
+    refused(
+        MOVED,
+        &[
+            (
+                "class A : B()\n// x\n{\n    val a = 1\n}\n",
+                "class A : B() {\n    // x\n    val a = 1\n}\n",
+            ),
+            (
+                "class A : B() /* x */ {\n    val a = 1\n}\n",
+                "class A : B() {\n    // x\n    val a = 1\n}\n",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_comment_stays_with_its_annotation_or_modifier() {
+    refused(
+        MOVED,
+        &[
+            ("@A\n// b\n@B\nfun f() = 1\n", "// b\n@A\n@B\nfun f() = 1\n"),
+            ("@B\n// a\n@A\nfun f() = 1\n", "@A\n// a\n@B\nfun f() = 1\n"),
+            ("@B @A // a\nfun f() = 1\n", "@A @B // a\nfun f() = 1\n"),
+            (
+                "final /* f */ public val a = 1\n",
+                "public /* f */ final val a = 1\n",
+            ),
+            (
+                "final public /* p */ val a = 1\n",
+                "public final /* p */ val a = 1\n",
+            ),
+            ("@A // x\nfun f() = 1\n", "@A\n// x\nfun f() = 1\n"),
+        ],
+    );
+    accepted(&[
+        (
+            "@B /* b */ @A /* a */\nfun f() = 1\n",
+            "@A /* a */ @B /* b */\nfun f() = 1\n",
+        ),
+        (
+            "@A\n// x\nfinal public val a = 1\n",
+            "// x\n@A\npublic final val a = 1\n",
+        ),
+    ]);
+}
+
+#[test]
+fn a_comment_stays_with_its_import() {
+    refused(
+        MOVED,
+        &[
+            (
+                "// b\nimport a.B\nimport a.A\n",
+                "// b\nimport a.A\nimport a.B\n",
+            ),
+            (
+                "import a.A\n// b\nimport a.B\n",
+                "// b\nimport a.A\nimport a.B\n",
+            ),
+            (
+                "import a.A; /* b */ import a.B\n",
+                "import a.A // b\nimport a.B\n",
+            ),
+        ],
+    );
+    accepted(&[
+        (
+            "import a.A; /* b */ import a.B\n",
+            "import a.A\n// b\nimport a.B\n",
+        ),
+        (
+            "package a; /* i */ import b.C; /* d */ import b.D\n",
+            "package a\n\n// i\nimport b.C\n// d\nimport b.D\n",
+        ),
+        (
+            "/* license */\n\nimport a.B\nimport a.A\n",
+            "// license\n\nimport a.A\nimport a.B\n",
         ),
     ]);
 }

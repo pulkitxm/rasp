@@ -7,6 +7,7 @@ use crate::tree::{Node, Tree};
 
 #[derive(Default)]
 pub struct BlankLineBeforeImports {
+    careful: bool,
     disabled: bool,
 }
 
@@ -16,6 +17,7 @@ impl Rule for BlankLineBeforeImports {
     }
 
     fn before_first_node(&mut self, config: &Config) {
+        self.careful = config.careful;
         self.disabled = config.code_style == CodeStyle::IntellijIdea;
     }
 
@@ -31,13 +33,16 @@ impl Rule for BlankLineBeforeImports {
             .siblings(node)
             .take_while(|sibling| tree.kind(*sibling) != IMPORT_LIST)
             .find(|sibling| tree.is_white_space_with_newline(*sibling));
-        if let Some(space) = space
-            && newlines(tree, space) == 1
-            && emitter.emit(
-                tree.start(space) + 1,
-                "Expected a blank line before the import(s)",
-            )
-        {
+        let Some(space) = space.filter(|space| newlines(tree, *space) == 1) else {
+            return Ok(());
+        };
+        emitter.hold(self.careful && tree.prev_code_leaf(space).is_none());
+        let fix = emitter.emit(
+            tree.start(space) + 1,
+            "Expected a blank line before the import(s)",
+        );
+        emitter.hold(false);
+        if fix {
             tree.replace_text_with(space, "\n\n");
         }
         Ok(())
