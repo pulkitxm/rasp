@@ -1402,7 +1402,7 @@ Less reads `(@a)--1px` as `@a` minus `-1px`, and `(@a) --1px` as a list of two v
 
 ## SCSS: a space after a minus that decides the value stays
 
-Sass 1 divides in `1 / - 2`, which gives `-0.5`, and it reads `1 / -2` as two numbers with a slash between them. Sass 2 reads both as two numbers. Every version reads `- -$a` as a number and `--$a` as a name. Prettier 3.10.3 removes the space after the minus in these cases. rasp keeps it between two numbers written out around a slash, also where parentheses would divide anyway, and between two minus signs. Everywhere else it removes it, as in `- 2deg` and `$a / - 2`.
+Sass 1 divides in `1 / - 2`, which gives `-0.5`, and it reads `1 / -2` as two numbers with a slash between them. Sass 2 reads both as two numbers. Every version reads `- -$a` as a number and `--$a` as a name. Prettier 3.10.3 removes the space after the minus in these cases. rasp keeps it between two numbers written out around a slash, also where parentheses would divide anyway, between two minus signs, and before a name: `- m.$a` subtracts `m.$a` from nothing, and `-m.$a` looks for a module called `-m`. Everywhere else it removes it, as in `- 2deg` and `$a / - 2`.
 
 ## Shell: `lint --fix` leaves out fixes that can change the script
 
@@ -1893,3 +1893,19 @@ if (
 ```
 
 Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
+
+## SCSS: a word operator never touches a number
+
+`$a and.5` is valid Sass. Prettier 3.10.3 prints `$a and0.5`, which is a name and does not compile. rasp prints `$a and 0.5`, and does the same for `or`.
+
+## Less: a color before parentheses is no call
+
+`0 0 1px #ccc (1px + 2px)` holds a color and a sum. Without the space, `#ccc(1px + 2px)` is a call of a mixin. rasp keeps the space.
+
+## SCSS and Less: the code in `#{}` has one layout
+
+Prettier 3.10.3 prints the same interpolation differently from place to place. In a selector or a media query it copies the source, with line breaks and spaces such as `#{ $i }`, and it starts a new line before each operator of a long sum. In a value it prints `#{$i}`. rasp prints `#{$i}` and `#{$a + $b}` everywhere. It breaks a long list of media queries after its commas, also when one of them holds an interpolation, where Prettier leaves one long line.
+
+## Less: a mixin guard stays on one line
+
+Prettier 3.10.3 puts `when`, every condition and every `and` of a long mixin guard on a line of its own. rasp keeps the guard on one line, however long it is.

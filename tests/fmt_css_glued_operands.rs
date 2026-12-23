@@ -177,3 +177,49 @@ fn a_dot_division_in_less_keeps_its_dot_everywhere() {
 ";
     assert_eq!(formatted("input.less", sheet), sheet);
 }
+
+#[test]
+fn a_minus_before_a_name_keeps_its_space() {
+    assert_values(
+        "scss",
+        &[
+            ("1px + - m.$a", "1px + - m.$a"),
+            ("- m.$a", "- m.$a"),
+            ("(2 + - not $a)", "(2 + - not $a)"),
+            ("- m.f(1)", "- m.f(1)"),
+            ("-m.f(1)", "-m.f(1)"),
+        ],
+    );
+}
+
+#[test]
+fn a_word_between_two_operands_keeps_apart_from_a_number() {
+    assert_values(
+        "scss",
+        &[
+            ("$a and.5", "$a and 0.5"),
+            ("$a or.5px", "$a or 0.5px"),
+            ("(1px or.5)", "(1px or 0.5)"),
+            ("($a)and($b)", "($a) and($b)"),
+        ],
+    );
+    let sheet = "@if $a and 0.5 {\n  a {\n    b: c;\n  }\n}\n@if ($a) or $b {\n  a {\n    b: c;\n  }\n}\n";
+    let glued = "@if $a and.5 {a {b: c}}\n@if ($a)or $b {a {b: c}}\n";
+    assert_eq!(formatted("input.scss", glued), sheet);
+    assert_eq!(formatted("input.scss", sheet), sheet);
+}
+
+#[test]
+fn a_color_beside_parentheses_in_less_is_no_call() {
+    assert_values(
+        "less",
+        &[
+            ("#fff (2)", "#fff (2)"),
+            ("0 0 1px #ccc (1px + 2px)", "0 0 1px #ccc (1px + 2px)"),
+            ("#fff-- (@a)", "#fff-- (@a)"),
+            ("#ns(2)", "#ns(2)"),
+            ("calc(2--@a)", "calc(2--@a)"),
+            ("min(3px--@a, 1)", "min(3px--@a, 1)"),
+        ],
+    );
+}

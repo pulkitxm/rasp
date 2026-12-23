@@ -186,10 +186,10 @@ $x: (
   }
 }
 
-@if ($a)or not $b {
+@if ($a) or not $b {
   a: b;
 }
 
-@if ($x * a)and not 50% {
+@if ($x * a) and not 50% {
   a: b;
 }
