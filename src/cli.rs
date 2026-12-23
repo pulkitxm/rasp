@@ -1496,9 +1496,27 @@ fn engine_reports(
         ruff_setup.extras.rest = with_flags(&engine_args(&setup.extras.rest).0);
         let mut prepared = prepare_parsed(python::Mode::Check, ruff_setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
-            codes.push(python::run(invocation)?);
-            if let Ok(mut found) = std::fs::File::open(&file) {
-                _ = std::io::copy(&mut found, &mut json)?;
+            match python::run(invocation) {
+                Ok(code) => {
+                    codes.push(code);
+                    if let Ok(mut found) = std::fs::File::open(&file) {
+                        _ = std::io::copy(&mut found, &mut json)?;
+                    }
+                }
+                Err(error) => {
+                    codes.push(2);
+                    writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
+                    let outcome = engine::Outcome {
+                        failed: vec![engine::ToolFailure::new("ruff", &error)],
+                        ..engine::Outcome::default()
+                    };
+                    output::render(
+                        &mut json,
+                        Format::Json,
+                        &outcome,
+                        &setup.root.to_string_lossy(),
+                    )?;
+                }
             }
         }
     }
@@ -1730,7 +1748,7 @@ impl External {
                     || error.is::<engine::Unsaved>()
                     || error
                         .downcast_ref::<tools::FileFailure>()
-                        .is_some_and(|file| file.crashed)
+                        .is_some_and(|file| rasp_crash::crashes_of(file.tool) > 0)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
@@ -2356,33 +2374,26 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             codes.push(python::run(invocation)?);
         } else {
             let summarized = native && !flags.diff;
-            let terse = flags.list_different || flags.level() < LogLevel::Log;
-            let (invocation, code, files) =
-                without_too_deep(invocation, &prepared, flags.level(), others)?;
-            let invocation = invocation.map(|invocation| {
-                python::without_markdown(invocation, &prepared.overrides)
-                    .unwrap_or_else(|error| error.exit())
-            });
-            codes.push(code);
-            let captured = match invocation {
-                Some(invocation) if summarized => {
-                    let captured = crash::once("ruff format", || {
-                        ruff_capture::run_captured(&invocation, terse)
-                    })?;
-                    codes.push(captured.code);
-                    Some(captured)
+            match format_python(invocation, &prepared, others, &flags, summarized) {
+                Ok((code, python)) => {
+                    codes.push(code);
+                    ruff = python;
                 }
-                Some(invocation) => {
-                    codes.push(crash::once("ruff format", || python::run(invocation))?);
-                    None
+                Err(error) => {
+                    codes.push(2);
+                    if flags.level() >= LogLevel::Error {
+                        writeln!(std::io::stderr().lock(), "error: {error:#}")?;
+                    }
+                    ruff = summarized.then_some(Ruff {
+                        captured: None,
+                        others: Some(output::Others {
+                            changed: 0,
+                            failed: 1,
+                            files: 1,
+                            duration: std::time::Duration::ZERO,
+                        }),
+                    });
                 }
-                None => None,
-            };
-            if summarized {
-                ruff = Some(Ruff {
-                    others: python_tally(files, captured.as_ref()),
-                    captured,
-                });
             }
         }
     }
@@ -2402,6 +2413,41 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn format_python(
+    invocation: python::Invocation,
+    prepared: &Prepared,
+    others: Option<python::Others>,
+    flags: &WebFlags,
+    summarized: bool,
+) -> Result<(u8, Option<Ruff>)> {
+    let terse = flags.list_different || flags.level() < LogLevel::Log;
+    let (invocation, code, files) = without_too_deep(invocation, prepared, flags.level(), others)?;
+    let invocation = invocation.map(|invocation| {
+        python::without_markdown(invocation, &prepared.overrides)
+            .unwrap_or_else(|error| error.exit())
+    });
+    let mut codes = vec![code];
+    let captured = match invocation {
+        Some(invocation) if summarized => {
+            let captured = crash::once("ruff format", || {
+                ruff_capture::run_captured(&invocation, terse)
+            })?;
+            codes.push(captured.code);
+            Some(captured)
+        }
+        Some(invocation) => {
+            codes.push(crash::once("ruff format", || python::run(invocation))?);
+            None
+        }
+        None => None,
+    };
+    let ruff = summarized.then(|| Ruff {
+        others: python_tally(files, captured.as_ref()),
+        captured,
+    });
+    Ok((codes.into_iter().max().unwrap_or(0), ruff))
 }
 
 fn format_web(

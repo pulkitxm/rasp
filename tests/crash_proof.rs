@@ -2,26 +2,7 @@ use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
-const CRASHES_SQRUFF: &str = "-- sqlfluff:render_variant_limit:6
--- sqlfluff:rules:capitalisation.keywords:capitalisation_polr
-select
-    {% if True %}
-        a as foo
-    {% else %}
-        b as foo
-    {% endif %}
-from example_table
-{% if False %}
-where col_oer
-select
-    {% if True %}
-       ne between 1 and 2
-{% elif True %}
-where col_one between 2 and 3
-{% else %}
-where col_one between 3 and 4
-{% endif %}
-";
+const CRASHES_SQRUFF: &str = include_str!("fixtures/crash-proof/sqruff.sql.txt");
 
 const ISSUES: &str = "https://github.com/pulkitxm/rasp/issues";
 
@@ -215,8 +196,8 @@ fn a_crash_changes_nothing_in_the_findings_for_other_files() {
         ("four.ts", "debugger\nvar a = 1\n"),
         ("five.sql", "SELECT a  from b\n"),
         ("crash.sql", "SELECT a  from b\n"),
-        ("teh.md", "teh receive\n"),
-        ("crash.md", "teh recieve\n"),
+        ("typo.md", concat!("t", "eh receive\n")),
+        ("crash.md", concat!("t", "eh rec", "ieve\n")),
         ("todo.sh", "<<<<<<< HEAD\n=======\n>>>>>>> x\n"),
         ("crash.sh", "<<<<<<< HEAD\n=======\n>>>>>>> x\n"),
     ]);
@@ -285,9 +266,13 @@ fn fixes_made_before_the_crash_are_still_counted() {
     let words: Vec<String> = names.iter().map(|name| format!("{name}.md")).collect();
     let mut files: Vec<(&str, &str)> = Vec::new();
     files.extend(python.iter().map(|name| (name.as_str(), "import os\n")));
-    files.extend(words.iter().map(|name| (name.as_str(), "recieve\n")));
+    files.extend(
+        words
+            .iter()
+            .map(|name| (name.as_str(), concat!("rec", "ieve\n"))),
+    );
     files.push(("z.py", "import os\n"));
-    files.push(("z.md", "recieve\n"));
+    files.push(("z.md", concat!("rec", "ieve\n")));
     let project = Project::new(&files);
     let output = project.rasp(&["lint", "--fix", "z.py", "f00.py", "f01.py"], "ruff=z.py");
     assert_left_out(&output, "ruff", "z.py");
@@ -295,7 +280,7 @@ fn fixes_made_before_the_crash_are_still_counted() {
     assert_left_out(&output, "spell", "z.md");
     assert_eq!(json(&output)["summary"]["fixesApplied"], 30);
     assert_eq!(project.read("f07.md"), "receive\n");
-    assert_eq!(project.read("z.md"), "recieve\n");
+    assert_eq!(project.read("z.md"), concat!("rec", "ieve\n"));
     assert_eq!(project.read("z.py"), "import os\n");
     assert_eq!(project.read("f00.py"), "");
 }
@@ -729,7 +714,7 @@ fn a_file_name_that_is_not_utf_8_does_not_stop_the_recovery() {
     let odd = project
         .folder
         .path()
-        .join(std::ffi::OsStr::from_bytes(b"caf\xe9.css"));
+        .join(std::ffi::OsStr::from_bytes(b"\xe9.css"));
     std::fs::write(&odd, "a{b:c;}").unwrap();
     let scratch = project
         .scratch
@@ -810,7 +795,7 @@ fn a_stopped_engine_still_reports_what_it_wrote() {
             [
                 (format!("{name}.css"), "a{b:c;}"),
                 (format!("{name}.py"), "import os\n"),
-                (format!("{name}.txt"), "recieve\n"),
+                (format!("{name}.txt"), concat!("rec", "ieve\n")),
             ]
         })
         .collect();

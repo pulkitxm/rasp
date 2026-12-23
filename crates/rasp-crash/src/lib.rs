@@ -344,7 +344,7 @@ mod tests {
     #[test]
     fn a_name_that_is_not_utf_8_survives() {
         use std::os::unix::ffi::OsStrExt as _;
-        let path = Path::new(std::ffi::OsStr::from_bytes(b"caf\xe9.css"));
+        let path = Path::new(std::ffi::OsStr::from_bytes(b"\xe9.css"));
         let crash = Crash {
             engine: "a".to_owned(),
             path: path.to_path_buf(),

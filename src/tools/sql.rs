@@ -8,7 +8,7 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::ignore::IgnoreFile;
 
 use super::lint_cache::Linted;
-use super::{FileFailure, Found};
+use super::{Corrected, FileFailure, Fixed, Found};
 use crate::diagnostic::Severity;
 
 mod rules;
@@ -19,7 +19,6 @@ pub(crate) fn is_sql(name: &str) -> bool {
 }
 
 const ENGINE: &str = "sqruff";
-const FIXED: &str = "sqruff fixes";
 
 fn quiet() {
     if log::max_level() > log::LevelFilter::Warn {
@@ -163,29 +162,33 @@ impl Limits {
     }
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
-    crate::fmt::on_large_stack(|| fix_files(root, files))?
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
+    crate::fmt::on_large_stack(|| fix_files(root, files))
+        .flatten()
+        .unwrap_or_else(|error| Err(error).into())
 }
 
-fn fix_files(root: &Path, files: &[PathBuf]) -> Result<usize> {
+fn fix_files(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
     let (linter, config) = linter(root, true)?;
-    let mut fixed = 0;
+    let mut fixed = Fixed::default();
     for file in files {
-        let before = rasp_crash::kept(FIXED, file).is_some();
         let Some(_working) = rasp_crash::working(ENGINE, file) else {
-            fixed += usize::from(before);
             continue;
         };
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };
-        let updated = fix_text(&linter, &config, file, &text)?;
-        let changed = updated != text;
-        if changed {
-            let written = || rasp_crash::keep(FIXED, file, String::new());
-            crate::engine::overwrite(file, &text, &updated, written)?;
+        match fix_text(&linter, &config, file, &text) {
+            Ok(after) => fixed.save([Corrected {
+                path: file.clone(),
+                before: text.into_bytes(),
+                after: after.into_bytes(),
+            }]),
+            Err(error) => {
+                let path = crate::engine::relative(root, file);
+                fixed.fail(error.context(format!("cannot fix {path}")));
+            }
         }
-        fixed += usize::from(changed || before);
     }
     Ok(fixed)
 }
@@ -205,7 +208,6 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 tool: ENGINE,
                 path,
                 reason,
-                crashed: true,
             });
             continue;
         }
@@ -216,7 +218,6 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 tool: ENGINE,
                 path,
                 reason: format!("{error:#}"),
-                crashed: false,
             }),
         }
     }
