@@ -18,6 +18,7 @@ import {
   wholeRepository,
 } from "../data/research";
 
+import * as ci from "../data/ci-steps";
 import * as release from "../data/release-times";
 import * as sweeps from "../data/sweeps";
 
@@ -41,6 +42,18 @@ const repositoryRows = (rows: { name: string; count: number }[]) =>
   }));
 const examples = 3;
 const lostKotlin = `${sweeps.results.find((row) => row.id === "jvm")!.source}/cases/kotlin-code-in-comments`;
+const stepColumns = [
+  ["Repository", "text"],
+  ["Job", "text"],
+  ["Tool", "text"],
+  ["Its install", "text"],
+  ["Now (s)", "number"],
+  ["With rasp (s)", "number"],
+  ["Run now (s)", "number"],
+  ["Run with rasp (s)", "number"],
+  ["Left to fix", "number"],
+];
+const [goes, stays, ready] = ci.kinds;
 const pairColumns = [
   ["Repository", "text"],
   ["Comparison", "text"],
@@ -389,6 +402,165 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         ],
       }))}
     />
+    <h3 id="ci-steps">
+      Real steps: one tool replaced, {ci.faster(ci.steps).length} of{" "}
+      {ci.steps.length} got faster
+    </h3>
+    <p>
+      The jobs above replace several tools at once. Many real jobs run only one.
+      The workflows of {ci.survey.with_workflows} of {ci.survey.repos}{" "}
+      repositories from the sweeps have {count(ci.survey.jobs)} jobs, sorted by
+      the commands in them:
+    </p>
+    <ul>
+      <li>
+        <strong>rasp replaces nothing</strong> in {count(ci.survey.kinds.keep)}{" "}
+        jobs, which test, build, release or run something else that rasp has no
+        command for, and in {count(ci.survey.kinds.setup)} more, which only set
+        something up or call another workflow.
+      </li>
+      <li>
+        <strong>Some steps</strong> run a tool rasp has a command for in{" "}
+        {ci.survey.kinds.part} jobs, next to steps that stay.
+      </li>
+      <li>
+        <strong>The whole job</strong> could go in {ci.survey.kinds.whole} jobs.
+      </li>
+    </ul>
+    <p>
+      So in {ci.survey.with_workflows - ci.survey.with_steps} of the{" "}
+      {ci.survey.with_workflows} repositories every job stays as it is. From the
+      others, {ci.steps.length} jobs of {ci.repositories} repositories ran here
+      on {ci.date}: first the tool in the version and with the arguments of the
+      workflow, then rasp {ci.rasp} on the same task, after{" "}
+      <code>rasp config migrate</code>. Every run starts without a cache.
+    </p>
+    <ul>
+      <li>
+        <strong>The tool's install goes with the step</strong> in{" "}
+        {goes.steps.length} jobs: the median is {seconds(goes.tool)} now and{" "}
+        {seconds(goes.rasp)} with rasp, which is faster in {goes.faster}.
+      </li>
+      <li>
+        <strong>The install stays</strong> in {stays.steps.length} jobs, because
+        other steps need the same packages or toolchain. rasp saves only the run
+        and adds its own install: {seconds(stays.tool)} now,{" "}
+        {seconds(stays.rasp)} with rasp, faster in {stays.faster}.
+      </li>
+      <li>
+        <strong>The runner has the tool already</strong> in {ready.steps.length}{" "}
+        jobs, all with ShellCheck: {seconds(ready.tool)} now,{" "}
+        {seconds(ready.rasp)} with rasp, faster in {ready.faster || "none"}.
+      </li>
+    </ul>
+    <BarList
+      label="Install and run of the jobs whose tool goes, median by tool"
+      rows={ci.byTool.map((row) => ({
+        name: `${row.tool} (${row.steps})`,
+        bars: [
+          { note: "now", value: row.now, text: seconds(row.now) },
+          { note: "rasp", value: row.rasp, text: seconds(row.rasp) },
+        ],
+      }))}
+    />
+    <p>
+      The reason is the install of rasp: {seconds(ci.install)}, of which{" "}
+      {seconds(ci.unpack)} unpack its archive. The run alone is faster with rasp
+      in {ci.fasterRuns.length} of {ci.steps.length} jobs. The best case is{" "}
+      {ci.toolsOf(ci.best)} on {ci.best.repo}, {seconds(ci.best.tool_s)} against{" "}
+      {seconds(ci.best.rasp_s)}; the worst is {ci.toolsOf(ci.worst)} on{" "}
+      {ci.worst.repo}, {seconds(ci.worst.tool_s)} against{" "}
+      {seconds(ci.worst.rasp_s)}. A swap of one small tool costs time. It pays
+      for a slow tool on many files, or when one install of rasp replaces the
+      installs of several tools.
+    </p>
+    <p>
+      The install counted for a tool is the least it needs: the tool and its
+      dependencies from its registry or release page. The real job can install
+      more, such as every package of the project or a container image, so its
+      own time can be longer. Times on this machine and network differ from
+      those on a GitHub runner.
+    </p>
+    <p>
+      A faster step is no use if it fails. After the swap rasp reported nothing
+      in {ci.steps.filter(ci.clean).length} of the {ci.steps.length} jobs. The
+      others need work first:
+    </p>
+    <ul>
+      <li>
+        rasp does not read the config of codespell, so words the project allows
+        are reported. They have to move to a typos config.
+      </li>
+      <li>
+        rasp does not read the settings of oxfmt, and it formats Python in the
+        style of ruff, not of Black. It does read <code>biome.json</code>, but
+        with its own version of Biome. So files change once.
+      </li>
+      <li>
+        Options on the command line of the old step, such as the lowest severity
+        ShellCheck reports, have to move to a config file.
+      </li>
+      <li>
+        <code>cargo fmt</code> checks the files a crate declares; rasp checks
+        every tracked Rust file.
+      </li>
+      <li>
+        <code>rasp lint</code> skips a shell script without a file extension and
+        does not say so. In NoorQureshi/security-skills it checked one script
+        where ShellCheck checked two.
+      </li>
+    </ul>
+    <details class="repos">
+      <summary>All {ci.steps.length} jobs</summary>
+      <label class="filter">
+        Tool
+        <select data-filter>
+          <option value="">All</option>
+          {[...new Set(ci.steps.map(ci.toolsOf))].map((tool) => (
+            <option value={tool}>{tool}</option>
+          ))}
+        </select>
+      </label>
+      <table data-sortable data-kind="data">
+        <thead>
+          <tr>
+            {stepColumns.map(([label, kind]) => (
+              <th scope="col" data-sort={kind}>
+                {label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {ci.steps.map((step) => (
+            <tr data-category={ci.toolsOf(step)}>
+              <td data-value={step.repo}>
+                <a href={ci.workflow(step)}>{step.repo}</a>
+              </td>
+              <td data-value={step.job.split("#")[1]}>
+                {step.job.split("#")[1]}
+              </td>
+              <td data-value={ci.versionsOf(step)}>{ci.versionsOf(step)}</td>
+              <td data-value={step.install}>{ci.installOf(step)}</td>
+              {[
+                step.tool_s,
+                step.rasp_s,
+                step.tool_run_s,
+                step.rasp_run_s,
+                step.rasp_found + step.rasp_refused,
+              ].map((value) => (
+                <td data-value={value}>{figure(value)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
+    <p>
+      Not measured: ESLint, Clippy, <code>go vet</code>, RuboCop, Knip and
+      pre-commit, because they run code or packages of the project; SwiftLint,
+      which needs macOS; and link checks, which measure the network.
+    </p>
     <h3 id="ci-inventory">
       What CI runs in {sweep.swept} popular repositories
     </h3>
@@ -737,6 +909,18 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         lower bound.
       </li>
       <li>
+        <strong>Real CI steps.</strong> <code>eval/project_survey.py</code>{" "}
+        reads the workflows and sorts their commands,{" "}
+        <a href={`${repo}/blob/main/eval/ci-steps.toml`}>ci-steps.toml</a> holds
+        the jobs that were read by hand and measured, and{" "}
+        <code>eval/ci_times.py</code> installs and runs them, as medians of up
+        to five runs, on a machine with {ci.machine.cores} cores (
+        {ci.machine.cpu}). A tool that the workflow does not pin runs in its
+        newest version. rasp gets the tracked files of the same kind in the same
+        folders. Its own time includes the download of ShellCheck and actionlint
+        where the job uses them.
+      </li>
+      <li>
         <strong>Languages and sizes.</strong> {release.measured.length}{" "}
         repositories, rasp {release.rasp} and the published version of each
         tool: {tools}. Every file is named on the command line, except for buf,
@@ -786,6 +970,9 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       <a href="/benchmarks/">Benchmarks</a>
       <a href={`${repo}/blob/main/site/src/data/eval.json`}>eval.json</a>
       <a href={`${repo}/blob/main/site/src/data/ci-cost.json`}>ci-cost.json</a>
+      <a href={`${repo}/blob/main/site/src/data/ci-steps.json`}>
+        ci-steps.json
+      </a>
       <a href={`${repo}/blob/main/site/src/data/release-times.json`}>
         release-times.json
       </a>

@@ -1,0 +1,470 @@
+[[step]]
+repo = "scylladb/seastar"
+commit = "4fda50e02d7e9b698c7b4b40a13eeff580ec9d97"
+job = "python-lint.yaml#python-format"
+tools = ["black@24.8.0"]
+install = "goes"
+runs = ["black --check --diff --include=.*addr2line.* ./scripts"]
+rasp = ["fmt --check -- scripts/*addr2line*"]
+
+[[step]]
+repo = "PDFMathTranslate/PDFMathTranslate"
+commit = "4bb97bab1d27a2d5acac4e982e2031603e660b04"
+job = "black.format.yml#lint"
+tools = ["black@26.12.0"]
+install = "goes"
+runs = ["black --check --diff ."]
+rasp = ["fmt --check -- *.py *.pyi *.ipynb"]
+
+[[step]]
+repo = "Textualize/textual"
+commit = "f69e7d783f28bea326823a6a8d03ac7c2f4e6a18"
+job = "black_format.yml#black-format-check"
+tools = ["black@24.1.1"]
+install = "goes"
+runs = ["black --check src"]
+rasp = ["fmt --check -- src/*.py src/*.pyi"]
+
+[[step]]
+repo = "DataRecce/recce"
+commit = "af9e57120da529041a6bd7403e8d5762bf7ea95b"
+job = "tests-python.yaml#test-flake8"
+tools = ["flake8@7.4.1"]
+install = "goes"
+runs = ["flake8 ./recce ./tests"]
+rasp = ["lint -- recce/*.py tests/*.py"]
+
+[[step]]
+repo = "taosdata/TDengine"
+commit = "e31c915666f79d461a7c39b9e25c5777b01a2e12"
+job = "new-tdgpt-test.yml#unit-test"
+tools = ["flake8@7.5.0"]
+install = "stays"
+dir = "tools/tdgpt"
+runs = [
+  "flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics",
+  "flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics",
+]
+rasp = ["lint --select E9,F63,F7,F82 -- *.py"]
+
+[[step]]
+repo = "terraform-aws-modules/terraform-aws-lambda"
+commit = "a3aef1392880f02f6b52bbd553c4d12f565541db"
+job = "test.yml#format"
+tools = ["ruff@0.16.1"]
+install = "goes"
+runs = ["ruff format --check ."]
+rasp = ["fmt --check -- *.py *.pyi *.ipynb"]
+
+[[step]]
+repo = "subzeroid/instagrapi"
+commit = "1cfc2879f9a65214ace9769b808fe3dbc7b8adbc"
+job = "python-package.yml#lint"
+tools = ["ruff@0.17.6"]
+install = "goes"
+runs = ["ruff check --output-format=github .", "ruff format --check ."]
+rasp = ["lint -- *.py *.pyi *.ipynb", "fmt --check -- *.py *.pyi *.ipynb"]
+
+[[step]]
+repo = "Avaiga/taipy"
+commit = "5bcb5749521f9ddcc725c009aca00a88ff724e87"
+job = "partial-tests.yml#linter"
+tools = ["ruff@0.6.4"]
+install = "goes"
+runs = ["ruff check ."]
+rasp = ["lint -- *.py *.pyi *.ipynb"]
+
+[[step]]
+repo = "vitalik/django-ninja"
+commit = "c9dd485c63f08192823dba5ee8bbe5bdc0a032eb"
+job = "test_full.yml#codestyle"
+tools = ["ruff@0.17.3"]
+install = "stays"
+runs = ["ruff format --check ninja tests", "ruff check ninja tests"]
+rasp = ["fmt --check -- ninja/*.py tests/*.py", "lint -- ninja/*.py tests/*.py"]
+
+[[step]]
+repo = "crowdsecurity/crowdsec"
+commit = "78d381b65791a6a7363628c21cb7d9f7b9e43c86"
+job = "docker-tests.yml#test_flavor"
+tools = ["ruff@0.17.3"]
+install = "stays"
+dir = "build/docker/test"
+runs = ["ruff check"]
+rasp = ["lint -- *.py"]
+
+[[step]]
+repo = "affaan-m/ECC"
+commit = "2cf567c031dc11b42375b90924b6bbeed6bed43e"
+job = "ci.yml#python-tests"
+tools = ["ruff@0.16.1"]
+install = "stays"
+runs = [
+  "ruff check src tests skills/ecc-contribution-review/scripts skills/ecc-contribution-review/tests",
+]
+rasp = [
+  "lint -- src/*.py tests/*.py skills/ecc-contribution-review/scripts/*.py skills/ecc-contribution-review/tests/*.py",
+]
+
+[[step]]
+repo = "make-all/tuya-local"
+commit = "d2640dcb34b1d2b602a461148e7106936c4753f7"
+job = "linting.yml#lint"
+tools = ["ruff@0.17.8"]
+install = "stays"
+runs = [
+  "ruff check --output-format=github .",
+  "ruff check --select I --diff .",
+  "ruff format --check --diff .",
+]
+rasp = [
+  "lint -- *.py",
+  "lint --select I --diff -- *.py",
+  "fmt --check --diff -- *.py",
+]
+
+[[step]]
+repo = "wshobson/agents"
+commit = "9b7e23a38c2224c4e5d04bcda73b690a529f9e97"
+job = "code-quality.yml#python-lint"
+tools = ["ruff@0.17.8"]
+install = "stays"
+dir = "plugins/plugin-eval"
+runs = [
+  "ruff check ../../tools/ src/plugin_eval/",
+  "ruff format --check ../../tools/ src/plugin_eval/",
+]
+rasp = [
+  "lint -- ../../tools/*.py src/plugin_eval/*.py",
+  "fmt --check -- ../../tools/*.py src/plugin_eval/*.py",
+]
+
+[[step]]
+repo = "trycua/cua"
+commit = "36ca2582d702eb48b59dd81f8f65c82f8f9ddabe"
+job = "ci-cua-s1.yml#test"
+tools = ["ruff@0.16.8"]
+install = "stays"
+dir = "libs/cua-s1/python"
+runs = [
+  "ruff format --check src tests ../evals ../training ../ci",
+  "ruff check src tests ../evals ../training ../ci",
+]
+rasp = [
+  "fmt --check -- src/*.py tests/*.py ../evals/*.py ../training/*.py ../ci/*.py",
+  "lint -- src/*.py tests/*.py ../evals/*.py ../training/*.py ../ci/*.py",
+]
+
+[[step]]
+repo = "scylladb/scylladb"
+commit = "a5d69ef543c96e81928a76fa20563cc8f1ae77ea"
+job = "codespell.yaml#codespell"
+may_fail = true
+tools = ["codespell@2.4.3"]
+install = "goes"
+runs = [
+  "codespell --ignore-words-list ans,datas,fo,ser,ue,crate,nd,reenable,strat,stap,te,raison,iif,tread --skip './.git,./build,./tools,*.js,*.lock,./test,./licenses,./redis/lolwut.cc,*.svg'",
+]
+rasp = ["spell"]
+
+[[step]]
+repo = "fail2ban/fail2ban"
+commit = "93641e096fde72de699c3fa982b577fae6d65c72"
+job = "codespell.yml#codespell"
+tools = ["codespell@2.4.3"]
+install = "goes"
+runs = ["codespell"]
+rasp = ["spell"]
+
+[[step]]
+repo = "johnkerl/miller"
+commit = "9467e5ce473bc93940e847517c02e6f8b97d844b"
+job = "codespell.yml#build"
+may_fail = true
+tools = ["codespell@2.4.3"]
+install = "goes"
+runs = [
+  "codespell --check-filenames --ignore-words .codespellignore --skip '*.csv,*.dkvp,*.txt,*.js,*.html,*.map,*.z,./tags,./test/cases,./docs/src/shapes-of-data.md.in,./docs/src/shapes-of-data.md,test/input/latin1.xtab'",
+]
+rasp = ["spell"]
+
+[[step]]
+repo = "Avaiga/taipy"
+commit = "5bcb5749521f9ddcc725c009aca00a88ff724e87"
+job = "codespell.yml#codespell"
+tools = ["codespell@2.4.3"]
+install = "goes"
+runs = ["codespell"]
+rasp = ["spell"]
+
+[[step]]
+repo = "rubocop/rubocop"
+commit = "e2c13ec9a7fef56ca568b6fc7f56fe75fadeb40e"
+job = "spell_checking.yml#codespell"
+tools = ["codespell@2.4.3"]
+install = "goes"
+runs = ["codespell"]
+rasp = ["spell"]
+
+[[step]]
+repo = "taosdata/TDengine"
+commit = "e31c915666f79d461a7c39b9e25c5777b01a2e12"
+job = "tdengine-docs-ci.yml#check-with-typos"
+tools = ["typos@1.31.1"]
+install = "goes"
+typos = "docs/typos.toml"
+runs = [
+  "typos --config docs/typos.toml docs/zh/",
+  "typos --config docs/typos.toml docs/en/",
+  "typos --config docs/typos.toml ./*.md",
+]
+rasp = ["spell docs/zh docs/en ./*.md"]
+
+[[step]]
+repo = "rockerBOO/awesome-neovim"
+commit = "4543f761867f06c7bc305a2e1f8a8469cb551d3e"
+job = "typos.yml#typos-check"
+tools = ["typos@1.31.1"]
+install = "goes"
+typos = ".github/typos.toml"
+runs = ["typos --config ./.github/typos.toml ./README.md"]
+rasp = ["spell README.md"]
+
+[[step]]
+repo = "dataease/dataease"
+commit = "add4f0fbd94cfe4142379674199e5f6de4b50aa9"
+job = "typos_check.yml#run"
+tools = ["typos@1.53.0"]
+install = "goes"
+runs = ["typos ."]
+rasp = ["spell"]
+
+[[step]]
+repo = "FuelLabs/sway"
+commit = "ef3690f2a1226a121b2468facd20ee9079b4d2b2"
+job = "spellcheck.yml#find-typos"
+tools = ["typos@1.53.0"]
+install = "goes"
+runs = ["typos --config .typos.toml ."]
+rasp = ["spell"]
+
+[[step]]
+repo = "lapce/lapce"
+commit = "dd3e554e38d7252f60da2bf5353b30afa297a1d6"
+job = "ci.yml#fmt"
+tools = ["typos@1.53.0", "rustfmt"]
+install = "goes"
+runs = ["cargo fmt --all --check", "typos ."]
+rasp = ["fmt --check -- *.rs", "spell"]
+
+[[step]]
+repo = "huntabyte/bits-ui"
+commit = "b742f2b843bbef6a1c5ce7200efbb85d7e0e363a"
+job = "ci.yml#Lint"
+tools = ["oxlint@1.91.0"]
+install = "goes"
+runs = ["oxlint"]
+rasp = ["lint -- *.js *.ts *.mjs *.svelte"]
+
+[[step]]
+repo = "verdaccio/verdaccio"
+commit = "bad4f6a6ac2e6e090221dc953d1adc60279535a3"
+job = "ci.yml#lint-and-format"
+tools = ["oxlint@1.88.0", "oxfmt@0.73.0"]
+install = "goes"
+runs = ["oxlint --max-warnings 28", "oxfmt --check"]
+rasp = ["lint -- *.js *.jsx *.ts *.tsx *.mjs *.cjs", "fmt --check"]
+
+[[step]]
+repo = "bernaferrari/FigmaToCode"
+commit = "d279a7149cc305da2b8fad8072b7a230068a0395"
+job = "test.yml#verify"
+tools = ["oxlint@1.96.0", "oxfmt@0.81.0"]
+install = "stays"
+runs = ["oxfmt --check .", "oxlint ."]
+rasp = ["fmt --check", "lint -- *.js *.jsx *.ts *.tsx *.mjs *.cjs"]
+
+[[step]]
+repo = "webadderallorg/Recordly"
+commit = "d6efddf035b7ab7b4470c78f39d6d680cabbf41b"
+job = "quality.yml#quality"
+may_fail = true
+tools = ["@biomejs/biome@2.3.13"]
+install = "stays"
+runs = ["biome lint .", "biome format ."]
+rasp = [
+  "lint -- *.js *.jsx *.ts *.tsx *.mjs *.cjs *.json *.jsonc *.css",
+  "fmt --check -- *.js *.jsx *.ts *.tsx *.mjs *.cjs *.json *.jsonc *.css",
+]
+
+[[step]]
+repo = "BaaRai/ARTEX"
+commit = "fee84d1060af8a2989febbf5bfc6dc31a1ac7afb"
+job = "ci.yml#web"
+tools = ["@biomejs/biome@2.5.1"]
+install = "stays"
+dir = "web"
+runs = ["biome ci ."]
+rasp = [
+  "lint -- *.js *.jsx *.ts *.tsx *.mjs *.cjs *.json *.jsonc *.css",
+  "fmt --check -- *.js *.jsx *.ts *.tsx *.mjs *.cjs *.json *.jsonc *.css",
+]
+
+[[step]]
+repo = "readest/readest"
+commit = "de6ca3b86ea4274a7b387f600b5321623d651867"
+job = "pull-request.yml#build_web_app"
+tools = ["@biomejs/biome@2.4.15"]
+install = "stays"
+runs = ["biome format ."]
+rasp = ["fmt --check -- *.js *.jsx *.ts *.tsx *.mjs *.cjs *.json *.jsonc *.css"]
+
+[[step]]
+repo = "clash-verge-rev/clash-verge-rev"
+commit = "b0a3d70ccca4e804e1aa2ca10da1e1c7e9f87fa1"
+job = "frontend-check.yml#frontend"
+tools = ["@biomejs/biome@2.5.14"]
+install = "stays"
+runs = ["biome format ."]
+rasp = ["fmt --check -- *.js *.jsx *.ts *.tsx *.mjs *.cjs *.json *.jsonc *.css"]
+
+[[step]]
+repo = "stephenh/ts-proto"
+commit = "ccbe827529b1e4ff176efc5faf374ec0478bd073"
+job = "lint.yml#build"
+tools = ["prettier@3.9.6"]
+install = "stays"
+runs = ["prettier --list-different '{src,tests}/**/*.ts'"]
+rasp = ["fmt --check -- src/*.ts tests/*.ts"]
+
+[[step]]
+repo = "apache/apisix"
+commit = "503c3c5369e4b71f9b31d0d93a65e7f51a7dd4b4"
+job = "code-lint.yml#sc-lint"
+tools = ["shellcheck@0.11.0"]
+install = "goes"
+runs = ["git ls-files -- '*.sh' | xargs -t shellcheck"]
+rasp = ["lint -- *.sh"]
+
+[[step]]
+repo = "BaaRai/ARTEX"
+commit = "fee84d1060af8a2989febbf5bfc6dc31a1ac7afb"
+job = "ci.yml#shell"
+tools = ["shellcheck@0.11.0"]
+install = "ready"
+runs = [
+  "shellcheck -S warning install.sh update.sh start.sh build.sh scripts/backup.sh scripts/rotate-secrets.sh scripts/test-rotate-secrets.sh scripts/verify.sh reset-password.sh scripts/extract-changelog-section.sh scripts/test-extract-changelog-section.sh .github/scripts/bot.sh scripts/test-bot-context.sh scripts/test-bot-mention.sh scripts/test-start-sh.sh scripts/test-docker-sock.sh scripts/test-runner-token.sh scripts/test-verify.sh scripts/test-build-packaging.sh deploy/helm/test/check.sh deploy/helm/test/e2e-k3d.sh",
+]
+rasp = [
+  "lint -- install.sh update.sh start.sh build.sh scripts/backup.sh scripts/rotate-secrets.sh scripts/test-rotate-secrets.sh scripts/verify.sh reset-password.sh scripts/extract-changelog-section.sh scripts/test-extract-changelog-section.sh .github/scripts/bot.sh scripts/test-bot-context.sh scripts/test-bot-mention.sh scripts/test-start-sh.sh scripts/test-docker-sock.sh scripts/test-runner-token.sh scripts/test-verify.sh scripts/test-build-packaging.sh deploy/helm/test/check.sh deploy/helm/test/e2e-k3d.sh",
+]
+
+[[step]]
+repo = "NoorQureshi/security-skills"
+commit = "ee0e0c50d2f6d941a14b73dd85a2b470d0ab976e"
+job = "ci.yml#verify"
+tools = ["shellcheck@0.11.0"]
+install = "ready"
+runs = ["shellcheck --severity=error secskills install.sh"]
+rasp = ["lint -- secskills install.sh"]
+
+[[step]]
+repo = "skyhook-io/radar"
+commit = "6b80a2cdb049dac8de561c57a4d244af9ff2ca29"
+job = "installers.yml#posix"
+tools = ["shellcheck@0.11.0"]
+install = "ready"
+runs = ["shellcheck --shell=sh install.sh"]
+rasp = ["lint -- install.sh"]
+
+[[step]]
+repo = "trycua/cua"
+commit = "36ca2582d702eb48b59dd81f8f65c82f8f9ddabe"
+job = "ci-cua-sandbox-action.yml#lint"
+tools = ["shellcheck@0.11.0"]
+install = "ready"
+runs = ["shellcheck .github/actions/cua-sandbox/cua-sandbox.sh"]
+rasp = ["lint -- .github/actions/cua-sandbox/cua-sandbox.sh"]
+
+[[step]]
+repo = "activeadmin/activeadmin"
+commit = "6ac1c4b80fe2b09f9a438f794e45d7dac4e632a2"
+job = "github-actions-lint.yml#github_actions_lint"
+tools = ["actionlint@1.7.7"]
+install = "goes"
+runs = ["actionlint"]
+rasp = ["lint -- .github/workflows/*.yml .github/workflows/*.yaml"]
+
+[[step]]
+repo = "GraphiteEditor/Graphite"
+commit = "ff90ac3ca113ac58d0bea763024a91ed76a83757"
+job = "check.yml#rust-fmt"
+tools = ["rustfmt"]
+install = "stays"
+runs = ["cargo fmt --all -- --check"]
+rasp = ["fmt --check -- *.rs"]
+
+[[step]]
+repo = "FuelLabs/sway"
+commit = "ef3690f2a1226a121b2468facd20ee9079b4d2b2"
+job = "ci.yml#cargo-fmt-check"
+tools = ["rustfmt"]
+install = "stays"
+runs = ["cargo fmt --all -- --check"]
+rasp = ["fmt --check -- *.rs"]
+
+[[step]]
+repo = "sharkdp/hyperfine"
+commit = "c5161524980522320c7d3425e714cc0965a869a5"
+job = "CICD.yml#ensure_cargo_fmt"
+tools = ["rustfmt"]
+install = "stays"
+runs = ["cargo fmt -- --check"]
+rasp = ["fmt --check -- *.rs"]
+
+[[step]]
+repo = "dandavison/delta"
+commit = "9e52d03fb020f3f64f59116caa85f03d40c7e354"
+job = "ci.yml#rustfmt"
+tools = ["rustfmt"]
+install = "stays"
+runs = ["cargo fmt --all --check"]
+rasp = ["fmt --check -- *.rs"]
+
+[[step]]
+repo = "lzanini/mdbook-katex"
+commit = "b82414b2841909c43711d3ec88b86e14be8ad5b8"
+job = "test.yml#fmt-clippy"
+tools = ["rustfmt"]
+install = "stays"
+runs = ["cargo fmt -- --check"]
+rasp = ["fmt --check -- *.rs"]
+
+[[step]]
+repo = "biomejs/biome"
+commit = "5aa48594520558a2d96cbf10a1795e0131bc2d88"
+job = "main.yml#format"
+tools = ["rustfmt"]
+install = "stays"
+runs = ["cargo fmt --all --verbose -- --check"]
+rasp = ["fmt --check -- *.rs"]
+
+[[step]]
+repo = "supabase/wrappers"
+commit = "e6200d846af1d395abd8469dde337303ff4d9ef8"
+job = "test_supabase_wrappers.yml#test"
+tools = ["rustfmt"]
+install = "stays"
+dir = "supabase-wrappers"
+runs = ["cargo fmt --check"]
+rasp = ["fmt --check -- *.rs"]
+
+[[step]]
+repo = "tw93/Pake"
+commit = "d16d66f6670b83e90fa851755285671f03555dd0"
+job = "quality-and-test.yml#rust-quality"
+tools = ["rustfmt"]
+install = "stays"
+dir = "src-tauri"
+runs = ["cargo fmt --all -- --color=always --check"]
+rasp = ["fmt --check -- *.rs"]
