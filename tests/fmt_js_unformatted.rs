@@ -4317,6 +4317,31 @@ class A { f(): T /** @type {T} */
 { b } }
 ";
 
+const IGNORED_LEFT_SIDES_OF_A_LOOP: &str = "for (const { a, b }
+// prettier-ignore
+ of c) d;
+for (const { a,   b }
+// prettier-ignore
+ of c) d;
+for (const { a, b } // prettier-ignore
+ of c) d;
+for (const { a, b }
+// c
+ of c) d;
+for (const { a,  b } /* prettier-ignore */ of c) d;
+for (/* d */ a  .b /* prettier-ignore */ in c) d;
+for (const a /* c */
+// prettier-ignore
+in c) d;
+for (a[of]
+// prettier-ignore
+ of [b]) {}
+for await (const [a,b  = {c:   1}] // prettier-ignore
+of /* c */ d) d;
+for (const {a,  /* d */  b} // prettier-ignore
+of d) d;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5670,6 +5695,11 @@ fn a_type_comment_among_others_stays_with_the_first_parameter() {
 #[test]
 fn a_comment_behind_the_return_type_of_a_method_stays_on_its_line() {
     assert_matches_prettier("a.ts", COMMENTS_BEHIND_THE_RETURN_TYPE_OF_A_METHOD);
+}
+
+#[test]
+fn an_ignored_left_side_of_a_loop_stays_as_it_is() {
+    assert_matches_prettier("a.js", IGNORED_LEFT_SIDES_OF_A_LOOP);
 }
 
 fn assert_keeps(name: &str, source: &str) {
