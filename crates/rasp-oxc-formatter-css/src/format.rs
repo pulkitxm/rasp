@@ -560,11 +560,12 @@ fn parse_stylesheet<'a>(
     let parse_source = mask_container_queries(allocator, parse_source);
     debug_assert!(!parse_source.starts_with('\u{feff}'), "callers must never pass a leading BOM");
 
-    if let Some(at) = nameless_class(parse_source.as_bytes(), options.variant) {
-        return Err(OxcDiagnostic::error("Syntax error: a class name cannot start this way")
-            .with_label(Span::new(at, at + 2)));
-    }
-
+    let parse_source =
+        mask_dotted_hyphens(allocator, parse_source, options.variant).map_err(|at| {
+            let at = u32::try_from(at).unwrap_or_default();
+            OxcDiagnostic::error("Syntax error: a class name cannot start this way")
+                .with_label(Span::new(at, at + 2))
+        })?;
     let parse_source = end_calls_with_mixins(allocator, parse_source, options.variant);
     let parse_source = mask_moz_pref(allocator, parse_source);
     let mut parser = ParserBuilder::new(allocator, parse_source)
@@ -631,15 +632,21 @@ fn open_string(stylesheet: &Stylesheet<'_>) -> Option<Span> {
     matches!(last.token, Token::BadStr(_)).then(|| to_span(last.span))
 }
 
-fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
+fn mask_dotted_hyphens<'a>(
+    allocator: &'a Allocator,
+    text: &'a str,
+    variant: CssVariant,
+) -> Result<&'a str, usize> {
     if variant == CssVariant::Scss {
-        return None;
+        return Ok(text);
     }
+    let source = text.as_bytes();
     let less = variant == CssVariant::Less;
     let starts_with = |at: usize, word: &[u8]| {
         source.get(at..at + word.len()).is_some_and(|found| found.eq_ignore_ascii_case(word))
     };
-    let mut candidate = None;
+    let mut in_values = Vec::new();
+    let mut statement = 0;
     let mut in_value = false;
     let mut at = 0;
     while let Some(&byte) = source.get(at) {
@@ -677,20 +684,20 @@ fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
                 }) =>
             {
                 if less || !in_value {
-                    return u32::try_from(at).ok();
+                    return Err(at);
                 }
-                candidate = candidate.or(Some(at));
+                in_values.push(at);
                 at += 2;
             }
             b'{' => {
-                if let Some(at) = candidate {
-                    return u32::try_from(at).ok();
+                if let Some(&at) = in_values.get(statement) {
+                    return Err(at);
                 }
                 in_value = false;
                 at += 1;
             }
             b';' | b'}' => {
-                candidate = None;
+                statement = in_values.len();
                 in_value = false;
                 at += 1;
             }
@@ -701,7 +708,21 @@ fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
             _ => at += 1,
         }
     }
-    None
+    let mut masked = None;
+    for dot in in_values {
+        if !ends_with_number(&text[..dot]) {
+            masked.get_or_insert_with(|| text.to_owned()).replace_range(dot + 1..dot + 2, "_");
+        }
+    }
+    Ok(masked.map_or(text, |masked| allocator.alloc_str(&masked)))
+}
+
+fn ends_with_number(before: &str) -> bool {
+    let rest = before.trim_end_matches(|c: char| {
+        c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '\\') || !c.is_ascii()
+    });
+    let word = before[rest.len()..].trim_start_matches('-');
+    !rest.ends_with('#') && word.starts_with(|c: char| c.is_ascii_digit())
 }
 
 fn to_diagnostic(error: &oxc_css_parser::error::Error) -> OxcDiagnostic {

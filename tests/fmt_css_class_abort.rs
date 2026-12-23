@@ -14,6 +14,10 @@ const REFUSED: &[(&str, &str)] = &[
     ("a.less", "a { .-1(); }\n"),
     ("a.less", ".-@{b} { a: b }\n"),
     ("a.scss", ".-1 { a: b }\n"),
+    ("a.css", ":\u{e9}.-\n"),
+    ("a.css", ":e.-;"),
+    ("a.css", "a:is(.-) { b: c }"),
+    ("a.css", "a{b:c.-;d:e .-{}}"),
 ];
 
 const FORMATTED: &[(&str, &str, &str)] = &[
@@ -40,6 +44,21 @@ const FORMATTED: &[(&str, &str, &str)] = &[
         "a.less",
         "// .-1 {\na{b:url(c.-1.png)}",
         "// .-1 {\na {\n  b: url(c.-1.png);\n}\n",
+    ),
+    (
+        "a.css",
+        "a{b:c.-;d:e .-1 .-;*f:g1.-}",
+        "a {\n  b: c.-;\n  d: e .-1 .-;\n  *f: g1.-;\n}\n",
+    ),
+    (
+        "a.css",
+        "a{b:1.-2;c:-3.-4 d.-5}",
+        "a {\n  b: 1.-2;\n  c: -3.-4 d.-5;\n}\n",
+    ),
+    (
+        "a.css",
+        "@page{b:c.-/**/;--x:.-}",
+        "@page {\n  b: c.- /**/;\n  --x: .-;\n}\n",
     ),
 ];
 
