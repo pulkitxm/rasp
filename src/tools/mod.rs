@@ -9,6 +9,7 @@ mod dart_directives;
 mod dart_fix;
 mod dart_inputs;
 mod docker;
+mod fix_trial;
 pub(crate) mod golang;
 pub(crate) mod java;
 pub(crate) mod kotlin;

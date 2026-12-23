@@ -1174,3 +1174,42 @@ fn a_file_that_a_denied_lint_hides_is_named_when_clippy_cannot_be_asked_again() 
         "{shown}"
     );
 }
+
+#[test]
+fn a_fix_that_breaks_a_file_does_not_keep_the_others_from_it() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let functions: Vec<String> = (0..9)
+        .map(|index| format!("pub fn f{index}() -> i32 {{\n    return {index};\n}}\n\n"))
+        .collect();
+    let text = IMPORT_OF_TESTS.replace(
+        "#[cfg(test)]",
+        &format!("{}#[cfg(test)]", functions.concat()),
+    );
+    let (_dir, root) = project(&[
+        ("Cargo.toml", APP),
+        ("src/lib.rs", &text),
+        (
+            "src/main.rs",
+            "fn main() {\n    println!(\"{}\", one());\n}\n\nfn one() -> i32 {\n    return 1;\n}\n",
+        ),
+    ]);
+    let fixed = lint(&root, &["--fix", "."]);
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    let mut expected = text.replace("return 1;", "1");
+    for index in 0..9 {
+        expected = expected.replace(&format!("return {index};"), &index.to_string());
+    }
+    assert_eq!(read("src/lib.rs"), expected, "{}", fixed.shown());
+    assert!(!read("src/main.rs").contains("return"));
+    assert!(
+        fixed
+            .stderr
+            .contains("a fix of clippy was left out of src/lib.rs"),
+        "{}",
+        fixed.shown()
+    );
+    let again = lint(&root, &["--fix", "."]);
+    assert_eq!(read("src/lib.rs"), expected, "{}", again.shown());
+}
