@@ -67,7 +67,9 @@ pub fn write_head_body_separator_moving_into_body(
     let comments = f.context().comments().comments_before(body_start);
     let outer_len = comments.iter().position(moves_into_body).unwrap_or(comments.len());
     let outer = &comments[..outer_len];
-    if outer.first().is_some_and(Comment::preceded_by_newline) {
+    if outer.first().is_some_and(Comment::preceded_by_newline)
+        && outer.iter().any(Comment::followed_by_newline)
+    {
         write!(f, hard_line_break());
     } else {
         write!(f, space());

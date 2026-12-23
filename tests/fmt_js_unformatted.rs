@@ -43,6 +43,16 @@ foo(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"
 foo(`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`, b);
 ";
 
+const BLOCK_COMMENTS_IN_FRONT_OF_A_BODY: &str = "function f(a, b)
+  /* one */ { c; }
+x = { d: function (e)
+/* two */ { g; } };
+class A { h()
+  /* three */ { i; } }
+class B
+/* four */ { }
+";
+
 const BLOCK_COMMENTS_AROUND_A_UNION: &str = "export type A = /**
  * one
  */ | \"b\" /**
@@ -1558,6 +1568,11 @@ fn an_import_type_breaks_like_a_call() {
 #[test]
 fn a_tab_in_a_string_has_no_width() {
     assert_matches_prettier("a.js", TABS_IN_TEXT);
+}
+
+#[test]
+fn a_comment_on_a_new_line_in_front_of_a_body_joins_the_head() {
+    assert_matches_prettier("a.js", BLOCK_COMMENTS_IN_FRONT_OF_A_BODY);
 }
 
 #[test]
