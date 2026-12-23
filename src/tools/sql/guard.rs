@@ -100,31 +100,41 @@ pub(super) fn keeps_operators(
         _ => "",
     };
     for syntax in readings(before, allowed) {
-        let mut left = HashMap::new();
-        for token in Lexer::new(after, syntax) {
-            if let Some(text) = operator(code, &token) {
-                *left.entry(text).or_insert(0_usize) += 1;
-            }
+        if let Some(token) = operator_only_in(before, after, syntax, code, ignored) {
+            return Err(difference(before, Some(token), None));
         }
-        for token in Lexer::new(before, syntax) {
-            let Some(text) = operator(code, &token).filter(|text| *text != ignored) else {
-                continue;
-            };
-            match left.get_mut(text) {
-                Some(count) if *count > 0 => *count -= 1,
-                _ => return Err(difference(before, Some(token), None)),
-            }
-        }
-        if let Some((text, _)) = left
-            .into_iter()
-            .find(|(text, count)| *count > 0 && *text != ignored)
-        {
-            let mut found = difference(before, None, None);
-            found.after = Some(shown(text));
-            return Err(found);
+        if let Some(token) = operator_only_in(after, before, syntax, code, ignored) {
+            return Err(merged(after, token));
         }
     }
     Ok(())
+}
+
+fn operator_only_in<'a>(
+    text: &'a str,
+    other: &str,
+    syntax: Syntax,
+    code: &str,
+    ignored: &str,
+) -> Option<Token<'a>> {
+    let mut left: HashMap<&str, usize> = HashMap::new();
+    for token in Lexer::new(other, syntax) {
+        if let Some(found) = operator(code, &token) {
+            *left.entry(found).or_default() += 1;
+        }
+    }
+    Lexer::new(text, syntax).find(|token| {
+        let Some(found) = operator(code, token).filter(|found| *found != ignored) else {
+            return false;
+        };
+        match left.get_mut(found) {
+            Some(count) if *count > 0 => {
+                *count -= 1;
+                false
+            }
+            _ => true,
+        }
+    })
 }
 
 pub(super) fn readings(text: &str, allowed: &Allowed<'_>) -> Vec<Syntax> {

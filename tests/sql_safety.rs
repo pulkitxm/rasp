@@ -1058,6 +1058,39 @@ fn operators_of_every_kind_survive_all_rules() {
         ("sparksql", "set var (a, b) = (select 1, 2);\n", "(a, b)"),
         ("databricks", "select * from t order by :s;\n", ":s"),
         ("databricks", "select * from t group by :s;\n", ":s"),
+        (
+            "databricks",
+            "select a+b as c from t where a in (:s) and x+y>1;\n",
+            "a + b as c from t where a in (:s) and x + y > 1",
+        ),
+        (
+            "databricks",
+            "select f(:s), a+b from t where a=:s;\n",
+            "f(:s), a + b",
+        ),
+        ("tsql", "select a from t where d>=@s and d<@e;\n", "@e"),
+        ("mysql", "select a from t where d>=@s and d<@e;\n", "@e"),
+        ("bigquery", "select a from t where d>=@s and d<@e;\n", "@e"),
+        (
+            "postgres",
+            "select a+b from t where a != 2 and b<>-1;\n",
+            "a + b from t where a != 2 and b",
+        ),
+        (
+            "databricks",
+            "select f(a, :s) from t where a = 1 or :s = 1 and :t is null;\n",
+            "f(a, :s) from t where a = 1 or :s = 1 and :t is null",
+        ),
+        (
+            "databricks",
+            "select a, :s from t where a in (1, :s);\n",
+            "in (1, :s)",
+        ),
+        (
+            "snowflake",
+            "select -1::text, a:b.c from t;\n",
+            "-1::text, a:b.c",
+        ),
     ] {
         let dir = project(&[(".sqruff", &config(dialect, "all")), ("a.sql", text)]);
         for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {

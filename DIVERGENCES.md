@@ -430,8 +430,8 @@ sqruff writes `s3a: / / bucket / path - to / data`, `'a' @ 'localhost'`,
 setting, an account name some servers refuse, a syntax error, another operator,
 a column with an alias, an unknown word and a command without its argument.
 rasp neither reports nor fixes a space where the fix would join two words, take
-a word apart from the number or the quote it belongs to, or change such an `@`
-or two operator characters. The same goes for everything inside the `SET`
+a word apart from the number or the quote it belongs to, take the `:` off a
+parameter such as `:name`, or change such an `@` or two operator characters. The same goes for everything inside the `SET`
 statements of Spark, Databricks, Hive and Impala, the script bodies of Exasol
 and the operator names of Postgres, as in `OPERATOR(public.<%)`.
 
@@ -529,15 +529,18 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
   `ADD FILE` and `ADD JAR`. Elsewhere double quotes mean a name, or a setting can
   make them mean one, such as `ANSI_QUOTES` in MySQL and
   `spark.sql.ansi.doubleQuotedIdentifiers` in Spark.
-- A fix that would change the value of a string, or remove, add or change a
-  comment, is never applied.
+- A fix that would change the value of a string, or whose text holds a comment, is
+  never applied. So `CV07` only reports the brackets of `(/* c */ SELECT 1)`.
 - `CV11` changes nothing in ClickHouse, writes `::` only where the dialect has it,
   and does not rewrite a cast that is followed by `[`, `.` or `:`, nor from or to
   `CONVERT`, nor `a::timestamp AT TIME ZONE 'UTC'` and `a::interval day`.
 - `CV07` keeps brackets that hold no query, as in Spark's
   `SET VAR (a, b) = (SELECT 1, 2)`, and `ST09` keeps the sides of `&<` and `&>`.
-- No rule may change, split or join an operator, except for the swap that `CV01`
-  and `ST09` are for.
+- `CV01` leaves an operator alone that touches the next one, as in `b<>-1`, since
+  Postgres reads `!=-` as one operator. `CV11` leaves `-1::text` alone, which
+  casts before it negates.
+- No rule may change, split or join an operator. The only exceptions are the
+  swaps of `CV01` and `ST09`, the `*` of `CV04` and the `::` of `CV11`.
 
 ## ClickHouse engines and types keep their case
 

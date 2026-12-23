@@ -7,7 +7,7 @@ use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
 use super::guard::TYPES;
-use super::lexer::NESTED_TYPES;
+use super::lexer::{NESTED_TYPES, joins_operators};
 
 const KEEP_RESULTS: &[&str] = &[
     "AL01", "AL02", "AL05", "AL09", "AM02", "AM03", "AM05", "CP01", "CP02", "CP03", "CP04", "CP05",
@@ -184,10 +184,13 @@ fn opens_a_query(results: &[LintResult]) -> bool {
     })
 }
 
-fn has_a_long_type(fix: &LintFix) -> bool {
+fn is_no_plain_cast(fix: &LintFix) -> bool {
     let text = fix.anchor().raw().to_lowercase();
     let mut words = text.split_whitespace();
-    text.contains("::") && (words.any(|word| word == "zone") || text.ends_with("interval"))
+    text.contains("::")
+        && (text.starts_with(['-', '+'])
+            || words.any(|word| word == "zone")
+            || text.ends_with("interval"))
 }
 
 pub(super) fn withhold(
@@ -247,12 +250,13 @@ pub(super) fn withhold(
                     || results
                         .iter()
                         .flat_map(|result| &result.fixes)
-                        .any(has_a_long_type)
+                        .any(is_no_plain_cast)
                     || (writes(results, "::") && !has_short_casts(dialect))
             }
             "ST01" => raw.contains(';'),
             "ST08" => is_a_row_or_a_query(segment),
             "ST09" => raw.contains("&<") || raw.contains("&>"),
+            "CV01" => joins_operators(dialect) && touches_an_operator(context),
             "CV07" => !opens_a_query(results),
             _ => false,
         };
@@ -428,6 +432,26 @@ fn turns_around(results: &[LintResult]) -> bool {
 
 fn is_subscripted(context: &RuleContext<'_>) -> bool {
     next_code(context).is_some_and(|part| part.raw().starts_with(['[', '.', ':']))
+}
+
+fn touches_an_operator(context: &RuleContext<'_>) -> bool {
+    let Some(parent) = context.parent_stack.last() else {
+        return false;
+    };
+    let parts = parent.segments();
+    let place = parts
+        .iter()
+        .position(|part| part.id() == context.segment.id());
+    let mut after = parts
+        .iter()
+        .skip(place.map_or(parts.len(), |place| place + 1));
+    after
+        .find(|part| !part.raw().is_empty())
+        .is_some_and(|part| part.raw().starts_with(is_operator_letter))
+}
+
+fn is_operator_letter(letter: char) -> bool {
+    "~!@#%^&|?+-*/<>=".contains(letter)
 }
 
 fn is_a_row_or_a_query(clause: &ErasedSegment) -> bool {

@@ -15,7 +15,7 @@ use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::{ErasedSegment, SegmentBuilder};
 
-use super::lexer::{Kind, Lexer, Syntax};
+use super::lexer::{Kind, Lexer, Syntax, joins_operators};
 use super::literals::Kept;
 use super::names;
 use super::trail::Trail;
@@ -246,15 +246,7 @@ impl Rule for Guarded {
                 .any(|anchor| verbatim.contains(&anchor.id()))
         });
         if matches!(self.code(), "LT01" | "LT14") {
-            let postgres = matches!(
-                context.dialect.name(),
-                DialectKind::Postgres
-                    | DialectKind::Greenplum
-                    | DialectKind::Redshift
-                    | DialectKind::Materialize
-                    | DialectKind::Duckdb
-                    | DialectKind::Vertica
-            );
+            let postgres = joins_operators(context.dialect.name());
             let spacing = Spacing::new(&context.segment, &results, postgres);
             results.retain(|result| !result.fixes.iter().any(|fix| spacing.changes_a_token(fix)));
         }
@@ -471,19 +463,32 @@ impl Spacing {
         right: &ErasedSegment,
         joins: bool,
     ) -> bool {
-        if joins {
-            return right.raw() == ":" && left.is_type(SyntaxKind::Keyword);
+        let colon = if joins { right } else { left };
+        let Some(place) = self.places.get(&colon.id()).copied() else {
+            return false;
+        };
+        let names = |token: &ErasedSegment| {
+            let first = token.raw().chars().next();
+            first.is_some_and(|first| first.is_alphabetic() || first == '_')
+        };
+        if colon.raw() != ":" || !self.tokens.get(place + 1).is_some_and(names) {
+            return false;
         }
-        let place = self
-            .places
-            .get(&left.id())
-            .and_then(|place| place.checked_sub(1));
-        let before = place.and_then(|place| self.tokens.get(place));
-        left.raw() == ":"
-            && right
-                .raw()
-                .starts_with(|first: char| first.is_alphabetic() || first == '_')
-            && before.is_none_or(ErasedSegment::is_whitespace)
+        if joins && matches!(left.raw().as_str(), "(" | "[") {
+            return false;
+        }
+        if joins && (left.is_type(SyntaxKind::Keyword) || left.is_type(SyntaxKind::BinaryOperator))
+        {
+            return true;
+        }
+        let mut before = self.tokens.iter().take(place).rev();
+        let last = before.find_map(|token| token.raw().chars().next_back());
+        let last = if joins {
+            left.raw().chars().next_back()
+        } else {
+            last
+        };
+        last.is_none_or(|last| !last.is_alphanumeric() && !"_$'\"`)]}:".contains(last))
     }
 
     fn changes_a_token(&self, fix: &LintFix) -> bool {
