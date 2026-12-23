@@ -121,6 +121,17 @@ pub(crate) struct FileFailure {
     pub(crate) stopped: bool,
 }
 
+impl FileFailure {
+    pub(crate) fn new(tool: &'static str, path: &str, error: &anyhow::Error) -> Self {
+        Self {
+            tool,
+            path: if path.is_empty() { "the project" } else { path }.to_owned(),
+            reason: format!("{error:#}"),
+            stopped: hit_a_limit(error),
+        }
+    }
+}
+
 impl std::fmt::Display for FileFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
@@ -717,41 +728,63 @@ fn lint_or_split(
     rels: &[String],
     run: impl Fn(&[String]) -> Result<lint_cache::Linted> + Sync,
 ) -> Result<lint_cache::Linted> {
-    let failure = |rel: &String, error: anyhow::Error| -> Result<FileFailure> {
-        let (reason, stopped) = match error.downcast::<Crashed>() {
-            Ok(crashed) => (crashed.0, false),
-            Err(error) => (error.downcast::<crate::child::Stopped>()?.to_string(), true),
-        };
-        Ok(FileFailure {
-            tool,
-            path: rel.clone(),
-            reason,
-            stopped,
-        })
-    };
     let error = match run(rels) {
-        Ok(linted) => return Ok(linted),
-        Err(error) => error,
+        Err(error) if ends_one_file(&error) => error,
+        done => return done,
     };
     let mut linted = lint_cache::Linted::default();
     if let [rel] = rels {
-        linted.failed.push(failure(rel, error)?);
+        linted.failed.push(FileFailure::new(tool, rel, &error));
         return Ok(linted);
-    }
-    if !ends_one_file(&error) {
-        return Err(error);
     }
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let alone = run_bounded(rels.iter().collect(), cores.div_ceil(2), |rel| {
         run(std::slice::from_ref(rel))
     });
     for (rel, result) in rels.iter().zip(alone) {
-        match result.map_err(|_| anyhow::anyhow!("{tool} panicked"))? {
+        match unpanicked(tool, result) {
             Ok(one) => linted.append(one),
-            Err(error) => linted.failed.push(failure(rel, error)?),
+            Err(error) => linted.failed.push(FileFailure::new(tool, rel, &error)),
         }
     }
     Ok(linted)
+}
+
+fn unpanicked<T>(tool: &str, run: std::thread::Result<Result<T>>) -> Result<T> {
+    run.unwrap_or_else(|_| Err(anyhow::anyhow!("{tool} panicked")))
+}
+
+fn gather(
+    tool: &'static str,
+    runs: impl IntoIterator<Item = (String, Result<lint_cache::Linted>)>,
+) -> Result<lint_cache::Linted> {
+    let mut linted = lint_cache::Linted::default();
+    let mut errors = Vec::new();
+    for (path, run) in runs {
+        match run {
+            Ok(one) => linted.append(one),
+            Err(error) => errors.push((path, error)),
+        }
+    }
+    let is_stopped = linted.failed.iter().any(|failure| failure.stopped)
+        || errors.iter().any(|(_, error)| hit_a_limit(error));
+    if !is_stopped && !errors.is_empty() {
+        return Err(errors.swap_remove(0).1);
+    }
+    linted.failed.extend(
+        errors
+            .iter()
+            .map(|(path, error)| FileFailure::new(tool, path, error)),
+    );
+    Ok(linted)
+}
+
+fn first_of(paths: &[String]) -> String {
+    let first = paths.first().map_or("", String::as_str);
+    match paths.len().saturating_sub(1) {
+        0 => first.to_owned(),
+        more => format!("{first} and {more} more"),
+    }
 }
 
 fn ends_one_file(error: &anyhow::Error) -> bool {
@@ -764,13 +797,13 @@ fn lint_batches(
     files: &[PathBuf],
     check: impl Fn(&[String]) -> Result<Vec<Found>> + Sync,
 ) -> Result<lint_cache::Linted> {
-    let mut linted = lint_cache::Linted::default();
-    for rels in batches(root, files) {
-        linted.append(lint_or_split(tool, &rels, |rels| {
-            check(rels).map(lint_cache::Linted::from)
-        })?);
-    }
-    Ok(linted)
+    gather(
+        tool,
+        batches(root, files).iter().map(|rels| {
+            let run = |rels: &[String]| check(rels).map(lint_cache::Linted::from);
+            (first_of(rels), lint_or_split(tool, rels, run))
+        }),
+    )
 }
 
 fn batches(root: &Path, files: &[PathBuf]) -> Vec<Vec<String>> {

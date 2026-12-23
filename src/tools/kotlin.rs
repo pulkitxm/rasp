@@ -7,7 +7,7 @@ use rayon::prelude::*;
 
 use super::lint_cache::Linted;
 use super::{FileFailure, Fixed, Found};
-use crate::child::Limits;
+use crate::child::{Limits, Stopped};
 use crate::diagnostic::Severity;
 use crate::engine::Unsaved;
 use crate::fmt::discover::ConfigError;
@@ -31,6 +31,7 @@ fn reason(failure: Failure) -> anyhow::Error {
     match failure.limit {
         Some(Limit::Time) => limits.timed_out(Path::new("ktlint")),
         Some(Limit::Memory) => limits.out_of_memory("ktlint"),
+        Some(Limit::Depth) => Stopped::nested_too_deeply("ktlint"),
         None => anyhow!(failure.message),
     }
 }
@@ -137,12 +138,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
     let mut linted = Linted::default();
     for (path, (found, failure)) in files.iter().zip(results) {
         linted.found.extend(found);
-        linted.failed.extend(failure.map(|error| FileFailure {
-            tool: "ktlint",
-            path: crate::engine::relative(root, path),
-            stopped: super::hit_a_limit(&error),
-            reason: error.to_string(),
-        }));
+        linted.failed.extend(
+            failure.map(|error| {
+                FileFailure::new("ktlint", &crate::engine::relative(root, path), &error)
+            }),
+        );
     }
     linted
 }

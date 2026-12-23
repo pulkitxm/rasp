@@ -370,12 +370,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
                 linted.found.extend(module.found);
                 linted.failed.extend(module.failed);
             }
-            Err(error) => linted.failed.push(FileFailure {
-                tool: TFLINT.name,
-                path: format!("{dir}/{CONFIG}"),
-                stopped: super::hit_a_limit(&error),
-                reason: format!("{error:#}"),
-            }),
+            Err(error) => linted.failed.push(FileFailure::new(
+                TFLINT.name,
+                &format!("{dir}/{CONFIG}"),
+                &error,
+            )),
         }
     }
     Ok(linted)

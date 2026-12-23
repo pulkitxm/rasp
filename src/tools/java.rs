@@ -610,11 +610,11 @@ fn run_chunks(
     let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| {
         super::lint_or_split(tool, sources, &run)
     });
-    let mut linted = Linted::default();
-    for run in runs {
-        linted.append(run.map_err(|_| anyhow!("the Java linter panicked"))??);
-    }
-    Ok(linted)
+    let runs = runs.into_iter().map(|run| super::unpanicked(tool, run));
+    super::gather(
+        tool,
+        chunks.iter().map(|chunk| super::first_of(chunk)).zip(runs),
+    )
 }
 
 fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {

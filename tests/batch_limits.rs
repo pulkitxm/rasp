@@ -4,6 +4,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::{Command, Output};
 
+use rayon::prelude::*;
+
 struct Tool {
     variable: &'static str,
     extension: &'static str,
@@ -108,6 +110,23 @@ case "$*" in *Slow.swift*) sleep 30 ;; *) echo fixed ;; esac
     settings: "",
 };
 
+const SHELLCHECK: Tool = Tool {
+    variable: "RASP_SHELLCHECK",
+    extension: "sh",
+    script: "echo '{\"comments\":[]}'\n",
+    settings: "",
+};
+
+const ACTIONLINT: Tool = Tool {
+    variable: "RASP_ACTIONLINT",
+    extension: "yml",
+    script: "echo '[]'\n",
+    settings: "",
+};
+
+const BREAKS: &str =
+    r#"case "$PWD/ $*" in *Slow[./]*) sleep 30 ;; *Bad[./]*) echo broken >&2; exit 70 ;; esac"#;
+
 fn write(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
 }
@@ -142,6 +161,24 @@ impl Project {
             tools,
             variable: tool.variable,
         }
+    }
+
+    fn with_a_broken_file(tool: &Tool, folder: &str, files: &[&str]) -> Self {
+        let project = Self::new(tool);
+        let script = format!("#!/bin/sh\n{BREAKS}\n{}", tool.script);
+        write(&project.tools.path().join("tool"), &script);
+        for name in ["Good", "Slow"] {
+            let unused = format!("{name}.{}", tool.extension);
+            std::fs::remove_file(project.dir.path().join(unused))
+                .unwrap_or_else(|error| panic!("{error}"));
+        }
+        for file in files {
+            let path = project.dir.path().join(folder).join(file);
+            let parent = path.parent().unwrap_or_else(|| panic!("{file}"));
+            std::fs::create_dir_all(parent).unwrap_or_else(|error| panic!("{error}"));
+            write(&path, "a: 1\n");
+        }
+        project
     }
 
     fn rasp(&self, args: &[&str]) -> Output {
@@ -235,6 +272,47 @@ fn a_file_that_stops_mago_costs_no_other_file_its_fixes() {
 #[test]
 fn a_file_that_stops_swiftlint_costs_no_other_file_its_fixes() {
     still_fixes_the_other_files(&SWIFTLINT);
+}
+
+#[test]
+fn a_tool_that_fails_on_another_file_hides_no_stopped_file() {
+    let java = &["Bad.java", "Good.java", "Slow.java"][..];
+    let modules = &[
+        "Bad/a.proto",
+        "Bad/buf.yaml",
+        "Slow/a.proto",
+        "Slow/buf.yaml",
+    ];
+    let workspaces = &["Bad/mago.toml", "Bad/a.php", "Slow.php"];
+    let sources: [(&Tool, &str, &[&str]); 10] = [
+        (&RUBOCOP, "", &["Bad.rb", "Good.rb", "Slow.rb"]),
+        (&SHELLCHECK, "", &["Bad.sh", "Good.sh", "Slow.sh"]),
+        (&SWIFTLINT, "", &["Bad.swift", "Good.swift", "Slow.swift"]),
+        (&CHECKSTYLE, "", java),
+        (&PMD, "", java),
+        (&DART, "", &["Bad.dart", "Good.dart", "Slow.dart"]),
+        (
+            &ACTIONLINT,
+            ".github/workflows",
+            &["Bad.yml", "Good.yml", "Slow.yml"],
+        ),
+        (&MAGO, "", &["Bad.php", "Good.php", "Slow.php"]),
+        (&MAGO, "", workspaces),
+        (&BUF, "", modules),
+    ];
+    let wrong: Vec<String> = sources
+        .par_iter()
+        .filter_map(|(tool, folder, files)| {
+            let output = Project::with_a_broken_file(tool, folder, files).rasp(&["lint", "."]);
+            let text = String::from_utf8_lossy(&output.stderr);
+            let is_named = text
+                .lines()
+                .any(|line| line.contains("Slow") && line.contains(" timed out after "));
+            let is_right = output.status.code() == Some(2) && is_named && text.contains("broken");
+            (!is_right).then(|| format!("{files:?}: {output:?}"))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]

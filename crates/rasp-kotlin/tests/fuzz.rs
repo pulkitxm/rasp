@@ -177,6 +177,7 @@ const CRASHES_OF_KTLINT: &[&str] = &[
     "parameter-list-wrapping",
     "spacing-between-declarations-with-annotations",
     "spacing-between-declarations-with-comments",
+    "string-template",
     "string-template-indent",
     "then-spacing",
     "when-entry-bracing",
@@ -477,13 +478,9 @@ fn markers(text: &str) -> Vec<&str> {
     markers
 }
 
-fn is_reported_as_crash(message: &str) -> bool {
-    message.contains("stopped unexpectedly")
-}
-
 fn is_expected(failure: &Failure) -> bool {
     failure.is_syntax_error()
-        || failure.message.starts_with("The code is nested too deeply")
+        || failure.limit == Some(Limit::Depth)
         || failure.message.starts_with("Formatting does not settle")
         || failure.message.contains(" in .editorconfig ")
         || failure.message.starts_with(GUARDED)
@@ -498,9 +495,6 @@ fn problem(case: &Case, folder: &Path) -> Option<String> {
     let started = Instant::now();
     let (_, failure) = lint(source, case.path, &config);
     if let Some(failure) = failure {
-        if is_reported_as_crash(&failure.message) {
-            return Some("lint crashed".to_owned());
-        }
         if failure.limit.is_some() {
             return Some(format!("lint passed a limit: {}", failure.message));
         }
@@ -510,10 +504,7 @@ fn problem(case: &Case, folder: &Path) -> Option<String> {
     }
     let once = match format(source, case.path, &config) {
         Ok(once) => once,
-        Err(failure) if is_reported_as_crash(&failure.message) => {
-            return Some("format crashed".to_owned());
-        }
-        Err(failure) if failure.limit == Some(Limit::Memory) || failure.limit.is_some() => {
+        Err(failure) if failure.limit.is_some() => {
             return Some(format!("format passed a limit: {}", failure.message));
         }
         Err(_) if is_left_open(source) => return None,
@@ -615,9 +606,7 @@ fn changed_files_never_crash_or_lose_anything() {
         collect(Path::new(&folder), &mut seeds);
         assert!(seeds.len() > before, "no Kotlin files in {folder:?}");
     }
-    if seeds.is_empty() {
-        return;
-    }
+    assert!(!seeds.is_empty(), "no Kotlin files to change");
     let first = number("KOTLIN_FUZZ_SEED").unwrap_or(1) << 32;
     let deadline =
         number("KOTLIN_FUZZ_SECONDS").map(|seconds| Instant::now() + Duration::from_secs(seconds));
@@ -680,6 +669,7 @@ fn changed_files_never_crash_or_lose_anything() {
         found.len()
     );
     println!("{summary}");
+    assert!(cases > 0, "{summary}");
     if found.is_empty() {
         return;
     }

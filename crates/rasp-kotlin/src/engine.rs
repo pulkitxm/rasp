@@ -407,7 +407,7 @@ impl<'a> Session<'a> {
                 .find(|node| tree.kind(*node) == ERROR_ELEMENT)
         {
             if tree.error_message(error) == Some(TOO_COMPLEX) {
-                return Err(broken(TOO_COMPLEX));
+                return Err(limited(Limit::Depth));
             }
             let (line, column) = locator.locate(tree.start(error));
             return Err(Failure {
@@ -422,7 +422,7 @@ impl<'a> Session<'a> {
             });
         }
         if tree.deeper_than(MAX_TREE_DEPTH) {
-            return Err(broken("The code is nested too deeply to format"));
+            return Err(limited(Limit::Depth));
         }
         tree.refresh_offsets();
         budget.check(tree.memory()).map_err(limited)?;
@@ -668,6 +668,7 @@ fn limited(limit: Limit) -> Failure {
         ..broken(match limit {
             Limit::Time => "The ktlint rules took longer than the time limit",
             Limit::Memory => "The ktlint rules needed more than the memory limit",
+            Limit::Depth => "The code is nested too deeply for the ktlint rules",
         })
     }
 }

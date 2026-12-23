@@ -271,9 +271,18 @@ pub(crate) struct Stopped {
 enum Reason {
     Time(Duration),
     Memory(u64),
+    Depth,
 }
 
 impl Stopped {
+    pub(crate) fn nested_too_deeply(tool: &str) -> anyhow::Error {
+        Self {
+            tool: tool.to_owned(),
+            reason: Reason::Depth,
+        }
+        .into()
+    }
+
     pub(crate) const fn ran_out_of_time(&self) -> bool {
         matches!(self.reason, Reason::Time(_))
     }
@@ -286,6 +295,7 @@ impl std::fmt::Display for Stopped {
             Reason::Memory(limit) => {
                 write!(f, "{} used more than {limit} MiB of memory", self.tool)
             }
+            Reason::Depth => write!(f, "the code is nested too deeply for {}", self.tool),
         }
     }
 }

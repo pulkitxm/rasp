@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       kotlin_fuzz_minutes:
-        description: Minutes for each of the eight shards that fuzz Kotlin, 0 for none
+        description: Whole minutes, up to 90, for each of the eight shards that fuzz Kotlin, 0 for none
         type: number
         default: 0
   pull_request:
@@ -273,8 +273,10 @@ jobs:
       - run: >-
           cargo test --release --locked --no-fail-fast
           --test kotlin_one_bad_file --test kotlin_built_in --test kotlin_files --test kotlin_fix_broken_output
+          --test kotlin_comment_before_catch
           --test child_limits --test batch_limits --test fmt_stuck_file --test helper_memory_limit
           --test clang_tidy_timeout --test shellcheck_batch_limit
+      - run: cargo test --release --locked --no-fail-fast -p rasp-kotlin
 
   kotlin-fuzz:
     name: Kotlin

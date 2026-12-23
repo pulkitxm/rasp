@@ -462,14 +462,18 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let mut linted = Linted::default();
-    for (dir, files) in grouped(root, files) {
-        let version = version_args(&std::path::absolute(&dir)?, None);
-        linted.append(super::lint_batches(MAGO.name, root, &files, |rels| {
-            check(root, &dir, &version, rels)
-        })?);
-    }
-    Ok(linted)
+    let runs = grouped(root, files).into_iter().map(|(dir, files)| {
+        let linted = std::path::absolute(&dir)
+            .map_err(Into::into)
+            .and_then(|absolute| {
+                let version = version_args(&absolute, None);
+                super::lint_batches(MAGO.name, root, &files, |rels| {
+                    check(root, &dir, &version, rels)
+                })
+            });
+        (crate::engine::relative(root, &dir), linted)
+    });
+    super::gather(MAGO.name, runs)
 }
 
 fn check(root: &Path, dir: &Path, version: &[String], rels: &[String]) -> Result<Vec<Found>> {

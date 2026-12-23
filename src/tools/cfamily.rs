@@ -8,6 +8,7 @@ use anyhow::{Result, bail};
 
 use twox_hash::XxHash3_128;
 
+use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::tool_key::Key;
 use super::{FileFailure, Found, run_bounded, run_tool};
@@ -251,7 +252,7 @@ pub(crate) fn lint(
     files: &[PathBuf],
     options: &CppLint,
     cache: bool,
-) -> Result<super::lint_cache::Linted> {
+) -> Result<Linted> {
     let (base, database) = tidy_args(root, options)?;
     let mut tail = Vec::new();
     if !database {
@@ -269,15 +270,16 @@ pub(crate) fn lint(
     let failures = if results.enabled() {
         lint_cached(root, files, &base, &tail, &results, &merged)?
     } else {
-        bounded(files.iter().enumerate().collect(), |(at, file)| {
-            let rel = crate::engine::relative(root, file);
-            let run = tidy(root, &rel, &base, &tail, &[])?;
+        let rels = files.iter().map(|file| crate::engine::relative(root, file));
+        let items = rels.enumerate().map(|(at, rel)| (rel, at)).collect();
+        bounded(items, |rel, at| {
+            let run = tidy(root, rel, &base, &tail, &[])?;
             merged.add(at, run.found);
             Ok(run.failure)
         })?
     };
-    let mut linted = super::lint_cache::Linted::from(merged.into_found());
-    linted.failed = failures.into_iter().flatten().collect();
+    let mut linted = Linted::from(merged.into_found());
+    linted.failed = failures;
     Ok(linted)
 }
 
@@ -322,7 +324,7 @@ fn lint_cached(
     tail: &[String],
     results: &ResultCache,
     merged: &Merged,
-) -> Result<Vec<Option<FileFailure>>> {
+) -> Result<Vec<FileFailure>> {
     let stamps = Stamps::default();
     let mut misses = Vec::new();
     for (at, file) in files.iter().enumerate() {
@@ -332,23 +334,25 @@ fn lint_cached(
         }) {
             Lookup::Hit(cached) => merged.add(at, cached.found),
             Lookup::Miss(pending) => misses.push((
-                at,
                 rel,
-                pending.map(|mut pending| {
-                    pending.release_bytes();
-                    pending
-                }),
+                (
+                    at,
+                    pending.map(|mut pending| {
+                        pending.release_bytes();
+                        pending
+                    }),
+                ),
             )),
         }
     }
     let extra = ["--extra-arg=-H".to_owned(), "--extra-arg=-v".to_owned()];
-    let failures = bounded(misses, |(at, rel, pending)| {
-        let run = tidy(root, &rel, base, tail, &extra)?;
+    let failures = bounded(misses, |rel, (at, pending)| {
+        let run = tidy(root, rel, base, tail, &extra)?;
         if run.failure.is_some() {
             merged.add(at, run.found);
             return Ok(run.failure);
         }
-        let found = match (pending, watched(&run.stderr, &root.join(&rel))) {
+        let found = match (pending, watched(&run.stderr, &root.join(rel))) {
             (Some(pending), Some((deps, bases))) => {
                 let missing: Vec<String> = run
                     .found
@@ -498,29 +502,8 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
     args.extend_from_slice(extra);
     args.push(rel.to_owned());
     args.extend_from_slice(tail);
-    let failure = |reason: String, stopped: bool| FileFailure {
-        tool: CLANG_TIDY.name,
-        path: rel.to_owned(),
-        reason,
-        stopped,
-    };
-    let output = match run_tool(
-        &CLANG_TIDY,
-        &args,
-        None,
-        Some(root),
-        crate::child::Limits::per_file(1),
-    ) {
-        Ok(output) => output,
-        Err(error) => {
-            let stopped = error.downcast::<crate::child::Stopped>()?;
-            return Ok(Run {
-                found: Vec::new(),
-                stderr: String::new(),
-                failure: Some(failure(stopped.to_string(), true)),
-            });
-        }
-    };
+    let limits = crate::child::Limits::per_file(1);
+    let output = run_tool(&CLANG_TIDY, &args, None, Some(root), limits)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     let mut found = Vec::new();
@@ -578,19 +561,26 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
     Ok(Run {
         found,
         stderr,
-        failure: reason.map(|reason| failure(reason, false)),
+        failure: reason
+            .map(|reason| FileFailure::new(CLANG_TIDY.name, rel, &anyhow::Error::msg(reason))),
     })
 }
 
-fn bounded<T: Send, R: Send>(
-    items: Vec<T>,
-    work: impl Fn(T) -> Result<R> + Sync,
-) -> Result<Vec<R>> {
+fn bounded<T: Send>(
+    items: Vec<(String, T)>,
+    work: impl Fn(&str, T) -> Result<Option<FileFailure>> + Sync,
+) -> Result<Vec<FileFailure>> {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    run_bounded(items, cores, work)
-        .into_iter()
-        .map(|result| result.map_err(|_| anyhow::anyhow!("clang-tidy panicked"))?)
-        .collect()
+    let rels: Vec<String> = items.iter().map(|(rel, _)| rel.clone()).collect();
+    let runs = run_bounded(items, cores, |(rel, item)| work(&rel, item));
+    let failures = runs.into_iter().map(|run| {
+        let failure = super::unpanicked(CLANG_TIDY.name, run)?;
+        Ok(Linted {
+            failed: failure.into_iter().collect(),
+            ..Linted::default()
+        })
+    });
+    Ok(super::gather(CLANG_TIDY.name, rels.into_iter().zip(failures))?.failed)
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]

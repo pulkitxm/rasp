@@ -121,11 +121,23 @@ fn a_file_that_is_nested_too_deeply_is_not_called_invalid() {
     let deep = format!("val a = {}1{}\n", "(".repeat(5000), ")".repeat(5000));
     let project = Project::new(&[("Deep.kt", deep.as_bytes()), ("Main.kt", MESSY.as_bytes())]);
     for _ in 0..2 {
-        let (_, text) = project.rasp(&["lint", "."]);
+        let (code, text) = project.rasp(&["lint", "."]);
+        assert_eq!(code, Some(2), "{text}");
         assert!(text.contains("could not lint Deep.kt"), "{text}");
         assert!(text.contains("nested too deeply"), "{text}");
         assert!(!text.contains("Not a valid"), "{text}");
     }
+    for args in [
+        &["fmt", "--check", "."][..],
+        &["lint", "--fix", "."],
+        &["fmt", "."],
+    ] {
+        let (code, text) = project.rasp(args);
+        assert_eq!(code, Some(2), "{args:?}: {text}");
+        assert!(text.contains("Deep.kt"), "{args:?}: {text}");
+        assert!(text.contains("nested too deeply"), "{args:?}: {text}");
+    }
+    assert_eq!(project.read("Deep.kt"), deep.as_bytes());
 }
 
 #[test]

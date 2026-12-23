@@ -135,7 +135,7 @@ fn hash_documentation(text: &str) -> u64 {
         let line = line.trim_start();
         let line = line.strip_prefix('*').unwrap_or(line);
         for word in line.split_whitespace() {
-            hasher.write(word.as_bytes());
+            word.hash(&mut hasher);
         }
     }
     hasher.finish()

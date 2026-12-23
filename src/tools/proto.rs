@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, bail};
 use rayon::prelude::*;
 use regex::Regex;
 use serde::Deserialize;
@@ -246,15 +246,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             .push(crate::engine::relative(root, file));
     }
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let mut linted = Linted::default();
-    for run in super::run_bounded(modules.into_iter().collect(), cores, |(module, wanted)| {
-        lint_module(root, &module, &wanted)
-    }) {
-        let run = run.map_err(|_| anyhow!("buf lint panicked"))??;
-        linted.found.extend(run.found);
-        linted.failed.extend(run.failed);
-    }
-    Ok(linted)
+    let runs = super::run_bounded(modules.iter().collect(), cores, |(module, wanted)| {
+        lint_module(root, module, wanted)
+    });
+    let folders = modules
+        .keys()
+        .map(|module| crate::engine::relative(root, &module.dir));
+    let runs = runs.into_iter().map(|run| super::unpanicked("buf", run));
+    super::gather("buf", folders.zip(runs))
 }
 
 type Outcome<T> = std::result::Result<T, Refusal>;

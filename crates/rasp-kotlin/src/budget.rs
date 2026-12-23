@@ -13,6 +13,7 @@ pub struct Limits {
 pub enum Limit {
     Time,
     Memory,
+    Depth,
 }
 
 #[derive(Debug, Clone, Copy, Default)]

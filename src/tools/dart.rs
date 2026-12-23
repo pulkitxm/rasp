@@ -305,7 +305,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             .unwrap_or_else(|| file.clone());
         *targets.entry(target).or_default() += 1;
     }
-    let mut linted = Linted::default();
+    let sizes: BTreeMap<String, usize> = targets
+        .iter()
+        .map(|(target, files)| (crate::engine::relative(root, target), *files))
+        .collect();
     let seen = Mutex::new(BTreeSet::new());
     let check = |rels: &[String]| {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
@@ -315,7 +318,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             &args,
             None,
             root,
-            crate::child::Limits::per_file(files.len()),
+            crate::child::Limits::per_file(rels.iter().filter_map(|rel| sizes.get(rel)).sum()),
         )?;
         let text = analyzed(&output)?;
         let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
@@ -326,10 +329,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             .filter(|item| wanted.contains(&item.path))
             .collect())
     };
-    for targets in runs(targets) {
-        linted.append(super::lint_batches("dart analyze", root, &targets, check)?);
-    }
-    Ok(linted)
+    let runs = runs(targets).into_iter().map(|targets| {
+        let linted = super::lint_batches("dart analyze", root, &targets, check);
+        let first = targets
+            .first()
+            .map(|target| crate::engine::relative(root, target));
+        (first.unwrap_or_default(), linted)
+    });
+    super::gather("dart analyze", runs)
 }
 
 #[cfg(test)]
