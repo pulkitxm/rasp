@@ -15,6 +15,7 @@ use rasp_shell::{Insertion, LintOptions, Severity, lint};
 const BLANK: char = '\u{2420}';
 const DASH: char = '\u{2425}';
 const RETURN: char = '␍';
+const MARK: char = '\u{2426}';
 const UNREADABLE: [&str; 5] = [
     "accepted 669",
     "accepted 808",
@@ -37,6 +38,7 @@ fn cases(path: &Path) -> Vec<Case> {
         .expect("case file")
         .replace(BLANK, " ")
         .replace(RETURN, "\r")
+        .replace(MARK, "\u{feff}")
         .replace(DASH, "\u{2014}");
     text.split("=== ")
         .skip(1)

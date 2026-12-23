@@ -10560,7 +10560,7 @@ echo $x
 2154 4:6-4:8 warning
 2086 4:6-4:8 info
 === a comment after a byte order mark|t.sh|all
-﻿## x
+␦## x
 echo $x
 ---
 1082 1:1-1:1 error
