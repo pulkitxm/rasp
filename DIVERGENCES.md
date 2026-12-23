@@ -519,9 +519,10 @@ second reading, so its findings and its formatting stay those of sqruff.
   SQL*Plus. rasp keeps them byte for byte and the lines of findings stay right.
   A command that rasp does not know, or one with SQL behind `\\`, is not left out.
   Nor is a line of SQL*Plus with a word such as `SELECT` or `FROM`, or with a
-  bracket, outside its quotes.
+  bracket, outside its quotes, or a line of a PL/SQL block before its `/`.
 
-In a script with a `DELIMITER` other than `;` rasp does two more things. sqruff
+In a script with a `DELIMITER` other than `;` the second reading does two more
+things. sqruff
 takes `BEGIN` for a statement of its own and accepts a routine without its `END`,
 so rasp matches the blocks itself. When they do not match, or when a routine is in
 a `/*!50003 ... */` comment that sqruff would skip, the file counts as unread and

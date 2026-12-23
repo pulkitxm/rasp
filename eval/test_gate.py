@@ -123,6 +123,9 @@ class JudgeTest(unittest.TestCase):
         second = "sqruff could not lint b c.sql: it could not be parsed"
         self.assertEqual(new(first, second), 0)
         self.assertEqual(new(first), 0)
+        again = {**failure, "command": "lint (second run)", "messages": [first]}
+        both = gate.judge([result("a/a", again)], known, ["a/a"])
+        self.assertEqual(both["new"], [])
         self.assertEqual(new(first, first.replace("db/a", "db/b")), 1)
         self.assertEqual(new(first.replace("db/", "old/db/")), 1)
         self.assertEqual(new(), 1)

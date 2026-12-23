@@ -255,6 +255,7 @@ const SQLPLUS_OPTIONS: &[&str] = &[
     "suffix",
     "tab",
     "termout",
+    "time",
     "timing",
     "trimout",
     "trimspool",
@@ -370,7 +371,10 @@ fn sqlplus(name: &str, text: &str) -> bool {
     let argument = words.nth(1).unwrap_or("").to_ascii_lowercase();
     if is_one_of(&["set"]) {
         let is_known = |option: &&str| option.starts_with(&argument);
-        return argument.len() > 2 && SQLPLUS_OPTIONS.iter().any(is_known);
+        let value = bare.split_whitespace().nth(2).unwrap_or("");
+        return argument.len() > 2
+            && !value.starts_with('=')
+            && SQLPLUS_OPTIONS.iter().any(is_known);
     }
     !(is_one_of(&["start"]) && argument == "with")
 }
@@ -380,6 +384,32 @@ struct Piece {
     shown: &'static str,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Buffer {
+    #[default]
+    Statement,
+    Create,
+    Block,
+}
+
+impl Buffer {
+    fn take(&mut self, word: &str, starts_a_statement: bool) {
+        let is_one_of = |words: &[&str]| words.iter().any(|other| word.eq_ignore_ascii_case(other));
+        *self = match self {
+            Self::Block => Self::Block,
+            _ if starts_a_statement && is_one_of(&["begin", "declare"]) => Self::Block,
+            _ if starts_a_statement && is_one_of(&["create"]) => Self::Create,
+            Self::Create if is_one_of(&["or", "replace", "editionable", "noneditionable"]) => {
+                Self::Create
+            }
+            Self::Create if is_one_of(&["procedure", "function", "package", "trigger", "type"]) => {
+                Self::Block
+            }
+            Self::Statement | Self::Create => Self::Statement,
+        };
+    }
+}
+
 fn pieces(text: &str, dialect: DialectKind) -> (Vec<Piece>, Blocks) {
     let mut found = Vec::new();
     let Some(syntax) = Syntax::readings(dialect, false).into_iter().next() else {
@@ -387,13 +417,22 @@ fn pieces(text: &str, dialect: DialectKind) -> (Vec<Piece>, Blocks) {
     };
     let mut is_open = false;
     let mut blocks = Blocks::default();
+    let mut buffer = Buffer::default();
     for token in Lexer::new(text, syntax) {
         if token.kind == Kind::Comment {
             continue;
         }
         if token.kind != Kind::Raw {
+            if dialect == DialectKind::Oracle {
+                buffer.take(token.text, !is_open);
+            }
             is_open = token.text != ";";
             blocks.take(&token);
+            continue;
+        }
+        if token.text == "/" {
+            buffer = Buffer::default();
+        } else if buffer == Buffer::Block {
             continue;
         }
         let before = text.get(..token.start).unwrap_or("");

@@ -23,6 +23,7 @@ COMPARED = {
 }
 EXAMPLES = 5
 WHY = ("issue", "reason")
+AGAIN = " (second run)"
 
 
 def load(path=GATE):
@@ -104,11 +105,11 @@ def compare(path, baseline, candidate):
 
 
 def matches(known, name, failure):
+    command = failure.get("command", "")
     return (
         known.get("repo", name) == name
-        and all(
-            known.get(key) == failure.get(key) for key in ("class", "command", "rule")
-        )
+        and all(known.get(key) == failure.get(key) for key in ("class", "rule"))
+        and known.get("command") in (command, command.removesuffix(AGAIN))
         and explains(known, failure.get("messages", []))
     )
 

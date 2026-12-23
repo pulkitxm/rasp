@@ -367,6 +367,11 @@ fn a_routine_without_its_end_stays_unread() {
         "SELECT start, end FROM t WHERE end > a;",
         "DECLARE begin INT; DECLARE end INT; SET end = 2;",
         "DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; END;",
+        "DO IF(RELEASE_LOCK('x'), 1, 0);",
+        "DO REPEAT('a', 1);",
+        "IF a THEN DO IF(1, 2, 3); END IF;",
+        "x :LOOP LEAVE x; END LOOP x;",
+        "SELECT handler, begin FROM t;",
         "l: BEGIN IF a THEN BEGIN END; END IF; END;",
     ];
     let bad = [
@@ -378,6 +383,9 @@ fn a_routine_without_its_end_stays_unread() {
         "REPEAT SELECT 1;",
         "SELECT 1; END WHILE;",
         "SELECT 1; END LOOP;",
+        "SELECT 1; END END;",
+        "SET a = 1; UNTIL a = 1 END REPEAT;",
+        "SELECT 1;\nCREATE PROCEDURE q ()\nBEGIN\n  SELECT 2;",
         "WHILE a < 1 DO SELECT 1; END LOOP;",
     ];
     let bodies = good.map(|body| (body, 0)).into_iter();
@@ -483,6 +491,7 @@ fn a_routine_without_a_block_of_its_own_is_read() {
         "CREATE TRIGGER t1 BEFORE INSERT ON x FOR EACH ROW SET NEW.a = CASE WHEN NEW.b THEN 1 END",
         "CREATE EVENT e ON SCHEDULE EVERY 1 HOUR DO IF 1 THEN DELETE FROM t; END IF",
         "CREATE TABLE t (begin INT, end INT)",
+        "ALTER EVENT e DO\nBEGIN\n  SELECT 1;\nEND",
         "CREATE VIEW v AS SELECT t.end FROM t",
     ] {
         let text = format!("DELIMITER //\n{body} //\nDELIMITER ;\n");
@@ -498,7 +507,7 @@ fn a_block_that_does_not_match_is_named_with_its_line() {
         ("BEGIN\n  SELECT 1;\n", "a BEGIN without its END at line 7"),
         (
             "BEGIN\n  WHILE a DO\n  SELECT 1;\nEND",
-            "an END that closes nothing at line 10",
+            "a WHILE without its END at line 8",
         ),
         (
             "BEGIN\n  SELECT 1;\nEND WHILE;\nEND",
@@ -545,4 +554,26 @@ fn a_tab_after_delimiter_and_quoted_words_of_sqlplus_are_read() {
         let dir = project(&[(file, text)]);
         assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
     }
+}
+
+#[test]
+fn lines_of_a_plsql_block_are_no_commands_of_sqlplus() {
+    for line in [
+        "col := ;",
+        "start := ;",
+        "var := * ;",
+        "rem := ;",
+        "pause := 1 +;",
+        "host := (( ;",
+    ] {
+        let block = format!("BEGIN\n  a := 1;\n  {line}\n  b := 2;\nEND;\n/\n");
+        let create = format!(
+            "CREATE OR REPLACE PROCEDURE q IS\n  a NUMBER;\n  {line}\nBEGIN\n  NULL;\nEND;\n/\n"
+        );
+        let dir = project(&[("db/oracle/a.sql", &block), ("db/oracle/b.sql", &create)]);
+        assert_eq!(unread(dir.path()).len(), 2, "{line}");
+    }
+    let text = "SET ECHO OFF\nBEGIN\n  NULL;\nEND;\n/\nSHOW ERRORS\nSELECT a FROM t;\n";
+    let dir = project(&[("db/oracle/a.sql", text)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
 }

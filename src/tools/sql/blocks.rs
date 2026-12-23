@@ -39,12 +39,14 @@ enum Place {
     Code,
     Edge,
     Name,
+    Closed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct End {
-    start: usize,
-    is_at_an_edge: bool,
+enum End {
+    OfBlock,
+    OfValue,
+    OfRepeat,
 }
 
 pub(super) const ROUTINES: &[&str] = &["procedure", "function", "trigger", "event"];
@@ -79,17 +81,30 @@ struct Routine {
     start: usize,
     open: Vec<(Block, usize)>,
     has_opened: bool,
+    declares: bool,
     handles: bool,
+    creates: bool,
     brackets: usize,
     place: Place,
-    end: Option<End>,
-    stray: Option<usize>,
+    end: Option<(End, usize)>,
+    problem: Option<(usize, String)>,
 }
 
 impl Blocks {
     pub(super) fn take(&mut self, token: &Token<'_>) {
-        if self.is_on {
-            self.routine.take(token);
+        if !self.is_on {
+            return;
+        }
+        match token.text.strip_prefix(':') {
+            Some(word) if !word.is_empty() && self.routine.statement == Statement::Routine => {
+                self.routine.place = Place::Edge;
+                self.routine.take(&Token {
+                    kind: Kind::Word,
+                    text: word,
+                    ..*token
+                });
+            }
+            _ => self.routine.take(token),
         }
     }
 
@@ -102,23 +117,24 @@ impl Blocks {
         if routine.statement == Statement::Routine {
             self.routines.push(routine.start..end);
         }
-        let unclosed = routine.open.iter().rev().find_map(|(block, start)| {
-            let name = match block {
-                Block::Begin => "BEGIN",
-                Block::Case => "CASE",
-                Block::For => "FOR",
-                Block::Loop => "LOOP",
-                Block::Repeat => "REPEAT",
-                Block::While => "WHILE",
-                Block::CaseOfValue | Block::If => return None,
-            };
-            Some((*start, format!("has a {name} without its END")))
-        });
-        let stray = routine
-            .stray
-            .map(|start| (start, "has an END that closes nothing".to_owned()));
-        self.problem = self.problem.take().or(stray).or(unclosed);
+        let is_sure =
+            |(block, _): &&(Block, usize)| !matches!(block, Block::If | Block::CaseOfValue);
+        let unclosed = routine.open.iter().rev().find(is_sure).map(unclosed);
+        self.problem = self.problem.take().or(routine.problem).or(unclosed);
     }
+}
+
+fn unclosed((block, start): &(Block, usize)) -> (usize, String) {
+    let name = match block {
+        Block::Begin => "BEGIN",
+        Block::Case | Block::CaseOfValue => "CASE",
+        Block::For => "FOR",
+        Block::If => "IF",
+        Block::Loop => "LOOP",
+        Block::Repeat => "REPEAT",
+        Block::While => "WHILE",
+    };
+    (*start, format!("has a {name} without its END"))
 }
 
 impl Routine {
@@ -131,9 +147,9 @@ impl Routine {
             Statement::Next => {
                 self.start = token.start;
                 if is("end") {
-                    self.stray = self.stray.or(Some(token.start));
+                    self.report_stray(token.start);
                 }
-                if is("create") {
+                if is("create") || is("alter") {
                     Statement::Create
                 } else if is("begin") {
                     Statement::Begin
@@ -158,6 +174,11 @@ impl Routine {
         }
     }
 
+    fn report_stray(&mut self, start: usize) {
+        let found = Some((start, "has an END that closes nothing".to_owned()));
+        self.problem = self.problem.take().or(found);
+    }
+
     fn open(&mut self, block: Block, start: usize) {
         self.open.push((block, start));
         self.has_opened = true;
@@ -174,34 +195,40 @@ impl Routine {
         }
         let place = std::mem::take(&mut self.place);
         let is_at_an_edge = place == Place::Edge;
+        if is_at_an_edge {
+            self.declares = is("declare");
+            self.creates = is("create");
+        }
         match token.text {
             "(" => self.brackets += 1,
             ")" => self.brackets = self.brackets.saturating_sub(1),
             ";" => {
                 self.brackets = 0;
                 self.handles = false;
+                self.creates = false;
                 if let Some((block @ Block::CaseOfValue, _)) = self.open.last_mut() {
                     *block = Block::Case;
                 }
             }
             _ => {}
         }
-        if is("create") && is_at_an_edge && self.open.is_empty() {
+        if self.creates && ROUTINES.iter().any(|routine| is(routine)) {
             self.has_opened = false;
         }
         let is_outside = self.brackets == 0;
         if is("end") {
             let ends_a_value = self.top() == Some(Block::CaseOfValue) && place != Place::Name;
-            let may_end_a_repeat = self.top() == Some(Block::Repeat) && is_outside;
-            if is_at_an_edge || ends_a_value || may_end_a_repeat {
-                self.end = Some(End {
-                    start: token.start,
-                    is_at_an_edge,
-                });
-            }
+            let end = if ends_a_value {
+                End::OfValue
+            } else if is_at_an_edge || place == Place::Closed {
+                End::OfBlock
+            } else {
+                End::OfRepeat
+            };
+            self.end = Some((end, token.start));
             return;
         }
-        self.handles |= is("handler");
+        self.handles |= self.declares && is("handler");
         let may_begin = is_at_an_edge || self.handles || (!self.has_opened && place != Place::Name);
         let opened = if is("begin") && is_outside && may_begin {
             self.handles = false;
@@ -223,7 +250,9 @@ impl Routine {
         let is_edge = matches!(token.text, ";" | ":")
             || matches!(opened, Some(Block::Begin | Block::Loop | Block::Repeat))
             || (!is_in_a_value && (is("then") || is("else")))
-            || ["do", "row", "atomic"].into_iter().any(is);
+            || (is("do") && !is_at_an_edge)
+            || is("row")
+            || is("atomic");
         let is_before_a_name = BEFORE_A_NAME.iter().any(|word| is(word))
             || (token.kind == Kind::Symbol
                 && token
@@ -239,23 +268,32 @@ impl Routine {
     }
 
     fn close(&mut self, next: &dyn Fn(&str) -> bool) -> bool {
-        let Some(end) = self.end.take() else {
+        let Some((end, start)) = self.end.take() else {
             return false;
         };
-        let top = self.top();
-        if top == Some(Block::CaseOfValue) {
+        if end == End::OfValue {
             _ = self.open.pop();
             return next("case");
         }
         let named = NAMED.into_iter().find(|(word, _)| next(word));
         let block = named.map_or(Block::Begin, |(_, block)| block);
-        if !end.is_at_an_edge && block != Block::Repeat {
+        if end == End::OfRepeat && block != Block::Repeat {
             return false;
         }
-        if top == Some(block) {
-            _ = self.open.pop();
-        } else if block != Block::If && (self.has_opened || block == Block::Begin) {
-            self.stray = self.stray.or(Some(end.start));
+        match self.open.last() {
+            Some((top, _)) if *top == block => {
+                _ = self.open.pop();
+            }
+            _ if block == Block::If => {}
+            Some(open) if named.is_none() || self.open.iter().any(|(open, _)| *open == block) => {
+                let found = unclosed(open);
+                self.problem = self.problem.take().or(Some(found));
+            }
+            _ if self.has_opened || block == Block::Begin => self.report_stray(start),
+            _ => {}
+        }
+        if named.is_none() {
+            self.place = Place::Closed;
         }
         named.is_some()
     }
